@@ -51,7 +51,8 @@ import { OPEN_SESSION_MAX_POLL_SECONDS } from "@/server/relay/domain/poll-second
 import { ACTIVE_STATES } from "@/server/relay/domain/session";
 import { getCode, postBeat, postStart } from "../capture-phone";
 import { reissueStreamCode, saveStreamSettings } from "../stream-codes";
-import { creditBalance, ensureMonthlyStreamGrant, recordPurchase, streamMonthlyRate } from "../stream-credits";
+import { creditBalance, recordPurchase } from "../stream-credits";
+import { spendTheMonth } from "../online-package/__tests__/_oc-rig";
 import { createSession, stopSession, tickOpenSessions, tickSession } from "../stream-sessions";
 import { createStreamTarget, removeStreamTarget } from "../stream-targets";
 import { captureRig, phoneId, type CaptureRig } from "./_capture-rig";
@@ -1276,27 +1277,31 @@ const COMMANDS = fc.oneof(
   { arbitrary: fc.commands(RESTART_HEAVY, { maxCommands: MAX_COMMANDS, size: "max" }), weight: 1 },
 );
 
-/** One run's world. The rig's org has no subscription row, so it resolves to COMMUNITY (`_rig.ts` seedOrg's convention):
- *  the smallest monthly allowance (V426), so a ≤ 50-command run can spend down to nothing (I-2: 40 bought credits were
- *  never exhausted). `pack` bought credits (drawn 0–2) sit on top of the month's allowance, which is granted here — the
- *  grant every Go live ensures, made once up front so the model starts from a known balance. The allowance is the
- *  catalogue's declaration (`streamMonthlyRate`), never a number typed here; the guard below holds it small. */
+/** The free credits the run's org still holds when the run starts. A run is at most 50 commands, and the model's rarest states
+ *  are the EMPTY ones (a free restart at a zero balance, a live owed a credit with none held): they are reached only from a
+ *  small balance. The catalogue's Community month is 5 (it was 1), and 5 plus a drawn pack is out of reach of 50 commands: a
+ *  200-run probe of it (seed 20261004) reached `freeAtZero` 0 times. So the org has already spent the rest of its month, as an
+ *  org that streamed earlier would have, and the run starts at one included credit, as it did when the month was 1. */
+const INCLUDED_AT_START = 1;
+
+/** One run's world. The rig's org has no subscription row, so it resolves to COMMUNITY (`_rig.ts` seedOrg's convention).
+ *  The month's allowance is granted by the real rollover (`spendTheMonth`, which also checks the grant is the catalogue's own
+ *  `streaming.credits.monthly` figure, never a number typed here) and spent down to `INCLUDED_AT_START`; `pack` bought credits
+ *  (drawn 0–2) sit on top. The model starts from exactly that balance (I-2: 40 bought credits were never exhausted). */
 async function freshReal(tally: Tally, pack: number): Promise<{ model: Model; real: Real }> {
   const r = await captureRig({ credits: pack, connectAfterMs: NEVER_MS });
   await saveStreamSettings(r.auth, r.fixtureId, { targetId: r.target.id });
-  const allowance = await streamMonthlyRate(r.auth.orgId);
-  expect(allowance, "community's monthly allowance is small enough to spend down in a run").toBeLessThanOrEqual(2);
-  await ensureMonthlyStreamGrant(r.auth.orgId);
+  await spendTheMonth(r.auth.orgId, INCLUDED_AT_START);
   const real: Real = {
     r, phones: { A: phoneId("a"), B: phoneId("b") }, codes: [{ code: r.code, tok: r.tok }],
     scripted: new Map(), everConnected: new Set(), tally, targets: [r.target.id], priorStatus: null,
   };
   const model: Model = {
     current: null, open: null, stopRecords: new Map(), delivered: new Map(), scanned: new Map(), codes: 1, sessions: [],
-    w23: { anchorAt: null, counted: 0, paid: 0 }, balance: allowance + pack, finishedAt: null, expired: false,
+    w23: { anchorAt: null, counted: 0, paid: 0 }, balance: INCLUDED_AT_START + pack, finishedAt: null, expired: false,
     pick: 0, archived: new Set(), now: () => r.now().getTime(),
   };
-  expect(await creditBalance(sql, r.auth.orgId), "the run starts from the allowance plus the pack").toBe(model.balance);
+  expect(await creditBalance(sql, r.auth.orgId), "the run starts from the included credits left plus the pack").toBe(model.balance);
   return { model, real };
 }
 

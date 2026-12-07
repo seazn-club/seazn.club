@@ -140,12 +140,12 @@ describe("typedPlanFigureLines: hand-written cases", () => {
     "That costs €12 on Event Pass.",
     "| Enterprise | 2.5% |",
     "Enterprise pays 2% on entry fees.",
-    "Community pays 5% and {{plan:registration.fee_percent:pro}}% on Pro.", // a token beside a typed figure still hits
+    "Community pays 5% and {{plan:registration.fee_bps:pro}}% on Pro.", // a token beside a typed figure still hits
   ];
   const CLEAN = [
-    "| Community | {{plan:registration.fee_percent:community}} |",
-    "| Enterprise | {{plan:registration.fee_percent:enterprise}}% |",
-    "Fee: {{plan:registration.fee_percent:pro}}%",
+    "| Community | {{plan:registration.fee_bps:community}} |",
+    "| Enterprise | {{plan:registration.fee_bps:enterprise}}% |",
+    "Fee: {{plan:registration.fee_bps:pro}}%",
     "Add your 64 entrants and share the link.",
     "A 5% swing in the vote.", // a figure, but no plan named
     "The Pro Series trophy.", // "Pro" alone, no figure
@@ -209,7 +209,7 @@ describe("sweepPlanFigures: a planted corpus", () => {
     const planted = [
       { slug: "planted/typed", markdown: "intro\n| Enterprise | 2.5% |\nclean" },
       { slug: "planted/spelled", markdown: "intro\nOn Community you create three competitions.\nclean" },
-      { slug: "planted/clean", markdown: "intro\nFee {{plan:registration.fee_percent:pro}}% on Pro.\nTwo teams play." },
+      { slug: "planted/clean", markdown: "intro\nFee {{plan:registration.fee_bps:pro}}% on Pro.\nTwo teams play." },
     ];
     const sweep = sweepPlanFigures(planted);
     expect(sweep.problems).toHaveLength(2);
@@ -220,7 +220,7 @@ describe("sweepPlanFigures: a planted corpus", () => {
     expect(sweep.spelledLines).toBe(2); // "three competitions" and "Two teams", whatever they sit beside
   });
   it("is clean on a corpus with no defect", () => {
-    expect(sweepPlanFigures([{ slug: "planted/ok", markdown: "Fee {{plan:registration.fee_percent:pro}}% on Pro." }]).problems).toEqual([]);
+    expect(sweepPlanFigures([{ slug: "planted/ok", markdown: "Fee {{plan:registration.fee_bps:pro}}% on Pro." }]).problems).toEqual([]);
   });
 });
 
@@ -244,16 +244,20 @@ describe("help articles type no plan figures", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Stray `{{`: only a valid `{{plan:<feature>:<plan>}}` or Online Chess `{{online:...}}` token may contain one.
+// Stray `{{`: only a valid `{{plan:<feature>:<plan>}}`, Online Chess `{{online:...}}` or config token (server/help-switches.ts: a
+// price, the stream length, an on-sale or feature block's open and close tag) may contain one.
 // ---------------------------------------------------------------------------
 // The grammars are written out here (from the token specs), not imported from the code under test.
 const VALID_TOKEN = /\{\{plan:[A-Za-z0-9_.-]+:[A-Za-z0-9_]+\}\}/g;
 /** Online Chess figures (server/help-tokens.ts): the ends of the ladder, or a row's size, price, camera price or included rounds. */
 const ONLINE_TOKEN = /\{\{online:(?:largest|smallest|row:[1-9]:(?:size|price|cameras|rounds))\}\}/g;
+/** Config tokens (server/help-switches.ts): a sellable's price, the stream length, and the two block kinds' open and close tags. */
+const SWITCH_TOKEN =
+  /\{\{(?:price:[a-z][a-z0-9_]*|stream:length|#onsale [a-z][a-z0-9_]*|\/onsale|#feature [A-Za-z0-9_.-]+ [A-Za-z0-9_]+|\/feature)\}\}/g;
 
 /** Every `{{` left once valid tokens are removed, with a little context. */
 function strayBraces(text: string): string[] {
-  const rest = text.replace(VALID_TOKEN, "").replace(ONLINE_TOKEN, "");
+  const rest = text.replace(VALID_TOKEN, "").replace(ONLINE_TOKEN, "").replace(SWITCH_TOKEN, "");
   const out: string[] = [];
   for (let i = rest.indexOf("{{"); i !== -1; i = rest.indexOf("{{", i + 2)) out.push(rest.slice(i, i + 40));
   return out;
@@ -262,26 +266,39 @@ function strayBraces(text: string): string[] {
 describe("strayBraces: hand-written cases", () => {
   it("flags malformed tokens and ignores valid ones", () => {
     const BAD = [
-      "x {{Plan:registration.fee_percent:pro}} y",
-      "x {{ plan:registration.fee_percent:pro}} y",
-      "x {{PLAN:registration.fee_percent:pro}} y",
-      "x {{plan:registration.fee_percent}} y",
+      "x {{Plan:registration.fee_bps:pro}} y",
+      "x {{ plan:registration.fee_bps:pro}} y",
+      "x {{PLAN:registration.fee_bps:pro}} y",
+      "x {{plan:registration.fee_bps}} y",
       "x {{plan:}} y",
-      "Fee {{plan:registration.fee_percent:pro}} and {{oops}}",
+      "Fee {{plan:registration.fee_bps:pro}} and {{oops}}",
       "x {{online:row:1}} y",
       "x {{online:row:0:size}} y",
       "x {{online:row:1:colour}} y",
       "x {{Online:largest}} y",
       "x {{ online:largest}} y",
       "x {{online:}} y",
+      "x {{price}} y",
+      "x {{price:}} y",
+      "x {{price: event_pass}} y",
+      "x {{Price:event_pass}} y",
+      "x {{stream:cost}} y",
+      "x {{#onsale}} y",
+      "x {{ #onsale event_pass}} y",
+      "x {{#onsale event_pass extra}} y",
+      "x {{#feature streaming.own_channel_free}} y",
+      "x {{/offsale}} y",
     ];
     const OK = [
       "",
       "No braces at all.",
-      "Fee {{plan:registration.fee_percent:pro}}% and {{plan:registration.fee_percent:community}}%.",
+      "Fee {{plan:registration.fee_bps:pro}}% and {{plan:registration.fee_bps:community}}%.",
       "A single { brace } is fine.",
       "| {{online:row:1:size}} | {{online:row:1:rounds}} | {{online:row:1:price}} | {{online:row:1:cameras}} |",
       "up to {{online:largest}} players, from {{online:smallest}}",
+      "A pass costs {{price:event_pass}}, a pack {{price:stream_pack_5}}, up to {{stream:length}}.",
+      "{{#onsale event_pass}}\nOffer.\n{{/onsale}}",
+      "{{#feature streaming.own_channel_free event_pass}}\nFree.\n{{/feature}}",
     ];
     expect(BAD.length, "anti-vacuity: positive cases exist").toBeGreaterThan(0);
     expect(OK.length, "anti-vacuity: negative cases exist").toBeGreaterThan(0);
@@ -290,7 +307,7 @@ describe("strayBraces: hand-written cases", () => {
   });
   it("front matter allows no `{{` at all, even a valid token (it is never resolved)", () => {
     const frontMatterHit = (text: string) => text.includes("{{");
-    expect(frontMatterHit("Fees of {{plan:registration.fee_percent:pro}}%")).toBe(true);
+    expect(frontMatterHit("Fees of {{plan:registration.fee_bps:pro}}%")).toBe(true);
     expect(frontMatterHit("{{Plan:x}}")).toBe(true);
     expect(frontMatterHit("Plain description of the plans.")).toBe(false);
   });

@@ -46,17 +46,39 @@ vi.mock("@/components/ui/confirm-provider", () => ({
   },
 }));
 
+// The viewer's language, as <DictProvider> hands it down (this island harness has no provider tree). English unless a test sets
+// `lang.locale`; one message function per locale so the panel's hook dependencies stay stable.
+const lang = vi.hoisted(() => ({ locale: "en" as "en" | "es" | "fr" | "nl" }));
+vi.mock("@/components/i18n/dict-provider", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/i18n/dict-provider")>();
+  const { readFileSync } = await import("node:fs");
+  const { resolve } = await import("node:path");
+  const { t: tr } = await import("@/lib/i18n-runtime");
+  const cache: Record<string, (key: string, vars?: Record<string, string | number>) => string> = {};
+  const msgFor = (locale: string) => {
+    if (!cache[locale]) {
+      const dict = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../dictionaries", locale, "ui.json"), "utf8")) as Record<string, string>;
+      cache[locale] = (key, vars) => tr(dict, key, vars);
+    }
+    return cache[locale]!;
+  };
+  return { ...actual, useMsg: () => msgFor(lang.locale), useLocaleOrDefault: () => lang.locale };
+});
+
 const { BillingGroupPanel, detachDialogKind } = await import("../billing-group-panel");
 
 const en = await getDictionary("en", "ui");
 const ME = "user-me";
 
-// Deliberately OFF the plan ladder: no `registration.fee_percent` row has ever
-// held 7, so a panel that typed the live Community rate (5 today, V398) instead
-// of reading its prop cannot pass. The live value itself is read from
-// plan_entitlements by the host page (planFeePercent, DB-tested in
-// server/usecases/__tests__/plan-fee-percent.test.ts) and by the e2e.
-const FEE = 7;
+// Deliberately OFF the plan ladder: no `registration.fee_bps` row holds 750, so a
+// panel that typed the live Community rate (500 today) instead of reading its prop
+// cannot pass. The prop is BASIS POINTS and the dialog prints the percent: 750 reads
+// "7.5%", never "750%" and never "7%". The live value itself is read from
+// plan_entitlements by the host page (planFeeBps, DB-tested in
+// server/usecases/__tests__/plan-fee-bps.test.ts) and by the e2e.
+const FEE_BPS = 750;
+/** 750 bps / 100, worked by hand: the number the dictionary's own "%" follows. */
+const FEE = "7.5";
 
 const group = (over: Partial<ViewGroup> = {}): ViewGroup => ({
   id: "grp-1",
@@ -152,17 +174,21 @@ function bodyElements(node: ReactNode): ReactElement[] {
 
 /** Mount the panel on `g`, press Remove on Northside FC, and hand back the
  *  dialog the panel opened plus everything it POSTed. */
-async function removeNorthside(g: ViewGroup): Promise<{ opts: ConfirmOptions; posted: Posted[] }> {
+async function removeNorthside(g: ViewGroup, feeBps: number | null = FEE_BPS): Promise<{ opts: ConfirmOptions; posted: Posted[] }> {
   const posted = stubFetch([g]);
   const island = renderIsland(BillingGroupPanel, {
     subscriptionId: "grp-1",
     currentUserId: ME,
-    communityFeePercent: FEE,
+    communityFeeBps: feeBps,
   });
-  await vi.waitFor(() => expect(island.text()).toContain("On this bill"));
+  // The panel is read in the locale under test (English unless a test sets `lang.locale`): its counts line and its Remove buttons
+  // are that locale's own words.
+  const ui = lang.locale === "en" ? en : await getDictionary(lang.locale, "ui");
+  const counts = t(ui, "billing.group.counts", { orgs: "", seats: "" }).split(/\s*:/)[0]!;
+  await vi.waitFor(() => expect(island.text()).toContain(counts));
   const removes = island
     .tree()
-    .filter((el) => el.type === "button" && textOf(el).includes(t(en, "billing.group.remove")));
+    .filter((el) => el.type === "button" && textOf(el).includes(t(ui, "billing.group.remove")));
   // One per organisation on the bill, in list order.
   expect(removes).toHaveLength(2);
   (removes[1]!.props as { onClick: () => void }).onClick();
@@ -181,6 +207,7 @@ const riderSentence = () =>
   t(en, "billing.group.detach.confirmBodyRiderInUse", { org: ORG, fee: FEE });
 
 beforeEach(() => {
+  lang.locale = "en";
   dialog.answer = false;
   dialog.opened = [];
   dialog.onOpen = null;
@@ -343,5 +370,56 @@ describe("what the dialog submits (R7: the client half of the seam)", () => {
     dialog.answer = true;
     const { posted } = await removeNorthside(group({ has_live_subscription: false }));
     expect(detachBody(posted)).toEqual({ org_id: "o2", mode: "release" });
+  });
+});
+
+describe("the dialog's quoted rate: another language, and no rate to quote (A2b fix round 1, M1/M3)", () => {
+  // 750 bps / 100 = 7.5, worked by hand. French, Spanish and Dutch write the decimal with a comma, so a panel that dropped the
+  // locale from the formatter would print the English point in a French sentence.
+  it("prints the rate in the viewer's own decimal mark, inside that locale's own sentence", async () => {
+    let checked = 0;
+    for (const locale of ["fr", "es", "nl"] as const) {
+      lang.locale = locale;
+      dialog.opened = [];
+      const dict = (await getDictionary(locale, "ui")) as Record<string, string>;
+      const { opts } = await removeNorthside(group({ status: "past_due", ride_out_available: false }));
+      const text = bodyText(opts.body);
+      expect(text, `${locale}: past-due sentence with the comma`).toContain(
+        t(dict, "billing.group.detach.confirmBodyPastDue", { org: ORG, fee: "7,5" }),
+      );
+      expect(text, `${locale}: no English point`).not.toContain("7.5");
+      dialog.opened = [];
+      const rider = await removeNorthside(group({ status: "active", ride_out_available: false }));
+      expect(bodyText(rider.opts.body), `${locale}: rider-in-use sentence with the comma`).toContain(
+        t(dict, "billing.group.detach.confirmBodyRiderInUse", { org: ORG, fee: "7,5" }),
+      );
+      checked += 2;
+    }
+    expect(checked, "anti-vacuity: two dialogs in three locales").toBe(6);
+  });
+
+  it("with no rate to quote the dialog says what happens WITHOUT the fee sentence, in every locale", async () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      lang.locale = locale;
+      const dict = (await getDictionary(locale, "ui")) as Record<string, string>;
+      dialog.opened = [];
+      const pastDue = await removeNorthside(group({ status: "past_due", ride_out_available: false }), null);
+      const pastDueText = bodyText(pastDue.opts.body);
+      expect(pastDueText, `${locale}: past-due`).toContain(t(dict, "billing.group.detach.confirmBodyPastDueNoFee", { org: ORG }));
+      expect(pastDueText, `${locale}: still says the org moves to Community`).toContain("Community");
+      dialog.opened = [];
+      const rider = await removeNorthside(group({ status: "active", ride_out_available: false }), null);
+      const riderText = bodyText(rider.opts.body);
+      expect(riderText, `${locale}: rider-in-use`).toContain(t(dict, "billing.group.detach.confirmBodyRiderInUseNoFee", { org: ORG }));
+      for (const text of [pastDueText, riderText]) {
+        expect(text, `${locale}: no placeholder, NaN or null leaks`).not.toMatch(/\{fee\}|NaN|null|undefined/);
+        // The no-rate sentence is the with-rate one MINUS its last clause, so it is a prefix of it: containing it proves nothing about
+        // the clause being gone. No percent sign anywhere is what does.
+        expect(text, `${locale}: no percent sign at all (the fee clause is gone, not blanked)`).not.toContain("%");
+      }
+      checked += 2;
+    }
+    expect(checked, "anti-vacuity: two dialogs in four locales").toBe(8);
   });
 });

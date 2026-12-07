@@ -1,4 +1,4 @@
-// Cap enforcement (W1 §4): community grids cap clubs at 5, teams at 8, and the
+// Cap enforcement (W1 §4): community grids cap clubs at 5, teams at its `teams.max` row, and the
 // squad at whatever `teams.squad_max` says (V319 set 20; V395 raised it to 23).
 // createClub/createTeam/setTeamSquad must throw
 // PaymentRequiredError(featureKey) once a create would cross the plan limit.
@@ -7,6 +7,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
+import { planFiniteInt } from "@/lib/__tests__/_plan-catalogue";
 import { football } from "@seazn/engine/sports/football";
 import { icehockey } from "@seazn/engine/sports/icehockey";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -42,15 +43,16 @@ describe.skipIf(!HAS_DB)("club/team caps", () => {
     });
   });
 
-  it("blocks the 9th team org-wide on community with teams.max", async () => {
+  it("blocks the team past the cap org-wide on community with teams.max", async () => {
     const auth2 = await seedOrg(); // fresh org fixture
+    const teamsCap = await planFiniteInt(sql, "community", "teams.max");
     const club = await createClub(auth2, { name: "T Cap" });
     await createTeam(auth2, { name: "T1", club_id: club.id });
-    // Fill to the community teams cap of 8 (V319); standalone teams count too.
-    for (const name of ["T2", "T3", "T4", "T5", "T6", "T7", "T8"]) {
-      await createTeam(auth2, { name });
+    // Fill to the community teams cap (read from its row); standalone teams count too.
+    for (let i = 2; i <= teamsCap; i++) {
+      await createTeam(auth2, { name: `T${i}` });
     }
-    await expect(createTeam(auth2, { name: "T9" })).rejects.toMatchObject({
+    await expect(createTeam(auth2, { name: `T${teamsCap + 1}` })).rejects.toMatchObject({
       featureKey: "teams.max",
     });
   });

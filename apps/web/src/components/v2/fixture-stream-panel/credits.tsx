@@ -3,10 +3,12 @@
 import { Component, Fragment, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { useStreamLength } from "@/components/i18n/use-stream-length";
 import { fetchRelayCheckoutClientSecret } from "@/lib/billing-checkout-client";
 import { loadCheckoutSheet } from "../stream-checkout-sheet-loader";
 import { formatMinor, type Currency } from "@/lib/currency";
-import { STREAM_CREDIT_PACKS, streamPackAmountMinor, streamPackPerMatchMinor, type StreamPackSize } from "@/lib/stream-credit-packs";
+import { streamPackAmountMinor, streamPackPerMatchMinor, type StreamPackSize } from "@/lib/stream-credit-packs";
+import { streamPacksOnSale } from "@/lib/stream-packs-on-sale";
 import type { StreamCreditSplit, CheckoutError } from "./types";
 import { type Msg, switchedOff } from "./shared";
 
@@ -198,12 +200,18 @@ export interface StreamCreditsBodyProps {
 export function StreamCreditsBody(p: StreamCreditsBodyProps) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
+  const matchLength = useStreamLength();
   // At balance 0 the chooser IS the section (nothing behind it to go back to), as the Phone tab's forced chooser is.
   const forced = p.balance < 1;
-  const card = !p.planGate && (forced || p.showBuy);
+  // A3: with no pack on sale there is nothing to choose and nothing to say "Buy more" about.
+  const offered = streamPacksOnSale().length > 0;
+  const card = offered && !p.planGate && (forced || p.showBuy);
   const parts: ReactNode[] = [];
   if (p.balance >= 1) parts.push(balancePart(msg, p.balance, shownSplit(p.split, p.balance)));
-  if (p.balance >= 1 && !p.planGate) parts.push(buyMorePart(msg, { expanded: p.showBuy, disabled: false, onClick: p.onShowBuy }));
+  if (p.balance >= 1 && !p.planGate && offered) parts.push(buyMorePart(msg, { expanded: p.showBuy, disabled: false, onClick: p.onShowBuy }));
+  // ...and when that leaves the section with no content at all (no balance to report, nothing to buy), it is not rendered: no rule
+  // and margin around an empty box.
+  if (!p.planGate && parts.length === 0 && !card) return null;
   return (
     <div data-testid="stream-credits-section" data-credits-root className="mt-4 min-w-0 border-t border-purple-100 pt-3">
       {p.planGate && switchedOff(msg)}
@@ -221,6 +229,7 @@ export function StreamCreditsBody(p: StreamCreditsBodyProps) {
         creditsCard(msg, locale, {
           currency: p.currency,
           monthlyAllowance: p.monthlyAllowance,
+          matchLength,
           tilesDisabled: p.busy || p.checkoutOpen,
           checkoutError: p.checkoutError,
           closable: p.showBuy && !forced,
@@ -243,6 +252,8 @@ export function creditsCard(
   o: {
     currency: Currency;
     monthlyAllowance: number;
+    /** `useStreamLength()`: the cap on one credit's match, in words — the sentence's `{length}`. */
+    matchLength: string;
     tilesDisabled: boolean;
     /** Task 33e follow-up: the seat is paused — the tiles are disabled (`tilesDisabled` says so too) and say so to assistive tech. */
     paused?: boolean;
@@ -257,10 +268,13 @@ export function creditsCard(
     onTileIntent: () => void;
   },
 ): ReactNode {
+  // A3: only the packs on sale are tiles, and with none on sale there is no chooser (no heading over an empty grid).
+  const packs = streamPacksOnSale();
+  if (packs.length === 0) return null;
   return (
     <div className="mt-3">
           <h5 className="text-sm font-semibold text-slate-700">{msg("stream.credits.title")}</h5>
-          <p className="mt-1 text-xs text-slate-600">{msg("stream.credits.line")}</p>
+          <p data-testid="stream-credits-length" className="mt-1 text-xs text-slate-600">{msg("stream.credits.line", { length: o.matchLength })}</p>
           {o.monthlyAllowance >= 1 && (
             // Task 14b (R4): why a club with free credits might still buy — and which ones expire.
             <p data-testid="stream-credits-monthly" className="mt-1 text-xs text-slate-600">
@@ -270,7 +284,7 @@ export function creditsCard(
             </p>
           )}
           <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-3">
-            {STREAM_CREDIT_PACKS.map((pack) => {
+            {packs.map((pack) => {
               // P1: the amount the pack's Stripe price charges in the checkout's currency. A currency the price has no
               // option for quotes NOTHING rather than a GBP number under the wrong sign (the checkout would refuse it).
               const total = streamPackAmountMinor(pack, o.currency);

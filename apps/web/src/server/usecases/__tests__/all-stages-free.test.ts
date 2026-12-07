@@ -203,8 +203,8 @@ describe.skipIf(!HAS_DB)("all stages are free (owner ruling 2026-10-20, V471)", 
     // The control: the SAME three entrants with no `byes` key give the bye to
     // seed 1 (the top seed takes the bye), so seed 3 above is the config at
     // work and not the bracket's default.
-    // A second community org: this one is at Community's active-competition
-    // cap once the three divisions below exist.
+    // A second community org: the control for the bye default, and the home of the placement case below, so that no org holds
+    // more competitions than Community's active-competition figure (2) however it is re-cut.
     const { auth: control } = await seedOrg("community");
     const plain = await seedDivision(control, ["B1", "B2", "B3"]);
     const [plainKo] = await createStages(control, plain.division.id, {
@@ -239,8 +239,8 @@ describe.skipIf(!HAS_DB)("all stages are free (owner ruling 2026-10-20, V471)", 
     ]);
 
     // Placement game: the winner of the first match is ranked 1st, the loser 2nd.
-    const placed = await seedDivision(auth, ["P1", "P2"]);
-    const [placement] = await createStages(auth, placed.division.id, {
+    const placed = await seedDivision(control, ["P1", "P2"]);
+    const [placement] = await createStages(control, placed.division.id, {
       seq: 1,
       kind: "league",
       name: "Placement",

@@ -13,18 +13,20 @@ import {
   type MatrixData,
   type PricingPlanKey,
 } from "@/lib/pricing-matrix";
+import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { lowestPricedRung } from "@/lib/pass-ladder";
 import { PRICING_RAIL_SPORTS, pricingRailKey, PRICING_RAIL_FOOTER_KEY } from "@/lib/pricing-rail";
 import {
   FREE_CARD_BULLETS,
   PASS_CARD_BULLETS,
   PRO_CARD_BULLETS,
+  capsPhrase,
   cardBullets,
 } from "@/lib/pricing-cards";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import {
   formatMinor,
-  lowestCreditPackAmount,
+  lowestOnSaleCreditPackAmount,
   SELLABLE_PASS_KEYS,
   passPrice,
   proPrice,
@@ -35,9 +37,11 @@ import { getActiveOrgId, getCurrentUser, getUserOrgs } from "@/lib/auth";
 import { pickActiveOrg } from "@/lib/active-org";
 import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
 import { passCtaVariant } from "@/lib/pass-cta";
+import { onSale } from "@/lib/on-sale";
 import { CurrencySwitcher } from "@/components/currency-switcher";
 import { ProPriceCard } from "@/components/pro-price-card";
 import { getDictionary, plural, t } from "@/lib/i18n";
+import { streamLength } from "@/lib/stream-figures";
 import { hasLocale } from "@/lib/i18n-constants";
 import { contactHref } from "@/lib/contact";
 
@@ -73,8 +77,9 @@ const CELL_TONE: Record<PricingPlanKey, string> = {
 // not restored here as a stopgap.
 // W3 fix round 2 (item 6): `platformFee` is a DEDICATED entry — the existing
 // `fees` answer only covers the rates inside "Can I charge entry fees?",
-// which nobody scans looking for the fee itself. Rendered CONDITIONALLY
-// (see `platformFeeReadable` below): its rates are interpolated live from
+// which nobody scans looking for the fee itself. Both are rendered CONDITIONALLY
+// (see `platformFeeReadable` below; `fees`, `eventPass` and `groups` joined it in A2b, when
+// their typed rates became placeholders): their rates are interpolated live from
 // the same matrix the fee pills and comparison table read, and absence must
 // suppress the entry rather than print an unfilled `{communityFee}`
 // placeholder.
@@ -90,6 +95,10 @@ const FAQ_KEYS = [
   "annual",
   "cancel",
 ] as const;
+
+/** The FAQ answers that quote a card rate through `{communityFee}` / `{passFee}` / `{proFee}`. Each is shown only when all three
+ *  rates read (`platformFeeReadable`): a missing one hides the entry rather than printing a placeholder or a guessed number. */
+const FEE_FAQ_KEYS: ReadonlySet<string> = new Set(["fees", "platformFee", "eventPass", "groups"]);
 
 // `pricing.meta.description` quotes USD amounts deliberately, unlike the page
 // body, which honours the currency switcher. Metadata is what a crawler reads,
@@ -145,7 +154,7 @@ export default async function PricingPage({
   // enforces (spec 2026-07-18 pro-plus-tier §5; v17 SPEC-6 A1 for credits). DB
   // may be unreachable at build: fail soft to an empty table.
   const matrix: MatrixData = await loadPricingMatrix().catch(() => ({}));
-  const sections = buildPricingSections(matrix);
+  const sections = buildPricingSections(matrix, lang);
 
   // The credit chip on each card names STREAMING credits (owner, 2026-11-16: "remove AI credit and say Streaming");
   // AI credits are a row of the comparison table below. The count is the live `streaming.credits.monthly` value —
@@ -175,32 +184,49 @@ export default async function PricingPage({
 
   const passLabel = formatMinor(passPrice(currency, "event_pass"), currency);
 
+  // A3: the Event Pass is one switch (config/on-sale.json). Off sale, the ticket above the plans is not rendered at all (no empty
+  // frame, no orphaned margin), and its column leaves the comparison — the same reasoning that dropped the withdrawn L rung's:
+  // a column for an offer with no checkout behind it is a choice that cannot be taken.
+  const passOnSale = onSale("event_pass");
+  const planColumns = PRICING_PLAN_KEYS.filter((plan) => plan !== "event_pass" || passOnSale);
+  // The add-ons strip's credits line quotes the cheapest AI pack ON SALE, and is dropped when none is.
+  const lowestCreditPrice = lowestOnSaleCreditPackAmount(currency);
+
   // The fee-percent pill Free and Pro cards both print (R14 composition —
   // the mockup repeats this pill across every offer). Absence must suppress
   // it, never render a hole: `feeCell`'s own "—" is a matrix-table concept,
   // not something a marketing pill should ever say.
-  const feePercent = (plan: string): number | null | undefined =>
-    matrix["registration.fee_percent"]?.[plan]?.int_value;
+  const feeBps = (plan: string): number | undefined => {
+    const bps = matrix[FEE_BPS_KEY]?.[plan]?.int_value;
+    return isFeeBps(bps) ? bps : undefined;
+  };
   const feePill = (plan: string): string | null => {
-    const fee = feePercent(plan);
-    return typeof fee === "number" ? t(d, "pricing.card.feePill", { fee }) : null;
+    const bps = feeBps(plan);
+    return bps !== undefined ? t(d, "pricing.card.feePill", { fee: feeNumber(bps, lang) }) : null;
   };
 
   // ── R14 stub slot 1: Size M — its price, caps, and one-time credit grant.
   // Every figure read from the SAME matrix/catalogue the comparison table
   // renders from; nothing here is typed. `divisions` must be a NUMBER (the
   // copy reads "{divisions} divisions ×…") while `entrants` may legitimately
-  // be null (unlimited) — the same asymmetry the old M/L ladder pinned.
-  const rungCap = (feature: string, plan: string): number | null | undefined =>
-    matrix[feature]?.[plan]?.int_value;
-  const stubDivisions = rungCap("divisions.per_competition.max", offeredRung.key);
-  const stubEntrants = rungCap("entrants.per_division.max", offeredRung.key);
-  const stubCapsLine =
-    typeof stubDivisions === "number" && stubEntrants !== undefined
-      ? stubEntrants === null
-        ? t(d, "pricing.pass.stub.capsUnlimited", { divisions: stubDivisions })
-        : t(d, "pricing.pass.stub.caps", { divisions: stubDivisions, entrants: stubEntrants })
-      : null;
+  // be null (the format's own maximum) — the same asymmetry the old M/L ladder pinned.
+  // `capsPhrase` is the ONE reader of the pass's two caps cells (the FAQ answer below reads it too): numbers when both are
+  // numbers, the format-maximum words when the entrants cell is NULL (each format has its own ceiling, so NULL is never
+  // "unlimited"), and nothing at all for a cell it cannot read.
+  const stubCapsLine = capsPhrase(d, matrix, offeredRung.key, {
+    numeric: "pricing.pass.stub.caps",
+    formatMax: "pricing.pass.stub.capsFormatMax",
+  });
+  const faqCaps = capsPhrase(d, matrix, offeredRung.key, {
+    numeric: "pricing.faq.eventPass.caps",
+    formatMax: "pricing.faq.eventPass.capsFormatMax",
+  });
+  // The one-time AI top-up the offered rung's purchase grants, for the Event Pass answer: the rung's own `ai.credits.monthly` cell, the
+  // same row `grantPassAiCredits` pays out and the comparison table prints, so the sentence cannot name a second figure. A row it cannot
+  // read (missing, NULL, zero) is `null`, and the answer is then not shown at all rather than printing a gap.
+  const faqAiCredits = ((n) => (n != null && Number.isInteger(n) && n > 0 ? n : null))(
+    matrix["ai.credits.monthly"]?.[offeredRung.key]?.int_value,
+  );
 
   // Who is reading the Event Pass column? An anonymous visitor still gets the
   // signup path; a signed-in organiser gets handed to their competition list,
@@ -211,16 +237,14 @@ export default async function PricingPage({
   const passCta = await passColumnCta().catch(() => "signup" as const);
   const proMonthly = formatMinor(proPrice("monthly", currency), currency);
 
-  const proFeePercent = feePercent("pro");
-  const passFeePercent = feePercent(offeredRung.key);
+  const proFeeBps = feeBps("pro");
+  const passFeeBps = feeBps(offeredRung.key);
   // W3 fix round 2 (item 6): the three live rates the new Platform fee FAQ
   // entry names — read once here so the FAQ, the fee pills and the crossover
   // comparator can never quote different numbers for the same plan.
-  const communityFeePercent = feePercent("community");
+  const communityFeeBps = feeBps("community");
   const platformFeeReadable =
-    typeof communityFeePercent === "number" &&
-    typeof passFeePercent === "number" &&
-    typeof proFeePercent === "number";
+    communityFeeBps !== undefined && passFeeBps !== undefined && proFeeBps !== undefined;
   // The FAQ used to hardcode "$19/mo" while the cards above it honoured the
   // currency switcher — a GBP visitor saw £ and $ on one page. Every answer is
   // interpolated with the same switched amounts instead; `t()` leaves an answer
@@ -232,13 +256,21 @@ export default async function PricingPage({
     pass: passLabel,
     pro: proMonthly,
     proAnnual: formatMinor(proPrice("annual", currency), currency),
-    // Read only by `pricing.faq.platformFee.a`, and only rendered when
-    // `platformFeeReadable` is true (see the FAQ_KEYS filter below) — the
+    // Read by `pricing.faq.platformFee.a` and `pricing.faq.fees.a` (A2b took the typed rates out of the latter), and only
+    // rendered when `platformFeeReadable` is true (see the FAQ_KEYS filter below) — the
     // `?? 0` here is unreachable in practice, never a rendered "0%".
-    communityFee: communityFeePercent ?? 0,
-    passFee: passFeePercent ?? 0,
-    proFee: proFeePercent ?? 0,
+    communityFee: feeNumber(communityFeeBps ?? 0, lang),
+    passFee: feeNumber(passFeeBps ?? 0, lang),
+    proFee: feeNumber(proFeeBps ?? 0, lang),
+    // Read by `pricing.faq.eventPass.a`, and only rendered when `faqCaps` and `faqAiCredits` are non-null (see the FAQ_KEYS filter
+    // below), so the empty string is unreachable in practice, never a rendered gap.
+    caps: faqCaps ?? "",
+    credits: faqAiCredits === null ? "" : String(faqAiCredits),
   };
+
+  // The streams row's note ("... up to {length}") reads the relay's own cap, with its unit and plural; every other note has no placeholder, and `t()`
+  // leaves it untouched.
+  const noteVars = { length: streamLength(d, lang) };
 
   // Most matrix cells are locale-free literals (numbers, ∞, ✓, —); only the
   // "passedEvent" prose cell is a real dict key (see lib/pricing-matrix).
@@ -319,6 +351,7 @@ export default async function PricingPage({
                   Portrait at 320 (stub across the top, tear horizontal),
                   landscape from 768 (stub down the right, tear vertical) —
                   one DOM, branched by `.pr-pass`'s CSS grid. ══ */}
+              {passOnSale && (
               <article className="relative mb-8 min-w-0 overflow-hidden rounded-2xl bg-cream text-night shadow-[0_0_0_1px_rgba(163,230,53,0.35),0_26px_70px_-28px_rgba(163,230,53,0.55),0_10px_40px_-20px_rgba(124,58,237,0.7)] sm:mb-10">
                 <div className="pr-pass">
                   {/* head — the promise, above the stub on phone, top of the
@@ -422,7 +455,7 @@ export default async function PricingPage({
                         with 137px gaps where gap-y-3 asks for 10. The slack
                         now collects at the foot of the column instead. */}
                     <ul className="grid flex-1 content-start gap-x-7 gap-y-3 text-[0.95rem] leading-snug text-[#463a60] sm:grid-cols-2 sm:gap-y-2.5 sm:text-[0.9rem] lg:grid-cols-3">
-                      {cardBullets(d, PASS_CARD_BULLETS, matrix).map((f) => (
+                      {cardBullets(d, PASS_CARD_BULLETS, matrix, lang).map((f) => (
                         <li key={f} className="flex gap-2.5">
                           <span aria-hidden className="mt-[3px] shrink-0 text-[#3f6212]">
                             ✓
@@ -449,6 +482,7 @@ export default async function PricingPage({
                   </div>
                 </div>
               </article>
+              )}
 
               {/* ══ The two subscriptions-or-nothing offers, quieter ═══════ */}
               <div className="grid gap-6 md:grid-cols-2">
@@ -475,7 +509,7 @@ export default async function PricingPage({
                     </p>
                   )}
                   <ul className="mb-6 flex-1 space-y-2.5 text-sm text-slate-600">
-                    {cardBullets(d, FREE_CARD_BULLETS, matrix).map((f) => (
+                    {cardBullets(d, FREE_CARD_BULLETS, matrix, lang).map((f) => (
                       <li key={f} className="flex items-start gap-2">
                         <span className="mt-0.5 text-emerald-500">✓</span>
                         {f}
@@ -499,7 +533,7 @@ export default async function PricingPage({
                 <ProPriceCard
                   monthly={proMonthly}
                   annualPerMonth={formatMinor(Math.round(proPrice("annual", currency) / 12), currency)}
-                  features={cardBullets(d, PRO_CARD_BULLETS, matrix)}
+                  features={cardBullets(d, PRO_CARD_BULLETS, matrix, lang)}
                   creditsLine={proCreditsLine ?? undefined}
                   feeLine={feePill("pro") ?? undefined}
                   // Every string the card paints, resolved HERE. The component
@@ -566,12 +600,14 @@ export default async function PricingPage({
                 <span className="text-xs font-semibold uppercase tracking-wider text-purple-600">
                   {t(d, "pricing.addons.label")}
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span aria-hidden>⚡</span>
-                  {t(d, "pricing.addons.credits", {
-                    price: formatMinor(lowestCreditPackAmount(currency), currency),
-                  })}
-                </span>
+                {lowestCreditPrice !== null && (
+                  <span className="flex items-center gap-1.5">
+                    <span aria-hidden>⚡</span>
+                    {t(d, "pricing.addons.credits", {
+                      price: formatMinor(lowestCreditPrice, currency),
+                    })}
+                  </span>
+                )}
                 <span className="flex items-center gap-1.5">
                   <span aria-hidden>＋</span>
                   {t(d, "pricing.addons.org")}
@@ -606,7 +642,7 @@ export default async function PricingPage({
                     <thead>
                       <tr>
                         <th className="py-3 text-left">{t(d, "pricing.table.feature")}</th>
-                        {PRICING_PLAN_KEYS.map((plan) => (
+                        {planColumns.map((plan) => (
                           <th
                             key={plan}
                             data-pricing-column={plan}
@@ -622,7 +658,7 @@ export default async function PricingPage({
                         <Fragment key={section.labelKey}>
                           <tr>
                             <td
-                              colSpan={PRICING_PLAN_KEYS.length + 1}
+                              colSpan={planColumns.length + 1}
                               className="bg-purple-50/60 pt-5 pb-1.5 text-xs font-semibold uppercase tracking-wider text-purple-600"
                             >
                               {t(d, section.labelKey)}
@@ -634,11 +670,11 @@ export default async function PricingPage({
                                 {t(d, r.labelKey)}
                                 {r.noteKey && (
                                   <span className="mt-0.5 block text-xs font-normal text-slate-500">
-                                    {t(d, r.noteKey)}
+                                    {t(d, r.noteKey, noteVars)}
                                   </span>
                                 )}
                               </td>
-                              {PRICING_PLAN_KEYS.map((plan) => (
+                              {planColumns.map((plan) => (
                                 <td
                                   key={plan}
                                   className={`whitespace-nowrap text-center ${CELL_TONE[plan]}`}
@@ -659,7 +695,7 @@ export default async function PricingPage({
                     ENTITLEMENT_DOMAINS sections. Native disclosure — no client
                     JS needed, so the page stays a server component. */}
                 <div className="mt-8 space-y-2 md:hidden" data-pricing-accordion>
-                  {PRICING_PLAN_KEYS.map((plan) => (
+                  {planColumns.map((plan) => (
                     <details
                       key={plan}
                       className="group rounded-xl border border-purple-100 bg-white px-4 py-3"
@@ -688,7 +724,7 @@ export default async function PricingPage({
                                     {t(d, r.labelKey)}
                                     {r.noteKey && (
                                       <span className="mt-0.5 block text-xs font-normal text-slate-500">
-                                        {t(d, r.noteKey)}
+                                        {t(d, r.noteKey, noteVars)}
                                       </span>
                                     )}
                                   </dt>
@@ -715,7 +751,9 @@ export default async function PricingPage({
                 {t(d, "pricing.faq.heading")}
               </h2>
               <div className="space-y-6">
-                {FAQ_KEYS.filter((k) => k !== "platformFee" || platformFeeReadable).map((k) => (
+                {FAQ_KEYS.filter(
+                  (k) => (!FEE_FAQ_KEYS.has(k) || platformFeeReadable) && (k !== "eventPass" || (faqCaps !== null && faqAiCredits !== null)),
+                ).map((k) => (
                   <div key={k} className="card p-6">
                     <h3 className="mb-2 font-semibold text-slate-800">
                       {t(d, `pricing.faq.${k}.q`)}

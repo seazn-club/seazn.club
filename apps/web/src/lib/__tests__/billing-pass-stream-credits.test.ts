@@ -42,7 +42,15 @@ const stripeMock = vi.hoisted(() => {
   return {
     retrieve,
     stripe: {
-      checkout: { sessions: { retrieve, listLineItems: vi.fn(async () => ({ data: [] })) } },
+      // Throws on purpose: see `passSession` below. The rung guard reads this as "the line items cannot be read" and mints unverified.
+      checkout: {
+        sessions: {
+          retrieve,
+          listLineItems: vi.fn(async () => {
+            throw new Error("this suite builds sessions with no line items");
+          }),
+        },
+      },
       refunds: { create: vi.fn(async () => ({ id: "re_test" })) },
       paymentMethods: { list: vi.fn(async () => ({ data: [] })) },
       // The stream-PACK refund arm's unmatched branch asks Stripe whether the
@@ -109,18 +117,18 @@ async function seedPassBuyer(): Promise<{ orgId: string; compId: string }> {
   return { orgId, compId };
 }
 
-/** A paid pass checkout session. When this database has a price configured for
- *  the rung, the session carries it as its one line item, so the webhook's rung
- *  guard (passSessionRungMatchesPrice) compares a real price rather than
- *  refusing a session with none. */
+/** A paid pass checkout session with NO line items. The rung guard (`passSessionRungMatchesPrice`) compares a session's price with the
+ *  GLOBAL `plans.stripe_price_id_onetime` row, which other test files stub and restore while they run in parallel workers. A session
+ *  built from that row, then judged against it a few statements later, straddles a sibling's stub or restore and is refused
+ *  (`reconcilePassCheckout` answers false, nothing is granted). So this file reads the row nowhere: a session carries no line items,
+ *  `listLineItems` throws, and the guard takes its documented "cannot read the line items" branch and mints unverified. The guard's own
+ *  verdicts are pinned where the price writes live: pass-checkout-plan-gate.test.ts, "Event Pass mint refuses a rung/price desync". */
 async function passSession(
   orgId: string,
   compId: string,
   passKey: PassKey,
   over?: { payment_intent?: string | null; payment_status?: string },
 ): Promise<Stripe.Checkout.Session> {
-  const [plan] = await sql<{ price_id: string | null }[]>`
-    select stripe_price_id_onetime as price_id from plans where key = ${passKey}`;
   return {
     id: "cs_stream_pass_" + uniq(),
     metadata: { org_id: orgId, competition_id: compId, pass_key: passKey },
@@ -128,7 +136,6 @@ async function passSession(
     payment_intent: over && "payment_intent" in over ? over.payment_intent : "pi_stream_pass_" + uniq(),
     customer: "cus_stream_pass_" + uniq(),
     currency: "gbp",
-    ...(plan?.price_id ? { line_items: { data: [{ price: { id: plan.price_id } }] } } : {}),
   } as unknown as Stripe.Checkout.Session;
 }
 
@@ -175,9 +182,9 @@ afterAll(async () => {
 describe.skipIf(!HAS_DB)("an Event Pass grants its match credits once, when bought", () => {
   it("the owner's two amounts, as V426 declares them", async () => {
     const declared = await v426();
-    // The one literal in this file: the owner's numbers, verbatim. Every other
-    // assertion reads V426, so this line is what notices the numbers moving.
-    expect(Object.fromEntries(PASS_KEYS.map((k) => [k, declared.get(k)]))).toEqual({ event_pass: 3, event_pass_l: 5 });
+    // The one literal in this file: the owner's numbers, verbatim (the Event Pass 10, design §2 / V577; the retiring L rung
+    // keeps V426's 5). Every other assertion reads the catalogue, so this line is what notices the numbers moving.
+    expect(Object.fromEntries(PASS_KEYS.map((k) => [k, declared.get(k)]))).toEqual({ event_pass: 10, event_pass_l: 5 });
   });
 
   it("buying each rung grants ITS V426 amount — one never-expiring PACK grant, keyed on the pass", async () => {
@@ -353,13 +360,13 @@ describe.skipIf(!HAS_DB)("a refunded or lost-disputed Event Pass KEEPS its match
 describe.skipIf(!HAS_DB)("the monthly grant never reads a pass key", () => {
   it("a pass-only org's monthly ensure grants its SUBSCRIPTION plan's rate, not the pass's amount", async () => {
     const { orgId, compId } = await seedPassBuyer();
-    const passAmount = await amountOf("event_pass_l");
+    const passAmount = await amountOf("event_pass");
     const communityRate = await amountOf("community");
     // The discriminator: were the ensure to read the pass, it would grant a
     // different number.
     expect(passAmount).not.toBe(communityRate);
 
-    await processStripeEvent(completed(await passSession(orgId, compId, "event_pass_l")));
+    await processStripeEvent(completed(await passSession(orgId, compId, "event_pass")));
     expect(await ensureMonthlyStreamGrant(orgId)).toBe(communityRate);
     expect(await creditBreakdown(sql, orgId)).toEqual({ monthly: communityRate, pack: passAmount, total: communityRate + passAmount });
     // …and the pass's credits are not re-granted monthly: a second ensure this month is owed nothing.

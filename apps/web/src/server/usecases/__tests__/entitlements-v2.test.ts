@@ -11,6 +11,7 @@ import { football } from "@seazn/engine/sports/football";
 import { cricket } from "@seazn/engine/sports/cricket";
 import { icehockey } from "@seazn/engine/sports/icehockey";
 import { sql } from "@/lib/db";
+import { planFiniteInt, planInt } from "@/lib/__tests__/_plan-catalogue";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition, patchCompetition, listCompetitions, getCompetition } from "../competitions";
@@ -20,7 +21,7 @@ import { createStages, generateStageFixtures } from "../stages";
 import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
 import { createApiKey } from "../api-keys";
-import { feePercentFor } from "../registrations";
+import { feeBpsFor } from "../registrations";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -487,25 +488,31 @@ describe.skipIf(!HAS_DB)("event pass (v3/07 §3)", () => {
     ).rejects.toMatchObject({ status: 402, featureKey: "divisions.per_competition.max" });
   });
 
-  // V319 moved this rung: community 64, pass 128. The pass had to rise
-  // with community — left at 64 it would have lifted nothing at all.
-  it("entrants: 128 on the passed comp, 129th still 402s with the same key", async () => {
+  // The pass lifts the entrants ceiling above community's (both read from plan_entitlements: V577 left the pass at the
+  // format's own maximum, NULL, so there is no "next one" past it to refuse). Left level with community it would have lifted
+  // nothing at all, which is what the premise below guards.
+  it("entrants: the passed comp takes entrants past community's ceiling; an unpassed sibling 402s with the same key", async () => {
     const { auth } = await seedOrg("community");
+    const communityCap = await planFiniteInt(sql, "community", "entrants.per_division.max");
+    const passCap = await planInt(sql, "event_pass", "entrants.per_division.max");
+    expect(passCap === null || passCap > communityCap, "premise: the pass lifts the ceiling").toBe(true);
+    const batch = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        kind: "individual" as const, display_name: `E${i}`, seed: i + 1, members: [],
+      })) as never;
+
     const comp = await makeCompetition(auth, "PE");
     await grantPass(auth.orgId, comp.id);
     const division = await makeDivision(auth, comp.id, "generic", GENERIC_CONFIG);
-    await createEntrants(
-      auth,
-      division.id,
-      Array.from({ length: 128 }, (_, i) => ({
-        kind: "individual" as const, display_name: `E${i}`, seed: i + 1, members: [],
-      })) as never,
-    );
-    await expect(
-      createEntrants(auth, division.id, [
-        { kind: "individual", display_name: "E129", seed: 129, members: [] },
-      ] as never),
-    ).rejects.toMatchObject({ status: 402, featureKey: "entrants.per_division.max" });
+    // One past community's ceiling is accepted on the passed competition…
+    await expect(createEntrants(auth, division.id, batch(communityCap + 1))).resolves.toHaveLength(communityCap + 1);
+
+    // …and refused on its unpassed sibling, by the community ceiling.
+    const sibling = await makeCompetition(auth, "PE sibling");
+    const siblingDivision = await makeDivision(auth, sibling.id, "generic", GENERIC_CONFIG);
+    await expect(createEntrants(auth, siblingDivision.id, batch(communityCap + 1))).rejects.toMatchObject({
+      status: 402, featureKey: "entrants.per_division.max",
+    });
   });
 
   // W1 (entitlements v18, 2026-09-02): this used to prove the pass's own
@@ -544,14 +551,21 @@ describe.skipIf(!HAS_DB)("event pass (v3/07 §3)", () => {
   });
 
   it("is moot under Pro and revives after a downgrade", async () => {
+    // The better of pass and plan wins per key. The key is chosen from the table so that Pro is the higher side and
+    // community the lower: `streaming.credits.monthly` (Pro above the pass above Community).
+    const key = "streaming.credits.monthly";
+    const pro = await planFiniteInt(sql, "pro", key);
+    const pass = await planFiniteInt(sql, "event_pass", key);
+    const community = await planFiniteInt(sql, "community", key);
+    expect(pro > pass && pass > community, "premise: Pro above the pass above Community").toBe(true);
     const { auth } = await seedOrg("pro");
     const comp = await makeCompetition(auth, "PM");
     await grantPass(auth.orgId, comp.id);
     // Pro's matrix wins while the plan is paid…
-    expect(await getLimit(auth.orgId, "entrants.per_division.max", comp.id)).toBe(256);
+    expect(await getLimit(auth.orgId, key, comp.id)).toBe(pro);
     // …and the pass takes back over when the org drops to community.
     await setPlan(auth.orgId, "community");
-    expect(await getLimit(auth.orgId, "entrants.per_division.max", comp.id)).toBe(128);
+    expect(await getLimit(auth.orgId, key, comp.id)).toBe(pass);
   });
 
   it("org override beats the pass", async () => {
@@ -568,43 +582,50 @@ describe.skipIf(!HAS_DB)("event pass (v3/07 §3)", () => {
   it("purchase invalidates the cached community value", async () => {
     const { auth } = await seedOrg("community");
     const comp = await makeCompetition(auth, "PC");
+    const communityCap = await planFiniteInt(sql, "community", "entrants.per_division.max");
+    const passCap = await planInt(sql, "event_pass", "entrants.per_division.max");
+    expect(passCap, "premise: the pass's value differs from the community one").not.toBe(communityCap);
     // Prime the comp-scoped cache with the community value…
-    expect(await getLimit(auth.orgId, "entrants.per_division.max", comp.id)).toBe(64);
+    expect(await getLimit(auth.orgId, "entrants.per_division.max", comp.id)).toBe(communityCap);
     // …then grantPass (insert + invalidate) must surface the pass value.
     await grantPass(auth.orgId, comp.id);
-    expect(await getLimit(auth.orgId, "entrants.per_division.max", comp.id)).toBe(128);
+    expect(await getLimit(auth.orgId, "entrants.per_division.max", comp.id)).toBe(passCap);
   });
 
-  // Fee ladder, re-cut by V398 for the additive-fee model: community 5 → pass 4
-  // → pro 2 → enterprise 1. The community leg is still the one that matters. It
-  // once had no row at all and fell back to platformFeeDefault(), which was
-  // EXACTLY the pass rate — so the pass discounted nothing.
-  //
-  // THE OLD PROOF OF THAT NO LONGER WORKS, and swapping the literals alone
-  // would have hidden it. This test used to add `not.toBe(await
-  // platformFeeDefault())`, reasoning that a resolved rate differing from the
-  // fallback proves a real row was read. Sound while community was 8 and the
-  // default 5. V398 cut community to 5 and the default is ALSO 5, so delete the
-  // community row today and `feePercentFor` still answers 5 — from the
-  // fallback — and the inequality check cannot tell the cases apart. Value
-  // inequality was a proxy; the row's presence is the actual claim, so it is
-  // now queried directly and survives whatever the two numbers do next.
-  it("fee percent ladder: community 5%, pass comps 3%, pro orgs 2%", async () => {
+  // Fee ladder, in basis points (V577 §3; the percent ladder it replaced was re-cut by V398): community, then the pass's lower
+  // rate on its own competition, then Pro. The community leg is the one that matters: it once had no row at all and fell
+  // back to the admin platform default, which was EXACTLY the pass rate, so the pass discounted nothing. A missing row now
+  // refuses checkout by name (`feeBpsFor`, fee_rate_unread), and the row's presence is asserted directly. Every expected rate is
+  // read from the rows, never typed.
+  it("fee ladder (basis points): the community row, the pass's lower rate on its competition, the better of Pro and the pass after", async () => {
     const { auth } = await seedOrg("community");
     const comp = await makeCompetition(auth, "Fee");
-    const [row] = await sql<{ int_value: number | null }[]>`
-      select int_value from plan_entitlements
-      where plan_key = 'community' and feature_key = 'registration.fee_percent'`;
-    expect(row, "community needs a real fee row, not the platform fallback").toBeDefined();
-    expect(row!.int_value).toBe(5);
-    expect(await feePercentFor(auth.orgId, comp.id)).toBe(5);
+    const rate = async (plan: string): Promise<number | undefined> => {
+      const [r] = await sql<{ int_value: number | null }[]>`
+        select int_value from plan_entitlements where plan_key = ${plan} and feature_key = 'registration.fee_bps'`;
+      return r?.int_value ?? undefined;
+    };
+    const community = await rate("community");
+    const pass = await rate("event_pass");
+    const pro = await rate("pro");
+    expect(community, "community needs a real fee row, not a refusal").toBeDefined();
+    expect(pass, "the pass has a row of its own").toBeDefined();
+    expect(pro, "pro has a row of its own").toBeDefined();
+    expect(pass!, "premise: the pass is cheaper than Community").toBeLessThan(community!);
+    expect(pass!, "premise: the pass is cheaper than Pro, so the pass arm is witnessed on Pro").toBeLessThan(pro!);
+    expect(await feeBpsFor(auth.orgId, comp.id)).toBe(community);
     // Org-level too — the community rate is not competition-scoped.
-    expect(await feePercentFor(auth.orgId)).toBe(5);
+    expect(await feeBpsFor(auth.orgId)).toBe(community);
     await grantPass(auth.orgId, comp.id);
     // The pass is the LOWER_IS_BETTER key: it must cut the rate, not raise it.
-    expect(await feePercentFor(auth.orgId, comp.id)).toBe(3);
+    expect(await feeBpsFor(auth.orgId, comp.id)).toBe(pass);
+    // The org-level read is untouched by a competition-scoped pass.
+    expect(await feeBpsFor(auth.orgId)).toBe(community);
+    // A Pro org holding a pass takes the better of the two: here the pass's, so a plan upgrade never RAISES a passed
+    // competition's rate. Pro without the pass is Pro's own.
     await setPlan(auth.orgId, "pro");
-    expect(await feePercentFor(auth.orgId, comp.id)).toBe(2);
+    expect(await feeBpsFor(auth.orgId, comp.id)).toBe(Math.min(pro!, pass!));
+    expect(await feeBpsFor(auth.orgId)).toBe(pro);
   });
 
   it("passed competitions never freeze", async () => {

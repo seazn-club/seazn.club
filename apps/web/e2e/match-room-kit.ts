@@ -186,6 +186,36 @@ export async function fundOnlinePayment(divisionId: string, credits: number): Pr
   );
 }
 
+/** The other half of `fundOnlinePayment`: a brand-new org holds its plan's month of included credits and nothing else (nothing is
+ *  written until a reader rolls the month), so a scene that needs the org SHORT of a price first has to spend that month. This
+ *  writes what the real rollover would (`stream-credits.ts` `rollMonthlyLocked`: the month's grant under its own key) and then a
+ *  monthly consume row down to `left`, as `spendTheMonth` does in the usecase suites (the precondition, not a seam under test).
+ *  `month` is the plan's declared figure, read by the caller from the catalogue, never typed. Refuses (by name) on an org that
+ *  already has ledger rows, where "its month" would be a guess. The grant is this org's own, nobody else's balance moves. */
+export async function spendOnlineMonth(divisionId: string, month: number, left: number): Promise<void> {
+  if (!Number.isInteger(month) || !Number.isInteger(left) || left < 0 || month < left) {
+    throw new Error(`spendOnlineMonth: need whole numbers with 0 <= left <= month, got month=${month} left=${left}`);
+  }
+  await withDb((sql) =>
+    sql.begin(async (tx) => {
+      const [d] = await tx<{ org_id: string }[]>`select org_id from divisions where id = ${divisionId}`;
+      const orgId = d!.org_id;
+      await tx`select pg_advisory_xact_lock(hashtext(${`stream-credits-org:${orgId.toLowerCase()}`}))`;
+      const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from org_stream_credits where org_id = ${orgId}`;
+      if (n !== 0) throw new Error(`spendOnlineMonth: org ${orgId} already has ${n} ledger rows; only a fresh org's month is known`);
+      const period = new Date().toISOString().slice(0, 7); // the UTC month, as `streamMonthlyPeriod`
+      await tx`
+        insert into org_stream_credits (org_id, delta, reason, bucket, balance_after, note, idempotency_key)
+        values (${orgId}, ${month}, 'grant', 'monthly', ${month}, ${`Free match credits for ${period}`}, ${`stream-monthly:${orgId.toLowerCase()}:${period}`})`;
+      if (month > left) {
+        await tx`
+          insert into org_stream_credits (org_id, delta, reason, bucket, balance_after, note)
+          values (${orgId}, ${left - month}, 'consume', 'monthly', ${left}, 'e2e: the included credits spent before the scene')`;
+      }
+    }),
+  );
+}
+
 /** The division's Online Chess package paid at the size it holds, through the PAY DOOR (`POST /divisions/{id}/online-package`), at the
  *  division's camera setting as it stands (no camera answer is sent, so nothing is written to it: a seed that wants the camera sets its
  *  policy BEFORE this, as `seedOnlineRound` and `seedMatchRoom` do): the receipt's quote read first (`GET`), then confirmed. Used where an open cannot carry the payment: before a

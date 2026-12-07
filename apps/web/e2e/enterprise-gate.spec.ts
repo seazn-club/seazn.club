@@ -6,6 +6,7 @@ import {
   apiJson,
   planCapSql,
   planFlagSql,
+  planFeePercentSql,
   communityLimit,
   mintLoginPathBySql,
   grantCompetitionPassSql,
@@ -429,5 +430,13 @@ test.describe("the org settings billing upgrade grid", () => {
       page.locator("#upgrade"),
       "a community org must still see the upgrade grid",
     ).toBeVisible();
+
+    // The grid's two entry-fee rows quote each plan's live card rate, read from `registration.fee_bps` and printed as a percent
+    // (A2b): the dictionaries carry a `{fee}` slot and no typed figure, so Pro's row is Pro's own 3%, not Community's 5%.
+    const communityFee = await planFeePercentSql("community");
+    const proFee = await planFeePercentSql("pro");
+    expect(proFee, "premise: the two plans charge different rates").not.toBe(communityFee);
+    await expect(page.locator("#upgrade")).toContainText(`Online registration & entry fees (${communityFee}%)`);
+    await expect(page.locator("#upgrade")).toContainText(`Online registration + entry fees (${proFee}%)`);
   });
 });

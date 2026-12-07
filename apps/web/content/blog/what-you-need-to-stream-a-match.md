@@ -55,7 +55,7 @@ A long match drains the battery. Plug the phone in, or fix a power bank to the t
 What matters is **upload** speed, at the place where the tripod stands, while people are there.
 
 - The app sends 720p video at 30 frames a second. The video starts at 1.5 Mbps and rises as your connection allows, **up to 3 Mbps**. On a weak connection the rate drops.
-- Sound and other data go with the video, so at full quality the app expects to upload more than that: about 3.6 Mbps. By our calculation from that figure, not a measurement, full quality uses **about 1.6 GB of data an hour**, or about 5 GB for a three-hour match.
+- Sound and other data go with the video, so at full quality the app expects to upload more than that: about 3.6 Mbps. By our calculation from that figure, not a measurement, full quality uses **about 1.6 GB of data an hour**, so multiply that by how long the match runs.
 - Run a speed test on the phone at the tripod spot. To leave room above 3.6 Mbps, we suggest an upload of **at least 5 Mbps** that stays there.
 - Venue Wi-Fi is shared with everyone connected to it, so we suggest testing it again once people have arrived. If you are not sure of it, use mobile data.
 - On mobile data, check your plan's allowance. If the camera phone uses another phone's hotspot, check that plan too: some plans limit hotspot data separately.
@@ -64,7 +64,7 @@ What matters is **upload** speed, at the place where the tripod stands, while pe
 
 1. Add your YouTube stream key. In YouTube Studio, select **Go live**, then **Stream**, and copy the stream key. In Seazn, open **Streaming** and select **Add streaming key**. An owner or admin adds it once, and you can then pick it for any match.
    The other option is to select **Connect YouTube** on the same page and connect your channel. A phone that follows a court all day needs a connected channel: a court cannot use a stream key.
-2. Make sure you have a Seazn credit. Each video uses one. One credit covers one match stream, up to 3 hours: see [Seazn credits](/help/billing/match-credits).
+2. Make sure you have a Seazn credit. Each video uses one. The [pricing page](/pricing) says how long one credit covers, and [Seazn credits](/help/billing/match-credits) explains how they are spent and where to buy more.
 3. For one match, open the match, select **Stream** and pick the destination. In the Seazn Club Mobile App, open **Live Stream**, scan the match's code, then press and hold **Go live** for 3 seconds.
 4. For a court, select **Stream this court** on Match Day, pick the connected channel, and scan the court's code the same way. Then switch on the matches to stream.
 

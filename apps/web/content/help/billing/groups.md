@@ -23,9 +23,9 @@ An organisation on the bill gets the bill's plan: its limits, features and platf
 
 | The group's plan | Platform fee on entries |
 | --- | --- |
-| Community | {{plan:registration.fee_percent:community}}% |
-| Pro | {{plan:registration.fee_percent:pro}}% |
-| Enterprise | {{plan:registration.fee_percent:enterprise}}% |
+| Community | {{plan:registration.fee_bps:community}}% |
+| Pro | {{plan:registration.fee_bps:pro}}% |
+| Enterprise | {{plan:registration.fee_bps:enterprise}}% |
 
 The limits are per organisation, not shared. Every organisation on a Pro bill gets Pro's limits. Team members are per organisation too, so someone who helps run two of them is invited to each. See [inviting your team](/help/getting-started/invite-your-team).
 

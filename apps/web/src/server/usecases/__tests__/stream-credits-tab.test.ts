@@ -103,10 +103,16 @@ describe.skipIf(!HAS_DB)("getStreamCreditsTab", () => {
     const s0 = await r.session(fx0);
     const s1 = await r.session(fx1);
     await recordPurchase({ orgId: r.orgId, delta: 3, stripeEventId: `cs_${randomUUID()}` });
-    await getStreamCreditsTab(auth(r.orgId), r.orgId);   // the grant
-    // The rig seats two fixtures: one match on the free credit (monthly is drawn first), one on the bought pack. A
-    // catalogue that grows the community rate past 1 needs a wider rig — said by name, not by a wrong count.
-    expect(rate, "this test seats exactly one free match").toBeLessThanOrEqual(1);
+    const granted = await getStreamCreditsTab(auth(r.orgId), r.orgId);   // the grant
+    // The rig seats two fixtures: one match on the free credit (monthly is drawn first), one on the bought pack. The
+    // catalogue grants more than one free match, so all but ONE of them are spent first — hand-written, as the meter test
+    // below does, because no writer needs a seat for a match that is not in this rig.
+    expect(rate, "premise: the month is granted").toBeGreaterThan(0);
+    if (rate > 1) {
+      await sql`
+        insert into org_stream_credits (org_id, delta, reason, bucket, balance_after)
+        select ${r.orgId}, -1, 'consume', 'monthly', ${granted.total} - g from generate_series(1, ${rate - 1}::int) g`;
+    }
     await sql.begin((tx) => consumeForSession(tx, { orgId: r.orgId, fixtureId: fx0, sessionId: s0 }));
     await sql.begin((tx) => consumeForSession(tx, { orgId: r.orgId, fixtureId: fx1, sessionId: s1 }));
     const view = await getStreamCreditsTab(auth(r.orgId), r.orgId);

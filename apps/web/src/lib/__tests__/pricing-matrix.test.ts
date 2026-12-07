@@ -19,7 +19,6 @@ import {
 } from "@/lib/pricing-matrix";
 import { ALL_PLAN_KEYS, HIDDEN_PASS_KEYS, SELLABLE_PASS_KEYS } from "@/lib/currency";
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 import { sql } from "@/lib/db";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -52,29 +51,29 @@ const DATA: MatrixData = {
   // No pass row, like competitions.max_active: a passed competition holds no public-dashboard slot.
   "dashboard.public.max": { community: cell(2), pro: cell(10) },
   "competitions.max_active": {
-    // V393 (R6): community 10 -> 3. Still no pass row — a passed competition
+    // V393 (R6): community 10 -> 3; V577 (owner ruling 2026-12-06) -> 2. Still no pass row — a passed competition
     // leaves the ACTIVE COUNT (server/usecases/competitions.ts) instead of
     // raising the org-wide cap, which is why §2 writes the pass cells as "+1"
     // and the table renders prose there rather than a number.
-    community: cell(3),
+    community: cell(2),
     pro: cell(null),
   },
   "divisions.per_competition.max": {
     community: cell(4),
-    event_pass: cell(10),
-    // V341: L lifts the division headroom to 20. V393 brought PRO down to the
-    // same 20 (R2: "bounded; 20 is a federation"), so L and Pro now agree here
-    // and the L column's job is to beat M, not to beat Pro.
+    // V577: the one pass rung is 25 divisions, ABOVE Pro's 15 (the pass beats Pro here).
+    event_pass: cell(25),
+    // V341: L lifts the division headroom to 20 — dormant, left as the seed has it.
     event_pass_l: cell(20),
-    pro: cell(20),
+    pro: cell(15),
   },
   "entrants.per_division.max": {
-    community: cell(64),
-    event_pass: cell(128),
-    // V393: L's ∞ becomes a FINITE 512. This is the cap the pass ladder copy
-    // used to call "unlimited" — see the v18 plan's T8b table.
+    community: cell(32),
+    // V577: NULL on the pass and on Pro. NULL here does NOT mean "no limit": every format has its own maximum
+    // (design 2026-11-21 §3.2), so the table says "Format maximum" and never ∞.
+    event_pass: cell(null),
+    // V393: L's ∞ becomes a FINITE 512. Dormant, left as the seed has it.
     event_pass_l: cell(512),
-    pro: cell(256),
+    pro: cell(null),
   },
   "schedule.checkpoints.max": {
     // V393 gave BOTH pass rungs their own row (5), where they used to fall
@@ -119,17 +118,18 @@ const DATA: MatrixData = {
   // V398 re-cut this ladder for the additive-fee model: community 8 -> 5, both
   // pass rungs 5 -> 4. Pro and enterprise were already pure margin and did not
   // move. V526 (owner 2026-11-16): both pass rungs 4 -> 3.
-  // The credit rows (V526's ladder). `streaming.credits.monthly` carries a pass row — a ONE-OFF amount; the pass has no
-  // `ai.credits.monthly` row at all.
+  // The credit rows (V526's ladder). Both carry a pass row, a ONE-OFF amount paid when the pass is bought.
   "streaming.relay": { community: cell(null, true), event_pass: cell(null, true), pro: cell(null, true) },
-  "streaming.credits.monthly": { community: cell(1), event_pass: cell(3), pro: cell(5), enterprise: cell(20) },
-  "ai.credits.monthly": { community: cell(3), pro: cell(8), enterprise: cell(500) },
-  "registration.fee_percent": {
-    community: cell(5),
-    event_pass: cell(3),
+  "streaming.credits.monthly": { community: cell(5), event_pass: cell(10), pro: cell(20), enterprise: cell(20) },
+  // V577 gave the pass its own AI row (10): the purchase grants it (lib/pass-ai-credits.ts) and this cell prints it.
+  "ai.credits.monthly": { community: cell(3), event_pass: cell(10), pro: cell(8), enterprise: cell(500) },
+  // Basis points, the key a charge reads (V577): 5%, 2.5%, 3%.
+  "registration.fee_bps": {
+    community: cell(500),
+    event_pass: cell(250),
     // Flat across rungs by decision (#294): L buys size, not a cheaper cut.
-    event_pass_l: cell(3),
-    pro: cell(2),
+    event_pass_l: cell(250),
+    pro: cell(300),
   },
   // W3-A (2026-09-06, V399): the per-division RECORD is free on every plan —
   // community caught up. Kept in the fixture (an all-true row still renders,
@@ -167,7 +167,8 @@ const DATA: MatrixData = {
     pro: cell(25, true),
   },
   "teams.max": {
-    community: cell(8),
+    // V577: community 8 -> 16 (saved teams, org-wide).
+    community: cell(16),
     pro: cell(100, true),
   },
   "teams.squad_max": {
@@ -200,6 +201,13 @@ describe("buildPricingSections — the /pricing pivot", () => {
   const allRows = sections.flatMap((s) => s.rows);
   const row = (labelKey: string) => allRows.find((r) => r.labelKey === labelKey)!;
   const cells = (labelKey: string) => row(labelKey).cells;
+  /** A fixture cell as the table prints a count. The fixture is the INPUT (the parity test below ties it to the live table),
+   *  so reading the expectation from it keeps the figure in one place, and never from the renderer. */
+  const fixtureCount = (feature: string, plan: string): string => {
+    const value = DATA[feature]?.[plan]?.int_value;
+    expect(typeof value, `${feature}/${plan} must be a finite fixture cell for this expectation`).toBe("number");
+    return String(value);
+  };
 
   it("returns one section per ENTITLEMENT_DOMAINS entry, in domain order", () => {
     expect(sections).toHaveLength(9);
@@ -258,10 +266,9 @@ describe("buildPricingSections — the /pricing pivot", () => {
   });
 
   it("renders the prose quota row for competitions.max_active", () => {
-    // V393 (R6): the free tier drops to 3 active competitions. BOTH rungs read
-    // the prose cell: a pass IS one competition, at either size.
+    // BOTH rungs read the prose cell: a pass IS one competition, at either size. Community's count is the fixture's.
     expect(cells("pricing.matrix.competitions.max_active")).toMatchObject({
-      community: "3",
+      community: fixtureCount("competitions.max_active", "community"),
       event_pass: "pricing.matrix.passedEvent",
       pro: "∞",
     });
@@ -278,32 +285,83 @@ describe("buildPricingSections — the /pricing pivot", () => {
   });
 
   it("renders ∞ for unlimited ints, never the word Unlimited", () => {
-    // The ∞ WITNESS. V393 made every other int cap in this fixture finite —
-    // Pro divisions 20, entrants 256, clubs 25, teams 100, squad 40, save
-    // points 10 — so competitions.max_active is the only row left that renders
-    // an infinity at all. Without this assertion the case would keep its name
-    // while proving nothing about unlimited rendering.
+    // The ∞ WITNESS. Every other int cap in this fixture is finite, or (entrants per division) a NULL that means "the format's
+    // maximum" and prints as words, so competitions.max_active is the only row left that renders an infinity at all. Without
+    // this assertion the case would keep its name while proving nothing about unlimited rendering.
     expect(cells("pricing.matrix.competitions.max_active").pro).toBe("∞");
     const rendered = JSON.stringify(sections);
     expect(rendered).not.toMatch(/unlimited/i);
     expect(rendered).toContain("∞");
   });
 
-  it("renders the scale ladders as numbers — V393 made Pro finite on both", () => {
-    // Pro's ∞ on these two rows is what the design bought back: R2 bounds
-    // divisions at 20 (a federation) and entrants at 256. L reaching 512 is
-    // the only place a PASS column beats Pro, and it is finite too — the pass
-    // ladder copy calling it "unlimited" is the T8b defect.
-    expect(cells("pricing.matrix.divisions.per_competition.max")).toMatchObject({
-      community: "4",
-      event_pass: "10",
-      pro: "20",
+  it("renders the divisions ladder as numbers and the entrants ladder as 'Format maximum' where the cell is NULL", () => {
+    expect(cells("pricing.matrix.divisions.per_competition.max")).toEqual({
+      community: fixtureCount("divisions.per_competition.max", "community"),
+      event_pass: fixtureCount("divisions.per_competition.max", "event_pass"),
+      pro: fixtureCount("divisions.per_competition.max", "pro"),
     });
-    expect(cells("pricing.matrix.entrants.per_division.max")).toMatchObject({
-      community: "64",
-      event_pass: "128",
-      pro: "256",
+    // The pass beats Pro on divisions: the differential that a pass column reading Pro's number (or Community's) cannot fake.
+    expect(Number(cells("pricing.matrix.divisions.per_competition.max").event_pass)).toBeGreaterThan(
+      Number(cells("pricing.matrix.divisions.per_competition.max").pro),
+    );
+    // NULL entrants is each format's own ceiling, never "unlimited": a bracket or a league has a maximum, so ∞ would promise a
+    // division the product cannot start. The cell is a dictionary KEY (the page translates it), not a number and not ∞.
+    const entrants = cells("pricing.matrix.entrants.per_division.max");
+    expect(entrants).toEqual({
+      community: fixtureCount("entrants.per_division.max", "community"),
+      event_pass: "pricing.matrix.formatMax",
+      pro: "pricing.matrix.formatMax",
     });
+    for (const plan of ["event_pass", "pro"] as const) expect(entrants[plan], plan).not.toBe("∞");
+  });
+
+  it("a MISSING entrants cell is a dash, never 'Format maximum': only a PRESENT NULL cell is the format's maximum", () => {
+    // The other half of the NULL special case. `cellAt` hands the formatter `undefined` for a plan with no row (and, for a pass
+    // column, only after its own row AND community's are both absent), and an absent row is a table that did not load or a plan
+    // that was never given the key: it says nothing about a ceiling, so it must NOT claim "the format's own maximum".
+    const entrantsOf = (cells: MatrixData) =>
+      buildPricingSections({ ...DATA, ...cells })
+        .flatMap((s) => s.rows)
+        .find((r) => r.labelKey === "pricing.matrix.entrants.per_division.max")!.cells;
+    const without = <T extends object>(obj: T, key: string): T =>
+      Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key)) as T;
+    const withoutPro = without(DATA["entrants.per_division.max"]!, "pro");
+    // Pro's row gone: Pro is a dash, the pass (a PRESENT NULL cell) still says the words.
+    const noPro = entrantsOf({ "entrants.per_division.max": withoutPro });
+    expect(noPro.pro).toBe("—");
+    expect(noPro.event_pass).toBe("pricing.matrix.formatMax");
+    // A pass column with no row of its own reads community's cell (the resolver's fall-through), a number here, not the words.
+    const withoutPass = without(DATA["entrants.per_division.max"]!, "event_pass");
+    const noPass = entrantsOf({ "entrants.per_division.max": withoutPass });
+    expect(noPass.event_pass).toBe(fixtureCount("entrants.per_division.max", "community"));
+    // The whole feature gone (the table failed to load for this key): a dash in every column, the words in none.
+    const withoutFeature = without(DATA, "entrants.per_division.max");
+    const none = buildPricingSections(withoutFeature)
+      .flatMap((s) => s.rows)
+      .find((r) => r.labelKey === "pricing.matrix.entrants.per_division.max")!.cells;
+    expect(none).toEqual({ community: "—", event_pass: "—", pro: "—" });
+    // Anti-vacuity: the same fixture, with the cell present, DOES say the words for Pro (so the dash above is the guard's doing).
+    expect(entrantsOf({}).pro).toBe("pricing.matrix.formatMax");
+  });
+
+  it("reads 'Format maximum' only for entrants: every other NULL int stays ∞, and a finite entrant cap stays a number", () => {
+    // The two directions of the special case. Without the first, the prose key would leak onto every NULL cap; without the
+    // second, a staff-set finite cap on Pro would still print the words (the data change that must move the page).
+    const finite = buildPricingSections({
+      ...DATA,
+      "entrants.per_division.max": { ...DATA["entrants.per_division.max"], pro: cell(512) },
+    }).flatMap((s) => s.rows);
+    expect(finite.find((r) => r.labelKey === "pricing.matrix.entrants.per_division.max")!.cells.pro).toBe("512");
+    expect(cells("pricing.matrix.competitions.max_active").pro).toBe("∞");
+    // A generic int row (teams per org) with a NULL cell: still an infinity, and still not the words. The competitions row above
+    // has its own builder, so only this row can tell "the entrants feature is special" from "every NULL int is".
+    const nullTeams = buildPricingSections({
+      ...DATA,
+      "teams.max": { ...DATA["teams.max"], pro: cell(null) },
+    }).flatMap((s) => s.rows);
+    expect(nullTeams.find((r) => r.labelKey === "pricing.matrix.teams.max")!.cells.pro).toBe("∞");
+    const formatMaxCells = allRows.flatMap((r) => Object.values(r.cells)).filter((v) => v === "pricing.matrix.formatMax");
+    expect(formatMaxCells.length, "anti-vacuity: the entrants row prints it for the pass and Pro, nowhere else").toBe(2);
   });
 
   it("renders the clubs/teams/squad caps as numbers, never a bare tick", () => {
@@ -315,9 +373,9 @@ describe("buildPricingSections — the /pricing pivot", () => {
       pro: "25",
     });
     expect(cells("pricing.matrix.teams.max")).toMatchObject({
-      community: "8",
-      event_pass: "8",
-      pro: "100",
+      community: fixtureCount("teams.max", "community"),
+      event_pass: fixtureCount("teams.max", "community"),
+      pro: fixtureCount("teams.max", "pro"),
     });
     expect(cells("pricing.matrix.teams.squad_max")).toMatchObject({
       community: "23",
@@ -385,15 +443,26 @@ describe("buildPricingSections — the /pricing pivot", () => {
   });
 
   it("the credit rows: a count per month on a subscription column, a one-time '+n' on the pass column, each with its note", () => {
-    // Owner ruling 2026-11-16: streams 1 / +3 / 5, AI credits 3 / +5 / 8. The pass's AI figure is PASS_CREDIT_GRANT, the
-    // constant the grant reads — the pass has no ai.credits.monthly row, and community's 3 must NOT fall through to it.
-    expect(cells("pricing.matrix.streaming.credits.monthly")).toEqual({ community: "1", event_pass: "+3", pro: "5" });
-    expect(cells("pricing.matrix.ai.credits.monthly")).toEqual({
-      community: "3",
-      event_pass: `+${PASS_CREDIT_GRANT.event_pass}`,
-      pro: "8",
+    // Both rows read the catalogue for all three columns (the pass's one-off amount is its own row), and community's figure
+    // must NOT fall through to the pass column.
+    expect(cells("pricing.matrix.streaming.credits.monthly")).toEqual({
+      community: fixtureCount("streaming.credits.monthly", "community"),
+      event_pass: `+${fixtureCount("streaming.credits.monthly", "event_pass")}`,
+      pro: fixtureCount("streaming.credits.monthly", "pro"),
     });
-    expect(PASS_CREDIT_GRANT.event_pass, "the differential: the pass's top-up is not community's monthly figure").not.toBe(3);
+    expect(cells("pricing.matrix.ai.credits.monthly")).toEqual({
+      community: fixtureCount("ai.credits.monthly", "community"),
+      event_pass: `+${fixtureCount("ai.credits.monthly", "event_pass")}`,
+      pro: fixtureCount("ai.credits.monthly", "pro"),
+    });
+    expect(
+      DATA["ai.credits.monthly"]!.event_pass!.int_value,
+      "the differential: the pass's top-up is not community's monthly figure",
+    ).not.toBe(DATA["ai.credits.monthly"]!.community!.int_value);
+    expect(
+      DATA["streaming.credits.monthly"]!.event_pass!.int_value,
+      "the differential: the pass's one-off stream amount is neither community's nor Pro's monthly figure",
+    ).not.toBe(DATA["streaming.credits.monthly"]!.community!.int_value);
     expect(row("pricing.matrix.streaming.credits.monthly").noteKey).toBe("pricing.matrix.streaming.credits.monthly.note");
     expect(row("pricing.matrix.ai.credits.monthly").noteKey).toBe("pricing.matrix.ai.credits.monthly.note");
     // A pass with no stream row adds nothing — it never borrows community's monthly credit.
@@ -401,21 +470,43 @@ describe("buildPricingSections — the /pricing pivot", () => {
       .flatMap((s) => s.rows)
       .find((r) => r.labelKey === "pricing.matrix.streaming.credits.monthly")!;
     expect(bare.cells.event_pass).toBe("—");
+    // ...and the same for the AI row: no pass row adds nothing, and never borrows community's monthly figure.
+    const bareAi = buildPricingSections({ ...DATA, "ai.credits.monthly": { community: cell(3), pro: cell(8) } })
+      .flatMap((s) => s.rows)
+      .find((r) => r.labelKey === "pricing.matrix.ai.credits.monthly")!;
+    expect(bareAi.cells.event_pass).toBe("—");
+    expect(bareAi.cells.community, "the subscription columns still read their own rows").toBe("3");
     // Streaming itself is on every column.
     expect(cells("pricing.matrix.streaming.relay")).toEqual({ community: "✓", event_pass: "✓", pro: "✓" });
   });
 
-  it("folds registration.paid + fee_percent into one entry-fee cell, keyed pricing.matrix.fees", () => {
-    // V310 as re-cut by V398: every column charges; the ladder is what differs,
-    // now 5/3/2/1 (V526), after 5/4/2/1 and 8/5/2/1.
+  it("folds registration.paid + fee_bps into one entry-fee cell, keyed pricing.matrix.fees", () => {
+    // V310 as re-cut by V398: every column charges; the ladder is what differs. Read from `registration.fee_bps` (V577), so the
+    // pass's 250 prints "2.5%", a decimal the old whole-percent column could not hold.
     // #294: the fee is FLAT across rungs — L buys size, not a cheaper cut.
     // Equal cells on the two pass columns are the assertion that keeps that
     // honest, so they move together or not at all.
     expect(cells("pricing.matrix.fees")).toMatchObject({
       community: "✓ 5%",
-      event_pass: "✓ 3%",
-      pro: "✓ 2%",
+      event_pass: "✓ 2.5%",
+      pro: "✓ 3%",
     });
+    // The viewer's locale sets the decimal mark and the way the percent is written: the same 250 bps reads "2,5 %" on the French
+    // page (a space before the sign, as the cards say it), and "2,5%" in Dutch.
+    const feeRow = (locale: string) =>
+      buildPricingSections(DATA, locale).flatMap((sec) => sec.rows).find((r) => r.labelKey === "pricing.matrix.fees")!;
+    expect(feeRow("fr").cells.event_pass).toMatch(/^✓ 2,5\s%$/);
+    expect(feeRow("nl").cells.event_pass).toBe("✓ 2,5%");
+    expect(feeRow("fr").cells.pro, "a whole rate carries no decimal mark").toMatch(/^✓ 3\s%$/);
+    // A fee row that is not a printable rate takes the figure away rather than printing a wrong one.
+    const broken = buildPricingSections({ ...DATA, "registration.fee_bps": { ...DATA["registration.fee_bps"], pro: cell(2.5) } })
+      .flatMap((sec) => sec.rows)
+      .find((r) => r.labelKey === "pricing.matrix.fees")!;
+    expect(broken.cells.pro, "a fractional bps is no rate").not.toMatch(/\d/);
+    const zero = buildPricingSections({ ...DATA, "registration.fee_bps": { ...DATA["registration.fee_bps"], pro: cell(0) } })
+      .flatMap((sec) => sec.rows)
+      .find((r) => r.labelKey === "pricing.matrix.fees")!;
+    expect(zero.cells.pro, "a rate of 0 is no rate (a checkout refuses it), never a promise of 0%").not.toMatch(/\d/);
     // The 1% rung did not disappear with pro_plus — it moved to `enterprise`,
     // which is not a /pricing column by design (§4: Contact-us, not a priced
     // offer). `entitlements-v18-matrix.test.ts` pins the row itself.
@@ -592,32 +683,28 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
     }
   });
 
-  // The community row must EXIST and be > 0. `feePercentFor`
-  // (server/usecases/registrations/) falls back to platformFeeDefault() when
-  // getLimit returns null OR <= 0. Without a real row the pass would discount
-  // nothing.
+  // The community row must EXIST and be > 0. `feeBpsFor` (server/usecases/registrations/) REFUSES a checkout with
+  // `fee_rate_unread` when getLimit returns null OR <= 0 (A2a: there is no fallback to the admin platform default any more).
+  // Existence is asserted directly, on the row itself, whatever the numbers do next.
   //
-  // WHY EXISTENCE IS ASSERTED DIRECTLY AND NOT VIA THE FALLBACK'S VALUE. This
-  // test used to prove the row was there by showing the resolved rate differed
-  // from `platformFeeDefault()` — sound while community was 8 and the default
-  // was 5. V398 cut community to 5, which is EXACTLY the platform default, so
-  // that proof collapsed: delete the community row today and `feePercentFor`
-  // still answers 5, from the fallback, and the value-inequality check cannot
-  // tell the two apart. Value inequality was only ever a PROXY for existence;
-  // `toBeDefined()` on the row itself is the thing we actually mean, and it
-  // keeps working whatever the two numbers do next.
-  it("ladders registration.fee_percent 5/3/2/1 with an EXPLICIT community row", async () => {
-    const get = await load("registration.fee_percent");
-    expect(get("community"), "community needs a real row, not the env fallback").toBeDefined();
-    expect(get("community")?.int_value).toBe(5);
-    expect(get("event_pass")?.int_value).toBe(3);
-    expect(get("event_pass_l")?.int_value).toBe(3);
-    expect(get("pro")?.int_value).toBe(2);
-    // V393 moved the 1% floor from pro_plus onto enterprise. The LADDER is the
-    // assertion, not the plan name: each step must be strictly cheaper than
-    // the one before, or a customer pays more for buying more.
-    expect(get("enterprise")?.int_value).toBe(1);
+  // The ladder is in BASIS POINTS: `registration.fee_bps` is the key a charge reads (V577). The legacy percent rows stay until
+  // the contract migration drops them, and v577-fee-bps-migration.test.ts pins that they still say floor(bps / 100).
+  it("ladders registration.fee_bps 500/250/250/300/100 with an EXPLICIT community row", async () => {
+    const get = await load("registration.fee_bps");
+    expect(get("community"), "community needs a real row, not a fallback").toBeDefined();
+    expect(get("community")?.int_value).toBe(500);
+    expect(get("event_pass")?.int_value).toBe(250);
+    expect(get("event_pass_l")?.int_value).toBe(250);
+    expect(get("pro")?.int_value).toBe(300);
+    // V393 moved the floor from pro_plus onto enterprise.
+    expect(get("enterprise")?.int_value).toBe(100);
     expect(get("community")!.int_value!).toBeGreaterThan(0);
+    // The pass undercuts Community (it is a saving), and every rung's rate is a printable one.
+    expect(get("event_pass")!.int_value!).toBeLessThan(get("community")!.int_value!);
+    for (const plan of ["community", "event_pass", "event_pass_l", "pro", "enterprise"]) {
+      const bps = get(plan)?.int_value;
+      expect(Number.isInteger(bps) && bps! > 0 && bps! <= 10_000, `${plan} is a rate a page may print (${bps} bps)`).toBe(true);
+    }
   });
 
   // Deliberate: logos are table stakes, removing OUR badge is not. V396 (W2
@@ -635,8 +722,8 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
 
   // Consequence the guard depends on: branding and registration.paid must stop
   // being "lifted by the pass" (community now equals event_pass), while
-  // fee_percent stays lifted at 8 vs 5.
-  it("drops branding + registration.paid from the pass-lifted set, keeps fee_percent", async () => {
+  // fee_bps stays lifted (the pass's 250 against Community's 500).
+  it("drops branding + registration.paid from the pass-lifted set, keeps fee_bps", async () => {
     const lifted = await sql<{ feature_key: string }[]>`
       select ep.feature_key
       from plan_entitlements ep
@@ -648,62 +735,64 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
     const keys = lifted.map((r) => r.feature_key);
     expect(keys).not.toContain("branding");
     expect(keys).not.toContain("registration.paid");
-    expect(keys).toContain("registration.fee_percent");
+    expect(keys).toContain("registration.fee_bps");
   });
 });
 
-// The scale ladder, asserted against the LIVE matrix rather than the fixture
-// above, because a fixture can be edited to say anything and the resolver
-// reads the table. V319 raised the free tier to 64 entrants / 10 competitions;
-// V393 (R6) took the competition cap back to 3 while LEAVING the entrant cap
-// at 64 — the free tier still runs big per competition, it just runs fewer of
-// them. That split is the packaging decision and is what these cases pin.
+// The scale ladder, asserted against the LIVE matrix rather than the fixture above, because a fixture can be edited to say
+// anything and the resolver reads the table. The packaging decision these cases hold is a SHAPE, not a column of numbers (the
+// numbers themselves are pinned once, against the signed design table, by `entitlements-v18-matrix.test.ts`): Community is
+// finite on both axes, the pass lifts entrants above Community (by NULL, the format's maximum, or by a number), the pass beats
+// Pro on divisions, and the active-competition count is lifted by leaving the count, never by a pass row.
 //
 // Real Postgres required; skipped without DATABASE_URL (CI sets it).
-describe.skipIf(!HAS_DB)("scale caps: community 64 entrants, 3 competitions (V319 + V393)", () => {
+describe.skipIf(!HAS_DB)("scale caps: the shape of the free, pass and Pro ladders", () => {
   const load = async (key: string) => {
     const rows = await sql<{ plan_key: string; bool_value: boolean | null; int_value: number | null }[]>`
       select plan_key, bool_value, int_value from plan_entitlements where feature_key = ${key}`;
     return (plan: string) => rows.find((r) => r.plan_key === plan);
   };
 
-  it("ladders entrants.per_division.max 64 / 128 / 256 / 512 / ∞", async () => {
+  it("ladders entrants.per_division.max: community is finite, the pass and Pro are the format's maximum", async () => {
     const get = await load("entrants.per_division.max");
-    expect(get("community")?.int_value).toBe(64);
-    // The pass MUST rise above community. With community at 64 a pass stuck on
-    // 64 would lift nothing — the key would drop out of the pass-lifted set and
-    // the pass purchase would buy no extra entrants at all.
-    expect(get("event_pass")?.int_value).toBe(128);
-    expect(get("pro")?.int_value).toBe(256);
-    // V393: L is a FINITE 512, not the old ∞. It is the one place a pass rung
-    // legitimately outruns Pro, and the number the pass ladder copy has to
-    // stop calling "unlimited".
-    expect(get("event_pass_l")?.int_value).toBe(512);
+    // A missing row resolves to 0 (`const base = row ? row.int_value : 0`): Community needs a real, finite, positive one.
+    expect(get("community"), "community must keep a row — a missing one denies, it does not free").toBeDefined();
+    expect(get("community")?.int_value).toEqual(expect.any(Number));
+    expect(get("community")!.int_value!).toBeGreaterThan(0);
+    // The pass MUST rise above community, or it lifts nothing and the key drops out of the pass-lifted set. NULL is the lift
+    // (each format's own maximum), and is what the table prints as "Format maximum".
+    expect(get("event_pass"), "the pass keeps a row; a missing one would fall through to community").toBeDefined();
+    expect(get("event_pass")?.int_value, "null int_value is the format's maximum").toBeNull();
+    expect(get("pro"), "pro must keep a row").toBeDefined();
+    expect(get("pro")?.int_value, "null int_value is the format's maximum").toBeNull();
+    // V393: the dormant L rung is a FINITE 512, never the old ∞.
+    expect(get("event_pass_l")?.int_value).toEqual(expect.any(Number));
     expect(get("enterprise"), "enterprise must keep a row").toBeDefined();
-    expect(get("enterprise")?.int_value, "null int_value is unlimited").toBeNull();
   });
 
-  it("keeps entrants.per_division.max in the pass-lifted set (64 vs 128)", async () => {
+  it("keeps entrants.per_division.max in the pass-lifted set", async () => {
     const get = await load("entrants.per_division.max");
     expect(get("event_pass")?.int_value).not.toBe(get("community")?.int_value);
   });
 
-  it("lowers community competitions.max_active to 3; pro/enterprise stay unlimited", async () => {
+  it("keeps community's competitions.max_active finite; pro and enterprise stay unlimited", async () => {
     const get = await load("competitions.max_active");
-    // V393 R6: 10 -> 3. The row must EXIST and be finite — a deleted row
-    // resolves to 0 (`const base = row ? row.int_value : 0`), which would bar
-    // a free org from running any competition at all rather than three.
+    // The row must EXIST and be finite — a deleted row resolves to 0 (`const base = row ? row.int_value : 0`), which would bar
+    // a free org from running any competition at all rather than a few.
     expect(get("community"), "community must keep a row — a missing one denies, it does not free").toBeDefined();
-    expect(get("community")?.int_value).toBe(3);
+    expect(get("community")?.int_value).toEqual(expect.any(Number));
     expect(get("pro"), "pro must keep a row").toBeDefined();
     expect(get("pro")?.int_value, "Pro's headline is \"unlimited competitions\"").toBeNull();
     expect(get("enterprise"), "enterprise must keep a row").toBeDefined();
     expect(get("enterprise")?.int_value).toBeNull();
   });
 
-  it("raises community divisions.per_competition.max to 4", async () => {
+  it("gives the pass more divisions than Pro, and Pro more than community", async () => {
     const get = await load("divisions.per_competition.max");
-    expect(get("community")?.int_value).toBe(4);
+    const n = (plan: string) => get(plan)?.int_value;
+    for (const plan of ["community", "event_pass", "pro"]) expect(n(plan), `${plan} is finite`).toEqual(expect.any(Number));
+    expect(n("event_pass")!, "the pass beats Pro on divisions (design 2026-12-06 §2)").toBeGreaterThan(n("pro")!);
+    expect(n("pro")!).toBeGreaterThan(n("community")!);
   });
 
   // Deliberate absence, not an oversight. A passed competition is already
@@ -764,8 +853,16 @@ describe.skipIf(!HAS_DB)("the hidden L rung: out of the table, intact in the mat
   it("still renders M's own caps — the offer that IS on sale", async () => {
     const rows = await liveRows();
     const cells = (k: string) => rows.find((r) => r.labelKey === k)!.cells;
-    expect(cells("pricing.matrix.divisions.per_competition.max").event_pass).toBe("10");
-    expect(cells("pricing.matrix.entrants.per_division.max").event_pass).toBe("128");
+    // The expected cells come from a direct read of the pass's own rows, not from the renderer.
+    const [divisions] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements where plan_key = 'event_pass' and feature_key = 'divisions.per_competition.max'`;
+    const [entrants] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements where plan_key = 'event_pass' and feature_key = 'entrants.per_division.max'`;
+    expect(divisions?.int_value, "the pass has a finite division cap").toEqual(expect.any(Number));
+    expect(cells("pricing.matrix.divisions.per_competition.max").event_pass).toBe(String(divisions!.int_value));
+    expect(entrants, "the pass has an entrants row").toBeDefined();
+    expect(entrants!.int_value, "premise: the pass's entrants cell is NULL, so the table says 'Format maximum'").toBeNull();
+    expect(cells("pricing.matrix.entrants.per_division.max").event_pass).toBe("pricing.matrix.formatMax");
   });
 
   // THE DORMANCY GUARD, moved off the rendered table and onto the matrix.
@@ -783,8 +880,11 @@ describe.skipIf(!HAS_DB)("the hidden L rung: out of the table, intact in the mat
   // stop anyone checking that its matrix is still coherent, or the day it goes
   // back on sale it sells whatever the last unrelated migration left behind.
   // V426 (owner ruling 2026-09-29, Streaming R1 Task 14b) adds a THIRD deliberate divergence:
-  // `streaming.credits.monthly` — the passes' one-off match credits, event_pass 1 · event_pass_l 5.
-  it("keeps L's matrix differing from M on exactly the keys V341 and V426 override", async () => {
+  // `streaming.credits.monthly` — the passes' one-off match credits. V577 (2026-12-06) re-figures M (25 divisions, the format's
+  // maximum for entrants, 10 stream credits) and gives it rows for `ai.credits.monthly`, `streaming.own_channel_free` and
+  // `streaming.courts_at_once.max`; the dormant L rung is left as it was, so the differing set is those six keys. C1 deletes
+  // L, and this case goes with it.
+  it("keeps L's matrix differing from M on exactly the keys V341, V426 and V577 override", async () => {
     const rows = await sql<
       { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }[]
     >`
@@ -809,7 +909,7 @@ describe.skipIf(!HAS_DB)("the hidden L rung: out of the table, intact in the mat
       .sort()
       .join(", ");
     expect(differing).toBe(
-      "divisions.per_competition.max, entrants.per_division.max, streaming.credits.monthly",
+      "ai.credits.monthly, divisions.per_competition.max, entrants.per_division.max, streaming.courts_at_once.max, streaming.credits.monthly, streaming.own_channel_free",
     );
   });
 });

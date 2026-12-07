@@ -17,17 +17,20 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import onSaleJson from "@/config/on-sale.json";
+import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
 import type { MatrixData } from "@/lib/pricing-matrix";
 import { hasHelpTokens, resolveHelpTokens, stripHelpTokens } from "@/server/help-tokens";
 import {
-  helpPlainText, renderHelpArticleHtml, renderHelpMarkdown, staticHelpSlugs,
+  helpHeadings, renderHelpArticle, renderHelpArticleHtml, renderHelpMarkdown, staticHelpSlugs,
   type HelpArticle,
 } from "@/server/help-content";
 
 const cell = (int: number | null, bool: boolean | null = null) => ({ int_value: int, bool_value: bool });
 const MATRIX: MatrixData = {
-  "registration.fee_percent": {
-    community: cell(9), event_pass: cell(6), pro: cell(4), enterprise: cell(1),
+  // Basis points, the key a charge reads: 9%, 2.5%, 4%, 1%. The pass's decimal is the case the token exists to print.
+  "registration.fee_bps": {
+    community: cell(900), event_pass: cell(250), pro: cell(400), enterprise: cell(100),
   },
   "competitions.entrants_per_division": {
     community: cell(31), event_pass: cell(77), pro: cell(150),
@@ -38,17 +41,55 @@ const MATRIX: MatrixData = {
 
 describe("resolveHelpTokens", () => {
   it("renders the plan table's value for the plan named", () => {
-    expect(resolveHelpTokens("Fee: {{plan:registration.fee_percent:community}}%.", MATRIX)).toBe("Fee: 9%.");
-    expect(resolveHelpTokens("{{plan:registration.fee_percent:event_pass}}", MATRIX)).toBe("6");
-    expect(resolveHelpTokens("{{plan:registration.fee_percent:pro}}", MATRIX)).toBe("4");
+    expect(resolveHelpTokens("Fee: {{plan:registration.fee_bps:community}}%.", MATRIX)).toBe("Fee: 9%.");
+    // The help token for the pass fee renders "2.5": 250 basis points, not "250" and not a rounded "3".
+    expect(resolveHelpTokens("{{plan:registration.fee_bps:event_pass}}", MATRIX)).toBe("2.5");
+    expect(resolveHelpTokens("{{plan:registration.fee_bps:pro}}", MATRIX)).toBe("4");
     // enterprise is a valid plan key
-    expect(resolveHelpTokens("{{plan:registration.fee_percent:enterprise}}", MATRIX)).toBe("1");
+    expect(resolveHelpTokens("{{plan:registration.fee_bps:enterprise}}", MATRIX)).toBe("1");
     // another feature, so the lookup is by feature as well as by plan
     expect(resolveHelpTokens("{{plan:competitions.entrants_per_division:pro}}", MATRIX)).toBe("150");
   });
 
+  it("prints only the fee cell as a percent: every other integer cell is printed as written", () => {
+    // 150 is a cap, not a rate: dividing it by 100 would print "1.5". The fee key is the one exception.
+    expect(resolveHelpTokens("{{plan:competitions.entrants_per_division:pro}}", MATRIX)).toBe("150");
+    // Fractions of a percent below the pass's 2.5: 125 -> 1.25, one basis point -> 0.01, the top of the band 10000 -> 100.
+    const edge: MatrixData = { "registration.fee_bps": { community: cell(125), pro: cell(10_000), event_pass: cell(1) } };
+    expect(resolveHelpTokens("{{plan:registration.fee_bps:community}}", edge)).toBe("1.25");
+    expect(resolveHelpTokens("{{plan:registration.fee_bps:pro}}", edge)).toBe("100");
+    expect(resolveHelpTokens("{{plan:registration.fee_bps:event_pass}}", edge)).toBe("0.01");
+  });
+
+  it("throws, naming the token, for a fee cell that is not a rate in whole basis points", () => {
+    // 0 is on the list: a checkout refuses a rate of 0 (readableFeeBps), so a help page must not print "0" for it either.
+    const BAD = [0, 2.5, -1, 10_001];
+    for (const bad of BAD) {
+      const matrix: MatrixData = { "registration.fee_bps": { pro: cell(bad) } };
+      expect(() => resolveHelpTokens("{{plan:registration.fee_bps:pro}}", matrix), String(bad)).toThrow(
+        /\{\{plan:registration\.fee_bps:pro\}\}.*not a rate/,
+      );
+    }
+    expect(BAD.length, "anti-vacuity: four bad cells walked").toBe(4);
+  });
+
+  it("refuses the legacy percent key by name, even though its cell is an integer, and points at the bps token", () => {
+    // Pro's legacy percent row holds 2 while a checkout charges 300 bps (3%): printing it would quote a rate nobody is billed.
+    const matrix: MatrixData = { "registration.fee_percent": { pro: cell(2), event_pass: cell(3) }, "registration.fee_bps": { pro: cell(300) } };
+    let checked = 0;
+    for (const plan of ["pro", "event_pass"]) {
+      expect(() => resolveHelpTokens(`{{plan:registration.fee_percent:${plan}}}`, matrix), plan).toThrow(
+        new RegExp(`registration\\.fee_percent.*write \\{\\{plan:registration\\.fee_bps:${plan}\\}\\}`),
+      );
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity").toBe(2);
+    // The positive pair: the bps token beside it still resolves.
+    expect(resolveHelpTokens("{{plan:registration.fee_bps:pro}}", matrix)).toBe("3");
+  });
+
   it("renders the same token twice, twice", () => {
-    const md = "{{plan:registration.fee_percent:pro}} then {{plan:registration.fee_percent:pro}}";
+    const md = "{{plan:registration.fee_bps:pro}} then {{plan:registration.fee_bps:pro}}";
     expect(resolveHelpTokens(md, MATRIX)).toBe("4 then 4");
   });
 
@@ -63,8 +104,8 @@ describe("resolveHelpTokens", () => {
   });
 
   it("throws, naming the token, for an unknown plan (and for a plan that lacks the feature)", () => {
-    expect(() => resolveHelpTokens("{{plan:registration.fee_percent:platinum}}", MATRIX)).toThrow(
-      /\{\{plan:registration\.fee_percent:platinum\}\}/,
+    expect(() => resolveHelpTokens("{{plan:registration.fee_bps:platinum}}", MATRIX)).toThrow(
+      /\{\{plan:registration\.fee_bps:platinum\}\}/,
     );
     // enterprise has no row for this feature in the fixture
     expect(() => resolveHelpTokens("{{plan:competitions.entrants_per_division:enterprise}}", MATRIX)).toThrow(
@@ -78,38 +119,83 @@ describe("resolveHelpTokens", () => {
     expect(() => resolveHelpTokens("{{plan:pass.expiry:community}}", MATRIX)).toThrow(/pass\.expiry:community/);
   });
 
+  describe("a NULL cap: only the listed feature has a phrase, every other NULL still throws", () => {
+    // The phrase is the brief's (plan-limits F4): Pro and the Event Pass have no entrant cap of their own, the format sets it.
+    const NULLS: MatrixData = {
+      "entrants.per_division.max": {
+        community: cell(32), pro: cell(null, null), event_pass: cell(null, null), flagged: cell(null, true),
+      },
+      "divisions.per_competition.max": { enterprise: cell(null, null) },
+    };
+
+    it("prints the format's maximum for a NULL entrants cell, on every plan that has one, and the figure for a number", () => {
+      expect(resolveHelpTokens("{{plan:entrants.per_division.max:pro}}", NULLS)).toBe("the format's maximum");
+      expect(resolveHelpTokens("{{plan:entrants.per_division.max:event_pass}}", NULLS)).toBe("the format's maximum");
+      expect(resolveHelpTokens("{{plan:entrants.per_division.max:community}}", NULLS)).toBe("32");
+    });
+
+    it("an unlisted feature's NULL throws, naming the token (the phrase is not a general 'unlimited')", () => {
+      expect(() => resolveHelpTokens("{{plan:divisions.per_competition.max:enterprise}}", NULLS)).toThrow(
+        /\{\{plan:divisions\.per_competition\.max:enterprise\}\}.*no integer value/,
+      );
+    });
+
+    it("a BOOLEAN cell on the listed feature is not a NULL cap: it throws", () => {
+      expect(() => resolveHelpTokens("{{plan:entrants.per_division.max:flagged}}", NULLS)).toThrow(/entrants\.per_division\.max:flagged/);
+    });
+
+    it("a missing row on the listed feature is not a NULL cap either: it throws", () => {
+      expect(() => resolveHelpTokens("{{plan:entrants.per_division.max:enterprise}}", NULLS)).toThrow(/no plan_entitlements row/);
+    });
+  });
+
   it("an empty matrix (the loader's fail-soft value) throws rather than rendering an empty figure", () => {
-    expect(() => resolveHelpTokens("{{plan:registration.fee_percent:pro}}", {})).toThrow(/registration\.fee_percent:pro/);
+    expect(() => resolveHelpTokens("{{plan:registration.fee_bps:pro}}", {})).toThrow(/registration\.fee_bps:pro/);
   });
 
   it("a malformed token throws instead of shipping as raw text", () => {
-    for (const bad of ["{{plan:registration.fee_percent}}", "{{plan: registration.fee_percent:pro}}", "{{plan:}}"]) {
+    for (const bad of ["{{plan:registration.fee_bps}}", "{{plan: registration.fee_bps:pro}}", "{{plan:}}"]) {
       expect(() => resolveHelpTokens(`x ${bad} y`, MATRIX), bad).toThrow(/malformed/);
     }
   });
 
   it("one bad token among good ones still throws", () => {
     expect(() =>
-      resolveHelpTokens("{{plan:registration.fee_percent:pro}} {{plan:registration.fee_percent:nope}}", MATRIX),
+      resolveHelpTokens("{{plan:registration.fee_bps:pro}} {{plan:registration.fee_bps:nope}}", MATRIX),
     ).toThrow(/nope/);
   });
 });
 
 describe("hasHelpTokens", () => {
   it("is true for a plan token or a near-miss, false otherwise", () => {
-    expect(hasHelpTokens("a {{plan:registration.fee_percent:pro}} b")).toBe(true);
+    expect(hasHelpTokens("a {{plan:registration.fee_bps:pro}} b")).toBe(true);
     expect(hasHelpTokens("")).toBe(false);
     expect(hasHelpTokens("5% on Community, {{ not a token }}")).toBe(false);
     // a near-miss counts, so it reaches resolveHelpTokens and throws there
     expect(hasHelpTokens("{{plan:}}")).toBe(true);
     // Calling it twice is the same: no sticky regex state.
-    expect(hasHelpTokens("{{plan:registration.fee_percent:pro}}")).toBe(true);
-    expect(hasHelpTokens("{{plan:registration.fee_percent:pro}}")).toBe(true);
+    expect(hasHelpTokens("{{plan:registration.fee_bps:pro}}")).toBe(true);
+    expect(hasHelpTokens("{{plan:registration.fee_bps:pro}}")).toBe(true);
+  });
+
+  it("is true for a {{#feature}} block (it reads the plan table) and false for config-only tokens (they need no database)", () => {
+    expect(hasHelpTokens("{{#feature streaming.own_channel_free event_pass}}\nx\n{{/feature}}")).toBe(true);
+    expect(hasHelpTokens("{{#onsale event_pass}}\nCosts {{price:event_pass}} for {{stream:length}}.\n{{/onsale}}")).toBe(false);
+  });
+
+  it("a page with only config tokens is prerendered at build, one with a feature block is not", () => {
+    const mk = (slug: string, markdown: string) => ({ slug, markdown });
+    const slugs = staticHelpSlugs([
+      mk("a/config-only", "{{#onsale event_pass}}\n{{price:event_pass}}\n{{/onsale}}"),
+      mk("a/feature", "{{#feature streaming.own_channel_free event_pass}}\nx\n{{/feature}}"),
+      mk("a/plan", "{{plan:registration.fee_bps:pro}}"),
+    ]);
+    expect(slugs).toEqual(["a/config-only"]);
   });
 });
 
-describe("renderHelpMarkdown / helpPlainText take the matrix as an OPTIONAL argument", () => {
-  const md = "Platform fee on Community is **{{plan:registration.fee_percent:community}}%**.";
+describe("renderHelpMarkdown takes the matrix as an OPTIONAL argument", () => {
+  const md = "Platform fee on Community is **{{plan:registration.fee_bps:community}}%**.";
 
   it("renderHelpMarkdown resolves tokens when given the matrix", async () => {
     const html = await renderHelpMarkdown(md, MATRIX);
@@ -117,23 +203,17 @@ describe("renderHelpMarkdown / helpPlainText take the matrix as an OPTIONAL argu
     expect(html).not.toContain("{{");
   });
 
-  it("helpPlainText resolves tokens when given the matrix", () => {
-    expect(helpPlainText(md, MATRIX)).toContain("Community is 9% .");
-  });
-
-  it("helpPlainText leaves tokens as written without a matrix (it is synchronous); it no longer feeds the search index", () => {
-    // Unresolved: the token is still there (the plain-text pass strips "_" like any other text),
-    // and no figure was invented. The leak sweeps read this text; the search index does NOT (it was
-    // the /api/help-index body until the template task) — the index strips a token it cannot resolve,
-    // below, and help-template.test.tsx pins that no row carries "{{".
-    const text = helpPlainText(md);
-    expect(text).toContain("{{plan:registration.fee percent:community}}");
-    expect(text).not.toContain("9%");
+  it("renderHelpMarkdown leaves a plan token as written without a matrix, and invents no figure", async () => {
+    // What production renders when no table is passed (an article with no token never loads one). The search index does not take this
+    // path: it strips a token it cannot resolve, below, and help-template.test.tsx pins that no row carries "{{".
+    const html = await renderHelpMarkdown(md);
+    expect(html).toContain("{{plan:registration.fee_bps:community}}");
+    expect(html).not.toContain("9%");
   });
 
   it("stripHelpTokens (the search index without a matrix) drops every token, near-misses too, and invents no figure", () => {
     expect(stripHelpTokens(md)).toBe("Platform fee on Community is **%**.");
-    expect(stripHelpTokens("Fee {{plan:fee}} and {{plan:registration.fee_percent:pro}}% here")).toBe("Fee and % here");
+    expect(stripHelpTokens("Fee {{plan:fee}} and {{plan:registration.fee_bps:pro}}% here")).toBe("Fee and % here");
     expect(stripHelpTokens("No tokens, {{ not one }}.")).toBe("No tokens, {{ not one }}.");
     expect(stripHelpTokens("")).toBe("");
   });
@@ -141,7 +221,6 @@ describe("renderHelpMarkdown / helpPlainText take the matrix as an OPTIONAL argu
   it("a token-free article renders identically with and without the matrix", async () => {
     const plain = "Plain **text** here.";
     expect(await renderHelpMarkdown(plain, MATRIX)).toBe(await renderHelpMarkdown(plain));
-    expect(helpPlainText(plain, MATRIX)).toBe(helpPlainText(plain));
   });
 });
 
@@ -151,8 +230,37 @@ describe("renderHelpMarkdown / helpPlainText take the matrix as an OPTIONAL argu
 const article = (slug: string, markdown: string): HelpArticle => ({
   slug, section: slug.split("/")[0]!, title: "T", description: "d", order: 1, markdown, related: [],
 });
-const TOKEN_ARTICLE = article("billing/fixture-token", "Fee **{{plan:registration.fee_percent:pro}}%** on Pro.\n\n".repeat(3));
+const TOKEN_ARTICLE = article("billing/fixture-token", "Fee **{{plan:registration.fee_bps:pro}}%** on Pro.\n\n".repeat(3));
 const PLAIN_ARTICLE = article("billing/fixture-plain", "No figures here, just words about plans.\n\n".repeat(3));
+
+describe("the config tokens reach the real renderer (help-content.ts), with and without a plan table", () => {
+  const offPass = { registry: { ...Object.fromEntries(SELLABLE_IDS.map((id) => [id, true])), event_pass: false } as Record<SellableId, boolean> };
+
+  it("a bare price for an off-sale id fails the render and names the PAGE the renderer was given", async () => {
+    await expect(
+      renderHelpArticle({ slug: "billing/fixture-offer", markdown: "{{price:event_pass}}" }, async () => MATRIX, offPass),
+    ).rejects.toThrow(/\{\{price:event_pass\}\}.*billing\/fixture-offer/s);
+  });
+
+  it("an onsale block hides in the headings walk (no plan table) exactly as in the page", async () => {
+    const md = "## Always\n\n{{#onsale event_pass}}\n## Offer\n\ntext\n{{/onsale}}\n";
+    expect((await helpHeadings(md, offPass)).map((h) => h.text)).toEqual(["Always"]);
+    expect((await helpHeadings(md)).map((h) => h.text)).toEqual(onSaleJson.event_pass === true ? ["Always", "Offer"] : ["Always"]);
+    const { html, headings } = await renderHelpArticle({ slug: "x/y", markdown: md }, async () => MATRIX, offPass);
+    expect(html).not.toContain("Offer");
+    expect(headings.map((h) => h.text)).toEqual(["Always"]);
+  });
+
+  it("a page with a feature block loads the plan table and is resolved by it; the matrix-less walk keeps the body", async () => {
+    const md = "{{#feature branding.custom_colour pro}}\nPro colour.\n{{/feature}}\n{{#feature branding.custom_colour community}}\nCommunity colour.\n{{/feature}}\n";
+    const load = vi.fn(async () => MATRIX);
+    const { html } = await renderHelpArticle({ slug: "x/z", markdown: md }, load);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(html).toContain("Pro colour.");
+    expect(html).not.toContain("Community colour.");
+    expect(await renderHelpMarkdown(md)).toContain("Community colour.");
+  });
+});
 
 describe("freshness: token articles are not prerendered, plain ones are", () => {
   it("staticHelpSlugs drops token-bearing articles and keeps token-free ones", () => {

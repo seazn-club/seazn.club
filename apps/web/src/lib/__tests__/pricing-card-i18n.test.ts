@@ -39,6 +39,7 @@ import {
   FREE_CARD_BULLETS,
   PASS_CARD_BULLETS,
   PRO_CARD_BULLETS,
+  capsPhrase,
   cardBullets,
 } from "@/lib/pricing-cards";
 import type { MatrixData } from "@/lib/pricing-matrix";
@@ -699,20 +700,25 @@ describe("pricing-cards.ts and the dictionaries agree", () => {
       "competitions.max_active": { community: { bool_value: null, int_value: 3 } },
       "divisions.per_competition.max": { community: { bool_value: null, int_value: 4 } },
       "entrants.per_division.max": { community: { bool_value: null, int_value: 64 } },
-      "registration.fee_percent": { community: { bool_value: null, int_value: 5 } },
+      "registration.fee_bps": { community: { bool_value: null, int_value: 500 } },
     };
     const rendered = cardBullets(en, FREE_CARD_BULLETS, full);
     expect(rendered.length, "every Community bullet should render from a complete matrix").toBe(6);
     expect(rendered.join(" | ")).not.toMatch(/[{}]/);
 
-    // A missing row, and a NULL row, each take their bullet with them.
+    // A missing row, and a NULL row, each take their bullet with them. So does a fee row that is not a rate a page may print (A2b):
+    // above the whole fee, or a percent typed where basis points belong.
     const broken: MatrixData[] = [
       { ...full, "entrants.per_division.max": {} },
       { ...full, "entrants.per_division.max": { community: { bool_value: null, int_value: null } } },
+      { ...full, "registration.fee_bps": { community: { bool_value: null, int_value: 10_001 } } },
+      { ...full, "registration.fee_bps": { community: { bool_value: null, int_value: 2.5 } } },
+      // A rate of 0 is no rate (a checkout refuses it): the bullet drops rather than promising "0% fee".
+      { ...full, "registration.fee_bps": { community: { bool_value: null, int_value: 0 } } },
     ];
     for (const matrix of broken) {
       const out = cardBullets(en, FREE_CARD_BULLETS, matrix);
-      expect(out.length, "the entrant bullet must drop").toBe(5);
+      expect(out.length, "the bullet with the unreadable figure must drop").toBe(5);
       expect(out.join(" | "), "no half-rendered copy").not.toMatch(/[{}]/);
     }
 
@@ -765,10 +771,10 @@ describe("pricing-cards.ts and the dictionaries agree", () => {
     expect(
       literals.filter((h) => h.text in dict).length,
       "found no dictionary keys in pricing-cards.ts",
-      // 22 bullets + the three tier names, the "from" qualifier, "Free", and
+      // 22 bullets + the two format-maximum variants (`ifNull`) + the three tier names, the "from" qualifier, "Free", and
       // the two stub price suffixes. A COUNT, not a floor: a bullet quietly
       // dropped from a card reds here as well as in the approved-wording gate.
-    ).toBe(29);
+    ).toBe(31);
     const seenText = new Set(literals.map((h) => h.text));
     expect(
       Object.keys(CODE_IDENTIFIERS).filter((k) => !seenText.has(k)),
@@ -777,5 +783,159 @@ describe("pricing-cards.ts and the dictionaries agree", () => {
     for (const [text, why] of Object.entries(CODE_IDENTIFIERS)) {
       expect(why.length, `${text} has no reason`).toBeGreaterThan(40);
     }
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A NULL ENTRANTS CELL IS "THE FORMAT'S MAXIMUM", NOT A DROPPED BULLET
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * V577 made Pro's and the pass's `entrants.per_division.max` NULL. Until then a NULL cell dropped its bullet ("it is not a
+ * number a cap sentence can render"), which would have taken the entrants line off the Pro card and half of the pass card's
+ * second bullet, and left both cards silent about their headline size promise. A NULL entrants cell does not mean unlimited:
+ * every format has its own maximum, so the card says "up to the format's maximum" in words, from a second dictionary key the
+ * bullet declares (`ifNull`). Typed out here, like BULLET_KEYS, so the module's declaration is checked against a list rather
+ * than vouching for itself.
+ */
+const FORMAT_MAX_VARIANTS = {
+  "pricing.pass.f2": "pricing.pass.f2.formatMax",
+  "pricing.pro.f2": "pricing.pro.f2.formatMax",
+} as const;
+
+describe("the format-maximum variants: a NULL entrants cell has words, in four locales", () => {
+  const VARIANT_KEYS = Object.values(FORMAT_MAX_VARIANTS);
+  const placeholders = (s: string): string[] => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).sort();
+
+  it("exists in every locale, translated, with no figure typed into it", () => {
+    const en = marketing("en");
+    let checked = 0;
+    for (const locale of DICTIONARY_LOCALES) {
+      const dict = marketing(locale);
+      for (const key of VARIANT_KEYS) {
+        expect(typeof dict[key], `${locale} ${key}`).toBe("string");
+        expect(dict[key]!.length, `${locale} ${key}`).toBeGreaterThan(0);
+        expect(dict[key]!, `${locale} ${key} types a number`).not.toMatch(/\d/);
+        if (locale !== "en") expect(dict[key], `${locale} ${key} is English`).not.toBe(en[key]);
+        checked += 1;
+      }
+    }
+    expect(checked, "anti-vacuity: two variants in four locales").toBe(8);
+  });
+
+  it("carries the same placeholders in every locale, and only ones its bullet can fill", () => {
+    const en = marketing("en");
+    for (const [main, variant] of Object.entries(FORMAT_MAX_VARIANTS)) {
+      const mainVars = placeholders(en[main]!);
+      expect(mainVars, `${main} has an entrants placeholder to replace`).toContain("entrants");
+      // The variant keeps every placeholder of the main key EXCEPT the one whose cell is NULL.
+      expect(placeholders(en[variant]!), variant).toEqual(mainVars.filter((v) => v !== "entrants"));
+      for (const locale of DICTIONARY_LOCALES) {
+        expect(placeholders(marketing(locale)[variant]!), `${locale} ${variant}`).toEqual(placeholders(en[variant]!));
+      }
+    }
+  });
+
+  it("is declared by exactly the two bullets whose entrants cell can be NULL, and by no other", () => {
+    const declared: Record<string, string> = {};
+    for (const bullet of [...FREE_CARD_BULLETS, ...PASS_CARD_BULLETS, ...PRO_CARD_BULLETS]) {
+      if (bullet.ifNull) {
+        expect(Object.keys(bullet.ifNull), `${bullet.key} may only reword the entrants cell`).toEqual(["entrants"]);
+        declared[bullet.key] = bullet.ifNull.entrants!;
+      }
+    }
+    expect(declared).toEqual(FORMAT_MAX_VARIANTS);
+  });
+
+  it("renders the variant when the entrants cell is NULL, in every locale, and drops the bullet for any OTHER unreadable cell", () => {
+    const cell = (int_value: number | null) => ({ bool_value: null, int_value });
+    const matrix = (divisions: number | null, entrants: number | null | "absent"): MatrixData => ({
+      "divisions.per_competition.max": { event_pass: cell(divisions), pro: cell(divisions) },
+      ...(entrants === "absent" ? {} : { "entrants.per_division.max": { event_pass: cell(entrants), pro: cell(entrants) } }),
+    });
+    let rendered = 0;
+    for (const locale of DICTIONARY_LOCALES) {
+      const dict = marketing(locale) as unknown as Parameters<typeof cardBullets>[0];
+      const pass = cardBullets(dict, PASS_CARD_BULLETS, matrix(25, null), locale);
+      const pro = cardBullets(dict, PRO_CARD_BULLETS, matrix(15, null), locale);
+      // The pass's second bullet names BOTH figures: the division number, and the format-maximum words.
+      expect(pass.join(" | "), `${locale} pass`).toContain(marketing(locale)["pricing.pass.f2.formatMax"]!.replace("{divisions}", "25"));
+      expect(pro.join(" | "), `${locale} pro`).toContain(marketing(locale)["pricing.pro.f2.formatMax"]!);
+      expect([...pass, ...pro].join(" "), `${locale} leaves a placeholder`).not.toMatch(/[{}]/);
+      rendered += 2;
+      // A finite entrants cell still prints its number, never the words (the data change that must move the card).
+      const finite = cardBullets(dict, PRO_CARD_BULLETS, matrix(15, 512), locale).join(" | ");
+      expect(finite, `${locale} finite cap`).toContain("512");
+      expect(finite, `${locale} finite cap`).not.toContain(marketing(locale)["pricing.pro.f2.formatMax"]!);
+      // Only entrants may be NULL: a NULL divisions cell, or an entrants cell that does not exist, still drops the bullet.
+      const passTail = marketing(locale)["pricing.pass.f2.formatMax"]!.split("{divisions}")[1]!;
+      expect(passTail.length, `${locale}: the pass variant has words after its division count`).toBeGreaterThan(8);
+      expect(cardBullets(dict, PASS_CARD_BULLETS, matrix(null, null), locale).join(" | "), `${locale} null divisions`).not.toContain(passTail);
+      const absent = cardBullets(dict, PRO_CARD_BULLETS, matrix(15, "absent"), locale).join(" | ");
+      expect(absent, `${locale} absent entrants row`).not.toContain(marketing(locale)["pricing.pro.f2.formatMax"]!);
+    }
+    expect(rendered, "anti-vacuity: two cards in four locales").toBe(8);
+  });
+
+  it("rewords a NULL cell of the entrants FEATURE only: a bullet that declares ifNull on any other feature still drops", () => {
+    // `cardBullets` enforces the restriction itself, not just the declarations above: a placeholder that is NAMED `entrants` but
+    // reads another row (here, `teams.max`) must not turn that row's NULL into "the format's maximum".
+    const dict = marketing("en") as unknown as Parameters<typeof cardBullets>[0];
+    const bullet = {
+      key: "pricing.pro.f2",
+      vars: { entrants: ["teams.max", "pro"] },
+      ifNull: { entrants: "pricing.pro.f2.formatMax" },
+    } as unknown as (typeof PRO_CARD_BULLETS)[number];
+    const nullTeams: MatrixData = { "teams.max": { pro: { bool_value: null, int_value: null } } };
+    expect(cardBullets(dict, [bullet], nullTeams)).toEqual([]);
+    // The positive pair: the same declaration on the entrants feature renders the words.
+    const entrantsBullet = { ...bullet, vars: { entrants: ["entrants.per_division.max", "pro"] } } as typeof bullet;
+    const nullEntrants: MatrixData = { "entrants.per_division.max": { pro: { bool_value: null, int_value: null } } };
+    expect(cardBullets(dict, [entrantsBullet], nullEntrants)).toEqual([marketing("en")["pricing.pro.f2.formatMax"]]);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// THE CAPS PHRASE: one reader for "N divisions, M entrants" on the stub and the FAQ
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("capsPhrase: divisions and entrants for a plan, from its own two cells", () => {
+  const cell = (int_value: number | null) => ({ bool_value: null, int_value });
+  const dict = {
+    "t.numeric": "{divisions} divisions x {entrants} entrants",
+    "t.formatMax": "{divisions} divisions, format maximum",
+  } as unknown as Parameters<typeof capsPhrase>[0];
+  const KEYS = { numeric: "t.numeric", formatMax: "t.formatMax" } as unknown as Parameters<typeof capsPhrase>[3];
+  const matrix = (divisions: number | null | "absent", entrants: number | null | "absent"): MatrixData => ({
+    ...(divisions === "absent" ? {} : { "divisions.per_competition.max": { p: cell(divisions) } }),
+    ...(entrants === "absent" ? {} : { "entrants.per_division.max": { p: cell(entrants) } }),
+  });
+
+  it("prints both numbers when both are numbers", () => {
+    expect(capsPhrase(dict, matrix(25, 99), "p", KEYS)).toBe("25 divisions x 99 entrants");
+  });
+
+  it("prints the format-maximum wording for a NULL entrants cell, keeping the division count", () => {
+    expect(capsPhrase(dict, matrix(25, null), "p", KEYS)).toBe("25 divisions, format maximum");
+  });
+
+  it("returns null, never a half-filled phrase, for anything it cannot read", () => {
+    const unreadable: [string, MatrixData][] = [
+      ["no divisions row", matrix("absent", 99)],
+      ["NULL divisions (a division count has no words)", matrix(null, 99)],
+      ["no entrants row (a missing cell is not a NULL one)", matrix(25, "absent")],
+      ["empty matrix", {}],
+    ];
+    for (const [name, m] of unreadable) expect(capsPhrase(dict, m, "p", KEYS), name).toBeNull();
+    expect(unreadable.length, "anti-vacuity").toBe(4);
+  });
+
+  it("reads the plan it is given, not another's", () => {
+    const m: MatrixData = {
+      "divisions.per_competition.max": { a: cell(1), b: cell(2) },
+      "entrants.per_division.max": { a: cell(10), b: cell(20) },
+    };
+    expect(capsPhrase(dict, m, "a", KEYS)).toBe("1 divisions x 10 entrants");
+    expect(capsPhrase(dict, m, "b", KEYS)).toBe("2 divisions x 20 entrants");
   });
 });

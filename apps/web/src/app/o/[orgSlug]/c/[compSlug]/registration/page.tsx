@@ -16,7 +16,8 @@ import Link from "@/components/ui/console-link";
 import { Download } from "lucide-react";
 import { requireCompetitionPage } from "@/server/page-auth";
 import { getCompetition } from "@/server/usecases/competitions";
-import { feePercentFor } from "@/server/usecases/registrations";
+import { effectiveFeeBpsFor } from "@/server/usecases/registrations";
+import { feeBpsOrNull } from "@/server/usecases/registrations/fee-unread";
 import { routes, searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
@@ -159,9 +160,12 @@ export default async function RegistrationHubPage({
       rawRows.length === 0
         ? await fetchOrgCardUnsupportedCurrency(auth)
         : rawRows[0]!.org_stripe_unsupported_currency;
-    const feePercentPct = await feePercentFor(auth.orgId, id);
+    // Quoted only: a rate that cannot be read hides the fee line on the division page, never the page (feeBpsOrNull). The EFFECTIVE
+    // rate, the one a charge uses: once the competition has taken a paid entry its rate is locked, and the live plan rate (what
+    // `feeBpsFor` answers) can already be a different one, so quoting it told an organiser a cut the next entrant would not pay.
+    const feeBps = await feeBpsOrNull(() => effectiveFeeBpsFor(id, auth.orgId));
     const currency = asCurrency(rawRows[0]?.org_currency ?? (await fetchOrgCurrency(auth)));
-    configContext = { orgTz, orgSlug, currency, feePercentPct, cardUnsupportedCurrency };
+    configContext = { orgTz, orgSlug, currency, feeBps, cardUnsupportedCurrency };
 
     const settingsContext: Omit<RegistrationHubRowContext, "onOpen"> = {
       dict,
@@ -221,16 +225,17 @@ export default async function RegistrationHubPage({
     // B7 T24: with division tabs in the address (an editor's), their settings pages need the Settings rows and the fee cut
     // too — read alongside, and only then, so a plain Registrants load reads exactly what it always did.
     const wantsConfigs = canEdit && openParam !== undefined && openParam !== "";
-    const [firstRead, divisions, poolSummaryRows, configRows, feePercentPct] = await Promise.all([
+    const [firstRead, divisions, poolSummaryRows, configRows, feeBps] = await Promise.all([
       fetchRegistrantRows(auth, id, registrantsRawQuery),
       fetchDivisionOptions(auth, id),
       fetchPoolSummary(auth, id),
       wantsConfigs ? fetchDivisionRows(auth, id) : null,
-      wantsConfigs ? feePercentFor(auth.orgId, id) : null,
+      wantsConfigs ? feeBpsOrNull(() => effectiveFeeBpsFor(id, auth.orgId)) : null,
     ]);
     openable = canEdit ? divisions.map((d) => ({ id: d.id, name: d.name })) : [];
     tabs = parseTabs(openable);
-    if (configRows !== null && feePercentPct !== null && tabs.open.length > 0) {
+    // `feeBps` is null both when no tab was wanted and when the rate cannot be read; `configRows` alone says a tab was.
+    if (configRows !== null && tabs.open.length > 0) {
       divisionRows = configRows;
       // A division tab is open, so its row exists (the two reads list the same divisions): the org values ride on it.
       const first = configRows[0]!;
@@ -238,7 +243,7 @@ export default async function RegistrationHubPage({
         orgTz,
         orgSlug,
         currency: asCurrency(first.org_currency),
-        feePercentPct,
+        feeBps: feeBps ?? null,
         cardUnsupportedCurrency: first.org_stripe_unsupported_currency,
       };
     }

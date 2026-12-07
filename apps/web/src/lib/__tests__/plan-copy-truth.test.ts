@@ -13,10 +13,14 @@
 // grant" superlative — ran in NO job at all and reported 6 pending / exit 0.
 // That is the exact failure vitest.config.ts's own header and ci.yml:215-220
 // both document. Do not move this file out of a Postgres-covered tree.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import stripePlans from "@/config/stripe-plans.json";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 import { sql } from "@/lib/db";
+import { recordPassPurchase } from "@/lib/billing";
+import { balance, walletIdFor } from "@/lib/credits";
+import { SELLABLE_PASS_KEYS } from "@/lib/currency";
+import { planFiniteInt } from "./_plan-catalogue";
+import { seedPassBuyer } from "./_pass-buyer";
 import {
   type OrgAddon,
   type PricedPlan,
@@ -30,12 +34,21 @@ import {
   orgAddonRiderFaults,
   passCreditGrantFaults,
   passDurationFaults,
+  passRungTypedFigureFaults,
   productNameQuantityFaults,
   retiredRunCapFaults,
   riderRateFaults,
 } from "@/lib/copy-truth";
 
+// recordPassPurchase (lib/billing) holds a Stripe client it never touches on a purchase: nothing here may reach the network.
+vi.mock("@/lib/stripe", () => ({ getStripe: () => ({}) }));
+
 const HAS_DB = !!process.env.DATABASE_URL;
+
+/** Inputs to `passCreditGrantFaults` (the function under test is told what to judge against), distinct from each other and from every
+ *  figure the product quotes. Not claims about the product: the product's own grants are read from the catalogue below. */
+const FIXTURE_GRANTS = { event_pass: 7, event_pass_l: 9 } as const;
+const faultsFor = (rungs: Rung[]) => passCreditGrantFaults(rungs, FIXTURE_GRANTS);
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -191,8 +204,48 @@ describe("stripe-plans.json names no retired feature and no false pass permanenc
     expect(passDurationFaults(passRungs)).toEqual([]);
   });
 
-  it("every Event Pass rung states ITS OWN one-time credit grant, and only that", () => {
-    expect(passCreditGrantFaults(passRungs)).toEqual([]);
+  // PLAN-LIMITS F4: the seed no longer types a pass's caps, its fee rate or its credit grant. It said "10 divisions, 128 entrants per
+  // division", "a 3% entry-fee rate instead of 5%" and "+5 AI credits", each a second copy of a number with its own authority, and each
+  // wrong by the time V577 made the entrant cap NULL. The rung still says IN WORDS that it lifts the limits, lowers the fee and tops up
+  // credits once (the positive pairing: a description that dropped the claim would also be clean of figures), and quotes nothing.
+  it("every Event Pass rung types no cap, fee rate or credit grant, and still says what it adds", () => {
+    expect(passRungTypedFigureFaults(passRungs)).toEqual([]);
+    // Anti-vacuity: the rule looked at every rung the seed sells, each with a real description, and the words are still there.
+    expect(passRungs.length, "the seed sells at least the two pass rungs").toBeGreaterThanOrEqual(2);
+    for (const rung of passRungs) {
+      expect(rung.description, `${rung.key}: still announces higher limits`).toMatch(/\blimits\b/i);
+      expect(rung.description, `${rung.key}: still announces a lower entry-fee rate`).toMatch(/\blower entry-fee rate\b/i);
+      expect(rung.description, `${rung.key}: still announces the one-time credit top-up`).toMatch(/\bone-time top-up of AI credits\b/i);
+    }
+  });
+
+  it("the typed-figure rule catches a cap, a fee rate, a credit grant and an uncapped claim, in name and description", () => {
+    const clean = "One-time upgrade for a single competition, while it's active: higher division and entrant limits, a lower entry-fee rate, and a one-time top-up of AI credits.";
+    expect(passRungTypedFigureFaults([{ key: "event_pass", name: "Seazn Club Event Pass", description: clean }])).toEqual([]);
+    const cases: Array<[string, string, string]> = [
+      ["a cap", "10 divisions, 128 entrants per division", "128 entrants"],
+      ["a cap", "up to 64 entrants", "64 entrants"],
+      ["a cap in words", "unlimited entrants per division", "unlimited entrants"],
+      ["a cap spelled out", "up to ten entrants", "ten entrants"],
+      ["a cap spelled out", "twenty divisions per competition", "twenty divisions"],
+      ["a cap spelled out", "twenty-five entrants per division", "twenty-five entrants"],
+      ["a cap spelled out", "one hundred and twenty-eight entrants", "one hundred and twenty-eight entrants"],
+      ["a cap spelled out", "a dozen divisions", "dozen divisions"],
+      ["a fee rate", "a 3% entry-fee rate instead of 5%", "3%"],
+      ["a fee rate", "a 2.5% entry-fee rate", "2.5%"],
+      ["a credit grant", "a one-time +5 AI credits added to your wallet", "+5 AI credits"],
+    ];
+    for (const [what, typed, quoted] of cases) {
+      const faults = passRungTypedFigureFaults([{ key: "event_pass", description: `${clean} ${typed}.` }]);
+      expect(faults.join(" | "), `${typed}: caught as ${what}`).toContain(`types ${what} ("${quoted}")`);
+    }
+    // The NAME is scanned too: it is the Checkout line-item label.
+    expect(
+      passRungTypedFigureFaults([{ key: "event_pass", name: "Seazn Club Event Pass, 128 entrants", description: clean }]).join(" | "),
+      "a figure in the label",
+    ).toContain('types a cap ("128 entrants")');
+    // A typed figure is a fault whichever number it is, so a RIGHT one is not waved through (one fault per figure, none lost).
+    expect(passRungTypedFigureFaults([{ key: "event_pass", description: `${clean} 5 divisions and 7 divisions.` }])).toHaveLength(2);
   });
 
   // The rungs are told apart ONLY by size, so everything else about them must
@@ -233,35 +286,23 @@ describe("stripe-plans.json names no retired feature and no false pass permanenc
 });
 
 describe.skipIf(!HAS_DB)("stripe-plans.json quotes the numbers the matrix enforces", () => {
-  it("every Event Pass rung quotes its OWN live caps, and no other rung's", async () => {
-    const caps: RungCaps[] = [];
-    for (const { key } of passRungs) {
-      caps.push({
-        key,
-        entrants: await capFor("entrants.per_division.max", key),
-        divisions: await capFor("divisions.per_competition.max", key),
-      });
+  // The pass grant is a ONE-TIME top-up, paid when the pass is bought: its `ai.credits.monthly` row is read once, at purchase, and
+  // never on a monthly cycle, which is what makes "monthly" a false word in that copy rather than a stylistic one (the recurring
+  // check in `passCreditGrantFaults`, pinned below). The amount is the catalogue row, proven through the real fulfilment path: a
+  // purchase through `recordPassPurchase`, the one writer of a pass, then the buyer's wallet read back.
+  it("a bought pass credits the wallet the amount its catalogue row states", async () => {
+    let checked = 0;
+    for (const key of SELLABLE_PASS_KEYS) {
+      const want = await planFiniteInt(sql, key, "ai.credits.monthly");
+      const { orgId, compId } = await seedPassBuyer("Copy Truth");
+      const walletId = await walletIdFor(orgId);
+      expect(await balance(walletId), `${key}: the buyer's wallet starts empty`).toBe(0);
+      await recordPassPurchase({ orgId, competitionId: compId, passKey: key, paymentIntent: `pi_copy_truth_${compId}` });
+      expect(await balance(walletId), `${key}: the purchase credits its catalogue row`).toBe(want);
+      checked += 1;
     }
-    expect(capClaimFaults(passRungs, caps)).toEqual([]);
-  });
-
-  // The pass grant is a ONE-TIME top-up: neither rung has an
-  // `ai.credits.monthly` row, which is what makes "monthly" a false word in
-  // that copy rather than a stylistic one, and PASS_CREDIT_GRANT its single
-  // source.
-  it("neither rung carries a monthly credit allowance in the matrix", async () => {
-    // W2 T5: the one-time grant is per rung (25 on M, 35 on L — W2 T12 re-cut L
-    // from 50). "One-time" is still what makes "monthly" a false word here, and
-    // the absence of a `ai.credits.monthly` row is still what makes
-    // PASS_CREDIT_GRANT its single source — what moved is that there are now
-    // two sources, one per rung.
-    expect(PASS_CREDIT_GRANT).toEqual({ event_pass: 5, event_pass_l: 8 });
-    for (const { key } of passRungs) {
-      const [row] = await sql<{ int_value: number | null }[]>`
-        select int_value from plan_entitlements
-        where plan_key = ${key} and feature_key = 'ai.credits.monthly'`;
-      expect(row, `${key} must have no monthly credit row`).toBeUndefined();
-    }
+    console.log(`pass rungs checked against their catalogue row: ${checked}`);
+    expect(checked, "anti-vacuity: at least one rung is on sale").toBeGreaterThan(0);
   });
 
   // THREE TESTS WERE DELETED HERE by W2 (entitlements v18, V393), all three
@@ -426,12 +467,12 @@ describe("the guards survive a rewording, not just a revert", () => {
   });
 
   it("catches a missing, drifted, other-rung's, or recurring credit grant", () => {
-    const mGrant = PASS_CREDIT_GRANT.event_pass;
-    const lGrant = PASS_CREDIT_GRANT.event_pass_l;
+    const mGrant = FIXTURE_GRANTS.event_pass;
+    const lGrant = FIXTURE_GRANTS.event_pass_l;
     const honest = `…and a one-time +${mGrant} AI credits added to your wallet.`;
-    expect(passCreditGrantFaults([{ key: M, description: honest }])).toEqual([]);
+    expect(faultsFor([{ key: M, description: honest }])).toEqual([]);
 
-    expect(passCreditGrantFaults([{ key: M, description: "…realtime scoreboard." }])).toEqual([
+    expect(faultsFor([{ key: M, description: "…realtime scoreboard." }])).toEqual([
       `${M}: does not state the +${mGrant} AI credit grant`,
     ]);
     // THE OTHER RUNG'S NUMBER. This case used to read "the rung-keyed grant
@@ -440,24 +481,24 @@ describe("the guards survive a rewording, not just a revert", () => {
     // the likeliest real defect, because L's description was written by copying
     // M's.
     expect(
-      passCreditGrantFaults([
+      faultsFor([
         { key: M, description: `…and a one-time +${lGrant} AI credits.` },
       ]).join(" "),
     ).toContain(`quotes ${lGrant} AI credits, but the grant is ${mGrant}`);
     // …and its mirror, which the flat rule could not express at all.
     expect(
-      passCreditGrantFaults([
+      faultsFor([
         { key: "event_pass_l", description: `…and a one-time +${mGrant} AI credits.` },
       ]).join(" "),
     ).toContain(`quotes ${mGrant} AI credits, but the grant is ${lGrant}`);
     // A rung with no declared grant is a fault in its own right — otherwise it
     // would be the one product this rule exempts.
     expect(
-      passCreditGrantFaults([{ key: "event_pass_xl", description: honest }]).join(" "),
+      faultsFor([{ key: "event_pass_xl", description: honest }]).join(" "),
     ).toContain("no credit grant is declared for this rung");
     // The inverse claim: right number, wrong cadence.
     expect(
-      passCreditGrantFaults([
+      faultsFor([
         { key: M, description: `…and +${mGrant} AI credits every month while it runs.` },
       ]).join(" "),
     ).toContain("recurring");
@@ -497,9 +538,9 @@ describe("the guards survive a rewording, not just a revert", () => {
   });
 
   it("catches a credit grant misquoted in a NAME", () => {
-    const honest = `…and a one-time +${PASS_CREDIT_GRANT.event_pass} AI credits added to your wallet.`;
+    const honest = `…and a one-time +${FIXTURE_GRANTS.event_pass} AI credits added to your wallet.`;
     expect(
-      passCreditGrantFaults([
+      faultsFor([
         { key: M, name: "Seazn Club Event Pass — 250 AI credits", description: honest },
       ]).join(" "),
     ).toContain("quotes 250 AI credits");

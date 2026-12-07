@@ -31,10 +31,10 @@ export async function passLockEnforcementSuite(): Promise<void> {
   const orgId = (await signIn(s, `delivered+passlock_${tag}@resend.dev`)).org_id;
   // READ, never typed. This was `const COMMUNITY_COMP_CAP = 10` on a comment
   // citing V319; entitlements v18 (V393) cut `competitions.max_active` on
-  // community to 3, so the fixture loop below 402'd on the fourth create,
-  // threw on `v1data(...).id` and ABORTED the entire run from here down —
-  // which is a large part of why nobody had a green smoke on this branch. The
-  // cap has now moved twice; the next move must not cost another run.
+  // community, so the fixture loop below 402'd on a create, threw on
+  // `v1data(...).id` and ABORTED the entire run from here down — which is a
+  // large part of why nobody had a green smoke on this branch. The figure has
+  // moved more than once since; the next move must not cost another run.
   const capEnt = (await call(s, `/api/orgs/${orgId}/entitlements`)) as {
     entitlements: Record<string, { limit?: number | null }>;
   };
@@ -51,8 +51,9 @@ export async function passLockEnforcementSuite(): Promise<void> {
 
   const db = smokeDb();
   try {
-    // Fill the org to its cap: ten competitions, the tenth carrying a pass.
-    // Creating the tenth is itself legal (nine active + this one = the cap).
+    // Fill the org to its cap: one live competition per place the plan gives,
+    // the last one carrying a pass. Creating the last is itself legal (the
+    // others + this one = the cap).
     const ids: string[] = [];
     for (let i = 0; i < COMMUNITY_COMP_CAP; i++) ids.push((await mkComp(`Lock Quota ${i}`)).id);
     const passed = ids[COMMUNITY_COMP_CAP - 1];

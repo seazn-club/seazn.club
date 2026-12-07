@@ -5,9 +5,10 @@
 // 409-ing a live org out of checkout — the same defect class, three times over).
 //
 // Real Postgres required; skipped without DATABASE_URL. Seeds are run-unique.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
+import { planFiniteInt } from "./_plan-catalogue";
 import { getLimit, hasFeature } from "@/lib/entitlements";
 
 // Proof that the degrade landed on COMMUNITY rather than merely losing a Pro
@@ -16,7 +17,11 @@ import { getLimit, hasFeature } from "@/lib/entitlements";
 // is a finite number on community and unlimited (null) on pro, so it genuinely
 // separates them. V311 (D22) moved the community value 1 → 5; what this suite
 // proves is WHICH MATRIX the degrade landed on, not the number itself.
-const COMMUNITY_MAX_ACTIVE = 3; // V393 (entitlements v18 §2), was 10 under V319
+let COMMUNITY_MAX_ACTIVE: number; // read from the Community row below, never typed
+beforeAll(async () => {
+  if (!process.env.DATABASE_URL) return;
+  COMMUNITY_MAX_ACTIVE = await planFiniteInt(sql, "community", "competitions.max_active");
+});
 import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/subscription-status";
 
 const HAS_DB = !!process.env.DATABASE_URL;

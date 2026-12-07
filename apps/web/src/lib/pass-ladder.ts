@@ -15,7 +15,6 @@ import {
   type PassKey,
   type SellablePassKey,
 } from "@/lib/currency";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 import type { Dict } from "@/lib/i18n-constants";
 import type { DictionaryKey } from "@/lib/i18n-keys";
 // TYPE-ONLY, and it has to stay that way: `@/lib/entitlements` pulls in postgres
@@ -36,14 +35,11 @@ export interface PassRungOption {
   key: PassKey;
   /** Price in the display currency's minor units. */
   amountMinor: number;
-  /** null = unlimited — `plan_entitlements`' own convention for "no ceiling". */
-  entrants: number | null;
-  divisions: number | null;
-  /** AI credits granted on purchase. PER RUNG since entitlements v18 W2 T5
-   *  (design R9): M grants 25, L grants 50. It was flat, and while it was, this
-   *  card advertised M's 25 beside L's price — the number a buyer reads on the
-   *  rung they are about to pick. */
-  credits: number;
+  /** Three states, three readings (F2-2). A number is the cap. `null` is a STORED no-cap, and it does not mean the same on both rows:
+   *  for entrants the format's own maximum applies ("Format maximum"), for divisions it is genuinely unlimited. `undefined` is no
+   *  row at all, a data fault, and prints as a dash — never as either of the other two. */
+  entrants: number | null | undefined;
+  divisions: number | null | undefined;
 }
 
 /** A ladder row as `passLadderOptions` PRODUCES it — narrowed to a rung that is
@@ -60,7 +56,7 @@ export interface SellablePassRungOption extends PassRungOption {
  *  `PassKey`. A rung that is off sale is never quoted here, so asking a caller
  *  for its caps would be asking it to read a matrix row it must not print. */
 export type PassRungCaps = Readonly<
-  Record<SellablePassKey, { entrants: number | null; divisions: number | null }>
+  Record<SellablePassKey, { entrants: number | null | undefined; divisions: number | null | undefined }>
 >;
 
 /**
@@ -86,7 +82,6 @@ export function passLadderOptions(
     amountMinor: passPrice(currency, key),
     entrants: caps[key].entrants,
     divisions: caps[key].divisions,
-    credits: PASS_CREDIT_GRANT[key],
   }));
 }
 
@@ -381,8 +376,10 @@ export function offeredRungName(dict: Dict, rung: PassKey, sellableCount: number
  * is one unhandled throw away from being rendered to a buyer as purchase
  * advice. Mapping on status makes that structurally impossible.
  *
- * Five buckets, and the 4xx one is deliberately NOT narrowed to "bad rung":
+ * Six buckets, and the 4xx one is deliberately NOT narrowed to "bad rung":
  *
+ *   409 `not_on_sale`  the Event Pass is switched off (plan-limits A3): the door refused before any payment, so none exists. It shares
+ *        the 409 below and is told apart by its CODE, which is why this function takes one.
  *   409  a previous payment for this competition was taken and then REFUSED by
  *        the mint guard (v17 gap #326), so the sale is frozen until staff
  *        resolve it. Split out of the 4xx bucket because that bucket's whole
@@ -416,7 +413,12 @@ export function offeredRungName(dict: Dict, rung: PassKey, sellableCount: number
  *   else 5xx, a rejected fetch, an ok body with no secret. Nothing is known;
  *        say so, and invite a retry.
  */
-export function passCheckoutErrorKey(status: number | null): DictionaryKey {
+export function passCheckoutErrorKey(status: number | null, code?: string | null): DictionaryKey {
+  // The Event Pass is switched off (A3's `not_on_sale`, a 409 like the mint guard's), so no payment exists and none is under review.
+  // BEFORE the status arms: the 409 below would otherwise tell a buyer who was charged nothing "we've already taken a payment, don't
+  // pay again". Keyed on the CODE because the two 409s share a status; a 409 with no code, or one this map does not know, keeps the
+  // under-review sentence, which is the only safe thing to tell someone whose money may have gone.
+  if (status === 409 && code === "not_on_sale") return "upgrade.buyError.notOnSale";
   if (status === 409) return "upgrade.buyError.underReview";
   // Ahead of the 4xx arm below, which would otherwise swallow it: 410 is inside
   // that range, and order is the only thing keeping these two apart.

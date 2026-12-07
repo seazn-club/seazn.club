@@ -1545,8 +1545,8 @@ async function smokePlanMatrix(): Promise<void> {
     entEnt.entitlements["ai.credits.monthly"]?.limit === 500,
   );
   check(
-    "matrix/enterprise: registration.fee_percent resolves 1 (the floor rate)",
-    entEnt.entitlements["registration.fee_percent"]?.limit === 1,
+    "matrix/enterprise: registration.fee_bps resolves 100 (the floor rate, 1%)",
+    entEnt.entitlements["registration.fee_bps"]?.limit === 100,
   );
 
   // api.write grants: a write-capable (manage) key mints above Pro — the same

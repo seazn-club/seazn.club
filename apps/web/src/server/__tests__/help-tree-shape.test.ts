@@ -258,6 +258,28 @@ describe("help tree shape", () => {
     expect(tokened, "an h2/h3 with a {{plan:...}} token would get a different id once resolved").toEqual([]);
   });
 
+  // A `{{#feature}}` block reads the plan table, and the headings walk (the search index, the contents list) runs without one, so it
+  // keeps such a body whole. A heading inside one would therefore be listed whether or not the page shows it: refuse it here.
+  // (An `{{#onsale}}` block needs no table, so the walk hides its body exactly as the page does: headings are fine there.)
+  it("no heading sits inside a {{#feature}} block", () => {
+    const headingsInFeatureBlocks = (slug: string, markdown: string): string[] => {
+      const out: string[] = [];
+      let depth = 0;
+      for (const line of markdown.split("\n")) {
+        if (/^\{\{#feature /.test(line)) depth += 1;
+        else if (/^\{\{\/feature\}\}/.test(line)) depth = Math.max(0, depth - 1);
+        else if (depth > 0 && /^#{2,3}\s/.test(line)) out.push(`${slug}: ${line}`);
+      }
+      return out;
+    };
+    // The detector can fire: a planted block with a heading in it is flagged, one without is not.
+    expect(headingsInFeatureBlocks("x/y", "{{#feature a.b pro}}\n## Inside\n{{/feature}}\n## Outside\n")).toEqual(["x/y: ## Inside"]);
+    expect(headingsInFeatureBlocks("x/y", "{{#feature a.b pro}}\ntext\n{{/feature}}\n## Outside\n")).toEqual([]);
+    const live = [...articles.values()].flatMap((a) => headingsInFeatureBlocks(a.slug, a.markdown));
+    expect(articles.size, "anti-vacuity: articles scanned").toBeGreaterThan(0);
+    expect(live).toEqual([]);
+  });
+
   // No article links to a /help/formats/<family> page today (only to /help/formats), so the sweep above checks
   // zero of them. The resolution is proven here instead, against the real registry, so a typo fails when one appears.
   it("a /help/formats/<family> link resolves against the format registry", () => {

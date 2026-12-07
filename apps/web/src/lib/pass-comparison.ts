@@ -19,7 +19,10 @@
  * `CompareCell` into words in the viewer's language.
  */
 
-export type CompareKind = "number" | "percent" | "flag";
+import { FEE_BPS_KEY, formatFeePercent, isFeeBps } from "@/lib/fee-rate";
+
+/** `entrants` is a `number` row whose NULL is not "unlimited": the plan sets no cap and the format's own maximum applies. */
+export type CompareKind = "number" | "entrants" | "fee" | "flag";
 
 export interface CompareRow {
   /** `ui` dictionary key for the row label. */
@@ -41,12 +44,12 @@ export interface CompareRow {
  */
 export const PASS_COMPARE_ROWS: readonly CompareRow[] = [
   { labelKey: "upgrade.limit.divisions", features: ["divisions.per_competition.max"], kind: "number" },
-  { labelKey: "upgrade.limit.entrants", features: ["entrants.per_division.max"], kind: "number" },
+  { labelKey: "upgrade.limit.entrants", features: ["entrants.per_division.max"], kind: "entrants" },
   // The AI-runs row (upgrade.limit.aiRuns) was retired here in v17 Phase 2
   // Task 5 (V322): scheduling.ai.runs_per_division.max no longer has a
   // plan_entitlements row (the credit wallet meters runs on every tier now),
   // so there is no longer a number for this table to quote.
-  { labelKey: "upgrade.limit.fee", features: ["registration.fee_percent"], kind: "percent" },
+  { labelKey: "upgrade.limit.fee", features: [FEE_BPS_KEY], kind: "fee" },
   {
     labelKey: "upgrade.limit.formats",
     features: ["formats.advanced", "formats.double_elim"],
@@ -91,8 +94,12 @@ export type MatrixCell = { bool: boolean | null; int: number | null } | undefine
 export type CompareCell =
   /** A figure to print as-is ("10", "8%"). */
   | { type: "value"; text: string }
-  /** No ceiling — Pro's `divisions.per_competition.max` row has a NULL cap. */
+  /** No ceiling — a numeric row with a NULL cap (the divisions and teams rows). */
   | { type: "unlimited" }
+  /** The entrants row's NULL: no plan cap, the format's own maximum applies (V577: Pro and the pass). Never "unlimited". */
+  | { type: "formatMax" }
+  /** The row was not loaded at all: a data fault, never a promise. Renders as a dash, apart from a stored NULL (F2-2: one meaning per state). */
+  | { type: "missing" }
   | { type: "yes" }
   | { type: "no" };
 
@@ -100,24 +107,35 @@ export type CompareCell =
  * What one cell of the table says.
  *
  * The load-bearing case is a numeric key with NO CAP — a row whose `int_value`
- * is null, or no row at all. In the resolver that means "no ceiling was
- * configured", which `getLimit` reads as unlimited, and it is exactly how Pro
- * grants unlimited divisions (the row exists; the cap is null). Rendering it as
- * a blank would tell a buyer Pro offers nothing in the row where it offers most.
+ * is null. In the resolver that means "no ceiling was configured", which
+ * `getLimit` reads as unlimited, and it is exactly how Pro grants unlimited
+ * divisions (the row exists; the cap is null). Rendering it as a blank would
+ * tell a buyer Pro offers nothing in the row where it offers most. A MISSING row
+ * is the other state and is NOT the same words (F2-2): it is a dash.
  *
  * The same absence on a FLAG is the opposite claim: off, because a feature
  * nobody granted is not granted. The kinds are split for exactly this reason,
  * and `__tests__/pass-comparison.test.ts` pins today's matrix shape so a key
  * that quietly loses its row cannot slip through as "Unlimited".
  */
-export function compareCell(kind: CompareKind, cell: MatrixCell): CompareCell {
+export function compareCell(kind: CompareKind, cell: MatrixCell, locale?: string): CompareCell {
   if (kind === "flag") return cell?.bool === true ? { type: "yes" } : { type: "no" };
-  if (cell === undefined || cell.int === null) {
-    // A percentage with no row is not "unlimited", it is unknown — and an
-    // unknown fee must never render as a promise.
-    return kind === "percent" ? { type: "no" } : { type: "unlimited" };
+  if (cell === undefined) {
+    // No row is not "no cap": it is unknown, and an unknown cell must never render as a promise (a fee: not included; any other
+    // number: a dash). A STORED null below is the plan's own answer and reads as words.
+    return kind === "fee" ? { type: "no" } : { type: "missing" };
   }
-  return { type: "value", text: kind === "percent" ? `${cell.int}%` : String(cell.int) };
+  if (cell.int === null) {
+    if (kind === "fee") return { type: "no" };
+    // An entrants cap with no value is the format's maximum, the same words the pricing matrix uses (`pricing.matrix.formatMax`).
+    return kind === "entrants" ? { type: "formatMax" } : { type: "unlimited" };
+  }
+  // The card fee is stored in basis points (250 = 2.5%): printed as the percent a reader knows. A value that is not a rate is
+  // unknown too, never printed.
+  if (kind === "fee") {
+    return isFeeBps(cell.int) ? { type: "value", text: formatFeePercent(cell.int, locale ?? "en") } : { type: "no" };
+  }
+  return { type: "value", text: String(cell.int) };
 }
 
 /** Does this row describe the feature key a ceiling arrived with? */

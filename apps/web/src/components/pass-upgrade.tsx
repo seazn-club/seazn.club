@@ -91,6 +91,8 @@ export async function beginPassCheckout(
 export interface PassCheckoutFailure {
   /** HTTP status, or null when no response arrived at all. */
   status: number | null;
+  /** The refusal's machine code, when the route sent one: what tells the pass route's two 409s apart (`passCheckoutErrorKey`). */
+  code?: string;
 }
 
 /**
@@ -243,14 +245,20 @@ export function PassRungLadder({
                     the page and never written down (lib/pass-comparison.ts). */}
                 <span className="mt-1.5 block text-[0.6875rem] leading-snug text-white/60">
                   <span className="block">
-                    {option.divisions === null
-                      ? t(dict, "upgrade.ladder.divisionsUnlimited")
-                      : t(dict, "upgrade.ladder.divisionsCapped", { count: option.divisions })}
+                    {option.divisions === undefined
+                      ? t(dict, "upgrade.ladder.divisionsMissing")
+                      : option.divisions === null
+                        ? t(dict, "upgrade.ladder.divisionsUnlimited")
+                        : t(dict, "upgrade.ladder.divisionsCapped", { count: option.divisions })}
                   </span>
                   <span className="block">
-                    {option.entrants === null
-                      ? t(dict, "upgrade.ladder.entrantsUnlimited")
-                      : t(dict, "upgrade.ladder.entrantsCapped", { count: option.entrants })}
+                    {/* F2-2, one meaning per state: a stored NULL is the format's maximum (the comparison table's own words), a
+                        MISSING row is a dash. Neither is "Unlimited" — that word is only ever true of divisions. */}
+                    {option.entrants === undefined
+                      ? t(dict, "upgrade.ladder.entrantsMissing")
+                      : option.entrants === null
+                        ? t(dict, "upgrade.ladder.entrantsFormatMax")
+                        : t(dict, "upgrade.ladder.entrantsCapped", { count: option.entrants })}
                   </span>
                 </span>
               </span>
@@ -288,7 +296,7 @@ export function PassRungLadder({
               data-pass-buy-error
               className="mt-2 text-[0.6875rem] leading-snug text-red-200"
             >
-              {t(dict, passCheckoutErrorKey(failure.status))}
+              {t(dict, passCheckoutErrorKey(failure.status, failure.code))}
             </p>
           )}
         </>
@@ -337,7 +345,7 @@ export function PassUpgradeButton({
     const result = await beginPassCheckout(competitionId, passKey);
     setLoading(false);
     if (result.ok) setClientSecret(result.clientSecret);
-    else setFailure({ status: result.status });
+    else setFailure({ status: result.status, ...(result.code === undefined ? {} : { code: result.code }) });
   }
 
   if (clientSecret) {

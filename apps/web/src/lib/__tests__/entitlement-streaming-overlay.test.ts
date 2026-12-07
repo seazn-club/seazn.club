@@ -67,7 +67,7 @@ describe.skipIf(!HAS_DB)("streaming on every plan (V426)", () => {
     expect(checked).toBe(plans.length);
   });
 
-  it(`carries ${MONTHLY} for EVERY plan as a numeric row (bool null, int ≥ 1) — the ai.credits.monthly storage shape — and the ladder the owner approved rises with the tier`, async () => {
+  it(`carries ${MONTHLY} for EVERY plan as a numeric row (bool null, int ≥ 1) — the ai.credits.monthly storage shape`, async () => {
     const rows = await sql<{ plan_key: string; bool_value: boolean | null; int_value: number | null }[]>`
       select plan_key, bool_value, int_value from plan_entitlements where feature_key = ${MONTHLY}`;
     const plans = (await declaredPlanKeys(sql)).map((key) => ({ key })); // never the raw table (_plan-catalogue.ts)
@@ -75,7 +75,6 @@ describe.skipIf(!HAS_DB)("streaming on every plan (V426)", () => {
     expect(rows.map((r) => r.plan_key).sort(), "one row per plan: a plan without one would grant nothing, silently").toEqual(
       plans.map((p) => p.key).sort(),
     );
-    const by = new Map(rows.map((r) => [r.plan_key, r]));
     let checked = 0;
     for (const row of rows) {
       expect(row.bool_value, `${row.plan_key}: a numeric key, like ai.credits.monthly`).toBeNull();
@@ -83,18 +82,18 @@ describe.skipIf(!HAS_DB)("streaming on every plan (V426)", () => {
       checked++;
     }
     expect(checked).toBe(plans.length);
-    // The L pass never grants fewer than the M pass. The pass VALUES are pinned as literals where the pass grant is
-    // tested (billing-pass-stream-credits.test.ts); the subscription plans' values are pinned in the next test.
-    const n = (k: string) => by.get(k)!.int_value!;
-    expect(n("event_pass_l")).toBeGreaterThan(n("event_pass"));
+    // The pass VALUES are pinned as literals where the pass grant is tested (billing-pass-stream-credits.test.ts); the
+    // subscription plans' values are pinned in the next test. (V577 makes the Event Pass a single rung at 10, above the
+    // retiring L rung's 5, so the old "L is never below M" ordering no longer holds and is not asserted.)
   });
 
   // I-3 (lane-close review): the owner's monthly numbers, as LITERALS. Every other suite reads the expected grant from
   // these same V426 rows (stream-credits-monthly.test.ts through `streamMonthlyRate`), so a typo in the migration — pro
   // at 50 — would move the code and every one of those expectations together and leave them all green. This is money
-  // the owner ruled (2026-09-29: community 1, pro 5, enterprise 20), and for a ruled number the literal IS the rulebook.
-  it(`the owner's ${MONTHLY} for the three subscription plans: community 1, pro 5, enterprise 20 — literals, never read back from the rows under test`, async () => {
-    const OWNER_RULED = { community: 1, pro: 5, enterprise: 20 } as const;
+  // the owner ruled (2026-09-29: community 1, pro 5, enterprise 20; re-cut 2026-12-06, V577: community 5, pro 20, enterprise unchanged
+  // at 20), and for a ruled number the literal IS the rulebook.
+  it(`the owner's ${MONTHLY} for the three subscription plans: community 5, pro 20, enterprise 20 — literals, never read back from the rows under test`, async () => {
+    const OWNER_RULED = { community: 5, pro: 20, enterprise: 20 } as const;
     const rows = await sql<{ plan_key: string; int_value: number | null }[]>`
       select plan_key, int_value from plan_entitlements
        where feature_key = ${MONTHLY} and plan_key in ${sql(Object.keys(OWNER_RULED))}`;

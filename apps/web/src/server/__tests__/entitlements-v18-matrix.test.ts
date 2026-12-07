@@ -107,9 +107,10 @@ function parseCell(stripped: string): Cell {
  * every key, reviewed"), across all of its subsection tables (### Scale,
  * ### Money, ### Formats & standings, ...), stopping at the next `## `
  * (level-2) heading. Skips the header/separator rows of each markdown
- * table and the one non-key row at the end of §2 ("pass credit grant
- * (constant, not a key)", which carries no leading backtick-quoted key and
- * is explicitly not a feature key per the design doc's own parenthetical).
+ * table and the one non-key row at the end of §2 ("pass credit grant (no
+ * longer a constant: the `ai.credits.monthly` row above)", which carries no
+ * leading backtick-quoted key: its figure is the `ai.credits.monthly` row
+ * that §2 already lists).
  */
 function parseMatrixSection(doc: string): MatrixRow[] {
   const startMatch = /^## 2\..*$/m.exec(doc);
@@ -135,7 +136,7 @@ function parseMatrixSection(doc: string): MatrixRow[] {
     if (firstStripped.toLowerCase() === "key") continue; // header row
     if (/^:?-+:?$/.test(firstStripped)) continue; // separator row
     const keyMatch = /^`([^`]+)`/.exec(cells[0]!.trim());
-    if (!keyMatch) continue; // the "pass credit grant (constant, not a key)" row
+    if (!keyMatch) continue; // the "pass credit grant (no longer a constant: ...)" row: it names no backticked key
     const key = keyMatch[1]!;
 
     const rawPlanCells = cells.slice(1, 6).map(stripCell);

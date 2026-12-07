@@ -20,6 +20,7 @@ import "server-only";
 //
 //   types                the row shapes, the division context and the SQL handle types the siblings share; types only
 //   helpers              pure helpers: token prefix and hash, fee math, #402 link policy, form answers
+//   fee-unread           FeeRateUnreadError and feeBpsOrNull (the page-side read of a quoted rate): no database, so a page may import it alone
 //   lookups              shared loaders: settings, division context (and its projection from the submit's own read), registration rows by token / ref / org, token match
 //   people               the person behind a registration: lookup / create / reconcile, and claim invites
 //   materialise          confirmed entry -> entrant: materialise, join an existing entrant, clear the expiry
@@ -55,11 +56,12 @@ export type {
   DivisionCtx,
   KnownCart,
 } from "./types";
+export { FeeRateUnreadError, feeBpsOrNull } from "./fee-unread";
 export {
   REGISTRATION_TOKEN_PREFIX,
-  feePercentFor,
-  planFeePercent,
-  effectiveFeePercentFor,
+  planFeeBps,
+  feeBpsFor,
+  effectiveFeeBpsFor,
   applicationFeeCents,
   hashRegistrationToken,
   deriveLinkUserId,

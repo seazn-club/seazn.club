@@ -133,37 +133,39 @@ export default async function CompetitionSettingsPage({
       {/* The C8 card (owner 2026-11-11) is two columns from `lg`, so the page widens there to the New competition
           form's width; below `lg` it keeps its single-column measure. */}
       <main className="mx-auto max-w-2xl px-4 py-8 lg:max-w-6xl">
-        <div className="mb-4">
-          {/* Same entry point as the competition header — settings is where an
-              organiser goes when a limit is on their mind, and the pass is the
-              cheapest answer to most of them. */}
-          <CompetitionPassEntry
-            href={routes.competitionUpgrade(orgSlug, compSlug)}
-            buyLabel={t(dict, "pass.entry.buy", {
-              // The ladder's FLOOR, derived — the copy says "from" and this
-              // link leads to the page where the rung is actually chosen.
-              price: formatMinor(lowestPassRung(currency).amountMinor, currency),
-            })}
-            activeLabels={passActiveLabels(dict)}
-            endedLabel={t(dict, "pass.entry.ended")}
-            endedReasons={passEndedReasons(dict)}
-            nextEditionHref={routes.competitionNew(orgSlug)}
-            nextEditionLabel={t(dict, "pass.entry.ended.nextEdition")}
-            closedLinks={{
-              terminal: {
-                href: routes.competitionNew(orgSlug),
-                label: t(dict, "pass.entry.ended.nextEdition"),
-              },
-              past_ends_on: {
-                href: routes.competitionSettings(orgSlug, compSlug),
-                label: t(dict, "pass.entry.closed.updateEndDate"),
-              },
-            }}
-            goProHref={routes.billing(orgSlug)}
-            goProLabel={t(dict, trialAvailable ? "upgrade.proCard.cta" : "upgrade.proCard.ctaNoTrial")}
-            canBuy={canEdit}
-          />
-        </div>
+        {/* Same entry point as the competition header — settings is where an
+            organiser goes when a limit is on their mind, and the pass is the
+            cheapest answer to most of them. `wrapperClassName` puts the `mb-4`
+            on a wrapper that exists only while the entry does (A3): off sale, or
+            for a paid org, the chip draws nothing and so leaves no empty
+            margin above the form. */}
+        <CompetitionPassEntry
+          wrapperClassName="mb-4"
+          href={routes.competitionUpgrade(orgSlug, compSlug)}
+          buyLabel={t(dict, "pass.entry.buy", {
+            // The ladder's FLOOR, derived — the copy says "from" and this
+            // link leads to the page where the rung is actually chosen.
+            price: formatMinor(lowestPassRung(currency).amountMinor, currency),
+          })}
+          activeLabels={passActiveLabels(dict)}
+          endedLabel={t(dict, "pass.entry.ended")}
+          endedReasons={passEndedReasons(dict)}
+          nextEditionHref={routes.competitionNew(orgSlug)}
+          nextEditionLabel={t(dict, "pass.entry.ended.nextEdition")}
+          closedLinks={{
+            terminal: {
+              href: routes.competitionNew(orgSlug),
+              label: t(dict, "pass.entry.ended.nextEdition"),
+            },
+            past_ends_on: {
+              href: routes.competitionSettings(orgSlug, compSlug),
+              label: t(dict, "pass.entry.closed.updateEndDate"),
+            },
+          }}
+          goProHref={routes.billing(orgSlug)}
+          goProLabel={t(dict, trialAvailable ? "upgrade.proCard.cta" : "upgrade.proCard.ctaNoTrial")}
+          canBuy={canEdit}
+        />
         <CompetitionSettings
           competition={{
             id: competition.id,

@@ -79,7 +79,7 @@ async function panelText(groups: ViewGroup[]): Promise<string> {
   const island = renderIsland(BillingGroupPanel, {
     subscriptionId: "grp-1",
     currentUserId: ME,
-    communityFeePercent: 5,
+    communityFeeBps: 500,
   });
   await vi.waitFor(() => expect(island.text()).toContain("On this bill"));
   return island.text();
@@ -155,7 +155,7 @@ describe("a bill closed to attach", () => {
   it("offers no move and says why in the bill's own terms", async () => {
     const stubbed = [rideOut, loose];
     stubFetch(stubbed);
-    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeePercent: 5 });
+    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeeBps: 500 });
     await vi.waitFor(() => expect(island.text()).toContain("On this bill"));
     const text = island.text();
     expect(text).toContain("This bill has no card subscription, so it can't take another organisation.");
@@ -173,7 +173,7 @@ describe("a bill closed to attach", () => {
     // The positive discriminator: identical fixture, flag flipped, room on the
     // bill — so the absence above is the flag's doing.
     stubFetch([{ ...rideOut, accepts_orgs: true, has_live_subscription: true, max_orgs: 5 }, loose]);
-    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeePercent: 5 });
+    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeeBps: 500 });
     await vi.waitFor(() => expect(island.text()).toContain("On this bill"));
     const buttons = island
       .tree()

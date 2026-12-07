@@ -3,6 +3,7 @@ import { t, plural, type Dict, type Locale, type TKey } from "@/lib/i18n";
 import type { StreamCreditsTabView } from "@/server/usecases/stream-credits-tab";
 import type { StreamHistoryFixture, StreamHistoryRow } from "@/server/usecases/stream-credit-history";
 import { BuyStreamCredits } from "@/components/buy-stream-credits";
+import { streamPacksOnSale } from "@/lib/stream-packs-on-sale";
 import type { Currency } from "@/lib/currency";
 import { routes } from "@/lib/routes";
 
@@ -192,18 +193,21 @@ export function BillingStreamCredits({ view, dict, locale, orgId, orgSlug, curre
         </p>
       </div>
 
-      <div className="mt-5">
-        {view.offer === "on" ? (
-          <BuyStreamCredits orgId={orgId} currency={currency} />
-        ) : (
-          <p
-            data-testid="credits-stream-notice"
-            className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
-          >
-            {t(dict, view.offer === "unavailable" ? "settings.credits.stream.unavailable" : "settings.credits.stream.notIncluded")}
-          </p>
-        )}
-      </div>
+      {/* A3: with the offer on but every pack off sale there is nothing to put in this block, so the block (and its margin) goes. */}
+      {(view.offer !== "on" || streamPacksOnSale().length > 0) && (
+        <div className="mt-5">
+          {view.offer === "on" ? (
+            <BuyStreamCredits orgId={orgId} currency={currency} />
+          ) : (
+            <p
+              data-testid="credits-stream-notice"
+              className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+            >
+              {t(dict, view.offer === "unavailable" ? "settings.credits.stream.unavailable" : "settings.credits.stream.notIncluded")}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="mt-6">
         <div className="mb-2 flex items-center justify-between gap-2">

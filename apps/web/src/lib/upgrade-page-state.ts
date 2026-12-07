@@ -37,6 +37,10 @@ import type { PassLockReason } from "@/lib/entitlements";
  * `passLockReason(status, ends_on)`, the ONE place the terminal-status and
  * past-ends-on arms live.
  *
+ * A pass that is OFF SALE (`passOnSale` false, A3) is not offered at all, at any plan — and it is judged for a competition with NO pass
+ * only: a held pass keeps every one of its states, because switching a sellable off never takes away what was bought. It sits above
+ * the lock (#376) because the lock's own advice ("update the end date and the pass becomes buyable again") would be false off sale.
+ *
  * A locked competition with NO pass wins over both offer arms (#376). The
  * route refuses the sale with 410 whatever the plan is, so a Buy button here
  * is a dead end for a community org and for a paid org holding a #327
@@ -47,6 +51,11 @@ import type { PassLockReason } from "@/lib/entitlements";
 export type UpgradePageState =
   /** The org is on a paid plan. No pass is offered, at any price. */
   | { kind: "paid_plan" }
+  /**
+   * The Event Pass is not on sale (A3, `config/on-sale.json`) and none is held. The page says so and offers the plans; it prints no
+   * price for a pass and renders no buy control, because the checkout answers 409 `not_on_sale`.
+   */
+  | { kind: "off_sale" }
   /**
    * A pass is held but has stopped applying — the competition reached a
    * terminal status, or ran past its end date plus the grace week. Never
@@ -102,7 +111,11 @@ export function upgradePageState(input: {
    * there would only route the ordinary offer through the paid-plan branch.
    */
   exceedingRungs?: readonly string[];
+  /** Is the Event Pass on sale (`onSale("event_pass")`)? REQUIRED, no default: a caller that forgot to ask would silently read "on sale" and
+   *  advertise a pass its checkout refuses (409 not_on_sale), and the compiler is the only thing that can catch a forgotten argument. */
+  passOnSale: boolean;
 }): UpgradePageState {
+  const { passOnSale } = input;
   // The lock, but ONLY where no pass was ever held. Bound once, as a
   // `PassLockReason | null`, so both branches below narrow off the same value
   // rather than re-deriving the condition — and so the `closed` return needs
@@ -129,10 +142,13 @@ export function upgradePageState(input: {
     // is true — it is deliberately blind to a held pass's lock — so on its own
     // it would wave a held pass straight through to the beyondPlan offer, which
     // is the "no M→L upgrade path" refusal (#294 Q3), not this one.
-    if (!input.hasPass && closedToPasses === null && (input.exceedingRungs?.length ?? 0) > 0)
+    // ...and to the sale switch: #327's offer is a SALE of the pass, so off sale it does not exist for a paying org either.
+    if (passOnSale && !input.hasPass && closedToPasses === null && (input.exceedingRungs?.length ?? 0) > 0)
       return { kind: "offer", canBuy: input.isOwner, beyondPlan: true };
     return { kind: "paid_plan" };
   }
+  // Before the lock and before the offer, for a competition that holds no pass: see the precedence note above.
+  if (!passOnSale && !input.hasPass) return { kind: "off_sale" };
   // Before `hasPass`, and before the ordinary offer: this is the arm that used
   // to fall through to `offer` and render a checkout.
   if (closedToPasses !== null)

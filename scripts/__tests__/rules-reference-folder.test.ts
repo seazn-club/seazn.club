@@ -118,7 +118,7 @@ describe("the three names the engine's table still carries, against the real tre
   const PRE_SPLIT = [
     { path: "apps/web/src/server/usecases/stages.ts", symbol: "swissGen", other: "previewDivisionFixtures" },
     { path: "apps/web/src/server/usecases/schedule.ts", symbol: "moveFixture", other: "publishSchedule" },
-    { path: "apps/web/src/server/usecases/registrations.ts", symbol: "effectiveFeePercentFor", other: "lockRate" },
+    { path: "apps/web/src/server/usecases/registrations.ts", symbol: "effectiveFeeBpsFor", other: "lockBps" },
   ] as const;
 
   it.each(PRE_SPLIT)("$path is a folder now: it exists through the adapter, and the reader finds symbols that live in different modules", ({ path, symbol, other }) => {

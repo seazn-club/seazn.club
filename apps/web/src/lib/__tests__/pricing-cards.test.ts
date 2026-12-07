@@ -5,6 +5,7 @@ import {
   PASS_CARD_BULLETS,
   PRO_CARD_BULLETS,
   PASS_CREDIT_GRANT,
+  capsPhrase,
   cardBullets,
   ticketTiers,
   type CardBullet,
@@ -30,7 +31,11 @@ import {
 } from "@/lib/copy-truth";
 import { sql } from "@/lib/db";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
-import { resolveHelpTokens } from "@/server/help-tokens";
+import { NULL_CELL_PHRASES, resolveHelpTokens } from "@/server/help-tokens";
+import { feeNumber } from "@/lib/fee-rate";
+import { communityPlanRows, proPlanRows, type PlanRow } from "@/lib/billing-plan-rows";
+import { t } from "@/lib/i18n-runtime";
+import { planFeeBps } from "@/server/usecases/registrations";
 
 /** A help article as a reader sees it: every `{{plan:<feature>:<plan>}}` token resolved against the live plan table, the
  *  way the help page renders it (server/help-tokens.ts). Billing help writes its plan figures as tokens (help rewrite,
@@ -64,6 +69,10 @@ const HAS_DB = !!process.env.DATABASE_URL;
 
 const EN = enMarketing as Record<string, string>;
 
+/** A basis-points rate as the percent text a card prints, worked by hand (bps / 100) and escaped for a RegExp: 250 -> "2\\.5".
+ *  Deliberately NOT `feeNumber`: the code under test cannot be the source of its own expected value. */
+const pctText = (bps: number): string => String(bps / 100).replace(".", "\\.");
+
 /** `{feature: {plan: int}}` in the shape `cardBullets` reads. */
 const matrixOf = (rows: Record<string, Record<string, number | null>>): MatrixData => {
   const out: MatrixData = {};
@@ -87,14 +96,17 @@ const matrixOf = (rows: Record<string, Record<string, number | null>>): MatrixDa
  * drift, and it also reds if a bullet starts reading a row this fixture does
  * not declare.
  *
- * `competitions.max_active` is NULL on pro — unlimited, the one figure the Pro
- * card states as a word rather than a number.
+ * `competitions.max_active` is NULL on pro — unlimited, a figure the Pro card
+ * states as a word rather than a number. `entrants.per_division.max` is NULL on the
+ * pass and on Pro too, and the two cards say "up to the format's maximum".
  */
 const FIXTURE_MATRIX: MatrixData = matrixOf({
-  "competitions.max_active": { community: 3, pro: null },
-  "divisions.per_competition.max": { community: 4, event_pass: 10, pro: 20 },
-  "entrants.per_division.max": { community: 64, event_pass: 128, pro: 256 },
-  "registration.fee_percent": { community: 5, event_pass: 3, pro: 2 },
+  "competitions.max_active": { community: 2, pro: null },
+  "divisions.per_competition.max": { community: 4, event_pass: 25, pro: 15 },
+  // NULL on the pass and on Pro (V577): each format's own maximum applies, and the cards say so in words.
+  "entrants.per_division.max": { community: 32, event_pass: null, pro: null },
+  // Basis points, the key a charge reads (V577): 5%, 2.5%, 3%.
+  "registration.fee_bps": { community: 500, event_pass: 250, pro: 300 },
 });
 
 /**
@@ -228,21 +240,17 @@ describe("pricing cards", () => {
     expect(PASS_FEATURES.join(" | ")).not.toMatch(/runs per division/i);
   });
 
-  // The Event Pass credit grant is a one-time top-up with NO ai.credits.monthly
-  // row in plan_entitlements, so pricing-cards is its single source. Pin it so
-  // the card copy and the wallet grant can't silently diverge.
-  //
-  // Entitlements v18 W2 T5 (design R9): PER RUNG — 25 on M, 35 on L (W2 T12
-  // re-cut L from 50 alongside Pro's monthly grant, owner ruling 2026-09-03).
-  // The pin is both figures AND their inequality: a Record whose two values
-  // were equal would satisfy every rung-keyed read in the codebase while
-  // restoring exactly the flat grant this wave retired.
-  it("the Event Pass card quotes a one-time credit grant per rung — 25 on M, 35 on L", () => {
-    expect(PASS_CREDIT_GRANT).toEqual({ event_pass: 5, event_pass_l: 8 });
-    expect(PASS_CREDIT_GRANT.event_pass_l).toBeGreaterThan(PASS_CREDIT_GRANT.event_pass);
-    // Every rung the product can sell has a grant — no rung falls through to a
-    // default, because there is deliberately no default to fall through to.
-    expect(Object.keys(PASS_CREDIT_GRANT).sort()).toEqual([...PASS_KEYS].sort());
+  // The Event Pass's AI credit grant is its own `ai.credits.monthly` row in `plan_entitlements` (V577), read by the purchase
+  // (lib/pass-ai-credits.ts) and by every card and sentence that quotes it, so there is no second copy here to drift from it.
+  // What this module still declares is the one rung with no row: the retired L, which keeps granting 8 to a holder. The literal
+  // is the one pin on that figure (every other test reads the declaration), and the rung on sale must not be in the map.
+  it("declares a typed grant only for the rung with no catalogue row", () => {
+    expect(PASS_CREDIT_GRANT).toEqual({ event_pass_l: 8 });
+    for (const key of SELLABLE_PASS_KEYS) {
+      expect(Object.keys(PASS_CREDIT_GRANT), `${key} is on sale, so its grant is its catalogue row, not a constant`).not.toContain(key);
+    }
+    expect(SELLABLE_PASS_KEYS.length, "anti-vacuity: a rung is on sale").toBeGreaterThan(0);
+    for (const key of Object.keys(PASS_CREDIT_GRANT)) expect(PASS_KEYS, `${key} is a real rung`).toContain(key);
   });
 
   // v17 #294 — the L rung's $59 price point, per-currency, alongside M's. Both
@@ -322,10 +330,10 @@ interface ApprovedBullets {
 const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
   {
     array: "FREE_FEATURES",
-    why: "the Community card on /pricing (and, sliced, the home ticket stub). Numbers pinned to the live matrix by CARD_SURFACES below: competitions.max_active, divisions.per_competition.max, entrants.per_division.max and registration.fee_percent, all on plan_key 'community'. The remaining bullets name capabilities community genuinely has (registration.paid, discovery.listed, dashboard.public.max >= 1). W2 (entitlements v18, V393): bullet 1 read '10 active competitions' against a cap V393 re-cut to 3 — the card oversold the free tier threefold. It quotes NO share loop: V396 (owner ruling 2026-09-03) made dashboard.player_profiles, embeds.enabled and news.auto paid on Free, so a bullet naming any of them would sell what the resolver now refuses. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
+    why: "the Community card on /pricing (and, sliced, the home ticket stub). Numbers pinned to the live matrix by CARD_SURFACES below: competitions.max_active, divisions.per_competition.max, entrants.per_division.max and registration.fee_bps, all on plan_key 'community'. The remaining bullets name capabilities community genuinely has (registration.paid, discovery.listed, dashboard.public.max >= 1). W2 (entitlements v18, V393): bullet 1 read '10 active competitions' against a cap V393 re-cut to 3 — the card oversold the free tier threefold. It quotes NO share loop: V396 (owner ruling 2026-09-03) made dashboard.player_profiles, embeds.enabled and news.auto paid on Free, so a bullet naming any of them would sell what the resolver now refuses. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
     bullets: [
-      "3 active competitions, 4 divisions",
-      "64 entrants per division",
+      "2 active competitions, 4 divisions",
+      "32 entrants per division",
       "League, groups + knockout & swiss formats",
       "Online registration & entry fees (5% fee on card payments)",
       "Live standings & public dashboard",
@@ -334,12 +342,12 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
   },
   {
     array: "PASS_FEATURES",
-    why: "the Event Pass card on /pricing (and, sliced, the home ticket stub). Bullet 1 is the pass's DURATION — V328/V334 `org_has_feature` drop the pass arm once the competition is archived/completed or 7 days past ends_on, so it is bounded, not permanent; that is asserted by passBulletDurationFaults. BULLET 2 CHANGED 2026-09-05 (owner decision: the L rung comes off sale): it read '10 divisions, 128 entrants each — 20 divisions & 512 entrants on L' and now reads M's ceilings alone, because the second half advertised a size with no checkout behind it. Re-read against the code before re-pinning: plan_entitlements gives event_pass 10 divisions and 128 entrants per division, and registration.fee_percent is 4 on event_pass against 5 on community (V398's additive ladder 5/4/2/1) — both still pinned to the live matrix by CARD_SURFACES below, which now names only the rungs in SELLABLE_PASS_KEYS. The withdrawn rung's own numbers are still checked where that is a claim about the SEED rather than about copy (pricing-matrix.test.ts, entitlements-sql-parity.test.ts), so the dormant matrix cannot rot; capClaimFaults still faults any surface that calls a numeric cap unlimited, which is the rule L's own cap needed after V393 gave it a real 512. Bullets 3 and 5-7 name boolean grants (formats.advanced, exports.branded, dashboard.player_profiles, sponsors.*, realtime) that the pass lifts off community. BULLET 3 CHANGED W3 fix round 1: it illustrated `formats.advanced` with 'double elim, ladders', but `formats.double_elim` is TRUE on community (V393+ growth cell) — Free already has double elimination, so the example sold a buyer their own capability while the row it was nominally illustrating (`formats.advanced`) is the real paid lift. Swapped for 'americano', an example `formats.advanced` genuinely gates (design doc 2026-09-02-entitlements-v18-three-tier-design.md §2). `lib/copy-truth.ts`'s `localePaidOverclaimFaults` now guards this in all four dictionaries. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
+    why: "the Event Pass card on /pricing (and, sliced, the home ticket stub). Bullet 1 is the pass's DURATION — V328/V334 `org_has_feature` drop the pass arm once the competition is archived/completed or 7 days past ends_on, so it is bounded, not permanent; that is asserted by passBulletDurationFaults. BULLET 2 CHANGED 2026-09-05 (owner decision: the L rung comes off sale): it read '10 divisions, 128 entrants each — 20 divisions & 512 entrants on L' and now reads M's ceilings alone, because the second half advertised a size with no checkout behind it. Re-read against the code before re-pinning: plan_entitlements gives event_pass a division cap (25 since V577) and a NULL entrants cell, which the card words as 'up to the format's maximum' (each format has its own ceiling, so NULL is not 'unlimited'), and registration.fee_bps is 250 on event_pass against 500 on community — both still pinned to the live matrix by CARD_SURFACES below, which now names only the rungs in SELLABLE_PASS_KEYS. The withdrawn rung's own numbers are still checked where that is a claim about the SEED rather than about copy (pricing-matrix.test.ts, entitlements-sql-parity.test.ts), so the dormant matrix cannot rot; capClaimFaults still faults any surface that calls a numeric cap unlimited, which is the rule L's own cap needed after V393 gave it a real 512. Bullets 3 and 5-7 name boolean grants (formats.advanced, exports.branded, dashboard.player_profiles, sponsors.*, realtime) that the pass lifts off community. BULLET 3 CHANGED W3 fix round 1: it illustrated `formats.advanced` with 'double elim, ladders', but `formats.double_elim` is TRUE on community (V393+ growth cell) — Free already has double elimination, so the example sold a buyer their own capability while the row it was nominally illustrating (`formats.advanced`) is the real paid lift. Swapped for 'americano', an example `formats.advanced` genuinely gates (design doc 2026-09-02-entitlements-v18-three-tier-design.md §2). `lib/copy-truth.ts`'s `localePaidOverclaimFaults` now guards this in all four dictionaries. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
     bullets: [
       "Upgrades ONE competition while it runs",
-      "10 divisions, 128 entrants each",
+      "25 divisions, entrants up to the format's maximum",
       "Advanced formats — americano, ladders",
-      "3% platform fee on entry fees taken by card, not 5%",
+      "2.5% platform fee on entry fees taken by card, not 5%",
       "Branded exports & public player cards",
       "Sponsor tiers & online sponsor invoices",
       "Realtime scoreboard & slideshow",
@@ -347,11 +355,11 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
   },
   {
     array: "PRO_FEATURES",
-    why: "the Pro card on /pricing (and, sliced, the home ticket stub). Pinned to the live matrix by CARD_SURFACES below: competitions.max_active is null on pro but divisions.per_competition.max is 20 since V393, so the one bullet that covered both rows had to split into 'Unlimited competitions, 20 divisions each'; entrants.per_division.max is 256 and registration.fee_percent is 2. The capability bullets are boolean pro grants (stats.player.career, api.access, exports, dashboard.theme for the club colours (V396 took badge removal off Pro, so the badge bullet became false, and V397 split the accent colour onto its own Pro key — that is what replaced it), officials.auto (V393 brought it down from the deleted Pro Plus), discipline.enforced, news.auto, officials.marks; scoring.device_links left the card at V488, remote scoring being free on every plan). It must NOT claim a pro_plus-only feature — crossCardExclusivityFaults judges that against the rows. W1 (entitlements v18, owner ruling 2026-08-30): bullet 4 was 'Ball-by-ball & rally scoring, player stats'. V390 deleted scoring.ball_by_ball and scoring.rally_by_rally from plan_entitlements — recording detail is free on every plan — so two thirds of that sentence pointed at no row and sold Community something it already has. Only stats.player survived of the three then. W3-A (2026-09-06, V399) split `stats.player` again: the per-division record it named is now free on every plan too (the SAME falsehood class, one wave later), so bullet 4 was rewritten a second time to name the capability that is genuinely still Pro-only, the cross-division career rollup — its own new key, `stats.player.career`. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
+    why: "the Pro card on /pricing (and, sliced, the home ticket stub). Pinned to the live matrix by CARD_SURFACES below: competitions.max_active is null on pro but divisions.per_competition.max is a number (15 since V577), so the one bullet that covered both rows had to split into 'Unlimited competitions, N divisions each'; entrants.per_division.max is NULL on pro (V577), worded 'up to the format's maximum' because each format has its own ceiling; registration.fee_bps is 300. The capability bullets are boolean pro grants (stats.player.career, api.access, exports, dashboard.theme for the club colours (V396 took badge removal off Pro, so the badge bullet became false, and V397 split the accent colour onto its own Pro key — that is what replaced it), officials.auto (V393 brought it down from the deleted Pro Plus), discipline.enforced, news.auto, officials.marks; scoring.device_links left the card at V488, remote scoring being free on every plan). It must NOT claim a pro_plus-only feature — crossCardExclusivityFaults judges that against the rows. W1 (entitlements v18, owner ruling 2026-08-30): bullet 4 was 'Ball-by-ball & rally scoring, player stats'. V390 deleted scoring.ball_by_ball and scoring.rally_by_rally from plan_entitlements — recording detail is free on every plan — so two thirds of that sentence pointed at no row and sold Community something it already has. Only stats.player survived of the three then. W3-A (2026-09-06, V399) split `stats.player` again: the per-division record it named is now free on every plan too (the SAME falsehood class, one wave later), so bullet 4 was rewritten a second time to name the capability that is genuinely still Pro-only, the cross-division career rollup — its own new key, `stats.player.career`. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
     bullets: [
-      "Unlimited competitions, 20 divisions each",
-      "256 entrants per division",
-      "2% platform fee on entry fees taken by card",
+      "Unlimited competitions, 15 divisions each",
+      "Entrants per division up to the format's maximum",
+      "3% platform fee on entry fees taken by card",
       "Career stats across competitions",
       "Officials, exports, API keys",
       "Your club colours on public pages & slideshow",
@@ -477,8 +485,9 @@ interface CardClaim {
   /** How the bullets must render a NUMERIC value. Built from the live value, so
    *  a matrix move changes what is required rather than what is compared. */
   says: (value: number) => RegExp;
-  /** How they must render a NULL (unlimited) value. Absent means the card has no
-   *  approved wording for "unlimited", so a null value is itself a fault. */
+  /** How they must render a NULL value: "unlimited" for a cap that has none, or, for entrants per division, "up to the
+   *  format's maximum" (NULL there is each format's own ceiling, never "no limit"). Absent means the card has no approved
+   *  wording for a NULL, so a null value is itself a fault. */
   unlimited?: RegExp;
   /**
    * Plans this claim asserts do NOT have the same allowance.
@@ -496,7 +505,7 @@ interface CardClaim {
   /**
    * Which way is BETTER for the buyer. Default "higher" — an allowance.
    *
-   * `registration.fee_percent` is the exception and the containment rule found
+   * `registration.fee_bps` is the exception and the containment rule found
    * it on its first run: pro is 2% and pro_plus is 1%, so a naive "the higher
    * plan's number must be at least the lower plan's" reported the true
    * arrangement as a broken containment claim. A rate is a COST; containing it
@@ -592,7 +601,7 @@ const CARD_SURFACES: CardSurface[] = [
       { feature: "competitions.max_active", plan: "community", says: (n) => new RegExp(`\\b${n}\\s+active\\s+competitions\\b`, "i") },
       { feature: "divisions.per_competition.max", plan: "community", says: (n) => new RegExp(`\\b${n}\\s+divisions\\b`, "i") },
       { feature: "entrants.per_division.max", plan: "community", says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+per\\s+division\\b`, "i") },
-      { feature: "registration.fee_percent", plan: "community", says: (n) => new RegExp(`\\(${n}%\\s+fee\\b`, "i") },
+      { feature: "registration.fee_bps", plan: "community", says: (n) => new RegExp(`\\(${pctText(n)}%\\s+fee\\b`, "i") },
     ],
     booleans: [
       { feature: "registration.paid", plans: ["community"], says: /\bonline registration & entry fees\b/i },
@@ -617,8 +626,14 @@ const CARD_SURFACES: CardSurface[] = [
     plan: "event_pass",
     claims: [
       { feature: "divisions.per_competition.max", plan: "event_pass", says: (n) => new RegExp(`\\b${n}\\s+divisions\\b`, "i") },
-      { feature: "entrants.per_division.max", plan: "event_pass", says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+each\\b`, "i") },
-      { feature: "registration.fee_percent", plan: "event_pass", betterWhen: "lower", says: (n) => new RegExp(`\\b${n}%\\s+platform\\s+fee\\b`, "i") },
+      {
+        feature: "entrants.per_division.max",
+        plan: "event_pass",
+        says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+each\\b`, "i"),
+        // NULL is the format's own maximum, not "no limit": the card says so in words.
+        unlimited: /\bentrants\s+up\s+to\s+the\s+format's\s+maximum\b/i,
+      },
+      { feature: "registration.fee_bps", plan: "event_pass", betterWhen: "lower", says: (n) => new RegExp(`\\b${pctText(n)}%\\s+platform\\s+fee\\b`, "i") },
       // The `event_pass_l` twin of the line above was DROPPED on 2026-09-05
       // with the rung's sale. It existed because one bullet sold both rungs, so
       // both had to charge what it quoted (fix round 2: L's fee was card-guarded
@@ -631,7 +646,7 @@ const CARD_SURFACES: CardSurface[] = [
       // The comparator the same bullet makes: "…not 5%". It is a claim about
       // COMMUNITY's rate sitting on the pass card, and it goes stale the moment
       // community's fee moves — which is exactly what F5 of the battery did.
-      { feature: "registration.fee_percent", plan: "community", says: (n) => new RegExp(`\\bnot\\s+${n}%`, "i") },
+      { feature: "registration.fee_bps", plan: "community", says: (n) => new RegExp(`\\bnot\\s+${pctText(n)}%`, "i") },
       // The two `event_pass_l` CAP claims went with the rung's sale on
       // 2026-09-05. They pinned the "— 20 divisions & 512 entrants on L" half
       // of bullet 2, and that half is gone from the copy: the card would
@@ -693,8 +708,13 @@ const CARD_SURFACES: CardSurface[] = [
         plan: "pro",
         says: (n) => new RegExp(`\\b${n}\\s+divisions\\b`, "i"),
       },
-      { feature: "entrants.per_division.max", plan: "pro", says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+per\\s+division\\b`, "i") },
-      { feature: "registration.fee_percent", plan: "pro", betterWhen: "lower", says: (n) => new RegExp(`\\b${n}%\\s+platform\\s+fee\\b`, "i") },
+      {
+        feature: "entrants.per_division.max",
+        plan: "pro",
+        says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+per\\s+division\\b`, "i"),
+        unlimited: /\bentrants\s+per\s+division\s+up\s+to\s+the\s+format's\s+maximum\b/i,
+      },
+      { feature: "registration.fee_bps", plan: "pro", betterWhen: "lower", says: (n) => new RegExp(`\\b${pctText(n)}%\\s+platform\\s+fee\\b`, "i") },
     ],
     booleans: [
       // W1 (entitlements v18, owner ruling 2026-08-30): the `scoring.ball_by_ball`
@@ -1420,9 +1440,10 @@ describe("the card-bullet guards survive a rewording", () => {
 // the two. These bullets and the in-app billing panel are hand-written prose —
 // they cannot be generated from the matrix — so this is the comparison.
 //
-// Every number a plan card quotes must be the number the resolver enforces. If
-// you are here because you moved a cap: change the copy, in all four
-// dictionaries, not this test.
+// Every number a plan card quotes must be the number the resolver enforces. The
+// marketing cards and the billing panel's figure rows (F2) carry placeholders and
+// read the rows at render time, so moving a cap changes no copy; if you are here
+// because a sentence still TYPES a cap, interpolate it, in all four dictionaries.
 //
 // Real Postgres required; skipped without DATABASE_URL (CI sets it).
 describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces", () => {
@@ -1524,37 +1545,100 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     expect(bullets).toMatch(new RegExp(`\\b${divisions} divisions\\b`));
   });
 
-  it("the Event Pass card quotes the live pass entrant cap", async () => {
-    const entrants = await capFor("entrants.per_division.max", "event_pass");
-    expect((await liveCards()).PASS_FEATURES!.join(" | ")).toContain(`${entrants} entrants each`);
+  /** The wording a card owes for a plan's live entrants cell: the number, or, for NULL, the format-maximum variant. The
+   *  expected text is read from the dictionary and the row, never from `cardBullets`. */
+  const liveEntrantsCell = async (plan: string) => {
+    const [row] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements where plan_key = ${plan} and feature_key = 'entrants.per_division.max'`;
+    expect(row, `${plan} has an entrants row`).toBeDefined();
+    return row!.int_value;
+  };
+
+  /** The live matrix as rows, in the shape `cardBullets` reads (`liveCards` renders from the same read). */
+  const liveMatrix = async (): Promise<MatrixData> => {
+    const rows = await sql<{ plan_key: string; feature_key: string; int_value: number | null }[]>`
+      select plan_key, feature_key, int_value from plan_entitlements
+      where feature_key = any(${Object.keys(FIXTURE_MATRIX)})`;
+    const live: MatrixData = {};
+    for (const r of rows) (live[r.feature_key] ??= {})[r.plan_key] = { bool_value: null, int_value: r.int_value };
+    return live;
+  };
+  const withEntrants = (m: MatrixData, plan: string, value: number | null): MatrixData => ({
+    ...m,
+    "entrants.per_division.max": { ...m["entrants.per_division.max"], [plan]: { bool_value: null, int_value: value } },
+  });
+  /** A figure no other cell on these cards uses, for the numeric branch when the live cell is NULL. */
+  const OTHER_ENTRANTS = 777;
+
+  /**
+   * Both states of a plan's entrants cell, whatever the data says today: the LIVE cell, and its opposite (a NULL becomes a
+   * number, a number becomes NULL). A legitimate data move (staff giving Pro a finite cap, or the pass a NULL) must move this test
+   * to the other branch rather than red it, and a premise that pinned today's cell would leave the other branch dead. The
+   * expected wording is read from the dictionary and the cell, never from `cardBullets`.
+   */
+  const entrantsStates = (live: number | null): (number | null)[] => [live, live === null ? OTHER_ENTRANTS : null];
+
+  it("the Event Pass card quotes the live pass entrant cap, or says 'the format's maximum' where the cell is NULL, and the opposite state too", async () => {
+    const matrix = await liveMatrix();
+    const divisions = await capFor("divisions.per_competition.max", "event_pass");
+    const branches = new Set<string>();
+    for (const value of entrantsStates(await liveEntrantsCell("event_pass"))) {
+      const bullets = renderCards(withEntrants(matrix, "event_pass", value)).PASS_FEATURES!.join(" | ");
+      if (value === null) {
+        expect(bullets).toContain(EN["pricing.pass.f2.formatMax"]!.replace("{divisions}", String(divisions)));
+        expect(bullets, "NULL is each format's ceiling, never a number").not.toMatch(/\bentrants each\b/);
+        branches.add("null");
+      } else {
+        expect(bullets).toContain(`${divisions} divisions, ${value} entrants each`);
+        expect(bullets, "a number is never reworded as the format's maximum").not.toContain(EN["pricing.pass.f2.formatMax"]!.split("{divisions}")[1]!);
+        branches.add("number");
+      }
+    }
+    expect([...branches].sort(), "anti-vacuity: both branches ran, from the live cell and its opposite").toEqual(["null", "number"]);
   });
 
-  it("the Pro card quotes the live pro entrant cap", async () => {
-    const entrants = await capFor("entrants.per_division.max", "pro");
-    expect((await liveCards()).PRO_FEATURES!.join(" | ")).toContain(`${entrants} entrants per division`);
+  it("the Pro card quotes the live pro entrant cap, or says 'the format's maximum' where the cell is NULL, and the opposite state too", async () => {
+    const matrix = await liveMatrix();
+    const branches = new Set<string>();
+    for (const value of entrantsStates(await liveEntrantsCell("pro"))) {
+      const bullets = renderCards(withEntrants(matrix, "pro", value)).PRO_FEATURES!.join(" | ");
+      if (value === null) {
+        expect(bullets).toContain(EN["pricing.pro.f2.formatMax"]!);
+        expect(bullets, "NULL is each format's ceiling, never a number").not.toMatch(/\d+ entrants per division/);
+        branches.add("null");
+      } else {
+        expect(bullets).toContain(`${value} entrants per division`);
+        expect(bullets, "a number is never reworded as the format's maximum").not.toContain(EN["pricing.pro.f2.formatMax"]!);
+        branches.add("number");
+      }
+    }
+    expect([...branches].sort(), "anti-vacuity: both branches ran, from the live cell and its opposite").toEqual(["null", "number"]);
   });
 
   /**
    * …and the two platform-fee rates the Event Pass card COMPARES.
    *
-   * The bullet is "3% platform fee on entry fees taken by card, not 5%" — a saving, not a
+   * The bullet is "2.5% platform fee on entry fees taken by card, not 5%" — a saving, not a
    * rate. Quoting only the pass's own would survive community's moving and stop
    * being a saving at all, which is why the bullet reads two rows and this
    * asserts both. V398 re-cut that ladder once already.
    */
   it("the Event Pass card quotes BOTH live fee rates, its own and the one it beats", async () => {
-    const passFee = await capFor("registration.fee_percent", "event_pass");
-    const communityFee = await capFor("registration.fee_percent", "community");
+    // Rows are in basis points; the bullet prints bps / 100 (worked here, not through the code under test).
+    const passFee = await capFor("registration.fee_bps", "event_pass");
+    const communityFee = await capFor("registration.fee_bps", "community");
+    const proFee = await capFor("registration.fee_bps", "pro");
     expect(passFee, "the pass fee must undercut community, or the bullet is not a saving").toBeLessThan(
       communityFee!,
     );
+    // The pass's rate is not a whole percent today (a decimal is the reason this card reads bps at all), so the proof is
+    // not a vacuous 250 / 100 == 250 / 100: a whole-percent column could not have said it.
+    expect(passFee! % 100, "premise: the pass rate carries a decimal, the case an integer-percent column cannot say").not.toBe(0);
     const cards = await liveCards();
-    expect(cards.PASS_FEATURES!.join(" | ")).toContain(`${passFee}% platform fee`);
-    expect(cards.PASS_FEATURES!.join(" | ")).toContain(`not ${communityFee}%`);
-    expect(cards.FREE_FEATURES!.join(" | ")).toContain(`(${communityFee}% fee on card payments)`);
-    expect(cards.PRO_FEATURES!.join(" | ")).toContain(
-      `${await capFor("registration.fee_percent", "pro")}% platform fee`,
-    );
+    expect(cards.PASS_FEATURES!.join(" | ")).toContain(`${passFee! / 100}% platform fee`);
+    expect(cards.PASS_FEATURES!.join(" | ")).toContain(`not ${communityFee! / 100}%`);
+    expect(cards.FREE_FEATURES!.join(" | ")).toContain(`(${communityFee! / 100}% fee on card payments)`);
+    expect(cards.PRO_FEATURES!.join(" | ")).toContain(`${proFee! / 100}% platform fee`);
   });
 
   // v17 (SPEC-6 A1): the /pricing card credit lines render the live
@@ -1576,43 +1660,40 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
   // localised four ways. Numerals are identical across these locales, so the
   // digits are checkable without reading the prose around them — and a
   // half-updated translation set is exactly how the drift started.
-  // Fix round 3: f3 quotes `dashboard.public.max` and was the one numeric row of
-  // this panel nothing read. Its neighbours f4-f7 are pinned by polarity in
-  // dictionary-copy-truth.test.ts; this closes the panel's numeric axis.
-  it("billing.community.f3 carries the live public-dashboard cap in all four locales", async () => {
-    const dashboards = await capFor("dashboard.public.max", "community");
-    expect(dashboards, "community must have a finite public-dashboard cap").not.toBeNull();
-    for (const locale of LOCALES) {
-      // A WHOLE TOKEN, not a substring. `toContain("1")` passed "10 public
-      // dashboards" — the pin read as green on a value ten times the cap.
-      expect(dict(locale)["billing.community.f3"], `${locale} f3`).toMatch(
-        new RegExp(`(?<!\\d)${dashboards}(?!\\d)`),
-      );
-    }
-  });
+  // Fix round 3 pinned `billing.community.f3` (`dashboard.public.max`), the one numeric row of this panel nothing read. F2 moved it, with
+  // f1/f2 and Pro's two rows, behind placeholders: see "billing.community.f1/f2/f3 carry the live caps through placeholders" below.
 
-  // FIX ROUND 4: the two percentages in this panel were pinned by nothing, while
-  // `registration.fee_percent` sits in the matrix at 8 and 2. The 8% is the one
-  // fix round 3 introduced into f4 — a number I added and did not pin.
+  // FIX ROUND 4: the two percentages in this panel were pinned by nothing, and A2b took them out of the dictionaries
+  // altogether: both rows carry a `{fee}` placeholder the billing page fills from the plan's `registration.fee_bps` row
+  // (planFeeBps -> feeNumber), so no locale can drift from the matrix by being typed. Pinned in three parts: the placeholder is
+  // there, no digit-percent is typed beside it, and the value the page puts in is the matrix's own (Pro is NOT Community's).
   it("the panel's platform-fee percentages are the matrix's, in all four locales", async () => {
+    let checked = 0;
     for (const [key, plan] of [
       ["billing.community.f4", "community"],
       ["billing.pro.f3", "pro"],
     ] as Array<[string, string]>) {
-      const pct = await capFor("registration.fee_percent", plan);
-      expect(pct, `${plan} must have a finite fee`).not.toBeNull();
+      const bps = await capFor("registration.fee_bps", plan);
+      expect(bps, `${plan} must have a finite fee`).not.toBeNull();
+      const other = await capFor("registration.fee_bps", plan === "pro" ? "community" : "pro");
+      expect(other, "premise: the two plans charge different rates, so a swapped column is visible").not.toBe(bps);
       for (const locale of LOCALES) {
-        expect(dict(locale)[key], `${locale} ${key}: the live ${plan} fee`).toMatch(
-          new RegExp(`(?<!\\d)${pct}\\s?%`),
+        const raw = dict(locale)[key]!;
+        expect(raw, `${locale} ${key}: carries the {fee} placeholder`).toContain("{fee}");
+        expect(raw, `${locale} ${key}: types no percentage of its own`).not.toMatch(/\d\s?%/);
+        // What the page renders: planFeeBps(plan) through feeNumber(bps, locale). The decimal mark is the locale's, worked here.
+        const shown = String(bps! / 100).replace(".", locale === "en" ? "." : ",");
+        const otherShown = String(other! / 100).replace(".", locale === "en" ? "." : ",");
+        const rendered = raw.replace("{fee}", feeNumber(await planFeeBps(plan as "community" | "pro"), locale));
+        expect(rendered, `${locale} ${key}: the live ${plan} fee`).toMatch(new RegExp(`\\((?<!\\d)${shown.replace(".", "\\.")}\\s?%\\)`));
+        // …and it must not quote the OTHER plan's rate, which is how a panel row comes to describe the wrong column.
+        expect(rendered, `${locale} ${key}: must not quote ${otherShown}%`).not.toMatch(
+          new RegExp(`(?<![\\d.,])${otherShown.replace(".", "\\.")}\\s?%`),
         );
-        // …and it must not quote the OTHER plan's rate, which is how a panel row
-        // comes to describe the wrong column.
-        const other = await capFor("registration.fee_percent", plan === "pro" ? "community" : "pro");
-        expect(dict(locale)[key], `${locale} ${key}: must not quote ${other}%`).not.toMatch(
-          new RegExp(`(?<!\\d)${other}\\s?%`),
-        );
+        checked += 1;
       }
     }
+    expect(checked, "anti-vacuity: two rows by four locales").toBe(8);
   });
 
   /**
@@ -1643,48 +1724,97 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     expect(value, label).toMatch(wholeNumber(cap!));
   };
 
-  it("billing.community.f1/f2 carry the live caps, as whole numbers, in all four locales", async () => {
+  // PLAN-LIMITS F4: a stored NULL entrant cap is a real value (Pro's and the pass's are NULL since V577: no plan cap, the format
+  // decides), and a help page says it in words, not as a number. The phrase is the resolver's own declaration (`NULL_CELL_PHRASES`),
+  // never one typed here, so a change to it moves these pins with it; a NULL on a feature with no declared phrase is a fault, not a
+  // skip. Both branches live in these helpers: a number is matched as a whole token, a NULL as its phrase.
+  const cellWords = (feature: string, cap: number | null): string => {
+    if (cap !== null) return String(cap);
+    const phrase = NULL_CELL_PHRASES[feature];
+    expect(phrase, `${feature}: a NULL cap has a declared phrase`).toBeDefined();
+    return phrase!;
+  };
+  const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  /** "entrants per division up to <cap>", the form plans.md and event-pass.md print for a rung whose cap may be NULL. */
+  const entrantsUpTo = (cap: number | null): RegExp =>
+    new RegExp(
+      `entrants per division up to ${cap === null ? escapeRe(cellWords("entrants.per_division.max", null)) : wholeNumber(cap).source}`,
+    );
+
+  // F2 (plan-limits): the billing panel's five figure rows used to TYPE their caps ("3 active competitions", "256 entrants per
+  // division"), which is how V577 left four of them false. They now carry placeholders, and the page fills them from the same rows the
+  // resolver enforces (`lib/billing-plan-rows.ts` over `loadPricingMatrix`). So the proof has two halves, per locale: the dictionary
+  // types NO figure (placeholders only), and the sentence the page builds from the LIVE rows quotes each live cap as a whole token.
+  // Every expected number is read from `plan_entitlements` here; none is typed.
+  const livePlanRows = async () => {
+    const matrix = await loadPricingMatrix();
+    return { community: communityPlanRows(matrix), pro: proPlanRows(matrix), matrix };
+  };
+  /** A panel row as the page renders it: the dictionary's sentence for `row.key` with the row's own figures. */
+  const renderRow = (locale: string, row: PlanRow | null, label: string): string => {
+    expect(row, `${locale} ${label}: the page builds this row from the live rows`).not.toBeNull();
+    return t(dict(locale), row!.key, row!.vars);
+  };
+  const noTypedFigure = (value: string | undefined, label: string) => {
+    expect(value, `${label}: exists`).toBeTruthy();
+    expect(value!.replace(/\{\w+\}/g, ""), `${label}: types no figure of its own`).not.toMatch(/\d/);
+  };
+
+  it("billing.community.f1/f2/f3 carry the live caps through placeholders, as whole numbers, in all four locales", async () => {
     const entrants = await capFor("entrants.per_division.max", "community");
     const comps = await capFor("competitions.max_active", "community");
     const divisions = await capFor("divisions.per_competition.max", "community");
+    const dashboards = await capFor("dashboard.public.max", "community");
+    const { community } = await livePlanRows();
+    let checked = 0;
     for (const locale of LOCALES) {
       const d = dict(locale);
-      quotesCap(d["billing.community.f1"], comps, `${locale} f1 competitions.max_active`);
-      quotesCap(d["billing.community.f2"], divisions, `${locale} f2 divisions.per_competition.max`);
-      quotesCap(d["billing.community.f2"], entrants, `${locale} f2 entrants.per_division.max`);
+      for (const key of ["billing.community.f1", "billing.community.f2", "billing.community.f3"]) noTypedFigure(d[key], `${locale} ${key}`);
+      quotesCap(renderRow(locale, community.f1, "f1"), comps, `${locale} f1 competitions.max_active`);
+      quotesCap(renderRow(locale, community.f2, "f2"), divisions, `${locale} f2 divisions.per_competition.max`);
+      quotesCap(renderRow(locale, community.f2, "f2"), entrants, `${locale} f2 entrants.per_division.max`);
+      quotesCap(renderRow(locale, community.f3, "f3"), dashboards, `${locale} f3 dashboard.public.max`);
+      checked += 4;
     }
+    expect(checked, "anti-vacuity: four figures in four locales").toBe(16);
   });
 
-  it("billing.pro.f2 carries the live pro entrant cap in all four locales", async () => {
+  it("billing.pro.f2 carries the live pro entrant cap, or the format's maximum when the row is NULL, in all four locales", async () => {
     const entrants = await capFor("entrants.per_division.max", "pro");
+    const { pro } = await livePlanRows();
     for (const locale of LOCALES) {
-      quotesCap(dict(locale)["billing.pro.f2"], entrants, `${locale} billing.pro.f2`);
+      const d = dict(locale);
+      noTypedFigure(d["billing.pro.f2"], `${locale} billing.pro.f2`);
+      noTypedFigure(d["billing.pro.f2.formatMax"], `${locale} billing.pro.f2.formatMax`);
+      const text = renderRow(locale, pro.f2, "pro.f2");
+      if (entrants === null) {
+        // V577: Pro has no entrants cap; the format's own maximum applies. The sentence says so and quotes no number.
+        expect(text, `${locale}: the NULL cell is the format's maximum`).toBe(d["billing.pro.f2.formatMax"]);
+        expect(text, `${locale}: no number beside "format"`).not.toMatch(/\d/);
+      } else {
+        quotesCap(text, entrants, `${locale} billing.pro.f2`);
+      }
     }
+    // The branch the live row does NOT take is still proven, on a matrix whose Pro cell is the other value: a finite cap is quoted whole.
+    const finite = proPlanRows({ "competitions.max_active": { pro: { bool_value: null, int_value: null } }, "divisions.per_competition.max": { pro: { bool_value: null, int_value: 9 } }, "entrants.per_division.max": { pro: { bool_value: null, int_value: 777 } } });
+    for (const locale of LOCALES) quotesCap(renderRow(locale, finite.f2, "pro.f2 (finite)"), 777, `${locale} billing.pro.f2 at 777`);
+    // …and so is the NULL branch, on a matrix whose cell is NULL, whatever the live row holds.
+    const open = proPlanRows({ "competitions.max_active": { pro: { bool_value: null, int_value: null } }, "divisions.per_competition.max": { pro: { bool_value: null, int_value: 9 } }, "entrants.per_division.max": { pro: { bool_value: null, int_value: null } } });
+    expect(open.f2, "a NULL entrants cell is the format's maximum").toEqual({ key: "billing.pro.f2.formatMax", vars: {} });
   });
 
   /**
-   * …and `billing.pro.f1`, whose exemption reason claimed it was "pinned against
-   * competitions.max_active / divisions.per_competition.max". Nothing asserted
-   * it: null -> 10 redded no panel rule, and "500 competitions & divisions" was
-   * green.
-   *
-   * W2 (entitlements v18) is the case that rule was written for and never saw:
-   * V393 capped `divisions.per_competition.max` on pro at 20 while
-   * `competitions.max_active` stayed null, so ONE of the two rows the sentence
-   * covered stopped being unlimited. The old assertion — "say unlimited, and
-   * carry no digit at all" — would have to be WEAKENED to accept the truth,
-   * which is the signal that it was asserting the wrong thing: it pinned the
-   * shape of a sentence rather than the two rows underneath it.
-   *
-   * Now each row is judged on its own. The word is required for the row that is
-   * genuinely unlimited, the number for the row that is not, and a digit is no
-   * longer forbidden — it is REQUIRED, and required to be the live one.
+   * …and `billing.pro.f1`, whose exemption reason claimed it was "pinned against competitions.max_active /
+   * divisions.per_competition.max". Nothing asserted it for a long time: null -> 10 redded no panel rule, and "500 competitions &
+   * divisions" was green. Now each row is judged on its own: the word "unlimited" is typed in the sentence, so the page builds the
+   * row ONLY when `competitions.max_active` is NULL (the row it describes), and the divisions figure is the live one.
    */
-  it("billing.pro.f1 says unlimited for the unlimited row and quotes the cap for the capped one", async () => {
+  it("billing.pro.f1 says unlimited only for the unlimited row and quotes the live divisions cap", async () => {
     const comps = await capFor("competitions.max_active", "pro");
     const divisions = await capFor("divisions.per_competition.max", "pro");
-    expect(comps, "pro competitions.max_active").toBeNull();
+    expect(comps, "premise: pro competitions.max_active is NULL (unlimited), the row the sentence's word describes").toBeNull();
     expect(divisions, "pro divisions.per_competition.max").not.toBeNull();
+    const { pro } = await livePlanRows();
     const UNLIMITED: Record<string, RegExp> = {
       en: /\bunlimited\b/i,
       es: /\bilimitad/i,
@@ -1692,16 +1822,40 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       nl: /\bonbeperkt/i,
     };
     for (const locale of LOCALES) {
-      const value = dict(locale)["billing.pro.f1"]!;
+      noTypedFigure(dict(locale)["billing.pro.f1"], `${locale} billing.pro.f1`);
+      const value = renderRow(locale, pro.f1, "pro.f1");
       expect(value, `${locale} f1: must say unlimited (competitions)`).toMatch(UNLIMITED[locale]!);
       quotesCap(value, divisions, `${locale} f1 divisions.per_competition.max`);
-      // …and it must not quote the OTHER row's absence as a number. Pro's
-      // competition cap is null; any second figure here would be one.
+      // …and it must not quote the OTHER row's absence as a number. Pro's competition cap is null; any second figure here would be one.
       expect(
         (value.match(/\d+/g) ?? []).filter((d) => d !== String(divisions)),
         `${locale} f1: quotes a figure no row backs`,
       ).toEqual([]);
     }
+    // The guard on the typed word (F2-2): once Pro's competitions row is capped, or unreadable, the "unlimited" sentence is NOT built.
+    // The divisions figure is not collateral: it moves to the sentence that quotes the cap (or a dash for an unreadable row).
+    const cell = (v: number | null) => ({ bool_value: null, int_value: v });
+    const capped = proPlanRows({ "competitions.max_active": { pro: cell(50) }, "divisions.per_competition.max": { pro: cell(15) }, "entrants.per_division.max": { pro: cell(null) } });
+    expect(capped.f1, "a capped competitions row keeps the divisions figure, under the capped sentence").toEqual({
+      key: "billing.pro.f1.capped",
+      vars: { competitions: 50, divisions: 15 },
+    });
+    const unread = proPlanRows({ "divisions.per_competition.max": { pro: cell(15) } });
+    expect(unread.f1, "an unreadable competitions row is a dash, not 'unlimited'").toEqual({
+      key: "billing.pro.f1.capped",
+      vars: { competitions: "—", divisions: 15 },
+    });
+    let sentences = 0;
+    for (const locale of LOCALES) {
+      const d = dict(locale);
+      noTypedFigure(d["billing.pro.f1.capped"], `${locale} billing.pro.f1.capped`);
+      const text = renderRow(locale, capped.f1, "pro.f1 capped");
+      expect(text, `${locale}: a capped row never says unlimited`).not.toMatch(UNLIMITED[locale]!);
+      expect((text.match(/\d+/g) ?? []).sort(), `${locale}: exactly the competitions cap and the divisions cap`).toEqual(["15", "50"]);
+      expect(renderRow(locale, unread.f1, "pro.f1 unread"), `${locale}: the unreadable competitions figure is a dash`).toContain("—");
+      sentences += 1;
+    }
+    expect(sentences, "anti-vacuity: four locales").toBe(4);
   });
 
   // ── v17 #294: the same D22 discipline, now for TWO rungs ──────────────────
@@ -1711,67 +1865,80 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
   // across en/fr/es/nl, so the digits are checkable without reading the prose
   // around them — the same reasoning the four-locale tests above rely on.
 
-  it("the /pricing FAQ answer names the live caps and price of the rung ON SALE", async () => {
-    // Was "…names the L rung's live caps and its price". Owner decision
-    // 2026-09-05 took L off sale, so the answer describes the rung a reader can
-    // actually buy — and this asks the same question of that rung, plus the
-    // negative that stops the narrowing from being a way to stop looking.
+  it("the /pricing FAQ answer reads the live caps and price of the rung ON SALE, through {caps} and {pass}", async () => {
+    // Was "…names the L rung's live caps and its price", then "…of the rung ON SALE" with the caps typed into the sentence
+    // (10 divisions and 128 entrants), which went stale the day V577 re-figured the pass. The answer now types NO cap: it
+    // carries {caps}, which the page fills from the pass's two cells. So the proof has two halves: the dictionary answer is
+    // wired to {caps} and {pass}, and the phrase the page fills in is what the LIVE cells say, worked here from the
+    // dictionary's own fragments and the rows by hand, never read back from the code under test.
+    const live: MatrixData = {};
+    for (const rung of [...SELLABLE_PASS_KEYS, ...HIDDEN_PASS_KEYS]) {
+      for (const feature of ["divisions.per_competition.max", "entrants.per_division.max"]) {
+        (live[feature] ??= {})[rung] = { bool_value: null, int_value: await capFor(feature, rung) };
+      }
+    }
+    let checked = 0;
     for (const rung of SELLABLE_PASS_KEYS) {
       const divisions = await capFor("divisions.per_competition.max", rung);
       const entrants = await capFor("entrants.per_division.max", rung);
+      expect(typeof divisions, `${rung}: a division count is a number`).toBe("number");
       for (const locale of LOCALES) {
-        const answer = marketing(locale)["pricing.faq.eventPass.a"];
+        const dictionary = marketing(locale);
+        const answer = dictionary["pricing.faq.eventPass.a"];
         expect(answer, `${locale}: no answer`).toBeTruthy();
-        // Whole token: `toContain("20")` was satisfied by "200 divisions".
-        quotesCap(answer, divisions, `${locale}: ${rung}'s division cap`);
-        quotesCap(answer, entrants, `${locale}: ${rung}'s entrant cap`);
+        expect(answer, `${locale}: reads the caps through {caps}`).toContain("{caps}");
         // The price must be INTERPOLATED, never written down: `{pass}` is
         // substituted with the switched currency at render time, so a hardcoded
         // "$11.99" here would show dollars to a GBP visitor — the exact bug
         // #191 was filed for on this rung's copy.
         expect(answer, `${locale}: interpolated price`).toContain("{pass}");
+        // The fragment the live cells call for, worked by hand.
+        const want =
+          entrants === null
+            ? dictionary["pricing.faq.eventPass.capsFormatMax"]!.replace("{divisions}", String(divisions))
+            : dictionary["pricing.faq.eventPass.caps"]!.replace("{divisions}", String(divisions)).replace("{entrants}", String(entrants));
+        const got = capsPhrase(dictionary as unknown as Parameters<typeof capsPhrase>[0], live, rung, {
+          numeric: "pricing.faq.eventPass.caps" as Parameters<typeof capsPhrase>[3]["numeric"],
+          formatMax: "pricing.faq.eventPass.capsFormatMax" as Parameters<typeof capsPhrase>[3]["formatMax"],
+        });
+        expect(got, `${locale}: ${rung}'s caps clause`).toBe(want);
+        expect(got, `${locale}: no placeholder left`).not.toMatch(/[{}]/);
+        checked += 1;
       }
     }
+    expect(checked, "anti-vacuity: every sellable rung in every locale").toBe(SELLABLE_PASS_KEYS.length * LOCALES.length);
     // The withdrawn rung's price token must be GONE, or the page would still
     // interpolate a price for a size it does not sell. `{passL}` no longer
     // exists in `faqVars` either, so a leftover token would render literally.
     for (const locale of LOCALES) {
       expect(marketing(locale)["pricing.faq.eventPass.a"], locale).not.toContain("{passL}");
     }
+    // …and the clause for the withdrawn rung is not the one a visitor reads: its own cells differ from the sellable rung's.
+    for (const hidden of HIDDEN_PASS_KEYS) {
+      const sellable = SELLABLE_PASS_KEYS[0]!;
+      expect(live["divisions.per_competition.max"]![hidden]!.int_value, `${hidden} differs from ${sellable}`).not.toBe(
+        live["divisions.per_competition.max"]![sellable]!.int_value,
+      );
+    }
     expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
   });
 
-  // GAP B from T3's sweep: this tip said "64 entrants per division" while the
-  // live matrix has said 128 since V319 — a PRE-EXISTING content bug, wrong by
-  // half, independent of the L rung. Pinning it against the matrix is what
-  // stops it recurring; naming L is what this wave adds.
-  it("the Event Pass tip quotes the live caps of the rung on sale, and no other's", async () => {
-    const communityEntrants = await capFor("entrants.per_division.max", "community");
+  // GAP B from T3's sweep: this tip said "64 entrants per division" while the live matrix said 128 (V319), and V577 then made the
+  // pass's entrant cap NULL. A tip beside the buy link that types a cap is wrong twice over, so PLAN-LIMITS F4 made it figure-free:
+  // it names what the pass changes ("its division and entrant limits") and leaves the figures to the comparison on the same page.
+  // The pin that stops the typed figure coming back is the figure itself: no digit of any kind, in any of the four locales, apart
+  // from the {placeholders} the page fills from the live rows (`{passFee}` and `{fee}`).
+  it("the Event Pass tip types no cap, no fee and no count of its own, in all four locales", async () => {
+    let checked = 0;
     for (const locale of LOCALES) {
       const body = dict(locale)["tips.billing.event-pass.body"];
-      expect(body, `${locale}: no tip body`).toBeTruthy();
-      for (const rung of SELLABLE_PASS_KEYS) {
-        // Whole tokens: `toContain("128")` was satisfied by "1280 entrants".
-        quotesCap(body, await capFor("entrants.per_division.max", rung), `${locale}: ${rung} entrants`);
-        quotesCap(body, await capFor("divisions.per_competition.max", rung), `${locale}: ${rung} divisions`);
-      }
-      // The tip sits directly beside the buy link, so a withdrawn rung's
-      // figures in it are an offer (owner decision 2026-09-05).
-      for (const rung of HIDDEN_PASS_KEYS) {
-        expect(body, `${locale}: ${rung}'s entrant cap is off sale`).not.toMatch(
-          wholeNumber((await capFor("entrants.per_division.max", rung))!),
-        );
-        expect(body, `${locale}: ${rung}'s division cap is off sale`).not.toMatch(
-          wholeNumber((await capFor("divisions.per_competition.max", rung))!),
-        );
-      }
-      // The bug itself: the tip must never quote COMMUNITY's cap as the
-      // pass's. The tip describes only what the pass grants, so this figure
-      // has no legitimate reason to appear in it.
-      expect(body, `${locale}: must not quote community's cap`).not.toContain(
-        String(communityEntrants),
-      );
+      noTypedFigure(body, `${locale} tips.billing.event-pass.body`);
+      // The fee still reaches the tip, through the page's vars.
+      expect(body, `${locale}: the tip still carries both fee placeholders`).toMatch(/\{passFee\}[\s\S]*\{fee\}/);
+      checked += 1;
     }
+    expect(checked, "anti-vacuity: one tip body per locale").toBe(LOCALES.length);
+    expect(LOCALES.length).toBeGreaterThan(0);
   });
 
   it("the Event Pass help article presents the rung on sale with its live caps", async () => {
@@ -1784,7 +1951,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     const lead = resolved[0]!;
     const article = resolved.join("\n\n");
     for (const rung of SELLABLE_PASS_KEYS) {
-      expect(lead).toContain(`**${await capFor("entrants.per_division.max", rung)} entrants**`);
+      expect(lead, `${rung}: entrants per division`).toMatch(entrantsUpTo(await capFor("entrants.per_division.max", rung)));
       expect(lead).toContain(
         `**${await capFor("divisions.per_competition.max", rung)} divisions**`,
       );
@@ -1850,7 +2017,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
         ...(await Promise.all(SELLABLE_PASS_KEYS.map((r) => capFor(feature, r)))),
         await capFor(feature, "pro"),
       ];
-      expect(cells.map(Number), `${feature}: each column carries its own plan's cap`).toEqual(expected);
+      expect(cells, `${feature}: each column carries its own plan's cap`).toEqual(expected.map((cap) => cellWords(feature, cap)));
       // "Enterprise sets no limit on either" — the page's words, against the row.
       expect(await capFor(feature, "enterprise"), `${feature}: enterprise is uncapped`).toBeNull();
     }
@@ -2022,9 +2189,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     it("gives the Event Pass section the live caps of the rung on sale, and no other's", async () => {
       const pass = section("Event Pass");
       for (const rung of SELLABLE_PASS_KEYS) {
-        expect(pass, `${rung}'s entrant cap`).toContain(
-          `**${await capFor("entrants.per_division.max", rung)} entrants**`,
-        );
+        expect(pass, `${rung}'s entrant cap`).toMatch(entrantsUpTo(await capFor("entrants.per_division.max", rung)));
         expect(pass, `${rung}'s division cap`).toContain(
           `**${await capFor("divisions.per_competition.max", rung)} divisions**`,
         );
@@ -2057,15 +2222,15 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     });
 
     it("quotes each plan's own live entrant cap in its own section", async () => {
-      const cases: Array<[string, string]> = [
-        ["Community", "community"],
-        ["Pro", "pro"],
+      // Community's cap is a number and the article says "N entrants per division"; Pro's is NULL (no plan cap) and the article
+      // says "entrants per division up to the format's maximum". Each form is a whole-token match, never a bare substring.
+      const cases: Array<[string, string, (cap: number | null) => RegExp]> = [
+        ["Community", "community", (cap) => new RegExp(`${wholeNumber(cap!).source} entrants per division`)],
+        ["Pro", "pro", entrantsUpTo],
       ];
-      for (const [heading, planKey] of cases) {
+      for (const [heading, planKey, form] of cases) {
         const entrants = await capFor("entrants.per_division.max", planKey);
-        expect(section(heading), `${heading} entrants`).toContain(
-          `${entrants} entrants per division`,
-        );
+        expect(section(heading), `${heading} entrants`).toMatch(form(entrants));
       }
       // Enterprise's cap is NULL in the matrix, so the article must say so in
       // words rather than print a number. It was Pro Plus's section until W2;
@@ -2092,14 +2257,15 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       // mentions "a 5% platform fee", so an unscoped search finds a match even
       // when the table itself has drifted.
       const md = article();
-      const fee = async (plan: string) => await capFor("registration.fee_percent", plan);
+      const fee = async (plan: string) => await capFor("registration.fee_bps", plan);
       const rows: Array<[string, number | null]> = [
         ["Community", await fee("community")],
         ["Pro", await fee("pro")],
         ["Enterprise", await fee("enterprise")],
       ];
-      for (const [label, pct] of rows) {
-        expect(md, `${label} fee row`).toContain(`| ${label} | ${pct}% |`);
+      for (const [label, bps] of rows) {
+        // bps / 100, worked here: the help token prints it through `feeNumber`, which this must not call.
+        expect(md, `${label} fee row`).toContain(`| ${label} | ${bps! / 100}% |`);
       }
       // ONE "Event Pass" row covers both rungs, which is only honest while they
       // charge the same. If a rung's fee ever moves, this fails and the article
@@ -2108,7 +2274,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       const m = await fee("event_pass");
       const l = await fee("event_pass_l");
       expect(l, "the rungs share one fee row, so they must share a fee").toBe(m);
-      expect(md, "Event Pass fee row").toContain(`| Event Pass | ${m}% |`);
+      expect(md, "Event Pass fee row").toContain(`| Event Pass | ${m! / 100}% |`);
     });
   });
 
@@ -2187,9 +2353,12 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     });
     const cases: Array<[string, Matrix, string]> = [
       ["competitions.max_active null -> 3", moved("competitions.max_active", "pro", 3), "card claims UNLIMITED competitions.max_active, but the matrix caps pro at 3"],
-      ["community fee 8 -> 12", moved("registration.fee_percent", "community", 12), "does not quote the live community/registration.fee_percent (12)"],
-      ["event_pass fee 5 -> 7", moved("registration.fee_percent", "event_pass", 7), "does not quote the live event_pass/registration.fee_percent (7)"],
-      ["pro fee 2 -> 4", moved("registration.fee_percent", "pro", 4), "does not quote the live pro/registration.fee_percent (4)"],
+      ["community fee 5% -> 12% (500 -> 1200 bps)", moved("registration.fee_bps", "community", 1200), "does not quote the live community/registration.fee_bps (1200)"],
+      ["event_pass fee 2.5% -> 7% (250 -> 700 bps)", moved("registration.fee_bps", "event_pass", 700), "does not quote the live event_pass/registration.fee_bps (700)"],
+      // The decimal probe: a pass moved from 2.5% to 2% still reads "2.5%" on the card, and a whole-percent compare of 250 and
+      // 200 bps ("2" and "2") could not tell. 2.5% -> 2.75% is the case only the bps column can say.
+      ["event_pass fee 2.5% -> 2.75% (250 -> 275 bps)", moved("registration.fee_bps", "event_pass", 275), "does not quote the live event_pass/registration.fee_bps (275)"],
+      ["pro fee 3% -> 4% (300 -> 400 bps)", moved("registration.fee_bps", "pro", 400), "does not quote the live pro/registration.fee_bps (400)"],
       ["community divisions 4 -> 2", moved("divisions.per_competition.max", "community", 2), "does not quote the live community/divisions.per_competition.max (2)"],
       ["community comps 3 -> 7", moved("competitions.max_active", "community", 7), "does not quote the live community/competitions.max_active (7)"],
       ["community entrants 64 -> 16", moved("entrants.per_division.max", "community", 16), "does not quote the live community/entrants.per_division.max (16)"],

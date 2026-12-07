@@ -4,7 +4,7 @@
 // them through here, grouped by ENTITLEMENT_DOMAINS so /pricing and
 // /admin/entitlements tell the same story.
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
+import { FEE_BPS_KEY, formatFeePercent, isFeeBps } from "@/lib/fee-rate";
 import {
   ALL_PLAN_KEYS,
   HIDDEN_PASS_KEYS,
@@ -117,6 +117,21 @@ function boolCell(cell: MatrixCell | undefined): string {
   return cell?.bool_value === true ? CHECK : DASH;
 }
 
+/** The dictionary key a NULL entrants cell prints as: "Format maximum". The page translates a `pricing.matrix.`-prefixed cell. */
+const FORMAT_MAX_CELL = "pricing.matrix.formatMax";
+const ENTRANTS_FEATURE = "entrants.per_division.max";
+
+/**
+ * Entrants per division. A NULL here is NOT "unlimited": the plan sets no ceiling, so each format's own maximum applies
+ * (design 2026-11-21 §3.2: a league, a bracket and a ladder each stop somewhere), and ∞ would promise a division the product
+ * cannot start. It prints as words, which is the one place a NULL int cell is not ∞. A finite figure prints as a number, so a
+ * staff-set cap on a plan moves the page; a MISSING cell is still a dash.
+ */
+function entrantsCell(cell: MatrixCell | undefined): string {
+  if (!cell) return DASH;
+  return cell.int_value === null ? FORMAT_MAX_CELL : String(cell.int_value);
+}
+
 /**
  * The raw cell a column should render, with the resolver's own fall-through.
  *
@@ -164,14 +179,16 @@ const INT_FEATURES = new Set([
 ]);
 
 function cellFormatter(feature: string): (cell: MatrixCell | undefined) => string {
+  if (feature === ENTRANTS_FEATURE) return entrantsCell;
   return INT_FEATURES.has(feature) ? intCell : boolCell;
 }
 
 /** Entry fees fold two keys into one honest cell: enabled + platform cut. */
-function feeCell(data: MatrixData, plan: PricingPlanKey): string {
+function feeCell(data: MatrixData, plan: PricingPlanKey, locale?: string): string {
   if (cellAt(data, "registration.paid", plan)?.bool_value !== true) return DASH;
-  const cut = cellAt(data, "registration.fee_percent", plan);
-  return cut?.int_value != null ? `${CHECK} ${cut.int_value}%` : CHECK;
+  const cut = cellAt(data, FEE_BPS_KEY, plan)?.int_value;
+  // The percent the way the viewer's locale writes it: "2.5%" in English, "2,5 %" in French (the cards' own template says the same).
+  return isFeeBps(cut) ? `${CHECK} ${formatFeePercent(cut, locale ?? "en")}` : CHECK;
 }
 
 /**
@@ -212,11 +229,11 @@ function competitionsRow(data: MatrixData, feature: PassedEventFeature): Pricing
  * this is the row a buyer actually forms the number from, so it carries the
  * qualifier too, not just the FAQ three sections down).
  */
-function feesRow(data: MatrixData): PricingRow {
+function feesRow(data: MatrixData, locale?: string): PricingRow {
   return {
     labelKey: "pricing.matrix.fees",
     noteKey: "pricing.matrix.fees.note",
-    cells: cellsFor((plan) => feeCell(data, plan)),
+    cells: cellsFor((plan) => feeCell(data, plan, locale)),
   };
 }
 
@@ -256,17 +273,16 @@ function streamCreditsRow(data: MatrixData): PricingRow {
 }
 
 /**
- * AI credits. Monthly on a subscription column, from `ai.credits.monthly`. The Event Pass has no row for that key: its
- * top-up is one-time and lives in `PASS_CREDIT_GRANT`, the constant the grant itself reads.
+ * AI credits. Monthly on a subscription column, from `ai.credits.monthly`. A pass column reads its OWN row of the same key and shows
+ * it as the one-off amount `grantPassAiCredits` pays once, at purchase (lib/pass-ai-credits.ts reads that same row), so the card
+ * and the grant cannot name two figures. A pass with no readable row adds nothing, which is what "—" says.
  */
 function aiCreditsRow(data: MatrixData): PricingRow {
   const cell = data["ai.credits.monthly"];
   return {
     labelKey: "pricing.matrix.ai.credits.monthly",
     noteKey: "pricing.matrix.ai.credits.monthly.note",
-    cells: cellsFor((plan) =>
-      PASS_PLANS.has(plan) ? oneOffCell(PASS_CREDIT_GRANT[plan as keyof typeof PASS_CREDIT_GRANT]) : intCell(cell?.[plan]),
-    ),
+    cells: cellsFor((plan) => (PASS_PLANS.has(plan) ? oneOffCell(cell?.[plan]?.int_value) : intCell(cell?.[plan]))),
   };
 }
 
@@ -286,12 +302,12 @@ function isEnterpriseOnlyFeature(data: MatrixData, feature: string): boolean {
   return PRICING_PLAN_KEYS.every((plan) => cellAt(data, feature, plan)?.bool_value !== true);
 }
 
-function buildRow(data: MatrixData, feature: string): PricingRow {
+function buildRow(data: MatrixData, feature: string, locale?: string): PricingRow {
   if (isPassedEventFeature(feature)) return competitionsRow(data, feature);
   if (feature === "orgs.max_owned") return orgsRow(data);
   // registration.paid is never rendered bare — it's folded with
-  // registration.fee_percent into the honest "fees" row instead.
-  if (feature === "registration.paid") return feesRow(data);
+  // registration.fee_bps into the honest "fees" row instead.
+  if (feature === "registration.paid") return feesRow(data, locale);
   if (feature === "streaming.credits.monthly") return streamCreditsRow(data);
   if (feature === "ai.credits.monthly") return aiCreditsRow(data);
   const fmt = cellFormatter(feature);
@@ -316,9 +332,9 @@ function buildRow(data: MatrixData, feature: string): PricingRow {
 
 /** One section per ENTITLEMENT_DOMAINS entry, in domain order. Keys not
  *  listed there (vestigial D9 keys + domains.custom) are never rendered. */
-export function buildPricingSections(data: MatrixData): PricingSection[] {
+export function buildPricingSections(data: MatrixData, locale?: string): PricingSection[] {
   return ENTITLEMENT_DOMAINS.map((domain) => ({
     labelKey: `pricing.matrix.section.${domain.slug}`,
-    rows: domain.features.map((feature) => buildRow(data, feature)),
+    rows: domain.features.map((feature) => buildRow(data, feature, locale)),
   }));
 }

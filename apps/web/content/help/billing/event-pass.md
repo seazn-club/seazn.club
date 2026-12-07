@@ -1,23 +1,25 @@
 ---
 title: The Event Pass
-description: A one-time payment that lifts one competition while it runs, with bigger limits, Pro features and a lower entry-fee rate. No subscription.
+description: What an Event Pass changes for one competition while it runs: bigger limits, Pro features and a lower entry-fee rate. It is not a subscription.
 order: 8
 related: billing/buy-an-event-pass, billing/event-pass-ends, billing/plans, billing/change-plan
 ---
 
-An **Event Pass** upgrades one competition while it is running. You pay once, and there is no subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day.
+An **Event Pass** upgrades one competition while it is running. It is not a subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day.
 
-The price is on the [pricing page](/pricing) and on the competition's upgrade page.
+{{#onsale event_pass}}
+A pass costs {{price:event_pass}} in dollars, euros, pounds and rupees, and you pay in your billing currency. The price is also on the [pricing page](/pricing) and on the competition's upgrade page.
+{{/onsale}}
 
 ## What changes for the competition
 
-The pass raises its competition to **{{plan:divisions.per_competition.max:event_pass}} divisions** and **{{plan:entrants.per_division.max:event_pass}} entrants** per division.
+The pass raises its competition to **{{plan:divisions.per_competition.max:event_pass}} divisions**, with entrants per division up to {{plan:entrants.per_division.max:event_pass}}.
 
 | | Community | Event Pass | Pro |
 | --- | --- | --- | --- |
 | Divisions in this competition | {{plan:divisions.per_competition.max:community}} | {{plan:divisions.per_competition.max:event_pass}} | {{plan:divisions.per_competition.max:pro}} |
 | Entrants per division | {{plan:entrants.per_division.max:community}} | {{plan:entrants.per_division.max:event_pass}} | {{plan:entrants.per_division.max:pro}} |
-| Platform fee on card entry fees | {{plan:registration.fee_percent:community}}% | {{plan:registration.fee_percent:event_pass}}% | {{plan:registration.fee_percent:pro}}% |
+| Platform fee on card entry fees | {{plan:registration.fee_bps:community}}% | {{plan:registration.fee_bps:event_pass}}% | {{plan:registration.fee_bps:pro}}% |
 | Applies to | Every competition | This competition | Every competition |
 
 The pass also adds, for that competition only:
@@ -37,7 +39,7 @@ The pass's lower platform fee applies to entries paid by card while the pass app
 ## What else you get
 
 - **A free slot.** A competition with a pass does not count against your active-competition limit while the pass applies.
-- **One-time credits.** Buying a pass adds a one-time top-up of AI credits to your organisation, and a one-time batch of Seazn credits. The amounts are on the [pricing page](/pricing).
+- **One-time credits.** An Event Pass adds a one-time top-up of AI credits to your organisation, and a one-time batch of Seazn credits.{{#onsale event_pass}} The amounts are on the [pricing page](/pricing).{{/onsale}}
 
 ## What it does not include
 
@@ -47,19 +49,25 @@ The pass's lower platform fee applies to entries paid by card while the pass app
 
 ## Where you see it
 
+{{#onsale event_pass}}
 On Community, the pass is offered:
 
 - on the competition's overview, as **Event Pass — from** with the price
 - on the competition's settings page
 - on **Plan & Billing**, under **Event Pass**, with a button for each competition that can take one
 
+{{/onsale}}
 Once a competition holds a pass, its overview shows **Event Pass active**, and the pass is listed on **Plan & Billing** under **Event Pass purchases**.
 
-On Pro and Enterprise, the pass is not offered. The upgrade page says **Your plan already includes every Event Pass feature, on every competition in** your organisation's name **— not just this one.**
+On Pro, a competition with a pass gets whichever number is higher, the pass's or your plan's, on each limit. A pass never lowers a limit your plan already gives you.
+
+{{#onsale event_pass}}
+On Pro, the pass is offered for one competition when it raises something Pro caps: the divisions a competition can hold ({{plan:divisions.per_competition.max:event_pass}} with a pass, {{plan:divisions.per_competition.max:pro}} on Pro) and the platform fee on card entries ({{plan:registration.fee_bps:event_pass}}% with a pass, {{plan:registration.fee_bps:pro}}% on Pro). The upgrade page then says **Your Pro plan already covers this competition, apart from the limits it caps — the Event Pass below raises those.** Its comparison still lists every row, with your plan's column beside the pass's, and under it the page says **Where your plan is already higher, your plan's number applies — buying a pass never lowers a limit you have.** On Enterprise, the pass is not offered, because nothing it raises is above what Enterprise already has. The upgrade page says **Your plan already includes every Event Pass feature, on every competition in** your organisation's name **— not just this one.**
+{{/onsale}}
 
 ## One pass, one competition
 
-A competition holds one pass, and it cannot be bought twice. A pass stays with its competition: you can rename the competition and the pass goes with it. A new competition, even the next edition of the same event, needs its own pass.
+A competition holds one pass, and a second cannot be added to it. A pass stays with its competition: you can rename the competition and the pass goes with it. A new competition, even the next edition of the same event, needs its own pass.
 
 > **Example**
-> Riverside Racquets is on Community. Autumn Open already has {{plan:divisions.per_competition.max:community}} divisions, and adding one more is refused. The owner buys an Event Pass for Autumn Open. Now the club can add divisions up to {{plan:divisions.per_competition.max:event_pass}}, and **Usage** on **Plan & Billing** counts one active competition fewer. Spring Ladder, in the same organisation, still stops at {{plan:divisions.per_competition.max:community}} divisions.
+> Riverside Racquets is on Community. Autumn Open already has {{plan:divisions.per_competition.max:community}} divisions, and adding one more is refused. Autumn Open then holds an Event Pass. Now the club can add divisions up to {{plan:divisions.per_competition.max:event_pass}}, and **Usage** on **Plan & Billing** counts one active competition fewer. Spring Ladder, in the same organisation, still stops at {{plan:divisions.per_competition.max:community}} divisions.

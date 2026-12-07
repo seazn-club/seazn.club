@@ -547,8 +547,9 @@ export async function postSignedStripeWebhook(type: string, object: unknown, id?
 /** A PAID registration checkout session, in the shape createRegistrationCheckout
  *  stamps (usecases/registrations/checkout.ts's payment_intent_data / session metadata) and
  *  handleRegistrationCheckoutCompleted reads: `metadata.registration_ids`
- *  names which entries to confirm, `metadata.fee_percent` is the rate the
- *  paid transition stamps onto the competition, and `payment_status: "paid"`
+ *  names which entries to confirm, `metadata.fee_bps` is the rate the
+ *  paid transition stamps onto the competition (`fee_percent`, rounded down,
+ *  rides beside it for the old app; V577 §3), and `payment_status: "paid"`
  *  is what makes the handler run fulfilment at all. Mirrors postPaidPassWebhook
  *  above, one section up. */
 export async function postPaidRegistrationWebhook(args: {
@@ -557,6 +558,7 @@ export async function postPaidRegistrationWebhook(args: {
   orgId: string;
   currency: string;
   feePercent: number;
+  feeBps: number;
   paymentIntent: string;
 }): Promise<number> {
   return postSignedStripeWebhook("checkout.session.completed", {
@@ -573,6 +575,7 @@ export async function postPaidRegistrationWebhook(args: {
       registration_group_id: args.groupId,
       registration_ids: args.registrationIds.join(","),
       org_id: args.orgId,
+      fee_bps: String(args.feeBps),
       fee_percent: String(args.feePercent),
     },
   });
@@ -652,9 +655,9 @@ export async function payRealDestinationCharge(
     amount: amountCents,
     currency,
     // Any positive fee proves the pairing below; nothing downstream asserts
-    // this matches the app's own live fee_percent (a separate concern —
-    // chargedFeePercent only locks competitions.fee_percent, read from
-    // registration_groups.fee_percent, never from the Stripe side).
+    // this matches the app's own live rate (a separate concern — the paid
+    // transition locks competitions.fee_bps from the session metadata or the
+    // cart's registration_groups.fee_bps, never from the Stripe side).
     application_fee_amount: Math.max(1, Math.round(amountCents * 0.02)),
     transfer_data: { destination: account },
     payment_method: "pm_card_visa",
@@ -738,6 +741,7 @@ export async function seedRealRegistrationCart(
   groupId: string;
   currency: string;
   feePercent: number;
+  feeBps: number;
   sessionId: string;
   accessToken: string;
   previousHolderId: string | null;
@@ -840,14 +844,16 @@ export async function seedRealRegistrationCart(
   const readDb = smokeDb();
   let sessionId: string;
   let feePercent: number;
+  let feeBps: number;
   try {
-    const [group] = await readDb<{ checkout_session_id: string | null; fee_percent: number | null }[]>`
-      select checkout_session_id, fee_percent from registration_groups where id = ${out.group_id}`;
+    const [group] = await readDb<{ checkout_session_id: string | null; fee_percent: number | null; fee_bps: number | null }[]>`
+      select checkout_session_id, fee_percent, fee_bps from registration_groups where id = ${out.group_id}`;
     if (!group?.checkout_session_id) {
       throw new Error(`seedRealRegistrationCart(${label}): no checkout_session_id recorded after submit`);
     }
     sessionId = group.checkout_session_id;
     feePercent = group.fee_percent ?? 0;
+    feeBps = group.fee_bps ?? 0;
   } finally {
     await readDb.end();
   }
@@ -859,6 +865,7 @@ export async function seedRealRegistrationCart(
     groupId: out.group_id,
     currency: out.currency,
     feePercent,
+    feeBps,
     sessionId,
     accessToken: out.access_token,
     previousHolderId,
@@ -972,6 +979,67 @@ export function smokeDb() {
     prepare: !url.includes(":6543"),
     max: 1,
   });
+}
+
+/** One plan's integer figure, read off `plan_entitlements` (the table the resolver reads), so a re-cut moves a check with it instead of
+ *  leaving it asserting yesterday's number. `undefined`: the plan has no such row. `null`: the row is NULL, which on a cap means the plan
+ *  states no cap of its own (the format's own maximum still applies). */
+export async function planFigure(planKey: string, featureKey: string): Promise<number | null | undefined> {
+  const sql = smokeDb();
+  try {
+    const [row] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements where plan_key = ${planKey} and feature_key = ${featureKey}`;
+    return row === undefined ? undefined : row.int_value;
+  } finally {
+    await sql.end();
+  }
+}
+
+/** {@link planFigure} for a check that has to FILL the figure: it throws, naming the cell, unless the plan states a finite whole number
+ *  (a loop bounded by NaN, or by a missing row read as 0, would "fill" nothing and still go green). */
+export async function planCap(planKey: string, featureKey: string): Promise<number> {
+  const v = await planFigure(planKey, featureKey);
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
+    throw new Error(`plan_entitlements ${planKey} / ${featureKey} is ${v === undefined ? "missing" : String(v)}; this check needs a finite cap to fill`);
+  }
+  return v;
+}
+
+/** The better of two cap figures: higher wins, and NULL (no cap) beats every number. What a competition under a plan AND a pass can
+ *  reach on one axis. Written out here from the rule, not imported from lib/pass-vs-plan (the resolver's own code, which these
+ *  answers are the expectation for). */
+export function betterCap(a: number | null, b: number | null): number | null {
+  return a === null || b === null ? null : Math.max(a, b);
+}
+
+/** Does this Event Pass rung beat this plan anywhere both state a figure? Worked out from `plan_entitlements` and the rule
+ *  alone, deliberately NOT through lib/pass-vs-plan (the code the checkout gate runs, which this answer is the expectation for):
+ *  a pass beats a plan on a flag it grants and the plan does not, on a cap that is higher (no cap beats every cap), and on a card
+ *  fee that is lower. A figure either side leaves unstated is no evidence, as in the product. */
+export async function passRungBeatsPlan(passKey: string, planKey: string): Promise<boolean> {
+  const sql = smokeDb();
+  type Row = { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null };
+  let rows: Row[];
+  try {
+    rows = await sql<Row[]>`
+      select plan_key, feature_key, bool_value, int_value from plan_entitlements
+      where plan_key in (${passKey}, ${planKey})`;
+  } finally {
+    await sql.end();
+  }
+  const planRows = new Map(rows.filter((r) => r.plan_key === planKey).map((r) => [r.feature_key, r]));
+  for (const p of rows.filter((r) => r.plan_key === passKey)) {
+    const q = planRows.get(p.feature_key);
+    if (!q) continue;
+    if (p.bool_value === true && q.bool_value !== true) return true;
+    if (p.int_value === q.int_value) continue;
+    const lowerIsBetter = p.feature_key.startsWith("registration.fee_");
+    const better = lowerIsBetter
+      ? p.int_value !== null && (q.int_value === null || p.int_value < q.int_value)
+      : p.int_value === null || (q.int_value !== null && p.int_value > q.int_value);
+    if (better) return true;
+  }
+  return false;
 }
 
 /** Grant an org-wide entitlement override — the same row /admin/entitlements

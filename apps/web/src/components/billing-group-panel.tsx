@@ -15,8 +15,9 @@ import { useEffect, useState } from "react";
 import { Building2, Plus, X } from "lucide-react";
 import { Tip } from "@/components/ui/tip";
 import { useConfirm } from "@/components/ui/confirm-provider";
-import { useMsg } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { asCurrency, formatMinor } from "@/lib/currency";
+import { feeNumber } from "@/lib/fee-rate";
 // The decisions live in a pure module so they can be tested — see
 // lib/billing-group-view.ts, which owns the WHY.
 //
@@ -171,16 +172,18 @@ async function fetchGroupsAndOffers(): Promise<{ groups: Group[]; offers: Offer[
 export function BillingGroupPanel({
   subscriptionId,
   currentUserId,
-  communityFeePercent,
+  communityFeeBps,
 }: {
   subscriptionId: string;
   currentUserId: string;
-  /** Community's live `registration.fee_percent`, read by the host page from
-   *  plan_entitlements (`planFeePercent("community")`). Quoted by the past-due
-   *  remove dialog; never typed here, so a re-cut rate moves the sentence. */
-  communityFeePercent: number;
+  /** Community's live card fee rate in basis points (`registration.fee_bps`, 500 = 5%), read by the host page from
+   *  plan_entitlements (`planFeeBps("community")`). Quoted as a percent by the past-due
+   *  remove dialog; never typed here, so a re-cut rate moves the sentence. Null when the row cannot be read: the dialog then
+   *  says what happens without the rate (the `…NoFee` copy) and the panel, which hosts payment recovery, still renders. */
+  communityFeeBps: number | null;
 }) {
   const msg = useMsg();
+  const locale = useLocaleOrDefault();
   const confirm = useConfirm();
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -379,9 +382,13 @@ export function BillingGroupPanel({
             <p>
               {msg(
                 kind === "pastDue"
-                  ? "billing.group.detach.confirmBodyPastDue"
-                  : "billing.group.detach.confirmBodyRiderInUse",
-                { org: org.name, fee: communityFeePercent },
+                  ? communityFeeBps === null
+                    ? "billing.group.detach.confirmBodyPastDueNoFee"
+                    : "billing.group.detach.confirmBodyPastDue"
+                  : communityFeeBps === null
+                    ? "billing.group.detach.confirmBodyRiderInUseNoFee"
+                    : "billing.group.detach.confirmBodyRiderInUse",
+                { org: org.name, fee: communityFeeBps === null ? "" : feeNumber(communityFeeBps, locale) },
               )}
             </p>
             {effects}

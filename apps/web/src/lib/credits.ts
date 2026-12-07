@@ -482,8 +482,8 @@ export async function grantMonthlyForAllWallets(
   // only ever REDUCE the candidate set — never decide whether a grant is safe.
   //
   // It does not reach zero rows on its own: `delta <= 0` returns before the
-  // key is written (:320), so a wallet whose plan grants nothing (Event Pass
-  // carries no `ai.credits.monthly` row) never writes one and re-qualifies
+  // key is written (:320), so a wallet whose plan grants nothing (a plan with
+  // no `ai.credits.monthly` row) never writes one and re-qualifies
   // every day. Harmless, and the reason the grant amount is resolved in the
   // sweep rather than per row (see `monthlyPerSeatByPlan` below).
   //
@@ -749,11 +749,11 @@ export async function recordPackPurchase(
 
 /**
  * The one-time Event Pass credit grant (SPEC-1 fn3 / SPEC-2 §5, SPEC-6 §A7): a
- * paid Event Pass tops the buyer's wallet up by a fixed one-off grant (the
- * `PASS_CREDIT_GRANT` the /pricing card advertises). Unlike `grantMonthly`, this
- * is NOT a resetting allowance — there is no `ai.credits.monthly` row for
- * `event_pass`, deliberately, so `grantMonthly` never re-grants it; the pass is
- * a single purchase-time top-up, so it lands in the never-expiring **`pack`**
+ * paid Event Pass tops the buyer's wallet up by a one-off grant. The amount is the
+ * caller's (`grantPassAiCredits`, lib/pass-ai-credits.ts, reads the plan's catalogue
+ * row). Unlike `grantMonthly`, this is NOT a resetting allowance — `grantMonthly`
+ * walks subscription plans only and never sees a pass; the pass is a single
+ * purchase-time top-up, so it lands in the never-expiring **`pack`**
  * bucket (SPEC-2 §5.4 D2) exactly like a bought credit pack, not the use-or-lose
  * `grant` bucket.
  *
@@ -802,6 +802,13 @@ export async function recordPassGrant(
     });
     return inserted ? credits : 0;
   });
+}
+
+/** Whether this purchase's grant is already on the ledger: the same key `recordPassGrant` writes, so a replay can answer before it
+ *  reads any figure. */
+export async function passGrantRecorded(anchor: string): Promise<boolean> {
+  const [row] = await sql`select 1 from ai_credit_ledger where idempotency_key = ${`pass_grant:${anchor}`}`;
+  return !!row;
 }
 
 /**
@@ -919,10 +926,11 @@ export async function tryEarnGrant(
 /**
  * Claw back a refunded / disputed Event Pass grant (SPEC-2 §5, money-safety):
  * a `charge.refunded` or a lost dispute on a pass charge revokes the pass, so
- * the one-time `PASS_CREDIT_GRANT` it added must be pulled back — mirror of
- * `recordPackRefund` for the pass's `pass_grant` row. Without this the pass
- * entitlement is revoked but the 25 credits stay (a ~$6.25/cycle leak, farmable
- * by cycling buy→refund).
+ * the one-time grant it added must be pulled back — mirror of
+ * `recordPackRefund` for the pass's `pass_grant` row. The amount is the ledger
+ * row's own `delta`, what THAT purchase was granted, never today's catalogue
+ * figure. Without this the pass entitlement is revoked but the credits stay
+ * (farmable by cycling buy→refund).
  *
  * `anchor` is the same value `recordPassGrant` stamped as `ref` and keyed on:
  * the Stripe payment intent for a real paid pass (the revoke paths carry it on

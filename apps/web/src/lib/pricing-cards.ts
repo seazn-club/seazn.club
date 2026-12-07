@@ -1,10 +1,8 @@
 import { formatMinor, proPrice, type Currency, type PassKey } from "@/lib/currency";
-// Mutually referential with pass-ladder (it reads PASS_CREDIT_GRANT from here).
-// Safe and deliberate: neither side touches the other at module scope — both
-// references sit inside function bodies — so there is no initialisation order
-// in which either binding is unset. Both modules are pure, with no `server-only`
-// and no module-scope `sql`.
+import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
+// Pure, like pass-ladder: no `server-only` and no module-scope `sql`.
 import { lowestPassRung } from "@/lib/pass-ladder";
+import { onSale } from "@/lib/on-sale";
 import { t, type TKey } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import type { MatrixData } from "@/lib/pricing-matrix";
@@ -46,7 +44,17 @@ import type { MatrixData } from "@/lib/pricing-matrix";
 export interface CardBullet {
   key: TKey;
   vars?: Readonly<Record<string, readonly [feature: string, plan: string]>>;
+  /** What to say when one placeholder's cell is NULL, as a second dictionary key (its other placeholders stay).
+   *
+   *  Only the ENTRANTS cell may be named here. A NULL `entrants.per_division.max` is not "unlimited": the plan sets no ceiling,
+   *  so each format's own maximum applies, and the card says that in words. Every other NULL still drops its bullet, as it
+   *  always did (a cap sentence has no number to print), and `cardBullets` enforces the restriction rather than trusting the
+   *  declaration. */
+  ifNull?: Readonly<Record<string, TKey>>;
 }
+
+/** The one cell a card may reword when it is NULL: the plan's entrants per division. */
+const FORMAT_MAX_FEATURE = "entrants.per_division.max";
 
 // The pass card sells the rungs in `SELLABLE_PASS_KEYS`, which is `event_pass`
 // alone since the owner took the L rung off sale (2026-09-05). Named literally
@@ -73,7 +81,7 @@ export const FREE_CARD_BULLETS: readonly CardBullet[] = [
   // V310: charging entry fees is free on every plan — only the platform cut
   // differs (5 / 4 / 2 / 1% since V398). "Free-event" undersold Community and
   // made the pass look like it unlocked payment rather than a cheaper rate.
-  { key: "pricing.community.f4", vars: { fee: ["registration.fee_percent", "community"] } },
+  { key: "pricing.community.f4", vars: { fee: [FEE_BPS_KEY, "community"] } },
   { key: "pricing.community.f5" },
   { key: "pricing.community.f6" },
 ];
@@ -104,6 +112,7 @@ export const PASS_CARD_BULLETS: readonly CardBullet[] = [
       divisions: ["divisions.per_competition.max", PASS_RUNG],
       entrants: ["entrants.per_division.max", PASS_RUNG],
     },
+    ifNull: { entrants: "pricing.pass.f2.formatMax" },
   },
   { key: "pricing.pass.f3" },
   // BOTH rates, because the claim is a comparison: the pass is cheaper per
@@ -112,8 +121,8 @@ export const PASS_CARD_BULLETS: readonly CardBullet[] = [
   {
     key: "pricing.pass.f4",
     vars: {
-      fee: ["registration.fee_percent", PASS_RUNG],
-      communityFee: ["registration.fee_percent", "community"],
+      fee: [FEE_BPS_KEY, PASS_RUNG],
+      communityFee: [FEE_BPS_KEY, "community"],
     },
   },
   { key: "pricing.pass.f5" },
@@ -121,47 +130,20 @@ export const PASS_CARD_BULLETS: readonly CardBullet[] = [
   { key: "pricing.pass.f7" },
   // v17 (SPEC-6 A1): the retired "10 AI schedule runs per division" line is
   // gone — the graded run cap became the credit wallet (V322). The pass's
-  // credit story is the dedicated credits line on the card (PASS_CREDIT_GRANT),
+  // credit story is the dedicated credits line on the card (the pass's `ai.credits.monthly` row),
   // not a bullet, so it reads as one of the two v17 differentiators (fee % +
   // credits) rather than being buried in the list.
 ];
 
-// v17 AI credit wallet (SPEC-6 A1 / A7): the Event Pass tops the org wallet up
-// by a one-time grant when a competition is upgraded. Unlike the monthly plan
-// grants (community/pro), the pass has NO `ai.credits.monthly` row in
-// plan_entitlements — it is a one-off top-up, so this is the single source for
-// the number the pricing card quotes. Pinned by pricing-cards.test.ts.
+// The AI credits a pass grants, once, when it is bought (v17 SPEC-6 A1 / A7), are the pass's own `ai.credits.monthly` row in
+// `plan_entitlements` (V577: `event_pass` is 10). `grantPassAiCredits` (lib/pass-ai-credits.ts) reads it at the moment of purchase,
+// and every figure the copy quotes comes from the same row, so there is no second number here to drift from it: this map
+// deliberately has NO `event_pass` entry, and a reader that wants the Event Pass's grant fails to compile rather than read a constant.
 //
-// ENTITLEMENTS V18 / W2 T5 (design R9, owner ruling 2026-09-03): the grant is
-// now PER RUNG — M grants 25, L grants 35. It was flat, and the reason recorded
-// for that (`L buys a bigger competition, not more credits`) was reversed: a
-// bigger competition is exactly the one that needs more AI scheduling.
-//
-// W2 T12 (owner ruling 2026-09-03) re-cut L from 50 to 35, in the same pass
-// that took Pro's monthly grant 35 -> 25 and its trial 20 -> 15 (V395; V526 later took both to 8). The
-// rungs still differ — that is the whole point of pricing the grant — but L is
-// no longer double M. Every figure in the copy that quotes it moved with this
-// line; `passCreditGrantFaults` / `passCreditProseFaults` /
-// `localeCreditGrantFaults` (lib/copy-truth.ts) read the constant, so a half
-// update reds rather than shipping.
-//
-// Owner ruling 2026-11-16 (V526): AI use is priced low across the board — Free 3 a month, the pass a one-time 5,
-// Pro 8 a month. The ruling named one pass figure; L (not on sale) is set to Pro's 8 so the rungs still differ.
-//
-// A `Record` keyed by `PassKey`, not two constants and not a lookup with a
-// default: `tsc` then enumerates every reader the day a third rung is added,
-// which is the same discipline `recordPassPurchase`'s required `passKey` and
-// `PASS_RUNG_MARKETING_KEY` already apply. There is deliberately NO fallback
-// anywhere — a `?? 25` would restore the flat grant silently for a new rung.
-//
-// The credits are a ONE-TIME TOP-UP and they STAY: no expiry, no clawback on
-// downgrade, no cap (`recordPassGrant` writes the never-expiring `pack` bucket).
-// The only thing that pulls them back is a refund of the pass itself
-// (`recordPassRefund`), which is money returned rather than a grant expiring.
-export const PASS_CREDIT_GRANT: Record<PassKey, number> = {
-  event_pass: 5,
-  event_pass_l: 8,
-};
+// What it keeps is the one rung with no catalogue row. `event_pass_l` is off sale (owner decision 2026-09-05), carries no
+// `ai.credits.monthly` row, and still grants 8 to anyone who holds one (Pro's own monthly figure, V526; the rungs differ on purpose).
+// Nothing quotes it: no page offers L, and `recordPassRefund` claws back the amount the LEDGER row holds, never this constant.
+export const PASS_CREDIT_GRANT = { event_pass_l: 8 } as const satisfies Partial<Record<PassKey, number>>;
 
 export const PRO_CARD_BULLETS: readonly CardBullet[] = [
   // HALF of this was true and half was not. `competitions.max_active` is still
@@ -175,8 +157,12 @@ export const PRO_CARD_BULLETS: readonly CardBullet[] = [
   // `cardMatrixFaults` reds with "card claims UNLIMITED … but the matrix caps
   // pro at N".
   { key: "pricing.pro.f1", vars: { divisions: ["divisions.per_competition.max", "pro"] } },
-  { key: "pricing.pro.f2", vars: { entrants: ["entrants.per_division.max", "pro"] } },
-  { key: "pricing.pro.f3", vars: { fee: ["registration.fee_percent", "pro"] } },
+  {
+    key: "pricing.pro.f2",
+    vars: { entrants: ["entrants.per_division.max", "pro"] },
+    ifNull: { entrants: "pricing.pro.f2.formatMax" },
+  },
+  { key: "pricing.pro.f3", vars: { fee: [FEE_BPS_KEY, "pro"] } },
   // W1 (entitlements v18, owner ruling 2026-08-30): was "Ball-by-ball & rally
   // scoring, player stats". V390 deleted `scoring.ball_by_ball` and
   // `scoring.rally_by_rally` from `plan_entitlements`, so two thirds of that
@@ -237,33 +223,80 @@ export const PRO_CARD_BULLETS: readonly CardBullet[] = [
  * row would otherwise ship a literal "{entrants} entrants per division" onto a
  * buyer's screen.
  *
- * A null `int_value` is a legitimate value meaning UNLIMITED, and it is not a
- * number a cap sentence can render, so it suppresses the bullet too. Nothing on
- * these three cards quotes an unlimited row through a placeholder — Pro's
- * "Unlimited competitions" says the word instead — so that branch costs no
- * copy today and cannot silently print "null divisions" tomorrow.
+ * A null `int_value` is a legitimate value meaning NO PLAN CEILING, and it is not a
+ * number a cap sentence can render, so it suppresses the bullet too — with ONE
+ * exception, declared per bullet through `ifNull`: a NULL ENTRANTS cell (V577: Pro
+ * and the pass) means each format's own maximum applies, and the bullet renders
+ * its second key, which says so in words. Any other NULL — a NULL division cap,
+ * a NULL fee — still drops the bullet, so "null divisions" can never print.
+ * Pro's "Unlimited competitions" says the word instead of reading a NULL.
  */
 export function cardBullets(
   d: Dict,
   bullets: readonly CardBullet[],
   matrix: MatrixData,
+  locale?: string,
 ): string[] {
   const out: string[] = [];
   for (const bullet of bullets) {
-    const vars: Record<string, number> = {};
+    const vars: Record<string, string | number> = {};
+    let key: TKey = bullet.key;
     let readable = true;
     for (const [name, [feature, plan]] of Object.entries(bullet.vars ?? {})) {
-      const value = matrix[feature]?.[plan]?.int_value;
+      const cell = matrix[feature]?.[plan];
+      const value = cell?.int_value;
+      // A PRESENT cell that is NULL, on the one feature whose NULL has words, and a bullet that declared them: say the
+      // words. (A missing cell is `undefined`, not NULL, and is unreadable like any other.)
+      const formatMax = bullet.ifNull?.[name];
+      if (cell && value === null && feature === FORMAT_MAX_FEATURE && formatMax) {
+        key = formatMax;
+        continue;
+      }
       if (typeof value !== "number") {
         readable = false;
         break;
       }
+      if (feature === FEE_BPS_KEY) {
+        // A card fee is stored in basis points (250 = 2.5%) and the copy writes its own "%": the number is the rate in percent, in
+        // the page's locale (a French card reads 2,5). A row that is not a whole rate suppresses the bullet like an absent one.
+        if (!isFeeBps(value)) {
+          readable = false;
+          break;
+        }
+        vars[name] = feeNumber(value, locale);
+        continue;
+      }
       vars[name] = value;
     }
     if (!readable) continue;
-    out.push(t(d, bullet.key, vars));
+    out.push(t(d, key, vars));
   }
   return out;
+}
+
+/** The dictionary keys a caps sentence reads: one for two numbers, one for a NULL entrants cell (the format's own maximum). */
+export interface CapsKeys {
+  numeric: TKey;
+  formatMax: TKey;
+}
+
+/**
+ * "N divisions, M entrants" for one plan, read from ITS two cells and nothing else — the sentence the Event Pass stub and the
+ * Event Pass FAQ answer both print. `keys.numeric` takes `{divisions}` and `{entrants}`; `keys.formatMax` takes `{divisions}`
+ * and is used when the plan's entrants cell is NULL (each format's own maximum applies — never "unlimited").
+ *
+ * Returns null, so the caller drops the sentence (or hides the block), for anything it cannot print as a whole: no divisions
+ * cell, a NULL divisions cell (a division count has no words), or no entrants cell at all. A MISSING entrants cell is not a
+ * NULL one: the first is a table that did not load, and must suppress rather than embellish.
+ */
+export function capsPhrase(d: Dict, matrix: MatrixData, plan: string, keys: CapsKeys): string | null {
+  const divisions = matrix["divisions.per_competition.max"]?.[plan]?.int_value;
+  const entrantsCell = matrix[FORMAT_MAX_FEATURE]?.[plan];
+  if (typeof divisions !== "number" || !entrantsCell) return null;
+  const entrants = entrantsCell.int_value;
+  if (entrants === null) return t(d, keys.formatMax, { divisions });
+  if (typeof entrants !== "number") return null;
+  return t(d, keys.numeric, { divisions, entrants });
 }
 
 export interface TicketTier {
@@ -285,35 +318,37 @@ export interface TicketTier {
  *
  *  Takes the dictionary and the matrix rather than reading either itself: the
  *  home page is a Server Component that already has both in hand, and this
- *  module must stay pure (no `server-only`) because `lib/billing.ts` and
- *  `lib/pass-ladder.ts` import `PASS_CREDIT_GRANT` from it. */
-export function ticketTiers(currency: Currency, d: Dict, matrix: MatrixData): TicketTier[] {
+ *  module must stay pure (no `server-only`). */
+export function ticketTiers(currency: Currency, d: Dict, matrix: MatrixData, locale?: string): TicketTier[] {
+  const passTier: TicketTier = {
+    tier: t(d, "pricing.pass.name"),
+    // The LOWEST rung, marked as a floor — the stub has no room to compare
+    // two, and "from" hands the reader to /pricing for the difference.
+    //
+    // DERIVED, not named. This read the literal "event_pass", which is honest
+    // only while M is the cheapest rung — precisely the assumption
+    // `lowestPassRung` exists to delete. A discount on L, or a rung added
+    // underneath, now moves this number with it.
+    prefix: t(d, "pricing.pass.from"),
+    price: formatMinor(lowestPassRung(currency).amountMinor, currency),
+    period: t(d, "home.stub.once"),
+    bullets: cardBullets(d, PASS_CARD_BULLETS, matrix, locale).slice(0, 4),
+    glow: true,
+  };
   return [
     {
       tier: t(d, "pricing.community.name"),
       price: t(d, "pricing.community.price"),
-      bullets: cardBullets(d, FREE_CARD_BULLETS, matrix).slice(0, 4),
+      bullets: cardBullets(d, FREE_CARD_BULLETS, matrix, locale).slice(0, 4),
     },
-    {
-      tier: t(d, "pricing.pass.name"),
-      // The LOWEST rung, marked as a floor — the stub has no room to compare
-      // two, and "from" hands the reader to /pricing for the difference.
-      //
-      // DERIVED, not named. This read the literal "event_pass", which is honest
-      // only while M is the cheapest rung — precisely the assumption
-      // `lowestPassRung` exists to delete. A discount on L, or a rung added
-      // underneath, now moves this number with it.
-      prefix: t(d, "pricing.pass.from"),
-      price: formatMinor(lowestPassRung(currency).amountMinor, currency),
-      period: t(d, "home.stub.once"),
-      bullets: cardBullets(d, PASS_CARD_BULLETS, matrix).slice(0, 4),
-      glow: true,
-    },
+    // The Event Pass stub is an offer, so it leaves with the sale (A3, config/on-sale.json): off sale the finale shows the two
+    // tiers that can still be bought, not a stub whose button leads to a refusal.
+    ...(onSale("event_pass") ? [passTier] : []),
     {
       tier: t(d, "pricing.table.pro"),
       price: formatMinor(proPrice("monthly", currency), currency),
       period: t(d, "home.stub.perMonth"),
-      bullets: cardBullets(d, PRO_CARD_BULLETS, matrix).slice(0, 4),
+      bullets: cardBullets(d, PRO_CARD_BULLETS, matrix, locale).slice(0, 4),
     },
   ];
 }

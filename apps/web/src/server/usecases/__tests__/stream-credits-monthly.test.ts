@@ -522,7 +522,10 @@ describe.skipIf(!HAS_DB)("monthly stream credits — sequences", () => {
     expect((await creditBreakdown(sql, r.orgId)).monthly).toBe(R + 1);
     await ensureMonthlyStreamGrant(r.orgId, MAR);
     const expires = (await rows(r.orgId)).filter((x) => x.reason === "expire").map((x) => x.delta);
-    expect(expires, "January left nothing; March sweeps February's R plus the late refund").toEqual([-(R + 1)]);
+    // January's one consume leaves R - 1 (nothing when R is 1, and then February's roll expires nothing); March sweeps
+    // February's R plus the late refund.
+    const janLeft = R - 1;
+    expect(expires, "March sweeps February's R plus the late refund").toEqual(janLeft > 0 ? [-janLeft, -(R + 1)] : [-(R + 1)]);
     expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R, pack: 0, total: R });
   });
 

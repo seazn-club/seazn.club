@@ -632,16 +632,17 @@ async function requireGroupId(sql: import("postgres").Sql, orgId: string): Promi
  *
  * For specs whose SETUP depends on where a ceiling currently sits — how many
  * competitions to create before one is over quota, how many entrants fill a
- * division. The packaging has moved repeatedly inside this line of work (most
- * recently V319 took `competitions.max_active` to 10 and
- * `entrants.per_division.max` to 64), and a hardcoded rig silently stops testing
- * the thing it names: an earlier freeze test created "one over the community
- * ceiling", which after a repackaging no longer overshot anything — so nothing
- * froze and its 402 came back 201. Read the number, derive the rig from it.
+ * division. The packaging has moved repeatedly inside this line of work (every
+ * re-cut of `competitions.max_active` and `entrants.per_division.max` since V319
+ * has moved a figure some spec had typed), and a hardcoded rig silently stops
+ * testing the thing it names: an earlier freeze test created "one over the
+ * community ceiling", which after a repackaging no longer overshot anything — so
+ * nothing froze and its 402 came back 201. Read the number, derive the rig from it.
  *
- * Assertions about the VALUE still belong on the value (pricing-v3.spec.ts pins
- * 64 / 128 / 256 literally). Reading the matrix on both sides of one of those
- * would assert nothing at all.
+ * Assertions about what a PAGE prints are the other half: compare the rendered
+ * text to the matrix (pricing-v3.spec.ts does, cell by cell, so the DOM is the
+ * independent side). Reading the matrix on BOTH sides of one assertion would
+ * assert nothing at all.
  */
 export async function communityLimit(featureKey: string): Promise<number> {
   return withDb(async (sql) => {
@@ -1643,6 +1644,14 @@ export async function planCapSql(
        where feature_key = ${featureKey} and plan_key = ${planKey}`;
     return rows[0]?.int_value;
   });
+}
+
+/** A plan's card fee as the PERCENT a page prints, from the `registration.fee_bps` row (V577: basis points, the key a charge reads):
+ *  250 -> 2.5. Worked here as bps / 100, deliberately not through `lib/fee-rate`, which is the code a spec is checking. `undefined` when
+ *  the plan has no row, `null` when the row is null. */
+export async function planFeePercentSql(planKey: string): Promise<number | null | undefined> {
+  const bps = await planCapSql("registration.fee_bps", planKey);
+  return bps === undefined || bps === null ? bps : bps / 100;
 }
 
 /** The same cell as a BOOLEAN grant. `undefined` when the plan has no row —
@@ -2917,18 +2926,24 @@ async function pressStageTool(card: Locator, panel: StagePanel, wantOpen: boolea
 
 /** Match Day PB1: a three-entrant generic league with EVERY match played and the stage COMPLETED through the API - the card the page
  *  folds to one line (`stage-collapse-toggle`), whose three rounds are each a finished, folded bar. Three entrants play three rounds of one
- *  match each (and a bye), so the card has three round bars and three real matches. */
+ *  match each (and a bye), so the card has three round bars and three real matches. With no `competitionId` the league gets a competition
+ *  of its own; a caller whose organisation is a Community one (two live competitions at most) passes a competition it already has. */
 export async function seedCompletedLeague(
   request: APIRequestContext,
   label: string,
+  competitionId?: string,
 ): Promise<{ divisionId: string; stageId: string; fixtureIds: string[] }> {
-  const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
-    ends_on: "2030-12-31",
-    name: `PB1 ${label} ${TAG}`,
-    visibility: "private",
-  });
-  expect(comp.status, `competition: ${JSON.stringify(comp.error)}`).toBeLessThan(300);
-  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+  let competition = competitionId;
+  if (competition === undefined) {
+    const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
+      ends_on: "2030-12-31",
+      name: `PB1 ${label} ${TAG}`,
+      visibility: "private",
+    });
+    expect(comp.status, `competition: ${JSON.stringify(comp.error)}`).toBeLessThan(300);
+    competition = comp.data!.id;
+  }
+  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${competition}/divisions`, "POST", {
     name: "Done",
     sport_key: "generic",
     variant_key: "score",

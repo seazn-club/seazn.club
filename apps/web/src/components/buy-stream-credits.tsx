@@ -13,13 +13,13 @@
 import { Component, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { useStreamLength } from "@/components/i18n/use-stream-length";
 import { loadCheckoutSheet } from "@/components/v2/stream-checkout-sheet-loader";
 import { fetchRelayCheckoutClientSecret } from "@/lib/billing-checkout-client";
 import { formatMinor, type Currency } from "@/lib/currency";
 import type { OnlineSize } from "@/lib/online-chess-package";
-import {
-  STREAM_CREDIT_PACKS, streamPackAmountMinor, streamPackPerMatchMinor, type StreamPackSize,
-} from "@/lib/stream-credit-packs";
+import { streamPackAmountMinor, streamPackPerMatchMinor, type StreamPackSize } from "@/lib/stream-credit-packs";
+import { streamPacksOnSale } from "@/lib/stream-packs-on-sale";
 
 const StreamCheckoutModal = dynamic(loadCheckoutSheet, { ssr: false });
 
@@ -58,6 +58,7 @@ export function BuyStreamCredits({
 }) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
+  const matchLength = useStreamLength();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<BuyError | null>(null);
   // The plan lost streaming between the page load and the tap (a downgrade, an override): the route's 402.
@@ -107,12 +108,16 @@ export function BuyStreamCredits({
     setError(result.status === 403 ? "owner" : "unknown");
   };
 
+  // A3: only the packs on sale are tiles; with none on sale there is no block at all (a heading over nothing is the empty box).
+  const packs = streamPacksOnSale();
+  if (packs.length === 0) return null;
+
   return (
     <div data-testid="credits-stream-buy">
       <h3 className="text-sm font-semibold text-slate-700">{msg("stream.credits.title")}</h3>
-      <p className="mt-0.5 text-xs text-slate-500">{msg("stream.credits.line")}</p>
+      <p data-testid="credits-stream-buy-line" className="mt-0.5 text-xs text-slate-500">{msg("stream.credits.line", { length: matchLength })}</p>
       <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-3">
-        {STREAM_CREDIT_PACKS.map((pack) => {
+        {packs.map((pack) => {
           // The amount the pack's Stripe price charges in the checkout's currency. A currency the price has no option for
           // quotes NOTHING rather than a GBP number under the wrong sign (the checkout would refuse it).
           const total = streamPackAmountMinor(pack, currency);

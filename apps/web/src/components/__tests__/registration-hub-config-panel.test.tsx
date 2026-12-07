@@ -39,6 +39,26 @@ const net = vi.hoisted(() => ({
 const mdUp = vi.hoisted(() => ({ value: null as boolean | null }));
 vi.mock("@/components/ui/use-md-up", () => ({ useMdUp: () => mdUp.value }));
 
+// The visitor's language, as <DictProvider> hands it down (this island harness has no provider tree). English by default, which is
+// what a bare island gets anyway; a test sets `lang.locale` to read the panel in another one. One message function per locale, so
+// the panel's hook dependencies stay as stable as the real provider's.
+const lang = vi.hoisted(() => ({ locale: "en" as "en" | "es" | "fr" | "nl" }));
+vi.mock("@/components/i18n/dict-provider", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/i18n/dict-provider")>();
+  const { readFileSync: read } = await import("node:fs");
+  const { resolve: join } = await import("node:path");
+  const { t: tr } = await import("@/lib/i18n-runtime");
+  const cache: Record<string, (key: string, vars?: Record<string, string | number>) => string> = {};
+  const msgFor = (locale: string) => {
+    if (!cache[locale]) {
+      const dict = JSON.parse(read(join(import.meta.dirname, "../../dictionaries", locale, "ui.json"), "utf8")) as Record<string, string>;
+      cache[locale] = (key, vars) => tr(dict, key, vars);
+    }
+    return cache[locale]!;
+  };
+  return { ...actual, useMsg: () => msgFor(lang.locale), useLocaleOrDefault: () => lang.locale };
+});
+
 // B7 T23 review m5: every reveal the panel asks for, in order (the real one still runs, and finds no document here).
 const revealed = vi.hoisted(() => ({ anchors: [] as string[] }));
 vi.mock("@/components/registration-hub-config-page-chrome", async (importOriginal) => {
@@ -170,7 +190,8 @@ const BASE_PROPS = {
   orgTz: "UTC",
   orgSlug: "riverside",
   currency: "usd" as const,
-  feePercentPct: 8,
+  // 825 bps = 8.25%: a rate with a decimal, so a reader that printed the raw bps or lost the point is caught.
+  feeBps: 825,
   cardUnsupportedCurrency: null,
   // RS005 F4 — baseline "no one waiting" case, matching every OTHER fixture
   // in this file that predates the re-price warning and asserts nothing
@@ -538,7 +559,8 @@ describe("RegistrationHubConfigPanel — every routable field has a render site 
           orgTz: "UTC",
           orgSlug: "riverside",
           currency: "usd" as const,
-          feePercentPct: 8,
+          feeBps: 825,
+          locale: "en",
           cardUnsupportedCurrency: null,
           chargesEnabled: true,
           orgPaymentInstructions: null,
@@ -898,7 +920,7 @@ describe("RegistrationHubConfigPanel — the panel does not make claims that are
     net.getResponse = { ...RESPONSE, payment_method: "stripe" };
     const onCard = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
     await flush();
-    expect(expandedText(onCard.tree())).toContain(t(uiEn, "reg.hub.config.feeCut", { keep: 92, pct: 8 }));
+    expect(expandedText(onCard.tree())).toContain(t(uiEn, "reg.hub.config.feeCut", { keep: "91.75", pct: "8.25" }));
 
     net.getResponse = { ...RESPONSE, payment_method: "offline" };
     const onOffline = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
@@ -906,7 +928,46 @@ describe("RegistrationHubConfigPanel — the panel does not make claims that are
     expect(
       expandedText(onOffline.tree()),
       "we take nothing when the organiser collects the money themselves",
-    ).not.toContain(t(uiEn, "reg.hub.config.feeCut", { keep: 92, pct: 8 }));
+    ).not.toContain(t(uiEn, "reg.hub.config.feeCut", { keep: "91.75", pct: "8.25" }));
+  });
+
+  // A rate the page could not read arrives as null (feeBps), and the line that quotes it is left out; the rest of the money section
+  // is untouched. Its absence is only a witness next to the positive pair above (the same panel with a rate prints it).
+  it("leaves the platform-cut line out when the rate could not be read, and keeps the money section", async () => {
+    net.getResponse = { ...RESPONSE, payment_method: "stripe" };
+    const unread = renderIsland(RegistrationHubConfigPanel, { ...BASE_PROPS, feeBps: null }, expandPanel);
+    await flush();
+    const text = expandedText(unread.tree());
+    expect(text, "no platform-cut sentence").not.toContain("every paid entry");
+    expect(text, "no placeholder leaks").not.toMatch(/\{(keep|pct)\}|NaN|null/);
+    expect(findField(unread.tree(), "fee_cents"), "the entry-fee field is still there").toBeTruthy();
+    const read = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
+    await flush();
+    expect(expandedText(read.tree()), "positive pair: with a rate the sentence is there").toContain("every paid entry");
+  });
+
+  // 825 bps = 8.25%, so the platform keeps 100 - 8.25 = 91.75. French, Spanish and Dutch write the decimal with a comma; the two
+  // numbers are worked by hand, never read from feeNumber, and the sentence is that locale's own template.
+  it("prints the platform cut in the viewer's own decimal mark (comma in French, Spanish and Dutch)", async () => {
+    let checked = 0;
+    for (const locale of ["fr", "es", "nl"] as const) {
+      lang.locale = locale;
+      try {
+        const dict = JSON.parse(readFileSync(new URL(`../../dictionaries/${locale}/ui.json`, import.meta.url), "utf8")) as Record<string, string>;
+        net.getResponse = { ...RESPONSE, payment_method: "stripe" };
+        const island = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
+        await flush();
+        const text = expandedText(island.tree());
+        expect(text, `${locale}: the sentence in its own language, with commas`).toContain(
+          t(dict, "reg.hub.config.feeCut", { keep: "91,75", pct: "8,25" }),
+        );
+        expect(text, `${locale}: no English point left in either number`).not.toMatch(/8\.25|91\.75/);
+        checked += 1;
+      } finally {
+        lang.locale = "en";
+      }
+    }
+    expect(checked, "anti-vacuity: three locales").toBe(3);
   });
 
   // The solo-signups setting belongs to team divisions. It used to render an
@@ -984,7 +1045,8 @@ describe("RegistrationHubConfigPanel — MoneySection warns about the waitlist r
     orgTz: "UTC",
     orgSlug: "riverside",
     currency: "usd" as const,
-    feePercentPct: 8,
+    feeBps: 825,
+    locale: "en",
     cardUnsupportedCurrency: null,
     chargesEnabled: true,
     orgPaymentInstructions: null,

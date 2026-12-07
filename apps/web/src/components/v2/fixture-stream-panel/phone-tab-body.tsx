@@ -3,6 +3,7 @@
 import { Fragment, type ReactNode } from "react";
 import { Check, ChevronRight, CircleAlert, Copy, ExternalLink, Info, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { useStreamLength } from "@/components/i18n/use-stream-length";
 import { ChannelSafetyNotice } from "@/components/v2/stream-channel-safety";
 import { FixtureDestinationPicker } from "../fixture-destination-picker";
 import { platformName } from "../stream-platform-mark";
@@ -57,6 +58,7 @@ import type { StreamPhone, StreamSessionCurrent } from "@/server/api-v1/schemas"
 import type { StreamCreditSplit, CodeCard, TargetsState, CreateError, PhoneScore, CheckoutError } from "./types";
 import { switchedOff, statePill, stopError, seatPausedNote } from "./shared";
 import { creditsCard, shownSplit, balancePart, buyMorePart } from "./credits";
+import { streamPacksOnSale } from "@/lib/stream-packs-on-sale";
 
 const LINK = "font-medium text-purple-700 underline decoration-purple-300 underline-offset-2 hover:decoration-purple-700";
 
@@ -179,6 +181,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   const streamingHref = useStreamingHref();
   const msgPlural = useMsgPlural();
   const locale = useLocaleOrDefault();
+  const matchLength = useStreamLength();
   const state = phoneTabState(p.view);
   // The chooser opens either because the org cannot start without credits (FORCED — there is nothing behind it to go
   // back to), or because the organiser asked for it from "Buy more" — mid-session included. A plan refusal (I1) takes
@@ -271,7 +274,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   const creditParts: ReactNode[] = [];
   if (usesShown) creditParts.push(<span key="uses">{msg("stream.credits.uses")}</span>);
   if (p.balance >= 1) creditParts.push(balancePart(msg, p.balance, split));
-  if (p.balance >= 1 && !p.planGate) creditParts.push(buyMorePart(msg, { expanded: p.showBuy, disabled: frozen || p.seatPaused === true, paused: p.seatPaused, onClick: p.onShowBuy }));
+  if (p.balance >= 1 && !p.planGate && streamPacksOnSale().length > 0) creditParts.push(buyMorePart(msg, { expanded: p.showBuy, disabled: frozen || p.seatPaused === true, paused: p.seatPaused, onClick: p.onShowBuy }));
   const creditsLine =
     !creditsOnly && creditParts.length > 0 ? (
       <p data-testid="stream-credits-line" className="mt-2 text-center text-xs text-slate-600">
@@ -994,7 +997,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
               <span data-testid="stream-end-reason" className={CHIP}>
                 {/* W19: `phone_lost` names the window the server ended it by — its own number, never one typed into the
                     copy. The other reasons carry no placeholder and ignore it. */}
-                {msg(END_REASON_KEYS[p.view.endReason], { minutes: p.phoneLostMinutes })}
+                {msg(END_REASON_KEYS[p.view.endReason], { minutes: p.phoneLostMinutes, length: matchLength })}
               </span>
             )}
           </div>
@@ -1120,6 +1123,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
         creditsCard(msg, locale, {
           currency: p.currency,
           monthlyAllowance: p.monthlyAllowance,
+          matchLength,
           tilesDisabled: p.busy || frozen || p.checkoutOpen || p.seatPaused === true,
           paused: p.seatPaused,
           checkoutError: p.checkoutError,

@@ -13,6 +13,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
+import { planFiniteInt } from "./_plan-catalogue";
 import { syncSubscription } from "@/lib/billing";
 import {
   getLimit,
@@ -579,8 +580,10 @@ describe.skipIf(!HAS_DB)("org_has_feature parity with lib/entitlements", () => {
     expect(await hasFeature(orgId, "realtime", compId)).toBe(false);
     expect(await sqlHasFeature(orgId, "realtime", compId)).toBe(false);
     // Locked: falls all the way through to the org's actual plan (community —
-    // no paid subscription seeded), whose current entrants cap is 64 (V319).
-    expect(await getLimit(orgId, "entrants.per_division.max", compId)).toBe(64);
+    // no paid subscription seeded), whose entrants cap is its own row.
+    expect(await getLimit(orgId, "entrants.per_division.max", compId)).toBe(
+      await planFiniteInt(sql, "community", "entrants.per_division.max"),
+    );
   });
 
   // THE ENFORCEMENT for V341's drift guarantee. V341 derives event_pass_l's
@@ -606,6 +609,10 @@ describe.skipIf(!HAS_DB)("org_has_feature parity with lib/entitlements", () => {
     // V341 (#294): the L rung's two headroom caps. V426 (owner ruling 2026-09-29, Streaming R1 Task 14b):
     // `streaming.credits.monthly` — each pass's ONE-OFF match credits, event_pass 1 · event_pass_l 5.
     const OVERRIDES = ["divisions.per_competition.max", "entrants.per_division.max", "streaming.credits.monthly"];
+    // V577 (plan limits, 2026-12-06) adds three keys to the M pass ALONE. The L rung is retired by that programme (its
+    // passes are repointed to event_pass; its rows are dropped in the contract migration) and none is on sale, so no L
+    // twin is owed. These are the ONLY orphans tolerated, and only on the M side.
+    const M_ONLY_SINCE_V577 = ["ai.credits.monthly", "streaming.courts_at_once.max", "streaming.own_channel_free"];
 
     // `present` markers rather than `m.feature_key is null`: an explicit
     // marker, robust to a null-valued row and to a later `ON`-join rewrite. A
@@ -652,12 +659,19 @@ describe.skipIf(!HAS_DB)("org_has_feature parity with lib/entitlements", () => {
     // about. Comparing strings puts the offending key straight in the message.
     const orphans = diff
       .filter((r) => r.reason !== "value differs")
+      .filter((r) => !(M_ONLY_SINCE_V577.includes(r.feature_key) && r.reason === "present for event_pass but MISSING for event_pass_l"))
       .map((r) => `${r.feature_key}: ${r.reason}`);
     expect(orphans.join(" | ")).toBe("");
+    // The tolerance is real, not vacuous: all three M-only keys are in the diff as exactly that orphan shape.
+    expect(
+      diff.filter((r) => M_ONLY_SINCE_V577.includes(r.feature_key) && r.reason === "present for event_pass but MISSING for event_pass_l").length,
+    ).toBe(M_ONLY_SINCE_V577.length);
 
     // Every remaining divergence must be a documented override — again as a
     // string so an unexpected key is named in the failure.
-    expect(diff.map((r) => r.feature_key).join(", ")).toBe(OVERRIDES.join(", "));
+    expect(
+      diff.filter((r) => r.reason === "value differs").map((r) => r.feature_key).join(", "),
+    ).toBe(OVERRIDES.join(", "));
 
     // And the overrides must still hold the values #294 decided, so this test
     // also fails if someone "fixes" the drift by copying M's caps back over L.
@@ -671,12 +685,11 @@ describe.skipIf(!HAS_DB)("org_has_feature parity with lib/entitlements", () => {
       where plan_key = 'event_pass_l' and feature_key = 'divisions.per_competition.max'`).toEqual([
       { int_value: 20 },
     ]);
-    // …and the values V426's owner ruling decided, as V526 re-cut the M rung (3 · 5), both sides, so neither pass drifts to the other's.
+    // …and the L rung's own value V426's owner ruling decided (5): the L rung is not touched by V577, so it does not drift to M's.
+    // M's value is its own row (V577 re-cut it); that the two differ is the diff above.
     expect(await sql`
       select plan_key, int_value from plan_entitlements
-      where plan_key in ('event_pass', 'event_pass_l') and feature_key = 'streaming.credits.monthly'
-      order by plan_key`).toEqual([
-      { plan_key: "event_pass", int_value: 3 },
+      where plan_key = 'event_pass_l' and feature_key = 'streaming.credits.monthly'`).toEqual([
       { plan_key: "event_pass_l", int_value: 5 },
     ]);
   });

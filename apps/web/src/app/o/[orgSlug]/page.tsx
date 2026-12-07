@@ -33,6 +33,7 @@ import { sql } from "@/lib/db";
 import { isPaidPlan, isPassLocked, orgPlanKey, passLockReason } from "@/lib/entitlements";
 import { formatMinor, isPassKey } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
+import { onSale } from "@/lib/on-sale";
 import { PassSeal } from "@/components/pass-seal";
 import { preferredCurrency } from "@/lib/currency-server";
 import { routes, searchOf } from "@/lib/routes";
@@ -204,7 +205,8 @@ export default async function OrgHomePage({
             // ...and absent once the COMPETITION is over (v17 gap #353): money for a pass that would apply to nothing, and on
             // the terminal arm unrecoverable (#248 Q4: one pass per competition, forever). `isPassLocked` is the same predicate
             // the seal uses, from the row's own columns — `listCompetitions` already selects `status` and `ends_on` (COLS).
-            ...(!paidPlan && !heldRung && canEdit && !isPassLocked(c.status, c.ends_on)
+            // ...and absent while the pass is off sale (A3): one switch, read here exactly as at the checkout door.
+            ...(!paidPlan && !heldRung && canEdit && onSale("event_pass") && !isPassLocked(c.status, c.ends_on)
               ? [{ label: t(dict, "pass.menu.buy", { price: passLabel }), href: routes.competitionUpgrade(orgSlug, c.slug) }]
               : []),
           ]}

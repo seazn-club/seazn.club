@@ -10,6 +10,8 @@
 //     own Career card (me.ts, no gate) and the organisation's cross-competition rollup (`stats.player.career`).
 //   sharing/embeds.md  named the plan once, in a long opening paragraph, and not where the steps are, and said "the Event
 //     Pass" without saying a pass covers ONE competition (`embeds.enabled` is resolved per competition).
+//   billing/event-pass.md + billing/buy-an-event-pass.md  said "On Pro and Enterprise, the pass is not offered". Since V577 a Pro
+//     organisation IS offered a pass for one competition, because the pass beats Pro on a limit (`passBeatsPlan`); Enterprise is not.
 //
 // SHAPE. A plan gate is a boolean cell, and `{{plan:…}}` renders integers only (server/help-tokens.ts: a boolean cell
 // THROWS), so these gates are named by plan and pinned to `plan_entitlements` by the DB half below — the same pattern as
@@ -24,9 +26,13 @@ import { ALL_PLAN_KEYS, PASS_KEYS } from "@/lib/currency";
 import { markdownSection, plainProse, sentences, stripFrontmatter } from "@/lib/copy-truth";
 import { featureReason } from "@/lib/feature-copy";
 import { PASS_FEATURES } from "@/lib/pass-features";
+import { passBeatsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
 import { planLabel } from "@/lib/plan-label";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
-import { resolveHelpTokens } from "@/server/help-tokens";
+import type { MatrixData } from "@/lib/pricing-matrix";
+import { helpTokensIn, resolveHelpTokens } from "@/server/help-tokens";
+import { allHelpArticles } from "@/server/help-content";
+import uiEn from "@/dictionaries/en/ui.json";
 import { helpArticleBySlug, webSource } from "./_help-copy";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -130,6 +136,28 @@ describe("directory/clubs-and-teams.md says its limits are the DIRECTORY's, not 
     expect(entrantsSrc).toMatch(/getLimit\(\s*auth\.orgId,\s*"entrants\.per_division\.max",\s*ref\?\.competition_id/);
   });
 
+  // A NULL cap reads as the format's maximum (the brief's phrase, plan-limits F4), a number as itself: both branches are driven from a
+  // fixture, so the live read below cannot leave one of them dead.
+  describe("the entrants cap, quoted in both of its shapes (no database)", () => {
+    const cell = (int_value: number | null) => ({ int_value, bool_value: null });
+    const page_ = helpArticleBySlug(SLUG);
+    // Every OTHER token the page carries gets a placeholder integer, so only the entrants cells under test are the fixture's choice.
+    const resolveWith = (community: number | null, pro: number | null) => {
+      const matrix: MatrixData = {};
+      for (const { feature, plan } of helpTokensIn(page_)) (matrix[feature] ??= {})[plan] = cell(1);
+      matrix["entrants.per_division.max"] = { community: cell(community), pro: cell(pro) };
+      return resolveHelpTokens(page_, matrix);
+    };
+    it("a numeric cap is quoted as the number", () => {
+      expect(resolveWith(40, 90)).toContain("40 on Community and 90 on Pro");
+    });
+    it("a NULL cap is quoted as the format's maximum, never as a number or an empty word", () => {
+      const out = resolveWith(40, null);
+      expect(out).toContain("40 on Community and the format's maximum on Pro");
+      expect(out).not.toMatch(/\bnull\b|\bundefined\b/i);
+    });
+  });
+
   describe.skipIf(!HAS_DB)("against the live matrix", () => {
     it("the section renders, and quotes the entrants cap the matrix enforces for Community and Pro", async () => {
       const resolved = resolveHelpTokens(helpArticleBySlug(SLUG), await loadPricingMatrix());
@@ -138,9 +166,9 @@ describe("directory/clubs-and-teams.md says its limits are the DIRECTORY's, not 
         where feature_key = 'entrants.per_division.max' and plan_key in ('community', 'pro')`;
       expect(rows.length, "no entrants.per_division.max rows for community/pro: the pin would pass vacuously").toBe(2);
       for (const r of rows) {
-        expect(r.int_value, `${r.plan_key} has no integer cap`).not.toBeNull();
-        expect(resolved, `the page does not quote ${r.plan_key}'s ${r.int_value}`).toContain(
-          `${r.int_value} on ${planLabel(r.plan_key)}`,
+        // The cell as the table has it: a number, or NULL (the format sets the cap), said as the page says it.
+        expect(resolved, `the page does not quote ${r.plan_key}'s ${r.int_value ?? "NULL"}`).toContain(
+          `${r.int_value ?? "the format's maximum"} on ${planLabel(r.plan_key)}`,
         );
       }
     });
@@ -305,6 +333,128 @@ describe("sharing/embeds.md states the plan an embed needs, where the steps are,
       expect(refused, "who is refused: the page says only Community is").toEqual(["community"]);
       const refusal = plainProse(plans!).split(/\n\s*\n/).find((para) => /\bCommunity\b/.test(para) && /\bnot found\b/i.test(para));
       expect(refusal, "the Plans section does not say Community's widget address returns not found").toBeDefined();
+    });
+  });
+});
+
+// =============================================================================
+// billing/event-pass.md and billing/buy-an-event-pass.md: a Pro organisation can be offered a pass
+// =============================================================================
+describe("the Event Pass pages say a Pro organisation can be offered a pass for one competition, and what it raises", () => {
+  const EVENT_PASS = helpArticleBySlug("billing/event-pass");
+  const BUY = helpArticleBySlug("billing/buy-an-event-pass");
+  const where = markdownSection(EVENT_PASS, /^##\s+Where you see it\b/);
+  /** The paragraph that says what Pro is offered: the one that starts "On Pro, the pass is offered". */
+  const proParagraph = where?.split(/\n\s*\n/).find((para) => /On Pro, the pass is offered/.test(para)) ?? null;
+
+  it("finds the section and the Pro paragraph (a renamed heading or a reworded lead is a fault, never an empty scan)", () => {
+    expect(where, "event-pass.md has no '## Where you see it' heading").not.toBeNull();
+    expect(proParagraph, "no paragraph says 'On Pro, the pass is offered'").not.toBeNull();
+  });
+
+  it("quotes every figure through a plan token, for the pass and for Pro, and types none", () => {
+    for (const token of [
+      "{{plan:divisions.per_competition.max:event_pass}}",
+      "{{plan:divisions.per_competition.max:pro}}",
+      "{{plan:registration.fee_bps:event_pass}}",
+      "{{plan:registration.fee_bps:pro}}",
+    ]) {
+      expect(proParagraph!, `the Pro paragraph does not carry ${token}`).toContain(token);
+    }
+    // Raw text with the tokens taken out: a digit left over is a plan figure typed into the page.
+    expect(proParagraph!.replace(/\{\{[^}]*\}\}/g, ""), "a figure is typed into the Pro paragraph").not.toMatch(/\d/);
+  });
+
+  it("says Enterprise is the plan a pass is not offered to, and Pro is offered one only where the pass raises something", () => {
+    expect(proParagraph!).toMatch(/On Enterprise, the pass is not offered/);
+    expect(proParagraph!).toMatch(/when it raises something Pro caps/);
+  });
+
+  it("quotes the two lines the upgrade page shows a paying organisation, as the dictionary spells them", () => {
+    // The page's own words (upgrade/page.tsx: `upgrade.beyondPlan` above the ticket, `upgrade.beyondPlanTable` under the comparison),
+    // read from the dictionary rather than typed here, so a reworded screen line moves this pin with it. {plan} is the plan's name.
+    const lead = (uiEn["upgrade.beyondPlan"] as string).replace("{plan}", "Pro").split(/(?<=\.)\s/)[0]!;
+    const note = uiEn["upgrade.beyondPlanTable"] as string;
+    expect(lead.length, "the dictionary's lead sentence read as empty").toBeGreaterThan(20);
+    expect(proParagraph!, "the Pro paragraph does not quote the line above the ticket").toContain(`**${lead}**`);
+    expect(proParagraph!, "the Pro paragraph does not quote the note under the comparison").toContain(`**${note}**`);
+    // The comparison is the same table for everyone: it lists every row, so the page may not say it narrows to the raised ones.
+    expect(proParagraph!).toMatch(/comparison still lists every row/);
+  });
+
+  it("the Pro offer is inside an on-sale block, so a pass that is off sale is not offered to Pro either", () => {
+    const at = EVENT_PASS.indexOf("On Pro, the pass is offered");
+    const before = EVENT_PASS.slice(0, at);
+    const opens = [...before.matchAll(/\{\{#onsale event_pass\}\}/g)].length;
+    const closes = [...before.matchAll(/\{\{\/onsale\}\}/g)].length;
+    expect(opens - closes, "the Pro offer sits outside every {{#onsale event_pass}} block").toBe(1);
+  });
+
+  it("no help page still says Pro is never offered a pass (a sweep of the whole tree, counted)", () => {
+    const stale = /\bOn Pro and Enterprise\b[^.\n]*\bnot offered\b|\bPro\b[^.\n]*\bnever offered\b|\bPro and Enterprise\b[^.\n]*\bthe upgrade page says\b/i;
+    let pages = 0;
+    const found: string[] = [];
+    for (const article of allHelpArticles().values()) {
+      pages += 1;
+      if (stale.test(article.markdown)) found.push(article.slug);
+    }
+    expect(pages, "anti-vacuity: help pages swept").toBeGreaterThan(50);
+    expect(found).toEqual([]);
+  });
+
+  it("the buy page sends a Pro reader to the section above, and names only Enterprise as the plan whose page says it already has everything", () => {
+    const bullet = BUY.split("\n").find((l) => l.startsWith("- **Your plan already covers it.**"));
+    expect(bullet, "the 'Your plan already covers it' bullet is gone").toBeDefined();
+    expect(bullet!).toMatch(/On Enterprise, the upgrade page says/);
+    expect(bullet!).toContain("(/help/billing/event-pass#where-you-see-it)");
+    expect(bullet!, "the bullet puts Pro back among the plans a pass is never offered to").not.toMatch(/On Pro and Enterprise/);
+  });
+
+  describe.skipIf(!HAS_DB)("against the live matrix", () => {
+    const load = async () => {
+      const rows = await sql<(EntitlementRow & { plan_key: string })[]>`
+        select plan_key, feature_key, bool_value, int_value from plan_entitlements
+        where plan_key in ('event_pass', 'pro', 'enterprise')`;
+      const of = (plan: string) => rows.filter((r) => r.plan_key === plan);
+      const cell = (plan: string, feature: string) => rows.find((r) => r.plan_key === plan && r.feature_key === feature);
+      return { rows, of, cell };
+    };
+
+    it("a pass beats Pro on the two things the paragraph names, read straight from the rows", async () => {
+      const { rows, cell } = await load();
+      expect(rows.length, "no plan_entitlements rows for event_pass/pro/enterprise: the pin would pass vacuously").toBeGreaterThan(30);
+      const divisions = { pass: cell("event_pass", "divisions.per_competition.max"), pro: cell("pro", "divisions.per_competition.max") };
+      expect(divisions.pass?.int_value, "the pass has no division cap").not.toBeUndefined();
+      expect(divisions.pass!.int_value, "the pass's division cap is NULL, so 'raises the divisions' would be unlimited").not.toBeNull();
+      expect(divisions.pro!.int_value, "Pro's division cap is NULL, so the pass cannot raise it").not.toBeNull();
+      expect(divisions.pass!.int_value!, "the pass no longer raises Pro's division cap").toBeGreaterThan(divisions.pro!.int_value!);
+      const fee = { pass: cell("event_pass", "registration.fee_bps"), pro: cell("pro", "registration.fee_bps") };
+      expect(fee.pass!.int_value!, "the pass no longer lowers Pro's card fee").toBeLessThan(fee.pro!.int_value!);
+    });
+
+    it("the page's rendered Pro paragraph quotes exactly those rows", async () => {
+      const { cell } = await load();
+      const resolved = resolveHelpTokens(EVENT_PASS, await loadPricingMatrix());
+      const para = resolved.split(/\n\s*\n/).find((p) => p.includes("On Pro, the pass is offered"));
+      expect(para, "the Pro paragraph did not render").toBeDefined();
+      const pct = (bps: number) => `${bps / 100}%`;
+      const d = (plan: string) => cell(plan, "divisions.per_competition.max")!.int_value;
+      const f = (plan: string) => cell(plan, "registration.fee_bps")!.int_value!;
+      expect(para!).toContain(`${d("event_pass")} with a pass, ${d("pro")} on Pro`);
+      expect(para!).toContain(`${pct(f("event_pass"))} with a pass, ${pct(f("pro"))} on Pro`);
+    });
+
+    it("the real gate agrees: Pro is offered a pass, Enterprise is not", async () => {
+      const { of } = await load();
+      expect(of("event_pass").length, "pass rows compared").toBeGreaterThan(10);
+      expect(passBeatsPlan(of("event_pass"), of("pro")), "the gate no longer offers a pass to Pro").toBe(true);
+      expect(passBeatsPlan(of("event_pass"), of("enterprise")), "the gate now offers a pass to Enterprise").toBe(false);
+    });
+
+    it("Enterprise is not offered a pass because it already has the pass's divisions (unlimited) and a lower card fee", async () => {
+      const { cell } = await load();
+      expect(cell("enterprise", "divisions.per_competition.max")!.int_value, "Enterprise's division cap is no longer unlimited").toBeNull();
+      expect(cell("enterprise", "registration.fee_bps")!.int_value!).toBeLessThan(cell("event_pass", "registration.fee_bps")!.int_value!);
     });
   });
 });

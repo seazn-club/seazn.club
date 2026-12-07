@@ -350,54 +350,10 @@ export default async function CompetitionPage({
             data-testid="desk-tool-row"
             className="flex flex-wrap items-center gap-2 max-md:w-full max-md:flex-col max-md:items-stretch"
           >
-            {/* Entry point 1 of 4 (task 19): the pass, offered in the
-                competition's own header instead of only at a paywall. Renders
-                itself away for a paid org — Pro already exceeds it, and shows
-                the ENDED card instead of the offer once the pass has stopped
-                applying (v17 gap #301): the layout judges that, this page only
-                supplies every sentence it might need. */}
-            {/* IMPORTANT (review 7) — instance THIRTEEN. This carries no order
-                class, so on a phone it took CSS `order: 0` and led the stack:
-                a 26px full-width upsell sitting above the control this
-                redesign calls "THE action", 18px under the tap floor the
-                redesign exists to enforce. Invisible to the seven-width sweep
-                because every Playwright project runs as a Pro org, where this
-                renders nothing at all.
-                It is a discovery chip, not a tool: last on a phone, and never
-                between the organiser and their work. */}
-            <div className="max-md:order-5">
-            <CompetitionPassEntry
-              href={routes.competitionUpgrade(orgSlug, compSlug)}
-              buyLabel={t(dict, "pass.entry.buy", {
-                // The ladder's FLOOR, derived — the copy says "from" and this
-                // link leads to the page where the rung is actually chosen.
-                price: formatMinor(lowestPassRung(currency).amountMinor, currency),
-              })}
-              activeLabels={passActiveLabels(dict)}
-              endedLabel={t(dict, "pass.entry.ended")}
-              endedReasons={passEndedReasons(dict)}
-              nextEditionHref={routes.competitionNew(orgSlug)}
-              nextEditionLabel={t(dict, "pass.entry.ended.nextEdition")}
-              closedLinks={{
-                terminal: {
-                  href: routes.competitionNew(orgSlug),
-                  label: t(dict, "pass.entry.ended.nextEdition"),
-                },
-                past_ends_on: {
-                  href: routes.competitionSettings(orgSlug, compSlug),
-                  label: t(dict, "pass.entry.closed.updateEndDate"),
-                },
-              }}
-              goProHref={routes.billing(orgSlug)}
-              goProLabel={t(dict, trialAvailable ? "upgrade.proCard.cta" : "upgrade.proCard.ctaNoTrial")}
-              canBuy={canEdit}
-            />
-            </div>
             {/* Match Day B1 (spec §9): on a match day the venue board is the organiser's place to be, so it is THE action — the
                 one filled control at every width, and first on a phone (the schedule board steps back to a plain row below).
-                After the pass entry in source, not before it: that wrapper renders empty for a paid org yet still takes a flex
-                gap, and here it stays the row's leading edge, as it always was, instead of opening a double gap after the
-                primary.
+                The pass entry (the row's last item, below) has its own wrapper (`wrapperClassName`, A3), drawn only while the entry
+                is, so a paid org or an off-sale pass leaves no empty flex item and no extra gap in this row either way.
                 B4 (owner ruling Q1b): a view-only member opens Match Day read-only, so the door is theirs too — a SECONDARY
                 one, after the schedule board on a phone, which keeps its fill for them: a viewer runs nothing. */}
             {onMatchDay && (
@@ -520,6 +476,52 @@ export default async function CompetitionPage({
                   : []),
                 { label: t(dict, "action.settings"), href: routes.competitionSettings(orgSlug, compSlug) },
               ]}
+            />
+            {/* Entry point 1 of 4 (task 19): the pass, offered in the
+                competition's own header instead of only at a paywall. Renders
+                itself away for a paid org — Pro already exceeds it, and shows
+                the ENDED card instead of the offer once the pass has stopped
+                applying (v17 gap #301): the layout judges that, this page only
+                supplies every sentence it might need. */}
+            {/* IMPORTANT (review 7) — instance THIRTEEN. This carries no order
+                class, so on a phone it took CSS `order: 0` and led the stack:
+                a 26px full-width upsell sitting above the control this
+                redesign calls "THE action", 18px under the tap floor the
+                redesign exists to enforce. Invisible to the seven-width sweep
+                because every Playwright project runs as a Pro org, where this
+                renders nothing at all.
+                It is a discovery chip, not a tool: last on a phone, and never
+                between the organiser and their work.
+                Last at every width, in source as in paint (plan-limits PR 1): a Pro org is now offered the pass too (it still lifts the
+                division ceiling), and drawn FIRST this 242px chip pushed Settings onto a second line at 768 and 834. Last, it is the
+                chip that wraps when the row is narrow and the four tools stay on one line. Moved in the DOM, not by a CSS `order`, so
+                Tab order is paint order (the tests above pin that no `order-*` reaches 768 and up). */}
+            <CompetitionPassEntry
+              wrapperClassName="max-md:order-5"
+              href={routes.competitionUpgrade(orgSlug, compSlug)}
+              buyLabel={t(dict, "pass.entry.buy", {
+                // The ladder's FLOOR, derived — the copy says "from" and this
+                // link leads to the page where the rung is actually chosen.
+                price: formatMinor(lowestPassRung(currency).amountMinor, currency),
+              })}
+              activeLabels={passActiveLabels(dict)}
+              endedLabel={t(dict, "pass.entry.ended")}
+              endedReasons={passEndedReasons(dict)}
+              nextEditionHref={routes.competitionNew(orgSlug)}
+              nextEditionLabel={t(dict, "pass.entry.ended.nextEdition")}
+              closedLinks={{
+                terminal: {
+                  href: routes.competitionNew(orgSlug),
+                  label: t(dict, "pass.entry.ended.nextEdition"),
+                },
+                past_ends_on: {
+                  href: routes.competitionSettings(orgSlug, compSlug),
+                  label: t(dict, "pass.entry.closed.updateEndDate"),
+                },
+              }}
+              goProHref={routes.billing(orgSlug)}
+              goProLabel={t(dict, trialAvailable ? "upgrade.proCard.cta" : "upgrade.proCard.ctaNoTrial")}
+              canBuy={canEdit}
             />
           </div>
         </div>

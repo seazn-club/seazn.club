@@ -19,7 +19,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import stripePlans from "@/config/stripe-plans.json";
 import { sql } from "@/lib/db";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
+import { passGrantsByRung } from "./_plan-catalogue";
 import {
   aiOfficialsPlanGateFaults,
   BOUNDED_SCOPE_GRAMMAR,
@@ -68,12 +68,13 @@ import {
 import {
   ALL_PLAN_KEYS,
   HIDDEN_PASS_KEYS,
-  PASS_KEYS,
   SELLABLE_PASS_KEYS,
 } from "@/lib/currency";
 import { HELP_ARTICLE_SLUGS, helpUrl } from "@/lib/help";
 import { allHelpArticles } from "@/server/help-content";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
+import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
+import { resolveHelpSwitches } from "@/server/help-switches";
 import { resolveHelpTokens } from "@/server/help-tokens";
 import { TIPS } from "@/config/tips";
 import { attachConfirmKey } from "@/lib/billing-group-view";
@@ -150,7 +151,6 @@ afterAll(async () => {
  */
 const KNOWN_GAPS = [
   "lib/pricing-cards.ts + e2e/pro-plus-tier.spec.ts — card bullets pinned verbatim (#303)",
-  "config/tips.ts + dictionaries/*/ui.json — tips.schedule.save-points.body is stale on BOTH sides vs schedule.checkpoints.max (community 2 since V319, pro 5, pro_plus unlimited); documented as the tip-mirror exception in dictionary-copy-truth.test.ts (#303)",
   "content/help/** link TARGETS are invisible to the inventory gate — claimSurfaces reduces [text](/url) to text, so repointing a URL raises 0 faults (sibling of the link-TITLE hole, #338)",
   // ── Round 4 bookkeeping: the residuals, named rather than left implicit ────
   "THE AXIS IS CIRCULAR. `claiming` is computed by running `en.halfClaim` over the tree, so an article only joins the half-rate axis — and therefore only earns a gate — if that vocabulary already matches it. The vocabulary has been measured at 0/12 and 0/24, so an article stating the rate in an unseen shape is invisible to the axis AND ungated. The axis narrows the ungated set; it does not close it (#303)",
@@ -177,6 +177,12 @@ const PASS_PAGES: ReadonlyArray<readonly [label: string, text: string]> = [
  *  says Community is "free forever" two headings up; a permanence scan over the
  *  whole file would red on a true sentence. */
 const plansPassSection = markdownSection(plans, /Event Pass/);
+/** A page as a reader sees it while EVERY sellable is on sale: the `{{#onsale}}` tags are gone and their bodies stay, so a reader of tables
+ *  and sections below sees contiguous Markdown (a slice of the raw page cuts a block in half, and a closer with no opener throws).
+ *  What the page reads like with the pass OFF sale is help-pass-off-sale.test.ts's. */
+const withSalesOn = (markdown: string): string =>
+  resolveHelpSwitches(markdown, undefined, { registry: Object.fromEntries(SELLABLE_IDS.map((id) => [id, true])) as Record<SellableId, boolean> });
+const plansPassSectionOn = markdownSection(withSalesOn(plans), /Event Pass/);
 const feeLadderSection = markdownSection(plans, /platform fee/i);
 const groupsSection = markdownSection(plans, /several organisations/i);
 
@@ -300,9 +306,13 @@ describe("billing help articles say what the resolver enforces", () => {
     expect(passBoundProseFaults("plans.md#event-pass", plansPassSection!)).toEqual([]);
   });
 
-  it("states the one-time credit grant, at the right size, in both articles", () => {
-    expect(passCreditProseFaults("event-pass.md", eventPass)).toEqual([]);
-    expect(passCreditProseFaults("plans.md#event-pass", plansPassSection!)).toEqual([]);
+  it.skipIf(!HAS_DB)("states the one-time credit grant, at the right size, in both articles", async () => {
+    // The rungs ON SALE, from the catalogue (never typed): the articles state the grant by reference to the pricing page.
+    const grants = await passGrantsByRung(sql);
+    const declared = SELLABLE_PASS_KEYS.map((k) => grants[k]);
+    expect(declared.length, "anti-vacuity: a rung is on sale").toBeGreaterThan(0);
+    expect(passCreditProseFaults("event-pass.md", eventPass, declared)).toEqual([]);
+    expect(passCreditProseFaults("plans.md#event-pass", plansPassSection!, declared)).toEqual([]);
   });
 
   // The V312 fee lock, both halves. `event-pass.md` claimed twice that the fee
@@ -932,7 +942,11 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     // never a filename list, which is the same mistake one level up.
     const live: Record<string, number | null> = {};
     for (const keys of Object.values(FEE_LADDER_PLAN_KEYS)) {
-      for (const key of keys) live[key] = await capFor("registration.fee_percent", key);
+      // The row is in basis points; a published ladder quotes percent. bps / 100, worked here (a rung at 250 bps is 2.5%).
+      for (const key of keys) {
+        const bps = await capFor("registration.fee_bps", key);
+        live[key] = bps === null ? null : bps / 100;
+      }
     }
 
     const found: Array<{ slug: string; rows: number }> = [];
@@ -940,7 +954,7 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     for (const article of allHelpArticles().values()) {
       // RAW markdown, frontmatter included — `allHelpArticles` has stripped it,
       // and a fee table could as easily sit in a `description`.
-      for (const table of feeLadderTables(helpArticleBySlug(article.slug))) {
+      for (const table of feeLadderTables(withSalesOn(helpArticleBySlug(article.slug)))) {
         found.push({ slug: article.slug, rows: table.rows.length });
         const spec = LADDER_REQUIREMENTS[article.slug];
         for (const fault of feeLadderFaults(table.rows, live, spec?.require)) {
@@ -987,8 +1001,13 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     [/^organisations on one bill$/i, "orgs.max_owned"],
     [/^ai credits a month$/i, "ai.credits.monthly"],
     [/^free seazn credits a month$/i, "streaming.credits.monthly"],
-    [/^platform fee/i, "registration.fee_percent"],
+    [/^platform fee/i, "registration.fee_bps"],
   ];
+  /** The features whose NULL cell is "the format's maximum", not "no limit" (the brief's phrase, plan-limits F4). */
+  const NULL_CAP_FEATURES = new Set(["entrants.per_division.max"]);
+  const FORMAT_MAX = "the format's maximum";
+  /** NULL-cap cells the table readers below found; both pass tables carry Pro's, so zero means the branch never ran. */
+  let nullCapCells = 0;
   const tokenTableCells = async (label: string, markdown: string) => {
     const faults: string[] = [];
     const compared: string[] = [];
@@ -1019,7 +1038,18 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
         compared.push(where);
         const live = await capFor(feature, planKey);
         if (live === null) {
-          if (!/^no limit$/i.test(cell)) faults.push(`${where} says "${cell}", but ${feature} is unlimited on ${planKey}`);
+          // A NULL entrants cap is the FORMAT's maximum, said by the token (the resolver's phrase). Enterprise's typed "No limit" is the
+          // Enterprise-removal PR's to repoint (plan-limits E): it is still accepted there, and nowhere else.
+          const tokenCell = /^\{\{plan:([\w.]+):(\w+)\}\}$/.exec(cell);
+          if (NULL_CAP_FEATURES.has(feature) && planKey !== "enterprise") {
+            if (!tokenCell) faults.push(`${where} says "${cell}", but ${feature} is the format's maximum on ${planKey}: it must be the {{plan:${feature}:${planKey}}} token`);
+            else if (tokenCell[1] !== feature || tokenCell[2] !== planKey) {
+              faults.push(`${where} carries {{plan:${tokenCell[1]}:${tokenCell[2]}}}, but the row and column name ${feature} on ${planKey}`);
+            }
+            nullCapCells++;
+          } else if (!/^no limit$/i.test(cell)) {
+            faults.push(`${where} says "${cell}", but ${feature} is unlimited on ${planKey}`);
+          }
           continue;
         }
         // A token may be followed by words ("… for each organisation the
@@ -1041,8 +1071,11 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
   // column: the Event Pass cell must be the pass's own rate, and its neighbours
   // their own plans'.
   it("the pass comparison table pairs every cell with its own plan's live value", async () => {
-    const { faults, compared } = await tokenTableCells("event-pass.md", eventPass);
+    const before = nullCapCells;
+    const { faults, compared } = await tokenTableCells("event-pass.md", withSalesOn(eventPass));
     expect(faults).toEqual([]);
+    // Pro's and the pass's entrants cells are NULL: both are read as the format's maximum, not skipped.
+    expect(nullCapCells - before, "the NULL entrants cells of the comparison table were not read").toBe(2);
     // ANTI-VACUITY: three rows (divisions, entrants, platform fee) by three plans.
     expect(compared.length, "the comparison table was not read").toBe(9);
     expect(compared.filter((c) => c.includes("/ Event Pass")), "no Event Pass column").toHaveLength(3);
@@ -1051,15 +1084,18 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     const feeRow = resolved.split("\n").find((l) => /^\|\s*Platform fee/i.test(l));
     expect(feeRow, "the fee row moved").toBeDefined();
     for (const key of SELLABLE_PASS_KEYS) {
+      // bps / 100 worked here, never through `feeNumber`: the token resolver is the code under test.
       expect(feeRow!.split("|").map((c) => c.trim())[3], `${key}'s rate`).toBe(
-        `${await capFor("registration.fee_percent", key)}%`,
+        `${(await capFor("registration.fee_bps", key))! / 100}%`,
       );
     }
   });
 
   it("plans.md's limits table pairs every cell with its own plan's live value", async () => {
-    const { faults, compared } = await tokenTableCells("plans.md", plans);
+    const before = nullCapCells;
+    const { faults, compared } = await tokenTableCells("plans.md", withSalesOn(plans));
     expect(faults).toEqual([]);
+    expect(nullCapCells - before, "Pro's NULL entrants cell was not read").toBe(1);
     // Eight rows by three plans, plus the fee ladder's four plan rows.
     expect(compared.length, "the limits table was not read").toBe(28);
   });
@@ -1097,11 +1133,23 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     expect(l.entrants).not.toBe(m.entrants);
     expect(l.divisions).not.toBe(m.divisions);
 
+    // How the pages say an entrants cap: "entrants per division up to <N>", where a NULL cell reads as the format's maximum.
+    const entrantsClaim = (cap: number | null) => `entrants per division up to ${cap ?? FORMAT_MAX}`;
+    // Both shapes of the claim are driven, so the live cell (NULL today) cannot leave the numeric branch dead.
+    const withCap = (cap: number | null) => ({
+      ...matrix,
+      "entrants.per_division.max": { ...matrix["entrants.per_division.max"], event_pass: { int_value: cap, bool_value: null } },
+    });
+    for (const cap of [77, null]) {
+      expect(resolveHelpTokens(eventPass, withCap(cap)), `event-pass.md says ${cap ?? "NULL"}`).toContain(entrantsClaim(cap));
+      expect(resolveHelpTokens(plansPassSectionOn!, withCap(cap)), `plans.md says ${cap ?? "NULL"}`).toContain(entrantsClaim(cap));
+    }
+
     for (const [label, text] of [
       ["event-pass.md", resolveHelpTokens(eventPass, matrix)],
-      ["plans.md#event-pass", resolveHelpTokens(plansPassSection!, matrix)],
+      ["plans.md#event-pass", resolveHelpTokens(plansPassSectionOn!, matrix)],
     ] as const) {
-      expect(text, `${label}: M's entrant cap`).toContain(`${m.entrants} entrants`);
+      expect(text, `${label}: M's entrant cap`).toContain(entrantsClaim(m.entrants));
       expect(text, `${label}: M's division cap`).toContain(`${m.divisions} divisions`);
       // …and NOT the withdrawn rung's, which are the only reason a reader would
       // want it. An article that still lists 512 entrants is still selling L,
@@ -1154,27 +1202,22 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     for (const key of ["community", "pro", "enterprise"]) {
       expect(row, `${key}'s monthly grant`).toContain(`{{plan:ai.credits.monthly:${key}}}`);
     }
-    // …and NO rung has a monthly row at all: the pass grant is a one-time
-    // top-up. Asked of EVERY rung, hidden ones included — it is a fact about
-    // the matrix, and a dormant rung that quietly grew a monthly credit row
-    // would start paying a held pass a salary.
-    for (const key of PASS_KEYS) {
-      const [row] = await sql<{ int_value: number | null }[]>`
-        select int_value from plan_entitlements
-        where plan_key = ${key} and feature_key = 'ai.credits.monthly'`;
-      expect(row, `${key} must have no monthly credit row`).toBeUndefined();
-    }
+    // The pass's own AI grant sits in the catalogue as an `ai.credits.monthly` cell on the pass rows (V577: the figure the pass's
+    // credits are read from), so "no rung has a monthly row" is no longer a fact about the matrix. What the PAGE says is unchanged
+    // and pinned below: a one-time top-up, with no figure typed.
     // The ARTICLE says the pass adds a one-time top-up of AI credits and sends the reader to the pricing page for the
-    // size (final review m4): a typed figure is a plan figure, and this one has no help token (it is `PASS_CREDIT_GRANT`,
-    // not a matrix row). So it states the grant by reference and types NO rung's figure, sellable or not.
+    // size (final review m4): a typed figure is a plan figure, and a help token cannot print this one (the pass's cell is a
+    // one-time amount, and `{{plan:…}}` is for monthly cells). So it states the grant by reference and types NO rung's figure,
+    // sellable or not.
     expect(plansPassSection!, "the one-time top-up, said without its size").toMatch(/\bone-time top-up of AI credits\b/);
     expect(plansPassSection!, "the pointer to the size").toMatch(/\bpricing page\b/);
+    const grants = await passGrantsByRung(sql);
     for (const key of [...SELLABLE_PASS_KEYS, ...HIDDEN_PASS_KEYS]) {
-      expect(plans, `${key}'s grant is not typed in plans.md`).not.toMatch(new RegExp(`\\b${PASS_CREDIT_GRANT[key]} AI credits`));
+      expect(plans, `${key}'s grant is not typed in plans.md`).not.toMatch(new RegExp(`\\b${grants[key]} AI credits`));
     }
     // The declaration keeps them distinct whether or not the copy says so, or
     // the negative above is satisfied by the two grants being one number.
-    expect(PASS_CREDIT_GRANT.event_pass_l).not.toBe(PASS_CREDIT_GRANT.event_pass);
+    expect(grants.event_pass_l).not.toBe(grants.event_pass);
   });
 });
 
@@ -1484,18 +1527,21 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
     // the grants of the rungs ON SALE (owner decision 2026-09-05 took the L
     // rung off sale), so a withdrawn rung's top-up is drift here rather than a
     // required figure — which is what stops the copy going on advertising it.
-    // Every figure below is derived from the declaration; a repricing moves
-    // these proofs with it.
-    const grants = SELLABLE_PASS_KEYS.map((k) => PASS_CREDIT_GRANT[k]);
-    const mGrant = PASS_CREDIT_GRANT.event_pass;
-    const lGrant = PASS_CREDIT_GRANT.event_pass_l;
+    // The grants are INPUTS to the function under test (it is told what to judge against), so they are fixtures: M's is the
+    // one declared set, L's is the withdrawn rung's. They differ from each other and from any live figure, or none of this
+    // witnesses anything.
+    const mGrant = 7;
+    const lGrant = 9;
+    const grants = [mGrant];
+    const proseFaults = (label: string, text: string) => passCreditProseFaults(label, text, grants);
     expect(lGrant, "the two rungs must differ or none of this witnesses anything").not.toBe(mGrant);
-    expect(grants, "the sellable set must be a real, smaller subset").toEqual([mGrant]);
 
     const honest = `- A one-time top-up of ${mGrant} AI credits, added to your wallet when you buy.`;
-    expect(passCreditProseFaults("x", honest)).toEqual([]);
+    expect(proseFaults("x", honest)).toEqual([]);
+    // An empty declared set would examine nothing, so it is a fault in its own right (the empty case, stated first).
+    expect(passCreditProseFaults("x", honest, [])).toEqual(["x: the declared credit-grant set is empty — this rule would examine nothing"]);
     // The table form, where the number sits on the other side of the noun.
-    expect(passCreditProseFaults("x", `| AI credits | +${mGrant}, one-time |`)).toEqual([]);
+    expect(proseFaults("x", `| AI credits | +${mGrant}, one-time |`)).toEqual([]);
 
     // THE MULTI-COLUMN READ, and it is the reason this case survives the ladder
     // shrinking. The rule's first matcher stops at the FIRST cell after the
@@ -1504,30 +1550,30 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
     // the second cell still saying M's figure. A second column with a wrong
     // number must fault, whatever the article happens to publish today.
     expect(
-      passCreditProseFaults("x", `| AI credits | +${mGrant}, one-time | +40, one-time |`).join(" "),
+      proseFaults("x", `| AI credits | +${mGrant}, one-time | +40, one-time |`).join(" "),
     ).toContain(`quotes 40 AI credits, but the pass grants ${mGrant}`);
 
     // THE WITHDRAWN RUNG'S GRANT, left behind in the copy. It is now drift and
     // not a requirement: an article still promising the L top-up is still
     // selling L. This is the assertion that inverted on 2026-09-05.
     expect(
-      passCreditProseFaults("x", `- A one-time top-up of ${lGrant} AI credits.`).join(" "),
+      proseFaults("x", `- A one-time top-up of ${lGrant} AI credits.`).join(" "),
     ).toContain(`quotes ${lGrant} AI credits, but the pass grants ${mGrant}`);
 
     // A figure that is no rung's at all is still drift.
-    expect(passCreditProseFaults("x", "- A one-time top-up of 40 AI credits.").join(" ")).toContain(
+    expect(proseFaults("x", "- A one-time top-up of 40 AI credits.").join(" ")).toContain(
       `quotes 40 AI credits, but the pass grants ${mGrant}`,
     );
     // The inverse claim: right number, wrong cadence.
     expect(
-      passCreditProseFaults("x", `- ${mGrant} AI credits a month, once you buy.`).join(" "),
+      proseFaults("x", `- ${mGrant} AI credits a month, once you buy.`).join(" "),
     ).toContain("sells the one-time grant as recurring");
     // Right number, no cadence at all — a reader cannot tell it does not repeat.
-    expect(passCreditProseFaults("x", `- The pass adds ${mGrant} AI credits.`).join(" ")).toContain(
+    expect(proseFaults("x", `- The pass adds ${mGrant} AI credits.`).join(" ")).toContain(
       "without saying it is one-time",
     );
     // Deletion — every grant that must be stated is named.
-    expect(passCreditProseFaults("x", "- Branded exports and sponsor tiers.")).toEqual(
+    expect(proseFaults("x", "- Branded exports and sponsor tiers.")).toEqual(
       grants.map((g) => `x: never states the one-time +${g} AI credit grant`),
     );
 
@@ -1535,18 +1581,18 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
     // without it. It counts as stating every declared grant, and only with BOTH halves.
     const never = grants.map((g) => `x: never states the one-time +${g} AI credit grant`);
     const pointer = "- A one-time top-up of AI credits, added to your wallet when you buy. The amounts are on the [pricing page](/pricing).";
-    expect(passCreditProseFaults("x", pointer)).toEqual([]);
+    expect(proseFaults("x", pointer)).toEqual([]);
     // One-time without the pointer is the deletion case: a reader cannot find the size.
-    expect(passCreditProseFaults("x", "- A one-time top-up of AI credits, added to your wallet when you buy.")).toEqual(never);
+    expect(proseFaults("x", "- A one-time top-up of AI credits, added to your wallet when you buy.")).toEqual(never);
     // The pointer without "one-time": a reader cannot tell it does not repeat.
-    expect(passCreditProseFaults("x", "- A top-up of AI credits, added when you buy. The amounts are on the pricing page.")).toEqual(never);
+    expect(proseFaults("x", "- A top-up of AI credits, added when you buy. The amounts are on the pricing page.")).toEqual(never);
     // A recurring word beside the pointer is still the recurring fault.
     expect(
-      passCreditProseFaults("x", "- A one-time top-up of AI credits, and a monthly one. The amounts are on the pricing page.").join(" "),
+      proseFaults("x", "- A one-time top-up of AI credits, and a monthly one. The amounts are on the pricing page.").join(" "),
     ).toContain("sells the one-time grant as recurring");
     // A figure beside the pointer is still read against the declaration.
     expect(
-      passCreditProseFaults("x", `- A one-time top-up of AI credits, ${lGrant} AI credits in all. The amounts are on the pricing page.`).join(" "),
+      proseFaults("x", `- A one-time top-up of AI credits, ${lGrant} AI credits in all. The amounts are on the pricing page.`).join(" "),
     ).toContain(`quotes ${lGrant} AI credits, but the pass grants ${mGrant}`);
   });
 
@@ -1584,11 +1630,11 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
   });
 
   it("reads a token fee ladder: the rate is live by construction, so the pairing of label and cell is what is checked", () => {
-    // Registration help renders each cell from the plan table (`{{plan:registration.fee_percent:<plan>}}`), so there is
+    // Registration help renders each cell from the plan table (`{{plan:registration.fee_bps:<plan>}}`), so there is
     // no typed percent to compare. The rate cannot go stale; what can still go wrong is a label on the wrong plan's
     // cell, or a row that vanishes.
     const live = { community: 8, event_pass: 5, event_pass_l: 5, pro: 2, enterprise: 1 };
-    const tok = (plan: string) => `{{plan:registration.fee_percent:${plan}}}`;
+    const tok = (plan: string) => `{{plan:registration.fee_bps:${plan}}}`;
     const table = [
       "| Plan | Platform fee |",
       "| --- | --- |",

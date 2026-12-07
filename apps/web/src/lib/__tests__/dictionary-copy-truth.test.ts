@@ -32,7 +32,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import stripePlans from "@/config/stripe-plans.json";
 import { sql } from "@/lib/db";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
+import { passGrantsByRung } from "./_plan-catalogue";
 import { FEATURE_REASONS } from "@/lib/feature-copy";
 import {
   HIDDEN_PASS_KEYS,
@@ -197,17 +197,11 @@ const FAQ_EXEMPT: Record<string, string> = {
 
 /** The one pass string that quantifies the credit grant. */
 const PASS_CREDIT_VALUES = across("marketing", "pricing.faq.eventPass.a");
-// W2 T5: the grant is per rung, so the figures come off the declaration rather
-// than being typed here — a repricing moves these proofs with it.
-const M_GRANT = PASS_CREDIT_GRANT.event_pass;
-const L_GRANT = PASS_CREDIT_GRANT.event_pass_l;
-const GRANTS: readonly number[] = Object.values(PASS_CREDIT_GRANT);
-// …and the subset the SHIPPED answer is a claim about. The FAQ describes what a
-// reader can buy, so it quotes the grants of the rungs on sale and no others
-// (owner decision 2026-09-05 took the L rung off sale). `GRANTS` above stays the
-// FULL declared set and is what the guard's own unit cases below exercise, so
-// the rule keeps its two-grant teeth while the corpus check narrows.
-const SELLABLE_GRANTS: readonly number[] = SELLABLE_PASS_KEYS.map((k) => PASS_CREDIT_GRANT[k]);
+// Inputs to the guard's own unit cases below (`localeCreditGrantFaults` is told what to judge against), not claims about the product:
+// distinct from each other and from any live figure. The product's own grants are read from the catalogue where the corpus is judged.
+const M_GRANT = 7;
+const L_GRANT = 9;
+const GRANTS: readonly number[] = [M_GRANT, L_GRANT];
 
 // `PLUS_VALUES` — `pricing.faq.proPlus.a`, the /pricing FAQ answer to "What's
 // in Pro Plus?" — is DELETED here with the key itself (retired-plan copy sweep).
@@ -260,9 +254,16 @@ const PRO_CARD_BODY = across("ui", "upgrade.proCard.body");
  * completeness hole the cards had two rounds ago, on a surface I had just built.
  */
 const BILLING_PAGE = readFileSync("src/app/o/[orgSlug]/settings/billing/page.tsx", "utf8");
+// F2 (plan-limits): the five FIGURE rows (competitions, divisions, entrants, dashboards) moved their keys out of the page into
+// `lib/billing-plan-rows.ts`, which builds each from `plan_entitlements`; the page renders whatever it returns. So the row set is
+// the keys either file names (a row has a second shape for the other state of one cell: `.formatMax` for a NULL entrants cap, `.capped` for a
+// capped competitions row).
+const BILLING_ROWS = readFileSync("src/lib/billing-plan-rows.ts", "utf8");
 const PANEL_KEYS: string[] = [
   ...new Set(
-    [...BILLING_PAGE.matchAll(/"(billing\.(?:community|pro)\.f\d+)"/g)].map((m) => m[1]!),
+    [BILLING_PAGE, BILLING_ROWS].flatMap((src) =>
+      [...src.matchAll(/"(billing\.(?:community|pro)\.f\d+(?:\.(?:formatMax|capped))?)"/g)].map((m) => m[1]!),
+    ),
   ),
 ].sort();
 
@@ -644,6 +645,12 @@ const KNOWN_POSITIVES: string[] = [
   // ── The pass's credit grant stated by reference (final review m4) ──
   "a one-time top-up of AI credits",
   "the amounts are on the pricing page",
+  // ── A pass rung types no cap, fee rate or credit grant (plan-limits F4): one fixture per pattern of PASS_TYPED_FIGURE_PATTERNS ──
+  "10 divisions, 128 entrants per division",
+  "unlimited entrants per division",
+  "up to twenty-five entrants per division",
+  "a one-time +5 AI credits added to your wallet",
+  "a 3% entry-fee rate instead of 5%",
   // ── Retired AI-run cap (task 1/3) ──
   "10 AI schedule runs per division",
   "three runs a division",
@@ -1057,7 +1064,17 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // same additive disclosure. Net +2 keys.
     // A count, not a floor, so a DELETED pin reds too.
     // 304 -> 300: `pricing.pass.crossover` removed (owner 2026-11-16: the sentence confused more than it told).
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(324);
+    // 300 -> 344 (the pins, counted in key x locale: 324 -> 344): F1 (plan limits) added five pinned keys, all of them wording for a
+    // NULL entrants cell that means 'the format's maximum' (V577): `pricing.pass.f2.formatMax`, `pricing.pro.f2.formatMax`,
+    // `pricing.faq.eventPass.caps`, `pricing.faq.eventPass.capsFormatMax` and `pricing.matrix.formatMax`. `pricing.pass.stub.capsUnlimited`
+    // was renamed `capsFormatMax` (same count).
+    // 344 -> 360: F1 fix round 1 added the match-length unit words, `pricing.streams.matchHours.one/other` and
+    // `pricing.streams.matchMinutes.one/other` (4 keys x 4 locales), the plural forms of "3 hours" the pages used to type.
+    // 364 -> 372: F2-2 added `billing.community.f2.formatMax` and `billing.pro.f1.capped` (2 keys x 4 locales): the variants that keep one
+    // figure when the other cell is in a different state.
+    // 360 -> 364: F2 added `billing.pro.f2.formatMax`, the billing panel's wording for a NULL Pro entrants cell (1 key x 4 locales). The
+    // five existing figure rows (`billing.community.f1/f2/f3`, `billing.pro.f1/f2`) kept their pins and changed their TEXT to placeholders.
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(372);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -1111,7 +1128,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       // the rule that exists to make every pricing string a decision, because
       // the rule can only see keys. Every figure they quote is now interpolated
       // from plan_entitlements, so what is pinned is the wording.
-      match: /^pricing\.(community|pass|pro)\.f\d+$/,
+      match: /^pricing\.(community|pass|pro)\.f\d+(\.formatMax)?$/,
       pinned: true,
       why: "the Community / Event Pass / Pro card bullets. Each names the plan_entitlements rows its card claims; the caps and fee rates inside them are interpolated live by cardBullets in lib/pricing-cards.ts, and the English rendering is judged against the matrix by CARD_SURFACES in lib/__tests__/pricing-cards.test.ts. Pinned here for the WORDS, in four locales side by side",
     },
@@ -1132,7 +1149,15 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       why: "the label on the Pro card's annual/monthly switch. It names the control; what either option costs is stated by pricing.pro.per, annualBilled and annualSaving, all three pinned",
     },
     {
-      match: /^pricing\.faq\./,
+      // F1 (plan limits): the two halves of the Event Pass answer's caps clause. They sit under `pricing.faq.` but they are not
+      // questions or whole answers, they are the sentence fragment that quotes the pass's size, and the FORMAT-MAXIMUM half
+      // is the claim that a NULL entrants cell is not 'unlimited'.
+      match: /^pricing\.faq\.eventPass\.caps(FormatMax)?$/,
+      pinned: true,
+      why: "the clause of the Event Pass FAQ answer that quotes the pass's divisions and entrants: numbers when both cells are numbers, 'up to the format's maximum' when the entrants cell is NULL. Claim-bearing copy, pinned verbatim",
+    },
+    {
+      match: /^pricing\.faq\.(?!eventPass\.caps)/,
       pinned: false,
       why: "answers are classified individually by FAQ_PASS_SCOPED / FAQ_EXEMPT above, and the claim-bearing ones are pinned there; questions make no claim",
     },
@@ -1182,7 +1207,14 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       why: "a capability claim about EVERY plan: Match Day, remote scoring and phone streaming (per match or per court) are withheld by none. scoring.device_links, streaming.relay and streaming.overlay are true on every plan row; Match Day has no gate at all",
     },
     {
-      match: /^pricing\.(?!matrix\.(orgs\.max_owned|fees|sponsors\.monetize)\.note$)(matrix|table)\./,
+      // F1 (plan limits): the table's cell word for a NULL entrants cell. Not a row label: it is what the cell SAYS, and 'unlimited'
+      // here would promise a size the product cannot start.
+      match: /^pricing\.matrix\.formatMax$/,
+      pinned: true,
+      why: "the comparison table's cell for a NULL entrants cap: the plan sets no ceiling, so each format's own maximum applies. It is the word a buyer reads instead of an infinity, which is the claim",
+    },
+    {
+      match: /^pricing\.(?!matrix\.(orgs\.max_owned|fees|sponsors\.monetize)\.note$|matrix\.formatMax$)(matrix|table)\./,
       pinned: false,
       why: "row labels and column headers of the comparison table. Every VALUE in that table is rendered live from plan_entitlements by lib/pricing-matrix.ts, so the labels name features rather than asserting anything about them. This rule once swallowed pricing.matrix.orgs.max_owned.note, a full sentence quoting a rate, so the exempt side is now scanned by the claim vocabularies too — pricing.matrix.fees.note is excluded the same way and for the same reason. pricing.matrix.enterpriseOnly.note stays IN this bucket: 'Enterprise only — talk to us' routes the reader, it asserts no checkable rate or grant, which is the same shape pricing.enterprise.link already is",
     },
@@ -1538,6 +1570,34 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
         new RegExp(`\\$\\s?${pro}\\b|\\b${pro}\\s?\\$`),
       );
     }
+  });
+
+  /**
+   * The "Can I charge entry fees?" answer carries NO typed rate (A2b). Its three percentages are `{communityFee}`, `{passFee}`
+   * and `{proFee}`, filled by the pricing page from the `registration.fee_bps` rows through `feeNumber`, so a reprice cannot
+   * leave it quoting last quarter's cut and a decimal rate carries the locale's own mark. Per locale, so a half-updated
+   * translation set cannot keep one typed figure.
+   */
+  it("every FAQ answer that quotes a card rate quotes it as a placeholder, never as a typed percentage, in every locale", () => {
+    // [key, the slots its answer must carry]: `fees` names all three, `eventPass` the pass's against Community's, `groups`
+    // Community's to Pro's (the join-a-Pro-group rate drop). `platformFee` (pinned verbatim above) names all three too.
+    const ANSWERS: [string, string[]][] = [
+      ["pricing.faq.fees.a", ["{communityFee}", "{passFee}", "{proFee}"]],
+      ["pricing.faq.platformFee.a", ["{communityFee}", "{passFee}", "{proFee}"]],
+      ["pricing.faq.eventPass.a", ["{passFee}", "{communityFee}"]],
+      ["pricing.faq.groups.a", ["{communityFee}", "{proFee}"]],
+    ];
+    let checked = 0;
+    for (const locale of DICTIONARY_LOCALES) {
+      for (const [key, slots] of ANSWERS) {
+        const answer = load(locale, "marketing")[key]!;
+        for (const slot of slots) expect(answer, `${locale} ${key}: the ${slot} slot`).toContain(slot);
+        // A "%" in any of these answers is a rate; the only percentages allowed are the ones a placeholder stands in front of.
+        expect(answer.replace(/\{[a-zA-Z]+Fee\}\s?%/g, ""), `${locale} ${key}: a typed percentage beside the placeholders`).not.toMatch(/\d\s?%/);
+        checked += 1;
+      }
+    }
+    expect(checked, "anti-vacuity: four answers in four locales").toBe(16);
   });
 
   /**
@@ -1976,11 +2036,12 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
      * and the reasons are now checked rather than merely written — see below.
      */
     const numeric: Record<string, string> = {
-      "billing.community.f1": "a CAP, not a grant — pinned as a whole token against competitions.max_active by pricing-cards.test.ts 'billing.community.f1/f2 carry the live caps'",
-      "billing.community.f2": "two caps — divisions.per_competition.max AND entrants.per_division.max, both pinned as whole tokens by the same test (the divisions digit was asserted by nothing until fix round 5)",
-      "billing.community.f3": "a cap — pinned as a whole token against dashboard.public.max",
-      "billing.pro.f2": "a cap — pinned as a whole token against entrants.per_division.max",
-      "billing.pro.f3": "a rate — pinned against registration.fee_percent, plus the inverse that it must not quote the other plan's rate",
+      "billing.community.f1": "a CAP, not a grant — a {competitions} placeholder the page fills from competitions.max_active; pricing-cards.test.ts 'billing.community.f1/f2/f3 carry the live caps through placeholders' pins the rendered figure as a whole token",
+      "billing.community.f2": "two caps — {divisions} and {entrants}, filled from divisions.per_competition.max AND entrants.per_division.max, both pinned as whole tokens by the same test",
+      "billing.community.f3": "a cap — a {dashboards} placeholder filled from dashboard.public.max, pinned as a whole token by the same test",
+      "billing.pro.f2": "a cap — an {entrants} placeholder filled from entrants.per_division.max, pinned as a whole token by pricing-cards.test.ts 'billing.pro.f2 carries the live pro entrant cap'",
+      "billing.pro.f1.capped": "TWO caps — {competitions} and {divisions}, filled from competitions.max_active AND divisions.per_competition.max; built only when competitions is capped or unreadable (never 'unlimited'), pinned by pricing-cards.test.ts 'billing.pro.f1 says unlimited only for the unlimited row' and billing-plan-rows.test.ts",
+      "billing.pro.f3": "a rate — a {fee} placeholder filled from registration.fee_bps, pinned by pricing-cards.test.ts, plus the inverse that it must not quote the other plan's rate",
     };
     /**
      * …and the OTHER quantity shape: a row whose claim is the WORD "unlimited"
@@ -2007,8 +2068,16 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     const mixed: Record<string, string> = {
       "billing.pro.f1": "TWO rows, one of each shape: competitions.max_active is null on pro (the WORD) and divisions.per_competition.max is 20 since V393 (the NUMBER). Pinned by pricing-cards.test.ts 'billing.pro.f1 says unlimited for the unlimited row and quotes the cap for the capped one', which also forbids any digit that is not the live division cap — so a second figure cannot ride in beside it.",
     };
+    /** …and a FOURTH shape (F2): the entrants row for a NULL cap — a sentence with no figure that is also not "unlimited". A FIFTH
+     *  (`formatMaxWithFigure`, F2-2) is the same sentence beside a figure that is still readable. */
+    const formatMaxWithFigure: Record<string, string> = {
+      "billing.community.f2.formatMax": "Community's divisions cap plus the format's maximum for a NULL entrants cell (F2-2): the divisions figure is a {divisions} placeholder, the entrants half quotes no number and never says unlimited. Built only for a stored NULL by lib/billing-plan-rows.ts; pinned by billing-plan-rows.test.ts",
+    };
+    const formatMax: Record<string, string> = {
+      "billing.pro.f2.formatMax": "Pro's entrants cap is NULL (V577), so no plan cap exists and each format's own maximum applies. Pinned by pricing-cards.test.ts 'billing.pro.f2 carries the live pro entrant cap, or the format's maximum'; built only for a stored NULL by lib/billing-plan-rows.ts",
+    };
     const unclassified = PANEL_KEYS.filter(
-      (k) => !declared.has(k) && !(k in numeric) && !(k in unlimited) && !(k in mixed),
+      (k) => !declared.has(k) && !(k in numeric) && !(k in unlimited) && !(k in mixed) && !(k in formatMax) && !(k in formatMaxWithFigure),
     );
     expect(unclassified, "panel rows in neither PANEL_CLAIMS nor the numeric list").toEqual([]);
     // …and the inverse: a declared row the page no longer renders is a rule
@@ -2034,13 +2103,16 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
      * than a quiet one.
      */
     const en = load("en", "ui");
+    // A number is a digit, or a figure placeholder the billing page fills from `plan_entitlements` (F2) or `registration.fee_bps`
+    // (A2b). Both are quantities; a boolean row ("Realtime scoreboard") has neither. The set of placeholder NAMES is closed.
+    const FIGURE = /\d|\{(?:fee|competitions|divisions|entrants|dashboards)\}/;
     for (const [key, why] of Object.entries(numeric)) {
       expect(PANEL_KEYS, `${key} is classified but not rendered`).toContain(key);
       expect(why.length, `${key} has no reason`).toBeGreaterThan(20);
       const value = en[key];
       expect(value, `${key}: exempted as numeric but absent from en/ui.json`).toBeTruthy();
       expect(
-        /\d/.test(value!),
+        FIGURE.test(value!),
         `${key}: exempted as NUMERIC but its copy ("${value}") quotes no number — a boolean row cannot be laundered through this list`,
       ).toBe(true);
     }
@@ -2080,23 +2152,54 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
           `${locale} ${key}: exempted as MIXED but never says unlimited`,
         ).toBe(true);
         expect(
-          /\d/.test(value!),
+          FIGURE.test(value!),
           `${locale} ${key}: exempted as MIXED but quotes no number — the capped row is unstated`,
         ).toBe(true);
+      }
+    }
+
+    // The FORMAT-MAXIMUM row (F2): Pro's entrants cap when `entrants.per_division.max` is NULL. It must say neither a number (there
+    // is none) nor "unlimited" (the format's own maximum still binds), and it must name the format, in every locale.
+    const FORMAT_WORD: Record<DictionaryLocale, RegExp> = { en: /\bformat/i, es: /\bformato/i, fr: /\bformat\b/i, nl: /\bformat\b/i };
+    for (const [key, why] of Object.entries(formatMax)) {
+      expect(PANEL_KEYS, `${key} is classified but not rendered`).toContain(key);
+      expect(why.length, `${key} has no reason`).toBeGreaterThan(20);
+      for (const locale of DICTIONARY_LOCALES) {
+        const value = load(locale, "ui")[key];
+        expect(value, `${locale} ${key}: exempted as format-maximum but absent`).toBeTruthy();
+        expect(FORMAT_WORD[locale].test(value!), `${locale} ${key}: never names the format`).toBe(true);
+        expect(FIGURE.test(value!), `${locale} ${key}: quotes a figure while claiming none exists`).toBe(false);
+        expect(UNLIMITED_WORD[locale].test(value!), `${locale} ${key}: says unlimited — the format's maximum still binds`).toBe(false);
+      }
+    }
+
+    // The FORMAT-MAXIMUM row beside a figure (F2-2): names the format, quotes the figure it still has, never says unlimited.
+    for (const [key, why] of Object.entries(formatMaxWithFigure)) {
+      expect(PANEL_KEYS, `${key} is classified but not rendered`).toContain(key);
+      expect(why.length, `${key} has no reason`).toBeGreaterThan(20);
+      for (const locale of DICTIONARY_LOCALES) {
+        const value = load(locale, "ui")[key];
+        expect(value, `${locale} ${key}: exempted as format-maximum-with-figure but absent`).toBeTruthy();
+        expect(FORMAT_WORD[locale].test(value!), `${locale} ${key}: never names the format`).toBe(true);
+        expect(FIGURE.test(value!), `${locale} ${key}: quotes no figure — the divisions half is unstated`).toBe(true);
+        expect(UNLIMITED_WORD[locale].test(value!), `${locale} ${key}: says unlimited — the format's maximum still binds`).toBe(false);
       }
     }
 
     // All three sets FROZEN by content, so growing any of them is a deliberate
     // edit rather than a quiet one — the laundering route the reviewer measured.
     expect(
-      [...Object.keys(numeric), ...Object.keys(unlimited), ...Object.keys(mixed)].sort(),
+      [...Object.keys(numeric), ...Object.keys(unlimited), ...Object.keys(mixed), ...Object.keys(formatMax), ...Object.keys(formatMaxWithFigure)].sort(),
       "the exemption sets are frozen — adding a row must be deliberate",
     ).toEqual([
       "billing.community.f1",
       "billing.community.f2",
+      "billing.community.f2.formatMax",
       "billing.community.f3",
       "billing.pro.f1",
+      "billing.pro.f1.capped",
       "billing.pro.f2",
+      "billing.pro.f2.formatMax",
       "billing.pro.f3",
     ]);
     expect(PANEL_KEYS.length, "the page renders no panel rows — the regex broke").toBeGreaterThan(12);
@@ -2153,14 +2256,23 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     }
   });
 
-  it("quotes the one-time credit grant at its live size, not as a recurring one", () => {
-    expect(localeCreditGrantFaults(PASS_CREDIT_VALUES, SELLABLE_GRANTS)).toEqual([]);
-    // Anti-vacuity: the narrowed set is a real, non-empty subset. An empty one
-    // makes `localeCreditGrantFaults` fault by design, but a set that had
-    // silently grown back to every rung would make this line assert the old
-    // claim under a new name.
-    expect(SELLABLE_GRANTS.length).toBeGreaterThan(0);
-    expect(SELLABLE_GRANTS.length).toBeLessThan(GRANTS.length);
+  it.skipIf(!HAS_DB)("quotes the one-time credit grant at its live size, not as a recurring one", async () => {
+    // The FAQ answer types no figure: it carries a `{credits}` placeholder that the page fills from the pass's own `ai.credits.monthly`
+    // row (pricing-page.test.tsx drives that fill, in four locales, and moves the row). So the copy is judged twice here: raw, it has the
+    // placeholder and no typed `+N`; filled with the catalogue's own figure, it reads as the one-time grant and as nothing recurring.
+    const grants = await passGrantsByRung(sql);
+    const declared = SELLABLE_PASS_KEYS.map((k) => grants[k]);
+    // The answer describes what a reader can buy, so the sellable set only: a set that had silently grown back to every rung would
+    // make this assert the old claim under a new name, and an empty one makes `localeCreditGrantFaults` fault by design.
+    expect(declared.length).toBeGreaterThan(0);
+    expect(declared.length).toBeLessThan(Object.keys(grants).length);
+    expect(PASS_CREDIT_VALUES, "anti-vacuity: the answer in four locales").toHaveLength(DICTIONARY_LOCALES.length);
+    for (const { locale, value } of PASS_CREDIT_VALUES) {
+      expect(value, `${locale}: the figure is the placeholder`).toContain("+{credits} ");
+      expect(value, `${locale}: no typed credit figure`).not.toMatch(/\+\d/);
+    }
+    const filled = PASS_CREDIT_VALUES.map((v) => ({ ...v, value: v.value.replace("{credits}", String(declared[0])) }));
+    expect(localeCreditGrantFaults(filled, declared)).toEqual([]);
   });
 
   // The extra-organisation rate. The CLAIM comes from four dictionaries and the
@@ -2272,17 +2384,10 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
   // the approved-copy gate for the values that make a pinned claim. A tip whose
   // claim is NOT pinned can still drift in translation; that is the gap, and it
   // is the same one every unpinned dictionary value has.
-  const TIP_MIRROR_EXCEPTIONS: Record<string, string> = {
-    // PRE-EXISTING, and NOT this task's to fix: both sides are stale against
-    // `plan_entitlements.schedule.checkpoints.max` (community 2 since V319, pro
-    // 5, pro_plus unlimited). `tips.ts` says "One save point is free, Pro
-    // includes five, Pro Plus is unlimited" — wrong about Community. The
-    // dictionary says "One save point is free; more need Pro" — wrong about
-    // Community AND silent about Pro Plus. Fixing it is a four-locale copy
-    // change in a different claim family; listing it keeps it visible.
-    "tips.schedule.save-points.body":
-      "#303 — both sides stale vs schedule.checkpoints.max (community 2 since V319, pro 5, pro_plus unlimited). tips.ts says 'One save point is free' (V290's 1, not V319's 2); the dictionary says 'more need Pro' and is silent on Pro Plus. A four-locale copy change in a different claim family, tracked with this wave's other out-of-scope copy defects.",
-  };
+  // EMPTY since F2 (plan-limits): the one entry, `tips.schedule.save-points.body`, was stale on both sides against
+  // `schedule.checkpoints.max`; F2 re-wrote both to the same sentence and `feature-copy.test.ts` now pins the caps it quotes to the live
+  // rows in all four locales, so the mirror covers it like every other tip. A new exception needs a reason and a test that retires it.
+  const TIP_MIRROR_EXCEPTIONS: Record<string, string> = {};
 
   it("keeps config/tips.ts and the en dictionary identical — a tips.ts-only fix is cosmetic", () => {
     const en = load("en", "ui");
@@ -2352,6 +2457,34 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
     }
     return out;
   };
+
+  /**
+   * `pricing.meta.description` quotes Pro's and Community's card fee, and it is the one place a rate stays TYPED: a metadata
+   * description is a single cached document served to crawlers, so (like its two dollar amounts, pinned above against the seed)
+   * it cannot be interpolated per request. Pinned instead against the `registration.fee_bps` rows, so a reprice reds here
+   * instead of quietly advertising the old cut. The expected text is bps / 100, worked here.
+   */
+  it("pricing.meta.description quotes Pro's and Community's live card fee, in all four locales", async () => {
+    const bps = async (plan: string): Promise<number> => {
+      const [row] = await sql<{ int_value: number | null }[]>`
+        select int_value from plan_entitlements where plan_key = ${plan} and feature_key = 'registration.fee_bps'`;
+      expect(row?.int_value, `${plan} has a card fee row`).toEqual(expect.any(Number));
+      return row!.int_value!;
+    };
+    const pro = (await bps("pro")) / 100;
+    const community = (await bps("community")) / 100;
+    expect(pro, "premise: the two rates differ, so a swapped pair is visible").not.toBe(community);
+    let checked = 0;
+    for (const locale of DICTIONARY_LOCALES) {
+      const description = load(locale, "marketing")["pricing.meta.description"]!;
+      const mark = (n: number) => String(n).replace(".", locale === "en" ? "\\." : ",");
+      expect(description, `${locale}: Pro's fee ${pro}% then Community's ${community}%`).toMatch(
+        new RegExp(`(?<![\\d.,])${mark(pro)}\\s?%.{0,40}(?<![\\d.,])${mark(community)}\\s?%`),
+      );
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+  });
 
   // Five tests lived here, all about the Pro Plus card and the FAQ answer under
   // it, and all five were DELETED in W2 (entitlements v18) — the plan is gone
@@ -2434,61 +2567,80 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
     return out;
   };
 
-  it("the Event Pass answer quotes the live caps of every rung on sale, and only those", async () => {
+  it("the Event Pass answer quotes no cap of its own: it reads the pass's caps through {caps}, in words that say what each cell says", async () => {
     const caps = await rungCaps();
-    // The premise, read from the seed rather than asserted from memory: EVERY
-    // rung is finite on both axes — hidden ones included, because the seed is
-    // still a live thing that a later migration can move. If a rung is ever
-    // uncapped again the sentence has to say so in words, and this test must be
-    // rewritten rather than relaxed: an unlimited cap quoted as a number is the
-    // same defect pointing the other way.
+    // The premise, read from the seed rather than asserted from memory. DIVISIONS are a number on every rung (a division count
+    // has no words). ENTRANTS are either a number or NULL, and NULL is the format's own maximum, never 'unlimited': V577 made
+    // the pass's cell NULL and left the dormant L rung's at 512. If a division cap ever goes NULL, the sentence has to say so
+    // in words and this test must be rewritten rather than relaxed.
     for (const plan of PASS_KEYS) {
-      expect(typeof caps[plan]?.entrants, `${plan} entrant cap`).toBe("number");
+      expect(caps[plan], `${plan} has caps rows`).toBeDefined();
       expect(typeof caps[plan]?.divisions, `${plan} division cap`).toBe("number");
+      expect(["number", "object"], `${plan} entrant cap is a number or NULL`).toContain(typeof caps[plan]?.entrants);
     }
-    expect(caps.event_pass!.entrants).not.toBe(caps.event_pass_l!.entrants);
+    expect(caps.event_pass!.divisions).not.toBe(caps.event_pass_l!.divisions);
+    let fragments = 0;
 
     for (const locale of DICTIONARY_LOCALES) {
-      const answer = load(locale, "marketing")["pricing.faq.eventPass.a"];
+      const dict = load(locale, "marketing");
+      const answer = dict["pricing.faq.eventPass.a"];
       expect(answer, `${locale} has no pricing.faq.eventPass.a`).toBeDefined();
       const words = RUNG_CAP_COPY[locale];
-      // The POSITIVE half: every rung on sale states both of its live caps.
-      for (const plan of SELLABLE_PASS_KEYS) {
-        for (const [n, noun] of [
-          [caps[plan]!.entrants, words.entrants],
-          [caps[plan]!.divisions, words.divisions],
-        ] as const) {
-          expect(
-            answer!,
-            `${locale} drops ${plan}'s live cap of ${n} ${noun}`,
-          ).toMatch(claim(String.raw`\b` + n + String.raw`\s+` + noun + String.raw`\b`));
-        }
-      }
-      // …and the NEGATIVE half, which is what stops narrowing the loop above
-      // from being a way to stop looking. A withdrawn rung's caps left in this
-      // answer would advertise, in figures, a size the checkout will not sell —
-      // and they are the very figures that make the rung look worth buying.
+      // The answer states NO figure of its own: a number here is a second source for a cell, and goes stale the day a cap
+      // moves. It carries the {caps} placeholder instead, which the page fills from the pass's two cells (capsPhrase).
+      expect(answer!, `${locale}: the answer reads the caps through {caps}`).toContain("{caps}");
+      expect(
+        answer!,
+        `${locale}: the answer types a cap`,
+      ).not.toMatch(claim(String.raw`\b\d+\s+(` + words.entrants + "|" + words.divisions + String.raw`)\b`));
+
+      // The two fragments `{caps}` can become. Each says what ITS cell says.
+      const numeric = dict["pricing.faq.eventPass.caps"];
+      const formatMax = dict["pricing.faq.eventPass.capsFormatMax"];
+      expect(numeric, `${locale} has no pricing.faq.eventPass.caps`).toBeDefined();
+      expect(formatMax, `${locale} has no pricing.faq.eventPass.capsFormatMax`).toBeDefined();
+      // Numbers: both figures come from placeholders, each next to its noun.
+      expect(numeric!, `${locale}: divisions`).toMatch(claim(String.raw`\{divisions\}\s+` + words.divisions));
+      expect(numeric!, `${locale}: entrants`).toMatch(claim(String.raw`\{entrants\}\s+` + words.entrants));
+      // NULL: the division count stays; the entrants half is words, with no figure and never 'unlimited'.
+      expect(formatMax!, `${locale}: divisions`).toMatch(claim(String.raw`\{divisions\}\s+` + words.divisions));
+      expect(formatMax!, `${locale}: no entrants figure for a NULL cell`).not.toContain("{entrants}");
+      expect(formatMax!, `${locale}: a NULL entrants cell is not a number`).not.toMatch(/\d/);
+      expect(
+        formatMax!,
+        `${locale} describes a format-limited cell as uncapped (${copyTruth.describeClaim(words.uncapped)})`,
+      ).not.toMatch(words.uncapped);
+      expect(
+        numeric!,
+        `${locale} describes a capped rung as uncapped (${copyTruth.describeClaim(words.uncapped)})`,
+      ).not.toMatch(words.uncapped);
+
+      // The NEGATIVE half, which stops narrowing the loop from being a way to stop looking: a withdrawn rung's caps left in the
+      // answer or in either fragment would advertise, in figures, a size the checkout will not sell.
       for (const plan of HIDDEN_PASS_KEYS) {
         for (const [n, noun] of [
           [caps[plan]!.entrants, words.entrants],
           [caps[plan]!.divisions, words.divisions],
         ] as const) {
-          expect(
-            answer!,
-            `${locale} still quotes ${plan}'s ${n} ${noun}, and ${plan} is off sale`,
-          ).not.toMatch(claim(String.raw`\b` + n + String.raw`\s+` + noun + String.raw`\b`));
+          if (n === null) continue;
+          for (const [where, text] of [
+            ["answer", answer!],
+            ["caps", numeric!],
+            ["capsFormatMax", formatMax!],
+          ] as const) {
+            expect(text, `${locale} ${where} still quotes ${plan}'s ${n} ${noun}, and ${plan} is off sale`).not.toMatch(
+              claim(String.raw`\b` + n + String.raw`\s+` + noun + String.raw`\b`),
+            );
+          }
         }
       }
-      expect(
-        answer!,
-        `${locale} describes a capped rung as uncapped (${copyTruth.describeClaim(words.uncapped)})`,
-      ).not.toMatch(words.uncapped);
+      fragments += 3;
     }
-    // Anti-vacuity for the negative loop: something is genuinely hidden, and
-    // the two rungs' caps really do differ, so "does not quote L's numbers" is
-    // not accidentally satisfied by them being M's numbers.
+    // Anti-vacuity: four locales x three strings, something genuinely hidden, and the sellable rung's entrants cell is the NULL
+    // the format-maximum fragment exists for (so that fragment is the one a visitor reads today).
+    expect(fragments, "four locales x answer, caps, capsFormatMax").toBe(DICTIONARY_LOCALES.length * 3);
     expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
-    expect(caps.event_pass!.divisions).not.toBe(caps.event_pass_l!.divisions);
+    for (const plan of SELLABLE_PASS_KEYS) expect(caps[plan]!.entrants, `${plan} entrants (V577)`).toBeNull();
   });
 
   // ── #382 review, finding 1: the Pro card on the UPGRADE page ──────────────

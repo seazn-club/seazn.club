@@ -30,7 +30,20 @@ const sheetLoader = vi.hoisted(() => ({ load: vi.fn<() => Promise<unknown>>() })
 vi.mock("@/components/v2/stream-checkout-sheet-loader", () => ({ loadCheckoutSheet: () => sheetLoader.load() }));
 const checkout = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock("@/lib/billing-checkout-client", () => ({ fetchRelayCheckoutClientSecret: (args: unknown) => checkout.fetch(args) }));
+// The line under the title ("1 credit = 1 match stream, up to <cap>") names `MAX_DURATION_MINUTES` (server/relay/config.ts). `cfg.real` is the
+// REAL constant, read once from the module; `cfg.minutes` is what the module hands out, so a test can move it and prove the tile list
+// follows the constant instead of agreeing with 180 by luck.
+const cfg = vi.hoisted(() => ({ real: 0, minutes: 0 }));
+vi.mock("@/server/relay/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/server/relay/config")>();
+  cfg.real = actual.MAX_DURATION_MINUTES;
+  cfg.minutes = actual.MAX_DURATION_MINUTES;
+  const mod = { ...actual };
+  Object.defineProperty(mod, "MAX_DURATION_MINUTES", { get: () => cfg.minutes, enumerable: true });
+  return mod;
+});
 
+import "@/server/relay/config"; // runs the mock factory above, which reads the real cap into `cfg.real`
 import { BuyStreamCredits, CheckoutSheetBoundary } from "../buy-stream-credits";
 import { STREAM_CREDIT_PACKS } from "@/lib/stream-credit-packs";
 
@@ -51,6 +64,7 @@ const textOf = (island: ReturnType<typeof open>, id: string): string | undefined
 };
 
 beforeEach(() => {
+  cfg.minutes = cfg.real;
   vi.clearAllMocks();
   sheetLoader.load.mockResolvedValue({});
   checkout.fetch.mockResolvedValue({ ok: true, clientSecret: "cs_secret_1" });
@@ -70,6 +84,22 @@ describe("BuyStreamCredits", () => {
     expect(checked).toBe(STREAM_CREDIT_PACKS.length);
     expect(checked).toBeGreaterThan(0);
     expect(JSON.stringify(byTestId(island.tree(), "credits-stream-buy-pack-5"))).toContain(EN["stream.credits.popular"]!);
+  });
+
+  // F2 (plan-limits): the line was "up to 3 hours", typed. Expected words are worked by hand from the rule in lib/stream-figures.ts
+  // (hours when the cap is at least 60 minutes and a multiple of 6, else minutes), at caps that are NOT today's 180.
+  it("F2: the line under the title says the relay's cap in words, at today's cap and at five others", () => {
+    const CAPS: [number, string][] = [[cfg.real, `${cfg.real / 60} hours`], [240, "4 hours"], [60, "1 hour"], [90, "1.5 hours"], [100, "100 minutes"], [45, "45 minutes"]];
+    expect(cfg.real, "premise: today's cap is a whole number of hours").toBeGreaterThanOrEqual(60);
+    let checked = 0;
+    for (const [minutes, words] of CAPS) {
+      cfg.minutes = minutes;
+      const line = byTestId(open().tree(), "credits-stream-buy-line");
+      expect(line, `${minutes} minutes: the line is drawn`).toBeDefined();
+      expect(propsOf(line!).children, `${minutes} minutes`).toBe(EN["stream.credits.line"]!.replace("{length}", words));
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(CAPS.length);
   });
 
   it("a tap asks the route for a Settings return: org, pack, returnTo — and no fixture (B1)", async () => {

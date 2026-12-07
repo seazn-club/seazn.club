@@ -1,6 +1,7 @@
 import { sql } from "@/lib/db";
 import { requireSuperadmin, logStaffAction } from "@/lib/admin";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
+import { staffFeeRefusal } from "@/lib/fee-rate";
 import { handler, HttpError } from "@/lib/http";
 import { fireOrgRevalidate } from "@/server/public-site/revalidate";
 import { z } from "zod";
@@ -36,6 +37,10 @@ export async function POST(
     if (expires_at && new Date(expires_at).getTime() <= Date.now()) {
       throw new HttpError(400, "The expiry must be in the future.");
     }
+    // The card fee (plan 2026-12-06 I4d, fix round 1): the guard both staff doors share (`staffFeeRefusal`: the rate's band, and the
+    // dead percent key refused outright), refused here where staff can still fix it, never at an entrant's pay page.
+    const refusal = staffFeeRefusal(feature_key, int_value);
+    if (refusal) throw new HttpError(400, refusal);
 
     await sql`
       insert into org_entitlement_overrides (org_id, feature_key, bool_value, int_value, expires_at, reason)

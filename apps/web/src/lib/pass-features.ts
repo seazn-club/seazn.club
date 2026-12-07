@@ -2,8 +2,8 @@
  * Feature keys an Event Pass lifts — every key whose `event_pass` row in
  * `plan_entitlements` beats the `community` row.
  *
- * ONE key the pass lifts is deliberately absent: `registration.fee_percent`
- * (Free's rate → the pass's, 5% → 4% since V398). It is a deduction RATE read
+ * ONE key the pass lifts is deliberately absent: `registration.fee_bps`
+ * (Free's rate → the pass's, in basis points). It is a deduction RATE read
  * through `getLimit`
  * (server/usecases/registrations/) and never throws PaymentRequiredError, so
  * no paywall can ever render for it — listing it would be dead weight, not a

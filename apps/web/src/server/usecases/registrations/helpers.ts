@@ -4,7 +4,9 @@ import { createHash } from "node:crypto";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { getLimit } from "@/lib/entitlements";
-import { platformFeeDefault } from "@/lib/platform-settings";
+import { FEE_BPS_KEY, MAX_FEE_BPS } from "@/lib/fee-rate";
+import { log } from "@/server/logger";
+import { FeeRateUnreadError } from "./fee-unread";
 import type { AnyPlanKey } from "@/lib/currency";
 import type { RegistrationFormField } from "@/server/api-v1/schemas";
 import { ageAt, isMinor, requiresDob } from "../registration-eligibility";
@@ -19,61 +21,60 @@ import { ageAt, isMinor, requiresDob } from "../registration-eligibility";
 
 export const REGISTRATION_TOKEN_PREFIX = "rg_";
 
-/** The platform cut for THIS org + competition (v3/07 §2 fee row), resolved in
- *  order: per-org override → the plan's `registration.fee_percent` entitlement
- *  → the admin-set platform default (spec §1).
- *
- *  No rate is written here on purpose. The ladder lives in `plan_entitlements`
- *  and this function reads it, so a number in this comment is a copy that can
- *  only drift — and had: it read "pro 2, event-pass 5" from V310 until V398
- *  re-cut the ladder underneath it. To learn the live rates, query that table
- *  or read the newest migration that writes `registration.fee_percent`.
- *
- *  `<= 0` falls through to the default alongside `null` on purpose: a plan row
- *  of 0 means "this plan sets no rate", never "this plan is free" — the same
- *  reading `effectiveFeePercentFor` below depends on for its lock check. */
-export async function feePercentFor(orgId: string, competitionId?: string): Promise<number> {
-  const pct = await getLimit(orgId, "registration.fee_percent", competitionId);
-  return pct == null || pct <= 0 ? platformFeeDefault() : pct;
+/** The ONE guard a card fee rate passes before anything charges or quotes it: a missing row (which the resolver reads as 0), NULL, 0
+ *  or below, and anything above 10 000 throw `FeeRateUnreadError`, after logging what staff need to find the row. The percent
+ *  reader this replaced fell such a row through to the admin platform default; nothing here ever charges or prints a number nobody
+ *  set. `int_value` is an integer column, so three clauses are the whole space: NULL (an unlimited row), a missing row or a 0, and a
+ *  rate above the whole fee; test 5 of registration-fee-bps.test.ts has a case for each. `bps == null` is also the narrowing the
+ *  comparisons need: without it tsc refuses this line (TS18047), and at run time `null <= 0` would refuse it too. */
+function readableFeeBps(bps: number | null | undefined, where: Record<string, unknown>): number {
+  if (bps == null || bps <= 0 || bps > MAX_FEE_BPS) {
+    log.error({ ...where, read: bps ?? null, featureKey: FEE_BPS_KEY }, "fee_rate_unread: the card fee rate cannot be read; paid checkout refused");
+    throw new FeeRateUnreadError();
+  }
+  return bps;
 }
 
-/** The rate a PLAN charges, for copy that quotes it before an org is on that
- *  plan (the past-due remove dialog quotes Community's).
- *  The ladder `feePercentFor` walks for an org with no per-org override — the
- *  plan's row, else the platform default — so the number quoted is the number
- *  an org on that plan is charged. No pass and no override: there is no org or
- *  competition to resolve them for. */
-export async function planFeePercent(planKey: AnyPlanKey): Promise<number> {
+/** The card fee rate for THIS org + competition, in basis points (250 = 2.5%): per-org override, else the plan's
+ *  `registration.fee_bps` row, with an Event Pass's lower rate on a passed competition (`betterInt`, lib/pass-vs-plan.ts).
+ *  No rate is written here; the catalogue is `plan_entitlements`.
+ *
+ *  FAILS CLOSED (plan 2026-12-06 FP16, I4c): see `readableFeeBps`. Every reader of the rate is this one, a charge and the pages
+ *  that quote it alike. */
+export async function feeBpsFor(orgId: string, competitionId?: string): Promise<number> {
+  return readableFeeBps(await getLimit(orgId, FEE_BPS_KEY, competitionId), { orgId, competitionId: competitionId ?? null });
+}
+
+/** The rate a PLAN charges, in basis points, for copy that quotes it before an org is on that plan (the past-due remove dialog
+ *  quotes Community's). The plan's own `registration.fee_bps` row, the one `feeBpsFor` walks for an org with no override: no
+ *  pass and no override, because there is no org or competition to resolve them for. Unreadable refuses by name, like a charge. */
+export async function planFeeBps(planKey: AnyPlanKey): Promise<number> {
   const [row] = await sql<{ int_value: number | null }[]>`
     select int_value from plan_entitlements
-     where plan_key = ${planKey} and feature_key = 'registration.fee_percent'`;
-  const pct = row?.int_value;
-  return pct == null || pct <= 0 ? platformFeeDefault() : pct;
+     where plan_key = ${planKey} and feature_key = ${FEE_BPS_KEY}`;
+  return readableFeeBps(row?.int_value, { planKey });
 }
 
 /**
- * The rate a charge in THIS competition must use (V312).
+ * The rate a charge in THIS competition must use, in basis points (V312, V577 §3).
  *
- * Once a competition has taken a paid entry its rate is locked
- * (`competitions.fee_percent`) and every later entry pays that same rate, immune
- * to any plan change or group detach that happens mid-competition. Until then
- * the rate is live, so an organiser can still fix their plan before sales open.
+ * Once a competition has taken a paid entry its rate is locked (`competitions.fee_bps`) and every later entry pays that same
+ * rate, immune to any plan change, group detach or pass refund mid-competition. Until then the rate is live (`feeBpsFor`), so an
+ * organiser can still fix their plan before sales open.
  *
- * The lock can be 0 in only one impossible case (a plan row of 0), which
- * `feePercentFor` already treats as "unset"; a locked rate is always a real
- * charged percent, so `> 0` is the correct guard for "is it locked".
+ * A locked rate is a real charged rate, so `> 0` is the guard for "is it locked". A 0 is no lock: the old app's 0%-default
+ * incident left such rows, and the lock write (`checkout-completion.ts`) replaces a 0 with the first real rate it sees. Reads
+ * `fee_bps` only: V577's trigger carries any percent the old app locks into it.
  */
-export async function effectiveFeePercentFor(
-  competitionId: string,
-  orgId: string,
-): Promise<number> {
-  const [c] = await sql<{ fee_percent: number | null }[]>`
-    select fee_percent from competitions where id = ${competitionId}`;
-  if (c?.fee_percent != null && c.fee_percent > 0) return c.fee_percent;
-  return feePercentFor(orgId, competitionId);
+export async function effectiveFeeBpsFor(competitionId: string, orgId: string): Promise<number> {
+  const [c] = await sql<{ fee_bps: number | null }[]>`
+    select fee_bps from competitions where id = ${competitionId}`;
+  if (c?.fee_bps != null && c.fee_bps > 0) return c.fee_bps;
+  return feeBpsFor(orgId, competitionId);
 }
 
-/** application_fee_amount for a destination charge. Never exceeds the fee. */
+/** application_fee_amount for a destination charge at an integer PERCENT. Never exceeds the fee. Card entry fees use
+ *  `applicationFeeMinor` (lib/fee-rate.ts, basis points); this remains for the sponsor-deal fee, a percent constant. */
 export function applicationFeeCents(feeCents: number, percent: number): number {
   return Math.min(feeCents, Math.round((feeCents * percent) / 100));
 }

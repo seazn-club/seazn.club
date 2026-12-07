@@ -169,9 +169,9 @@ test.describe.serial("community lifecycle", () => {
     crowdedDivisionId = div.data!.id;
 
     // The community entrant cap, read from the matrix rather than hard-coded —
-    // V319 moved it 32 → 64 and this test went green-then-red with it (the
-    // over-cap entry started coming back 201). Deriving it keeps the assertion
-    // from drifting with the packaging again.
+    // it has been moved by migrations more than once (V319 32 → 64, the plan-limits
+    // re-cut back down) and a typed figure went green-then-red each time. Deriving
+    // it keeps the assertion from drifting with the packaging again.
     const entrantCap = await communityLimit("entrants.per_division.max");
 
     // exactly `entrantCap` fit…

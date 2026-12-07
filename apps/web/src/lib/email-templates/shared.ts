@@ -11,9 +11,9 @@ export function escapeHtml(s: string): string {
 }
 
 /** An amount as a mail writes it: the same spelling the status page, the review step and the payment page use (`formatMoneyExact`), in the
- *  language the mail is written in. P3 (W1) made the digits agree ("£15" on a page, "£15.00" in its mail); P4 made the symbol agree - the
- *  mail was pinned to en-GB, which writes a dollar "US$15.00" where the page writes "$15.00", and a French mail "£15.00" beside the page's
- *  "15,00 £GB". Every registrant mail passes its recipient's language. A sender that names none - the sponsor, dispute and staff mails -
+ *  language the mail is written in. P3 (W1) made the digits agree ("£9" on a page, "£9.00" in its mail); P4 made the symbol agree - the
+ *  mail was pinned to en-GB, which writes a dollar "US$9.00" where the page writes "$9.00", and a French mail "£9.00" beside the page's
+ *  "9,00 £GB". Every registrant mail passes its recipient's language. A sender that names none - the sponsor, dispute and staff mails -
  *  keeps the en-GB spelling every mail wrote before (polish wave final fix m7: P4 had moved that default to "en", changing those mails
  *  with no test on them). */
 export function money(cents: number, currency: string, locale = "en-GB"): string {

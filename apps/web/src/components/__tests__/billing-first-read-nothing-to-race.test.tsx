@@ -86,7 +86,7 @@ describe("the first read has nothing to race — no control exists while it is i
     const net = slowFetch((url) =>
       url.includes("/transfer") ? { ok: true, data: [] } : { ok: true, data: [group] },
     );
-    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeePercent: 5 });
+    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeeBps: 500 });
 
     // In flight: the panel has read the network exactly once per endpoint and
     // shows nothing at all.
@@ -105,7 +105,7 @@ describe("the first read has nothing to race — no control exists while it is i
 
   it("BillingGroupPanel: a first read that lands after the panel is gone does nothing and throws nothing", async () => {
     const net = slowFetch(() => ({ ok: true, data: [] }));
-    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeePercent: 5 });
+    const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeeBps: 500 });
     island.unmount();
     await net.land();
     expect(net.fetchMock).toHaveBeenCalledTimes(2);

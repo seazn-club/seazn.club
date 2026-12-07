@@ -32,8 +32,11 @@ import {
   SUPPORTED_CURRENCIES,
   passPrice,
 } from "@/lib/currency";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 import uiEn from "@/dictionaries/en/ui.json";
+import uiEs from "@/dictionaries/es/ui.json";
+import uiFr from "@/dictionaries/fr/ui.json";
+import uiNl from "@/dictionaries/nl/ui.json";
+import { NotOnSaleError } from "@/lib/on-sale";
 import seed from "@/config/stripe-plans.json";
 
 /**
@@ -80,7 +83,6 @@ describe("passLadderOptions", () => {
       amountMinor: SEED_PASS_PRICE.event_pass("usd"),
       entrants: 128,
       divisions: 10,
-      credits: PASS_CREDIT_GRANT.event_pass,
     });
     // …and the negative, stated against the hidden list rather than a literal.
     for (const hidden of HIDDEN_PASS_KEYS) {
@@ -115,22 +117,6 @@ describe("passLadderOptions", () => {
     expect(same.join(", ")).toBe("");
     // Anti-vacuity: there is more than one rung to collide.
     expect(PASS_KEYS.length).toBeGreaterThan(1);
-  });
-
-  it("carries the option's OWN credit grant, indexed by its own key", () => {
-    // Entitlements v18 W2 T5 (design R9): the grant is sized by rung. The
-    // failure this exists for is a card advertising one rung's number beside
-    // another's price — `credits: PASS_CREDIT_GRANT.event_pass` hardcoded for
-    // every option type-checks, and that is the mistake this catches.
-    //
-    // With one rung on sale the ladder cannot witness a cross-rung swap on its
-    // own, so this pins the INDEXING (every option's credits equal its own
-    // key's grant) and `pass-credit-grant.test.ts` keeps the two rungs' grants
-    // distinct in the declaration.
-    for (const option of passLadderOptions("usd", CAPS)) {
-      expect(option.credits, option.key).toBe(PASS_CREDIT_GRANT[option.key]);
-    }
-    expect(PASS_CREDIT_GRANT.event_pass_l).not.toBe(PASS_CREDIT_GRANT.event_pass);
   });
 });
 
@@ -326,6 +312,46 @@ describe("passCheckoutErrorKey", () => {
     // sentence for that reason, not for tidiness.
     expect(passCheckoutErrorKey(409)).toBe("upgrade.buyError.underReview");
     expect(passCheckoutErrorKey(409)).not.toBe(passCheckoutErrorKey(400));
+  });
+
+  // Batch A gate I1. The route's SECOND 409: the Event Pass is switched off (A3). It shares a status with the mint guard's refusal,
+  // so the status alone sent a buyer of an off-sale pass to "we've already taken a payment, don't pay again". The refusal's code is
+  // what tells them apart; both facts below come from the real error class, not from literals typed here.
+  it("tells a buyer of a switched-off pass it is not on sale, not that a payment was taken (409 not_on_sale)", () => {
+    const refusal = new NotOnSaleError("event_pass");
+    // Premise: it IS a 409 — the very status the under-review arm owns — or the code branch proves nothing.
+    expect(refusal.status).toBe(409);
+    expect(refusal.code).toBe("not_on_sale");
+    const key = passCheckoutErrorKey(refusal.status, refusal.code);
+    expect(key).toBe("upgrade.buyError.notOnSale");
+    expect(key).not.toBe("upgrade.buyError.underReview");
+    expect(key).not.toBe(passCheckoutErrorKey(409));
+  });
+
+  it("keeps the under-review sentence for a 409 with no code, or a code it does not know (the money-safe default)", () => {
+    expect(passCheckoutErrorKey(409)).toBe("upgrade.buyError.underReview");
+    expect(passCheckoutErrorKey(409, undefined)).toBe("upgrade.buyError.underReview");
+    expect(passCheckoutErrorKey(409, null)).toBe("upgrade.buyError.underReview");
+    expect(passCheckoutErrorKey(409, "some_future_code")).toBe("upgrade.buyError.underReview");
+  });
+
+  it("does not let a code change what a status that is not 409 means", () => {
+    // A `not_on_sale` code belongs to the 409 only: no other status is re-routed by it, and the rest of the map is unchanged.
+    for (const status of [400, 410, 500, 503, null]) {
+      expect(passCheckoutErrorKey(status, "not_on_sale")).toBe(passCheckoutErrorKey(status));
+    }
+  });
+
+  it("has the not-on-sale sentence in all four locales, each its own words", () => {
+    const locales = { en: uiEn, es: uiEs, fr: uiFr, nl: uiNl } as Record<string, Record<string, string>>;
+    expect(Object.keys(locales)).toHaveLength(4);
+    expect(locales.en["upgrade.buyError.notOnSale"]).toBe("The Event Pass is not on sale right now.");
+    for (const [locale, dict] of Object.entries(locales)) {
+      const line = dict["upgrade.buyError.notOnSale"];
+      expect(line, `${locale} has the line`).toBeTruthy();
+      expect(line, `${locale} is not the under-review sentence`).not.toBe(dict["upgrade.buyError.underReview"]);
+      if (locale !== "en") expect(line, `${locale} is translated`).not.toBe(locales.en["upgrade.buyError.notOnSale"]);
+    }
   });
 
   it("says nothing it does not know for a 5xx, a rejected fetch or a missing secret", () => {

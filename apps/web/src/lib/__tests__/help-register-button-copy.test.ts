@@ -2,8 +2,8 @@
 // "Paying, and what happens after"). The page names the button's words: its three ready labels (free, pay-the-organiser, card) and,
 // since registration redesign B1, the two phases it shows once pressed. Every one of those is a dictionary string the stepper draws
 // (register-stepper.tsx), so a reworded label would leave the page wrong behind a green suite. The expected words are the English
-// dictionary's own, never typed here. `{fee}` is filled on the page by an example amount, as the screen shows it ("Enter — £12.00"),
-// so the match takes the dictionary string and lets `{fee}` stand for any currency amount of the form £12.00.
+// dictionary's own, never typed here. `{fee}` is filled on the page by an example amount, as the screen shows it (the button's words, then a pound sign, digits, a point
+// and two digits), so the match takes the dictionary string and lets `{fee}` stand for any currency amount of that form.
 // Sport: not applicable (registration is sport-agnostic).
 import { describe, expect, it } from "vitest";
 import en from "@/dictionaries/en/ui.json";
@@ -20,7 +20,7 @@ const BUTTON_KEYS = [
   "register.submit.openingPayment",
 ] as const;
 
-/** The dictionary string as a pattern: `{fee}` is an amount such as £12.00, everything else is literal. */
+/** The dictionary string as a pattern: `{fee}` is any amount of the form £0.00, everything else is literal. */
 function labelPattern(words: string): RegExp {
   const escaped = words.split("{fee}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return new RegExp(`^${escaped.join("£\\d+\\.\\d{2}")}$`);

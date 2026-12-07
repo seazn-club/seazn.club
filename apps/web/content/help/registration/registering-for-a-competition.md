@@ -47,8 +47,8 @@ If you are registering yourself and are under 18, the step instead asks for a pa
 **Review** shows what you are about to submit and what it costs. The button tells you what happens next:
 
 - **Enter the competition** for a free entry.
-- **Enter — £12.00** for a division paid to the organiser. The next page shows how to pay.
-- **Pay £20.00 and enter** for a card division. It takes you to a secure Stripe checkout.
+- **Enter — £15.00** for a division paid to the organiser. The next page shows how to pay.
+- **Pay £25.00 and enter** for a card division. It takes you to a secure Stripe checkout.
 - **Join the waiting list** when everything in your cart is on a waiting list.
 
 The amount on each button is the entry fee for your cart, so yours will differ. Entries on a waiting list are left out of it.

@@ -17,7 +17,13 @@ import {
   type SeededOrg,
   type SeededCompetition,
 } from "../settings-support";
-import { apiJson, planCapSql, setOrgConnectSql } from "../helpers";
+import {
+  apiJson,
+  invalidateOrgEntitlements,
+  planCapSql,
+  setEntitlementOverrideSql,
+  setOrgConnectSql,
+} from "../helpers";
 import { routes } from "../../src/lib/routes";
 
 /**
@@ -106,7 +112,7 @@ const SAVE_HOLD_MS = 1_500;
 
 let org: SeededOrg;
 let comp: SeededCompetition;
-/** The live `entrants.per_division.max` grant for the plan this file seeds. */
+/** The finite `entrants.per_division.max` this file's org is held to (an override at the community plan's live figure; Pro itself is unlimited). */
 let entrantLimit: number;
 
 test.beforeAll(async ({ browser }) => {
@@ -128,19 +134,23 @@ test.beforeAll(async ({ browser }) => {
     // the repo's standing substitute, and this file never mints a charge, so
     // the fabricated account id it writes is never dialled.
     await setOrgConnectSql(org.orgId, true);
+
+    // Case #23 needs a FINITE `entrants.per_division.max` to exceed. Pro's is NULL (unlimited) since the plan-limits re-cut, so the plan
+    // itself no longer gives it one: cap THIS org through the override door at the figure the matrix gives the community plan, read
+    // live so a repricing moves the test with it instead of leaving it asserting yesterday's number (AGENTS.md failure class 19).
+    // The PUT's own limit check resolves the same row an override feeds, so the refusal still comes from the server's real guard.
+    const cap = await planCapSql("entrants.per_division.max", "community");
+    expect(
+      cap,
+      "community's entrants.per_division.max must be a FINITE cap — a null/absent grant means unlimited, and case #23 has no over-limit capacity to send",
+    ).toEqual(expect.any(Number));
+    entrantLimit = cap as number;
+    await setEntitlementOverrideSql(org.orgId, "entrants.per_division.max", entrantLimit);
+    // The override is the only thing standing between this org and "unlimited"; a cached resolution would send a staging run past it.
+    await invalidateOrgEntitlements(ctx.request, org.orgId);
   } finally {
     await ctx.close();
   }
-
-  // Read the plan's entrant cap out of the live matrix, so a repricing moves
-  // this test with it instead of leaving it asserting yesterday's number
-  // (AGENTS.md failure class 19).
-  const cap = await planCapSql("entrants.per_division.max", "pro");
-  expect(
-    cap,
-    "entrants.per_division.max must be a FINITE cap on the plan this file seeds — a null/absent grant means unlimited, and case #23 has no over-limit capacity to send",
-  ).toEqual(expect.any(Number));
-  entrantLimit = cap as number;
   expect(
     entrantLimit,
     `the plan cap (${entrantLimit}) must sit below the panel's own CAPACITY_MAX (${CAPACITY_MAX}) or the CLIENT gate refuses first and case #23 tests the wrong guard`,

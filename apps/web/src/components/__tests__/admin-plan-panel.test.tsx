@@ -321,3 +321,27 @@ describe("AdminPlanPanel — Payment methods (Task 6C staff-only card removal)",
     });
   });
 });
+
+// Plan 2026-12-06 Task A2a, review I4d: a card fee override is stored in basis points, and a raw "250" in the overrides table
+// reads as 250% to the staff member reconciling a charge. The table labels the fee key as the percent it is; every other int
+// key keeps its bare number. /admin is staff-only: a light test, no mutation sweep (owner, 2026-12-06).
+describe("AdminPlanPanel — the card fee override reads as a percent", () => {
+  const ov = (feature_key: string, int_value: number | null) => ({ feature_key, bool_value: null, int_value, expires_at: null, reason: "deal" });
+
+  /** The Value cell of the overrides row for `key`: the cell after the key's own cell. */
+  function valueCell(html: string, key: string): string {
+    const m = new RegExp(`>${key.replace(/\./g, "\\.")}</td><td[^>]*>([^<]*)</td>`).exec(html);
+    if (!m) throw new Error(`no overrides row for ${key}`);
+    return m[1]!;
+  }
+
+  it('renders a registration.fee_bps override of 250 as "2.5%", and another int key of 250 as 250', () => {
+    const html = renderToStaticMarkup(
+      <ConfirmProvider>
+        <AdminPlanPanel orgId="org-1" orgName="Test Org" plan={basePlan} overrides={[ov("registration.fee_bps", 250), ov("teams.max", 250)]} />
+      </ConfirmProvider>,
+    );
+    expect(valueCell(html, "registration.fee_bps")).toBe("2.5%");
+    expect(valueCell(html, "teams.max")).toBe("250");
+  });
+});

@@ -24,19 +24,26 @@ import { searchOf } from "@/lib/routes";
 import { requireOrgPage } from "@/server/page-auth";
 import { streamingPageAccess } from "@/server/stream-panel-context";
 import { listStreamTargets, seaznOfferOf } from "@/server/usecases/stream-targets";
-import { overlayDictOf } from "@/lib/overlay-dict";
 import { seaznHostedLive } from "@/server/relay/config";
+import { seaznOfferable } from "@/server/relay/seazn-offerable";
+import { overlayDictOf } from "@/lib/overlay-dict";
 import { CLUB_PREVIEW_SPONSORS, clubScorePreview } from "@/server/stream-club-score";
 import { defaultDeps, expireTargetHolders } from "@/server/usecases/stream-sessions";
 
-/** Task 33b: the org's Seazn switch for the Seazn Hosted card, read ONLY with SEAZN_HOSTED_LIVE on (off, nothing offers Seazn and the
- *  page draws no card). Read from the switch itself, never from the list: the list leaves Seazn out while the switch is off, and the card
- *  is the one control that turns it back on. An org with no active Seazn row (no product path makes one: V541's trigger makes it, and
- *  removing it is refused) is reported and gets the page without the card — never an error page in place of its own channels. */
-async function seaznSwitchOf(orgId: string): Promise<{ offered: boolean } | null> {
+/** Task 33b: the org's Seazn switch for the Seazn Hosted card, read ONLY with SEAZN_HOSTED_LIVE on. Read from the switch itself, never from
+ *  the list: the list leaves Seazn out while the switch is off, and the card is the one control that turns it back on. An org with no active
+ *  Seazn row (no product path makes one: V541's trigger makes it, and removing it is refused) is reported and gets the page without the
+ *  card - never an error page in place of its own channels.
+ *
+ *  A3: with the `seazn_hosted` sale switch OFF nothing offers Seazn, so an org that has it OFF gets no card (and no empty slot where it was).
+ *  An org that already has it ON must never be trapped, though: it gets the card PAUSED, whose one control turns it off (the route refuses
+ *  turning it ON while off sale). Only `{ offered: true, paused: true }` carries the extra field; every other answer is the switch as read. */
+async function seaznSwitchOf(orgId: string): Promise<{ offered: boolean; paused?: boolean } | null> {
   if (!seaznHostedLive()) return null;
   try {
-    return await seaznOfferOf(orgId);
+    const own = await seaznOfferOf(orgId);
+    if (seaznOfferable()) return own;
+    return own.offered ? { offered: true, paused: true } : null;
   } catch (err) {
     if (!(err instanceof HttpError) || err.status !== 404) throw err;
     captureError(err, { orgId, route: "streaming.seazn_offer" });

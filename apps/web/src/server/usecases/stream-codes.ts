@@ -16,7 +16,7 @@ import { CaptureRefusalError, codeEnded } from "@/server/api-v1/capture-http";
 import type { PutStreamSettings, StreamCodeShown, StreamMode, StreamSettings } from "@/server/api-v1/schemas";
 import { log } from "@/server/logger";
 import { captureError } from "@/lib/sentry";
-import { CODE_GRACE_AFTER_FINISH_MINUTES, PHONE_SILENT_FLOOR_SECONDS, PHONE_SILENT_SLACK_SECONDS, seaznHostedLive, tunable } from "@/server/relay/config";
+import { CODE_GRACE_AFTER_FINISH_MINUTES, PHONE_SILENT_FLOOR_SECONDS, PHONE_SILENT_SLACK_SECONDS, tunable } from "@/server/relay/config";
 import { hasValidKek, sealWith } from "@/server/relay/crypto";
 import { ACTIVE_STATES, type SessionState } from "@/server/relay/domain/session";
 import { courtCodeView } from "@/server/relay/domain/court-stream";
@@ -24,6 +24,7 @@ import { type CodeCall, codeServes, codeStatus, type CodeView, normaliseCode, ty
 import type { CourtLinkRef, ResolvedCourtCode } from "./court-stream-codes";
 import { liveCourtLinkFor } from "./court-streams";
 import { seaznClosed, seaznOrder, seaznWhere } from "./stream-targets";
+import { seaznOfferable } from "@/server/relay/seazn-offerable";
 import { insertStreamCode, openStreamCodeTok, wipeStreamCodeTok } from "@/server/relay/secret-columns";
 import { fireNudge, nudgeCodesOver } from "./stream-sessions/nudge";
 
@@ -537,7 +538,7 @@ export async function saveStreamSettings(auth: AuthCtx, fixtureId: string, body:
 export async function fixtureStreamTarget(
   exec: Tx | typeof sql, a: { orgId: string; fixtureId: string },
 ): Promise<{ id: string; label: string; source: StreamTargetSource } | null> {
-  const seazn = seaznHostedLive();
+  const seazn = seaznOfferable();
   const [r] = await exec<{ has_row: boolean; saved_id: string | null; live: { id: string; label: string }[] }[]>`
     select coalesce(st.target_chosen, false) as has_row, st.target_id as saved_id,
            coalesce((select json_agg(json_build_object('id', o.id, 'label', o.label) ${seaznOrder(seazn)})

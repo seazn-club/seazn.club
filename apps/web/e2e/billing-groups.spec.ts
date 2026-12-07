@@ -5,7 +5,7 @@ import {
   expectNoHorizontalScroll,
   joinOrgToGroupSql,
   orgGroupIdSql,
-  planCapSql,
+  planFeePercentSql,
   setEntitlementOverrideSql,
   setGroupSeatsPaidSql,
   setOrgPlanBySql,
@@ -258,7 +258,7 @@ test.describe.serial("billing groups", () => {
     // one outcome with Community's live fee, and offers no ride-out. Same
     // fixture convention as the live case above: the id is forced, then
     // cleared; Escape cancels before any confirm, so Stripe is never called.
-    const fee = await planCapSql("registration.fee_percent", "community");
+    const fee = await planFeePercentSql("community");
     expect(fee, "premise: Community sets its own entry-fee rate").toBeGreaterThan(0);
     await baseline();
     try {

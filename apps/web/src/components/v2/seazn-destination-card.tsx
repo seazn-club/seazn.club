@@ -10,6 +10,11 @@
 // off line says so. Turning it off or on is the route's write (`PUT /api/v1/orgs/{id}/seazn-hosted`, owner / admin: `requireOrgAuth`
 // "write", T33 review m7), never a second door here. A member who cannot edit sees the card and its state in words, with no switch.
 //
+// PAUSED (plan-limits A3): when the `seazn_hosted` sale switch is off, nothing offers Seazn and its switch cannot be turned ON (the route refuses
+// it, 409 `not_on_sale`). An org that already has it ON must never be trapped by that, so the page hands such an org this card with `paused`:
+// the same card in the muted house style, the state in words ("Paused"), the line that says what still works, and ONE control, "Turn off".
+// There is no switch to flip back, because the one move it could make is refused. Once it is off the card reads Off with the ordinary off line.
+//
 // The switch shows the choice at once and is rolled back to what it showed before if the PUT is refused, with the refusal in the card.
 // A ref refuses a second tap while the PUT is in flight (a double tap lands on the SAME render, before `busy` can disable the button).
 // Every refusal is the page's own sentence by its machine code — the server's `message` is English API prose and is never rendered
@@ -51,12 +56,14 @@ const CHIPS: readonly { key: MessageKey; Icon: LucideIcon }[] = [
  *  value it was chosen against (`base`): then the server is the truth again (another admin's change shows on the next read). */
 type Choice = { base: boolean; value: boolean; saved: boolean };
 
-export function SeaznDestinationCard({ orgId, offered, canEdit }: {
+export function SeaznDestinationCard({ orgId, offered, canEdit, paused = false }: {
   orgId: string;
   /** The org's switch as the page read it (`seaznOfferOf`). */
   offered: boolean;
   /** Owner or admin — the route's write gate. Anyone else sees the card read-only. */
   canEdit: boolean;
+  /** The sale switch is off while the org's own switch is ON: the card says Paused and offers only Turn off (never a switch). */
+  paused?: boolean;
 }) {
   const msg = useMsg();
   const [choice, setChoice] = useState<Choice | null>(null);
@@ -91,35 +98,38 @@ export function SeaznDestinationCard({ orgId, offered, canEdit }: {
     }
   };
 
-  const stateWord = msg(on ? "streaming.seazn.state.on" : "streaming.seazn.state.off");
+  // `lit` is what the lime look is for: on AND on sale. A paused card is on in the org's own words and muted in the page's.
+  const stillPaused = paused && on;
+  const lit = on && !paused;
+  const stateWord = msg(stillPaused ? "streaming.seazn.state.paused" : on ? "streaming.seazn.state.on" : "streaming.seazn.state.off");
 
   return (
     <section
       data-testid="seazn-card"
-      data-state={on ? "on" : "off"}
+      data-state={stillPaused ? "paused" : on ? "on" : "off"}
       aria-labelledby={nameId}
       className={`relative grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-3 overflow-hidden rounded-2xl border-[1.5px] p-4 pl-5 before:absolute before:inset-y-0 before:left-0 before:w-1.5 before:content-[''] md:grid-cols-[2.75rem_minmax(0,1fr)_auto] md:gap-x-4 md:p-5 md:pl-6 ${
-        on ? "border-[var(--mk-lime)] bg-white shadow-sm before:bg-[var(--mk-lime)]" : "border-slate-200 bg-slate-50 before:bg-slate-300"
+        lit ? "border-[var(--mk-lime)] bg-white shadow-sm before:bg-[var(--mk-lime)]" : "border-slate-200 bg-slate-50 before:bg-slate-300"
       }`}
     >
       {/* The house tile: night with a lime base when on, muted when off. Decorative — the name sits beside it. */}
       <span
         aria-hidden="true"
         className={`grid h-10 w-10 place-items-center rounded-[10px] text-lg font-extrabold text-white md:h-11 md:w-11 ${
-          on ? "bg-[var(--mk-night)] shadow-[inset_0_-3px_0_var(--mk-lime)]" : "bg-slate-400"
+          lit ? "bg-[var(--mk-night)] shadow-[inset_0_-3px_0_var(--mk-lime)]" : "bg-slate-400"
         }`}
       >
         S
       </span>
       <div className="flex min-h-10 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:min-h-11">
-        <h2 id={nameId} className={`text-base font-semibold ${on ? "text-slate-900" : "text-slate-600"}`}>{name}</h2>
+        <h2 id={nameId} className={`text-base font-semibold ${lit ? "text-slate-900" : "text-slate-600"}`}>{name}</h2>
         {/* Kept when off, as the nudge to turn it back on (mock B, screen 4). */}
         <span data-testid="seazn-card-tag" className="rounded-full bg-lime-50 px-2 py-0.5 text-[11px] font-semibold text-lime-800 ring-1 ring-inset ring-lime-200">
           {msg("streaming.seazn.recommended")}
         </span>
       </div>
       <div className="flex flex-col items-end gap-0.5 md:row-span-2">
-        {canEdit && (
+        {canEdit && !paused && (
           <button
             type="button"
             role="switch"
@@ -146,13 +156,28 @@ export function SeaznDestinationCard({ orgId, offered, canEdit }: {
             </span>
           </button>
         )}
+        {/* PAUSED: the one control is Turn off, drawn only while the org's switch is still on and only for who may write it. Like the switch it
+            shows the choice at once: the card reads Off while the PUT is in flight (so the button is gone, and a tap lands on the in-flight ref's
+            guard), and a refusal puts the paused card and the button back with the refusal beside it. */}
+        {canEdit && stillPaused && (
+          <button
+            type="button"
+            data-testid="seazn-card-turn-off"
+            aria-label={msg("streaming.seazn.turnOff.label", { name })}
+            aria-describedby={lineId}
+            onClick={() => void turn()}
+            className="btn btn-ghost min-h-11 min-w-11"
+          >
+            {msg("streaming.seazn.turnOff")}
+          </button>
+        )}
         {/* The state in words: beside the switch it repeats aria-checked (hidden from assistive tech); for a member who cannot edit it is
-            the only statement of the state, so it is read. */}
+            the only statement of the state, so it is read. A paused card has no switch, so its word is always read. */}
         <span
           data-testid="seazn-card-state"
-          aria-hidden={canEdit || undefined}
-          className={`text-xs font-semibold ${on ? "text-lime-800" : "text-slate-500"} ${
-            canEdit ? "" : `mt-1.5 rounded-full px-2 py-0.5 ring-1 ring-inset ${on ? "bg-lime-50 ring-lime-200" : "bg-white ring-slate-200"}`
+          aria-hidden={(canEdit && !paused) || undefined}
+          className={`text-xs font-semibold ${lit ? "text-lime-800" : "text-slate-500"} ${
+            canEdit && !paused ? "" : `mt-1.5 rounded-full px-2 py-0.5 ring-1 ring-inset ${lit ? "bg-lime-50 ring-lime-200" : "bg-white ring-slate-200"}`
           }`}
         >
           {stateWord}
@@ -160,14 +185,14 @@ export function SeaznDestinationCard({ orgId, offered, canEdit }: {
       </div>
       {/* Phones: the body spans the card under the tile, the name and the switch; from md it sits in the name's column. */}
       <div className="col-span-3 min-w-0 md:col-span-1 md:col-start-2">
-        <p className={`max-w-prose text-sm ${on ? "text-slate-600" : "text-slate-500"}`}>{msg("streaming.seazn.why")}</p>
+        <p className={`max-w-prose text-sm ${lit ? "text-slate-600" : "text-slate-500"}`}>{msg("streaming.seazn.why")}</p>
         <ul data-testid="seazn-card-chips" className="mt-2.5 flex flex-col items-start gap-1.5 md:flex-row md:flex-wrap">
           {CHIPS.map(({ key, Icon }) => (
             <li
               key={key}
               data-testid="seazn-card-chip"
               className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${
-                on ? "bg-purple-50 text-purple-700 ring-purple-100" : "bg-white text-slate-500 ring-slate-200"
+                lit ? "bg-purple-50 text-purple-700 ring-purple-100" : "bg-white text-slate-500 ring-slate-200"
               }`}
             >
               <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
@@ -177,7 +202,11 @@ export function SeaznDestinationCard({ orgId, offered, canEdit }: {
         </ul>
         {/* The off line REPLACES the credit line. It is longer (a boxed note of two to five lines against the credit line's one), so the
             card GROWS when it is turned off — after the tap, so no layout shift is counted; the owner sees it at sign-off (review m1). */}
-        {on ? (
+        {stillPaused ? (
+          <p id={lineId} data-testid="seazn-card-paused" className="mt-2.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-slate-600">
+            {msg("streaming.seazn.paused", { name })}
+          </p>
+        ) : on ? (
           <p id={lineId} data-testid="seazn-card-cost" className="mt-2.5 text-xs text-slate-500">{msg("streaming.seazn.cost")}</p>
         ) : (
           <p id={lineId} data-testid="seazn-card-off" className="mt-2.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-slate-600">

@@ -8,6 +8,7 @@ import { CREDIT_PACKS, createCreditPackCheckout } from "@/lib/credit-packs";
 import { preferredCurrency } from "@/lib/currency-server";
 import { requireBillingOwner } from "@/server/usecases/billing-manage";
 import { routes } from "@/lib/routes";
+import { requireOnSale } from "@/lib/on-sale";
 
 const schema = z
   .object({
@@ -31,6 +32,9 @@ export async function POST(req: Request) {
     const user = await requireUser();
     const { orgId, subscriptionId } = await requireBillingOwner();
     const { pack_key } = schema.parse(await req.json());
+    // A3: this pack's own on-sale switch (the pack key IS the registry id), before any read or Stripe call. New sales only: bought
+    // credits keep spending and a session opened while on sale is still fulfilled (I10).
+    requireOnSale(pack_key);
 
     const [sub] = await sql<{ stripe_customer_id: string | null }[]>`
       select stripe_customer_id from subscriptions where id = ${subscriptionId}`;

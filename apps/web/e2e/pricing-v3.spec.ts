@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 import {
   apiJson,
@@ -5,6 +7,7 @@ import {
   grantCompetitionPassSql,
   competitionPath,
   planCapSql,
+  planFeePercentSql,
   planFlagSql,
 } from "./helpers";
 // Prices from the seed, never from a literal — this file has carried a stale
@@ -21,6 +24,11 @@ import {
   proAnnualPerMonthLabel,
   passActiveMarker,
 } from "./price-kit";
+
+/** The English marketing dictionary: the page's own words for a NULL entrants cell are read from it, never typed here. */
+const enMarketing: Record<string, string> = JSON.parse(
+  readFileSync(fileURLToPath(new URL("../src/dictionaries/en/marketing.json", import.meta.url)), "utf8"),
+);
 
 // PROMPT-36 (v3/07): pricing page renders three offers from plan_entitlements
 // with a working currency switcher and zero "Business"; the in-competition
@@ -78,10 +86,17 @@ test.describe("pricing page v3", () => {
 
       /** The cap as the page renders it: a number, ∞ for a null int_value
        *  (UNLIMITED), and an em dash for no row at all. Three outcomes, because
-       *  collapsing the last two lets "∞" satisfy a plan with no such grant. */
+       *  collapsing the last two lets "∞" satisfy a plan with no such grant.
+       *  ONE exception: a null ENTRANTS cell is each format's own maximum, never
+       *  "unlimited", so that row prints the dictionary's words for it (V577). */
       const capText = async (feature: string, plan: string): Promise<string> => {
         let value = await planCapSql(feature, plan);
         if (value === undefined && isPassColumn(plan)) value = await planCapSql(feature, "community");
+        if (value === null && feature === "entrants.per_division.max") {
+          const words = enMarketing["pricing.matrix.formatMax"];
+          if (!words) throw new Error("en/marketing.json has no pricing.matrix.formatMax");
+          return words;
+        }
         return value === undefined ? "—" : value === null ? "∞" : String(value);
       };
 
@@ -107,9 +122,11 @@ test.describe("pricing page v3", () => {
         await expect(cell("Entrants per division", plan), `entrants/${plan}`).toHaveText(
           await capText("entrants.per_division.max", plan),
         );
-        await expect(cell("Platform fee on entry fees", plan), `fee/${plan}`).toContainText(
-          `${await capText("registration.fee_percent", plan)}%`,
-        );
+        // The fee row is stored in basis points and printed as a percent: the pass's 250 reads "2.5%".
+        let fee = await planFeePercentSql(plan);
+        if (fee === undefined && isPassColumn(plan)) fee = await planFeePercentSql("community");
+        expect(fee, `premise: ${plan} has a card fee`).toBeGreaterThan(0);
+        await expect(cell("Platform fee on entry fees", plan), `fee/${plan}`).toContainText(`${fee}%`);
       }
       // …and the two rows that carry a TICK rather than a number, which is a
       // different renderer and its own failure mode.
@@ -159,6 +176,19 @@ test.describe.serial("event pass gate (community org)", () => {
     page,
     request,
   }) => {
+    // The two ceilings this test fills, read LIVE from `plan_entitlements` — the rows the resolver enforces — never typed: the
+    // plan-limits re-cut moved the pass's from 10 to 25, and a typed 10 turned this into a 402 asserted at division 11 of 25.
+    const communityCap = await planCapSql("divisions.per_competition.max", "community");
+    const passCap = await planCapSql("divisions.per_competition.max", "event_pass");
+    // `null` is "unlimited" and `undefined` is "no row": neither has a wall to fill up to and bite, so both fail loudly here.
+    if (typeof communityCap !== "number" || typeof passCap !== "number") {
+      throw new Error(`division caps must be finite: community=${String(communityCap)} event_pass=${String(passCap)}`);
+    }
+    // The pass must lift the community ceiling, or "a pass lifts this comp" below proves nothing.
+    expect(passCap).toBeGreaterThan(communityCap);
+    // One POST per division up to the pass's ceiling, so the budget moves with the cap (rule 20: no flat timeout beside a derived cost).
+    test.setTimeout(60_000 + passCap * 3_000);
+
     // This test owns the community org's whole quota story, and earlier
     // serial specs legitimately leave active competitions behind (journey-
     // community's `Limits …` comp keeps serving its later gating tests).
@@ -186,16 +216,16 @@ test.describe.serial("event pass gate (community org)", () => {
       await apiJson<{ id: string }[]>(request, "/api/orgs")
     ).data![0]!.id;
 
-    // Fill the free quota (4 divisions), then hit the wall.
-    for (const name of ["One", "Two", "Three", "Four"]) {
+    // Fill the free quota, then hit the wall.
+    for (let n = 1; n <= communityCap; n++) {
       const d = await apiJson(request, `/api/v1/competitions/${compId}/divisions`, "POST", {
-        name,
+        name: `Division ${n}`,
         ...GENERIC,
       });
       expect(d.status).toBe(201);
     }
     const gated = await apiJson(request, `/api/v1/competitions/${compId}/divisions`, "POST", {
-      name: "Five",
+      name: `Division ${communityCap + 1}`,
       ...GENERIC,
     });
     expect(gated.status).toBe(402);
@@ -228,11 +258,11 @@ test.describe.serial("event pass gate (community org)", () => {
     // The 402 above cached this org's resolved limit server-side, so the
     // grant must also bust the entitlement cache (staging has Redis).
     await grantCompetitionPassSql(orgId, compId, "event_pass", request);
-    const fifth = await apiJson(request, `/api/v1/competitions/${compId}/divisions`, "POST", {
-      name: "Five",
+    const firstPastCommunity = await apiJson(request, `/api/v1/competitions/${compId}/divisions`, "POST", {
+      name: `Division ${communityCap + 1}`,
       ...GENERIC,
     });
-    expect(fifth.status).toBe(201);
+    expect(firstPastCommunity.status).toBe(201);
 
     // …the upgrade page confirms, and the pass frees the active-comp slot
     // for a sibling that stays community-capped.
@@ -241,7 +271,7 @@ test.describe.serial("event pass gate (community org)", () => {
 
     // …and from here on, no gate under this competition offers the pass a
     // second time (spec D1). Assert that where the pass's OWN ceiling bites —
-    // the division cap, M's 10 — because that is the surface still gated for a
+    // the division cap, the pass's own — because that is the surface still gated for a
     // holder. This block used to read the competition-wide schedule board on
     // the premise that it was Pro-only and the pass never lifted it; V353
     // (#382/#478) granted `scheduling.multi_division` to event_pass, so that
@@ -249,18 +279,19 @@ test.describe.serial("event pass gate (community org)", () => {
     // sibling assertions in event-pass.spec.ts and pro-plus-tier.spec.ts onto
     // the still-unlifted key and left this one behind — the "element(s) not
     // found" was the stale premise, not a regression.
-    for (const name of ["Six", "Seven", "Eight", "Nine", "Ten"]) {
+    // Fill from the first free slot past the one just created up to the pass's ceiling, then ask for one more.
+    for (let n = communityCap + 2; n <= passCap; n++) {
       const d = await apiJson(request, `/api/v1/competitions/${compId}/divisions`, "POST", {
-        name,
+        name: `Division ${n}`,
         ...GENERIC,
       });
-      expect(d.status).toBe(201);
+      expect(d.status, `division ${n} of ${passCap} on a passed competition`).toBe(201);
     }
-    const eleventh = await apiJson(request, `/api/v1/competitions/${compId}/divisions`, "POST", {
-      name: "Eleven",
+    const pastPassCap = await apiJson(request, `/api/v1/competitions/${compId}/divisions`, "POST", {
+      name: `Division ${passCap + 1}`,
       ...GENERIC,
     });
-    expect(eleventh.status).toBe(402);
+    expect(pastPassCap.status).toBe(402);
 
     await page.goto(passHref!.replace(/\/upgrade(\?.*)?$/, "/d/new"));
     await page.getByPlaceholder("U16 Boys T20").fill("Owned Card");
@@ -285,17 +316,19 @@ test.describe.serial("event pass gate (community org)", () => {
       visibility: "private",
     });
     expect(sibling.status).toBe(201);
-    for (const name of ["S1", "S2", "S3", "S4"]) {
-      await apiJson(request, `/api/v1/competitions/${sibling.data!.id}/divisions`, "POST", {
-        name,
+    // The sibling has no pass, so it stays at the community ceiling: fill exactly that many, then bite.
+    for (let n = 1; n <= communityCap; n++) {
+      const d = await apiJson(request, `/api/v1/competitions/${sibling.data!.id}/divisions`, "POST", {
+        name: `S${n}`,
         ...GENERIC,
       });
+      expect(d.status, `sibling division ${n} of ${communityCap}`).toBe(201);
     }
     const siblingGated = await apiJson(
       request,
       `/api/v1/competitions/${sibling.data!.id}/divisions`,
       "POST",
-      { name: "S5", ...GENERIC },
+      { name: `S${communityCap + 1}`, ...GENERIC },
     );
     expect(siblingGated.status).toBe(402);
 

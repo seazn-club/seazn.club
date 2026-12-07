@@ -2,8 +2,7 @@
 //
 // The page it replaced quoted its limits from the dictionary, and one of them
 // was flatly wrong: `upgrade.includes.entrants` promised "32 entrants per
-// division (Free: 16)" while the live matrix grants the pass 64 and already
-// gives Community 32. The offer undersold itself by half and libelled the free
+// division (Free: 16)" while the live matrix said something else. The offer undersold itself by half and libelled the free
 // plan, in four languages, and no test could notice because the claim and the
 // grant lived in different systems.
 //
@@ -15,6 +14,8 @@
 //
 // Real Postgres required for the second half; skipped without DATABASE_URL.
 import { afterAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { sql } from "@/lib/db";
 import {
   PASS_COMPARE_FEATURES,
@@ -38,18 +39,44 @@ describe("compareCell", () => {
     expect(compareCell("number", { bool: null, int: 64 })).toEqual({ type: "value", text: "64" });
   });
 
-  it("prints a percentage with its sign", () => {
-    expect(compareCell("percent", { bool: null, int: 5 })).toEqual({ type: "value", text: "5%" });
+  it("prints the card fee, stored in basis points, as a percentage with its sign", () => {
+    // [bps, the text]: each worked by hand (bps / 100). 250 is the pass's rate, which a whole-percent column could not say.
+    const CASES: [number, string][] = [[500, "5%"], [300, "3%"], [250, "2.5%"], [125, "1.25%"]];
+    for (const [int, text] of CASES) expect(compareCell("fee", { bool: null, int }), `${int} bps`).toEqual({ type: "value", text });
+    // The viewer's locale writes the percent its own way (the cards' templates say "2,5 %" in French): the comma, and a space before
+    // the sign in French and Spanish, none in Dutch. `\s` matches the narrow and the no-break space the formatter uses.
+    const LOCALE_TEXT: [string, RegExp][] = [["fr", /^2,5\s%$/], ["es", /^2,5\s%$/], ["nl", /^2,5%$/], ["en", /^2\.5%$/]];
+    for (const [locale, pattern] of LOCALE_TEXT) {
+      const cellText = compareCell("fee", { bool: null, int: 250 }, locale);
+      expect(cellText.type, locale).toBe("value");
+      expect((cellText as { text: string }).text, locale).toMatch(pattern);
+    }
+    expect(LOCALE_TEXT.length, "anti-vacuity: four locales").toBe(4);
   });
 
-  it("reads a missing numeric row as unlimited, not as nothing", () => {
-    // `getLimit` reads a null int_value (and, for this renderer, an absent row)
-    // as "no ceiling configured". Rendering a blank would tell a buyer the plan
-    // offers least in a row where it offers most. Enterprise is where the
-    // unlimited caps live after V393; no cell this table renders is unlimited
-    // any more, which is why the branch is pinned here rather than from the DB.
-    expect(compareCell("number", undefined)).toEqual({ type: "unlimited" });
+  it("reads a stored NULL numeric cap as unlimited, and a MISSING row as a dash (never as a promise)", () => {
+    // `getLimit` reads a null int_value as "no ceiling configured": a stored NULL is Pro's unlimited divisions, and rendering a blank
+    // there would tell a buyer the plan offers least in a row where it offers most. A MISSING row is the other state (F2-2, one meaning
+    // per state): the table did not load it, which is a data fault, so it reads as a dash instead of quietly passing as "Unlimited".
     expect(compareCell("number", { bool: null, int: null })).toEqual({ type: "unlimited" });
+    expect(compareCell("number", undefined)).toEqual({ type: "missing" });
+    expect(compareCell("number", { bool: null, int: 25 })).toEqual({ type: "value", text: "25" });
+  });
+
+  it("reads a NULL ENTRANTS cell as the format's maximum, never as Unlimited, and a MISSING row as a dash (V577: Pro and the pass hold NULL)", () => {
+    // The entrants cap NULL means "no plan cap, the format's own ceiling applies" (a 32-team bracket is 32 whatever the plan). It is not
+    // "unlimited": the same NULL on the divisions row is. F1's pricing matrix says "Format maximum"; the upgrade page must say it too.
+    expect(compareCell("entrants", { bool: null, int: null })).toEqual({ type: "formatMax" });
+    // A MISSING row is a data fault, not "no cap": it reads as a dash (F2-2), so the two states never share a word.
+    expect(compareCell("entrants", undefined)).toEqual({ type: "missing" });
+    expect(compareCell("entrants", undefined)).not.toEqual(compareCell("entrants", { bool: null, int: null }));
+    // The positive pair: a finite entrants cap is still its number, and every other numeric row still says unlimited for NULL.
+    expect(compareCell("entrants", { bool: null, int: 32 })).toEqual({ type: "value", text: "32" });
+    expect(compareCell("number", { bool: null, int: null })).toEqual({ type: "unlimited" });
+    // Only the entrants row carries the entrants kind: a second row given it would print "Format maximum" for a cap that is not one.
+    const entrantsRows = PASS_COMPARE_ROWS.filter((r) => r.kind === "entrants");
+    expect(entrantsRows.map((r) => r.features[0])).toEqual(["entrants.per_division.max"]);
+    expect(PASS_COMPARE_ROWS.filter((r) => r.features[0] === "entrants.per_division.max").every((r) => r.kind === "entrants")).toBe(true);
   });
 
   it("reads a missing flag row as off", () => {
@@ -64,7 +91,28 @@ describe("compareCell", () => {
   it("never renders an unknown fee as a promise", () => {
     // "Unlimited platform fee" is not a thing, and a blank fee cell would read
     // as free. An unreadable rate says nothing at all.
-    expect(compareCell("percent", undefined)).toEqual({ type: "no" });
+    expect(compareCell("fee", undefined)).toEqual({ type: "no" });
+    expect(compareCell("fee", { bool: null, int: null })).toEqual({ type: "no" });
+    // …and a value that is no rate (above the whole fee, a fraction) is just as unknown.
+    expect(compareCell("fee", { bool: null, int: 10_001 })).toEqual({ type: "no" });
+    expect(compareCell("fee", { bool: null, int: 2.5 })).toEqual({ type: "no" });
+    // 0 is no rate either: a checkout refuses it, so the table must not promise "0%".
+    expect(compareCell("fee", { bool: null, int: 0 })).toEqual({ type: "no" });
+  });
+});
+
+describe("the entrants word", () => {
+  it("is the pricing matrix's own \"Format maximum\" in each of the four locales (one phrase for one fact)", () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const read = (ns: string) => JSON.parse(readFileSync(join(process.cwd(), "src/dictionaries", locale, `${ns}.json`), "utf8")) as Record<string, string>;
+      const marketing = read("marketing")["pricing.matrix.formatMax"];
+      const ui = read("ui")["upgrade.compare.formatMax"];
+      expect(marketing, `${locale}: premise, the matrix has the phrase`).toBeTruthy();
+      expect(ui, `${locale}: the upgrade table has it`).toBe(marketing);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
   });
 });
 
@@ -182,13 +230,39 @@ describe.skipIf(!HAS_DB)("the table's rows against the live matrix", () => {
     expect(row!.labelKey).toBe("upgrade.limit.profiles");
   });
 
-  it("keeps the entrants row honest — the claim this table was built to fix", async () => {
-    // The dictionary said "32 entrants per division (Free: 16)". The matrix
-    // now says 64 free and 128 on the pass (V319). Pinned by name because it is
-    // the exact bug, not a hypothetical one.
+  it("renders each live entrants cell as its number, or as the format's maximum when the row holds NULL (both branches run)", async () => {
+    // Every cell is read from `plan_entitlements`; none is typed here. V577 left Pro and the pass at NULL and Community at a number, so
+    // both branches have a live witness, and the count says so: a move of the data that left one branch unrun would be a failure.
     const seen = await cells();
-    expect(seen.get("community|entrants.per_division.max")?.int_value).toBe(64);
-    expect(seen.get("event_pass|entrants.per_division.max")?.int_value).toBe(128);
-    expect(seen.get("pro|entrants.per_division.max")?.int_value).toBe(256);
+    let numbers = 0;
+    let formatMax = 0;
+    for (const plan of ["community", "event_pass", "pro"]) {
+      const row = seen.get(`${plan}|entrants.per_division.max`);
+      expect(row, `${plan} has an entrants row`).toBeDefined();
+      const cell = compareCell("entrants", { bool: row!.bool_value, int: row!.int_value });
+      if (row!.int_value === null) {
+        expect(cell, `${plan}: NULL`).toEqual({ type: "formatMax" });
+        formatMax++;
+      } else {
+        expect(cell, `${plan}: ${row!.int_value}`).toEqual({ type: "value", text: String(row!.int_value) });
+        numbers++;
+      }
+    }
+    expect(numbers, "a live plan with a finite entrants cap").toBeGreaterThan(0);
+    expect(formatMax, "a live plan with NULL entrants (Pro and the pass since V577)").toBeGreaterThan(0);
+  });
+
+  it("keeps the entrants row honest — the claim this table was built to fix", async () => {
+    // The dictionary said "32 entrants per division (Free: 16)" while the matrix said otherwise. The table now reads the
+    // matrix; what must hold is the SHAPE the row relies on, with every figure read from the cells and none typed here:
+    // Community has a finite ceiling, and the pass lifts it (a higher number, or no plan ceiling at all: NULL).
+    const seen = await cells();
+    const free = seen.get("community|entrants.per_division.max");
+    const pass = seen.get("event_pass|entrants.per_division.max");
+    expect(free, "community has an entrants row").toBeDefined();
+    expect(pass, "the pass has an entrants row").toBeDefined();
+    expect(free!.int_value, "community's entrants ceiling is finite").toBeTypeOf("number");
+    expect(pass!.int_value === null || pass!.int_value > free!.int_value!, "the pass lifts it").toBe(true);
+    expect(seen.has("pro|entrants.per_division.max"), "pro has an entrants row").toBe(true);
   });
 });

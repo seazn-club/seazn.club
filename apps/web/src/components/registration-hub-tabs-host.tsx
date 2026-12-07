@@ -60,7 +60,8 @@ export interface HubDivisionConfigContext {
   orgTz: string;
   orgSlug: string;
   currency: Currency;
-  feePercentPct: number;
+  /** Null when the card rate cannot be read: the division page then omits the platform-cut line. */
+  feeBps: number | null;
   cardUnsupportedCurrency: string | null;
 }
 
@@ -641,7 +642,7 @@ function RegistrationHubDivisionTab({
         orgTz={shared.orgTz}
         orgSlug={shared.orgSlug}
         currency={shared.currency}
-        feePercentPct={shared.feePercentPct}
+        feeBps={shared.feeBps}
         cardUnsupportedCurrency={shared.cardUnsupportedCurrency}
         onDirtyChange={onDirtyChange}
         onSaved={onSaved}

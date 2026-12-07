@@ -9,6 +9,7 @@ import { fireDivisionRevalidate } from "@/server/public-site/revalidate";
 import { FIRST_PAID_EARN, tryEarnGrant } from "@/lib/credits";
 import { audit } from "../audit";
 import type { RegistrationGroupRow, RegistrationWithGroupRow } from "./types";
+import { bpsToLegacyPercent, percentToBps } from "@/lib/fee-rate";
 import { hashRegistrationToken } from "./helpers";
 import { regGroupCols, loadSettings, divisionCtx, regByRef, tokenMatchesHash, GROUP_ID_RE } from "./lookups";
 import { inviteUnclaimedMembers } from "./people";
@@ -21,7 +22,7 @@ import { queueRegistrationPaidMail } from "./lifecycle-mail";
  * Payment-integrity fix: `createRegistrationCheckout` freezes
  * `transfer_data.destination` from the org's `stripe_account_id` AT MINT
  * TIME (stamped onto `metadata.destination_account`, alongside
- * `fee_percent`, above). If the org reconnects a DIFFERENT Stripe account
+ * `fee_bps`, above). If the org reconnects a DIFFERENT Stripe account
  * before a still-open session is paid, Stripe has ALREADY routed the charge
  * to the frozen (now stale) destination by the time this webhook fires —
  * there is nothing left here to redirect, and `stripeRefund`'s
@@ -31,7 +32,7 @@ import { queueRegistrationPaidMail } from "./lifecycle-mail";
  * place over an organiser-side reconnect; this only records the drift for
  * the organiser console. Metadata absent (every session minted before this
  * change) means "cannot tell", and is always treated that way, never as a
- * mismatch — same fallback shape as `chargedFeePercent` below.
+ * mismatch — same fallback shape as `sessionFeeBps` below.
  *
  * Resolved off `regIds[0]` (already parsed by the caller via
  * `checkoutRegistrationIds`, always non-empty by the time this is called)
@@ -117,6 +118,29 @@ async function checkDestinationAccountDrift(
   }
 }
 
+/** A metadata value read as a whole, non-negative number, or null: `Number("")` is a finite 0, so an empty string is no answer. */
+function metadataWhole(raw: string | undefined): number | null {
+  if (raw == null || raw.trim() === "") return null;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+/**
+ * The card fee rate a checkout session was billed at, in basis points, from its metadata (V577 §3, plan 2026-12-06 I4a).
+ *
+ *  - `fee_bps`: a session this app minted.
+ *  - else `fee_percent` × 100: a session the OLD app minted before the deploy, still open (or paid while the webhook was in
+ *    flight) when the new app completes it. It carried only the integer percent; reading that "2" as 2 bps would lock a
+ *    competition at 0.02%.
+ *  - else null: a session minted before V312, when the rate did not ride the metadata; the cart's own rate is the fallback.
+ */
+function sessionFeeBps(metadata: Stripe.Metadata | null | undefined): number | null {
+  const bps = metadataWhole(metadata?.fee_bps);
+  if (bps !== null) return bps;
+  const percent = metadataWhole(metadata?.fee_percent);
+  return percent === null ? null : percentToBps(percent);
+}
+
 /**
  * Fulfilment for a `registration_group` checkout session (RS003 W3b —
  * re-keyed from a single `registration_id` to the group's comma-joined
@@ -158,11 +182,8 @@ export async function handleRegistrationCheckoutCompleted(
     typeof session.payment_intent === "string"
       ? session.payment_intent
       : (session.payment_intent?.id ?? null);
-  // The rate THIS session was billed at (see createRegistrationCheckout). Absent
-  // on sessions minted before V312 — the stamp falls back to reg.fee_percent.
-  const raw = session.metadata?.fee_percent;
-  const chargedFeePercent =
-    raw != null && raw !== "" && Number.isFinite(Number(raw)) ? Number(raw) : null;
+  // The rate THIS session was billed at, in basis points (see createRegistrationCheckout and `sessionFeeBps`).
+  const chargedFeeBps = sessionFeeBps(session.metadata);
   // Payment-integrity fix: detect (never block on) a Connect account that
   // changed since this session was minted. Session-scoped, so it runs once
   // per webhook, not once per named entry.
@@ -176,7 +197,7 @@ export async function handleRegistrationCheckoutCompleted(
   // forever, with nothing left to retry it.
   let late = false;
   for (const regId of regIds) {
-    await confirmPaidRegistration(regId, paymentIntent, chargedFeePercent, session.id, () => {
+    await confirmPaidRegistration(regId, paymentIntent, chargedFeeBps, session.id, () => {
       late = true;
     });
   }
@@ -267,7 +288,7 @@ type PayOutcome =
 async function confirmPaidRegistration(
   regId: string,
   paymentIntentId: string | null,
-  chargedFeePercent: number | null,
+  chargedFeeBps: number | null,
   sessionId: string,
   /** Called when this entry takes the late branch; the caller clears the cart pointer once every named entry is handled. */
   onLate: () => void,
@@ -451,18 +472,28 @@ async function confirmPaidRegistration(
           updated_at = now()
       where id = ${reg.group_id}`;
     // Lock the competition's fee rate on its FIRST paid entry (V312), from the
-    // rate the PAID SESSION was billed at — not reg.fee_percent, which a later
+    // rate the PAID SESSION was billed at — not the cart's fee_bps, which a later
     // re-mint overwrites, so paying a stale session after a plan change would
-    // otherwise lock a rate no entrant was charged. reg.fee_percent is the
+    // otherwise lock a rate no entrant was charged. The cart's rate is the
     // fallback only for sessions minted before the rate rode the metadata.
-    // `is null` makes it first-wins and idempotent: a replay, or a second
-    // concurrent payment, cannot move a rate already set. Offline entries carry
-    // no rate and leave the competition unlocked for the first card payer.
-    const lockRate = chargedFeePercent ?? reg.fee_percent;
-    if (lockRate != null) {
+    // `is null or = 0` makes it first-wins and idempotent: a replay, or a second
+    // concurrent payment, cannot move a real rate already set. A 0 is no lock
+    // (`effectiveFeeBpsFor` reads `> 0`, and the old app's 0%-default incident left
+    // such rows), so the first real rate replaces it; if the write stayed `is null`
+    // a 0-locked competition would charge the live rate forever without ever locking.
+    // Offline entries carry no rate and leave the competition unlocked for the first
+    // card payer.
+    // Both lock columns (V577 §3): bps, and the rounded-down percent the old app
+    // reads, so a rollback never charges a later entrant more than the lock.
+    // Only a real rate locks (fix round 1, M2): a 0 (an old session's
+    // `fee_percent: "0"`, a cart stamped 0) would be read as "not locked" by
+    // `effectiveFeeBpsFor` yet, being non-null, block every later lock forever.
+    // Left unlocked, the next paid entry at a real rate locks it.
+    const lockBps = chargedFeeBps ?? reg.fee_bps;
+    if (lockBps != null && lockBps > 0) {
       await tx`
-        update competitions set fee_percent = ${lockRate}
-         where id = ${div.competition_id} and fee_percent is null`;
+        update competitions set fee_bps = ${lockBps}, fee_percent = ${bpsToLegacyPercent(lockBps)}
+         where id = ${div.competition_id} and (fee_bps is null or fee_bps = 0)`;
     }
     // RULING B (RS002 W5 review): manual approval blocks the AUTOMATIC
     // confirmation a Stripe payment would otherwise trigger here — the

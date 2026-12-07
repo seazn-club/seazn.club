@@ -98,17 +98,28 @@ const h = vi.hoisted(() => ({
     // null = unlimited, which is exactly what L grants (V341).
     { plan_key: "event_pass_l", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
     { plan_key: "pro", feature_key: "entrants.per_division.max", bool_value: null, int_value: 256 },
+    // Pro's competitions cap: NULL (no cap) is the one state in which "no limit on how many competitions" is true (F2).
+    { plan_key: "pro", feature_key: "competitions.max_active", bool_value: null, int_value: null },
     // scheduling.ai.runs_per_division.max retired (v17 Phase 2 Task 5, V322).
-    { plan_key: "community", feature_key: "registration.fee_percent", bool_value: null, int_value: 8 },
-    { plan_key: "event_pass", feature_key: "registration.fee_percent", bool_value: null, int_value: 5 },
-    { plan_key: "event_pass_l", feature_key: "registration.fee_percent", bool_value: null, int_value: 5 },
-    { plan_key: "pro", feature_key: "registration.fee_percent", bool_value: null, int_value: 2 },
+    { plan_key: "community", feature_key: "registration.fee_bps", bool_value: null, int_value: 800 },
+    { plan_key: "event_pass", feature_key: "registration.fee_bps", bool_value: null, int_value: 250 },
+    { plan_key: "event_pass_l", feature_key: "registration.fee_bps", bool_value: null, int_value: 250 },
+    { plan_key: "pro", feature_key: "registration.fee_bps", bool_value: null, int_value: 200 },
     { plan_key: "community", feature_key: "realtime", bool_value: false, int_value: null },
     { plan_key: "event_pass", feature_key: "realtime", bool_value: true, int_value: null },
     { plan_key: "event_pass_l", feature_key: "realtime", bool_value: true, int_value: null },
     { plan_key: "pro", feature_key: "realtime", bool_value: true, int_value: null },
   ],
 }));
+
+// A3: the on-sale registry (config/on-sale.json) is the JSON module itself, replaced by a mutable object, so the REAL `onSale` reads a
+// flipped switch. Every pre-existing case runs with the shipped values (all on); only the off-sale block at the foot flips one.
+const reg = vi.hoisted(() => ({ registry: {} as Record<string, boolean> }));
+vi.mock("@/config/on-sale.json", async (importOriginal) => {
+  const actual = await importOriginal<{ default: Record<string, boolean> }>();
+  Object.assign(reg.registry, actual.default);
+  return { default: reg.registry };
+});
 
 vi.mock("@/server/page-auth", () => ({
   requireCompetitionPage: async () => ({
@@ -149,7 +160,26 @@ vi.mock("@/lib/db", () => {
         },
       ]);
     }
-    if (text.includes("plan_entitlements")) return Promise.resolve(h.matrix);
+    // MODEL the `where plan_key in (..) [and feature_key in (..)]` filters; do not hand back the whole fixture. A double that ignores
+    // the lists cannot tell a page that asks for every feature it renders from one that dropped a key from `MATRIX_FEATURES`: the row
+    // is "found" anyway, and the page's own list is exactly what that constant exists to keep honest. Three shapes reach this table:
+    // the page's own read (`sql(planKeys)` and `sql(MATRIX_FEATURES)`: two fragments, filtered by both), the ladder read in
+    // `rungsExceedingPlan` (one fragment of plans, every feature) and `passExceedsPlan` (two plans inlined as values, every
+    // feature). Any other shape is a query this double has not been taught, so it throws rather than answering with the fixture.
+    if (text.includes("plan_entitlements")) {
+      const fragments = vals
+        .filter((v): v is { __fragment: string[] } => typeof v === "object" && v !== null && "__fragment" in v)
+        .map((v) => v.__fragment);
+      const inlined = vals.filter((v): v is string => typeof v === "string");
+      if (/feature_key\s+in/i.test(text)) {
+        if (fragments.length !== 2) throw new Error(`plan_entitlements read with ${fragments.length} key lists; this double models exactly two (plans, features)`);
+        const [planKeys, featureKeys] = fragments as [string[], string[]];
+        return Promise.resolve(h.matrix.filter((r) => planKeys.includes(r.plan_key) && featureKeys.includes(r.feature_key)));
+      }
+      const planKeys = fragments.length === 1 ? fragments[0]! : inlined;
+      if (planKeys.length === 0) throw new Error("plan_entitlements read with no plan keys; this double does not model an unfiltered read");
+      return Promise.resolve(h.matrix.filter((r) => planKeys.includes(r.plan_key)));
+    }
     // groupAlreadyRedeemed's own query (pass-credit.ts) — checked before the
     // org→group join below since both mention "organizations"-adjacent tables.
     if (text.includes("pass_credit_redemptions"))
@@ -207,7 +237,11 @@ vi.mock("@stripe/react-stripe-js", () => ({
   EmbeddedCheckout: () => <div data-stripe-embedded-checkout />,
 }));
 vi.mock("@/lib/stripe-browser", () => ({ stripePromise: Promise.resolve(null) }));
-vi.mock("@/components/ui/tip", () => ({ Tip: () => <span data-tip /> }));
+// The tip records the `vars` it was handed, as an attribute, so a test reads what the page filled in (the tip's own forwarding to
+// `msg` is components/ui/__tests__/tip-vars.test.tsx).
+vi.mock("@/components/ui/tip", () => ({
+  Tip: (p: { id: string; vars?: Record<string, string | number> }) => <span data-tip={p.id} data-tip-vars={p.vars ? JSON.stringify(p.vars) : ""} />,
+}));
 
 import Page from "../page";
 // Pure module (no db, no server-only) — the real rung list, so the paid-plan
@@ -244,6 +278,7 @@ async function render(search: Record<string, string> = {}): Promise<string> {
 }
 
 beforeEach(() => {
+  reg.registry.event_pass = true;
   h.role = "owner";
   h.planKey = "community";
   h.passRow = null;
@@ -377,6 +412,116 @@ describe("not owned — the owner", () => {
 
   it("renders Pro's absent division cap as unlimited, not as a blank", async () => {
     expect(await render()).toContain("Unlimited");
+  });
+
+  // F2 (plan-limits): V577 made Pro's and the pass's entrants cap NULL. NULL there is "the format's own maximum", not "unlimited" (the
+  // same NULL on the divisions row IS unlimited), and F1's pricing matrix already says so; this table said "Unlimited" for both.
+  it("F2: a NULL entrants cell reads \"Format maximum\" on the entrants row, while a NULL divisions cell still reads \"Unlimited\"", async () => {
+    const saved = h.matrix.map((r) => ({ ...r }));
+    try {
+      for (const r of h.matrix) {
+        if (r.feature_key === "entrants.per_division.max" && (r.plan_key === "event_pass" || r.plan_key === "pro")) r.int_value = null;
+      }
+      const html = await render();
+      const rowOf = (label: string): string => {
+        const at = html.indexOf(`>${label}<`);
+        expect(at, `the table has a "${label}" row`).toBeGreaterThan(-1);
+        return html.slice(at, html.indexOf("</tr>", at));
+      };
+      const entrants = rowOf(uiEn["upgrade.limit.entrants"]);
+      const divisions = rowOf(uiEn["upgrade.limit.divisions"]);
+      expect((entrants.match(/Format maximum/g) ?? []).length, "the pass and Pro columns both say it").toBe(2);
+      expect(entrants, "Community's finite cap is still its number").toContain(">32<");
+      expect(entrants, "the entrants row never says Unlimited").not.toContain("Unlimited");
+      expect(divisions, "the divisions row keeps its word for NULL (Pro)").toContain("Unlimited");
+      // The WHOLE page, not just the table row: the ladder radios above the table read the same NULL cell and used to call it
+      // "Unlimited entrants" while the table said "Format maximum" (F2-2, one meaning per state).
+      expect(html, "no surface on the page calls a NULL entrants cap unlimited").not.toMatch(/Unlimited entrants/i);
+      expect(html, "premise: the ladder radios are on the page").toContain('type="radio"');
+      const ladderMax = uiEn["upgrade.ladder.entrantsFormatMax"].replace(/'/g, "&#x27;");
+      expect(html, "the pass's ladder line uses the table's meaning").toContain(ladderMax);
+    } finally {
+      h.matrix.splice(0, h.matrix.length, ...saved);
+    }
+  });
+
+  // F2-2: a MISSING row is a data fault and reads as a dash, apart from a stored NULL ("Format maximum") and a number.
+  it("F2-2: a MISSING entrants row reads as a dash on the table and the ladder, never as Format maximum, and the NULL state still does", async () => {
+    const saved = h.matrix.map((r) => ({ ...r }));
+    try {
+      for (let i = h.matrix.length - 1; i >= 0; i--) {
+        const r = h.matrix[i];
+        if (r.feature_key === "entrants.per_division.max" && (r.plan_key === "event_pass" || r.plan_key === "pro")) h.matrix.splice(i, 1);
+      }
+      const html = await render();
+      const rowOf = (label: string): string => {
+        const at = html.indexOf(`>${label}<`);
+        expect(at, `the table has a "${label}" row`).toBeGreaterThan(-1);
+        return html.slice(at, html.indexOf("</tr>", at));
+      };
+      const entrants = rowOf(uiEn["upgrade.limit.entrants"]);
+      expect(entrants, "Community's row is untouched").toContain(">32<");
+      expect((entrants.match(new RegExp(uiEn["upgrade.compare.unavailable"], "g")) ?? []).length, "the pass and Pro cells each carry the dash").toBeGreaterThanOrEqual(2);
+      expect((entrants.match(/—/g) ?? []).length, "two dash cells").toBe(2);
+      expect(entrants, "a missing row is not the stored-NULL words").not.toContain("Format maximum");
+      expect(entrants).not.toContain("Unlimited");
+      expect(html).not.toMatch(/Unlimited entrants/i);
+      expect(html, "the ladder line is the dash line").toContain(uiEn["upgrade.ladder.entrantsMissing"]);
+      expect(html, "…and not the NULL line").not.toContain(uiEn["upgrade.ladder.entrantsFormatMax"].replace(/'/g, "&#x27;"));
+    } finally {
+      h.matrix.splice(0, h.matrix.length, ...saved);
+    }
+    // The pair: restored rows bring the numbers back, so the dashes above were the missing rows' doing.
+    const back = await render();
+    expect(back).toContain(">64<");
+    expect(back).not.toContain(uiEn["upgrade.ladder.entrantsMissing"]);
+  });
+});
+
+// F2 (plan-limits): the Event Pass tip beside the buy link quotes the pass's card rate against Community's. Both come from the matrix
+// the comparison table prints, never from the dictionary. The fixture's rates (250 and 800 bps) are not today's catalogue, and each
+// expected figure is worked by hand: 250 / 100 = 2.5, 800 / 100 = 8.
+describe("the Event Pass tip's fees come from the matrix (F2)", () => {
+  const tipVars = (html: string): Record<string, string> | null => {
+    const m = /data-tip="billing\.event-pass" data-tip-vars="([^"]*)"/.exec(html);
+    expect(m, "the tip is on the page").not.toBeNull();
+    return m![1] ? JSON.parse(m![1].replace(/&quot;/g, '"')) : null;
+  };
+  const setFee = (plan: string, value: number | null) => {
+    const row = h.matrix.find((r) => r.plan_key === plan && r.feature_key === "registration.fee_bps");
+    expect(row, `the fixture has a ${plan} fee row`).toBeDefined();
+    row!.int_value = value;
+  };
+  const restore = () => {
+    setFee("community", 800);
+    setFee("event_pass", 250);
+  };
+
+  it("hands the tip the pass rate and Community's rate as the percent numbers", async () => {
+    expect(tipVars(await render())).toEqual({ passFee: "2.5", fee: "8" });
+  });
+
+  it("follows the rows: change both rates and the tip's figures change with them", async () => {
+    try {
+      setFee("community", 500);
+      setFee("event_pass", 300);
+      expect(tipVars(await render())).toEqual({ passFee: "3", fee: "5" });
+    } finally {
+      restore();
+    }
+  });
+
+  it("drops the tip, never a half-filled one, when either rate cannot be read as a rate", async () => {
+    for (const [plan, bad] of [["event_pass", null], ["community", null], ["event_pass", 0], ["community", 10_001]] as const) {
+      try {
+        setFee(plan, bad);
+        expect(await render(), `${plan} fee ${String(bad)}`).not.toContain('data-tip="billing.event-pass"');
+      } finally {
+        restore();
+      }
+    }
+    // The positive pair: restored rows bring the tip back, so the drops above were the rates' doing.
+    expect(await render()).toContain('data-tip="billing.event-pass"');
   });
 });
 
@@ -872,6 +1017,36 @@ describe("ended — the pass is on the record but has stopped applying", () => {
     expect(await render()).toContain(t(uiEn, "upgrade.owned.nextBody", { org: "Riverside CC" }));
   });
 
+  // F2 (plan-limits, m2): "no limit on how many competitions you run at once" is a claim about Pro's `competitions.max_active`. It is
+  // said only while that cell is a stored NULL, the way the billing panel's "Unlimited competitions" row is; a capped or missing cell
+  // gets the sentence without the claim.
+  it("says Pro has no limit on competitions only while the row is NULL", async () => {
+    const noLimit = t(uiEn, "upgrade.owned.nextBody", { org: "Riverside CC" });
+    const withoutClaim = t(uiEn, "upgrade.owned.nextBodyCapped", { org: "Riverside CC" });
+    expect(noLimit).toMatch(/no limit on how many competitions/);
+    expect(withoutClaim, "the guarded variant makes no such claim").not.toMatch(/no limit|unlimited/i);
+    heldPass();
+    const saved = h.matrix.map((r) => ({ ...r }));
+    const setPro = (value: number | null | "missing") => {
+      h.matrix.splice(0, h.matrix.length, ...saved.filter((r) => !(r.plan_key === "pro" && r.feature_key === "competitions.max_active")));
+      if (value !== "missing") h.matrix.push({ plan_key: "pro", feature_key: "competitions.max_active", bool_value: null, int_value: value });
+    };
+    try {
+      setPro(null);
+      const open = await render();
+      expect(open, "NULL: the claim is true and is made").toContain(noLimit);
+      expect(open).not.toContain(withoutClaim);
+      for (const capped of [50, "missing"] as const) {
+        setPro(capped);
+        const html = await render();
+        expect(html, `Pro competitions ${String(capped)}: no claim`).not.toMatch(/no limit on how many competitions/);
+        expect(html, `Pro competitions ${String(capped)}: the guarded sentence`).toContain(withoutClaim);
+      }
+    } finally {
+      h.matrix.splice(0, h.matrix.length, ...saved);
+    }
+  });
+
   it("offers Create the next edition alongside Go Pro", async () => {
     // The pass cannot be bought again for THIS competition, but the next
     // edition is a different competition and can have its own. It is the only
@@ -1082,5 +1257,147 @@ describe("the Go Pro trial promise (v17 gap #354)", () => {
     expect(html).not.toContain(t(uiEn, "upgrade.proCard.cta"));
     expect(html).toContain(`${t(uiEn, "upgrade.proCard.ctaNoTrial")} →`);
     expect(html).not.toContain("free trial");
+  });
+});
+
+// A3: the Event Pass is off sale (config/on-sale.json). A competition that holds NO pass gets the off-sale panel INSTEAD of the
+// ticket: no price, no picker, no buy control, no pass column — the checkout answers this sale with 409 not_on_sale — while the plan
+// card stays (a plan is a different sale). A held pass keeps every state it had: switching a sellable off never takes away what was bought.
+describe("the Event Pass is off sale (A3)", () => {
+  const offSale = () => {
+    reg.registry.event_pass = false;
+  };
+  const passColumns = (html: string) =>
+    [...html.matchAll(/data-compare-col="([^"]+)"/g)].map((m) => m[1]!).filter((c) => (PASS_KEYS as readonly string[]).includes(c));
+  const TITLE = t(uiEn, "upgrade.offSale.title");
+  const BODY = t(uiEn, "upgrade.offSale.body");
+
+  it("no pass held: the panel, not the ticket (and, on sale, the ticket and its price and column ARE there)", async () => {
+    const on = await render();
+    expect(on, "PREMISE: on sale the ticket prices the pass").toContain("data-pass-ticket");
+    expect(on).toContain(M_PRICE);
+    expect(on).not.toContain("data-pass-off-sale-panel");
+    expect(passColumns(on).length, "PREMISE: on sale a pass column is compared").toBeGreaterThan(0);
+    offSale();
+    const html = await render();
+    expect(html).toContain("data-pass-off-sale-panel");
+    expect(html).toContain(TITLE);
+    expect(html).toContain(BODY);
+    for (const gone of ["data-pass-ticket", "data-pass-buy", "pass-rung", "data-pass-closed-panel", "data-plan-covered"]) {
+      expect(html, gone).not.toContain(gone);
+    }
+    expect(html).not.toContain(M_PRICE);
+    expect(passColumns(html), "no pass column in the comparison").toEqual([]);
+    expect(html).toContain('data-compare-col="community"');
+    expect(html).toContain('data-compare-col="pro"');
+    expect(html, "the plan card is a different sale and stays").toContain(t(uiEn, "upgrade.proCard.title"));
+  });
+
+  it("it is the panel for a non-owner too, and it beats the 'closed' lock (whose advice — update the end date — would be false)", async () => {
+    offSale();
+    h.role = "admin";
+    expect(await render(), "non-owner").toContain("data-pass-off-sale-panel");
+    h.role = "owner";
+    for (const comp of [
+      { status: "completed", ends_on: null },
+      { status: "live", ends_on: "2020-01-01" },
+    ]) {
+      h.comp = comp;
+      const html = await render();
+      expect(html, JSON.stringify(comp)).toContain("data-pass-off-sale-panel");
+      expect(html, JSON.stringify(comp)).not.toContain("data-pass-closed-panel");
+    }
+  });
+
+  it("a HELD pass keeps its own story: owned, with its receipt and no off-sale panel", async () => {
+    heldPass();
+    const on = await render();
+    expect(on, "PREMISE: on sale the held pass is the active ticket").toContain("data-pass-ticket");
+    offSale();
+    const html = await render();
+    expect(html).not.toContain("data-pass-off-sale-panel");
+    expect(html).toContain("data-pass-ticket");
+    expect(html).toContain(t(uiEn, "upgrade.owned.receipt"));
+  });
+
+  it("an ENDED pass keeps the ended card, off sale exactly as on sale", async () => {
+    h.passRow = {
+      purchased_at: new Date(Date.now() - 20 * 86_400_000).toISOString(),
+      stripe_payment_intent: "pi_live_1",
+      pass_key: "event_pass",
+      status: "completed",
+      ends_on: null,
+    };
+    h.purchases = [RECEIPT];
+    const on = await render();
+    expect(on, "PREMISE: on sale the ended card").toContain('data-pass-ended="');
+    offSale();
+    const html = await render();
+    expect(html).toContain('data-pass-ended="');
+    expect(html).not.toContain("data-pass-off-sale-panel");
+  });
+
+  it("a paid plan is the plan panel, no pass anywhere, off sale as on", async () => {
+    h.planKey = "pro";
+    const on = await render();
+    expect(on, "PREMISE: on sale a paid plan gets the plan panel").toContain("data-plan-covered");
+    offSale();
+    const html = await render();
+    expect(html).toContain("data-plan-covered");
+    expect(html).not.toContain("data-pass-off-sale-panel");
+  });
+});
+
+// Plan-limits PR 1 gate fix (S1): below md the comparison is a stack (the row's label on a line of its own, the plans in equal columns
+// under it) instead of a table whose columns were sized by their longest word and ran past the edge at 320. The widths themselves are
+// a browser's to measure (e2e/mobile/setup-fixture.spec.ts, and a capture at 320 in en, es, fr and nl); this block holds what the
+// markup must carry for that to work. Static markup cannot see a cascade, so each assertion is about the DOM the layout hangs on.
+describe("the comparison below md is one table, stacked by classes, with its roles named", () => {
+  // The comparison's own table: the one holding the plan columns.
+  const comparison = (html: string): string => {
+    const m = /<table[^>]*>[\s\S]*?<\/table>/.exec(html);
+    if (!m) throw new Error("the page draws no comparison table");
+    return m[0];
+  };
+  const count = (haystack: string, needle: RegExp): number => (haystack.match(needle) ?? []).length;
+
+  it("is one table, with the column count on it for the grid to read", async () => {
+    const html = await render();
+    expect(count(html, /<table\b/g), "one table in the DOM, not a second phone copy").toBe(1);
+    const table = comparison(html);
+    const columns = count(table, /data-compare-col="/g);
+    expect(columns, "anti-vacuity: the plan columns the page compares").toBeGreaterThanOrEqual(3);
+    expect(table, "the grid's column count is the plans' count").toMatch(new RegExp(`<table[^>]*style="--cols:${columns}"`));
+    // The box around it holds the sr-only spans of its cells (absolute, so otherwise they sit at the cell's own x and push the page).
+    expect(html).toMatch(/<div class="relative mt-3 overflow-x-auto"[^>]*role="region"/);
+  });
+
+  it("every part of the table names its own role, so a changed display cannot drop it", async () => {
+    const table = comparison(await render());
+    const rows = count(table, /<tr\b/g);
+    const bodyRows = count(table, /<th scope="row"/g);
+    expect(rows, "anti-vacuity: a header row and the figure rows").toBeGreaterThanOrEqual(6);
+    expect(bodyRows, "every body row carries its label").toBe(rows - 1);
+    expect(count(table, /<table[^>]*\brole="table"/g), "the table").toBe(1);
+    expect(count(table, /<(?:thead|tbody)[^>]*\brole="rowgroup"/g), "the header and the body groups").toBe(2);
+    expect(count(table, /<tr[^>]*\brole="row"/g), "every row").toBe(rows);
+    expect(count(table, /<th[^>]*\brole="columnheader"/g), "every column header").toBe(count(table, /<th scope="col"/g));
+    expect(count(table, /<th[^>]*\brole="rowheader"/g), "every row header").toBe(bodyRows);
+    expect(count(table, /<td[^>]*\brole="cell"/g), "every cell").toBe(count(table, /<td\b/g));
+  });
+
+  it("stacks every row below md with its label across the top, and shows the plan's name above each figure for the eye only", async () => {
+    const table = comparison(await render());
+    const rows = count(table, /<tr\b/g);
+    const columns = count(table, /data-compare-col="/g);
+    const stacked = "max-md:grid max-md:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]";
+    expect(count(table, new RegExp(`<tr[^>]*${stacked.replace(/[[\]()]/g, "\\$&")}`, "g")), "every row is a grid below md").toBe(rows);
+    expect(count(table, /<th scope="row"[^>]*max-md:col-span-full/g), "every row label spans all the plan columns").toBe(rows - 1);
+    // A figure far down the list is still under its plan: the name is printed in every cell, hidden from a screen reader and from md up.
+    const names = [...table.matchAll(/<span aria-hidden="true" data-plan-name="true" class="[^"]*\bmd:hidden\b[^"]*">([^<]*)<\/span>/g)].map((m) => m[1]!);
+    expect(names.length, "a plan name above every figure: (rows - 1 label rows + the 'applies to' row) x plans").toBe((rows - 1) * columns);
+    const heads = [...table.matchAll(/data-compare-col="[^"]*"[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]!);
+    expect(heads.length, "the headers read").toBe(columns);
+    for (const name of names) expect(heads, `"${name}" is one of the column headers`).toContain(name);
   });
 });

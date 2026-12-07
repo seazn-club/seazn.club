@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 // "You're on Pro" and nothing else, on a page whose whole job is to explain what
 // their competition can do.
 //
-// Seven states now, decided once in `upgradePageState()` and rendered here:
+// Eight states now, decided once in `upgradePageState()` and rendered here:
 //
 //   offer (owner)     the ticket, priced, with the buy button
 //   offer (non-owner) the same ticket, no button — the price stays visible so
@@ -35,21 +35,25 @@ export const dynamic = "force-dynamic";
 //                     pass column in the table either — the checkout answers
 //                     this sale with 410 Gone whatever the plan, so every one
 //                     of them would advertise a refusal.
+//   off_sale          the Event Pass is switched off (A3, config/on-sale.json)
+//                     and this competition holds none. Its own panel, like
+//                     `closed`: no price, no buy control, no pass column — the
+//                     checkout answers this sale with 409 not_on_sale — and the
+//                     plan card below stays, because a plan is a different sale.
 //   paid_plan         NO TICKET AND NO PRICE ANYWHERE. Every boolean the pass
 //                     lifts is already true on a paid plan, and Pro raises the
-//                     caps the pass raises (128 entrants per division against
-//                     256, 10 divisions against no ceiling at all), so an offer
-//                     here sells a DOWNGRADE — the defect f70b8e52 fixed in the
-//                     paywall. The sales object is absent rather than disabled,
+//                     caps the pass raises, so an offer here sells a DOWNGRADE —
+//                     the defect f70b8e52 fixed in the paywall. The sales object is absent rather than disabled,
 //                     which is the only version that cannot regress into a
 //                     re-sale.
 //                     Not a strict superset since v17 #294, mind: the L rung
-//                     takes the entrant cap off entirely, above Pro's 256. The
+//                     takes the entrant cap off entirely, above Pro's. The
 //                     copy on this state says "features" for that reason, and
 //                     whether Pro may buy L at all is #327.
 //
 // Every figure in the comparison is read from `plan_entitlements` at render
 // time. See lib/pass-comparison.ts for why nothing is written down.
+import type { CSSProperties } from "react";
 import Link from "@/components/ui/console-link";
 import { sql } from "@/lib/db";
 import { checkoutTrialDays, competitionHasRefusedPassPayment, reconcilePassCheckout } from "@/lib/billing";
@@ -67,6 +71,7 @@ import {
   type PassKey,
 } from "@/lib/currency";
 import { passExceedsPlan, rungsExceedingPlan } from "@/lib/pass-vs-plan";
+import { onSale } from "@/lib/on-sale";
 import {
   heldRungName,
   offeredRungName,
@@ -86,6 +91,7 @@ import {
   type PassLockReason,
 } from "@/lib/entitlements";
 import { planLabel } from "@/lib/plan-label";
+import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { getPassPurchases, type PassPurchaseRow } from "@/server/usecases/billing-manage";
 import { upgradePageState, type UpgradePageState } from "@/lib/upgrade-page-state";
 import {
@@ -101,13 +107,17 @@ import { groupAlreadyRedeemed, withinCreditWindow } from "@/server/usecases/pass
 /** `plan_key → feature_key → cell` for the plans a given state compares. */
 type Matrix = Map<string, Map<string, NonNullable<MatrixCell>>>;
 
+/** Read beside the comparison rows: not a table row, but the one cell "no limit on how many competitions" is true of (see `ProNext`). */
+const PRO_COMPETITIONS_FEATURE = "competitions.max_active";
+const MATRIX_FEATURES: string[] = [...PASS_COMPARE_FEATURES, PRO_COMPETITIONS_FEATURE];
+
 async function readMatrix(planKeys: string[]): Promise<Matrix> {
   const rows = await sql<
     { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }[]
   >`
     select plan_key, feature_key, bool_value, int_value
     from plan_entitlements
-    where plan_key in ${sql(planKeys)} and feature_key in ${sql(PASS_COMPARE_FEATURES)}`;
+    where plan_key in ${sql(planKeys)} and feature_key in ${sql(MATRIX_FEATURES)}`;
   const matrix: Matrix = new Map(planKeys.map((k) => [k, new Map()]));
   for (const r of rows)
     matrix.get(r.plan_key)?.set(r.feature_key, { bool: r.bool_value, int: r.int_value });
@@ -293,6 +303,7 @@ export default async function CompetitionUpgradePage({
     isOwner: page.org.role === "owner",
     feature: sp.feature ?? null,
     exceedingRungs,
+    passOnSale: onSale("event_pass"),
   });
   /** The #327 branch: a paying customer is being shown a pass, and why. */
   const beyondPlan = state.kind === "offer" && state.beyondPlan;
@@ -332,7 +343,9 @@ export default async function CompetitionUpgradePage({
   // buy neither, at any price, because the checkout refuses the sale outright.
   // The comparison is the page's SECOND offer surface, and a pass column here
   // advertises in figures exactly what the panel above has just refused.
-  const closedToPasses = state.kind === "closed";
+  //
+  // OFF SALE (A3) drops them for the same reason: a column is an offer, and the checkout refuses this sale whatever the plan.
+  const closedToPasses = state.kind === "closed" || state.kind === "off_sale";
   const columns: string[] = paidPlan
     ? ["community", planKey, ...exceedingRungs]
     : pass
@@ -364,10 +377,22 @@ export default async function CompetitionUpgradePage({
   // page cannot quote different limits for the same rung. Only ever rendered in
   // the `offer` state — a paid org's `columns` has no pass rows at all, and the
   // ticket it gets is the held stub or nothing.
+  // `.int` is read WITHOUT `?? null`: a stored NULL (no cap) and a missing row are different facts (F2-2) and the ladder prints them
+  // differently, so collapsing the second into the first would turn a data fault into "Format maximum" / "Unlimited divisions".
   const rungCaps = (planKey: PassKey) => ({
-    entrants: matrix.get(planKey)?.get("entrants.per_division.max")?.int ?? null,
-    divisions: matrix.get(planKey)?.get("divisions.per_competition.max")?.int ?? null,
+    entrants: matrix.get(planKey)?.get("entrants.per_division.max")?.int,
+    divisions: matrix.get(planKey)?.get("divisions.per_competition.max")?.int,
   });
+  // The tip beside the buy link says what the pass's card rate is against Community's. Both come out of the same `matrix` the table
+  // below prints, and a rate that cannot be read as one (absent, NULL, out of band) drops the tip — a footnote — rather than print
+  // a hole or a stale figure. The rung is the first one ON SALE that has a readable rate.
+  const feeBpsOf = (plan: string) => matrix.get(plan)?.get(FEE_BPS_KEY)?.int;
+  const passFeeBps = SELLABLE_PASS_KEYS.map((k) => feeBpsOf(k)).find(isFeeBps);
+  const communityFeeBps = feeBpsOf("community");
+  const passTipVars =
+    isFeeBps(passFeeBps) && isFeeBps(communityFeeBps)
+      ? { passFee: feeNumber(passFeeBps, locale), fee: feeNumber(communityFeeBps, locale) }
+      : null;
   const ladderOptions: PassRungOption[] = passLadderOptions(currency, {
     event_pass: rungCaps("event_pass"),
   })
@@ -375,8 +400,9 @@ export default async function CompetitionUpgradePage({
     // here rather than in `passLadderOptions` keeps the ladder itself a pure
     // function of price and caps — and it is not cosmetic: `rungCaps` reads the
     // matrix, which for a paid org carries only the exceeding rungs, so an
-    // unfiltered ladder would quote the missing rung's caps as `null` and
-    // advertise "unlimited" for a rung it never loaded.
+    // unfiltered ladder would read the missing rung's caps as `undefined` (no
+    // row at all, which the ladder prints as a dash: a data fault, F2-2) for a
+    // rung it never loaded, and offer a rung this org cannot buy.
     .filter((o) => !beyondPlan || exceedingRungs.includes(o.key));
 
 
@@ -461,6 +487,8 @@ export default async function CompetitionUpgradePage({
           holdsPass={!!pass}
           passAdds={heldExceeds}
         />
+      ) : state.kind === "off_sale" ? (
+        <OffSalePanel dict={dict} />
       ) : state.kind === "closed" ? (
         <ClosedPanel
           dict={dict}
@@ -487,6 +515,7 @@ export default async function CompetitionUpgradePage({
 
       <Comparison
         dict={dict}
+        locale={locale}
         columns={columns}
         matrix={matrix}
         // Whichever pass columns are on screen: both while both are for sale,
@@ -497,8 +526,8 @@ export default async function CompetitionUpgradePage({
       />
 
       {/* The table shows each offer's OWN matrix, which for a paying reader is
-          half the story: beside Pro's uncapped divisions and 2% fee, L's 20 and
-          5% read as a downgrade they are about to buy. They are not — the
+          half the story: beside Pro's own caps and card fee, a pass column's
+          figures can read as a downgrade they are about to buy. They are not — the
           resolver takes the better of the two per axis (V344), so the only line
           that changes for this reader is the one the pass raises. Said here
           rather than by rewriting the table, because the table's job is to show
@@ -510,7 +539,7 @@ export default async function CompetitionUpgradePage({
       {state.kind === "offer" && (
         <p className="mt-3 flex items-start gap-1.5 text-xs text-slate-500">
           {t(dict, "upgrade.slotNote")}
-          <Tip id="billing.event-pass" small />
+          {passTipVars && <Tip id="billing.event-pass" small vars={passTipVars} />}
         </p>
       )}
 
@@ -528,6 +557,7 @@ export default async function CompetitionUpgradePage({
           orgName={page.org.name}
           creditEligible={creditEligible}
           trialAvailable={trialAvailable}
+          proCompetitionsUnlimited={matrix.get("pro")?.get(PRO_COMPETITIONS_FEATURE)?.int === null}
         />
       )}
 
@@ -569,14 +599,14 @@ function Ticket({
   dict: Dict;
   locale: Locale;
   /**
-   * `paid_plan` and `closed` are both handled by their own panels above. The
+   * `paid_plan`, `closed` and `off_sale` are handled by their own panels above. The
    * exclusion is load-bearing, not tidiness: this component's stub renders
    * `<PassUpgradeButton canBuy={state.canBuy}>` in its else-branch, and
    * `closed` also carries a `canBuy`, so a `closed` state reaching here would
    * typecheck perfectly and render a Buy button on the exact page this change
-   * exists to stop selling from.
+   * exists to stop selling from. `off_sale` is the same hazard with a 409 behind it.
    */
-  state: Exclude<UpgradePageState, { kind: "paid_plan" } | { kind: "closed" }>;
+  state: Exclude<UpgradePageState, { kind: "paid_plan" } | { kind: "closed" } | { kind: "off_sale" }>;
   currency: Currency;
   competitionId: string;
   competitionName: string;
@@ -789,6 +819,20 @@ function ClosedPanel({
 }
 
 /**
+ * The Event Pass is off sale and this competition holds none (A3). Same shape as `closed` and for the same reason it is not the
+ * ticket: the ticket prints a price and mounts the buy control, and this sale is refused (409 `not_on_sale`). It says the one true
+ * thing and ends there; the plan card the page renders under it is the next step that exists.
+ */
+function OffSalePanel({ dict }: { dict: Dict }) {
+  return (
+    <section className="card mt-6 p-6" data-pass-off-sale-panel>
+      <h2 className="app-display text-lg font-bold text-slate-900">{t(dict, "upgrade.offSale.title")}</h2>
+      <p className="mt-2 text-sm text-slate-600">{t(dict, "upgrade.offSale.body")}</p>
+    </section>
+  );
+}
+
+/**
  * The already-Pro panel. Deliberately NOT a ticket: no price, no buy button, no
  * `$29` anywhere in the subtree. A Pro reader is told what their plan already
  * does for this competition and where to manage it, and — if the competition
@@ -848,12 +892,15 @@ function PlanPanel({
  */
 function Comparison({
   dict,
+  locale,
   columns,
   matrix,
   highlight,
   ceilingFeature,
 }: {
   dict: Dict;
+  /** The viewer's locale: the fee row prints a decimal (2.5% reads "2,5" in French). */
+  locale: Locale;
   columns: string[];
   matrix: Matrix;
   /** Plan columns to emphasise, or null when nothing is being sold. */
@@ -889,21 +936,42 @@ function Comparison({
           task 22. `role="region"` + the section's own heading text is what
           turns the tab stop into something a screen reader can announce. */}
       <div
-        className="mt-3 overflow-x-auto"
+        className="relative mt-3 overflow-x-auto"
         tabIndex={0}
         role="region"
         aria-label={t(dict, "upgrade.compare.title")}
       >
-        <table className="w-full min-w-0 border-collapse text-sm sm:min-w-[22rem]">
-          <thead>
-            <tr className="border-b border-purple-100">
-              <th scope="col" className="py-2 pr-3 text-left font-normal text-slate-500">
+        {/* BELOW md the table is a stack, not a grid of columns: each row's label sits on a line of its own and the plans
+            share the line under it, side by side, in equal columns. The table that was here sized its columns by their
+            longest word, and "competiciones" / "Maximum van het format" in the three plan columns plus a label column
+            made it 334 (en) to 382 (es) px wide in a 288 px box, so the last plan sat past the edge. Equal thirds fit all
+            four languages with no sideways scroll. `--cols` is the column count, set once on the table.
+
+            ONE table in the DOM, branched by classes, never a second copy. Changing a table part's `display` can make a
+            browser drop its table roles, so every part names its own role: the roles are what a screen reader reads, and
+            they hold whatever `display` says. The plan's name is repeated above each figure for the eye only
+            (`aria-hidden`; the column header is what a screen reader reads) so a figure far down the list is still
+            under its plan. `relative` makes this box the containing block of the `sr-only` spans in the cells: absolutely
+            positioned inside a scroller that was not positioned, they sat at the cell's own x and pushed the PAGE sideways. */}
+        <table
+          role="table"
+          style={{ "--cols": columns.length } as CSSProperties}
+          className="w-full min-w-0 border-collapse text-sm max-md:block sm:min-w-[22rem]"
+        >
+          <thead role="rowgroup" className="max-md:block">
+            <tr role="row" className={`border-b border-purple-100 ${STACKED_ROW}`}>
+              <th
+                scope="col"
+                role="columnheader"
+                className="py-2 pr-3 text-left font-normal text-slate-500 max-md:hidden"
+              >
                 <span className="sr-only">{t(dict, "upgrade.compare.rowHeader")}</span>
               </th>
               {columns.map((planKey) => (
                 <th
                   key={planKey}
                   scope="col"
+                  role="columnheader"
                   // The column's PLAN KEY, not its label. `upgrade.compare.*`
                   // is copy and copy gets renamed — "Event Pass" became
                   // "Event Pass M" the day the L rung landed, which silently
@@ -911,7 +979,7 @@ function Comparison({
                   // the heading text (f70b8e52). A guard has to name the thing
                   // that is being sold, and that is the key.
                   data-compare-col={planKey}
-                  className={`w-20 px-2 py-2 text-center text-xs font-semibold uppercase tracking-wider sm:w-24 ${
+                  className={`px-2 py-2 text-center text-xs font-semibold uppercase tracking-wider md:w-24 ${
                     sold(planKey) ? "text-purple-700" : "text-slate-400"
                   }`}
                 >
@@ -920,20 +988,22 @@ function Comparison({
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup" className="max-md:block">
             {PASS_COMPARE_ROWS.map((row) => {
               const isCeiling = rowCovers(row, ceilingFeature);
               return (
                 <tr
                   key={row.labelKey}
+                  role="row"
                   data-ceiling-row={isCeiling || undefined}
-                  className={`border-b border-slate-100 last:border-0 ${
+                  className={`border-b border-slate-100 last:border-0 ${STACKED_ROW} ${
                     isCeiling ? "bg-lime-50/70" : ""
                   }`}
                 >
                   <th
                     scope="row"
-                    className="py-2.5 pr-3 text-left text-sm font-normal text-slate-600"
+                    role="rowheader"
+                    className="py-2.5 pr-3 text-left text-sm font-normal text-slate-600 max-md:col-span-full max-md:pb-1 max-md:pr-0 max-md:pt-2.5"
                   >
                     {isCeiling && (
                       <span
@@ -946,34 +1016,42 @@ function Comparison({
                   {columns.map((planKey) => (
                     <td
                       key={planKey}
-                      className={`px-2 py-2.5 text-center tabular-nums ${
+                      role="cell"
+                      className={`px-2 py-2.5 text-center tabular-nums max-md:pt-1 ${
                         sold(planKey)
                           ? "bg-purple-50/60 font-semibold text-purple-900"
                             : "text-slate-600"
                       }`}
                     >
+                      <PlanNameAbove name={heading(planKey)} />
                       <Cell
                         dict={dict}
-                        cell={compareCell(row.kind, matrix.get(planKey)?.get(row.features[0]))}
+                        cell={compareCell(row.kind, matrix.get(planKey)?.get(row.features[0]), locale)}
                       />
                     </td>
                   ))}
                 </tr>
               );
             })}
-            <tr>
-              <th scope="row" className="py-2.5 pr-3 text-left text-sm font-normal text-slate-600">
+            <tr role="row" className={STACKED_ROW}>
+              <th
+                scope="row"
+                role="rowheader"
+                className="py-2.5 pr-3 text-left text-sm font-normal text-slate-600 max-md:col-span-full max-md:pb-1 max-md:pr-0 max-md:pt-2.5"
+              >
                 {t(dict, "upgrade.compare.appliesTo")}
               </th>
               {columns.map((planKey) => (
                 <td
                   key={planKey}
-                  className={`px-2 py-2.5 text-center text-xs ${
+                  role="cell"
+                  className={`px-2 py-2.5 text-center text-xs max-md:pt-1 ${
                     sold(planKey)
                       ? "bg-purple-50/60 font-semibold text-purple-900"
                         : "text-slate-500"
                   }`}
                 >
+                  <PlanNameAbove name={heading(planKey)} />
                   {/* Both rungs upgrade ONE competition — the difference is how
                       big that competition may get, never how many it covers.
                       An L column reading "every competition" would promise a
@@ -992,9 +1070,29 @@ function Comparison({
   );
 }
 
+/** A row of the comparison below `md`: the plan columns in equal thirds (or halves), the row's label across the top of them. */
+const STACKED_ROW = "max-md:grid max-md:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]";
+
+/** The plan's name above its figure, below `md` only, for the eye: the column header is what a screen reader reads. */
+function PlanNameAbove({ name }: { name: string }) {
+  return (
+    <span aria-hidden data-plan-name className="mb-0.5 block text-[10px] font-normal uppercase tracking-wide text-slate-400 md:hidden">
+      {name}
+    </span>
+  );
+}
+
 function Cell({ dict, cell }: { dict: Dict; cell: CompareCell }) {
   if (cell.type === "value") return <>{cell.text}</>;
   if (cell.type === "unlimited") return <>{t(dict, "upgrade.compare.unlimited")}</>;
+  if (cell.type === "formatMax") return <>{t(dict, "upgrade.compare.formatMax")}</>;
+  if (cell.type === "missing")
+    return (
+      <span title={t(dict, "upgrade.compare.unavailable")} className="text-slate-300">
+        <span aria-hidden>—</span>
+        <span className="sr-only">{t(dict, "upgrade.compare.unavailable")}</span>
+      </span>
+    );
   if (cell.type === "yes")
     return (
       <span title={t(dict, "upgrade.compare.included")}>
@@ -1028,6 +1126,7 @@ function ProNext({
   orgName,
   creditEligible,
   trialAvailable,
+  proCompetitionsUnlimited,
 }: {
   dict: Dict;
   state: UpgradePageState;
@@ -1039,6 +1138,8 @@ function ProNext({
    *  the org's subscription. The CTA below drops its trial clause once this
    *  is false, whatever pass state put the card on screen. */
   trialAvailable: boolean;
+  /** Pro's `competitions.max_active` is a STORED NULL. A missing row is not "no limit", so it never reaches `true` here. */
+  proCompetitionsUnlimited: boolean;
 }) {
   const held = state.kind === "owned" || state.kind === "ceiling";
   // An ended pass reads as "already bought something here" for this panel's
@@ -1071,7 +1172,11 @@ function ProNext({
           ended
             ? "pass.entry.ended.nextBody"
             : held
-              ? "upgrade.owned.nextBody"
+              ? // "no limit on how many competitions" is a claim about Pro's competitions cap, so it is made only while that cell is a
+                // stored NULL (the billing panel's "Unlimited competitions" row is guarded the same way).
+                proCompetitionsUnlimited
+                ? "upgrade.owned.nextBody"
+                : "upgrade.owned.nextBodyCapped"
               : "upgrade.proCard.body",
           { org: orgName },
         )}

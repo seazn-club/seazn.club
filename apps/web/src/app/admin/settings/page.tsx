@@ -22,8 +22,8 @@ export default async function AdminSettingsPage() {
       <div>
         <h1 className="text-xl font-bold text-white">Platform settings</h1>
         <p className="text-xs text-slate-500 mt-1">
-          Fee resolution: org override → plan entitlement (registration.fee_percent) → this
-          default → PLATFORM_FEE_PERCENT env → 5.
+          No card charge or fee line reads this default any more: the rate is org override → plan
+          entitlement (registration.fee_bps), and a plan with no rate refuses checkout.
         </p>
       </div>
       <AdminPlatformSettings

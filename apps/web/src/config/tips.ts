@@ -41,11 +41,6 @@ export const TIPS = {
     body: "League plays everyone once and ranks by points. Knockout eliminates losers. Groups + knockout qualifies the top of each group. Swiss pairs equals with equals — good for big fields on short time.",
     helpSlug: "formats/overview",
   },
-  "billing.downgrade-freeze": {
-    title: "What downgrading freezes",
-    body: "Nothing is deleted. Anything over the Community limits becomes read-only until you upgrade again or archive something. Your logo and your card entry fees keep working — only the platform fee goes back to 5% — while Pro extras like your brand colour, branded exports and API keys switch off.",
-    helpSlug: "billing/downgrade",
-  },
   "billing.groups": {
     title: "One subscription, several organisations",
     body: "A subscription can pay for more than one organisation. They share one card and one invoice, but each keeps its own limits, its own Stripe connection and its own payouts.",
@@ -106,10 +101,11 @@ export const TIPS = {
   },
   "billing.event-pass": {
     title: "What an Event Pass covers",
-    // The entrant figure here said 64 until v17 #294 — Community's cap, not
-    // the pass's, and wrong by half since V319 raised the pass to 128. The
-    // numbers are pinned against plan_entitlements by
-    // lib/__tests__/pricing-cards.test.ts, in all four locales.
+    // This tip types no cap (plan-limits F4). The entrant figure here said 64 until v17 #294 — Community's cap, not the pass's — then
+    // 128 until V577 made the pass's entrant cap NULL, so a number in a sentence beside the buy link was wrong twice. The limits are
+    // the comparison table's job on the same page, read live from plan_entitlements; this tip names only what changes. Only the fee
+    // is a figure, and it comes in through `vars` ({passFee}, {fee}) from the same rows. lib/__tests__/pricing-cards.test.ts pins
+    // that no digit is typed, in all four locales.
     //
     // The L rung's half of this sentence went on 2026-09-05 with the rung's
     // sale (owner decision): a tip that describes a size the checkout will not
@@ -120,7 +116,7 @@ export const TIPS = {
     // longer adds it. What the pass still adds is the cross-division CAREER
     // rollup (`stats.player.career`), for the divisions inside the competition
     // it covers, so that is what this sentence names.
-    body: "For this competition only: the pass gives it 128 entrants per division and up to 10 divisions. It adds branded exports, public player cards, career stats, auto officials assignment, discipline tracking, embeds, sponsor tiers and online sponsor invoices, the realtime scoreboard, a one-time AI credit top-up and a 3% platform fee instead of 5%. It is not Pro — your brand colour on public pages, API access and your organisation's own limits all stay Pro. A passed competition stops counting against your active-competition limit; the pass doesn't carry to next season's edition.",
+    body: "For this competition only: the pass raises its limits on divisions and entrants. It adds branded exports, public player cards, career stats, auto officials assignment, discipline tracking, embeds, sponsor tiers and online sponsor invoices, the realtime scoreboard, a one-time AI credit top-up and a {passFee}% platform fee instead of {fee}%. It is not Pro — your brand colour on public pages, API access and your organisation's own limits all stay Pro. A passed competition stops counting against your active-competition limit; the pass doesn't carry to next season's edition.",
     helpSlug: "billing/event-pass",
   },
   "registration.platform-fee": {

@@ -72,6 +72,12 @@ const OTHER_VOCABULARY: ReadonlyMap<string, { literals: readonly StripeOnlyStatu
     "components/v2/desk/open-round-state.ts",
     { literals: ["unpaid"], why: "the open-round reducer's action for an unpaid Online Chess package (402 ONLINE_CHESS_UNPAID)" },
   ],
+  // The Seazn card on the Streaming page (plan-limits A3): `data-state` reads on | off | paused. "paused" is the card's own state, an
+  // org whose Seazn switch is ON while the `seazn_hosted` sale switch is off. It is rendered from the org's boolean, stored in no status column.
+  [
+    "components/v2/seazn-destination-card.tsx",
+    { literals: ["paused"], why: "the Seazn card's own data-state when the sale switch is off and the org's switch is on" },
+  ],
 ]);
 
 /** A bare `status`: the shape a comparison against `subscriptions.status` takes. Excused nowhere by OTHER_VOCABULARY. */
@@ -163,25 +169,28 @@ describe("nothing outside the translation boundary names a Stripe-only status (#
   });
 
   it("an other-vocabulary file is excused for its own literal only, and never for a subscriptions.status comparison", () => {
-    // Each excused file's REAL source, with what a subscriptions comparison would look like appended: a TS compare, a SQL
-    // predicate, and another Stripe-only name the entry does not cover. All three still red; the file's own lines do not.
-    const lines = [
-      `if (sub.status === "unpaid") return;`,
-      "const rows = await sql`select id from subscriptions where status = 'unpaid'`;",
-      `const s = "paused";`,
-    ];
+    // Each excused file's REAL source, with what a subscriptions comparison would look like appended: a TS compare and a SQL
+    // predicate on the entry's OWN literal, and another Stripe-only name the entry does not cover. All three still red; the file's
+    // own lines do not.
     let checked = 0;
     for (const [rel, { literals }] of OTHER_VOCABULARY) {
+      expect(literals, `${rel}: each entry excuses ONE literal (the appended lines are built from it)`).toHaveLength(1);
+      const own = literals[0]!;
+      const uncovered = [...STRIPE_ONLY_STATUSES].reverse().find((s) => s !== own)!;
+      const lines = [
+        `if (sub.status === "${own}") return;`,
+        `const rows = await sql\`select id from subscriptions where status = '${own}'\`;`,
+        `const s = "${uncovered}";`,
+      ];
       const src = fs.readFileSync(path.join(SRC, rel), "utf8");
-      expect(literals, `${rel}: the appended lines assume the entry excuses "unpaid" and not "paused"`).toEqual(["unpaid"]);
-      const own = scanFile(rel, src);
-      expect(own.offenders, `${rel}'s own lines`).toEqual([]);
+      const ownScan = scanFile(rel, src);
+      expect(ownScan.offenders, `${rel}'s own lines`).toEqual([]);
       const firstAppended = src.split("\n").length + 1;
       const seeded = scanFile(rel, `${src}\n${lines.join("\n")}`);
       expect(seeded.offenders.map((o) => o.slice(0, o.indexOf(" names"))), rel).toEqual(
         lines.map((_, i) => `${rel}:${firstAppended + i}`),
       );
-      expect(seeded.excused, `${rel}: the appended lines excused nothing`).toBe(own.excused);
+      expect(seeded.excused, `${rel}: the appended lines excused nothing`).toBe(ownScan.excused);
       checked++;
     }
     expect(checked).toBe(OTHER_VOCABULARY.size);

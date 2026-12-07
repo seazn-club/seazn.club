@@ -15,14 +15,17 @@ export function TicketStubs({
   currency,
   dict,
   matrix,
+  locale,
 }: {
   currency: Currency;
   dict: Dict;
   matrix: MatrixData;
+  /** The page's locale: a fee of 2.5% reads "2,5" in French (the bullets' decimal). */
+  locale: string;
 }) {
   return (
     <div className="flex flex-wrap justify-center gap-5">
-      {ticketTiers(currency, dict, matrix).map((tier, i) => (
+      {ticketTiers(currency, dict, matrix, locale).map((tier, i) => (
         <Reveal
           key={tier.tier}
           className={`mk-stub relative w-64 rounded-xl border p-5 text-left ${

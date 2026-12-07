@@ -10,7 +10,8 @@ import { routes } from "@/lib/routes";
 import { log } from "@/server/logger";
 import { timed, type StageTimer } from "@/server/timing";
 import type { RegistrationWithGroupRow, DivisionCtx, KnownCart } from "./types";
-import { effectiveFeePercentFor, applicationFeeCents } from "./helpers";
+import { applicationFeeMinor, bpsToLegacyPercent } from "@/lib/fee-rate";
+import { effectiveFeeBpsFor } from "./helpers";
 import { regGroupCols, loadSettings, divisionCtx, regByToken } from "./lookups";
 
 // ---------------------------------------------------------------------------
@@ -302,9 +303,13 @@ async function mintRegistrationCheckout(
   // The rate this charge uses: the competition's locked rate if it has one,
   // otherwise the live plan rate. Resolved ONCE and both charged and frozen onto
   // the registration, so the paid transition can stamp the competition with the
-  // exact percent this payer was billed — never a re-resolved one that a
-  // mid-competition plan change could have moved.
-  const feePercent = await timed(opts.timer, "mint_reads", () => effectiveFeePercentFor(ctx.competition_id, ctx.org_id));
+  // exact rate this payer was billed — never a re-resolved one that a
+  // mid-competition plan change could have moved. In basis points (V577 §3); an
+  // unreadable rate throws `fee_rate_unread` here, before any Stripe session
+  // exists. `feePercent` is the legacy integer the old app's readers take,
+  // rounded down so it never charges more than `feeBps`.
+  const feeBps = await timed(opts.timer, "mint_reads", () => effectiveFeeBpsFor(ctx.competition_id, ctx.org_id));
+  const feePercent = bpsToLegacyPercent(feeBps);
   const idsJoined = registrationIds.join(",");
   // Stripe refuses a session whose total converts to less than its minimum
   // charge in the PLATFORM's currency (~30p on this GB platform). That is an
@@ -318,11 +323,13 @@ async function mintRegistrationCheckout(
   const session = await timed(opts.timer, "stripe", () => mintOrTranslate(() => getStripe().checkout.sessions.create(withSeaznEnv({
     mode: "payment",
     customer_email: firstEntry.contact_email,
-    // fee_percent rides the session so the paid transition can stamp the
-    // competition with the rate THIS session was billed at — not
-    // reg.fee_percent, which a later re-mint (resume, reminder) overwrites.
+    // fee_bps rides the session so the paid transition can stamp the
+    // competition with the rate THIS session was billed at — not the cart's
+    // fee_bps, which a later re-mint (resume, reminder) overwrites.
     // Without it, paying a stale still-open session after a plan change
     // would lock the competition at a rate no entrant was ever charged.
+    // fee_percent rides beside it for the old app's reader (V577 §3): a
+    // rollback completes this session at the rounded-down percent.
     //
     // Re-keyed to the GROUP (owner ruling 2): kind:"registration_group",
     // an explicit registration_ids list (comma-joined — Stripe metadata
@@ -344,12 +351,13 @@ async function mintRegistrationCheckout(
       registration_group_id: groupId,
       registration_ids: idsJoined,
       org_id: ctx.org_id,
+      fee_bps: String(feeBps),
       fee_percent: String(feePercent),
       destination_account: destination,
     },
     line_items: registrationLineItems(entries, ctx.comp_name),
     payment_intent_data: {
-      application_fee_amount: applicationFeeCents(subtotal, feePercent),
+      application_fee_amount: applicationFeeMinor(subtotal, feeBps),
       transfer_data: { destination },
       metadata: { registration_group_id: groupId, registration_ids: idsJoined, org_id: ctx.org_id },
     },
@@ -357,8 +365,9 @@ async function mintRegistrationCheckout(
     cancel_url: `${returnBase}&checkout=cancelled`,
   }))));
   if (!session.url) throw new HttpError(502, "Stripe did not return a checkout URL");
-  // checkout_session_id/fee_percent live on the cart (V364) — one row to
-  // stamp regardless of how many entries this session covers.
+  // checkout_session_id and the fee rate live on the cart (V364) — one row to
+  // stamp regardless of how many entries this session covers. Both rate columns
+  // (V577 §3): bps for the new app, the rounded-down percent for the old.
   //
   // Ordering fix: stamped BEFORE expiring the prior session below (used to
   // run the other way round). If this update throws (DB failover, statement
@@ -388,7 +397,7 @@ async function mintRegistrationCheckout(
   const stampGroup = async (db: typeof sql | Tx) => {
     const [row] = await db<{ id: string }[]>`
       update registration_groups
-      set checkout_session_id = ${session.id}, fee_percent = ${feePercent}, updated_at = now()
+      set checkout_session_id = ${session.id}, fee_bps = ${feeBps}, fee_percent = ${feePercent}, updated_at = now()
       where id = ${groupId}
         and checkout_session_id is not distinct from ${firstEntry.checkout_session_id}
       returning id`;

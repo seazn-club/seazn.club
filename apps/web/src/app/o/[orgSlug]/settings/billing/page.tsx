@@ -30,15 +30,21 @@ import { type Subscription } from "@/lib/types";
 import { getLimit, isPaidPlan, isPlanLapsed, orgPlanKey } from "@/lib/entitlements";
 import { TrackOnMount } from "@/components/analytics-track-mount";
 import { EVENTS } from "@/lib/analytics-events";
-import { asCurrency, formatMinor, proPrice, creditPackOptions } from "@/lib/currency";
+import { asCurrency, formatMinor, proPrice, onSaleCreditPackOptions } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
+import { onSale } from "@/lib/on-sale";
 import { preferredCurrency } from "@/lib/currency-server";
 import { planLabel } from "@/lib/plan-label";
 import { PoweredByStripe } from "@/components/powered-by-stripe";
 import { Tip } from "@/components/ui/tip";
 import Link from "@/components/ui/console-link";
 import { BillingGroupPanel } from "@/components/billing-group-panel";
-import { planFeePercent } from "@/server/usecases/registrations";
+import { planFeeBps } from "@/server/usecases/registrations";
+import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
+import { communityPlanRows, proPlanRows, type PlanRow } from "@/lib/billing-plan-rows";
+import type { MatrixData } from "@/lib/pricing-matrix";
+import { feeBpsOrNull } from "@/server/usecases/registrations/fee-unread";
+import { feeNumber } from "@/lib/fee-rate";
 import { OperatorConsole } from "@/components/operator-console";
 import { SettingsShell, navContext } from "../_components/settings-nav";
 import { allocationConsole } from "@/server/usecases/operator-allocation";
@@ -214,10 +220,30 @@ export default async function BillingPage({
     isPayer && sub?.id ? await allocationConsole(user.id).catch(() => null) : null;
   const showOperator = !!operator && operator.walletId === sub?.id && operator.members.length > 1;
 
-  // Community's live entry-fee rate, for the group panel's past-due remove
+  // Community's live entry-fee rate in basis points, for the group panel's past-due remove
   // dialog ("…New competitions there use Community's {fee}% fee"). Read from plan_entitlements here, never typed into the
-  // panel; only fetched when the panel is mounted.
-  const communityFeePercent = isPayer && sub?.id ? await planFeePercent("community") : null;
+  // panel; only fetched when the panel is mounted. A row that cannot be read leaves it null and the dialog drops the fee sentence:
+  // this page hosts payment recovery and must never 500 over a quoted rate (feeBpsOrNull logs the unreadable row for staff).
+  const communityFeeBps = isPayer && sub?.id ? await feeBpsOrNull(() => planFeeBps("community")) : null;
+
+  // The upgrade comparison below quotes both plans' card rates ("(5%)" / "(3%)"), read from the same rows a checkout charges
+  // from (`registration.fee_bps`), never typed into the dictionary. Only fetched when that section renders. A plan whose rate cannot
+  // be read drops ITS line (null) and the rest of the grid still renders.
+  const upgradeFeeText = async (plan: "community" | "pro"): Promise<string | null> => {
+    const bps = await feeBpsOrNull(() => planFeeBps(plan));
+    return bps === null ? null : feeNumber(bps, locale);
+  };
+  const upgradeFees =
+    (!isPaid || planLapsed) && isPayer
+      ? { community: await upgradeFeeText("community"), pro: await upgradeFeeText("pro") }
+      : null;
+  // …and the same section's figure rows (competitions, divisions, entrants, dashboards) read the rows the resolver enforces too, never a
+  // number typed into the dictionary. A row that cannot be built from them is dropped (lib/billing-plan-rows.ts), and a failed read
+  // draws no figure rows at all (null, not an empty matrix: an empty matrix would read as one data fault per cell) while the grid
+  // still renders.
+  const upgradeMatrix: MatrixData | null = upgradeFees ? await loadPricingMatrix().catch(() => null) : null;
+  const upgradeRows = upgradeMatrix ? { community: communityPlanRows(upgradeMatrix), pro: proPlanRows(upgradeMatrix) } : null;
+  const figureRow = (row: PlanRow | null | undefined) => (row ? <li>✓ {t(dict, row.key, row.vars)}</li> : null);
 
   // Event Pass offer (task 19, entry point 2 of 4) — see <BillingPassOffer>.
   //
@@ -229,7 +255,10 @@ export default async function BillingPage({
   // lifts entitlements and must still be offered. `isPaidPlan(orgPlanKey())` is
   // the one definition of "already paid for more than this"; nothing here
   // re-invents it.
-  const passOfferable = isOwner && !isPaidPlan(effectivePlanKey);
+  //
+  // ...and the pass is ON SALE (A3): off sale the candidate query below is skipped. That is a saving, not the gate — <BillingPassOffer>
+  // checks the switch itself and renders nothing, the same empty answer an org with no competitions already gets.
+  const passOfferable = isOwner && !isPaidPlan(effectivePlanKey) && onSale("event_pass");
   // Competitions the pass would actually do something for: active, and not
   // already passed. `not exists` is presence-only — a staff-granted pass has a
   // null `stripe_payment_intent` and is fully active, so filtering on payment
@@ -298,8 +327,12 @@ export default async function BillingPage({
                 what stops that reading as a per-org plan. */}
             <Tip id="billing.groups" className="ml-1 align-middle" small />
           </h2>
-          <div className="flex items-center justify-between gap-4">
-            <div>
+          {/* `flex-wrap`: the plan on the left and its one action on the right (Downgrade to Community, Add a card) share a line only
+              while they fit. On a phone the action drops under the plan instead of running past the card and pushing the page
+              sideways (a lapsed Pro: the plan's own note and "Subscribe to restore" button take the whole line). `min-w-0` lets
+              the note wrap inside the box it is given. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="text-xl font-bold text-slate-800">
                   {planLabel(displayPlanKey)}
@@ -455,12 +488,12 @@ export default async function BillingPage({
             hides itself for a solo organisation with nothing to add — see the
             component. Placed directly under the plan because the plan card now
             describes the GROUP, and this is the list that makes that concrete. */}
-        {isPayer && sub?.id && communityFeePercent !== null && (
+        {isPayer && sub?.id && (
           <div id="billing-group">
             <BillingGroupPanel
               subscriptionId={sub.id}
               currentUserId={user.id}
-              communityFeePercent={communityFeePercent}
+              communityFeeBps={communityFeeBps}
             />
           </div>
         )}
@@ -476,7 +509,7 @@ export default async function BillingPage({
             members={operator.members}
             resetsInDays={creditsView.grantResetsInDays}
             addOrgHref="#billing-group"
-            packs={creditPackOptions(currency)}
+            packs={onSaleCreditPackOptions(currency)}
             currency={currency}
             dict={dict}
             locale={locale}
@@ -603,7 +636,7 @@ export default async function BillingPage({
             plan has LAPSED (raw pro, resolver → community) so a lapsed payer
             has a way back — the "Current plan" card's resubscribe CTA
             anchors here. */}
-        {(!isPaid || planLapsed) && isPayer && (
+        {upgradeFees && (
           <section id="upgrade" className="card p-5">
             <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
               {t(dict, "billing.upgradeToPro")}
@@ -616,10 +649,12 @@ export default async function BillingPage({
                   {t(dict, "billing.plan.free")}
                 </p>
                 <ul className="mt-3 space-y-1 text-slate-500">
-                  <li>✓ {t(dict, "billing.community.f1")}</li>
-                  <li>✓ {t(dict, "billing.community.f2")}</li>
-                  <li>✓ {t(dict, "billing.community.f3")}</li>
-                  <li>✓ {t(dict, "billing.community.f4")}</li>
+                  {figureRow(upgradeRows?.community.f1)}
+                  {figureRow(upgradeRows?.community.f2)}
+                  {figureRow(upgradeRows?.community.f3)}
+                  {upgradeFees.community !== null && (
+                    <li>✓ {t(dict, "billing.community.f4", { fee: upgradeFees.community })}</li>
+                  )}
                   <li className="text-slate-300">✗ {t(dict, "billing.community.f5")}</li>
                   <li className="text-slate-300">✗ {t(dict, "billing.community.f6")}</li>
                   <li className="text-slate-300">✗ {t(dict, "billing.community.f7")}</li>
@@ -632,9 +667,9 @@ export default async function BillingPage({
                   <span className="text-base font-normal text-slate-500">{t(dict, "billing.perMo")}</span>
                 </p>
                 <ul className="mt-3 space-y-1 text-slate-700">
-                  <li>✓ {t(dict, "billing.pro.f1")}</li>
-                  <li>✓ {t(dict, "billing.pro.f2")}</li>
-                  <li>✓ {t(dict, "billing.pro.f3")}</li>
+                  {figureRow(upgradeRows?.pro.f1)}
+                  {figureRow(upgradeRows?.pro.f2)}
+                  {upgradeFees.pro !== null && <li>✓ {t(dict, "billing.pro.f3", { fee: upgradeFees.pro })}</li>}
                   <li>✓ {t(dict, "billing.pro.f4")}</li>
                   <li>✓ {t(dict, "billing.pro.f5")}</li>
                   <li>✓ {t(dict, "billing.pro.f6")}</li>

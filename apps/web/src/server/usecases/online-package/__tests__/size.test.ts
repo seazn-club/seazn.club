@@ -8,7 +8,8 @@
 //     none held → 16, 20 held → 32, 40 held → 64, typed here;
 //   * the rounds each size includes are the Global Constraints' (16 → 6, 32 → 7, …, 256 → 10): 7 Swiss rounds need 32, 11
 //     need more than any size;
-//   * the plan caps are read from the catalogue as PREMISES only (community 64 ⇒ 128 is above it).
+//   * the plan caps are read from the catalogue as PREMISES only (community's cap is below 128, so 128 is above it; the positive
+//     pair is the largest ladder size within it).
 //
 // single-sport: Online Chess is boardgame only (online-play.ts `supportsOnlinePlay`); the non-chess case is a refusal.
 //
@@ -37,13 +38,20 @@ import {
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const ALWAYS = process.env.ONLINE_CHESS_ALWAYS;
+/** The largest ladder size within community's per-division cap, read from the catalogue in the beforeAll below. */
+let COMMUNITY_WITHIN: 16 | 32 | 64 | 128 | 256;
 
 beforeAll(async () => {
   if (!HAS_DB) return;
   process.env.ONLINE_CHESS_ALWAYS = "1";
   forgetOnlineChessFlagCache();
   expectLeafPrices();
-  expect(await catalogue("community", "entrants.per_division.max"), "premise: community holds 64 a division, so 128 is above it").toBe(64);
+  const communityCap = await catalogue("community", "entrants.per_division.max");
+  expect(communityCap, "premise: community has a finite cap").not.toBeNull();
+  expect(communityCap!, "premise: community's cap is below 128, so 128 is above it").toBeLessThan(128);
+  const within = ([16, 32, 64, 128, 256] as const).filter((s) => s <= communityCap!).at(-1);
+  expect(within, "premise: the ladder has a size within community's cap").toBeDefined();
+  COMMUNITY_WITHIN = within!;
   const pro = await catalogue("pro", "entrants.per_division.max");
   expect(pro === null || pro >= 256, "premise: pro allows every size").toBe(true);
 });
@@ -104,9 +112,9 @@ describe.skipIf(!HAS_DB)("the create door writes the unpaid package (P14)", () =
     }));
     expect(e2).toBeInstanceOf(PaymentRequiredError);
     expect((e2 as PaymentRequiredError).featureKey).toBe("entrants.per_division.max");
-    // The positive pair: 64 is within community's cap.
-    const ok = await ocDivision(community, cc, { size: 64 });
-    expect((await liveOf(ok.id)).size).toBe(64);
+    // The positive pair: the largest size within community's cap is accepted.
+    const ok = await ocDivision(community, cc, { size: COMMUNITY_WITHIN });
+    expect((await liveOf(ok.id)).size).toBe(COMMUNITY_WITHIN);
     const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from divisions where name = ${name}`;
     expect(n, "neither refused create left a division").toBe(0);
   });

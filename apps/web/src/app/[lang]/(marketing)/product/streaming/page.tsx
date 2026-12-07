@@ -9,6 +9,7 @@ import { BALLS_PER_OVER } from "@/lib/marketing/cricket-chase-rules";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import { marketingMeta } from "@/lib/seo-meta";
+import { streamLength, streamPackLine } from "@/lib/stream-figures";
 
 const PATH = "/product/streaming";
 const SIGNUP = "/login?tab=signup";
@@ -22,13 +23,15 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
 
 /**
  * Streaming: the feature-page shape (docs/superpowers/specs/2026-11-16-product-pages-design.md §4). No price is
- * quoted here on purpose: there are no live prices yet, only what a credit covers.
+ * quoted here on purpose: there are no live prices yet, only what a credit covers. The two figures it DOES quote, how long a
+ * credit's match may run and the pack sizes, are read from their sources (lib/stream-figures.ts), never typed.
  */
 export default async function StreamingProductPage({ params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params;
   if (!hasLocale(lang)) notFound();
   const d = await getDictionary(lang, "marketing");
-  const s = (key: string) => t(d, `product.streaming.${key}`);
+  const length = streamLength(d, lang);
+  const s = (key: string) => t(d, `product.streaming.${key}`, { length });
   const shared = (key: string) => t(d, `product.shared.${key}`);
 
   return (
@@ -76,7 +79,7 @@ export default async function StreamingProductPage({ params }: { params: Promise
           kicker={s("ticket.kicker")}
           heading={s("ticket.heading")}
           rows={(["length", "on", "score", "expires"] as const).map((k) => ({ label: s(`ticket.${k}`), value: s(`ticket.${k}V`) }))}
-          stub={{ top: s("ticket.stubTop"), big: "1 · 5 · 20", bottom: s("ticket.stubBottom") }}
+          stub={{ top: s("ticket.stubTop"), big: streamPackLine(), bottom: s("ticket.stubBottom") }}
         />
 
         <DemoClub title={shared("clubTitle")} text={s("club.text")} image="hubD" imageAlt={s("club.alt")} href={DEMO_CLUB_HREF} linkLabel="Seazn Demo Club" />

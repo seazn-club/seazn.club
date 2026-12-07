@@ -7,17 +7,15 @@ import { sql } from "@/lib/db";
  *
  * Shipping the L rung (#294) broke the assumption every pass surface was built
  * on. Pro was a strict superset of the pass, so under a paid plan the pass was
- * moot and the product refused to sell one. That stopped being true:
+ * moot and the product refused to sell one. That stopped being true: on the
+ * entrants and divisions caps a rung could reach past the plan, and the plan
+ * past the rung on others, so neither contained the other. The figures live in
+ * `plan_entitlements` and are not copied here, because a number typed into a
+ * comment is wrong the next time the catalogue moves.
  *
- *   | | entrants.per_division.max | divisions.per_competition.max |
- *   |---|---|---|
- *   | Pro | 256 | unlimited |
- *   | Event Pass M | 128 | 10 |
- *   | Event Pass L | **unlimited** | 20 |
- *
- * Neither contains the other. A Pro organiser running one division with more
- * than 256 entrants had no self-serve path at all: the checkout refused them and
- * the upgrade page told them their plan already covered it.
+ * A Pro organiser running one division with more entrants than their plan's
+ * ceiling had no self-serve path at all: the checkout refused them and the
+ * upgrade page told them their plan already covered it.
  *
  * Owner decision: open the gate where — and only where — the rung genuinely
  * exceeds the plan. Not "L is special": the comparison is computed from
@@ -29,14 +27,16 @@ import { sql } from "@/lib/db";
  * Feature keys where a LOWER number is the better entitlement.
  *
  * Everything else in this table is a CAP, where higher is better and null means
- * unlimited. `registration.fee_percent` is the exception and it is the exception
- * that costs money: community 5%, Pro 2%, both pass rungs 4% (V398). Comparing
- * it with the cap rule would call the pass's 4% "better" than Pro's 2% and then,
- * once the resolver overlays it, charge a Pro organiser 4% on every entry fee
- * for their passed competition. A pass must never make an org worse off, and on
- * this one key "better" means smaller.
+ * unlimited. The card fee is the exception and it is the exception that costs
+ * money: under the cap rule a pass charging MORE than the org's plan would read
+ * as "better" and, once the resolver overlays it, bill a Pro organiser the
+ * pass's rate on every entry fee for their passed competition. A pass must never
+ * make an org worse off, and on the fee "better" means smaller. Both keys are
+ * listed: `registration.fee_bps` is the one charges read (V577 §3), and
+ * `registration.fee_percent` stays until the contract migration drops it (G2).
+ * No rate is written here; they live in `plan_entitlements`.
  */
-const LOWER_IS_BETTER = new Set(["registration.fee_percent"]);
+const LOWER_IS_BETTER = new Set(["registration.fee_percent", "registration.fee_bps"]);
 
 /**
  * The better of two `int_value`s for a feature, from the ORG's point of view.

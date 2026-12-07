@@ -22,7 +22,7 @@ You do not have to create every player first. Through the API, a team can be cre
 - One request can hold up to 500 entrants.
 - One entrant can carry up to 40 roster members.
 
-Your plan's limit on entrants per division still applies to a bulk request: {{plan:entrants.per_division.max:community}} on Community and {{plan:entrants.per_division.max:pro}} on Pro. A request that would go over the limit is refused as a whole, and none of its entrants are created.
+Your plan's limit on entrants per division applies to a bulk request: {{plan:entrants.per_division.max:community}} on Community. A request that would go over it is refused as a whole, and none of its entrants are created. On Pro the plan sets no figure of its own, so the limit is {{plan:entrants.per_division.max:pro}}. Before the division starts, that limit is checked when you start the division, not when you add entrants: a bulk request goes through, and starting a division that has more entrants than its format takes is refused. Once a league or group stage is running, a bulk request that would take it past that limit is refused as a whole.
 
 New people created this way are never matched against your directory. If a player already exists, send them as an existing person, or you will have two records and need to [merge them](/help/entrants/duplicate-players).
 

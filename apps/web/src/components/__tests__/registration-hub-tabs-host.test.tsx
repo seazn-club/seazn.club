@@ -43,7 +43,7 @@ const CONFIG: HubDivisionConfigContext = {
   orgTz: "UTC",
   orgSlug: "riverside",
   currency: "usd",
-  feePercentPct: 8,
+  feeBps: 825,
   cardUnsupportedCurrency: null,
 };
 const configOf = (id: string): OpenDivisionConfig => ({

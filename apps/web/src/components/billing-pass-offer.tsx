@@ -1,6 +1,7 @@
 import Link from "@/components/ui/console-link";
 import { routes } from "@/lib/routes";
 import { t, type Dict } from "@/lib/i18n";
+import { onSale } from "@/lib/on-sale";
 
 export interface PassCandidate {
   id: string;
@@ -31,7 +32,8 @@ export interface PassCandidate {
  *    with the rung it was.
  *
  * Renders nothing with no candidates: an org with no competitions has nothing
- * to buy a pass for, and an empty card would be noise.
+ * to buy a pass for, and an empty card would be noise. The same goes while the
+ * pass is off sale (A3, config/on-sale.json).
  */
 export function BillingPassOffer({
   rows,
@@ -45,7 +47,9 @@ export function BillingPassOffer({
   price: string;
   dict: Dict;
 }) {
-  if (rows.length === 0) return null;
+  // Off sale (A3) is the same empty answer as no candidates: the section, its card and its margin are not rendered. The page also
+  // skips the candidate query then; this check is the one that makes the offer itself honest wherever it is mounted.
+  if (rows.length === 0 || !onSale("event_pass")) return null;
 
   return (
     <section data-pass-offer className="card mb-6 p-5">

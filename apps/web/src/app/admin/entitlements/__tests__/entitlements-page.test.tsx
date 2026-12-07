@@ -48,6 +48,37 @@ const render = async () => {
   return renderToStaticMarkup(await AdminEntitlementsPage());
 };
 
+// F2 (plan-limits), one happy path: the catalogue V577 left behind — Pro and the pass with NO entrants cap, a card fee in basis points,
+// and the streaming credit rows — renders without throwing, each row with its key. (A page that read the new shape wrongly would
+// throw on the first NULL or print a hole; this is the "does it render at all" proof, not a sweep.)
+describe("/admin/entitlements renders the new catalogue (F2)", () => {
+  it("renders NULL entrants, the bps fee and the streaming rows, each under its key", async () => {
+    const saved = rows.splice(0, rows.length);
+    try {
+      rows.push(
+        { plan_key: "community", feature_key: "entrants.per_division.max", bool_value: null, int_value: 32 },
+        { plan_key: "event_pass", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
+        { plan_key: "pro", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
+        { plan_key: "community", feature_key: "registration.fee_bps", bool_value: null, int_value: 500 },
+        { plan_key: "event_pass", feature_key: "registration.fee_bps", bool_value: null, int_value: 250 },
+        { plan_key: "pro", feature_key: "registration.fee_bps", bool_value: null, int_value: 200 },
+        { plan_key: "community", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 5 },
+        { plan_key: "pro", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 20 },
+      );
+      const html = await render();
+      for (const key of ["entrants.per_division.max", "registration.fee_bps", "streaming.credits.monthly"]) {
+        expect(html, `${key} has a row`).toContain(`>${key}<`);
+      }
+      // 250 bps and 500 bps are values the editor shows as they are stored; ∞ is the NULL entrants cell on a present row.
+      expect(html).toContain("250");
+      expect(html).toContain("∞");
+      expect(html.split("<table").length - 1, "the page still renders its section tables").toBeGreaterThan(0);
+    } finally {
+      rows.splice(0, rows.length, ...saved);
+    }
+  });
+});
+
 describe("/admin/entitlements renders a column per plan", () => {
   it("heads a column for every plan, the L rung included", async () => {
     const html = await render();

@@ -10,7 +10,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
 import type { MatrixData } from "@/lib/pricing-matrix";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
-import { allHelpArticles } from "@/server/help-content";
+import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
+import { allHelpArticles, renderHelpArticle } from "@/server/help-content";
 import { helpTokensIn, resolveHelpTokens } from "@/server/help-tokens";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -23,31 +24,47 @@ afterAll(async () => {
   await client?.end();
 });
 
-/** Faults for a list of tokens against a matrix: every token needs an integer cell. */
+/**
+ * The features whose NULL cell a help token may print (as a phrase, not a figure): a cap the plan does not set itself. Written out
+ * here from the brief (plan-limits F4), not read from the resolver's own table. Every other NULL is a fault.
+ */
+const NULL_CAP_FEATURES = ["entrants.per_division.max"];
+const NULL_CAP_PHRASE = "the format's maximum";
+
+/** Faults for a list of tokens against a matrix: every token needs an integer cell, or a NULL cap on a feature that may be one. */
 function tokenCellFaults(tokens: { token: string; feature: string; plan: string }[], matrix: MatrixData): string[] {
   const faults: string[] = [];
   for (const { token, feature, plan } of tokens) {
     const cell = matrix[feature]?.[plan];
     if (!cell) faults.push(`${token}: no plan_entitlements row for '${feature}' on '${plan}'`);
-    else if (!Number.isInteger(cell.int_value)) faults.push(`${token}: '${feature}' on '${plan}' is not an integer (${String(cell.int_value)})`);
+    else if (Number.isInteger(cell.int_value)) continue;
+    else if (cell.int_value === null && (cell.bool_value ?? null) === null && NULL_CAP_FEATURES.includes(feature)) continue;
+    else faults.push(`${token}: '${feature}' on '${plan}' is not an integer (${String(cell.int_value)})`);
   }
   return faults;
 }
 
 describe("the token checker itself (no database)", () => {
   const matrix: MatrixData = {
-    "registration.fee_percent": { community: { int_value: 5, bool_value: null }, pro: { int_value: null, bool_value: null } },
+    "registration.fee_bps": { community: { int_value: 500, bool_value: null }, pro: { int_value: null, bool_value: null } },
     "branding.custom_colour": { pro: { int_value: null, bool_value: true } },
   };
   const t = (feature: string, plan: string) => ({ token: `{{plan:${feature}:${plan}}}`, feature, plan });
 
   it("passes an integer cell and flags a missing plan, a missing feature, a null cell and a boolean cell", () => {
-    expect(tokenCellFaults([t("registration.fee_percent", "community")], matrix)).toEqual([]);
+    expect(tokenCellFaults([t("registration.fee_bps", "community")], matrix)).toEqual([]);
+    // A NULL cap on the listed feature is no fault; a NULL on any other feature, and a boolean on the listed one, still are.
+    const caps: MatrixData = {
+      "entrants.per_division.max": { pro: { int_value: null, bool_value: null }, flagged: { int_value: null, bool_value: true } },
+      "divisions.per_competition.max": { pro: { int_value: null, bool_value: null } },
+    };
+    expect(tokenCellFaults([t("entrants.per_division.max", "pro")], caps)).toEqual([]);
+    expect(tokenCellFaults([t("divisions.per_competition.max", "pro"), t("entrants.per_division.max", "flagged")], caps)).toHaveLength(2);
     const faults = tokenCellFaults(
       [
-        t("registration.fee_percent", "enterprise"),
+        t("registration.fee_bps", "enterprise"),
         t("no.such.feature", "pro"),
-        t("registration.fee_percent", "pro"),
+        t("registration.fee_bps", "pro"),
         t("branding.custom_colour", "pro"),
       ],
       matrix,
@@ -84,8 +101,26 @@ describe.skipIf(!HAS_DB)("every plan token in the help content has an integer ce
       const rows = await sql<{ int_value: number | null }[]>`
         select int_value from plan_entitlements where feature_key = ${feature} and plan_key = ${plan}`;
       expect(rows.length, `${token}: exactly one plan_entitlements row`).toBe(1);
-      expect(resolveHelpTokens(token, matrix), token).toBe(String(rows[0]!.int_value));
+      // The fee cell is stored in basis points and printed as a percent (bps / 100, worked here, not through `feeNumber`);
+      // every other cell prints as written.
+      const stored = rows[0]!.int_value;
+      // A NULL entrants cap prints as the phrase (the cell is read from the table here, the phrase is the brief's).
+      if (stored === null) {
+        expect(NULL_CAP_FEATURES, `${token}: a NULL cell on a feature that may not be one`).toContain(feature);
+        expect(resolveHelpTokens(token, matrix), token).toBe(NULL_CAP_PHRASE);
+        continue;
+      }
+      expect(resolveHelpTokens(token, matrix), token).toBe(feature === "registration.fee_bps" ? String(stored / 100) : String(stored));
     }
+  });
+
+  it("a NULL cap was among the tokens read (the phrase branch ran against the live table, not only the fixture)", async () => {
+    const matrix = await loadPricingMatrix();
+    const tokens = [...allHelpArticles().values()].flatMap((a) => helpTokensIn(a.markdown));
+    const nullCaps = tokens.filter(({ feature, plan }) => NULL_CAP_FEATURES.includes(feature) && matrix[feature]?.[plan]?.int_value === null);
+    // Pro and the Event Pass have no entrant cap of their own (V577); the pages quote both. Zero means the premise moved: re-read it.
+    expect(nullCaps.length, "anti-vacuity: the pages quote a NULL entrants cap").toBeGreaterThan(0);
+    for (const { token } of nullCaps) expect(resolveHelpTokens(token, matrix), token).toBe(NULL_CAP_PHRASE);
   });
 
   it("every article that carries a token renders through resolveHelpTokens without throwing", async () => {
@@ -99,9 +134,49 @@ describe.skipIf(!HAS_DB)("every plan token in the help content has an integer ce
     expect(rendered, "anti-vacuity: at least one article carries a token").toBeGreaterThan(0);
   });
 
+  describe("every help page renders in every switch state, and a switched-off offer is gone from the page itself", () => {
+    const registry = (on: boolean, ...except: SellableId[]): Record<SellableId, boolean> =>
+      Object.fromEntries(SELLABLE_IDS.map((id) => [id, except.includes(id) ? !on : on])) as Record<SellableId, boolean>;
+
+    for (const on of [true, false]) {
+      it(`all ${on ? "on" : "off"}: every article renders to HTML with no token left standing`, async () => {
+        const matrix = await loadPricingMatrix();
+        let rendered = 0;
+        for (const a of allHelpArticles().values()) {
+          const { html } = await renderHelpArticle(a, async () => matrix, { registry: registry(on) });
+          // Any token this layer owns left standing would print as text. (A literal `{{reference}}` the offline-payment page documents
+          // as inline code is not one of them: help-no-typed-plan-figures.test.ts allows exactly that.)
+          expect(html, `${a.slug} (${on ? "on" : "off"} sale)`).not.toMatch(/\{\{\s*(?:plan|online|price|stream|[#/])/i);
+          rendered++;
+        }
+        expect(rendered, "anti-vacuity: articles rendered").toBe(allHelpArticles().size);
+        expect(rendered).toBeGreaterThan(0);
+      });
+    }
+
+    it("the Event Pass offer: shown on sale, hidden off sale, on the rendered pages (the seam through the real renderer)", async () => {
+      const matrix = await loadPricingMatrix();
+      // ONLY the pass's switch moves, everything else stays on: a block gated on any other id would still show and fail the hide.
+      const html = async (slug: string, on: boolean) =>
+        (await renderHelpArticle(allHelpArticles().get(slug)!, async () => matrix, { registry: registry(true, ...(on ? [] : (["event_pass"] as SellableId[]))) })).html;
+      // The text each block carries is the page's own wording (a how-to-buy heading, the price sentence, the list of buy places).
+      const OFFERS: [slug: string, needle: string][] = [
+        ["billing/buy-an-event-pass", "Buy it"],
+        ["billing/event-pass", "Event Pass — from"],
+        ["billing/event-pass", "you pay in your billing currency"],
+      ];
+      for (const [slug, needle] of OFFERS) {
+        expect(await html(slug, true), `${slug} on sale shows '${needle}'`).toContain(needle);
+        expect(await html(slug, false), `${slug} off sale hides '${needle}'`).not.toContain(needle);
+      }
+      // A held pass is still explained with the switch off: the page that says what a pass changes keeps its table.
+      expect(await html("billing/event-pass", false)).toContain("What changes for the competition");
+    });
+  });
+
   it("a token for a plan with no cell would be caught (the check can fail)", async () => {
     const matrix = await loadPricingMatrix();
-    expect(tokenCellFaults([{ token: "{{plan:registration.fee_percent:no_such_plan}}", feature: "registration.fee_percent", plan: "no_such_plan" }], matrix)).toHaveLength(1);
-    expect(() => resolveHelpTokens("{{plan:registration.fee_percent:no_such_plan}}", matrix)).toThrow(/no_such_plan/);
+    expect(tokenCellFaults([{ token: "{{plan:registration.fee_bps:no_such_plan}}", feature: "registration.fee_bps", plan: "no_such_plan" }], matrix)).toHaveLength(1);
+    expect(() => resolveHelpTokens("{{plan:registration.fee_bps:no_such_plan}}", matrix)).toThrow(/no_such_plan/);
   });
 });

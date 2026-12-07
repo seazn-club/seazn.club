@@ -15,9 +15,10 @@
 // to catch as much as the leak itself.
 //
 // Real Postgres required; skipped without DATABASE_URL. Seeds are run-unique.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
+import { planFiniteInt } from "./_plan-catalogue";
 import { addonBonusForWallet, getLimit, hasFeature, orgPlanKey } from "@/lib/entitlements";
 import { groupOrgLimit } from "@/lib/billing-group";
 import { processStripeEvent } from "@/server/usecases/billing-events";
@@ -26,7 +27,12 @@ import type Stripe from "stripe";
 // Same separator the sibling comp-liveness suite uses: `exports` is true on both
 // matrices and so cannot fail, while competitions.max_active is finite on
 // community and unlimited (null) on pro. Proves WHICH MATRIX was resolved.
-const COMMUNITY_MAX_ACTIVE = 3; // V393 (entitlements v18 §2), was 10 under V319
+// Read from the Community row (never typed): what this suite proves is WHICH MATRIX the degrade landed on, not the number.
+let COMMUNITY_MAX_ACTIVE: number;
+beforeAll(async () => {
+  if (!process.env.DATABASE_URL) return;
+  COMMUNITY_MAX_ACTIVE = await planFiniteInt(sql, "community", "competitions.max_active");
+});
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);

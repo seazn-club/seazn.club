@@ -11,15 +11,16 @@
 // four directions of that, because getting any one of them backwards is a
 // money-facing bug:
 //
-//   * pass better  → pass wins   (entrants: L unlimited vs Pro 256)
-//   * plan better  → plan wins   (divisions: Pro unlimited vs L's 20)
-//   * lower better → smaller wins (registration.fee_percent: Pro 2% vs pass 5%)
+//   * pass better  → pass wins   (divisions: the M pass vs Pro, both read from the table)
+//   * plan better  → plan wins   (streaming credits: Pro vs the M pass, both read from the table)
+//   * lower better → smaller wins (registration.fee_bps: Enterprise below the pass, the pass below Pro)
 //   * pass says false → plan's true survives (the pass never revokes)
 //
 // Real Postgres required; skipped without DATABASE_URL.
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
+import { planFiniteInt } from "./_plan-catalogue";
 import { getLimit, hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -84,36 +85,53 @@ describe.skipIf(!HAS_DB)("an Event Pass under a paid plan (#327/#337)", () => {
     compId = await seedCompetition(orgId);
   });
 
-  it("keeps the pass's HIGHER entrant ceiling when the org upgrades to Pro", async () => {
-    // #337 itself. L lifts entrants to 512 (V393 closed the formerly-unlimited
-    // cap); the upgrade to Pro must not put its own 256 ceiling back on a
-    // competition the org already paid to unlock.
-    await grantPass(orgId, compId, "event_pass_l");
-    expect(await getLimit(orgId, "entrants.per_division.max", compId)).toBe(512);
-
+  it("keeps the pass's HIGHER ceiling when the org upgrades to Pro", async () => {
+    // #337 itself: a cap the pass lifts above the plan's must survive the upgrade, or a PAID action takes something away.
+    // The pair is chosen from the table, never typed: `divisions.per_competition.max` is higher on the M pass than on Pro
+    // (entrants no longer separate them: both are the format's own maximum, NULL). The rule for a cap: the larger wins.
+    const key = "divisions.per_competition.max";
+    const passRow = await planFiniteInt(sql, "event_pass", key);
+    const planRow = await planFiniteInt(sql, "pro", key);
+    expect(passRow, "premise: the pass is the higher side").toBeGreaterThan(planRow);
+    await grantPass(orgId, compId, "event_pass");
     await setPlan(orgId, "pro");
-    expect(await getLimit(orgId, "entrants.per_division.max", compId)).toBe(512);
+    expect(await getLimit(orgId, key, compId)).toBe(Math.max(passRow, planRow));
   });
 
-  it("keeps the PLAN's higher division ceiling rather than an M pass's lower one", async () => {
-    // The other direction, and the one a naive "pass wins" overlay gets wrong.
-    // It used to be argued with L (20) against Pro's unlimited; V393 gave Pro
-    // 20 as well, so L can no longer witness it — an M pass (10) against Pro's
-    // 20 is the pair that still discriminates, and it is the same rule.
+  it("keeps the PLAN's higher ceiling rather than the pass's lower one", async () => {
+    // The other direction, and the one a naive "pass wins" overlay gets wrong. The pair is again read from the table:
+    // `streaming.credits.monthly` is higher on Pro than on the M pass.
+    const key = "streaming.credits.monthly";
+    const passRow = await planFiniteInt(sql, "event_pass", key);
+    const planRow = await planFiniteInt(sql, "pro", key);
+    expect(planRow, "premise: the plan is the higher side").toBeGreaterThan(passRow);
     await setPlan(orgId, "pro");
     await grantPass(orgId, compId, "event_pass");
-    expect(await getLimit(orgId, "divisions.per_competition.max", compId)).toBe(20);
+    expect(await getLimit(orgId, key, compId)).toBe(Math.max(passRow, planRow));
   });
 
-  it("charges the PLAN's lower entry-fee percentage, not the pass's higher one", async () => {
-    // The money case. Pro takes 2%, both rungs take 5%. A plain max-of-both
-    // would bill a Pro organiser 5% on every entry to their passed competition
-    // — the pass they bought making them worse off.
-    await setPlan(orgId, "pro");
-    const planFee = await getLimit(orgId, "registration.fee_percent", compId);
+  it("charges the LOWER of the plan's and the pass's entry-fee rate, in basis points, whichever side that is", async () => {
+    // The money case, read from the table in the key a charge reads (V577, `registration.fee_bps`). A plain max-of-both would
+    // bill the organiser the HIGHER rate on every entry to their passed competition: a pass, or a plan, that they PAID for
+    // making them worse off. Both directions are witnessed, so neither can be a boring pass:
+    //   * Enterprise charges less than the pass: the plan's lower rate must survive the pass;
+    //   * Pro charges MORE than the pass (3% against 2.5%): the pass lowers it.
+    const key = "registration.fee_bps";
+    const pass = await planFiniteInt(sql, "event_pass_l", key);
+    const pro = await planFiniteInt(sql, "pro", key);
+    const enterprise = await planFiniteInt(sql, "enterprise", key);
+    expect(enterprise, "premise: Enterprise undercuts the pass, so the plan-lower arm is witnessed").toBeLessThan(pass);
+    expect(pass, "premise: the pass undercuts Pro, so the pass-lower arm is witnessed").toBeLessThan(pro);
+
+    await setPlan(orgId, "enterprise");
+    expect(await getLimit(orgId, key, compId), "no pass yet: the plan's own rate").toBe(enterprise);
     await grantPass(orgId, compId, "event_pass_l");
-    expect(await getLimit(orgId, "registration.fee_percent", compId)).toBe(planFee);
-    expect(planFee).toBe(2);
+    expect(await getLimit(orgId, key, compId), "the pass must not raise the plan's rate").toBe(enterprise);
+
+    await setPlan(orgId, "pro");
+    expect(await getLimit(orgId, key, compId), "the pass lowers Pro's rate on its own competition").toBe(pass);
+    // …and only on that competition: the org-level read is Pro's own.
+    expect(await getLimit(orgId, key)).toBe(pro);
   });
 
   it("does not let the pass switch off a feature the plan grants", async () => {

@@ -1,7 +1,10 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import {
-  BASE, newSession, cookieHeader, call, check, signIn, tag, grantPass, smokeDb, html, type V1Res, v1, v1data,
+  BASE, newSession, cookieHeader, call, check, signIn, tag, grantPass, smokeDb, html, type V1Res, v1, v1data, planFigure, planCap,
 } from "../harness.ts";
+// What one league can START, the engine's own declaration (the same import w5RoundRobinB makes of format-templates): a field one past it is
+// the field no plan limit can be the reason for refusing a first league stage.
+import { formatMaxEntrants } from "../../../apps/web/src/lib/format-max-entrants.ts";
 
 /**
  * Task 23 — every grant an Event Pass actually delivers, end to end.
@@ -12,8 +15,8 @@ import {
  * the passed competition is ALLOWED, the sibling competition is REFUSED. A
  * check that a passless community org would also satisfy proves nothing about
  * the pass, and where a grant is a CEILING the pair is the only shape that can
- * fail for the right reason — "allowed at 128" alone passes on a plan with no
- * ceiling at all, and "refused at 129" alone passes on Community's 64.
+ * fail for the right reason — "allowed past the cap" alone passes on a plan with
+ * no ceiling at all, and "refused at the cap" alone passes on Community.
  *
  * The sibling competition is also the leak detector: `competition_passes` is
  * joined into the resolver per competition (lib/entitlements.ts resolveFromDb),
@@ -26,24 +29,29 @@ import {
  *    `dashboard.branding`, which is now badge removal alone and enterprise
  *    only), which is Pro and above and which the pass does not grant, so
  *    neither is substituted for the other.
- *  • "the entrant cap" — V319 raised Community to 64 and the pass to 128.
- *    Asserting 64 asserts what a passless community org already gets.
- * The live matrix (`set search_path = seazn_club`; the `public` schema holds a
- * stale pre-v3 copy) is the authority for every figure below.
+ *  • "the entrant cap" as a bare number — asserting Community's own cap
+ *    asserts what a passless community org already gets, and the pass states no
+ *    cap of its own now (NULL: the format's maximum is the only ceiling).
+ * The live matrix (`plan_entitlements`, read through `planFigure` / `planCap`;
+ * the `public` schema holds a stale pre-v3 copy) is the authority for every
+ * figure below: nothing here types a cap.
  *
  * ── Keyless- and model-safe ────────────────────────────────────────────────
  * Nothing here needs Stripe, and nothing spends an Anthropic token.
  *
  * ── AI credits are no longer part of this pair pattern (v17 Phase 2) ────────
- * The old graded per-division AI run cap (community 5, pass 10 — a
- * per-division count, seeded via fake competition_events and read with
- * `mode: "repair"` against an empty-scope division to stay keyless-safe) was
- * retired (V322): AI runs are now metered by a prepaid, ORG-WIDE credit wallet
- * (`ai_credit_ledger`, V320+), and Event Pass carries no `ai.credits.monthly`
- * row at all — it never touches the wallet, so there is no pass-vs-sibling
- * pair to assert here. The wallet's plan-matrix figure (community 10) staying
- * put org-wide, regardless of a competition-scoped pass, is covered by the
- * org-wide entitlements check further down in this suite instead.
+ * The old graded per-division AI run cap (a per-division count, seeded via fake
+ * competition_events and read with `mode: "repair"` against an empty-scope
+ * division to stay keyless-safe) was retired (V322): AI runs are now metered by
+ * a prepaid, ORG-WIDE credit wallet (`ai_credit_ledger`, V320+). The pass DOES
+ * carry an `ai.credits.monthly` row (V577), but it is a ONE-OFF top-up that a
+ * purchase credits to that wallet, not a competition-scoped cap, so there
+ * is still no pass-vs-sibling pair to assert
+ * here (the grant is proven through every real fulfilment path in
+ * billing-pass-ai-credits.test.ts, and passRungL's leg 1 buys a pass over the
+ * wire and reads the wallet's delta). The wallet's
+ * plan-matrix figure staying put org-wide, regardless of a competition-scoped
+ * pass, is covered by the org-wide entitlements check further down instead.
  */
 export async function passGrantsSuite(): Promise<void> {
   const genericDiv = {
@@ -121,76 +129,94 @@ export async function passGrantsSuite(): Promise<void> {
     board[key] = { divId: div.id, divSlug: div.slug, fixtureId: fixtures[0].id, stageId: stage.id };
   }
 
-  // === entrants.per_division.max — community 64, pass 128 (V319) ==========
+  // === entrants.per_division.max — community's cap, lifted on the passed competition =======
+  // Read, never typed. Community's cap comes off the table. The pass states NO cap of its own (a NULL row), so the only ceiling left on
+  // the passed side is the format's: its field is one past what a single league can START, from the engine's own declaration, which
+  // is also what the stage create below needs (a league cannot open that field, and says so with the format's 422, not a plan's 402).
+  const communityEntrantCap = await planCap("community", "entrants.per_division.max");
+  const passEntrantCap = await planFigure("event_pass", "entrants.per_division.max");
+  const leagueMax = formatMaxEntrants({ kind: "league" });
+  const passField = (leagueMax ?? 0) + 1;
+  check(
+    `pass grants/entrants: premise — the field ${passField} (one past a league's maximum) is past community's ${communityEntrantCap} and under the pass's own cap (${passEntrantCap === null ? "none" : passEntrantCap})`,
+    leagueMax !== null &&
+      passField > communityEntrantCap &&
+      passEntrantCap !== undefined &&
+      (passEntrantCap === null || passEntrantCap >= passField),
+  );
   const passCap = await mkDiv(passComp.id, "Entrant Cap");
   const plainCap = await mkDiv(plainComp.id, "Entrant Cap");
-  const passTo128 = await v1(s, `/api/v1/divisions/${passCap.id}/entrants`, "POST", entrants(128, 1, "P"));
-  const pass129 = await v1(s, `/api/v1/divisions/${passCap.id}/entrants`, "POST", entrants(1, 129, "P"));
-  const plainTo64 = await v1(s, `/api/v1/divisions/${plainCap.id}/entrants`, "POST", entrants(64, 1, "C"));
-  const plain65 = await v1(s, `/api/v1/divisions/${plainCap.id}/entrants`, "POST", entrants(1, 65, "C"));
+  const passToField = await v1(s, `/api/v1/divisions/${passCap.id}/entrants`, "POST", entrants(passField, 1, "P"));
+  const plainToCap = await v1(s, `/api/v1/divisions/${plainCap.id}/entrants`, "POST", entrants(communityEntrantCap, 1, "C"));
+  const plainOver = await v1(s, `/api/v1/divisions/${plainCap.id}/entrants`, "POST", entrants(1, communityEntrantCap + 1, "C"));
   check(
-    "pass grants/entrants: the passed competition seats 128 — past community's 64",
-    passTo128.status === 201,
+    `pass grants/entrants: the passed competition seats ${passField} — past community's ${communityEntrantCap}`,
+    passToField.status === 201,
   );
   check(
-    "pass grants/entrants: the 129th is refused (the pass ceiling is 128, not unlimited)",
-    pass129.status === 402 && featureKey(pass129) === "entrants.per_division.max",
+    `pass grants/entrants: the sibling competition seats ${communityEntrantCap} (community's own cap)`,
+    plainToCap.status === 201,
   );
   check(
-    "pass grants/entrants: the sibling competition seats 64 (community's own cap)",
-    plainTo64.status === 201,
-  );
-  check(
-    "pass grants/entrants: the sibling is refused at 65 — the 128 did not leak org-wide",
-    plain65.status === 402 && featureKey(plain65) === "entrants.per_division.max",
+    `pass grants/entrants: the sibling is refused at ${communityEntrantCap + 1} — the pass's lift did not leak org-wide`,
+    plainOver.status === 402 && featureKey(plainOver) === "entrants.per_division.max",
   );
 
   // === AI credits (V320+) — no longer a per-division/per-competition cap ===
-  // The old graded per-division AI run cap (community 5, pass 10) was retired
-  // (V322): AI runs are metered by a prepaid, ORG-WIDE credit wallet
-  // (ai_credit_ledger), not a per-division count, and Event Pass grants
-  // no ai.credits.monthly row at all (it is a competition-scoped entrant/
-  // division bump only, SPEC-2 §4a) — a pass neither raises nor otherwise
-  // touches the org's AI wallet. `passAiDiv` still exists purely as the
-  // passed competition's THIRD division, which the divisions.per_competition.
-  // max probe just below needs. The "AI credits stay at the community figure
-  // org-wide, unaffected by the pass" half of this story is covered by the
-  // org-wide entitlements check further down (`ai.credits.monthly === 10`).
+  // The old graded per-division AI run cap was retired (V322): AI runs are metered by a prepaid, ORG-WIDE credit wallet
+  // (ai_credit_ledger), not a per-division count. The pass's `ai.credits.monthly` row is a one-off top-up credited at purchase
+  // (see the header), so a pass neither raises nor otherwise touches the org's monthly allowance. `passAiDiv` still exists purely
+  // as the passed competition's THIRD division, which the divisions.per_competition.max probe just below needs. The "AI credits
+  // stay at the community figure org-wide, unaffected by the pass" half of this story is covered by the org-wide entitlements
+  // check further down.
   await mkDiv(passComp.id, "AI Five");
 
-  // === divisions.per_competition.max — community 4, pass 10 (V319) =========
-  // The sibling (no pass) already holds two divisions (Board, Entrant Cap);
-  // community's cap is 4, so a 3rd and 4th still land, and the 5th is refused —
-  // proving the pass did not lift the sibling's per-competition division cap.
-  await v1(s, `/api/v1/competitions/${plainComp.id}/divisions`, "POST", { name: "Third", ...genericDiv });
-  await v1(s, `/api/v1/competitions/${plainComp.id}/divisions`, "POST", { name: "Fourth", ...genericDiv });
-  const plainFifth = await v1(s, `/api/v1/competitions/${plainComp.id}/divisions`, "POST", {
-    name: "Fifth",
+  // === divisions.per_competition.max — community's cap, and the pass's =========
+  // Both figures are read. The sibling (no pass) already holds two divisions (Board, Entrant Cap), the passed competition three
+  // (those two and AI Five): each is filled to its own cap, the next is refused — so the pass's ceiling is the pass's and did not
+  // leak to the sibling.
+  const communityDivisionCap = await planCap("community", "divisions.per_competition.max");
+  const passDivisionCap = await planCap("event_pass", "divisions.per_competition.max");
+  // F6 m3 (plan-limits PR 1 gate fix): the premise the two halves below stand on. If the pass's ceiling equalled community's, "the sibling
+  // is refused at community's cap" and "the passed competition takes the pass's cap" would both pass with no lift to prove.
+  check(
+    `pass grants/divisions: premise — the pass's ${passDivisionCap} divisions per competition differ from community's ${communityDivisionCap}, so a leaked lift would show`,
+    passDivisionCap !== communityDivisionCap,
+  );
+  let plainDivisionsOk = true;
+  for (let n = 3; n <= communityDivisionCap; n++) {
+    const r = await v1(s, `/api/v1/competitions/${plainComp.id}/divisions`, "POST", { name: `Plain ${n}`, ...genericDiv });
+    if (r.status !== 201) plainDivisionsOk = false;
+  }
+  const plainOverDivisions = await v1(s, `/api/v1/competitions/${plainComp.id}/divisions`, "POST", {
+    name: "Plain over",
     ...genericDiv,
   });
   check(
-    "pass grants/divisions: the sibling competition is refused a 5th division (community's cap is 4)",
-    plainFifth.status === 402 && featureKey(plainFifth) === "divisions.per_competition.max",
+    `pass grants/divisions: the sibling competition takes its ${communityDivisionCap} and is refused one more (community's cap)`,
+    plainDivisionsOk &&
+      plainOverDivisions.status === 402 &&
+      featureKey(plainOverDivisions) === "divisions.per_competition.max",
   );
   let passDivisionsOk = true;
-  for (let i = 4; i <= 10; i++) {
+  for (let n = 4; n <= passDivisionCap; n++) {
     const r = await v1(s, `/api/v1/competitions/${passComp.id}/divisions`, "POST", {
-      name: `Filler ${i}`,
+      name: `Filler ${n}`,
       ...genericDiv,
     });
     if (r.status !== 201) passDivisionsOk = false;
   }
-  const pass11th = await v1(s, `/api/v1/competitions/${passComp.id}/divisions`, "POST", {
-    name: "Eleventh",
+  const passOverDivisions = await v1(s, `/api/v1/competitions/${passComp.id}/divisions`, "POST", {
+    name: "Pass over",
     ...genericDiv,
   });
   check(
-    "pass grants/divisions: the passed competition takes all 10 (past community's 4)",
+    `pass grants/divisions: the passed competition takes all ${passDivisionCap} (past community's ${communityDivisionCap})`,
     passDivisionsOk,
   );
   check(
-    "pass grants/divisions: the 11th is refused (the pass ceiling is 10)",
-    pass11th.status === 402 && featureKey(pass11th) === "divisions.per_competition.max",
+    `pass grants/divisions: the next one is refused (the pass ceiling is ${passDivisionCap})`,
+    passOverDivisions.status === 402 && featureKey(passOverDivisions) === "divisions.per_competition.max",
   );
 
   // === realtime — community false, pass true ==============================
@@ -522,8 +548,9 @@ export async function passGrantsSuite(): Promise<void> {
   // The FIRST stage is a knockout, not a league: since W5 B4 (owner 2026-11-21,
   // max entrants per format, the same on every plan) a create that sets a
   // division's first stage on a field past that format's max is refused by
-  // name, and the passed division seats 128 - a field no single league can
-  // start (it caps at 100), while a knockout of 128 draws 127 lines. Pinned
+  // name, and the passed division seats `passField` - one past what a single
+  // league can start (the engine's own figure, read above as `leagueMax`),
+  // while a knockout of that field draws one line per entrant but one. Pinned
   // below, so this is a witness rather than a comment: the league create is
   // the FORMAT's 422, never the plan's 402. It writes nothing, so the count
   // still starts from zero. Stages after the first are not asked.
@@ -535,10 +562,10 @@ export async function passGrantsSuite(): Promise<void> {
     });
   const passLeagueFirst = await addStage(passCap.id, 1, "league");
   check(
-    "pass grants/stages: a league cannot be the first stage of the passed 128 (422 FORMAT_TOO_MANY_ENTRANTS, not a 402 stage cap)",
+    `pass grants/stages: a league cannot be the first stage of the passed ${passField} (422 FORMAT_TOO_MANY_ENTRANTS, not a 402 stage cap)`,
     passLeagueFirst.status === 422 &&
       passLeagueFirst.json.error?.code === "FORMAT_TOO_MANY_ENTRANTS" &&
-      (passLeagueFirst.json.error as { entrants?: unknown } | undefined)?.entrants === 128,
+      (passLeagueFirst.json.error as { entrants?: unknown } | undefined)?.entrants === passField,
   );
   const passStages = [
     await addStage(passCap.id, 1, "knockout"),
@@ -559,18 +586,18 @@ export async function passGrantsSuite(): Promise<void> {
     plainStages.length === 3 && plainStages.every((r) => r.status === 201),
   );
 
-  // === registration.fee_percent — the pass cuts the org's rate ============
+  // === registration.fee_bps — the pass cuts the org's rate ===============
   // Stated plainly, because this one is weaker than the rest and the reason
-  // matters: the rate has NO competition-scoped read surface. `feePercentFor`
+  // matters: the rate has NO competition-scoped read surface. `feeBpsFor`
   // is consumed in exactly two places (the registration checkout and the
   // sponsor checkout), and both feed it straight into a Stripe
   // `application_fee_amount` that never comes back out — so there is nothing
   // keyless to observe. What IS assertable is split in two:
   //   • the matrix itself — the pass row must still sit UNDER community's,
   //     which fails the moment a migration regresses the grant. Read from the
-  //     table and compared to each other rather than pinned to 5 and 8: V398
-  //     re-cut the whole ladder (community 8 -> 5, both pass rungs 5 -> 4) for
-  //     the additive fee model, and the claim this suite is making is that the
+  //     table (in basis points, the key a charge reads: V577) and compared to
+  //     each other rather than pinned to a number: the ladder has been re-cut
+  //     twice (V398, V577), and the claim this suite is making is that the
   //     pass is CHEAPER, never that either rate is a particular number;
   //   • the org-wide resolution — the competition-scoped pass rate must not
   //     become the org's rate, which is the leak this suite exists to catch.
@@ -582,7 +609,7 @@ export async function passGrantsSuite(): Promise<void> {
   try {
     feeMatrix = await feeDb<{ plan_key: string; int_value: number | null }[]>`
       select plan_key, int_value from plan_entitlements
-      where feature_key = 'registration.fee_percent'
+      where feature_key = 'registration.fee_bps'
         and plan_key in ('community', 'event_pass')`;
   } finally {
     await feeDb.end();
@@ -591,7 +618,7 @@ export async function passGrantsSuite(): Promise<void> {
   const passFee = feeFor("event_pass");
   const communityFee = feeFor("community");
   check(
-    `pass grants/fee: the pass still cuts the platform rate (${passFee}% against community's ${communityFee}%)`,
+    `pass grants/fee: the pass still cuts the platform rate (${passFee} bps against community's ${communityFee} bps)`,
     typeof passFee === "number" && typeof communityFee === "number" && passFee < communityFee,
   );
 
@@ -634,20 +661,32 @@ export async function passGrantsSuite(): Promise<void> {
     "pass grants/scope: dashboard.player_profiles is OFF org-wide — paid again since V396, and pass-scoped",
     ent.entitlements["dashboard.player_profiles"]?.enabled === false,
   );
+  const communityAiCredits = await planCap("community", "ai.credits.monthly");
+  const passAiCredits = await planFigure("event_pass", "ai.credits.monthly");
   check(
-    `pass grants/scope: every quota stays at the community figure org-wide (64/4/3 entrants/divisions/AI credits, fee ${communityFee}%)`,
-    ent.entitlements["entrants.per_division.max"]?.limit === 64 &&
-      ent.entitlements["divisions.per_competition.max"]?.limit === 4 &&
-      ent.entitlements["ai.credits.monthly"]?.limit === 3 &&
+    `pass grants/scope: premise — the pass's AI credits (${passAiCredits}) differ from community's (${communityAiCredits}), so "stays at community's" can tell a leak from no lift`,
+    passAiCredits !== undefined && passAiCredits !== communityAiCredits,
+  );
+  check(
+    `pass grants/scope: every quota stays at the community figure org-wide (${communityEntrantCap}/${communityDivisionCap}/${communityAiCredits} entrants/divisions/AI credits, fee ${communityFee} bps)`,
+    ent.entitlements["entrants.per_division.max"]?.limit === communityEntrantCap &&
+      ent.entitlements["divisions.per_competition.max"]?.limit === communityDivisionCap &&
+      ent.entitlements["ai.credits.monthly"]?.limit === communityAiCredits &&
       // The org's own row, read out of the matrix above — never the literal.
       // This is the LEAK half: the passed competition resolves `passFee`, and
       // the org must still resolve its own, whatever V398 (or its successor)
       // set them to.
-      ent.entitlements["registration.fee_percent"]?.limit === communityFee,
+      ent.entitlements["registration.fee_bps"]?.limit === communityFee,
+  );
+  const communityCheckpoints = await planCap("community", "schedule.checkpoints.max");
+  const passCheckpoints = await planFigure("event_pass", "schedule.checkpoints.max");
+  check(
+    `pass grants/scope: premise — the pass's save-point cap (${passCheckpoints === null ? "none" : passCheckpoints}) differs from community's (${communityCheckpoints})`,
+    passCheckpoints !== undefined && passCheckpoints !== communityCheckpoints,
   );
   check(
-    "pass grants/scope: the save-point cap stays at the community figure org-wide (2), and the stage count reads unlimited (V471)",
-    ent.entitlements["schedule.checkpoints.max"]?.limit === 2 &&
+    `pass grants/scope: the save-point cap stays at the community figure org-wide (${communityCheckpoints}), and the stage count reads unlimited (V471)`,
+    ent.entitlements["schedule.checkpoints.max"]?.limit === communityCheckpoints &&
       ent.entitlements["stages.per_division.max"] !== undefined &&
       ent.entitlements["stages.per_division.max"]?.limit === null,
   );
@@ -657,7 +696,7 @@ export async function passGrantsSuite(): Promise<void> {
   // `passComp` ran; retire it to `archived` and the SAME create that a moment
   // ago succeeded under the pass — a tiered sponsor (sponsors.tiers, 201 as
   // passTier) — must now 402. sponsors.tiers is boolean and state-free, so it
-  // flips cleanly, where the entrant cap (already at 128) would 402 either
+  // flips cleanly, where the entrant cap (already lifted) would 402 either
   // way. v17 #287: the status write DOES invalidate the resolver's
   // (org, competition, feature) cache now — patchCompetition busts it inside
   // the same call — so, unlike every raw-SQL write elsewhere in this suite,
@@ -678,21 +717,21 @@ export async function passGrantsSuite(): Promise<void> {
   // === lock (completed) — the OTHER terminal status (isPassLocked's set is
   // {archived, completed}), on a fresh comp so it's independent of the
   // archived case above. Also proves the pass was genuinely lifting the
-  // ENTRANT cap (not just a boolean flag): 65 seats past community's 64
-  // while live, then the 66th 402s the instant the completing PATCH commits.
+  // ENTRANT cap (not just a boolean flag): one seat past community's cap
+  // while live, then the next 402s the instant the completing PATCH commits.
   const lockComp = await mkComp("Grants Lock Completed");
   await grantPass(orgId, lockComp.id, "event_pass");
   const lockDiv = await mkDiv(lockComp.id, "Lock Cap");
-  const lockPast64 = await v1(s, `/api/v1/divisions/${lockDiv.id}/entrants`, "POST", entrants(65, 1, "L"));
+  const lockPastCap = await v1(s, `/api/v1/divisions/${lockDiv.id}/entrants`, "POST", entrants(communityEntrantCap + 1, 1, "L"));
   check(
-    "pass grants/lock(completed): the pass seats 65 — past community's 64 — while the competition is live",
-    lockPast64.status === 201,
+    `pass grants/lock(completed): the pass seats ${communityEntrantCap + 1} — past community's ${communityEntrantCap} — while the competition is live`,
+    lockPastCap.status === 201,
   );
   const complete = await v1(s, `/api/v1/competitions/${lockComp.id}`, "PATCH", { status: "completed" });
   check("pass grants/lock(completed): the competition completes (200)", complete.status === 200);
-  const overCap = await v1(s, `/api/v1/divisions/${lockDiv.id}/entrants`, "POST", entrants(1, 66, "L"));
+  const overCap = await v1(s, `/api/v1/divisions/${lockDiv.id}/entrants`, "POST", entrants(1, communityEntrantCap + 2, "L"));
   check(
-    "pass grants/lock(completed): once completed the pass stops lifting entrants.per_division.max — the 66th create 402s with no stale-cache window",
+    `pass grants/lock(completed): once completed the pass stops lifting entrants.per_division.max — the next create (entrant ${communityEntrantCap + 2}) 402s with no stale-cache window`,
     overCap.status === 402 && featureKey(overCap) === "entrants.per_division.max",
   );
 }

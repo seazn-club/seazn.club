@@ -1155,8 +1155,21 @@ async function seedEntrant(orgId: string, divisionId: string, status = "register
 
 describe.skipIf(!HAS_DB)("onlinePackageQuote: the read the price line and the receipt make", () => {
   it("derives every fact from the division itself: cameras from the policy, rounds from the Swiss stages, held from the live entrants, the plan cap from the plan", async () => {
-    const r = await rig({ pack: 50, size: 64, division: { competition: "required", division: null } });
-    await seedStage(r.orgId, r.divisionId, "swiss", { rounds: 5 });
+    // The size under test is the largest the community plan's cap allows (read from the catalogue): its own included rounds are
+    // the counted ones, so the quote is not refused for the plan or for rounds, and the smaller size below it is refused for rounds.
+    const [{ cap: communityCap }] = await sql<{ cap: number | null }[]>`
+      select int_value as cap from plan_entitlements where plan_key = 'community' and feature_key = 'entrants.per_division.max'`;
+    expect(communityCap, "premise: the community plan has a finite entrants cap").not.toBeNull();
+    const allowed = ONLINE_SIZES.filter((s) => s <= communityCap!);
+    const SIZE = allowed.at(-1)!;
+    expect(allowed.length, "premise: the cap leaves a size below SIZE to refuse for rounds").toBeGreaterThan(1);
+    const SMALLER = allowed.at(-2)!;
+    const COUNTED_ROUNDS = INCLUDED[SIZE]; // included by SIZE exactly, more than SMALLER's
+    expect(INCLUDED[SMALLER], "premise: the smaller size includes fewer rounds").toBeLessThan(COUNTED_ROUNDS);
+    const CAMERA_PRICE: Record<number, number> = { 16: 2, 32: 4, 64: 8, 128: 16, 256: 32 }; // the leaf's priced table, as pinned above
+
+    const r = await rig({ pack: 50, size: SIZE, division: { competition: "required", division: null } });
+    await seedStage(r.orgId, r.divisionId, "swiss", { rounds: COUNTED_ROUNDS - 3 });
     await seedStage(r.orgId, r.divisionId, "swiss", { rounds: 3 });
     await seedStage(r.orgId, r.divisionId, "knockout", {});
     for (let i = 0; i < 3; i += 1) await seedEntrant(r.orgId, r.divisionId);
@@ -1165,15 +1178,18 @@ describe.skipIf(!HAS_DB)("onlinePackageQuote: the read the price line and the re
       select int_value as v from plan_entitlements where plan_key = 'community' and feature_key = 'streaming.credits.monthly'`)[0]!.v!;
     expect(rate, "premise: the community plan grants included credits").toBeGreaterThan(0);
 
-    const q = await onlinePackageQuote(authFor(r.orgId), r.divisionId, 64);
-    // Swiss 5 + Swiss 3 = 8 rounds, which a 64 includes exactly; 3 held; competition required → with cameras (8 credits at 64).
-    expect(q).toMatchObject({ size: 64, cameras: true, price: 8, owed: 8, held: 3, rounds: 8, refusal: null });
+    const price = CAMERA_PRICE[SIZE]!;
+    const q = await onlinePackageQuote(authFor(r.orgId), r.divisionId, SIZE);
+    // The two Swiss stages' rounds, which SIZE includes exactly; 3 held; competition required → with cameras.
+    expect(q).toMatchObject({ size: SIZE, cameras: true, price, owed: price, held: 3, rounds: COUNTED_ROUNDS, refusal: null });
     // The balance is the 50 bought plus this month's grant, which the debit would write first and the quote has only projected.
     expect(q.balance).toBe(50 + rate);
-    expect(q.take).toEqual({ monthly: rate, pack: 8 - rate });
+    // The monthly credits are drawn first, then the pack.
+    const fromMonthly = Math.min(rate, price);
+    expect(q.take).toEqual({ monthly: fromMonthly, pack: price - fromMonthly });
     expect(q.monthlyExpiresOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     // A size whose included rounds are below the counted ones: refused for rounds, with the counts the screen needs.
-    expect(await onlinePackageQuote(authFor(r.orgId), r.divisionId, 32)).toMatchObject({ refusal: "rounds", rounds: 8, held: 3 });
+    expect(await onlinePackageQuote(authFor(r.orgId), r.divisionId, SMALLER)).toMatchObject({ refusal: "rounds", rounds: COUNTED_ROUNDS, held: 3 });
     // The plan: the size the community plan's cap does not allow (the entitlement table is the authority, read here directly).
     const cap = await getLimit(r.orgId, "entrants.per_division.max", r.division.competitionId);
     const blocked = ONLINE_SIZES.filter((s) => !oraclePlanAllows(s, cap));

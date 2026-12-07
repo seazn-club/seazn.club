@@ -1,7 +1,7 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import {
-  newSession, raw, call, check, signIn, tag, PASS_RUNGS, type PassRung, grantPass, postSignedStripeWebhook,
-  walletBalance, smokeDb, type V1Res, v1, v1data, setPlan,
+  newSession, raw, call, check, signIn, tag, PASS_RUNGS, type PassRung, type Session, grantPass, postSignedStripeWebhook,
+  walletBalance, smokeDb, type V1Res, v1, v1data, setPlan, planFigure, planCap, betterCap, passRungBeatsPlan,
 } from "../harness.ts";
 
 /**
@@ -16,32 +16,35 @@ import {
  *    `checkout.session.completed`, because that handler is the only production
  *    writer of `competition_passes` and an embedded Stripe checkout cannot be
  *    completed headlessly. So this leg exercises `recordPassPurchase` itself —
- *    the pass row, the flat +25 credit grant and the cache bust — rather than
+ *    the pass row, the credit grant and the cache bust — rather than
  *    seeding the effects and admiring them. BOTH rungs are bought, on two
  *    competitions of one org: "L was stored as L" proves nothing against a
  *    writer that hardcodes L, and the M arm is what kills that mutation.
- *    Credits are asserted as a DELTA per purchase, so the grant being flat
- *    (`PASS_CREDIT_GRANT`, never keyed by rung — L buys a bigger competition,
- *    not more credits) fails loudly if anyone parametrises it.
+ *    Credits are asserted as a DELTA per purchase, per rung: the two rungs'
+ *    grants differ by design, so a writer that credits both alike fails loudly.
  *
- * 2. **The stored rung is the enforced rung.** L is unlimited entrants / 20
- *    divisions where M is 128 / 10, asserted in the same passed-vs-sibling PAIR
- *    shape `passGrantsSuite` uses — except the sibling is doubled: a PASSLESS
- *    competition (community's 4) and an M-PASSED one (M's 128/10). A ceiling
- *    that leaks in either direction therefore fails for the right reason, and
- *    "seats 200" cannot be satisfied by a plan that simply has no ceiling.
+ * 2. **The stored rung is the enforced rung.** The two rungs state different
+ *    entrant and division figures (read from `plan_entitlements`, never typed:
+ *    this file once pinned L as "unlimited" and M as 128/10 and both went
+ *    stale), asserted in the same passed-vs-sibling PAIR shape `passGrantsSuite`
+ *    uses — except the sibling is doubled: a PASSLESS competition (community's
+ *    own caps) and the OTHER rung's. A ceiling that leaks in either direction
+ *    therefore fails for the right reason, and "seats past the cap" cannot be
+ *    satisfied by a plan that simply has no ceiling.
  *
  * 3. **The buy route refuses what it cannot honour** — an unrecognised rung
  *    (400 from the zod enum, before any Stripe call) and a competition that
  *    already holds a pass (400, ahead of the price lookup). Both keyless.
  *
- * Plus the PRO path, which is not a formality here: `resolveFromDb` skips the
- * Event Pass overlay entirely for a paid plan, so an L pass on a Pro org must
- * neither CAP Pro's unlimited divisions at L's 20 nor LIFT Pro's 256-entrant
- * ceiling to L's unlimited. Both directions are wrong and both are asserted.
- * That org's pass is seeded with `grantPass` — the buy route refuses a paid
- * plan outright — which also gives the rung column's `not null default
- * 'event_pass'` landmine a live witness on every run.
+ * Plus the PRO path, which is not a formality here: a paid plan and a pass are
+ * read TOGETHER, the BETTER of the two per axis. An L pass on a Pro org must
+ * neither CAP Pro's own figure at L's (where Pro's is the higher one) nor fail
+ * to LIFT it (where L's is). Both directions are wrong and both are asserted,
+ * each against the better-of worked out from the table. That org's pass is
+ * seeded with `grantPass`, which also gives the rung column's `not null default
+ * 'event_pass'` landmine a live witness on every run. The buy gate is checked
+ * against the same table: a rung is refused on coverage exactly when it beats
+ * the plan nowhere.
  *
  * Own fresh orgs. Leg 1 needs the server's `STRIPE_WEBHOOK_SECRET` (and a
  * `STRIPE_SECRET_KEY`, which the route's verifier constructs a client from) and
@@ -87,13 +90,12 @@ export async function passRungLSuite(): Promise<void> {
   const mkDiv = (compId: string, name: string) =>
     v1(s, `/api/v1/competitions/${compId}/divisions`, "POST", { name, ...genericDiv });
 
+  // The two passed competitions first, the passless one AFTER their passes: Community allows `competitions.max_active` live
+  // competitions at once, and a competition an applying pass covers is bought out of that count — so a third create BEFORE
+  // the passes would be refused by the plan limit, not by anything this suite is about.
   const lComp = await mkComp("Rung L");
   const mComp = await mkComp("Rung M");
-  const plainComp = await mkComp("Rung Plain");
-  check(
-    "pass L: fixture built — one community org, three competitions (L, M, passless)",
-    !!lComp.id && !!mComp.id && !!plainComp.id,
-  );
+  check("pass L: fixture started — one community org, the L and M competitions", !!lComp.id && !!mComp.id);
 
   // === Leg 1 — the money path ==============================================
   const canSignWebhooks = !!process.env.STRIPE_WEBHOOK_SECRET && !!process.env.STRIPE_SECRET_KEY;
@@ -140,13 +142,20 @@ export async function passRungLSuite(): Promise<void> {
     // went unnoticed.
     //
     // The rungs are compared to EACH OTHER rather than to numbers. Smoke cannot
-    // import `PASS_CREDIT_GRANT` (see the PASS_RUNGS comment above — no `@/`
-    // alias, no JSON import), and a literal here is what rotted; the ordering
-    // is the product rule and it moves with the constant.
+    // import the grants (no `@/` alias, no JSON import), and a literal here is
+    // what rotted. They differ by design (M reads its catalogue row, L its own
+    // constant), and that, not an ordering between them, is the product rule.
     const mGrant = (await walletBalance(orgId)) - afterL;
     check(
       `pass L/paid: each rung grants its OWN credit top-up — L ${lGrant}, M ${mGrant}, both positive and NOT equal`,
-      mGrant > 0 && lGrant > mGrant,
+      mGrant > 0 && lGrant > 0 && lGrant !== mGrant,
+    );
+    // F6 m5 (plan-limits PR 1 gate fix): the M top-up is its catalogue row, read here from the table and not from the code that grants it.
+    // "Positive and not equal to L" alone is satisfied by any figure, so a grant that stopped reading the row would stay green.
+    const mRowCredits = await planCap("event_pass", "ai.credits.monthly");
+    check(
+      `pass L/paid: M's one-time AI credit top-up (${mGrant}) is the pass's catalogue row (ai.credits.monthly = ${mRowCredits})`,
+      mGrant === mRowCredits,
     );
   } else {
     await grantPass(orgId, lComp.id, "event_pass_l");
@@ -158,73 +167,99 @@ export async function passRungLSuite(): Promise<void> {
   }
 
   // === Leg 2 — the stored rung is the enforced rung ========================
-  // entrants.per_division.max — L unlimited, M 128 (V319/V341), community 64.
-  const lCapDiv = v1data<{ id: string }>(await mkDiv(lComp.id, "L Entrant Cap"));
-  const lSeats = await v1(
-    s,
-    `/api/v1/divisions/${lCapDiv.id}/entrants`,
-    "POST",
-    entrants(200, 1, "L"),
-  );
+  // Every figure below comes off `plan_entitlements`. The community sibling is created now that both passes are on (see the
+  // fixture note above), so it counts as the org's first live competition.
+  const plainComp = await mkComp("Rung Plain");
   check(
-    "pass L/entrants: the L-passed competition seats 200 in one division — past M's 128 (L is unlimited)",
-    lSeats.status === 201,
+    "pass L: fixture built — one community org, three competitions (L, M, passless)",
+    !!lComp.id && !!mComp.id && !!plainComp.id,
   );
-  const mCapDiv = v1data<{ id: string }>(await mkDiv(mComp.id, "M Entrant Cap"));
-  const mSeats = await v1(
-    s,
-    `/api/v1/divisions/${mCapDiv.id}/entrants`,
-    "POST",
-    entrants(128, 1, "M"),
-  );
-  const m129 = await v1(
-    s,
-    `/api/v1/divisions/${mCapDiv.id}/entrants`,
-    "POST",
-    entrants(1, 129, "M"),
-  );
+  const communityEntCap = await planCap("community", "entrants.per_division.max");
+  const communityDivCap = await planCap("community", "divisions.per_competition.max");
+  const rungs = [
+    {
+      name: "L",
+      comp: lComp,
+      ent: await planFigure("event_pass_l", "entrants.per_division.max"),
+      div: await planCap("event_pass_l", "divisions.per_competition.max"),
+    },
+    {
+      name: "M",
+      comp: mComp,
+      ent: await planFigure("event_pass", "entrants.per_division.max"),
+      div: await planCap("event_pass", "divisions.per_competition.max"),
+    },
+  ];
+  // The pair can only witness a leak if the two rungs differ, and a rung that does not beat community lifts nothing.
+  const [rungL, rungM] = rungs;
   check(
-    "pass L/entrants: the M-passed competition still stops at 128 — L's unlimited did not leak to the other rung",
-    mSeats.status === 201 &&
-      m129.status === 402 &&
-      featureKey(m129) === "entrants.per_division.max",
+    `pass L/premise: the rungs state DIFFERENT entrant figures (L ${rungL.ent ?? "no cap"}, M ${rungM.ent ?? "no cap"}) and DIFFERENT division caps (L ${rungL.div}, M ${rungM.div}), each past community's (${communityEntCap} entrants, ${communityDivCap} divisions)`,
+    rungL.ent !== rungM.ent &&
+      rungL.div !== rungM.div &&
+      rungs.every((r) => r.ent !== undefined && (r.ent === null || r.ent > communityEntCap) && r.div > communityDivCap),
   );
 
-  // divisions.per_competition.max — L 20, M 10, community 4. Each competition
-  // already holds its entrant-cap division, so the fillers start at 2.
-  let lDivisionsOk = true;
-  for (let i = 2; i <= 20; i++) {
-    if ((await mkDiv(lComp.id, `L Filler ${i}`)).status !== 201) lDivisionsOk = false;
-  }
-  const l21st = await mkDiv(lComp.id, "L Twenty-first");
-  check("pass L/divisions: the L-passed competition takes all 20 (past M's 10)", lDivisionsOk);
-  check(
-    "pass L/divisions: the 21st is refused — the L ceiling is 20, not unlimited",
-    l21st.status === 402 && featureKey(l21st) === "divisions.per_competition.max",
-  );
+  // Seats `from..to` in chunks of the bulk door's own limit (500); stops at the first refusal.
+  const seat = async (as: Session, divisionId: string, from: number, to: number, label: string): Promise<V1Res> => {
+    let last!: V1Res;
+    for (let at = from; at <= to; at += 500) {
+      last = await v1(as, `/api/v1/divisions/${divisionId}/entrants`, "POST", entrants(Math.min(500, to - at + 1), at, label));
+      if (last.status !== 201) return last;
+    }
+    return last;
+  };
 
-  let mDivisionsOk = true;
-  for (let i = 2; i <= 10; i++) {
-    if ((await mkDiv(mComp.id, `M Filler ${i}`)).status !== 201) mDivisionsOk = false;
+  // entrants.per_division.max — a rung with a cap seats exactly that many and refuses the next; a rung with none seats one past
+  // every finite ceiling in play, which the capped rung is refused (so an unlimited rung cannot be satisfied by a plan with no ceiling).
+  const finiteEnt = rungs.flatMap((r) => (typeof r.ent === "number" ? [r.ent] : []));
+  const entProbe = Math.max(communityEntCap, ...finiteEnt) + 1;
+  for (const r of rungs) {
+    const capDiv = v1data<{ id: string }>(await mkDiv(r.comp.id, `${r.name} Entrant Cap`));
+    if (typeof r.ent === "number") {
+      const atCap = await seat(s, capDiv.id, 1, r.ent, r.name);
+      const over = await seat(s, capDiv.id, r.ent + 1, r.ent + 1, r.name);
+      check(
+        `pass L/entrants: the ${r.name}-passed competition seats its ${r.ent}, past community's ${communityEntCap}`,
+        atCap.status === 201,
+      );
+      check(
+        `pass L/entrants: the ${r.name}-passed competition is refused at ${r.ent + 1} — ${r.name}'s own ceiling, not the other rung's`,
+        over.status === 402 && featureKey(over) === "entrants.per_division.max",
+      );
+    } else {
+      const past = await seat(s, capDiv.id, 1, entProbe, r.name);
+      check(
+        `pass L/entrants: the ${r.name}-passed competition (no entrant cap of its own) seats ${entProbe} — past community's ${communityEntCap} and past the other rung's ceiling`,
+        past.status === 201,
+      );
+    }
   }
-  const m11th = await mkDiv(mComp.id, "M Eleventh");
-  check(
-    "pass L/divisions: the M-passed competition still stops at 10 — L's 20 did not leak to the other rung",
-    mDivisionsOk &&
-      m11th.status === 402 &&
-      featureKey(m11th) === "divisions.per_competition.max",
-  );
+
+  // divisions.per_competition.max — each rung fills to its own cap and is refused one more. Each competition already holds its
+  // entrant-cap division, so the fillers start at 2. The passless sibling does the same at community's cap.
+  for (const r of rungs) {
+    let ok = true;
+    for (let i = 2; i <= r.div; i++) {
+      if ((await mkDiv(r.comp.id, `${r.name} Filler ${i}`)).status !== 201) ok = false;
+    }
+    const over = await mkDiv(r.comp.id, `${r.name} One Over`);
+    check(`pass L/divisions: the ${r.name}-passed competition takes all ${r.div} (past community's ${communityDivCap})`, ok);
+    check(
+      `pass L/divisions: division ${r.div + 1} is refused — ${r.name}'s ceiling is ${r.div}, the other rung's (${rungs.find((o) => o !== r)!.div}) did not leak across`,
+      over.status === 402 && featureKey(over) === "divisions.per_competition.max",
+    );
+  }
 
   let siblingOk = true;
-  for (let i = 1; i <= 4; i++) {
+  for (let i = 1; i <= communityDivCap; i++) {
     if ((await mkDiv(plainComp.id, `Sibling ${i}`)).status !== 201) siblingOk = false;
   }
-  const sibling5th = await mkDiv(plainComp.id, "Sibling Fifth");
+  const siblingOver = await mkDiv(plainComp.id, "Sibling One Over");
   check(
-    "pass L/divisions: the passless sibling stays on community's 4 — neither rung leaked org-wide",
+    `pass L/divisions: the passless sibling stays on community's ${communityDivCap} — neither rung leaked org-wide`,
     siblingOk &&
-      sibling5th.status === 402 &&
-      featureKey(sibling5th) === "divisions.per_competition.max",
+      siblingOver.status === 402 &&
+      featureKey(siblingOver) === "divisions.per_competition.max",
   );
 
   const ent = (await call(s, `/api/orgs/${orgId}/entitlements`)) as {
@@ -232,10 +267,10 @@ export async function passRungLSuite(): Promise<void> {
     entitlements: Record<string, { enabled?: boolean; limit?: number | null }>;
   };
   check(
-    "pass L/scope: two passes bought and the org still resolves community org-wide (64 entrants, 4 divisions) — a pass is not a plan",
+    `pass L/scope: two passes bought and the org still resolves community org-wide (${communityEntCap} entrants, ${communityDivCap} divisions) — a pass is not a plan`,
     ent.plan_key === "community" &&
-      ent.entitlements["entrants.per_division.max"]?.limit === 64 &&
-      ent.entitlements["divisions.per_competition.max"]?.limit === 4,
+      ent.entitlements["entrants.per_division.max"]?.limit === communityEntCap &&
+      ent.entitlements["divisions.per_competition.max"]?.limit === communityDivCap,
   );
 
   // === Leg 3 — what the buy route refuses (keyless: both answer before Stripe)
@@ -269,23 +304,24 @@ export async function passRungLSuite(): Promise<void> {
   // Until V344 the overlay was skipped entirely under a paid plan, so an L
   // holder who subscribed to Pro silently lost unlimited entrants on the
   // competition they had already paid to unlock. Now the BETTER of the two
-  // applies per axis.
-  //
-  // The DIVISIONS half used to be the second direction of that ("the plan wins
-  // on divisions"), and it stopped being one: entitlements v18 (V393, §2 "R2:
-  // bounded; 20 is a federation") bounded Pro at 20, which is exactly what
-  // event_pass_l already carried. Two equal numbers cannot witness which side
-  // won, so this check no longer asserts that the 21st division lands — it
-  // asserts what remains true and observable, that the pass does not LOWER the
-  // Pro competition below its own plan's cap. The ENTRANTS check below (Pro 256
-  // against L's unlimited) is now the only leg on this pair that discriminates,
-  // and it is deliberately left as the load-bearing one. ===
+  // applies per axis, and each axis is checked against the better-of worked out
+  // from `plan_entitlements` (`betterCap`), so the expectation moves when the
+  // catalogue does. Which direction a given axis discriminates is DATA, not
+  // history: an axis where the two figures are equal cannot witness which side
+  // won (that is how the divisions leg stopped meaning anything once, V393), so
+  // each leg first checks that its two figures differ.
   const pro = newSession();
   const proOrgId = (await signIn(pro, `delivered+passlpro_${tag}@resend.dev`)).org_id;
   await setPlan(proOrgId, "pro", pro);
   const proComp = v1data<{ id: string }>(
     await v1(pro, "/api/v1/competitions", "POST", { ends_on: "2030-12-31",
       name: `Rung L Pro ${tag}`,
+      visibility: "unlisted",
+    }),
+  );
+  const proPlainComp = v1data<{ id: string }>(
+    await v1(pro, "/api/v1/competitions", "POST", { ends_on: "2030-12-31",
+      name: `Rung L Pro Plain ${tag}`,
       visibility: "unlisted",
     }),
   );
@@ -296,89 +332,129 @@ export async function passRungLSuite(): Promise<void> {
     proPass?.pass_key === "event_pass_l",
   );
 
-  // The cap is READ from the org's own resolved entitlements, never typed: it
-  // was written into this file as a bare 21-iteration loop against "L's 20",
-  // and V393 moved Pro onto the same 20 underneath it.
+  // The plan's own figures, read from the catalogue; the org's RESOLVED figures must agree with them (the cross-check that the
+  // table this suite reads is the table the resolver reads).
+  const proDivPlan = await planCap("pro", "divisions.per_competition.max");
+  const proEntPlan = await planFigure("pro", "entrants.per_division.max");
+  // F6 m1: a missing row is `undefined`, a row that states no cap is NULL. Both were read as "no cap" below (`?? null`), so a deleted
+  // row would have turned the cross-check and the entrant figures into comparisons of nothing with nothing.
+  check(
+    `pass L/pro: the catalogue carries Pro's entrants row (${proEntPlan === undefined ? "MISSING" : proEntPlan === null ? "NULL: no cap of its own" : proEntPlan}) — a missing row is not "no cap"`,
+    proEntPlan !== undefined,
+  );
   const proEnt = (await call(pro, `/api/orgs/${proOrgId}/entitlements`)) as {
     entitlements: Record<string, { limit?: number | null }>;
   };
-  const resolvedDivCap = proEnt.entitlements["divisions.per_competition.max"]?.limit;
   check(
-    "pass L/pro: a passed Pro competition resolves a FINITE divisions.per_competition.max",
-    typeof resolvedDivCap === "number" && resolvedDivCap >= 2,
+    `pass L/pro: the Pro org resolves the catalogue's own figures (${proDivPlan} divisions, ${proEntPlan ?? "no cap on entrants"})`,
+    proEnt.entitlements["divisions.per_competition.max"]?.limit === proDivPlan &&
+      (proEnt.entitlements["entrants.per_division.max"]?.limit ?? null) === (proEntPlan ?? null),
   );
-  const proDivCap = typeof resolvedDivCap === "number" ? resolvedDivCap : 0;
-  const proDivIds: string[] = [];
-  let oneOver: V1Res | null = null;
-  for (let i = 1; i <= proDivCap + 1; i++) {
-    const r = await v1(pro, `/api/v1/competitions/${proComp.id}/divisions`, "POST", {
-      name: `Pro Div ${i}`,
-      ...genericDiv,
-    });
-    if (i === proDivCap + 1) oneOver = r;
-    else if (r.status === 201) proDivIds.push(v1data<{ id: string }>(r).id);
+
+  // DIVISIONS: the passed Pro competition reaches the better of Pro's and L's; the passless Pro competition stays on Pro's.
+  const lDiv = rungL.div;
+  const passedDivCap = betterCap(proDivPlan, lDiv) as number; // both finite: planCap threw otherwise
+  check(
+    `pass L/pro: the divisions figures differ (Pro ${proDivPlan}, L ${lDiv}) — so which side won is observable`,
+    proDivPlan !== lDiv,
+  );
+  const fillProDivisions = async (compId: string, cap: number, label: string) => {
+    const ids: string[] = [];
+    let oneOver: V1Res | null = null;
+    for (let i = 1; i <= cap + 1; i++) {
+      const r = await v1(pro, `/api/v1/competitions/${compId}/divisions`, "POST", { name: `${label} ${i}`, ...genericDiv });
+      if (i === cap + 1) oneOver = r;
+      else if (r.status === 201) ids.push(v1data<{ id: string }>(r).id);
+    }
+    return { ids, oneOver };
+  };
+  const passedFill = await fillProDivisions(proComp.id, passedDivCap, "Pro Div");
+  check(
+    `pass L/pro: the L-passed Pro competition reaches the BETTER of the two (${passedDivCap}) — every one of its divisions lands, and only the one past it is refused (#327)`,
+    passedFill.ids.length === passedDivCap &&
+      passedFill.oneOver?.status === 402 &&
+      featureKey(passedFill.oneOver) === "divisions.per_competition.max",
+  );
+  const plainFill = await fillProDivisions(proPlainComp.id, proDivPlan, "Plain Div");
+  check(
+    `pass L/pro: the passless Pro competition stays on Pro's own ${proDivPlan} — the pass on its neighbour did not widen the org`,
+    plainFill.ids.length === proDivPlan &&
+      plainFill.oneOver?.status === 402 &&
+      featureKey(plainFill.oneOver) === "divisions.per_competition.max",
+  );
+
+  // ENTRANTS: the passed Pro competition reaches the better of Pro's and L's, so a pass with a FINITE ceiling must not cap a plan
+  // with none (#337), and a plan with a lower ceiling than the pass is lifted to it.
+  const lEnt = rungL.ent ?? null;
+  const proEntNullable = proEntPlan ?? null;
+  const passedEntCap = betterCap(proEntNullable, lEnt);
+  check(
+    `pass L/pro: the entrant figures differ (Pro ${proEntNullable ?? "no cap"}, L ${lEnt ?? "no cap"}) — so which side won is observable`,
+    proEntNullable !== lEnt,
+  );
+  const proDivId = passedFill.ids[0];
+  const entProProbe = Math.max(communityEntCap, ...[proEntNullable, lEnt].flatMap((v) => (typeof v === "number" ? [v] : []))) + 1;
+  if (passedEntCap === null) {
+    const past = await seat(pro, proDivId, 1, entProProbe, "R");
+    check(
+      `pass L/pro: the better entrant figure is NO cap, so the L pass does not cap Pro's — ${entProProbe} seats land, past L's ${lEnt ?? "no cap"} (#337)`,
+      past.status === 201,
+    );
+  } else {
+    const atCap = await seat(pro, proDivId, 1, passedEntCap, "R");
+    const over = await seat(pro, proDivId, passedEntCap + 1, passedEntCap + 1, "R");
+    check(
+      `pass L/pro: the passed Pro competition seats the better of the two (${passedEntCap}) and is refused one more (#337)`,
+      atCap.status === 201 && over.status === 402 && featureKey(over) === "entrants.per_division.max",
+    );
   }
-  check(
-    "pass L/pro: an L pass does not LOWER a Pro competition's own division cap — every one of its divisions lands, and only the one past the cap is refused (#327)",
-    proDivIds.length === proDivCap &&
-      oneOver?.status === 402 &&
-      featureKey(oneOver) === "divisions.per_competition.max",
-  );
 
-  const proDivId = proDivIds[0];
-  const pro256 = await v1(
-    pro,
-    `/api/v1/divisions/${proDivId}/entrants`,
-    "POST",
-    entrants(256, 1, "R"),
-  );
-  const pro257 = await v1(
-    pro,
-    `/api/v1/divisions/${proDivId}/entrants`,
-    "POST",
-    entrants(1, 257, "R"),
-  );
-  const pro300 = await v1(
-    pro,
-    `/api/v1/divisions/${proDivId}/entrants`,
-    "POST",
-    entrants(43, 258, "R"),
-  );
-  check(
-    "pass L/pro: L's unlimited entrants LIFT Pro's 256 ceiling on the passed competition — the 257th lands, and so does the 300th (#337)",
-    pro256.status === 201 && pro257.status === 201 && pro300.status === 201,
-  );
-
-  // The SELLING half of the same decision (#327): a paid org may buy a rung
-  // that beats its plan, and only that rung. On a competition with no pass yet,
-  // because a competition that holds one refuses any second purchase first.
+  // The SELLING half of the same decision (#327): a paid org may buy a rung that beats its plan, and only that rung. Expected
+  // per (plan, rung) from the catalogue (`passRungBeatsPlan`), on a competition with no pass yet, because a competition that holds
+  // one refuses any second purchase first. Plans that exist in `plans` are swept so a plan no rung beats is a REAL refusal
+  // witness rather than an invented one; the cells are counted, and none checked is a failure.
   const proGateComp = v1data<{ id: string }>(
     await v1(pro, "/api/v1/competitions", "POST", { ends_on: "2030-12-31",
       name: `Rung L Pro Gate ${tag}`,
       visibility: "unlisted",
     }),
   );
-  const proBuyM = await raw(pro, "/api/billing/pass-checkout", "POST", {
-    competition_id: proGateComp.id,
-    pass_key: "event_pass",
-  });
-  const proBuyL = await raw(pro, "/api/billing/pass-checkout", "POST", {
-    competition_id: proGateComp.id,
-    pass_key: "event_pass_l",
-  });
   const coverageRefusal = (r: { status: number; json: { error?: string } }) =>
     r.status === 400 && (r.json.error ?? "").includes("already includes everything");
+  const plansInDb = new Set(await planKeysInDb());
+  let cells = 0;
+  let refusedCells = 0;
+  const wrong: string[] = [];
+  const swept: string[] = [];
+  for (const planKey of ["pro", "enterprise"]) {
+    if (!plansInDb.has(planKey)) continue;
+    swept.push(planKey);
+    await setPlan(proOrgId, planKey, pro);
+    for (const rung of PASS_RUNGS) {
+      const expectRefused = !(await passRungBeatsPlan(rung, planKey));
+      const r = await raw(pro, "/api/billing/pass-checkout", "POST", { competition_id: proGateComp.id, pass_key: rung });
+      cells++;
+      if (expectRefused) refusedCells++;
+      // A sale that is NOT refused is allowed through to Stripe, so it may 503 (price unsynced) or 502 here: only the COVERAGE
+      // gate's own answer is asserted, in both directions.
+      if (coverageRefusal(r) !== expectRefused) wrong.push(`${planKey}/${rung}: expected ${expectRefused ? "refused" : "allowed"}, got ${r.status} ${r.json.error ?? ""}`);
+    }
+  }
   check(
-    "pass L/pro: the M rung is refused to a Pro org — its plan already covers everything M adds (#327)",
-    coverageRefusal(proBuyM),
+    `pass L/pro: the buy gate refuses a rung on coverage exactly when it beats the plan nowhere — ${cells} plan x rung cells checked, ${refusedCells} expected refused, swept ${swept.join("+") || "NO plan"} (Pro must be one)${wrong.length ? `; WRONG: ${wrong.join("; ")}` : ""}`,
+    cells >= PASS_RUNGS.length && swept.includes("pro") && wrong.length === 0,
   );
-  // NOT asserted as 200: the one-time price may be unsynced in this environment,
-  // which 503s. What must be true is that the COVERAGE gate did not fire — the
-  // sale is allowed to reach Stripe.
-  check(
-    "pass L/pro: the L rung is not refused on coverage — L beats Pro on entrants, so the sale is allowed through (#327)",
-    !coverageRefusal(proBuyL),
-  );
+}
+
+/** Every plan key the `plans` table carries. */
+async function planKeysInDb(): Promise<string[]> {
+  const sql = smokeDb();
+  try {
+    const rows = await sql<{ key: string }[]>`select key from plans order by key`;
+    return rows.map((r) => r.key);
+  } finally {
+    await sql.end();
+  }
 }
 
 /** Every Event Pass rung the `plans` table actually carries, sorted. Read with

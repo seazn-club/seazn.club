@@ -38,9 +38,14 @@ afterAll(async () => {
 // The memo (WBR m4) holds a sport's states for the minute: forgotten before each case, or the injected failure never meets the walk.
 beforeEach(() => { hook.failFor = null; hook.reported.length = 0; forgetPreviewStatesMemo(); });
 
-async function withDivision(auth: Awaited<ReturnType<typeof seedOrg>>["auth"], sport: "generic" | "football") {
-  const competition = await createCompetition(auth, { ends_on: "2030-12-31", name: "Club Cup " + randomUUID().slice(0, 6), visibility: "public", branding: {} });
-  return createDivision(auth, competition.id, sport === "football"
+type Auth = Awaited<ReturnType<typeof seedOrg>>["auth"];
+async function aCompetition(auth: Auth): Promise<string> {
+  return (await createCompetition(auth, { ends_on: "2030-12-31", name: "Club Cup " + randomUUID().slice(0, 6), visibility: "public", branding: {} })).id;
+}
+/** A division of `sport`. A Community org may hold two live competitions, so a case that needs more than two divisions passes ONE
+ *  competition to put them all in; without one, the division gets a competition of its own. */
+async function withDivision(auth: Auth, sport: "generic" | "football", competitionId?: string) {
+  return createDivision(auth, competitionId ?? (await aCompetition(auth)), sport === "football"
     ? { name: "Teams", sport_key: "football", variant_key: "11-a-side", config: {} }
     : { name: "Open", sport_key: "generic", variant_key: "score", config: { points: { w: 3, d: 1, l: 0 }, progressScore: false } });
 }
@@ -71,9 +76,10 @@ describe.skipIf(!HAS_DB)("clubScorePreview", () => {
 
   it("the club's own sports, by name, each with its own snapshot; a second division of a sport already present adds nothing; another org's sports never appear", async () => {
     const { auth } = await seedOrg();
-    await withDivision(auth, "football");
-    await withDivision(auth, "football");
-    await withDivision(auth, "generic");
+    const competitionId = await aCompetition(auth);
+    await withDivision(auth, "football", competitionId);
+    await withDivision(auth, "football", competitionId);
+    await withDivision(auth, "generic", competitionId);
     const other = await seedOrg();
     await withDivision(other.auth, "generic");
     const p = await clubScorePreview(auth.orgId);

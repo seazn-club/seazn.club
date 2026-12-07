@@ -1,7 +1,7 @@
 import postgres from "postgres";
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import {
-  newSession, raw, call, check, signIn, tag, grantPass, renderedAttr, html, v1, v1data, setPlan,
+  newSession, raw, call, check, signIn, tag, grantPass, renderedAttr, html, v1, v1data, setPlan, planCap, passRungBeatsPlan,
 } from "../harness.ts";
 
 /**
@@ -43,9 +43,17 @@ export async function pricingV3Suite(): Promise<void> {
   const who = await signIn(buyer, `delivered+pass_${tag}@resend.dev`);
   const orgId = who.org_id;
 
-  // Free caps (v17 matrix, V319 "free runs big"): community now runs several
-  // active competitions, with 4 divisions inside each (was 2). The pass lifts
-  // the per-competition DIVISION cap — that is the boundary this test drives.
+  // Free caps, READ from `plan_entitlements` (the matrix has been re-cut more than once; a typed figure here went stale each time).
+  // Community runs up to `competitions.max_active` live competitions with `divisions.per_competition.max` divisions inside each.
+  // The pass lifts the per-competition DIVISION cap — that is the boundary this test drives. Three competitions are made below
+  // and community allows two live at once, which holds only because compA's pass (granted before the third is created) buys it
+  // out of the count: the order of the steps is part of the test.
+  const communityDivCap = await planCap("community", "divisions.per_competition.max");
+  const passDivCap = await planCap("event_pass", "divisions.per_competition.max");
+  check(
+    `p36: premise — the pass's division cap (${passDivCap}) is past community's (${communityDivCap}) by more than the one step the checks below take`,
+    passDivCap > communityDivCap + 1,
+  );
   const compA = v1data<{ id: string; slug: string }>(
     await v1(buyer, "/api/v1/competitions", "POST", { ends_on: "2030-12-31",
       name: `Pass Cup ${tag}`,
@@ -54,65 +62,80 @@ export async function pricingV3Suite(): Promise<void> {
   const secondComp = await v1(buyer, "/api/v1/competitions", "POST", { ends_on: "2030-12-31",
     name: `Second Cup ${tag}`,
   });
-  check("p36: 2nd active competition allowed on free (community runs several)", secondComp.status === 201);
-  for (const name of ["Div 1", "Div 2", "Div 3", "Div 4"]) {
+  check("p36: 2nd active competition allowed on free", secondComp.status === 201);
+  for (let n = 1; n <= communityDivCap; n++) {
     const d = await v1(buyer, `/api/v1/competitions/${compA.id}/divisions`, "POST", {
-      name,
+      name: `Div ${n}`,
       ...genericDivision,
     });
-    check(`p36: free org creates ${name.toLowerCase()}`, d.status === 201);
+    check(`p36: free org creates div ${n}`, d.status === 201);
   }
-  const div5Blocked = await v1(buyer, `/api/v1/competitions/${compA.id}/divisions`, "POST", {
-    name: "Div 5",
+  const divOverBlocked = await v1(buyer, `/api/v1/competitions/${compA.id}/divisions`, "POST", {
+    name: `Div ${communityDivCap + 1}`,
     ...genericDivision,
   });
-  check("p36: 5th division blocked on free (402, community's cap is 4)", div5Blocked.status === 402);
+  check(`p36: division ${communityDivCap + 1} blocked on free (402, community's cap is ${communityDivCap})`, divOverBlocked.status === 402);
 
-  // Event Pass on comp A lifts ITS per-competition caps — the 5th division it
+  // Event Pass on comp A lifts ITS per-competition caps — the division it
   // just refused now lands.
   await grantPass(orgId, compA.id, "event_pass");
-  const div5 = await v1(buyer, `/api/v1/competitions/${compA.id}/divisions`, "POST", {
-    name: "Div 5",
+  const divOver = await v1(buyer, `/api/v1/competitions/${compA.id}/divisions`, "POST", {
+    name: `Div ${communityDivCap + 1}`,
     ...genericDivision,
   });
-  check("p36: pass lifts division cap on the passed comp", div5.status === 201);
+  check("p36: pass lifts division cap on the passed comp", divOver.status === 201);
   const compB = v1data<{ id: string }>(
     await v1(buyer, "/api/v1/competitions", "POST", { ends_on: "2030-12-31",
       name: `Sibling Cup ${tag}`,
     }),
   );
-  check("p36: a sibling competition is created (community runs several)", !!compB.id);
+  check("p36: a sibling competition is created (compA's pass bought it out of the live-competition count)", !!compB.id);
 
   // …while the sibling competition — no pass — stays on the community DIVISION
-  // cap (4), proving the pass is scoped to comp A and not the org.
-  for (const name of ["S1", "S2", "S3", "S4"]) {
-    await v1(buyer, `/api/v1/competitions/${compB.id}/divisions`, "POST", {
-      name,
+  // cap, proving the pass is scoped to comp A and not the org.
+  let sibFilled = 0;
+  for (let n = 1; n <= communityDivCap; n++) {
+    const r = await v1(buyer, `/api/v1/competitions/${compB.id}/divisions`, "POST", {
+      name: `S${n}`,
       ...genericDivision,
     });
+    if (r.status === 201) sibFilled++;
   }
   const sibBlocked = await v1(buyer, `/api/v1/competitions/${compB.id}/divisions`, "POST", {
-    name: "S5",
+    name: `S${communityDivCap + 1}`,
     ...genericDivision,
   });
-  check("p36: sibling comp still community-capped (402)", sibBlocked.status === 402);
+  check(
+    `p36: sibling comp takes its ${communityDivCap} (got ${sibFilled}) and is then still community-capped (402)`,
+    sibFilled === communityDivCap && sibBlocked.status === 402,
+  );
 
-  // Pro org buying a pass is pointless — the route refuses before Stripe.
+  // A Pro org may buy a pass exactly when the pass beats Pro somewhere (v17 #327) — the route refuses on coverage ("already
+  // includes everything") before Stripe otherwise. Which of the two is DATA: worked out from the catalogue, so the answer moves
+  // with the matrix instead of asserting that Pro always makes a pass pointless (it stopped when the pass out-ran Pro on
+  // divisions and the card fee). A sale that is allowed through may 503 on an unsynced price here; only the coverage gate's own
+  // answer is asserted. passRungL sweeps every plan and rung; this is the same gate on the path the buyer takes.
   await setPlan(orgId, "pro", buyer);
   const proBuy = await raw(buyer, "/api/billing/pass-checkout", "POST", {
     competition_id: compB.id,
   });
-  check("p36: pass purchase blocked on Pro (400)", proBuy.status === 400);
+  const passBeatsPro = await passRungBeatsPlan("event_pass", "pro");
+  const proRefusedOnCoverage =
+    proBuy.status === 400 && (proBuy.json.error ?? "").includes("already includes everything");
+  check(
+    `p36: pass purchase on Pro is ${passBeatsPro ? "NOT refused on coverage (the pass beats Pro per the catalogue)" : "refused on coverage (the pass beats Pro nowhere)"} (got ${proBuy.status} ${proBuy.json.error ?? ""})`,
+    proRefusedOnCoverage === !passBeatsPro,
+  );
   const sibUnderPro = await v1(buyer, `/api/v1/competitions/${compB.id}/divisions`, "POST", {
-    name: "S5",
+    name: `S${communityDivCap + 1}`,
     ...genericDivision,
   });
   check("p36: pro lifts the sibling comp", sibUnderPro.status === 201);
 
-  // Downgrade: the pass survives — comp A keeps its 10-division headroom.
+  // Downgrade: the pass survives — comp A keeps its division headroom (its pass cap, past community's).
   await setPlan(orgId, "community", buyer);
   const afterDowngrade = await v1(buyer, `/api/v1/competitions/${compA.id}/divisions`, "POST", {
-    name: "Div 6",
+    name: `Div ${communityDivCap + 2}`,
     ...genericDivision,
   });
   check("p36: pass survives downgrade (comp A still lifted)", afterDowngrade.status === 201);

@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveOrgId, requireOrgRole } from "@/lib/auth";
 import { handler } from "@/lib/http";
@@ -12,6 +13,8 @@ import { PASS_KEYS } from "@/lib/currency";
 import { routes } from "@/lib/routes";
 import { isPaidPlan, orgPlanKey, passLockReason } from "@/lib/entitlements";
 import { passExceedsPlan } from "@/lib/pass-vs-plan";
+import { requireOnSale } from "@/lib/on-sale";
+import { PassPriceDriftError, requirePassPriceInSync } from "@/lib/pass-price-guard";
 
 const schema = z
   .object({
@@ -35,6 +38,10 @@ export async function POST(req: Request) {
     // Only owners may spend the org's money.
     const { user } = await requireOrgRole(orgId, ["owner"]);
     const { competition_id, pass_key } = schema.parse(await req.json());
+    // A3: the Event Pass's on-sale switch. The first check after the parse, before ANY read or Stripe call, so a switched-off pass
+    // costs nothing. It gates NEW sales only: a session opened while on sale is still fulfilled by the webhook (I10), and a pass
+    // already held keeps lifting its competition. Every rung shares the one `event_pass` switch.
+    requireOnSale("event_pass");
 
     // `name` is the Stripe invoice line description — without it an org that
     // buys three passes sees three identical rows on its billing page.
@@ -62,9 +69,9 @@ export async function POST(req: Request) {
     //
     // This used to refuse every paid org outright, on the premise that a plan
     // was a strict superset of any pass. The L rung (#294) ended that: Pro caps
-    // a division at 256 entrants and L caps it at nothing, so a Pro organiser
-    // running one division of 300 had no self-serve path — refused here, and
-    // told by the upgrade page that their plan already covered it.
+    // a division's entrants and L caps it at nothing, so a Pro organiser with
+    // a division past the plan's ceiling had no self-serve path — refused here,
+    // and told by the upgrade page that their plan already covered it.
     //
     // Owner decision (2026-07-29): sell the rung when it genuinely exceeds the
     // plan, and only then. `passExceedsPlan` computes that from
@@ -198,6 +205,22 @@ export async function POST(req: Request) {
       select stripe_price_id_onetime as price_id from plans where key = ${pass_key}`;
     if (!price?.price_id) {
       throw new HttpError(503, "Billing is not yet configured. Please contact support.");
+    }
+
+    // The price the pages quote is the table's (`config/stripe-plans.json`); the price this checkout charges is whatever Stripe holds
+    // under that id. `stripe:sync` runs AFTER a deploy, so for the minutes between the new app and the sync (or after a hand edit in
+    // the Stripe dashboard) they can differ. A price that differs in any currency is never charged: refused before any Session exists.
+    // LAST of the refusals, just before the session, so a sale that was refused for another reason never reaches Stripe. A price
+    // Stripe cannot return throws its own error here and opens no Session either.
+    try {
+      await requirePassPriceInSync(pass_key, price.price_id);
+    } catch (err) {
+      // Already logged and reported once (lib/pass-price-guard.ts). Answered here with its 502 `checkout_unavailable` and returned, not
+      // re-thrown: `handler` captures every HttpError >= 500 itself, which would report the same drift again on every tap.
+      if (err instanceof PassPriceDriftError) {
+        return NextResponse.json({ ok: false, error: err.message, code: err.code }, { status: err.status });
+      }
+      throw err;
     }
 
     const [org] = await sql<{ slug: string }[]>`

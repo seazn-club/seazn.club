@@ -370,3 +370,129 @@ describe("read-only, driven", () => {
     expect(calls).toEqual([]);
   });
 });
+
+// ═══ paused (plan-limits A3, fix round 1 M1) ═════════════════════════════════════════════════════════════════════════════
+// The `seazn_hosted` sale switch is off while the org's own switch is ON: the org must never be trapped, so the card stays, muted, with ONE
+// control, Turn off. There is no switch to flip back, because the one move it could make is refused (409 not_on_sale).
+describe("paused: the sale switch is off while the org's own switch is on", () => {
+  const turnOff = (tree: ReactElement[]): ReactElement => {
+    const el = byTestId(tree, "seazn-card-turn-off");
+    if (!el) throw new Error("no Turn off in the tree — every probe on it would pass vacuously");
+    return el;
+  };
+  const tapOff = async (island: { tree: () => ReactElement[] }): Promise<void> => {
+    (propsOf(turnOff(island.tree())).onClick as () => void)();
+    await settle();
+  };
+
+  it("an editor sees the state in words, the paused line, and Turn off as a 44 px button — and NO switch, no credit line, no off line", () => {
+    const h = cardHtml({ paused: true });
+    expect(h).toContain('data-state="paused"');
+    expect(h).toMatch(new RegExp(`data-testid="seazn-card-state"[^>]*>${m("streaming.seazn.state.paused")}<`));
+    expect(h).toContain(esc(m("streaming.seazn.paused", { name: NAME })));
+    const button = /<button[^>]*data-testid="seazn-card-turn-off"[^>]*>([^<]*)<\/button>/.exec(h);
+    expect(button, "Turn off is a real button").not.toBeNull();
+    expect(button![0]).toContain("min-h-11");
+    expect(button![0]).toContain("min-w-11");
+    expect(button![0]).toContain(`aria-label="${esc(m("streaming.seazn.turnOff.label", { name: NAME }))}"`);
+    expect(button![1]).toBe(m("streaming.seazn.turnOff"));
+    expect(h).not.toContain('role="switch"');
+    expect(h).not.toContain('data-testid="seazn-card-cost"');
+    expect(h).not.toContain('data-testid="seazn-card-off"');
+    // The lime look is for a card that is on AND on sale: paused is muted like off.
+    expect(h).not.toContain("var(--mk-lime)]");
+  });
+
+  it("the same card with the org's switch ON and the sale switch ON is unchanged: the lime switch, no pause (the positive pair)", () => {
+    const h = cardHtml({ paused: false });
+    expect(h).toContain('data-state="on"');
+    expect(h).toContain('role="switch"');
+    expect(h).not.toContain("seazn-card-turn-off");
+  });
+
+  it("a viewer sees the paused card read-only: the state word is READ (not aria-hidden) and nothing can be tapped", () => {
+    const h = cardHtml({ paused: true, canEdit: false });
+    expect(h).toContain('data-state="paused"');
+    expect(h).not.toContain("seazn-card-turn-off");
+    expect(h).not.toContain('role="switch"');
+    expect(stateTag(h)).not.toContain("aria-hidden");
+    const island = renderIsland(SeaznDestinationCard, props({ paused: true, canEdit: false }));
+    expect(island.tree().filter((el) => typeof propsOf(el).onClick === "function")).toEqual([]);
+  });
+
+  it("every locale draws the paused card in its own words (4 checked), the brand a proper noun, no raw key and no unfilled variable", () => {
+    let checkedLocales = 0;
+    for (const locale of LOCALES) {
+      const dict = dictOf(locale);
+      const h = cardHtml({ paused: true }, dict, locale);
+      for (const k of ["streaming.seazn.state.paused", "streaming.seazn.paused", "streaming.seazn.turnOff", "streaming.seazn.turnOff.label"] as const) {
+        expect(typeof dict[k] === "string" && dict[k] !== "", `${locale}: ${k}`).toBe(true);
+        if (locale !== "en") expect(dict[k], `${locale}: ${k} is translated, not the English echoed`).not.toBe(dictOf("en")[k]);
+        expect(h, `${locale}: ${k}`).toContain(esc((dict[k] as string).replaceAll("{name}", NAME)));
+      }
+      expect(h, `${locale}: no raw key leaked`).not.toMatch(/streaming\.seazn\./);
+      expect(h, `${locale}: no unfilled var`).not.toContain("{name}");
+      checkedLocales++;
+    }
+    expect(checkedLocales).toBe(LOCALES.length);
+  });
+
+  it("Turn off sends { offered: false } to the org's switch, then reads Off with the ordinary off line and NOTHING left to tap", async () => {
+    const put = deferred();
+    transport.impl = (url, opts) => {
+      calls.push({ url, method: opts?.method ?? "GET", json: opts?.json });
+      return put.promise;
+    };
+    const island = renderIsland(SeaznDestinationCard, props({ paused: true }));
+    expect(stateOf(island.tree())).toBe("paused");
+    await tapOff(island);
+    expect(calls).toEqual([{ url: PUT_PATH, method: "PUT", json: { offered: false } }]);
+    // Optimistic, like the switch: Off at once, with nothing left to tap while the PUT is in flight.
+    expect(stateOf(island.tree()), "in flight").toBe("off");
+    expect(byTestId(island.tree(), "seazn-card-turn-off")).toBeUndefined();
+    put.resolve(answer(false));
+    await settle();
+    expect(stateOf(island.tree())).toBe("off");
+    expect(byTestId(island.tree(), "seazn-card-off"), "the ordinary off line").toBeTruthy();
+    expect(byTestId(island.tree(), "seazn-card-turn-off"), "Turn off is gone once it is off").toBeUndefined();
+    expect(byTestId(island.tree(), "seazn-card-switch"), "and no switch appears to turn it back on").toBeUndefined();
+    expect(errorText(island.tree())).toBeNull();
+  });
+
+  it("a refused Turn off (403) leaves the card paused, with the refusal in it and Turn off still there to try again", async () => {
+    const refusal = await wire(new HttpError(403, "Insufficient permissions"));
+    transport.impl = async (url, opts) => {
+      calls.push({ url, method: opts?.method ?? "GET", json: opts?.json });
+      throw refusal;
+    };
+    const island = renderIsland(SeaznDestinationCard, props({ paused: true }));
+    await tapOff(island);
+    expect(stateOf(island.tree())).toBe("paused");
+    expect(errorText(island.tree())).toBe(m("streamDest.error.forbidden"));
+    expect(turnOff(island.tree())).toBeTruthy();
+  });
+
+  it("a second tap while the PUT is in flight sends nothing", async () => {
+    const put = deferred();
+    transport.impl = (url, opts) => {
+      calls.push({ url, method: opts?.method ?? "GET", json: opts?.json });
+      return put.promise;
+    };
+    const island = renderIsland(SeaznDestinationCard, props({ paused: true }));
+    const handler = propsOf(turnOff(island.tree())).onClick as () => void;
+    handler();
+    handler();
+    await settle();
+    expect(calls.length).toBe(1);
+    put.resolve(answer(false));
+    await settle();
+  });
+
+  it("paused with the org's switch already OFF is the ordinary off card with no way to turn it ON (the sale switch refuses it)", () => {
+    const h = cardHtml({ paused: true, offered: false });
+    expect(h).toContain('data-state="off"');
+    expect(h).not.toContain('role="switch"');
+    expect(h).not.toContain("seazn-card-turn-off");
+    expect(h).toContain('data-testid="seazn-card-off"');
+  });
+});

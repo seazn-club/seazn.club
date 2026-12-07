@@ -16,12 +16,16 @@ import type Stripe from "stripe";
 const stripeMock = vi.hoisted(() => {
   const refundCreate = vi.fn().mockResolvedValue({ id: "re_test" });
   const checkoutCreate = vi.fn().mockResolvedValue({ client_secret: "cs_secret_test" });
+  const priceRetrieve = vi.fn();
   return {
     refundCreate,
     checkoutCreate,
+    priceRetrieve,
     stripe: {
       refunds: { create: refundCreate },
       checkout: { sessions: { create: checkoutCreate } },
+      // The pass checkout retrieves the live price before it opens a session (lib/pass-price-guard.ts); the in-sync fake answers.
+      prices: { retrieve: priceRetrieve },
     },
   };
 });
@@ -57,6 +61,7 @@ import { recordPassPurchase } from "@/lib/billing";
 import { processStripeEvent } from "@/server/usecases/billing-events";
 import { POST as passCheckoutPOST } from "@/app/api/billing/pass-checkout/route";
 import { setOrgPlan } from "./_billing-group";
+import { retrieveInSyncPassPrice } from "./_pass-price-fixture";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -97,6 +102,7 @@ async function seedOrgWithComp(): Promise<{ orgId: string; compId: string }> {
 beforeEach(() => {
   stripeMock.refundCreate.mockClear();
   stripeMock.checkoutCreate.mockClear();
+  stripeMock.priceRetrieve.mockReset().mockImplementation(retrieveInSyncPassPrice);
 });
 
 afterAll(async () => {

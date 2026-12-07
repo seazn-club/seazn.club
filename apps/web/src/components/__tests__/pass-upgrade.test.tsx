@@ -61,8 +61,8 @@ vi.mock("@/lib/billing-checkout-client", () => ({
 const dict = ui as Dict;
 
 const OPTIONS: PassRungOption[] = [
-  { key: "event_pass", amountMinor: 2900, entrants: 128, divisions: 10, credits: 25 },
-  { key: "event_pass_l", amountMinor: 5900, entrants: null, divisions: 20, credits: 25 },
+  { key: "event_pass", amountMinor: 2900, entrants: 128, divisions: 10 },
+  { key: "event_pass_l", amountMinor: 5900, entrants: null, divisions: 20 },
 ];
 
 function ladder(overrides: Partial<Parameters<typeof PassRungLadder>[0]> = {}) {
@@ -211,7 +211,34 @@ describe("PassRungLadder — what the buyer is shown", () => {
     expect(html).toContain("Up to 10 divisions");
     expect(html).toContain("128 entrants each");
     expect(html).toContain("Up to 20 divisions");
-    expect(html).toContain("Unlimited entrants");
+  });
+
+  it("says Format maximum, never Unlimited, for a pass whose entrants cap is NULL (the same words as the table below it)", () => {
+    // F2-2: one meaning per state. A stored NULL on the entrants row is "no plan cap, the format's own maximum applies"; the comparison
+    // table prints it as `upgrade.compare.formatMax`, so the radio must not call the same cell "Unlimited entrants".
+    const { html } = ladder();
+    const formatMax = t(dict, "upgrade.ladder.entrantsFormatMax");
+    expect(formatMax, "the key resolves (t() returns the key on a miss)").not.toBe("upgrade.ladder.entrantsFormatMax");
+    expect(html).toContain(formatMax.replace(/'/g, "&#x27;"));
+    expect(html).not.toMatch(/Unlimited entrants/i);
+    // The positive pair: a finite cap still prints its number, and a NULL DIVISIONS cell is still "Unlimited divisions".
+    expect(html).toContain("128 entrants each");
+    const nullDivisions = ladder({ options: [{ ...OPTIONS[1], divisions: null }] }).html;
+    expect(nullDivisions).toContain("Unlimited divisions");
+  });
+
+  it("prints a dash line for a rung whose caps row is MISSING, apart from both a number and a stored NULL (F2-2)", () => {
+    const missing = ladder({ options: [{ ...OPTIONS[1], entrants: undefined, divisions: undefined }] }).html;
+    const entrantsMissing = t(dict, "upgrade.ladder.entrantsMissing");
+    const divisionsMissing = t(dict, "upgrade.ladder.divisionsMissing");
+    expect(entrantsMissing).toContain("—");
+    expect(divisionsMissing).toContain("—");
+    expect(missing).toContain(entrantsMissing);
+    expect(missing).toContain(divisionsMissing);
+    // A missing row is a data fault, never a promise: no "Unlimited", no "Format maximum"-style words, no stale number.
+    expect(missing).not.toMatch(/Unlimited/i);
+    expect(missing).not.toContain(t(dict, "upgrade.ladder.entrantsFormatMax").replace(/'/g, "&#x27;"));
+    expect(missing).not.toContain("128 entrants");
   });
 
   it("carries no best-value marker", () => {
@@ -441,6 +468,32 @@ describe("PassUpgradeButton — the buyer's selection reaches checkout", () => {
         canBuy: true,
       }).tree(),
     ).not.toThrow();
+  });
+
+  // Batch A gate I1, through the real shell: the route's 409 `not_on_sale` must reach the buyer as its own sentence, and the mint
+  // guard's code-less 409 must still read as "under review". Both come back as the same status; only the code differs.
+  it("tells the buyer of a switched-off pass it is not on sale, never that a payment was taken", async () => {
+    secret.mockResolvedValue({ ok: false, error: "event_pass is not on sale", status: 409, code: "not_on_sale" });
+    const island = mount();
+    await press(island);
+
+    const html = renderToStaticMarkup(island.tree().find((el) => "data-pass-buy-error" in propsOf(el))!);
+    expect(html).toContain("The Event Pass is not on sale right now.");
+    // No apostrophes in the probes: renderToStaticMarkup escapes `'` to `&#x27;`, which would make a "don't" probe vacuous.
+    expect(html).not.toContain("pay again");
+    expect(html).not.toContain("taken a payment");
+    expect(buyButton(island.tree())).toBeDefined();
+  });
+
+  it("still tells a buyer whose payment was refused by the mint guard not to pay again (409, no code)", async () => {
+    secret.mockResolvedValue({ ok: false, error: "A payment for this competition is under review.", status: 409 });
+    const island = mount();
+    await press(island);
+
+    const html = renderToStaticMarkup(island.tree().find((el) => "data-pass-buy-error" in propsOf(el))!);
+    expect(html).toContain("pay again");
+    expect(html).toContain("taken a payment");
+    expect(html).not.toContain("not on sale");
   });
 
   it("surfaces the refusal's status, so the buyer gets localised copy", async () => {

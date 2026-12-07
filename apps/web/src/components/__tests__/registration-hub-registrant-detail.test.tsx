@@ -63,6 +63,7 @@ function row(over: Partial<RegistrationListRow> = {}): RegistrationListRow {
     offline_marked_paid_at: null,
     offline_marked_paid_by: null,
     fee_percent: 8,
+    fee_bps: 800,
     privacy_consent_at: null,
     privacy_consent_version: null,
     group_refunded_cents: 0,

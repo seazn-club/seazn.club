@@ -15,7 +15,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ONLINE_SIZES } from "@/lib/online-chess-package";
-import { allHelpArticles, helpPlainText, renderHelpMarkdown } from "@/server/help-content";
+import { allHelpArticles, renderHelpMarkdown } from "@/server/help-content";
+import { helpPlainText } from "./_help-plain-text";
 import { resolveOnlineTokens } from "@/server/help-tokens";
 import en from "@/dictionaries/en/ui.json";
 

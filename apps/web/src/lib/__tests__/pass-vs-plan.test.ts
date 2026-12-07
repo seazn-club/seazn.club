@@ -18,19 +18,29 @@ describe("betterInt", () => {
     expect(betterInt("entrants.per_division.max", 256, null)).toBeNull();
   });
 
-  it("takes the SMALLER number on registration.fee_percent", () => {
-    // The money case. Pro charges 2%, both pass rungs charge 5%. A plain max
-    // would call the pass "better" and, once the resolver overlays it, bill a
-    // Pro organiser 5% on every entry fee for their passed competition — a pass
-    // they PAID for making them worse off.
-    expect(betterInt("registration.fee_percent", 5, 2)).toBe(2);
-    expect(betterInt("registration.fee_percent", 2, 5)).toBe(2);
+  // Both keys: `registration.fee_bps` is the one a charge reads (V577), and the legacy `registration.fee_percent` stays in the
+  // set until the contract migration drops it. Each row is [key, the higher rate, the lower rate], in that key's own unit.
+  const RATE_KEYS: [string, number, number][] = [
+    ["registration.fee_bps", 300, 250],
+    ["registration.fee_percent", 5, 2],
+  ];
+
+  it("takes the SMALLER number on a fee rate, in either order", () => {
+    // The money case. A plain max would call the dearer side "better" and, once the resolver overlays it, bill an organiser
+    // the higher rate on every entry fee: a pass or plan they PAID for making them worse off.
+    for (const [key, high, low] of RATE_KEYS) {
+      expect(betterInt(key, high, low), `${key}: plan higher`).toBe(low);
+      expect(betterInt(key, low, high), `${key}: pass higher`).toBe(low);
+    }
+    expect(RATE_KEYS.length, "anti-vacuity: both keys checked").toBe(2);
   });
 
-  it("treats null as NO ANSWER on registration.fee_percent, not as unlimited", () => {
-    expect(betterInt("registration.fee_percent", null, 2)).toBe(2);
-    expect(betterInt("registration.fee_percent", 5, null)).toBe(5);
-    expect(betterInt("registration.fee_percent", null, null)).toBeNull();
+  it("treats null as NO ANSWER on a fee rate, not as unlimited", () => {
+    for (const [key, high, low] of RATE_KEYS) {
+      expect(betterInt(key, null, low), key).toBe(low);
+      expect(betterInt(key, high, null), key).toBe(high);
+      expect(betterInt(key, null, null), key).toBeNull();
+    }
   });
 });
 
@@ -44,26 +54,33 @@ describe("intIsBetter", () => {
     expect(intIsBetter("entrants.per_division.max", null, 256)).toBe(true);
     expect(intIsBetter("entrants.per_division.max", 256, null)).toBe(false);
   });
+
+  it("reports the LOWER fee rate as better, in basis points", () => {
+    expect(intIsBetter("registration.fee_bps", 250, 300)).toBe(true);
+    expect(intIsBetter("registration.fee_bps", 300, 250)).toBe(false);
+  });
 });
 
 describe("passBeatsPlan", () => {
-  /** The live matrix, verified against plan_entitlements (#327's own table). */
+  /** SYNTHETIC rows in the shape of plan_entitlements (#327's table), not the live ladder: the fee is in basis points and the pass is
+   *  deliberately DEARER than Pro here (500 against 300), so "M is a strict subset of Pro" is a premise this fixture can state.
+   *  The live one-rung pass undercuts Pro (250 against 300) and beats it; pass-checkout-plan-gate.test.ts pins that against the rows. */
   const proRows = [
     { feature_key: "entrants.per_division.max", bool_value: null, int_value: 256 },
     { feature_key: "divisions.per_competition.max", bool_value: null, int_value: null },
-    { feature_key: "registration.fee_percent", bool_value: null, int_value: 2 },
+    { feature_key: "registration.fee_bps", bool_value: null, int_value: 300 },
     { feature_key: "dashboard.branding", bool_value: true, int_value: null },
   ];
   const passM = [
     { feature_key: "entrants.per_division.max", bool_value: null, int_value: 128 },
     { feature_key: "divisions.per_competition.max", bool_value: null, int_value: 10 },
-    { feature_key: "registration.fee_percent", bool_value: null, int_value: 5 },
+    { feature_key: "registration.fee_bps", bool_value: null, int_value: 500 },
     { feature_key: "dashboard.branding", bool_value: false, int_value: null },
   ];
   const passL = [
     { feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
     { feature_key: "divisions.per_competition.max", bool_value: null, int_value: 20 },
-    { feature_key: "registration.fee_percent", bool_value: null, int_value: 5 },
+    { feature_key: "registration.fee_bps", bool_value: null, int_value: 500 },
     { feature_key: "dashboard.branding", bool_value: false, int_value: null },
   ];
 
@@ -79,7 +96,7 @@ describe("passBeatsPlan", () => {
   });
 
   it("a lower fee on the plan is not something the pass 'beats'", () => {
-    const feeOnly = [{ feature_key: "registration.fee_percent", bool_value: null, int_value: 5 }];
+    const feeOnly = [{ feature_key: "registration.fee_bps", bool_value: null, int_value: 500 }];
     expect(passBeatsPlan(feeOnly, proRows)).toBe(false);
   });
 

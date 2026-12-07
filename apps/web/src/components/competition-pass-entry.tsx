@@ -52,13 +52,16 @@ import {
   usePassRung,
 } from "@/components/competition-pass-provider";
 import type { PassKey } from "@/lib/currency";
+import { onSale } from "@/lib/on-sale";
 // Type-only. `@/lib/entitlements` imports postgres and ioredis and carries no
 // `server-only` marker, so a VALUE import from this "use client" file would drag
 // both into the browser graph. The lock is JUDGED on the server (the competition
 // layout calls `passLockReason`); this file only renders the verdict.
 import type { PassLockReason } from "@/lib/entitlements";
 
-export function CompetitionPassEntry({
+/** The entry, or null when it has nothing to say. A hook (it reads the layout's pass context), called unconditionally by the exported
+ *  wrapper below, which is what lets the wrapper decide whether it has anything to wrap. */
+function usePassEntryNode({
   href,
   buyLabel,
   activeLabels,
@@ -224,7 +227,9 @@ export function CompetitionPassEntry({
     );
   }
 
-  if (!canBuy) return null;
+  // `none` is the one state that SELLS, so it is the one the sale switch turns off (A3). The held / ended / closed cards above
+  // are facts about a competition and stay, off sale or not.
+  if (!canBuy || !onSale("event_pass")) return null;
 
   // Deliberately NOT `data-pass-cta` — that selector belongs to the paywall's
   // button and an e2e assertion counts it to prove the gate stopped re-selling
@@ -242,4 +247,20 @@ export function CompetitionPassEntry({
       {buyLabel}
     </Link>
   );
+}
+
+/**
+ * The pass entry, optionally in a layout wrapper that exists ONLY while the entry does.
+ *
+ * `wrapperClassName` is for a caller that places the entry with a class of its own (the competition header's `max-md:order-5`).
+ * A wrapper the page rendered itself stayed in the DOM as an empty flex item whenever the entry said nothing — a paid plan, a
+ * viewer who cannot buy, and (A3) a pass that is off sale — and an empty flex item still takes a `gap` on either side of it.
+ */
+export function CompetitionPassEntry({
+  wrapperClassName,
+  ...props
+}: Parameters<typeof usePassEntryNode>[0] & { wrapperClassName?: string }) {
+  const node = usePassEntryNode(props);
+  if (node === null || wrapperClassName === undefined) return node;
+  return <div className={wrapperClassName}>{node}</div>;
 }

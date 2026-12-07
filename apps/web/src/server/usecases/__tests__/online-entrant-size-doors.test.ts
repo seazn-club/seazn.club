@@ -54,7 +54,7 @@ import { promoteFromWaitlist, rejectRegistration, withdrawRegistration } from ".
 import { buy, pay, type Org } from "../online-package/__tests__/_oc-rig";
 import { SETTINGS_BASE, seedRegistration } from "./_registration-fixtures";
 import {
-  addMany, addOne, entrantRows, fillEntrants, heldOf, holdingDivisionLock, idsOf, outcomeOf, signUp, sizeRig, type SizeRig,
+  addMany, addOne, communityEntrantCap, entrantRows, fillEntrants, heldOf, holdingDivisionLock, idsOf, outcomeOf, signUp, sizeRig, type SizeRig,
 } from "./_online-size-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -456,9 +456,13 @@ describe.skipIf(!HAS_DB)("the plan wins a tie and a lower plan answers first (mi
     const unlimited = await sizeRig({ size: 32, plan: null });
     await fillEntrants(unlimited.division.id, 32);
     expect(await outcomeOf(() => addOne(unlimited)), "the 33rd at size 32 on an unlimited plan").toEqual(sizeFull(32));
-    const community = await sizeRig({ size: 64, plan: "community" });
-    await fillEntrants(community.division.id, 64);
-    expect(await outcomeOf(() => addOne(community)), "Community's 64 and a size of 64 tie: the plan").toEqual({ kind: "plan" });
+    // Community's own cap, read from the catalogue; the size that ties with it is that very ladder size.
+    const communityCap = await communityEntrantCap();
+    const tieSize = ONLINE_SIZES.find((s) => s === communityCap);
+    expect(tieSize, `premise: Community's cap (${communityCap}) is itself a size on the ladder, so a size can tie with it`).toBeDefined();
+    const community = await sizeRig({ size: tieSize!, plan: "community" });
+    await fillEntrants(community.division.id, communityCap);
+    expect(await outcomeOf(() => addOne(community)), "Community's cap and a size equal to it tie: the plan").toEqual({ kind: "plan" });
   }, 120_000);
 
   it("the public sign-up under plan 96 / size 128 waits at 96, and under size 16 / plan 256 at 16: always the ordinary waitlist", async () => {

@@ -12,6 +12,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
+import { planFiniteInt, planInt } from "./_plan-catalogue";
 import {
   getLimit,
   hasFeature,
@@ -256,15 +257,18 @@ describe.skipIf(!HAS_DB)("Event Pass lifecycle lock (TS resolver)", () => {
     await addPass(orgId, compId);
     expect(await hasFeature(orgId, "realtime", compId)).toBe(true);
 
-    // Pass lifts the entrants cap 64 -> 128 while live.
-    expect(await getLimit(orgId, "entrants.per_division.max", compId)).toBe(128);
+    // Pass lifts the entrants cap from the community row to the event_pass row while live (both read from the table).
+    const communityCap = await planFiniteInt(sql, "community", "entrants.per_division.max");
+    const passCap = await planInt(sql, "event_pass", "entrants.per_division.max");
+    expect(passCap === null || passCap > communityCap, "premise: the pass lifts the cap").toBe(true);
+    expect(await getLimit(orgId, "entrants.per_division.max", compId)).toBe(passCap);
 
     await sql`update competitions set status = 'archived' where id = ${compId}`;
     await invalidateOrgEntitlements(orgId);
     // Falls back to Community caps — the pass no longer lifts anything.
     expect(await hasFeature(orgId, "realtime", compId)).toBe(false);
-    // Community entrants cap (64), not the pass's raised cap (128).
-    expect(await getLimit(orgId, "entrants.per_division.max", compId)).toBe(64);
+    // Community entrants cap, not the pass's raised cap.
+    expect(await getLimit(orgId, "entrants.per_division.max", compId)).toBe(communityCap);
   });
 
   it("stops applying once the competition is COMPLETED (finished)", async () => {
@@ -275,7 +279,9 @@ describe.skipIf(!HAS_DB)("Event Pass lifecycle lock (TS resolver)", () => {
     await sql`update competitions set status = 'completed' where id = ${compId}`;
     await invalidateOrgEntitlements(orgId);
     expect(await hasFeature(orgId, "realtime", compId)).toBe(false);
-    expect(await getLimit(orgId, "entrants.per_division.max", compId)).toBe(64);
+    expect(await getLimit(orgId, "entrants.per_division.max", compId)).toBe(
+      await planFiniteInt(sql, "community", "entrants.per_division.max"),
+    );
   });
 
   it("stops applying once the competition ended beyond the grace window", async () => {

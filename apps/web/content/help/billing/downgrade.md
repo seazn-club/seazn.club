@@ -48,9 +48,11 @@ Card entry fees keep working on Community. Your Stripe connection stays linked a
 ## Make room
 
 - **Archive** a competition, or mark one **completed**. The read-only competition you used most recently becomes editable again, one for each place you free.
+{{#onsale event_pass}}
 - **Buy an Event Pass** for a competition. It leaves the count, and if it was read-only it is editable again. See [buy an Event Pass](/help/billing/buy-an-event-pass).
+{{/onsale}}
 - **Remove a team member** to make room for a frozen one.
 - **Go back to Pro**, and everything is editable again.
 
 > **Example**
-> Harbour Hockey Club has Autumn Open, Winter Cup, Spring Ladder and Summer Slam all running when it moves from Pro to Community. Autumn Open had a match scored yesterday. The other three have never been scored, so each one counts from the day it was created. Winter Cup was created first, so it is the least recently used and becomes **Read-only**. Adding an entrant to Winter Cup is refused. Scoring its match still works, and Winter Cup stays read-only after that. Then the club archives Spring Ladder, and Winter Cup is editable again.
+> Harbour Hockey Club moves from Pro to Community with one running competition more than Community allows. Winter Cup was created first and has never been scored, and every other competition has a later score or a later creation date, so Winter Cup is the least recently used and becomes **Read-only**. Adding an entrant to Winter Cup is refused. Scoring its match still works, and Winter Cup stays read-only after that. Then the club archives any other competition, and Winter Cup is editable again.

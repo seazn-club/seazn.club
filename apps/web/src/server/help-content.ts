@@ -14,7 +14,9 @@ import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import type { Options as SanitizeSchema } from "rehype-sanitize";
 import rehypeStringify from "rehype-stringify";
 import type { MatrixData } from "@/lib/pricing-matrix";
+import type { SellableId } from "@/lib/on-sale";
 import { hasHelpTokens, resolveHelpTokens, resolveOnlineTokens } from "@/server/help-tokens";
+import { resolveHelpSwitches } from "@/server/help-switches";
 import { rehypeHelpHeadingIds, type HelpHeading } from "@/server/help-heading-ids";
 import { HELP_PUBLIC_ROOT, rehypeHelpFigures } from "@/server/help-figures";
 import { rehypeHelpCallouts } from "@/server/help-callouts";
@@ -112,6 +114,10 @@ export interface HelpRenderOptions {
   publicRoot?: string;
   /** Mark each table up to stack into cards on a narrow phone: the blog's posts only (blog-table-stack.ts). */
   stackTables?: boolean;
+  /** The page being rendered (its slug), named when one of its tokens throws. */
+  where?: string;
+  /** The on-sale registry the `{{#onsale}}` blocks and `{{price}}` tokens read; omitted, the shipped config/on-sale.json (a seam for tests). */
+  registry?: Readonly<Record<SellableId, boolean>>;
 }
 
 /** One run of the pipeline: the HTML and the heading list that run wrote into it. */
@@ -120,8 +126,12 @@ async function renderHelp(
   matrix: MatrixData | undefined,
   options: HelpRenderOptions,
 ): Promise<{ html: string; headings: HelpHeading[] }> {
-  // Plan tokens need the plan table; Online Chess tokens come from the price leaf and always resolve (help-tokens.ts).
-  const resolved = resolveOnlineTokens(matrix ? resolveHelpTokens(markdown, matrix) : markdown);
+  // Plan tokens need the plan table; Online Chess tokens come from the price leaf and always resolve (help-tokens.ts). The config
+  // tokens (prices, on-sale blocks, the stream length: help-switches.ts) need no table, so they resolve here with or without one.
+  const switchOpts = { where: options.where, registry: options.registry };
+  const resolved = resolveOnlineTokens(
+    matrix ? resolveHelpTokens(markdown, matrix, switchOpts) : resolveHelpSwitches(markdown, undefined, switchOpts),
+  );
   const run = options.publicRoot ? buildPipeline(options.publicRoot, options.stackTables) : options.stackTables ? stackedPipeline : pipeline;
   const file = await run.process(resolved);
   const headings = file.data.helpHeadings;
@@ -166,17 +176,18 @@ export async function helpHeadings(markdown: string, options: HelpRenderOptions 
  * A failed matrix load propagates: the page errors rather than print a hole.
  */
 export async function renderHelpArticle(
-  article: Pick<HelpArticle, "markdown">,
+  article: Pick<HelpArticle, "markdown"> & Partial<Pick<HelpArticle, "slug">>,
   loadMatrix: () => Promise<MatrixData>,
-  options: Pick<HelpRenderOptions, "stackTables"> = {},
+  options: Pick<HelpRenderOptions, "stackTables" | "registry"> = {},
 ): Promise<{ html: string; headings: HelpHeading[] }> {
-  if (!hasHelpTokens(article.markdown)) return renderHelp(article.markdown, undefined, options);
-  return renderHelp(article.markdown, await loadMatrix(), options);
+  const named = { ...options, where: article.slug };
+  if (!hasHelpTokens(article.markdown)) return renderHelp(article.markdown, undefined, named);
+  return renderHelp(article.markdown, await loadMatrix(), named);
 }
 
 /** renderHelpArticle's HTML alone. */
 export async function renderHelpArticleHtml(
-  article: Pick<HelpArticle, "markdown">,
+  article: Pick<HelpArticle, "markdown"> & Partial<Pick<HelpArticle, "slug">>,
   loadMatrix: () => Promise<MatrixData>,
 ): Promise<string> {
   return (await renderHelpArticle(article, loadMatrix)).html;
@@ -255,21 +266,6 @@ export function helpNav(): { section: string; label: string; articles: HelpArtic
       .filter((a) => a.section === s.key)
       .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title)),
   })).filter((s) => s.articles.length > 0);
-}
-
-/**
- * Plain text of an article for the search index (strip markdown syntax).
- * Synchronous: plan tokens resolve only when the loaded matrix is passed,
- * otherwise they stay as written (the search-index route passes none).
- */
-export function helpPlainText(markdown: string, matrix?: MatrixData): string {
-  return resolveOnlineTokens(matrix ? resolveHelpTokens(markdown, matrix) : markdown)
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[#>*_`|-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 /** A section's display label (its key when it has none). */

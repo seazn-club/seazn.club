@@ -1,11 +1,14 @@
 ---
 title: Buy an Event Pass
-description: Who can buy a pass, how to buy one, what you get afterwards, and when a competition can no longer take one.
+description: What to know about a competition's Event Pass: starting Pro after one, and why a competition that holds one is archived, not deleted.
 order: 9
 related: billing/event-pass, billing/event-pass-ends, billing/change-plan
 ---
 
-An Event Pass lifts one competition while it runs. Only an **owner** of the organisation can buy one. An admin sees the offer, but the upgrade page tells them **Only the organization owner can purchase upgrades.**
+An Event Pass lifts one competition while it runs. For what a pass changes, see [the Event Pass](/help/billing/event-pass), and for when one stops, [when an Event Pass ends](/help/billing/event-pass-ends). A pass you already hold is not affected by anything here.
+
+{{#onsale event_pass}}
+Only an **owner** of the organisation can buy a pass. An admin sees the offer, but the upgrade page tells them **Only the organization owner can purchase upgrades.**
 
 ## Buy it
 
@@ -26,7 +29,7 @@ When the payment goes through, the competition's overview shows **Event Pass act
 ## When there is no Buy button
 
 - **The competition already has a pass.** The upgrade page shows **Event Pass active** instead. A competition holds one pass.
-- **Your plan already covers it.** On Pro and Enterprise, the upgrade page says **Your plan already includes every Event Pass feature, on every competition in** your organisation's name **— not just this one.**
+- **Your plan already covers it.** On Enterprise, the upgrade page says **Your plan already includes every Event Pass feature, on every competition in** your organisation's name **— not just this one.** On Pro, the page offers a pass only while the pass raises something Pro caps: see [where you see the pass](/help/billing/event-pass#where-you-see-it).
 - **The competition is closed to passes.** See below.
 
 If something changed after the page loaded, for example someone else bought the pass a moment ago, choosing **Buy the pass** shows **This purchase can’t go ahead — the page may be out of date. Reload and try again.**
@@ -42,11 +45,14 @@ The upgrade page then says **This competition is closed to Event Passes**, and t
 
 If the end date has passed but the event is still being played, the upgrade page offers **Update the end date →**. Correct the date, and the pass is offered again.
 
+{{/onsale}}
 ## Starting Pro after a pass
 
 If you start Pro within 30 days of buying your most recent pass, the pass comes off your Pro invoice. This happens once per billing group.
 
 A competition with a pass cannot be deleted, because the pass is a payment record. Archive it instead. Nothing is lost.
 
+{{#onsale event_pass}}
 > **Example**
 > Spring Ladder's end date passed on 14 November, but the last round is still to play. On 22 November, 8 days later, the owner opens its upgrade page and sees **This competition is closed to Event Passes**. The owner follows the link, sets 6 December as the last day and saves. The upgrade page now shows **Buy the pass** again.
+{{/onsale}}

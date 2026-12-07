@@ -10,9 +10,9 @@ import { AdminCreditsPanel } from "@/components/admin-credits-panel";
 import { AdminStreamCreditsPanel } from "@/components/admin-stream-credits-panel";
 import { AdminSeaznVideoPanel } from "@/components/admin-seazn-video-panel";
 import { AdminDiscoveryActions } from "@/components/admin-discovery-actions";
-import { hasFeature } from "@/lib/entitlements";
+import { getLimit, hasFeature } from "@/lib/entitlements";
+import { FEE_BPS_KEY, staffFeeRateLabel } from "@/lib/fee-rate";
 import { cardsForCustomer, planPanel } from "@/server/usecases/admin-plan";
-import { feePercentFor } from "@/server/usecases/registrations";
 import { requireStaff } from "@/lib/admin";
 import { walletIdFor, balance as walletBalance } from "@/lib/credits";
 import { adjustmentsForOrg } from "@/server/usecases/admin-adjustments-log";
@@ -124,24 +124,26 @@ export default async function AdminOrgPage({
 
       {/* Effective entry-fee cut (spec §5): resolution result for THIS org.
           Per-org deals ride the overrides editor above with feature key
-          registration.fee_percent.
+          registration.fee_bps.
 
-          Deliberately called WITHOUT a competition id. `registration.fee_percent`
-          is Event-Pass-lifted (8% community → 5% pass), so the rate is per
+          Deliberately called WITHOUT a competition id. `registration.fee_bps`
+          is Event-Pass-lifted (Community's rate → the pass's), so the rate is per
           competition and there is no single true number for an org page. The
           org-level resolution is the right thing to show here; the sentence below
-          names the exception so staff reconciling a 5% charge are not left
-          hunting for an override that does not exist. */}
+          names the exception so staff reconciling a charge are not left
+          hunting for an override that does not exist. A rate that cannot be read
+          is shown as such, never thrown: this is the page where it gets fixed. */}
       <p className="text-xs text-slate-400">
         Entry-fee platform cut for this org:{" "}
-        <span className="font-semibold text-slate-200">{await feePercentFor(id)}%</span>
-        {" — "}override via <code className="text-slate-300">registration.fee_percent</code> in
-        the plan panel; the global default lives under{" "}
+        <span className="font-semibold text-slate-200">{staffFeeRateLabel(await getLimit(id, FEE_BPS_KEY))}</span>
+        {" — "}override via <code className="text-slate-300">registration.fee_bps</code> (basis points,
+        250 = 2.5%, from 100 to 10 000) in the plan panel; card charges read only that key, and the
+        default under{" "}
         <Link href="/admin/settings" className="text-purple-300 hover:text-white">
           Settings
-        </Link>
-        . Competitions with an Event Pass bill at the pass rate instead, so a charge on one
-        of those will not match this number.
+        </Link>{" "}
+        no longer applies to them (a plan with no rate refuses checkout). Competitions with an Event
+        Pass bill at the pass rate instead, so a charge on one of those will not match this number.
       </p>
 
       {/* AI credits (SPEC-6 C2): wallet balance + Grant/deduct modal. */}
