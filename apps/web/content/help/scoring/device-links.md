@@ -15,6 +15,8 @@ A **device link** turns a phone or tablet into the scorer for exactly one match.
 
 The phone opens a card headed **Check the match before you start**, with both names. When they are the right players, the holder presses **Start match** and scores on the same pad you use.
 
+On an Android phone the page also offers **Open in app**, which opens the same match in the Seazn Club Mobile App. Nothing has to be installed to score in the browser.
+
 Come back to the panel later and it reads "A scoring link is live for this match until it is over", with **Show QR**, **Revoke** and **Revoke & reissue**. **Show QR** shows the same code every time, so a QR you printed on a [scorer sheet](/help/scoring/scorer-sheets) keeps working.
 
 ## What the holder can do
