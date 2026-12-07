@@ -406,6 +406,55 @@ describe.skipIf(!HAS_DB)("a pass whose AI-credit row cannot be read is refused b
     });
   });
 
+  // F5 m1 (plan-limits PR 1 gate fix): both grants refusing used to raise the first error and DROP the second without a trace, so a
+  // second broken row was found only after the first was fixed and the retry failed again. The second is logged now; the first is
+  // still the one raised (the webhook answers 5xx either way).
+  it("both grants refusing: the first failure is raised and the second is logged, and a single failure logs no 'also failed' line", async () => {
+    const ALSO = "also failed";
+    const alsoFailed = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter((c) => typeof c[1] === "string" && c[1].includes(ALSO));
+    await withTempRung("none", async ({ key }) => {
+      // The AI row is missing (refused by name) AND the streaming figure is negative (refused by the Seazn grant).
+      await sql`insert into plan_entitlements (plan_key, feature_key, int_value) values (${key}, 'streaming.credits.monthly', ${-2})`;
+      const { orgId, compId } = await seedPassBuyer();
+      const intent = "pi_tmp_both_refused_" + uniq();
+      const errorLog = vi.spyOn(log, "error");
+      try {
+        const err = await recordPassPurchase({ orgId, competitionId: compId, passKey: key, paymentIntent: intent }).then(
+          () => null,
+          (e: unknown) => e as Error & { code?: string },
+        );
+        expect(err, "the purchase still fails").not.toBeNull();
+        expect(err!.code, "the FIRST failure (the AI grant runs first) is the one raised").toBe(UNREAD);
+        const second = alsoFailed(errorLog);
+        expect(second.length, "the second failure is logged once").toBe(1);
+        expect(second[0]![0], "with the error itself, the organisation and the pass").toMatchObject({ orgId, passKey: key });
+        const logged = (second[0]![0] as { err: unknown }).err;
+        expect(logged, "the logged error is the Seazn grant's, not the one raised").toBeInstanceOf(Error);
+        expect(logged).not.toBe(err);
+        expect((logged as Error).message, "and it is not the AI refusal said twice").not.toContain(UNREAD);
+      } finally {
+        errorLog.mockRestore();
+      }
+    });
+    // One failure only: the AI row is missing, the Seazn credits are fine. Nothing "also failed".
+    await withTempRung("none", async ({ key }) => {
+      await sql`insert into plan_entitlements (plan_key, feature_key, int_value) values (${key}, 'streaming.credits.monthly', ${3})`;
+      const { orgId, compId } = await seedPassBuyer();
+      const errorLog = vi.spyOn(log, "error");
+      try {
+        const err = await recordPassPurchase({ orgId, competitionId: compId, passKey: key, paymentIntent: "pi_tmp_one_refused_" + uniq() }).then(
+          () => null,
+          (e: unknown) => e as Error & { code?: string },
+        );
+        expect(err!.code).toBe(UNREAD);
+        expect(errorLog.mock.calls.length, "anti-vacuity: the AI refusal itself was logged").toBeGreaterThan(0);
+        expect(alsoFailed(errorLog), "a single failure logs no 'also failed' line").toEqual([]);
+      } finally {
+        errorLog.mockRestore();
+      }
+    });
+  });
+
   it("a replay after the row became unreadable grants nothing and does not throw: a grant already made needs no figure", async () => {
     await withTempRung(7, async ({ key, setCell }) => {
       const { orgId, compId } = await seedPassBuyer();
