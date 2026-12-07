@@ -327,6 +327,33 @@ describe("X-AM-11 Time ends a timed match at the score played", () => {
     expect(checked).toBe(5);
   }, 300_000);
 
+  it.skipIf(!HAS_DB)("X-AM-11 RB7-T2 RB7-T3 M2 a timed MEXICANO, each offered sport: the lead wins, level is a draw, and the next round is drawn from those points", async () => {
+    // Court 1 ends at the sport's lead (home ahead), court 2 level at Time. The draw reads the same table (M2): its top four play court 1.
+    let checked = 0;
+    for (const sport of OFFERED) {
+      const r = await rigOf(sport, { mode: "mexicano" });
+      const [ahead, level] = await courtsOf(r);
+      const [h, a] = LEAD[sport]!;
+      const n = LEVEL[sport]!;
+      const before = await tableOf(r);
+      await post(r.auth, ahead!.id, [START, ...scoreOf(sport, ahead!, h, a), TIME_EV]);
+      await post(r.auth, level!.id, [START, ...scoreOf(sport, level!, n, n), TIME_EV]);
+      const [won, drew] = [await rowOf(ahead!.id), await rowOf(level!.id)];
+      expect([won.status, won.outcome?.winner], `${sport}: ahead`).toEqual(["decided", ahead!.home]);
+      expect([drew.status, drew.outcome?.kind, drew.outcome?.winner], `${sport}: level`).toEqual(["decided", "draw", undefined]);
+      const after = await tableOf(r);
+      expect(delta(before, after, ahead!), `${sport}: ahead`).toEqual(counted(h, a));
+      expect(delta(before, after, level!), `${sport}: level`).toEqual(counted(n, n));
+      expect((await drawNextMexicanoRound(r.auth, r.stageId)).created, `${sport}: round 2 drawn`).toBe(2);
+      const points = new Map([...ahead!.homeP.map((p) => [p, h] as const), ...ahead!.awayP.map((p) => [p, a] as const), ...[...level!.homeP, ...level!.awayP].map((p) => [p, n] as const)]);
+      const sums = (await fixturesOf(r.stageId)).filter((f) => f.round_no === 2).map((f) => f.people.map((p) => points.get(p)!).sort((x, y) => y - x));
+      const ranked = [...points.values()].sort((x, y) => y - x);
+      expect(sums, `${sport}: court 1 holds the four highest scores, court 2 the rest`).toEqual([ranked.slice(0, 4), ranked.slice(4)]);
+      checked++;
+    }
+    expect(checked).toBe(5);
+  }, 300_000);
+
   it.skipIf(!HAS_DB)("X-AM-11 RB7-T3 Time mid tie-break in tennis (4–4 games, tie-break 3–2) is a draw on games", async () => {
     // A short set (to 4, tie-break at 4-4; best of 1, `finalSet: "same"` - Task 4's shape) written as the stage's rules. 4-4 in games, the
     // tie-break 3-2 to home: the tie-break decides the set only when it is won, so at Time the games are level - a draw, 4 games each.

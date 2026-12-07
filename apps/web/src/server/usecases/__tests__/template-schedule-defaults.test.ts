@@ -183,6 +183,9 @@ describe("template scheduleDefaults reach the division (inert seam, W7a app PR B
     expect(templates).toBe(RAW.length);
     expect(stagesChecked).toBe(declaredStages);
     expect(stagesChecked).toBeGreaterThan(0);
+    // T15 F13b: the empty case is counted too - every division whose stages declare nothing was read, and there is at least one.
+    expect(bareDivisions, "divisions that declare no slot").toBe(RAW.reduce((n, t) => n + t.divisions.filter((d) => d.stages.every((s) => s.scheduleDefaults === undefined)).length, 0));
+    expect(bareDivisions, "anti-vacuity").toBeGreaterThan(0);
     expect(declaringTemplates).toBeGreaterThan(0);
   });
 

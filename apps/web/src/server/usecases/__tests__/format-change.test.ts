@@ -34,6 +34,7 @@ import { fixtureHasResultSql } from "../fixture-results-sql";
 import { createCourt, createVenue } from "../venues";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { rigTarget } from "@/server/relay/__tests__/_session-rig";
+import { truthRig } from "./_americano-truth-rig";
 import { makeUser } from "./_seed";
 import { attachTvScreenScoringLink } from "./_stage-setup-rig";
 
@@ -782,6 +783,23 @@ describe.skipIf(!HAS_DB)("FMT5 — a first score racing the change", () => {
     });
     expect(await refusal(change)).toMatchObject({ status: 409, code: "FORMAT_LOCKED" });
     expect((await board(rig.divisionId)).fixtureIds).toEqual(before.fixtureIds);
+  });
+});
+
+describe("FMT5 W7a: an americano's presence rows go with its stage (T15 F13b)", () => {
+  it.skipIf(!HAS_DB)("a Format change deletes the drawn session's presence rows, and the next Generate writes the new stage's own", async () => {
+    const r = await truthRig({ players: 8, rounds: 3, start: false });
+    const presence = async (stageId: string) =>
+      (await sql<{ person_id: string }[]>`select person_id from americano_presence where stage_id = ${stageId}`).map((x) => x.person_id).sort();
+    expect(await presence(r.stageId), "premise: Generate wrote round 1's field").toEqual([...r.persons].sort());
+    const body = [{ seq: 1, kind: "americano" as const, name: "Mexicano", config: { mode: "mexicano", courtCount: 2, rounds: 3 }, progression: null }] as unknown as Body;
+    const token = (await previewReplaceStages(r.auth, r.divisionId, body)).token!;
+    await replaceStages(r.auth, r.divisionId, body, { clear: token });
+    expect(await presence(r.stageId), "the old stage's rows are gone").toEqual([]);
+    const [next] = await sql<{ id: string }[]>`select id from stages where division_id = ${r.divisionId}`;
+    expect(next!.id).not.toBe(r.stageId);
+    await generateStageFixtures(r.auth, next!.id);
+    expect(await presence(next!.id), "the new stage's first Generate writes its own field").toEqual([...r.persons].sort());
   });
 });
 

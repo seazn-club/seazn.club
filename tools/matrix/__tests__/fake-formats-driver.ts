@@ -36,6 +36,7 @@
 import { EngineError, type MatchOutcome, type StageKind } from "@seazn/engine/core";
 import { expandSources, placeDescriptors, resolveProgression, type PoolTable, type ProgressionSpec, type StandingsRow } from "@seazn/engine/competition";
 import { drawMexicanoRound, generateAmericano, generatePagePlayoff, generateRoundRobin, generateSingleElim, generateStepladder, type AmericanoRound, type AmericanoRow, type GeneratedBracket } from "@seazn/engine/scheduling";
+import { americanoRowsOf, type StandingsRow as AmericanoTableRow } from "../../../apps/web/src/lib/americano-standings.ts";
 import type { StagePostBody } from "../lib/catalogue.ts";
 import { engineHttpStatus } from "../lib/driver/engine-http.ts";
 import { declaredPoints, foldStream, lineupsFor } from "../lib/fold.ts";
@@ -1117,44 +1118,53 @@ export class FakeAmericanoDriver extends FakeLeagueDriver {
     const v = this.stage!.config[key];
     return typeof v === "number" ? v : fallback;
   }
-  /** Engine 12.0.0's mexicano rows (usecases/americano.ts mexicanoDrawInput, over the fake's own table): points won (`personalPoints`),
-   *  games played (the DECIDED fixtures seating the person), and the rounds drawn (1..played) that did not seat them as the sit-outs. */
+  /** Engine 12.0.0's mexicano rows, through the PRODUCT's own converter (ruling 273: `americanoRowsOf`, called; usecases/americano.ts
+   *  mexicanoDrawInput) over the fake's own table (`personalTally`): the rounds drawn (1..played) that did not seat a person are the byes. */
   mexicanoRows(players: readonly string[], played: number): AmericanoRow[] {
-    const pts = this.personalPoints();
+    const tally = this.personalTally();
     const seatedIn = new Map<string, Set<number>>();
-    const games = new Map<string, number>();
     for (const f of this.fixtures) {
       for (const side of [f.home_entrant_id, f.away_entrant_id]) {
         if (side === null) continue;
         for (const p of this.#rows(side)) {
           if (!seatedIn.has(p)) seatedIn.set(p, new Set());
           seatedIn.get(p)!.add(f.round_no ?? 0);
-          if (f.status === "decided") games.set(p, (games.get(p) ?? 0) + 1);
         }
       }
     }
-    return players.map((p) => {
-      let sat = 0;
-      for (let r = 1; r <= played; r++) if (!(seatedIn.get(p)?.has(r) ?? false)) sat++;
-      const won = pts.get(p) ?? 0;
-      return { playerId: p, pointsWon: won, pointsConceded: 0, matchesWon: 0, gamesPlayed: games.get(p) ?? 0, byes: sat, rotation: sat };
+    const rows = players.map((p): AmericanoTableRow => {
+      let byes = 0;
+      for (let r = 1; r <= played; r++) if (!(seatedIn.get(p)?.has(r) ?? false)) byes++;
+      const t = tally.get(p) ?? { points: 0, conceded: 0, won: 0, games: 0 };
+      // The converter reads the counts only; the place, the credit and the labels are the product suites'.
+      return { person_id: p, name: p, place: 0, shared: false, points: t.points, credit: 0, total: t.points, pointsTenths: t.points * 10, creditTenths: 0, split: false, diff: t.points - t.conceded, won: t.won, drawn: 0, games: t.games, byes, credits: 0 };
     });
+    return americanoRowsOf(rows, new Map());
   }
-  /** usecases/stages/swiss-gen.ts: a person's points over the stage's DECIDED fixtures —
-   *  each member row of a side takes that side's score (the home score when
-   *  the row's entrant is the home side), a missing score counting nothing. */
-  personalPoints(): Map<string, number> {
-    const pts = new Map<string, number>();
+  /** A person's figures over the stage's DECIDED fixtures - each member row of a side takes that side's score (the home score when the row's
+   *  entrant is the home side), a missing score counting nothing; the other side's score is conceded; the fold's winner has won. */
+  personalTally(): Map<string, { points: number; conceded: number; won: number; games: number }> {
+    const out = new Map<string, { points: number; conceded: number; won: number; games: number }>();
     for (const f of this.fixtures.filter((x) => x.status === "decided" && x.home_entrant_id !== null && x.away_entrant_id !== null)) {
       const home = f.home_entrant_id!;
       const away = f.away_entrant_id!;
-      const score = (foldStream(sportModule(this.sport), this.cfg, home, away, f.events).state as { score?: { home?: unknown; away?: unknown } | null }).score ?? null;
+      const folded = foldStream(sportModule(this.sport), this.cfg, home, away, f.events);
+      const score = (folded.state as { score?: { home?: unknown; away?: unknown } | null }).score ?? null;
+      const winner = (folded.outcome as { winner?: string } | null)?.winner;
       const of = (v: unknown): number => (typeof v === "number" ? v : 0);
-      const credit = (side: string, n: number) => { for (const p of this.#rows(side)) pts.set(p, (pts.get(p) ?? 0) + n); };
-      credit(home, of(score?.home));
-      if (away !== home) credit(away, of(score?.away));
+      const credit = (side: string, n: number, conceded: number) => {
+        for (const p of this.#rows(side)) {
+          const t = out.get(p) ?? { points: 0, conceded: 0, won: 0, games: 0 };
+          out.set(p, { points: t.points + n, conceded: t.conceded + conceded, won: t.won + (winner === side ? 1 : 0), games: t.games + 1 });
+        }
+      };
+      credit(home, of(score?.home), of(score?.away));
+      if (away !== home) credit(away, of(score?.away), of(score?.home));
     }
-    return pts;
+    return out;
+  }
+  personalPoints(): Map<string, number> {
+    return new Map([...this.personalTally()].map(([p, t]) => [p, t.points]));
   }
   /** One plan, written whole or refused whole (the generate's transaction). */
   #write(path: string, initial: boolean, door = false): number {

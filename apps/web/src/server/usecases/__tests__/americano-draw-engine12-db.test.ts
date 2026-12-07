@@ -46,8 +46,8 @@ async function written(stageId: string, divisionId: string) {
   return { fixtures: f!.n, pairs: p!.n, ledger: l!.n };
 }
 
-describe.skipIf(!HAS_DB)("W7a app PR B Task 2: Generate on the engine-12 americano draw", () => {
-  it("RB7-E14 a started session's draw over 33 players is refused AMERICANO_FIELD_CAP with guidance, nothing written", async () => {
+describe("W7a app PR B Task 2: Generate on the engine-12 americano draw", () => {
+  it.skipIf(!HAS_DB)("RB7-E14 a started session's draw over 33 players is refused AMERICANO_FIELD_CAP with guidance, nothing written", async () => {
     const over = AMERICANO_MAX_PLAYERS + 1;
     expect(over, "premise: the engine's cap is 32").toBe(33);
     // App PR B Task 8: every door now refuses the 33rd itself (the add and the Reinstate: americano-redraw-db.test.ts E14), and a drawn
@@ -69,7 +69,7 @@ describe.skipIf(!HAS_DB)("W7a app PR B Task 2: Generate on the engine-12 america
     expect(before.fixtures, "premise: the started session's round 1 stands").toBe(8);
   });
 
-  it("RB7-E1 Generate on 0 players answers STAGE_NOT_READY, never CONFIG_INVALID", async () => {
+  it.skipIf(!HAS_DB)("RB7-E1 Generate on 0 players answers STAGE_NOT_READY, never CONFIG_INVALID", async () => {
     const r = await truthRig({ players: 0, generate: false, start: false });
     const err = await refusal(generateStageFixtures(r.auth, r.stageId));
     expect(codeOf(err), "PR A's refusal by name").toBe("STAGE_NOT_READY");
@@ -78,7 +78,7 @@ describe.skipIf(!HAS_DB)("W7a app PR B Task 2: Generate on the engine-12 america
     expect((await written(r.stageId, r.divisionId)).fixtures).toBe(0);
   });
 
-  it("RB7-A8 Generate records the americano draw seed on fixtures_generated and a second read answers the same seed", async () => {
+  it.skipIf(!HAS_DB)("RB7-A8 Generate records the americano draw seed on fixtures_generated and a second read answers the same seed", async () => {
     const r = await truthRig({ players: 8, rounds: 3, start: false });
     const seeds = async () =>
       (await sql<{ seed: unknown }[]>`

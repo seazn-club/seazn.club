@@ -14,7 +14,8 @@ import { EngineError } from "@seazn/engine/core";
 import { sql, withTenant, type Tx } from "@/lib/db";
 import { admitAmericanoArrival } from "../americano-roster";
 import { HttpError } from "@/lib/errors";
-import { americanoView } from "../americano";
+import { log } from "@/server/logger";
+import { americanoFieldAt, americanoView } from "../americano";
 import { createEntrants, patchEntrant } from "../entrants";
 import { commitImport, createImport } from "../imports";
 import { confirmRegistration, handleRegistrationCheckoutCompleted, putRegistrationSettings } from "../registrations";
@@ -55,6 +56,13 @@ async function personOfEntrant(entrantId: string): Promise<string> {
   return m!.person_id;
 }
 
+/** A malformed stored split. T15 F13b: the row names a live court, as a draw's own row does - with `fixture_ids: []` (as this rig wrote it) the
+ *  reader skips the row (a draw whose courts are all gone split nobody), so every "malformed split" case here met no fault at all. */
+async function malformedSplit(r: TruthRig): Promise<void> {
+  const [court] = (await fixturesOf(r.stageId)).filter((f) => f.round_no === 1);
+  await withTenant(r.auth.orgId, (tx) => appendFixturesGenerated(tx, r.divisionId, { stage_id: r.stageId, fixture_ids: [court!.id], split_by_draw_seed: [[r.persons[0], 1]] }));
+}
+
 /** Eight on two courts, round 1 played, then ONE unreadable row seeded. Returns the court left unreadable (none for the split). */
 async function brokenSession(mode: "americano" | "mexicano", fault: Fault): Promise<{ r: TruthRig; unreadable: string | null }> {
   const r = await truthRig({ mode, players: 8, rounds: 5 });
@@ -67,7 +75,7 @@ async function brokenSession(mode: "americano" | "mexicano", fault: Fault): Prom
     return { r, unreadable: c1!.id };
   }
   // The ledger is append-only: the malformed row is appended through the real appender, as any writer would.
-  await withTenant(r.auth.orgId, (tx) => appendFixturesGenerated(tx, r.divisionId, { stage_id: r.stageId, fixture_ids: [], split_by_draw_seed: [[r.persons[0], 1]] }));
+  await malformedSplit(r);
   return { r, unreadable: null };
 }
 
@@ -134,7 +142,7 @@ describe("W7a-B B4 batch-fix I-2: one unreadable row blocks no roster door", () 
         await sql`delete from match_states where fixture_id = ${round1[0]!.id}`;
         unreadable = round1[0]!.id;
       } else {
-        await withTenant(r.auth.orgId, (tx) => appendFixturesGenerated(tx, r.divisionId, { stage_id: r.stageId, fixture_ids: [], split_by_draw_seed: [[r.persons[0], 1]] }));
+        await malformedSplit(r);
       }
       await patchEntrant(r.auth, r.ids[idx]!, { status: "registered" });
       expect((await presenceOf(r.stageId, r.persons[idx]!))[0], "I5: left after 1, back from 3").toMatchObject({ left_after_round: 1, returned_before_round: 3 });
@@ -329,6 +337,29 @@ describe("T15 F11 an import into a running session names the rows it refuses, at
     const r = await truthRig({ players: 8, rounds: 3, start: false });
     const preview = await createImport(r.auth, await fileOf(r, [["Duo", "Duo One"], ["Duo", "Duo Two"]]));
     expect(preview.plan.issues).toEqual([]);
+  });
+});
+
+// T15 F13b (B4 :214): `seatsOnly` alone. A degraded court (`catch` -> unreadable) also lets a roster door through, so the doors above stay
+// green without it; what only `seatsOnly` does is never READ the fold or the split. A read that fails logs a warning, so: none is logged.
+describe("B4 I-2 the roster doors' field read never reads a court's fold or the stored split", () => {
+  it.skipIf(!HAS_DB)("I-2 americanoFieldAt over a broken session logs no warning; the panel's read of the same session logs one for each fault", async () => {
+    let checked = 0;
+    for (const fault of FAULTS) {
+      const { r } = await brokenSession("americano", fault);
+      const warn = vi.spyOn(log, "warn");
+      try {
+        const field = await withTenant(r.auth.orgId, (tx) => americanoFieldAt(tx, r.stageId, 2));
+        expect(field.present.length, `${fault}: the field reads`).toBe(8);
+        expect(warn.mock.calls.filter(([o]) => (o as { stageId?: string }).stageId === r.stageId), `${fault}: nothing read, nothing logged`).toEqual([]);
+        await americanoView(r.auth, r.stageId);
+        expect(warn.mock.calls.filter(([o]) => (o as { stageId?: string }).stageId === r.stageId).length, `${fault}: positive control, the table's read logs it`).toBe(1);
+        checked++;
+      } finally {
+        warn.mockRestore();
+      }
+    }
+    expect(checked).toBe(FAULTS.length);
   });
 });
 

@@ -378,6 +378,14 @@ describe("RB7-B4 the settings ride a Format re-apply", () => {
       // A body that names its own value replaces the carry, key by key.
       await replaceStages(r.auth, r.divisionId, [AMERICANO_BODY("mexicano", { byeCredit: "average" })]);
       expect(settingsKeys((await stagesOf(r.divisionId))[0]!.config), s.label).toEqual({ byeCredit: "average", matchLength: "game_out", roundMinutes: 20 });
+      // T15 F13b (Task 9 m2): the minutes question is asked of what the slot WILL store - a body naming timed alone keeps the slot's 20, and
+      // a timed slot re-applied with no setting stays timed. A body naming its own minutes replaces them.
+      await replaceStages(r.auth, r.divisionId, [AMERICANO_BODY("mexicano", { matchLength: "timed" })]);
+      expect(settingsKeys((await stagesOf(r.divisionId))[0]!.config), `${s.label}: timed over the slot's minutes`).toEqual({ byeCredit: "average", matchLength: "timed", roundMinutes: 20 });
+      await replaceStages(r.auth, r.divisionId, [AMERICANO_BODY("mexicano")]);
+      expect(settingsKeys((await stagesOf(r.divisionId))[0]!.config), `${s.label}: a timed slot stays timed`).toEqual({ byeCredit: "average", matchLength: "timed", roundMinutes: 20 });
+      await replaceStages(r.auth, r.divisionId, [AMERICANO_BODY("mexicano", { roundMinutes: 35 })]);
+      expect(settingsKeys((await stagesOf(r.divisionId))[0]!.config), `${s.label}: the body's own minutes`).toEqual({ byeCredit: "average", matchLength: "timed", roundMinutes: 35 });
       // A slot whose kind changed carries nothing.
       await replaceStages(r.auth, r.divisionId, [{ seq: 1, kind: "league", name: "League", config: {} }]);
       expect(settingsKeys((await stagesOf(r.divisionId))[0]!.config), `${s.label}: a league takes none`).toEqual({});

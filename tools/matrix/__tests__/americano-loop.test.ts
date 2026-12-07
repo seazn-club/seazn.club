@@ -232,6 +232,29 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     expect(bad.out.notes.some((n) => n.startsWith("mexicano-stalled-on-non-decided"))).toBe(false);
   });
 
+  it("m-23 the fake's mexicano rows carry what the product's do: the points conceded and the matches won, never 0 for both", async () => {
+    // differential: before T15 F13b every row said pointsConceded 0 and matchesWon 0, so the fake's draw broke ties the product does not.
+    const d = new FakeAmericanoDriver({ mode: "mexicano", individualsOnly: true });
+    const ctx = ctxFor(d, "LIFECYCLE", { row: "mexicano" });
+    const rec = new Recorder();
+    const setup = await setUpDivision(ctx, rec, 8);
+    const courts = d.fixturesOfRound(1);
+    for (const [i, f] of courts.entries()) await decideFixture(ctx, rec, setup, f as never, { kind: "win", winner: i === 0 ? "home" : "away" });
+    const rows = new Map(d.mexicanoRows(d.players(), 1).map((r) => [r.playerId, r]));
+    let checked = 0;
+    for (const [i, f] of courts.entries()) {
+      const [winners, losers] = i === 0 ? [f.home_entrant_id!, f.away_entrant_id!] : [f.away_entrant_id!, f.home_entrant_id!];
+      for (const w of d.membersOf(winners)) for (const l of d.membersOf(losers)) {
+        const [win, lose] = [rows.get(w)!, rows.get(l)!];
+        expect(win.pointsWon, "premise: the winner scored more").toBeGreaterThan(lose.pointsWon);
+        expect([win.pointsConceded, lose.pointsConceded], "each conceded what the other pair won").toEqual([lose.pointsWon, win.pointsWon]);
+        expect([win.matchesWon, lose.matchesWon, win.gamesPlayed, lose.gamesPlayed]).toEqual([1, 0, 1, 1]);
+        checked++;
+      }
+    }
+    expect(checked, "two courts, every winner against every loser").toBe(8);
+  });
+
   it("the door, as the product has it: refused while a court is open (409 MEXICANO_ROUND_OPEN), refused before any round (422 STAGE_NOT_READY mexicano_not_drawn), drawn once the round is terminal, with no round cap; Generate answers created 0 on an open round", async () => {
     // Before any round: the door is refused 422 STAGE_NOT_READY (mexicano_not_drawn), not a draw of round 1.
     const fresh = new FakeAmericanoDriver({ mode: "mexicano", individualsOnly: true, undrawnStart: true });
