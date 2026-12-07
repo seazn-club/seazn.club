@@ -42,19 +42,18 @@ export const dynamic = "force-dynamic";
 //                     plan card below stays, because a plan is a different sale.
 //   paid_plan         NO TICKET AND NO PRICE ANYWHERE. Every boolean the pass
 //                     lifts is already true on a paid plan, and Pro raises the
-//                     caps the pass raises (128 entrants per division against
-//                     256, 10 divisions against no ceiling at all), so an offer
-//                     here sells a DOWNGRADE — the defect f70b8e52 fixed in the
-//                     paywall. The sales object is absent rather than disabled,
+//                     caps the pass raises, so an offer here sells a DOWNGRADE —
+//                     the defect f70b8e52 fixed in the paywall. The sales object is absent rather than disabled,
 //                     which is the only version that cannot regress into a
 //                     re-sale.
 //                     Not a strict superset since v17 #294, mind: the L rung
-//                     takes the entrant cap off entirely, above Pro's 256. The
+//                     takes the entrant cap off entirely, above Pro's. The
 //                     copy on this state says "features" for that reason, and
 //                     whether Pro may buy L at all is #327.
 //
 // Every figure in the comparison is read from `plan_entitlements` at render
 // time. See lib/pass-comparison.ts for why nothing is written down.
+import type { CSSProperties } from "react";
 import Link from "@/components/ui/console-link";
 import { sql } from "@/lib/db";
 import { checkoutTrialDays, competitionHasRefusedPassPayment, reconcilePassCheckout } from "@/lib/billing";
@@ -937,21 +936,42 @@ function Comparison({
           task 22. `role="region"` + the section's own heading text is what
           turns the tab stop into something a screen reader can announce. */}
       <div
-        className="mt-3 overflow-x-auto"
+        className="relative mt-3 overflow-x-auto"
         tabIndex={0}
         role="region"
         aria-label={t(dict, "upgrade.compare.title")}
       >
-        <table className="w-full min-w-0 border-collapse text-sm sm:min-w-[22rem]">
-          <thead>
-            <tr className="border-b border-purple-100">
-              <th scope="col" className="py-2 pr-3 text-left font-normal text-slate-500">
+        {/* BELOW md the table is a stack, not a grid of columns: each row's label sits on a line of its own and the plans
+            share the line under it, side by side, in equal columns. The table that was here sized its columns by their
+            longest word, and "competiciones" / "Maximum van het format" in the three plan columns plus a label column
+            made it 334 (en) to 382 (es) px wide in a 288 px box, so the last plan sat past the edge. Equal thirds fit all
+            four languages with no sideways scroll. `--cols` is the column count, set once on the table.
+
+            ONE table in the DOM, branched by classes, never a second copy. Changing a table part's `display` can make a
+            browser drop its table roles, so every part names its own role: the roles are what a screen reader reads, and
+            they hold whatever `display` says. The plan's name is repeated above each figure for the eye only
+            (`aria-hidden`; the column header is what a screen reader reads) so a figure far down the list is still
+            under its plan. `relative` makes this box the containing block of the `sr-only` spans in the cells: absolutely
+            positioned inside a scroller that was not positioned, they sat at the cell's own x and pushed the PAGE sideways. */}
+        <table
+          role="table"
+          style={{ "--cols": columns.length } as CSSProperties}
+          className="w-full min-w-0 border-collapse text-sm max-md:block sm:min-w-[22rem]"
+        >
+          <thead role="rowgroup" className="max-md:block">
+            <tr role="row" className={`border-b border-purple-100 ${STACKED_ROW}`}>
+              <th
+                scope="col"
+                role="columnheader"
+                className="py-2 pr-3 text-left font-normal text-slate-500 max-md:hidden"
+              >
                 <span className="sr-only">{t(dict, "upgrade.compare.rowHeader")}</span>
               </th>
               {columns.map((planKey) => (
                 <th
                   key={planKey}
                   scope="col"
+                  role="columnheader"
                   // The column's PLAN KEY, not its label. `upgrade.compare.*`
                   // is copy and copy gets renamed — "Event Pass" became
                   // "Event Pass M" the day the L rung landed, which silently
@@ -959,7 +979,7 @@ function Comparison({
                   // the heading text (f70b8e52). A guard has to name the thing
                   // that is being sold, and that is the key.
                   data-compare-col={planKey}
-                  className={`w-20 px-2 py-2 text-center text-xs font-semibold uppercase tracking-wider sm:w-24 ${
+                  className={`px-2 py-2 text-center text-xs font-semibold uppercase tracking-wider max-md:w-auto w-20 sm:w-24 ${
                     sold(planKey) ? "text-purple-700" : "text-slate-400"
                   }`}
                 >
@@ -968,20 +988,22 @@ function Comparison({
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup" className="max-md:block">
             {PASS_COMPARE_ROWS.map((row) => {
               const isCeiling = rowCovers(row, ceilingFeature);
               return (
                 <tr
                   key={row.labelKey}
+                  role="row"
                   data-ceiling-row={isCeiling || undefined}
-                  className={`border-b border-slate-100 last:border-0 ${
+                  className={`border-b border-slate-100 last:border-0 ${STACKED_ROW} ${
                     isCeiling ? "bg-lime-50/70" : ""
                   }`}
                 >
                   <th
                     scope="row"
-                    className="py-2.5 pr-3 text-left text-sm font-normal text-slate-600"
+                    role="rowheader"
+                    className="py-2.5 pr-3 text-left text-sm font-normal text-slate-600 max-md:col-span-full max-md:pb-1 max-md:pr-0 max-md:pt-2.5"
                   >
                     {isCeiling && (
                       <span
@@ -994,12 +1016,14 @@ function Comparison({
                   {columns.map((planKey) => (
                     <td
                       key={planKey}
-                      className={`px-2 py-2.5 text-center tabular-nums ${
+                      role="cell"
+                      className={`px-2 py-2.5 text-center tabular-nums max-md:pt-1 ${
                         sold(planKey)
                           ? "bg-purple-50/60 font-semibold text-purple-900"
                             : "text-slate-600"
                       }`}
                     >
+                      <PlanNameAbove name={heading(planKey)} />
                       <Cell
                         dict={dict}
                         cell={compareCell(row.kind, matrix.get(planKey)?.get(row.features[0]), locale)}
@@ -1009,19 +1033,25 @@ function Comparison({
                 </tr>
               );
             })}
-            <tr>
-              <th scope="row" className="py-2.5 pr-3 text-left text-sm font-normal text-slate-600">
+            <tr role="row" className={STACKED_ROW}>
+              <th
+                scope="row"
+                role="rowheader"
+                className="py-2.5 pr-3 text-left text-sm font-normal text-slate-600 max-md:col-span-full max-md:pb-1 max-md:pr-0 max-md:pt-2.5"
+              >
                 {t(dict, "upgrade.compare.appliesTo")}
               </th>
               {columns.map((planKey) => (
                 <td
                   key={planKey}
-                  className={`px-2 py-2.5 text-center text-xs ${
+                  role="cell"
+                  className={`px-2 py-2.5 text-center text-xs max-md:pt-1 ${
                     sold(planKey)
                       ? "bg-purple-50/60 font-semibold text-purple-900"
                         : "text-slate-500"
                   }`}
                 >
+                  <PlanNameAbove name={heading(planKey)} />
                   {/* Both rungs upgrade ONE competition — the difference is how
                       big that competition may get, never how many it covers.
                       An L column reading "every competition" would promise a
@@ -1037,6 +1067,18 @@ function Comparison({
         </table>
       </div>
     </section>
+  );
+}
+
+/** A row of the comparison below `md`: the plan columns in equal thirds (or halves), the row's label across the top of them. */
+const STACKED_ROW = "max-md:grid max-md:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]";
+
+/** The plan's name above its figure, below `md` only, for the eye: the column header is what a screen reader reads. */
+function PlanNameAbove({ name }: { name: string }) {
+  return (
+    <span aria-hidden data-plan-name className="mb-0.5 block text-[10px] font-normal uppercase tracking-wide text-slate-400 md:hidden">
+      {name}
+    </span>
   );
 }
 

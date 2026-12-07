@@ -303,3 +303,17 @@ describe("the billing page's plan figure rows (F2)", () => {
     expect(h.matrixReads, "no read for a panel nobody sees").toBe(0);
   });
 });
+
+// S2 (plan-limits PR 1 gate fix): the current-plan card's plan and its one action (Downgrade to Community, Add a card) shared a row that
+// did not wrap, so on a phone the action ran past the card and the page scrolled sideways. The width is a browser's to measure
+// (e2e/mobile/billing-panel.spec.ts, every state and language); this pins the two classes that measurement hangs on: the row wraps, and
+// the plan's side may shrink so its note wraps inside the box it is given. Another sport: N/A.
+describe("the current-plan card's plan and action row wraps (S2)", () => {
+  it.each(["community", "pro"])("%s: the row that holds the plan and its action wraps, and the plan's side can shrink", async (plan) => {
+    h.planKey = plan;
+    const html = await render();
+    const at = html.indexOf('data-tour="billing-plan"');
+    expect(at, "anti-vacuity: the plan card is on the page").toBeGreaterThan(-1);
+    expect(html.slice(at)).toMatch(/<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3"><div class="min-w-0">/);
+  });
+});

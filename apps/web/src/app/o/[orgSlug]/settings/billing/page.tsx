@@ -327,8 +327,12 @@ export default async function BillingPage({
                 what stops that reading as a per-org plan. */}
             <Tip id="billing.groups" className="ml-1 align-middle" small />
           </h2>
-          <div className="flex items-center justify-between gap-4">
-            <div>
+          {/* `flex-wrap`: the plan on the left and its one action on the right (Downgrade to Community, Add a card) share a line only
+              while they fit. On a phone the action drops under the plan instead of running past the card and pushing the page
+              sideways (a lapsed Pro: the plan's own note and "Subscribe to restore" button take the whole line). `min-w-0` lets
+              the note wrap inside the box it is given. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="text-xl font-bold text-slate-800">
                   {planLabel(displayPlanKey)}

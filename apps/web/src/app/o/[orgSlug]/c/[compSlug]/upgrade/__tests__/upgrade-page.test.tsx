@@ -1347,3 +1347,57 @@ describe("the Event Pass is off sale (A3)", () => {
     expect(html).not.toContain("data-pass-off-sale-panel");
   });
 });
+
+// Plan-limits PR 1 gate fix (S1): below md the comparison is a stack (the row's label on a line of its own, the plans in equal columns
+// under it) instead of a table whose columns were sized by their longest word and ran past the edge at 320. The widths themselves are
+// a browser's to measure (e2e/mobile/setup-fixture.spec.ts, and a capture at 320 in en, es, fr and nl); this block holds what the
+// markup must carry for that to work. Static markup cannot see a cascade, so each assertion is about the DOM the layout hangs on.
+describe("the comparison below md is one table, stacked by classes, with its roles named", () => {
+  // The comparison's own table: the one holding the plan columns.
+  const comparison = (html: string): string => {
+    const m = /<table[^>]*>[\s\S]*?<\/table>/.exec(html);
+    if (!m) throw new Error("the page draws no comparison table");
+    return m[0];
+  };
+  const count = (haystack: string, needle: RegExp): number => (haystack.match(needle) ?? []).length;
+
+  it("is one table, with the column count on it for the grid to read", async () => {
+    const html = await render();
+    expect(count(html, /<table\b/g), "one table in the DOM, not a second phone copy").toBe(1);
+    const table = comparison(html);
+    const columns = count(table, /data-compare-col="/g);
+    expect(columns, "anti-vacuity: the plan columns the page compares").toBeGreaterThanOrEqual(3);
+    expect(table, "the grid's column count is the plans' count").toMatch(new RegExp(`<table[^>]*style="--cols:${columns}"`));
+    // The box around it holds the sr-only spans of its cells (absolute, so otherwise they sit at the cell's own x and push the page).
+    expect(html).toMatch(/<div class="relative mt-3 overflow-x-auto"[^>]*role="region"/);
+  });
+
+  it("every part of the table names its own role, so a changed display cannot drop it", async () => {
+    const table = comparison(await render());
+    const rows = count(table, /<tr\b/g);
+    const bodyRows = count(table, /<th scope="row"/g);
+    expect(rows, "anti-vacuity: a header row and the figure rows").toBeGreaterThanOrEqual(6);
+    expect(bodyRows, "every body row carries its label").toBe(rows - 1);
+    expect(count(table, /<table[^>]*\brole="table"/g), "the table").toBe(1);
+    expect(count(table, /<(?:thead|tbody)[^>]*\brole="rowgroup"/g), "the header and the body groups").toBe(2);
+    expect(count(table, /<tr[^>]*\brole="row"/g), "every row").toBe(rows);
+    expect(count(table, /<th[^>]*\brole="columnheader"/g), "every column header").toBe(count(table, /<th scope="col"/g));
+    expect(count(table, /<th[^>]*\brole="rowheader"/g), "every row header").toBe(bodyRows);
+    expect(count(table, /<td[^>]*\brole="cell"/g), "every cell").toBe(count(table, /<td\b/g));
+  });
+
+  it("stacks every row below md with its label across the top, and shows the plan's name above each figure for the eye only", async () => {
+    const table = comparison(await render());
+    const rows = count(table, /<tr\b/g);
+    const columns = count(table, /data-compare-col="/g);
+    const stacked = "max-md:grid max-md:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]";
+    expect(count(table, new RegExp(`<tr[^>]*${stacked.replace(/[[\]()]/g, "\\$&")}`, "g")), "every row is a grid below md").toBe(rows);
+    expect(count(table, /<th scope="row"[^>]*max-md:col-span-full/g), "every row label spans all the plan columns").toBe(rows - 1);
+    // A figure far down the list is still under its plan: the name is printed in every cell, hidden from a screen reader and from md up.
+    const names = [...table.matchAll(/<span aria-hidden="true" data-plan-name="true" class="[^"]*\bmd:hidden\b[^"]*">([^<]*)<\/span>/g)].map((m) => m[1]!);
+    expect(names.length, "a plan name above every figure: (rows - 1 label rows + the 'applies to' row) x plans").toBe((rows - 1) * columns);
+    const heads = [...table.matchAll(/data-compare-col="[^"]*"[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]!);
+    expect(heads.length, "the headers read").toBe(columns);
+    for (const name of names) expect(heads, `"${name}" is one of the column headers`).toContain(name);
+  });
+});

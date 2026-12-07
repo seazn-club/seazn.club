@@ -445,6 +445,70 @@ test("console routes: no horizontal scroll", async ({ page, request }) => {
   }
 });
 
+// Plan-limits PR 1 gate fix (S1): the Event Pass page's comparison table sized its columns by their longest word. At 320 it was 334 px
+// (en) to 382 px (es) wide in a 288 px box, so the last plan sat past the edge of a box that scrolled sideways, and in es / fr / nl the
+// sr-only spans of its cells pushed the PAGE sideways as well. Below md it is stacked now (the row's label on a line of its own, the
+// plans in equal columns under it). What a person needs at every phone and tablet width, in every language the app has: the box does
+// not scroll, every plan column and every figure sits inside it unclipped, and each figure sits in ITS plan's column, under that
+// plan's name. The 768 and 834 projects hold the unchanged table to the same bar.
+test("upgrade page comparison: every plan column fits with no sideways scroll in en, es, fr and nl, each figure under its plan", async ({ page, baseURL }) => {
+  test.setTimeout(150_000);
+  expect(orgSlug, "the setup test recorded the org").not.toBe("");
+  const width = page.viewportSize()!.width;
+  let columns = 0;
+  let cells = 0;
+  for (const locale of ["en", "es", "fr", "nl"] as const) {
+    await page.context().addCookies([{ name: "seazn_locale", value: locale, url: baseURL! }]);
+    await page.goto(`/o/${orgSlug}/c/${compSlug}/upgrade`, { waitUntil: "load" });
+    const table = page.locator("table").filter({ has: page.locator("[data-compare-col]") });
+    await expect(table, `${locale} at ${width}: the comparison is on the page`).toBeVisible({ timeout: 30_000 });
+    const found = await table.evaluate((el) => {
+      const region = el.closest<HTMLElement>('[role="region"]');
+      if (!region) throw new Error("the comparison table has no scrolling region around it");
+      const box = region.getBoundingClientRect();
+      const heads = [...el.querySelectorAll<HTMLElement>("thead th[data-compare-col]")];
+      const rows = [...el.querySelectorAll<HTMLElement>("tbody tr")];
+      const outside: string[] = [];
+      const clipped: string[] = [];
+      const misplaced: string[] = [];
+      const inside = (node: HTMLElement, what: string) => {
+        const r = node.getBoundingClientRect();
+        if (r.left < box.left - 0.5 || r.right > box.right + 0.5) outside.push(`${what} ${Math.round(r.left)}-${Math.round(r.right)} in ${Math.round(box.left)}-${Math.round(box.right)}`);
+        if (node.scrollWidth > node.clientWidth + 1) clipped.push(`${what} ${node.scrollWidth} in ${node.clientWidth}`);
+      };
+      heads.forEach((h) => inside(h, `head ${h.dataset.compareCol}`));
+      let cellCount = 0;
+      rows.forEach((row, ri) => {
+        const tds = [...row.querySelectorAll<HTMLElement>("td")];
+        if (tds.length !== heads.length) misplaced.push(`row ${ri} has ${tds.length} cells for ${heads.length} plans`);
+        tds.forEach((td, ci) => {
+          cellCount += 1;
+          inside(td, `row ${ri} cell ${ci}`);
+          const head = heads[ci];
+          if (!head) return;
+          const c = td.getBoundingClientRect();
+          const h = head.getBoundingClientRect();
+          const mid = (c.left + c.right) / 2;
+          if (mid < h.left - 0.5 || mid > h.right + 0.5) misplaced.push(`row ${ri} cell ${ci} is not under ${head.dataset.compareCol}`);
+        });
+      });
+      return { scrolls: region.scrollWidth > region.clientWidth + 1, regionWidth: region.clientWidth, scrollWidth: region.scrollWidth, tableWidth: Math.round(el.getBoundingClientRect().width), heads: heads.length, rows: rows.length, cellCount, outside, clipped, misplaced };
+    });
+    expect(found.heads, `${locale} at ${width}: the plans the page compares`).toBeGreaterThanOrEqual(2);
+    expect(found.rows, `${locale} at ${width}: anti-vacuity, the figure rows were read`).toBeGreaterThanOrEqual(5);
+    expect(found.scrolls, `${locale} at ${width}: the box does not scroll (table ${found.tableWidth} px, scroll width ${found.scrollWidth} in ${found.regionWidth})`).toBe(false);
+    expect(found.outside, `${locale} at ${width}: every plan column and figure is inside the box`).toEqual([]);
+    expect(found.clipped, `${locale} at ${width}: nothing is clipped inside a cell`).toEqual([]);
+    expect(found.misplaced, `${locale} at ${width}: each figure is under its own plan`).toEqual([]);
+    // The same allowance, for the same reason, as the "console routes" entry for this page (#532, mobile-320 on CI's runner only).
+    await expectNoHorizontalScroll(page, { allowancePx: test.info().project.name === "mobile-320" ? 6 : undefined });
+    columns += found.heads;
+    cells += found.cellCount;
+  }
+  expect(columns, "anti-vacuity: columns checked across four languages").toBeGreaterThanOrEqual(8);
+  expect(cells, "anti-vacuity: figures checked across four languages").toBeGreaterThanOrEqual(40);
+});
+
 // The division tab rail is a SCROLLING rail, not clipped content — a
 // distinction a `scrollWidth > clientWidth` scan cannot make on its own, and
 // the page-level no-horizontal-scroll gate above cannot see at all because the
