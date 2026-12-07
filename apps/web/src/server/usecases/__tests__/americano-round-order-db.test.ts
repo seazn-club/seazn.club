@@ -27,6 +27,7 @@ import night from "@/server/templates/catalog/americano-night.json";
 import { createEntrants } from "../entrants";
 import { applySchedule, autoSchedule, moveFixture, putScheduleSettings, startDivision, validateSchedule } from "../schedule";
 import { drawNextMexicanoRound } from "../stages";
+import { withdrawEntrantCascade } from "../withdrawal";
 import { createCourt, createVenue } from "../venues";
 import { fixturesOf, playRoundGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
 
@@ -306,6 +307,48 @@ describe("americano and mexicano rounds keep their order on the timetable (rulin
     expect(v.checked, "rounds checked").toBe(ROUNDS - 1);
     expect(v.breaches, "in order").toEqual([]);
     console.info(`late join after round ${PLAYED}: ${kept} played rows kept, ${v.checked} rounds checked; ${layout(final, courts)}`);
+  }, 600_000);
+
+  // R27 "after a withdrawal" (T15 F13a, round-order m-6): a leave after round 2 redraws rounds 3-7 for seven players - one court a round, so
+  // each round's second row is gone and a court stands free beside every round: room for a later round to be placed early.
+  it.skipIf(!HAS_DB)("RB7-A9 americano: after a withdrawal's redraw the next Auto-schedule keeps the rounds in order and never re-times a played row", async () => {
+    const ROUNDS = 7;
+    const PLAYED = 2;
+    const r = await truthRig({ mode: "americano", players: 8, rounds: ROUNDS, stageConfig: { courtCount: 2 }, start: false });
+    const courts = await seatCourts(r, 2);
+    await autoPlace(r.auth, r.stageId);
+    await startDivision(r.auth, r.divisionId);
+    for (let n = 1; n <= PLAYED; n++) expect(await playRoundGeneric(r, n), `round ${n} played`).toBe(2);
+    const played = (await rowsOf(r.stageId)).filter((x) => x.round_no <= PLAYED);
+    await withdrawEntrantCascade(r.auth, r.ids[0]!);
+    const redrawn = await rowsOf(r.stageId);
+    expect(redrawn.length, "rounds 3-7 hold the engine's rows for seven").toBe(played.length + engineRows(7, 2, ROUNDS - PLAYED));
+
+    await autoPlace(r.auth, r.stageId);
+    const final = await rowsOf(r.stageId);
+    let kept = 0;
+    for (const x of played) {
+      const now = final.find((y) => y.id === x.id)!;
+      expect(`${now.scheduled_at?.toISOString()}|${now.court_id}`, `${x.id} (round ${x.round_no}, played): never re-timed`).toBe(`${x.scheduled_at?.toISOString()}|${x.court_id}`);
+      kept++;
+    }
+    expect(kept, "anti-vacuity: played rows checked").toBe(2 * PLAYED);
+    const v = roundOrder(final, "after the withdrawal");
+    expect(v.checked, "rounds checked").toBe(ROUNDS - 1);
+    expect(v.breaches, "in order, every row placed").toEqual([]);
+    console.info(`round order after a withdrawal: ${v.checked} rounds checked; ${layout(final, courts)}`);
+  }, 600_000);
+
+  // The smallest session (T15 F13a): one round has no round before it. Three matches on one court run one after the other from the start:
+  // each slot is the match (25) and the gap (5), so the end barrier holds nothing back inside a round.
+  it.skipIf(!HAS_DB)("RB7-A9 americano: a one-round session is placed whole - three matches on one court at 09:00, 09:30, 10:00", async () => {
+    const r = await truthRig({ mode: "americano", players: 12, rounds: 1, stageConfig: { courtCount: 3 }, start: false });
+    await seatCourts(r, 1);
+    await autoPlace(r.auth, r.stageId);
+    const rows = await rowsOf(r.stageId);
+    expect(rows.length, "rows = the engine's own draw").toBe(engineRows(12, 3, 1));
+    expect(rows.map((x) => x.scheduled_at?.toISOString().slice(11, 16)).sort()).toEqual(["09:00", "09:30", "10:00"]);
+    expect(roundOrder(rows, "one round"), "no earlier round to check").toEqual({ checked: 0, breaches: [] });
   }, 600_000);
 
   // Fix round 1, I-1: the round order must not bring Swiss's rounds-per-day cap with it. A Swiss round seats every player

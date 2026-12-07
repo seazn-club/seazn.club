@@ -63,6 +63,8 @@ interface Row {
   away_entrant_id: string | null;
   scheduled_at: Date | null;
   court_label: string | null;
+  /** Abandoned by a withdrawal's expunge: no match any more (read from the ledger here, never through the product's probe). */
+  expunged: boolean;
   home: string[];
   away: string[];
 }
@@ -71,6 +73,7 @@ interface Row {
 async function rowsOf(stageId: string): Promise<Row[]> {
   return sql<Row[]>`
     select f.id, f.ext_key, f.round_no, f.seq_in_round, f.status, f.home_entrant_id, f.away_entrant_id, f.scheduled_at, f.court_label,
+           (f.status = 'abandoned' and exists (select 1 from score_events a where a.fixture_id = f.id and a.type = 'core.abandon' and a.payload->>'expunge' = 'true')) as expunged,
            array(select em.person_id from entrant_members em where em.entrant_id = f.home_entrant_id order by em.person_id) as home,
            array(select em.person_id from entrant_members em where em.entrant_id = f.away_entrant_id order by em.person_id) as away
       from fixtures f where f.stage_id = ${stageId} order by f.round_no, f.seq_in_round`;
@@ -106,7 +109,7 @@ function engineRedraw(rows: Row[], present: string[], from: number, to: number, 
   const history: AmericanoHistoryRound[] = [];
   for (let r = 1; r < from; r++) {
     const matches = rows
-      .filter((x) => x.round_no === r && x.status !== "cancelled" && !(x.status === "abandoned"))
+      .filter((x) => x.round_no === r && x.status !== "cancelled" && !x.expunged)
       .map((x) => ({ team1: [x.home[0]!, x.home[1]!] as [string, string], team2: [x.away[0]!, x.away[1]!] as [string, string] }));
     if (matches.length > 0) history.push({ roundNo: r, matches });
   }
@@ -357,24 +360,69 @@ describe("W7a-B T8 late arrivals and early leavers redraw the unplayed rounds", 
     for (const p of four) expect(credits1.get(p)! - credits0.get(p)!, `${p}: game-out credit`).toBe(1);
   });
 
-  it.skipIf(!HAS_DB)("RB7-O8 a leaver's time-called court keeps its recorded result", async () => {
-    // No door writes a Time on an americano yet (TIME_CALLED_NOT_OFFERED): the court is rigged by SQL, as time-called-policy.test.ts rigs one.
-    const r = await truthRig({ players: 8, rounds: 4 });
+  it.skipIf(!HAS_DB)("RB7-O8 RB7-T2 a leaver's time-called court keeps its recorded result: a real Time, through the scoring door", async () => {
+    // A timed session: the court is still in play (5-3) when the scorer calls Time, so the result is the Time's own - nothing else decided it.
+    const r = await truthRig({ players: 8, rounds: 4, stageConfig: { matchLength: "timed", roundMinutes: 12 } });
     await playRoundGeneric(r, 1);
     const leaver = r.persons[0]!;
-    const r2 = (await rowsOf(r.stageId)).filter((x) => x.round_no === 2);
-    const hers = r2.find((x) => [...x.home, ...x.away].includes(leaver))!;
+    const hers = (await rowsOf(r.stageId)).find((x) => x.round_no === 2 && [...x.home, ...x.away].includes(leaver))!;
+    const before = await americanoView(r.auth, r.stageId);
     await scoreEvent(r.auth, hers.id, { expected_seq: 0, type: "core.start", payload: {} });
-    await scoreEvent(r.auth, hers.id, { expected_seq: 1, type: "generic.result", payload: { p1Score: 15, p2Score: 11 } });
-    await sql`insert into score_events (id, fixture_id, seq, type, payload, recorded_at) values (${randomUUID()}, ${hers.id}, 3, 'core.time_called', ${sql.json({})}, now())`;
+    await scoreEvent(r.auth, hers.id, { expected_seq: 1, type: "generic.score", payload: { by: hers.home_entrant_id, points: 5 } });
+    await scoreEvent(r.auth, hers.id, { expected_seq: 2, type: "generic.score", payload: { by: hers.away_entrant_id, points: 3 } });
+    expect((await sql`select status from fixtures where id = ${hers.id}`)[0]?.status, "premise: in play until the Time").toBe("in_play");
+    await scoreEvent(r.auth, hers.id, { expected_seq: 3, type: "core.time_called", payload: {} });
     const events0 = await eventTypes(hers.id);
-    const [f0] = await sql<{ status: string; outcome: unknown }[]>`select status, outcome from fixtures where id = ${hers.id}`;
-    expect(f0?.status, "premise: the court is decided").toBe("decided");
+    const [f0] = await sql<{ status: string; outcome: { winner?: string } | null }[]>`select status, outcome from fixtures where id = ${hers.id}`;
+    expect([f0?.status, f0?.outcome?.winner], "premise: the Time decided it, the pair ahead won (T2)").toEqual(["decided", hers.home_entrant_id]);
 
     const out = await withdrawEntrantCascade(r.auth, r.ids[0]!);
     expect(out).toMatchObject({ walkovers: 0, voided: 0 });
     expect(await sql`select status, outcome from fixtures where id = ${hers.id}`).toEqual([f0]);
     expect(await eventTypes(hers.id), "nothing appended to its ledger").toEqual(events0);
+    // All four keep the points as recorded at the Time: 5 to the home pair, 3 to the away pair.
+    const after = await americanoView(r.auth, r.stageId);
+    const points = (v: typeof after, person: string) => v.leaderboard.find((l) => l.person_id === person)!.points;
+    let checked = 0;
+    for (const [pair, banked] of [[hers.home, 5], [hers.away, 3]] as const) {
+      for (const person of pair) {
+        expect(points(after, person) - points(before, person), `${person}: banked at the Time`).toBe(banked);
+        checked++;
+      }
+    }
+    expect(checked).toBe(4);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-A12 a game-out abandoned court is History: the redraw counts its partnerships (only an expunge or a cancel takes them out)", async () => {
+    // As E15 below: for a few seeds the two histories draw the same rounds, so a rig that tells them apart is looked for. Every rig's
+    // stored draw is asserted whatever its seed.
+    let premiseHeld = false;
+    let rigs = 0;
+    for (let attempt = 0; attempt < 6 && !premiseHeld; attempt++) {
+      const r = await truthRig({ players: 8, rounds: 5 });
+      const r1 = (await rowsOf(r.stageId)).filter((x) => x.round_no === 1);
+      await scoreEvent(r.auth, r1[0]!.id, { expected_seq: 0, type: "core.start", payload: {} });
+      await scoreEvent(r.auth, r1[0]!.id, { expected_seq: 1, type: "core.abandon", payload: { reason: "rain" } });
+      await playGeneric(r.auth, r1[1]!.id, 24, 18);
+      const seed = await seedOfGenerate(r.stageId);
+      const ninth = await addLate(r, "Late Nine");
+      const after = await rowsOf(r.stageId);
+      const court = after.find((x) => x.id === r1[0]!.id)!;
+      expect([court.status, court.expunged], "premise: abandoned game-out, not expunged").toEqual(["abandoned", false]);
+      const present = [...r.persons, ninth.personId];
+      // RB7-B10: the abandoned credit counts as a sit-out for rotation - one for each of its four (O3), none for the rest; the joiner's is the
+      // field's fewest, 0 (B9).
+      const sitOuts = new Map([...court.home, ...court.away].map((p) => [p, 1] as const));
+      expect(sitOuts.size, "premise: four credited").toBe(4);
+      const withCourt = engineShape(engineRedraw(after, present, 2, 5, seed, sitOuts));
+      expect(withCourt.size, "anti-vacuity: two courts in each of rounds 2-5").toBe(8);
+      expect(storedShape(after, 2, 5), "history = both of round 1's courts").toEqual(withCourt);
+      const without = engineShape(engineRedraw(after.map((x) => (x.id === court.id ? { ...x, expunged: true } : x)), present, 2, 5, seed, sitOuts));
+      const key = (m: Map<string, string[]>) => JSON.stringify([...m].sort(([a], [b]) => a.localeCompare(b)));
+      premiseHeld = key(without) !== key(withCourt);
+      rigs++;
+    }
+    expect(premiseHeld, `premise: leaving the abandoned court out would draw something else (${rigs} rigs)`).toBe(true);
   });
 
   it.skipIf(!HAS_DB)("RB7-E15 a redraw does not treat a cancelled court's partnership as history", async () => {
