@@ -40,6 +40,7 @@ import { submitRegistrationGroup } from "../registration-submit";
 import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
 import { SPOT_HOLDERS } from "@/lib/registration-status";
 import { assertImportEntrantRoom, ENTRANT_CAP_KEY, isRunningDivision, planCapIn } from "../entrant-plan-cap";
+import { holdingDivisionLock } from "./_hold-division-lock";
 import { seedOwner } from "./_external-play-seed";
 import { SETTINGS_BASE, seedRegistration } from "./_registration-fixtures";
 
@@ -876,6 +877,25 @@ describe.skipIf(!HAS_DB)("two doors racing for the last place under the plan's c
     expect(rounds, "races driven").toBe(ROUNDS);
   }, 600_000);
 
+  // single-sport: football - an import builds TEAM entrants (chess is individual-only).
+  it("an import takes the division lock before it counts: a place taken while it is queued is counted, and the import is refused (football)", async () => {
+    const s = await scene("football", "community");
+    await fill(s, CAP - 1);
+    const planned = await createImport(s.auth, csvOf(1));
+    expect(planned.plan.issues, "premise: the file plans cleanly").toEqual([]);
+    const { waited, outcome } = await holdingDivisionLock(
+      s.divisionId,
+      () => commitImport(s.auth, planned.importId, "k-" + randomUUID()),
+      async () => {
+        await fill(s, 1); // someone else takes the last place while the import is queued
+      },
+    );
+    expect(waited, "the import queued on the division lock").toBe(true);
+    expect(outcomeOf(outcome), "it counted the place taken meanwhile and was refused").toBe("refused");
+    expect(await held(s.divisionId), "never over the cap").toBe(CAP);
+    expect(await entrantRows(s.divisionId), "the import wrote nothing").toBe(CAP);
+  }, 180_000);
+
   it("an organiser's Promote and an add at cap - 1: exactly one takes the place (football and chess)", async () => {
     let rounds = 0;
     for (const sport of SPORTS) {
@@ -921,7 +941,12 @@ describe.skipIf(!HAS_DB)("a started division past the plan's cap still takes a s
       const info = await publicRegistrationInfo(c.orgSlug, c.compSlug);
       const d = info.divisions.find((x) => x.division_id === c.divisionId)!;
       expect(d, `${sport}: the division is listed`).toBeDefined();
-      expect(d.remaining === null || d.remaining > 0, `${sport}: places left is not the plan's (remaining ${d.remaining})`).toBe(true);
+      // Places left once the division is running are the format's: its declared maximum less the team sign-ups holding a place. Typed
+      // from the engine's own declaration (`formatMaxEntrants`), and past the plan's cap, so a plan-shaped answer (the cap) differs.
+      const formatMax = formatMaxEntrants({ kind: "league", config: { legs: 1 } });
+      expect(formatMax, `${sport}: premise - a league declares a maximum`).not.toBeNull();
+      expect(formatMax! - 3, `${sport}: premise - the format's room is past the plan's cap`).toBeGreaterThan(CAP);
+      expect(d.remaining, `${sport}: places left are the format's, not the plan's`).toBe(formatMax! - 3);
       checked += 1;
     }
     expect(checked, "sports driven").toBe(SPORTS.length);
