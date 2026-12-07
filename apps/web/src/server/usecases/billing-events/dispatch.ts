@@ -84,7 +84,7 @@ export async function processStripeEvent(event: Stripe.Event): Promise<void> {
     case "customer.subscription.created":
     case "customer.subscription.updated": {
       const stripeSub = event.data.object as Stripe.Subscription;
-      await handleSubscriptionChanged(stripeSub);
+      await handleSubscriptionChanged(stripeSub, { created: event.type === "customer.subscription.created" });
       // The payer's own change, confirmed (cancel scheduled / resumed / interval switch): only an UPDATE carries the
       // previous_attributes that say what changed.
       if (event.type === "customer.subscription.updated") await handleSubscriptionChangeMail(event);
