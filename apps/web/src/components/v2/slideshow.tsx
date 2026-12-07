@@ -21,8 +21,7 @@ import Link from "@/components/ui/console-link";
 import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { KioskPhoneGate } from "@/components/public-site/kiosk-phone-card";
-import { KioskControls, useIdleReveal } from "@/components/tv/core/kiosk-controls";
-import type { TvChromeWords } from "@/components/tv/core/tv-labels";
+import { KioskControls, useIdleReveal, type KioskWords } from "@/components/kiosk/kiosk-controls";
 import type { BracketSlideFixture, Slide, StandingsSlideColumn } from "@/server/slideshow-data";
 import { FitToWidth } from "@/components/v2/fit-to-width";
 import { slideAt, stepFor } from "@/components/v2/slideshow-rotation";
@@ -158,7 +157,7 @@ const foldBelowLg = (shown: boolean) => (shown ? "" : " max-lg:hidden");
 /** The hall TV's kiosk chrome on the noticeboard (owner 2026-12-06): a full screen button that shows while someone is at the
  *  mouse or keys, and a held screen, with the note where the browser cannot hold one. It takes its place in the header row
  *  (`inline`), so it covers neither the title nor the slide. Its own component, so its idle clock re-renders it alone. */
-export function SlideshowKiosk({ chrome }: { chrome: TvChromeWords }) {
+export function SlideshowKiosk({ chrome }: { chrome: KioskWords }) {
   const revealed = useIdleReveal();
   return <KioskControls chrome={chrome} revealed={revealed} placement="inline" />;
 }

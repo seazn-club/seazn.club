@@ -19,7 +19,7 @@ import type { ChannelEvents } from "@/components/overlay/live/overlay-live-trans
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 import { unavailableCourtView, unavailableWallView, type CourtView, type WallView } from "@/server/tv/court-view";
 import { countOf, matchOf, partOf, partsOf, textOf } from "../../designs/__tests__/_frame";
-import { KioskControls, REVEAL_MS, type ActivitySource } from "../kiosk-controls";
+import { KioskControls, REVEAL_MS, type ActivitySource } from "@/components/kiosk/kiosk-controls";
 import { healthThresholds } from "../tv-health";
 import { TV_WALL_DICT_KEYS, tvChromeFrom, tvLabelsFrom, tvReplacedLabelsFrom, tvWallWordsFrom } from "../tv-labels";
 import type { TvTarget } from "../tv-transport";

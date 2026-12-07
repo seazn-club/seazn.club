@@ -29,7 +29,7 @@ import type { TvFrame } from "../../designs/types";
 import { TvStage } from "../tv-stage";
 import { healthThresholds } from "../tv-health";
 import { TV_CHROME_DICT_KEYS, tvChromeFrom, tvLabelsFrom, tvReplacedLabelsFrom } from "../tv-labels";
-import { KioskControls, REVEAL_MS, type ActivitySource } from "../kiosk-controls";
+import { KioskControls, REVEAL_MS, type ActivitySource } from "@/components/kiosk/kiosk-controls";
 import { labelsFor, scoringUrlOf, TvScreen, type TvScreenProps } from "../tv-screen";
 import type { ChannelEvents } from "@/components/overlay/live/overlay-live-transport";
 import type { TvTarget } from "../tv-transport";

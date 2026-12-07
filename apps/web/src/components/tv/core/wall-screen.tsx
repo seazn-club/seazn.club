@@ -17,13 +17,13 @@ import { usePrefersReducedMotion } from "@/components/ui/use-prefers-reduced-mot
 import type { Locale } from "@/lib/i18n-constants";
 import type { WallView } from "@/server/tv/court-view";
 import type { TvLabels } from "../designs/types";
-import { KioskControls, useIdleReveal, type ActivitySource, type FullscreenEnv } from "./kiosk-controls";
+import { KioskControls, useIdleReveal, type ActivitySource, type FullscreenEnv } from "@/components/kiosk/kiosk-controls";
 import type { TvChromeWords, TvReplacedWords, TvWallWords } from "./tv-labels";
 import { labelsFor } from "./tv-screen";
 import { useWallLive } from "./use-wall-live";
 import { useWallPage } from "./use-wall-page";
 import { WallStage, wallPageCountOf } from "./wall-stage";
-import type { WakeLockEnv } from "./wake-lock";
+import type { WakeLockEnv } from "@/components/kiosk/wake-lock";
 
 export interface WallScreenProps {
   /** The wall's code: the poll's and the push's key. Never drawn. */

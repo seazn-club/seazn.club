@@ -1,4 +1,4 @@
-/* The kiosk chrome of a hall TV screen (hall TV Task 7): drawn over the board, in the viewport's own corners (it is the screen's, not the
+/* The kiosk chrome of a screen on a wall (hall TV Task 7; the slideshow mounts it too): drawn over the board, in the viewport's own corners (it is the screen's, not the
    16:9 frame's: a letterboxed TV still has its corners). Quiet by default: invisible until someone is there, back to invisible a few
    seconds after the last input, and the board is never covered while it is. Sized in `vw` with a floor, so it reads from a sofa at
    1920 and is still a comfortable button at 1280. */

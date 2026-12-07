@@ -337,7 +337,7 @@ test.describe("the kiosk on a phone: the 'made for a TV' card (OWNER RULING C1)"
   });
 
   // Owner 2026-12-06: the noticeboard has the hall TV's full screen button. It is one more item of the header row, so only a
-  // browser can say it covers neither the title nor the clock (components/tv/core/kiosk-controls.css).
+  // browser can say it covers neither the title nor the clock (components/kiosk/kiosk-controls.css).
   test("1280: the full screen button sits in the header between the title and the clock, a press fills the screen and lets go of focus", async ({ page }) => {
     await page.setViewportSize(DESKTOP);
     await openMounted(page, divisionKiosk());

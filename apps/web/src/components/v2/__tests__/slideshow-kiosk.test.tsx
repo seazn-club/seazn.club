@@ -1,11 +1,11 @@
 // The noticeboard's full screen button and its held screen (owner 2026-12-06): the hall TV's own kiosk chrome
-// (`components/tv/core/kiosk-controls`), mounted in the slideshow's header. The chrome itself - the button's tap, the
+// (`components/kiosk/kiosk-controls`), mounted in the slideshow's header. The chrome itself - the button's tap, the
 // wake lock, the note - is proven in the kiosk-controls suite; here it is the JOIN: the board mounts it, in its words, in
 // its header, and Escape does not leave the board while the screen is full. Layout is CSS: e2e/kiosk-phone-card.spec.ts.
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
-import { KioskControls, REVEAL_MS } from "@/components/tv/core/kiosk-controls";
+import { KioskControls, REVEAL_MS } from "@/components/kiosk/kiosk-controls";
 import { Slideshow, SlideshowKiosk } from "@/components/v2/slideshow";
 import en from "@/dictionaries/en/public.json";
 import es from "@/dictionaries/es/public.json";

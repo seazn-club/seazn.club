@@ -26,11 +26,11 @@ import type { CourtView } from "@/server/tv/court-view";
 import type { TvScoring } from "@/server/tv/view-endpoint";
 import type { TvLabels } from "../designs/types";
 import { buildTvFrame, type TvScoringLink } from "./build-tv-frame";
-import { KioskControls, useIdleReveal, type ActivitySource, type FullscreenEnv } from "./kiosk-controls";
+import { KioskControls, useIdleReveal, type ActivitySource, type FullscreenEnv } from "@/components/kiosk/kiosk-controls";
 import type { TvChromeWords, TvReplacedWords } from "./tv-labels";
 import { TvStage } from "./tv-stage";
 import { useCourtLive } from "./use-court-live";
-import type { WakeLockEnv } from "./wake-lock";
+import type { WakeLockEnv } from "@/components/kiosk/wake-lock";
 
 /** The full scoring URL for the link the view endpoint handed (`/score/dl_...`), or null when there is none to draw: no link, or a path
  *  that does not start with a single slash (a protocol-relative `//host` would make the origin a different site's). */

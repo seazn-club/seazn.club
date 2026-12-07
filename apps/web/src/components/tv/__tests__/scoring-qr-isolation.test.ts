@@ -19,6 +19,8 @@ const GUARDED: readonly [string, string][] = [
   ["overlay server", join(SRC, "server/overlay")],
   ["public kiosk routes", join(SRC, "app/(public)/live/(kiosk)")],
   ["slideshow routes", join(SRC, "app/slideshow")],
+  // The kiosk chrome the slideshow shares with the TV: guarded too, or it would be the transitive way this sweep cannot see.
+  ["shared kiosk chrome", join(SRC, "components/kiosk")],
 ];
 /** Single files of the same surfaces: the slideshow and the kiosk phone card live in shared component folders. */
 const GUARDED_FILES: readonly RegExp[] = [/components\/v2\/slideshow[^/]*\.tsx?$/, /components\/public-site\/kiosk-[^/]*\.tsx?$/];

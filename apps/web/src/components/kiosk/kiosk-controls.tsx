@@ -1,6 +1,7 @@
 "use client";
-// The kiosk chrome of a hall TV screen (hall TV court screens, Task 7; spec §6b): the little a screen needs from its person and nothing
-// the board does not. A full-screen button (a browser opens full screen only on a person's gesture, so a TV cannot be put there from
+// The kiosk chrome of a screen on a wall (hall TV court screens, Task 7; spec §6b): the little a screen needs from its person and nothing
+// the board does not. The hall TV's board and wall mount it, and so does the slideshow, which is why it lives outside `components/tv`:
+// no stream or kiosk surface may import the TV tree, where the scoring QR is (tv/__tests__/scoring-qr-isolation.test.ts). A full-screen button (a browser opens full screen only on a person's gesture, so a TV cannot be put there from
 // code), and a polite note when the screen cannot be kept awake. Both are drawn over the board, hidden until someone is there:
 // they show for a few seconds after the page loads (the moment someone is setting the TV up) and for a few seconds after any
 // input, then fade, and the pointer goes with them (`useIdleReveal`, which the screen reads for its own cursor rule).
@@ -10,8 +11,14 @@
 // `browserActivity`, and wake-lock.ts's `browserWakeLockEnv`).
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement } from "react";
 import "./kiosk-controls.css";
-import type { TvChromeWords } from "./tv-labels";
 import { browserWakeLockEnv, holdScreenAwake, type WakeLockEnv, type WakeLockHold, type WakeLockState } from "./wake-lock";
+
+/** The chrome's own words, in the screen's language (`components/tv/core/tv-labels.ts` reads them from the `public` catalog). */
+export interface KioskWords {
+  fullscreenEnter: string;
+  fullscreenExit: string;
+  wakeLockUnsupported: string;
+}
 
 /** How long the chrome stays up after the page loads and after the last input. */
 export const REVEAL_MS = 6_000;
@@ -126,7 +133,7 @@ export function useScreenAwake(given: () => WakeLockEnv = browserWakeLockEnv): {
 // ── the chrome ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface KioskControlsProps {
-  chrome: TvChromeWords;
+  chrome: KioskWords;
   /** Whether the chrome is up (`useIdleReveal`); the screen owns it so its pointer rule follows the same clock. */
   revealed: boolean;
   /** Where the chrome sits (kiosk-controls.css). Absent, the viewport's bottom corners (a court's board). `top` is the court wall,
