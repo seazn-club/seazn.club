@@ -185,6 +185,12 @@ export function pluralBasesIn(source: string, ns: string): Set<string> {
   const re = new RegExp("msgPlural\\(\\s*[\"'`](" + ns + "\\.[A-Za-z0-9_.]+)[\"'`]", "g");
   const out = new Set<string>();
   for (const m of source.matchAll(re)) out.add(m[1]!);
+  // The other way a plural base is named: a `LengthKeys` family (lib/stream-figures.ts `UI_LENGTH_KEYS`), the unit words
+  // `streamLength` says a match length in through `plural()`. The base sits in the object literal, never beside a `msgPlural(`.
+  const family = new RegExp("[\"'`](" + ns + "\\.[A-Za-z0-9_.]+)[\"'`]", "g");
+  for (const decl of source.matchAll(/\bLengthKeys\s*=\s*\{([^}]*)\}/g)) {
+    for (const m of decl[1]!.matchAll(family)) out.add(m[1]!);
+  }
   return out;
 }
 
@@ -383,13 +389,29 @@ describe("overlay + panel copy is complete in every locale", () => {
     ]);
     expect([...pluralBasesIn('msg("stream.auto.liveLine")', "stream")], "a plain msg() is not a plural read").toEqual([]);
     expect([...pluralBasesIn('msgPlural("overlay.x", n)', "stream")]).toEqual([]);
+    // A `LengthKeys` family names two plural bases at once, and only inside its own braces.
+    expect(
+      [...pluralBasesIn('export const UI: LengthKeys = { hours: "stream.credits.length.hours", minutes: "stream.credits.length.minutes" };', "stream")].sort(),
+    ).toEqual(["stream.credits.length.hours", "stream.credits.length.minutes"]);
+    expect(
+      [...pluralBasesIn('export const K: LengthKeys = { hours: "pricing.streams.matchHours", minutes: "pricing.streams.matchMinutes" };', "stream")],
+      "another namespace's family is not this one's",
+    ).toEqual([]);
+    expect(
+      [...pluralBasesIn('const k = { hours: "stream.credits.length.hours" };', "stream")],
+      "a plain object that is not a LengthKeys family names no base",
+    ).toEqual([]);
     expect(readByPluralBase("stream.auto.liveLine.one", new Set(["stream.auto.liveLine"]))).toBe(true);
     expect(
       readByPluralBase("stream.auto.liveLine.label", new Set(["stream.auto.liveLine"])),
       "only a CLDR category is read by a base",
     ).toBe(false);
-    // Anti-vacuity: the panel resolves exactly these four plural bases today (Seazn Task 24 added `seaznLine`).
-    expect([...pluralBases("stream")].sort()).toEqual(["stream.auto.liveLine", "stream.auto.liveLineSeconds", "stream.auto.seaznLine", "stream.auto.switchHint"]);
+    // Anti-vacuity: the panel resolves exactly these plural bases today (Seazn Task 24 added `seaznLine`; the match-length unit words
+    // `stream.credits.length.hours` / `.minutes` are named by `UI_LENGTH_KEYS`, the in-product `LengthKeys` family).
+    expect([...pluralBases("stream")].sort()).toEqual([
+      "stream.auto.liveLine", "stream.auto.liveLineSeconds", "stream.auto.seaznLine", "stream.auto.switchHint",
+      "stream.credits.length.hours", "stream.credits.length.minutes",
+    ]);
   });
 
   it("a key named in a COMMENT is not a reader — documentation cannot wire copy", () => {
