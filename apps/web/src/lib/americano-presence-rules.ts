@@ -29,11 +29,14 @@ export function redrawFromRound(rows: readonly RoundStarted[]): number {
 
 /** The round a late joiner joins before (RB7-O5, O7): an americano's first round with no started fixture from there on (`redrawFromRound`:
  *  the rounds from it are redrawn to seat them); a mexicano's next draw (O7: "included at the next draw"), the round after its highest
- *  drawn round, started or not. The join's writer and the panel (the late-join notice, R24 pick 6) read this one rule. */
-export function lateJoinRound(mode: "americano" | "mexicano", rows: readonly RoundStarted[]): number {
+ *  drawn round, started or not. The join's writer and the panel (the late-join notice, R24 pick 6) read this one rule.
+ *  T15 F6 (ruling m-17): before the division has STARTED (`sessionStarted` false) a mexicano's round 1 is drawn but nobody has played, so
+ *  "the next unplayed round" is round 1 - it is drawn again with the joiner, as a leave in the same window draws it again without her. */
+export function lateJoinRound(mode: "americano" | "mexicano", rows: readonly RoundStarted[], sessionStarted = true): number {
   if (mode === "americano") return redrawFromRound(rows);
   let highest = 0;
   for (const r of rows) if (r.round_no > highest) highest = r.round_no;
+  if (!sessionStarted && highest === 1 && !rows.some((r) => r.started)) return 1;
   return highest + 1;
 }
 

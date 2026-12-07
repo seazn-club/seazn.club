@@ -171,6 +171,19 @@ export async function redrawAmericanoRemaining(tx: Tx, stageId: string): Promise
   return plan;
 }
 
+/** The columns a schedule writes on a fixture: what an americano's in-place redraw keeps, and a mexicano's open round carries by court. */
+interface CourtSlot {
+  seq_in_round: number;
+  scheduled_at: Date | null;
+  venue: string | null;
+  venue_id: string | null;
+  court_label: string | null;
+  court_id: string | null;
+  schedule_source: string | null;
+  schedule_locked: boolean;
+  officials: unknown;
+}
+
 /** What `redrawMexicanoOpenRound` did to the open round. */
 export type MexicanoOpenRoundRedraw =
   | { kind: "noop" }
@@ -182,7 +195,8 @@ export type MexicanoOpenRoundRedraw =
  * started - drawn again, whole, for the field present at it (`americanoFieldAt`: the caller has recorded the leave), in the caller's
  * transaction and under the session's locks: the round's rows recorded as cleared and deleted, the engine's draw of that round
  * (`drawMexicanoRound` over `mexicanoDrawInput`: the same table, history, bye credit and seed as the Generate that drew it; round 1's seeds)
- * inserted, a pair left on no fixture deleted, then the ledger rows (`fixtures_generated`, its split for the table's label; the barrier).
+ * inserted at the old round's slots, court by court (T15 F6, review I8: a court the old round did not have is unslotted, as an americano's
+ * added key is), a pair left on no fixture deleted, then the ledger rows (`fixtures_generated`, its split for the table's label; the barrier).
  * No score event is written, so a round-1 redraw locks no format (T6b). Fewer than four present: the round is cancelled (E13). A round a
  * match of which has started (read again under the locks), or no round at all, is a `noop`.
  */
@@ -232,6 +246,9 @@ export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: nu
     throw americanoEngineRefusal(err) ?? err;
   }
   const vacated = new Set(rows.flatMap((r) => [r.home_entrant_id, r.away_entrant_id]).filter((e): e is string => e !== null));
+  const slots = await tx<CourtSlot[]>`
+    select seq_in_round, scheduled_at, venue, venue_id, court_label, court_id, schedule_source, schedule_locked, officials
+      from fixtures where stage_id = ${stageId} and id in ${tx(ids)}`;
   await recordFixturesCleared(tx, stage.division_id, stageId, ids);
   await cancelBoardInvites(tx, ids, FIXTURE_DELETED_REASON);
   await tx`delete from fixtures where stage_id = ${stageId} and id in ${tx(ids)}`;
@@ -257,6 +274,13 @@ export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: nu
     conditional: false,
   }));
   await insertFixtureRows(tx, newRows);
+  for (const s of slots) {
+    await tx`
+      update fixtures set scheduled_at = ${s.scheduled_at}, venue = ${s.venue}, venue_id = ${s.venue_id}, court_label = ${s.court_label},
+                          court_id = ${s.court_id}, schedule_source = ${s.schedule_source}, schedule_locked = ${s.schedule_locked},
+                          officials = ${s.officials === null ? null : tx.json(s.officials as never)}
+       where stage_id = ${stageId} and round_no = ${round} and seq_in_round = ${s.seq_in_round}`;
+  }
   await tx`
     delete from entrants e
      where e.id in ${tx([...vacated])} and e.kind = 'pair'

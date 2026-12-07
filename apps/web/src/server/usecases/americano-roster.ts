@@ -6,7 +6,8 @@ import "server-only";
 //    with no started fixture from there on, a mexicano's next draw), with the present field's fewest sit-outs as their baseline
 //    (`joinerSitOutBaseline` over the present players' rotations, B9). A re-join RETURNS (fix round 1, I5: `writeJoin` keeps the original
 //    join and its earned byes, `returned_before_round` marks the way back). An americano then redraws
-//    its unstarted rounds to seat them (`redrawAmericanoRemaining`, O6); a mexicano draws them in at its next round (O7). More than 32
+//    its unstarted rounds to seat them (`redrawAmericanoRemaining`, O6); a mexicano draws them in at its next round (O7) - before Start that
+//    is round 1, drawn again with them (T15 F6, ruling m-17: `redrawMexicanoOpenRound`). More than 32
 //    present is refused by name before anything is written (E14: AMERICANO_FIELD_CAP, the setup's guidance).
 //  - LEAVE (O8, O9, E13): the last round the player was in the field for is recorded (`writeLeave`): an americano's last round holding a
 //    started fixture (its later rounds are redrawn without them; below four present they are cancelled), a mexicano's highest drawn round
@@ -122,9 +123,12 @@ export async function admitAmericanoLateEntrant(
     return null;
   }
   let answer: AmericanoLateEntryResult | null = null;
+  const sessionStarted = await divisionHasStarted(tx, divisionId);
   for (const stage of sessions) {
+    // T15 F6 (m-17): a join that may draw the mexicano's round 1 again takes the session's locks before its started read, as a leave does.
+    if (stage.mode === "mexicano" && !sessionStarted) await lockAmericanoSession(tx, stage.id, stage.division_id);
     const rows = await roundsOf(tx, stage.id);
-    const joinedBeforeRound = lateJoinRound(stage.mode, rows);
+    const joinedBeforeRound = lateJoinRound(stage.mode, rows, sessionStarted);
     // B9: the field the joiner joins, without them - their own earlier rotation (a re-join) never sets their baseline.
     const field = await americanoFieldAt(tx, stage.id, joinedBeforeRound);
     const others = field.present.filter((p) => p !== person);
@@ -139,8 +143,16 @@ export async function admitAmericanoLateEntrant(
     const baseline = joinerSitOutBaseline(new Map(others.map((p) => [p, field.rotation.get(p) ?? 0])));
     // I5: a returning leaver keeps their join and earned sit-outs; the baseline tops their rotation up to the field's fewest only.
     await writeJoin(tx, stage.id, person, joinedBeforeRound, baseline, field.rotation.get(person) ?? 0);
-    const plan = stage.mode === "americano" ? await redrawAmericanoRemaining(tx, stage.id) : { kind: "noop" as const };
     const lastRound = stage.rounds ?? Math.max(0, ...rows.map((r) => r.round_no));
+    let redrawn: AmericanoLateEntryResult["redrawn"] = null;
+    if (stage.mode === "americano") {
+      const plan = await redrawAmericanoRemaining(tx, stage.id);
+      if (plan.kind === "patch") redrawn = { from_round: plan.fromRound, to_round: lastRound };
+    } else if (rows.some((r) => r.round_no === joinedBeforeRound)) {
+      // m-17: the round they join before is already drawn (round 1, before Start): drawn again, whole, with them.
+      const plan = await redrawMexicanoOpenRound(tx, stage.id, joinedBeforeRound);
+      if (plan.kind === "redrawn") redrawn = { from_round: plan.round, to_round: plan.round };
+    }
     answer ??= {
       format: "americano",
       entrant_id: entrantId,
@@ -148,7 +160,7 @@ export async function admitAmericanoLateEntrant(
       mode: stage.mode,
       joined_before_round: joinedBeforeRound,
       sit_out_baseline: baseline,
-      redrawn: plan.kind === "patch" ? { from_round: plan.fromRound, to_round: lastRound } : null,
+      redrawn,
     };
   }
   return answer;

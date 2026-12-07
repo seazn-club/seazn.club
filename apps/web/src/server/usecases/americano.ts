@@ -22,6 +22,7 @@ import { standingAbsencesSql } from "./americano-off-script";
 import { presenceOf, type Presence, type PresenceRow } from "./americano-presence";
 import { halfPlayedSitOuts, lateJoinRound, neverInField } from "@/lib/americano-presence-rules";
 import { fixtureStartedSql } from "./fixture-started-sql";
+import { divisionHasStarted } from "./stages/helpers";
 
 export interface AmericanoMatch {
   fixture_id: string;
@@ -255,8 +256,9 @@ async function readAmericanoTable(
                -- App PR B Task 10 (Task 6 m1; fix round 1, m6): an UNDONE draw split nobody - after Undo of "Draw next round" the label goes
                -- with the round; a Redo brings both back. Read off the draw's own rows (fixture_ids, the Undo contract: Undo deletes every one,
                -- Redo restores them under the same ids), not the edit watermark, which any later append clears while the round stays gone.
+               -- T15 F6 (review m-15): a round CANCELLED whole (an open round below four present) is gone the same way.
                and exists (select 1 from fixtures f
-                            where f.stage_id = ${stageId} and f.id::text in (select jsonb_array_elements_text(e.payload -> 'fixture_ids')))
+                            where f.stage_id = ${stageId} and f.status <> 'cancelled' and f.id::text in (select jsonb_array_elements_text(e.payload -> 'fixture_ids')))
              order by e.seq desc limit 1) as split,
            coalesce((select json_agg(json_build_object('person_id', ap.person_id, 'joined_before_round', ap.joined_before_round,
                                                        'sit_out_baseline', ap.sit_out_baseline, 'left_after_round', ap.left_after_round,
@@ -527,18 +529,21 @@ export async function mexicanoDrawInput(tx: Tx, stageId: string, draw: MexicanoD
   });
   // B9 (app PR B Task 7, V578): the joiner's stored sit-out baseline, off the table's own read of the stage's presence rows (`presence`
   // above): rotation = sit-outs + baseline. A player with no row has baseline 0 (`americanoRowsOf`, the {1, 0, null} reading).
-  const sides = await tx<{ persons: string[] }[]>`
-    select array(select em.person_id from entrant_members em where em.entrant_id = s.entrant_id order by em.person_id) as persons
+  const sides = await tx<{ id: string; round_no: number; persons: string[] }[]>`
+    select f.id, f.round_no, array(select em.person_id from entrant_members em where em.entrant_id = s.entrant_id order by em.person_id) as persons
       from fixtures f
       cross join lateral (values (f.home_entrant_id), (f.away_entrant_id)) as s(entrant_id)
      where f.stage_id = ${stageId}
        and f.round_no < ${draw.roundNo}
        and f.status <> 'cancelled'
-       and s.entrant_id is not null
-       and not (${hasActiveAbandonSql(tx, "f", { expunge: true })})`;
-  const partnerHistory = sides
-    .filter((side) => side.persons.length === 2)
-    .map((side): [string, string] => [side.persons[0]!, side.persons[1]!]);
+       and not (${hasActiveAbandonSql(tx, "f", { expunge: true })})
+     order by f.round_no, f.seq_in_round`;
+  // T15 F6 (review m-16): a side that is not two players is a court the draw cannot read. Dropped from the history it would let the engine pair
+  // the two again (M4), so it is refused by name as an unreadable court is, as the americano planner refuses it (lib/americano-redraw.ts).
+  const partnerHistory = sides.map((side): [string, string] => {
+    if (side.persons.length !== 2) throw americanoCourtUnreadableRefusal(stageId, side.id, side.round_no);
+    return [side.persons[0]!, side.persons[1]!];
+  });
   return {
     roundNo: draw.roundNo,
     courtCount: draw.courtCount,
@@ -626,7 +631,7 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
       court_count: wholeAtLeastOne(stage.config.courtCount),
       field_size: await americanoFieldSize(tx, stage.division_id),
     };
-    return { stage_id: stageId, mode, settings: americanoSettingsOf(stage.config), rounds, leaderboard: table.rows, late_join_round: lateJoinRound(mode, started), ...plan,
+    return { stage_id: stageId, mode, settings: americanoSettingsOf(stage.config), rounds, leaderboard: table.rows, late_join_round: lateJoinRound(mode, started, await divisionHasStarted(tx, stage.division_id)), ...plan,
       // Fix round 1, I-2 (ruling: "joined round N" only when N is one of the night's rounds): an americano player added after every round
       // started is admitted with nothing to redraw (Task 8 m3) - their presence row keeps `joined_before_round` past the last round so the
       // table credits them no bye, but that is no round they joined, so it is no field change. A mexicano's next round is still to be drawn:

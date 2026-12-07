@@ -255,7 +255,8 @@ export type TableLateEntryResult = z.infer<typeof TableLateEntryResult>;
  *  player is in the field from round `joined_before_round` (rounds before it are missed: neither a bye nor a credit, RB7-B7), sitting out
  *  in turn from the present field's fewest sit-outs (`sit_out_baseline`, RB7-B9). An americano redraws its rounds with no started match
  *  to seat them (`redrawn`: rounds `from_round` to `to_round`; rounds before `from_round` stay as they are); null when nothing was
- *  redrawn (a mexicano draws them in at its next round, RB7-O7; an americano with every round started). */
+ *  redrawn (a mexicano draws them in at its next round, RB7-O7; an americano with every round started). Before Start a mexicano's round 1
+ *  is drawn again with them (T15 F6): `redrawn` is rounds 1 to 1. */
 export const AmericanoLateEntryResult = z.object({
   format: z.literal("americano"),
   entrant_id: Uuid,

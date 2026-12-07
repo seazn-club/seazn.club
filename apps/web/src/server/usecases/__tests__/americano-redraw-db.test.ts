@@ -18,11 +18,12 @@ import { builtinModules } from "@seazn/engine/sports";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { AMERICANO_FIELD_CAP } from "@/lib/americano-engine-refusal";
+import { AMERICANO_COURT_UNREADABLE_REASON } from "@/lib/americano-door";
 import { americanoView } from "../americano";
 import { writeLeave } from "../americano-presence";
 import { createEntrants, patchEntrant } from "../entrants";
 import { scoreEvent } from "../scoring";
-import { completeStage, generateStageFixtures } from "../stages";
+import { completeStage, drawNextMexicanoRound, generateStageFixtures } from "../stages";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { undoDivision } from "../history";
 import { commitImport, createImport } from "../imports";
@@ -1450,5 +1451,90 @@ describe("T15 F5 below four present, the leaver's stayed-round court is a no-sho
     expect(later.length, "premise: rounds 3-4 hold rows").toBeGreaterThan(0);
     expect(later.every((x) => x.status === "cancelled"), JSON.stringify(later.map((x) => [x.round_no, x.status]))).toBe(true);
     expect((await completeStage(r.auth, r.stageId)).completed, "nothing left open: Complete goes through").toBe(true);
+  });
+});
+
+/** Every slot column a schedule writes on a fixture (Auto-schedule, a drag, a lock, the officials' assignment). */
+async function slotsOf(stageId: string, round: number) {
+  return sql<{ seq_in_round: number; at: string | null; venue: string | null; court_label: string | null; schedule_source: string | null; schedule_locked: boolean; officials: unknown }[]>`
+    select seq_in_round, to_json(scheduled_at) #>> '{}' as at, venue, court_label, schedule_source, schedule_locked, officials
+      from fixtures where stage_id = ${stageId} and round_no = ${round} order by seq_in_round`;
+}
+async function slotRound(stageId: string, round: number): Promise<void> {
+  await sql`
+    update fixtures set scheduled_at = timestamptz '2030-06-01 10:00+00' + seq_in_round * interval '15 minutes', venue = 'Hall',
+                        court_label = 'Court ' || seq_in_round, schedule_source = 'auto', schedule_locked = (seq_in_round = 1)
+     where stage_id = ${stageId} and round_no = ${round}`;
+}
+
+describe("T15 F6 the mexicano's open round (review I8, m-15, m-16, m-17)", () => {
+  it.skipIf(!HAS_DB)("I8 RB7-O8 an open-round redraw keeps its slots, court by court", async () => {
+    // differential: today the redraw deletes the round and inserts it with no time and no court.
+    const r = await truthRig({ mode: "mexicano", players: 9, rounds: 9 });
+    await playRoundGeneric(r, 1);
+    expect((await generateStageFixtures(r.auth, r.stageId)).created, "premise: round 2 drawn, two courts").toBe(2);
+    await slotRound(r.stageId, 2);
+    const before = await slotsOf(r.stageId, 2);
+    expect(before.map((x) => [x.court_label, x.schedule_locked]), "premise: both courts slotted").toEqual([["Court 1", true], ["Court 2", false]]);
+    const leaver = (await rowsOf(r.stageId)).find((x) => x.round_no === 2)!.home[0]!;
+    await withdrawEntrantCascade(r.auth, r.ids[r.persons.indexOf(leaver)]!);
+    expect(seatedIn(await rowsOf(r.stageId), 2).has(leaver), "premise: the round was drawn again without her").toBe(false);
+    expect(await slotsOf(r.stageId, 2), "eight present: still two courts, each at its time").toEqual(before);
+    // A second redraw, down to one court: the court that stays keeps its slot.
+    const next = (await rowsOf(r.stageId)).find((x) => x.round_no === 2)!.home[0]!;
+    await withdrawEntrantCascade(r.auth, r.ids[r.persons.indexOf(next)]!);
+    expect(await slotsOf(r.stageId, 2)).toEqual(before.slice(0, 1));
+  });
+
+  it.skipIf(!HAS_DB)("m-15 RB7-L6 an open round cancelled below four present takes its split label with it", async () => {
+    const r = await truthRig({ mode: "mexicano", players: 4, rounds: 9, stageConfig: { courtCount: 1 } });
+    await playRoundGeneric(r, 1);
+    expect((await generateStageFixtures(r.auth, r.stageId)).created, "premise: round 2 drawn").toBe(1);
+    const split = async () => (await americanoView(r.auth, r.stageId)).leaderboard.filter((l) => l.split).length;
+    expect(await split(), "premise: round 2's draw split the two shared places (two winners, two losers)").toBe(4);
+    await withdrawEntrantCascade(r.auth, r.ids[0]!);
+    expect((await rowsOf(r.stageId)).filter((x) => x.round_no === 2).map((x) => x.status), "premise: cancelled").toEqual(["cancelled"]);
+    expect(await split(), "no standing draw split anyone").toBe(0);
+  });
+
+  it.skipIf(!HAS_DB)("m-16 RB7-M4 Draw next round refuses by name an earlier court whose side is not two players, and draws nothing", async () => {
+    // differential: today the side is dropped from the partner history without a word, and the draw may pair the two again.
+    const r = await truthRig({ mode: "mexicano", players: 8, rounds: 9 });
+    await playRoundGeneric(r, 1);
+    const [c1] = (await rowsOf(r.stageId)).filter((x) => x.round_no === 1);
+    await sql`delete from entrant_members where entrant_id = ${c1!.home_entrant_id} and person_id = ${c1!.home[0]!}`;
+    const err = await refused(drawNextMexicanoRound(r.auth, r.stageId));
+    expect([err.status, err.code, err.extra]).toEqual([422, "STAGE_NOT_READY", { stage_id: r.stageId, reason: AMERICANO_COURT_UNREADABLE_REASON, fixture_id: c1!.id, round: 1 }]);
+    expect((await rowsOf(r.stageId)).filter((x) => x.round_no === 2), "nothing drawn").toEqual([]);
+  });
+
+  it.skipIf(!HAS_DB)("m-17 RB7-O7 a player added after Generate and before Start is drawn into round 1", async () => {
+    // differential: today they join before round 2 and sit round 1 out, though nobody has played.
+    const r = await truthRig({ mode: "mexicano", players: 7, rounds: 9, start: false });
+    expect((await rowsOf(r.stageId)).map((x) => x.round_no), "premise: seven present, one court").toEqual([1]);
+    await slotRound(r.stageId, 1);
+    const slot = await slotsOf(r.stageId, 1);
+    expect((await americanoView(r.auth, r.stageId)).late_join_round, "the view names the round the writer uses").toBe(1);
+    const eighth = await addLate(r, "Eve");
+    expect(eighth.late).toMatchObject({ mode: "mexicano", joined_before_round: 1, sit_out_baseline: 0, redrawn: { from_round: 1, to_round: 1 } });
+    const rows = await rowsOf(r.stageId);
+    expect([rows.length, seatedIn(rows, 1).size, seatedIn(rows, 1).has(eighth.personId)], "eight present: two courts, all seated").toEqual([2, 8, true]);
+    const slots = await slotsOf(r.stageId, 1);
+    expect(slots[0], "court 1 keeps its slot").toEqual(slot[0]);
+    expect([slots[1]!.at, slots[1]!.court_label], "the court the joiner made is not scheduled yet").toEqual([null, null]);
+    expect(await lastDivisionEvent(r.divisionId)).toMatchObject({ type: "americano_redraw", payload: { kind: "redrawn", from_round: 1 } });
+    // Another door, the same window: withdrawn and reinstated before Start - back in round 1.
+    await withdrawEntrantCascade(r.auth, r.ids[0]!);
+    expect(seatedIn(await rowsOf(r.stageId), 1).has(r.persons[0]!), "premise: gone from round 1").toBe(false);
+    await patchEntrant(r.auth, r.ids[0]!, { status: "registered" });
+    expect(seatedIn(await rowsOf(r.stageId), 1).has(r.persons[0]!)).toBe(true);
+    expect((await presenceOf(r.stageId, r.persons[0]!))[0]).toMatchObject({ joined_before_round: 1, left_after_round: null });
+    // After Start the rule is O7's next draw: round 1 stays as drawn.
+    await startDivision(r.auth, r.divisionId);
+    const drawn = await rowsOf(r.stageId);
+    expect((await americanoView(r.auth, r.stageId)).late_join_round).toBe(2);
+    const ninth = await addLate(r, "Zed");
+    expect(ninth.late).toMatchObject({ joined_before_round: 2, redrawn: null });
+    expect(await rowsOf(r.stageId)).toEqual(drawn);
   });
 });
