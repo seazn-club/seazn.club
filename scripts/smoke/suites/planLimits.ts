@@ -80,7 +80,7 @@ export async function planLimitsSuite(): Promise<void> {
   check("plan limits: late entry into the started division is accepted past the cap", late.status === 201);
   const lateHeld = (await listEntrants(full)).filter((e) => e.status !== "withdrawn").length;
   check("plan limits: the started division holds more than the cap", lateHeld > cap);
-  const first = (await listEntrants(full))[0]!;
+  const first = (await listEntrants(full))[0];
   const withdrawn = await v1(owner, `/api/v1/entrants/${first.id}`, "PATCH", { status: "withdrawn" });
   check("plan limits: an entrant withdraws from the started division", withdrawn.status === 200);
   const back = await v1(owner, `/api/v1/entrants/${first.id}`, "PATCH", { status: "confirmed" });
@@ -91,10 +91,10 @@ export async function planLimitsSuite(): Promise<void> {
   const table = await newDivision("Not Started");
   await addTeams(table, "Row", cap);
   const rows = await listEntrants(table);
-  await v1(owner, `/api/v1/entrants/${rows[0]!.id}`, "PATCH", { status: "withdrawn" });
+  await v1(owner, `/api/v1/entrants/${rows[0].id}`, "PATCH", { status: "withdrawn" });
   const refill = await addTeams(table, "Refill", 1);
   check("plan limits: a withdrawn entrant's place is takeable (withdrawn rows hold nothing)", refill.status === 201);
-  const refused = await v1(owner, `/api/v1/entrants/${rows[0]!.id}`, "PATCH", { status: "confirmed" });
+  const refused = await v1(owner, `/api/v1/entrants/${rows[0].id}`, "PATCH", { status: "confirmed" });
   check("plan limits: Reinstate before Start into a full division is refused 402", refused.status === 402);
 
   // --- 5. direct entrants and sign-ups share one allowance -------------------------------------------------------------------------
@@ -238,8 +238,8 @@ export async function planLimitsSuite(): Promise<void> {
   const atCap = await deskNotice(mixed);
   check("plan limits: the entrants tab renders for the organiser", atCap.status === 200);
   check('plan limits: a division at the cap carries the at-the-limit strip (data-limit-kind="at")', atCap.kind === "at");
-  check("plan limits: the at line is the dictionary's sentence with the cap", atCap.limit === fill(uiB4["planCap.at"]!, { cap: count(cap) }).replaceAll("&#x27;", "'"));
-  check("plan limits: it says how many are waiting", atCap.waitingSentence === fill(uiB4[`planCap.atWaiting.${form(1)}`]!, { count: 1 }));
+  check("plan limits: the at line is the dictionary's sentence with the cap", atCap.limit === fill(uiB4["planCap.at"], { cap: count(cap) }).replaceAll("&#x27;", "'"));
+  check("plan limits: it says how many are waiting", atCap.waitingSentence === fill(uiB4[`planCap.atWaiting.${form(1)}`], { count: 1 }));
   check("plan limits: it offers the one way to raise the limit", atCap.offers === 1);
 
   // Community holds four divisions in a competition, and four exist by now (`full`, `table`, `mixed`, `capDiv`). `table` and `capDiv` are
@@ -258,7 +258,7 @@ export async function planLimitsSuite(): Promise<void> {
   check('plan limits: a division at 80% of the cap carries the near strip (data-limit-kind="near")', nearNotice.kind === "near");
   check(
     "plan limits: the near line is the dictionary's sentence with the figures",
-    nearNotice.limit === fill(uiB4[`planCap.nearNoMax.${form(nearCount)}`]!, { n: count(nearCount), cap: count(cap) }),
+    nearNotice.limit === fill(uiB4[`planCap.nearNoMax.${form(nearCount)}`], { n: count(nearCount), cap: count(cap) }),
   );
   check("plan limits: a near line has no offer pill of its own (the sentence names what Pro does)", nearNotice.offers === 0);
   // One short of the near band: nothing.
@@ -287,11 +287,11 @@ export async function planLimitsSuite(): Promise<void> {
   // The meter counts the places the strip judges (entrants added by hand included): `cap` held, not the registrations alone.
   check(
     "plan limits: the hub row's meter counts the places held, against the cap (no capacity was stored)",
-    mixedRow.includes(fill(uiB4["reg.hub.row.capacity.places"]!, { count: cap, capacity: cap })),
+    mixedRow.includes(fill(uiB4["reg.hub.row.capacity.places"], { count: cap, capacity: cap })),
   );
   check(
     "plan limits: the hub row no longer says the registrations alone (the old reading contradicted its own strip)",
-    !mixedRow.includes(fill(uiB4["reg.hub.row.capacity.limited"]!, { count: cap - DIRECT, capacity: cap })),
+    !mixedRow.includes(fill(uiB4["reg.hub.row.capacity.limited"], { count: cap - DIRECT, capacity: cap })),
   );
   check("plan limits: a division with no notice carries no strip on its hub row", !/plan-cap-notice/.test(rowOf(quiet)));
 
@@ -346,7 +346,7 @@ export async function planLimitsSuite(): Promise<void> {
   const ui = JSON.parse(readFileSync(new URL("../../../apps/web/src/dictionaries/en/ui.json", import.meta.url), "utf8")) as Record<string, string>;
   const grouped = (n: number) => new Intl.NumberFormat("en").format(n);
   const pattern = (key: string, vars: Record<string, string>): RegExp =>
-    new RegExp("^" + ui[key]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\{(\w+)\\\}/g, (_m, name: string) => vars[name] ?? `{${name}}`) + "$");
+    new RegExp("^" + ui[key].replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\{(\w+)\\\}/g, (_m, name: string) => vars[name] ?? `{${name}}`) + "$");
   const builderLine = async (): Promise<{ status: number; kind: string | null; text: string | null; lines: number }> => {
     const page = await html(owner, `/o/${orgSlug}/c/${comp.slug}/d/new`);
     const found = [...page.body.matchAll(/<span[^>]*data-testid="division-builder-max-entrants"[^>]*data-cap-line="([^"]*)"[^>]*>([^<]*)</g)];
@@ -363,7 +363,7 @@ export async function planLimitsSuite(): Promise<void> {
   check('plan limits: a Community viewer is shown the plan line (data-cap-line="plan")', community.kind === "plan");
   const communityMatch = pattern("divBuilder.card.capCommunity", { cap: grouped(cap), max: "([\\d,]+)" }).exec(community.text ?? "");
   check("plan limits: the line says Community's figure beside the format's maximum, from the dictionary's sentence", communityMatch !== null);
-  const formatMax = communityMatch === null ? NaN : Number(communityMatch[1]!.replaceAll(",", ""));
+  const formatMax = communityMatch === null ? NaN : Number(communityMatch[1].replaceAll(",", ""));
   check("plan limits: the format's maximum on the line is above the plan's figure (else Pro would add nothing)", formatMax > cap);
   console.log(`plan limits: builder line (Community) - cap ${cap}, format max ${formatMax}, text ${JSON.stringify(community.text)}`);
 
@@ -376,7 +376,7 @@ export async function planLimitsSuite(): Promise<void> {
   await removeEntitlementOverride(owner, who.org_id, "entrants.per_division.max");
   check('plan limits: a Community organisation with a staff limit is shown the format line (data-cap-line="format")', overridden.kind === "format");
   const overriddenMatch = pattern("divBuilder.card.maxEntrants", { max: "([\\d,]+)" }).exec(overridden.text ?? "");
-  check("plan limits: the card states the staff limit, not Community's figure", overriddenMatch !== null && Number(overriddenMatch[1]!.replaceAll(",", "")) === special);
+  check("plan limits: the card states the staff limit, not Community's figure", overriddenMatch !== null && Number(overriddenMatch[1].replaceAll(",", "")) === special);
   check("plan limits: the card never names Community for a limit that is not Community's", !(overridden.text ?? "").includes("Community"));
   const restored = await builderLine();
   check('plan limits: with the staff limit taken back the Community line returns (data-cap-line="plan")', restored.kind === "plan");
@@ -391,7 +391,7 @@ export async function planLimitsSuite(): Promise<void> {
   // The two lines are the same format on the same page: the maximum Community's line promises on Pro is the one Pro's own line states.
   check(
     "plan limits: the maximum on the Community line is the number on the Pro line",
-    proMatch !== null && Number(proMatch[1]!.replaceAll(",", "")) === formatMax,
+    proMatch !== null && Number(proMatch[1].replaceAll(",", "")) === formatMax,
   );
   check("plan limits: a Pro viewer is never shown Community", !(pro.text ?? "").includes("Community"));
   console.log(`plan limits: builder line (Pro) - text ${JSON.stringify(pro.text)}`);
@@ -406,7 +406,7 @@ export async function planLimitsSuite(): Promise<void> {
   check('plan limits: on Pro the limit strip is gone and the room strip is drawn (data-waiting-kind="room")', afterUpgrade.kind === "none" || afterUpgrade.kind === null);
   check(
     "plan limits: the room line is the dictionary's sentence with the count, then what to do about it",
-    afterUpgrade.room === `${fill(uiB4[`planCap.roomWaiting.${form(1)}`]!, { count: 1 })} ${uiB4[`planCap.roomAction.${form(1)}`]!}`,
+    afterUpgrade.room === `${fill(uiB4[`planCap.roomWaiting.${form(1)}`], { count: 1 })} ${uiB4[`planCap.roomAction.${form(1)}`]}`,
   );
   check(
     "plan limits: the action is a link to this division's waiting list in the Registrants tab",
