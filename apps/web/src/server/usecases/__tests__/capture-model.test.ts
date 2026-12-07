@@ -23,7 +23,7 @@
 //   9. a stop from a phone that is not current never ends a sid the current phone holds (T24a);
 //  10. phone_lost only when owed (T25a / ask 10), and never on an `unknown` read (m-3);
 //  11. the fixture's consume rows equal W23's count from the rule text (T6b's rule);
-//  12. the org's balance equals the rule text's: the month's allowance + bought − paid lives (T14, W23's waiver, T28).
+//  12. the org's balance equals the rule text's: the month's credits + bought − paid lives (T14, W23's waiver, T28).
 // #7 as the spec words it ("at most one consume per fixture per 24 h") is superseded by W23 — a 4th restart inside the
 // window pays — so #7 is checked per session here and the per-window rule is #11.
 //
@@ -130,7 +130,7 @@ type Model = {
    *  `created_at`, the DATABASE clock — read back from the row the model predicted, since no model can know it first). A
    *  video after the window closed pays and re-anchors (M-1). */
   w23: { anchorAt: number | null; counted: number; paid: number };
-  /** The org's match credits, from the rule text: the plan's monthly allowance plus the drawn pack, −1 per paid live, +delta
+  /** The org's match credits, from the rule text: the plan's monthly credits plus the drawn pack, −1 per paid live, +delta
    *  per purchase; a free restart costs nothing (T14 / W23's balance waiver). */
   balance: number;
   /** C2 (§5.1): when the fixture finished (the injected clock), null while it is not finished (C5 clears it). */
@@ -458,7 +458,7 @@ async function reconcile(m: Model, x: Real, info: StepInfo, pre: Snap, post: Sna
   const consumedBefore = pre.sessions.reduce((n, s) => n + s.consumes, 0);
   if (consumes > consumedBefore) t.count("consumes");
   expect(consumes, "#11: the fixture's consume rows are W23's count").toBe(m.w23.paid);
-  // #12 (I-2, money): the org's balance is the rule text's — allowance + pack − paid lives + purchases.
+  // #12 (I-2, money): the org's balance is the rule text's — monthly credits + pack − paid lives + purchases.
   expect(await creditBalance(sql, x.r.auth.orgId), "#12: the org's match credits are the rule text's").toBe(m.balance);
 
   t.invariantChecks++;

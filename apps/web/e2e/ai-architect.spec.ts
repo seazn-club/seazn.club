@@ -1380,6 +1380,14 @@ test.describe("community credit gate", () => {
   }) => {
     fixture.reset();
     const org = await activeOrg(page);
+    // The shared Community organisation has only 2 live competition slots, and an interrupted earlier run of this file can leave its own
+    // `AI Architect ` competitions holding them: archive those (this file's own, by name) before seeding, or the seed is refused.
+    const leftovers = await apiJson<{ items: { id: string; name: string; status: string }[] }>(request, "/api/v1/competitions?limit=100");
+    for (const c of leftovers.data!.items) {
+      if (c.name.startsWith("AI Architect ") && c.status !== "archived") {
+        await apiJson(request, `/api/v1/competitions/${c.id}`, "PATCH", { status: "archived" });
+      }
+    }
     // No settings PUT / officials — the credit reserve refuses before the pack builds.
     const { competitionId, divisionId } = await seedAiDivision(request, { settings: false });
     try {
