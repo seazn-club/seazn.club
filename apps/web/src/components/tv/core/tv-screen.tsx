@@ -60,7 +60,13 @@ export interface TvScreenProps {
   replacedLabels: TvReplacedWords;
   chrome: TvChromeWords;
   /** Test seams. Absent, the real browser's. */
-  seams?: { live?: Parameters<typeof useCourtLive>[2]; activity?: ActivitySource; fullscreen?: FullscreenEnv; wakeLock?: () => WakeLockEnv; reload?: () => void };
+  seams?: {
+    live?: Parameters<typeof useCourtLive>[2];
+    activity?: ActivitySource;
+    fullscreen?: FullscreenEnv;
+    wakeLock?: () => WakeLockEnv;
+    reload?: () => void;
+  };
 }
 
 /** Whether a read answered a WALL's view (it holds `courts`) on a screen that is drawing a court's: the code's kind was unknown at first paint. */

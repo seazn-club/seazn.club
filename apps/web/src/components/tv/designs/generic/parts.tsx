@@ -6,7 +6,7 @@ import { sportThemeStyle } from "@/components/v2/scorepad/v3/sport-theme";
 import { figureSize, figuresOf, formatClock, historyPill, levelsPill, tableSize } from "../shared/figures";
 import { hexOrNull } from "../shared/colour";
 import { qrSymbolOf } from "../shared/scoring-qr";
-import type { CourtMatch, Side, TvFrame, TvState } from "../types";
+import type { CourtMatch, Side, TvFrame, TvSponsor, TvState } from "../types";
 
 /** The screen a frame draws. A live screen needs a match IN PLAY: with none, or with one that is not in play, the data is wrong, and
  *  the honest picture is the between-matches screen, never a scoreboard of nothing. */
@@ -133,10 +133,20 @@ export function LiveChip({ frame, className }: { frame: TvFrame; className: stri
 export function Strip({ frame }: { frame: TvFrame }): ReactElement | null {
   const sponsor = frame.sponsor;
   if (sponsor === undefined) return null;
-  const swatch = hexOrNull(sponsor.colour);
   return (
     <div className="tv-strip" data-testid="tv-strip">
-      <span className="tv-spon-lead">{frame.labels.presentedBy}</span>
+      <Lockup sponsor={sponsor} presentedBy={frame.labels.presentedBy} />
+    </div>
+  );
+}
+
+/** The sponsor lockup itself, without the strip it sits in: the lead-in, then the sponsor's logo (or the org's colour as a swatch when it
+ *  has none) and name. The board's strip and the wall's draw this one, so the two cannot drift. */
+export function Lockup({ sponsor, presentedBy }: { sponsor: TvSponsor; presentedBy: string }): ReactElement {
+  const swatch = hexOrNull(sponsor.colour);
+  return (
+    <>
+      <span className="tv-spon-lead">{presentedBy}</span>
       <b className="tv-spon-name">
         {sponsor.logoUrl !== null ? (
           // A plain <img>: a TV frame is a fixed 16:9 canvas scaled as a whole (the overlay's sponsor card does the same).
@@ -147,7 +157,7 @@ export function Strip({ frame }: { frame: TvFrame }): ReactElement | null {
         ) : null}
         {sponsor.name}
       </b>
-    </div>
+    </>
   );
 }
 

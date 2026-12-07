@@ -1,0 +1,130 @@
+/* The court wall (hall TV Task 8): a header, a grid of the sport's own cells, and a thin strip. Drawn inside the stage's 16:9 frame
+   (`tv-stage.css`), which is a container in its inline axis: everything here is `cqw` of that frame's width, so one set of numbers serves
+   1280 by 720 and 1920 by 1080 alike. The cells are containers of their own (`generic.css`: `.tv-cell`, container-type size, sized in
+   `cqmin` of the box the grid gives them), so the grid's tracks are written definite and the cell fills one. COLOUR is the palette tokens
+   only: the wall itself takes the product's default board (`:root`), and each cell brings its own sport's. No hex literal lives here. */
+.tv-wall,
+.tv-wall * {
+  box-sizing: border-box;
+}
+.tv-wall {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--sport-board);
+  color: var(--sport-ink);
+  font-family: var(--font-tv, "Archivo", "Arial Narrow", system-ui, sans-serif);
+  line-height: 1.2;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* the header: the product, the competition, and (right) the feed's marker and the page the wall is on */
+.tv-wall-head {
+  flex: none;
+  height: 5.4cqw;
+  display: flex;
+  align-items: center;
+  gap: 1.8cqw;
+  padding: 0 2cqw;
+}
+.tv-wall-mark {
+  font-size: 1.5cqw;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.55;
+}
+.tv-wall-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 2.1cqw;
+  font-weight: 700;
+}
+.tv-wall-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 1.4cqw;
+  flex: none;
+}
+.tv-wall-page {
+  font-size: 1.6cqw;
+  font-weight: 700;
+  white-space: nowrap;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+/* the stage's marker, drawn in the header's flow here (on a board it floats where the Live chip sits) */
+.tv-wall .tv-health {
+  position: static;
+}
+
+/* the grid: its tracks are written on the element (a last page keeps a full page's cell size). A cell fills the track it is given. */
+.tv-wall-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  gap: 1.3cqw;
+  padding: 0 2cqw 1.8cqw;
+}
+.tv-wall-grid > * {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* an empty wall, or one that is not available: one message in the middle */
+.tv-wall-message {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1cqw;
+  padding: 0 8cqw 4cqw;
+  text-align: center;
+}
+.tv-wall-message b {
+  font-size: 3.4cqw;
+  font-weight: 800;
+}
+.tv-wall-message span {
+  font-size: 1.9cqw;
+  opacity: 0.7;
+}
+
+/* the bottom strip: the sponsor lockup and nothing else; absent with no sponsor. Thinner than a board's. */
+.tv-wall .tv-wall-strip {
+  flex: none;
+  height: 4.4cqw;
+  display: flex;
+  align-items: center;
+  gap: 1.1cqw;
+  padding: 0 3cqw;
+  background: var(--sport-board-2);
+  border-top: 0.2cqw solid color-mix(in srgb, var(--sport-ink) 16%, transparent);
+}
+.tv-wall .tv-spon-lead {
+  font-size: 1.2cqw;
+  opacity: 0.65;
+}
+.tv-wall .tv-spon-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6cqw;
+  font-size: 1.8cqw;
+  font-weight: 800;
+}
+.tv-wall .tv-spon-logo {
+  height: 2.6cqw;
+  width: auto;
+}
+.tv-wall .tv-spon-swatch {
+  width: 1.3cqw;
+  height: 1.3cqw;
+  border-radius: 0.3cqw;
+}
