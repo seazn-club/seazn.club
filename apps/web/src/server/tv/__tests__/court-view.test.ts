@@ -1271,6 +1271,26 @@ describe.skipIf(!HAS_DB)("a court's state and its match come from one read (mino
     expect(view).toMatchObject({ state: "upnext", match: null });
     expect(view.scoringQr).toEqual({ enabled: false, fixtureId: null });
   });
+
+  it("the same vanish with the scoring QR ON: the switch reads on, and the vanished match is offered to nobody (Task 3's mint trusts this field)", async () => {
+    const day = await seedDay();
+    const { p1, p2 } = pairsOf(day);
+    const f = between(day.comp, p1, p2);
+    await place(day, f.id, 0, day.courts.c1);
+    await setStatus(f.id, "in_play");
+    const link = await courtLink(day, day.courts.c1, true);
+    // The positive pair first: with the match still there, the screen offers it.
+    expect((await getCourtView(link.code, at(2))).scoringQr).toEqual({ enabled: true, fixtureId: f.id });
+    race.ran = 0;
+    race.run = async () => {
+      await sql`delete from fixtures where id = ${f.id}`;
+    };
+    const view = await getCourtView(link.code, at(2));
+    expect(race.ran).toBe(1);
+    expectCoherent(view);
+    expect(view).toMatchObject({ state: "upnext", match: null });
+    expect(view.scoringQr).toEqual({ enabled: true, fixtureId: null });
+  });
 });
 
 describe.skipIf(!HAS_DB)("the unavailable answer is a fresh object (minor 5)", () => {
