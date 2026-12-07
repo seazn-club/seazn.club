@@ -42,7 +42,7 @@ export function PassCheckoutSheet({
   onClose: () => void;
 }) {
   return (
-    <Modal title="Complete your purchase" size="lg" onClose={onClose}>
+    <Modal title="Complete your purchase" size="lg" bleed onClose={onClose}>
       {/* Stripe's iframe measures and resizes itself, so this container must not
           impose a height — Modal already caps the sheet at 85vh and scrolls. The
           provider is mounted only once we hold a secret; remounting it would
