@@ -4,6 +4,7 @@
 import type { ReactElement } from "react";
 import { interpolate } from "@/lib/i18n-runtime";
 import { ScoringQr } from "../shared/scoring-qr";
+import { SeaznMark } from "../shared/seazn-mark";
 import { sideTonesOf } from "../shared/side-tones";
 import type { TvFrame, TvState } from "../types";
 import { CourtGlyph, type CourtDrawing } from "./court-glyph";
@@ -90,9 +91,7 @@ export function StandingsScreen({ frame, Court = CourtGlyph }: { frame: TvFrame;
 export function UnavailableScreen({ frame }: { frame: TvFrame }): ReactElement {
   return (
     <BoardRoot frame={frame} drawn="unavailable" qr={null}>
-      <div className="tv-mark" data-testid="tv-mark">
-        {frame.labels.brand}
-      </div>
+      <SeaznMark className="tv-mark" alt={frame.labels.brand} />
       <div className="tv-unavailable" data-testid="tv-unavailable">
         <h2 className="tv-msg-title">{frame.labels.unavailableTitle}</h2>
         <p className="tv-msg-body">{frame.labels.unavailableBody}</p>

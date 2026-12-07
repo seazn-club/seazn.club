@@ -365,7 +365,10 @@ describe("WallStage: the header, the page marker and the health marker", () => {
   it("names the competition and the product; a wall of one page has no page marker, a wall of several says which page of how many", () => {
     const one = draw(wallOf(courtsOf(4)));
     expect(textOf(partOf(one, "tv-wall-title")!)).toBe("Spring Open");
-    expect(textOf(partOf(one, "tv-wall-mark")!)).toBe("⟦brand⟧");
+    // Owner 2026-12-07: the product is its logo (the overlay's), named by the brand word.
+    const mark = /<img[^>]*data-testid="tv-wall-mark"[^>]*>/.exec(one)?.[0] ?? "";
+    expect(mark).toContain('src="/brand/seazn-logo-night-tight.png"');
+    expect(mark).toContain('alt="⟦brand⟧"');
     expect(countOf(one, "tv-wall-page"), "one page: no marker").toBe(0);
     const many = wallOf(courtsOf(20));
     expect(textOf(partOf(draw(many, { page: 0 }), "tv-wall-page")!)).toBe("⟦page⟧ 1/3");

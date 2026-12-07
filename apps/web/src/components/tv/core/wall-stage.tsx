@@ -15,6 +15,7 @@ import { interpolate } from "@/lib/i18n-runtime";
 import type { CourtView, WallView } from "@/server/tv/court-view";
 import { designFor } from "../designs";
 import { Lockup } from "../designs/generic/parts";
+import { SeaznMark } from "../designs/shared/seazn-mark";
 import type { TvHealth, TvLabels } from "../designs/types";
 import { buildTvFrame } from "./build-tv-frame";
 import type { TvWallWords } from "./tv-labels";
@@ -82,9 +83,7 @@ export function WallStage({ view, page, health, labels, words, locale, reducedMo
     <TvStageShell>
       <div className="tv-wall" data-testid="tv-wall" data-health={health} data-page={at}>
         <header className="tv-wall-head">
-          <span className="tv-wall-mark" data-testid="tv-wall-mark">
-            {labels.brand}
-          </span>
+          <SeaznMark className="tv-wall-mark" alt={labels.brand} />
           {ready && view.competitionName !== "" ? (
             <span className="tv-wall-title" data-testid="tv-wall-title">
               {view.competitionName}

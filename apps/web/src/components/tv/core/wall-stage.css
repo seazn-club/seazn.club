@@ -29,12 +29,12 @@
   gap: 1.8cqw;
   padding: 0 2cqw;
 }
+/* The product's logo (`designs/shared/seazn-mark.tsx`), at the board's size and with the board's shadow. */
 .tv-wall-mark {
-  font-size: 1.5cqw;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  opacity: 0.55;
+  flex: none;
+  height: 1.6cqw;
+  width: auto;
+  filter: drop-shadow(0 calc(1.5 * 100cqw / 1920) calc(4.5 * 100cqw / 1920) rgb(0 0 0 / 0.6));
 }
 .tv-wall-title {
   min-width: 0;

@@ -58,15 +58,16 @@
     var(--sport-board);
 }
 
+/* The product's logo (`shared/seazn-mark.tsx`; its opacity is inline). 1.6cqw high is the overlay watermark's own share of a
+   1920 canvas (30px), and the shadow is `.ovl-watermark`'s in the same share; its right edge stays short of `.tv-ctx` (12.5cqw). */
 .tv-board .tv-mark {
   position: absolute;
   top: 1.7cqw;
   left: 3cqw;
-  font-weight: 800;
-  font-size: 1.5cqw;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  opacity: 0.55;
+  display: block;
+  height: 1.6cqw;
+  width: auto;
+  filter: drop-shadow(0 calc(1.5 * 100cqw / 1920) calc(4.5 * 100cqw / 1920) rgb(0 0 0 / 0.6));
 }
 .tv-board .tv-topr {
   position: absolute;

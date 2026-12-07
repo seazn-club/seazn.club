@@ -6,6 +6,7 @@ import { sportThemeStyle } from "@/components/v2/scorepad/v3/sport-theme";
 import { figureSize, figuresOf, formatClock, historyPill, levelsPill, tableSize } from "../shared/figures";
 import { hexOrNull } from "../shared/colour";
 import { qrSymbolOf } from "../shared/scoring-qr";
+import { SeaznMark } from "../shared/seazn-mark";
 import type { CourtMatch, Side, TvFrame, TvSponsor, TvState } from "../types";
 
 /** The screen a frame draws. A live screen needs a match IN PLAY: with none, or with one that is not in play, the data is wrong, and
@@ -166,9 +167,7 @@ export function Chrome({ frame, drawn }: { frame: TvFrame; drawn: TvState }): Re
   const clock = drawn === "live" && frame.match?.elapsed != null ? formatClock(frame.match.elapsed) : null;
   return (
     <>
-      <div className="tv-mark" data-testid="tv-mark">
-        {frame.labels.brand}
-      </div>
+      <SeaznMark className="tv-mark" alt={frame.labels.brand} />
       <div className="tv-topr">
         {drawn === "live" ? <LiveChip frame={frame} className="tv-live" /> : null}
         {clock !== null ? (

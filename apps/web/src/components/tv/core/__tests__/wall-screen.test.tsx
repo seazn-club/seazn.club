@@ -152,7 +152,7 @@ describe("WallScreen: the first paint", () => {
     const s = mount(props({ labels, words, locale: "fr", view: wallOf(12) }));
     expect(s.stageProps()["health"]).toBe("live");
     expect(s.stageProps()["locale"]).toBe("fr");
-    expect(textOf(partOf(s.markup(), "tv-wall-mark")!)).toBe("⟦BRAND-WORD⟧");
+    expect(/<img[^>]*data-testid="tv-wall-mark"[^>]*>/.exec(s.markup())?.[0]).toContain('alt="⟦BRAND-WORD⟧"');
     expect(textOf(partOf(s.markup(), "tv-wall-page")!)).toBe("⟦PAGE⟧ 1/2");
   });
 
