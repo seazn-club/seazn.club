@@ -69,8 +69,11 @@ export interface TvScreenProps {
   };
 }
 
-/** Whether a read answered a WALL's view (it holds `courts`) on a screen that is drawing a court's: the code's kind was unknown at first paint. */
-const isWallView = (view: unknown): boolean => typeof view === "object" && view !== null && Array.isArray((view as { courts?: unknown }).courts);
+/** Whether a read answered a READY wall's view (it holds `courts` and its state is "ready") on a screen that is drawing a court's: the code's
+ *  kind was unknown at first paint. The neutral answer (a link that opens nothing: revoked, regenerated, archived) is a court's unavailable
+ *  view and a wall's spread into one, so it holds `courts: []` too and is NOT a wall (same predicate as `isWallView` in server/tv/tv-page.ts). */
+const isWallView = (view: unknown): boolean =>
+  typeof view === "object" && view !== null && Array.isArray((view as { courts?: unknown }).courts) && (view as { state?: unknown }).state === "ready";
 
 const browserReload = (): void => window.location.reload();
 

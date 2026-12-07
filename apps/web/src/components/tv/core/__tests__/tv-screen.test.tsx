@@ -22,8 +22,8 @@ import { forEachSport } from "@seazn/engine/testkit";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 import { SEAZN_QR_LOGO_PATH, seaznQrModules } from "@/lib/seazn-qr";
-import type { CourtView } from "@/server/tv/court-view";
-import type { TvScoring } from "@/server/tv/view-endpoint";
+import { unavailableCourtView, unavailableWallView, type CourtView } from "@/server/tv/court-view";
+import { readTvAnswer, type TvScoring } from "@/server/tv/view-endpoint";
 import { STANDINGS, countOf, matchOf, partOf, textOf } from "../../designs/__tests__/_frame";
 import type { TvFrame } from "../../designs/types";
 import { TvStage } from "../tv-stage";
@@ -70,7 +70,10 @@ const viewOf = (over: Partial<CourtView> = {}): CourtView => ({
   sponsor: null,
   ...over,
 });
-const UNAVAILABLE = (): CourtView => viewOf({ state: "unavailable", match: null, sportKey: "generic", courtName: "", scoringQr: { enabled: false, fixtureId: null } });
+/** The neutral answer a code that opens nothing gets, built the way the server builds it (`neutral()` in view-endpoint.ts: the court's AND the
+ *  wall's unavailable view spread into one). It is the one object a revoked, regenerated or archived link's poll returns, so it carries a
+ *  wall's `courts: []` too: a fixture without it cannot see a guard that mistakes it for a wall (the Task 8 reload guard did). */
+const UNAVAILABLE = (): CourtView => ({ ...unavailableCourtView(), ...unavailableWallView(), state: "unavailable" }) as unknown as CourtView;
 
 /** A fake server and the deps the hook is handed: a read that answers `server.view`, a channel that opens, a tab that is visible. */
 function rig() {
@@ -532,6 +535,57 @@ describe("TvScreen: a code that turns out to be a WALL's (a throttled first pain
     expect(s.frame().state, "and came back").toBe("live");
     expect(reload).not.toHaveBeenCalled();
     s.unmount();
+  });
+
+  it("the fixture IS the neutral answer the server hands a code that opens nothing, and that object holds a wall's `courts: []` (the trap: a guard keyed on `courts` alone reads it as a wall)", async () => {
+    // A code that is not shaped like one opens nothing without a query, so the REAL reader answers here with no database.
+    const { answer, link } = await readTvAnswer("nope", new Date(NOW));
+    expect(link, "premise: it opened nothing").toBeNull();
+    expect(answer.view).toEqual(UNAVAILABLE());
+    expect((answer.view as unknown as { courts: unknown }).courts, "the neutral answer carries a wall's field").toEqual([]);
+    expect(answer.view.state).toBe("unavailable");
+  });
+
+  it("a court board whose link is revoked mid-session says the link was replaced, NEVER asks for a reload, keeps reading on the slow cadence and comes back with its link (the neutral answer holds `courts: []`)", async () => {
+    const reload = vi.fn();
+    const replaced = tvReplacedLabelsFrom(EN);
+    const r = rig();
+    const s = mount(props({ deps: r.deps, seams: { live: r.deps, activity: () => () => {}, reload } }));
+    await advance(POLL_MS);
+    expect(s.frame().state, "premise: a live board").toBe("live");
+    r.server.view = UNAVAILABLE();
+    r.server.scoring = null;
+    await advance(POLL_MS);
+    expect(s.frame().state, "revoked: the unavailable screen").toBe("unavailable");
+    expect(textOf(s.markup()), "in the replaced words").toContain(replaced.unavailableTitle);
+    const reads = r.read.mock.calls.length;
+    await advance(IDLE_POLL_MS * 3);
+    expect(reload, "never a reload of a revoked board's page (that is a static 404 that never reads again)").not.toHaveBeenCalled();
+    expect(r.read.mock.calls.length - reads, "it keeps reading: three slow reads").toBeGreaterThanOrEqual(3);
+    expect(s.frame().state, "still the unavailable screen").toBe("unavailable");
+    r.server.view = viewOf();
+    r.server.scoring = SCORING;
+    await advance(IDLE_POLL_MS);
+    expect(s.frame().state, "the link came back and so did the board").toBe("live");
+    expect(textOf(s.markup())).not.toContain(replaced.unavailableTitle);
+    expect(reload).not.toHaveBeenCalled();
+    s.unmount();
+  });
+
+  it("a READY wall asks the page to load again, once, whether it holds courts or none (the pair of the neutral answer, which never does)", async () => {
+    let asked = 0;
+    for (const courts of [[], [viewOf()]] as CourtView[][]) {
+      const reload = vi.fn();
+      const r = rig();
+      const s = mount(props({ view: UNAVAILABLE(), scoring: null, deps: r.deps, seams: { live: r.deps, activity: () => () => {}, reload } }));
+      r.server.view = { ...WALL, courts } as unknown as CourtView;
+      r.server.scoring = null;
+      await advance(IDLE_POLL_MS * 3);
+      expect(reload, `a ready wall with ${courts.length} courts`).toHaveBeenCalledTimes(1);
+      s.unmount();
+      asked++;
+    }
+    expect(asked, "anti-vacuity: both walls").toBe(2);
   });
 
   it("the reload seam is read once, at the start: a new function every render is the first one's (the minifier inlines a default parameter as a fresh function per render)", async () => {
