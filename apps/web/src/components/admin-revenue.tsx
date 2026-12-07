@@ -25,6 +25,27 @@ interface RevenueData {
   byOrg: Record<string, Record<string, OrgBucket>>;
   rows: unknown[];
 }
+interface SalesRow {
+  product: string;
+  currency: string;
+  full: number;
+  discount: number;
+  tax: number;
+  paid: number;
+  refunded: number;
+  stripe_fee: number;
+  keep: number;
+  count: number;
+}
+
+const SALES_LABELS: Record<string, string> = {
+  pro: "Pro",
+  event_pass: "Event Pass",
+  ai_credits: "AI credits",
+  seazn_credits: "Seazn credits",
+  chess_sizes: "Online chess sizes",
+  organiser_fee: "Our fee on organisers' payments",
+};
 
 type Preset = "12m" | "year" | "all" | "custom";
 
@@ -60,6 +81,8 @@ export function AdminRevenue() {
   const [data, setData] = useState<RevenueData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sales, setSales] = useState<SalesRow[] | null>(null);
+  const [salesError, setSalesError] = useState<string | null>(null);
 
   // Loading/error flips happen in the range handlers (and initial state),
   // not synchronously here — react-hooks/set-state-in-effect.
@@ -78,6 +101,26 @@ export function AdminRevenue() {
       })
       .finally(() => {
         if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [query]);
+
+  // The Sales table is its own request: it reads much more of Stripe, and a
+  // slow or failed read must not take the fee tables down with it.
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/admin/revenue${query ? `${query}&` : "?"}table=sales`)
+      .then(async (res) => {
+        const body = (await res.json()) as { ok: boolean; data?: { sales: SalesRow[] }; error?: string };
+        if (!res.ok || !body.ok || !body.data) {
+          throw new Error(body.error ?? `Load failed (${res.status})`);
+        }
+        if (alive) setSales(body.data.sales);
+      })
+      .catch((err: unknown) => {
+        if (alive) setSalesError(err instanceof Error ? err.message : "Load failed");
       });
     return () => {
       alive = false;
@@ -124,6 +167,8 @@ export function AdminRevenue() {
     setPreset(next);
     setLoading(true);
     setError(null);
+    setSales(null);
+    setSalesError(null);
     setQuery(presetQuery(next, custom));
   };
 
@@ -177,6 +222,12 @@ export function AdminRevenue() {
         >
           Download CSV
         </a>
+        <a
+          href={`${csvHref}&table=sales`}
+          className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-slate-300 hover:text-white"
+        >
+          Sales CSV
+        </a>
       </div>
 
       {error && (
@@ -186,6 +237,56 @@ export function AdminRevenue() {
       )}
 
       {loading && !data && <div className="rounded-lg bg-slate-800 p-6 text-sm text-slate-400">Loading…</div>}
+
+      <section className="rounded-lg bg-slate-800 p-4" data-testid="admin-sales">
+          <h2 className="text-sm font-semibold text-white">Sales</h2>
+          <p className="mt-1 text-xs text-slate-400">
+            What was really paid, read from Stripe. A sale counts on the day it was made; its refunds count against
+            it, whenever they happened. Tax is not ours to keep. Our own costs are not included.
+          </p>
+          {salesError && <p className="mt-2 text-sm text-red-300">Sales could not be read: {salesError}</p>}
+          {!sales && !salesError && <p className="mt-2 text-sm text-slate-400">Loading…</p>}
+          {sales && sales.length === 0 && <p className="mt-2 text-sm text-slate-400">No sales in this range.</p>}
+          {sales && sales.length > 0 && (
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wider text-slate-500">
+                  <th className="py-1.5 pr-3 font-medium">Product</th>
+                  <th className="py-1.5 pr-3 font-medium">Currency</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Sales</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Full price</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Discount</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Tax</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Paid</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Refunds</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Stripe&apos;s charge</th>
+                  <th className="py-1.5 text-right font-medium">What we keep</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sales.map((row) => (
+                  <tr key={`${row.product}-${row.currency}`} className="border-t border-slate-700/60">
+                    <td className="py-1.5 pr-3 text-slate-200">{SALES_LABELS[row.product] ?? row.product}</td>
+                    <td className="py-1.5 pr-3 text-slate-400">{row.currency.toUpperCase()}</td>
+                    <td className="py-1.5 pr-3 text-right tabular-nums text-slate-300">{row.count}</td>
+                    {([row.full, row.discount, row.tax, row.paid, row.refunded, row.stripe_fee] as const).map(
+                      (minor, i) => (
+                        <td key={i} className="py-1.5 pr-3 text-right tabular-nums text-slate-300">
+                          {money(minor, row.currency)}
+                        </td>
+                      ),
+                    )}
+                    <td className="py-1.5 text-right font-medium tabular-nums text-white">
+                      {money(row.keep, row.currency)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          )}
+      </section>
 
       {data && data.rows.length === 0 && !error && (
         <div className="rounded-lg bg-slate-800 p-6 text-sm text-slate-400">
