@@ -26,7 +26,7 @@ If no court has a match yet, the panel says so and offers **Open the schedule bo
 The address is short: `seazn.club/tv/` and an eight-character code. Type it into the TV's browser with a remote or a keyboard; small letters work too. **Copy link** copies it, and **Show QR** shows it as a QR code, to open on a phone or tablet you cast from.
 
 - **Full screen.** Move the mouse, tap the screen or press a key, and a **Full screen** button shows for a few seconds.
-- **Staying awake.** The screen asks the browser not to sleep. If the browser cannot, the screen says so: turn off the screen timeout in the TV or browser settings.
+- **Staying awake.** The screen asks the browser not to sleep. If the browser cannot, the screen says so for a few seconds after the page loads and after you move the mouse or press a key: turn off the screen timeout in the TV or browser settings.
 - **Size.** Court screens are made for screens 1280 pixels wide and larger.
 - **Language.** The screen is written in your organisation's **Public language**. Add `?lang=es`, `?lang=fr`, `?lang=nl` or `?lang=en` to the address to choose one for that TV. See [languages](/help/sharing/languages).
 
@@ -83,8 +83,8 @@ The scoring QR starts **on** for a quick match, so anyone who can see that TV ca
 
 If a scan records something wrong, the person who set the match up can undo it from their own phone, the winning point too:
 
-1. On the quick match's page, open the match. While it is being played, press **Continue scoring**. Once it is finished, open the match's **⋯** menu and press **Edit result**.
-2. Press **Void the last entry from the screen**. Press it again to go back further. Entries a scan made also say **recorded from the screen** in the match's list of entries, each with its own **Void**.
+1. On the quick match's page, press **Continue scoring** while the match is being played. Once it is finished, open that match's **⋯** menu and press **Edit result**.
+2. Press **Void the last entry from the screen**. Press it again to go back further. On a finished match, the line under the button says which entry it voids. While the match is being played, the scan's entries you can still undo say **recorded from the screen** in the match's list of entries, each with its own **Void**.
 3. Voiding the winning point reopens the match, so score it again.
 
 A phone that scanned the TV can undo what was entered through the screen only while the match is being played. In a knockout, a result cannot be changed once its winner has moved into the next match.

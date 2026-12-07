@@ -15,7 +15,7 @@ related: sharing/slideshow, sharing/visibility, sharing/languages
 - On a competition's public page, select **Present ▸** next to the share controls. It is hidden on a phone's top row. On a phone, open the **Info** tab and use its link.
 - Or go straight to `/live/<club>/<competition>/present`. Add `/<division>` for one division.
 
-The board has a **Back** link, the title and a clock.
+The board has a **Back** link, the title and a clock. Move the mouse or press a key and a **Full screen** button shows for a few seconds. The board also asks the browser not to sleep, and says so where the browser cannot: then turn off the screen timeout in the TV or browser settings.
 
 ## What it shows
 
