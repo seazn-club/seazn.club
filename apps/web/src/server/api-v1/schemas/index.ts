@@ -145,7 +145,7 @@ export {
 export {
   SlotLabelRef, Fixture, DeskInPlayFixture, DeskNextFixture, CompetitionDesk, LineupSlotInput, PutLineup,
   AppendEventRequest, EventImportRequest, EventImportReport, ScoreEvent, AppendEventResponse, FixtureState,
-  CreateApiKey, ApiKey, CreatedApiKey, CreateDeviceLink, DeviceLink, CreatedDeviceLink,
+  CreateApiKey, ApiKey, CreatedApiKey, CreateDeviceLink, ReissueDeviceLink, DeviceLink, CreatedDeviceLink,
   ScorerSheetsRequest, MatchDayCodeScope, CreateMatchDayCode, MatchDayCode,
 } from "./scoring.ts";
 export {

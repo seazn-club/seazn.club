@@ -280,8 +280,11 @@ export function DeviceLinkPanel({
     try {
       const link = await apiV1<ActiveLink & { secret: string }>(
         `/api/v1/fixtures/${fixtureId}/device-links/reissue`,
-        { method: "POST", json: {} },
+        // The link shown: a mexicano redraw may have moved it to a new match, and the server follows it there. The re-read below asks for the
+        // match on screen, which is then gone, so the reply says which link is live now.
+        { method: "POST", json: active ? { link_id: active.id } : {} },
       );
+      setActive(link);
       await showLink(link);
       setConfirm(null);
       await refresh();

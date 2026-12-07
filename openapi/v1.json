@@ -87966,7 +87966,7 @@
     },
     "/api/v1/fixtures/{id}/device-links/reissue": {
       "post": {
-        "summary": "Revoke & reissue: every live device link for the fixture dies (including a printed scorer sheet's QR) and a fresh one is minted",
+        "summary": "Revoke & reissue: every live device link for the fixture dies (including a printed scorer sheet's QR) and a fresh one is minted. With link_id, a fixture a mexicano redraw has deleted is followed to the one that link is on now.",
         "tags": [
           "device-links"
         ],
@@ -88000,12 +88000,18 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "link_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   }
                 },
                 "additionalProperties": false
               },
               "example": {
-                "label": "example"
+                "label": "example",
+                "link_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
               }
             }
           }

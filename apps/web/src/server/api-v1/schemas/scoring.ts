@@ -363,6 +363,11 @@ export const CreateDeviceLink = z.object({
 });
 export type CreateDeviceLink = z.infer<typeof CreateDeviceLink>;
 
+export const ReissueDeviceLink = CreateDeviceLink.extend({
+  /** The live link the caller is replacing. Only read when the match named is gone: a mexicano redraw may have moved the link to a new match. */
+  link_id: Uuid.optional(),
+});
+
 export const DeviceLink = z.object({
   id: Uuid,
   fixture_id: Uuid,

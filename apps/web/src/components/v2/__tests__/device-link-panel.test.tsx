@@ -27,6 +27,10 @@ type Link = { id: string; label: string | null; expires_at: string | null; creat
 
 const api = vi.hoisted(() => ({
   posts: [] as string[],
+  /** The last POST's JSON body. */
+  json: undefined as unknown,
+  /** When set, what a POST answers with, and every GET after it fails (the match on screen is gone: a redraw). */
+  moved: null as Link | null,
   deletes: [] as string[],
   active: null as Link | null,
   /** What the refresh GET finds after a DELETE (default: nothing live). */
@@ -41,13 +45,14 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client-v1")>();
   return {
     ...actual, // ApiV1Error stays the REAL class.
-    apiV1: vi.fn(async (url: string, options?: { method?: string }) => {
+    apiV1: vi.fn(async (url: string, options?: { method?: string; json?: unknown }) => {
       if (options?.method === "POST") {
         api.posts.push(url);
+        api.json = options.json;
         if (api.refuse !== null) {
           throw new actual.ApiV1Error(api.refuse.message, api.refuse.status, api.refuse.code);
         }
-        return { ...(api.active as Link), secret: "dl_sealed_secret" };
+        return { ...(api.moved ?? (api.active as Link)), secret: "dl_sealed_secret" };
       }
       if (options?.method === "DELETE") {
         api.deletes.push(url);
@@ -58,6 +63,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
         api.active = api.afterDelete;
         return {};
       }
+      if (options?.method === undefined && api.moved !== null && api.posts.length > 0) throw new actual.ApiV1Error("fixture not found", 404, "NOT_FOUND");
       if (options?.method === undefined) return api.active;
       throw new Error(`device-link-panel.test.tsx's apiV1 double has no case for ${options.method} ${url}`);
     }),
@@ -106,6 +112,8 @@ const dlinkQr = (tree: ReactElement[]) => tree.find((el) => el.type === SeaznQrI
 beforeEach(() => {
   seaznQr.renderSeaznQr.mockClear();
   api.posts = [];
+  api.json = undefined;
+  api.moved = null;
   api.deletes = [];
   api.active = SEALED;
   api.afterDelete = null;
@@ -142,6 +150,21 @@ describe("device-link panel — Show QR vs Revoke & reissue (scorer sheets §4.2
     click(byTestId(island.tree(), "device-link-reissue-confirm"));
     await flush();
     expect(api.posts).toEqual(["/api/v1/fixtures/f1/device-links/reissue"]);
+  });
+
+  it("the confirm names the live link, so the server can follow it to the match a redraw moved it to, and Revoke then ends the NEW link", async () => {
+    // The match on screen is gone, so the re-read after the reissue fails: the panel must go by the reply.
+    api.moved = { ...SEALED, id: "l2" };
+    const island = renderIsland(DeviceLinkPanel, PROPS);
+    await flush();
+    click(byTestId(island.tree(), "device-link-reissue"));
+    click(byTestId(island.tree(), "device-link-reissue-confirm"));
+    await flush();
+    expect(api.json).toEqual({ link_id: "l1" });
+    click(byTestId(island.tree(), "device-link-revoke-now"));
+    click(byTestId(island.tree(), "device-link-revoke-confirm"));
+    await flush();
+    expect(api.deletes).toEqual(["/api/v1/fixtures/f1/device-links/l2"]);
   });
 
   it("'Keep this QR' backs out without posting anything and closes the question", async () => {

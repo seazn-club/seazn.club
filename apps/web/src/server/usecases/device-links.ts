@@ -236,17 +236,29 @@ async function mintInTx(
  * — a lost sheet, a phone that walked off — and mint a fresh sealed one. The
  * ONLY path that changes a fixture's QR. Secret returned; re-showable later
  * through ensureDeviceLink.
+ *
+ * Fix round 5: `linkId`, the link the caller's screen shows, finds the match when a mexicano redraw has deleted the one named: the match that link is
+ * on now (`redrawnAway`, Revoke's own rule). A match that stands is reissued itself.
  */
 export async function createDeviceLink(
   auth: AuthCtx,
   fixtureId: string,
   label: string | null,
+  linkId?: string,
 ): Promise<DeviceLinkRow & { secret: string }> {
   requireSessionEditor(auth);
   return withTenant(auth.orgId, async (tx) => {
-    await lockFixtureLinks(tx, fixtureId);
-    await loadLinkableFixture(tx, fixtureId);
-    return mintInTx(tx, auth, fixtureId, label, "every");
+    let on = fixtureId;
+    await lockFixtureLinks(tx, on);
+    // A redraw holds the link lock until it commits, so each lock won is followed by a fresh look: the link may have moved on while this waited.
+    for (let attempt = 0; linkId !== undefined && attempt < 3; attempt++) {
+      const [link] = await tx<{ fixture_id: string }[]>`select fixture_id from device_links where id = ${linkId} and ${redrawnAway(tx, fixtureId)}`;
+      if (!link || link.fixture_id === on) break;
+      on = link.fixture_id;
+      await lockFixtureLinks(tx, on);
+    }
+    await loadLinkableFixture(tx, on);
+    return mintInTx(tx, auth, on, label, "every");
   });
 }
 
