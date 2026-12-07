@@ -96,7 +96,7 @@ describe("DeskOpenMenu, as the server sends it (C5)", () => {
     const inside = panelOf(markup());
     const anchors = [...inside.matchAll(/<a [^>]*>[\s\S]*?<\/a>/g)].map((m) => m[0]);
     expect(anchors.length).toBe(ITEMS.length);
-    const ICON_CLASS = { matchday: "lucide-radio", slideshow: "lucide-monitor-play", public: "lucide-globe", qr: "lucide-printer" } as const;
+    const ICON_CLASS = { matchday: "lucide-radio", slideshow: "lucide-monitor-play", screens: "lucide-tv", public: "lucide-globe", qr: "lucide-printer" } as const;
     anchors.forEach((a, i) => {
       const item = ITEMS[i]!;
       expect(attr(a, "href"), `${item.id} href`).toBe(item.href);
