@@ -105,6 +105,7 @@ import { ApiV1Error } from "@/lib/client-v1";
 import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess";
 import { onlineDivisionFullError, onlineSizeFullError } from "@/server/external-play/online-entrant-cap";
 import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
+import { capacityOverPlanError } from "@/lib/registration-capacity";
 import { plural, t } from "@/lib/i18n-runtime";
 import { SECTION_IDS, type SectionId } from "@/components/registration-hub-config-panel-sections";
 import { configDirty, type ConfigDirty } from "@/components/use-config-dirty";
@@ -1683,6 +1684,29 @@ describe("RegistrationHubConfigPanel — individual-only (chess)", () => {
     // 16 and 32 are typed from the ladder (spec 5.2), not read back from the error under test.
     expect(expandedText([shown!])).toBe(t(uiEn, "onlineChess.sizeFull", { size: 16, nextSize: 32 }));
     expect(expandedText([shown!]), "never the server's own English").not.toContain(refusal.message);
+  });
+
+  it("a NEW capacity above the plan's limit lands on the capacity field, in the dictionary's words with the limit and its plural form (the real 422, not the server's English)", async () => {
+    // The limits drive both plural branches: one entrant (singular) and the catalogue-sized many (plural). Each is the refusal the save
+    // really throws, carried as the client receives it; the expected text is the dictionary's own key for the branch, never the error's message.
+    const ONE = t(uiEn, "reg.hub.config.capacityOverPlan.one", { limit: 1 });
+    const MANY = t(uiEn, "reg.hub.config.capacityOverPlan.other", { limit: 32 });
+    expect(ONE, "premise: the two plural branches read differently").not.toBe(MANY);
+    let checked = 0;
+    for (const [limit, want] of [[1, ONE], [32, MANY]] as const) {
+      const refusal = capacityOverPlanError(limit);
+      net.getResponse = { ...RESPONSE, entrant_kind: "individual", allow_free_agents: false };
+      net.putRejection = new ApiV1Error(refusal.message, refusal.status, refusal.code!, refusal.extra as Record<string, unknown>);
+      const island = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
+      await flush();
+      await (propsOf(saveButton(island)).onClick as () => Promise<void>)();
+      const shown = island.tree().find((e) => propsOf(e)["data-field-error"] === "capacity");
+      expect(shown, `limit ${limit}: shown against the capacity field, not as a banner`).toBeTruthy();
+      expect(expandedText([shown!]), `limit ${limit}`).toBe(want);
+      expect(expandedText([shown!]), `limit ${limit}: never the server's own English`).not.toContain(refusal.message);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: both plural branches driven").toBe(2);
   });
 
   it("a size refusal that arrives without its numbers keeps the server's sentence, still on the capacity field", async () => {

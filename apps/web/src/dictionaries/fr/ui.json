@@ -7054,6 +7054,8 @@
   "eventImport.error.generic": "Échec de l'importation ({code}).",
   "reg.hub.config.incompleteDateTime": "Il manque la date ou l'heure — une valeur incomplète ne sera pas enregistrée.",
   "reg.hub.config.capacityRangeError": "La capacité doit être un nombre entier compris entre 1 et 10 000, ou vide pour appliquer la limite de votre offre.",
+  "reg.hub.config.capacityOverPlan.one": "Avec votre offre, la capacité d'inscription peut atteindre au plus {limit} participant par division. Une capacité déjà enregistrée au-dessus de cette limite peut être conservée ou réduite, mais pas augmentée.",
+  "reg.hub.config.capacityOverPlan.other": "Avec votre offre, la capacité d'inscription peut atteindre au plus {limit} participants par division. Une capacité déjà enregistrée au-dessus de cette limite peut être conservée ou réduite, mais pas augmentée.",
   "reg.hub.config.feeCentsRangeError": "Les frais d'inscription sont hors limites — vérifiez le montant et réessayez.",
   "reg.hub.config.cardFeeMinimumError": "Les frais payés par carte doivent être d'au moins 1,00, ou 0 pour une inscription gratuite.",
   "reg.hub.config.soloCardFeeMinimumError": "Les frais d'inscription individuelle doivent être d'au moins 1,00, ou 0 pour une inscription gratuite.",

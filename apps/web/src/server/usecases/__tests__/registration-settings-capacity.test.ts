@@ -1,0 +1,187 @@
+// The registration capacity an organiser may promise, against the plan's per-division entrant limit (`entrants.per_division.max`).
+//
+// The rule (plan limits PR 2, B2): a capacity ABOVE the plan's limit is refused 422 CAPACITY_OVER_PLAN, carrying `limit`, when it is
+// a NEW promise. A capacity the division already holds above the limit (stored when the plan was wider, or before the figure dropped)
+// is not a new promise: re-saving it unchanged, or lowering it towards the limit, saves; raising it is refused. So an organiser who is
+// above the limit can still change the window, the fee or the approval without first having to lower a number they did not touch.
+// A division that has started is not judged by the plan at all (B1: the plan's cap is judged before Start only), and a stored
+// capacity above the limit never advertises a place nobody can take: the public page's places left follow the plan's cap.
+//
+// Where the expected numbers come from - never from the door under test:
+//   * the plan's figure is the `plan_entitlements` row (`planFiniteInt`), read back through the resolver as a premise;
+//   * "above the limit" is `cap + 1` and `2 * cap`, built from that figure, never a typed 33 or 64;
+//   * the places held are counted by hand from the tables (`heldOf`), and the places left are the hand subtraction of them;
+//   * the code string and the status are the wire contract (docs: 422 CAPACITY_OVER_PLAN), typed here on purpose.
+// Every case drives the REAL save (`putRegistrationSettings`) and the REAL public read (`publicRegistrationInfo`) on a real Postgres.
+// Two sports (a generic scored division and football) share every case: the rule does not depend on the sport. Skipped without DATABASE_URL.
+import { afterAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { sql } from "@/lib/db";
+import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
+import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { planFiniteInt } from "@/lib/__tests__/_plan-catalogue";
+import type { AuthCtx } from "@/server/api-v1/auth";
+import { createCompetition } from "../competitions";
+import { createDivision } from "../divisions";
+import { publicRegistrationInfo, putRegistrationSettings } from "../registrations";
+import { heldOf, outcomeOf } from "./_online-size-rig";
+import { SETTINGS_BASE, seedRegistration } from "./_registration-fixtures";
+import { seedOwner } from "./_external-play-seed";
+
+const HAS_DB = !!process.env.DATABASE_URL;
+const KEY = "entrants.per_division.max";
+
+afterAll(async () => {
+  if (HAS_DB) await sql.end({ timeout: 2 }).catch(() => undefined);
+});
+
+// `kind` is the entrant shape the sport's divisions take at sign-up (football's are teams; a generic scored division takes individuals).
+const SPORTS = {
+  generic: { kind: "individual", division: { sport_key: "generic", variant_key: "score", config: { points: { w: 3, d: 1, l: 0 }, progressScore: false } } },
+  football: { kind: "team", division: { sport_key: "football", variant_key: "11-a-side", config: {} } },
+} as const;
+type SportName = keyof typeof SPORTS;
+
+/** A Community organisation, a public competition and one division of `sport`, made through the real doors. */
+async function rigOf(sport: SportName) {
+  const auth: AuthCtx = await seedOwner();
+  await setOrgPlan(auth.orgId, "community");
+  await invalidateOrgEntitlements(auth.orgId);
+  const competition = await createCompetition(auth, {
+    name: "Cap Cup " + randomUUID().slice(0, 6),
+    visibility: "public",
+    branding: {},
+    starts_on: "2030-11-01",
+    ends_on: "2030-11-02",
+  });
+  const cap = await planFiniteInt(sql, "community", KEY);
+  expect(await getLimit(auth.orgId, KEY, competition.id), "premise: the resolver reads Community's catalogue figure").toBe(cap);
+  expect(cap, "premise: a figure with room above and below").toBeGreaterThan(2);
+  const division = await createDivision(auth, competition.id, { name: "Open", ...SPORTS[sport].division } as never);
+  const [org] = await sql<{ slug: string }[]>`select slug from organizations where id = ${auth.orgId}`;
+  return { auth, cap, competition, division, orgSlug: org!.slug, kind: SPORTS[sport].kind };
+}
+type Rig = Awaited<ReturnType<typeof rigOf>>;
+
+/** One save through the real door; `over` is what the case changes from an empty offline sign-up. */
+const save = (r: Rig, over: Record<string, unknown>) =>
+  putRegistrationSettings(r.auth, r.division.id, {
+    ...SETTINGS_BASE,
+    entrant_kind: r.kind,
+    payment_method: "offline",
+    fee_cents: 0,
+    approval: "auto",
+    allow_free_agents: false,
+    ...over,
+  } as never);
+
+const storedRow = async (divisionId: string) =>
+  (await sql<{ capacity: number | null; closes_at: Date | null }[]>`select capacity, closes_at from registration_settings where division_id = ${divisionId}`)[0] ?? null;
+const rowCount = async (divisionId: string): Promise<number> =>
+  (await sql<{ n: number }[]>`select count(*)::int as n from registration_settings where division_id = ${divisionId}`)[0]!.n;
+
+/** `n` confirmed sign-ups, each with its entrant (what a confirmed registration IS once materialised): the places the capacity AND the plan's cap
+ *  both count. */
+async function holders(r: Rig, n: number): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    const { registration } = await seedRegistration(r.competition.id, r.division.id, { fee_cents: 0, currency: "gbp", payment_method: "offline" }, {
+      status: "confirmed",
+      displayName: `Holder ${randomUUID().slice(0, 6)}`,
+    });
+    const [entrant] = await sql<{ id: string }[]>`
+      insert into entrants (division_id, kind, display_name, status) values (${r.division.id}, ${r.kind}, ${`Holder ${i + 1}`}, 'confirmed') returning id`;
+    await sql`update registrations set entrant_id = ${entrant!.id} where id = ${registration.id}`;
+  }
+}
+
+/** The capacity as it was stored when the plan was wider: put straight into the row, the way an earlier plan or figure left it. */
+async function storeCapacity(r: Rig, capacity: number | null): Promise<void> {
+  await save(r, { capacity: null }); // the row, saved through the door
+  await sql`update registration_settings set capacity = ${capacity} where division_id = ${r.division.id}`;
+}
+
+const overPlan = (limit: number) => ({ kind: "refused", status: 422, code: "CAPACITY_OVER_PLAN", extra: { limit } });
+const OK = { kind: "ok" };
+const CLOSES = "2031-01-01T00:00:00.000Z";
+
+describe.skipIf(!HAS_DB).each(Object.keys(SPORTS) as SportName[])("registration capacity against the plan's limit: %s division", (sport) => {
+  it("a new capacity of the limit saves and one past it is refused 422 CAPACITY_OVER_PLAN carrying the limit, writing nothing; a second call is refused the same", async () => {
+    const r = await rigOf(sport);
+    expect(await rowCount(r.division.id), "premise: no settings row yet").toBe(0);
+    expect(await outcomeOf(() => save(r, { capacity: r.cap + 1 })), "past the limit on a division with no stored capacity").toEqual(overPlan(r.cap));
+    expect(await rowCount(r.division.id), "the refused save wrote no row").toBe(0);
+    expect(await outcomeOf(() => save(r, { capacity: r.cap })), "exactly the limit").toMatchObject(OK);
+    expect((await storedRow(r.division.id))!.capacity).toBe(r.cap);
+    expect(await outcomeOf(() => save(r, { capacity: r.cap + 1 })), "past it again, with a stored capacity at the limit").toEqual(overPlan(r.cap));
+    expect(await outcomeOf(() => save(r, { capacity: r.cap + 1 })), "a second call is refused the same").toEqual(overPlan(r.cap));
+    expect((await storedRow(r.division.id))!.capacity, "the refused saves changed nothing").toBe(r.cap);
+    expect(await outcomeOf(() => save(r, { capacity: null })), "no capacity at all").toMatchObject(OK);
+    expect((await storedRow(r.division.id))!.capacity).toBeNull();
+    expect(await outcomeOf(() => save(r, { capacity: r.cap + 1 })), "a stored null is not a promise of anything").toEqual(overPlan(r.cap));
+  }, 120_000);
+
+  it("the stored capacity is above the limit: re-saving it unchanged saves, with an unrelated change and without one, and twice", async () => {
+    const r = await rigOf(sport);
+    const above = 2 * r.cap;
+    await storeCapacity(r, above);
+    expect(await outcomeOf(() => save(r, { capacity: above, closes_at: CLOSES })), "the stored value and a new closes_at").toMatchObject(OK);
+    const after = await storedRow(r.division.id);
+    expect(after!.capacity, "the capacity stays what it was").toBe(above);
+    expect(after!.closes_at?.toISOString(), "and the unrelated change landed").toBe(CLOSES);
+    expect(await outcomeOf(() => save(r, { capacity: above, closes_at: CLOSES })), "a second identical call").toMatchObject(OK);
+    expect(await outcomeOf(() => save(r, { capacity: above, fee_cents: 0, approval: "manual" })), "another unrelated change").toMatchObject(OK);
+    expect((await storedRow(r.division.id))!.capacity).toBe(above);
+  }, 120_000);
+
+  it("above the limit, lowering to another value still above it saves, raising is refused, and lowering to the limit then closes the door behind it", async () => {
+    const r = await rigOf(sport);
+    const above = 2 * r.cap;
+    await storeCapacity(r, above);
+    expect(await outcomeOf(() => save(r, { capacity: above + 1 })), "raising it").toEqual(overPlan(r.cap));
+    expect((await storedRow(r.division.id))!.capacity, "the refused raise changed nothing").toBe(above);
+    expect(await outcomeOf(() => save(r, { capacity: above - 1 })), "lowering it, still above the limit").toMatchObject(OK);
+    expect((await storedRow(r.division.id))!.capacity).toBe(above - 1);
+    expect(await outcomeOf(() => save(r, { capacity: above })), "putting it back up is a raise now").toEqual(overPlan(r.cap));
+    expect(await outcomeOf(() => save(r, { capacity: r.cap + 1 })), "the smallest value above the limit, lowered to").toMatchObject(OK);
+    expect(await outcomeOf(() => save(r, { capacity: r.cap })), "down to the limit").toMatchObject(OK);
+    expect(await outcomeOf(() => save(r, { capacity: r.cap + 1 })), "once at the limit, past it is a new promise again").toEqual(overPlan(r.cap));
+  }, 120_000);
+
+  it("above the limit, clearing the capacity saves, and below the limit a raise within it saves", async () => {
+    const r = await rigOf(sport);
+    await storeCapacity(r, 2 * r.cap);
+    expect(await outcomeOf(() => save(r, { capacity: null })), "cleared").toMatchObject(OK);
+    expect((await storedRow(r.division.id))!.capacity).toBeNull();
+    expect(await outcomeOf(() => save(r, { capacity: 2 })), "a small capacity").toMatchObject(OK);
+    expect(await outcomeOf(() => save(r, { capacity: r.cap - 1 })), "raised, still within the limit").toMatchObject(OK);
+    expect((await storedRow(r.division.id))!.capacity).toBe(r.cap - 1);
+  }, 120_000);
+
+  it("a division that has started is not judged by the plan: a capacity past the limit saves", async () => {
+    const r = await rigOf(sport);
+    await save(r, { capacity: r.cap });
+    expect(await outcomeOf(() => save(r, { capacity: r.cap + 1 })), "premise: before Start, past the limit is refused").toEqual(overPlan(r.cap));
+    await sql`update divisions set status = 'active' where id = ${r.division.id}`;
+    expect(await outcomeOf(() => save(r, { capacity: r.cap + 1 })), "after Start").toMatchObject(OK);
+    expect((await storedRow(r.division.id))!.capacity).toBe(r.cap + 1);
+  }, 120_000);
+
+  it("a stored capacity above the limit advertises only the places the plan allows on the public page; below the limit the capacity decides", async () => {
+    const r = await rigOf(sport);
+    const placesOf = async () => (await publicRegistrationInfo(r.orgSlug, r.competition.slug)).divisions.find((d) => d.division_id === r.division.id)!;
+    await storeCapacity(r, 2 * r.cap);
+    const held = 3;
+    await holders(r, held);
+    expect(await heldOf(r.division.id), "premise: the places held, counted by hand").toBe(held);
+    const above = await placesOf();
+    expect(above.capacity, "the stored capacity is shown as saved").toBe(2 * r.cap);
+    expect(above.remaining, "but the places left are the plan's cap less the held, never the capacity's").toBe(r.cap - held);
+    expect(above.remaining!, "never more than a place the plan lets in").toBeLessThanOrEqual(r.cap - held);
+    await sql`update registration_settings set capacity = ${r.cap - 1} where division_id = ${r.division.id}`;
+    expect((await placesOf()).remaining, "a capacity below the limit decides").toBe(r.cap - 1 - held);
+    await holders(r, r.cap); // past the cap in held places
+    const full = await placesOf();
+    expect(full.remaining, "full, never negative").toBe(0);
+    expect(full.closed_reason, "still open, it joins the waitlist").toBe("full");
+  }, 120_000);
+});

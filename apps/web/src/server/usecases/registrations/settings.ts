@@ -2,6 +2,7 @@ import "server-only";
 // Organiser settings (defaults, get / put) and the public register-panel info (see ./index.ts).
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { capacityOverPlanError } from "@/lib/registration-capacity";
 import { getLimit, hasFeature, requireFeature } from "@/lib/entitlements";
 import { SPOT_HOLDERS } from "@/lib/registration-status";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -105,8 +106,8 @@ export async function putRegistrationSettings(
   input: PutRegistrationSettings,
 ): Promise<RegistrationSettingsRow & OrgPaymentDefaults> {
   await requireFeature(auth.orgId, "registration.enabled");
-  const [regDiv] = await sql<({ competition_id: string } & EntrantShapeSource)[]>`
-    select competition_id, sport_key, module_version, config from divisions where id = ${divisionId}`;
+  const [regDiv] = await sql<({ competition_id: string; status: string } & EntrantShapeSource)[]>`
+    select competition_id, status, sport_key, module_version, config from divisions where id = ${divisionId}`;
   // FU1: the division's allowed kinds - what the save below is judged against, and where an omitted kind defaults to.
   const shape = regDiv ? entrantShapeOf(regDiv) : null;
   const org = await orgPaymentDefaults(auth.orgId);
@@ -196,23 +197,25 @@ export async function putRegistrationSettings(
   // confirm would hit the wall after money changed hands.
   // `capacityOnline`: whether the paid SIZE is a third line this save must also respect (spec §7.6). The size is read below, inside the
   // transaction and after the `division:` lock, never here: a payment that moves it cannot interleave with the save that promises it.
+  // `planLimitHit`: the plan's limit when the capacity is past it, so the transaction below can ask what the row already holds.
   let capacityOnline = false;
+  let planLimitHit: number | null = null;
   if (input.capacity != null) {
     const limit = await getLimit(auth.orgId, "entrants.per_division.max", regDiv?.competition_id);
+    // The limit that judges THIS division: the plan's before Start, none once it is running (B1: the places a started division holds
+    // are not the plan's to count, so a capacity on it is not either). `planCapIn` is the one rule, shared with the places-left read.
+    const planCap = regDiv ? planCapIn(regDiv.status, limit) : limit;
     // A division that plays online holds at most min(plan limit, 256) (owner ruling 2026-11-21, 256 since 2026-11-23): a capacity above it promises places
-    // the division cannot hold. Where the PLAN is what binds the old sentence stands; where the online cap is, it says so instead
+    // the division cannot hold. Where the PLAN is what binds the plan's own refusal stands; where the online cap is, it says so instead
     // (a capacity limit - no plan lifts it, so no "raise the plan").
     const online = regDiv ? divisionPlaysOnline(regDiv) : false;
     capacityOnline = online;
     // The size is null on purpose in both calls: this is the pre-transaction check (the plan limit is an entitlement read), judged on the
     // plan and 256 only. The size is read below, inside the transaction under the division lock, and refused there (`assertSizeRoom`).
-    const cap = effectiveEntrantCap(online, limit, null);
+    const cap = effectiveEntrantCap(online, planCap, null);
     if (cap !== null && input.capacity > cap) {
-      if (onlineCapBinds(online, limit, null)) throw onlineDivisionFullError();
-      throw new HttpError(
-        422,
-        `Capacity exceeds your plan's entrant limit (${limit}) — raise the plan or lower the capacity`,
-      );
+      if (onlineCapBinds(online, planCap, null)) throw onlineDivisionFullError();
+      planLimitHit = cap;
     }
   }
   if (input.opens_at && input.closes_at && new Date(input.opens_at) >= new Date(input.closes_at)) {
@@ -226,8 +229,19 @@ export async function putRegistrationSettings(
     // The size the organiser bought: a capacity above it promises places the division cannot hold, 422 ONLINE_SIZE_FULL (the
     // plan's and the online cap's own refusals are judged above, so only the size can answer here - and only when it is the lowest
     // line: a plan below it was refused already). The `division:` lock first (the order every door keeps: division -> settings row).
+    if (capacityOnline && input.capacity != null) await lockDivisionForCap(tx, divisionId);
+    // A capacity past the plan's limit is a NEW promise unless the row already holds one past it (stored when the plan was wider, or
+    // before the figure dropped): that one may be kept, so an unrelated change saves, or lowered; only raising it is refused. Read on the
+    // settings row under its lock, after the division lock (the order every door keeps: division -> settings row), so the comparison is
+    // against what is committed now and not against what the page showed. The plan's own refusal answers before the size's.
+    if (planLimitHit !== null && input.capacity != null) {
+      const [held] = await tx<{ capacity: number | null }[]>`
+        select capacity from registration_settings where division_id = ${divisionId} for update`;
+      const stored = held?.capacity ?? null;
+      // The capacity sent is past the limit, so a stored value no lower than it is past the limit too: kept or lowered, never raised.
+      if (stored === null || input.capacity > stored) throw capacityOverPlanError(planLimitHit);
+    }
     if (capacityOnline && input.capacity != null) {
-      await lockDivisionForCap(tx, divisionId);
       const size = await sizeForDoor(tx, divisionId);
       if (size !== null) assertSizeRoom(size, input.capacity);
     }

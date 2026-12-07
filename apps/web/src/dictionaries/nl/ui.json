@@ -7054,6 +7054,8 @@
   "eventImport.error.generic": "Importeren mislukt ({code}).",
   "reg.hub.config.incompleteDateTime": "De datum of de tijd ontbreekt nog — een half ingevulde waarde wordt niet opgeslagen.",
   "reg.hub.config.capacityRangeError": "Capaciteit moet een geheel getal zijn van 1 tot 10.000, of leeg om de limiet van je abonnement te gebruiken.",
+  "reg.hub.config.capacityOverPlan.one": "Met je abonnement mag de inschrijfcapaciteit hooguit {limit} deelnemer per divisie zijn. Een capaciteit die al hoger is opgeslagen, mag je houden of verlagen, maar niet verhogen.",
+  "reg.hub.config.capacityOverPlan.other": "Met je abonnement mag de inschrijfcapaciteit hooguit {limit} deelnemers per divisie zijn. Een capaciteit die al hoger is opgeslagen, mag je houden of verlagen, maar niet verhogen.",
   "reg.hub.config.feeCentsRangeError": "Het inschrijfgeld valt buiten het toegestane bereik — controleer het bedrag en probeer het opnieuw.",
   "reg.hub.config.cardFeeMinimumError": "Met kaart betaald inschrijfgeld moet minstens 1,00 zijn, of 0 om de inschrijving gratis te maken.",
   "reg.hub.config.soloCardFeeMinimumError": "Het inschrijfgeld voor individuele inschrijving moet minstens 1,00 zijn, of 0 om gratis mee te doen.",

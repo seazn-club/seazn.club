@@ -143,7 +143,7 @@ async function divisionOf(auth: AuthCtx, kind: Kind, visibility: "private" | "pu
 /** This file judges the PLAN's lines and the online cap's 256 (Online Chess credits Task 7 added a third line, the purchased size, which
  *  is swept in online-entrant-size-doors.test.ts). A division made online opens at the smallest size (16), so every door here would meet
  *  the size first: the unpaid package is moved to 256 - the line that IS the online cap - leaving the plan and 256 as the only lines in
- *  play. Done on the privileged pool because a plan below 256 (Community's 64) could not buy a 256 through the door, and the cases that
+ *  play. Done on the privileged pool because a plan below 256 (Community's, read from the catalogue) could not buy a 256 through the door, and the cases that
  *  need that plan are about its own cap. */
 async function sizeAt256(divisionId: string): Promise<void> {
   const moved = await sql`update division_online_packages set size = ${MAX} where division_id = ${divisionId} and refunded_at is null returning id`;
@@ -667,7 +667,7 @@ describe.skipIf(!HAS_DB)("door: registration capacity cannot promise more than t
     const err = await save(community, PLANS.community.cap! + 1).catch((e) => e as { status: number; code?: string; message: string });
     expect(err).toMatchObject({ status: 422 });
     expect((err as { code?: string }).code, "the plan's own refusal, not the online cap's").not.toBe(ONLINE_DIVISION_FULL);
-    expect(String((err as { message: string }).message)).toContain(String(PLANS.community.cap));
+    expect(err, "the plan's refusal carries its code and the limit").toMatchObject({ code: "CAPACITY_OVER_PLAN", extra: { limit: PLANS.community.cap } });
   });
 
   it("an Event Pass's 128, online (cap-256 review m3): a capacity of 128 saves, 129 is the plan's own sentence naming 128, never ONLINE_DIVISION_FULL", async () => {
@@ -679,7 +679,7 @@ describe.skipIf(!HAS_DB)("door: registration capacity cannot promise more than t
     );
     expect(err, "capacity 129 is refused").toMatchObject({ status: 422 });
     expect(err!.code, "the plan's refusal, not the online cap's").not.toBe(ONLINE_DIVISION_FULL);
-    expect(String(err!.message)).toContain("plan's entrant limit (128)");
+    expect(err, "the plan's own refusal, naming 128").toMatchObject({ code: "CAPACITY_OVER_PLAN", extra: { limit: 128 } });
     await expect(save(r, null), "and no capacity still saves").resolves.toBeTruthy();
   });
 });

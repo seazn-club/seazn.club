@@ -73,6 +73,7 @@ import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess";
 import { isOnlineEntrantCapCode, onlineEntrantCapText } from "@/components/v2/online-entrant-cap-refusal";
 import type { MessageKey } from "@/lib/messages";
 import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
+import { CAPACITY_OVER_PLAN_CODE } from "@/lib/registration-capacity";
 import { ENTRANT_KIND_NOT_ALLOWED, divisionTakesKind } from "@/lib/division-entrant-kinds";
 import {
   useRegistrationConfigPanelState,
@@ -300,7 +301,11 @@ export function RegistrationHubConfigPanel({
         ? msg("divset.err.chessIndividualOnly")
         : code === ENTRANT_KIND_NOT_ALLOWED
           ? msg("reg.settings.entrant.notAllowedError")
-          : code === ONLINE_PACKAGE_CODES.sizeFull
+          : code === CAPACITY_OVER_PLAN_CODE && typeof extra?.limit === "number"
+            // The plan's limit, in the organiser's language with its plural form ("1 entrant", "32 entrants"); without the number the
+            // server's sentence (which also names it) stays.
+            ? msgPlural("reg.hub.config.capacityOverPlan", extra.limit, { limit: extra.limit })
+            : code === ONLINE_PACKAGE_CODES.sizeFull
             // The size's sentence names the size and the next one up, so it is said from the refusal's own numbers; without both,
             // null leaves the server's sentence (which also names the size).
             ? onlineEntrantCapText({ code, extra }, (key, vars) => msg(key as MessageKey, vars))

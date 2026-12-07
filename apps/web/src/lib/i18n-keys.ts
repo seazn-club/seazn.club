@@ -7922,6 +7922,8 @@ export type DictionaryKey =
   | "reg.hub.config.allowSolo"
   | "reg.hub.config.approval"
   | "reg.hub.config.cancel"
+  | "reg.hub.config.capacityOverPlan.one"
+  | "reg.hub.config.capacityOverPlan.other"
   | "reg.hub.config.capacityRangeError"
   | "reg.hub.config.cardFeeMinimumError"
   | "reg.hub.config.cardUnsupported"

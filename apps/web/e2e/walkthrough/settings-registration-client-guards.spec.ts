@@ -84,16 +84,14 @@ const L = {
 };
 
 /**
- * The server's plan-limit refusal (`putRegistrationSettings`,
- * `usecases/registrations/settings.ts`) — a bare `HttpError(422, ...)` message string,
- * not a dictionary key, rendered verbatim by the panel because `mapSaveError`
- * routes it to the `capacity` field with its own message. The LIMIT is
- * interpolated, so it is read from the live plan matrix at run time rather
- * than typed in here (helpers' `planCapSql`, the same source of truth
- * `pricing-v3.spec.ts` uses for the pricing table).
+ * The plan-limit refusal (`putRegistrationSettings`, `usecases/registrations/settings.ts`) is a coded 422 (CAPACITY_OVER_PLAN, carrying
+ * `limit`); the panel says it in the dictionary's words with the limit's plural form (`reg.hub.config.capacityOverPlan.one/.other`),
+ * never the server's English. The LIMIT is read from the live plan matrix at run time rather than typed in here (helpers' `planCapSql`,
+ * the same source of truth `pricing-v3.spec.ts` uses for the pricing table), and the sentence from the dictionary, English's plural rule
+ * being one for exactly one.
  */
 function capacityOverLimitMessage(limit: number): string {
-  return `Capacity exceeds your plan's entrant limit (${limit})`;
+  return ui(limit === 1 ? "reg.hub.config.capacityOverPlan.one" : "reg.hub.config.capacityOverPlan.other").replaceAll("{limit}", String(limit));
 }
 
 /** `PutRegistrationSettings`' own capacity ceiling, mirrored client-side by
@@ -380,7 +378,7 @@ test.describe("registration settings — client guards and the plan-limit race",
       ).toHaveCount(1, { timeout: 20_000 });
       const fieldError = panel.locator('[data-field-error="capacity"]');
       await expect(fieldError).toBeVisible();
-      await expect(fieldError).toContainText(capacityOverLimitMessage(entrantLimit));
+      await expect(fieldError).toHaveText(capacityOverLimitMessage(entrantLimit));
       // A rejected save keeps the edits — the organiser still has an unsaved
       // capacity to fix, and the bar says the save failed.
       await expect(panel.locator('[data-config-status="failed"]')).toBeVisible();
