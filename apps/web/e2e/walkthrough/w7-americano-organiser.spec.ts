@@ -145,12 +145,20 @@ test("W7 an organiser runs an Americano Night of twelve: scores round 1 from the
   await expect(page.getByTestId("schedule-result-strip")).toBeVisible({ timeout: 90_000 });
   const placed = async () => (await apiJson<{ scheduled_at: string | null; round_no: number }[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data!.filter((f) => f.scheduled_at !== null && f.round_no === 1).length;
   await expect.poll(placed, { timeout: STEP_MS, message: "Auto-schedule placed round 1's courts" }).toBe(COURTS);
-  // The template's slots reach the placed times: the night's distinct start times are one slot plus one gap apart, a slot for each round. (Not
-  // asserted: that round n sits before round n+1 in time - the placement does not keep the rounds in order; see the report's finding.)
+  // The template's slots reach the placed times, IN ROUND ORDER (ruling "round order": players play round after round): every round's courts
+  // share one start, and round n starts one slot plus one gap after round n-1 (the template's minutes).
   const placedFixtures = (await apiJson<{ scheduled_at: string | null; round_no: number }[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data!;
-  const starts = [...new Set(placedFixtures.filter((f) => f.scheduled_at !== null).map((f) => Date.parse(f.scheduled_at!)))].sort((x, y) => x - y);
-  expect(starts.length, "every round of the night is placed on a slot of its own").toBe(ROUNDS);
-  expect(starts.slice(1).map((t, i) => t - starts[i]!), "each slot starts one slot plus one gap after the last (the template's minutes)").toEqual(Array(ROUNDS - 1).fill((SLOT_MINUTES + GAP_MINUTES) * 60_000));
+  const roundStarts: number[] = [];
+  for (let round = 1; round <= ROUNDS; round++) {
+    const starts = [...new Set(placedFixtures.filter((f) => f.round_no === round && f.scheduled_at !== null).map((f) => Date.parse(f.scheduled_at!)))];
+    expect(starts.length, `round ${round}: its courts are placed on one slot`).toBe(1);
+    roundStarts.push(starts[0]!);
+  }
+  expect(roundStarts.length, "anti-vacuity: every round of the night checked").toBe(ROUNDS);
+  expect(
+    roundStarts.slice(1).map((t, i) => `round ${i + 2}: +${(t - roundStarts[i]!) / 60_000} min`),
+    "round n starts at round n-1's start + matchMinutes + gapMinutes (the template's minutes)",
+  ).toEqual(roundStarts.slice(1).map((_, i) => `round ${i + 2}: +${SLOT_MINUTES + GAP_MINUTES} min`));
 
   await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"));
   await page.getByTestId("launch-start-division").click();

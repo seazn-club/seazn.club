@@ -3,7 +3,8 @@
 // engine; this file pins the helpers those producers share, with no database.)
 //
 // Expected values come from the rulebook and the engine's own declarations, never from the code under test:
-//   - X-SW-31 gives the end barrier to a Swiss stage and to nothing else (stage kinds from the API's own `StageKind` enum);
+//   - X-SW-31 gives the end barrier to a Swiss stage, and the W7a app PR B ruling "round order" to an americano stage (both
+//     modes); nothing else has one (stage kinds from the API's own `StageKind` enum);
 //   - the division's "minimum rest" is the STRICTEST of the engine's rest sources (`restFloor`'s documented MAX, #459), so
 //     the rest figures below are chosen so a "first source wins" or "ignore the rest" reading lands on a different number;
 //   - the per-player daily cap is a `max_fixtures_per_day` rule that counts each PLAYER (`every_entrant`) or PERSON
@@ -29,17 +30,23 @@ import {
 const DIV = "11111111-1111-4111-8111-111111111111";
 const OTHER_DIV = "22222222-2222-4222-8222-222222222222";
 
-describe("roundBarrierFor: the one helper (X-SW-31)", () => {
-  it("every stage kind: the end barrier for a Swiss stage and for nothing else", () => {
+/** The kinds the rulings give the END barrier: swiss (X-SW-31) and americano, both modes (W7a app PR B, ruling "round order":
+ *  players play round after round; a mexicano round is drawn from the previous round's table). */
+const END_KINDS = ["swiss", "americano"] as const;
+const isEndKind = (k: string): boolean => (END_KINDS as readonly string[]).includes(k);
+
+describe("roundBarrierFor: the one helper (X-SW-31, ruling round order)", () => {
+  it("every stage kind: the end barrier for a Swiss and an americano stage, and for nothing else", () => {
     const kinds = StageKind.options;
     const ends = kinds.filter((k) => roundBarrierFor(k) === "end");
     expect(kinds.length, "anti-vacuity: the whole kind registry was swept").toBeGreaterThanOrEqual(9);
-    expect(ends, "only swiss").toEqual(["swiss"]);
-    for (const k of kinds.filter((x) => x !== "swiss")) expect(roundBarrierFor(k), `${k}: no barrier at all (absent = the start floor)`).toBeUndefined();
+    for (const k of END_KINDS) expect(kinds as readonly string[], `${k} is a real kind`).toContain(k);
+    expect([...ends].sort(), "swiss and americano only").toEqual([...END_KINDS].sort());
+    for (const k of kinds.filter((x) => !isEndKind(x))) expect(roundBarrierFor(k), `${k}: no barrier at all (absent = the start floor)`).toBeUndefined();
   });
 
-  it("swiss is a round-sequence stage (the barrier needs a round to bar)", () => {
-    expect(ROUND_SEQUENCE_STAGE_KINDS).toContain("swiss");
+  it("swiss and americano are round-sequence stages (the barrier needs a round to bar)", () => {
+    for (const k of END_KINDS) expect(ROUND_SEQUENCE_STAGE_KINDS, k).toContain(k);
   });
 });
 
@@ -76,14 +83,14 @@ describe("roundFieldsFor: the fields a round sequence of one stage kind carries"
     ...(over.constraints !== undefined ? { constraints: over.constraints } : {}),
   });
 
-  it("a start-floor kind carries NO key at all (not a zero): every kind but swiss", () => {
+  it("a start-floor kind carries NO key at all (not a zero): every kind but swiss and americano", () => {
     // "No key" is not "a key set to undefined": `toEqual({})` accepts `{ roundBarrier: undefined }`, so each key is
     // asserted ABSENT (and the key list empty), under a rest and under a per-player cap - the two inputs that make a
     // Swiss row carry a value.
     const cap: HardConstraint[] = [{ type: "max_fixtures_per_day", count: 2, scope: { kind: "every_person" } }];
     const withCap = cfg({ perEntrantMinRest: 30, constraints: constraints({ hard: cap }) });
     let swept = 0;
-    for (const k of StageKind.options.filter((x) => x !== "swiss")) {
+    for (const k of StageKind.options.filter((x) => !isEndKind(x))) {
       for (const [label, config] of [["a rest of 30", cfg({ perEntrantMinRest: 30 })], ["nothing set", cfg()], ["a rest and a cap", withCap]] as const) {
         const fields = roundFieldsFor(k, config, DIV);
         for (const key of ["roundBarrier", "roundGapMinutes", "roundsPerDayCap"] as const) {
@@ -93,8 +100,19 @@ describe("roundFieldsFor: the fields a round sequence of one stage kind carries"
       }
       swept++;
     }
-    expect(swept, "anti-vacuity").toBe(StageKind.options.length - 1);
-    expect(swept, "anti-vacuity: the sweep reached at least one non-swiss kind").toBeGreaterThan(0);
+    expect(swept, "anti-vacuity").toBe(StageKind.options.length - END_KINDS.length);
+    expect(swept, "anti-vacuity: the sweep reached at least one start-floor kind").toBeGreaterThan(0);
+  });
+
+  it("an americano stage carries the same fields as a Swiss stage under the same settings (one barrier, one rest, one cap)", () => {
+    const cap: HardConstraint[] = [{ type: "max_fixtures_per_day", count: 2, scope: { kind: "every_person" } }];
+    let compared = 0;
+    for (const config of [cfg(), cfg({ perEntrantMinRest: 20 }), cfg({ perEntrantMinRest: 30, constraints: constraints({ hard: cap }) })]) {
+      expect(roundFieldsFor("americano", config, DIV)).toEqual(roundFieldsFor("swiss", config, DIV));
+      expect(roundFieldsFor("americano", config, DIV).roundBarrier).toBe("end");
+      compared++;
+    }
+    expect(compared, "anti-vacuity").toBe(3);
   });
 
   it("a Swiss stage with nothing set: the barrier and two explicit zeros", () => {

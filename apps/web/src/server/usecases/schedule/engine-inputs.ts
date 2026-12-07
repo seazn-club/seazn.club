@@ -53,7 +53,7 @@ import { roundFieldsOf } from "./rounds";
  *  `f.schedule_locked`, because `fixtures.round_no` is one shared column
  *  populated for EVERY stage kind (bracket rounds and stepladder legs reuse
  *  it for display), and forwarding it for a stage outside the round-sequence
- *  set (league, group, swiss — `ROUND_SEQUENCE_STAGE_KINDS`) would compare
+ *  set (league, group, swiss, americano — `ROUND_SEQUENCE_STAGE_KINDS`) would compare
  *  two independent round sequences as if they were one
  *  — the design doc's own motivating symptom. Omitted (not `undefined`)
  *  when the parameter itself is omitted: a caller that does not pass it

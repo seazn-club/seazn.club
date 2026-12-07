@@ -17,14 +17,15 @@ import { loadSettings } from "./settings";
 export const ROUND_ROBIN_STAGE_KINDS: readonly string[] = ["league", "group"];
 
 /** The stage kinds whose `round_no` is a real ROUND SEQUENCE, so scheduling
- *  orders by it (`roundRobinStageIds`, below): the round robins, and swiss
- *  (W3 T3b). */
-export const ROUND_SEQUENCE_STAGE_KINDS: readonly string[] = [...ROUND_ROBIN_STAGE_KINDS, "swiss"];
+ *  orders by it (`roundRobinStageIds`, below): the round robins, swiss
+ *  (W3 T3b), and americano - both modes, americano and mexicano (W7a app PR B,
+ *  ruling "round order"). */
+export const ROUND_SEQUENCE_STAGE_KINDS: readonly string[] = [...ROUND_ROBIN_STAGE_KINDS, "swiss", "americano"];
 
 /**
  * Which of a division's stages play a real ROUND SEQUENCE, so their
  * `round_no` is an ordering input to scheduling: `ROUND_SEQUENCE_STAGE_KINDS`
- * (league, group, swiss). The name predates `swiss` joining (W3 T3b,
+ * (league, group, swiss, americano). The name predates `swiss` joining (W3 T3b,
  * 2026-10-31) and was kept because every placement path imports it; read it
  * as "round-sequence stage ids".
  *
@@ -38,8 +39,11 @@ export const ROUND_SEQUENCE_STAGE_KINDS: readonly string[] = [...ROUND_ROBIN_STA
  * T3b). The tails of `swiss_playoff`/`swiss_knockout` are separate
  * `page_playoff`/`knockout` stages and stay OUT, as every bracket does: a
  * bracket is ordered by its winner/loser feed edges (`feedDependencies`),
- * not by round number. Everything else (double_elim, stepladder, americano,
- * ladder) stays out too.
+ * not by round number. An `americano` stage (both modes) is in, with the
+ * Swiss end barrier (W7a app PR B, ruling "round order"): its players play
+ * round after round, and a mexicano round r+1 is drawn from round r's table,
+ * so round r+1 starts no earlier than round r's slot ends. Everything else
+ * (double_elim, stepladder, ladder) stays out.
  *
  * C1 (2026-08-12 round-order design): `fixtures.round_no` is one shared
  * column populated for EVERY stage kind (a bracket's own round, a swiss
@@ -91,14 +95,17 @@ export async function roundRobinStageIds(
  * X-SW-31, THE one helper: how a stage kind's round sequence is ordered. A Swiss
  * stage's rounds are separated by an END barrier (round r+1 starts after round
  * r's last board ends: each round seats every player once, so a later round
- * cannot be paired, let alone played, before the earlier one is over); a
+ * cannot be paired, let alone played, before the earlier one is over). An
+ * americano stage (americano and mexicano) takes the same barrier (W7a app PR B,
+ * ruling "round order"): its players play round after round, and a mexicano
+ * round is drawn from the previous round's table; a
  * league's or a group's rounds keep the C1 start floor (absent = "start"),
  * because a round-robin's later boards are drawn up front and may overlap.
  * Read by {@link roundFieldsFor} and nowhere else; a producer never branches on
  * a stage kind itself.
  */
 export function roundBarrierFor(stageKind: string): "end" | undefined {
-  return stageKind === "swiss" ? "end" : undefined;
+  return stageKind === "swiss" || stageKind === "americano" ? "end" : undefined;
 }
 
 /**
