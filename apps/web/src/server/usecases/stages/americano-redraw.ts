@@ -19,7 +19,8 @@ import "server-only";
 // Locks, in the house order (`division:` -> stage seats -> `fixture:` -> `division-config:`): `division:` first (Generate, the no-show, the
 // cascade's lock row and every roster writer take it), the stage's seats, every fixture of the stage, then `division-config:` EXCLUSIVE -
 // a first event takes it SHARED after its fixture lock and before it freezes (append-event.ts), so a match cannot start between the
-// started read below and the write that moves its players. This holder takes no lock after it.
+// started read below and the write that moves its players. After it this holder takes only the open round's rows and their
+// `device_link:` locks (fix round 3, E-2), in the order and strength `liftLiveDeviceLinks` sets out; no link writer takes a lock above them.
 import { drawMexicanoRound, redrawAmericano } from "@seazn/engine/scheduling";
 import { randomUUID } from "node:crypto";
 import { planAmericanoRedraw, redrawFromRound, type AmericanoRedrawPlan, type StoredAmericanoRow } from "@/lib/americano-redraw";
@@ -37,6 +38,7 @@ import { DEFAULT_MATCH_MINUTES, refreshOfficialsCache } from "../officials";
 import { appendUndoBarrierRow } from "../swiss-late-entry";
 import { fixtureStartedSql } from "../fixture-started-sql";
 import { americanoDrawSeed, pairEntrantsFor } from "./generators";
+import { liftLiveDeviceLinks, placeDeviceLinks } from "../device-links";
 import { appendFixturesGenerated, recordFixturesCleared } from "./helpers";
 import type { Tx } from "./types";
 
@@ -256,7 +258,7 @@ export type MexicanoOpenRoundRedraw =
  * transaction and under the session's locks: the round's rows recorded as cleared and deleted, the engine's draw of that round
  * (`drawMexicanoRound` over `mexicanoDrawInput`: the same table, history, bye credit and seed as the Generate that drew it; round 1's seeds)
  * inserted at the old round's slots, court by court (T15 F6, review I8: a court the old round did not have is unslotted, as an americano's
- * added key is), a pair left on no fixture deleted, then the ledger rows (`fixtures_generated`, its split for the table's label; the barrier).
+ * added key is) with its officials and its live scoring links (fix round 3, E-2), a pair left on no fixture deleted, then the ledger rows (`fixtures_generated`, its split for the table's label; the barrier).
  * No score event is written, so a round-1 redraw locks no format (T6b). Fewer than four present: the round is cancelled (E13). A round a
  * match of which has started (read again under the locks), or no round at all, is a `noop`.
  */
@@ -314,6 +316,7 @@ export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: nu
     select f.seq_in_round, fo.official_id, fo.role_key, fo.source, fo.locked, fo.response, fo.responded_at, fo.decline_reason
       from fixture_officials fo join fixtures f on f.id = fo.fixture_id
      where f.stage_id = ${stageId} and f.id in ${tx(ids)}`;
+  const links = await liftLiveDeviceLinks(tx, ids);
   await recordFixturesCleared(tx, stage.division_id, stageId, ids);
   await cancelBoardInvites(tx, ids, FIXTURE_DELETED_REASON);
   await tx`delete from fixtures where stage_id = ${stageId} and id in ${tx(ids)}`;
@@ -347,6 +350,7 @@ export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: nu
        where stage_id = ${stageId} and round_no = ${round} and seq_in_round = ${s.seq_in_round}`;
   }
   await carryOfficials(tx, stageId, round, officials);
+  await placeDeviceLinks(tx, links, new Map(newRows.map((r) => [r.seq_in_round, r.id])));
   await dropPlayingOfficials(tx, stageId, stage.division_id, round);
   await tx`
     delete from entrants e

@@ -542,6 +542,45 @@ export async function revokeTvScoringLinks(tx: Tx, tvLinkId: string): Promise<nu
   return rows.length;
 }
 
+/** A live link taken off a match that is about to be deleted: the court it was on, and its whole row as JSON text (microseconds and all). */
+export interface LiftedDeviceLink {
+  seq_in_round: number;
+  row: string;
+}
+
+/**
+ * T15 fix round 3 (E-2): a mexicano's open round is drawn again by deleting its matches, and a match takes its links with it, so a sheet already
+ * printed for that court would open nothing. The live links are lifted here, before the delete, and put on the new match of the same court
+ * (`placeDeviceLinks`) with the same secret. Only LIVE ones, read by the delete itself: a link revoked or run out, even a moment ago, is never
+ * among them. Under each match's link lock, in sorted order (`ensureDeviceLinks`' order), so no link is minted on a match as it goes.
+ *
+ * The matches' ROWS are locked before the link locks, NO KEY UPDATE: a phone opening a match holds its row FOR SHARE and then asks for the link lock
+ * (`openMatchForCode`), so the row comes first; and a mint that holds the link lock writes a row whose foreign key asks KEY SHARE, which NO KEY
+ * UPDATE lets through. Any other order or strength deadlocks with one of the two.
+ */
+export async function liftLiveDeviceLinks(tx: Tx, fixtureIds: readonly string[]): Promise<LiftedDeviceLink[]> {
+  await tx`select id from fixtures where id in ${tx([...fixtureIds])} order by id for no key update`;
+  for (const id of [...fixtureIds].sort()) await lockFixtureLinks(tx, id);
+  return tx<LiftedDeviceLink[]>`
+    with lifted as (
+      delete from device_links
+       where fixture_id in ${tx([...fixtureIds])} and revoked_at is null and (expires_at is null or expires_at > now())
+      returning *
+    )
+    select f.seq_in_round, to_jsonb(l)::text as row from lifted l join fixtures f on f.id = l.fixture_id`;
+}
+
+/** The lifted links on the matches that took their courts (`courts`: seq_in_round -> the new match). A court with no new match loses its link. */
+export async function placeDeviceLinks(tx: Tx, links: readonly LiftedDeviceLink[], courts: ReadonlyMap<number, string>): Promise<void> {
+  for (const link of links) {
+    const fixtureId = courts.get(link.seq_in_round);
+    if (fixtureId === undefined) continue;
+    await tx`
+      insert into device_links
+      select (jsonb_populate_record(null::device_links, ${link.row}::text::jsonb || jsonb_build_object('fixture_id', ${fixtureId}::text))).*`;
+  }
+}
+
 /** Revoke one link (immediate 401 for the holder). */
 export async function revokeDeviceLink(
   auth: AuthCtx,
