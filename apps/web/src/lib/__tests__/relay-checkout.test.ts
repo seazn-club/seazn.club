@@ -435,6 +435,7 @@ describe("createRelayCheckout", () => {
       returnUrl: "https://seazn.club/o/a/c/b/d/c?tab=fixtures&fixture=fx-1&stream=open&checkout=success&session_id={CHECKOUT_SESSION_ID}",
       currency: "usd",
       customerId: null,
+      customerFacts: { hasStreetAddress: false, hasName: false },
       customerEmail: "o@example.com",
     };
     /** One call, the price id Stripe resolves the pack's lookup key to, and the key and params it was sent with. */
@@ -458,15 +459,19 @@ describe("createRelayCheckout", () => {
         returnUrl: BASE.returnUrl.replaceAll("fx-1", "fx-2"),
         currency: "gbp",
         customerId: "cus_existing",
+        customerFacts: { hasStreetAddress: true, hasName: true },
         customerEmail: "treasurer@example.com",
       };
       expect(Object.keys(VARIANTS).sort(), "a createRelayCheckout argument with no row").toEqual(Object.keys(BASE).sort());
       let checked = 0;
       const seen = new Set([base.key]);
       for (const k of Object.keys(VARIANTS) as (keyof Args)[]) {
-        const moved = await keyFor({ ...BASE, [k]: VARIANTS[k] });
-        expect(moved.sent, `premise: ${k} changes what Stripe is sent`).not.toEqual(base.sent);
-        expect(moved.key, `${k} alone collided with the base key`).not.toBe(base.key);
+        // What a customer has on file only reaches Stripe once there IS a customer, so that row moves from a returning buyer.
+        const from: Required<Args> = k === "customerFacts" ? { ...BASE, customerId: "cus_existing" } : BASE;
+        const before = k === "customerFacts" ? await keyFor(from) : base;
+        const moved = await keyFor({ ...from, [k]: VARIANTS[k] });
+        expect(moved.sent, `premise: ${k} changes what Stripe is sent`).not.toEqual(before.sent);
+        expect(moved.key, `${k} alone collided with the base key`).not.toBe(before.key);
         seen.add(moved.key);
         checked++;
       }

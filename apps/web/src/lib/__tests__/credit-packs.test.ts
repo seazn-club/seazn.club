@@ -198,6 +198,7 @@ describe("R5b: createCreditPackCheckout's idempotency key", () => {
     returnUrl: base.returnUrl,
     currency: "usd",
     customerId: null,
+    customerFacts: { hasStreetAddress: false, hasName: false },
     customerEmail: "a@b.com",
   };
   /** One call, the price id Stripe resolves the pack's lookup key to, and the key and params it was sent with. */
@@ -229,15 +230,19 @@ describe("R5b: createCreditPackCheckout's idempotency key", () => {
       returnUrl: base.returnUrl.replace("https://app.test", "https://www.app.test"),
       currency: "gbp",
       customerId: "cus_existing",
+      customerFacts: { hasStreetAddress: true, hasName: true },
       customerEmail: "treasurer@example.com",
     };
     expect(Object.keys(VARIANTS).sort(), "a createCreditPackCheckout argument with no row").toEqual(Object.keys(BASE).sort());
     let checked = 0;
     const seen = new Set([first.key]);
     for (const k of Object.keys(VARIANTS) as (keyof Args)[]) {
-      const moved = await keyFor({ ...BASE, [k]: VARIANTS[k] });
-      expect(moved.sent, `premise: ${k} changes what Stripe is sent`).not.toEqual(first.sent);
-      expect(moved.key, `${k} alone collided with the base key`).not.toBe(first.key);
+      // What a customer has on file only reaches Stripe once there IS a customer, so that row moves from a returning buyer.
+      const from: Required<Args> = k === "customerFacts" ? { ...BASE, customerId: "cus_existing" } : BASE;
+      const before = k === "customerFacts" ? await keyFor(from) : first;
+      const moved = await keyFor({ ...from, [k]: VARIANTS[k] });
+      expect(moved.sent, `premise: ${k} changes what Stripe is sent`).not.toEqual(before.sent);
+      expect(moved.key, `${k} alone collided with the base key`).not.toBe(before.key);
       seen.add(moved.key);
       checked++;
     }
