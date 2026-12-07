@@ -71,12 +71,17 @@ export interface FieldStint {
   left_after_round?: number | null;
   returned_before_round?: number | null;
   left_before_round?: number | null;
+  /** The table's reading of a person with no leave by round (`StandingsPerson`): still in the field (`active`), and the withdrawal time PR A
+   *  derives from the draws (`left_at`; null while no round has been drawn). Absent for a reader with neither (a presence row alone). */
+  active?: boolean;
+  left_at?: string | null;
 }
 
 /**
  * NEVER IN THE FIELD (rulings "defect I-1", "defect I-2"): the stint holds no round at all - a recorded leave before the round joined
  * (`writeLeave`'s floor: a joiner withdrawn before their first round, a leaver before round 1) with no return, or, with no recorded leave,
- * a derived first round out at or before the join (a withdrawal the draw never seated). THE one predicate: `writeJoin` (a re-join of such
+ * a derived first round out at or before the join (a withdrawal the draw never seated), or - with neither, before any round is drawn - a
+ * departed person (not active) with no leave time (the table's own bye rule reads her in no round: fix round 2, d-1). THE one predicate: `writeJoin` (a re-join of such
  * a row is a plain join), `americanoStandings` (such a departed person is left off the table, as a withdrawal before the draw is), the
  * view's `field_changes` (no chip) and the matrix model's twin.
  */
@@ -85,7 +90,8 @@ export function neverInField(p: FieldStint): boolean {
   const left = p.left_after_round ?? null;
   if (left !== null) return left < p.joined_before_round;
   const out = p.left_before_round ?? null;
-  return out !== null && out <= p.joined_before_round;
+  if (out !== null) return out <= p.joined_before_round;
+  return p.active === false && (p.left_at ?? null) === null;
 }
 
 /**

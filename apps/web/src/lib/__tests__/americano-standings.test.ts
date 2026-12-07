@@ -1020,3 +1020,38 @@ describe("americanoStandings — R27: a second call, and generated sessions", ()
     for (const [what, count] of Object.entries(reached)) expect(count, `sessions reaching ${what}`).toBeGreaterThan(0);
   });
 });
+
+// Rulings "defect I-2" (fix round 1) and re-review N-1 / d-1 (fix round 2): a departed person NEVER in the field and seated on no court has no
+// row - `neverInField`'s branches with no recorded leave, each with a value that decides it. Five play one court (Ann, Bob 21-10 Cat, Dan;
+// Eve sits), Fay has left; the five's rows are RB7-B5's round-1 table above (Eve: 1 bye, credit 0 - no games yet).
+describe("americanoStandings — a departed person never in the field has no row (I-2, N-1, d-1)", () => {
+  const FIVE_R1: Tuple[] = [
+    ["Ann", 1, true, 21, 0, 21, 11, 1, 1, 0, 0],
+    ["Bob", 1, true, 21, 0, 21, 11, 1, 1, 0, 0],
+    ["Cat", 3, true, 10, 0, 10, -11, 0, 1, 0, 0],
+    ["Dan", 3, true, 10, 0, 10, -11, 0, 1, 0, 0],
+    ["Eve", 5, false, 0, 0, 0, 0, 0, 0, 1, 0],
+  ];
+  const r1 = () => [court(1, ["a", "b"], ["c", "d"], [21, 10])];
+  const withFay = (fay: Partial<StandingsPerson>) => [...roster("a:Ann", "b:Bob", "c:Cat", "d:Dan", "e:Eve"), { person_id: "f", name: "Fay", active: false, joined_before_round: 1, left_at: null, ...fay }];
+
+  it("N-1: derived out 1, joined 1 (withdrawn at round 1's draw, never seated) - no row", () => {
+    // The loader's derived bound for a never-seated withdrawal: left at the first draw, out before round 1 (`derivedLeave`, americano.ts).
+    expect(flat(americanoStandings(withFay({ left_at: drawnAt(1), left_before_round: 1 }), r1(), AVERAGE))).toEqual<Tuple[]>(FIVE_R1);
+  });
+
+  it("N-1: derived out 2, joined 1 (in the field for round 1, sat it) - her row stays, with round 1's bye", () => {
+    // Fay was in the field at round 1's draw (left after it) and on no court: a bye (B7, F13), credit 0 (no games). She shares 5th with Eve.
+    expect(flat(americanoStandings(withFay({ left_at: drawnAt(1, 1), left_before_round: 2 }), r1(), AVERAGE))).toEqual<Tuple[]>([
+      ...FIVE_R1.slice(0, 4),
+      ["Eve", 5, true, 0, 0, 0, 0, 0, 0, 1, 0],
+      ["Fay", 5, true, 0, 0, 0, 0, 0, 0, 1, 0],
+    ]);
+  });
+
+  it("d-1: before any round is drawn, a departed person with no leave time has no row; an active one keeps hers", () => {
+    const names = (persons: StandingsPerson[]) => americanoStandings(persons, [], AVERAGE).map((r) => r.name);
+    expect(names(withFay({})), "withdrawn before Generate: no row").toEqual(["Ann", "Bob", "Cat", "Dan", "Eve"]);
+    expect(names(withFay({ active: true })), "control: still in the field - a row").toEqual(["Ann", "Bob", "Cat", "Dan", "Eve", "Fay"]);
+  });
+});

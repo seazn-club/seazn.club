@@ -33,7 +33,7 @@ import { fixturesOf, playGeneric, playRoundGeneric, truthRig, type TruthRig } fr
 import { seedOrg } from "./_seed";
 import { readAmericanoLateJoin } from "../americano-roster";
 import { callFixtureToCourt, undoCall } from "../match-day-call";
-import { moveFixture } from "../schedule";
+import { moveFixture, startDivision } from "../schedule";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -1122,7 +1122,8 @@ describe("W7a-B defect: a joiner withdrawn before entering the field leaves clea
     expect(noDoubleSeat(rows)).toBe(5);
     expect(await changeOf(r, late.personId), "no field change").toEqual([]);
     await playRoundGeneric(r, 2);
-    await offTable(r, late.personId, late.entrantId, 8, "never in the field (board move)");
+    const board = await offTable(r, late.personId, late.entrantId, 8, "never in the field (board move)");
+    byesHold(board, satOuts(await rowsOf(r.stageId), r.persons, 2)); // re-review d-3
   });
 
   // Review m-1: the clamp's premise - a joiner who PLAYED a round left after it, never before (the clamp cannot fire for her: her leave is
@@ -1273,6 +1274,32 @@ describe("W7a-B defect: a joiner withdrawn before entering the field leaves clea
       expect(await changeOf(r, r.persons[0]!), `${mode}: no field change`).toEqual([]);
       // I-2: a withdrawal before Start, after the draw, is off the table too (the panel, and the stored table once the night is played).
       expect((await americanoView(r.auth, r.stageId)).leaderboard.map((l) => l.person_id), `${mode}: not on the panel's table`).not.toContain(r.persons[0]!);
+      // Re-review d-2, d-3: the night played - round 1 seats seven on one court, three sit - she is off both tables, and the seven's byes
+      // are the rounds they sat (B1).
+      await startDivision(r.auth, r.divisionId);
+      await playRoundGeneric(r, 1);
+      const board = await offTable(r, r.persons[0]!, r.ids[0]!, 7, `${mode}: pre-Start leaver, round 1 played`);
+      const sat = satOuts(await rowsOf(r.stageId), r.persons.slice(1), 1);
+      expect([...sat.values()].reduce((a, b) => a + b, 0), `${mode}: premise - three of the seven sat round 1`).toBe(3);
+      byesHold(board, sat);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  // Re-review d-1: before Generate no round is drawn, so the table has no leave time for a withdrawal (`derivedLeave` is null with no draws);
+  // she was never in the field all the same, and is off the table as a withdrawal after the draw is.
+  it.skipIf(!HAS_DB)("RB7-O8 a withdrawal before Generate is off the table before any round is drawn, and after", async () => {
+    let checked = 0;
+    for (const mode of ["americano", "mexicano"] as const) {
+      const r = await truthRig({ mode, players: 8, rounds: 5, generate: false, start: false });
+      await withdrawEntrantCascade(r.auth, r.ids[0]!);
+      expect(await presenceOf(r.stageId, r.persons[0]!), `${mode}: premise - no presence row (no round drawn)`).toEqual([]);
+      const before = (await americanoView(r.auth, r.stageId)).leaderboard.map((l) => l.person_id);
+      expect(before, `${mode}: not on the panel's table before Generate`).not.toContain(r.persons[0]!);
+      expect(before.length, `${mode}: the seven are listed`).toBe(7);
+      expect((await generateStageFixtures(r.auth, r.stageId)).created, `${mode}: round 1 drawn for seven`).toBeGreaterThan(0);
+      expect((await americanoView(r.auth, r.stageId)).leaderboard.map((l) => l.person_id), `${mode}: nor after it`).not.toContain(r.persons[0]!);
       checked++;
     }
     expect(checked).toBe(2);
