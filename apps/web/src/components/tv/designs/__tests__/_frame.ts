@@ -109,6 +109,9 @@ export const textOf = (part: string): string => part.replace(/<[^>]*>/g, " ").re
  *  scoring-qr test's PREMISE proves that from the encoder, not from this length. */
 export const LONG_URL = `https://seazn.club/score/dl_${"aB3-_x9Zq".repeat(240)}`;
 
-/** A team colour that clears the board's contrast (4.5:1 against the default palette's board, the line the read model holds a team
- *  colour to); `generic-design.test.tsx` guards that from the repo's own contrast function, so a fixture cannot drift off it. */
+/** A team colour that clears the board's contrast (4.5:1 against BADMINTON's board, the sport `frameOf` draws by default, and the
+ *  line the read model holds a team colour to); `generic-design.test.tsx` guards that from the repo's own contrast function, so a
+ *  fixture cannot drift off it. */
 export const TEAM_COLOUR = "#e0603f";
+/** A second team colour, of another hue, for a test that needs the two sides told apart; it clears the same 4.5:1 (same guard). */
+export const TEAM_COLOUR_B = "#4a9be8";

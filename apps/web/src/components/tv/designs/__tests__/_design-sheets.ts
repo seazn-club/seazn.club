@@ -16,3 +16,16 @@ export const designSheetPaths = (): string[] => sheetImports(readFileSync(DESIGN
 
 /** The design sheets' text, joined: the CSS a page that draws a design gets beyond `globals.css`. */
 export const designSheetsText = (): string => designSheetPaths().map((p) => readFileSync(p, "utf8")).join("\n");
+
+/** One rule of a sheet: its selector text, its declarations and where it starts in the file (the cascade's order). A rule NESTED in an
+ *  at-rule (`@media`, `@keyframes`) is read as a rule of its own, which is what these suites want: the selector it styles. */
+export interface CssRule {
+  selector: string;
+  body: string;
+  at: number;
+}
+export const cssRules = (css: string): CssRule[] => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1]!.trim(), body: m[2]!, at: m.index! }));
+
+/** A rule that STARTS an animation: `animation: <something other than none>`. (A bare `(?!none)` after `\s*` backtracks to zero
+ *  whitespace and reads `animation: none` as an animation, so the lookahead is `none\b` and a non-space character must follow.) */
+export const startsAnimation = (r: CssRule): boolean => /(^|[^-])animation\s*:\s*(?!none\b)[^;\s]/.test(r.body) && !r.selector.startsWith("@keyframes");

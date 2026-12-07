@@ -14,7 +14,8 @@ import { resolveSportPalette } from "@/components/v2/scorepad/v3/sport-theme";
 import { GENERIC_DESIGN } from "../index";
 import { sideTonesOf } from "../shared/side-tones";
 import type { TvFrame } from "../types";
-import { BADMINTON_SUMMARY, SIDES, TEAM_COLOUR, TENNIS_SUMMARY, countOf, footballFrame, frameOf, keyLabels, matchOf, partOf, textOf } from "./_frame";
+import { cssRules, startsAnimation } from "./_design-sheets";
+import { BADMINTON_SUMMARY, SIDES, TEAM_COLOUR, TEAM_COLOUR_B, TENNIS_SUMMARY, countOf, footballFrame, frameOf, keyLabels, matchOf, partOf, textOf } from "./_frame";
 
 const board = (frame: TvFrame): string => renderToStaticMarkup(createElement(GENERIC_DESIGN.Board, { frame }));
 const cell = (frame: TvFrame): string => renderToStaticMarkup(createElement(GENERIC_DESIGN.WallCell, { frame }));
@@ -29,8 +30,12 @@ describe("generic board, live", () => {
     expect(partOf(b, "tv-plate-1")).toContain(`--tv-side:${t1}`);
   });
 
-  it("PREMISE: the team-colour fixture clears the board's contrast, the line the read model holds a team colour to (4.5:1, WCAG AA)", () => {
-    expect(contrastRatio(TEAM_COLOUR, resolveSportPalette("badminton").board)).toBeGreaterThanOrEqual(4.5);
+  it("PREMISE: the team-colour fixtures clear the board's contrast, the line the read model holds a team colour to (4.5:1, WCAG AA)", () => {
+    for (const colour of [TEAM_COLOUR, TEAM_COLOUR_B]) {
+      expect(contrastRatio(colour, resolveSportPalette("badminton").board), colour).toBeGreaterThanOrEqual(4.5);
+    }
+    // And the rule has teeth: the colour this fixture used to be (#2b82d9) is one the read model would have refused.
+    expect(contrastRatio("#2b82d9", resolveSportPalette("badminton").board)).toBeLessThan(4.5);
   });
 
   it("a team's own colour paints its plate and the other side keeps its tone (colour is per side, not per match)", () => {
@@ -44,13 +49,13 @@ describe("generic board, live", () => {
   it("a colour that is not a hex never reaches the markup: the plate falls back to its tone and the sponsor swatch is not drawn (positive pair: a hex does)", () => {
     const evil = `${TEAM_COLOUR};background:url(//evil.example/x)`;
     const frame = frameOf({
-      match: matchOf({ sides: [{ name: "Hawks", colour: evil }, { name: "Forest FC", colour: "#2b82d9" }] }),
+      match: matchOf({ sides: [{ name: "Hawks", colour: evil }, { name: "Forest FC", colour: TEAM_COLOUR_B }] }),
       sponsor: { name: "Northfield Sports", logoUrl: null, colour: evil },
     });
     const b = board(frame);
     expect(b).not.toContain("evil.example");
     expect(partOf(b, "tv-plate-0")).toContain(`--tv-side:${sideTonesOf("badminton")[0]}`);
-    expect(partOf(b, "tv-plate-1")).toContain("--tv-side:#2b82d9");
+    expect(partOf(b, "tv-plate-1")).toContain(`--tv-side:${TEAM_COLOUR_B}`);
     expect(b).not.toContain("tv-spon-swatch");
     const good = board(frameOf({ sponsor: { name: "Northfield Sports", logoUrl: null, colour: "#ff8a5c" } }));
     expect(good).toContain("tv-spon-swatch");
@@ -319,8 +324,7 @@ describe("generic stylesheet", () => {
   });
 
   it("motion is opt-in: every animation sits behind data-motion=on, so a reduced-motion frame never animates (counted)", () => {
-    const rules = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1]!.trim(), body: m[2]! }));
-    const animated = rules.filter((r) => /(^|[^-])animation\s*:\s*(?!none)/.test(r.body) && !r.selector.startsWith("@keyframes"));
+    const animated = cssRules(CSS).filter(startsAnimation);
     expect(animated.length, "anti-vacuity: the serving dot pulses").toBeGreaterThan(0);
     for (const r of animated) expect(r.selector, r.selector).toContain('[data-motion="on"]');
   });
@@ -329,8 +333,7 @@ describe("generic stylesheet", () => {
     const media = /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?\})\s*\}/.exec(CSS);
     expect(media, "a prefers-reduced-motion block exists").not.toBeNull();
     const stopped = [...media![1]!.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /animation\s*:\s*none/.test(m[2]!)).flatMap((m) => m[1]!.split(",").map((x) => x.trim()));
-    const rules = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1]!.trim(), body: m[2]! }));
-    const animated = rules.filter((r) => /(^|[^-])animation\s*:\s*(?!none)/.test(r.body) && !r.selector.startsWith("@keyframes")).flatMap((r) => r.selector.split(",").map((x) => x.trim()));
+    const animated = cssRules(CSS).filter(startsAnimation).flatMap((r) => r.selector.split(",").map((x) => x.trim()));
     expect(animated.length, "anti-vacuity: something animates").toBeGreaterThan(0);
     for (const sel of animated) expect(stopped, `${sel} is stopped under reduced motion`).toContain(sel);
   });

@@ -101,14 +101,18 @@ describe("hall TV designs import nothing the frame does not carry", () => {
 
   // A design is hookless (the contract test calls every component as a plain function and React throws on a hook outside a render).
   // That proves the TOP components hold none; this scan is the second witness over every source under designs/: no identifier of the
-  // `use[A-Z]…` shape is named in code (comments and strings stripped first), so a hook moved into a helper is caught too.
-  it("no source under designs/ names a hook (use + capital): hookless by scan as well as by call (counted)", () => {
-    const HOOK = /\buse[A-Z]\w*/;
+  // `use[A-Z]…` shape, and no bare `use(` (React 19's `use(promise)` / `use(context)` suspends or reads a context, which a design
+  // must not), is named in code (comments and strings stripped first), so a hook moved into a helper is caught too.
+  it("no source under designs/ names a hook (use + capital, or a bare use()): hookless by scan as well as by call (counted)", () => {
+    const HOOK = /\buse[A-Z]\w*|\buse\(/;
     const strip = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1").replace(/(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g, '""');
     // PREMISE: the scanner sees a hook and ignores a comment, a string and a plain word.
     expect(HOOK.test(strip("const [a] = useState(0);"))).toBe(true);
     expect(HOOK.test(strip("import { useRef } from 'react';")), "an imported hook is code").toBe(true);
+    expect(HOOK.test(strip("const data = use(promise);")), "React 19's bare use() is code").toBe(true);
+    expect(HOOK.test(strip("const v = use(ThemeContext);")), "use(context) too").toBe(true);
     expect(HOOK.test(strip("// useState lives in the core\n/* useRef */ const s = 'useEffect'; const user = 1;")), "comment, string, plain word").toBe(false);
+    expect(HOOK.test(strip("const a = reuse(x); const b = user(y); // use(z)\nconst c = 'use(w)';")), "reuse(), user(), a commented or quoted use()").toBe(false);
     const sources = sourcesUnder(DESIGNS_DIR);
     const hits: string[] = [];
     for (const { path, src } of sources) {
