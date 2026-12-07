@@ -327,12 +327,17 @@ async function onlineChessDivisionPages(owner: Session, stranger: Session): Prom
   /** What a probe asserts, counted from its own definition: its status, then each marker it names. */
   const assertionsOf = (p: Probe): number => 1 + (p.has?.length ?? 0) + (p.lacks?.length ?? 0) + (p.attrs?.length ?? 0) + (p.text?.length ?? 0);
 
-  const orgs = (await call(owner, "/api/orgs")) as { id: string; slug: string }[] | { orgs?: { slug: string }[] };
+  const orgs = (await call(owner, "/api/orgs")) as { id: string; slug: string }[] | { orgs?: { id: string; slug: string }[] };
   const orgSlug = (Array.isArray(orgs) ? orgs[0]?.slug : orgs.orgs?.[0]?.slug) ?? "";
+  const orgIdHere = (Array.isArray(orgs) ? orgs[0]?.id : orgs.orgs?.[0]?.id) ?? "";
+  // The owner is a Community org and has already built two competitions (the public and private fixtures above); the plan's active-competition
+  // limit (two) would answer 402 competitions.max_active to the third, which is not what these rows ask. Lifted for this org only, the way
+  // `onlineEntrantCap` below and publicQuotaDegrade lift it.
+  if (orgIdHere !== "") await insertEntitlementOverride(owner, orgIdHere, "competitions.max_active", 50);
   const comp = v1data<{ id: string; slug: string }>(
     await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `OCD online ${tag}`, visibility: "private" }),
   );
-  check("online division: an organiser's org and a competition to build in", orgSlug !== "" && !!comp?.id && !!comp?.slug);
+  check("online division: an organiser's org and a competition to build in", orgSlug !== "" && orgIdHere !== "" && !!comp?.id && !!comp?.slug);
   if (orgSlug === "" || !comp?.id) return;
   const clock = { base: 600, increment: 5 };
   const divisionIn = (name: string, onlinePlay: boolean) =>
