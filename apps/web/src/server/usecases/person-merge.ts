@@ -78,7 +78,7 @@ const DEPENDENT_TABLES = [
   "fixture_availability",
   // W7a T7 (V576): an americano no-show's absent persons.
   "fixture_absences",
-  // W7a app PR B T7 (V578): who is in an americano or mexicano session's field, by round.
+  // W7a app PR B T7 (V580): who is in an americano or mexicano session's field, by round.
   "americano_presence",
   "person_claims",
   "suspensions",
@@ -981,7 +981,7 @@ async function repointFixtureAbsences(tx: Tx, survivorId: string, absorbedId: st
     on conflict (fixture_id, person_id) do nothing`;
 }
 
-/** W7a app PR B T7 (V578): one human is in a session's field once. Where both records hold a row in one stage, the survivor's row takes
+/** W7a app PR B T7 (V580): one human is in a session's field once. Where both records hold a row in one stage, the survivor's row takes
  *  the UNION of the two fields (T15 F4, review I7: `mergePresenceFields` - a round either record was in the field for is hers, a gap only
  *  where both missed it, every stint kept; the smaller baseline) and the absorbed row goes; the absorbed one lives on in the snapshot. Both
  *  seated in one round of that stage is refused first (MERGE_SEATED_TOGETHER), so this is the case of two records in one field never

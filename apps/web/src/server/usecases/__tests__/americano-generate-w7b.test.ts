@@ -1,5 +1,5 @@
 // W7a app PR B Task 7 (X-AM-1 ... X-AM-5; RB7-A3–A6, A5a, A8, A9, B1, B2, B7, B9, E1, E3, E8, E14): Generate on the engine-12 americano
-// draw, through the real doors, and V578 `americano_presence` - who is in the session's field, by round.
+// draw, through the real doors, and V580 `americano_presence` - who is in the session's field, by round.
 //
 // EXPECTED VALUES are the rulebook's (rulebook-W7-americano-mexicano-ladder.md §2-§5) and the engine's own declarations
 // (`AMERICANO_MAX_PLAYERS`), worked beside each case from the field, the courts and the rounds - never read back from the app's code:
@@ -126,7 +126,7 @@ async function insertPlayer(r: TruthRig, name: string, seed: number): Promise<{ 
   return { person: p!.id, entrant: e!.id };
 }
 
-describe("W7a-B T7: Generate draws the engine-12 americano and records round 1's field (V578)", () => {
+describe("W7a-B T7: Generate draws the engine-12 americano and records round 1's field (V580)", () => {
   it.skipIf(!HAS_DB)("RB7-E1 Generate on 0 players writes no presence row and answers STAGE_NOT_READY", async () => {
     const r = await truthRig({ players: 0, generate: false, start: false });
     const got = await routed(() => generateStageFixtures(r.auth, r.stageId));
@@ -142,7 +142,7 @@ describe("W7a-B T7: Generate draws the engine-12 americano and records round 1's
     const r = await truthRig({ players: 8, rounds: 7, start: false });
     const shape = shapeOf(await sidesOf(r.stageId), r.persons, 7);
     expect(shape).toEqual({ matches: 14, partnerships: 28, distinct: 28, sits: [0], games: [7], sitsPerRound: [0], everyPairTwo: true });
-    // V578: Generate wrote round 1's field - the eight, each {joined_before_round 1, baseline 0, never left}.
+    // V580: Generate wrote round 1's field - the eight, each {joined_before_round 1, baseline 0, never left}.
     expect(await presenceOf(r.stageId)).toEqual(
       [...r.persons].sort().map((person_id) => ({ person_id, joined_before_round: 1, sit_out_baseline: 0, left_after_round: null })),
     );
@@ -224,7 +224,7 @@ describe("W7a-B T7: Generate draws the engine-12 americano and records round 1's
   });
 });
 
-describe("W7a-B T7: the field by round (RB7-B7, B9) - the table and the mexicano draw read V578", () => {
+describe("W7a-B T7: the field by round (RB7-B7, B9) - the table and the mexicano draw read V580", () => {
   it.skipIf(!HAS_DB)("RB7-B7 a person absent from round 1 has no bye before joined_before_round", async () => {
     // 8 players, 2 courts, 3 rounds, all drawn at Generate (one instant). After Start, Ida and Jon are written into the field by SQL and
     // seated in no round (app PR B Task 8: the add door now seats a late player by a redraw and writes their row, americano-redraw-db;

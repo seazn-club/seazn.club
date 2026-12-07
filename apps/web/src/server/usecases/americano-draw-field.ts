@@ -11,7 +11,7 @@ import { readPresence, writeJoin } from "./americano-presence";
 
 /**
  * Records, before round `round` is drawn for `players`, the arrival of each one the field does not hold: a row that says they left, or no row
- * and entered after every round was drawn (the table's own reading by time, so a session drawn before V578 is left as it is). The baseline is the late
+ * and entered after every round was drawn (the table's own reading by time, so a session drawn before V580 is left as it is). The baseline is the late
  * joiner's: the fewest sit-outs of the players already in the field (B9). In the draw's transaction, so a refused draw writes nothing.
  */
 export async function admitDrawnArrivals(tx: Tx, stageId: string, players: readonly string[], round: number): Promise<void> {

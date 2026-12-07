@@ -186,7 +186,7 @@ export async function americanoGen(
     // Engine 12.0.0: every refusal of the draw (a field past the cap, no court, no round) is said in the app's words, never the
     // engine's CONFIG_INVALID English (`americanoEngineRefusal`).
     planned = drawOrRefuse(() => generateAmericano(players, { courtCount, rounds, drawSeed }));
-    // App PR B Task 7 (RB7-B7, V578): this draw seats round 1 - the stage holds no round yet (a drawn americano returned above; Rebuild
+    // App PR B Task 7 (RB7-B7, V580): this draw seats round 1 - the stage holds no round yet (a drawn americano returned above; Rebuild
     // refuses an americano): its field is written as round 1's.
     await writeRoundOneField(tx, stageId, players);
   } else {
@@ -224,7 +224,7 @@ export async function americanoGen(
     const input = await mexicanoDrawInput(tx, stageId, { players, roundNo: highest + 1, courtCount, drawSeed, seeds });
     const round = drawOrRefuse(() => drawMexicanoRound(input), highest >= 1 ? highest + 1 : undefined);
     planned = [round];
-    // App PR B Task 7 (RB7-B7, V578): round 1's draw writes its field as round 1's (the Generate over a stage holding no round).
+    // App PR B Task 7 (RB7-B7, V580): round 1's draw writes its field as round 1's (the Generate over a stage holding no round).
     if (highest === 0) await writeRoundOneField(tx, stageId, players);
     // RB7-L6: the runs the seed split, recorded on this Generate's ledger row (generate-tx.ts) for the table's label.
     splitByDrawSeed = round.splitByDrawSeed.map((run) => [...run]);

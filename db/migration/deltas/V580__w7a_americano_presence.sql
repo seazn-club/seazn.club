@@ -1,6 +1,7 @@
--- V578, W7a app PR B Task 7 (RB7-B7, B9, O5, A9; X-AM-1..5; design 2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md
+-- V580, W7a app PR B Task 7 (RB7-B7, B9, O5, A9; X-AM-1..5; design 2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md
 -- §5.7): who is in an americano or mexicano session's field, BY ROUND. Renumbered from the plan's V575 (taken on origin/main by
--- V575__contact_requests_and_extra_org_places.sql; V576 is PR A's fixture_absences; Flyway runs without outOfOrder).
+-- V575__contact_requests_and_extra_org_places.sql; V576 is PR A's fixture_absences) and then
+-- from 578 (578 and 579 are the court screens' on origin/main; Flyway runs without outOfOrder).
 --
 -- americano_presence: one row per (stage, person) in the session's field.
 --   joined_before_round  the first round the person is in the field for. A round before it was MISSED (RB7-B7): neither a bye nor a
@@ -41,7 +42,7 @@
 -- public_discovery_v (fix round 4): `entrant_count` leaves the session's pairs out, so 8 players never read as 36 entrants. The one change; the rest of
 --   the body is V419's, its latest definition, column for column, and the grant is restated as V419 does.
 --
--- Data changes: V578, a new, empty table (no backfill); and entrants.session_pair, false on every row but the pairs earlier draws minted, set by
+-- Data changes: V580, a new, empty table (no backfill); and entrants.session_pair, false on every row but the pairs earlier draws minted, set by
 -- the backfill at the end of this file: a pair on a court of an americano stage written in the same transaction as that court (a draw writes both, and
 -- both take the transaction's `now()`). A pair somebody entered was written in its own transaction and is never marked.
 

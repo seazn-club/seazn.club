@@ -1,5 +1,5 @@
 import "server-only";
-// W7a app PR B, T15 fix round 3 (re-review 2, D-1; V578 `entrants.session_pair`): the pairs an americano or mexicano draw mints to seat its players.
+// W7a app PR B, T15 fix round 3 (re-review 2, D-1; V580 `entrants.session_pair`): the pairs an americano or mexicano draw mints to seat its players.
 // They are the session's rows, so nobody edits one by itself: an emptied or changed pair breaks the round it plays in, and the next redraw cannot
 // read it. An entry the organiser or a registrant made is never one, whoever is on it: the marker is written by the draw alone (`pairEntrantsFor`).
 import { withTenant, type Tx } from "@/lib/db";

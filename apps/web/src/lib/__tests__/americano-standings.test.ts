@@ -29,7 +29,7 @@ const NONE: AmericanoSettings = { byeCredit: "none", matchLength: "game_out", ro
 const TIMED: AmericanoSettings = { byeCredit: "average", matchLength: "timed", roundMinutes: 12 };
 
 /** Round r is drawn at 10:00 + 5r minutes; every player below is in the field from round 1 unless the case says otherwise (app PR B Task 7:
- *  by round, `joined_before_round`, off V578 `americano_presence`). */
+ *  by round, `joined_before_round`, off V580 `americano_presence`). */
 const drawnAt = (round: number, plusMinutes = 0) => new Date(Date.UTC(2026, 11, 1, 10, round * 5 + plusMinutes)).toISOString();
 const EARLY = new Date(Date.UTC(2026, 11, 1, 9, 0)).toISOString();
 
@@ -484,7 +484,7 @@ describe("americanoStandings — byes and the bye credit (B5, B7, B10, L4a, F13)
   });
 
   it("RB7-B7 the round, never the draw time: an americano drawn upfront (every round one instant) still knows who joined in round 3", () => {
-    // app PR B Task 7 (V578): every round of an americano is inserted at one instant, so no time can say a person joined before round 3.
+    // app PR B Task 7 (V580): every round of an americano is inserted at one instant, so no time can say a person joined before round 3.
     // Fay (joined_before_round 3) missed rounds 1–2 and sat round 4. Gus joined before round 1 and sat rounds 1, 2 and 4.
     // r1: Ann, Bob 21–15 Cat, Dan (Eve, Gus sit); r2: Ann, Cat 21–15 Bob, Eve (Dan, Gus sit); r3: Cat, Fay 21–15 Dan, Gus (Ann, Bob, Eve
     // sit); r4: Ann, Bob 21–15 Cat, Eve (Dan, Fay, Gus sit).
@@ -520,8 +520,8 @@ describe("americanoStandings — byes and the bye credit (B5, B7, B10, L4a, F13)
     expect([stayed.byes, stayed.total], "premise: without the leave she sits round 3 too").toEqual([2, 45]);
   });
 
-  it("RB7-O5 a joiner who leaves before playing (left_after_round = joined_before_round - 1, V578's floor) is read, never refused", () => {
-    // App PR B Task 8 (Task 7 review m-2): Eve joins before round 3 and leaves before it starts - the row V578's CHECK admits at its floor
+  it("RB7-O5 a joiner who leaves before playing (left_after_round = joined_before_round - 1, V580's floor) is read, never refused", () => {
+    // App PR B Task 8 (Task 7 review m-2): Eve joins before round 3 and leaves before it starts - the row V580's CHECK admits at its floor
     // (left 2 = join 3 - 1). She was in the field for no round: no bye in r1, r2 (missed, B7) nor r3 (gone), 0 points, and the table is
     // read whole. One below the floor (left 1) is the refusal the L3 list pins.
     const persons = five().map((p) => (p.person_id === "e" ? { ...p, joined_before_round: 3, left_after_round: 2 } : p));
@@ -1058,7 +1058,7 @@ describe("americanoStandings — a departed person never in the field has no row
   });
 });
 
-// T15 F4 (review I5, I7; V578 `earlier_gaps`): a person's field is every stint she played, not only the last one, and a departed person's
+// T15 F4 (review I5, I7; V580 `earlier_gaps`): a person's field is every stint she played, not only the last one, and a departed person's
 // open stint is never read past her departure.
 describe("presence stints - every stint counts, a departure ends the open one (I5, I7)", () => {
   it("I7 RB7-B7 the field is [joined, ...) less every gap: an earlier gap stays missed after a second leave", () => {

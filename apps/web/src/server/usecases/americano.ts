@@ -160,7 +160,7 @@ interface StandingsRead {
   /** App PR B Task 6 (RB7-L6): the newest mexicano draw's seed-split runs (`fixtures_generated.payload.split_by_draw_seed`); null when
    *  no draw recorded one (an americano, or nothing drawn yet). */
   split: unknown;
-  /** App PR B Task 7 (V578): the stage's `americano_presence` rows, read in the same statement (one snapshot with the fixtures). */
+  /** App PR B Task 7 (V580): the stage's `americano_presence` rows, read in the same statement (one snapshot with the fixtures). */
   presence: PresenceRow[];
 }
 
@@ -202,7 +202,7 @@ function winnerOf(f: FxJson): "home" | "away" | null {
  * DERIVED, as a lower bound: a person no longer active left at the draw of the first round drawn after the last round that seats them on a
  * court that was NOT expunged (an expunged court is the withdrawal's own, not a round they stayed for). They keep every bye of a round drawn
  * up to that seat — they were provably in the field — and lose the ones after it, which they may or may not have sat (a bye then an exit
- * reads as an exit). With no later draw, after every draw. App PR B's join/leave record (americano_presence, V578) gives the exact time: a recorded `left_after_round` (Task 8's writer) is read as is.
+ * reads as an exit). With no later draw, after every draw. App PR B's join/leave record (americano_presence, V580) gives the exact time: a recorded `left_after_round` (Task 8's writer) is read as is.
  * Fix round 1 (I1): the same leave BY ROUND too (`left_before_round` = that last seat's round + 1, or 1 with none) - an americano draws
  * every round in one insert, so its rounds share one draw time and the time alone kept every bye after the leave.
  */
@@ -368,8 +368,8 @@ async function readAmericanoTable(
   // Every seated person is on the roster; one seated without an entrant in the field joined at their first seat's draw and is not active.
   for (const [p, first] of firstSeat) if (!byPerson.has(p)) byPerson.set(p, { active: false, joinedMs: first.ms, joined: first.at });
 
-  // App PR B Task 7 (RB7-B7, V578): the field by ROUND - each person's presence row (Generate writes round 1's field; Task 8 the late join
-  // and the leave). A person with no row (a stage drawn before V578, or one added since Generate whose join no writer recorded yet) is
+  // App PR B Task 7 (RB7-B7, V580): the field by ROUND - each person's presence row (Generate writes round 1's field; Task 8 the late join
+  // and the leave). A person with no row (a stage drawn before V580, or one added since Generate whose join no writer recorded yet) is
   // read by time, PR A's reading (`joinedBeforeRoundByTime`). A recorded leave is the exact one; with none, the derived bound below.
   const presence = presenceOf(stageId, read.presence);
   const persons: StandingsPerson[] = [...byPerson.entries()].map(([person_id, s]) => {
@@ -377,7 +377,7 @@ async function readAmericanoTable(
     if (name === undefined) throw new Error(`loadAmericanoStandings: person ${person_id} has no name row`);
     const row = presence.get(person_id);
     // B4 batch-fix (B4 I-1): a recorded leave (`left_after_round`) is the leave - no derived time or round bound rides beside it. The derived
-    // bound is PR A's, only for a person whose leave nobody recorded (a stage drawn before V578, or a bare status PATCH).
+    // bound is PR A's, only for a person whose leave nobody recorded (a stage drawn before V580, or a bare status PATCH).
     // T15 F4 (I5): a recorded leave CLOSES the stint only with no open return; a departed player back in the field when she went (a door
     // that recorded no leave) is bounded by the derived leave, as one with none.
     const closedLeave = (row?.left_after_round ?? null) !== null && (row?.returned_before_round ?? null) === null;
@@ -539,7 +539,7 @@ export async function mexicanoDrawInput(tx: Tx, stageId: string, draw: MexicanoD
     if (row === undefined) throw new Error(`mexicanoDrawInput: player ${p} is not on stage ${stageId}'s table`);
     return row;
   });
-  // B9 (app PR B Task 7, V578): the joiner's stored sit-out baseline, off the table's own read of the stage's presence rows (`presence`
+  // B9 (app PR B Task 7, V580): the joiner's stored sit-out baseline, off the table's own read of the stage's presence rows (`presence`
   // above): rotation = sit-outs + baseline. A player with no row has baseline 0 (`americanoRowsOf`, the {1, 0, null} reading).
   const sides = await tx<{ id: string; round_no: number; persons: string[] }[]>`
     select f.id, f.round_no, array(select em.person_id from entrant_members em where em.entrant_id = s.entrant_id order by em.person_id) as persons

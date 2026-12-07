@@ -592,7 +592,7 @@ describe("W7a-B T8 late arrivals and early leavers redraw the unplayed rounds", 
     expect(await rowsOf(r.stageId)).toEqual(before);
   });
 
-  it.skipIf(!HAS_DB)("V578 refuses a presence row that leaves before the round before joining (the CHECK, not only the reader)", async () => {
+  it.skipIf(!HAS_DB)("V580 refuses a presence row that leaves before the round before joining (the CHECK, not only the reader)", async () => {
     const r = await truthRig({ players: 4, rounds: 2, stageConfig: { courtCount: 1 } });
     const person = r.persons[0]!;
     // The floor (left = joined - 1) is admitted ...
@@ -883,7 +883,7 @@ describe("W7a-B T8 fix round 1: undo barrier, mexicano open round, every door, a
     expect(noDoubleSeat(rows)).toBe(6);
   });
 
-  it.skipIf(!HAS_DB)("I5 V578 refuses a return with no leave, or not after it (the CHECK, not only the reader)", async () => {
+  it.skipIf(!HAS_DB)("I5 V580 refuses a return with no leave, or not after it (the CHECK, not only the reader)", async () => {
     const r = await truthRig({ players: 4, rounds: 2, stageConfig: { courtCount: 1 } });
     const attempt = (q: Promise<unknown>) =>
       q.then(

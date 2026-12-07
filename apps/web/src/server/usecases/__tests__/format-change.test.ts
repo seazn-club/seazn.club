@@ -808,7 +808,7 @@ describe.skipIf(!HAS_DB)("FMT5 — every table that points at a fixture, a stage
   // row holds a result or a live thing; every other row goes with the clear. A NEW foreign key reds here until it is
   // given a decision.
   const DECLARED: Record<string, { action: "c" | "n"; handling: string }> = {
-    // W7a app PR B V578 (an americano's field by round): plan state of its stage, never a result. A Format change deletes the stages, and the
+    // W7a app PR B V580 (an americano's field by round): plan state of its stage, never a result. A Format change deletes the stages, and the
     // rows go with them; the new stage's first Generate writes round 1's field afresh.
     "americano_presence(stage_id)->stages": { action: "c", handling: "cascade with its stage (a Format change deletes the stages; round 1's field is rewritten by the next first Generate)" },
     "capture_records(fixture_id)->fixtures": { action: "c", handling: "cascade (a capture that reached the ledger is evidence: FORMAT_LOCKED)" },

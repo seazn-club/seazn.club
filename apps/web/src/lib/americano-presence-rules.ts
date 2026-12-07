@@ -10,7 +10,7 @@
 //  - `neverInField` (rulings "defect I-1", "defect I-2"): `writeJoin`, `americanoStandings`, the view's `field_changes`;
 //  - `halfPlayedSitOuts` (B9): server/usecases/americano.ts `americanoFieldAt`'s unfinished-round sit-outs;
 //  - `timeCallGuardReason` (RB7-T1, T2, T5): lib/time-called-policy.ts `timeCallRefusalReason`.
-// T15 fix wave F4 (review I7) adds, new here rather than moved: `inEarlierGap` (the stints a second leave keeps, V578 `earlier_gaps`) and
+// T15 fix wave F4 (review I7) adds, new here rather than moved: `inEarlierGap` (the stints a second leave keeps, V580 `earlier_gaps`) and
 // `mergePresenceFields` (a person merge's union of two fields, server/usecases/person-merge.ts).
 
 /** The rows these rules read: a drawn fixture's round and THE started predicate (`fixtureStartedSql`: a result, recorded evidence, a live call). */
@@ -75,7 +75,7 @@ export interface FieldStint {
   joined_before_round: number;
   left_after_round?: number | null;
   returned_before_round?: number | null;
-  /** T15 F4 (I7, V578): the closed gaps of earlier stints, `[left_after_round, returned_before_round]` each. Absent reads []. */
+  /** T15 F4 (I7, V580): the closed gaps of earlier stints, `[left_after_round, returned_before_round]` each. Absent reads []. */
   earlier_gaps?: readonly (readonly [number, number])[];
   left_before_round?: number | null;
   /** The table's reading of a person with no leave by round (`StandingsPerson`): still in the field (`active`), and the withdrawal time PR A
@@ -141,7 +141,7 @@ export function inEarlierGap(gaps: readonly (readonly [number, number])[] | unde
   return (gaps ?? []).some(([left, back]) => round > left && round < back);
 }
 
-/** A presence row's field as `mergePresenceFields` reads and writes it (V578's columns; `earlier_gaps` oldest first). */
+/** A presence row's field as `mergePresenceFields` reads and writes it (V580's columns; `earlier_gaps` oldest first). */
 export interface PresenceField {
   joined_before_round: number;
   sit_out_baseline: number;

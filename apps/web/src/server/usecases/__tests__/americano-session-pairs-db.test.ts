@@ -113,9 +113,9 @@ describe("D-1 the session's own pair rows", () => {
     expect(checked).toBe(2);
   }, 120_000);
 
-  it.skipIf(!HAS_DB)("V578 marks the pairs an earlier draw minted, and no pair somebody entered", async () => {
+  it.skipIf(!HAS_DB)("V580 marks the pairs an earlier draw minted, and no pair somebody entered", async () => {
     // A draw writes its pairs and its courts in one transaction, so they share a timestamp; an entry was made in another.
-    const file = readFileSync(new URL("../../../../../../db/migration/deltas/V578__w7a_americano_presence.sql", import.meta.url), "utf8");
+    const file = readFileSync(new URL("../../../../../../db/migration/deltas/V580__w7a_americano_presence.sql", import.meta.url), "utf8");
     const backfill = /^update entrants e\n[\s\S]*?;$/m.exec(file)?.[0];
     expect(backfill, "premise: the migration's own statement").toBeDefined();
     const r = await truthRig({ players: 8, rounds: 3, start: false, generate: false });
