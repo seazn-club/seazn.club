@@ -1414,3 +1414,41 @@ describe("T15 F4 presence stints and departures (review I5, I7)", () => {
   });
 });
 
+
+describe("T15 F5 below four present, the leaver's stayed-round court is a no-show before the rest is cancelled (review I6)", () => {
+  it.skipIf(!HAS_DB)("I6 RB7-O8 RB7-E13 OWNER 314: her unstarted court in a started round is a no-show crediting three; the later rounds are cancelled", async () => {
+    // Eight on two courts. Round 2 is started by court A, finished; court B (hers) has not started. Court A's four withdraw (their round-2
+    // court stands; the rounds after it are redrawn for the four left). Then she withdraws: three present, so the rounds after round 2 are
+    // cancelled (E13) - but round 2 is one she stayed for, and her court in it is a no-show: the other three credited (314).
+    // differential: today `cancel_rest` cancels her round-2 court first, so the cascade finds it cancelled and credits nobody (E15).
+    const r = await truthRig({ players: 8, rounds: 4 });
+    await playRoundGeneric(r, 1);
+    const r2 = (await rowsOf(r.stageId)).filter((x) => x.round_no === 2);
+    expect(r2.length, "premise: two courts in round 2").toBe(2);
+    const [courtA, courtB] = r2 as [Row, Row];
+    await playGeneric(r.auth, courtA.id, 24, 18);
+    const leaversA = [...courtA.home, ...courtA.away];
+    let left = 0;
+    for (const p of leaversA) {
+      await withdrawEntrantCascade(r.auth, r.ids[r.persons.indexOf(p)]!);
+      left++;
+    }
+    expect(left).toBe(4);
+    expect((await sql<{ status: string }[]>`select status from fixtures where id = ${courtB.id}`)[0]?.status, "premise: her court still scheduled").toBe("scheduled");
+    const her = courtB.home[0]!;
+    const credits0 = await creditsOf(r);
+    await withdrawEntrantCascade(r.auth, r.ids[r.persons.indexOf(her)]!);
+    expect((await presenceOf(r.stageId, her))[0]?.left_after_round, "round 2 is started: she stayed for it").toBe(2);
+    const [row] = await sql<{ status: string }[]>`select status from fixtures where id = ${courtB.id}`;
+    expect(row?.status, "her court is a no-show, not cancelled").toBe("forfeited");
+    const credits1 = await creditsOf(r);
+    const others = [...courtB.home, ...courtB.away].filter((p) => p !== her);
+    expect(others.length).toBe(3);
+    for (const p of others) expect(credits1.get(p)! - credits0.get(p)!, `${p}: present at a no-show, credited`).toBe(1);
+    expect(credits1.get(her)! - credits0.get(her)!, "the absentee is not credited").toBe(0);
+    const later = (await rowsOf(r.stageId)).filter((x) => x.round_no > 2);
+    expect(later.length, "premise: rounds 3-4 hold rows").toBeGreaterThan(0);
+    expect(later.every((x) => x.status === "cancelled"), JSON.stringify(later.map((x) => [x.round_no, x.status]))).toBe(true);
+    expect((await completeStage(r.auth, r.stageId)).completed, "nothing left open: Complete goes through").toBe(true);
+  });
+});

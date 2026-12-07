@@ -79,12 +79,14 @@ describe("W7a-B T8 the americano redraw planner", () => {
     expect(asked.map((a) => [a.fromRound, a.toRound, a.history.length])).toEqual([[1, 7, 0]]);
   });
 
-  it("RB7-E13 four present → three: cancel_rest lists every unstarted row and nothing else", () => {
+  it("RB7-E13 four present → three: cancel_rest lists every unstarted row after the last started round, and nothing else", () => {
     const { redraw, asked } = recording();
-    // Rounds 1-2 played; in round 3 court 1 is in play (started) and court 2 is not; rounds 4-7 unstarted.
+    // Rounds 1-2 played; in round 3 court 1 is in play (started) and court 2 is not; rounds 4-7 unstarted. T15 F5 (review I6): round 3 is
+    // started, so its unstarted court 2 is a round the leaver stayed for - kept for the cascade's no-show (OWNER 314), never cancelled.
     const rows = played(storedSession(eight), 2).map((r) => (r.ext_key === "am-r3-c1" ? { ...r, started: true, status: "in_play" } : r));
-    const unstarted = rows.filter((r) => !r.started).map((r) => r.id);
-    expect(unstarted.length, "premise: round 3 court 2 and rounds 4-7").toBe(1 + 4 * 2);
+    const unstarted = rows.filter((r) => !r.started && r.round_no >= 4).map((r) => r.id);
+    expect(unstarted.length, "premise: rounds 4-7").toBe(4 * 2);
+    expect(rows.filter((r) => !r.started && r.round_no === 3).length, "premise: round 3 court 2 unstarted").toBe(1);
     const plan = planAmericanoRedraw({ ...base, rows, present: ["p01", "p02", "p03"] }, redraw);
     expect(plan).toEqual({ kind: "cancel_rest", cancel: unstarted });
     expect(asked.length, "nothing is drawn below four").toBe(0);

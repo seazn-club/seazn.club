@@ -81,10 +81,13 @@ export function planAmericanoRedraw(input: AmericanoRedrawInput, redraw: typeof 
   if (new Set(present).size !== present.length) throw new Error("planAmericanoRedraw: a present player is listed twice");
   const fromRound = redrawFromRound(rows);
 
-  // E13 (OWNER 314, 321): below four present nothing can be drawn - every unstarted row is cancelled (already cancelled or expunged: left as
-  // it is), so the stage can be completed. Nothing started is touched: played results stand. A second call finds nothing left: noop.
+  // E13 (OWNER 314, 321): below four present nothing can be drawn - every unstarted row of the rounds a redraw may touch (from `fromRound`)
+  // is cancelled (already cancelled or expunged: left as it is), so the stage can be completed. Nothing started is touched: played results
+  // stand. A second call finds nothing left: noop. T15 F5 (review I6): an unstarted court of a STARTED round is kept - it is a round the
+  // leaver stayed for, and the withdrawal cascade settles her court in it as a no-show crediting the other three (OWNER 314), which a
+  // cancelled row would deny them (E15: a cancelled court credits no one).
   if (present.length < AMERICANO_MIN_PLAYERS) {
-    const cancel = rows.filter((r) => !r.started && !r.expunged && r.status !== CANCELLED).map((r) => r.id);
+    const cancel = rows.filter((r) => r.round_no >= fromRound && !r.started && !r.expunged && r.status !== CANCELLED).map((r) => r.id);
     return cancel.length === 0 ? { kind: "noop" } : { kind: "cancel_rest", cancel };
   }
   // Every round already holds a started fixture: nothing is left to redraw.
