@@ -1,22 +1,36 @@
 ---
 title: Americano and Mexicano
-description: Run a rotating-partner evening for individual players. Draw rounds, rank by personal points, handle no-shows and sit-outs, and finish the session.
+description: Run a rotating-partner evening for individual players. Set the rounds, courts and round length, draw rounds, rank by personal points, handle no-shows, sit-outs, late arrivals and leavers, and finish the session.
 order: 8
 related: divisions/lifecycle, divisions/add-a-match, scoring/basics
 ---
 
-In an **Americano** or a **Mexicano** you enter alone, and the app deals you a new partner every round. Every point you win counts for you personally, whoever your partner was, and one leaderboard of individual players decides the evening. You choose the format when you build the division: the format picker lists it as **Americano & Mexicano**, with the templates **Americano** and **Mexicano**.
+In an **Americano** or a **Mexicano** you enter alone, and the app deals you a new partner every round. Every point you win counts for you personally, whoever your partner was, and one leaderboard of individual players decides the evening. You choose the format when you build the division: the format picker lists it as **Americano & Mexicano**, with the templates **Americano** and **Mexicano**. Choose the sport and its variant first, because the sport decides how a court is scored. Each sport uses its own scorer: a court row opens the same scorer the sport has everywhere else.
 
 - **Americano.** The whole rotation is fixed in advance, so you play with many different partners. **Generate fixtures** draws every round at once.
 - **Mexicano.** The pairings re-rank each round from the live points, first and fourth against second and third, so games stay close. **Generate fixtures** draws round 1, and you draw each later round yourself.
 
 ## What you need
 
-- **Individual players.** A division that takes teams or pairs is refused: "Americano and Mexicano rotate individual players into pairs; this division takes teams. Choose another format, or a division of individual players." A team that has already been entered has to be withdrawn, or its players entered one by one.
-- **At least 4 players and at least 1 court.** With fewer players the app refuses with "An americano or mexicano needs at least 4 players, and only 3 can play. Add players, or complete a session that has started." (the sentence names how many can play) With no court it says "This session has no courts. Set at least 1 court for the stage, then generate."
+- **Individual players.** A division that takes teams or pairs is refused: "Americano and Mexicano rotate individual players into pairs; this division takes teams. Choose another format, or a division of individual players." A team of several people that has already been entered is refused when you generate ("An americano or mexicano is played by individual players. Withdraw the team entrants, or enter their players one by one."): withdraw it, or enter its players one by one. A team with exactly one member is one player, and is seated like any other.
+- **At least 4 players, and at most 32.** A larger field is refused with "Americano and Mexicano take at most 32 players; split the field into two sessions." Run two sessions instead.
+- **At least 1 court.** With fewer players the app refuses with "An americano or mexicano needs at least 4 players, and only 3 can play. Add players, or complete a session that has started." (the sentence names how many can play) With no court it says "This session has no courts. Set at least 1 court for the stage, then generate."
 - **A points-based scoring rule.** A division that records only a winner is refused: "Americano and Mexicano rank by points; this division records only a winner. Choose the Score rules."
 
-Score boxes on the division page work only in the sport **Any other game** for now. In other sports the boxes are refused, so use Any other game for an americano or mexicano evening.
+Americano and Mexicano are offered in **Any other game**, badminton, carrom, table tennis and tennis. Each court is scored in that sport's own scorer, and a pair's points are the smallest unit the sport counts, summed across every game or set played: rally points in badminton and table tennis, **games** in tennis, carrom points, and the score in Any other game.
+
+## Set up the session
+
+The stage has a **Session settings** card. Set it before play starts. Once round 1 has started the card is locked ("These are locked because round 1 has started."), and a save is refused with "The session settings are locked because round 1 has started."
+
+- **Players sitting out a round.** See [Sitting out, and the bye credit](#sitting-out-and-the-bye-credit).
+- **How a round is played.** **Play the game out** ends each court when the game ends, as in any match. **Timed rounds** ends each court when the scorer calls Time (see [Timed rounds](#timed-rounds-and-call-time)). A timed session asks for **Minutes per round**: choose 10, 12, 15 or 20, or **Other** for any whole number from 5 to 120. It opens on 12. The length is shown to the scorers; nothing counts down.
+- **Courts.** A stepper from 1 up to the number of courts the field can fill, four players a court, and never more than 8. The hint reads "Four players a court: 12 players fill up to 3." Only as many courts as the field can fill are used.
+- **Rounds** (Americano only). A stepper with a hint in plain words, for example "11 rounds: everyone partners everyone once." With enough courts, everyone partners everyone once at the full-rotation round count, and the hint says at which round that is. Otherwise nobody repeats a partner for the first N rounds ("3 rounds: no pair repeats, but some pairs never meet"), and beyond that some pairs play together more than once ("some pairs play together more than once"). A Mexicano has no number of rounds: you draw one round at a time.
+
+The rounds and the courts are fixed once the rounds are drawn ("The rounds are drawn, so their number is set. Undo the draw to change it."). Undo the draw first to change them.
+
+**To play a shorter match**, set it in the stage's rules, not here: open the stage's **Match rules** and choose, for example, **Best of 1**, or in tennis a short set. Any other game has no match length to set. The pair's points are summed across the games or sets that were played, so a shorter match means fewer points on the table.
 
 ## Draw the next round, and finish
 
@@ -38,16 +52,23 @@ On the public **Standings** tab the table is headed **Player**. It has a **Byes*
 
 When the players do not fill the courts, some sit out a round. The **Byes** column counts the rounds a player sat out.
 
-On a Mexicano, whoever has sat out the fewest rounds sits out next. A round the player was credited for without playing counts as sitting out here: as a partner or opponent of a no-show, or on an abandoned court. So a player credited that way sits out later than the **Byes** column alone suggests. Among players with the same count, the lowest placed sits. Only the courts the field can fill are used. A player who joins late starts with no sit-outs, so when the field is bigger than the courts' seats they are first to sit, until they have caught up with the rest of the field.
+On a Mexicano, whoever has sat out the fewest rounds sits out next, so the sit-outs stay even. A round the player was credited for without playing counts as sitting out here: as a partner or opponent of a no-show, or on an abandoned court. So a player credited that way sits out later than the **Byes** column alone suggests. Among players with the same count, the lowest placed sits. Only the courts the field can fill are used. A player who joins late starts with no sit-outs, so when the field is bigger than the courts' seats they are first to sit, until they have caught up with the rest of the field.
 
-So that sitting out does not cost anyone their place, the stage has a **Session settings** card with **Players sitting out a round**:
+So that sitting out does not cost anyone their place, **Players sitting out a round** on the **Session settings** card chooses what a sat-out round is worth:
 
 - **Score their own average.** Each sat-out round is credited with a credit equal to the player's own average, which is their points divided by the games they played. The table shows the credit to one decimal place, for example "incl. 1.5 avg", and the hover text says "Includes 1.5 credited for rounds sat out".
 - **Score nothing.** The credit is 0: a sat-out round adds no points.
 
-The card's other setting, **How a round is played**, offers **Play the game out**. **Timed rounds (not available yet)** is shown but cannot be chosen, and saving it is refused with "Timed rounds are not available yet. Choose to play each game out for the round format."
+Choose it before play starts; it locks with the rest of the card.
 
-Choose both settings before play starts. After the first match of round 1 has started the card is locked, and says "These are locked because round 1 has started."
+## Timed rounds, and Call time
+
+In a timed session each court is played for the round length, and the scorer ends it. On the organiser's page, open the match's **Match actions** panel and press **Call time**; a scorer on a device link sees the same button under the pad. It asks "Call time at 15–12?" and says who wins ("Ana and Dev win. This ends the match." or "A draw. This ends the match."). Press **Call time** again to confirm, or **Keep playing**.
+
+- **The score at Time stands as the result.** Both pairs bank the points as recorded, summed across games or sets as above, and the higher side wins. A level score is a draw, with no winner. A court called at 0–0 stands at 0–0.
+- **After Time, only undo.** The scorer cannot add a point or a result: "Time has been called on this match; undo it to keep scoring." Undoing the Time reopens the court. A second Time is refused: "Time has already been called on this match; undo it to keep scoring."
+- **Only on a court in play.** Time is offered once the match has started and before it is decided. A match that is already decided refuses with "This match is already decided, so Time can't be called on it."
+- **A session that plays the game out has no Call time.** The button is not shown, and the refusal says "This session plays each game out, so Time can't be called. Play the match to its end."
 
 ## A player who does not turn up
 
@@ -55,17 +76,30 @@ On the match, press **Record a no-show**. It asks "Who did not turn up?": tick e
 
 ## An abandoned court, and a cancelled one
 
-If a court cannot finish, **Abandon** it as you would any match (see [scoring basics](/help/scoring/basics#if-a-match-is-abandoned)). An abandoned court credits each of its four players. For that reason **Share the points** is not available on an americano or mexicano, and the Match rules show it disabled with the reason: "An americano or mexicano abandon credits each of the four players, so it cannot be shared. Choose another abandon rule." An abandoned court cannot be settled either: "An abandoned americano or mexicano court counts for each of its four players, so it can't be settled." A **cancelled** court is different: it credits nobody, and it counts as finished for Draw next round and Finish.
+If a court cannot finish, **Abandon** it as you would any match (see [scoring basics](/help/scoring/basics#if-a-match-is-abandoned)). What it is worth depends on the session:
+
+- **In a session that plays the game out,** an abandoned court credits each of its four players, as a sat-out round.
+- **In a timed session, after Start,** the court keeps its recorded score: it is counted as it stands (0–0 included), the side ahead wins, and a level score is no win. Nobody is given a bye credit for it.
+- **In a timed session, before Start,** the court has no score to keep. It counts as unplayed, and credits each of its four players as in a session that plays the game out.
+
+Because an abandoned court is never shared, **Share the points** is not available on an americano or mexicano, and the Match rules show it disabled with the reason: "An americano or mexicano abandon credits each of the four players, so it cannot be shared. Choose another abandon rule." An abandoned court cannot be settled either: "An abandoned americano or mexicano court counts for each of its four players, so it can't be settled." A **cancelled** court is different: it credits nobody, and it counts as finished for Draw next round and Finish.
+
+## Late arrivals and leavers
+
+**A late arrival.** After Start, a late arrival is added as exactly one person: pick one person from **Players** for them. Anything else is refused by name, "The session has started, so a late arrival joins it as one player: pick one person from Players for them." (a name with no person, a pair or a team of several). On an Americano, the Entrants tab says what will change before you add them: "Rounds 5–9 will be redrawn to seat Ana. Rounds 1–4 stay as they are." The button is **Add and redraw**. Rounds up to the last one that has a started match stay as they are, and the rounds after it are drawn again with the new player. When every round has started there is nothing to redraw: the notice says "Every round has started, so there are no rounds left to redraw. Ana is added but plays no round." On a Mexicano the new player is included at the next draw. An add that would make a 33rd player is refused by name ("Americano and Mexicano take at most 32 players; split the field into two sessions."). The table marks them "joined round N".
+
+**A leaver.** A player who leaves keeps the points they played and the byes they earned, and the table shows "left after round N" beside the name. Their matches are dealt with by state. A round that has not started is drawn again without them. In the rounds they stayed for, a court that has not started is recorded as a no-show for them, with the other three credited, a court in play is abandoned (see above), and a court that is finished stands. A person who is withdrawn before they ever entered the field, such as a late joiner withdrawn before the first round they would have played, is not on the table at all.
 
 ## What the app refuses
 
 - **Add match.** Rounds are drawn, not added, so [Add match](/help/divisions/add-a-match) is refused. On a Mexicano the message is "Mexicano rounds are drawn with Draw next round, once every court of the round has finished." On an Americano it is "Every round of an americano is drawn when you generate it, so a single match can't be added."
 - **Draw next round on an americano.** It says "Drawing the next round is for a mexicano session only. Use Generate fixtures for this stage."
 - **Merging two players who played in the same session.** Two records that played in the same round are two different people, so the app refuses the merge and tells you to keep both.
-- **A withdrawal.** The player's matches that are not finished are voided, so the other players in them lose that game. The points the player earned stand.
+- **A 33rd player.** "Americano and Mexicano take at most 32 players; split the field into two sessions."
+- **A withdrawal.** The points the player earned stand. See [Late arrivals and leavers](#late-arrivals-and-leavers) for what happens to their other matches.
 
 ## Common questions
 
-**Can I add a player after round 1?** Yes. See [a division's life](/help/divisions/lifecycle). On a Mexicano, when the field is bigger than the courts' seats, they sit out until their sit-outs match the rest of the field.
+**Can I add a player after round 1?** Yes, as one person. See [Late arrivals and leavers](#late-arrivals-and-leavers) and [a division's life](/help/divisions/lifecycle). On a Mexicano, when the field is bigger than the courts' seats, they sit out until their sit-outs match the rest of the field.
 
-**Why can't I change the bye credit?** It locks once round 1 has started. Change it before the first match.
+**Why can't I change the bye credit, the round length, the courts or the rounds?** The settings lock once round 1 has started, and the rounds and the courts are fixed once the rounds are drawn. Change them before the first match, or undo the draw.

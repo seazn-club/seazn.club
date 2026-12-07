@@ -8,19 +8,13 @@
 // (`git show --stat 6d6a8322b9` lists all 17 files: the two posts, their two examples and goldens, the americano partner
 // grid component, and the registrations in goldens.ts, index.ts, types.ts and blog-diagram.tsx), then re-register the examples.
 //
-// The D1 test is a TRIPWIRE. It passes while the defect stands and FAILS the day it is fixed, so a fix cannot ship without
-// someone being told that a held post is now ready to release. A tripwire is not a pin on the defect for its own sake: when
-// it goes red, release the posts (the commit named above), then delete this file's matching test.
-//
-//   D1: score entry in americano. The division page's score boxes (`americano-panel.tsx` scoreMatch) post the event
-//       `generic.result`; only the catch-all sport declares it, so in every other sport the boxes are refused. It stands
-//       while (a) the panel still posts `generic.result` AND (b) no offered sport other than the catch-all declares it.
-//       A fix that changes (a) or (b) turns the test red. The expected set is read from the sport registry's own
-//       declarations (`eventSchemas`) and the builder's own offer (`templatesForSport`), never typed here.
-//   D2 (mexicano round two) is CLOSED: W7a app PR A Task 11 put "Draw next round" on a mexicano's rail (`desk/stage-rail.tsx`,
-//       `stage-draw-next`; its render test is `RB7-M5 the rail renders Draw next round` in desk/__tests__/stage-rail.test.tsx).
-//       Its two tripwire legs were deleted in that commit, so the gate stays green. D2 is fixed by W7a PR A; post #23 handed to the
-//       blog session (the help page is help/divisions/americano-and-mexicano; the hand-off names the recipe above). D1 below still waits on app PR B's per-sport scoring.
+// D1 (score entry in americano) is fixed by W7a PR B (Task 5); post #22 handed to the blog session. The division page's court row now
+//   opens each sport's own scorer and the panel posts no scoring event of its own; the one test below pins that cause's absence. The
+//   posts stay HELD (a held post is released by the blog session, from the commit named above), so `HELD` keeps both slugs.
+// D2 (mexicano round two) is CLOSED: W7a app PR A Task 11 put "Draw next round" on a mexicano's rail (`desk/stage-rail.tsx`,
+//   `stage-draw-next`; its render test is `RB7-M5 the rail renders Draw next round` in desk/__tests__/stage-rail.test.tsx).
+//   D2 is fixed by W7a PR A; post #23 handed to the blog session (the help page is help/divisions/americano-and-mexicano; the hand-off
+//   names the recipe above).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { effectiveEntrantModel } from "@seazn/engine/sport";
