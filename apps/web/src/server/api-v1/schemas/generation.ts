@@ -151,6 +151,9 @@ export const PatchAmericanoStage = z
     byeCredit: z.enum(["average", "none"]).optional(),
     matchLength: z.enum(["game_out", "timed"]).optional(),
     roundMinutes: z.number().int().min(ROUND_MINUTES.min).max(ROUND_MINUTES.max).optional(),
+    // W7a app PR B Task 10 (RB7-A6, E8; R24 pick 4 "A"): an americano's round count, until its rounds are drawn. Sent beside at least one
+    // session key (a lone `{ rounds }` is the Swiss arm's body).
+    rounds: z.number().int().min(1).optional(),
   })
   .strict()
   // Documentation only (a `.refine` would change the arm's parse, pre-flight F16(b)): the contract says at least one key, as the dispatcher enforces.

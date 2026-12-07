@@ -329,7 +329,9 @@ export async function refuseFormatTooManyAtStart(tx: Tx, divisionId: string): Pr
       : (await tx<{ n: number }[]>`
           select count(*)::int as n from entrants where division_id = ${divisionId} and status in ('registered', 'confirmed')`)[0]!.n;
   const gate = formatMaxGate(stages, n);
-  if (gate !== null) throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max: gate.max, entrants: gate.entrants });
+  // App PR B Task 10 (Task 7 m-6; RB7-E14): `kind` names an americano/mexicano so the screen says the cap's guidance (split the field).
+  if (gate !== null)
+    throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max: gate.max, entrants: gate.entrants, ...(stages[0]?.kind === "americano" ? { kind: "americano" } : {}) });
 }
 
 /**
@@ -491,7 +493,8 @@ export async function generateStageFixturesTx(
     // App PR B Task 7 (RB7-E14): an americano's or mexicano's max is the engine's 32 players, judged on its players - never the pairs its
     // rounds minted (`americanoFieldSize`) - so a 33rd is refused here by name, before the draw reaches the engine.
     const field = max !== null && stage.kind === "americano" ? await americanoFieldSize(tx, stage.division_id) : entrants.length;
-    if (max !== null && field > max) throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max, entrants: field, stageId });
+    if (max !== null && field > max)
+      throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max, entrants: field, stageId, ...(stage.kind === "americano" ? { kind: "americano" } : {}) });
   }
 
   // W4 T8 (FX-G2, MB-004/005; spec §6.5): a ROOT knockout that already has its lines is reconciled, never inserted into

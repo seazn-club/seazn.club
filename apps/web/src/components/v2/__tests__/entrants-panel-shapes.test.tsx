@@ -378,3 +378,33 @@ describe("NewEntrantFields — kind/model-aware add form", () => {
     expect(html).toContain(">Name<");
   });
 });
+
+// W7a app PR B Task 10 (R24 pick 6 "A"; Task 8 m3): a drawn americano's add form says which rounds the add redraws, before saving, and its
+// button reads "Add and redraw"; with every round started it says none are left and the button stays the plain add.
+describe("NewEntrantFields — the americano late-join notice", () => {
+  const em: EffectiveEntrantModel = { kinds: ["individual"], defaultKind: "individual", squadNumbers: false, captain: false, maxTeamMembers: null };
+  const form = (plan: { firstRound: number; lastRound: number } | null) =>
+    renderToStaticMarkup(<NewEntrantFields persons={PERSONS} busy={false} onSubmit={async () => undefined} entrantModel={em} americanoLateJoin={plan} />);
+  const esc = (s: string) => s.replace(/'/g, "&#x27;");
+
+  it("R24 pick 6: rounds X–Y redrawn, rounds 1–W stay, and the button reads Add and redraw", () => {
+    const html = form({ firstRound: 5, lastRound: 7 });
+    expect(html).toContain('data-testid="entrants-americano-late-note"');
+    expect(html).toContain(esc(testMsg("entrants.americanoLate.redrawMany", { from: 5, to: 7, name: testMsg("entrants.americanoLate.theNewPlayer") })));
+    expect(html).toContain(esc(testMsg("entrants.americanoLate.stayMany", { to: 4 })));
+    expect(html).toMatch(new RegExp(`data-testid="entrants-add-submit"[^>]*>${testMsg("entrants.americanoLate.submit")}<`));
+  });
+
+  it("Task 8 m3: every round started - no rounds to redraw, the plain add button", () => {
+    const html = form({ firstRound: 8, lastRound: 7 });
+    expect(html).toContain(esc(testMsg("entrants.americanoLate.noneLeft", { name: testMsg("entrants.americanoLate.theNewPlayer") })));
+    expect(html).not.toContain("8–7");
+    expect(html).toMatch(new RegExp(`data-testid="entrants-add-submit"[^>]*>${testMsg("entrants.add.submit")}<`));
+  });
+
+  it("no drawn americano: no notice, the plain add", () => {
+    const html = form(null);
+    expect(html).not.toContain("entrants-americano-late-note");
+    expect(html).toMatch(new RegExp(`data-testid="entrants-add-submit"[^>]*>${testMsg("entrants.add.submit")}<`));
+  });
+});

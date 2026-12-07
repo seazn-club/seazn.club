@@ -82,7 +82,7 @@ import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 // letting this one OUTLIVE the pad — it unmounts the moment a fixture is
 // decided, and a finalized fixture must still show what happened.
 import { ActivityPanel, type ActivityDetailResolver, type ActivityEvent } from "@/components/v2/scorepad/v3/activity";
-import { disqualifiedForfeiters } from "@/components/v2/scorepad/v3/ribbon";
+import { activeTimeCallEventId, disqualifiedForfeiters, timeCallDetailResolver } from "@/components/v2/scorepad/v3/ribbon";
 import { resolvePad } from "@/components/v2/scorepad/v3/registry";
 import { cricketHasNoInnings } from "@/components/v2/scorepad/v3/skins/cricket";
 import { genericHasNoResult } from "@/components/v2/scorepad/v3/skins/generic";
@@ -90,6 +90,10 @@ import { JointWinnersDeclared, JointWinnersOffer } from "@/components/v2/joint-w
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
 import { jointWinnersOffered } from "@/lib/joint-winners";
 import { HeldNote, NeedsDecisionBlock, finalizeVisible, heldCause, inTableStage, needsDecision, type SettleResult } from "@/components/v2/needs-decision";
+import { storedTimeCall } from "@/lib/folded-facts";
+import { TimeCallControl } from "@/components/v2/time-call-control";
+import { timeCallOffer } from "@/lib/time-call-offer";
+import { TIME_CALLED_EVENT } from "@/lib/time-called-policy";
 import { ForfeitDialog, forfeitBaseState, forfeitDialogModel, forfeitPlayRecorded, forfeitTimeCalled, type ForfeitDialogModel, type ForfeitResult } from "@/components/v2/forfeit-dialog";
 import { lineupPairFrom } from "@/components/v2/scorepad/registry";
 import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
@@ -492,6 +496,9 @@ interface Props {
    *  `matchRules` is present (the organiser's block says it). */
   matchFormatLine?: string;
   viewerPlan: ViewerPlan;
+  /** W7a app PR B Task 10 (RB7-T6): a timed americano/mexicano round's length (`loadFixturePadCfg`'s `americanoTiming`), shown on the
+   *  Call time row only - it never gates the control (`timeCallOffer` does). Absent/null: nothing to show. */
+  roundMinutes?: number | null;
 }
 
 /** Payload keys that carry a person id across the sport modules (card, goal,
@@ -639,6 +646,7 @@ export function FixtureConsole({
   matchRules,
   matchFormatLine,
   viewerPlan,
+  roundMinutes = null,
 }: Props) {
   const msg = useMsg();
   // Design audit 1.5: formatting only (a refusal's list of reasons) — English outside a provider, as stages-panel.
@@ -1166,15 +1174,43 @@ export function FixtureConsole({
   // action in the Match actions panel (it folds on phones, below the pad), never a card above the pad. Held: beside Settle.
   const offerJointInPanel = jointOffer && scoring && !!home && !!away && !held;
   const offerOrganiserActions = offerForfeit || offerAbandon || offerJointInPanel;
+  // W7a app PR B Task 10 (RB7-T2, T5; R24 pick 2 "A"): "Call time", the top row of Match actions, above Forfeit and Abandon. Offered by
+  // the one predicate the server asks (`timeCallOffer`: an americano/mexicano stage, a cfg the engine reads as timed, the match in play,
+  // not decided) - to any scorer, not only the organiser: a Time is a `score`-scope event. The round length only labels it.
+  const timeOffer = useMemo(
+    () =>
+      timeCallOffer({
+        module: sportModule,
+        cfg: scorePadV2?.resolvedConfig ?? sport.config,
+        stageKind,
+        status: live.status,
+        decided,
+        state: live.state,
+      }),
+    [sportModule, scorePadV2?.resolvedConfig, sport.config, stageKind, live.status, decided, live.state],
+  );
+  const offerTimeCall = timeOffer !== null && !held;
   // The Match actions panel (R7/C2, D-12). Since 2026-11-11 it is one of the five header panels: absent until its button
   // opens it, at every width, and titled by the panel chrome (`ConsolePanel`).
   const matchActionsPanel =
-    scoring && home && away && offerOrganiserActions ? (
+    scoring && home && away && (offerOrganiserActions || offerTimeCall) ? (
         <section
           data-role="match-actions"
           id="match-actions-panel"
-          className="rounded-2xl border border-purple-100 bg-purple-50/40 p-4"
+          className="flex min-w-0 flex-col gap-3"
         >
+          {offerTimeCall && timeOffer !== null && (
+            <TimeCallControl
+              offer={timeOffer}
+              homeName={homeName!}
+              awayName={awayName!}
+              roundMinutes={roundMinutes}
+              busy={busy || padSyncing}
+              onCall={() => send(TIME_CALLED_EVENT, {})}
+            />
+          )}
+          {offerOrganiserActions && (
+          <div className="rounded-2xl border border-purple-100 bg-purple-50/40 p-4">
           <p className="text-xs text-slate-600">{msg("score.matchActionsNote")}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {offerForfeit && (
@@ -1212,6 +1248,8 @@ export function FixtureConsole({
               />
             )}
           </div>
+          </div>
+          )}
           {abandonPrompt && (
             <TextPromptDialog
               title={msg("score.abandonPrompt")}
@@ -1455,6 +1493,16 @@ export function FixtureConsole({
   } catch {
     activityDetail = undefined;
   }
+  // W7a app PR B Task 10: the console's ledger names the score its Time stands at, as the pad's own panel does ("Time called at 15–12"):
+  // the server's state read as a Time (`storedTimeCall`, the reader the pad's server override uses), on the ONE Time row that stands
+  // (`activeTimeCallEventId`) - a voided earlier Time stays bare.
+  const consoleTimeCall =
+    sportModule !== null && home && away ? storedTimeCall(sportModule, live.state, live.outcome, { home: home.id, away: away.id }) : null;
+  activityDetail = timeCallDetailResolver(
+    activityDetail,
+    consoleTimeCall,
+    activeTimeCallEventId(events.map((e) => ({ id: e.id, type: e.type, voids: e.voids_event_id }))),
+  );
 
   // Soft discipline warning (SPEC-1 / D8): a suspended player has been recorded
   // in this fixture's ledger. Never blocks — it just flags.

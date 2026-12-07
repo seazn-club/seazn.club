@@ -155,3 +155,21 @@ describe("ROUND_ROBIN_REFUSALS (W5 app PR A, Task 2)", () => {
     expect(checked).toBe(4);
   });
 });
+
+// W7a app PR B Task 10 (Task 7 m-6; RB7-E14): the Generate door's FORMAT_TOO_MANY_ENTRANTS on an americano names `kind: "americano"`, and
+// the screen then says the cap's guidance (split the field into two sessions) in the reader's language - any other format keeps its line.
+describe("RB7-E14 an americano past its cap is told to split the field", () => {
+  it("RB7-E14 kind americano reads the field-cap guidance in every locale; no kind reads the generic line", () => {
+    let checked = 0;
+    for (const dict of [en, es, fr, nl] as Record<string, string>[]) {
+      const m = (key: never, vars?: Record<string, string | number>) => t(dict as never, key, vars);
+      const said = roundRobinRefusalText("FORMAT_TOO_MANY_ENTRANTS", { max: 32, entrants: 33, kind: "americano" }, m as never, "en");
+      expect(said).toBe(t(dict as never, "americano.err.AMERICANO_FIELD_CAP" as never, { max: 32 }));
+      expect(roundRobinRefusalText("FORMAT_TOO_MANY_ENTRANTS", { max: 32, entrants: 33 }, m as never, "en")).toBe(
+        t(dict as never, "roundrobin.refusal.FORMAT_TOO_MANY_ENTRANTS" as never, { max: "32", entrants: "33" }),
+      );
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+});

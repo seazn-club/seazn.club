@@ -179,7 +179,7 @@ describe("the console seam: the page reads the award, the console hands it on, t
   const CHAIN: { file: string; must: RegExp; what: string }[] = [
     { file: "server/usecases/fixtures.ts", must: /forfeitAward: stageForfeitAward\(stage, sportModule\)/, what: "the pad-cfg load reads the stage rule's award" },
     { file: "server/usecases/fixtures.ts", must: /return \{ cfg, stageKind, rulesVersion, \.\.\.\(forfeitAward === undefined \? \{\} : \{ forfeitAward \}\), americanoTiming: americanoTimingOf\(stageKind, stageConfig\) \}/, what: "loadFixturePadCfg returns it (beside the round length, app PR B Task 9)" },
-    { file: "app/o/[orgSlug]/c/[compSlug]/d/[divSlug]/f/[no]/page.tsx", must: /const \{ cfg: padCfg, stageKind, rulesVersion, forfeitAward \} = padLoad/, what: "the console page destructures it" },
+    { file: "app/o/[orgSlug]/c/[compSlug]/d/[divSlug]/f/[no]/page.tsx", must: /const \{ cfg: padCfg, stageKind, rulesVersion, forfeitAward, americanoTiming \} = padLoad/, what: "the console page destructures it (beside the round length the Time control labels, app PR B Task 10)" },
     { file: "app/o/[orgSlug]/c/[compSlug]/d/[divSlug]/f/[no]/page.tsx", must: /forfeit_award: forfeitAward/, what: "the console page passes it as fixture.forfeit_award" },
     { file: "components/v2/fixture-console.tsx", must: /const forfeitAward = fixture\.forfeit_award/, what: "the console reads fixture.forfeit_award" },
     // W7a app PR B Task 2 (engine 12.0.0): the model also takes `timeCalled` (forfeitAdmission's new fact), beside the award.

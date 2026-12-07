@@ -574,6 +574,8 @@ export type ActivityDetailResolver = (
   eventType: string,
   payload: Record<string, unknown>,
   history?: readonly { type: string; payload: Record<string, unknown> }[],
+  /** The row's own event id (W7a app PR B Task 10: the one Time row that stands names its score, a voided one does not). */
+  eventId?: string,
 ) => string | undefined;
 
 /**
@@ -597,7 +599,7 @@ export function latestRowDetail(
   const rows = orderedActivity(events);
   const newest = rows[0];
   if (newest === undefined) return undefined;
-  return resolveDetail(newest.type, (newest.payload ?? {}) as Record<string, unknown>, priorActivityEvents(rows, 0));
+  return resolveDetail(newest.type, (newest.payload ?? {}) as Record<string, unknown>, priorActivityEvents(rows, 0), newest.id);
 }
 
 /** How long an armed Void waits for its confirming tap before lapsing. */
@@ -690,7 +692,7 @@ export function ActivityPanel({
             );
             const payload = (event.payload ?? {}) as Record<string, unknown>;
             const history = priorActivityEvents(rows, index);
-            const detail = resolveDetail?.(event.type, payload, history);
+            const detail = resolveDetail?.(event.type, payload, history, event.id);
             const caption = buildRibbon(event.type, payload, nameOf, t, detail, disqualifiedEntrants);
             // R8/#675 — one pure decision, three states; see `partialBadge`.
             const badge = partialBadge(event, events, ownEventIds, deviceLinkId, heldEventId, !!onAmend, isPartial);

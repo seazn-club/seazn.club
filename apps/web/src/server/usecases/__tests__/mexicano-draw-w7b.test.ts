@@ -31,6 +31,7 @@ import { createEntrants } from "../entrants";
 import { drawNextMexicanoRound, generateStageFixtures, completeStage } from "../stages";
 import { appendFixturesGenerated } from "../stages/helpers";
 import { withdrawEntrantCascade } from "../withdrawal";
+import { redoDivision, undoDivision } from "../history";
 import { fixturesOf, playGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -367,6 +368,27 @@ describe("W7a-B T6: the order on the courts (X-MX-2, X-MX-3; RB7-M1–M4, E15, O
     const after = await leaderboard(r);
     expect(level.map((p) => [after.get(p)!.place, after.get(p)!.split]), "labelled").toEqual(level.map(() => [3, true]));
   }, 120_000);
+
+  it.skipIf(!HAS_DB)("RB7-L6 Task 6 m1: Undo of Draw next round takes the split label with the round; Redo brings it back", async () => {
+    // The X-MX-4 set-up: seeds 5-8 share 3= across the court boundary, and the round-2 draw splits them by the seed.
+    const r = await truthRig({ mode: "mexicano", rounds: 7 });
+    const s = r.persons;
+    const [c1, c2] = await courts(r, 1);
+    await playGeneric(r.auth, c1!.id, 21, 15);
+    await playGeneric(r.auth, c2!.id, 15, 15);
+    const level = [s[4]!, s[5]!, s[6]!, s[7]!];
+    expect((await drawNextMexicanoRound(r.auth, r.stageId)).created).toBe(2);
+    const drawn = await leaderboard(r);
+    expect(level.map((p) => drawn.get(p)!.split), "premise: labelled after the draw").toEqual(level.map(() => true));
+    await undoDivision(r.auth, r.divisionId);
+    expect((await courts(r, 2)).length, "premise: the undo took round 2 away").toBe(0);
+    const undone = await leaderboard(r);
+    expect(level.map((p) => [undone.get(p)!.place, undone.get(p)!.split]), "still 3=, no label").toEqual(level.map(() => [3, false]));
+    await redoDivision(r.auth, r.divisionId);
+    expect((await courts(r, 2)).length, "premise: the redo drew round 2 again").toBe(2);
+    const redone = await leaderboard(r);
+    expect(level.map((p) => redone.get(p)!.split), "labelled again").toEqual(level.map(() => true));
+  }, 180_000);
 
   it.skipIf(!HAS_DB)("RB7-L6 B4 I-2 a stored split that is not a list of runs of player ids loses only its labels - the table still reads", async () => {
     // The ledger is append-only: a malformed row is appended through the real appender (as any writer would), never edited in. B4 batch-fix

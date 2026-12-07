@@ -261,7 +261,9 @@ describe("selectors are pinned to the product's text", () => {
     // And the entrants-panel pins resolve to the live component: the submit label is the dictionary's, passed whole.
     // The key is the one on the SUBMIT BUTTON (the heading `entrants.add.title` says the same words in an <h3>, so the en value
     // alone cannot tell them apart): read it off the product's button - the one with the busy "Saving…" twin - and compare.
-    const submitKey = /<button\s+type="button"\s+onClick=\{submit\}[^>]*>\s*\{busy \? msg\("entrants\.add\.saving"\) : msg\("([\w.]+)"\)\}/.exec(src("apps/web/src/components/v2/entrants-panel.tsx"))?.[1];
+    // W7a app PR B Task 10 (R24 pick 6): on a drawn americano the button reads "Add and redraw" (`lateJoinNotice?.redraws ? ... : ...`);
+    // every other form - the only one this tool drives - keeps the ternary's last, default key.
+    const submitKey = /<button\s+type="button"\s+onClick=\{submit\}[^>]*>\s*\{busy \? msg\("entrants\.add\.saving"\) : (?:lateJoinNotice\?\.redraws \? msg\("entrants\.americanoLate\.submit"\) : )?msg\("([\w.]+)"\)\}/.exec(src("apps/web/src/components/v2/entrants-panel.tsx"))?.[1];
     expect(submitKey, "the add form's submit button, found in the product").toBeDefined();
     expect(NAME.addEntrant.dictKey).toBe(submitKey);
     expect(NAME.addEntrant.text).toBe(enUi()["entrants.add.submit"]);

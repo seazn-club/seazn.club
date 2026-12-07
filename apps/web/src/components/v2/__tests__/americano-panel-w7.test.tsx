@@ -101,10 +101,10 @@ describe("SettingsCard - the session settings (owner pick 2)", () => {
     expect(input(open, "average")).toContain('checked=""');
     expect(input(open, "game_out")).toContain('checked=""');
     expect(input(open, "none")).not.toContain('checked=""');
-    // Editable: the choices are not disabled; timed is offered disabled until app PR B (the server refuses it).
+    // Editable: the choices are not disabled - timed included since app PR B Task 10 brought its minutes (R24 pick 3).
     expect(input(open, "average")).not.toContain('disabled=""');
     expect(input(open, "none")).not.toContain('disabled=""');
-    expect(input(open, "timed")).toContain('disabled=""');
+    expect(input(open, "timed")).not.toContain('disabled=""');
     expect(open).toContain('data-testid="americano-settings-save"');
     expect(open).not.toContain('data-testid="americano-settings-locked"');
 

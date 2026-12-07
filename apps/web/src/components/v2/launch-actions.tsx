@@ -25,6 +25,7 @@ import { undoRefusalText } from "@/lib/undo-refusals";
 import { ScheduleGateDialog } from "@/components/v2/board/schedule-gate-dialog";
 import { StartConfirmDialog } from "@/components/v2/start-confirm-dialog";
 import { startEntrantsLine, type EntryStage } from "@/lib/open-entry-stages";
+import { formatMaxGateText } from "@/lib/division-builder/format-choice";
 import { startPromotesCompetition } from "@/lib/start-promotes-competition";
 import { publishWouldList } from "@/lib/competition-listing";
 import { divisionScoringClosed } from "@/lib/division-phase";
@@ -93,9 +94,10 @@ export function LaunchActions({
   const locale = useLocaleOrDefault();
   // W5 B4 (stress F8; owner 2026-11-21): a field past its format's max entrants cannot start - Start is disabled and says why,
   // in the server's own sentence (the create and Start doors refuse the same field by the same name).
+  const ordered = useMemo(() => [...stages].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)), [stages]);
   const tooMany = useMemo(
-    () => formatMaxGate([...stages].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)), activeEntrants),
-    [stages, activeEntrants],
+    () => formatMaxGate(ordered, activeEntrants),
+    [ordered, activeEntrants],
   );
   const msgPlural = useMsgPlural();
   const router = useRouter();
@@ -218,10 +220,9 @@ export function LaunchActions({
       )}
       {canEdit && divisionScoringClosed(status) && tooMany !== null && (
         <span id="launch-start-too-many" data-testid="launch-start-too-many" className="text-xs text-amber-800">
-          {msg("roundrobin.refusal.FORMAT_TOO_MANY_ENTRANTS", {
-            max: new Intl.NumberFormat(locale).format(tooMany.max),
-            entrants: new Intl.NumberFormat(locale).format(tooMany.entrants),
-          })}
+          {/* App PR B Task 10 (Task 7 m-6; RB7-E14): an americano or mexicano past 32 players says the cap's guidance - split the field
+              into two sessions - here too, as the builder's card does (`formatMaxGateText`, one sentence for both doors). */}
+          {formatMaxGateText(ordered[0]?.kind, tooMany, msg, locale)}
         </span>
       )}
       <Link href={routes.divisionSchedule(orgSlug, compSlug, divSlug)} className="btn btn-ghost px-3 py-1.5 text-xs">

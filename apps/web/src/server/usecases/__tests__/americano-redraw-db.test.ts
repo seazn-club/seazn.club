@@ -31,6 +31,7 @@ import { ROUND_ROBIN_REFUSALS } from "@/lib/roundrobin-refusals";
 import { seedRegistration } from "./_registration-fixtures";
 import { fixturesOf, playGeneric, playRoundGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
 import { seedOrg } from "./_seed";
+import { readAmericanoLateJoin } from "../americano-roster";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -897,3 +898,39 @@ describe("W7a-B B4 batch-fix: a recorded leave keeps the byes sat while present"
     expect(row.creditTenths, "premise: her average is not zero").toBeGreaterThan(0);
   });
 });
+
+// W7a app PR B Task 10 (R24 pick 6 "A"; Task 8 m3): the Entrants tab says which rounds an add redraws BEFORE it is saved. Its read
+// (`readAmericanoLateJoin`) is the writer's own rule, so the notice and the add's own answer (`late_entry.redrawn`) name the same rounds -
+// and when every round has started the notice says none are left, as the writer admits the player with `redrawn: null`.
+describe("W7a-B T10 the late-join notice names what the add redraws", () => {
+  it.skipIf(!HAS_DB)("RB7-O6 the notice's rounds are the add's redrawn rounds (round 1 started: rounds 2–5)", async () => {
+    const r = await truthRig({ players: 8, rounds: 5 });
+    const [first] = await fixturesOf(r.stageId);
+    await scoreEvent(r.auth, first!.id, { expected_seq: 0, type: "core.start", payload: {} });
+    const plan = await readAmericanoLateJoin(r.auth, r.divisionId);
+    expect(plan, "rounds 2–5 will be redrawn, round 1 stays").toEqual({ firstRound: 2, lastRound: 5 });
+    const { late } = await addLate(r, "Ivy Moreno");
+    expect((late as { redrawn: unknown }).redrawn, "the add redraws exactly the rounds the notice named").toEqual({ from_round: plan!.firstRound, to_round: plan!.lastRound });
+  });
+
+  it.skipIf(!HAS_DB)("Task 8 m3: every round started - the notice has no rounds left to redraw, and the add redraws none", async () => {
+    const r = await truthRig({ players: 8, rounds: 2 });
+    const fx = await fixturesOf(r.stageId);
+    for (const round of [1, 2]) {
+      const f = fx.find((x) => x.round_no === round)!;
+      await scoreEvent(r.auth, f.id, { expected_seq: 0, type: "core.start", payload: {} });
+    }
+    const plan = await readAmericanoLateJoin(r.auth, r.divisionId);
+    expect(plan, "past the last round: nothing to redraw").toEqual({ firstRound: 3, lastRound: 2 });
+    const { late } = await addLate(r, "Ivy Moreno");
+    expect((late as { redrawn: unknown }).redrawn).toBeNull();
+  });
+
+  it.skipIf(!HAS_DB)("a mexicano, and a division with no drawn session, have no redraw notice", async () => {
+    const mex = await truthRig({ mode: "mexicano", players: 8, rounds: 5 });
+    expect(await readAmericanoLateJoin(mex.auth, mex.divisionId)).toBeNull();
+    const undrawn = await truthRig({ players: 8, rounds: 5, generate: false, start: false });
+    expect(await readAmericanoLateJoin(undrawn.auth, undrawn.divisionId)).toBeNull();
+  });
+});
+

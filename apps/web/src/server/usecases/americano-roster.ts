@@ -18,10 +18,12 @@ import "server-only";
 import { joinerSitOutBaseline, AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
 import postgres from "postgres";
 import { EngineError } from "@seazn/engine/core";
-import type { Tx } from "@/lib/db";
+import { withTenant, type Tx } from "@/lib/db";
+import type { AuthCtx } from "@/server/api-v1/auth";
 import { HttpError } from "@/lib/errors";
 import { log } from "@/server/logger";
 import { lateJoinRound } from "@/lib/americano-redraw";
+import type { AmericanoLateJoinPlan } from "@/lib/americano-late-join-notice";
 import { AMERICANO_ENGINE_REFUSAL_EN, AMERICANO_FIELD_CAP } from "@/lib/americano-engine-refusal";
 import type { AmericanoLateEntryResult } from "@/server/api-v1/schemas";
 import { americanoFieldAt, americanoFieldEntrantSql } from "./americano";
@@ -72,6 +74,21 @@ async function fieldPersonOf(tx: Tx, entrantId: string): Promise<string | null> 
 async function roundsOf(tx: Tx, stageId: string): Promise<{ round_no: number; started: boolean }[]> {
   return tx<{ round_no: number; started: boolean }[]>`
     select f.round_no, ${fixtureStartedSql(tx, "f")} as started from fixtures f where f.stage_id = ${stageId} and f.round_no is not null`;
+}
+
+/** What an add would redraw in the division's drawn AMERICANO session (app PR B Task 10; R24 pick 6 "A"; RB7-O5, O6): the round a late
+ *  joiner joins before (`lateJoinRound`, the writer's own rule) and the session's last round (`config.rounds`, else its highest drawn
+ *  round - the `redrawn.to_round` the add answers). `firstRound > lastRound`: every round has started, so nothing is redrawn and the
+ *  add is admitted with `redrawn: null`. Null: no drawn americano session is open (a mexicano draws a joiner in at its next round). */
+
+/** The Entrants tab's read of `AmericanoLateJoinPlan`, for the add form's notice before saving. Unlocked: a notice, not the write. */
+export async function readAmericanoLateJoin(auth: AuthCtx, divisionId: string): Promise<AmericanoLateJoinPlan | null> {
+  return withTenant(auth.orgId, async (tx) => {
+    const stage = (await drawnSessions(tx, divisionId)).find((s) => s.mode === "americano");
+    if (stage === undefined) return null;
+    const rows = await roundsOf(tx, stage.id);
+    return { firstRound: lateJoinRound("americano", rows), lastRound: stage.rounds ?? Math.max(0, ...rows.map((r) => r.round_no)) };
+  });
 }
 
 /**

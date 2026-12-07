@@ -250,6 +250,11 @@ export function roundRobinRefusalText(
   msg: (key: MessageKey, vars?: Record<string, string | number>) => string,
   locale: string | undefined,
 ): string {
+  // App PR B Task 10 (Task 7 m-6; RB7-E14): an americano or mexicano past its 32 players (the draw doors name `kind: "americano"`) says the
+  // cap's guidance - split the field into two sessions - as the builder's card and the Start line do (`formatMaxGateText`).
+  if (code === "FORMAT_TOO_MANY_ENTRANTS" && extra?.kind === "americano" && typeof extra.max === "number") {
+    return msg("americano.err.AMERICANO_FIELD_CAP" as MessageKey, { max: extra.max });
+  }
   const grouping = locale === undefined ? null : new Intl.NumberFormat(locale);
   const vars: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(extra ?? {})) {

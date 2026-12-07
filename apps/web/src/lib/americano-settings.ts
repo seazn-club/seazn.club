@@ -18,7 +18,12 @@ import { ROUND_MINUTES } from "@/lib/round-minutes";
 export { AMERICANO_SETTINGS_DEFAULT, americanoSettingsOf, type AmericanoSettings, type ByeCredit, type MatchLength } from "@/lib/americano-settings-of";
 export { ROUND_MINUTES };
 
-export type AmericanoSettingsRefusalCode = "AMERICANO_ROUND_MINUTES_REQUIRED" | "AMERICANO_SETTINGS_LOCKED" | "STAGE_NOT_AMERICANO";
+export type AmericanoSettingsRefusalCode =
+  | "AMERICANO_ROUND_MINUTES_REQUIRED"
+  | "AMERICANO_SETTINGS_LOCKED"
+  | "STAGE_NOT_AMERICANO"
+  | "AMERICANO_ROUNDS_DRAWN"
+  | "MEXICANO_NO_ROUND_COUNT";
 
 /** Each refusal's status and the server's English sentence (Task 10 localises the codes; pre-flight F5). 422 when re-sending can never
  *  succeed; 409 when the stage's state refuses it (play has started). */
@@ -34,6 +39,16 @@ export const AMERICANO_SETTINGS_REFUSALS: Readonly<Record<AmericanoSettingsRefus
   STAGE_NOT_AMERICANO: {
     status: 422,
     en: "Only an americano or mexicano stage has session settings.",
+  },
+  // App PR B Task 10 (RB7-A6; R24 pick 4): the round count is the draw's length, so it changes only before the rounds are drawn.
+  AMERICANO_ROUNDS_DRAWN: {
+    status: 409,
+    en: "The rounds are already drawn, so their number can't change. Undo the draw first to change it.",
+  },
+  // RB7-E8: a mexicano draws one round at a time and has no round count.
+  MEXICANO_NO_ROUND_COUNT: {
+    status: 422,
+    en: "A mexicano draws one round at a time, so it has no number of rounds to set.",
   },
 };
 

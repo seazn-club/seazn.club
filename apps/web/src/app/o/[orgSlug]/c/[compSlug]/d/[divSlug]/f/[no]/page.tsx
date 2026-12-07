@@ -116,7 +116,8 @@ export default async function FixturePage({
       fixtureFeedsNextMatch(auth, id),
     ]);
   // W2c Task 15 (X-SR-7): the rules version rides the bootstrap to the console's pad, read with the cfg.
-  const { cfg: padCfg, stageKind, rulesVersion, forfeitAward } = padLoad;
+  // W7a app PR B Task 10 (RB7-T6): a timed americano/mexicano round's length rides to the console's Call time row (shown, never timed).
+  const { cfg: padCfg, stageKind, rulesVersion, forfeitAward, americanoTiming } = padLoad;
   const [competition, planKey] = await Promise.all([
     getCompetition(auth, division.competition_id),
     orgPlanKey(auth.orgId),
@@ -406,6 +407,7 @@ export default async function FixturePage({
           // (owner/admin), never `canScore`, which an accepted official scorer also holds.
           canOrganise={canEdit}
           stageKind={stageKind}
+          roundMinutes={americanoTiming?.roundMinutes ?? null}
           recorderNames={recorderNames}
           availability={availability}
           activeSuspensions={activeSuspensions}

@@ -24,7 +24,11 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
   };
 });
 
-import { AmericanoPanel, MatchRow } from "../americano-panel";
+import { AmericanoPanel, MatchRow, SettingsCard, Standings } from "../americano-panel";
+import { propsOf } from "@/components/__tests__/_hook-harness";
+import { plural as pluralRuntime, t } from "@/lib/i18n-runtime";
+import type { Dict } from "@/lib/i18n-constants";
+import type { StandingsRow } from "@/lib/americano-standings";
 
 const UI = en as Record<string, string>;
 const flush = () => new Promise((r) => setTimeout(r, 5));
@@ -175,3 +179,172 @@ describe("B4 I-2 an unreadable court is named on its own row", () => {
     expect(checked).toBe(4);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// W7a app PR B Task 10 (RB7-T1, T6, A6, L6, O5, O8; R24 picks 3, 4, 5 "A"/"B", owner 332): the setup's timed rounds and round count, and the
+// table's row chips. Expected sentences from the dictionary; expected numbers from the rulebook (RB7-A3) and the engine's declarations.
+const say = (key: string, vars?: Record<string, string | number>) => t(en as Dict, key as never, vars);
+const sayN = (key: string, n: number, vars?: Record<string, string | number>) => pluralRuntime(en as Dict, key, n, "en", vars);
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/'/g, "&#x27;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const GAME_OUT = { byeCredit: "average" as const, matchLength: "game_out" as const, roundMinutes: null };
+
+describe("RB7-T1 the timed setting asks its minutes, opening at 12 (R24 pick 3)", () => {
+  beforeEach(() => {
+    h.calls.length = 0;
+    h.throws = null;
+    h.view = null;
+  });
+
+  it("RB7-T1: the settings card opens at play-the-game-out; choosing timed asks minutes, opening at 12 (class 19)", async () => {
+    const card = (settings: typeof GAME_OUT | { byeCredit: "average"; matchLength: "timed"; roundMinutes: number }) =>
+      renderIsland(SettingsCard, { stageId: "s1", settings, locked: false, canEdit: true, onSaved: async () => {} });
+    const island = card(GAME_OUT);
+    const html0 = renderToStaticMarkup(<SettingsCard stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} />);
+    expect(html0, "opens at play the game out").toMatch(/<input[^>]*checked=""[^>]*value="game_out"/);
+    expect(html0, "and timed is not checked").not.toMatch(/<input[^>]*checked=""[^>]*value="timed"/);
+    expect(html0, "timed is a live choice, not the retired '(not available yet)'").toMatch(/<input(?![^>]*disabled)[^>]*value="timed"/);
+    expect(html0).toContain(`>${esc(say("americano.settings.matchLength.timed"))}<`);
+    expect(html0, "no minutes asked before timed is chosen").not.toContain('data-testid="americano-round-minutes"');
+    const timed = island.tree().find((e) => propsOf(e).value === "timed")!;
+    (propsOf(timed).onChange as () => void)();
+    const minutes = island.tree().find((e) => propsOf(e)["data-testid"] === "americano-round-minutes")!;
+    expect(minutes, "choosing timed asks the minutes").toBeDefined();
+    expect(propsOf(minutes)["data-minutes"], "opens at 12").toBe(12);
+    const pressed = island.tree().filter((e) => propsOf(e)["aria-pressed"] === true).map((e) => propsOf(e)["data-testid"]);
+    expect(pressed, "exactly the 12 chip is pressed").toEqual(["americano-round-minutes-12"]);
+    // The chips are R24 pick 3's 10 · 12 · 15 · 20 · Other.
+    const chips = island.tree().filter((e) => String(propsOf(e)["data-testid"] ?? "").startsWith("americano-round-minutes-") && propsOf(e)["data-testid"] !== "americano-round-minutes-hint").map((e) => propsOf(e)["data-testid"]);
+    expect(chips).toEqual(["americano-round-minutes-10", "americano-round-minutes-12", "americano-round-minutes-15", "americano-round-minutes-20", "americano-round-minutes-other"]);
+    // Save sends the timed setting with the minutes it opened at.
+    (propsOf(island.tree().find((e) => propsOf(e)["data-testid"] === "americano-settings-save")!).onClick as () => void)();
+    await flush();
+    expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.url)).toEqual(["/api/v1/stages/s1"]);
+    island.unmount?.();
+    // A stored length off the chips opens Other with it; a stored chip length opens on its chip.
+    const other = renderToStaticMarkup(<SettingsCard stageId="s1" settings={{ byeCredit: "average", matchLength: "timed", roundMinutes: 25 }} locked={false} canEdit onSaved={async () => {}} />);
+    expect(other).toMatch(/data-testid="americano-round-minutes-input"[^>]*value="25"|value="25"[^>]*data-testid="americano-round-minutes-input"/);
+    expect(other).toMatch(/aria-pressed="true"[^>]*data-testid="americano-round-minutes-other"/);
+    const fifteen = renderToStaticMarkup(<SettingsCard stageId="s1" settings={{ byeCredit: "average", matchLength: "timed", roundMinutes: 15 }} locked={false} canEdit onSaved={async () => {}} />);
+    expect(fifteen).toMatch(/aria-pressed="true"[^>]*data-testid="americano-round-minutes-15"/);
+  });
+
+  it("RB7-T1 Save sends the minutes; Other outside 5-120 cannot be saved", async () => {
+    let sent: unknown = null;
+    const island = renderIsland(SettingsCard, { stageId: "s1", settings: GAME_OUT, locked: false, canEdit: true, onSaved: async () => {} });
+    (propsOf(island.tree().find((e) => propsOf(e).value === "timed")!).onChange as () => void)();
+    (propsOf(island.tree().find((e) => propsOf(e)["data-testid"] === "americano-round-minutes-other")!).onClick as () => void)();
+    const input = () => island.tree().find((e) => propsOf(e)["data-testid"] === "americano-round-minutes-input")!;
+    expect(propsOf(input()).value, "Other opens at the chip it left").toBe("12");
+    (propsOf(input()).onChange as (e: unknown) => void)({ target: { value: "121" } });
+    const save = () => island.tree().find((e) => propsOf(e)["data-testid"] === "americano-settings-save")!;
+    expect(propsOf(save()).disabled, "121 minutes cannot be saved").toBe(true);
+    (propsOf(input()).onChange as (e: unknown) => void)({ target: { value: "45" } });
+    expect(propsOf(save()).disabled).toBe(false);
+    sent = propsOf(island.tree().find((e) => propsOf(e)["data-testid"] === "americano-round-minutes")!)["data-minutes"];
+    expect(sent).toBe(45);
+    island.unmount?.();
+  });
+});
+
+describe("RB7-A6 the Rounds stepper says what its number gives (R24 pick 4)", () => {
+  const card = (rounds: number, players = 12, courts = 3, drawn = false) =>
+    renderToStaticMarkup(<SettingsCard stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds, courts, players, drawn }} />);
+
+  it("RB7-A6: rounds hint for 12 players on 3 courts = 11", () => {
+    // RB7-A3: n ≡ 0 (mod 4) on an exact whist size (12 is one) with every court in play - n − 1 rounds partner everyone with everyone once.
+    const full = card(11);
+    expect(full).toMatch(/data-testid="americano-rounds-hint" data-hint="full"/);
+    expect(full).toContain(esc(sayN("americano.settings.rounds.hint.full", 11, { n: 11 })));
+    expect(full).toContain(esc(say("americano.settings.rounds.hint.fullOthers")));
+    expect(sayN("americano.settings.rounds.hint.full", 11, { n: 11 }), "the pick's sentence").toBe("11 rounds: everyone partners everyone once.");
+    // Fewer: no repeat, some pairs never meet - and the full length named. More: pairs repeat.
+    const short = card(7);
+    expect(short).toMatch(/data-hint="short"/);
+    expect(short).toMatch(/data-testid="americano-rounds-full-at" data-full="11"/);
+    expect(card(12)).toMatch(/data-hint="long"/);
+    // Two courts for twelve: no length partners everyone once (two courts seat 8 of 12 a round), so no "full" line at 11.
+    expect(card(11, 12, 2)).not.toMatch(/data-hint="full"/);
+    expect(card(11, 12, 2)).not.toContain("americano-rounds-full-at");
+  });
+
+  it("RB7-A6 the count is set by the stepper until the rounds are drawn", () => {
+    const island = renderIsland(SettingsCard, { stageId: "s1", settings: GAME_OUT, locked: false, canEdit: true, onSaved: async () => {}, plan: { rounds: 11, courts: 3, players: 12, drawn: false } });
+    const testid = (id: string) => island.tree().find((e) => propsOf(e)["data-testid"] === id)!;
+    expect(propsOf(testid("americano-rounds"))["data-rounds"]).toBe(11);
+    (propsOf(testid("americano-rounds-plus")).onClick as () => void)();
+    expect(propsOf(testid("americano-rounds"))["data-rounds"]).toBe(12);
+    (propsOf(testid("americano-rounds-minus")).onClick as () => void)();
+    (propsOf(testid("americano-rounds-minus")).onClick as () => void)();
+    expect(propsOf(testid("americano-rounds"))["data-rounds"]).toBe(10);
+    island.unmount?.();
+    const drawn = card(11, 12, 3, true);
+    expect(drawn).toMatch(/data-testid="americano-rounds-plus"[^>]*disabled=""|disabled=""[^>]*data-testid="americano-rounds-plus"/);
+    expect(drawn).toContain(esc(say("americano.settings.rounds.drawn")));
+  });
+});
+
+describe("RB7-T6 the panel shows a timed session's round length", () => {
+  it("RB7-T6: round length shown on the scorer and the panel; no clock runs (the panel)", async () => {
+    h.calls.length = 0;
+    h.throws = null;
+    h.view = { stage_id: "s1", mode: "americano", settings: { byeCredit: "average", matchLength: "timed", roundMinutes: 15 }, leaderboard: [], rounds: [] };
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, revision: "r" });
+    await flush();
+    const chip = island.tree().find((e) => propsOf(e)["data-testid"] === "americano-round-length");
+    expect(chip, "the header chip").toBeDefined();
+    expect(island.text()).toContain(say("americano.roundLength", { minutes: 15 }));
+    expect(island.tree().some((e) => propsOf(e).role === "timer"), "no countdown").toBe(false);
+    island.unmount?.();
+    h.view = { stage_id: "s1", mode: "americano", settings: GAME_OUT, leaderboard: [], rounds: [] };
+    const plain = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, revision: "r" });
+    await flush();
+    expect(plain.tree().some((e) => propsOf(e)["data-testid"] === "americano-round-length"), "game out: no length").toBe(false);
+    plain.unmount?.();
+  });
+});
+
+describe("RB7-L6 O5 O8 the table's rows say why (R24 pick 5)", () => {
+  const rowOf = (over: Partial<StandingsRow> & { person_id: string; name: string; place: number }): StandingsRow => ({
+    shared: false, points: 40, credit: 0, total: 40, pointsTenths: 400, creditTenths: 0, split: false, diff: 0, won: 2, drawn: 0, games: 4, byes: 0, credits: 0, ...over,
+  });
+  const ROWS: StandingsRow[] = [
+    rowOf({ person_id: "ana", name: "Ana Ruiz", place: 1, shared: true, split: true, total: 96, pointsTenths: 960 }),
+    rowOf({ person_id: "hugo", name: "Hugo Weiss", place: 1, shared: true, split: true, total: 96, pointsTenths: 960 }),
+    rowOf({ person_id: "ben", name: "Ben Okafor", place: 3, total: 88, pointsTenths: 880 }),
+    rowOf({ person_id: "cleo", name: "Cleo Marsh", place: 4, total: 71, pointsTenths: 710 }),
+    rowOf({ person_id: "gia", name: "Gia Romano", place: 5, total: 52, pointsTenths: 520 }),
+  ];
+  const CHANGES = [
+    { person_id: "cleo", joined_before_round: 1, left_after_round: 5, returned_before_round: null },
+    { person_id: "gia", joined_before_round: 4, left_after_round: null, returned_before_round: null },
+  ];
+  const html = renderToStaticMarkup(<Standings rows={ROWS} fieldChanges={CHANGES} />);
+  const chip = (testid: string) => new RegExp(`data-testid="${testid}"[^>]*>([^<]*)<`).exec(html)?.[1];
+
+  it("RB7-L6: split label", () => {
+    for (const id of ["ana", "hugo"]) expect(chip(`americano-row-split-${id}`), id).toBe(say("americano.row.split"));
+    for (const id of ["ben", "cleo", "gia"]) expect(html, `${id}: no split`).not.toContain(`americano-row-split-${id}`);
+  });
+
+  it("RB7-O8: \"left after round 5\" row stays ranked", () => {
+    expect(chip("americano-row-left-cleo")).toBe(say("americano.row.left", { round: 5 }));
+    expect(say("americano.row.left", { round: 5 })).toBe("left after round 5");
+    // Her row is still on the table, in its place by its points: after Ben (3), before Gia (5).
+    const order = ["Ben Okafor", "Cleo Marsh", "Gia Romano"].map((n) => html.indexOf(`>${n}<`));
+    expect(order.every((i) => i > -1)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it("RB7-O5: joiner's row shows the round joined", () => {
+    expect(chip("americano-row-joined-gia")).toBe(say("americano.row.joined", { round: 4 }));
+    // A player there from round 1 shows no joined chip, even beside a leave.
+    expect(html).not.toContain("americano-row-joined-cleo");
+    let checked = 0;
+    for (const d of [en, es, fr, nl] as Record<string, string>[]) {
+      for (const k of ["americano.row.split", "americano.row.left", "americano.row.joined"]) expect(d[k]?.length ?? 0, k).toBeGreaterThan(5);
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+});
+

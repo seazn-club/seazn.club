@@ -224,7 +224,8 @@ export default async function ScorePadPage({
   // W2a: `{ cfg, stageKind }` — the cfg drives the pad; the stage kind rides the bootstrap to it (Task 12: a bracket
   // offers no level result). Never discarded: a kind read and dropped is the inert seam (addendum 4).
   // W2c Task 15 (X-SR-7): the rules version, read in the SAME select as the cfg — the version this pad's taps send.
-  const { cfg: padCfg, stageKind, rulesVersion } = await loadFixturePadCfg(read, fixture.id);
+  // W7a app PR B Task 10 (RB7-S1, T6): and a timed americano/mexicano round's length, for the Call time row (shown, never timed).
+  const { cfg: padCfg, stageKind, rulesVersion, americanoTiming } = await loadFixturePadCfg(read, fixture.id);
   // R7 B2 — per-config catalog (see the fixture console page). Still the raw
   // DIVISION config, deliberately: the catalog's inputs are teamSize /
   // playersPerSide / goalkeeper, which no sport in scope can override per
@@ -359,6 +360,7 @@ export default async function ScorePadPage({
         // Task 10 re-review: a link scanned off a court screen. Its copy (a dead link, the decided line) and the pad's sanction
         // sheet (no level that ends the match, which the server refuses it) say so.
         tvScan={link.tv_link_id !== null}
+        roundMinutes={americanoTiming?.roundMinutes ?? null}
         />,
         ),
       )}

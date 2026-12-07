@@ -30,6 +30,7 @@ import { listSwissRoundControls } from "@/server/usecases/swiss-rounds-admin";
 import { getSwissCutDrift } from "@/server/usecases/swiss-cut-drift";
 import { listCrossPoolDraws, listKnockoutWaiting, listResetLockedStageIds, listStageDrawSeeds, listStartedKnockoutStageIds, listThirdPlaceDropped } from "@/server/usecases/knockout-desk";
 import { listTableWaiting, readTableLatePools } from "@/server/usecases/table-desk";
+import { readAmericanoLateJoin } from "@/server/usecases/americano-roster";
 import { swissCutDriftStageIds } from "@/lib/swiss-cut-drift";
 import { listNamedPools } from "@/server/usecases/stage-table-snapshot";
 import { getKnockoutCutDrift } from "@/server/usecases/knockout-cut-drift";
@@ -771,6 +772,10 @@ export default async function DivisionPage({
           })
         ).get(id) ?? null
       : null;
+  // W7a app PR B Task 10 (R24 pick 6 "A"; RB7-O5, O6): and on a division whose americano session is drawn, an add redraws the unstarted
+  // rounds to seat the player - the form says which before saving ("Rounds 5–7 will be redrawn to seat Ivy. Rounds 1–4 stay as they are.").
+  const americanoLateJoin =
+    tab === "entrants" && editable && stages.some((s) => s.kind === "americano") ? await readAmericanoLateJoin(auth, id) : null;
   // T20: the controls that START online chess (turning it on, the camera policy) render only while the club is
   // offered it (the PostHog flag `online-chess`). Asked only where one of them can render: a chess division's settings
   // here, and (above) the fixtures tab's entry into the panel of a division that plays online.
@@ -1162,6 +1167,7 @@ export default async function DivisionPage({
                   />
                 ) : null
               }
+              americanoLateJoin={americanoLateJoin}
             />
           </div>
         )}

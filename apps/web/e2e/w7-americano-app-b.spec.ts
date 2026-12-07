@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 import { builtinModules } from "@seazn/engine/sports";
 import { TIME_CALLED_EVENT, TIME_CALLED_NOT_OFFERED } from "../src/lib/time-called-policy";
@@ -465,5 +467,163 @@ test.describe("W7a-B T9 timed", () => {
     expect([time.status, time.error?.code, (time.error as { reason?: unknown } | undefined)?.reason]).toEqual([422, TIME_CALLED_NOT_OFFERED, "game_out"]);
     const events = await apiJson<{ type: string }[]>(request, `/api/v1/fixtures/${court.fixture_id}/events`);
     expect(events.data?.map((e) => e.type), "nothing written").toEqual(["core.start", "generic.score", "generic.score"]);
+  });
+});
+
+// T10 (RB7-T1, T2, T5, T6, S1, R4; R24 picks 2, 3, owner 332): the timed screens, driven through the organiser's own controls. A badminton
+// americano set to timed rounds of 15 minutes on the settings card (the chips, opening at 12); court 1 opened from the panel; 15-15 on the
+// tally (the sport's own rallies, posted the way its scorer posts them); "Call time" from Match actions, its confirm naming 15-15; the pad then
+// shows the match decided with no scoring control, and the table 15 each and no win. The same on the device link, signed out. A Time refused
+// because another device called it first says the Spanish sentence to a Spanish reader, never the server's English.
+// Written, not run here (Task 10's brief): CI runs it.
+test.describe("W7a-B T10 timed screens", () => {
+  const STEP_MS = 20_000;
+  type Side = { entrant_id: string; score: number | null };
+  type View = { rounds: { round_no: number; matches: { fixture_id: string; court: number; href: string; team1: Side; team2: Side }[] }[] };
+  const ES = JSON.parse(readFileSync(fileURLToPath(new URL("../src/dictionaries/es/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
+
+  /** A badminton americano of eight, drawn, set to timed rounds of 15 minutes on the SETTINGS CARD (not the API), then started. */
+  async function timedBadminton(page: import("@playwright/test").Page, request: import("@playwright/test").APIRequestContext, label: string) {
+    const s = await startedSession(request, { mode: "americano", name: `W7B T10 ${label}`, tag: TAG, sport: "badminton", variant: "bwf", start: false, rounds: 2 });
+    await page.goto(await divisionPath(request, s.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const card = page.getByTestId("americano-settings");
+    await expect(card).toBeVisible({ timeout: STEP_MS });
+    await expect(card.locator('input[value="game_out"]'), "opens at play the game out").toBeChecked();
+    await expect(card.getByTestId("americano-round-minutes"), "no minutes before timed").toHaveCount(0);
+    await card.locator('input[value="timed"]').check();
+    await expect(card.getByTestId("americano-round-minutes"), "choosing timed asks the minutes, opening at 12").toHaveAttribute("data-minutes", "12");
+    await expect(card.getByTestId("americano-round-minutes-12")).toHaveAttribute("aria-pressed", "true");
+    await card.getByTestId("americano-round-minutes-15").click();
+    await card.getByTestId("americano-settings-save").click();
+    await expect
+      .poll(async () => (await apiJson<{ config: { matchLength?: string; roundMinutes?: number } }>(request, `/api/v1/stages/${s.stageId}`)).data?.config, { timeout: STEP_MS })
+      .toMatchObject({ matchLength: "timed", roundMinutes: 15 });
+    expect((await apiJson(request, `/api/v1/divisions/${s.divisionId}/start`, "POST")).status).toBeLessThan(300);
+    await page.reload();
+    await expect(page.getByTestId("americano-round-length"), "the panel shows the round length").toHaveText(say("americano.roundLength", { minutes: 15 }), { timeout: STEP_MS });
+    return s;
+  }
+  /** Start the court and play it to 15-15 by the sport's own rallies (`badminton.rally`, won by a side's entrant), alternating; the next seq. */
+  async function fifteenAll(request: import("@playwright/test").APIRequestContext, court: { fixture_id: string; team1: Side; team2: Side }): Promise<number> {
+    let seq = 0;
+    const rallies = Array.from({ length: 30 }, (_, i) => ({ type: "badminton.rally", payload: { wonBy: (i % 2 === 0 ? court.team1 : court.team2).entrant_id } }));
+    for (const ev of [{ type: "core.start", payload: {} }, ...rallies]) {
+      const res = await apiJson<{ seq: number }>(request, `/api/v1/fixtures/${court.fixture_id}/events`, "POST", { expected_seq: seq, ...ev });
+      expect(res.status, `${ev.type} at ${seq}: ${JSON.stringify(res.error)}`).toBe(201);
+      seq = res.data!.seq;
+    }
+    return seq;
+  }
+  const court1 = async (request: import("@playwright/test").APIRequestContext, stageId: string) =>
+    (await apiJson<View>(request, `/api/v1/stages/${stageId}/americano`)).data!.rounds.find((r) => r.round_no === 1)!.matches.find((m) => m.court === 1)!;
+  /** After the Time: the table holds 15 each, and no one won. */
+  async function fifteenEachNoWin(request: import("@playwright/test").APIRequestContext, stageId: string, fixtureId: string) {
+    const view = (await apiJson<View & { leaderboard: { person_id: string; total: number; won: number }[] }>(request, `/api/v1/stages/${stageId}/americano`)).data!;
+    const court = view.rounds.flatMap((r) => r.matches).find((m) => m.fixture_id === fixtureId)!;
+    expect([court.team1.score, court.team2.score], "the court stands at 15-15").toEqual([15, 15]);
+    const four = view.leaderboard.filter((l) => l.total === 15);
+    expect(four.length, "the court's four players each bank 15").toBe(4);
+    expect(four.every((l) => l.won === 0), "a level Time is a draw: no win").toBe(true);
+  }
+
+  test("the console: timed 15 min, court 1 from the panel, 15-15, Call time confirmed - decided, no scoring control; the table 15 each, no win", async ({ page, request }) => {
+    test.setTimeout(240_000);
+    const s = await timedBadminton(page, request, "console");
+    const court = await court1(request, s.stageId);
+    await page.locator(`[data-testid="americano-score-${court.fixture_id}"]`).click();
+    await expect(page).toHaveURL(/\/f\/\d+$/, { timeout: STEP_MS });
+    await fifteenAll(request, court);
+    await page.reload();
+    await dismissCookieBanner(page);
+    await page.getByTestId("match-actions-toggle").click();
+    const call = page.getByTestId("pad-time-call");
+    await expect(call).toBeVisible({ timeout: STEP_MS });
+    await expect(page.getByTestId("pad-round-length")).toHaveText(say("pad.timeCall.roundLength", { minutes: 15 }));
+    await call.click();
+    const confirm = page.getByTestId("pad-time-confirm-panel");
+    await expect(confirm).toContainText(say("pad.timeCall.confirmTitle", { score: "15–15" }));
+    await expect(confirm).toContainText(say("pad.timeCall.confirmDraw"));
+    await shot(page, "w7a-b-t10-console-confirm");
+    await page.getByTestId("pad-time-confirm").click();
+    await expect
+      .poll(async () => (await apiJson<{ status: string }>(request, `/api/v1/fixtures/${court.fixture_id}/state`)).data?.status, { timeout: STEP_MS })
+      .toBe("decided");
+    await page.reload();
+    await expect(page.locator("[data-tile-id]"), "no scoring control").toHaveCount(0);
+    await expect(page.getByTestId("pad-time-call"), "no Call time on a decided match").toHaveCount(0);
+    await fifteenEachNoWin(request, s.stageId, court.fixture_id);
+    // R27: a second Time is refused by name (`time_called`), and nothing is written.
+    const tip = (await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${court.fixture_id}/state`)).data!.last_seq;
+    const again = await apiJson(request, `/api/v1/fixtures/${court.fixture_id}/events`, "POST", { expected_seq: tip, type: TIME_CALLED_EVENT, payload: {} });
+    expect([again.status, again.error?.code, (again.error as { reason?: string } | undefined)?.reason]).toEqual([422, TIME_CALLED_NOT_OFFERED, "time_called"]);
+    expect((await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${court.fixture_id}/state`)).data!.last_seq, "nothing written").toBe(tip);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("the device link: the same Time, signed out; a Time another device called first says the Spanish sentence", async ({ page, request, browser }) => {
+    test.setTimeout(240_000);
+    const s = await timedBadminton(page, request, "device");
+    const court = await court1(request, s.stageId);
+    await fifteenAll(request, court);
+    const minted = await apiJson<{ secret: string }>(request, `/api/v1/fixtures/${court.fixture_id}/device-links`, "POST", { label: "W7B T10" });
+    expect(minted.status, JSON.stringify(minted.error)).toBe(201);
+    const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    try {
+      const p = await ctx.newPage();
+      await p.goto(`/score/${minted.data!.secret}`);
+      await dismissCookieBanner(p);
+      const call = p.getByTestId("pad-time-call");
+      await expect(call, "the device link offers Call time").toBeVisible({ timeout: STEP_MS });
+      await call.click();
+      await expect(p.getByTestId("pad-time-confirm-panel")).toContainText(say("pad.timeCall.confirmTitle", { score: "15–15" }));
+      await p.getByTestId("pad-time-confirm").click();
+      await expect
+        .poll(async () => (await apiJson<{ status: string }>(request, `/api/v1/fixtures/${court.fixture_id}/state`)).data?.status, { timeout: STEP_MS })
+        .toBe("decided");
+      await expect(p.locator("[data-tile-id]"), "no scoring control").toHaveCount(0);
+      await expect(p.getByTestId("device-void-mine"), "the scorer's take-back").toBeVisible();
+      await fifteenEachNoWin(request, s.stageId, court.fixture_id);
+    } finally {
+      await ctx.close();
+    }
+
+    // R4: a Spanish reader on court 2, in play at 15-15, with Call time open. Another device calls Time first; this screen's confirm then
+    // reaches the server at the ledger's tip (the route sets `expected_seq` to it, so the refusal is the Time guard's and not the stale
+    // seq's) and the server refuses it 422 TIME_CALLED_NOT_OFFERED: the screen says the Spanish sentence, never the server's English.
+    // The reader's language is the `seazn_locale` cookie the page resolves first: the e2e org is shared by parallel tests, so its own
+    // default_locale is not flipped here.
+    const court2 = (await apiJson<View>(request, `/api/v1/stages/${s.stageId}/americano`)).data!.rounds.find((r) => r.round_no === 1)!.matches.find((m) => m.court === 2)!;
+    await fifteenAll(request, court2);
+    const link = await apiJson<{ secret: string }>(request, `/api/v1/fixtures/${court2.fixture_id}/device-links`, "POST", { label: "W7B T10 es" });
+    expect(link.status, JSON.stringify(link.error)).toBe(201);
+    const es = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    try {
+      await es.addCookies([{ name: "seazn_locale", value: "es", url: new URL(page.url()).origin }]);
+      const p = await es.newPage();
+      await p.goto(`/score/${link.data!.secret}`);
+      await dismissCookieBanner(p);
+      await p.getByTestId("pad-time-call").click();
+      await expect(p.getByTestId("pad-time-confirm")).toBeVisible({ timeout: STEP_MS });
+      const tip = async () => (await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${court2.fixture_id}/state`)).data!.last_seq;
+      const first = await apiJson<{ status: string }>(request, `/api/v1/fixtures/${court2.fixture_id}/events`, "POST", { expected_seq: await tip(), type: TIME_CALLED_EVENT, payload: {} });
+      expect([first.status, first.data?.status], "the other device's Time decides the court").toEqual([201, "decided"]);
+      const atTip = await tip();
+      await p.route(`**/api/v1/fixtures/${court2.fixture_id}/events`, async (route) => {
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        await route.continue({ postData: JSON.stringify({ ...body, expected_seq: atTip }) });
+      });
+      const answered = p.waitForResponse((r) => r.url().endsWith(`/api/v1/fixtures/${court2.fixture_id}/events`) && r.request().method() === "POST");
+      await p.getByTestId("pad-time-confirm").click();
+      const res = await answered;
+      const err = ((await res.json()) as { error?: { code?: string; reason?: string; message?: string } }).error;
+      expect([res.status(), err?.code], "the server's own refusal").toEqual([422, TIME_CALLED_NOT_OFFERED]);
+      const sentence = ES[`americano.err.TIME_CALLED_NOT_OFFERED.${err!.reason}`];
+      expect(sentence, `es has the sentence for reason ${err?.reason}`).toBeDefined();
+      await expect(p.getByText(sentence!, { exact: false }), "the Spanish sentence").toBeVisible({ timeout: STEP_MS });
+      if (err?.message) await expect(p.getByText(err.message, { exact: false }), "never the server's English").toHaveCount(0);
+    } finally {
+      await es.close();
+    }
   });
 });

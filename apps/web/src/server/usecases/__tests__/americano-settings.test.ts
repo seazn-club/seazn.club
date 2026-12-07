@@ -453,3 +453,41 @@ describe("RB7-B4 the lock and a first start serialise", () => {
     expect((await refusal(patchAmericanoStage(b.auth, b.stageId, { byeCredit: "average" }))).code).toBe("AMERICANO_SETTINGS_LOCKED");
   });
 });
+
+describe("RB7-A6 E8 the americano's round count, set on the settings card (app PR B Task 10; R24 pick 4)", () => {
+  it.skipIf(!HAS_DB)("RB7-A6 the rounds ride the americano arm until the rounds are drawn; the view reads them back with the courts and the field", async () => {
+    const r = await rigOf(SPORTS[0]!, { generate: false, start: false });
+    // beside a session key, through the route: the americano arm, not the Swiss one (a lone `{ rounds }` is Swiss's body)
+    const set = await call(r.stageId, r.auth, { byeCredit: "average", rounds: 7 });
+    expect([set.status, set.json.ok], JSON.stringify(set.json.error)).toEqual([200, true]);
+    expect((await configOf(r.stageId)).rounds).toBe(7);
+    const { americanoView } = await import("../americano");
+    const view = await americanoView(r.auth, r.stageId);
+    expect([view.planned_rounds, view.court_count, view.field_size], "the stepper's inputs").toEqual([7, 2, 8]);
+    for (const bad of [{ byeCredit: "average", rounds: 0 }, { byeCredit: "average", rounds: 2.5 }]) {
+      expect((await call(r.stageId, r.auth, bad)).status, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await configOf(r.stageId)).rounds, "the refused bodies wrote nothing").toBe(7);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-A6 once Generate has drawn the rounds their number is refused AMERICANO_ROUNDS_DRAWN, config unchanged", async () => {
+    const r = await rigOf(SPORTS[0]!, { start: false });
+    const before = await configOf(r.stageId);
+    const e = await refusal(patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none", rounds: 9 }));
+    expect([e.status, e.code]).toEqual([409, "AMERICANO_ROUNDS_DRAWN"]);
+    expect(await configOf(r.stageId), "nothing written, the bye credit beside it included").toEqual(before);
+    // the other settings still move while round 1 has not started
+    await patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none" });
+    expect((await configOf(r.stageId)).byeCredit).toBe("none");
+  });
+
+  it.skipIf(!HAS_DB)("RB7-E8 a mexicano has no round count: MEXICANO_NO_ROUND_COUNT, and its view says none", async () => {
+    const r = await rigOf(SPORTS[0]!, { mode: "mexicano", generate: false, start: false });
+    const before = await configOf(r.stageId);
+    const e = await refusal(patchAmericanoStage(r.auth, r.stageId, { byeCredit: "average", rounds: 5 }));
+    expect([e.status, e.code]).toEqual([422, "MEXICANO_NO_ROUND_COUNT"]);
+    expect(await configOf(r.stageId)).toEqual(before);
+    const { americanoView } = await import("../americano");
+    expect((await americanoView(r.auth, r.stageId)).planned_rounds).toBeNull();
+  });
+});

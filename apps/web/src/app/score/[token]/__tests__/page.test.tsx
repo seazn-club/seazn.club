@@ -41,6 +41,11 @@ import { composeMatchRef } from "@/lib/match-ref";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import en from "@/dictionaries/en/ui.json";
 import fr from "@/dictionaries/fr/ui.json";
+import { renderToStaticMarkup } from "react-dom/server";
+import { timeCallAdmitted } from "@seazn/engine/core";
+import { builtinModules } from "@seazn/engine/sports";
+import { scoreEvent } from "@/server/usecases/scoring";
+import { fixturesOf as americanoFixturesOf, truthRig } from "@/server/usecases/__tests__/_americano-truth-rig";
 import ScorePadPage from "../page";
 
 /** The viewer's dictionary as a lookup, the way the page renders with it. */
@@ -948,3 +953,28 @@ describe.skipIf(!HAS_DB)("the scan agrees with its printed card: names (final re
     expect(label, "never the division's own zone").not.toContain(clock(DIVISION_TZ));
   });
 });
+
+// W7a app PR B Task 10 (RB7-S1, T5, T6; R24 pick 2 "A"): the device link scores a timed americano court too, so the page threads what its
+// door needs - the cfg the fixture folds under (timed) and the session's round length (`loadFixturePadCfg`'s `americanoTiming`) - and the
+// pad it renders offers "Call time" with the length shown. The minutes are the stage's stored setting (typed here, never read back from
+// the code under test); the offer is the engine's predicate over the cfg the page handed the pad.
+describe.skipIf(!HAS_DB)("ScorePadPage: a timed americano court (W7a app PR B Task 10)", () => {
+  it("RB7-S1 RB7-T6 the device link page threads the cfg and the round length: the pad offers Call time and shows 15-minute rounds", async () => {
+    const r = await truthRig({ players: 8, rounds: 3, stageConfig: { matchLength: "timed", roundMinutes: 15 } });
+    const [first] = await americanoFixturesOf(r.stageId);
+    await scoreEvent(r.auth, first!.id, { expected_seq: 0, type: "core.start", payload: {} });
+    const { secret } = await ensureDeviceLink(r.auth, first!.id);
+    const tree = await ScorePadPage({ params: Promise.resolve({ token: secret }) });
+    const pad = find(tree, DeviceScorePad);
+    expect(pad, "the pad renders").not.toBeNull();
+    const props = pad!.props as { roundMinutes?: number | null; scorePadV2: { resolvedConfig: unknown; stageKind: string | null } };
+    expect(props.roundMinutes, "the stored round length").toBe(15);
+    expect(props.scorePadV2.stageKind).toBe("americano");
+    const generic = builtinModules.find((m) => m.key === "generic")!;
+    expect(timeCallAdmitted(generic as never, props.scorePadV2.resolvedConfig as never), "the cfg handed the pad is the timed one").toBe(true);
+    const html = renderToStaticMarkup(tree as never);
+    expect(html).toContain('data-testid="pad-time-call"');
+    expect(html).toMatch(new RegExp(`data-testid="pad-round-length"[^>]*>${lookupFor(en)("pad.timeCall.roundLength", { minutes: 15 })}<`));
+  });
+});
+

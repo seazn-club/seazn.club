@@ -36,6 +36,9 @@ import { LOCKED_FIXTURE_REFUSAL_CODE, LOCKED_FIXTURE_STATUSES } from "@/lib/fixt
 import { personNamesFrom, ScorePad, type ScorePadBootstrap } from "@/components/v2/scorepad/registry";
 import { describeEvent } from "@/lib/event-copy";
 import type { MsgFn } from "@/lib/scoring-vocab";
+import { TimeCallControl } from "@/components/v2/time-call-control";
+import { timeCallOffer, type TimeCallOffer } from "@/lib/time-call-offer";
+import { TIME_CALLED_EVENT } from "@/lib/time-called-policy";
 import { RulesChangedBanner } from "@/components/v2/scorepad/v3/rules-changed-banner";
 import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
 import { runTossThenStart } from "@/lib/start-with-toss";
@@ -135,6 +138,9 @@ interface Props {
    *  dies with the result and records no match-ending sanction, so its copy says so (`decidedKey`, `askFreshLinkKey`) and the pad
    *  offers no level that ends the match (`PadHostV3.screenScan`). Absent: no scan. */
   tvScan?: boolean;
+  /** W7a app PR B Task 10 (RB7-T6, S1): a timed americano/mexicano round's length (`loadFixturePadCfg`'s `americanoTiming`), shown on
+   *  the Call time row only. Never a gate: `timeCallOffer` decides whether the row shows. */
+  roundMinutes?: number | null;
 }
 
 const DEAD_CODES = new Set(["LINK_EXPIRED", "LINK_REVOKED", "LINK_INVALID", "UNAUTHENTICATED"]);
@@ -169,6 +175,7 @@ export function DeviceScorePad({
   rulesVersion: loadedRulesVersion,
   quickMatch = false,
   tvScan = false,
+  roundMinutes = null,
 }: Props) {
   const msg = useMsg();
   // Design audit 1.5: formatting only (a refusal's list of reasons) — English outside a provider.
@@ -663,6 +670,26 @@ export function DeviceScorePad({
   const canAct = shownViewOnly === null;
   const confirming = canAct && live.status === "scheduled" && !!home && !!away;
 
+  // W7a app PR B Task 10 (RB7-S1, T2, T5): the device link scores a timed americano/mexicano court too, so it offers "Call time" by the
+  // console's own predicate (`timeCallOffer`) over the cfg the pad folds under. This page has no panel bar, so the row sits under the pad.
+  let timeOffer: TimeCallOffer | null = null;
+  if (scorePadV2 && canAct && scoring && home && away) {
+    let timeModule: ReturnType<typeof resolveModuleClient> | null = null;
+    try {
+      timeModule = resolveModuleClient(sport.key, scorePadV2.moduleVersion);
+    } catch {
+      timeModule = null;
+    }
+    timeOffer = timeCallOffer({
+      module: timeModule,
+      cfg: chromeRules?.cfg ?? scorePadV2.resolvedConfig,
+      stageKind: scorePadV2.stageKind,
+      status: live.status,
+      decided,
+      state: live.state,
+    });
+  }
+
   // Undo (doc 13 §7): the newest un-voided entry this link may void: one it recorded, or one the ledger read marks for it
   // (task 10b: a quick match's guest and what a court screen's scan recorded). The server's word, never derived here.
   const lastVoidable = [...events]
@@ -1001,6 +1028,19 @@ export function DeviceScorePad({
               onTerminalRefusal={enterCarriedForward}
             />
           </ScoringErrorBoundary>
+        </section>
+      )}
+
+      {timeOffer !== null && home && away && (
+        <section className="card p-4" data-role="device-time-call">
+          <TimeCallControl
+            offer={timeOffer}
+            homeName={entrantDisplayName(home)}
+            awayName={entrantDisplayName(away)}
+            roundMinutes={roundMinutes}
+            busy={busy || padSyncing}
+            onCall={() => send(TIME_CALLED_EVENT, {})}
+          />
         </section>
       )}
 

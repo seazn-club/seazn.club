@@ -68,6 +68,13 @@ export interface AmericanoView {
   /** App PR B Task 8 (RB7-O5, O8; R24 pick 5, the server half): each player whose field is not the whole session - a late joiner
    *  ("joined round N": `joined_before_round` above 1) or an early leaver ("left after round N": `left_after_round` set). */
   field_changes: { person_id: string; joined_before_round: number; left_after_round: number | null; returned_before_round: number | null }[];
+  /** App PR B Task 10 (RB7-A6; R24 pick 4 "A"): an americano's round count as stored (`config.rounds`), what Generate draws; null for a
+   *  mexicano (RB7-E8: one round at a time, no count). The rounds hint reads it with `court_count` and `field_size`. */
+  planned_rounds: number | null;
+  /** The courts in play (`config.courtCount`), null when the stage stores none. */
+  court_count: number | null;
+  /** The session's players (`americanoFieldSize`: active entrants, never the pairs its rounds minted). */
+  field_size: number;
 }
 
 /** The individual entrant statuses that are still in the field (the generator's active read, `swissActiveEntrants`). */
@@ -244,6 +251,9 @@ async function readAmericanoTable(
            (select e.payload -> 'split_by_draw_seed' from division_events e
              where e.division_id = (select division_id from st) and e.type = 'fixtures_generated'
                and e.payload ->> 'stage_id' = ${stageId} and e.payload ? 'split_by_draw_seed'
+               -- App PR B Task 10 (Task 6 m1): an UNDONE draw (past the division's edit watermark, the undone flag of history/queries.ts) split
+               -- nobody - after Undo of "Draw next round" the label goes with the round; a Redo brings both back.
+               and e.seq <= coalesce((select d.edit_watermark from divisions d where d.id = e.division_id), e.seq)
              order by e.seq desc limit 1) as split,
            coalesce((select json_agg(json_build_object('person_id', ap.person_id, 'joined_before_round', ap.joined_before_round,
                                                        'sit_out_baseline', ap.sit_out_baseline, 'left_after_round', ap.left_after_round,
@@ -534,8 +544,8 @@ interface FxRow {
 
 export async function americanoView(auth: AuthCtx, stageId: string): Promise<AmericanoView> {
   return withTenant(auth.orgId, async (tx) => {
-    const [stage] = await tx<{ kind: string; config: Record<string, unknown>; org_slug: string; comp_slug: string; div_slug: string }[]>`
-      select s.kind, s.config, o.slug as org_slug, c.slug as comp_slug, d.slug as div_slug
+    const [stage] = await tx<{ kind: string; config: Record<string, unknown>; org_slug: string; comp_slug: string; div_slug: string; division_id: string }[]>`
+      select s.kind, s.config, o.slug as org_slug, c.slug as comp_slug, d.slug as div_slug, s.division_id
         from stages s join divisions d on d.id = s.division_id join competitions c on c.id = d.competition_id join organizations o on o.id = c.org_id
        where s.id = ${stageId}`;
     if (!stage) throw new HttpError(404, "stage not found");
@@ -590,7 +600,13 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
     // The started predicate the redraw reads (`fixtureStartedSql`), so the notice names the rounds the add will redraw.
     const started = await tx<{ round_no: number; started: boolean }[]>`
       select f.round_no, ${fixtureStartedSql(tx, "f")} as started from fixtures f where f.stage_id = ${stageId} and f.round_no is not null`;
-    return { stage_id: stageId, mode, settings: americanoSettingsOf(stage.config), rounds, leaderboard: table.rows, late_join_round: lateJoinRound(mode, started),
+    const wholeAtLeastOne = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 1 ? v : null);
+    const plan = {
+      planned_rounds: mode === "americano" ? wholeAtLeastOne(stage.config.rounds) : null,
+      court_count: wholeAtLeastOne(stage.config.courtCount),
+      field_size: await americanoFieldSize(tx, stage.division_id),
+    };
+    return { stage_id: stageId, mode, settings: americanoSettingsOf(stage.config), rounds, leaderboard: table.rows, late_join_round: lateJoinRound(mode, started), ...plan,
       field_changes: table.persons
         .filter((p) => p.joined_before_round > 1 || p.left_after_round != null)
         .map((p) => ({ person_id: p.person_id, joined_before_round: p.joined_before_round, left_after_round: p.left_after_round ?? null,

@@ -82,7 +82,7 @@ import { BANDS, RecordingChip } from "./recording-chip";
 import { RulesChangedBanner } from "./rules-changed-banner";
 import { EndingPrompt } from "./ending-prompt";
 import { SANCTION_LEVEL_STEP_ID, SANCTION_PROMPT_STEP_ID, sideNameOf } from "./skins/sanction-ending";
-import { buildRibbon, timeCallDetailResolver, type Ribbon } from "./ribbon";
+import { activeTimeCallEventId, buildRibbon, timeCallDetailResolver, type Ribbon } from "./ribbon";
 import {
   CLOCK_NUDGE_SECONDS,
   CLOCK_NUDGE_FINE_SECONDS,
@@ -2977,9 +2977,11 @@ export function PadHostV3(props: PadHostV3Props) {
   // W7a Task 2 fix round 1 (review I-2): a `core.time_called` row's detail is the active Time's score, "Time called at 15–12"
   // (`timeCallDetailResolver`, ribbon.ts); every other row keeps the skin's detail.
   const activeTimeCall = pipeline.facts.timeCall;
+  // App PR B Task 10: only the Time that stands names the score; a voided earlier Time stays bare.
+  const activeTimeId = useMemo(() => activeTimeCallEventId(pipeline.events), [pipeline.events]);
   const resolveDetail = useMemo<ActivityDetailResolver | undefined>(
-    () => timeCallDetailResolver(skinResolveDetail, activeTimeCall),
-    [skinResolveDetail, activeTimeCall],
+    () => timeCallDetailResolver(skinResolveDetail, activeTimeCall, activeTimeId),
+    [skinResolveDetail, activeTimeCall, activeTimeId],
   );
 
   // R7-42/F — the SAME shape `resolveDetail` above takes, for the SAME

@@ -405,14 +405,18 @@ describe("W7a-B T7: setup refused by name before the engine (RB7-E3, E8, E14)", 
     await addPlayer(r, "Player 33", 33);
     const gen = await routed(() => generateStageFixtures(r.auth, r.stageId));
     expect([gen.status, gen.error?.code, gen.error?.max, gen.error?.entrants]).toEqual([422, "FORMAT_TOO_MANY_ENTRANTS", 32, 33]);
+    // App PR B Task 10 (Task 7 m-6): each door names the americano, so the screen says the split-the-field guidance.
+    expect((gen.error as { kind?: string } | undefined)?.kind, "Generate names the americano").toBe("americano");
     expect(await sidesOf(r.stageId), "nothing drawn").toEqual([]);
     expect(await presenceOf(r.stageId), "no field recorded").toEqual([]);
     // Start refuses the same field.
     const start = await routed(() => startDivision(r.auth, r.divisionId));
     expect([start.status, start.error?.code]).toEqual([422, "FORMAT_TOO_MANY_ENTRANTS"]);
+    expect((start.error as { kind?: string } | undefined)?.kind, "Start names the americano").toBe("americano");
     // And an americano cannot be created as the format of a division of 33 players (the create door; the rig builds the roster first).
     const create = await routed(() => truthRig({ players: AMERICANO_MAX_PLAYERS + 1, generate: false, start: false }));
     expect([create.status, create.error?.code, create.error?.max, create.error?.entrants]).toEqual([422, "FORMAT_TOO_MANY_ENTRANTS", 32, 33]);
+    expect((create.error as { kind?: string } | undefined)?.kind, "the create door names the americano").toBe("americano");
   });
 
   it.skipIf(!HAS_DB)("RB7-E14 the minted pairs are not players: 20 players Generate and Start though players + pairs pass 32", async () => {

@@ -30,7 +30,7 @@ export interface PatchAmericanoStageResult {
 export async function patchAmericanoStage(auth: AuthCtx, stageId: string, body: PatchAmericanoStage): Promise<PatchAmericanoStageResult> {
   // Only the keys sent: an absent key keeps what is stored (or its default).
   const patch: Record<string, unknown> = {};
-  for (const key of ["byeCredit", "matchLength", "roundMinutes"] as const) if (body[key] !== undefined) patch[key] = body[key];
+  for (const key of ["byeCredit", "matchLength", "roundMinutes", "rounds"] as const) if (body[key] !== undefined) patch[key] = body[key];
 
   const out = await withTenant(auth.orgId, async (tx) => {
     // FIRST read: only what cannot move under us (a stage never changes division). Another org's stage is a missing one (RLS): 404.
@@ -56,12 +56,20 @@ export async function patchAmericanoStage(auth: AuthCtx, stageId: string, body: 
        where f.stage_id = ${stageId} and ${fixtureStartedSql(tx, "f")} and not ${expungedBeforePlaySql(tx, "f")}
        limit 1`;
     if (started !== undefined) throw americanoSettingsRefusal("AMERICANO_SETTINGS_LOCKED", { stageId });
+    // App PR B Task 10 (RB7-A6, E8; R24 pick 4 "A"): an americano's round count is the length of the draw Generate makes, so it moves only
+    // while nothing is drawn (any fixture row of the stage, started or not - a redraw of drawn rounds is the late-join path, not this one).
+    // A mexicano has no round count (RB7-E8: it draws one round at a time).
+    if (patch.rounds !== undefined) {
+      if (before.mode === "mexicano") throw americanoSettingsRefusal("MEXICANO_NO_ROUND_COUNT", { stageId });
+      const [drawn] = await tx`select 1 from fixtures where stage_id = ${stageId} limit 1`;
+      if (drawn !== undefined) throw americanoSettingsRefusal("AMERICANO_ROUNDS_DRAWN", { stageId, rounds: before.rounds ?? null });
+    }
 
     const changed = Object.keys(patch).some((k) => before[k] !== patch[k]);
-    // A visible literal of the three setting keys (an absent one is undefined, which JSON drops): the tie-break writers' source scan
+    // A visible literal of the four setting keys (an absent one is undefined, which JSON drops): the tie-break writers' source scan
     // (table-writers-source.test.ts) can prove this write carries no tie-break order, as it does for patchSwissStage.
     if (changed) {
-      await tx`update stages set config = config || ${tx.json({ byeCredit: patch.byeCredit, matchLength: patch.matchLength, roundMinutes: patch.roundMinutes } as never)} where id = ${stageId}`;
+      await tx`update stages set config = config || ${tx.json({ byeCredit: patch.byeCredit, matchLength: patch.matchLength, roundMinutes: patch.roundMinutes, rounds: patch.rounds } as never)} where id = ${stageId}`;
     }
     return { result: { stage_id: stageId, settings: americanoSettingsOf(after) }, changed };
   });

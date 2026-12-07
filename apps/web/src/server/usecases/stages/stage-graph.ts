@@ -501,7 +501,8 @@ async function insertStageBatch(
         ? await americanoFieldSize(tx, divisionId)
         : (await tx<{ field: number }[]>`
             select count(*)::int as field from entrants where division_id = ${divisionId} and status in ('registered', 'confirmed')`)[0]!.field;
-    if (field > max) throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max, entrants: field });
+    // App PR B Task 10 (Task 7 m-6; RB7-E14): `kind` names an americano/mexicano, so the screen says the cap's guidance.
+    if (field > max) throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max, entrants: field, ...(first!.kind === "americano" ? { kind: "americano" } : {}) });
   }
   // Adding a stage to a completed division (e.g. finals after the league
   // wrapped the graph) reopens it — 'completed' must mean "nothing left".

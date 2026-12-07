@@ -13,12 +13,16 @@
 // ANOTHER SPORT (R27): the second test builds the same session in badminton (the panel's score boxes are refused there until app PR B - Task 4's D1,
 // so it reads the screens, never scores): the table, the settings and the disabled door still lay out at every width.
 //
+// APP PR B TASK 10 (RB7-T1, T2, T6, A6, S1; R24 picks 2-4): the timed setup (the minute chips, the Rounds stepper and its hint) and the court's
+// "Call time" with its inline confirm, at every width: whole, tappable, and the Match actions panel OPENED by its toggle when the toggle shows.
+//
 // No describe is serial: each test builds its own competition over the API, tagged with the project (`projectTag`).
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, openStagePanel, stageCardOf } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { classifyOverflow } from "../support/overflow-kinds";
 import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
+import { builtinModules } from "@seazn/engine/sports";
 import { builderAtFormat, fixturesOf, say, scoreGenericCourt, shot, startedSession } from "../support/w7-americano-kit";
 import { projectTag } from "./_shared";
 
@@ -229,5 +233,62 @@ test.describe("W7a americano and mexicano at this width", () => {
     } finally {
       await apiJson(request, `/api/v1/competitions/${compId}`, "PATCH", { status: "archived", visibility: "private" });
     }
+  });
+  test("W7a-B T10 tennis: timed rounds' minute chips and Rounds stepper, then the court's Call time at 0-0 and its confirm, whole and tappable", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    // R27: another sport than the desktop spec's badminton - tennis (the engine declares its americano points entry), Time at 0-0.
+    const tennis = builtinModules.find((m) => m.key === "tennis")!;
+    expect(tennis.americano, "premise: tennis declares a points entry").toBeDefined();
+    const session = await startedSession(request, { mode: "americano", name: "W7B T10 mobile", tag: projectTag(), sport: "tennis", variant: "tour", start: false, rounds: 2 });
+    await page.goto(await divisionPath(request, session.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const settings = page.getByTestId("americano-settings");
+    await expect(settings).toBeVisible({ timeout: STEP_MS });
+    const timed = settings.locator('input[value="timed"]');
+    await expectHit(timed, "the timed rounds choice");
+    await timed.check();
+    const minutes = settings.getByTestId("americano-round-minutes");
+    await expect(minutes, "the minutes open at 12").toHaveAttribute("data-minutes", "12");
+    await expectWhole(page, minutes, "the minute chips");
+    for (const m of ["10", "12", "15", "20", "other"]) await expectHit(settings.getByTestId(`americano-round-minutes-${m}`), `the ${m} chip`);
+    await settings.getByTestId("americano-round-minutes-15").click();
+    await expect(minutes).toHaveAttribute("data-minutes", "15");
+    const rounds = settings.getByTestId("americano-rounds");
+    await expectWhole(page, rounds, "the Rounds setting");
+    await shot(page, `t10-settings-timed-${projectTag()}`);
+    await settings.getByTestId("americano-settings-save").click();
+    await expect
+      .poll(async () => (await apiJson<{ config: { matchLength?: string; roundMinutes?: number } }>(request, `/api/v1/stages/${session.stageId}`)).data?.config, { timeout: STEP_MS })
+      .toMatchObject({ matchLength: "timed", roundMinutes: 15 });
+
+    // Start the session and court 1, then open its scorer: Call time sits in Match actions (the panel bar below the pad on phones).
+    expect((await apiJson(request, `/api/v1/divisions/${session.divisionId}/start`, "POST")).status).toBeLessThan(300);
+    await page.reload();
+    const link = page.locator('[data-testid^="americano-score-"]').first();
+    await expect(link).toBeVisible({ timeout: STEP_MS });
+    const fixtureId = (await link.getAttribute("data-testid"))!.slice("americano-score-".length);
+    expect((await apiJson(request, `/api/v1/fixtures/${fixtureId}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} })).status).toBe(201);
+    await page.goto((await link.getAttribute("href"))!);
+    await dismissCookieBanner(page);
+    const toggle = page.getByTestId("match-actions-toggle");
+    await expect(toggle).toBeAttached({ timeout: STEP_MS });
+    if (await toggle.isVisible()) await toggle.click();
+    const call = page.getByTestId("pad-time-call");
+    await expect(call).toBeAttached({ timeout: STEP_MS });
+    await expectWhole(page, call, "Call time");
+    await expectHit(call, "Call time");
+    await expectWhole(page, page.getByTestId("pad-round-length"), "the round length");
+    await call.click();
+    const confirm = page.getByTestId("pad-time-confirm-panel");
+    await expect(confirm).toContainText(say("pad.timeCall.confirmTitle", { score: "0–0" }));
+    await expectWhole(page, confirm, "the Call time confirm");
+    await expectHit(page.getByTestId("pad-time-keep-playing"), "Keep playing");
+    await expectHit(page.getByTestId("pad-time-confirm"), "the confirm's Call time");
+    await shot(page, `t10-call-time-confirm-${projectTag()}`);
+    // Keep playing closes the confirm and writes nothing.
+    await page.getByTestId("pad-time-keep-playing").click();
+    await expect(confirm).toHaveCount(0);
+    expect((await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${fixtureId}/state`)).data?.last_seq, "nothing written").toBe(1);
+    await expectNoHorizontalScroll(page);
   });
 });

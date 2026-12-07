@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
-import { check, newSession, setPlan, signIn, tag, type V1Res, v1, v1data } from "../harness.ts";
+import { check, html, newSession, setPlan, signIn, tag, type V1Res, v1, v1data } from "../harness.ts";
 import { foldEpochOf } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 
@@ -31,12 +31,15 @@ import { builtinModules } from "@seazn/engine/sports";
  * `roundMinutes: 12`) answers 200; on its in-play court 2 (5-3 on the tally) a Time (`core.time_called`) answers 201 `decided`, the
  * leading pair the winner; a Time on a game-out americano's in-play court is 422 TIME_CALLED_NOT_OFFERED `game_out`.
  *
- * Own fresh owner; keyless; every read and write is a v1 route. Every check is counted, and a run that checked nothing fails.
+ * T10 (RB7-S1, T5; R24 pick 2 "A"): on that timed session's other round-1 court, once started, the organiser's scorer page (the court row's
+ * own `href`) offers "Call time" - its HTML holds `data-testid="pad-time-call"` (anchored on `="`, never a bare probe).
+ *
+ * Own fresh owner; keyless; every read and write is a v1 route, and one page read (T10). Every check is counted, and a run that checked nothing fails.
  * SMOKE_ONLY=w7AmericanoB runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoBSuite(): Promise<void> {
-  // T2: 4. T4: 1. T6: 1. T7: 1. T8: 2 (fix round 1, I1: the Undo barrier). T9: 3.
-  const EXPECTED_CHECKS = 12;
+  // T2: 4. T4: 1. T6: 1. T7: 1. T8: 2 (fix round 1, I1: the Undo barrier). T9: 3. T10: 1.
+  const EXPECTED_CHECKS = 13;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
     checked++;
@@ -330,7 +333,7 @@ export async function w7AmericanoBSuite(): Promise<void> {
       return { divId, stageId };
     };
     type Side = { entrant_id: string };
-    type View = { rounds?: { round_no: number; matches?: { fixture_id: string; court: number; team1: Side; team2: Side }[] }[] };
+    type View = { rounds?: { round_no: number; matches?: { fixture_id: string; court: number; href?: string; team1: Side; team2: Side }[] }[] };
     /** Draw and start the session, start its round-1 court `court`, and post `events` after the start; the court and the last seq. */
     const inPlay = async (divId: string | undefined, stageId: string | undefined, court: number, tally: [number, number]) => {
       if (stageId) await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST");
@@ -365,6 +368,17 @@ export async function w7AmericanoBSuite(): Promise<void> {
       "W7a-B T9 X-AM-11 RB7-T2: Time on an in-play timed generic americano court (5-3) answers 201 decided, the leading pair the winner" +
         (answered ? "" : ` — seq ${court.seq}, ${time?.status} ${time?.json.error?.code}`),
       court.seq === 3 && answered?.status === "decided" && answered.outcome?.winner === court.m?.team1.entrant_id,
+    );
+
+    // T10 / RB7-S1, T5: the timed session's court 1, started, offers Call time on the organiser's scorer page (the court row's link).
+    const court1 = (timed.stageId ? v1data<View | undefined>(await v1(owner, `/api/v1/stages/${timed.stageId}/americano`)) : undefined)?.rounds
+      ?.find((r) => r.round_no === 1)?.matches?.find((x) => x.court === 1);
+    const started1 = court1 ? await v1(owner, `/api/v1/fixtures/${court1.fixture_id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} }) : undefined;
+    const pad = court1?.href ? await html(owner, court1.href) : undefined;
+    w7Check(
+      "W7a-B T10 RB7-S1 RB7-T5: a started court of a timed americano offers Call time on its scorer page (pad-time-call)" +
+        (pad?.status === 200 ? "" : ` — start ${started1?.status}, page ${pad?.status} ${court1?.href}`),
+      started1?.status === 201 && pad?.status === 200 && pad.body.includes('data-testid="pad-time-call"'),
     );
 
     const gameOut = await session("game-out");
