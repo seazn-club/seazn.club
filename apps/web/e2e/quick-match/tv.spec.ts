@@ -65,6 +65,34 @@ async function asATv(browser: Browser): Promise<{ page: Page; close: () => Promi
   return { page: await context.newPage(), close: () => context.close() };
 }
 
+/** Task 10 review I1: the up-next screen draws each side's name inside the board, in at most two lines (the sheet's clamp: a 60-character
+ *  unbroken name used to wrap to six and run off the bottom at 1280x720), and the TV's page never scrolls down. Measured in the browser: the
+ *  node suites can read the clamp in the sheet but not what Chrome draws. */
+async function expectNamesInsideBoard(page: Page): Promise<void> {
+  const names = await page.getByTestId("tv-board").evaluate((board) => {
+    const box = board.getBoundingClientRect();
+    return [...board.querySelectorAll(".tv-vs-side b")].map((el) => {
+      const r = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      // A unitless line-height may come back as the number itself rather than pixels: scale it by the font size then.
+      const lh = style.lineHeight.endsWith("px") ? parseFloat(style.lineHeight) : parseFloat(style.lineHeight) * parseFloat(style.fontSize);
+      return {
+        text: (el.textContent ?? "").slice(0, 12),
+        inside: r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.left >= box.left - 1 && r.right <= box.right + 1,
+        lines: Math.round(r.height / lh),
+      };
+    });
+  });
+  expect(names.length, "anti-vacuity: both up-next names were measured").toBe(2);
+  for (const n of names) {
+    expect(n.inside, `${n.text}… sits inside the board`).toBe(true);
+    expect(n.lines, `${n.text}… draws at least one line`).toBeGreaterThanOrEqual(1);
+    expect(n.lines, `${n.text}… takes at most two lines`).toBeLessThanOrEqual(2);
+  }
+  const down = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+  expect(down, "the TV does not scroll down").toBeLessThanOrEqual(0);
+}
+
 test.describe("quick match: Show on a TV", () => {
   test("the tap makes the screen with the scoring QR ON; a TV opens it; untick, Regenerate and Revoke change what the TV gets; the link is made once", async ({ browser }, info) => {
     test.setTimeout(240_000);
@@ -163,7 +191,7 @@ test.describe("quick match: Show on a TV", () => {
     }
   });
 
-  test("a long name, an emoji name and an RTL name draw on the TV without breaking its layout, and the sheet holds them without page scroll", async ({ browser }, info) => {
+  test("a long name, an emoji name and an RTL name draw on the TV inside the board in at most two lines with no scroll either way, and the sheet holds them without page scroll", async ({ browser }, info) => {
     test.setTimeout(180_000);
     const baseURL = info.project.use.baseURL;
     const name = `e2e tv odd ${TAG}-${Math.random().toString(36).slice(2, 7)}`;
@@ -190,6 +218,8 @@ test.describe("quick match: Show on a TV", () => {
       // Nothing of the TV's board is wider than its screen.
       const wide = await tv.page.getByTestId("tv-screen").evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(wide, "the TV does not scroll sideways").toBeLessThanOrEqual(0);
+      // ...nor taller: the 60-W name and the 30 emoji each sit inside the board, in at most two lines.
+      await expectNamesInsideBoard(tv.page);
 
       // The RTL name: a second quick match, same checks.
       const rtlName = `e2e tv rtl ${TAG}-${Math.random().toString(36).slice(2, 7)}`;
@@ -203,6 +233,7 @@ test.describe("quick match: Show on a TV", () => {
       expect(rtl?.status()).toBe(200);
       await expect(tv.page.getByTestId("tv-board")).toHaveAttribute("data-state", "upnext");
       await expectNoHorizontalScroll(tv.page);
+      await expectNamesInsideBoard(tv.page);
     } finally {
       await tv.close();
       await guest.close();
