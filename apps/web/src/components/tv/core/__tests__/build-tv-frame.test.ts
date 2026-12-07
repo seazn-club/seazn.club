@@ -60,6 +60,17 @@ describe("buildTvFrame", () => {
     expect(buildTvFrame(viewOf({ scoringQr: { enabled: false, fixtureId: null } }), { health: "live" }, { scoringQr: link() }, extras).qr.scoring).toBeNull();
   });
 
+  it("a screen that lost its feed (offline) draws no QR, one that is only reconnecting or live keeps it (the pair, over every health, and over both QR states)", () => {
+    const seen: Record<string, string | null> = {};
+    for (const health of ["live", "stale", "offline"] as const) {
+      seen[health] = buildTvFrame(viewOf(), { health }, { scoringQr: link() }, extras).qr.scoring;
+    }
+    expect(seen).toEqual({ live: SCORING_URL, stale: SCORING_URL, offline: null });
+    // The ruling is about the FEED, not about links in general: the same offline screen with no link, or one whose view offers no QR, is null for its own reason.
+    expect(buildTvFrame(viewOf(), { health: "offline" }, { scoringQr: null }, extras).qr.scoring).toBeNull();
+    expect(Object.keys(seen), "anti-vacuity: all three healths looked at").toHaveLength(3);
+  });
+
   it("the QR must be for the match on the screen: an offer for another fixture is not drawn", () => {
     const frame = buildTvFrame(viewOf({ scoringQr: { enabled: true, fixtureId: "fx-NEXT" } }), { health: "live" }, { scoringQr: link() }, extras);
     expect(frame.qr.scoring).toBeNull();

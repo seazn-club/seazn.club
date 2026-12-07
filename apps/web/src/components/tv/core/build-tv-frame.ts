@@ -1,14 +1,17 @@
 // The core's ONE hand-off to a design (hall TV Task 4; the overlay's `core/build-frame.ts`): everything the screen knows, folded into the
 // `TvFrame` a design draws from. PURE: no React, no clock, no fetch, so what a design is handed is a function of these inputs alone.
 //
-// It holds the ONE credential-shaped input to the line. The scoring URL is a live scoring link for ONE match, so it is held twice:
+// It holds the ONE credential-shaped input to the line. The scoring URL is a live scoring link for ONE match, so it is held three times:
 //  - to the VIEW: a QR is drawn only for the match the READ MODEL says can be scored now (`view.scoringQr.fixtureId`, set only while the
 //    screen's switch is on and the match shown can be scored), never for whatever a caller kept in state: when the match ends, or the
 //    organiser switches the QR off, the next view carries no fixture and the QR is gone with it (plan Review Focus 4);
 //  - to ITSELF: the link names the fixture it was minted for (`TvScoringLink.fixtureId`, as the view endpoint hands it), and is drawn
 //    only on the frame of THAT match. A screen that has fetched the next match's view but still holds the previous match's link (a
 //    refetch is two reads, and a hook keeps the last link between them) would otherwise draw a dead QR beside the next match's names.
-//    The next match's link is a different one the endpoint hands the screen (`getScoringQrUrl`).
+//    The next match's link is a different one the endpoint hands the screen (`getScoringQrUrl`);
+//  - to the FEED: a screen that has lost its feed (`offline`, three silent polls) shows a board nobody can vouch for, and a link that may
+//    have been retired meanwhile, so the QR goes with the "Live" chip (owner ruling, Task 7 review). A screen that is only `stale`
+//    ("reconnecting", a hiccup) keeps it: the match is still on, and a QR that flickers off and on is worse than one that stays.
 import { formatPublicInstant } from "@/lib/public-date-locale";
 import type { CourtView } from "@/server/tv/court-view";
 import type { TvFrame, TvLabels, TvSponsor } from "../designs/types";
@@ -64,7 +67,7 @@ export function buildTvFrame(view: CourtView, live: CourtLive, urls: { scoringQr
     nextAt: view.state === "upnext" && match !== null ? clockAt(extras.locale, view.nextAt ?? null, view.timeZone ?? null) : null,
     standings: view.state === "standings" ? (view.standings ?? null) : null,
     reducedMotion: extras.reducedMotion ?? false,
-    qr: { scoring: scorable && ownMatch && usable(link.url) ? link.url : null },
+    qr: { scoring: scorable && ownMatch && usable(link.url) && live.health !== "offline" ? link.url : null },
     health: live.health,
     labels: extras.labels,
   };

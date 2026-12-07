@@ -29,6 +29,7 @@ import type { TvFrame } from "../../designs/types";
 import { TvStage } from "../tv-stage";
 import { healthThresholds } from "../tv-health";
 import { TV_CHROME_DICT_KEYS, tvChromeFrom, tvLabelsFrom, tvReplacedLabelsFrom } from "../tv-labels";
+import { KioskControls, REVEAL_MS, type ActivitySource } from "../kiosk-controls";
 import { labelsFor, scoringUrlOf, TvScreen, type TvScreenProps } from "../tv-screen";
 import type { ChannelEvents } from "@/components/overlay/live/overlay-live-transport";
 import type { TvTarget } from "../tv-transport";
@@ -216,10 +217,65 @@ describe("TvScreen: the scoring QR (isolation seam)", () => {
     s.unmount();
   });
 
+  it("a feed that stays silent takes the QR away when the screen goes offline, keeps it while it is only reconnecting, and gives it back with the feed (the pair)", async () => {
+    const r = rig();
+    r.server.fail = true;
+    const { staleMs, offlineMs } = healthThresholds(POLL_MS);
+    const s = mount(props({ deps: r.deps }));
+    expect(symbolOf(s.markup()), "live: drawn").not.toBeNull();
+    await advance(staleMs + 1);
+    expect(partOf(s.markup(), "tv-health"), "premise: reconnecting").toContain('data-health="stale"');
+    expect(await decode(symbolOf(s.markup())!), "reconnecting keeps the QR").toBe(`${ORIGIN}${PATH}`);
+    await advance(offlineMs - staleMs);
+    expect(partOf(s.markup(), "tv-health"), "premise: offline").toContain('data-health="offline"');
+    expect(symbolOf(s.markup()), "offline draws no QR").toBeNull();
+    r.server.fail = false;
+    await advance(POLL_MS);
+    expect(countOf(s.markup(), "tv-health"), "premise: back").toBe(0);
+    expect(await decode(symbolOf(s.markup())!), "the QR is back with the feed").toBe(`${ORIGIN}${PATH}`);
+    s.unmount();
+  });
+
   it("neither the code nor the scoring path (nor its secret) is text or an attribute anywhere in the page", () => {
     const html = mount(props()).markup();
     expect(symbolOf(html), "premise: a QR is drawn, so a leak would have somewhere to be").not.toBeNull();
     for (const secret of [CODE, PATH, PATH.slice(-12), "dl_", ORIGIN]) expect(html, secret).not.toContain(secret);
+  });
+});
+
+describe("TvScreen: the idle clock reaches the page (the pointer and the chrome follow ONE clock)", () => {
+  /** An input source the test fires by hand. */
+  function fakeInput() {
+    const listeners = new Set<() => void>();
+    const source: ActivitySource = (cb) => {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    };
+    return { source, fire: () => [...listeners].forEach((cb) => cb()), listenerCount: () => listeners.size };
+  }
+
+  it(`both the <main> (the pointer's rule) and the chrome are up at load, down REVEAL_MS later, up on input, and down a deadline after the LAST input`, async () => {
+    const input = fakeInput();
+    const p = props();
+    const s = mount({ ...p, seams: { ...p.seams, activity: input.source } });
+    const mainUp = () => propsOf(s.root())["data-revealed"];
+    const chromeUp = () => propsOf(s.tree().find((e) => e.type === KioskControls)!)["revealed"];
+    expect(input.listenerCount(), "premise: the shell listens to the source it was given").toBe(1);
+    expect([mainUp(), chromeUp()], "at load").toEqual(["true", true]);
+    await advance(REVEAL_MS - 1);
+    expect([mainUp(), chromeUp()], "one tick before the deadline").toEqual(["true", true]);
+    await advance(1);
+    expect([mainUp(), chromeUp()], "at the deadline: pointer hidden AND chrome hidden").toEqual(["false", false]);
+    input.fire();
+    expect([mainUp(), chromeUp()], "an input brings both back").toEqual(["true", true]);
+    await advance(REVEAL_MS - 100);
+    input.fire(); // a second input moves the deadline
+    await advance(REVEAL_MS - 100);
+    expect([mainUp(), chromeUp()], "the second input's deadline, not the first's").toEqual(["true", true]);
+    await advance(100);
+    expect([mainUp(), chromeUp()], "a deadline after the last input").toEqual(["false", false]);
+    s.unmount();
+    expect(input.listenerCount(), "closed: nothing listens").toBe(0);
   });
 });
 
