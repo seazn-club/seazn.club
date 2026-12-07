@@ -32,6 +32,7 @@ import {
   createQuickMatchTvLink,
   createTvLink,
   encodeTvCode,
+  ensureTvLink,
   generateTvCode,
   regenerateTvLink,
   resolveTvCode,
@@ -288,6 +289,34 @@ describe.skipIf(!HAS_DB)("createTvLink / resolveTvCode", () => {
     const wall2 = await createTvLink(r.auth, { kind: "wall", competitionId: r.competitionId });
     expect(wall2).toEqual(wall1);
     expect(await liveRowsFor(r.competitionId)).toBe(3);
+  });
+
+  // Review m2: the route answers 201 when a code was minted and 200 when it re-shows a live link, so the service says which.
+  it("ensureTvLink says whether it MINTED: true for a new link, false for the live one re-shown, true again after a revoke (a court and the wall)", async () => {
+    const r = await rig();
+    const input = { kind: "court" as const, competitionId: r.competitionId, courtId: r.courtId };
+    const first = await ensureTvLink(r.auth, input);
+    expect(first.minted).toBe(true);
+    const again = await ensureTvLink(r.auth, input);
+    expect(again).toEqual({ link: first.link, minted: false });
+    await revokeTvLink(r.auth, first.link.id);
+    const next = await ensureTvLink(r.auth, input);
+    expect(next.minted, "a revoked slot is free: the next create mints").toBe(true);
+    expect(next.link.code).not.toBe(first.link.code);
+    const wall = await ensureTvLink(r.auth, { kind: "wall", competitionId: r.competitionId });
+    expect(wall.minted).toBe(true);
+    expect(await ensureTvLink(r.auth, { kind: "wall", competitionId: r.competitionId })).toEqual({ link: wall.link, minted: false });
+  });
+
+  // Review m5: an archived court is out of every picker and out of the Screens list, so a link made for it could never be shown or revoked.
+  it("an archived court is refused 404 (court not found), nothing written; its sibling and the same court un-archived work (the pair)", async () => {
+    const r = await rig();
+    await sql`update courts set archived_at = now() where id = ${r.courtId}`;
+    await expect(courtLink(r, r.courtId)).rejects.toMatchObject({ status: 404, message: "court not found" });
+    expect(await liveRowsFor(r.competitionId), "nothing written").toBe(0);
+    expect((await courtLink(r, r.courtId2)).courtId, "a court that is not archived is fine").toBe(r.courtId2);
+    await sql`update courts set archived_at = null where id = ${r.courtId}`;
+    expect((await courtLink(r, r.courtId)).courtId).toBe(r.courtId);
   });
 
   it("two creates at once for one court make one link: the second waits for the first, and never races it to the insert", async () => {

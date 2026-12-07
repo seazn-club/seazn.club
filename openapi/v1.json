@@ -66398,7 +66398,7 @@
         ]
       },
       "post": {
-        "summary": "Create a court's screen link, or the competition's wall link (editor session only; private, no-store): `{kind: \"court\", court_id}` or `{kind: \"wall\"}`. Idempotent: a court or wall that already has a live link answers THAT link unchanged (a second tap, a second tab); the scoring QR is always OFF on a new link, PATCH turns it on. After a revoke the slot is free and the next create mints a new code. 400 for a court without `court_id` or a wall with one, 404 competition or court not the organisation's",
+        "summary": "Create a court's screen link, or the competition's wall link (editor session only; private, no-store): `{kind: \"court\", court_id}` or `{kind: \"wall\"}`. Idempotent: a court or wall that already has a live link answers THAT link unchanged with 200 (a second tap, a second tab); a new link is 201. The scoring QR is always OFF on a new link, PATCH turns it on. After a revoke the slot is free and the next create mints a new code. 400 for a court without `court_id`, a wall with one, an unknown kind or an extra field; 404 competition or court not the organisation's (an archived court is not found)",
         "tags": [
           "competitions"
         ],
@@ -66447,6 +66447,85 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "court",
+                            "wall"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z2-7]{8}$"
+                        },
+                        "court_id": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "scoring_qr": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "kind",
+                        "code",
+                        "court_id",
+                        "scoring_qr"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "data": {
+                    "id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                    "kind": "court",
+                    "code": "example",
+                    "court_id": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
+                    "scoring_qr": true
+                  },
+                  "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Success",
             "content": {
@@ -67318,7 +67397,7 @@
     },
     "/api/v1/competitions/{id}/tv-links/{linkId}/regenerate": {
       "post": {
-        "summary": "Regenerate a screen link (editor session only; private, no-store): the old code is retired at once (a TV still showing it says the link was replaced) and the answer is the replacement under a NEW code, with the same court or wall and the same scoring-QR setting. 404 for a link that is not this competition's or is already revoked",
+        "summary": "Regenerate a screen link (editor session only; private, no-store): the old code is retired at once (a TV still showing it says the link was replaced) and the answer is the replacement under a NEW code, with the same court or wall and the same scoring-QR setting. 404 for a link that is not this competition's or is already revoked. Rate-limited like a device link's mint (429)",
         "tags": [
           "competitions"
         ],
@@ -67557,6 +67636,50 @@
           },
           "404": {
             "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
             "content": {
               "application/json": {
                 "schema": {

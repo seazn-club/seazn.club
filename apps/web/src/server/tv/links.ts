@@ -202,12 +202,21 @@ export async function tvLinkInCompetition(tx: Tx, competitionId: string, linkId:
  * A court's link, or a competition's wall (spec §5.3: "one link per court; one for the competition wall"). IDEMPOTENT: a court
  * or wall that already has a live link answers THAT link, unchanged (a second tap, a second tab); `scoringQr` is applied only
  * to a link this call creates, `setScoringQr` is the way to change a live one. After a revoke the slot is free and the next
- * create mints a new code.
+ * create mints a new code. An ARCHIVED court is not found (404): it is out of every picker and the Screens list, so a link
+ * made for it could never be shown or revoked.
  */
 export async function createTvLink(
   auth: AuthCtx,
   input: { kind: TvLinkKind; competitionId: string; courtId?: string; scoringQr?: boolean },
 ): Promise<TvLink> {
+  return (await ensureTvLink(auth, input)).link;
+}
+
+/** `createTvLink`, saying whether this call MINTED the link (true) or re-showed the live one (false): the route answers 201 or 200. */
+export async function ensureTvLink(
+  auth: AuthCtx,
+  input: { kind: TvLinkKind; competitionId: string; courtId?: string; scoringQr?: boolean },
+): Promise<{ link: TvLink; minted: boolean }> {
   requireManager(auth);
   const { kind, competitionId, courtId } = input;
   if (kind !== "court" && kind !== "wall") throw new HttpError(422, "a screen link is a court or a wall");
@@ -215,11 +224,11 @@ export async function createTvLink(
   if (kind === "wall" && courtId !== undefined) throw new HttpError(422, "a wall link has no court");
   assertUuid(competitionId, "competition");
   if (courtId !== undefined) assertUuid(courtId, "court");
-  const link = await withTenant(auth.orgId, async (tx) => {
+  const made = await withTenant(auth.orgId, async (tx) => {
     const [competition] = await tx<{ id: string }[]>`select id from competitions where id = ${competitionId}`;
     if (!competition) throw new HttpError(404, "competition not found");
     if (courtId !== undefined) {
-      const [court] = await tx<{ id: string }[]>`select id from courts where id = ${courtId}`;
+      const [court] = await tx<{ id: string }[]>`select id from courts where id = ${courtId} and archived_at is null`;
       if (!court) throw new HttpError(404, "court not found");
     }
     await lockSlot(tx, courtId === undefined ? `wall:${competitionId}` : `court:${competitionId}:${courtId}`);
@@ -228,8 +237,8 @@ export async function createTvLink(
           select ${tx(COLS)} from tv_links where competition_id = ${competitionId} and kind = 'wall' and revoked_at is null`
       : await tx<TvLinkRow[]>`
           select ${tx(COLS)} from tv_links where competition_id = ${competitionId} and court_id = ${courtId} and revoked_at is null`;
-    if (live) return toLink(live);
-    return insertWithFreshCode(tx, {
+    if (live) return { link: toLink(live), minted: false };
+    const link = await insertWithFreshCode(tx, {
       kind,
       orgId: auth.orgId,
       competitionId,
@@ -238,9 +247,10 @@ export async function createTvLink(
       scoringQr: input.scoringQr ?? false,
       scoringQrBy: input.scoringQr === true ? auth.userId : null,
     });
+    return { link, minted: true };
   });
-  log.info({ orgId: auth.orgId, linkId: link.id, kind }, "tv_link_ready");
-  return link;
+  log.info({ orgId: auth.orgId, linkId: made.link.id, kind }, "tv_link_ready");
+  return made;
 }
 
 /**

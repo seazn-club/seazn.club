@@ -1,7 +1,7 @@
 import { v1, reply, parseBody } from "@/server/api-v1/http";
 import { requireResourceAuth } from "@/server/api-v1/auth";
 import { CreateTvLink } from "@/server/api-v1/schemas";
-import { createTvLink } from "@/server/tv/links";
+import { ensureTvLink } from "@/server/tv/links";
 import { listTvScreens } from "@/server/tv/screens";
 import { tvLinkWire, tvScreensWire } from "@/server/tv/screens-wire";
 
@@ -20,13 +20,14 @@ export async function GET(req: Request, { params }: Ctx) {
   });
 }
 
-/** Create a court's screen link or the competition's wall link. Idempotent (a live link is answered unchanged); the switch starts OFF. */
+/** Create a court's screen link or the competition's wall link. Idempotent: a live link is re-shown unchanged (200), a new one is minted
+ *  (201); the switch starts OFF. An archived court is a 404. */
 export async function POST(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;
     const auth = await requireResourceAuth(req, "competition", id, "write");
     const body = await parseBody(req, CreateTvLink);
-    const link = await createTvLink(auth, { kind: body.kind, competitionId: id, ...(body.court_id === undefined ? {} : { courtId: body.court_id }) });
-    return reply(201, tvLinkWire(link), NO_STORE);
+    const { link, minted } = await ensureTvLink(auth, { kind: body.kind, competitionId: id, ...(body.court_id === undefined ? {} : { courtId: body.court_id }) });
+    return reply(minted ? 201 : 200, tvLinkWire(link), NO_STORE);
   });
 }

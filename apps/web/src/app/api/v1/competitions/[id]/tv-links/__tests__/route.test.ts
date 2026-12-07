@@ -35,6 +35,19 @@ vi.mock("@/lib/posthog-server", async (orig) => ({
   ...(await orig<typeof import("@/lib/posthog-server")>()),
   captureServer: (...a: unknown[]) => void sink.captured.push(a),
 }));
+// The per-IP mint bucket: every key and config the routes ask of the limiter, and a switch to make it refuse (the 429).
+const limiter = vi.hoisted(() => ({ asked: [] as [string, unknown][], refuse: false }));
+vi.mock("@/lib/rate-limit", async (orig) => {
+  const actual = await orig<typeof import("@/lib/rate-limit")>();
+  const { HttpError } = await import("@/lib/errors");
+  return {
+    ...actual,
+    rateLimit: async (key: string, cfg: unknown) => {
+      limiter.asked.push([key, cfg]);
+      if (limiter.refuse) throw new HttpError(429, "Too many requests", "RATE_LIMITED");
+    },
+  };
+});
 // How many times a route reached the link SERVICE. The service refuses a non-manager too (`requireManager`), so a 403 alone cannot tell
 // the route's own door (`requireResourceAuth`) from the service behind it: two guards covering for each other, each untested. A
 // refused request must be refused BEFORE the service is called, so the 403 tests assert this stays 0 (and the manager's pair, that it moves).
@@ -51,7 +64,7 @@ vi.mock("@/server/tv/links", async (orig) => {
   const real = await orig<typeof import("@/server/tv/links")>();
   return {
     ...real,
-    createTvLink: (...a: Parameters<typeof real.createTvLink>) => (reached.calls++, real.createTvLink(...a)),
+    ensureTvLink: (...a: Parameters<typeof real.ensureTvLink>) => (reached.calls++, real.ensureTvLink(...a)),
     setScoringQr: (...a: Parameters<typeof real.setScoringQr>) => (reached.calls++, real.setScoringQr(...a)),
     revokeTvLink: (...a: Parameters<typeof real.revokeTvLink>) => (reached.calls++, real.revokeTvLink(...a)),
     regenerateTvLink: (...a: Parameters<typeof real.regenerateTvLink>) => (reached.calls++, real.regenerateTvLink(...a)),
@@ -59,6 +72,7 @@ vi.mock("@/server/tv/links", async (orig) => {
 });
 
 import { sql } from "@/lib/db";
+import { DEVICE_LINK_MINT_LIMIT } from "@/lib/rate-limit";
 import { buildOpenApiDocument } from "@/server/api-v1/openapi";
 import { NEVER_KEY_ROUTES, matchKeyRoute } from "@/server/api-v1/key-scopes";
 import { TvLink, TvScreens } from "@/server/api-v1/schemas";
@@ -120,8 +134,11 @@ describe.skipIf(!HAS_DB)("tv-links routes", () => {
     expect(isTvCodeShape(link.code), "an 8-character base32 code").toBe(true);
     expect((await courtRow()).link).toEqual(link);
 
-    // A second create (a second tap, a second tab) answers the SAME link.
-    expect(TvLink.parse(await dataOf(await createPost(json("POST", { kind: "court", court_id: day.courts.c1 }), ctx(day.comp.id))))).toEqual(link);
+    // A second create (a second tap, a second tab) answers the SAME link, as 200: it minted nothing (review m2).
+    const again = await createPost(json("POST", { kind: "court", court_id: day.courts.c1 }), ctx(day.comp.id));
+    expect(again.status, "a re-shown link is 200, not 201").toBe(200);
+    expect(again.headers.get("cache-control")).toBe(NO_STORE);
+    expect(TvLink.parse(await dataOf(again))).toEqual(link);
 
     const on = await togglePatch(json("PATCH", { scoring_qr: true }), ctx(day.comp.id, link.id));
     expect(on.status).toBe(200);
@@ -172,6 +189,55 @@ describe.skipIf(!HAS_DB)("tv-links routes", () => {
     expect(sink.logged.length).toBeGreaterThanOrEqual(5);
     const everything = JSON.stringify([sink.logged, sink.captured]);
     for (const code of codes) expect(everything, `code ${code} must not appear in any log line or analytics event`).not.toContain(code);
+  });
+
+  // Review m1: Regenerate mints a code, so it spends the same per-IP bound as a device link's mint (10 a minute), asked BEFORE anything
+  // is read; a refused request changes nothing. Review m2: the first create is 201, a re-shown wall or court is 200.
+  it("regenerate spends the per-IP mint bucket before it reads anything, and a refused one is 429 with the link untouched; the wall's first create is 201, its second 200", async () => {
+    expect(DEVICE_LINK_MINT_LIMIT, "typed from the device-link mint bound the review named").toEqual({ max: 10, windowSeconds: 60 });
+    const day = await seedDay();
+    authState.userId = day.auth.userId!;
+    const IP = "203.0.113.9";
+    const asRequest = () =>
+      new Request("https://test.local/api/v1/competitions/x/tv-links", { method: "POST", headers: { "x-forwarded-for": `${IP}, 10.0.0.1` } });
+    const firstWall = await createPost(json("POST", { kind: "wall" }), ctx(day.comp.id));
+    expect(firstWall.status, "a new wall is minted: 201").toBe(201);
+    const wall = TvLink.parse(await dataOf(firstWall));
+    expect((await createPost(json("POST", { kind: "wall" }), ctx(day.comp.id))).status, "the same wall re-shown: 200").toBe(200);
+
+    limiter.asked.length = 0;
+    const ok = await regeneratePost(asRequest(), ctx(day.comp.id, wall.id));
+    expect(ok.status).toBe(201);
+    const fresh = TvLink.parse(await dataOf(ok));
+    expect(limiter.asked, "one ask, on the mint bucket, keyed on the client").toEqual([[`tvlink:${IP}`, DEVICE_LINK_MINT_LIMIT]]);
+
+    limiter.refuse = true;
+    try {
+      const calls = reached.calls;
+      const refused = await regeneratePost(asRequest(), ctx(day.comp.id, fresh.id));
+      expect(refused.status).toBe(429);
+      expect(reached.calls, "refused before the door and the service were reached").toBe(calls);
+    } finally {
+      limiter.refuse = false;
+    }
+    expect(TvScreens.parse(await dataOf(await listGet(json("GET"), ctx(day.comp.id)))).wall, "the wall is still the one it was").toEqual(fresh);
+    // The other doors are not on the bucket: create and revoke do not spend it.
+    limiter.asked.length = 0;
+    await revokeDelete(json("DELETE"), ctx(day.comp.id, fresh.id));
+    await createPost(json("POST", { kind: "wall" }), ctx(day.comp.id));
+    expect(limiter.asked, "only Regenerate mints on a tap").toEqual([]);
+  });
+
+  // Review m5 through the route: an archived court is a 404 and nothing is written; the court un-archived is a 201 (the pair).
+  it("create for an archived court is 404 (nothing written); for the same court un-archived it is 201", async () => {
+    const day = await seedDay();
+    authState.userId = day.auth.userId!;
+    await sql`update courts set archived_at = now() where id = ${day.courts.c1}`;
+    const refused = await createPost(json("POST", { kind: "court", court_id: day.courts.c1 }), ctx(day.comp.id));
+    expect(refused.status).toBe(404);
+    expect(await sql`select 1 from tv_links where court_id = ${day.courts.c1}`, "nothing written").toHaveLength(0);
+    await sql`update courts set archived_at = null where id = ${day.courts.c1}`;
+    expect((await createPost(json("POST", { kind: "court", court_id: day.courts.c1 }), ctx(day.comp.id))).status).toBe(201);
   });
 
   it("the wall: create answers the wall link; it never takes the switch (422, left off); it regenerates and revokes like a court", async () => {
@@ -373,7 +439,12 @@ describe("the screen-link routes are documented and never key-reachable (no DB)"
     expect(checked).toBe(5);
     const create = doc.paths["/api/v1/competitions/{id}/tv-links"]!.post!;
     expect(create.requestBody, "create documents its body").toBeDefined();
-    expect(Object.keys(create.responses)).toContain("201");
+    // Review m2/m3: a new link is 201 and a re-shown one 200; a malformed body is a documented 400, a non-manager 403, an unknown
+    // competition or court 404 (the route really answers each: tests above).
+    expect(Object.keys(create.responses)).toEqual(expect.arrayContaining(["200", "201", "400", "403", "404"]));
+    // Regenerate mints a code and is rate-limited (m1): its 429 is documented.
+    const regenerate = doc.paths["/api/v1/competitions/{id}/tv-links/{linkId}/regenerate"]!.post!;
+    expect(Object.keys(regenerate.responses)).toEqual(expect.arrayContaining(["201", "403", "404", "429"]));
     expect(Object.keys(doc.paths["/api/v1/competitions/{id}/tv-links/{linkId}"]!.delete!.responses)).toContain("204");
   });
 
