@@ -7,7 +7,9 @@
 //   2. the home token (`resolveQuickMatchToken`: trimmed as the home trims it; an unknown, changed, malformed or EXPIRED one answers
 //      null) is the only credential. Null is one dead answer, a 404 that never says which, and nothing is read or written for it.
 //   3. `run` does the usecase's work and answers a status and a JSON body (or none).
-// Every answer carries a screen's code or says nothing, so every answer is `private, no-store`.
+// Every answer the door builds itself (the 200/201/204 of `run`, and the cross-site 403) is `private, no-store` with `Pragma: no-cache`:
+// those are the answers that can carry a screen's code. A refusal THROWN on the way (the dead token's 404, a body's 400, a rate limit's
+// 429) is answered by `handler` with no cache header of its own; it holds no code.
 import { NextResponse } from "next/server";
 import { handler } from "@/lib/http";
 import { HttpError } from "@/lib/errors";

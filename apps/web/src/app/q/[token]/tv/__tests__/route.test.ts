@@ -1,7 +1,8 @@
 // Hall TV court screens, plan Task 10: the guest's "Show on a TV" doors over HTTP, `/q/<token>/tv` (POST), `/q/<token>/tv/<linkId>` (PATCH, DELETE)
 // and `.../regenerate` (POST), driven through their REAL handlers, the real usecase and real Postgres rows. The usecase's own suite
 // (server/usecases/__tests__/quick-match-tv.test.ts) proves the rules; this file proves the ROUTES: the wire shape (the Screens panel's own,
-// snake_case, `{ ok, data }`), the status codes, that every answer is private/no-store, that the home token is the ONLY credential (a dead one
+// snake_case, `{ ok, data }`), the status codes, that every answer the door builds (the successes and the cross-site 403) is private/no-store
+// (a thrown 404/400/429 holds no code and carries no cache header of its own), that the home token is the ONLY credential (a dead one
 // is the same 404 and writes nothing), that a request from another site is refused before anything happens, the body check, the rate limit,
 // the IDOR on `<linkId>`, and that no code or token ever reaches a log line or an analytics event.
 // Expected values are the spec's and the brief's: ON for the scoring QR on the first tap, read back from the row; a regenerate gives a new
