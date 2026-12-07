@@ -219,6 +219,12 @@ export const routes = {
    *  never a query string, under the same scrubbed `/q/` root. */
   quickMatchCutToss: (token: string) => `/q/${token}/cut/toss`,
   quickMatchCutPick: (token: string) => `/q/${token}/cut/pick`,
+  /** A quick match home's "Show on a TV" doors (hall TV court screens, Task 10): the tap that makes the screen link (POST), then the link by id
+   *  (PATCH the scoring QR switch, DELETE to turn it off) and its Regenerate. The home token rides the path, never a query string, under the
+   *  same scrubbed `/q/` root. The island is handed only `quickMatchTv(token)` and appends `/<id>` and `/<id>/regenerate` (tv-sheet.tsx). */
+  quickMatchTv: (token: string) => `/q/${token}/tv`,
+  quickMatchTvLink: (token: string, linkId: string) => `/q/${token}/tv/${linkId}`,
+  quickMatchTvRegenerate: (token: string, linkId: string) => `/q/${token}/tv/${linkId}/regenerate`,
   /** The quick match setup screen, `/<lang>/play` (plan 2 Task 4). Only the locale-PREFIXED path resolves (proxy.ts rewrites
    *  an unprefixed marketing path only when it is listed). A value that names no shipped locale builds the default's page,
    *  so this never builds a root path (`/join/play`) out of whatever it was handed. */

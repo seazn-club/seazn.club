@@ -160,6 +160,17 @@ describe("routes", () => {
     expect(routes.quickMatchAddMatch("qm_abc")).toBe(`${routes.quickMatch("qm_abc")}/add-match`);
   });
 
+  it("builds a quick match home's 'Show on a TV' doors: the home token in the path, under the home, the link by id beneath it (hall TV Task 10)", () => {
+    const id = "11111111-2222-3333-4444-555555555555";
+    expect(routes.quickMatchTv("qm_abc")).toBe("/q/qm_abc/tv");
+    expect(routes.quickMatchTv("qm_abc")).toBe(`${routes.quickMatch("qm_abc")}/tv`);
+    expect(routes.quickMatchTvLink("qm_abc", id)).toBe(`/q/qm_abc/tv/${id}`);
+    expect(routes.quickMatchTvRegenerate("qm_abc", id)).toBe(`/q/qm_abc/tv/${id}/regenerate`);
+    // The island is handed `quickMatchTv(token)` alone and appends the id: the three builders never drift apart.
+    expect(routes.quickMatchTvLink("qm_abc", id)).toBe(`${routes.quickMatchTv("qm_abc")}/${id}`);
+    expect(routes.quickMatchTvRegenerate("qm_abc", id)).toBe(`${routes.quickMatchTv("qm_abc")}/${id}/regenerate`);
+  });
+
   it("builds a quick match's Save post: the home token in the path, under the save page (plan 3 Task 5)", () => {
     expect(routes.quickMatchSaveConfirm("qm_abc")).toBe("/q/qm_abc/save/confirm");
     // The same save page the reminder links to, so the two never drift apart.
