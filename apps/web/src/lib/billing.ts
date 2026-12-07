@@ -13,10 +13,9 @@ import { LIVE_SUBSCRIPTION_STATUSES, hasLiveSubscription } from "@/lib/subscript
 import { grantTrialForRow, recordPassRefund } from "@/lib/credits";
 import { PASS_KEYS, isPassKey, type PassKey } from "@/lib/currency";
 import stripePlans from "@/config/stripe-plans.json";
-import { grantPassAiCredits } from "@/lib/pass-ai-credits";
+import { grantPassPurchaseCredits } from "@/lib/pass-purchase-grants";
 import { planItem } from "@/lib/subscription-items";
 import { creditPassTowardSubscription } from "@/server/usecases/pass-credit";
-import { grantPassStreamCredits } from "@/server/usecases/stream-credits";
 import {
   passRungMismatchAlertEmail,
   passUnknownCompetitionAlertEmail,
@@ -947,14 +946,7 @@ export async function recordPassPurchase(args: {
   passKey: PassKey;
 }): Promise<PassPurchaseOutcome> {
   const { passKey } = args;
-  const grantPassCredits = async () => {
-    await grantPassAiCredits(args);
-    await grantPassStreamCredits({
-      orgId: args.orgId,
-      passKey,
-      anchor: args.paymentIntent ?? args.competitionId,
-    });
-  };
+  const grantPassCredits = () => grantPassPurchaseCredits(args);
 
   let inserted: { competition_id: string } | undefined;
   try {

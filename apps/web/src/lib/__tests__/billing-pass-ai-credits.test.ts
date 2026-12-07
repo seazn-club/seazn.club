@@ -47,6 +47,7 @@ import { recordPackPurchase, walletIdFor } from "@/lib/credits";
 import type { PassKey } from "@/lib/currency";
 import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 import { processStripeEvent } from "@/server/usecases/billing-events";
+import { creditBalance } from "@/server/usecases/stream-credits";
 import { seedPassBuyer } from "./_pass-buyer";
 import { log } from "@/server/logger";
 
@@ -348,6 +349,62 @@ describe.skipIf(!HAS_DB)("a pass whose AI-credit row cannot be read is refused b
       });
     });
   }
+
+  // The two one-time grants of a pass are independent: a refusal of the AI grant (its row is broken) must never withhold the Seazn
+  // (match) credits the same payment also owes, and the retry that heals the AI grant must not grant the Seazn credits a second time.
+  it("an unreadable AI row does not withhold the readable Seazn credits, and the healing retry grants the Seazn credits once only", async () => {
+    await withTempRung("none", async ({ key, setCell }) => {
+      const STREAM = 3;
+      await sql`insert into plan_entitlements (plan_key, feature_key, int_value) values (${key}, 'streaming.credits.monthly', ${STREAM})`;
+      const { orgId, compId } = await seedPassBuyer();
+      const intent = "pi_tmp_both_" + uniq();
+      const buy = () => recordPassPurchase({ orgId, competitionId: compId, passKey: key, paymentIntent: intent });
+      const streamRows = async () => {
+        const rows = await sql<{ delta: number }[]>`
+          select delta from org_stream_credits where idempotency_key = ${"stream-pass:" + intent}`;
+        return rows.map((r) => r.delta);
+      };
+
+      const err = await buy().then(() => null, (e: unknown) => e as Error & { code?: string });
+      expect(err, "the AI refusal still reaches the caller, so the webhook answers 5xx and Stripe retries").not.toBeNull();
+      expect(err!.code).toBe(UNREAD);
+      expect(await passRowFor(compId), "the pass is live").toMatchObject({ stripe_payment_intent: intent });
+      expect(await passRows(orgId), "no AI credits were written").toEqual([]);
+      expect(await streamRows(), "the readable Seazn credits were granted despite the AI refusal").toEqual([STREAM]);
+      expect(await creditBalance(sql, orgId)).toBe(STREAM);
+
+      // The AI row is fixed; Stripe's retry is the same payment arriving again.
+      await setCell(11);
+      await buy();
+      expect(await passRows(orgId), "the AI credits arrive on the retry").toEqual([
+        { source: "pass_grant", bucket: "pack", delta: 11, ref: intent, idempotency_key: `pass_grant:${intent}` },
+      ]);
+      expect(await streamRows(), "the Seazn credits are unchanged: granted once, not twice").toEqual([STREAM]);
+      expect(await creditBalance(sql, orgId)).toBe(STREAM);
+
+      await buy();
+      expect(await walletTotal(orgId), "a further replay adds no AI credits").toBe(11);
+      expect(await streamRows(), "and no Seazn credits").toEqual([STREAM]);
+    });
+  });
+
+  it("the other way round: a refused Seazn grant (a negative streaming figure) does not withhold the readable AI credits, and the error still reaches the caller", async () => {
+    await withTempRung(11, async ({ key }) => {
+      await sql`insert into plan_entitlements (plan_key, feature_key, int_value) values (${key}, 'streaming.credits.monthly', ${-2})`;
+      const { orgId, compId } = await seedPassBuyer();
+      const intent = "pi_tmp_stream_refused_" + uniq();
+      const err = await recordPassPurchase({ orgId, competitionId: compId, passKey: key, paymentIntent: intent }).then(
+        () => null,
+        (e: unknown) => e as Error,
+      );
+      expect(err, "the Seazn refusal reaches the caller, so the webhook answers 5xx and Stripe retries").not.toBeNull();
+      expect(await passRowFor(compId), "the pass is live").toMatchObject({ stripe_payment_intent: intent });
+      expect(await passRows(orgId), "the AI credits were granted despite the Seazn refusal").toEqual([
+        { source: "pass_grant", bucket: "pack", delta: 11, ref: intent, idempotency_key: `pass_grant:${intent}` },
+      ]);
+      expect(await creditBalance(sql, orgId), "no Seazn credits for a refused figure").toBe(0);
+    });
+  });
 
   it("a replay after the row became unreadable grants nothing and does not throw: a grant already made needs no figure", async () => {
     await withTempRung(7, async ({ key, setCell }) => {
