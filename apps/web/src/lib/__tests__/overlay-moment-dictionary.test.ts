@@ -82,7 +82,6 @@ const BORROWED_KEYS: readonly string[] = [
     (key): key is string => key !== undefined,
   ),
   "overlay.cricket.strikerMark",
-  "overlay.cricket.thisOver",
   // Per-sport overlay T5: the batter card's and innings card's headlines (`lib/overlay-cricket-cards.ts`).
   "overlay.cricket.atTheCrease",
   "overlay.cricket.inningsBreak",

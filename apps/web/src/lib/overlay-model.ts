@@ -314,7 +314,8 @@ export function overlaySideCodes(sides: readonly [OverlaySideInput, OverlaySideI
  *
  * A LIST rather than a step, because the choice is a MEASUREMENT and only the
  * browser can make it — §1 forbids wrapping, truncation and an ellipsis alike,
- * so the bar renders the first rung that fits its cell (`pickNameRung`).
+ * so the bar rendered the first rung that fit its cell (the bar and its measuring
+ * module are gone; the rungs stay the model's list).
  *
  * Deduped by value: a side whose short name is already its name, or whose short
  * name upper-cases to its own code, gets no rung that changes nothing on air —
@@ -359,6 +360,10 @@ export function splitLine(line: string): { big: string; sub?: string } {
  * same shape `use-overlay-clock.test.ts` uses for its own local copy.
  */
 export const OVERLAY_VOID_STATUSES = new Set(["cancelled", "abandoned", "forfeited"]);
+
+/** The ONE "called off with no verdict" status test every design's Result card reads (group 3 review I3): a void status that is NOT the forfeit - a forfeit is the third
+ *  void status and it carries a verdict, the award. Derived from the void list above rather than typed again, so a status added to that list moves every card with it. */
+export const isNoResultStatus = (status: string): boolean => OVERLAY_VOID_STATUSES.has(status) && status !== "forfeited";
 
 /** Every status `_THEMES.md` §3/§4's "Decided / void" row treats as the
  *  match having ended — `decided`/`finalized` plus the three void statuses.

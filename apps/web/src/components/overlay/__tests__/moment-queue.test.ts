@@ -526,3 +526,90 @@ describe("MATCH WON — the winner it names against the last one accepted for th
     expect(s.queue, "nothing queued by a discard").toEqual([]);
   });
 });
+
+describe("a corrected event's TWIN — carrom's GAME n WON <-> BOARD n, two keyings, one moment (R58, H5 rule 2)", () => {
+  // A GAME slab is ledger-keyed on the ROOT event's seq (`7:gameWon`); a BOARD slab is position-keyed (`1005:board`). A replacement
+  // stamps `twin` with the id of the OTHER one, so the queue can tell "the same event, corrected" from "a new board".
+  const game = (): OverlayMoment => ({ seq: 7, slot: "gameWon", kind: "gameWon", headline: "GAME 1 WON", tone: "led" });
+  const board = (twin?: string): OverlayMoment => ({
+    seq: 1005,
+    slot: "board",
+    kind: "board",
+    headline: "BOARD 5",
+    tone: "led",
+    retractBy: "carromBoard",
+    source: "window",
+    ...(twin === undefined ? {} : { twin }),
+  });
+  const idOf = (x: OverlayMoment) => `${x.seq}:${x.slot ?? x.kind}`;
+  const sync = (state: typeof INITIAL, live: OverlayMoment[], now: number) => reduce(state, { type: "sync", live, read: KNOWN, now, ...T });
+  const heldBy = (s: typeof INITIAL) => (s.current === null ? [] : [idOf(s.current)]);
+
+  it("FINISHED: the original rode out; the corrected twin is no fresh arrival (enqueue and discard both), the original id stays seen", () => {
+    let s = enqueue(INITIAL, [game()], 0);
+    s = tick(s, F);
+    s = tick(s, F + H);
+    s = tick(s, F + H + F);
+    expect(s.current, "premise: GAME 1 WON rode out").toBeNull();
+    expect(s.seen, "premise: it is seen").toEqual(["7:gameWon"]);
+    const after = enqueue(sync(s, [board("7:gameWon")], 5_000), [board("7:gameWon")], 5_000);
+    expect(after.queue, "no BOARD 5 slab queues").toEqual([]);
+    expect(after.current, "nothing airs").toBeNull();
+    expect(after.seen, "…and nothing new is remembered").toEqual(["7:gameWon"]);
+    expect(reduce(s, { type: "discard", moments: [board("7:gameWon")] }).seen, "a discard (the Final scene) skips it the same way").toEqual(["7:gameWon"]);
+    // THE PAIR: the same board with NO twin (a plain event, a redo) is a new arrival and airs.
+    const pair = enqueue(sync(s, [board()], 5_000), [board()], 5_000);
+    expect(heldBy(pair), "pair: a board that is nobody's correction airs").toEqual(["1005:board"]);
+  });
+
+  it("ON AIR: the original's face swaps in place — same id, same phase, same deadline, no out, no second slab", () => {
+    let s = enqueue(INITIAL, [game()], 0);
+    s = tick(s, F);
+    expect(s).toMatchObject({ phase: "hold", deadline: F + H });
+    const swapped = sync(s, [board("7:gameWon")], 1_000);
+    expect(swapped.phase, "never pulled").toBe("hold");
+    expect(swapped.deadline, "the hold's own deadline").toBe(F + H);
+    expect(swapped.current, "the board's face, the game's identity").toMatchObject({ kind: "board", headline: "BOARD 5", seq: 7, slot: "gameWon" });
+    expect(idOf(swapped.current!), "the id on air is the original's").toBe("7:gameWon");
+    expect(swapped.current!.twin, "the stamp is the swap's own business, not carried onto the item").toBeUndefined();
+    expect(swapped.current!.retractBy, "a ledger item takes no position registration from the twin").toBeUndefined();
+    const again = enqueue(swapped, [board("7:gameWon")], 1_000);
+    expect(again.queue, "…and the twin does not ALSO queue").toEqual([]);
+    expect(sync(again, [board("7:gameWon")], 1_500), "a second identical read changes nothing").toBe(again);
+    // THE PAIR: a listed moment with NO twin and a different id leaves the GAME slab pulled, as any voided moment is.
+    expect(sync(s, [board()], 1_000).phase, "pair: an unrelated board does not stand in").toBe("out");
+  });
+
+  it("QUEUED: the original waits behind a slab; the twin swaps its face in place and it airs ONCE, as the new kind", () => {
+    let s = enqueue(INITIAL, [m(1, "goal"), game()], 0);
+    expect(s.queue.map(idOf), "premise: GAME 1 WON waits behind the goal").toEqual(["7:gameWon"]);
+    s = sync(s, [m(1, "goal"), board("7:gameWon")], 100);
+    s = enqueue(s, [m(1, "goal"), board("7:gameWon")], 100);
+    expect(s.queue.map((q) => [idOf(q), q.kind]), "one waiting item: the board's face under the game's id").toEqual([["7:gameWon", "board"]]);
+    const aired: string[] = [];
+    let now = 100;
+    while (s.current !== null) {
+      if (s.phase === "in") aired.push(`${idOf(s.current)}/${s.current.kind}`);
+      now = s.deadline!;
+      s = tick(s, now);
+    }
+    expect(aired, "the goal, then ONE slab for the corrected event, as a board").toEqual(["1:goal/goal", "7:gameWon/board"]);
+  });
+
+  it("the other way: a BOARD item (position id) takes the GAME face (kind gameWon) and keeps its position registration", () => {
+    const closer: OverlayMoment = { ...game(), twin: "1005:board" };
+    let s = enqueue(INITIAL, [board()], 0);
+    s = tick(s, F);
+    expect(s.current).toMatchObject({ seq: 1005, kind: "board" });
+    const swapped = sync(s, [closer], 1_000);
+    expect(swapped.phase).toBe("hold");
+    expect(swapped.current, "the game's face under the board's identity").toMatchObject({ kind: "gameWon", headline: "GAME 1 WON", seq: 1005, slot: "board", retractBy: "carromBoard", source: "window" });
+    expect(swapped.retractBy, "the position registration is the queue's, untouched").toEqual(s.retractBy);
+    expect(enqueue(swapped, [closer], 1_000).queue, "the twin is no second arrival").toEqual([]);
+  });
+
+  it("a twin naming an id the page never held is just a moment: it queues and airs (a stamp alone aliases nothing)", () => {
+    const s = enqueue(INITIAL, [board("99:gameWon")], 0);
+    expect(heldBy(s)).toEqual(["1005:board"]);
+  });
+});

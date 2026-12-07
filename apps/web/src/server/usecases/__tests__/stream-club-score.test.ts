@@ -68,7 +68,7 @@ describe.skipIf(!HAS_DB)("clubScorePreview", () => {
     expect(states.warming.status, "before the match").toBe("scheduled");
     expect(states.ended.status, "after it: decided by play").toBe("decided");
     expect(states.ended.outcome, "…with its outcome").not.toBeNull();
-    // The generic fallback's design cards no break (legacy bug: `breakCards` empty), so the Break chip has no picture of its own and draws
+    // The generic fallback's design cards no break (the other design cards only carrom's breaks: `breakCards` empty), so the Break chip has no picture of its own and draws
     // the live state, exactly as the walk's own contract says (`galleryPreviewStates`); a design that later cards one reds the premise.
     expect(designFor(CLUB_PREVIEW_FALLBACK_SPORT).breakCards, "premise: the fallback design cards no break").toEqual([]);
     expect(states.break, "no carded break: the Break chip's state is the live one").toEqual(states.live);

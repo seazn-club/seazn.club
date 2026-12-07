@@ -7,7 +7,7 @@
 //  - the host: ready, the alive beat across a scene change and a reconnect, the relay read access, one read per change
 //    and none on a clock (per-sport overlay T2: no poll on any host); and without it (OBS): no console line, no
 //    loopback request, the public read
-//  - carrom's toss reaches the warming card (change 11's seam: the stage hands `data.carromToss` on)
+//  - carrom's toss reaches the design's frame (change 11's seam: the stage hands `data.carromToss` on; the toss card is the design's, not the warming card's)
 //
 // Substitutions: `fetchOverlayFixture` (the overlay route) and `fetch` (the loopback endpoint) are stubbed — the
 // network hop — and the realtime channel is `_live-harness.ts`'s manual one (joins, proves life every keepalive, and
@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
-import { expandDesigns } from "./_design-tree";
+import { expandDesigns, frameOf } from "./_design-tree";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import en from "@/dictionaries/en/public.json";
@@ -38,7 +38,6 @@ vi.mock("@/components/public-site/live-score-data", async () => {
 });
 
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
-import { OverlayMatchCard } from "../overlay-slate";
 import { OverlaySceneBackdrop } from "../overlay-scene";
 
 const NOW = 1_700_000_000_000;
@@ -112,12 +111,13 @@ const byTestId = (tree: ReactElement[], id: string) => tree.filter((el) => props
  *  (and its own markup is pinned below by rendering it). */
 const scenesOf = (tree: ReactElement[]) => tree.filter((el) => el.type === OverlaySceneBackdrop).map((el) => propsOf(el).scene);
 const backdropIndex = (tree: ReactElement[]) => tree.findIndex((el) => el.type === OverlaySceneBackdrop);
-/** The sport these tests read the LEGACY match card (`OverlayMatchCard`) on: carrom is still on the legacy bug. The clock-and-goal and set sports
- *  (football ... volleyball) drew it as an interim until G6 and draw their own cards now (`designs/shared/scene-card.tsx`, `scenes.test.tsx`). */
+/** The sport these tests read the match card on: carrom draws the "other" design's own cards (`designs/other/scenes.tsx`, group 3 H11; the legacy `OverlayMatchCard` is no
+ *  longer drawn by any design). Cricket, the clock-and-goal and set sports draw theirs likewise (`scenes.test.tsx` beside each design). */
 const LEGACY_SPORT = "carrom";
-const cardOf = (tree: ReactElement[]) => tree.find((el) => el.type === OverlayMatchCard);
-/** The design's own root: the legacy bug's `ovl-template` wrapper, or the clock-and-goal design's root (football, hockey, ice hockey). */
-const templateIndex = (tree: ReactElement[]) => tree.findIndex((el) => ["ovl-template", "ovl-design-clock-goal"].includes(propsOf(el)["data-testid"] as string));
+/** The other design returns its card's plate as a plain element tree (`otherSceneCard`), so the plate is found where the design draws it. */
+const cardOf = (tree: ReactElement[]) => tree.find((el) => propsOf(el)["data-testid"] === "ot-sc");
+/** The design's own root: the legacy bug's `ovl-template` wrapper, the clock-and-goal design's root (football, hockey, ice hockey) or the other design's (carrom). */
+const templateIndex = (tree: ReactElement[]) => tree.findIndex((el) => ["ovl-template", "ovl-design-clock-goal", "ovl-design-other"].includes(propsOf(el)["data-testid"] as string));
 
 describe("the scene layer", () => {
   it("no host and no override: no scene in any slate state — the OBS page's tree carries no backdrop", () => {
@@ -126,7 +126,7 @@ describe("the scene layer", () => {
       const tree = renderIsland<OverlayStageProps>(OverlayStage, props({ initial: snap(over), snapshotOnly: true }), expandDesigns).tree();
       expect(scenesOf(tree), slate).toHaveLength(0);
       const card = cardOf(tree);
-      if (card) expect(propsOf(card).card, `${slate}: the layer's card, no scene prop`).toBeUndefined();
+      if (card) expect(propsOf(card)["data-scene"], `${slate}: the layer's card, no scene named`).toBeUndefined();
       checked++;
     }
     expect(checked).toBe(3);
@@ -158,7 +158,7 @@ describe("the scene layer", () => {
         }
         const card = cardOf(tree);
         const want = EXPECTED_CARD[def.id][slate]!;
-        const shown = card ? (propsOf(card).card ?? (slate === "warming" ? "upcoming" : slate === "ended" ? "result" : null)) : null;
+        const shown = card ? (propsOf(card)["data-scene-card"] as string) : null;
         expect(shown, `${def.id} × ${slate}: card`).toBe(want);
         checked++;
       }
@@ -184,14 +184,14 @@ describe("the scene layer", () => {
     const html = renderToStaticMarkup(cardOf(tree)!);
     expect(html).toContain(dict["overlay.scene.reconnecting.line"]);
     expect(html, "never the score line a phone or browser host says").not.toContain(dict["overlay.scene.reconnecting.scoreLine"]);
-    expect(html).toContain('data-testid="ovl-slate-status-dot"');
-    expect(html).toContain('data-card="reconnecting"');
+    expect(html).toContain('data-testid="ot-sc-lamp"');
+    expect(html).toContain('data-scene-card="reconnecting"');
     const ended = renderToStaticMarkup(
       cardOf(renderIsland<OverlayStageProps>(OverlayStage, props({ sportKey: LEGACY_SPORT, snapshotOnly: true, sceneOverride: "final" }), expandDesigns).tree())!,
     );
     expect(ended).toContain(dict["overlay.scene.ended.title"]);
-    expect(ended).toContain('class="ovl-slate-tile-score">1<');
-    expect(ended).toContain('data-card="ended"');
+    expect(ended).toContain('data-scene-card="ended"');
+    expect(ended, "the score as it stands: the engine's own line for the home side").toMatch(/data-testid="ot-sc-figure"[^>]*>[^<]*1</);
   });
 });
 
@@ -336,14 +336,12 @@ describe("the compositor host", () => {
   });
 });
 
-describe("carrom's toss reaches the warming card (change 11's seam)", () => {
-  it("the stage hands `data.carromToss` to the card, and the card says who breaks first", () => {
+describe("carrom's toss reaches the design's frame (change 11's seam)", () => {
+  it("the stage hands `data.carromToss` to the design's frame (the toss card the design draws from it is `other-toss` tests')", () => {
     const tree = renderIsland<OverlayStageProps>(
       OverlayStage,
-      props({ sportKey: "carrom", snapshotOnly: true, initial: snap({ ...SLATES.warming, carromToss: { firstBreakSide: 1 } }) }), expandDesigns,
+      props({ sportKey: "carrom", snapshotOnly: true, initial: snap({ ...SLATES.live, carromToss: { firstBreakSide: 1 } }) }), expandDesigns,
     ).tree();
-    const card = cardOf(tree)!;
-    expect(propsOf(card).carromToss).toEqual({ firstBreakSide: 1 });
-    expect(renderToStaticMarkup(card)).toContain("Royals breaks first");
+    expect(frameOf(tree)!.live.carromToss).toEqual({ firstBreakSide: 1 });
   });
 });

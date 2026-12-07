@@ -19,6 +19,7 @@ import {
 } from "@/server/overlay/gallery-snapshots";
 import { OverlayGallery, type GalleryFrame } from "./overlay-gallery";
 import {
+  parseGallerySports,
   parseGalleryStress,
   parseStressClock,
   parseStressElapsed,
@@ -75,8 +76,9 @@ export default async function AdminOverlayGalleryPage({
 }) {
   await requireStaff();
   const query = await searchParams;
-  const requestedSport = one(query.sport);
-  const sport = requestedSport !== undefined && OVERLAY_SPORT_KEYS.includes(requestedSport) ? requestedSport : null;
+  // One sport (a header chip's link) or a comma list (gallery check 4c's sweeps: only the sports they read); unknown keys are no filter.
+  const sports = parseGallerySports(one(query.sport), OVERLAY_SPORT_KEYS);
+  const sport = sports !== null && sports.length === 1 ? sports[0]! : null;
   const requestedFrame = one(query.frame);
   const frame: GalleryFrame =
     requestedFrame !== undefined && Object.hasOwn(FRAMES, requestedFrame) ? (requestedFrame as GalleryFrame) : "full";
@@ -101,7 +103,7 @@ export default async function AdminOverlayGalleryPage({
   const cells = galleryCells(
     designFor,
     variants.map((v) => v.variant),
-  ).filter((cell) => sport === null || cell.sportKey === sport);
+  ).filter((cell) => sports === null || sports.includes(cell.sportKey));
 
   return (
     <OverlayGallery

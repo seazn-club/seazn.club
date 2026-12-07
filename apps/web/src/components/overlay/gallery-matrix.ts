@@ -15,9 +15,10 @@ import { SPONSOR_TIERS, type SponsorTier } from "@/lib/sponsor-tiers";
 import { OVERLAY_SPORT_KEYS } from "./overlay-tokens";
 import { OVERLAY_SCENES, SPONSOR_CAROUSEL_SCENES, type OverlaySceneDef, type SceneId } from "./overlay-scenes";
 import type { OnAirItem, SportDesign } from "./designs/types";
-// DATA-ONLY modules (no React): the engine break kinds each group 1/2 design airs a card for — the one declaration the designs read
-// (`CLOCK_GOAL_BREAK_CARDS[sport]`, `SET_BREAK_CARDS[sport]`), so the gallery's break axis cannot drift from the design's own.
+// DATA-ONLY modules (no React): the engine break kinds each design airs a card for — the one declaration the designs read
+// (`CLOCK_GOAL_BREAK_CARDS[sport]`, `SET_BREAK_CARDS[sport]`, `OTHER_BREAK_CARDS[sport]`), so the gallery's break axis cannot drift from the design's own.
 import { CLOCK_GOAL_BREAK_CARDS } from "./designs/clock-goal/break-cards";
+import { OTHER_BREAK_CARDS } from "./designs/other/break-cards";
 import { SET_BREAK_CARDS } from "./designs/set/break-cards";
 
 /** What a cell needs of a sport's design: its id and the kinds it draws. The id is any string here, so the
@@ -54,14 +55,14 @@ export interface CardSample {
   breakKind?: string;
 }
 
-/** The engine break kinds each group 1/2 sport's design cards, by sport — the two designs' own declarations, merged (no sport is in both). */
-export const BREAK_KINDS_BY_SPORT: Readonly<Record<string, readonly string[]>> = { ...CLOCK_GOAL_BREAK_CARDS, ...SET_BREAK_CARDS };
+/** The engine break kinds each sport's design cards, by sport — the three designs' own declarations, merged (no sport is in two; group 3's H9 adds carrom's board end and game end). */
+export const BREAK_KINDS_BY_SPORT: Readonly<Record<string, readonly string[]>> = { ...CLOCK_GOAL_BREAK_CARDS, ...SET_BREAK_CARDS, ...OTHER_BREAK_CARDS };
 
 /** The id of the break card (or interval state) a sport's design draws for one engine break kind. */
 export const breakCardSampleId = (sportKey: string, kind: string): string => `${sportKey}-break-card-${kind}`;
 export const intervalSampleId = (sportKey: string, kind: string): string => `${sportKey}-interval-${kind}`;
 
-/** Groups 1-2 G4b/G5b/G7: one break card per carded kind per sport — the designs' own `breakCards` tables, not a typed list. */
+/** Groups 1-3 G4b/G5b/G7/H9: one break card per carded kind per sport — the designs' own `breakCards` tables, not a typed list. */
 export const GALLERY_BREAK_CARD_SAMPLES: readonly CardSample[] = Object.entries(BREAK_KINDS_BY_SPORT).flatMap(([sportKey, kinds]) =>
   kinds.map((breakKind): CardSample => ({ id: breakCardSampleId(sportKey, breakKind), sportKey, kind: "break-card", state: "break", breakKind })),
 );
@@ -76,6 +77,9 @@ export const GALLERY_CARD_SAMPLES: readonly CardSample[] = [
   { id: "cricket-toss", sportKey: "cricket", kind: "toss", state: "toss" },
   // Groups 1-2 G5a/G7: the tennis toss card (`tennis.toss`: who serves first), over a match whose toss is taken and no point played.
   { id: "tennis-toss", sportKey: "tennis", kind: "toss", state: "toss" },
+  // Group 3 H12: carrom's toss card (`carrom.toss`: who breaks first), over a match whose toss is taken and no board banked. Drawn only where the design
+  // draws a toss (`SportDesign.draws`): chess and generic have none.
+  { id: "carrom-toss", sportKey: "carrom", kind: "toss", state: "toss" },
   ...GALLERY_BREAK_CARD_SAMPLES,
 ];
 
@@ -92,7 +96,8 @@ export const PREVIEW_STATE_KINDS: readonly PreviewStateKind[] = [...GALLERY_SNAP
 export interface MomentSample {
   id: string;
   sportKey: string;
-  /** The `MOMENT_RULES` key this sample exercises — an engine event type, `derived.setWon` or `derived.pointState`. */
+  /** The `MOMENT_RULES` key this sample exercises — an engine event type, or a `derived.*` key (`derived.setWon`, `derived.pointState`,
+   *  group 3's `derived.carromBoard` and `derived.carromGame`). */
   ruleKey: string;
   event: RecentEvent;
 }
@@ -111,7 +116,8 @@ const person = (name: string) => ({ name, masked: false });
 /**
  * Decision 7: at least one sample per `(sport, rule key)` in `MOMENT_RULES`, and three for cricket's `cricket.ball`
  * (six, four, wicket — spec §4.8 names all three): 19 at pin, and groups 1-2 G3 added one for each of its six new rules (the
- * football penalty and shoot-out kick, the hockey and ice hockey shoot-out attempt and set piece) — 25. Each is a `RecentEvent` carrying exactly the fields its
+ * football penalty and shoot-out kick, the hockey and ice hockey shoot-out attempt and set piece) — 25, and group 3 H5 one for each of
+ * its five (chess's result, carrom's board, game and adjustment, generic's press) — 30. Each is a `RecentEvent` carrying exactly the fields its
  * rule reads (`server/overlay/recent.ts` is the shape's producer); the gallery derives the slab from it through the real
  * `momentsFor`, never a typed headline. `gallery-matrix.test.ts` holds the coverage exact and proves each one fires
  * through its own rule.
@@ -267,6 +273,37 @@ export const GALLERY_MOMENT_SAMPLES: readonly MomentSample[] = [
     ruleKey: "derived.pointState",
     event: ev("volleyball.rally", { side: 1 }, { pointState: { kind: "set", side: 1, fresh: true } }),
   },
+  // Group 3 (H5): one sample per new rule — chess's result, carrom's board, game and adjustment, generic's press.
+  {
+    id: "chess-checkmate",
+    sportKey: "boardgame",
+    ruleKey: "boardgame.result",
+    event: ev("boardgame.result", { side: 0, method: "checkmate", outcome: "win" }, { resultHeadline: "1 \u2014 0" }),
+  },
+  {
+    id: "carrom-board",
+    sportKey: "carrom",
+    ruleKey: "derived.carromBoard",
+    event: ev("carrom.board.summary", { side: 0 }, { carromBoard: { game: 1, board: 2, side: 0, points: 5, queenScored: true } }),
+  },
+  {
+    id: "carrom-game",
+    sportKey: "carrom",
+    ruleKey: "derived.carromGame",
+    event: ev("carrom.board.summary", { side: 1 }, { carromGame: { game: 1, result: 1, score: [14, 25], games: [0, 1], matchOver: false } }),
+  },
+  {
+    id: "carrom-foul",
+    sportKey: "carrom",
+    ruleKey: "carrom.game.adjust",
+    event: ev("carrom.game.adjust", { side: 0, delta: 2, reason: "foul", offender: 1, person: person("Dev Raghunathan") }),
+  },
+  {
+    id: "generic-score",
+    sportKey: "generic",
+    ruleKey: "generic.score",
+    event: ev("generic.score", { side: 1, points: 2, person: person("Ngozi Adeyemi") }),
+  },
 ];
 
 /**
@@ -281,6 +318,10 @@ export const GALLERY_MOMENT_SAMPLES: readonly MomentSample[] = [
  *  - `tiebreak`, `deuce`, `advantage`  tennis's orange tie-break tab, the 40-40 level and the engine's `Ad` cell;
  *  - `match-won`           MATCH WON over a decided match the HOME side won; `match-won-away` the AWAY side's win (the sets tally and the
  *                          score read winner first); `match-won-shootout` a shoot-out win with the PENS tally.
+ *  - group 3 (H12)         `black-home` Black on the home board; `method-decisive` / `method-drawn` a game ended by the first method of the engine's own
+ *                          decisive / drawn list, `method-none` a win recorded with no method; `tiebreak-pending` / `tiebreak-decided` a drawn game owing, then settled by, the tie-break;
+ *                          `extra-board` carrom's board past the cap; `tally` generic's running score; `win-loss` / `win-loss-decided` its win/loss
+ *                          fixture in play and decided.
  * `gallery-matrix.test.ts` holds this table to the registry's declarations (every design's break kinds, shoot-out, suspension and power-play
  * ledgers) and `gallery-snapshots.test.ts` holds each snapshot to the state it names.
  */
@@ -299,6 +340,18 @@ export const GALLERY_STATE_KINDS = [
   "match-won-shootout",
   "draw",
   "credited",
+  // Group 3 H12 - the "other" design's own states: chess's pairing colour, the method families and the tie-break; carrom's extra board; generic's
+  // running tally and its win/loss lines.
+  "black-home",
+  "method-decisive",
+  "method-drawn",
+  "method-none",
+  "tiebreak-pending",
+  "tiebreak-decided",
+  "extra-board",
+  "tally",
+  "win-loss",
+  "win-loss-decided",
 ] as const;
 export type GalleryStateKind = (typeof GALLERY_STATE_KINDS)[number];
 
@@ -310,8 +363,13 @@ export interface StateSample {
   breakKind?: string;
 }
 
-/** The sports of the groups 1-2 designs — the two designs' own tables' keys. */
-export const GROUP12_SPORTS: readonly string[] = Object.keys(BREAK_KINDS_BY_SPORT);
+/** The sports of the groups 1-2 designs — the two designs' own tables' keys (group 3's carrom cards breaks too, but it is a group 3 sport: `GROUP3_SPORTS`). */
+export const GROUP12_SPORTS: readonly string[] = [...Object.keys(CLOCK_GOAL_BREAK_CARDS), ...Object.keys(SET_BREAK_CARDS)];
+
+/** Group 3 H12: the sports of the "other" design (chess is the engine's `boardgame`). Held to the registry by `gallery-matrix.test.ts` - a sport the design
+ *  adds that is not listed here reds there, never goes undrawn. Carrom's break kinds (H9: `OTHER_BREAK_CARDS`) ride the same break axis as groups 1-2's, so its card,
+ *  interval and sponsor-at-break cells follow from the design's own `breakCards`. */
+export const GROUP3_SPORTS: readonly string[] = ["boardgame", "carrom", "generic"];
 
 const stateOf = (sportKey: string, kind: Exclude<GalleryStateKind, "interval">): StateSample => ({ id: `${sportKey}-${kind}`, sportKey, kind });
 
@@ -337,6 +395,13 @@ export const GALLERY_STATE_SAMPLES: readonly StateSample[] = [
   stateOf("tennis", "deuce"),
   stateOf("tennis", "advantage"),
   ...Object.keys(SET_BREAK_CARDS).flatMap((sport) => [stateOf(sport, "match-won"), stateOf(sport, "match-won-away")]),
+  // Group 3 H12: every sport of the "other" design can end level (chess by agreement, carrom under the tie-board draw rule, generic's score variant) and be credited
+  // after play; carrom and generic stage MATCH WON (chess does not: `outcomeMoments: []`, C2).
+  ...GROUP3_SPORTS.flatMap((sport) => [stateOf(sport, "draw"), stateOf(sport, "credited")]),
+  ...["carrom", "generic"].flatMap((sport) => [stateOf(sport, "match-won"), stateOf(sport, "match-won-away")]),
+  ...(["black-home", "method-decisive", "method-drawn", "method-none", "tiebreak-pending", "tiebreak-decided"] as const).map((kind) => stateOf("boardgame", kind)),
+  stateOf("carrom", "extra-board"),
+  ...(["tally", "win-loss", "win-loss-decided"] as const).map((kind) => stateOf("generic", kind)),
   ...Object.entries(BREAK_KINDS_BY_SPORT).flatMap(([sportKey, kinds]) =>
     kinds.map((breakKind): StateSample => ({ id: intervalSampleId(sportKey, breakKind), sportKey, kind: "interval", breakKind })),
   ),
@@ -364,13 +429,33 @@ export function designDrawsState(def: GalleryDesign, sample: StateSample): boole
     case "advantage":
     case "draw":
     case "credited":
+    case "black-home":
+    case "method-decisive":
+    case "method-drawn":
+    case "method-none":
+    case "tiebreak-pending":
+    case "tiebreak-decided":
+    case "extra-board":
+    case "tally":
+    case "win-loss":
+    case "win-loss-decided":
       return true;
   }
 }
 
 /** The snapshot kind a state cell reports (`data-snapshot`): the decided states draw the Result card under their slab or tracker, as on air. */
 export const stateSnapshotKind = (kind: GalleryStateKind): GallerySnapshotKind =>
-  kind === "match-won" || kind === "match-won-away" || kind === "match-won-shootout" || kind === "shootout-decided" || kind === "draw" || kind === "credited"
+  kind === "match-won" ||
+  kind === "match-won-away" ||
+  kind === "match-won-shootout" ||
+  kind === "shootout-decided" ||
+  kind === "draw" ||
+  kind === "credited" ||
+  kind === "method-decisive" ||
+  kind === "method-drawn" ||
+  kind === "method-none" ||
+  kind === "tiebreak-decided" ||
+  kind === "win-loss-decided"
     ? "ended"
     : "live";
 
@@ -388,14 +473,16 @@ export interface SideVariant {
   sides: readonly [OverlaySideInput, OverlaySideInput];
 }
 
-/** The group 1/2 sports that play individuals (the engine's entrant kinds include `individual`), and pairs (`pair`): held to the engine in the test. */
-export const GALLERY_INDIVIDUAL_SPORTS: readonly string[] = ["tennis", "badminton", "tabletennis"];
-export const GALLERY_PAIR_SPORTS: readonly string[] = ["tennis", "badminton", "tabletennis", "volleyball"];
+/** The groups 1-3 sports that play individuals (the engine's entrant kinds include `individual`), and pairs (`pair`): held to the engine in the test. */
+export const GALLERY_INDIVIDUAL_SPORTS: readonly string[] = ["tennis", "badminton", "tabletennis", ...GROUP3_SPORTS];
+export const GALLERY_PAIR_SPORTS: readonly string[] = ["tennis", "badminton", "tabletennis", "volleyball", "carrom", "generic"];
+/** The sports a side variant that every sport takes is drawn for: groups 1-2 and (H12) the "other" design's. */
+const SIDED_SPORTS: readonly string[] = [...GROUP12_SPORTS, ...GROUP3_SPORTS];
 
 export const GALLERY_SIDE_VARIANTS: readonly SideVariant[] = [
   {
     id: "long-names",
-    sports: GROUP12_SPORTS,
+    sports: SIDED_SPORTS,
     sides: [
       { id: "home", name: "Royal Winchester University Athletic Club II", kind: "team", masked: false },
       { id: "away", name: "Northern Counties Harriers Academy", kind: "team", masked: false },
@@ -403,7 +490,7 @@ export const GALLERY_SIDE_VARIANTS: readonly SideVariant[] = [
   },
   {
     id: "label-8cp",
-    sports: GROUP12_SPORTS,
+    sports: SIDED_SPORTS,
     sides: [
       { id: "home", name: "Hawthorn", kind: "team", short: "HAWTHORN", masked: false },
       { id: "away", name: "Kestrels", kind: "team", short: "KESTRELS", masked: false },
@@ -411,7 +498,7 @@ export const GALLERY_SIDE_VARIANTS: readonly SideVariant[] = [
   },
   {
     id: "label-code",
-    sports: GROUP12_SPORTS,
+    sports: SIDED_SPORTS,
     sides: [
       { id: "home", name: "Alexandra Athletic", kind: "team", short: "ALE", masked: false },
       { id: "away", name: "Beaumont United", kind: "team", short: "BEA", masked: false },
@@ -443,8 +530,8 @@ export interface ResultVariant {
 
 /** The sports result variants are drawn for: cricket (the longest card text), badminton, and (groups 1-2 G7) every sport of the two new designs —
  *  each design lays the Result card out in its own boxes. The group 1/2 sports are the designs' own table keys, so a sport added to a design is
- *  drawn here without an edit. */
-export const GALLERY_RESULT_VARIANT_SPORTS: readonly string[] = ["cricket", "badminton", ...Object.keys(BREAK_KINDS_BY_SPORT).filter((k) => k !== "badminton")];
+ *  drawn here without an edit. Group 3 H12 adds the "other" design's three sports (`GROUP3_SPORTS`), whose Result card, Stream ended and no-result screens are H11's. */
+export const GALLERY_RESULT_VARIANT_SPORTS: readonly string[] = ["cricket", "badminton", ...GROUP12_SPORTS.filter((k) => k !== "badminton"), ...GROUP3_SPORTS];
 
 /** R4 S7: the sports carousel cells are drawn for — the card layout is sport-agnostic apart from the palette, which the sponsor slot cells already
  *  sweep across every sport; each DESIGN has its own banner slot, so G7 adds one sport of each new design (football: clock-and-goal, tennis: set). */

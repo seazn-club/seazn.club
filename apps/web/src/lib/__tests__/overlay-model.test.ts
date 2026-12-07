@@ -617,6 +617,19 @@ describe("overlayModel — the decided/void three-case split (fix round 3, F1)",
     expect(OVERLAY_VOID_STATUSES).toEqual(VOID_STATUSES);
   });
 
+  // Group 3 review I3: the ONE "called off with no verdict" test every design's Result card reads. The expected value is the void list's own
+  // declaration (a forfeit is the third void status and carries a verdict, the award), never a second typed table.
+  it("isNoResultStatus: every void status except the forfeit, and no status that took place or is held (counted)", async () => {
+    const { OVERLAY_VOID_STATUSES, isNoResultStatus } = await import("@/lib/overlay-model");
+    const calledOff = [...OVERLAY_VOID_STATUSES].filter((st) => st !== "forfeited");
+    expect(calledOff.length, "anti-vacuity: the void list holds statuses with no verdict").toBeGreaterThan(0);
+    for (const st of OVERLAY_VOID_STATUSES) expect(isNoResultStatus(st), `${st}`).toBe(st !== "forfeited");
+    const others = ["scheduled", "in_play", "decided", "finalized", "needs_decision"];
+    expect(others.some((st) => OVERLAY_VOID_STATUSES.has(st)), "premise: none of these is a void status").toBe(false);
+    for (const st of others) expect(isNoResultStatus(st), `${st}`).toBe(false);
+    expect(isNoResultStatus(""), "an empty status is not a call-off").toBe(false);
+  });
+
   // §3/§4's own two-conjunct predicate, `V355__division_results_abandoned_
   // outcome.sql`'s: `outcome is not null and outcome->>'kind' <> 'no_result'`.
   // Every case below is driven from a REAL outcome shape (never a

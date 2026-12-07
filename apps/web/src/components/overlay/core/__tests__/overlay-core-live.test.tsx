@@ -39,8 +39,7 @@ const props = (over: Partial<OverlayStageProps>): OverlayStageProps => ({
   fixtureId: "f1",
   initial: live(),
   realtime: false,
-  // A sport still on the legacy bug (carrom): these tests read the LEGACY match card (`ovl-slate`, `data-slate-state`) and its Reconnecting score line; badminton drew
-  // it as an interim until G6 and now draws its own signed cards, with no Reconnecting card on the phone / browser (the core's stale marker, G10).
+  // Carrom draws the "other" design's own signed cards (group 3 H11: `ot-sc`, `data-scene-card`); like badminton's, they draw no Reconnecting card on the phone / browser (the core's stale marker, G10).
   sportKey: "carrom",
   sides: [
     { id: "home", name: "Ines Varga" },
@@ -210,7 +209,7 @@ describe("an ended fixture's hold, through the core's call site (§6.3a / R17; T
       ended = true;
       channel().changed();
       await vi.advanceTimersByTimeAsync(0);
-      expect(html(island), "premise: the ended answer was applied (the ended slate card is up)").toContain('data-slate-state="ended"');
+      expect(html(island), "premise: the ended answer was applied (the Result card is up)").toContain('data-scene-card="result"');
       expect(sceneOf(html(island)), "seen ending on this page: the Result card, not Final").toBeNull();
       await vi.advanceTimersByTimeAsync(RESULT_TO_FINAL_MS - 1_000);
       expect(sceneOf(html(island)), "a second before the hold runs out: still no Final").toBeNull();

@@ -1,6 +1,6 @@
 // R2007 step 9b (coordinator decision G2) — the stage lays the match card out from the design's `sceneCardSafeArea`
 // (per-sport overlay T1: the design table replaced the template registry here), and when `cardRegionFor` finds no strip
-// big enough it renders NO card. That `null` branch is unreachable through the shipped designs (the legacy bug's box
+// big enough it renders NO card. That `null` branch is unreachable through the shipped designs (every design's box
 // leaves a strip), so an injected design whose box fills the canvas reaches it — and the shipped design, on the same
 // warming fixture and sport, is the positive pair that proves the card is otherwise there.
 import { describe, expect, it, vi } from "vitest";
@@ -13,7 +13,7 @@ import type * as DesignsModule from "../designs";
 const probe = vi.hoisted(() => ({ full: false }));
 vi.mock("../designs", async (importOriginal) => {
   const orig = await importOriginal<typeof DesignsModule>();
-  const FULL = { ...orig.LEGACY_BUG_DESIGN, sceneCardSafeArea: { x: 0, y: 0, width: 1920, height: 1080 } };
+  const FULL = { ...orig.designFor("generic"), sceneCardSafeArea: { x: 0, y: 0, width: 1920, height: 1080 } };
   return { ...orig, designFor: (k: string) => (probe.full ? FULL : orig.designFor(k)) };
 });
 
@@ -50,12 +50,12 @@ describe("no card region ⇒ no match card", () => {
   });
 
   it("a warming fixture on the shipped design renders the card (the positive pair)", () => {
-    expect(render("shipped")).toContain('data-testid="ovl-slate-card"');
+    expect(render("shipped")).toContain('data-testid="ot-sc-card"'); // the other design's own plate (group 3 H11; the legacy slate card is gone)
   });
 
   it("the same fixture on a design whose box fills the canvas renders NO card, and the scorebug still draws", () => {
     const html = render("full");
-    expect(html).not.toContain('data-testid="ovl-slate-card"');
-    expect(html).toContain('class="ovl-bug"');
+    expect(html).not.toContain('data-testid="ot-sc-card"');
+    expect(html).toContain('data-testid="ovl-design-other"');
   });
 });

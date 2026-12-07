@@ -27,7 +27,7 @@ const render = (outcome: OverlayLiveData["outcome"]): string =>
       fixtureId="f1"
       initial={{ status: "forfeited", summary: { perSide: [] }, outcome, lastSeq: 2, venueTz: "UTC" } as unknown as OverlayLiveData}
       realtime={false}
-      // A sport still on the legacy bug (carrom): the sentence is drawn by its result band.
+      // A sport on the other design (carrom): its Result card's headline is the sentence (`designs/other/scene-view.ts`).
       sportKey="carrom"
       sides={[
         { id: "home", name: "Milton Keynes Rovers" },

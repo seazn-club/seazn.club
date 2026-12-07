@@ -335,6 +335,12 @@ const WALKTHROUGH_SPECS: string[] = [
   // period end, a set-winning point), the pad's atomic Correct on air, one assignment per break and the host's airing-row contract, the shoot-out
   // tracker, and the stale marker on a cut channel (bridge builds only). The compositor's ice hockey half is in cricket-overlay-seam-compositor.
   "group12-overlay-seam.spec.ts",
+  // Per-sport overlay GROUP 3, H13: the "other" design (carrom, generic, chess = the engine's `boardgame`) on the same two hosts, PHONE FIRST then the browser host
+  // (a seeded paired passthrough session; needs no stream slot): a board's slab, end card and one look, a foul naming the offender, the game-closing board's
+  // GAME WON / game-end card / title banner (never a card and a sponsor together), generic's SCORE / MATCH WON / Result / Stream ended with zero assignments,
+  // chess's pairing tile and CHECKMATE with the Result facts and no clock-shaped text outside Starting soon (R41), a carrom board taken back ON AIR on the REAL
+  // pad then re-recorded and Corrected (R40, R52, R55), and a decided match Corrected to a draw and to the other side's win (the new kind's slab airs once).
+  "group3-overlay-seam.spec.ts",
   // Title sponsor poster: an organiser picks and saves a poster (the crop warning, the stored url), a visitor sees it in the hero panel
   // and, at 320, the band, taps it and is counted, a second Title sponsor rotates in on the page's driven clock, Remove falls back to the
   // logo card, and a downgrade takes the placement away. Storage is stood in for at the browser's boundary (helpers/poster-art.ts).
@@ -904,8 +910,14 @@ describe("e2e CI wiring", () => {
     expect(selects(stream, fresh), "a new walkthrough spec must not land in the stream carve-out").toBe(false);
     expect(selects(sponsor, fresh), "a new walkthrough spec must not land in the sponsor carve-out").toBe(false);
     expect(selects(heavy, fresh), "a new walkthrough spec must not land in the heavy carve-out").toBe(false);
-    // The heavy carve-out is two WHOLE filenames: a sibling that only contains one of them stays in "rest".
-    for (const sibling of ["walkthrough/online-chess-credits.spec.ts", "walkthrough/rs007-invite-pay-cancel.spec.ts", "walkthrough/entrant-rename-walkthrough.spec.ts"]) {
+    // The heavy carve-out is WHOLE filenames: a sibling that only contains one of them stays in "rest" (cricket-overlay-seam-compositor holds the
+    // stream-slot pool and is NOT one of the three overlay seam files carved out).
+    for (const sibling of [
+      "walkthrough/online-chess-credits.spec.ts",
+      "walkthrough/rs007-invite-pay-cancel.spec.ts",
+      "walkthrough/entrant-rename-walkthrough.spec.ts",
+      "walkthrough/cricket-overlay-seam-compositor.spec.ts",
+    ]) {
       expect(selects(heavy, sibling), `the heavy carve-out must not select ${sibling}`).toBe(false);
       expect(selects(rest, sibling), `${sibling} must stay in the rest slice`).toBe(true);
     }
@@ -960,9 +972,17 @@ describe("e2e CI wiring", () => {
     expect(present).toContain("walkthrough/sponsor-stream-matrix.spec.ts");
     expect(present.filter((f) => selects(sponsor, f))).toEqual(["walkthrough/sponsor-stream-matrix.spec.ts"]);
 
-    // The heavy carve-out is two files, both of which must exist and be its only matches.
+    // The heavy carve-out is these files (quick-match and rs007-money-matrix since 2026-11-26; the three overlay seam walkthroughs since
+    // 2026-12-06, run 47705654742: rest 1/4 was cancelled at the cap with group3-overlay-seam added to a shard that was already 17-19 min),
+    // every one of which must exist and be its only matches.
     const heavy = projectNamed(await configFor(undefined, "heavy"), "walkthrough");
-    const heavyFiles = ["walkthrough/quick-match.spec.ts", "walkthrough/rs007-money-matrix.spec.ts"];
+    const heavyFiles = [
+      "walkthrough/cricket-overlay-seam.spec.ts",
+      "walkthrough/group12-overlay-seam.spec.ts",
+      "walkthrough/group3-overlay-seam.spec.ts",
+      "walkthrough/quick-match.spec.ts",
+      "walkthrough/rs007-money-matrix.spec.ts",
+    ];
     for (const f of heavyFiles) expect(present, `the heavy carve-out names "${f}", which does not exist`).toContain(f);
     expect(present.filter((f) => selects(heavy, f))).toEqual(heavyFiles);
   });

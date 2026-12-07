@@ -24,8 +24,19 @@
 // A 26TH WORD, after the owner's list (groups 1-2 G4a review I5): fr `overlay.reason.obstruction`, filed under "sibling-translates"
 // (es and nl translate it; fr is the genuine French word "Obstruction", the very word its UI dictionary's `reason.obstruction` carries).
 // It is NOT among the owner's 25, so it does NOT carry his reason: `AFTER_THE_OWNER_RULING` names it with its own, which says so, and
-// the unit test pins that list to exactly this one entry and every other owner-gated row to the owner's own list, so no other key can
-// join under a reason of its own. It is listed in the PR body for the owner to confirm (or to rule it translated).
+// the unit test pins that list to exactly the named entries and every other owner-gated row to the owner's own list, so no other key
+// can join under a reason of its own. It is listed in the PR body for the owner to confirm (or to rule it translated).
+//
+// FOUR CHESS WORDS joined it with group 3 (H2): fr `overlay.chess.rung.armageddon`, nl `overlay.chess.rung.armageddon`,
+// nl `overlay.chess.variant.rapid` and nl `overlay.chess.rung.rapid`. Same shape: each locale keeps the term its UI dictionary already
+// uses for the chess tie-break ladder (Armageddon; Dutch "Rapid") while a sibling translates it (es Armagedón / Rápida, fr Rapide).
+// Each carries its own reason and waits for the owner. The rest of the chess words are translated, or need no ruling: BLITZ is
+// spelt alike everywhere (`IDENTICAL`), and fr RAPIDE merely contains the English RAPID (translated-but-overlapping).
+//
+// A SIXTH after the owner's list, from CI (PR #1367): fr `overlay.moment.score`. The R62 e2e takes each judged key's own word out of the page
+// text and flags any judged key whose ENGLISH value still stands; fr's cricket score cell is the owner's kept "SCORE", so a judged fr
+// "POINTS" for the English "SCORE" read as a leak on a correct page. fr now keeps SCORE for the slab too (same word, one spelling) and the
+// row waits for the owner like the others; the unit test holds every locale to "no judged key's English value is a kept word".
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -36,6 +47,10 @@ export const SWEEP_LOCALES: readonly SweepLocale[] = ["es", "fr", "nl"];
 export const dict = (loc: Locale): Record<string, string> =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../../src/dictionaries/${loc}/public.json`, import.meta.url)), "utf8")) as Record<string, string>;
 
+/** `needle` as a whole phrase, case-sensitive (the dictionaries' own casing is the contract), not inside a longer word. The sweep's own
+ *  matcher (e2e/cricket-overlay-language.spec.ts) and the unit test that guards it against ruled words share this one definition. */
+export const asPhrase = (needle: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u");
+
 export type Ruling = "identical-everywhere" | "sibling-translates" | "dismissal-phrase" | "translated-but-overlapping";
 
 /** The owner's ruling on the two rulings that were owed (a sibling locale words the key but this one keeps English; the multi-word
@@ -43,7 +58,7 @@ export type Ruling = "identical-everywhere" | "sibling-translates" | "dismissal-
 const OWNER_KEPT_ENGLISH = "owner ruling 2026-12-02: kept English (loanword / the sport's own term)";
 
 export const RULING_REASON: Record<Ruling, string> = {
-  "identical-everywhere": "the brand name or a one-word cricket term, spelt the same in all four dictionaries (no ruling owed)",
+  "identical-everywhere": "the brand name, or a one-word sport term (cricket, chess blitz) every dictionary spells alike (no ruling owed)",
   "sibling-translates": OWNER_KEPT_ENGLISH,
   "dismissal-phrase": OWNER_KEPT_ENGLISH,
   "translated-but-overlapping": "translated here; the locale's word contains or abbreviates the English one, so a substring judge cannot tell them apart in a render (no ruling owed)",
@@ -57,8 +72,19 @@ export const AFTER_THE_OWNER_RULING: Record<SweepLocale, Readonly<Record<string,
   fr: {
     "overlay.reason.obstruction":
       "filed after the owner's 25, awaiting his confirmation: es and nl translate it; fr is the genuine French word 'Obstruction' (the UI dictionary's reason.obstruction says the same)",
+    "overlay.chess.rung.armageddon":
+      "filed after the owner's 25, awaiting his confirmation: es translates it (Armagedón); fr keeps 'Armageddon', the name of the chess tie-break game itself, as its UI dictionary does",
+    "overlay.moment.score":
+      "filed after the owner's 25, awaiting his confirmation: es and nl translate it (PUNTOS, STAND); fr keeps 'SCORE', as the cricket score cell does (the owner's own row), so the served fr page spells the one word one way",
   },
-  nl: {},
+  nl: {
+    "overlay.chess.rung.armageddon":
+      "filed after the owner's 25, awaiting his confirmation: es translates it (Armagedón); nl keeps 'Armageddon', the name of the chess tie-break game itself, as its UI dictionary does",
+    "overlay.chess.variant.rapid":
+      "filed after the owner's 25, awaiting his confirmation: es and fr translate it (Rápida, Rapide); nl keeps 'Rapid', the Dutch chess term, as its UI dictionary's variant labels do",
+    "overlay.chess.rung.rapid":
+      "filed after the owner's 25, awaiting his confirmation: es and fr translate it (Rápida, Rapide); nl keeps 'Rapid', the Dutch chess term, as its UI dictionary's tie-break rung labels do",
+  },
 };
 
 /** The one-line reason a key is filed under: its own when it joined after the owner's list, else its ruling's. */
@@ -78,6 +104,8 @@ const DISMISSAL_PHRASES = [
 const IDENTICAL = [
   "overlay.watermark.alt", "overlay.moment.four", "overlay.moment.wicket",
   "overlay.cricket.how.bowled", "overlay.cricket.how.caught", "overlay.cricket.how.stumped",
+  // Chess BLITZ: the loanword every dictionary (UI included) spells alike.
+  "overlay.chess.variant.blitz", "overlay.chess.rung.blitz",
 ];
 
 /** `ruling` for each of `keys`. */
@@ -97,8 +125,14 @@ export const RULED: Record<SweepLocale, Readonly<Record<string, Ruling>>> = {
       "overlay.toss.kicker", "overlay.moment.goalKind.penalty", "overlay.moment.goalKind.stroke", "overlay.moment.goalKind.penaltyCorner", "overlay.cricket.score",
       // The 26th word (`AFTER_THE_OWNER_RULING`): the hockey suspension reasons copy the UI dictionary's words; "Obstruction" is French.
       "overlay.reason.obstruction",
+      // The chess tie-break game keeps its name in French (es writes Armagedón); also `AFTER_THE_OWNER_RULING`.
+      "overlay.chess.rung.armageddon",
+      // The generic score slab's headline: fr keeps SCORE like the cricket score cell above (a judged "POINTS" collided with it on the served
+      // page - the R62 sweep read the kept SCORE as English left over); also `AFTER_THE_OWNER_RULING`.
+      "overlay.moment.score",
     ]),
-    ...as("translated-but-overlapping", ["overlay.scene.count.minutes", "overlay.scene.count.seconds", "overlay.cricket.sixes"]),
+    // RAPIDE: the French word contains the English RAPID, so a substring judge cannot tell them apart in a render.
+    ...as("translated-but-overlapping", ["overlay.scene.count.minutes", "overlay.scene.count.seconds", "overlay.cricket.sixes", "overlay.chess.variant.rapid", "overlay.chess.rung.rapid"]),
   },
   nl: {
     ...as("identical-everywhere", IDENTICAL),
@@ -106,6 +140,8 @@ export const RULED: Record<SweepLocale, Readonly<Record<string, Ruling>>> = {
     ...as("sibling-translates", [
       "overlay.toss.kicker", "overlay.header.live", "overlay.moment.goal", "overlay.cricket.runs.other", "overlay.cricket.bowler",
       "overlay.cricket.runRate", "overlay.cricket.strikeRate", "overlay.slate.topBowler",
+      // Dutch chess keeps Rapid and Armageddon (es and fr word them); all three also `AFTER_THE_OWNER_RULING`.
+      "overlay.chess.variant.rapid", "overlay.chess.rung.rapid", "overlay.chess.rung.armageddon",
     ]),
     ...as("translated-but-overlapping", ["overlay.scene.count.minutes", "overlay.scene.count.seconds", "overlay.card.match", "overlay.toss.bowl"]),
   },

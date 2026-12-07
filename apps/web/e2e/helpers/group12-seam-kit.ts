@@ -237,7 +237,7 @@ export async function waitG12<T>(page: Page, pick: (r: G12Record) => T | null | 
 
 /** How long a slab with `data-seq` seq was on screen, and every word it wore, off the recorder. `holds` = how many separate on-air spells
  *  (a leave and a return is TWO), `phases` the phases seen. */
-export function slabLife(rec: G12Record, seq: number): { holds: number; words: string[]; kinds: string[]; times: string[]; ms: number; leftAt: number | null } {
+export function slabLife(rec: Pick<G12Record, "slab">, seq: number): { holds: number; words: string[]; kinds: string[]; times: string[]; ms: number; leftAt: number | null } {
   const mine = rec.slab.map((e, i) => ({ e, next: rec.slab[i + 1] })).filter(({ e }) => e.present && e.seq === String(seq));
   const spells: number[][] = [];
   rec.slab.forEach((e, i) => {
@@ -265,7 +265,7 @@ export function slabLife(rec: G12Record, seq: number): { holds: number; words: s
 
 /** The break card spells for a `data-kind`: how many separate spells reached `hold`, and how long the hold phase lasted (first hold entry to
  *  the next entry). */
-export function breakCardLife(rec: G12Record, kind: string): { spells: number; holdMs: number | null } {
+export function breakCardLife(rec: Pick<G12Record, "breakCard">, kind: string): { spells: number; holdMs: number | null } {
   let spells = 0;
   let holdMs: number | null = null;
   rec.breakCard.forEach((e, i) => {

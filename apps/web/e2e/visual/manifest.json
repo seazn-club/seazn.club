@@ -180,7 +180,7 @@
       "seed": "overlay-fixture",
       "rows": [
         {
-          "id": "overlay-bug-1920",
+          "id": "overlay-clock-goal-1920",
           "route": "/overlay/fixtures/{fixtureId}",
           "viewport": {
             "width": 1920,
@@ -201,7 +201,7 @@
           }
         },
         {
-          "id": "overlay-bug-768",
+          "id": "overlay-clock-goal-768",
           "route": "/overlay/fixtures/{fixtureId}",
           "viewport": {
             "width": 768,
@@ -222,7 +222,7 @@
           }
         },
         {
-          "id": "overlay-bug-1920-light",
+          "id": "overlay-clock-goal-1920-light",
           "route": "/overlay/fixtures/{fixtureId}",
           "viewport": {
             "width": 1920,
@@ -243,7 +243,7 @@
           }
         },
         {
-          "id": "overlay-bug-1280",
+          "id": "overlay-clock-goal-1280",
           "route": "/overlay/fixtures/{fixtureId}",
           "viewport": {
             "width": 1280,
@@ -264,7 +264,7 @@
           }
         },
         {
-          "id": "overlay-bug-640",
+          "id": "overlay-clock-goal-640",
           "route": "/overlay/fixtures/{fixtureId}",
           "viewport": {
             "width": 640,
@@ -287,20 +287,20 @@
       ],
       "mustDiffer": [
         [
-          "overlay-bug-1920",
-          "overlay-bug-768"
+          "overlay-clock-goal-1920",
+          "overlay-clock-goal-768"
         ],
         [
-          "overlay-bug-1920",
-          "overlay-bug-1920-light"
+          "overlay-clock-goal-1920",
+          "overlay-clock-goal-1920-light"
         ],
         [
-          "overlay-bug-1920",
-          "overlay-bug-1280"
+          "overlay-clock-goal-1920",
+          "overlay-clock-goal-1280"
         ],
         [
-          "overlay-bug-1280",
-          "overlay-bug-640"
+          "overlay-clock-goal-1280",
+          "overlay-clock-goal-640"
         ]
       ],
       "controlSetEqual": []

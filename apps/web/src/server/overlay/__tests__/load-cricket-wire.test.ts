@@ -139,7 +139,7 @@ async function ball(r: Rig, opts: BallOpts = {}): Promise<Written> {
   return write(r, d.type, d.payload);
 }
 const read = (r: Rig) => loadOverlayLiveData(r.fixtureId);
-/** Both doors, public then relay — each folds under its own cache key (`overlay-fold-v7` / `overlay-fold-relay-v7`). */
+/** Both doors, public then relay — each folds under its own cache key (`overlay-fold-v8` / `overlay-fold-relay-v8`). */
 const DOORS = ["public", "relay"] as const;
 const readAt = (r: Rig, door: (typeof DOORS)[number]) =>
   door === "relay" ? loadOverlayLiveData(r.fixtureId, { relay: true }) : loadOverlayLiveData(r.fixtureId);

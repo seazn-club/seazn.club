@@ -28,8 +28,8 @@ import type { RecentEvent } from "@/lib/overlay-recent-types";
 export const BREAK_CARD_HOLD_MS = 6_000;
 
 /**
- * The headline word per engine break kind — EVERY kind any group 1/2 design cards (`CLOCK_GOAL_BREAK_CARDS`,
- * `SET_BREAK_CARDS`), held to them by the test. Stated as literals, never `overlay.break.${kind}`: the dictionary gate
+ * The headline word per engine break kind — EVERY kind any design cards (`CLOCK_GOAL_BREAK_CARDS`, `SET_BREAK_CARDS`,
+ * `OTHER_BREAK_CARDS`), held to them by the test. Stated as literals, never `overlay.break.${kind}`: the dictionary gate
  * scans for key literals, and a template would excuse every key under its prefix from the orphan check.
  */
 export const BREAK_CARD_KEYS: Readonly<Record<string, string>> = {
@@ -40,6 +40,7 @@ export const BREAK_CARD_KEYS: Readonly<Record<string, string>> = {
   changeover: "overlay.break.changeover",
   set_end: "overlay.break.set_end",
   game_end: "overlay.break.game_end",
+  board_end: "overlay.break.board_end",
   interval: "overlay.break.interval",
   timeout: "overlay.break.timeout",
 };

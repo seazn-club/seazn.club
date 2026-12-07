@@ -319,7 +319,7 @@ export const OVERLAY_ALPHA_ROLES: readonly OverlayAlphaRole[] = [
   { id: "ink70-on-board-2", fg: "ink", bg: "board-2", alpha: 0.7, floor: 4.5, where: "TEXT — §3 live-cell context line Geist 21/500 (the live cell's ground IS board-2); §4 header brand Barlow 24/600" },
   { id: "ink65-on-board", fg: "ink", bg: "board", alpha: 0.65, floor: 4.5, where: "TEXT — §4 row meta Barlow 30/500 (overs)" },
   { id: "ink65-on-board-2", fg: "ink", bg: "board-2", alpha: 0.65, floor: 4.5, where: "TEXT — §4 header context Geist 19.5/500" },
-  { id: "ink75-on-board", fg: "ink", bg: "board", alpha: 0.75, floor: 4.5, where: "TEXT — the legacy bug's end-of-over card, the bowler line (`.ovl-end-of-over-bowler`, ink 75 %), 30 px on the card's board plate. The corner brand badge this role once named is gone (R14)" },
+  { id: "ink75-on-board", fg: "ink", bg: "board", alpha: 0.75, floor: 4.5, where: "TEXT — ink 75 % at 30 px on a board plate: the floor the (deleted) legacy bug's end-of-over bowler line was held to, kept as a token floor. The corner brand badge this role once named is gone (R14)" },
   { id: "ink75-on-board-2", fg: "ink", bg: "board-2", alpha: 0.75, floor: 4.5, where: "TEXT — §3 brand cell 'seazn' Barlow 30/600" },
   { id: "ink85-on-board", fg: "ink", bg: "board", alpha: 0.85, floor: 4.5, where: "TEXT — §4 footer Geist 21/500" },
   { id: "ink92-on-board", fg: "ink", bg: "board", alpha: 0.92, floor: 4.5, where: "TEXT — §3 detail band Geist 24/500 (band ground is board @ 90 %)" },

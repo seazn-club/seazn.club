@@ -216,11 +216,11 @@ const priorityOf = (moment: OverlayMoment): MomentPriority => moment.priority ??
 
 const isSponsor = (moment: OverlayMoment): boolean => priorityOf(moment) === "sponsor";
 
-/** G10 F1: a SCORE slab — a plain moment (a goal, a FOUR, a set won), not the toss, a batter card, a break item, a sponsor or MATCH WON
- *  (the decisive card is drawn in full and never skipped: review owner call 3). Only these compress and only these are skipped on a
- *  catch-up: every other item has its own dwell and its own rule. */
+/** G10 F1: a SCORE slab — a plain moment (a goal, a FOUR, a set won), not the toss, a batter card, a break item, a sponsor, MATCH WON or
+ *  DRAW (the decisive card is drawn in full and never skipped: review owner call 3; DRAW is the level result's card, H1). Only these
+ *  compress and only these are skipped on a catch-up: every other item has its own dwell and its own rule. */
 const isScoreSlab = (moment: OverlayMoment): boolean =>
-  onAirKindOf(moment) === "moment" && priorityOf(moment) === "score" && moment.graphic !== "matchWon";
+  onAirKindOf(moment) === "moment" && priorityOf(moment) === "score" && moment.graphic !== "matchWon" && moment.graphic !== "matchDrawn";
 
 /** G10 F1: how many OTHER events have a score slab waiting behind `current`. One event can raise several slabs on one `seq` (a
  *  cricket FOUR's two beats; a set-winning point's SET WON and the match point it opens): that is ONE tap, not a backlog, so
@@ -287,17 +287,59 @@ function retractByOf(
   return out;
 }
 
+/** The outcome family: the decisive cards ONE decision (one deciding seq) can raise, each its own id on that seq (`<seq>:matchWon:<winner>`,
+ *  `<seq>:matchDrawn`). A Correct of the deciding event can move a decision between them. */
+const OUTCOME_KINDS_OF_A_DECISION = ["matchWon", "matchDrawn"] as const;
+
 /**
- * MATCH WON airs when the winner it names differs from the LAST one this page accepted for that decision (groups 1-2, G5c review I-4).
- * The winner is part of the id (`<decided seq>:matchWon:<winner>`, `lib/overlay-match-won.ts`), so a Correct that FLIPS the winner is a
- * new id and airs. Flipping BACK (H -> A -> H) names a winner whose id is already `seen`, which would leave the viewer's last card naming
- * the wrong side. So accepting a MATCH WON forgets the OTHER winners' ids of the same decision seq: the id shape is unchanged, and the
- * same winner again (a same-winner Correct, a settle redone to the same side) is still the id the queue already holds.
+ * An outcome card airs when the verdict it names differs from the LAST one this page accepted for that decision (groups 1-2, G5c review
+ * I-4; group 3, H1 follow-up). The verdict is part of the id (`<decided seq>:matchWon:<winner>`, `lib/overlay-match-won.ts`;
+ * `<decided seq>:matchDrawn`, `lib/overlay-match-drawn.ts`), so a Correct that FLIPS it — the winner, or win <-> draw — is a new id and
+ * airs. Flipping BACK (H -> A -> H, win -> draw -> win) names a verdict whose id is already `seen`, which would leave the viewer's last
+ * card naming the wrong one. So accepting an outcome card forgets the OTHER outcome ids of the same decision seq, across the whole
+ * family: the id shape is unchanged, and the same verdict again (a same-winner Correct, a settle redone to the same side) is still the
+ * id the queue already holds. Another decision's ids are never touched.
  */
 function withoutSupersededWinners(seen: readonly string[], fresh: readonly OverlayMoment[]): readonly string[] {
-  const won = fresh.filter((m) => m.kind === "matchWon");
-  if (won.length === 0) return seen;
-  return seen.filter((id) => !won.some((m) => id === `${m.seq}:matchWon` || id.startsWith(`${m.seq}:matchWon:`)));
+  const decided = fresh.filter((m) => (OUTCOME_KINDS_OF_A_DECISION as readonly string[]).includes(m.kind));
+  if (decided.length === 0) return seen;
+  const ofDecision = (id: string): boolean =>
+    decided.some((m) => OUTCOME_KINDS_OF_A_DECISION.some((kind) => id === `${m.seq}:${kind}` || id.startsWith(`${m.seq}:${kind}:`)));
+  return seen.filter((id) => !ofDecision(id));
+}
+
+/**
+ * Group 3 (H5 rule 2, R58): a moment whose `twin` the page already HOLDS is the same moment as that one, corrected into the other kind
+ * (carrom's GAME n WON <-> BOARD n: two keyings, one corrected event). It is not a fresh arrival: GAME 1 WON that rode out and a Correct
+ * that makes its board a non-closer must not air an unannounced BOARD 5 slab afterwards. `twin` is stamped only on a replacement
+ * (`OverlayMoment.twin`), so a redo or a new event never matches.
+ */
+const isTwinOfSeen = (m: OverlayMoment, seen: ReadonlySet<string>): boolean => m.twin !== undefined && seen.has(m.twin);
+
+/**
+ * R58: `listed` is what the read lists NOW; a kept item is "listed" under its own id, or — when its event was corrected into the other
+ * kind — as the listed moment whose `twin` names it. The item keeps its IDENTITY (seq, slot, position registration, source: its id,
+ * its hold, its queue place) and takes the listed moment's FACE, so an on-air slab swaps in place within the same hold and a queued
+ * one airs once, as the new kind.
+ */
+function standsFor(m: OverlayMoment, listed: ReadonlyMap<string, OverlayMoment>, twinned: ReadonlyMap<string, OverlayMoment>): OverlayMoment | undefined {
+  return listed.get(idOf(m)) ?? twinned.get(idOf(m));
+}
+function withFaceOf(m: OverlayMoment, listed: OverlayMoment): OverlayMoment {
+  if (listed.twin === undefined) return listed; // the same id: the read's moment IS the item's new face (R56)
+  const { twin: _twin, retractBy: _retractBy, source: _source, slot: _slot, seq: _seq, ...face } = listed;
+  void _twin;
+  void _retractBy;
+  void _source;
+  void _slot;
+  void _seq;
+  return {
+    ...face,
+    seq: m.seq,
+    ...(m.slot === undefined ? {} : { slot: m.slot }),
+    ...(m.retractBy === undefined ? {} : { retractBy: m.retractBy }),
+    ...(m.source === undefined ? {} : { source: m.source }),
+  };
 }
 
 /** The waits of the cards still in `queue` — so `queuedAt` never outlives its card. */
@@ -395,10 +437,14 @@ export function momentQueueReducer(
     // the phase, the hold's start and the queue order are kept, so it never airs twice and is never cut.
     const read = action.read;
     const listed = new Map(action.live.map((m) => [idOf(m), m]));
-    const keep = (m: OverlayMoment): boolean => listed.has(idOf(m)) || !read.known[momentSource(m)];
+    // R58 (H5 rule 2): the listed moments that are a kept item's corrected-kind twin, by the id they stand in for.
+    const twinned = new Map(action.live.filter((m) => m.twin !== undefined).map((m) => [m.twin!, m]));
+    const keep = (m: OverlayMoment): boolean => standsFor(m, listed, twinned) !== undefined || !read.known[momentSource(m)];
     const faceOf = (m: OverlayMoment): OverlayMoment => {
-      const l = listed.get(idOf(m));
-      return l !== undefined && l !== m && faceKey(l) !== faceKey(m) ? l : m;
+      const l = standsFor(m, listed, twinned);
+      if (l === undefined || l === m) return m;
+      const face = withFaceOf(m, l);
+      return faceKey(face) !== faceKey(m) ? face : m;
     };
     const kept = state.queue.filter(keep);
     const queue = kept.map(faceOf);
@@ -475,7 +521,7 @@ export function momentQueueReducer(
     const fresh: OverlayMoment[] = [];
     for (const moment of action.moments) {
       const id = idOf(moment);
-      if (seen.has(id)) continue;
+      if (seen.has(id) || isTwinOfSeen(moment, seen)) continue;
       seen.add(id);
       fresh.push(moment);
     }
@@ -496,7 +542,7 @@ export function momentQueueReducer(
     const fresh: OverlayMoment[] = [];
     for (const moment of action.moments) {
       const id = idOf(moment);
-      if (accepted.has(id)) continue;
+      if (accepted.has(id) || isTwinOfSeen(moment, accepted)) continue;
       accepted.add(id);
       fresh.push(moment);
     }

@@ -39,6 +39,7 @@ import { sponsorShortLinkText } from "../src/lib/sponsor-clicks";
 import { OVERLAY_REALTIME_PURPOSE, realtimeTokenPath } from "../src/components/public-site/live-score-data";
 import { OVERLAY_KEY_PARAM } from "../src/lib/realtime-purpose";
 import { OVERLAY_BRIDGE_BUILD, realtimeJoined, watchFixtureRealtime } from "./realtime-propagation-kit";
+import { endPairedSession, pairedPhoneSession, phoneOverlayPath } from "./helpers/overlay-seam-kit";
 import {
   HOCKEY_CARD_TONES,
   PUSH_STEP_MS,
@@ -508,17 +509,12 @@ const JOINED_TRANSPORTS = ["realtime", "bridge"] as const;
 type JoinedTransport = (typeof JOINED_TRANSPORTS)[number];
 
 /**
- * The decided-match card each sport's design draws, and how a test knows it is UP. The legacy bug's is the slate
- * (`ovl-slate`, `data-slate-state="ended"`; carrom, boardgame and generic only); the clock-and-goal and set designs (badminton since groups 1-2 G5b) draw the signed Result
+ * The decided-match card each sport's design draws, and how a test knows it is UP. The clock-and-goal and set designs (badminton since groups 1-2 G5b) draw the signed Result
  * card since G6 (`gs-scene`, `data-scene-card="result"`, `designs/shared/scene-card.tsx`); cricket's, since T6b step 5, is its own Result scene (`cricket-scene`,
  * `data-scene-card="result"`, `designs/cricket/result-card.tsx`) — a decided cricket match draws no slate at all, so a
  * test that waits on the slate waits for a card this design never raises. DOWN is the same for both: no such element.
  */
 const END_CARD = {
-  bug: {
-    locate: (page: Page) => page.getByTestId("ovl-slate"),
-    expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-slate-state", "ended", { timeout }),
-  },
   group: {
     locate: (page: Page) => page.getByTestId("gs-scene"),
     expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-scene-card", "result", { timeout }),
@@ -527,12 +523,26 @@ const END_CARD = {
     locate: (page: Page) => page.getByTestId("cricket-scene"),
     expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-scene-card", "result", { timeout }),
   },
+  // The "other" design (carrom, generic, chess = `boardgame`, group 3 H11): the match screen `ot-sc` (`designs/other/scenes.tsx`), its Result card
+  // `data-scene-card="result"`. A decided match draws it; an in-play one draws no screen at all.
+  other: {
+    locate: (page: Page) => page.getByTestId("ot-sc"),
+    expectUp: (card: Locator, timeout: number) => expect(card).toHaveAttribute("data-scene-card", "result", { timeout }),
+  },
 } as const;
+
+/**
+ * The overlay hosts a case runs on. `browser` is the keyless page `/overlay/fixtures/<id>` the rows below have always opened; `phone` is the PHONE's
+ * door (`?host=phone&key=<the fixture's key>`, R53: since Stage A the phone draws every stream), on a paired passthrough session seeded live. Group 3's
+ * rows run the phone FIRST, then the browser.
+ */
+type UndoHost = "phone" | "browser";
 
 const UNDO_CASES = [
   {
     // `short`: to 11, best of three — 21 unanswered rallies leave home one rally from the match.
     sportKey: "badminton",
+    hosts: ["browser"] as readonly UndoHost[],
     endCard: END_CARD.group,
     variantKey: "short",
     entrantKind: "individual" as const,
@@ -545,6 +555,7 @@ const UNDO_CASES = [
   {
     // A T20 whose chase falls short in its full quota: the second innings' summary decides it.
     sportKey: "cricket",
+    hosts: ["browser"] as readonly UndoHost[],
     endCard: END_CARD.cricket,
     variantKey: "t20",
     entrantKind: "team" as const,
@@ -554,17 +565,55 @@ const UNDO_CASES = [
     decide: (request: Page["request"], r: OverlayRig) =>
       sendEvent(request, r.fixtureId, "cricket.innings.summary", { runs: 100, wickets: 6, legalBalls: 120 }),
   },
+  // GROUP 3 (H13, R40 (e)): the deciding write of each "other" sport, the phone's door first, then the browser's.
+  {
+    // Carrom, ICF: best of three games to 25 - home wins game 1 (three boards of 9 = 27) and the first two boards of game 2 (18); the third board of game 2 decides.
+    sportKey: "carrom",
+    hosts: ["phone", "browser"] as readonly UndoHost[],
+    endCard: END_CARD.other,
+    variantKey: "icf",
+    entrantKind: "individual" as const,
+    approach: async (request: Page["request"], r: OverlayRig) => {
+      for (let board = 0; board < 5; board++) await sendEvent(request, r.fixtureId, "carrom.board.summary", { winner: r.homeEntrantId, opponentCoinsLeft: 9 });
+    },
+    decide: (request: Page["request"], r: OverlayRig) =>
+      sendEvent(request, r.fixtureId, "carrom.board.summary", { winner: r.homeEntrantId, opponentCoinsLeft: 9 }),
+  },
+  {
+    // Generic, score mode: the match is decided by its result event.
+    sportKey: "generic",
+    hosts: ["phone", "browser"] as readonly UndoHost[],
+    endCard: END_CARD.other,
+    variantKey: "score",
+    entrantKind: "team" as const,
+    approach: async () => {},
+    decide: (request: Page["request"], r: OverlayRig) => sendEvent(request, r.fixtureId, "generic.result", { p1Score: 3, p2Score: 1 }),
+  },
+  {
+    // Chess (the engine's `boardgame`), rapid: the game's result decides the match.
+    sportKey: "boardgame",
+    hosts: ["phone", "browser"] as readonly UndoHost[],
+    endCard: END_CARD.other,
+    variantKey: "rapid",
+    entrantKind: "individual" as const,
+    approach: async () => {},
+    decide: (request: Page["request"], r: OverlayRig) => sendEvent(request, r.fixtureId, "boardgame.result", { winner: r.homeEntrantId, method: "checkmate" }),
+  },
 ];
 
 test.describe("an undo of the deciding write takes the end card down on the OPEN page", () => {
   for (const c of UNDO_CASES) {
-    test(`${c.sportKey}: decide → card up → undo → down → re-decide → up → undo → down, never reloaded`, async ({
+    for (const host of c.hosts) {
+    // The two rows that ran before group 3 keep their names (browser host only); a case on both hosts names the host.
+    const title = c.hosts.length === 1 ? c.sportKey : `${c.sportKey} (${host} host)`;
+    test(`${title}: decide → card up → undo → down → re-decide → up → undo → down, never reloaded`, async ({
       browser,
     }) => {
       test.setTimeout(120_000 + 4 * PUSH_STEP_MS);
       const owner = await browser.newContext({ storageState: { cookies: [], origins: [] } });
       const ownerPage = await owner.newPage();
       const page = await anonPage(browser);
+      let pairedSid: string | null = null;
       try {
         const r = await seedUndoOverlayFixture(ownerPage, {
           sportKey: c.sportKey,
@@ -573,10 +622,19 @@ test.describe("an undo of the deciding write takes the end card down on the OPEN
           prefix: `ovlu${c.sportKey.slice(0, 2)}`,
         });
         await c.approach(ownerPage.request, r);
+        // The page's url: the keyless overlay page, or the phone's door (a paired passthrough session seeded live; its key rides the url).
+        let overlayPath = `/overlay/fixtures/${r.fixtureId}`;
+        if (host === "phone") {
+          const [member] = await withDb((sql) => sql<{ user_id: string }[]>`select user_id from org_members where org_id = ${r.orgId} and role = 'owner' limit 1`);
+          expect(member, "premise: the rig's org has an owner").toBeTruthy();
+          const session = await pairedPhoneSession(ownerPage, { rig: r, ownerUserId: member!.user_id });
+          pairedSid = session.sid;
+          overlayPath = phoneOverlayPath(r.fixtureId, session.key);
+        }
 
         // Armed BEFORE the navigation: the token request fires from a mount effect.
         const watch = await watchFixtureRealtime(page, r.fixtureId, { requireRealtime: OVERLAY_BRIDGE_BUILD });
-        await page.goto(`/overlay/fixtures/${r.fixtureId}`);
+        await page.goto(overlayPath);
         const root = page.getByTestId("ovl-root");
         await expect(root).toHaveCount(1);
         const card = c.endCard.locate(page);
@@ -637,12 +695,14 @@ test.describe("an undo of the deciding write takes the end card down on the OPEN
         expect(reloads, "the OBS page was never reloaded — every change arrived over its own transport").toBe(0);
         // Anti-vacuity: four steps, each with its path recorded.
         expect(paths, "every step recorded the transport that carried it").toHaveLength(4);
-        test.info().annotations.push({ type: "transport", description: `${c.sportKey}: ${paths.join(", ")}` });
+        test.info().annotations.push({ type: "transport", description: `${c.sportKey} (${host} host): ${paths.join(", ")}` });
       } finally {
+        await endPairedSession(pairedSid);
         await owner.close();
         await page.context().close();
       }
     });
+    }
   }
 });
 
@@ -2046,4 +2106,4 @@ test.describe("R4 sponsors: the break card on OBS", () => {
 
 // "§1's name ladder on the bar (W2-F45)" lived here: two tests on `.ovl-team-name` and its probes, the bar's full-name
 // cell. The bar is gone (per-sport overlay T1) and with it the only surface that drew a full team name; the bug draws
-// the entrant's code, whose fit (`.ovl-bug-code`, `codeFitScale`) `overlay-gallery.spec.ts` measures in every cell.
+// the entrant's code, whose fit `overlay-gallery.spec.ts` measures in every cell.

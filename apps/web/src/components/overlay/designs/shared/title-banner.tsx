@@ -1,5 +1,5 @@
-// Groups 1-2 G4b/G5b — the TITLE BANNER (mock `.ttl`): the title sponsor at a MAJOR break, drawn by both group designs. One element tree, two
-// stylesheet prefixes (`cg` for the clock-and-goal design, `st` for the set design), so the two designs read as one product and a fix lands
+// Groups 1-2 G4b/G5b — the TITLE BANNER (mock `.ttl`): the title sponsor at a MAJOR break, drawn by both group designs. One element tree, three
+// stylesheet prefixes (`cg` for the clock-and-goal design, `st` for the set design, `ot` for the "other" design's carrom), so the designs read as one product and a fix lands
 // once: the plate (the sponsor's logo, or its name's first letter), a caption "TITLE SPONSOR · HALF-TIME" (C12 — the tier and the break,
 // ONE dictionary phrase, with the break's word as its own element), the sponsor's name large and apart (R23 fit, cricket's own `Fit`),
 // and the short link. The CALLER decides that this IS a title banner (a title card at a major break) and what the caption says; this
@@ -13,7 +13,7 @@ import { Fit } from "../cricket/fit";
 /** A logo-less sponsor gets its name's first letter on a plate — the same rule as `SponsorCardView`'s (which does not export it). */
 const initialOf = (name: string): string => (Array.from(name.trim())[0] ?? "").toUpperCase();
 
-export function TitleBanner({ prefix, card, caption, phase }: { prefix: "cg" | "st"; card: SponsorCard; caption: string; phase: Phase }): ReactNode {
+export function TitleBanner({ prefix, card, caption, phase }: { prefix: "cg" | "st" | "ot"; card: SponsorCard; caption: string; phase: Phase }): ReactNode {
   const link = sponsorShortLinkText(card.shortCode);
   return (
     <div data-testid="ovl-sponsor-slot" data-slot="banner" data-look="title" className={`${prefix}-tb ${prefix}-tb--${phase}`}>

@@ -8,7 +8,6 @@
  *  Several constants may share ONE markup string: football, hockey and ice hockey draw the same clock-and-goal root, and the four set sports the same set root. */
 export const DESIGN_ROOT_MARKUP: Readonly<Record<string, string>> = {
   CRICKET_DESIGN: 'data-testid="cricket-design"',
-  LEGACY_BUG_DESIGN: 'data-testid="ovl-template"',
   // Groups 1-2 G4b: football, hockey and ice hockey draw the clock-and-goal design (its root, `ovl-design-clock-goal`).
   CLOCK_GOAL_FOOTBALL: 'data-testid="ovl-design-clock-goal"',
   CLOCK_GOAL_HOCKEY: 'data-testid="ovl-design-clock-goal"',
@@ -18,6 +17,10 @@ export const DESIGN_ROOT_MARKUP: Readonly<Record<string, string>> = {
   SET_BADMINTON: 'data-testid="ovl-design-set"',
   SET_TABLETENNIS: 'data-testid="ovl-design-set"',
   SET_VOLLEYBALL: 'data-testid="ovl-design-set"',
+  // Group 3 H6-H8: carrom, generic and chess draw the "other" design (its root, `ovl-design-other`) through one factory. One root, three constants.
+  OTHER_CARROM: 'data-testid="ovl-design-other"',
+  OTHER_GENERIC: 'data-testid="ovl-design-other"',
+  OTHER_CHESS: 'data-testid="ovl-design-other"',
 };
 
 /** The design the sport's page draws, READ THROUGH THE DECLARATION: `designs/index.ts`'s `DESIGN_BY_SPORT` row, parsed as text

@@ -10,17 +10,12 @@
 // the headline, never a claim the fixture has not made.
 import type { ReactNode } from "react";
 import type { OverlayFrame } from "../types";
-import { OVERLAY_VOID_STATUSES } from "@/lib/overlay-model";
+import { isNoResultStatus } from "@/lib/overlay-model";
 import { RESULT_RUNG_NAMES, resultLadderTexts } from "../../result-ladder";
 import { useResultRung } from "../../use-result-rung";
 import { Fit } from "./fit";
 import { drawnName } from "../shared/names";
 import { SceneCtx, SceneKicker, ScenePlate, ScoreBoxes, metaOf } from "./scene-parts";
-
-/** The statuses that end a match with no result at all (a verdict-less abandon or cancel), against a held one. Derived from
- *  the overlay's one void list (`OVERLAY_VOID_STATUSES`, which `overlay-model.test.ts` holds equal to the console's) rather
- *  than typed again here: a forfeit is the third void status, and it is NOT a no-result — it carries a verdict, the award. */
-const isNoResultStatus = (status: string): boolean => OVERLAY_VOID_STATUSES.has(status) && status !== "forfeited";
 
 function Highlights({ frame }: { frame: OverlayFrame }): ReactNode {
   const hl = frame.faces.cricket?.highlights ?? null;

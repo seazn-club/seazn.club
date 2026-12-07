@@ -27,6 +27,8 @@ import { foldOverlay } from "@/server/overlay/load";
 import { planSponsors, type SponsorCard } from "@/lib/sponsor-plan";
 import { sponsorMomentId } from "@/lib/sponsor-moment-id";
 import { MATCH_TAG_ON_LOAD_MS } from "../core/match-tag";
+import { DESIGN_BY_SPORT, designFor } from "../designs";
+import type { SportKey } from "../designs/types";
 import { setWalks } from "../designs/set/__tests__/_set-card-frames";
 import { game, point, points, setScript, startedLedger, winSet } from "../designs/set/__tests__/_set-frames";
 import type { SetSport } from "../designs/set/box";
@@ -779,9 +781,12 @@ describe.each(HOSTS)("G5c MATCH WON on both designs — host=%s", (host) => {
     drove({ id: "after-decision refused" }, host, "mw after-decision refused");
   });
 
-  it("never on the wrong design: the same decided wire under a legacy-bug sport stages no MATCH WON", async () => {
+  it("never on the wrong design: the same decided wire under a sport whose design lists no MATCH WON stages none", async () => {
     let checked = 0;
-    for (const sportKey of ["carrom", "generic"]) {
+    // The sports whose design does not list MATCH WON (chess draws its own end on its rule, H8), read off the registry's own declarations.
+    const legacySports = Object.keys(DESIGN_BY_SPORT).filter((k) => !designFor(k as SportKey).outcomeMoments.includes("matchWon"));
+    expect(legacySports.length, "anti-vacuity: a sport's design lists no MATCH WON").toBeGreaterThan(0);
+    for (const sportKey of legacySports) {
       const d = SET_DECIDED.find((x) => x.sport === "badminton")!;
       const rig = d.make();
       const page0 = await mount(rig, host);
@@ -798,7 +803,7 @@ describe.each(HOSTS)("G5c MATCH WON on both designs — host=%s", (host) => {
       expect(markup(page), `${sportKey}: and none drawn`).not.toContain('data-kind="matchWon"');
       checked++;
     }
-    expect(checked, "anti-vacuity").toBe(2);
+    expect(checked, "anti-vacuity: every sport whose design lists no MATCH WON was driven").toBe(legacySports.length);
     drove({ id: "wrong design" }, host, "mw wrong design");
   });
 });

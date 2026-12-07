@@ -13,7 +13,7 @@
 // The one stateful child is `ResultHeadline` (the R59 c FIT: `result-lines.ts` is the pure rule, this measures); the rest is pure
 // markup over `scene-view.ts`. `Fit` and `Countdown` are cricket's own children (the one fit rule, the one countdown).
 import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { OverlaySide } from "@/lib/overlay-model";
+import { isNoResultStatus, type OverlaySide } from "@/lib/overlay-model";
 import { Countdown } from "../cricket/countdown";
 import { FIT_FLOOR, Fit } from "../cricket/fit";
 import type { OverlayFrame } from "../types";
@@ -305,7 +305,7 @@ function ResultCard({ frame }: { frame: OverlayFrame }): ReactNode {
   const set = isSetSport(frame.sportKey);
   const table = set ? setTableOf(frame) : null;
   const word = model.header.context;
-  const noResult = live.outcome?.kind === "no_result" || (!decided && (live.status === "abandoned" || live.status === "cancelled"));
+  const noResult = live.outcome?.kind === "no_result" || (!decided && isNoResultStatus(live.status));
   // The headline of a decided match without a winner to name: a credited result's own sentence (a forfeit), a draw's word.
   const plain = decided && parts === null ? (model.result ?? (live.outcome?.kind === "draw" ? msg("matchCentre.result.draw") : msg("overlay.slate.endedHeadline"))) : null;
   const headline = decided ? plain : noResult ? msg("matchCentre.result.no_result") : word !== "" ? word : msg("overlay.slate.endedHeadline");

@@ -17,15 +17,15 @@ import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayMoment } from "@/lib/overlay-moments";
 import { cardRegionFor } from "../canvas-geometry";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
+import { DESIGN_BY_SPORT, designFor } from "../designs";
 import { CRICKET_DESIGN } from "../designs/cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../designs/clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../designs/set/set-design";
+import { OTHER_CARROM, OTHER_CHESS, OTHER_GENERIC } from "../designs/other/other-design";
 import type { SportDesign } from "../designs/types";
 
 /** Every sport the design table declares: each is rendered through its own design. */
 const SPORTS = Object.keys(DESIGN_BY_SPORT);
-import { declaredValue, parseCss, readGlobalsCss } from "@/components/v2/scorepad/v3/__tests__/_globals-css";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DICT: Record<string, string> = JSON.parse(
@@ -65,13 +65,12 @@ const props = (data: OverlayLiveData): OverlayStageProps => ({
   decidedTemplates: decidedOutcomeTemplates((k) => k),
 });
 
-// R2007 (spec 2026-10-15 §4.7) — the slab attaches where the scorebug is. The legacy bug's placement is typed from that
-// spec (bug → bug), so a design that draws its slab on another placement goes red here. Per-sport overlay T6b (the
+// R2007 (spec 2026-10-15 §4.7) — the slab attaches where the scorebug is. Each design's placement is typed here
+// from that spec, so a design that draws its slab on another placement goes red here. Per-sport overlay T6b (the
 // switch): cricket's moment is no slab in a slot — it is the design's own event stage above the strip (mock v4 `.event`),
 // `cricket-moment` inside the cricket design's root, carrying the moment's id.
-type Placement = { slot: string } | { stage: "cricket-moment" } | { slotClass: string };
+type Placement = { stage: "cricket-moment" } | { slotClass: string };
 const SPEC_PLACEMENT = new Map<SportDesign, Placement>([
-  [LEGACY_BUG_DESIGN, { slot: "bug" }],
   [CRICKET_DESIGN, { stage: "cricket-moment" }],
   // Groups 1-2 G4b: the clock-and-goal design's own slot (`.cg-moment-slot`, below the bug and its lockup), one design per sport.
   [CLOCK_GOAL_FOOTBALL, { slotClass: "cg-moment-slot" }],
@@ -82,6 +81,10 @@ const SPEC_PLACEMENT = new Map<SportDesign, Placement>([
   [SET_BADMINTON, { slotClass: "st-moment-slot" }],
   [SET_TABLETENNIS, { slotClass: "st-moment-slot" }],
   [SET_VOLLEYBALL, { slotClass: "st-moment-slot" }],
+  // Group 3 H6-H8: the other design's own slot (`.ot-moment-slot`, over the box in the bottom-left corner), one design per sport.
+  [OTHER_CARROM, { slotClass: "ot-moment-slot" }],
+  [OTHER_GENERIC, { slotClass: "ot-moment-slot" }],
+  [OTHER_CHESS, { slotClass: "ot-moment-slot" }],
 ]);
 const PINNED: OverlayMoment = { kind: "goal", headline: "GOAL", line: "Milton Keynes Rovers", tone: "led", seq: 9 };
 
@@ -89,7 +92,7 @@ const slotClassOf = (html: string): string | undefined =>
   /data-testid="ovl-moment-slot" class="([^"]*)"/.exec(html)?.[1];
 
 describe("the slot's placement is the design's own", () => {
-  it("for every sport, the moment airs where its design places it: the bug's slot (ovl-moment-slot--<placement>, holding the slab) or the design's own stage", () => {
+  it("for every sport, the moment airs where its design places it: the design's own slot (holding the slab) or its own stage", () => {
     let checked = 0;
     for (const sportKey of SPORTS) {
       const design = designFor(sportKey);
@@ -101,11 +104,6 @@ describe("the slot's placement is the design's own", () => {
       if (placement === undefined) continue;
       if ("slotClass" in placement) {
         expect(slotClassOf(html)?.split(" "), sportKey).toContain(placement.slotClass);
-        expect(html, `${sportKey}: the pinned slab renders in the slot`).toMatch(
-          /data-testid="ovl-moment-slot"[^>]*>(?:(?!<\/div>).)*data-testid="overlay-moment"/s,
-        );
-      } else if ("slot" in placement) {
-        expect(slotClassOf(html)?.split(" "), sportKey).toContain(`ovl-moment-slot--${placement.slot}`);
         expect(html, `${sportKey}: the pinned slab renders in the slot`).toMatch(
           /data-testid="ovl-moment-slot"[^>]*>(?:(?!<\/div>).)*data-testid="overlay-moment"/s,
         );
@@ -157,43 +155,5 @@ describe("the stage writes --ovl-safe-* and --ovl-card-* from the sport's design
     console.log(`sports checked: ${checked}`);
     expect(checked).toBe(SPORTS.length);
     expect(checked).toBeGreaterThan(0);
-  });
-});
-
-// R2007 steps 7 and 9 (review m1) — the legacy bug's `sceneCardSafeArea` is DECLARED from the bug's CSS layout rule,
-// never copied from a measurement. This holds the declaration to the stylesheet it was derived from: move the bug's
-// width and the box must move with it. The expected numbers are the CSS custom properties, never a render.
-describe("the legacy bug's declared box is the box its CSS lays out", () => {
-  const RULES = parseCss(readGlobalsCss());
-  const px = (selector: string, prop: string): number => {
-    let found: string | undefined;
-    for (const r of RULES) if (r.selector === selector && r.conditions.length === 0) found = declaredValue(r, prop) ?? found;
-    const m = /^(\d+(?:\.\d+)?)px$/.exec(found ?? "");
-    if (!m) throw new Error(`${selector} { ${prop} } is not a px length: ${found}`);
-    return Number(m[1]);
-  };
-
-  it("the bug: its left, top and width; height = header + two rows + footer (the most any sport shows)", () => {
-    const left = px(".ovl-canvas", "--ovl-bug-left");
-    const top = px(".ovl-canvas", "--ovl-bug-top");
-    const width = px(".ovl-canvas", "--ovl-bug-w");
-    const header = px(".ovl-canvas", "--ovl-bug-header-h");
-    const row = px(".ovl-canvas", "--ovl-bug-row-h");
-    const footer = px(".ovl-canvas", "--ovl-bug-footer-h");
-    expect(LEGACY_BUG_DESIGN.sceneCardSafeArea).toEqual({ x: left, y: top, width, height: header + 2 * row + footer });
-  });
-
-  it("…and the bug's rules READ those properties, so the box and the paint cannot drift apart", () => {
-    const decl = (selector: string, prop: string): string | undefined => {
-      let found: string | undefined;
-      for (const r of RULES) if (r.selector === selector && r.conditions.length === 0) found = declaredValue(r, prop) ?? found;
-      return found;
-    };
-    expect(decl(".ovl-bug", "left")).toBe("var(--ovl-bug-left)");
-    expect(decl(".ovl-bug", "top")).toBe("var(--ovl-bug-top)");
-    expect(decl(".ovl-bug", "width")).toBe("var(--ovl-bug-w)");
-    expect(decl(".ovl-bug-header", "height")).toBe("var(--ovl-bug-header-h)");
-    expect(decl(".ovl-bug-row", "height")).toBe("var(--ovl-bug-row-h)");
-    expect(decl(".ovl-bug-footer", "height")).toBe("var(--ovl-bug-footer-h)");
   });
 });

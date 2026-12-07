@@ -15,8 +15,9 @@ import { vi } from "vitest";
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
+import { OVERLAY_RECENT_WINDOW } from "@/lib/overlay-recent-types";
 import { momentsFor, type OverlayMoment } from "@/lib/overlay-moments";
-import { breakCardMoment } from "@/lib/overlay-break-card";
+import { BREAK_CARD_HOLD_MS, breakCardMoment } from "@/lib/overlay-break-card";
 import en from "@/dictionaries/en/public.json";
 import type { LedgerRig } from "@/server/overlay/__tests__/_ledgers";
 import { wireOf } from "@/server/overlay/__tests__/_wire";
@@ -46,6 +47,9 @@ export const BEAT_MS = FOLD_MS + HOLD_MS + FOLD_MS;
 export const TOLERANCE_MS = 2 * STEP_MS + 20;
 /** The longest a row waits for quiet: eight beats cover a queue of four double-beat slabs. */
 export const QUIET_MS = 8 * BEAT_MS;
+/** The airtime of the break cards a page can queue at once: one per event of the recent window (a card is raised by an opener, at most one per window event), each its hold and
+ *  its two folds. `idle()` allows it on top of the quiet window, so a page that stages several cards (carrom: a card per board) still settles. */
+export const OVERLAY_WINDOW_CARDS_MS = OVERLAY_RECENT_WINDOW * (BREAK_CARD_HOLD_MS + 2 * FOLD_MS);
 
 export const SIDE_SHORTS: readonly [string, string] = ["HOM", "AWY"];
 const dict = en as Record<string, string>;
@@ -72,6 +76,12 @@ export interface Page {
   samples: number;
   /** One read: the route answers `wire`, the channel nudges once. */
   read(wire: OverlayLiveData): Promise<void>;
+  /** Every answer the page was served, in order: the mount's own first, then one per `read` (what `staleRead` re-serves). */
+  served: OverlayLiveData[];
+  /** A STALE read (groups round 5 `:1339-1346`, review-3 m6): the route's answer from BEFORE the latest one, served once more -
+   *  a slow request that lost the race, an out-of-order delivery. Fails by name when the page has been served fewer than two
+   *  answers (there is no older one to re-serve). */
+  staleRead(): Promise<void>;
   /** Walk the page clock `ms` forward, sampling every step. */
   watch(ms: number): Promise<void>;
   /** Walk the clock until `pred` holds, or fail by name. */
@@ -136,11 +146,17 @@ export async function mountPage(o: { rig: LedgerRig; host: Host; wire: OverlayLi
     log: [],
     reads: 0,
     samples: 0,
+    served: [o.wire],
+    async staleRead() {
+      if (page.served.length < 2) throw new Error("premise: staleRead needs an older answer than the latest one");
+      await page.read(page.served.at(-2)!);
+    },
     tree: () => island.tree(),
     unmount: () => island.unmount(),
     onAir: () => sampleOf(island.tree()),
     async read(wire) {
       o.live.snapshot = wire;
+      page.served.push(wire);
       page.reads++;
       channel.changed();
       await vi.advanceTimersByTimeAsync(0);
@@ -163,7 +179,8 @@ export async function mountPage(o: { rig: LedgerRig; host: Host; wire: OverlayLi
       }
     },
     async idle() {
-      await page.until("idle", () => page.onAir() === null);
+      // A break card holds `BREAK_CARD_HOLD_MS` and a page can queue one per board in its window, so the budget is the quiet window PLUS the cards' airtime a page of 8 events can queue.
+      await page.until("idle", () => page.onAir() === null, QUIET_MS + OVERLAY_WINDOW_CARDS_MS);
     },
     holds: (id) => page.log.filter((e) => e.phase === "hold" && e.id === id).length,
     holdsOfSeq: (seq) => page.log.filter((e) => e.phase === "hold" && seqOfId(e.id) === seq).length,

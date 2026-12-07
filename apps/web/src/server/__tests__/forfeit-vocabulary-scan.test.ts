@@ -99,6 +99,8 @@ const UNREAD_WRITERS: Record<string, { writes: number; why: string }> = {
   "apps/web/src/server/engine-db/__tests__/walkover-rule-award-db.test.ts": { writes: 2, why: "Task 16b's two `reason` parameters, each a literal union of FORFEIT_REASONS members that tsc checks (`\"walkover\" | \"withdrew\"` folded in memory for the division's own reading, never posted; `\"walkover\" | \"retired\" | \"disqualified\"` posted through the console's own write)" },
   "apps/web/src/server/public-site/__tests__/match-centre-forfeit.test.ts": { writes: 1, why: "Task 13's per-reason sentences: `reason` drawn from FORFEIT_REASONS itself, folded in memory, never posted" },
   "apps/web/src/server/public-site/__tests__/timeline.test.ts": { writes: 3, why: "Task 12's forfeit-copy sweeps: `reason` drawn from FORFEIT_REASONS itself (two), and a reason-less legacy fixture — rendered as timeline lines, never posted" },
+  "apps/web/src/lib/__tests__/overlay-match-drawn.test.ts": { writes: 1, why: "group 3 H1's forfeitWire: `reason` is its parameter, typed `\"walkover\" | \"retired\"` (both FORFEIT_REASONS; tsc refuses any other), added to a hand ledger and folded in memory, never posted" },
+  "apps/web/src/components/overlay/designs/other/__tests__/scenes-geometry.test.ts": { writes: 1, why: "group 3 wrap-rung geometry sweep: `reason` iterates the literal pair `\"withdrew\" | \"disqualified\"` (both FORFEIT_REASONS; tsc refuses any other), folded in memory, never posted" },
   "apps/web/src/server/usecases/__tests__/organiser-only-events.test.ts": { writes: 1, why: "`reason: c.reason` from the authority case table" },
   "apps/web/src/server/usecases/__tests__/quick-match-device-link.test.ts": { writes: 1, why: "quick match spec C23's refusal table: a guest link's forfeit with an empty `{}` payload, refused 403 (\"Only an organiser can record a walkover for a match\") before its payload is read, and the case asserts nothing lands — no reason exists to be free text" },
   "apps/web/src/server/usecases/withdrawal.ts": { writes: 1, why: "`REASON` (\"withdrew\"), the withdrawal cascade's own constant" },
@@ -142,6 +144,10 @@ const RETIRED_EXCEPTIONS: Record<string, { lines: number; why: string }> = {
   // and words it ("Forfeit · 1–0"). Expected values read back from that fold, never a `boardgame.result` written.
   "apps/web/src/components/public-site/match-room/__tests__/room-snapshot.test.ts": { lines: 3, why: "forfeitResultFor's rulebook rows: the summary method the engine's fold of a core.forfeit reports, read back" },
   "apps/web/src/components/v2/scorepad/v3/skins/__tests__/boardgame.test.ts": { lines: 1, why: "Task 10 (BG-RS-1): `const retired = [\"forfeit\", \"double_forfeit\"]`, the exclusion list of the DECISIVE/DRAWN methods comparison — the methods W2b D15 retired on write, left OUT of the methods put to the strict fold; written to no event" },
+  // Overlay group 3 (H2 / H8 / H12): hand ledgers a chess result card or slab reads - the append guard refuses the retired methods on write (P21), so these rows fold a legacy `boardgame.result` in memory, never post one.
+  "apps/web/src/components/overlay/designs/other/__tests__/chess.test.tsx": { lines: 1, why: "H8: a legacy `boardgame.result` forfeit / double_forfeit raises no slab (hand ledger, folded in memory)" },
+  "apps/web/src/lib/__tests__/overlay-moments-group3.test.ts": { lines: 1, why: "H2: the same legacy methods raise no moment on a hand ledger" },
+  "apps/web/src/server/overlay/__tests__/recent-group3.test.ts": { lines: 4, why: "H2: the chess projector's legacy rows: a forfeit's side and outcome and a double forfeit's bare method, read off a hand ledger's window" },
   "apps/web/src/components/public-site/match-room/__tests__/room-shell.test.tsx": { lines: 2, why: "a RoomResult snapshot fixture carrying that same read-back summary method, painted on the card" },
 };
 

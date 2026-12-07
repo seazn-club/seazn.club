@@ -21,7 +21,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seedRosteredFixture, setOrgLocaleSql, withDb, apiJson } from "./helpers";
 import { OVERLAY_BRIDGE_BUILD } from "./realtime-propagation-kit";
-import { dict, sweptKeys, type SweepLocale } from "./helpers/overlay-language-kit";
+import { asPhrase, dict, sweptKeys, type SweepLocale } from "./helpers/overlay-language-kit";
 import { OVER_CARD_LIFE_MS, PUSH_CEILING_MS, QUEUE_AHEAD_MS, SEED_MS, SLAB_LIFE_MS, WRITE_MS, bowlBall, phoneKeyOf, phoneOverlayPath, seedSeamRig } from "./helpers/overlay-seam-kit";
 
 // The keys the sweep compares are `sweptKeys(loc)` (helpers/overlay-language-kit.ts): the overlay namespace, English values with no
@@ -29,9 +29,6 @@ import { OVER_CARD_LIFE_MS, PUSH_CEILING_MS, QUEUE_AHEAD_MS, SEED_MS, SLAB_LIFE_
 // from the English and neither contains the other. A key the sweep cannot judge for that reason is NOT dropped silently: it is named,
 // with its reason, in the kit's allow-list, and the unit test src/components/overlay/__tests__/overlay-language-ruling.test.ts fails
 // on copied English nobody ruled on (WBR m3 - DICTIONARY RULING OWED: the owner to confirm the list).
-
-/** `needle` as a whole phrase, case-sensitive (the dictionaries' own casing is the contract), not inside a longer word. */
-const asPhrase = (needle: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u");
 
 /** What one state's DOM text says about its locale: the locale's own words found, and English values left over once every one of the
  *  locale's own strings is taken out (longest first, so a long phrase is not eaten by a short word inside it). */

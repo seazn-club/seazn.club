@@ -111,10 +111,32 @@ describe("the allowlist is held against the modules' own declarations", () => {
     expect(Object.keys(MOMENT_RULES.football!).sort()).toEqual(["football.card", "football.goal", "football.penalty", "football.shootout.kick"]);
   });
 
-  it("board games, carrom and generic raise nothing, by construction", () => {
+  it("board games, carrom and generic allowlist EXACTLY their group 3 rules, and every other event type they declare raises nothing (counted)", () => {
+    // Group 3 H5 rewrote this (review m14: rewritten, never deleted). Before, the three sports raised nothing "by construction" because
+    // their rule sets were empty; the surviving claim is the same one the allowlist always made: a declared type with NO rule raises nothing.
+    expect(Object.keys(MOMENT_RULES.boardgame!).sort()).toEqual(["boardgame.result"]);
+    expect(Object.keys(MOMENT_RULES.carrom!).sort()).toEqual(["carrom.game.adjust", "derived.carromBoard", "derived.carromGame"]);
+    expect(Object.keys(MOMENT_RULES.generic!).sort()).toEqual(["generic.score"]);
+    let checked = 0;
     for (const key of ["boardgame", "carrom", "generic"]) {
-      expect(Object.keys(MOMENT_RULES[key] ?? {})).toEqual([]);
+      const mod = builtinModules.find((m) => m.key === key)!;
+      for (const type of Object.keys(mod.eventSchemas ?? {})) {
+        if (Object.hasOwn(MOMENT_RULES[key]!, type)) continue;
+        // every field any group 3 rule reads is present, so only the ABSENCE of a rule can keep the event from raising a slab
+        const ev: RecentEvent = {
+          seq: 9,
+          type,
+          at: "",
+          payload: { side: 0, person: { name: "Ada Okafor", masked: false }, points: 3, delta: 2, reason: "foul", offender: 1, outcome: "win", method: "checkmate" },
+        };
+        expect(of(key, [ev]), `${key}: ${type} has no rule`).toEqual([]);
+        checked++;
+      }
     }
+    // boardgame.pairing, boardgame.tiebreak, carrom.toss, carrom.board.summary (its slab is the derived rule's), generic.result
+    expect(checked, "anti-vacuity: unruled declared types were driven").toBeGreaterThanOrEqual(5);
+    // the strike is reserved - no schema, no rule, so a strike event raises nothing either
+    expect(of("carrom", [{ seq: 9, type: "carrom.strike", at: "", payload: { side: 0, delta: 2, reason: "foul" } }])).toEqual([]);
   });
 
   it("an unlisted type, and an unknown sport, yield nothing rather than throwing", () => {

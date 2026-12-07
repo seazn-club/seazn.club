@@ -72,15 +72,34 @@ export interface RecentPayload {
   ownGoal?: boolean;
   penalty?: boolean;
   /** Groups 1-2 G2 (R18): a suspension's reason as recorded (`<key>.suspension.start`'s free text — "tripping"). Absent
-   *  when the scorer wrote none. */
+   *  when the scorer wrote none. Group 3 H3: on a carrom `carrom.game.adjust` it is the umpire's reason as recorded (`foul`,
+   *  `due_coins`, `other` from the pad; the schema takes any non-empty text). */
   reason?: string;
   /** Groups 1-2 G2: a football penalty's / a set piece's / a shoot-out attempt's outcome token as recorded — the engine's own
-   *  (`saved` / `missed` / `post`, a set piece's also `scored`). Absent when not recorded (a set piece's outcome is optional). */
+   *  (`saved` / `missed` / `post`, a set piece's also `scored`). Absent when not recorded (a set piece's outcome is optional).
+   *  Group 3 H2: on a chess `boardgame.result` it is `"win"` or `"draw"` — the engine's own rule (`decideResult`): a named winner
+   *  is a win; no winner is a draw (a drawn game sent to the tie-break included); a double forfeit (a double walkover) carries none. */
   outcome?: string;
   /** Groups 1-2 G2: a period sport's set piece kind as recorded (`pc` | `stroke` | `ps`). */
   setPiece?: string;
   /** Groups 1-2 G2: a shoot-out kick / attempt: did it score. Absent on every other event. */
   scored?: boolean;
+  /** Group 3 H2 (R18): how a chess game ended, as the engine's `BoardgameMethod` records it (`checkmate`, `agreement`, ...). Absent
+   *  when the result named none. */
+  method?: string;
+  /** Group 3 H4 (R18): a generic `generic.score` press — the SIGNED size of the press, as recorded (a +3 press is 3, a -2
+   *  correction is -2, never its magnitude; the engine's schema refuses zero). `side` is the side that pressed (`by`) and
+   *  `person` the credited player, present only when the consent resolver names one (generic's `person` is a free string, so a
+   *  string that is no line-up person is absent). Absent on every other event. */
+  points?: number;
+  /** Group 3 H3 (R18): a carrom `carrom.game.adjust` — the SIGNED change to `side`'s game score, as recorded (never zero: the
+   *  engine's schema refuses it). Absent on every other event. */
+  delta?: number;
+  /** Group 3 H3 (R18): a carrom `carrom.game.adjust` — the OFFENDER's side, which is not always `side` (the side whose score
+   *  moved): the scorer's `offendingEntrantId` when recorded, else the docked side for a deduction (`delta < 0`), else the
+   *  OTHER side of the fixture (a credit to a side is the opponent's offence). Group 3 H3 reads the fixture's own two sides, so
+   *  unlike the engine's `discipline.extractCards` it never falls back to the side that moved. Absent when no side resolves. */
+  offender?: 0 | 1;
   /** Groups 1-2 G3: a period sport's shoot-out attempt the scorer recorded as a RETAKE (`void: true`, a defender's foul — the
    *  kernel's own flag, which its tally ignores). `true` or ABSENT, never `false`: only a retake carries it. The moment layer
    *  airs nothing for one. */
@@ -131,6 +150,21 @@ export interface RecentDerived {
   /** Groups 1-2 G2 (M4) — a suspension's minutes: the record's AWARDED minutes ?? the resolved cfg's class minutes (the
    *  engine's own precedence), `null` for a rest-of-match class. Absent on every other event. */
   suspensionMinutes?: number | null;
+  /** Group 3 H2 (R18, review m13) — a chess `boardgame.result` only: the engine's score text AFTER THIS event ("1 — 0", "½ — ½",
+   *  `summary().headline`). Event-accurate, unlike a page-global headline that a later withdrawal over a held draw rewrites. Absent
+   *  on every other event and every other sport. */
+  resultHeadline?: string;
+  /** Group 3 H3 (R18, R52, P26) — a carrom board THIS event banked: `game` is the 1-based game whose boards gained it (never
+   *  `games.length` after a board that closed its game, which `bankGame` has already advanced), `board` that game's `boards.length`
+   *  right after it banked (so a later game restarts at 1 and the PAIR never repeats), `side` the board's winner, `points` the
+   *  engine's own points for it (coin points plus the queen bonus the cap allowed) and `queenScored` whether the bonus was
+   *  credited. Absent on every other event and every other sport. */
+  carromBoard?: { game: number; board: number; side: 0 | 1; points: number; queenScored: boolean };
+  /** Group 3 H3 (R18, C13) — the carrom game THIS event closed (a board, or an umpire adjustment that settled it): `game`
+   *  1-based, `result` the winning side or `"draw"` (the `tieBoard: "draw"` house rule), `score` the game's final points
+   *  [home, away], `games` the games WON per side after it (a drawn game counts for neither) and `matchOver` whether this close
+   *  decided the match. Absent on every event that closed no game. */
+  carromGame?: { game: number; result: 0 | 1 | "draw"; score: [number, number]; games: [number, number]; matchOver: boolean };
   /** Groups 1-2 G2 — the natural breaks THIS event opened (`naturalBreaks.opensAt`, each sized by the sport's own
    *  declaration), every sport that declares breaks. Absent on an event that opened none — never `[]`. */
   breaksOpened?: RecentBreakOpened[];

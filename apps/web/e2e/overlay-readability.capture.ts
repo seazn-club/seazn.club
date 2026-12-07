@@ -56,11 +56,11 @@ async function anon(page: Page): Promise<Page> {
   return ctx.newPage();
 }
 
-/** The design a capture is of: cricket's own (T6b step 5), the set design (badminton since G5b) or the legacy bug (a sport still on it). */
-type Design = "bug" | "cricket" | "set";
+/** The design a capture is of: cricket's own (T6b step 5), the set design (badminton since G5b) or the "other" design (carrom, generic, chess: group 3 H6-H8). */
+type Design = "other" | "cricket" | "set";
 
 /** The DOM that says which design is on screen, and the card a decided match raises, per design — read off the
- *  designs' own markup (`designs/cricket/cricket-design.tsx`, `scenes.tsx`; the bug's `ovl-bug` and `ovl-slate`). */
+ *  designs' own markup (`designs/cricket/cricket-design.tsx`, `scenes.tsx`; the other design's `ovl-design-other` and its Result card `ot-sc`). */
 async function expectDesign(page: Page, design: Design, state: "live" | "ended"): Promise<void> {
   const root = page.getByTestId("ovl-root");
   await expect(root).toHaveAttribute("data-design", "default");
@@ -77,10 +77,10 @@ async function expectDesign(page: Page, design: Design, state: "live" | "ended")
     if (state === "ended") await expect(page.getByTestId("gs-scene")).toHaveAttribute("data-scene-card", "result", { timeout: 40_000 });
     else await expect(page.getByTestId("gs-scene")).toHaveCount(0);
   } else {
-    await expect(page.locator(".ovl-bug"), "the legacy bug is drawn").toHaveCount(1);
+    await expect(page.getByTestId("ovl-design-other"), "the other design is drawn").toHaveCount(1);
     await expect(page.getByTestId("cricket-design"), "and not cricket's design").toHaveCount(0);
-    if (state === "ended") await expect(page.getByTestId("ovl-slate")).toHaveAttribute("data-slate-state", "ended", { timeout: 40_000 });
-    else await expect(page.getByTestId("ovl-slate")).toHaveCount(0);
+    if (state === "ended") await expect(page.getByTestId("ot-sc")).toHaveAttribute("data-scene-card", "result", { timeout: 40_000 });
+    else await expect(page.getByTestId("ot-sc")).toHaveCount(0);
   }
 }
 

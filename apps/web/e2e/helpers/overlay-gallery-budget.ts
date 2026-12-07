@@ -1,6 +1,6 @@
 // The staff overlay gallery's check 4c (e2e/overlay-gallery.spec.ts: every Result card, every locale x every `fixture.decidedBy.*` sentence,
 // through the real producer) is the longest single test in the parallel project, and its cost is a PRODUCT of declared counts: one
-// page load of the 480-cell gallery per (locale, sentence), plus the passes below. Its test timeout is therefore a SUM derived from those
+// page load of the gallery (545 cells after group 3 H12, 480 before it) per (locale, sentence), plus the passes below. Its test timeout is therefore a SUM derived from those
 // counts and one declared per-load allowance, never a literal (TEST-STRATEGY class 20: a flat timeout beside a derived cost is a latent red;
 // the flat `test.setTimeout(900_000)` this replaces was 1.8x the measured cost of its 68 loads and said nothing about the loads a pass adds).
 //

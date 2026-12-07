@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { HOW_KEY } from "../designs/cricket/moments";
 import {
-  AFTER_THE_OWNER_RULING, OWNER_RULING_OWED, RULED, RULING_REASON, SWEEP_LOCALES, classifyOverlayKeys, dict, ownerRulingList, reasonOf, rulingMismatches, sweptKeys,
+  AFTER_THE_OWNER_RULING, OWNER_RULING_OWED, RULED, RULING_REASON, SWEEP_LOCALES, asPhrase, classifyOverlayKeys, dict, ownerRulingList, reasonOf, rulingMismatches, sweptKeys,
   type Ruling,
 } from "../../../../e2e/helpers/overlay-language-kit";
 
@@ -18,6 +18,19 @@ const ALL = { en: EN, es: dict("es"), fr: dict("fr"), nl: dict("nl") };
 const overlayKeys = Object.keys(EN).filter((k) => k.startsWith("overlay."));
 /** The 26th word: not the owner's 25, filed after his list and carrying a reason of its own (kit `AFTER_THE_OWNER_RULING`). */
 const TWENTY_SIXTH = { locale: "fr", key: "overlay.reason.obstruction" } as const;
+/** The five words filed after the owner's list too (group 3 H2: four chess words; H5: the score slab's fr word), frozen here BY NAME with
+ *  the UI key whose word each copies and the siblings that translate it: a locale keeps the term its UI dictionary already uses (the chess
+ *  tie-break ladder; fr "Score") while a sibling words it differently. Each has a reason of its own and waits for the owner (kit
+ *  `AFTER_THE_OWNER_RULING`). */
+const CHESS_AFTER = [
+  { locale: "fr", key: "overlay.chess.rung.armageddon", ui: "pad.boardgame.tiebreak.rung.armageddon", translatedBy: ["es"] },
+  { locale: "nl", key: "overlay.chess.rung.armageddon", ui: "pad.boardgame.tiebreak.rung.armageddon", translatedBy: ["es"] },
+  { locale: "nl", key: "overlay.chess.variant.rapid", ui: "variant.boardgame.rapid", translatedBy: ["es", "fr"] },
+  { locale: "nl", key: "overlay.chess.rung.rapid", ui: "pad.boardgame.tiebreak.rung.rapid", translatedBy: ["es", "fr"] },
+  { locale: "fr", key: "overlay.moment.score", ui: "event.generic.score", translatedBy: ["es", "nl"] },
+] as const;
+const uiWord = (loc: "en" | "es" | "fr" | "nl", key: string): string =>
+  (JSON.parse(readFileSync(fileURLToPath(new URL(`../../../dictionaries/${loc}/ui.json`, import.meta.url)), "utf8")) as Record<string, string>)[key]!;
 
 describe("the overlay dictionaries against the language sweep's allow-list", () => {
   // Scope (WBR M4): values with a placeholder, and values of under four characters ("OV", "CRR", "RRR", "LBW", "OUT"), are never judged
@@ -36,6 +49,31 @@ describe("the overlay dictionaries against the language sweep's allow-list", () 
     }
     console.log(`overlay keys sorted: ${checked}`);
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
+  });
+
+  // The R62 e2e (cricket-overlay-language.spec.ts `judge`) takes each swept key's OWN word out of the page text, then flags any swept key whose
+  // ENGLISH value still stands there. A word the locale keeps in English (a ruled key) is not taken out, so a swept key whose English value is
+  // that same word reads as a leak on a page that is correct: fr cricket's score cell is the owner's kept "SCORE", and a fr moment key worded
+  // "POINTS" had the English "SCORE" flagged on it (CI, PR #1367). The judge's decision is reproduced here, on the dictionaries.
+  it("no word the sweep judges has an English value that a ruled word of the same locale spells out - the served page could not tell the two apart", () => {
+    // The witness: the matcher reads a whole word, case-sensitively - a collision is found where there is one, and not inside a longer word.
+    expect(asPhrase("SCORE").test("SCORE"), "the matcher finds the word").toBe(true);
+    expect(asPhrase("SCORE").test("SCOREBOARD"), "but not inside a longer word").toBe(false);
+    let pairs = 0;
+    for (const loc of SWEEP_LOCALES) {
+      const own = dict(loc);
+      const swept = sweptKeys(loc);
+      expect(swept.length, `${loc}: the sweep judges words`).toBeGreaterThan(0);
+      const collisions: string[] = [];
+      for (const ruledKey of Object.keys(RULED[loc])) {
+        for (const k of swept) {
+          pairs++;
+          if (asPhrase(k.en).test(own[ruledKey]!)) collisions.push(`${k.key} ("${k.en}" -> "${k.own}") vs ruled ${ruledKey} = "${own[ruledKey]}"`);
+        }
+      }
+      expect(collisions, `${loc}: a judged key's English value is also a kept word - word the judged key the way the kept one is, and rule it`).toEqual([]);
+    }
+    expect(pairs, "anti-vacuity: ruled words were held against judged ones").toBeGreaterThan(0);
   });
 
   // The owner's words (ruling 2026-12-02, "ok" to the recommendation): the 25 overlay words the sweep could not judge stay English.
@@ -72,10 +110,18 @@ describe("the overlay dictionaries against the language sweep's allow-list", () 
         const onOwnersList =
           (ruling === "sibling-translates" && OWNERS_SIBLING_ROWS[loc].includes(key)) || (ruling === "dismissal-phrase" && PHRASES_OF_OWNER.includes(key));
         const isTwentySixth = loc === TWENTY_SIXTH.locale && key === TWENTY_SIXTH.key;
+        const isChessAfter = CHESS_AFTER.some((c) => c.locale === loc && c.key === key);
         expect(reason === OWNER_REASON, `${loc} ${key}: carries the owner's reason iff it is on the owner's list`).toBe(onOwnersList);
         if (onOwnersList) {
-          expect(isTwentySixth, `${loc} ${key}`).toBe(false);
+          expect(isTwentySixth || isChessAfter, `${loc} ${key}`).toBe(false);
           ownerRuled++;
+        }
+        if (isChessAfter) {
+          // Not the owner's words either: its own reason says it came after his 25, awaits him, and names who translates it.
+          expect(reason, `${loc} ${key}: the chess words' own reason`).toMatch(/after the owner's 25/);
+          expect(reason).toMatch(/awaiting his confirmation/);
+          expect(reason).toMatch(/translates it|translate it/);
+          own++;
         }
         if (isTwentySixth) {
           // The reason says exactly what it is: not the owner's, who translates it, whose word it is, that the owner is to confirm it.
@@ -90,12 +136,14 @@ describe("the overlay dictionaries against the language sweep's allow-list", () 
     }
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
     expect(ownerRuled, "13 sibling rows + 12 phrases in each of 3 locales").toBe(13 + 12 * SWEEP_LOCALES.length);
-    expect(own, "exactly one key carries its own reason").toBe(1);
+    expect(own, "exactly six keys carry their own reason: the 26th, the four chess words and fr's score slab").toBe(1 + 5);
   });
 
-  it("AFTER_THE_OWNER_RULING is exactly the 26th word, filed under sibling-translates and nowhere the owner's reason can reach it", () => {
+  it("AFTER_THE_OWNER_RULING is exactly the 26th word, the four chess words and fr's score slab, filed under sibling-translates and nowhere the owner's reason can reach them", () => {
     const named = SWEEP_LOCALES.flatMap((l) => Object.keys(AFTER_THE_OWNER_RULING[l]).map((k) => `${l} ${k}`));
-    expect(named, "a second word is a deliberate edit of this pin, with the owner told").toEqual([`${TWENTY_SIXTH.locale} ${TWENTY_SIXTH.key}`]);
+    expect(named.sort(), "another word is a deliberate edit of this pin, with the owner told").toEqual(
+      [`${TWENTY_SIXTH.locale} ${TWENTY_SIXTH.key}`, ...CHESS_AFTER.map((c) => `${c.locale} ${c.key}`)].sort(),
+    );
     for (const loc of SWEEP_LOCALES) {
       for (const key of Object.keys(AFTER_THE_OWNER_RULING[loc])) {
         expect(RULED[loc][key], `${loc} ${key}: filed under sibling-translates, never dismissal-phrase`).toBe("sibling-translates");
@@ -105,7 +153,7 @@ describe("the overlay dictionaries against the language sweep's allow-list", () 
     // The closed list is the whole story: every sibling-translates row is the owner's or the 26th.
     for (const loc of SWEEP_LOCALES) {
       const filed = Object.entries(RULED[loc]).filter(([, r]) => r === "sibling-translates").map(([k]) => k).sort();
-      expect(filed, `${loc}: sibling-translates = the owner's rows + the 26th`).toEqual([...OWNERS_SIBLING_ROWS[loc], ...Object.keys(AFTER_THE_OWNER_RULING[loc])].sort());
+      expect(filed, `${loc}: sibling-translates = the owner's rows + the words filed after them`).toEqual([...OWNERS_SIBLING_ROWS[loc], ...Object.keys(AFTER_THE_OWNER_RULING[loc])].sort());
     }
   });
 
@@ -126,14 +174,15 @@ describe("the overlay dictionaries against the language sweep's allow-list", () 
 
   // Owner ruling 2026-12-02: KEEP the 25 words English - 13 sibling-translates rows (fr 5, nl 8) and the 12 dismissal-phrase keys. The
   // counts are the owner's own list; a ruling the dictionaries do not bear out still fails (`rulingMismatches`, above). A 26th
-  // sibling-translates row (fr, G4a) follows his list and is told to him in the PR body: 14 rows, fr 6.
-  it("the owner has ruled: nothing is owed, and his 25 words are filed as kept English - 13 sibling-translates rows and 12 dismissal-phrase keys, plus the 26th (fr 6, nl 8)", () => {
+  // sibling-translates row (fr, G4a) follows his list and is told to him in the PR body: 14 rows, fr 6. The four chess words (H2) follow it:
+  // 18 rows, fr 7, nl 11; fr's score slab (H5, from CI) the 19th: fr 8.
+  it("the owner has ruled: nothing is owed, and his 25 words are filed as kept English - 13 sibling-translates rows and 12 dismissal-phrase keys, plus the words filed after them (fr 8, nl 11)", () => {
     expect(OWNER_RULING_OWED, "no ruling is owed any more").toEqual([]);
     expect(ownerRulingList(ALL), "the owner's list prints nothing owed").toEqual([]);
     const filed = (ruling: Ruling, loc: (typeof SWEEP_LOCALES)[number]) => Object.entries(RULED[loc]).filter(([, r]) => r === ruling).map(([k]) => k);
     const siblingRows = SWEEP_LOCALES.flatMap((l) => filed("sibling-translates", l).map((k) => `${l} ${k}`));
-    expect(siblingRows.length, "fr 5 + nl 8 of the owner's, plus the 26th").toBe(13 + 1);
-    expect([filed("sibling-translates", "es").length, filed("sibling-translates", "fr").length, filed("sibling-translates", "nl").length]).toEqual([0, 5 + 1, 8]);
+    expect(siblingRows.length, "fr 5 + nl 8 of the owner's, plus the 26th, the four chess words and fr's score slab").toBe(13 + 1 + 5);
+    expect([filed("sibling-translates", "es").length, filed("sibling-translates", "fr").length, filed("sibling-translates", "nl").length]).toEqual([0, 5 + 1 + 1 + 1, 8 + 3]);
     const phrases = new Set(SWEEP_LOCALES.flatMap((l) => filed("dismissal-phrase", l)));
     expect(phrases.size, "the 12 dismissal phrases").toBe(12);
     for (const l of SWEEP_LOCALES) expect(filed("dismissal-phrase", l).sort(), `${l} files the same 12`).toEqual([...phrases].sort());
@@ -143,7 +192,7 @@ describe("the overlay dictionaries against the language sweep's allow-list", () 
   it("the owner's list still lists a ruling when one is owed: every owed key, per locale, with the English value and the siblings' words", () => {
     // Driven with a synthetic owed set (the production one is empty), so the list's machinery is not left untested.
     const list = ownerRulingList(ALL, ["sibling-translates"]);
-    expect(list.length, "anti-vacuity: the 13 sibling-translates rows and the 26th").toBe(14);
+    expect(list.length, "anti-vacuity: the 13 sibling-translates rows, the 26th, the four chess words and fr's score slab").toBe(13 + 1 + 5);
     for (const row of list) {
       expect(row.ruling, `${row.locale} ${row.key}`).toBe("sibling-translates");
       expect(row.own, `${row.locale} ${row.key}: the locale keeps the English`).toBe(row.en);
@@ -273,7 +322,7 @@ describe("rulingMismatches: a ruling the data does not bear out is reported, one
 
   it("the 26th word is true of the real dictionaries: fr keeps the English and es and nl translate it, and fr's UI word is the same word", () => {
     // The data side of the new row (rulingMismatches holds it too): each locale's public word copies its UI word.
-    const ui = (loc: "en" | "es" | "fr" | "nl"): string => (JSON.parse(readFileSync(fileURLToPath(new URL(`../../../dictionaries/${loc}/ui.json`, import.meta.url)), "utf8")) as Record<string, string>)["reason.obstruction"]!;
+    const ui = (loc: "en" | "es" | "fr" | "nl"): string => uiWord(loc, "reason.obstruction");
     const key = TWENTY_SIXTH.key;
     expect(RULED.fr[key]).toBe("sibling-translates");
     expect(rulingMismatches("fr", ALL, { [key]: "sibling-translates" }), "the data bears the ruling out").toEqual([]);
@@ -285,6 +334,47 @@ describe("rulingMismatches: a ruling the data does not bear out is reported, one
     const nobody = { ...ALL, es: { ...ALL.es, [key]: ALL.en[key]! }, nl: { ...ALL.nl, [key]: ALL.en[key]! } };
     expect(rulingMismatches("fr", nobody, { [key]: "sibling-translates" }).join("|"), "no sibling translates it").toContain(key);
     expect(rulingMismatches("fr", { ...ALL, fr: { ...ALL.fr, [key]: "Obstruction (fr)" } }, { [key]: "sibling-translates" }).join("|"), "fr translates it itself").toContain(key);
+  });
+
+  it("the five late words are true of the real dictionaries: the locale keeps the word its UI dictionary uses, the named siblings word it differently", () => {
+    let checked = 0;
+    for (const c of CHESS_AFTER) {
+      const loc = c.locale as "fr" | "nl";
+      expect(RULED[loc][c.key], `${loc} ${c.key}`).toBe("sibling-translates");
+      expect(rulingMismatches(loc, ALL, { [c.key]: "sibling-translates" }), `${loc} ${c.key}: the data bears the ruling out`).toEqual([]);
+      expect(ALL[loc][c.key], `${loc} ${c.key}: keeps the English`).toBe(ALL.en[c.key]);
+      expect(ALL[loc][c.key], `${loc} ${c.key}: the UI dictionary's own word, upper-cased`).toBe(uiWord(loc, c.ui).toLocaleUpperCase(loc));
+      for (const sib of c.translatedBy) {
+        expect(ALL[sib][c.key], `${sib} translates ${c.key}`).not.toBe(ALL.en[c.key]);
+      }
+      // The negative pair: the moment no sibling translates it, the ruling is refused.
+      const nobody = Object.fromEntries(c.translatedBy.map((sib) => [sib, { ...ALL[sib], [c.key]: ALL.en[c.key]! }]));
+      expect(rulingMismatches(loc, { ...ALL, ...nobody }, { [c.key]: "sibling-translates" }).join("|"), `${loc} ${c.key}: no sibling translates it`).toContain(c.key);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: all five late words").toBe(5);
+  });
+
+  it("the other chess words need no owner: BLITZ is spelt alike in all four dictionaries, fr RAPIDE is a translation that contains RAPID, fr ARBITRAGE and nl STAND are plainly translated", () => {
+    for (const key of ["overlay.chess.variant.blitz", "overlay.chess.rung.blitz"]) {
+      for (const loc of SWEEP_LOCALES) {
+        expect(RULED[loc][key], `${loc} ${key}`).toBe("identical-everywhere");
+        expect(ALL[loc][key], `${loc} ${key}: the English loanword`).toBe("BLITZ");
+      }
+    }
+    for (const key of ["overlay.chess.variant.rapid", "overlay.chess.rung.rapid"]) {
+      expect(RULED.fr[key], `fr ${key}`).toBe("translated-but-overlapping");
+      expect(ALL.fr[key], `fr ${key}`).toBe(uiWord("fr", "variant.boardgame.rapid").toLocaleUpperCase("fr"));
+      expect(ALL.fr[key]!.includes(ALL.en[key]!), `fr ${key}: the French word contains the English one`).toBe(true);
+    }
+    // Words the sweep now JUDGES (neither ruled nor stale): the product's own Arbitrage, and the Dutch score word the cricket row already uses.
+    const sweptFr = sweptKeys("fr").map((k) => k.key);
+    const sweptNl = sweptKeys("nl").map((k) => k.key);
+    expect(sweptFr, "fr adjudication is judged by the sweep").toContain("overlay.chess.method.adjudication");
+    expect(ALL.fr["overlay.chess.method.adjudication"]).toBe(uiWord("fr", "method.adjudication").toLocaleUpperCase("fr"));
+    expect(sweptNl, "nl score is judged by the sweep").toContain("overlay.moment.score");
+    expect(ALL.nl["overlay.moment.score"], "nl words the score STAND, as its cricket score does").toBe(ALL.nl["overlay.cricket.score"]);
+    expect(ALL.nl["overlay.moment.score"]).not.toBe(ALL.en["overlay.moment.score"]);
   });
 
   it("a key missing from a dictionary is reported, and an empty allow-list reports nothing", () => {

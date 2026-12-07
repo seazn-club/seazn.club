@@ -462,8 +462,7 @@ export function cricketDetail(
         };
 
   // No "this over" label on the live band — the circular glyphs carry that
-  // meaning. The end-of-over card keeps `overlay.cricket.thisOver` as its
-  // column heading.
+  // meaning.
   const second: CricketDetailLine | undefined =
     bowler === undefined && glyphLabels === undefined
       ? undefined

@@ -88,6 +88,16 @@ const STATE_LABEL: Readonly<Record<GalleryStateKind, string>> = {
   "match-won-shootout": "admin.overlayGallery.state.matchWonShootout",
   draw: "admin.overlayGallery.state.draw",
   credited: "admin.overlayGallery.state.credited",
+  "black-home": "admin.overlayGallery.state.blackHome",
+  "method-decisive": "admin.overlayGallery.state.methodDecisive",
+  "method-drawn": "admin.overlayGallery.state.methodDrawn",
+  "method-none": "admin.overlayGallery.state.methodNone",
+  "tiebreak-pending": "admin.overlayGallery.state.tiebreakPending",
+  "tiebreak-decided": "admin.overlayGallery.state.tiebreakDecided",
+  "extra-board": "admin.overlayGallery.state.extraBoard",
+  tally: "admin.overlayGallery.state.tally",
+  "win-loss": "admin.overlayGallery.state.winLoss",
+  "win-loss-decided": "admin.overlayGallery.state.winLossDecided",
 };
 
 /** G7: the caption for each side variant. */

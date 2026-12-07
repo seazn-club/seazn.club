@@ -8,14 +8,15 @@ import { describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CanvasBox } from "@/components/overlay/canvas-geometry";
-import { LEGACY_BUG_DESIGN, designFor } from "@/components/overlay/designs";
+import { DESIGN_BY_SPORT, designFor } from "@/components/overlay/designs";
 import { CRICKET_DESIGN } from "@/components/overlay/designs/cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "@/components/overlay/designs/clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "@/components/overlay/designs/set/set-design";
+import { OTHER_CARROM, OTHER_CHESS, OTHER_GENERIC } from "@/components/overlay/designs/other/other-design";
 import type { SportDesign } from "@/components/overlay/designs/types";
 import { SPONSOR_STYLE_BY_TIER, type SponsorStyle } from "@/lib/sponsor-plan";
 import { builtinModules } from "@seazn/engine/sports";
-import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID, GROUP12_SPORTS, type GalleryCell } from "@/components/overlay/gallery-matrix";
+import { GALLERY_SPONSOR_CARDS, GALLERY_SPONSOR_WITNESS_ID, GROUP12_SPORTS, GROUP3_SPORTS, type GalleryCell } from "@/components/overlay/gallery-matrix";
 import { SPONSOR_CAROUSEL_SCENES } from "@/components/overlay/overlay-scenes";
 import { sponsorShortLinkText } from "@/lib/sponsor-clicks";
 
@@ -48,15 +49,14 @@ function figures(html: string): Map<string, string> {
 const slotStyle = (b: CanvasBox) =>
   `--ovl-sponsor-x:${b.x}px;--ovl-sponsor-y:${b.y}px;--ovl-sponsor-w:${b.width}px;--ovl-sponsor-h:${b.height}px`;
 
-/** How each design places a break card in its declared slot, as its markup shows it. The legacy bug writes the declared
+/** How each design places a break card in its declared slot, as its markup shows it. The shared designs write the declared
  *  box onto the slot (`slotStyle`). Cricket (since T6b's switch) draws each tier's own look, whose CSS box
  *  `cricket-sponsor-looks.test.tsx` pins at the declared slot: at the gallery's break (an over's end, a MINOR break)
  *  the banner is the gold banner, the lower third the silver look, the chip the partner chip (spec §6.5, R10 — the
  *  title banner is the MAJOR break's alone). */
 const PLACEMENT = new Map<SportDesign, (slot: SponsorStyle, box: CanvasBox) => string>([
-  [LEGACY_BUG_DESIGN, (_slot, box) => slotStyle(box)],
   [CRICKET_DESIGN, (slot) => `cx-sp-slot--${({ banner: "gold", lower_third: "silver", chip: "partner" } as const)[slot]}`],
-  // Groups 1-2 G4b: the clock-and-goal design draws T4's shared card in its declared slot, the legacy bug's way.
+  // Groups 1-2 G4b: the clock-and-goal design draws T4's shared card in its declared slot (`slotStyle`).
   [CLOCK_GOAL_FOOTBALL, (_slot, box) => slotStyle(box)],
   [CLOCK_GOAL_HOCKEY, (_slot, box) => slotStyle(box)],
   [CLOCK_GOAL_ICEHOCKEY, (_slot, box) => slotStyle(box)],
@@ -65,6 +65,10 @@ const PLACEMENT = new Map<SportDesign, (slot: SponsorStyle, box: CanvasBox) => s
   [SET_BADMINTON, (_slot, box) => slotStyle(box)],
   [SET_TABLETENNIS, (_slot, box) => slotStyle(box)],
   [SET_VOLLEYBALL, (_slot, box) => slotStyle(box)],
+  // Group 3 H6: the other design draws T4's shared card in its declared slot (`.ot-bslot`), the legacy bug's way. H7 and H8 add their constants (chess is the last).
+  [OTHER_CARROM, (_slot, box) => slotStyle(box)],
+  [OTHER_GENERIC, (_slot, box) => slotStyle(box)],
+  [OTHER_CHESS, (_slot, box) => slotStyle(box)],
 ]);
 
 async function renderGallery(keep: (c: GalleryCell) => boolean) {
@@ -123,9 +127,11 @@ describe("the gallery's sponsor cells draw the card in the sport's design's decl
       expect(fig, `${cell.key}: no moment`).not.toMatch(/data-testid="(overlay-moment|cricket-moment)"/);
       checked++;
     }
-    console.log(`sponsor-slot cells drawn and checked: ${checked} (plain face: ${plainFaces}); per design: ${[...perDesign].map(([d, n]) => `${d.sports.length === 1 ? d.sports[0] : "legacy bug"} ${n}`).join(", ")}`);
-    // Since the switch the cells draw through two designs: each one's cells are counted, so one cannot stand in for the other.
-    for (const d of [LEGACY_BUG_DESIGN, CRICKET_DESIGN]) expect(perDesign.get(d) ?? 0, `anti-vacuity: ${d.sports.length === 1 ? d.sports[0] : "legacy bug"} cells`).toBeGreaterThan(0);
+    console.log(`sponsor-slot cells drawn and checked: ${checked} (plain face: ${plainFaces}); per design: ${[...perDesign].map(([d, n]) => `${d.sports.length === 1 ? d.sports[0] : "design"} ${n}`).join(", ")}`);
+    // Every design the registry hands a sport draws cells: each one's are counted, so one cannot stand in for another.
+    const registryDesigns = [...new Set(Object.values(DESIGN_BY_SPORT))];
+    expect(registryDesigns.length, "anti-vacuity: designs in the registry").toBeGreaterThan(0);
+    for (const d of registryDesigns) expect(perDesign.get(d) ?? 0, `anti-vacuity: ${d.sports.length === 1 ? d.sports[0] : "a design"} cells`).toBeGreaterThan(0);
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
     expect(plainFaces, "anti-vacuity (m3): the plain face is drawn").toBeGreaterThan(0);
     expect(witnessFaces, "anti-vacuity (round 2): the witness is drawn").toBeGreaterThan(0);
@@ -240,7 +246,10 @@ describe("G7 — the sponsor-at-break cells draw each tier's look, the title's c
     }
     console.log(`sponsor-at-break cells over their break's snapshot: ${checked} (frames alike: ${alike}); sports ${[...sports].sort().join(",")}`);
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
-    expect([...sports].sort(), "every groups 1-2 sport has a cell that tells its two frames apart").toEqual([...GROUP12_SPORTS].sort());
+    // Groups 1-2, and the group 3 sports whose design cards a break (carrom, H9): each has a sponsor cell that tells its break from its live frame.
+    const carded3 = GROUP3_SPORTS.filter((s) => designFor(s).breakCards.length > 0);
+    expect(carded3, "premise: carrom is the one group 3 sport that cards a break").toEqual(["carrom"]);
+    expect([...sports].sort(), "every sport that cards a break has a cell that tells its two frames apart").toEqual([...GROUP12_SPORTS, ...carded3].sort());
   });
 
   it("state, side-variant and break-card cells all render through the real page (a cell that lost its snapshot would throw by name)", async () => {

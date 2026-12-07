@@ -27,8 +27,8 @@
 // the keys it exists to hold. `DISCIPLINE_LABEL_KEYS` states the same rule for
 // the same reason.
 import { GAME_UNIT_SPORTS, disciplineLabel } from "@/lib/public-site";
-import { drawnName } from "@/components/overlay/designs/shared/names";
-import type { OverlayMoment as W1OverlayMoment, OverlayMsg } from "@/lib/overlay-model";
+import { drawnName, sideName } from "@/components/overlay/designs/shared/names";
+import type { OverlayMoment as W1OverlayMoment, OverlayMsg, OverlaySideKind } from "@/lib/overlay-model";
 import type { OverlaySource } from "@/components/public-site/live-score-data";
 import type { RecentEvent } from "@/lib/overlay-recent-types";
 import type { SponsorPlan, SponsorStyle } from "@/lib/sponsor-plan";
@@ -43,7 +43,7 @@ export type MomentPriority = "score" | "sponsor";
  * Only these ids are ever forgotten by the queue, and only when the producer's live position falls below them. Each
  * member registers ONE arm in `POSITION_OF` (lib/overlay-incoming.ts), which tsc holds complete.
  */
-export type PositionProducer = "endOfOver" | "batterCard" | "toss";
+export type PositionProducer = "endOfOver" | "batterCard" | "toss" | "carromBoard";
 
 /**
  * Spec "Step two", plus `seq` — the React key and the queue's identity.
@@ -60,7 +60,7 @@ export interface OverlayMoment extends W1OverlayMoment {
    * How this graphic renders. Default / absent = W2 moment slab.
    * `endOfOver` and `toss` are structured cards (2026-09-12 design).
    */
-  graphic?: "slab" | "endOfOver" | "toss" | "sponsor" | "inningsCard" | "batterCard" | "breakCard" | "matchWon";
+  graphic?: "slab" | "endOfOver" | "toss" | "sponsor" | "inningsCard" | "batterCard" | "breakCard" | "matchWon" | "matchDrawn";
   /** Per-item hold override (toss uses 8s). Absent → queue default (`OVERLAY_MOMENT_HOLD_MS`). */
   holdMs?: number;
   /** Payload for `graphic: "endOfOver"`. */
@@ -109,6 +109,18 @@ export interface OverlayMoment extends W1OverlayMoment {
    *  event's later elements. ABSENT on sponsor, over-card, toss, innings and batter moments, whose id keeps its kind.
    *  The queue's id is `${seq}:${slot ?? kind}` (`momentIdOf`). */
   slot?: string;
+  /** Group 3 (H5): the figure a slab carries beside its headline — a board's `+points`, a game's games tally, an adjustment's signed
+   *  delta, a generic press's `+points`. A STRING the rule composed (a sign, a tally's en dash); the design draws it as it came. */
+  value?: string;
+  /** Group 3 (H5, K6): a carrom board whose queen counted. `true` or ABSENT, never `false`. */
+  queen?: true;
+  /** Group 3 (H5 rule 2, R58): the id of the moment THIS EVENT would have raised in the other key space, stamped only on the replacement
+   *  of a corrected event (it carries a `rootSeq`) whose correction can change the moment's KIND across the two keyings — carrom's
+   *  BOARD n (a position id) and GAME n WON (a ledger id on the root's seq). A replaced event raises one OR the other, so a moment whose
+   *  twin the page already holds is the SAME moment under its corrected kind: it airs nothing new (finished), its face swaps in place
+   *  (on air), and it airs once as the new kind (queued). ABSENT on every other moment, and always on a plain event (a redo is a new
+   *  event, never a correction), so no id is ever aliased by accident. */
+  twin?: string;
 }
 
 /** The sponsor moment's kind prefix and queue-id test: the grammar's one authority is lib/sponsor-moment-id.ts. */
@@ -157,8 +169,13 @@ export function sponsorMoments(plan: SponsorPlan): OverlayMoment[] {
 /** One rule's body: an event → the moment(s) it raises, or none. */
 export type MomentRuleFn = (
   ev: RecentEvent,
-  ctx: { msg: OverlayMsg; sportKey: string; sides: readonly [string, string] },
+  ctx: { msg: OverlayMsg; sportKey: string; sides: readonly [string, string]; labels?: readonly [MomentSideLabel, MomentSideLabel] },
 ) => OverlayMoment | readonly OverlayMoment[] | null;
+
+/** Group 3 (H5, C7 / R44): what a rule needs to NAME a side the way every design does — `OverlaySide`'s name, entrant kind and masking
+ *  decision, which `sideName` (`designs/shared/names.ts`) reads. Optional on `momentsFor`: a caller with no entrant (the staff gallery's
+ *  samples, an old test) leaves it out and a side reads as its short code, never a guess at a person's name. */
+export type MomentSideLabel = { name: string; masked?: boolean; kind?: OverlaySideKind };
 
 /** Per-sport overlay T3 (R58): a rule and the SLOT it declares — the moment family its output belongs to, whatever
  *  kind the payload makes it. A correction that turns a FOUR into a SIX keeps the slot (`ball`), so the queue's id
@@ -533,6 +550,190 @@ const setPiece: MomentRuleFn = (ev, { msg }) => {
   };
 };
 
+// ---------------------------------------------------------------------------------------------------------------------------
+// Group 3 (H5): chess's result, carrom's boards, games and adjustments, generic's scoring press (R30's order, C3-C5, C13, C14).
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/** A side named the way every design names one (C7, R44, `sideName`: a team in full, a person or a pair initial + surname, a masked
+ *  name whole). With no label (a caller that carries no entrant) or a blank one it is the producer's short code — never a guess. */
+const sideLine = (ctx: { sides: readonly [string, string]; labels?: readonly [MomentSideLabel, MomentSideLabel] }, side: 0 | 1 | undefined): string | undefined => {
+  if (side === undefined) return undefined;
+  const label = ctx.labels?.[side];
+  const named = label === undefined ? "" : sideName(label);
+  return named !== "" ? named : ctx.sides[side];
+};
+
+/** Every `BoardgameMethod` member (the engine's closed list). Stated, never templated (the header's dictionary rule); the test holds the
+ *  table against `BoardgameMethod.options`, so a method the engine grows is a missing key here and its slab falls back to the engine's own
+ *  score text rather than to an English word on a French broadcast. */
+export const CHESS_METHOD_KEYS: Readonly<Record<string, string>> = {
+  checkmate: "overlay.chess.method.checkmate",
+  resign: "overlay.chess.method.resign",
+  time: "overlay.chess.method.time",
+  stalemate: "overlay.chess.method.stalemate",
+  agreement: "overlay.chess.method.agreement",
+  insufficient: "overlay.chess.method.insufficient",
+  adjudication: "overlay.chess.method.adjudication",
+  forfeit: "overlay.chess.method.forfeit",
+  double_forfeit: "overlay.chess.method.double_forfeit",
+  repetition: "overlay.chess.method.repetition",
+  fifty_move: "overlay.chess.method.fifty_move",
+  dead_position: "overlay.chess.method.dead_position",
+  illegal_move: "overlay.chess.method.illegal_move",
+};
+
+/** `boardgame.result` (C3): how the game ended. A WIN's headline is the method's word (its line the winner) — or, with no method the table
+ *  names (a win recorded as `regulation`, a method the engine grew), the ENGINE's own score text after this event (`derived.resultHeadline`,
+ *  never MATCH WON, which is the outcome producer's). A DRAW — one sent to the tie-break included (R46: the tie-break is a later event and
+ *  raises nothing) — is DRAW over the method's word. A forfeit and a double forfeit raise nothing (named: legacy-only, P21 — the append guard
+ *  refuses both on write), and an event with no `outcome` (a double walkover, an unclassified row) none either. */
+const chessResult: MomentRuleFn = (ev, ctx) => {
+  const { outcome, method, side } = ev.payload;
+  if (outcome === undefined || method === "forfeit" || method === "double_forfeit") return null;
+  const word = method !== undefined && Object.hasOwn(CHESS_METHOD_KEYS, method) ? CHESS_METHOD_KEYS[method] : undefined;
+  if (outcome === "draw") {
+    return {
+      kind: "result",
+      headline: ctx.msg("overlay.moment.draw"),
+      ...(word === undefined ? {} : { line: ctx.msg(word) }),
+      tone: "caution",
+      seq: ev.seq,
+    };
+  }
+  if (outcome !== "win") return null;
+  const headline = word !== undefined ? ctx.msg(word) : ev.derived?.resultHeadline;
+  if (headline === undefined) return null;
+  const who = sideLine(ctx, side);
+  return { kind: "result", headline, ...(who === undefined ? {} : { line: who }), tone: "led", seq: ev.seq };
+};
+
+/** The slots of carrom's two score moments (R58): the second half of their ids (`momentIdOf`), named once so a rule's `twin` can name the
+ *  OTHER one's id without a second copy of the string. */
+const CARROM_BOARD_SLOT = "board";
+const CARROM_GAME_SLOT = "gameWon";
+
+/** A group 3 sport's engine key space for BOARD n (R52, C14): the id `game × stride + board` — the over card's form (`endOfOverSeq`). */
+export const CARROM_BOARD_KEY_STRIDE = 1000;
+
+/**
+ * The BOARD n key (R52, P26, C14): the board's game and its number in that game, so game 2's BOARD 1 is `2001`, never game 1's `1001`. A
+ * pair that is no key — a game or board that is not a positive whole number, or a `board` at or past the stride (which would collide with
+ * the next game's keys) — answers `null` and is LOGGED BY NAME: the slab it would have been is not staged (a wrong id is worse than none).
+ * The engine bounds `maxBoards` only from below and a tied game adds sudden-death boards, so the stride is reachable in principle.
+ */
+export function carromBoardKey(game: number, board: number): number | null {
+  if (Number.isInteger(game) && Number.isInteger(board) && game >= 1 && board >= 1 && board < CARROM_BOARD_KEY_STRIDE) {
+    return game * CARROM_BOARD_KEY_STRIDE + board;
+  }
+  warnUnkeyableOnce(game, board);
+  return null;
+}
+
+/** `momentsFor` runs on every poll for every recent event, so a stuck unkeyable board would log on each one (and the browser SDK forwards
+ *  `console.warn` as a structured log). One line per (game, board) per page load: the same finding is not news twice. */
+const UNKEYABLE_LOGGED = new Set<string>();
+function warnUnkeyableOnce(game: number, board: number): void {
+  const at = `${game}:${board}`;
+  if (UNKEYABLE_LOGGED.has(at)) return;
+  UNKEYABLE_LOGGED.add(at);
+  console.warn(`carromBoardKey: no key for game ${game} board ${board} (a board must be 1..${CARROM_BOARD_KEY_STRIDE - 1}); the BOARD slab is not staged`);
+}
+
+/** `derived.carromBoard` (C4): the board THIS event banked, when it left its game open — a board that closed its game stages GAME n WON
+ *  alone (`derived.carromGame` is on the same event). POSITION-keyed (R52): `seq` is the (game, board) key, `retractBy` the producer whose
+ *  live position a take-back lowers, `source` the loader source the slab is staged from. The mount filter in `momentsFor` still reads the
+ *  EVENT's root, never this key. */
+const carromBoard: MomentRuleFn = (ev, ctx) => {
+  const b = ev.derived?.carromBoard;
+  if (b === undefined || ev.derived?.carromGame !== undefined) return null;
+  const key = carromBoardKey(b.game, b.board);
+  if (key === null) return null;
+  const who = sideLine(ctx, b.side);
+  return {
+    kind: "board",
+    headline: ctx.msg("overlay.moment.board", { n: b.board }),
+    ...(who === undefined ? {} : { line: who }),
+    value: `+${b.points}`,
+    ...(b.queenScored ? { queen: true as const } : {}),
+    tone: "led",
+    seq: key,
+    retractBy: "carromBoard",
+    source: "window",
+    // R58 (H5 rule 2): a CORRECTED event stamps its root, so the page can tell this board from the game it used to close. GAME n WON's id
+    // is the ROOT event's seq (`ev.seq` is already the root's) in the game rule's slot.
+    ...(ev.rootSeq === undefined ? {} : { twin: `${ev.seq}:${CARROM_GAME_SLOT}` }),
+  };
+};
+
+/** The umpire's reasons a slab is drawn for (R45). `other` is a scorer's correction and airs nothing; the test holds this table against
+ *  the adjust reasons the module's `padSpec` offers. */
+export const CARROM_REASON_KEYS: Readonly<Record<string, string>> = {
+  foul: "overlay.carrom.reason.foul",
+  due_coins: "overlay.carrom.reason.due_coins",
+};
+
+/** `carrom.game.adjust` (C5): a foul or coins due. Only when this event closed no game (`derived.carromGame` absent): an adjustment that
+ *  closes a game airs GAME n WON alone, and one that closes the match the outcome slab alone (C4, review-2 I4). The line is the OFFENDER —
+ *  the person the adjustment names, else the offending side (H3's `offender`, the fixture's own two sides); the value the signed delta. */
+const carromAdjust: MomentRuleFn = (ev, ctx) => {
+  if (ev.derived?.carromGame !== undefined) return null;
+  const { reason, delta, offender } = ev.payload;
+  if (reason === undefined || !Object.hasOwn(CARROM_REASON_KEYS, reason) || delta === undefined) return null;
+  const who = name(ev) ?? sideLine(ctx, offender);
+  return {
+    kind: "adjust",
+    headline: ctx.msg(CARROM_REASON_KEYS[reason]!),
+    ...(who === undefined ? {} : { line: who }),
+    value: delta > 0 ? `+${delta}` : `${delta}`,
+    tone: "caution",
+    seq: ev.seq,
+  };
+};
+
+/** `derived.carromGame` (C13, K8): the game THIS event closed. The match-deciding close is the outcome producer's (C4), so `matchOver`
+ *  raises nothing. A won game is GAME n WON over the winner and the GAMES tally after it ("1 – 0", never the game's points); a drawn
+ *  game (`tieBoard: "draw"`) is the existing "GAME n" over DRAW with the tally unchanged. */
+const carromGame: MomentRuleFn = (ev, ctx) => {
+  const g = ev.derived?.carromGame;
+  if (g === undefined || g.matchOver) return null;
+  const value = `${g.games[0]} \u2013 ${g.games[1]}`;
+  // R58: the BOARD n this event would have raised had it not closed the game (a CORRECTED event only - see `OverlayMoment.twin`). A board
+  // that closes a game is the last of that game's boards, so its position key is the closer's own (game, board). An umpire adjustment
+  // that closes a game banks no board, so it has no twin.
+  const b = ev.derived?.carromBoard;
+  const boardKey = ev.rootSeq === undefined || b === undefined ? null : carromBoardKey(b.game, b.board);
+  const twin = boardKey === null ? {} : { twin: `${boardKey}:${CARROM_BOARD_SLOT}` };
+  if (g.result === "draw") {
+    return { kind: "gameWon", headline: ctx.msg("overlay.moment.gameWon", { n: g.game }), line: ctx.msg("overlay.moment.draw"), value, tone: "caution", seq: ev.seq, ...twin };
+  }
+  const who = sideLine(ctx, g.result);
+  return {
+    kind: "gameWon",
+    headline: ctx.msg("overlay.carrom.gameWon", { n: g.game }),
+    ...(who === undefined ? {} : { line: who }),
+    value,
+    tone: "led",
+    seq: ev.seq,
+    ...twin,
+  };
+};
+
+/** `generic.score` — one scoring press. A press that ADDS is SCORE over `+points`, the credited person (initial + surname) else the side
+ *  that pressed; a correction (`points < 0`) airs nothing. */
+const genericScore: MomentRuleFn = (ev, ctx) => {
+  const points = ev.payload.points;
+  if (points === undefined || points <= 0) return null;
+  const who = name(ev) ?? sideLine(ctx, ev.payload.side);
+  return {
+    kind: "score",
+    headline: ctx.msg("overlay.moment.score"),
+    ...(who === undefined ? {} : { line: who }),
+    value: `+${points}`,
+    tone: "led",
+    seq: ev.seq,
+  };
+};
+
 /**
  * sportKey → (engine event type | "derived.setWon" | "derived.pointState") → rule.
  *
@@ -549,6 +750,11 @@ const POINT_STATE = momentRule("pointState", pointState);
 const PENALTY_KICK = momentRule("penaltyKick", penaltyKick);
 const SHOOTOUT_KICK = momentRule("shootoutKick", shootoutKick);
 const SET_PIECE = momentRule("setPiece", setPiece);
+const CHESS_RESULT = momentRule("result", chessResult);
+const CARROM_BOARD = momentRule(CARROM_BOARD_SLOT, carromBoard);
+const CARROM_ADJUST = momentRule("adjust", carromAdjust);
+const CARROM_GAME = momentRule(CARROM_GAME_SLOT, carromGame);
+const GENERIC_SCORE = momentRule("score", genericScore);
 
 export const MOMENT_RULES: Readonly<Record<string, Readonly<Record<string, MomentRule>>>> = {
   cricket: { "cricket.ball": BALL, "cricket.superover.ball": BALL },
@@ -578,9 +784,9 @@ export const MOMENT_RULES: Readonly<Record<string, Readonly<Record<string, Momen
   badminton: { "derived.setWon": SET_WON, "derived.pointState": POINT_STATE },
   tabletennis: { "derived.setWon": SET_WON, "derived.pointState": POINT_STATE },
   volleyball: { "derived.setWon": SET_WON, "derived.pointState": POINT_STATE },
-  boardgame: {},
-  carrom: {},
-  generic: {},
+  boardgame: { "boardgame.result": CHESS_RESULT },
+  carrom: { "carrom.game.adjust": CARROM_ADJUST, "derived.carromBoard": CARROM_BOARD, "derived.carromGame": CARROM_GAME },
+  generic: { "generic.score": GENERIC_SCORE },
 };
 
 /** Every dictionary key a rule can emit — the coverage gate's input. */
@@ -611,6 +817,13 @@ export const MOMENT_KEYS: readonly string[] = [
   ...Object.values(SET_PIECE_KEYS),
   "overlay.moment.outcomeLine",
   ...Object.values(OUTCOME_KEYS),
+  // Group 3 H5: chess's result, carrom's boards, games and adjustments, generic's press.
+  ...Object.values(CHESS_METHOD_KEYS),
+  "overlay.moment.board",
+  "overlay.moment.score",
+  "overlay.moment.draw",
+  "overlay.carrom.gameWon",
+  ...Object.values(CARROM_REASON_KEYS),
 ];
 
 /** The highest sequence a window carries — the stage's mount mark, so OBS
@@ -638,10 +851,11 @@ export function momentsFor(
   sinceSeq: number,
   msg: OverlayMsg,
   sides: readonly [string, string],
+  labels?: readonly [MomentSideLabel, MomentSideLabel],
 ): OverlayMoment[] {
   const rules = MOMENT_RULES[sportKey];
   if (rules === undefined) return [];
-  const ctx = { msg, sportKey, sides };
+  const ctx = { msg, sportKey, sides, ...(labels === undefined ? {} : { labels }) };
   const out: OverlayMoment[] = [];
   for (const recorded of [...recent].sort((a, b) => a.seq - b.seq)) {
     // R56: a corrected event is the SAME moment as the one it replaced — every rule reads it at its ROOT's seq, and the
@@ -652,6 +866,9 @@ export function momentsFor(
       rules[ev.type],
       ev.derived?.setWon === undefined ? undefined : rules["derived.setWon"],
       ev.derived?.pointState === undefined ? undefined : rules["derived.pointState"],
+      // Group 3 (H5): a carrom board THIS event banked, then the game it closed — recorded fact first, the set it closed after.
+      ev.derived?.carromBoard === undefined ? undefined : rules["derived.carromBoard"],
+      ev.derived?.carromGame === undefined ? undefined : rules["derived.carromGame"],
     ];
     for (const rule of candidates) {
       const raised = rule?.fn(ev, ctx);

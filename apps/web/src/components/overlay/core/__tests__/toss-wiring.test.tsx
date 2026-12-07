@@ -1,8 +1,8 @@
 // Groups 1-2, G1 (review I-1) — the core hands the wire's toss to the stage's incoming list THROUGH `overlayTossOf`, so a
 // tennis or carrom toss reaches the air, not only a cricket one (AGENTS.md failure class 1: the inert seam). The pure
 // builders (`tossMoment`, `stageIncoming`) are proven on their own; the join — `overlay-core.tsx` reading the toss off the
-// live data and the legacy bug drawing it — is only visible through the REAL core, so this drives `OverlayStage` with the
-// real designs (tennis draws the set design since G5b's switch; carrom still draws the legacy bug until group 3) and reads what is DRAWN.
+// live data and the design drawing it — is only visible through the REAL core, so this drives `OverlayStage` with the
+// real designs (tennis draws the set design since G5b's switch; carrom the other design since group 3 H6) and reads what is DRAWN.
 //
 // Driven through `renderIsland` + the fake clock (the toss joins the queue in an effect, so a frozen SSR instant cannot see
 // it) with `expandDesigns`, then `designMarkupOf`: the toss card's own testid and its headline. Every expected headline is the
@@ -64,7 +64,7 @@ describe("the core airs a tennis or carrom toss through overlayTossOf", () => {
       const html = await markupFor("tennis", live({ tennisToss: { servesFirstSide: side }, scoringStarted: false }));
       expect(html, `side ${side}: the toss card is drawn`).toContain(TOSS_CARD);
       // The set design (G5b's switch) draws the toss as a card raised from the box: the coin, the kicker, the serving side's name and the
-      // "SERVES FIRST" line - never the legacy bug's one-sentence headline. The name is the side's own (R37: a person reads initial + surname).
+      // "SERVES FIRST" line - never a one-sentence headline. The name is the side's own (R37: a person reads initial + surname).
       const name = /data-testid="st-toss-name"[^>]*>([^<]*)</.exec(html)?.[1];
       expect(name, `side ${side}: the card names a side`).toBeDefined();
       expect(name, `side ${side}: the serving side's surname`).toContain(SIDES[side].name.split(" ")[1]);

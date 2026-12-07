@@ -20,12 +20,15 @@ import { designFor } from "../../designs";
 import { CRICKET_DESIGN } from "../../designs/cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../../designs/clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../../designs/set/set-design";
+import { OTHER_CARROM, OTHER_CHESS, OTHER_GENERIC } from "../../designs/other/other-design";
 import { manualChannel } from "../../__tests__/_live-harness";
 
 /** The three sports the clock-and-goal design draws (groups 1-2 G4b's switch). */
 const CLOCK_GOAL_DESIGNS: readonly unknown[] = [CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY];
 /** The four sports the set design draws (groups 1-2 G5b's switch). */
 const SET_DESIGNS: readonly unknown[] = [SET_TENNIS, SET_BADMINTON, SET_TABLETENNIS, SET_VOLLEYBALL];
+/** Group 3 H6-H8: the "other" design (carrom, generic, chess). */
+const OTHER_DESIGNS: readonly unknown[] = [OTHER_CARROM, OTHER_GENERIC, OTHER_CHESS];
 
 /** The scenes that draw a backdrop (`sceneFor` names them; the core renders `OverlaySceneBackdrop` for each). */
 const SCENES: readonly SceneId[] = ["starting", "reconnecting", "final"];
@@ -72,7 +75,7 @@ describe("the scene backdrop is the host's (R20)", () => {
     let cricketRows = 0;
     let clockGoalRows = 0;
     let setRows = 0;
-    let bugRows = 0;
+    let otherRows = 0;
     const sports = forEachSport(({ key }) => {
       for (const scene of SCENES) {
         for (const [host, want] of HOSTS) {
@@ -81,7 +84,7 @@ describe("the scene backdrop is the host's (R20)", () => {
           expect(html, `${key}/${scene}/${host}: its scene`).toContain(`data-scene="${scene}"`);
           // T6b Step 5 (r4-m5): the count does not grow at the switch — cricket was counted on the bug — so the rows say
           // WHICH design drew them: cricket's its own root, the clock-and-goal design's (G4b: football, hockey, ice hockey) its own,
-          // every other sport the bug.
+          // the set design's and the other design's theirs; a sport on none of them reds by name.
           if (designFor(key) === CRICKET_DESIGN) {
             expect(design, `${key}/${scene}/${host}: the cricket design's root`).toContain('data-testid="cricket-design"');
             cricketRows++;
@@ -91,22 +94,24 @@ describe("the scene backdrop is the host's (R20)", () => {
           } else if (SET_DESIGNS.includes(designFor(key))) {
             expect(design, `${key}/${scene}/${host}: the set design's root`).toContain('data-testid="ovl-design-set"');
             setRows++;
+          } else if (OTHER_DESIGNS.includes(designFor(key))) {
+            expect(design, `${key}/${scene}/${host}: the other design's root`).toContain('data-testid="ovl-design-other"');
+            otherRows++;
           } else {
-            expect(design, `${key}/${scene}/${host}: the bug`).toContain('<div class="ovl-bug"');
-            bugRows++;
+            expect.fail(`${key}/${scene}/${host}: a design none of the four families above claims`);
           }
           checked++;
         }
       }
     });
-    console.log(`backdrop rows: ${checked} (cricket design ${cricketRows}, clock-and-goal ${clockGoalRows}, set ${setRows}, legacy bug ${bugRows})`);
+    console.log(`backdrop rows: ${checked} (cricket design ${cricketRows}, clock-and-goal ${clockGoalRows}, set ${setRows}, other ${otherRows})`);
     expect(sports, "the registry's sports were visited").toBeGreaterThan(0);
     expect(checked, "sports × 3 scenes × 3 hosts").toBe(sports * SCENES.length * HOSTS.length);
     expect(cricketRows, "cricket × 3 scenes × 3 hosts").toBe(SCENES.length * HOSTS.length);
     expect(clockGoalRows, "football, hockey, ice hockey × 3 scenes × 3 hosts").toBe(3 * SCENES.length * HOSTS.length);
     expect(setRows, "tennis, badminton, table tennis, volleyball × 3 scenes × 3 hosts").toBe(4 * SCENES.length * HOSTS.length);
-    expect(bugRows, "boardgame, carrom, generic: the sports left on the bug").toBe(3 * SCENES.length * HOSTS.length);
-    expect(bugRows).toBe(checked - cricketRows - clockGoalRows - setRows);
+    expect(otherRows, "carrom, generic, chess × 3 scenes × 3 hosts").toBe(3 * SCENES.length * HOSTS.length);
+    expect(cricketRows + clockGoalRows + setRows + otherRows, "every row was claimed by a design family").toBe(checked);
   });
 
   it("the see-through rule declares no background fill; the solid rule keeps var(--sport-board)", () => {

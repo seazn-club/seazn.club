@@ -6,7 +6,8 @@
 //
 // The order is the stage's contract:
 //   1. score moments, behind the mount's tip;
-//   1a. groups 1-2 (G3): MATCH WON (only for a design that lists `"matchWon"` in `outcomeMoments`, C14) and the break cards
+//   1a. groups 1-2 (G3): MATCH WON (only for a design that lists `"matchWon"` in `outcomeMoments`, C14), group 3's DRAW (H1: only for
+//      a design that lists `"matchDrawn"`; the two never both answer one decision) and the break cards
 //      (only the kinds the design's `breakCards` names), both behind the mount's tip — a sport's decision and its breaks,
 //      ahead of the over card and the sponsors a break also raises;
 //   2. the end-of-over card, newer than the mount's closed over, so OUT precedes the over card;
@@ -29,7 +30,7 @@
 //     drawn from, never from the read that fell back.
 import type { OverlayLiveData, OverlaySource } from "@/components/public-site/live-score-data";
 import type { OnAirItem, OutcomeMoment } from "@/components/overlay/designs/types";
-import { momentsFor, sponsorMoments, type OverlayMoment, type PositionProducer } from "@/lib/overlay-moments";
+import { CARROM_BOARD_KEY_STRIDE, momentsFor, sponsorMoments, type OverlayMoment, type PositionProducer } from "@/lib/overlay-moments";
 import {
   closedOverBaselineOf,
   endOfOverMoment,
@@ -39,6 +40,7 @@ import {
 } from "@/lib/overlay-end-of-over";
 import { breakCardMoment } from "@/lib/overlay-break-card";
 import { matchWonMoment, type DecisionFacts } from "@/lib/overlay-match-won";
+import { matchDrawnMoment } from "@/lib/overlay-match-drawn";
 import { tossMoment } from "@/lib/overlay-openers";
 import { TOSS_ABSENT, overlayTossOf, tossPositionOf, tossSourceOf } from "@/lib/overlay-toss";
 import {
@@ -114,9 +116,38 @@ export const POSITION_OF: { readonly [P in PositionProducer]: PositionArm } = {
     sourceOf: (_d, sportKey) => tossSourceOf(sportKey),
     of: (d, sportKey) => tossPositionOf(sportKey, overlayTossOf(d)),
   },
+  // Group 3 (H5, R52, C14): carrom's BOARD n. The slab is staged from the window (`recent`), so the arm's source is `window` — the
+  // moment stamps this very source (R3), and a window or fold fallback leaves the position unknown (rule 4).
+  carromBoard: {
+    sourceOf: () => "window",
+    of: (d, sportKey) => carromBoardPositionOf(sportKey, d.summary),
+  },
 };
 
 const POSITION_PRODUCERS = Object.keys(POSITION_OF) as PositionProducer[];
+
+/**
+ * Group 3 (H5, R52, C14): where the carrom BOARD n producer stands — `carromBoardKey`'s form over the engine's own count: the LAST game
+ * (`detail.games.length`, the open one, or the deciding one) times the stride, plus the boards it holds. `bankGame` opens the next game
+ * the moment one closes with the match undecided, so right after a game-closing board the position is `(g + 1) × stride` — above every
+ * key in game g, below game g+1's first (`stride + 1`). A take back lowers it; a Correct (same game, same board) does not.
+ *
+ * NULL — no evidence, which never proves an undo — for any other sport, a null summary, a `detail` that is no object, a `games` list that
+ * is empty or whose last game carries no readable `boards` list, and a game at or past the stride (no key exists for its boards). NEVER 0:
+ * a 0 would sit below every id and forget every BOARD slab. Reads the ROW's summary (`d.summary`), which `match_states` writes in the one
+ * transaction that writes `last_seq`, so it agrees with the fold the window is bounded at.
+ */
+export function carromBoardPositionOf(sportKey: string, summary: OverlayLiveData["summary"]): number | null {
+  if (sportKey !== "carrom") return null;
+  const detail: unknown = summary?.detail;
+  if (typeof detail !== "object" || detail === null) return null;
+  const games: unknown = (detail as { games?: unknown }).games;
+  if (!Array.isArray(games) || games.length === 0) return null;
+  const last: unknown = games[games.length - 1];
+  const boards: unknown = typeof last === "object" && last !== null ? (last as { boards?: unknown }).boards : undefined;
+  if (!Array.isArray(boards) || boards.length >= CARROM_BOARD_KEY_STRIDE) return null;
+  return games.length * CARROM_BOARD_KEY_STRIDE + boards.length;
+}
 
 /** Which loader sources a snapshot could see (rule 4). */
 function knownOf(d: OverlayLiveData): Record<OverlaySource, boolean> {
@@ -288,9 +319,10 @@ export interface StageIncomingInput {
   /** Groups 1-2 (G3): the engine break kinds the design airs a card for (`SportDesign.breakCards`). `[]` stages no break card. */
   breakCards: readonly string[];
   /** Groups 1-2 (G3, C14): the outcome producers the design lets the core stage (`SportDesign.outcomeMoments`). MATCH WON is
-   *  staged only when this lists `"matchWon"`, so it airs on neither the legacy bug nor cricket, and group 3 opts in itself. */
+   *  staged only when this lists `"matchWon"` and DRAW (group 3, H1) only when it lists `"matchDrawn"`, so neither airs on the
+   *  legacy bug or cricket, and group 3's switches opt in themselves. */
   outcomeMoments: readonly OutcomeMoment[];
-  /** Groups 1-2 (G3): the PRESENTED snapshot's decision (`outcome`, `decidedSeq`, `decidedType`) — MATCH WON's input. Each
+  /** Groups 1-2 (G3): the PRESENTED snapshot's decision (`outcome`, `decidedSeq`, `decidedType`) — MATCH WON's and DRAW's input. Each
    *  field may be ABSENT on an unfolded frame. */
   decision: DecisionFacts;
   /** Groups 1-2 (G3, C9): a side has departed (`OverlaySideInput.departed`): MATCH WON airs nothing. */
@@ -299,6 +331,9 @@ export interface StageIncomingInput {
   read: MomentRead;
   msg: Parameters<typeof momentsFor>[3];
   sideShorts: Parameters<typeof momentsFor>[4];
+  /** Group 3 (H5, C7 / R44): each side's name, entrant kind and masking decision, so a slab names a side the way every design does. Absent
+   *  → a side reads as its short code. The core passes `model.sides`; no other caller needs it. */
+  sideLabels?: Parameters<typeof momentsFor>[5];
   sideNames: TossArgs["sideNames"];
   /** A match card is up (a scene's or the slate's): no toss. */
   showMatchCard: boolean;
@@ -310,12 +345,17 @@ const EMPTY_MOMENTS: readonly OverlayMoment[] = [];
 
 export function stageIncoming(i: StageIncomingInput): readonly OverlayMoment[] {
   if (i.awaitingDelay) return EMPTY_MOMENTS;
-  const moments = momentsFor(i.sportKey, i.recent ?? [], i.momentBaseline, i.msg, i.sideShorts);
+  const moments = momentsFor(i.sportKey, i.recent ?? [], i.momentBaseline, i.msg, i.sideShorts, i.sideLabels);
   // Groups 1-2 (G3): the two producers read the mount's tip, `StageBaselines.moment` (the row's `last_seq`, which no fold,
   // window or cricket fallback touches — guard v3 rule 7), and carry no baseline of their own. MATCH WON is gated by the
   // design here (C14), so a design that does not list it never reaches the producer.
   const matchWon = i.outcomeMoments.includes("matchWon")
     ? matchWonMoment({ live: i.decision, baselineSeq: i.momentBaseline, departed: i.departed, msg: i.msg })
+    : null;
+  // Group 3 (H1): DRAW, the level result's own slab, gated by the design the same way (a design that does not list `"matchDrawn"`
+  // never reaches the producer — none is registered with it until H6-H8 switch the designs).
+  const matchDrawn = i.outcomeMoments.includes("matchDrawn")
+    ? matchDrawnMoment({ live: i.decision, baselineSeq: i.momentBaseline, departed: i.departed, msg: i.msg })
     : null;
   const breakCards = breakCardMoment({ recent: i.recent, baselineSeq: i.momentBaseline, breakCards: i.breakCards, msg: i.msg });
   const eoo =
@@ -339,7 +379,7 @@ export function stageIncoming(i: StageIncomingInput): readonly OverlayMoment[] {
   const cards = i.read.known.plan
     ? sponsorMoments(i.sponsorPlan).filter((m) => sponsorAfterMount(m, i.momentBaseline, i.sponsorsAtMount))
     : EMPTY_MOMENTS;
-  const all = [...moments, ...(matchWon ? [matchWon] : []), ...breakCards, ...(eoo ?? []), ...(innings ? [innings] : []), ...(batter ? [batter] : []), ...(toss ? [toss] : []), ...cards];
+  const all = [...moments, ...(matchWon ? [matchWon] : []), ...(matchDrawn ? [matchDrawn] : []), ...breakCards, ...(eoo ?? []), ...(innings ? [innings] : []), ...(batter ? [batter] : []), ...(toss ? [toss] : []), ...cards];
   return all.filter((m) => i.draws.includes(onAirKindOf(m)));
 }
 

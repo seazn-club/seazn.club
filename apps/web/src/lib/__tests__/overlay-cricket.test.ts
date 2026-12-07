@@ -21,7 +21,7 @@ import {
 } from "../overlay-cricket";
 
 const msg = (key: string) =>
-  (({ "overlay.cricket.strikerMark": "*", "overlay.cricket.thisOver": "this over" }) as Record<string, string>)[
+  (({ "overlay.cricket.strikerMark": "*" }) as Record<string, string>)[
     key
   ] ?? key;
 

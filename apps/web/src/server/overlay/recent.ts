@@ -58,6 +58,7 @@ import {
 } from "@/lib/overlay-cricket";
 import { servingSide, setBreakdown } from "@/lib/public-site";
 import { log } from "@/server/logger";
+import { derivedHookOf } from "./board-derived";
 import { readPublicLineups } from "@/server/public-site/public-lineups";
 import { omit } from "@/lib/omit";
 import type { OverlayIntermission } from "@/components/public-site/live-score-data";
@@ -200,6 +201,59 @@ const rally: Project = (p, ctx) =>
  *  side on air would credit a side with a stoppage the rules took, so it carries no side. */
 const timeout: Project = (p, ctx) => strip({ side: p.technical === true ? undefined : ctx.sideOf(p.by) });
 
+/** `BoardgameResult` (chess) — group 3 H2 (R18). The side is the WINNER's (`winner`, an entrant id; absent or null for a draw), the
+ *  method as recorded (`checkmate`, `agreement`, ...), and `outcome` the engine's own rule for what the event decides
+ *  (`decideResult`): a named winner is a "win"; no winner is a "draw" — a drawn game the stage sends to the tie-break included,
+ *  because the DRAW is what the result says and the tie-break is a later event — EXCEPT a double forfeit, which is a double
+ *  walkover (nobody advances) and so no draw at all: no `outcome`. `winnerPerson` is NEVER read: the slab is about the game, and
+ *  a person is asked of the consent resolver only for what a moment names (`personIdsIn` runs these very projectors). */
+const chessResult: Project = (p, ctx) =>
+  strip({
+    side: ctx.sideOf(p.winner),
+    method: typeof p.method === "string" ? p.method : undefined,
+    outcome: p.method === "double_forfeit" ? undefined : typeof p.winner === "string" ? "win" : "draw",
+  });
+
+/** `CarromBoardSummary` — group 3 H3 (R18). The side is the board's WINNER (`winner`, an entrant id), the person the QUEEN COVERER
+ *  (`queenBy`, consent-resolved; absent when the scorer named none or the resolver withholds). The BREAKER (`breaker`) is never
+ *  read: the slab is about the board, and a person is asked of the consent resolver only for what a moment names — `personIdsIn`
+ *  runs these very projectors, so the breaker's id is never collected, resolved or sent. A board's points and queen credit are
+ *  engine facts the ledger does not record (the cap and the Law 53 rules decide them): they ride `derived.carromBoard`. */
+const carromBoard: Project = (p, ctx) => strip({ side: ctx.sideOf(p.winner), person: ctx.personOf(p.queenBy) });
+
+/** `CarromGameAdjust` — group 3 H3 (R18, R45). `side` is the side whose game score MOVED (`entrantId`), `delta` the signed change and
+ *  `reason` the umpire's, all as recorded. `offender` is the side the adjustment is AGAINST, which is `side` only for a deduction:
+ *  the scorer's `offendingEntrantId` when it names one of the fixture's sides (the engine's step 1), else the docked side for a
+ *  deduction (`delta < 0`, step 2), else — a CREDIT — the OTHER side of the fixture (step 3). The engine's `discipline.extractCards`
+ *  answers `entrantId` when its ledger names only one entrant (step 4, because it holds no fixture); the overlay holds both sides
+ *  of its fixture and must not copy that, so it answers the other side. `person` is the player the adjustment concerns. */
+const carromAdjust: Project = (p, ctx) => {
+  const side = ctx.sideOf(p.entrantId);
+  const delta = typeof p.delta === "number" && Number.isFinite(p.delta) && p.delta !== 0 ? p.delta : undefined;
+  const named = ctx.sideOf(p.offendingEntrantId);
+  const offender: 0 | 1 | undefined =
+    named ?? (side === undefined || delta === undefined ? undefined : delta < 0 ? side : side === 0 ? 1 : 0);
+  return strip({
+    side,
+    delta,
+    reason: typeof p.reason === "string" && p.reason !== "" ? p.reason : undefined,
+    offender,
+    person: ctx.personOf(p.person),
+  });
+};
+
+/** `GenericScore` — group 3 H4 (R18), generic's one scoring action. `side` is the side that pressed (`by`), `points` the press's
+ *  SIGNED size as recorded (a correction of -2 is -2: the sign is the fact, so a consumer can tell a press from a take-back), and
+ *  `person` the credited player — generic's `person` is a free string the engine never checks against a line-up, so only an id the
+ *  consent resolver names is carried (`personIdsIn` runs this very projector, so the resolver sees the credited id and nothing
+ *  else). The decided `generic.result` card has no projector: its outcome rides the producers. */
+const genericScore: Project = (p, ctx) =>
+  strip({
+    side: ctx.sideOf(p.by),
+    points: typeof p.points === "number" && Number.isFinite(p.points) && p.points !== 0 ? p.points : undefined,
+    person: ctx.personOf(p.person),
+  });
+
 /**
  * Keyed by the ENGINE'S OWN recorded type string, never by a module's declared
  * `eventSchemas` — only eight of the eleven modules declare that record at all,
@@ -231,6 +285,10 @@ export const RECENT_PROJECT: Readonly<Record<string, Project>> = {
   "badminton.timeout": timeout,
   "tabletennis.timeout": timeout,
   "volleyball.timeout": timeout,
+  "boardgame.result": chessResult,
+  "carrom.board.summary": carromBoard,
+  "carrom.game.adjust": carromAdjust,
+  "generic.score": genericScore,
 };
 
 /**
@@ -779,6 +837,10 @@ export function replayDerived(args: {
             if (minutes !== undefined) derived.suspensionMinutes = minutes;
           }
         }
+        // Group 3 H2/H3: the sport's own per-event facts (chess's `resultHeadline`, carrom's `carromBoard` / `carromGame`), one
+        // table call (`board-derived.ts`).
+        const sportHook = derivedHookOf(sportKey);
+        if (sportHook !== undefined) Object.assign(derived, sportHook({ ev: event, before, after: state, summary }));
         if (opened.length > 0) derived.breaksOpened = opened;
         if (Object.keys(derived).length > 0) bySeq.set(event.seq, derived);
       }

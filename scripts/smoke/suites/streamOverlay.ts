@@ -260,18 +260,20 @@ export async function streamOverlaySuite(): Promise<void> {
     fr.status === 200 && periodWord("fr") !== periodWord("en") && fr.body.includes(`>${periodWord("fr")}<`) && plain.body.includes(`>${periodWord("en")}<`),
   );
 
-  // Per-sport overlay T9 Step 3: a page of each sport that has left the legacy bug, over HTTP — 200, `data-design="default"` on the root, and
+  // Per-sport overlay T9 Step 3: a page of each sport's design family, over HTTP — 200, `data-design="default"` on the root, and
   // the design root the sport's DECLARED row draws (cricket its own; football and ice hockey the clock-and-goal design since G4b; tennis,
-  // badminton, table tennis and volleyball the set design since groups 1-2 G5b). Groups 1-2 G8 (plan Step 3): one sport still on the legacy bug
-  // (carrom; TEMPORARY, R65 - group 3's last switch deletes the bug and re-points this row) proves the loop's negative half is not vacuous:
-  // its root is the legacy template's and none of the new designs'. Eight sports whose DECLARED rows (constants) must all differ today, or the
-  // loop would pass on one design drawn twice; the four set sports share one root markup, so the row, not the markup, is what tells them apart.
+  // badminton, table tennis and volleyball the set design since groups 1-2 G5b; carrom, generic and chess the "other" design since group 3 H6, H7 and H8). Ten sports whose
+  // DECLARED rows (constants) must all differ today, or the loop would pass on one design drawn twice; the four set sports share one root markup,
+  // so the row, not the markup, is what tells them apart. The negative half stays non-vacuous: every design's root is
+  // absent from every other design's page.
   const drawn = new Set<string>();
   for (const sport of [
     { key: "cricket", variant: "t20" },
     { key: "football", variant: "11-a-side" },
     { key: "icehockey", variant: "iihf" },
     { key: "carrom", variant: "icf", kind: "individual" as const },
+    { key: "generic", variant: "score" },
+    { key: "boardgame", variant: "classical", kind: "individual" as const },
     { key: "volleyball", variant: "indoor" },
     { key: "tennis", variant: "tour", kind: "individual" as const },
     { key: "badminton", variant: "bwf", kind: "individual" as const },
@@ -299,7 +301,7 @@ export async function streamOverlaySuite(): Promise<void> {
     );
   }
   check(
-    `overlay smoke: cricket, football, ice hockey, carrom (legacy, temporary R65), volleyball, tennis, badminton and table tennis resolve to eight different design rows today (${[...drawn].join(", ")})`,
-    drawn.size === 8,
+    `overlay smoke: cricket, football, ice hockey, carrom, generic, chess, volleyball, tennis, badminton and table tennis resolve to ten different design rows today (${[...drawn].join(", ")})`,
+    drawn.size === 10,
   );
 }

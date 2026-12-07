@@ -2,7 +2,7 @@
 // table can hand out (its rows plus the fallback), counted. A design added later inherits these by being registered.
 //
 // "Draws" is proven design-agnostically: the markup with the item on air differs from the markup with nothing on air.
-// What each design draws for a kind is that design's own test (`legacy-bug-design.test.tsx`).
+// What each design draws for a kind is that design's own test.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -11,11 +11,13 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { renderToStaticMarkup } from "react-dom/server";
 import { builtinModules } from "@seazn/engine/sports";
 import { overlayTossOf } from "@/lib/overlay-toss";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN } from "../index";
+import { DESIGN_BY_SPORT } from "../index";
+import { OTHER_GENERIC } from "../other/other-design";
 import { CRICKET_DESIGN } from "../cricket/cricket-design";
 import { clockGoalDesign } from "../clock-goal/clock-goal-design";
 import { setDesign } from "../set/set-design";
-import { BREAK_ITEM_KINDS, type OnAirItem, type OverlayFrame, type SportDesign } from "../types";
+import { BREAK_ITEM_KINDS, type OnAirItem, type OutcomeMoment, type OverlayFrame, type SportDesign } from "../types";
+import { matchDrawnMoment } from "@/lib/overlay-match-drawn";
 import { ON_AIR_SAMPLES, SPONSOR_STYLES, frameOf } from "./_frame";
 import { idleOf, sampleFrameFor, sponsorFrameFor } from "./_samples";
 import { OVERLAY_SCENES } from "../../overlay-scenes";
@@ -28,7 +30,7 @@ const CLOCK_GOAL_DESIGNS: readonly SportDesign[] = (["football", "hockey", "iceh
 /** Groups 1-2 G5a: the set designs, one per sport (tennis, badminton, table tennis, volleyball). G5b switches the table to them; until then
  *  they are swept from their own factory, which memoises, so once the table holds them the set below dedupes them to the SAME objects. */
 const SET_DESIGNS: readonly SportDesign[] = (["tennis", "badminton", "tabletennis", "volleyball"] as const).map(setDesign);
-const DESIGNS: readonly SportDesign[] = [...new Set([...Object.values(DESIGN_BY_SPORT), LEGACY_BUG_DESIGN, ...CLOCK_GOAL_DESIGNS, ...SET_DESIGNS])];
+const DESIGNS: readonly SportDesign[] = [...new Set([...Object.values(DESIGN_BY_SPORT), ...CLOCK_GOAL_DESIGNS, ...SET_DESIGNS])];
 
 /** A permutation: same length, every member present once. */
 function isPermutation(order: readonly string[], of: readonly string[]): boolean {
@@ -41,6 +43,9 @@ const GLOBALS = join(dirname(fileURLToPath(import.meta.url)), "../../../../app/g
 const CSS = readFileSync(GLOBALS, "utf8");
 /** globals.css and every design sheet the overlay core loads (`core/design-sheets.ts`): the CSS a page that draws a design gets. */
 const STYLESHEETS = [CSS, designSheetsText()].join("\n");
+
+/** Every outcome producer the union names — a `Record` over the union, so tsc refuses a producer added to it and left off this list. */
+const KNOWN_OUTCOME_MOMENTS: Record<OutcomeMoment, true> = { matchWon: true, matchDrawn: true };
 
 const draw = (d: SportDesign, frame: OverlayFrame): string => renderToStaticMarkup(createElement(d.Component, { frame }));
 
@@ -156,12 +161,13 @@ describe("the design contract", () => {
   }
   /** A design that draws nothing of its own: the two stubs below differ from it only in the sport they claim. */
   const stub = (sport: string): SportDesign => ({
-    ...LEGACY_BUG_DESIGN,
+    ...OTHER_GENERIC,
     id: "default",
     sports: [sport],
     Component: () => null,
     draws: ["moment", "sponsor"],
     breakCards: [],
+    outcomeMoments: [],
   });
 
   it("the toss sports are the engine's and each has an arm in overlayTossOf (the rule below leans on it; a toss sport with no arm FAILS by name)", () => {
@@ -183,8 +189,6 @@ describe("the design contract", () => {
     }
     expect(checked).toBe(DESIGNS.length * 6);
     expect(checked).toBeGreaterThan(0);
-    // The legacy bug keeps `toss`: it airs carrom's and, until G5b, tennis's toss card (C13, P21; temporary).
-    expect(LEGACY_BUG_DESIGN.draws).toContain("toss");
     expect(CRICKET_DESIGN.draws).toContain("toss");
   });
 
@@ -205,18 +209,37 @@ describe("the design contract", () => {
   });
 
   // G1: the three new declarations exist on every design, in their closed value sets.
-  it("every design declares `clock` (up | down), `breakCards` (an array) and `outcomeMoments` (an array of matchWon); the bug and cricket declare none (C14)", () => {
+  it("every design declares `clock` (up | down), `breakCards` (an array) and `outcomeMoments` (an array of known producers); the bug and cricket declare none (C14)", () => {
     let checked = 0;
     for (const d of DESIGNS) {
       expect(["up", "down"], `${d.id}: clock`).toContain(d.clock);
       expect(Array.isArray(d.breakCards), `${d.id}: breakCards`).toBe(true);
       expect(Array.isArray(d.outcomeMoments), `${d.id}: outcomeMoments`).toBe(true);
-      expect(d.outcomeMoments.filter((m) => m !== "matchWon"), `${d.id}: outcomeMoments names only known producers`).toEqual([]);
+      expect(d.outcomeMoments.filter((m) => !(m in KNOWN_OUTCOME_MOMENTS)), `${d.id}: outcomeMoments names only known producers`).toEqual([]);
       checked++;
     }
     expect(checked).toBe(DESIGNS.length);
-    expect(LEGACY_BUG_DESIGN.outcomeMoments).toEqual([]);
     expect(CRICKET_DESIGN.outcomeMoments).toEqual([]);
+  });
+
+  // Group 3 (H1): the DRAW slab (`graphic "matchDrawn"`) is raised by `matchDrawnMoment` for a design that lists it. No registered design
+  // lists it yet (H6-H8 switch them, each with its own drawing), so what every design owes TODAY is that the slab, handed to its
+  // Component on air, renders: no throw, a markup that differs from the idle one, and the headline the producer worded. The moment is
+  // the REAL producer's (a fixture on both ends would prove the fixture).
+  it("every design renders a `matchDrawn` moment on air without throwing — designs counted, markup differs from idle, the headline is drawn", () => {
+    const moment = matchDrawnMoment({ live: { outcome: { kind: "draw" }, decidedSeq: 41, decidedType: "football.period" }, baselineSeq: 0, departed: false, msg: (k) => `<${k}>` })!;
+    expect(moment, "premise: the producer raised the slab").toMatchObject({ kind: "matchDrawn", graphic: "matchDrawn" });
+    let checked = 0;
+    for (const d of DESIGNS) {
+      if (!d.draws.includes("moment")) continue;
+      const idle = draw(d, frameOf());
+      const html = draw(d, frameOf({ onAir: { kind: "moment", moment } }));
+      expect(html, `${d.id} [${d.sports.join(",")}]: a DRAW on air changes what is drawn`).not.toBe(idle);
+      expect(html, `${d.id}: the slab's headline is drawn`).toContain(renderToStaticMarkup(createElement("i", null, moment.headline)).slice(3, -4));
+      checked++;
+    }
+    expect(checked, "every design that draws moments").toBe(DESIGNS.filter((d) => d.draws.includes("moment")).length);
+    expect(checked).toBeGreaterThan(0);
   });
 
   it("no design emits <a>, <audio>, <video>, <iframe> or an on* navigation", () => {
@@ -245,7 +268,7 @@ describe("the design contract", () => {
   // T6b Step 5: a design's moment is not always the bug's slab — cricket draws its own banner (`cx-event--<look>`), styled
   // by its own sheet, which reaches the page through `core/design-sheets.ts` (`import-boundary.test.ts`). So every
   // modifier class (`block--modifier`) a design's moment draws must be defined in the app's stylesheets: globals.css and
-  // every sheet it imports. The legacy bug keeps its own floor: a placed slab AND its slot.
+  // every sheet it imports.
   it("every modifier class a design's moment draws is one the app's stylesheets define (no unstyled moment)", () => {
     const moment = ON_AIR_SAMPLES.moment;
     expect(moment, "PREMISE: a moment sample").toBeDefined();
@@ -255,9 +278,6 @@ describe("the design contract", () => {
       const classes = [...html.matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1]!.split(/\s+/));
       const mods = [...new Set(classes.filter((c) => /^[a-z][a-z0-9-]*--[a-z0-9-]+$/.test(c)))];
       expect(mods.length, `${d.id}: its moment draws a modifier class`).toBeGreaterThanOrEqual(1);
-      if (d === LEGACY_BUG_DESIGN) {
-        expect(mods.filter((c) => /^(ovl-slab|ovl-moment-slot)--/.test(c)).length, `${d.id}: draws a placed slab and slot`).toBeGreaterThanOrEqual(2);
-      }
       for (const cls of mods) {
         expect(STYLESHEETS, `${d.id}: .${cls} is defined`).toMatch(new RegExp(`\\.${cls}[\\s,{:.]`));
         checked++;

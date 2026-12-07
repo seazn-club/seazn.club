@@ -1,0 +1,1247 @@
+/* Per-sport overlay group 3 H6-H8 - the "other" design (carrom, generic, chess): the compact scorebug of mock `g3m06d1` with the HEADER STRIP the other
+   sports dropped - the board and the timer for carrom, LIVE for generic, the board and the time control (a label, never a clock) for chess. House theme as the cricket, clock-and-goal and set designs: Barlow Condensed, indigo
+   #2c1a68 / #1d1145, lime #9ae600, cream #f5f0e8, lavender #b7aede, orange #fb923c, ink #150b36 (layout reference only; the build uses the theme).
+
+   Canvas px (1920 x 1080). OWNER RULING 2026-12-04 (the compact scorebug): EVERY text in the box is exactly 30 px - the names, the digits, the header strip - and a name
+   reads whole up to 12 characters (`bugLabelsOf`). The box is a 3 px lime rule, the header strip (38: a 30 px line with 4 px above and below), two rows of 31 and a 2 px
+   divider between them, flush left in the BOTTOM-left corner, 36 off the floor, its lockup 38 under it: 3 + 38 + 31 + 2 + 31 = 105 of box and 38 of lockup, the stack's
+   top edge at 1080 - 36 - 143 = 901. The size tokens are in `box-scale.ts` (`shared/compact.ts`), the placements in `geometry.ts`; `other-css.test.ts` reads this sheet and
+   holds every declaration below to them. A digit's line is trimmed (`calc(<row> - 0.1em)`) so the ink sits in the row's middle, and its cell is as wide as the digits
+   need (`--ot-*-w`, `digit-fit.ts`). EVERY TEXT IS 30 px OR MORE (the floor the page holds on a TV across a room) - the one exception is the lockup's own label, 20 px,
+   as in every design. A name that may be fitted (R23: the slabs' and the toss card's) is written `calc(N px * var(--cx-fit, 1))` and N x 0.75 is still 30 or more.
+
+   THE HEADER STRIP'S TRACKING is the mocks' one open choice (HS1-HS8): option B (2 px) is built, as ONE token (`--ot-head-tracking`), so option A (3.95 px) is a one-number swap.
+
+   Animation is transforms and opacity only, and one class (`.ot-frozen`, the LAST rule) stops every one for reduced motion - the same DOM. No `!important`. */
+
+.ot {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-barlow), "Arial Narrow", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #f5f0e8;
+  --ot-mark-w: 30px;
+  --ot-kit-col: 6px;
+  --ot-name-max: 300px;
+  --ot-game-w: 38px;
+  --ot-live-w: 55px;
+  --ot-head-max: 940px;
+  --ot-head-h: 38px;
+  --ot-chip-h: 32px;
+  --ot-row-h: 31px;
+  --ot-div-h: 2px;
+  --ot-head-tracking: 2px;
+}
+.ot *,
+.ot *::before,
+.ot *::after {
+  box-sizing: border-box;
+}
+
+/* ---- the box: flush left, bottom-left; a 3 px lime rule, the header strip, two rows of 31 ------------------------------------ */
+.ot-stack {
+  position: absolute;
+  left: 0;
+  top: 901px;
+  z-index: 3;
+}
+.ot-box {
+  width: max-content;
+  max-width: 1250px;
+  background: linear-gradient(#2c1a68, #1d1145);
+  border-top: 3px solid #9ae600;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.35));
+}
+.ot-grid {
+  display: grid;
+}
+/* The header strip: the board on the left, the match timer at the right end. Lavender on the ink band, as the mock's `.hd`. */
+.ot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 45px;
+  min-width: 0;
+  max-width: var(--ot-head-max);
+  height: var(--ot-head-h);
+  padding: 0 24px 0 12px;
+  overflow: hidden;
+  background: #150b36;
+  color: #b7aede;
+  font-size: 30px;
+  line-height: calc(var(--ot-head-h) - 0.1em);
+  font-weight: 700;
+  letter-spacing: var(--ot-head-tracking);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.ot-head-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+}
+.ot-head-timer {
+  flex: none;
+  color: #f5f0e8;
+}
+/* Chess's TIE-BREAK chip: an orange block of ink text, `--ot-chip-h` high (3 px of strip above and below it), after the label. The strip's `gap` (45) sits between every two of its children, so the chip
+   takes the difference back to the mocks' 12 px beside the label, and an auto right margin keeps it beside the label (not at the strip's far end) when there is no timer. */
+.ot-head-chip {
+  flex: none;
+  display: block;
+  height: var(--ot-chip-h);
+  margin: 0 auto 0 calc(12px - 45px);
+  padding: 0 9px;
+  background: #fb923c;
+  color: #150b36;
+  font-size: 30px;
+  font-style: normal;
+  line-height: calc(var(--ot-chip-h) - 0.1em);
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  white-space: nowrap;
+}
+/* A row is a real box (`ovl-side-home|away`) that borrows the box's column tracks (the shell places it: `grid-column` and `grid-row` are inline), so the two rows'
+   columns line up whatever the names' widths. A browser without subgrid lays the cells straight into the box's grid instead (the rows still align; only their own
+   boxes - and the divider - are lost). */
+.ot-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: var(--ot-row-h);
+  align-items: center;
+  height: var(--ot-row-h);
+}
+@supports not (grid-template-columns: subgrid) {
+  .ot-row {
+    display: contents;
+  }
+  /* The row has no box of its own there, so its band is painted on the cells that carry no fill of their own. */
+  .ot-row--away > .ot-mark,
+  .ot-row--away > .ot-bar-cell,
+  .ot-row--away > .ot-nm,
+  .ot-row--away > .ot-c--game {
+    background: rgba(21, 11, 54, 0.35);
+  }
+}
+/* The away row: its band, and the 2 px divider between the rows as its top border (the row is that much taller; its cells stay a row high). */
+.ot-row--away {
+  height: calc(var(--ot-row-h) + var(--ot-div-h));
+  background: rgba(21, 11, 54, 0.35);
+  border-top: var(--ot-div-h) solid #3a2a6e;
+}
+.ot-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--ot-row-h);
+}
+.ot-mark svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+/* The decided match's winner: a lime tick in the coin's place. */
+.ot-tick {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #9ae600;
+}
+.ot-tick svg {
+  width: 16px;
+  height: 16px;
+}
+/* Chess's colour tile, in the coin's place: white for the side playing White (ink pawn), black for Black (cream pawn on a violet ring). It stays on a decided game. */
+.ot-tile {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+}
+.ot-tile svg {
+  width: 18px;
+  height: 18px;
+}
+.ot-tile--white {
+  background: #f5f0e8;
+  color: #150b36;
+}
+.ot-tile--black {
+  background: #0b0720;
+  color: #f5f0e8;
+  box-shadow: inset 0 0 0 2px #5a4aa8;
+}
+.ot-bar-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Generic's kit bar: the side's colour, a thin stripe the row's height. */
+.ot-bar {
+  display: block;
+  width: 6px;
+  height: var(--ot-row-h);
+}
+/* A name is whole up to 12 characters (`bugLabelsOf`) at 30 px: its column is as wide as the name, up to the cap that holds the 12 widest capitals; it never
+   ellipsises and never shrinks (the cut below is only a seatbelt for a name the model should not have handed over). */
+.ot-nm {
+  min-width: 0;
+  height: var(--ot-row-h);
+  padding: 0 12px 0 3px;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+  font-size: 30px;
+  line-height: calc(var(--ot-row-h) - 0.1em);
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.ot-nm--win {
+  color: #9ae600;
+}
+/* The loser of a decisive result (chess): dim, as the mocks' `.nm.lose`. */
+.ot-nm--lose {
+  color: #a99fd4;
+}
+
+/* ---- the columns: the finished games (bright where the side won, dim where it lost, plain level), the live cell in lime ---------- */
+/* A digit's line is trimmed by 0.1 em (`digit-fit.test.ts`): its ink sits low in a line as tall as its cell, so the trim puts the ink's middle on the cell's. */
+.ot-c {
+  min-width: 0;
+  height: var(--ot-row-h);
+  padding: 0 4px;
+  text-align: center;
+  font-size: 30px;
+  line-height: calc(var(--ot-row-h) - 0.1em);
+  font-weight: 700;
+  color: #f5f0e8;
+  white-space: nowrap;
+}
+.ot-c--won {
+  color: #f5f0e8;
+}
+.ot-c--lost {
+  color: #b7aede;
+}
+.ot-c--level {
+  color: #f5f0e8;
+}
+.ot-c--live,
+.ot-c--result {
+  background: #9ae600;
+  color: #150b36;
+  font-weight: 800;
+}
+.ot-c--pop {
+  animation: ot-pop 300ms ease-out;
+}
+/* Chess's cell: the engine's line on the box's own ink, never lime (the winner's is the result cell above); its brightness is the tone's, as a game column's. */
+.ot-c--line {
+  background: #150b36;
+}
+@keyframes ot-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ---- the match tag (R9): the stage and the two sides on one line, in the picture's free top-left corner ---------------------------- */
+.ot-mt {
+  position: absolute;
+  left: 48px;
+  top: 36px;
+  z-index: 3;
+  max-width: 900px;
+  height: 31px;
+  padding: 0 18px 0 15px;
+  overflow: hidden;
+  background: rgba(21, 11, 54, 0.94);
+  border-left: 6px solid #fb923c;
+  color: #f5f0e8;
+  font-size: 30px;
+  line-height: calc(31px - 0.1em);
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: none;
+  white-space: nowrap;
+}
+.ot-mt-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- the title lockup (R10), attached under the box ------------------------------------------------------------------------ */
+/* The slot is the band's whole width - the room the sponsor's NAME may take before it ellipsises - and the bar is as wide as its content. Size and position are this
+   design's; every COLOUR of the lockup is the core's, from the sport's own --sport-* tokens (`app/globals.css` .ovl-lockup*). */
+.ot-lockup-slot {
+  z-index: 4;
+  justify-content: flex-start;
+  height: 38px;
+}
+.ot-lockup-slot .ovl-lockup {
+  height: 38px;
+  gap: 10px;
+  padding: 0 15px 0 41px;
+  border-radius: 0;
+  box-shadow: none;
+}
+.ot-lockup-slot .ovl-lockup-label {
+  font-size: 20px;
+  letter-spacing: 3px;
+}
+.ot-lockup-slot .ovl-lockup-logo,
+.ot-lockup-slot .ovl-lockup-mono {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
+}
+.ot-lockup-slot .ovl-lockup-mono {
+  font-size: 30px;
+  line-height: 32px;
+}
+.ot-lockup-slot .ovl-lockup-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 30px;
+  letter-spacing: 3px;
+}
+
+/* ---- the moment slabs: a coloured word block, the side, the figure --------------------------------------------------------------- */
+/* The slot CLIPS: the slab slides out from under the box's edge rather than appearing beside it. Six px over the box's top edge (901): 901 - 6 - 96 = 799. */
+.ot-moment-slot {
+  position: absolute;
+  left: 0;
+  top: 799px;
+  width: 1344px;
+  height: 96px;
+  overflow: hidden;
+  z-index: 3;
+}
+.ot-slab {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  height: 96px;
+  padding-right: 39px;
+  background: rgba(21, 11, 54, 0.97);
+  filter: drop-shadow(0 9px 15px rgba(0, 0, 0, 0.35));
+  --ot-c: #9ae600;
+  --ot-ink: #150b36;
+}
+.ot-slab--lime {
+  --ot-c: #9ae600;
+  --ot-ink: #150b36;
+}
+.ot-slab--orange {
+  --ot-c: #fb923c;
+}
+.ot-slab--solo {
+  padding-right: 0;
+}
+/* MATCH WON and DRAW: the whole slab one colour, the word on ink. */
+.ot-slab--big {
+  background: var(--ot-c);
+  color: #150b36;
+}
+.ot-slab--big .ot-slab-word {
+  background: #150b36;
+  color: var(--ot-c);
+}
+.ot-slab--big .ot-slab-score {
+  color: #150b36;
+  font-size: 51px;
+}
+.ot-slab-word {
+  flex: none;
+  display: block;
+  height: 96px;
+  padding: 0 33px 0 48px;
+  background: var(--ot-c);
+  color: var(--ot-ink);
+  font-size: 66px;
+  line-height: 96px;
+  font-weight: 800;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.ot-slab-text {
+  min-width: 0;
+  max-width: 780px;
+  padding-left: 30px;
+  font-size: calc(51px * var(--cx-fit, 1));
+  line-height: 96px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+/* The queen's mark beside the line (carrom: the board's queen counted). */
+.ot-slab-queen {
+  flex: none;
+  display: block;
+  width: 54px;
+  height: 54px;
+  margin-left: 21px;
+}
+.ot-slab-queen svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ot-slab-score {
+  flex: none;
+  margin-left: 33px;
+  font-style: normal;
+  font-size: 66px;
+  line-height: 96px;
+  font-weight: 800;
+  color: var(--ot-c);
+  white-space: nowrap;
+}
+.ot-slab--in {
+  animation: ot-slab-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.ot-slab--hold {
+  transform: none;
+}
+.ot-slab--out {
+  animation: ot-slab-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+@keyframes ot-slab-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes ot-slab-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+/* ---- the toss card (carrom: "{side} breaks first"): raised from the box ---------------------------------------------------------- */
+/* One slab-gap over the box's top edge: 901 - 6 - 156 = 739. */
+.ot-toss {
+  position: absolute;
+  left: 48px;
+  top: 739px;
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  height: 156px;
+  max-width: 1050px;
+  padding: 0 48px 0 21px;
+  background: linear-gradient(#2c1a68, #1d1145);
+  border-left: 6px solid #9ae600;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+  z-index: 3;
+}
+/* The breaker's coin: white, the initial in ink (Law 43: the breaker plays the white coins). */
+.ot-toss-coin {
+  flex: none;
+  width: 114px;
+  height: 114px;
+  border-radius: 9999px;
+  background: #f5f0e8;
+  box-shadow: inset 0 0 0 6px #b7aede;
+  color: #150b36;
+  font-size: 66px;
+  line-height: 114px;
+  text-align: center;
+  font-weight: 800;
+}
+.ot-toss-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.ot-toss-kicker {
+  display: block;
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  color: #fb923c;
+  text-transform: uppercase;
+}
+.ot-toss-text {
+  max-width: 831px;
+  font-size: calc(62px * var(--cx-fit, 1));
+  line-height: 66px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.ot-toss--hold {
+  transform: none;
+}
+.ot-toss--in {
+  animation: ot-toss-in 300ms ease-out both;
+}
+.ot-toss--out {
+  animation: ot-toss-out 300ms ease-in both;
+}
+@keyframes ot-toss-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ot-toss-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+/* ---- the core's banner card in this design's 1200 x 142 banner slot (the set sheet's arrangement) ---------------------------------- */
+/* TWO places draw the core card (`SponsorCardView`, style `banner`) in the banner slot this design declares: the CORE's scene carousel (the slot is the core's, placed
+   after this root, so the sibling selector reaches it) and THIS design's own break sponsor (`.ot-bslot`). The core's banner style is a column panel sized for a tall
+   slot (~455 px stack), so in both it clipped to its plate: the card takes the one-row arrangement instead - the plate, then the name over the link, the rail on its
+   leading edge: 10 + 112 + 10 = 132 tall, the name on one line with an ellipsis. */
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"],
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"] {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 24px;
+  padding: 10px 32px 10px 40px;
+  text-align: left;
+}
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"]::before,
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"]::before {
+  right: auto;
+  bottom: 0;
+  width: 8px;
+  height: auto;
+}
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-logo,
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-logo,
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono,
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  width: 112px;
+  height: 112px;
+  border-radius: 12px;
+}
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono,
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-mono {
+  font-size: 64px;
+}
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-text,
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-text {
+  flex: 1 1 auto;
+  align-items: flex-start;
+  width: auto;
+  gap: 2px;
+}
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-name,
+.ot .ot-bslot .ovl-sponsor-card[data-style="banner"] .ovl-sponsor-name {
+  display: block;
+  white-space: nowrap;
+  -webkit-line-clamp: none;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
+/* THE ENTRY. The core's fold-in slides the card in from under the slot's left edge, so its RIGHT end leads, and this card fills the slot with its plate and name at the
+   LEFT: every instant of that slide before the plate arrives paints an empty dark bar. The card enters as one piece instead; the slot still clips. */
+.ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card--in,
+.ot .ot-bslot .ovl-sponsor-card--in[data-style="banner"] {
+  animation: ot-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+@keyframes ot-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(40px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ot ~ .ovl-sponsor-slot[data-carousel] .ovl-sponsor-card--in,
+  .ot .ot-bslot .ovl-sponsor-card--in[data-style="banner"] {
+    animation: none;
+  }
+}
+/* Reduced motion, the break slot's own entry: it is four classes deep, which outranks the frozen rule below (two), so the frozen root names it itself. */
+.ot.ot-frozen .ot-bslot .ovl-sponsor-card--in[data-style="banner"] {
+  animation: none;
+}
+
+/* ---- the match screens (H11; signed mock g3m06d1, house theme): Starting soon, Result, Stream ended, Reconnecting ------------------------------------------------------------ */
+/* R20 + R53: `.ot-sc` is the core's card region (`--ovl-card-x/y/w/h`, written on the canvas) and paints NOTHING; `.ot-sc-card` is the only painted box, so a host that keeps its camera shows
+   the video everywhere the card is not. R59 f: the plate is centred in the region and hung from its TOP (never vertically centred: the same top on every screen). It stands UNDER the box, a
+   slab and the toss card (z-index 2 < 3). D9: every text is 30 px or more, a FIT box's base too (`--cx-fit`, floor 75 %: a base of 40 floors at 30). */
+.ot-sc {
+  position: absolute;
+  left: var(--ovl-card-x);
+  top: var(--ovl-card-y);
+  width: var(--ovl-card-w);
+  height: var(--ovl-card-h);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  z-index: 2;
+  pointer-events: none;
+}
+.ot-sc-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(1296px, 100%);
+  max-height: 100%;
+  overflow: hidden;
+  padding: 18px 48px 24px;
+  background: rgba(21, 11, 54, 0.92);
+  border-top: 9px solid #9ae600;
+  filter: drop-shadow(0 12px 21px rgba(0, 0, 0, 0.35));
+  text-align: center;
+  color: #f5f0e8;
+  animation: ot-card-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.ot-sc-card > * + * {
+  margin-top: 15px;
+}
+/* A child never gives up height to its neighbours (the plate may clip at its region, it never does by construction: `scenes-geometry.test.ts` sums every child against the region). */
+.ot-sc-card > * {
+  flex-shrink: 0;
+}
+/* Starting soon shares the picture with the sponsor carousel: the core narrows its region to `cardRegionBeside`. The card is laid out to fit THAT region at its natural size - the
+   countdown's digits at the R23 rung (the FIT floor of their 108 px: 81 px) - and the geometry test sums the children against it. */
+.ot-sc-card--upcoming {
+  padding: 12px 48px 18px;
+}
+.ot-sc-card--upcoming > * + * {
+  margin-top: 12px;
+}
+.ot-sc-card--upcoming .cx-reel,
+.ot-sc-card--upcoming .cx-count-colon {
+  font-size: 81px;
+}
+
+/* The header bar: the stage pill (RESULT, the competition, the stage) at the left, the sport's fact or the DRAW flag at the right. */
+.ot-sc-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 30px;
+  width: 100%;
+  height: 48px;
+  padding: 0 21px;
+  background: #150b36;
+  border-left: 9px solid #fb923c;
+  text-align: left;
+}
+.ot-sc-pill {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 34px;
+  line-height: 42px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #b7aede;
+}
+.ot-sc-fact {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 34px;
+  line-height: 42px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+.ot-sc-flag {
+  flex: none;
+  padding: 0 21px;
+  font-size: 34px;
+  line-height: 42px;
+  font-weight: 800;
+  letter-spacing: 4.5px;
+  text-transform: uppercase;
+  background: #fb923c;
+  color: #150b36;
+}
+
+/* Starting soon: two sides as a tile (the box label, R49 / R51) over the full name (R37), a "v" between them. */
+.ot-sc-teams {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 30px;
+  width: 100%;
+}
+.ot-sc-team {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 510px;
+  min-width: 0;
+}
+.ot-sc-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 21px;
+  width: 100%;
+  height: 96px;
+  padding: 0 21px;
+  background: rgba(10, 5, 30, 0.55);
+  border-top: 9px solid #9ae600;
+}
+.ot-sc-tile .ot-sc-mark {
+  flex: none;
+  width: 60px;
+  height: 60px;
+  border-radius: 6px;
+}
+.ot-sc-tile .ot-sc-mark svg {
+  width: 44px;
+  height: 44px;
+}
+.ot-sc-code {
+  min-width: 0;
+  font-size: calc(78px * var(--cx-fit, 1));
+  line-height: 84px;
+  font-weight: 800;
+  letter-spacing: 0.0576923em;
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.ot-sc-name {
+  width: 100%;
+  font-size: calc(45px * var(--cx-fit, 1));
+  line-height: 54px;
+  font-weight: 700;
+  letter-spacing: 0.0666667em;
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+/* The "v" sits between the tiles, level with the tile; the connector keeps the dictionary's case ("v", "vs", "contre", "tegen"). */
+.ot-sc-vs {
+  align-self: flex-start;
+  font-size: 60px;
+  line-height: 105px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: none;
+  color: #fb923c;
+}
+.ot-sc-count {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+}
+.ot-sc-sched {
+  max-width: 100%;
+  font-size: calc(42px * var(--cx-fit, 1));
+  line-height: 48px;
+  font-weight: 700;
+  letter-spacing: 0.0952381em;
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+
+/* Result and Stream ended: the headline (the scoreline on its measured ladder, or the plain word), the tie-break sentence, the facts, the sides. */
+/* Every Fit'd line on a match screen tracks its letters in `em`, not px: `Fit` scales the FONT SIZE (`--cx-fit`), and a fixed px tracking would not shrink with it, so the ladder's "fits at the floor" predicate (probe width x 0.75) read too optimistic by 25 % of the tracking and the line was ellipsised at the floor (a Spanish tie-break sentence, 1209 in 1200). At scale 1 every em value below is the px it replaced. */
+.ot-sc-headbox {
+  position: relative;
+  width: 100%;
+}
+.ot-sc-title,
+.ot-sc-title-probe {
+  line-height: 84px;
+  font-weight: 800;
+  letter-spacing: 0.0416667em;
+  text-transform: uppercase;
+}
+.ot-sc-title {
+  font-size: calc(72px * var(--cx-fit, 1));
+}
+.ot-sc-title b {
+  color: #9ae600;
+}
+/* A credited sentence that is wider than the box even at the Fit floor (es "NOR se retiró del torneo - victoria por incomparecencia": 1365 px at the floor in 1200) is drawn AT the floor on as many lines
+   as it needs, never ellipsised: a Result must name its winner. `--cx-fit` here IS the Fit floor (75 %: `other-css.test.ts` holds it to `FIT_FLOOR`) and the line-height follows it, so the lines sit
+   as tight as the one-line headline. The card has no sentence or facts under a credited headline, so it has the room (`scenes-geometry.test.ts`). */
+.ot-sc-title--wrap {
+  --cx-fit: 0.75;
+  display: block;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: calc(84px * var(--cx-fit, 1));
+}
+.ot-sc-sentence,
+.ot-sc-sentence-probe {
+  line-height: 48px;
+  font-weight: 700;
+  letter-spacing: 0.0714286em;
+  text-transform: uppercase;
+}
+.ot-sc-sentence {
+  font-size: calc(42px * var(--cx-fit, 1));
+  color: #fb923c;
+}
+/* The ladder's hidden probes: one unwrapped line in the headline's own face, never painted (the base size, so the measure is the unshrunk width). */
+.ot-sc-title-probe,
+.ot-sc-sentence-probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-block;
+  white-space: nowrap;
+  visibility: hidden;
+  pointer-events: none;
+}
+.ot-sc-title-probe {
+  font-size: 72px;
+}
+.ot-sc-sentence-probe {
+  font-size: 42px;
+}
+.ot-sc-plain {
+  font-size: calc(60px * var(--cx-fit, 1));
+  line-height: 66px;
+  font-weight: 800;
+  letter-spacing: 0.08em; /* 4.8 px at the base size: the widest credited sentence (es, "NOR no se presentó - victoria para ASH") is 1209 in 1200 at the floor with 6 px */
+  text-transform: uppercase;
+}
+.ot-sc-plain--big {
+  font-size: calc(84px * var(--cx-fit, 1));
+  line-height: 90px;
+  letter-spacing: 0.1071429em;
+}
+.ot-sc-plain--muted {
+  font-size: calc(42px * var(--cx-fit, 1));
+  line-height: 48px;
+  font-weight: 700;
+  letter-spacing: 0.1071429em;
+  color: #b7aede;
+}
+.ot-sc-kicker {
+  display: block;
+  font-size: 42px;
+  line-height: 48px;
+  font-weight: 700;
+  letter-spacing: 9px;
+  text-transform: uppercase;
+  color: #fb923c;
+}
+/* The facts under the headline: a label over its value, a rule between the cells. */
+.ot-sc-cells {
+  display: flex;
+  width: 100%;
+  background: rgba(10, 5, 30, 0.55);
+  border-top: 1.5px solid #3a2a6e;
+}
+.ot-sc-cell {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 9px 21px 12px;
+  border-right: 1.5px solid #3a2a6e;
+}
+.ot-sc-cell:last-child {
+  border-right: 0;
+}
+.ot-sc-cell-label {
+  display: block;
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 600;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #b7aede;
+}
+.ot-sc-cell-value {
+  margin-top: 3px;
+  font-size: calc(48px * var(--cx-fit, 1));
+  line-height: 54px;
+  font-weight: 700;
+  letter-spacing: 0.03125em;
+  text-transform: uppercase;
+  color: #f5f0e8;
+}
+.ot-sc-cell-value--accent {
+  color: #9ae600;
+}
+/* The two sides as named rows with their figures (the undecided / abandoned card): nobody leads. */
+.ot-sc-sides {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+}
+.ot-sc-side {
+  display: flex;
+  align-items: center;
+  height: 78px;
+  background: rgba(10, 5, 30, 0.55);
+  border-left: 12px solid #3a2a6e;
+}
+.ot-sc-side[data-led="true"] {
+  border-left-color: #9ae600;
+}
+.ot-sc-side-name {
+  flex: 1;
+  padding: 0 27px;
+  text-align: left;
+  font-size: calc(48px * var(--cx-fit, 1));
+  line-height: 54px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #d8d1ef;
+}
+.ot-sc-figure {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 15px;
+  min-width: 195px;
+  padding-right: 30px;
+  font-size: 66px;
+  line-height: 72px;
+  font-weight: 800;
+  color: #d8d1ef;
+}
+.ot-sc-figure small {
+  font-size: 36px;
+  font-weight: 600;
+  color: #b7aede;
+}
+/* Reconnecting (the compositor's): a calm lamp, who is playing, the one line naming what dropped. */
+.ot-sc-rc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 36px;
+  width: 100%;
+  min-width: 0;
+}
+.ot-sc-rc-text {
+  min-width: 0;
+  text-align: left;
+}
+.ot-sc-lamp {
+  flex: none;
+  width: 51px;
+  height: 51px;
+  border-radius: 50%;
+  background: #9ae600;
+  box-shadow: 0 0 0 11px rgba(154, 230, 0, 0.22);
+  animation: ot-lamp 3.6s ease-in-out infinite;
+}
+@keyframes ot-lamp {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ot-sc-pairing {
+  max-width: 100%;
+  font-size: calc(60px * var(--cx-fit, 1));
+  line-height: 72px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: none;
+}
+.ot-sc-line {
+  margin: 0;
+  font-size: 48px;
+  line-height: 54px;
+  font-weight: 600;
+  letter-spacing: 3px;
+  color: #d8d1ef;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ot-sc-card,
+  .ot-sc-lamp {
+    animation: none;
+  }
+}
+
+/* ---- the carrom BREAK CARD (K13 board end, K14 game end; mock `g3o29e05` `.bcard` at px x 1.5, the set design's card with the house words) ----------------------------
+   Left 48, 1050 wide, one `ITEM_GAP` over the stack's top edge (a break item's clearance: 1080 - 901 + 24 = 203; the card is pinned by its BOTTOM edge and grows upward, `geometry.ts`
+   `BREAK_CARD_BOX`). It is never on air with a slab or the break's sponsor (R11, the queue plays one item at a time), so it shares their rows of the picture. Every text is 30 px or more, the shrunk size of a fitted text
+   included (R23: `calc(N px * var(--cx-fit, 1))`, N x 0.75 is still 30 or more). */
+.ot-bc {
+  position: absolute;
+  left: 48px;
+  bottom: 203px;
+  width: 1050px;
+  z-index: 3;
+  background: rgba(21, 11, 54, 0.97);
+  border-top: 6px solid #9ae600;
+  color: #f5f0e8;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+}
+.ot-bc-head {
+  padding: 18px 42px 21px;
+  background: linear-gradient(#2c1a68, #241650);
+}
+.ot-bc-caption {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 9px;
+  font-size: 33px;
+  line-height: 39px;
+  letter-spacing: 3px;
+  font-weight: 700;
+  color: #fb923c;
+  text-transform: uppercase;
+}
+.ot-bc-teams {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  margin: 0;
+  font-size: 54px;
+  line-height: 60px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+.ot-bc-teams b {
+  flex: none;
+  font-weight: 800;
+  color: #9ae600;
+}
+.ot-bc-teams i {
+  flex: none;
+  font-style: normal;
+  color: #b7aede;
+}
+.ot-bc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(54px * var(--cx-fit, 1));
+}
+/* A long pair of names: one side per line, its figure at the line's end (the mock's `.bcard h3` clamps at two lines). */
+.ot-bc-teams--two {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  font-size: 48px;
+  line-height: 54px;
+}
+.ot-bc-teams--two .ot-bc-name {
+  font-size: calc(48px * var(--cx-fit, 1));
+}
+.ot-bc-row {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  min-width: 0;
+}
+.ot-bc-row .ot-bc-name {
+  flex: 1 1 0;
+}
+.ot-bc-row b {
+  min-width: 63px;
+  text-align: right;
+}
+.ot-bc-cells {
+  display: grid;
+  border-top: 1.5px solid #3a2a6e;
+}
+.ot-bc-cell {
+  min-width: 0;
+  padding: 12px 18px 15px;
+  border-left: 1.5px solid #3a2a6e;
+}
+.ot-bc-cell:first-child {
+  border-left: 0;
+  padding-left: 42px;
+}
+.ot-bc-cell-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: 3px;
+  font-weight: 600;
+  color: #b7aede;
+  text-transform: uppercase;
+}
+.ot-bc-cell-value {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(54px * var(--cx-fit, 1));
+  line-height: 60px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+/* The game in play and the one about to be played: lime (the mock's `.cell b.lv`). */
+.ot-bc-cell[data-cell="toPlay"] .ot-bc-cell-value,
+.ot-bc-cell[data-cell="live"] .ot-bc-cell-value {
+  color: #9ae600;
+}
+.ot-bc--in {
+  animation: ot-bc-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.ot-bc--hold {
+  transform: none;
+}
+.ot-bc--out {
+  animation: ot-bc-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+@keyframes ot-bc-in {
+  from {
+    transform: translateX(-1200px);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes ot-bc-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(-1200px);
+  }
+}
+
+/* ---- the title banner (mock `.ttl`): the title sponsor at carrom's MAJOR break (the game end) - content-sized up to 1440, the caption names the tier and the break -----------
+   `shared/title-banner.tsx` draws the one tree (the set sheet's `st-tb`, the clock-and-goal sheet's `cg-tb`). Left 48, pinned by its BOTTOM edge one clearance over the stack's top edge like
+   every break item (1080 - 901 + 24 = 203, `geometry.ts` `TITLE_BANNER_BOX`), growing upward. It is on air alone (R11: the break card, then this). Every text is 30 px or more, the shrunk
+   size of the fitted name included (96 x 0.75 = 72). */
+.ot-tb {
+  position: absolute;
+  left: 48px;
+  bottom: 203px;
+  width: max-content;
+  max-width: 1440px;
+  z-index: 3;
+  background: rgba(21, 11, 54, 0.96);
+  border-top: 6px solid #9ae600;
+  color: #f5f0e8;
+  filter: drop-shadow(0 9px 18px rgba(0, 0, 0, 0.35));
+}
+.ot-tb-card {
+  display: flex;
+  align-items: center;
+  gap: 36px;
+  padding: 24px 42px;
+}
+.ot-tb-logo,
+.ot-tb-mono {
+  flex: none;
+  width: 156px;
+  height: 156px;
+  border-radius: 15px;
+  object-fit: contain;
+}
+.ot-tb-mono {
+  display: grid;
+  place-items: center;
+  font-size: 108px;
+  line-height: 156px;
+  font-weight: 800;
+  background: #9ae600;
+  color: #150b36;
+}
+.ot-tb-text {
+  min-width: 0;
+}
+.ot-tb-caption {
+  display: block;
+  margin-bottom: 9px;
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: 4.5px;
+  font-weight: 700;
+  color: #9ae600;
+  text-transform: uppercase;
+}
+.ot-tb-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(96px * var(--cx-fit, 1));
+  line-height: 102px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+}
+.ot-tb-link {
+  display: block;
+  margin-top: 6px;
+  font-size: 39px;
+  line-height: 45px;
+  font-weight: 600;
+  color: #b7aede;
+}
+.ot-tb--in {
+  animation: ot-bc-in var(--ovl-slab-fold, 250ms) ease-out both;
+}
+.ot-tb--hold {
+  transform: none;
+}
+.ot-tb--out {
+  animation: ot-bc-out var(--ovl-slab-fold, 250ms) ease-in both;
+}
+
+/* ---- reduced motion: the LAST rule, two classes so it outranks every one-class animated selector above ---------------------------- */
+/* The countdown on a match screen keeps counting (its digits are a number the viewer reads, not a flourish): three classes stay out. */
+.ot.ot-frozen *:not(.cx-reel-strip, .cx-count-digits, .cx-shortly) {
+  animation: none;
+  transition: none;
+}

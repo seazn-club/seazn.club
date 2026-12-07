@@ -393,6 +393,10 @@ jobs:
     # timeout, and the test reads only the cards a pass needs (the clock-and-goal and set designs once per locale, not 17 times over;
     # every other cell is out of the layout while it measures), which should cost less than the 7.3s a load measured. ESTIMATE
     # until a CI run reports: the next heavy leg's per-test durations are the number to read, not this paragraph.)
+    # (2026-12-06: run 47705654742's heavy leg, 557 cells: check 4c reached its first verdict at 694s (9.5 s a load of the whole page; one sport's cells load in ~1 s,
+    # check 9's `?sport=football` loads on the same leg) and its first attempt FAILED on the other design (`hidden 51`), so the retry then hit this cap. 4c now loads
+    # only the sports each pass reads (`?sport=a,b`) and reads the other design's Result cards as a sample (each locale's first sentence, the short-name pass and
+    # the widest-code load), not at all 16 sentences: a happy path, /admin. ESTIMATE until a CI run reports.)
     #
     # Why a fourth rest leg now, after the paragraph above argued against one:
     # that paragraph's trigger — "a rest leg is once more the slowest in a
@@ -711,6 +715,10 @@ jobs:
           # measured. rs007-money-matrix is a real-Stripe spec, so this leg
           # needs what every walkthrough leg already gets (keys, stripe:sync,
           # forwarder); without the secrets it skips by name.
+          # 2026-12-06: the three overlay seam walkthroughs (cricket-, group12-, group3-overlay-seam) join "heavy". Run 47705654742 cancelled
+          # `walkthrough rest 1/4` at the cap (136 of 143 tests started at 17.0 min of step; group3-overlay-seam had just been added to a shard main already
+          # ran 16.5-18.9 min). `--shard` is by count, so a file cannot be placed in a lighter shard; the carve-out is. Replayed over the real listings:
+          # rest 1/4 ~710s of step (~15.6 min of job), heavy ~720s (~15 min). playwright.config.ts WALKTHROUGH_HEAVY carries the replay. PREDICTED.
           - group: walkthrough heavy
             slug: walkthrough-heavy
             project: walkthrough

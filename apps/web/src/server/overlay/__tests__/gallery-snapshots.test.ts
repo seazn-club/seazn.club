@@ -15,11 +15,14 @@ import { FIXTURE_STATUSES } from "@/lib/fixture-status";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import { OVERLAY_SPORT_KEYS } from "@/components/overlay/overlay-tokens";
 import { slateStateOf } from "@/components/overlay/overlay-slate";
-import { GALLERY_CARD_KINDS, GALLERY_CARD_SAMPLES, GALLERY_RESULT_VARIANT_SPORTS, GALLERY_SNAPSHOT_KINDS, GALLERY_STATE_SAMPLES, GROUP12_SPORTS, stateSnapshotKind, type CardSample } from "@/components/overlay/gallery-matrix";
+import { GALLERY_CARD_KINDS, GALLERY_CARD_SAMPLES, GALLERY_RESULT_VARIANT_SPORTS, GALLERY_SNAPSHOT_KINDS, GALLERY_STATE_SAMPLES, GROUP12_SPORTS, GROUP3_SPORTS, stateSnapshotKind, type CardSample } from "@/components/overlay/gallery-matrix";
+import { carromFactsOf, chessFactsOf } from "@/lib/overlay-board-facts";
+import { DECISIVE_METHODS, DRAWN_METHODS } from "@seazn/engine/sports/boardgame";
 import { declaresToss } from "@/lib/overlay-openers";
 import { overlayTossOf } from "@/lib/overlay-toss";
 import { galleryCardMoment } from "@/components/overlay/gallery-cards";
 import { designFor } from "@/components/overlay/designs";
+import { OTHER_BREAK_CARDS } from "@/components/overlay/designs/other/break-cards";
 import { SET_BREAK_CARDS } from "@/components/overlay/designs/set/break-cards";
 import { onAirKindOf } from "@/lib/overlay-incoming";
 import type { AnySportModule } from "@seazn/engine/sport";
@@ -32,6 +35,8 @@ import { matchWonMoment } from "@/lib/overlay-match-won";
 import { scoreLevels } from "@/lib/score/levels";
 import { tennisPadRules } from "@seazn/engine/pad";
 import { builtinModules } from "@seazn/engine/sports";
+import { CarromCfg } from "@seazn/engine/sports/carrom";
+import { SHIP1_TIME_CONTROLS } from "@/server/external-play/time-controls";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DICT: Record<string, string> = JSON.parse(readFileSync(join(HERE, "../../../dictionaries/en/public.json"), "utf8"));
@@ -92,12 +97,24 @@ describe("gallerySnapshots — every sport, every kind, each showing the state i
   });
 
   it("live: a scoring sport has a running score; every sport carries both GALLERY_SIDES names", () => {
-    // The score-checked set is DERIVED from MOMENT_RULES: a sport with a moment rule scores as it goes.
-    const scoring = Object.entries(MOMENT_RULES)
+    // A sport with a moment rule scores as it goes, EXCEPT the sports named here, each with the measured reason its LIVE FRAME
+    // shows no number. The exclusion is itself witnessed below (the frame carries no digit): a sport whose frame starts to show
+    // one fails the witness, so a stale name is a finding, never a quiet pass.
+    const NO_NUMBER_ON_LIVE_FRAME: Readonly<Record<string, string>> = {
+      boardgame: "chess's moment rule is its RESULT (a win, a draw): the frame has no running number, its sides read blank until decided",
+      generic: "the seed-7 walk decides generic in ONE scoring event, so the longest undecided prefix is the bare start (no press yet)",
+    };
+    const ruled = Object.entries(MOMENT_RULES)
       .filter(([, rules]) => Object.keys(rules).length > 0)
       .map(([sport]) => sport);
+    expect(
+      Object.keys(NO_NUMBER_ON_LIVE_FRAME).filter((sport) => ruled.includes(sport)).sort(),
+      "every named exclusion is a sport the registry rules (a stale name is a finding)",
+    ).toEqual(Object.keys(NO_NUMBER_ON_LIVE_FRAME).sort());
+    const scoring = ruled.filter((sport) => NO_NUMBER_ON_LIVE_FRAME[sport] === undefined);
     let scoreChecked = 0;
     let nameChecked = 0;
+    let excludedWitnessed = 0;
     for (const sport of OVERLAY_SPORT_KEYS) {
       const live = snapshots[sport]!.live;
       expect(live.status, sport).toBe("in_play");
@@ -107,11 +124,17 @@ describe("gallerySnapshots — every sport, every kind, each showing the state i
         expect(scored, `${sport}: live shows ${model.sides.map((s) => s.big).join(" / ")}`).toBe(true);
         scoreChecked++;
       }
+      if (NO_NUMBER_ON_LIVE_FRAME[sport] !== undefined) {
+        // …and the reason holds: the frame shows no number at all, so the exclusion is a fact and not a dodge
+        expect(model.sides.some((s) => /[0-9]/.test(s.big)), `${sport}: ${NO_NUMBER_ON_LIVE_FRAME[sport]}`).toBe(false);
+        excludedWitnessed++;
+      }
       expect(model.sides.map((s) => s.name), sport).toEqual(GALLERY_SIDES.map((s) => s.name));
       nameChecked++;
     }
     console.log(`live samples score-checked: ${scoreChecked}, name-checked: ${nameChecked}`);
     expect(scoreChecked, "anti-vacuity").toBeGreaterThan(0);
+    expect(excludedWitnessed, "every named exclusion was witnessed").toBe(Object.keys(NO_NUMBER_ON_LIVE_FRAME).length);
     expect(nameChecked).toBe(11);
   });
 
@@ -196,6 +219,63 @@ describe("gallerySnapshots — the group 1 data a frame carries is the loader's 
         }
       }
     }
+  });
+});
+
+describe("gallerySnapshots — the chess frame carries a time control (group 3 H2, R18/R47)", () => {
+  type Frame = Record<string, unknown>;
+  const snapshots = gallerySnapshots() as unknown as Record<string, Record<string, Frame>>;
+
+  it("only the boardgame sport carries `chess`, on every folded frame, and the warming frame (no events folded) none (counted)", () => {
+    let checked = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      for (const kind of GALLERY_SNAPSHOT_KINDS) {
+        const has = "chess" in snapshots[sport]![kind]!;
+        expect(has, `${sport}/${kind}`).toBe(sport === "boardgame" && kind !== "warming");
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: every sport x kind").toBe(OVERLAY_SPORT_KEYS.length * GALLERY_SNAPSHOT_KINDS.length);
+  });
+
+  it("the live and ended chess samples carry a control the catalogue names (the sample is a rapid 15+10 game)", () => {
+    const control = SHIP1_TIME_CONTROLS.find((c) => c.key === "15+10")!;
+    for (const kind of ["live", "ended"] as const) {
+      const frame = snapshots.boardgame![kind]!;
+      expect(frame.chess, kind).toEqual({
+        variant: "rapid",
+        control: { base: control.limitSeconds, increment: control.incrementSeconds },
+        controlKey: control.key,
+      });
+    }
+  });
+});
+
+describe("gallerySnapshots — the carrom frame carries its match numbers and its board facts (group 3 H3, R18)", () => {
+  type Frame = Record<string, unknown>;
+  const snapshots = gallerySnapshots() as unknown as Record<string, Record<string, Frame>>;
+
+  it("only the carrom sport carries `carrom`, on every folded frame, and the warming frame (no events folded) none (counted)", () => {
+    let checked = 0;
+    for (const sport of OVERLAY_SPORT_KEYS) {
+      for (const kind of GALLERY_SNAPSHOT_KINDS) {
+        const has = "carrom" in snapshots[sport]![kind]!;
+        expect(has, `${sport}/${kind}`).toBe(sport === "carrom" && kind !== "warming");
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: every sport x kind").toBe(OVERLAY_SPORT_KEYS.length * GALLERY_SNAPSHOT_KINDS.length);
+  });
+
+  it("the live and ended carrom samples carry the module's own default numbers, and their board events carry the derived pair (the same replay the loader runs)", () => {
+    const cfg = CarromCfg.parse({});
+    for (const kind of ["live", "ended"] as const) {
+      const frame = snapshots.carrom![kind]! as unknown as OverlayLiveData;
+      expect(frame.carrom, kind).toEqual({ gameTo: cfg.gameTo, maxBoards: cfg.maxBoards, bestOf: cfg.bestOf });
+    }
+    const ended = snapshots.carrom!.ended! as unknown as OverlayLiveData;
+    const boards = (ended.recent ?? []).filter((e) => e.derived?.carromBoard !== undefined);
+    expect(boards.length, "anti-vacuity: the sample window holds banked boards").toBeGreaterThan(0);
   });
 });
 
@@ -428,7 +508,8 @@ describe("galleryCardSnapshots (T8) — every card sample's state, raised by the
         // whistle that opened a carded kind (the producer raising the card is asserted above; here the OTHER half of the state).
         // A timed interval (`intermission`) exists for the clocked sports only; a set sport's break is a rally boundary with none (its card reads
         // the window's `breaksOpened`, asserted below for every carded sport).
-        if (Object.hasOwn(SET_BREAK_CARDS, sample.sportKey)) expect(snapshot.intermission ?? null, `${sample.id}: a set sport has no timed interval`).toBeNull();
+        // Carrom's breaks (H9: a board end, a game end) are boundaries too, with no timed interval.
+        if (Object.hasOwn(SET_BREAK_CARDS, sample.sportKey) || Object.hasOwn(OTHER_BREAK_CARDS, sample.sportKey)) expect(snapshot.intermission ?? null, `${sample.id}: a set or board sport has no timed interval`).toBeNull();
         else expect(snapshot.intermission, `${sample.id}: the engine's break is open`).toBeTruthy();
         expect(snapshot.status, sample.id).toBe("in_play");
         const opened = (snapshot.recent ?? []).flatMap((e) => e.derived?.breaksOpened ?? []).map((b) => b.kind);
@@ -689,7 +770,7 @@ describe("galleryStateSnapshots (G7) — every state sample is the state it name
       checked++;
     }
     expect(checked, "anti-vacuity").toBeGreaterThan(0);
-    for (const sport of GROUP12_SPORTS) {
+    for (const sport of [...GROUP12_SPORTS, "carrom", "generic"]) {
       const home = states[`${sport}-match-won`]!;
       const away = states[`${sport}-match-won-away`]!;
       expect(home.outcome, sport).not.toEqual(away.outcome);
@@ -762,7 +843,20 @@ describe("galleryStateSnapshots (G7) — every state sample is the state it name
     expect(ended + live, "anti-vacuity: every sample was read").toBe(GALLERY_STATE_SAMPLES.length);
     expect(live, "anti-vacuity").toBeGreaterThan(0);
     // The ended side carries every kind that ends a match: MATCH WON (both ways), the shoot-out's decision, a draw, a credited result.
-    expect([...endedKinds].sort()).toEqual(["credited", "draw", "match-won", "match-won-away", "match-won-shootout", "shootout-decided"]);
+    // Group 3 H12 adds the "other" design's decided states: a chess game by a method (or none), the tie-break's decision, generic's win/loss result.
+    expect([...endedKinds].sort()).toEqual([
+      "credited",
+      "draw",
+      "match-won",
+      "match-won-away",
+      "match-won-shootout",
+      "method-decisive",
+      "method-drawn",
+      "method-none",
+      "shootout-decided",
+      "tiebreak-decided",
+      "win-loss-decided",
+    ]);
   });
 
   it("draw: a league match the engine lets end level is a draw; credited: a forfeit after play, the score on the board", () => {
@@ -779,14 +873,80 @@ describe("galleryStateSnapshots (G7) — every state sample is the state it name
     }
     expect(draws, "anti-vacuity").toBeGreaterThan(0);
     let credited = 0;
-    for (const sport of GROUP12_SPORTS) {
+    for (const sport of [...GROUP12_SPORTS, ...GROUP3_SPORTS]) {
       const d = states[`${sport}-credited`]!;
       expect(d.outcome, sport).toMatchObject({ kind: "award", winner: "home" });
       expect(d.scoringStarted, `${sport}: credited AFTER play`).toBe(true);
       expect(d.status, sport).toBe("forfeited");
       credited++;
     }
-    expect(credited).toBe(GROUP12_SPORTS.length);
+    expect(credited).toBe(GROUP12_SPORTS.length + GROUP3_SPORTS.length);
+  });
+
+  // Group 3 H12 - the "other" design's states, each read off the WIRE the page receives (the engine's own detail, lines and outcome), never off the script.
+  it("chess: Black at home differs from White at home, read off the engine's own colour; a method win, a drawn method and a method-less win each say so on the wire", () => {
+    const colour = (id: string) => chessFactsOf(states[id]!.summary, states[id]!.outcome).colourOfHome;
+    expect(colour("boardgame-black-home"), "Black on the home board").toBe("B");
+    expect(colour("boardgame-method-decisive"), "the positive pair: White on the home board").toBe("W");
+    const method = (id: string) => chessFactsOf(states[id]!.summary, states[id]!.outcome).method;
+    expect(DECISIVE_METHODS.length + DRAWN_METHODS.length, "anti-vacuity: the engine declares methods").toBeGreaterThan(0);
+    expect(method("boardgame-method-decisive")).toBe(DECISIVE_METHODS[0]);
+    expect(states["boardgame-method-decisive"]!.outcome).toMatchObject({ kind: "win", winner: "home" });
+    expect(method("boardgame-method-drawn")).toBe(DRAWN_METHODS[0]);
+    expect(states["boardgame-method-drawn"]!.outcome).toMatchObject({ kind: "draw" });
+    expect(method("boardgame-method-none"), "a win with no method recorded").toBeNull();
+    expect(states["boardgame-method-none"]!.outcome).toMatchObject({ kind: "win", winner: "home" });
+    expect(method("boardgame-draw"), "a level result with no method recorded").toBeNull();
+    expect(states["boardgame-draw"]!.outcome).toMatchObject({ kind: "draw" });
+  });
+
+  it("chess tie-break: a drawn game OWES one (in play, a draw on the ledger, no verdict), and the settled one is decided by the rung for the away side", () => {
+    const pending = states["boardgame-tiebreak-pending"]!;
+    expect(pending.status).toBe("in_play");
+    expect(pending.outcome ?? null, "no verdict yet").toBeNull();
+    expect((pending.recent ?? []).some((e) => e.type === "boardgame.result"), "the drawn game is on the window").toBe(true);
+    const decided = states["boardgame-tiebreak-decided"]!;
+    expect(decided.outcome).toMatchObject({ kind: "win", winner: "away" });
+    const facts = chessFactsOf(decided.summary, decided.outcome);
+    expect(facts.tiebreakDecided, "the engine says the tie-break decided it").toBe(true);
+    expect(facts.tiebreak?.rung, "the rung is the engine's").toBe("rapid");
+    expect(chessFactsOf(pending.summary, pending.outcome).tiebreakDecided, "the positive pair: the pending one is not decided").toBe(false);
+  });
+
+  it("carrom: the extra board is open past the cap the wire states, and the plain live frame has none; the tie-board draw is a draw", () => {
+    const extra = states["carrom-extra-board"]!;
+    expect(extra.status).toBe("in_play");
+    const facts = carromFactsOf(extra.summary, extra);
+    expect(facts.extraBoard, "past the boards the cfg allows").toBe(true);
+    expect(facts.board, "the board number is past the wire's own cap").toBeGreaterThan(extra.carrom!.maxBoards);
+    const live = gallerySnapshots(NOW, ["carrom"]).carrom!.live;
+    expect(carromFactsOf(live.summary, live).extraBoard, "the positive pair: the seeded live frame is on a regular board").toBe(false);
+    expect(states["carrom-draw"]!.outcome).toMatchObject({ kind: "draw" });
+  });
+
+  it("generic: the tally is the presses the wire's own window holds, win/loss reads the em dash before a result and a letter after, and a draw is level", () => {
+    const lines = (id: string) => (states[id]!.summary?.perSide ?? []).map((p) => p.line);
+    // Independent of the script: the sum of each side's recorded presses, read off the recent window the loader built.
+    const presses = (side: 0 | 1) =>
+      (states["generic-tally"]!.recent ?? []).filter((e) => e.type === "generic.score" && (e.payload as { side?: number }).side === side).reduce((n, e) => n + Number((e.payload as { points?: number }).points ?? 0), 0);
+    expect(presses(0) + presses(1), "anti-vacuity: presses were recorded").toBeGreaterThan(0);
+    expect(lines("generic-tally")).toEqual([String(presses(0)), String(presses(1))]);
+    expect(lines("generic-win-loss"), "before any press or result").toEqual(["—", "—"]);
+    expect(states["generic-win-loss"]!.status).toBe("in_play");
+    expect(lines("generic-win-loss-decided")[0], "the home side's result letter").toMatch(/^W/);
+    expect(lines("generic-win-loss-decided")[1], "the away side's result letter").toMatch(/^L/);
+    expect(states["generic-win-loss-decided"]!.outcome).toMatchObject({ kind: "win", winner: "home" });
+    expect(states["generic-draw"]!.outcome).toMatchObject({ kind: "draw" });
+  });
+
+  it("carrom's toss card state: the toss is taken by the AWAY side and no board is banked (the card's own producer reads it)", () => {
+    const toss = galleryCardSnapshots(NOW, GALLERY_CARD_SAMPLES.filter((c) => c.id === "carrom-toss"))["carrom-toss"]!;
+    expect(overlayTossOf(toss)).toMatchObject({ sport: "carrom", toss: { firstBreakSide: 1 } });
+    expect(toss.scoringStarted).toBe(false);
+    expect(toss.status).toBe("in_play");
+    // A sample for a sport that scripts no such state is refused by name.
+    expect(() => galleryStateSnapshots(NOW, [{ id: "x", sportKey: "football", kind: "tally" }])).toThrow(/football scripts no tally state/);
+    expect(() => galleryStateSnapshots(NOW, [{ id: "y", sportKey: "carrom", kind: "black-home" }])).toThrow(/carrom scripts no black-home state/);
   });
 
   it("the empty case, a non-overlay sport and a script the engine cannot reach are refused by name", () => {

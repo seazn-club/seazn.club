@@ -1,11 +1,11 @@
-// The widened theme-component contract, driven through its REAL producer and
+// The widened design-component contract (`msg` threaded from the stage's own dictionary), driven through its REAL producer and
 // its REAL consumer (AGENTS.md failure class 1 — "a seam is proven only by
 // driving it through its REAL producer and consumer"; a fixture on both ends
 // proves the fixture).
 //
 // The producer is `OverlayStage`, which owns the dictionary and the sport key
 // and is the ONLY place a theme becomes a component. The match-card layer
-// (`OverlayMatchCard`) is the consumer of `msg` while warming/ended. Nothing
+// (the "other" design's cards, `designs/other/scenes.tsx`, group 3 H11) is the consumer of `msg` while warming/ended. Nothing
 // here calls a theme with hand-written props: the stage builds `msg` from a
 // REAL on-disk dictionary and the assertions read the HTML a viewer would be
 // served.
@@ -19,12 +19,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OverlayStage, type OverlayStageProps } from "../overlay-stage";
-import { DESIGN_BY_SPORT, LEGACY_BUG_DESIGN, designFor } from "../designs";
+import { DESIGN_BY_SPORT, designFor } from "../designs";
 import { CRICKET_DESIGN } from "../designs/cricket/cricket-design";
 import { CLOCK_GOAL_FOOTBALL, CLOCK_GOAL_HOCKEY, CLOCK_GOAL_ICEHOCKEY } from "../designs/clock-goal/clock-goal-design";
 import { SET_BADMINTON, SET_TABLETENNIS, SET_TENNIS, SET_VOLLEYBALL } from "../designs/set/set-design";
+import { OTHER_CARROM, OTHER_CHESS, OTHER_GENERIC } from "../designs/other/other-design";
 import type { SportDesign } from "../designs/types";
-import { declaresToss } from "@/lib/overlay-openers";
 import { decidedOutcomeTemplates } from "@/lib/scoring-vocab";
 import { t } from "@/lib/i18n-runtime";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
@@ -49,8 +49,7 @@ function props(over: Partial<OverlayStageProps>): OverlayStageProps {
     fixtureId: "f1",
     initial: SCHEDULED,
     realtime: false,
-    // A sport still on the legacy bug (carrom): the slate's headline / line / pill words these tests read are the LEGACY card's; the clock-and-goal and
-    // set sports drew it as an interim until G6 and now draw their own (`designs/shared/scene-card.tsx`, `scenes.test.tsx`).
+    // A sport on the "other" design's cards (group 3 H11: Starting soon / Result / Stream ended); every sport draws its own card now, the legacy slate's is gone.
     sportKey: "carrom",
     sides: [
       { id: "home", name: "Milton Keynes Rovers" },
@@ -63,91 +62,69 @@ function props(over: Partial<OverlayStageProps>): OverlayStageProps {
   };
 }
 
+/** The Starting soon card's headline word (the card carries no start time here, so it is the plain STARTING SOON line) as the stage served it. */
 const headlineOf = (html: string): string => {
-  const match = html.match(/data-testid="ovl-slate-headline"[^>]*>([^<]*)</);
-  if (!match) throw new Error(`no slate headline in:\n${html}`);
+  const match = html.match(/data-testid="ot-sc-plain"[^>]*>([^<]*)</);
+  if (!match) throw new Error(`no card headline in:\n${html}`);
   return match[1]!;
 };
 
-const lineOf = (html: string): string => {
-  const match = html.match(/data-testid="ovl-slate-line"[^>]*>([^<]*)</);
-  if (!match) throw new Error(`no slate line in:\n${html}`);
+/** The card's schedule line (the page's own start label inside the dictionary's template). */
+const schedOf = (html: string): string => {
+  const match = html.match(/data-testid="ot-sc-sched"[^>]*>([^<]*)</);
+  if (!match) throw new Error(`no schedule line in:\n${html}`);
   return match[1]!;
 };
 
 // ---------------------------------------------------------------------------
 // `msg` — the dictionary channel, threaded from the stage's own `dict`.
 // ---------------------------------------------------------------------------
-describe("OverlayStage threads its dictionary to the theme (`msg`)", () => {
+describe("OverlayStage threads its dictionary to the design (`msg`)", () => {
   it.each(LOCALES)(
-    "%s: the slate's warming headline served by the stage IS that locale's vs template",
+    "%s: the warming card's headline served by the stage IS that locale's STARTING SOON",
     (locale) => {
       const html = renderToStaticMarkup(<OverlayStage {...props({ dict: dictOf(locale) })} />);
-      expect(headlineOf(html)).toBe(
-        t(dictOf(locale), "overlay.slate.warmingHeadlineVs", {
-          home: "Milton Keynes Rovers",
-          away: "Northbridge Athletic",
-        }),
-      );
+      expect(headlineOf(html)).toBe(t(dictOf(locale), "overlay.scene.startingSoon"));
     },
   );
 
   it("the same fixture in en and in fr serves DIFFERENT words — a hardcoded English literal fails this", () => {
     const en = renderToStaticMarkup(<OverlayStage {...props({ dict: dictOf("en") })} />);
     const fr = renderToStaticMarkup(<OverlayStage {...props({ dict: dictOf("fr") })} />);
-    expect(dictOf("en")["overlay.slate.warmingHeadlineVs"], "premise").not.toBe(
-      dictOf("fr")["overlay.slate.warmingHeadlineVs"],
-    );
+    expect(dictOf("en")["overlay.scene.startingSoon"], "premise").not.toBe(dictOf("fr")["overlay.scene.startingSoon"]);
     expect(headlineOf(en)).not.toBe(headlineOf(fr));
   });
 
-  it("the warming LINE is toss-pending + start — names live on the headline (A1)", () => {
-    const html = renderToStaticMarkup(<OverlayStage {...props({})} />);
-    const line = lineOf(html);
-    expect(line).toContain("Sat 14:30 BST");
+  it("the schedule line is the page's own start label in the dictionary's template - the names live on the tiles (A1)", () => {
+    const html = renderToStaticMarkup(<OverlayStage {...props({ initial: { ...SCHEDULED, scheduledAtMs: Date.UTC(2026, 11, 6, 18, 30) } })} />);
+    const line = schedOf(html);
+    expect(line).toBe(t(dictOf("en"), "overlay.scene.scheduled", { time: "Sat 14:30 BST" }));
     expect(line, "an unsupplied var renders as `{name}`").not.toMatch(/\{[a-z]+\}/i);
-    expect(headlineOf(html)).toContain("Milton Keynes Rovers");
-    expect(headlineOf(html)).toContain("Northbridge Athletic");
+    expect(html).toContain("Milton Keynes Rovers");
+    expect(html).toContain("Northbridge Athletic");
   });
 
-  it("no raw `overlay.slate.*` key reaches the served HTML — `t()` returns the key on a miss", () => {
+  it("no raw `overlay.slate.*` / `overlay.scene.*` key reaches the served HTML — `t()` returns the key on a miss", () => {
     for (const locale of LOCALES) {
-      const html = renderToStaticMarkup(<OverlayStage {...props({ dict: dictOf(locale) })} />);
-      expect(html, locale).not.toMatch(/overlay\.slate\./);
+      const html = renderToStaticMarkup(<OverlayStage {...props({ dict: dictOf(locale), initial: { ...SCHEDULED, scheduledAtMs: Date.UTC(2026, 11, 6, 18, 30) } })} />);
+      expect(html, locale).not.toMatch(/overlay\.(slate|scene)\./);
     }
   });
 
-  it("the dictionary the theme reads is the SAME one the model reads — one channel, not two", () => {
-    // A dict that carries the slate keys but NOT the header key the model
-    // needs: if the theme had its own second dictionary source, the slate
-    // headline would resolve while the model's header did not (or vice
-    // versa). Both must come out of `props.dict`.
+  it("the dictionary the design reads is the SAME one the model reads — one channel, not two", () => {
+    // A dict that carries the card's key but NOT the header key the model needs: if the design had its own second dictionary source, the card's
+    // headline would resolve while the model's header did not (or vice versa). Both must come out of `props.dict`.
     const en = dictOf("en");
-    const partial: Record<string, string> = {
-      "overlay.slate.warmingHeadlineVs": "ZZTOP {home} {away}",
-      "overlay.slate.warmingLineTossPending": "TOSS|{start}",
-    };
-    // A sport WITH a toss (review d, PR #974): its toss line is the only line here a dictionary writes. The match card read
-    // here is the legacy bug's (`ovl-slate-*`); since T6b's switch cricket draws its own scene card, so the sport is the
-    // first the engine declares a toss for among the legacy bug's — derived, never typed.
-    const TOSS_SPORT = Object.keys(DESIGN_BY_SPORT).find((k) => designFor(k) === LEGACY_BUG_DESIGN && declaresToss(k));
-    expect(TOSS_SPORT, "PREMISE: a legacy-bug sport declares a toss").toBeDefined();
-    const html = renderToStaticMarkup(<OverlayStage {...props({ dict: partial, sportKey: TOSS_SPORT! })} />);
-    expect(headlineOf(html), "the theme reads props.dict").toBe("ZZTOP Milton Keynes Rovers Northbridge Athletic");
-    expect(lineOf(html)).toBe("TOSS|Sat 14:30 BST");
-    expect(headlineOf(html), "not some other en dictionary").not.toBe(
-      t(en, "overlay.slate.warmingHeadlineVs", {
-        home: "Milton Keynes Rovers",
-        away: "Northbridge Athletic",
-      }),
-    );
+    const partial: Record<string, string> = { "overlay.scene.startingSoon": "ZZTOP SOON" };
+    const html = renderToStaticMarkup(<OverlayStage {...props({ dict: partial })} />);
+    expect(headlineOf(html), "the design reads props.dict").toBe("ZZTOP SOON");
+    expect(headlineOf(html), "not some other en dictionary").not.toBe(t(en, "overlay.scene.startingSoon"));
   });
 });
 
 // ---------------------------------------------------------------------------
 // Scorebug under the match card — every sport draws its design's scorebug, never slate. Per-sport overlay T1: the
-// stage takes no style any more; `designFor(sportKey)` is the one choice. Since T6b's switch cricket draws its own
-// design — its strip under its own scene card — and every other sport the legacy bug.
+// stage takes no style any more; `designFor(sportKey)` is the one choice. Every sport draws its own design now - its box under its own scene card.
 // ---------------------------------------------------------------------------
 describe("OverlayStage mounts scorebug + match card when scheduled", () => {
   const SPORTS = [
@@ -166,7 +143,10 @@ describe("OverlayStage mounts scorebug + match card when scheduled", () => {
 
   /** Each design's scorebug and its warming match card, as its own markup names them. */
   const DRAWS = new Map<SportDesign, { scorebug: string; card: string }>([
-    [LEGACY_BUG_DESIGN, { scorebug: '<div class="ovl-bug"', card: 'data-testid="ovl-slate-card"' }],
+    // Group 3 H6 / H11: the other design's box (`ot-box`) and its own match card (the signed scene cards, `ot-sc-card`).
+    [OTHER_CARROM, { scorebug: 'data-testid="ot-box"', card: 'data-testid="ot-sc-card"' }],
+    [OTHER_GENERIC, { scorebug: 'data-testid="ot-box"', card: 'data-testid="ot-sc-card"' }],
+    [OTHER_CHESS, { scorebug: 'data-testid="ot-box"', card: 'data-testid="ot-sc-card"' }],
     [CRICKET_DESIGN, { scorebug: 'data-testid="cricket-strip"', card: 'data-testid="cricket-scene-card"' }],
     // Groups 1-2 G4b / G6: the clock-and-goal design's bug, and its own match card (the signed scene cards, `gs-scene-card`).
     [CLOCK_GOAL_FOOTBALL, { scorebug: 'data-testid="cg-bug"', card: 'data-testid="gs-scene-card"' }],
@@ -194,9 +174,9 @@ describe("OverlayStage mounts scorebug + match card when scheduled", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Live: no match card, so the bug ignores overlay.slate.* dictionary keys.
+// Live: no match card, so the scorebug ignores overlay.slate.* dictionary keys.
 // ---------------------------------------------------------------------------
-describe("the bug ignores slate copy while LIVE (no match card)", () => {
+describe("the scorebug ignores slate copy while LIVE (no match card)", () => {
   const LIVE: OverlayLiveData = {
     status: "in_play",
     summary: null,
@@ -208,46 +188,26 @@ describe("the bug ignores slate copy while LIVE (no match card)", () => {
   it("renders BYTE-IDENTICALLY whether or not the dictionary carries the slate copy", () => {
     const withSlate = dictOf("en");
     const withoutSlate = Object.fromEntries(
-      Object.entries(withSlate).filter(([k]) => !k.startsWith("overlay.slate.")),
+      Object.entries(withSlate).filter(([k]) => !k.startsWith("overlay.slate.") && !k.startsWith("overlay.scene.")),
     );
-    // A sport on the legacy bug (the `.ovl-bug` markup this test is about); the clock-and-goal and set sports left it at G4b's and G5b's switches.
-    const a = renderToStaticMarkup(<OverlayStage {...props({ dict: withSlate, initial: LIVE, sportKey: "carrom" })} />);
-    const b = renderToStaticMarkup(<OverlayStage {...props({ dict: withoutSlate, initial: LIVE, sportKey: "carrom" })} />);
+    // Chess draws the other design's box, which reads nothing from the card copy while live.
+    expect(designFor("boardgame"), "premise: boardgame draws the chess design").toBe(OTHER_CHESS);
+    const a = renderToStaticMarkup(<OverlayStage {...props({ dict: withSlate, initial: LIVE, sportKey: "boardgame" })} />);
+    const b = renderToStaticMarkup(<OverlayStage {...props({ dict: withoutSlate, initial: LIVE, sportKey: "boardgame" })} />);
     expect(a).toBe(b);
-    expect(a).toContain('class="ovl-bug"');
-    expect(a).not.toContain('data-testid="ovl-slate-card"');
+    expect(a).toContain('data-testid="ot-box"');
+    expect(a).not.toContain('data-testid="ot-sc-card"');
   });
 
   it("the match card, on the SAME pair of dictionaries while scheduled, does move", () => {
-    const withSlate = dictOf("en");
-    const withoutSlate = Object.fromEntries(
-      Object.entries(withSlate).filter(([k]) => !k.startsWith("overlay.slate.")),
+    const withCopy = dictOf("en");
+    const withoutCopy = Object.fromEntries(
+      Object.entries(withCopy).filter(([k]) => !k.startsWith("overlay.slate.") && !k.startsWith("overlay.scene.")),
     );
-    const a = renderToStaticMarkup(<OverlayStage {...props({ dict: withSlate })} />);
-    const b = renderToStaticMarkup(<OverlayStage {...props({ dict: withoutSlate })} />);
+    const a = renderToStaticMarkup(<OverlayStage {...props({ dict: withCopy })} />);
+    const b = renderToStaticMarkup(<OverlayStage {...props({ dict: withoutCopy })} />);
     expect(a).not.toBe(b);
-    expect(a).toContain("UPCOMING");
-    expect(b).toContain("overlay.slate.pillUpcoming");
-  });
-
-  // Since T6b's switch the legacy bug is every sport's but cricket's: the sweep is every sport it draws, each against the
-  // first (it was cricket against football while both drew the bug).
-  it("the scorebug subtree is BYTE-IDENTICAL for every sport the legacy bug draws, when live (counted)", () => {
-    const subtree = (html: string) => {
-      const at = html.indexOf('<div class="ovl-bug"');
-      expect(at, "the bug is drawn").toBeGreaterThan(-1);
-      return html.slice(at);
-    };
-    const bugSports = Object.keys(DESIGN_BY_SPORT).filter((k) => designFor(k) === LEGACY_BUG_DESIGN);
-    const [first, ...rest] = bugSports;
-    const reference = subtree(renderToStaticMarkup(<OverlayStage {...props({ sportKey: first!, initial: LIVE })} />));
-    let checked = 0;
-    for (const sportKey of rest) {
-      expect(subtree(renderToStaticMarkup(<OverlayStage {...props({ sportKey, initial: LIVE })} />)), `${sportKey} vs ${first}`).toBe(reference);
-      checked++;
-    }
-    console.log(`legacy-bug sports compared: ${checked} against ${first}`);
-    expect(checked, "anti-vacuity").toBeGreaterThan(0);
-    expect(checked).toBe(bugSports.length - 1);
+    expect(a).toContain(withCopy["overlay.scene.startingSoon"]);
+    expect(b).toContain("overlay.scene.startingSoon");
   });
 });
