@@ -1141,5 +1141,8 @@
   "tv.offline": "Offline",
   "tv.fullscreen.enter": "Volledig scherm",
   "tv.fullscreen.exit": "Volledig scherm sluiten",
-  "tv.wakeLock.unsupported": "Deze browser kan het scherm niet aan houden. Zet de schermtime-out uit in de instellingen van de tv of de browser."
+  "tv.wakeLock.unsupported": "Deze browser kan het scherm niet aan houden. Zet de schermtime-out uit in de instellingen van de tv of de browser.",
+  "tv.wallPage": "Pagina {n} van {total}",
+  "tv.wallEmptyTitle": "Nog geen banen om te tonen",
+  "tv.wallEmptyBody": "Banen verschijnen hier zodra er wedstrijden op zijn ingepland."
 }

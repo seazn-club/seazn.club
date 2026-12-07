@@ -33,7 +33,7 @@ import { KioskControls, REVEAL_MS, type ActivitySource } from "../kiosk-controls
 import { labelsFor, scoringUrlOf, TvScreen, type TvScreenProps } from "../tv-screen";
 import type { ChannelEvents } from "@/components/overlay/live/overlay-live-transport";
 import type { TvTarget } from "../tv-transport";
-import { POLL_MS, type TvLiveDeps } from "../use-tv-live";
+import { IDLE_POLL_MS, POLL_MS, type TvLiveDeps } from "../use-tv-live";
 
 const NOW = Date.parse("2026-12-07T10:00:00.000Z");
 beforeEach(() => vi.useFakeTimers({ now: NOW }));
@@ -440,3 +440,112 @@ describe("the chrome words come from the same dictionaries as the board", () => 
     expect(checked).toBe(12);
   });
 });
+
+describe("TvScreen: the sponsor lockup (Task 8: the view's `sponsor` reaches the frame and the strip)", () => {
+  const SPONSOR = { name: "Northfield Sports", logoUrl: null, colour: "#ff8a5c" };
+
+  it("a view that carries a sponsor draws the strip in the caller's `Presented by` words; one that carries none draws NO strip (the pair), on a live board and an idle one", () => {
+    const labels = { ...tvLabelsFrom(EN), presentedBy: "⟦BY⟧" };
+    const withSponsor = mount(props({ view: viewOf({ sponsor: SPONSOR }), labels }));
+    expect(withSponsor.frame().sponsor).toEqual(SPONSOR);
+    const strip = partOf(withSponsor.markup(), "tv-strip");
+    expect(strip, "premise: the strip is drawn").not.toBeNull();
+    expect(textOf(strip!)).toBe("⟦BY⟧ Northfield Sports");
+    const without = mount(props({ view: viewOf({ sponsor: null }), labels }));
+    expect(without.frame().sponsor, "no sponsor: no frame field").toBeUndefined();
+    expect(countOf(without.markup(), "tv-strip")).toBe(0);
+    const idle = mount(props({ view: viewOf({ state: "upnext", match: null, sponsor: SPONSOR, scoringQr: { enabled: false, fixtureId: null } }), scoring: null, labels }));
+    expect(textOf(partOf(idle.markup(), "tv-strip")!), "the idle screen holds it too").toBe("⟦BY⟧ Northfield Sports");
+  });
+
+  it("the lockup follows the feed: a sponsor that arrives with a read is drawn, a changed one is redrawn, and one the organiser took down is gone (three reads)", async () => {
+    const r = rig();
+    const s = mount(props({ deps: r.deps }));
+    expect(countOf(s.markup(), "tv-strip"), "none at first").toBe(0);
+    r.server.view = viewOf({ sponsor: SPONSOR });
+    await advance(POLL_MS);
+    expect(textOf(partOf(s.markup(), "tv-strip")!)).toContain("Northfield Sports");
+    r.server.view = viewOf({ sponsor: { ...SPONSOR, name: "Harbour Bank" } });
+    await advance(POLL_MS);
+    expect(textOf(partOf(s.markup(), "tv-strip")!)).toContain("Harbour Bank");
+    r.server.view = viewOf({ sponsor: null });
+    await advance(POLL_MS);
+    expect(countOf(s.markup(), "tv-strip"), "taken down").toBe(0);
+    s.unmount();
+  });
+
+  it("a view from a server a deploy behind (no `sponsor` key at all) draws no strip and does not crash", () => {
+    const old = viewOf();
+    delete (old as Partial<CourtView>).sponsor;
+    const s = mount(props({ view: old }));
+    expect(s.frame().sponsor).toBeUndefined();
+    expect(countOf(s.markup(), "tv-strip")).toBe(0);
+  });
+
+  it("a replaced screen draws no sponsor even when its last view had one (the org's data is not for a link that opens nothing)", async () => {
+    const r = rig();
+    r.server.view = viewOf({ sponsor: SPONSOR });
+    const s = mount(props({ view: viewOf({ sponsor: SPONSOR }), deps: r.deps }));
+    expect(countOf(s.markup(), "tv-strip"), "premise: drawn while live").toBe(1);
+    r.server.view = UNAVAILABLE();
+    r.server.scoring = null;
+    await advance(POLL_MS);
+    expect(s.frame().state).toBe("unavailable");
+    expect(countOf(s.markup(), "tv-strip")).toBe(0);
+    expect(textOf(s.markup())).not.toContain("Northfield");
+    s.unmount();
+  });
+});
+
+describe("TvScreen: a code that turns out to be a WALL's (a throttled first paint cannot know its kind)", () => {
+  const WALL = { state: "ready", courts: [], competitionId: "co-1", competitionName: "Spring Open", realtime: false, divisionIds: [], nextRefreshAt: null, sponsor: null };
+
+  it("a read that answers a wall's view asks the page to load again, ONCE, and the screen keeps drawing the neutral screen it was handed (never a court-shaped drawing of a wall)", async () => {
+    const reload = vi.fn();
+    const r = rig();
+    const neutral = UNAVAILABLE();
+    const s = mount(props({ view: neutral, scoring: null, deps: r.deps, seams: { live: r.deps, activity: () => () => {}, reload } }));
+    expect(reload, "nothing yet").not.toHaveBeenCalled();
+    r.server.view = WALL as unknown as CourtView;
+    r.server.scoring = null;
+    await advance(IDLE_POLL_MS); // a neutral screen has nothing to hear: it reads on the slow idle cadence
+    expect(reload, "the wall's view arrived").toHaveBeenCalledTimes(1);
+    expect(s.frame().state, "still the neutral screen").toBe("unavailable");
+    expect(s.frame().sportKey).toBe("generic");
+    await advance(IDLE_POLL_MS * 3);
+    expect(reload, "asked once, not on every read").toHaveBeenCalledTimes(1);
+    s.unmount();
+  });
+
+  it("a court's own views never ask for a reload: a live board, a view that goes unavailable and one that comes back (the pair)", async () => {
+    const reload = vi.fn();
+    const r = rig();
+    const s = mount(props({ deps: r.deps, seams: { live: r.deps, activity: () => () => {}, reload } }));
+    await advance(POLL_MS);
+    r.server.view = UNAVAILABLE();
+    r.server.scoring = null;
+    await advance(POLL_MS);
+    expect(s.frame().state, "premise: it went unavailable").toBe("unavailable");
+    r.server.view = viewOf();
+    r.server.scoring = SCORING;
+    await advance(IDLE_POLL_MS);
+    expect(s.frame().state, "and came back").toBe("live");
+    expect(reload).not.toHaveBeenCalled();
+    s.unmount();
+  });
+
+  it("the reload seam is read once, at the start: a new function every render is the first one's (the minifier inlines a default parameter as a fresh function per render)", async () => {
+    const first = vi.fn();
+    const r = rig();
+    const p = props({ view: UNAVAILABLE(), scoring: null, deps: r.deps });
+    const s = mount({ ...p, seams: { ...p.seams, reload: first } });
+    r.server.view = WALL as unknown as CourtView;
+    await advance(IDLE_POLL_MS);
+    expect(first).toHaveBeenCalledTimes(1);
+    s.rerender({ ...p, seams: { ...p.seams, reload: vi.fn() } });
+    await advance(IDLE_POLL_MS * 2);
+    expect(first, "re-rendering with another function does not re-ask").toHaveBeenCalledTimes(1);
+    s.unmount();
+  });
+});
+

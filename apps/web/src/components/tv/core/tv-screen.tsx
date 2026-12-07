@@ -11,10 +11,15 @@
 //    off its link) says so; a screen that never was one says the plain unavailable words.
 //  - reduced motion: the viewer's media query, read once here (`usePrefersReducedMotion`), handed to the frame.
 //  - the pointer and the kiosk chrome: shown for a few seconds after load and after any input, hidden after.
+//  - the sponsor lockup: the view's own `sponsor` (the producer is `server/tv/sponsor.ts`), so the strip follows the feed like the score
+//    does; a view from a server a deploy behind has none, and a screen that opens nothing never draws one (`buildTvFrame`).
+//  - a code that is a WALL's: a throttled first paint reads nothing, so it cannot know its kind and is handed the neutral court-shaped
+//    screen; the read that recovers it answers a wall's view, which this shell cannot draw. It keeps drawing what it was handed and asks
+//    the page to load again (the page, no longer throttled, draws the wall: `wall-screen.tsx`).
 //
 // The code and the scoring path are PROPS and are never drawn as text: the QR symbol carries the link (a design's `ph-no-capture` slot),
 // and nothing here puts either into an attribute, a title or a label.
-import type { ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { usePrefersReducedMotion } from "@/components/ui/use-prefers-reduced-motion";
 import type { Locale } from "@/lib/i18n-constants";
 import type { CourtView } from "@/server/tv/court-view";
@@ -55,14 +60,34 @@ export interface TvScreenProps {
   replacedLabels: TvReplacedWords;
   chrome: TvChromeWords;
   /** Test seams. Absent, the real browser's. */
-  seams?: { live?: Parameters<typeof useCourtLive>[2]; activity?: ActivitySource; fullscreen?: FullscreenEnv; wakeLock?: () => WakeLockEnv };
+  seams?: { live?: Parameters<typeof useCourtLive>[2]; activity?: ActivitySource; fullscreen?: FullscreenEnv; wakeLock?: () => WakeLockEnv; reload?: () => void };
 }
+
+/** Whether a read answered a WALL's view (it holds `courts`) on a screen that is drawing a court's: the code's kind was unknown at first paint. */
+const isWallView = (view: unknown): boolean => typeof view === "object" && view !== null && Array.isArray((view as { courts?: unknown }).courts);
+
+const browserReload = (): void => window.location.reload();
 
 export function TvScreen({ code, init, realtime, origin, locale, labels, replacedLabels, chrome, seams }: TvScreenProps): ReactElement {
   const live = useCourtLive(init, { code, realtime }, seams?.live);
   const reducedMotion = usePrefersReducedMotion();
   const revealed = useIdleReveal(seams?.activity);
-  const frame = buildTvFrame(live.view, { health: live.health }, { scoringQr: scoringUrlOf(origin, live.scoring) }, { labels: labelsFor(labels, replacedLabels, live.replaced), locale, reducedMotion });
+  // The seam the screen STARTED with (as `useIdleReveal` keeps its source): a default parameter is inlined by the production minifier as a
+  // fresh function per render, which an effect keyed on it would re-run for every render.
+  const [reload] = useState(() => seams?.reload ?? browserReload);
+  const walled = isWallView(live.view);
+  useEffect(() => {
+    if (walled) reload();
+  }, [walled, reload]);
+  // A wall's view is never drawn as a court's: the screen holds what the page handed it until the page is loaded again.
+  const view = walled ? init.view : live.view;
+  const frame = buildTvFrame(
+    view,
+    { health: live.health },
+    { scoringQr: scoringUrlOf(origin, live.scoring) },
+    // `sponsor` is absent on a view from a server a deploy behind (`?? undefined`); an unavailable screen draws none either way.
+    { labels: labelsFor(labels, replacedLabels, live.replaced), locale, reducedMotion, ...(view.sponsor == null ? {} : { sponsor: view.sponsor }) },
+  );
   return (
     <main lang={locale} className="tv-screen" data-testid="tv-screen" data-revealed={revealed ? "true" : "false"}>
       <TvStage frame={frame} />

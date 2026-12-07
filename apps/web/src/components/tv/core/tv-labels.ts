@@ -62,8 +62,17 @@ export const TV_CHROME_DICT_KEYS = {
   wakeLockUnsupported: "tv.wakeLock.unsupported",
 } as const satisfies Record<string, DictionaryKey>;
 
+/** The wall's own words (hall TV Task 8): the stage the wall draws around its cells, which no frame label can carry (a cell is a court's
+ *  and a design's; the page marker and the empty wall are the wall's and the core's). `page` is a TEMPLATE, "Page {n} of {total}". */
+export const TV_WALL_DICT_KEYS = {
+  page: "tv.wallPage",
+  emptyTitle: "tv.wallEmptyTitle",
+  emptyBody: "tv.wallEmptyBody",
+} as const satisfies Record<string, DictionaryKey>;
+
 export type TvChromeWords = { [K in keyof typeof TV_CHROME_DICT_KEYS]: string };
 export type TvReplacedWords = { [K in keyof typeof TV_REPLACED_DICT_KEYS]: string };
+export type TvWallWords = { [K in keyof typeof TV_WALL_DICT_KEYS]: string };
 
 /** Every label the designs draw, in the dictionary's language. Templates (`nextAt`, `upNextAt`, `historyGame`, `standingsPool`) come
  *  back with their `{name}` still in, for the design to fill. */
@@ -84,3 +93,9 @@ export function tvChromeFrom(dict: Dict): TvChromeWords {
     wakeLockUnsupported: t(dict, TV_CHROME_DICT_KEYS.wakeLockUnsupported),
   };
 }
+
+/** The wall's words, in the dictionary's language. `page` comes back with its `{n}` and `{total}` still in, for the wall to fill. */
+export function tvWallWordsFrom(dict: Dict): TvWallWords {
+  return { page: t(dict, TV_WALL_DICT_KEYS.page), emptyTitle: t(dict, TV_WALL_DICT_KEYS.emptyTitle), emptyBody: t(dict, TV_WALL_DICT_KEYS.emptyBody) };
+}
+

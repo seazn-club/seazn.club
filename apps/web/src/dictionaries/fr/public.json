@@ -1141,5 +1141,8 @@
   "tv.offline": "Hors ligne",
   "tv.fullscreen.enter": "Plein écran",
   "tv.fullscreen.exit": "Quitter le plein écran",
-  "tv.wakeLock.unsupported": "Ce navigateur ne peut pas garder l’écran allumé. Désactivez la mise en veille de l’écran dans les réglages du téléviseur ou du navigateur."
+  "tv.wakeLock.unsupported": "Ce navigateur ne peut pas garder l’écran allumé. Désactivez la mise en veille de l’écran dans les réglages du téléviseur ou du navigateur.",
+  "tv.wallPage": "Page {n} sur {total}",
+  "tv.wallEmptyTitle": "Aucun terrain à afficher pour l’instant",
+  "tv.wallEmptyBody": "Les terrains apparaissent ici dès que des matchs y sont placés."
 }

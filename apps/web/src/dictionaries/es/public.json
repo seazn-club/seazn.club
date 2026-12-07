@@ -1141,5 +1141,8 @@
   "tv.offline": "Sin conexión",
   "tv.fullscreen.enter": "Pantalla completa",
   "tv.fullscreen.exit": "Salir de pantalla completa",
-  "tv.wakeLock.unsupported": "Este navegador no puede mantener la pantalla encendida. Desactiva el apagado de pantalla en los ajustes del televisor o del navegador."
+  "tv.wakeLock.unsupported": "Este navegador no puede mantener la pantalla encendida. Desactiva el apagado de pantalla en los ajustes del televisor o del navegador.",
+  "tv.wallPage": "Página {n} de {total}",
+  "tv.wallEmptyTitle": "Aún no hay pistas que mostrar",
+  "tv.wallEmptyBody": "Las pistas aparecen aquí cuando se les asignan partidos."
 }

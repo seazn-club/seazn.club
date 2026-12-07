@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 import { TV_LABEL_KEYS, type TvLabels } from "../../designs/types";
-import { TV_CHROME_DICT_KEYS, TV_LABEL_DICT_KEYS, TV_REPLACED_DICT_KEYS, tvChromeFrom, tvLabelsFrom, tvReplacedLabelsFrom } from "../tv-labels";
+import { TV_CHROME_DICT_KEYS, TV_LABEL_DICT_KEYS, TV_REPLACED_DICT_KEYS, TV_WALL_DICT_KEYS, tvChromeFrom, tvLabelsFrom, tvReplacedLabelsFrom, tvWallWordsFrom } from "../tv-labels";
 
 const DICT_DIR = resolve(__dirname, "../../../../dictionaries");
 const fileOf = (locale: Locale): Record<string, string> => JSON.parse(readFileSync(resolve(DICT_DIR, locale, "public.json"), "utf8"));
@@ -114,3 +114,44 @@ describe("tvLabelsFrom and its two siblings", () => {
     expect(new Set(Object.values(chrome)).size, "three different strings").toBe(3);
   });
 });
+
+describe("the wall's own words (Task 8): the page marker and the empty wall", () => {
+  it("are three entries, each in EVERY locale's own file as a non-empty string, and each read from its own key (a sentinel dictionary proves the join)", () => {
+    expect(Object.keys(TV_WALL_DICT_KEYS).sort()).toEqual(["emptyBody", "emptyTitle", "page"]);
+    let checked = 0;
+    for (const locale of LOCALES) {
+      for (const key of Object.values(TV_WALL_DICT_KEYS)) {
+        expect(typeof FILES[locale][key], `${locale}: ${key}`).toBe("string");
+        expect(FILES[locale][key]!.trim(), `${locale}: ${key} is not empty`).not.toBe("");
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: 3 words x 4 locales").toBe(12);
+    const sentinel = Object.fromEntries(Object.values(TV_WALL_DICT_KEYS).map((k) => [k, `«${k}»`]));
+    const words = tvWallWordsFrom(sentinel);
+    for (const [name, key] of Object.entries(TV_WALL_DICT_KEYS)) expect(words[name as keyof typeof words], name).toBe(`«${key}»`);
+  });
+
+  it("the page marker is a template that keeps both of its placeholders, once each, in every locale; the empty-wall words carry none", () => {
+    for (const locale of LOCALES) {
+      const words = tvWallWordsFrom(FILES[locale]);
+      expect(words.page.match(/\{[^}]*\}/g), `${locale}: page`).toEqual(expect.arrayContaining(["{n}", "{total}"]));
+      expect(words.page.match(/\{[^}]*\}/g)!.length, `${locale}: page holds exactly two`).toBe(2);
+      expect(words.emptyTitle.includes("{") || words.emptyBody.includes("{"), `${locale}: no brace in the empty words`).toBe(false);
+    }
+  });
+
+  it("every other locale's wall words are its own (none reads as the English)", () => {
+    const en = tvWallWordsFrom(FILES.en);
+    let checked = 0;
+    for (const locale of LOCALES.filter((l) => l !== "en")) {
+      const words = tvWallWordsFrom(FILES[locale]);
+      for (const k of Object.keys(en) as (keyof typeof en)[]) {
+        expect(words[k], `${locale}.${k}`).not.toBe(en[k]);
+        checked++;
+      }
+    }
+    expect(checked).toBe(9);
+  });
+});
+
