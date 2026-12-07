@@ -83,6 +83,9 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
   const origin = useOrigin();
   const uid = useId();
   const sheetId = `${uid}-sheet`;
+  const toggleId = `${uid}-toggle`;
+  const regenerateId = `${uid}-regenerate`;
+  const revokeId = `${uid}-revoke`;
   const urlId = `${uid}-url`;
   const labelId = `${uid}-scoring-label`;
   const helpId = `${uid}-scoring-help`;
@@ -100,6 +103,16 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
   const [copies, setCopies] = useState(0);
   const inFlight = useRef(false);
   const drawing = useRef(false);
+  /** The control keyboard focus goes to after the next render (review m2), when the one it was on leaves the page or the question closes:
+   *  the question goes back to the button that opened it, a Revoke or a 404 that forgets the screen to Show on a TV. Focused from an effect,
+   *  so the element is drawn and enabled by then. A tick keeps its own focus: the checkbox is never disabled. */
+  const refocus = useRef<string | null>(null);
+  useEffect(() => {
+    const id = refocus.current;
+    if (id === null) return;
+    refocus.current = null;
+    document.getElementById(id)?.focus();
+  });
 
   // "Link copied" goes back to "Copy link" COPIED_MS after the LAST copy: each copy re-arms it, and leaving the page clears it.
   useEffect(() => {
@@ -117,21 +130,27 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
     return { lead: `${origin ? new URL(origin).host : ""}${path.slice(0, path.length - code.length)}` };
   }
 
-  /** One request at a time, whatever the tap count. A 404 forgets the link; any failure says so; a settled request clears what it showed. */
-  async function act(run: () => Promise<void>) {
+  /** One request at a time, whatever the tap count. A 404 forgets the link; any failure says so; a settled request clears what it showed.
+   *  `settleFocus`: where keyboard focus goes once the request has settled, whatever the answer; `run` may name another place (its
+   *  answer), and a 404 sends it to Show on a TV. Set once, as it settles, so no render while the request is out moves focus. */
+  async function act(run: () => Promise<string | void>, settleFocus: string | null = null) {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setFailed(false);
+    let focusTo = settleFocus;
     try {
-      await run();
+      focusTo = (await run()) ?? settleFocus;
     } catch (err) {
       setFailed(true);
       if (err instanceof DoorError && err.status === 404) {
         setScreen(null);
         setQrOpen(false);
+        // Whatever control the guest was on went with the screen.
+        focusTo = toggleId;
       }
     } finally {
+      refocus.current = focusTo;
       inFlight.current = false;
       setBusy(false);
       setPending(null);
@@ -155,19 +174,22 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
       if (next !== null) setScreen(next);
     });
   };
+  // The question closes whatever the answer (`act` clears it): focus goes back to the button that opened it, or, once a Revoke has taken
+  // the sheet away, to Show on a TV.
   const regenerate = (current: Screen) =>
     act(async () => {
       const next = await door(`${base}/${current.id}/regenerate`, "POST");
       if (next !== null) setScreen(next);
       setQrOpen(false);
-    });
+    }, regenerateId);
   const revoke = (current: Screen) =>
     act(async () => {
       await door(`${base}/${current.id}`, "DELETE");
       setScreen(null);
       setQrOpen(false);
       setOpen(false);
-    });
+      return toggleId;
+    }, revokeId);
 
   async function copy(code: string) {
     const url = new URL(routes.tv(code), window.location.origin).href;
@@ -208,6 +230,8 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
   }
 
   const BTN = `${GHOST} flex-1 basis-28 text-xs`;
+  /** The panel is drawn once there is something to show in it: the screen, or what went wrong. */
+  const panelShown = open && (screen !== null || failed);
 
   /** The question both destructive doors open. */
   function question(current: Screen) {
@@ -222,13 +246,23 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
           <button
             type="button"
             data-testid="qm-tv-confirm-yes"
-            disabled={busy}
+            // Says it is waiting and keeps its focus while the request is out (review m2); a second tap is not sent (`act`'s guard).
+            aria-disabled={busy || undefined}
             onClick={() => (revoking ? revoke(current) : regenerate(current))}
-            className={`${GHOST} flex-1 basis-28 border-[rgb(239_68_68/0.7)] text-xs`}
+            className={`${GHOST} flex-1 basis-28 border-[rgb(239_68_68/0.7)] text-xs aria-disabled:opacity-60`}
           >
             {msg(revoking ? "tvScreens.revoke.confirm" : "tvScreens.regenerate.confirm")}
           </button>
-          <button type="button" data-testid="qm-tv-confirm-keep" disabled={busy} onClick={() => setPending(null)} className={`${GHOST} flex-1 basis-28 text-xs`}>
+          <button
+            type="button"
+            data-testid="qm-tv-confirm-keep"
+            disabled={busy}
+            onClick={() => {
+              refocus.current = revoking ? revokeId : regenerateId;
+              setPending(null);
+            }}
+            className={`${GHOST} flex-1 basis-28 text-xs`}
+          >
             {msg("tvScreens.keep")}
           </button>
         </div>
@@ -308,11 +342,12 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
             type="checkbox"
             data-testid="qm-tv-scoring"
             checked={tapped ?? current.scoring_qr}
-            disabled={busy}
+            // Never `disabled`: a disabled control drops keyboard focus (review m2). It says it is waiting; a tap meanwhile is not sent.
+            aria-disabled={busy || undefined}
             aria-labelledby={labelId}
             aria-describedby={helpId}
             onChange={(e) => setScoring(current, e.currentTarget.checked)}
-            className="mt-0.5 h-5 w-5 flex-none accent-[#a3e635]"
+            className="mt-0.5 h-5 w-5 flex-none accent-[#a3e635] aria-disabled:opacity-60"
           />
           <span className="min-w-0">
             <span id={labelId} className="block text-sm font-medium text-cream [overflow-wrap:anywhere]">
@@ -324,10 +359,10 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
           </span>
         </label>
         <div className="flex min-w-0 flex-wrap gap-2">
-          <button type="button" data-testid="qm-tv-regenerate" disabled={busy} onClick={() => setPending("regenerate")} className={BTN}>
+          <button type="button" id={regenerateId} data-testid="qm-tv-regenerate" disabled={busy} onClick={() => setPending("regenerate")} className={BTN}>
             {msg("tvScreens.regenerate")}
           </button>
-          <button type="button" data-testid="qm-tv-revoke" disabled={busy} onClick={() => setPending("revoke")} className={BTN}>
+          <button type="button" id={revokeId} data-testid="qm-tv-revoke" disabled={busy} onClick={() => setPending("revoke")} className={BTN}>
             {msg("tvScreens.revoke")}
           </button>
         </div>
@@ -340,9 +375,11 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
     <>
       <button
         type="button"
+        id={toggleId}
         data-testid="qm-tv-toggle"
         aria-expanded={open}
-        aria-controls={open ? sheetId : undefined}
+        // Only while the panel is drawn (review m3): never an id that is not in the page, as while the first tap is out.
+        aria-controls={panelShown ? sheetId : undefined}
         aria-busy={busy || undefined}
         onClick={toggle}
         className={`${GHOST} flex-1 basis-32`}
@@ -354,7 +391,7 @@ export function QuickMatchTv({ base, name }: QuickMatchTvProps) {
       <span data-testid="qm-tv-status" role="status" className="sr-only">
         <span key={copies}>{copied ? msg("tvScreens.copied") : ""}</span>
       </span>
-      {open && (screen !== null || failed) ? (
+      {panelShown ? (
         <div id={sheetId} data-testid="qm-tv-panel" className="ph-no-capture min-w-0 basis-full rounded-xl border border-[#4a3885] p-3">
           {failed ? (
             <p data-testid="qm-tv-error" role="alert" className="mb-3 rounded-lg border border-[rgb(239_68_68/0.55)] bg-[rgb(239_68_68/0.14)] px-3 py-2 text-xs text-cream [overflow-wrap:anywhere]">

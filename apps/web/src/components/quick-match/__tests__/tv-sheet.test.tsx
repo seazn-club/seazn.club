@@ -108,7 +108,8 @@ beforeAll(async () => {
 
 // ---- the island --------------------------------------------------------------------------------------------------------------------
 type Island = ReturnType<typeof renderIsland<QuickMatchTvProps>>;
-function browser(nav: Record<string, unknown> = {}, doc: Record<string, unknown> = {}) {
+/** `doc` stands in for `document`; it always has a `getElementById` (every browser's does; the island focuses through it), answering null. */
+function browser(nav: Record<string, unknown> = {}, doc: Record<string, unknown> = { getElementById: () => null }) {
   vi.stubGlobal("window", { location: { origin: ORIGIN } });
   vi.stubGlobal("navigator", nav);
   vi.stubGlobal("document", doc);
@@ -314,12 +315,15 @@ describe("the scoring QR checkbox", () => {
     server.gate = new Promise<void>((resolve) => setTimeout(resolve, 5));
     tick(i, false);
     expect(checked(i), "shown as tapped before the server answers").toBe(false);
-    const controls = ["qm-tv-scoring", "qm-tv-regenerate", "qm-tv-revoke"];
-    const disabled = controls.map((id) => propsOf(one(i, id)).disabled);
-    expect(disabled, "every control is waiting").toEqual([true, true, true]);
+    // The checkbox holds keyboard focus through its own request (review m2): it SAYS it is waiting, and is never `disabled` (a disabled
+    // control drops focus). The other two have no focus to keep and are disabled outright.
+    expect(propsOf(one(i, "qm-tv-scoring"))["aria-disabled"], "the checkbox says it is waiting").toBe(true);
+    expect(propsOf(one(i, "qm-tv-scoring")).disabled, "and keeps its focus").toBeFalsy();
+    expect(["qm-tv-regenerate", "qm-tv-revoke"].map((id) => propsOf(one(i, id)).disabled), "the others wait").toEqual([true, true]);
     await flush();
     server.gate = null;
-    expect(controls.map((id) => propsOf(one(i, id)).disabled)).toEqual([false, false, false]);
+    expect(propsOf(one(i, "qm-tv-scoring"))["aria-disabled"], "settled").toBeFalsy();
+    expect(["qm-tv-regenerate", "qm-tv-revoke"].map((id) => propsOf(one(i, id)).disabled)).toEqual([false, false]);
     expect(calls("PATCH"), "one request").toHaveLength(1);
   });
 
@@ -440,6 +444,122 @@ describe("Regenerate and Revoke", () => {
     expect(calls("POST").filter((c) => c.url === BASE), "the tap after Revoke asks again").toHaveLength(2);
     expect(fieldValue(i)).toBe(`${ORIGIN}/tv/${CODES[1]}`);
     expect(checked(i), "a new link is ON").toBe(true);
+  });
+});
+
+// Task 10 review m2 and m3: a keyboard user is never dropped on the page's body by the sheet, and the toggle never points at a panel that
+// is not drawn. No DOM here, so focus is read off a fake `document.getElementById`: each id it is asked for gets its own node, whose
+// `focus` is recorded, and the ids are the ones the island put on its own controls.
+describe("keyboard focus and the panel the toggle controls (review m2, m3)", () => {
+  /** A fake document whose every element records its own focus. */
+  function focusRecorder() {
+    const nodes = new Map<string, { focus: ReturnType<typeof vi.fn> }>();
+    const doc = { getElementById: (id: string) => nodes.get(id) ?? nodes.set(id, { focus: vi.fn() }).get(id)! };
+    /** The ids focused so far, in order. */
+    const focused = () =>
+      [...nodes.entries()].flatMap(([id, n]) => n.focus.mock.invocationCallOrder.map((at) => ({ id, at }))).sort((a, b) => a.at - b.at).map((f) => f.id);
+    return { doc, focused };
+  }
+  const idOf = (i: Island, testId: string) => String(propsOf(one(i, testId)).id);
+
+  it("PREMISE: the toggle, Regenerate and Revoke each carry their own id for focus to come back to", async () => {
+    browser();
+    const i = mount();
+    await open(i);
+    const ids = ["qm-tv-toggle", "qm-tv-regenerate", "qm-tv-revoke"].map((t) => idOf(i, t));
+    expect(ids.every((id) => id !== "undefined" && id !== ""), "every one has an id").toBe(true);
+    expect(new Set(ids).size, "three different ids").toBe(3);
+  });
+
+  it("after Revoke the sheet is gone and focus is back on Show on a TV; nothing else was focused", async () => {
+    const rec = focusRecorder();
+    browser({}, rec.doc);
+    const i = mount();
+    await open(i);
+    click(one(i, "qm-tv-revoke"));
+    click(one(i, "qm-tv-confirm-yes"));
+    await flush();
+    expect(has(i, "qm-tv-sheet"), "premise: revoked, the sheet closed").toBe(false);
+    expect(rec.focused()).toEqual([idOf(i, "qm-tv-toggle")]);
+  });
+
+  it("the question closes back onto the button that opened it: Keep it on Regenerate or Revoke, and a Regenerate that went through", async () => {
+    const rec = focusRecorder();
+    browser({}, rec.doc);
+    const i = mount();
+    await open(i);
+    click(one(i, "qm-tv-regenerate"));
+    click(one(i, "qm-tv-confirm-keep"));
+    await flush();
+    click(one(i, "qm-tv-revoke"));
+    click(one(i, "qm-tv-confirm-keep"));
+    await flush();
+    click(one(i, "qm-tv-regenerate"));
+    click(one(i, "qm-tv-confirm-yes"));
+    await flush();
+    expect(fieldValue(i), "premise: the regenerate went through").toBe(`${ORIGIN}/tv/${CODES[1]}`);
+    expect(rec.focused()).toEqual([idOf(i, "qm-tv-regenerate"), idOf(i, "qm-tv-revoke"), idOf(i, "qm-tv-regenerate")]);
+  });
+
+  it("a request out keeps focus where it is: the confirm's Yes says it is waiting and is never disabled; a failed Revoke closes the question back onto Revoke", async () => {
+    const rec = focusRecorder();
+    browser({}, rec.doc);
+    const i = mount();
+    await open(i);
+    click(one(i, "qm-tv-revoke"));
+    server.gate = new Promise<void>((resolve) => setTimeout(resolve, 5));
+    server.failNext = 500;
+    click(one(i, "qm-tv-confirm-yes"));
+    expect(propsOf(one(i, "qm-tv-confirm-yes"))["aria-disabled"], "Yes says it is waiting").toBe(true);
+    expect(propsOf(one(i, "qm-tv-confirm-yes")).disabled, "and keeps its focus").toBeFalsy();
+    await flush();
+    server.gate = null;
+    expect(has(i, "qm-tv-sheet"), "premise: the revoke failed, the screen is kept").toBe(true);
+    expect(rec.focused()).toEqual([idOf(i, "qm-tv-revoke")]);
+  });
+
+  it("a 404 that forgets the screen sends focus to Show on a TV (the control it was on is gone)", async () => {
+    const rec = focusRecorder();
+    browser({}, rec.doc);
+    const i = mount();
+    await open(i);
+    server.links[0]!.revoked = true;
+    tick(i, false);
+    await flush();
+    expect(has(i, "qm-tv-url"), "premise: the screen is forgotten").toBe(false);
+    expect(rec.focused()).toEqual([idOf(i, "qm-tv-toggle")]);
+  });
+
+  it("a tick that goes through moves focus nowhere (the checkbox keeps it)", async () => {
+    const rec = focusRecorder();
+    browser({}, rec.doc);
+    const i = mount();
+    await open(i);
+    tick(i, false);
+    await flush();
+    expect(checked(i), "premise: the untick went through").toBe(false);
+    expect(rec.focused()).toEqual([]);
+  });
+
+  it("aria-controls names the panel only while it is drawn: not while the first tap is out, the panel's own id once it is, none when closed", async () => {
+    browser();
+    const i = mount();
+    server.gate = new Promise<void>((resolve) => setTimeout(resolve, 5));
+    click(one(i, "qm-tv-toggle"));
+    expect(propsOf(one(i, "qm-tv-toggle"))["aria-expanded"], "premise: open").toBe(true);
+    expect(has(i, "qm-tv-panel"), "premise: nothing drawn yet").toBe(false);
+    expect(propsOf(one(i, "qm-tv-toggle"))["aria-controls"], "no id that is not in the page").toBeUndefined();
+    await flush();
+    server.gate = null;
+    expect(propsOf(one(i, "qm-tv-toggle"))["aria-controls"], "the drawn panel's own id").toBe(propsOf(one(i, "qm-tv-panel")).id);
+    click(one(i, "qm-tv-toggle"));
+    expect(propsOf(one(i, "qm-tv-toggle"))["aria-controls"], "closed").toBeUndefined();
+    // A failed first tap draws the panel with its error: the toggle names it.
+    const j = mount();
+    server.failNext = 500;
+    await open(j);
+    expect(has(j, "qm-tv-error")).toBe(true);
+    expect(propsOf(one(j, "qm-tv-toggle"))["aria-controls"]).toBe(propsOf(one(j, "qm-tv-panel")).id);
   });
 });
 

@@ -66,7 +66,8 @@ describe.skipIf(!HAS_DB)("the Show on a TV island against the real doors", () =>
     const wire = wireTo(token);
     vi.stubGlobal("window", { location: { origin: ORIGIN } });
     vi.stubGlobal("navigator", {});
-    vi.stubGlobal("document", {});
+    // A document as a browser has one: the island focuses through `getElementById` (review m2); nothing is in it here.
+    vi.stubGlobal("document", { getElementById: () => null });
     vi.stubGlobal("fetch", wire.fetchLike);
     try {
       const island = renderIsland(QuickMatchTv, { base: routes.quickMatchTv(token), name: "Seam match" }, undefined, { hydrate: true });
@@ -139,7 +140,8 @@ describe.skipIf(!HAS_DB)("the Show on a TV island against the real doors", () =>
     const wire = wireTo(stranger);
     vi.stubGlobal("window", { location: { origin: ORIGIN } });
     vi.stubGlobal("navigator", {});
-    vi.stubGlobal("document", {});
+    // A document as a browser has one: the island focuses through `getElementById` (review m2); nothing is in it here.
+    vi.stubGlobal("document", { getElementById: () => null });
     vi.stubGlobal("fetch", wire.fetchLike);
     try {
       const island = renderIsland(QuickMatchTv, { base: routes.quickMatchTv(stranger), name: "Nobody" }, undefined, { hydrate: true });
