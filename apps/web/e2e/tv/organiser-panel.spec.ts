@@ -1,14 +1,6 @@
-import { test, expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
-import {
-  TAG,
-  activeOrg,
-  addEntrantsViaApi,
-  apiJson,
-  createStageAndGenerate,
-  expectNoHorizontalScroll,
-  seedVenueWithCourts,
-  withDb,
-} from "../helpers";
+import { test, expect, type Browser } from "@playwright/test";
+import { expectNoHorizontalScroll } from "../helpers";
+import { codeOf, courtCard as CARD, linksOf, seedScreensRig as seedRig } from "../support/tv-screens-kit";
 
 /**
  * Hall TV Task 9 (plan docs/superpowers/plans/2026-12-06-hall-tv-court-screens.md): the organiser's Screens panel, in a real browser, signed in
@@ -25,60 +17,6 @@ import {
  * runs at the project's width.
  */
 
-interface Rig {
-  competitionId: string;
-  compSlug: string;
-  orgSlug: string;
-  courts: { id: string; name: string }[];
-}
-
-/** A competition with `courtCount` courts, each holding one match of a four-entrant badminton league (six fixtures); `placed` of the
- *  courts get a match, the rest are courts of the venue that hold nothing (and so are not on the panel). */
-async function seedRig(page: Page, request: APIRequestContext, label: string, placed: number): Promise<Rig> {
-  const org = await activeOrg(page);
-  const nonce = Math.random().toString(36).slice(2, 7);
-  const comp = await apiJson<{ id: string; slug: string }>(request, "/api/v1/competitions", "POST", {
-    ends_on: "2030-12-31",
-    name: `Screens ${label} ${TAG}-${nonce}`,
-    visibility: "public",
-  });
-  if (comp.status >= 300 || !comp.data) throw new Error(`competition → ${comp.status} ${JSON.stringify(comp.error)}`);
-  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data.id}/divisions`, "POST", {
-    name: "Open singles",
-    sport_key: "badminton",
-    variant_key: "bwf",
-  });
-  if (div.status >= 300 || !div.data) throw new Error(`division → ${div.status} ${JSON.stringify(div.error)}`);
-  const names = ["Hana", "Arun", "Mei", "Joost"].map((n) => `${n} ${nonce}`);
-  const ents = await addEntrantsViaApi(request, div.data.id, names);
-  if (ents.status >= 300 || ents.ids.length !== names.length) throw new Error(`entrants → ${ents.status}`);
-  const { fixtureIds } = await createStageAndGenerate(request, div.data.id, { kind: "league", name: "League" });
-  const started = await apiJson(request, `/api/v1/divisions/${div.data.id}/start`, "POST");
-  expect(started.status, `division start: ${JSON.stringify(started.error)}`).toBeLessThan(300);
-  const { courts } = await seedVenueWithCourts(request, [`Court A-${nonce}`, `Court B-${nonce}`, `Court C-${nonce}`]);
-  expect(fixtureIds.length, "a four-entrant round robin is six fixtures").toBeGreaterThanOrEqual(placed);
-  for (const [i, fixtureId] of fixtureIds.slice(0, placed).entries()) {
-    await withDb((sql) => sql`update fixtures set court_id = ${courts[i]!.id}, scheduled_at = now() where id = ${fixtureId}`);
-  }
-  return { competitionId: comp.data.id, compSlug: comp.data.slug, orgSlug: org.slug, courts };
-}
-
-interface LinkRow {
-  code: string;
-  kind: string;
-  court_id: string | null;
-  scoring_qr: boolean;
-  revoked: boolean;
-}
-/** Every link the competition has ever had, the table's own truth, oldest first. */
-async function linksOf(competitionId: string): Promise<LinkRow[]> {
-  return withDb(
-    (sql) => sql<LinkRow[]>`
-      select code, kind, court_id, scoring_qr, (revoked_at is not null) as revoked
-        from tv_links where competition_id = ${competitionId} order by created_at, id`,
-  );
-}
-
 /** What a signed-out visitor (a TV) gets from an address: its status, and the page's own "not available" marker. */
 async function asATv(browser: Browser, code: string): Promise<{ status: number | undefined; unavailable: boolean }> {
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: { width: 1280, height: 720 } });
@@ -90,15 +28,6 @@ async function asATv(browser: Browser, code: string): Promise<{ status: number |
     await context.close();
   }
 }
-
-const CARD = (page: Page, courtId: string) => page.locator(`[data-testid="tv-court"][data-court-id="${courtId}"]`);
-const CODE = /\/tv\/([A-Z2-7]{8})$/;
-const codeOf = async (card: ReturnType<typeof CARD>): Promise<string> => {
-  const value = await card.getByTestId("tv-link-url").inputValue();
-  const m = CODE.exec(value);
-  expect(m, `an 8-character screen address, got ${value}`).not.toBeNull();
-  return m![1]!;
-};
 
 test.describe("organiser Screens panel", () => {
   test("a court gets its screen, the scoring QR switch and its Private mark survive a reload, Regenerate retires the old address, Revoke ends the screen", async ({
@@ -129,6 +58,10 @@ test.describe("organiser Screens panel", () => {
     await expect(CARD(page, c2!.id).getByTestId("tv-create"), "the other court is untouched").toBeVisible();
     const live = await asATv(browser, code1);
     expect(live, "the address opens for a signed-out visitor").toEqual({ status: 200, unavailable: false });
+    // The address is also printed as plain text without its scheme, the code in bold (review I3): what a person types on a TV.
+    const host = new URL(page.url()).host;
+    await expect(card1.getByTestId("tv-link-text")).toHaveText(`${host}/tv/${code1}`);
+    await expect(card1.getByTestId("tv-link-text").locator("strong")).toHaveText(code1);
     // Open is a real new-tab link to that address.
     await expect(card1.getByTestId("tv-open")).toHaveAttribute("target", "_blank");
     await expect(card1.getByTestId("tv-open")).toHaveAttribute("href", new RegExp(`/tv/${code1}$`));
@@ -223,7 +156,8 @@ test.describe("organiser Screens panel", () => {
     await card.getByTestId("tv-scoring-qr").check();
     await expect(card.getByTestId("tv-private")).toContainText("Private: anyone with this screen can score");
     // The switch is a real control with a name, reachable by keyboard.
-    await expect(page.getByRole("switch", { name: "Score from a phone by scanning the QR" })).toBeChecked();
+    // Named by its label sentence ALONE (exact): the help is its description, not part of the name (review m4).
+    await expect(page.getByRole("switch", { name: "Score from a phone by scanning the QR", exact: true })).toBeChecked();
     await expectNoHorizontalScroll(page);
   });
 
