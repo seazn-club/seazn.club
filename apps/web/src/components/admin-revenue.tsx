@@ -82,6 +82,7 @@ export function AdminRevenue() {
   const [error, setError] = useState<string | null>(null);
   const [sales, setSales] = useState<SalesRow[] | null>(null);
   const [salesError, setSalesError] = useState<string | null>(null);
+  const [syncBehind, setSyncBehind] = useState(false);
 
   // Loading/error flips happen in the range handlers (and initial state),
   // not synchronously here — react-hooks/set-state-in-effect.
@@ -112,11 +113,14 @@ export function AdminRevenue() {
     let alive = true;
     fetch(`/api/admin/revenue${query ? `${query}&` : "?"}table=sales`)
       .then(async (res) => {
-        const body = (await res.json()) as { ok: boolean; data?: { sales: SalesRow[] }; error?: string };
+        const body = (await res.json()) as { ok: boolean; data?: { sales: SalesRow[]; syncBehind: boolean }; error?: string };
         if (!res.ok || !body.ok || !body.data) {
           throw new Error(body.error ?? `Load failed (${res.status})`);
         }
-        if (alive) setSales(body.data.sales);
+        if (alive) {
+          setSales(body.data.sales);
+          setSyncBehind(body.data.syncBehind);
+        }
       })
       .catch((err: unknown) => {
         if (alive) setSalesError(err instanceof Error ? err.message : "Load failed");
@@ -166,9 +170,13 @@ export function AdminRevenue() {
     setPreset(next);
     setLoading(true);
     setError(null);
-    setSales(null);
-    setSalesError(null);
-    setQuery(presetQuery(next, custom));
+    const nextQuery = presetQuery(next, custom);
+    // Same range again fetches nothing, so there is nothing to wait for.
+    if (nextQuery !== query) {
+      setSales(null);
+      setSalesError(null);
+    }
+    setQuery(nextQuery);
   };
 
   const csvHref = `/api/admin/revenue${query ? `${query}&` : "?"}format=csv`;
@@ -245,6 +253,11 @@ export function AdminRevenue() {
             own charge and our own costs.
           </p>
           {salesError && <p className="mt-2 text-sm text-red-300">Sales could not be read: {salesError}</p>}
+          {sales && syncBehind && (
+            <p className="mt-2 text-sm text-amber-300">
+              The Stripe sync has not caught up yet. These figures may be low.
+            </p>
+          )}
           {!sales && !salesError && <p className="mt-2 text-sm text-slate-400">Loading…</p>}
           {sales && sales.length === 0 && <p className="mt-2 text-sm text-slate-400">No sales in this range.</p>}
           {sales && sales.length > 0 && (

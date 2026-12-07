@@ -24,6 +24,22 @@ export async function stripeSynced(sql: postgres.Sql): Promise<boolean> {
   return row?.synced === true;
 }
 
+/** True while the sync has not finished reading these objects from Stripe (a
+ *  first backfill, or a failed run): the tables exist but are not yet whole,
+ *  so any total read from them may be low. `_sync_obj_runs` is the engine's
+ *  own progress table; if a later engine drops it, this answers false. */
+export async function stripeSyncBehind(sql: postgres.Sql): Promise<boolean> {
+  const [table] = await sql<{ present: boolean }[]>`
+    select to_regclass('stripe._sync_obj_runs') is not null as present`;
+  if (table?.present !== true) return false;
+  const [row] = await sql<{ behind: boolean }[]>`
+    select exists(
+      select 1 from stripe._sync_obj_runs
+       where object in ('checkout_sessions', 'invoices', 'charges', 'subscriptions')
+         and status <> 'complete') as behind`;
+  return row?.behind === true;
+}
+
 /**
  * What was really paid per product and currency for sales made in
  * [gte, lt) (unix seconds). One-off products are paid Checkout Sessions, told
@@ -84,12 +100,15 @@ export async function salesQuery(
                i._raw_data->'parent'->'subscription_details'->'metadata'->>'seazn_env',
                (select sub.metadata->>'seazn_env' from stripe.subscriptions sub where sub.id = i.subscription),
                ${env}) = ${env}
+    ), refund as (
+      select c.payment_intent as intent, sum(c.amount_refunded) as refunded
+        from stripe.charges c
+       where c.paid and c.payment_intent is not null
+       group by c.payment_intent
     ), settled as (
-      select sale.*,
-             coalesce((select sum(c.amount_refunded)
-                         from stripe.charges c
-                        where c.payment_intent = sale.intent and c.paid), 0) as refunded
+      select sale.*, coalesce(refund.refunded, 0) as refunded
         from sale
+        left join refund on refund.intent = sale.intent
     )
     select product,
            currency,

@@ -6,10 +6,14 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SalesQueryRow } from "../platform-sales-query";
 
-const sync = vi.hoisted(() => ({ rows: [] as SalesQueryRow[] }));
+const sync = vi.hoisted(() => ({ rows: [] as SalesQueryRow[], args: [] as unknown[] }));
 vi.mock("../platform-sales-query", () => ({
   stripeSynced: async () => true,
-  salesQuery: async () => sync.rows,
+  stripeSyncBehind: async () => true,
+  salesQuery: async (_sql: unknown, range: unknown, env: unknown) => {
+    sync.args = [range, env];
+    return sync.rows;
+  },
 }));
 vi.mock("@/lib/db", () => ({ sql: {} }));
 vi.mock("@/lib/cache", () => ({ cacheGet: async () => null, cacheSet: async () => undefined }));
@@ -30,13 +34,19 @@ describe("platformSales", () => {
       { product: "pro", currency: "gbp", full: 1500, discount: 300, tax: 240, paid: 1440, refunded: 0, count: 2 },
     ];
 
-    const rows = await platformSales(range, {
+    const { sales: rows, syncBehind } = await platformSales(range, {
       gbp: {
         "2026-01": { gross: 300, refunded: 50, net: 250, count: 2 },
         "2026-02": { gross: 100, refunded: 0, net: 100, count: 1 },
       },
     });
 
+    // The query is asked for the range in unix seconds, for this deployment.
+    expect(sync.args).toEqual([
+      { gte: Date.UTC(2026, 0, 1) / 1000, lt: Date.UTC(2026, 1, 1) / 1000 },
+      "stg",
+    ]);
+    expect(syncBehind).toBe(true);
     expect(rows.map((r) => `${r.product}:${r.currency}`)).toEqual([
       "pro:gbp",
       "event_pass:gbp",

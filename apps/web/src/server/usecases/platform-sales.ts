@@ -12,7 +12,7 @@ import { HttpError } from "@/lib/errors";
 import { cacheGet, cacheSet } from "@/lib/cache";
 import { seaznEnvName } from "@/lib/stripe-env";
 import type { PlatformRevenue } from "./platform-revenue";
-import { salesQuery, stripeSynced } from "./platform-sales-query";
+import { salesQuery, stripeSyncBehind, stripeSynced } from "./platform-sales-query";
 
 const TTL_SECONDS = 300;
 
@@ -42,6 +42,12 @@ export interface SalesRow {
   count: number;
 }
 
+export interface PlatformSales {
+  sales: SalesRow[];
+  /** The sync has not caught up with Stripe: the figures may be low. */
+  syncBehind: boolean;
+}
+
 const order = (product: string) => SALES_PRODUCTS.indexOf(product as SalesProduct);
 
 /** `organiserFees` is platformRevenue's application-fee rollup for the same
@@ -50,9 +56,9 @@ const order = (product: string) => SALES_PRODUCTS.indexOf(product as SalesProduc
 export async function platformSales(
   range: { from: Date; to: Date },
   organiserFees: PlatformRevenue["byMonth"],
-): Promise<SalesRow[]> {
-  const key = `platform:sales:v2:${range.from.toISOString()}:${range.to.toISOString()}`;
-  const cached = await cacheGet<SalesRow[]>(key);
+): Promise<PlatformSales> {
+  const key = `platform:sales:v3:${range.from.toISOString()}:${range.to.toISOString()}`;
+  const cached = await cacheGet<PlatformSales>(key);
   if (cached) return cached;
 
   if (!(await stripeSynced(sql))) {
@@ -63,9 +69,12 @@ export async function platformSales(
     { gte: Math.floor(range.from.getTime() / 1000), lt: Math.floor(range.to.getTime() / 1000) },
     seaznEnvName(),
   );
-  const rows: SalesRow[] = sold
-    .filter((r) => order(r.product) >= 0)
-    .map((r) => ({ ...r, product: r.product as SalesProduct, keep: r.paid - r.refunded - r.tax }));
+  const rows: SalesRow[] = sold.map((r) => {
+    // A product the query knows and this list does not must not vanish from
+    // the table: a missing row reads as "nothing sold".
+    if (order(r.product) < 0) throw new Error(`Sales query returned an unknown product: ${r.product}`);
+    return { ...r, product: r.product as SalesProduct, keep: r.paid - r.refunded - r.tax };
+  });
 
   for (const [currency, months] of Object.entries(organiserFees)) {
     const row: SalesRow = {
@@ -82,6 +91,7 @@ export async function platformSales(
   }
 
   rows.sort((a, b) => order(a.product) - order(b.product) || a.currency.localeCompare(b.currency));
-  await cacheSet(key, rows, TTL_SECONDS);
-  return rows;
+  const result: PlatformSales = { sales: rows, syncBehind: await stripeSyncBehind(sql) };
+  await cacheSet(key, result, TTL_SECONDS);
+  return result;
 }

@@ -77,9 +77,9 @@ export async function GET(req: Request) {
     const { from, to } = resolveRange(q);
     if (q.table === "sales") {
       const fees = await platformRevenue({ from, to });
-      const sales = await platformSales({ from, to }, fees.byMonth);
+      const { sales, syncBehind } = await platformSales({ from, to }, fees.byMonth);
       if (q.format === "csv") return salesCsvResponse(sales, from, to);
-      return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), sales };
+      return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), sales, syncBehind };
     }
     const result = await platformRevenue({ from, to });
     if (q.format === "csv") return csvResponse(result, from, to);
