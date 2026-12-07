@@ -548,6 +548,9 @@ const PAINTERS: Record<string, { verdict: true | string; handoff?: string | stri
   },
   // The home's Share (plan 2 Task 7): the home link in its read-only field, handed to the share sheet; the QR is `sensitive`.
   "components/quick-match/share.tsx": { verdict: true },
+  // The organiser's Screens panel (hall TV court screens, plan Task 9): each screen's `/tv/<code>` address in its read-only field and
+  // behind Open's href; its QR is drawn `sensitive` inside a `ph-no-capture` frame. The code is the screen's address, not a credential.
+  "components/tv/organiser/show-on-tv-panel.tsx": { verdict: true },
   // The home's "Add a match" (plan 2 Task 8): its form's action is `/q/<home token>/add-match`.
   "components/quick-match/add-match.tsx": { verdict: true },
   // The home's row menu (plan 4 Task 4): each item's form posts `/q/<home token>/score|skip|put-back/<fixture>`, and the

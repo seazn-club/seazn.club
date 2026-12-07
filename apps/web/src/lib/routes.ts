@@ -81,6 +81,8 @@ export const routes = {
   /** Match Day (spec 2026-10-31): running the competition's day court by court. Organisers with edit rights run it; a view-only
    *  member opens the same page read-only, with nothing that writes (task B4, owner ruling Q1b). */
   competitionMatchDay: (org: Slug, comp: Slug) => `/o/${org}/c/${comp}/match-day`,
+  /** Screens (hall TV court screens, plan Task 9): the organiser's panel of TV links, one per court and one wall. Owner or admin only. */
+  competitionScreens: (org: Slug, comp: Slug) => `/o/${org}/c/${comp}/screens`,
   /** Match Day with one online chess board open in its panel (`?board=<fixture id>`): where every held, flagged or run-sheet board link
    *  goes now that the Arbiter page is gone. A board not on the day's list opens nothing (the page ignores it, no notice). */
   competitionMatchDayBoard: (org: Slug, comp: Slug, fixtureId: string) =>

@@ -23,12 +23,18 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }),
   headers: async () => new Headers(),
 }));
+// Every log line and analytics event the routes cause, recorded: a screen's code is its address and must reach neither (one test below).
+const sink = vi.hoisted(() => ({ logged: [] as unknown[][], captured: [] as unknown[][] }));
 vi.mock("@/server/logger", () => {
-  const quiet: Record<string, unknown> = { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined, trace: () => undefined, fatal: () => undefined };
+  const rec = (...a: unknown[]) => void sink.logged.push(a);
+  const quiet: Record<string, unknown> = { info: rec, warn: rec, error: rec, debug: rec, trace: rec, fatal: rec };
   quiet.child = () => quiet;
   return { log: quiet };
 });
-vi.mock("@/lib/posthog-server", async (orig) => ({ ...(await orig<typeof import("@/lib/posthog-server")>()), captureServer: vi.fn() }));
+vi.mock("@/lib/posthog-server", async (orig) => ({
+  ...(await orig<typeof import("@/lib/posthog-server")>()),
+  captureServer: (...a: unknown[]) => void sink.captured.push(a),
+}));
 // How many times a route reached the link SERVICE. The service refuses a non-manager too (`requireManager`), so a 403 alone cannot tell
 // the route's own door (`requireResourceAuth`) from the service behind it: two guards covering for each other, each untested. A
 // refused request must be refused BEFORE the service is called, so the 403 tests assert this stays 0 (and the manager's pair, that it moves).
@@ -141,6 +147,31 @@ describe.skipIf(!HAS_DB)("tv-links routes", () => {
     expect((await togglePatch(json("PATCH", { scoring_qr: false }), ctx(day.comp.id, fresh.id))).status).toBe(404);
     expect((await regeneratePost(json("POST"), ctx(day.comp.id, fresh.id))).status).toBe(404);
     expect((await courtRow()).link).toBeNull();
+  });
+
+  it("no screen code ever reaches a log line or an analytics event, through create, switch, regenerate and revoke of a court and the wall", async () => {
+    const day = await seedDay();
+    authState.userId = day.auth.userId!;
+    await place(day, day.comp.fixtures[0]!.id, 0, day.courts.c1);
+    sink.logged.length = 0;
+    sink.captured.length = 0;
+    const codes: string[] = [];
+    const court = TvLink.parse(await dataOf(await createPost(json("POST", { kind: "court", court_id: day.courts.c1 }), ctx(day.comp.id))));
+    codes.push(court.code);
+    expect((await togglePatch(json("PATCH", { scoring_qr: true }), ctx(day.comp.id, court.id))).status).toBe(200);
+    const fresh = TvLink.parse(await dataOf(await regeneratePost(json("POST"), ctx(day.comp.id, court.id))));
+    codes.push(fresh.code);
+    const wall = TvLink.parse(await dataOf(await createPost(json("POST", { kind: "wall" }), ctx(day.comp.id))));
+    codes.push(wall.code);
+    expect((await revokeDelete(json("DELETE"), ctx(day.comp.id, fresh.id))).status).toBe(204);
+    expect((await revokeDelete(json("DELETE"), ctx(day.comp.id, wall.id))).status).toBe(204);
+    // Anti-vacuity: the service did log its events (ready, ready, regenerated, revoked x2 = at least four), and three distinct codes were made.
+    expect(new Set(codes).size, "three different codes were minted").toBe(3);
+    const events = sink.logged.map((a) => a[1]);
+    expect(events, "the service's own log lines were recorded").toEqual(expect.arrayContaining(["tv_link_ready", "tv_link_regenerated", "tv_link_revoked"]));
+    expect(sink.logged.length).toBeGreaterThanOrEqual(5);
+    const everything = JSON.stringify([sink.logged, sink.captured]);
+    for (const code of codes) expect(everything, `code ${code} must not appear in any log line or analytics event`).not.toContain(code);
   });
 
   it("the wall: create answers the wall link; it never takes the switch (422, left off); it regenerates and revokes like a court", async () => {
