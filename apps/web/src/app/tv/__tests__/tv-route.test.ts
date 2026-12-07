@@ -30,6 +30,7 @@ import { between, place, seedDay, setStatus, type Day } from "@/server/usecases/
 import { createTvLink, regenerateTvLink, setScoringQr, type TvLink } from "@/server/tv/links";
 import { tvViewAnswer } from "@/server/tv/view-endpoint";
 import { TV_PAGE_CODE_LIMIT } from "@/server/tv/tv-page";
+import { HtmlLang } from "@/components/i18n/html-lang";
 import { partOf, textOf } from "@/components/tv/designs/__tests__/_frame";
 import { tvLabelsFrom, tvReplacedLabelsFrom } from "@/components/tv/core/tv-labels";
 
@@ -201,11 +202,42 @@ describe.skipIf(!HAS_DB)("/tv/{code}: a court's board (a)", () => {
 });
 
 describe.skipIf(!HAS_DB)("/tv/{code}: what the shell is handed", () => {
-  /** The props the page hands the client shell (the element the page returned, before it is drawn). */
-  async function shellProps(code: string): Promise<Record<string, unknown>> {
-    const element = (await TvPage({ params: Promise.resolve({ code }), searchParams: Promise.resolve({}) })) as { props: { children: { props: Record<string, unknown> }[] } };
-    return element.props.children[1]!.props;
+  /** The two elements the page returned, before they are drawn: the document-language setter and the client shell. */
+  async function pageParts(code: string, lang?: string): Promise<{ htmlLang: { type: unknown; props: Record<string, unknown> }; shell: Record<string, unknown> }> {
+    const element = (await TvPage({ params: Promise.resolve({ code }), searchParams: Promise.resolve(lang === undefined ? {} : { lang }) })) as {
+      props: { children: { type: unknown; props: Record<string, unknown> }[] };
+    };
+    return { htmlLang: element.props.children[0]!, shell: element.props.children[1]!.props };
   }
+  /** The props the page hands the client shell. */
+  const shellProps = async (code: string): Promise<Record<string, unknown>> => (await pageParts(code)).shell;
+
+  it("the DOCUMENT's language (`<html lang>`, written by HtmlLang, which draws nothing) is the screen's locale in every case, never a pinned one", async () => {
+    const r = await rig();
+    let checked = 0;
+    for (const [orgLocale, lang, want] of [["es", undefined, "es"], ["fr", undefined, "fr"], ["nl", undefined, "nl"], ["en", "es", "es"], ["es", "nl", "nl"], ["es", "klingon", "es"], ["en", undefined, "en"]] as const) {
+      await sql`update organizations set default_locale = ${orgLocale} where id = ${r.day.orgId}`;
+      visitor();
+      const { htmlLang, shell } = await pageParts(r.link.code, lang);
+      expect(htmlLang.type, "the setter is on the page").toBe(HtmlLang);
+      expect(htmlLang.props["lang"], `org ${orgLocale}, ?lang=${String(lang)}`).toBe(want);
+      expect(shell["locale"], "and it is the shell's own locale").toBe(want);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: seven cases, three of them not English and not the default").toBe(7);
+  });
+
+  it("a screen over its budget sets the document's language from what the visitor ASKED for, English when nothing was", async () => {
+    const r = await rig();
+    for (const lang of [undefined, "nl"] as const) {
+      const ip = visitor();
+      for (let i = 0; i < TV_PAGE_CODE_LIMIT.max; i++) await pageParts(r.link.code, lang);
+      expect(buckets.get(`rl:tvpage:code:${ip}:${r.link.code}`), "premise: the budget is spent").toBe(TV_PAGE_CODE_LIMIT.max);
+      const { htmlLang, shell } = await pageParts(r.link.code, lang);
+      expect(htmlLang.props["lang"], `over budget, ?lang=${String(lang)}`).toBe(lang ?? "en");
+      expect((shell["init"] as { view: { state: string } }).view.state, "premise: it IS the throttled screen").toBe("unavailable");
+    }
+  });
 
   it("the org's `realtime` reaches the shell as the org has it, on BOTH polarities, and a screen over its budget polls (never push)", async () => {
     const r = await rig();
