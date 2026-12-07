@@ -239,7 +239,7 @@ export function entrantCapFor(cap: number | null, viewerPlan: ViewerPlan, commun
 }
 
 /** The line on the picked card about how many entrants the division can hold (plan limits PR 2, B3), stated before the wall:
- *  - `none`: no plan limit and the format has no maximum (a ladder, a partner rotation) - nothing to say;
+ *  - `none`: no plan limit and the format has no maximum (a ladder) - nothing to say;
  *  - `format`: the most the division can have, no plan named - the format's maximum where the plan's limit is not lower;
  *  - `plan`: Community's limit beside what the format allows on Pro (`max`; null: the format's own maximum, whatever it is). */
 export type CapLine = { kind: "none" } | { kind: "format"; max: number } | { kind: "plan"; cap: number; max: number | null };

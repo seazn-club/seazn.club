@@ -130,19 +130,25 @@ describe("getting-started/add-a-division.md: the Format step's limit line (B3)",
     expect(checked, "anti-vacuity: five claims read").toBe(5);
   });
 
-  it.skipIf(!HAS_DB)("names the formats that carry the Pro badge for Community, and says they show no line because none has a maximum", async () => {
+  it.skipIf(!HAS_DB)("names the formats that carry the Pro badge for Community, with each one's own maximum, and no line for the one that has none", async () => {
     const locks = templateLocksFor({ doubleElim: await planBool(sql, "community", "formats.double_elim"), advanced: await planBool(sql, "community", "formats.advanced") });
     const gated = Object.keys(locks);
     expect(gated.length, "anti-vacuity: Community has gated formats").toBeGreaterThan(0);
+    const bounded: string[] = [];
+    const unbounded: string[] = [];
     for (const key of gated) {
-      expect(para, `${key} is named by its card's own label`).toContain(ui[`format.template.${key}.label`]!);
+      const label = ui[`format.template.${key}.label`]!;
+      expect(para, `${key} is named by its card's own label`).toContain(label);
       const max = formatMaxEntrants(buildTemplateStages(key, openingKnobs(OPENING_PLAN.entrants))[0]!);
-      expect(max, `${key}: the page says its card shows no line, so it must have no maximum`).toBeNull();
+      (max === null ? unbounded : bounded).push(label);
+      if (max !== null) expect(para, `${key}: the page quotes its card's line`).toContain(`"${ui["divBuilder.card.maxEntrants"]!.replaceAll("\u00a0", " ").replace("{max}", String(max))}"`);
     }
+    expect(bounded.sort(), "W7a: the session formats have the engine's maximum").toEqual(["Americano", "Mexicano"]);
+    expect(unbounded, "the one format the page says shows no line").toEqual(["Ladder"]);
     // The page names no more formats than the badge does: the three it lists are exactly the gated ones.
     const listed = ["Americano", "Mexicano", "Ladder"];
     expect(gated.map((k) => ui[`format.template.${k}.label`]).sort(), "the list on the page is the badge's own").toEqual([...listed].sort());
-    expect(para).toContain("their cards show no line at all");
+    expect(para).toContain("a Ladder has no maximum, so its card shows no line at all");
   });
 
   it("says an Online Chess division's line never states more than the online maximum, by the token that prints the declared figure (B3 fix round)", () => {

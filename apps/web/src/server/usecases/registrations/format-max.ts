@@ -2,7 +2,7 @@ import "server-only";
 // W5 B4 (stress F8; owner 2026-11-21): each division's FORMAT max entrants, the third term of the cap sign-up honours
 // (./places-left.ts). The max is the largest field the division's FIRST stage can start inside the measured Start line budget
 // (`lib/format-max-entrants.ts`, the real generators' count), the same on every plan; null for a division with no stage yet or
-// a first stage whose start no field bounds (a ladder, an americano).
+// a first stage whose start no field bounds (a ladder).
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import type { AnySql } from "./types";
 

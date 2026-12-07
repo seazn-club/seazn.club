@@ -264,7 +264,7 @@ describe.skipIf(!HAS_DB)("no plan limit (Pro): the format's maximum, with no upg
     }
   });
 
-  it("no stage yet means no format and so no maximum: no line however many are held (americano and ladder, which have none, read the same in the pure model)", async () => {
+  it("no stage yet means no format and so no maximum: no line however many are held (a ladder, which has none, reads the same in the pure model)", async () => {
     const s = await scene("football", "pro");
     const [stages] = await sql<{ n: number }[]>`select count(*)::int as n from stages where division_id = ${s.divisionId}`;
     expect(stages!.n, "premise: the division has no stage").toBe(0);

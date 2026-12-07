@@ -283,7 +283,7 @@ describe.skipIf(!HAS_DB)("the builder states the plan and format entrant limits 
     }
     expect(checked, "anti-vacuity: template x field pairs read").toBe(OFFER.length * 3);
     expect(seen.plan, "Community: formats with a maximum above the plan's figure are in the sweep").toBeGreaterThan(0);
-    expect(seen.planNoMax, "Community: formats with no maximum (a ladder, a partner rotation) are in the sweep").toBeGreaterThan(0);
+    expect(seen.planNoMax, "Community: formats with no maximum (a ladder) are in the sweep").toBeGreaterThan(0);
     expect(seen.none, "no plan cap: formats with no maximum show no line").toBeGreaterThan(0);
     expect(seen.noMaxTemplates, "the no-maximum templates are the ones the engine declares so").toBeGreaterThan(0);
   });
