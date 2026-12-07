@@ -6,6 +6,7 @@
     "apps/web/src/lib/__tests__/help-copy-truth.test.ts",
     "apps/web/src/lib/__tests__/help-downgrade-freeze-copy.test.ts",
     "apps/web/src/lib/__tests__/help-no-internal-references.test.ts",
+    "apps/web/src/lib/__tests__/help-plan-limits-gate-copy.test.ts",
     "apps/web/src/lib/__tests__/help-plan-scope-copy.test.ts",
     "apps/web/src/lib/__tests__/pricing-cards.test.ts",
     "apps/web/src/lib/__tests__/retired-plan-copy.test.ts",
