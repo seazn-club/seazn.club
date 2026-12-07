@@ -25,6 +25,7 @@ import { HttpError } from "@/lib/errors";
 import { __setRateLimitCounterForTests } from "@/lib/rate-limit";
 import { resolveDeviceLinkToken } from "@/server/usecases/device-links";
 import { between, place, seedDay, setStatus, type Day, type Fx } from "@/server/usecases/__tests__/_match-day-seed";
+import { TV_VIEW_IP_LIMIT } from "@/server/tv/view-endpoint";
 import { createTvLink, generateTvCode, regenerateTvLink, revokeTvLink, setScoringQr, type TvLink } from "@/server/tv/links";
 import { GET } from "../route";
 
@@ -54,6 +55,10 @@ vi.mock("@/server/tv/scoring-qr", async (orig) => {
   };
 });
 
+// Redis "configured" for the one test that takes the counter away (an outage): everywhere else the in-memory counter below answers.
+const cache = vi.hoisted(() => ({ configured: false }));
+vi.mock("@/lib/cache", async (orig) => ({ ...(await orig<typeof import("@/lib/cache")>()), cacheEnabled: () => cache.configured }));
+
 const HAS_DB = !!process.env.DATABASE_URL;
 const SCORE_PATH = /^\/score\/dl_[A-Za-z0-9_-]{43}$/;
 
@@ -66,6 +71,7 @@ const NEUTRAL = {
   realtime: false,
   palette: { sportKey: "generic" },
   scoringQr: { enabled: false, fixtureId: null },
+  competitionId: "",
   divisionIds: [],
   nextRefreshAt: null,
   courts: [],
@@ -76,6 +82,7 @@ const NEUTRAL = {
 // ── the limiter, counted in memory (the repo's seam): `count > max` refuses, clearing the map is the window passing ──────────
 const buckets = new Map<string, number>();
 beforeEach(() => {
+  cache.configured = false;
   fault.next = null;
   fault.calls = 0;
   buckets.clear();
@@ -420,6 +427,27 @@ describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: rate limiting (e)", () => {
     // positive pair: a well-formed code does spend a bucket of its own
     await call(generateTvCode(), ip);
     expect(buckets.size).toBe(2);
+  });
+});
+
+describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: a limiter that cannot count never blanks a hall (e)", () => {
+  it("Redis configured but unreachable (no count): a court, a wall, an unknown code and garbage all still answer 200; a counter that works again limits again", async () => {
+    const { day, link } = await rig();
+    const wall = await createTvLink(day.auth, { kind: "wall", competitionId: day.comp.id });
+    cache.configured = true; // an OUTAGE is only an outage where Redis is configured (rate-limit.ts)
+    __setRateLimitCounterForTests(async () => null);
+    const ip = freshIp();
+    let answered = 0;
+    for (const code of [link.code, wall.code, generateTvCode(), "not a code", ""]) {
+      for (let i = 0; i < 3; i++) {
+        expect((await call(code, ip)).status, `${JSON.stringify(code)} #${i + 1}`).toBe(200);
+        answered++;
+      }
+    }
+    expect(answered, "premise: the sweep reached every kind of code").toBe(15);
+    // Positive pair: the same address, the counter back, the bucket spent: refused.
+    __setRateLimitCounterForTests(async () => ({ count: TV_VIEW_IP_LIMIT.max + 1, ttlMs: 41_000 }));
+    expect((await call(link.code, ip)).status).toBe(429);
   });
 });
 

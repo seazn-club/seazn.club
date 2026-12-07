@@ -83,6 +83,7 @@ const UNAVAILABLE: CourtView = {
   realtime: false,
   palette: { sportKey: "generic" },
   scoringQr: { enabled: false, fixtureId: null },
+  competitionId: "",
   divisionIds: [],
   nextRefreshAt: null,
 };
@@ -93,7 +94,7 @@ const UNAVAILABLE_WALL = { state: "unavailable", courts: [], competitionId: "", 
 // ── what the type may and may not carry (review focus 1; ruling a, b, d) ─────────────────────────────────────────────────
 /** Every key of the types, from the brief (plus the three the wall and the transport need, named in the report). A new key is a
  *  decision, not an accident: this list fails until it is made. */
-const COURT_VIEW_KEYS = ["courtName", "divisionIds", "match", "nextRefreshAt", "palette", "realtime", "scoringQr", "sportKey", "state"];
+const COURT_VIEW_KEYS = ["competitionId", "courtName", "divisionIds", "match", "nextRefreshAt", "palette", "realtime", "scoringQr", "sportKey", "state"];
 const COURT_MATCH_KEYS = ["divisionId", "elapsed", "fixtureId", "levels", "lines", "serving", "sides", "status"];
 const SIDE_KEYS = ["colour", "name"];
 const WALL_VIEW_KEYS = ["competitionId", "competitionName", "courts", "divisionIds", "nextRefreshAt", "realtime", "state"];
@@ -238,6 +239,7 @@ describe.skipIf(!HAS_DB)("getCourtView: a match in play (a)", () => {
     expect(view.palette).toEqual({ sportKey: "generic" });
     expect(view.courtName).toBe("Court 1");
     expect(view.divisionIds).toEqual([day.comp.divisionId]);
+    expect(view.competitionId, "the division door's key").toBe(day.comp.id);
     const nameOf = (id: string) => day.comp.pairs.find((p) => p.id === id)!.name;
     expect(view.match).toMatchObject({
       fixtureId: f.id,
@@ -668,6 +670,7 @@ describe.skipIf(!HAS_DB)("nextRefreshAt: the instant an organiser's screen has t
     const qmView = await getCourtView(qmLink.code, at(0));
     expect(qmView.state, "premise: the quick match has a screen to show").toBe("upnext");
     expect(qmView.nextRefreshAt, "a quick match has no day gate").toBeNull();
+    expect(qmView.competitionId, "a quick match is a competition too: its screen names it (the door may still refuse it)").toBe(createdQuickMatchCompetitions.at(-1));
     expect((await getCourtView("nope", at(0))).nextRefreshAt).toBeNull();
     expect((await getWallView("nope", at(0))).nextRefreshAt).toBeNull();
   });
@@ -1177,6 +1180,8 @@ describe.skipIf(!HAS_DB)("getWallView", () => {
     expect(view.state).toBe("ready");
     expect(view.competitionName).toBe(day.comp.name);
     expect(view.divisionIds).toEqual([day.comp.divisionId]);
+    expect(view.competitionId).toBe(day.comp.id);
+    expect(view.courts.map((c) => c.competitionId), "every cell carries it too").toEqual([day.comp.id, day.comp.id, day.comp.id]);
     // Venue order (Hall A before Hall B), then court order within a venue: Court 1, Court 2 (Hall A), Court 3 (Hall B).
     expect(view.courts.map((c) => c.courtName)).toEqual(["Court 1", "Court 2", "Court 3"]);
     expect(view.courts.map((c) => c.state)).toEqual(["upnext", "standings", "live"]);

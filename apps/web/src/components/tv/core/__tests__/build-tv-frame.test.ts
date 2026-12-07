@@ -17,6 +17,7 @@ const viewOf = (over: Partial<CourtView> = {}): CourtView => ({
   realtime: true,
   palette: { sportKey: "badminton" },
   scoringQr: { enabled: true, fixtureId: "fx-1" },
+  competitionId: "cp-1",
   divisionIds: ["dv-1"],
   nextRefreshAt: null,
   ...over,

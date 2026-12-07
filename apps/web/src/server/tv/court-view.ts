@@ -79,6 +79,9 @@ export type CourtView = {
   /** `enabled` mirrors the link; `fixtureId` is set only while it is on AND the match shown can be scored (live, or up next with
    *  both seats seated). The URL itself is minted by the caller. */
   scoringQr: { enabled: boolean; fixtureId: string | null };
+  /** The competition this court belongs to (empty on an unavailable view): the division door's key, with `divisionIds`, for the
+   *  screen's push on a reschedule. */
+  competitionId: string;
   /** The divisions this court plays, which the screen listens to for a change. */
   divisionIds: string[];
   /** The next instant (ISO) this answer can change by the CLOCK alone: the next local midnight, in the zone the day gate reads
@@ -122,6 +125,7 @@ const unavailable = (): CourtView => ({
   realtime: false,
   palette: { sportKey: "generic" },
   scoringQr: { enabled: false, fixtureId: null },
+  competitionId: "",
   divisionIds: [],
   nextRefreshAt: null,
 });
@@ -377,6 +381,7 @@ type CourtRef = { id: string | null; name: string };
  *  (null for a quick match: no gate, no instant to re-read at). */
 async function viewsOf(
   scoringQr: boolean,
+  competitionId: string,
   realtime: boolean,
   courts: readonly CourtRef[],
   rows: readonly Row[],
@@ -416,6 +421,7 @@ async function viewsOf(
         enabled: scoringQr,
         fixtureId: scoringQr && p.row !== null && found !== undefined && (p.row.status === "in_play" || found.seated) ? p.row.id : null,
       },
+      competitionId,
       divisionIds,
       nextRefreshAt: day?.rollsAt(divisionIds) ?? null,
     };
@@ -435,7 +441,7 @@ export async function getCourtView(code: string, now: Date = new Date()): Promis
   if (scope === null) return unavailable();
   if (link.quickMatchId !== null) {
     const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
-    const [view] = await viewsOf(link.scoringQr, realtime, [{ id: null, name: "" }], await matchesOf(scope, { all: true }), now, null);
+    const [view] = await viewsOf(link.scoringQr, scope.competitionId, realtime, [{ id: null, name: "" }], await matchesOf(scope, { all: true }), now, null);
     return view ?? unavailable();
   }
   if (link.courtId === null) return unavailable();
@@ -444,7 +450,7 @@ export async function getCourtView(code: string, now: Date = new Date()): Promis
   if (!court) return unavailable();
   const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
   const rows = await matchesOf(scope, { courtId: link.courtId });
-  const [view] = await viewsOf(link.scoringQr, realtime, [{ id: link.courtId, name: court.name }], rows, now, await dayReadOf(scope, now));
+  const [view] = await viewsOf(link.scoringQr, scope.competitionId, realtime, [{ id: link.courtId, name: court.name }], rows, now, await dayReadOf(scope, now));
   return view ?? unavailable();
 }
 
@@ -469,7 +475,7 @@ export async function getWallView(code: string, now: Date = new Date()): Promise
   const shown = new Set(courts.map((c) => c.id));
   const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
   const day = await dayReadOf(scope, now);
-  const views = await viewsOf(false, realtime, courts, rows, now, day);
+  const views = await viewsOf(false, scope.competitionId, realtime, courts, rows, now, day);
   const divisionIds = [...new Set(rows.filter((r) => r.court_id !== null && shown.has(r.court_id)).map((r) => r.division_id))];
   return {
     state: "ready",

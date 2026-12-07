@@ -47,8 +47,9 @@ import { getCourtView, getWallView, unavailableCourtView, unavailableWallView, t
 import { isTvCodeShape, resolveTvCode } from "./links";
 import { getScoringQrUrl } from "./scoring-qr";
 
-export const TV_VIEW_IP_LIMIT: RateLimitConfig = { max: 600, windowSeconds: 60 };
-export const TV_VIEW_CODE_LIMIT: RateLimitConfig = { max: 60, windowSeconds: 60 };
+// `failClosed: false` is written out, not left to the default: this door must stay OPEN when the limiter cannot count (the header says why).
+export const TV_VIEW_IP_LIMIT: RateLimitConfig = { max: 600, windowSeconds: 60, failClosed: false };
+export const TV_VIEW_CODE_LIMIT: RateLimitConfig = { max: 60, windowSeconds: 60, failClosed: false };
 
 /** The one JSON of a link that opens nothing: both screens' unavailable views in one object, so a court's hook and a wall's both
  *  take it as their own. `CourtView & WallView` is exactly this object: their `state`s meet in "unavailable". */
