@@ -632,6 +632,22 @@ describe("T15 F9 the settings doors name the range", () => {
     expect(swiss.status, JSON.stringify(swiss.error)).toBe(201);
   });
 
+  it.skipIf(!HAS_DB)("B-5 RB7-E8 a stage stored past the cap is taken back unchanged by PUT; any other number past it, and the same number at another slot, is refused", async () => {
+    // T15 fix round 2. differential: today the Format dialog's Save of a division stored at 70 rounds (before the cap) is refused its own rounds.
+    const r = await rigOf(SPORTS[0]!, { generate: false, start: false });
+    await sql`update stages set config = jsonb_set(config, '{rounds}', '70'::jsonb) where id = ${r.stageId}`;
+    const WANT = [422, "AMERICANO_ROUNDS_INVALID", ROUNDS.min, ROUNDS.max];
+    const body = (rounds: number, seq = 1) => ({ ...AMERICANO_BODY("americano", { rounds }), seq });
+    expect(named(await graph("PUT", r, [body(71)])), "one more").toEqual(WANT);
+    expect(named(await graph("PUT", r, [body(69)])), "one fewer, still past the cap").toEqual(WANT);
+    expect(named(await graph("PUT", r, [body(5), body(70, 2)])), "another slot").toEqual(WANT);
+    expect(named(await graph("POST", r, body(70, 2))), "a new stage").toEqual(WANT);
+    const taken = await graph("PUT", r, [body(70)]);
+    expect(taken.status, JSON.stringify(taken.error)).toBe(200);
+    const [stage] = await sql<{ config: { rounds?: number } }[]>`select config from stages where division_id = ${r.divisionId}`;
+    expect(stage?.config.rounds).toBe(70);
+  });
+
   it.skipIf(!HAS_DB)("m-9 the courts chosen for a bigger field are drawn on once the players arrive: Generate fits them to the field, the choice stays stored", async () => {
     let checked = 0;
     for (const mode of ["americano", "mexicano"] as const) {

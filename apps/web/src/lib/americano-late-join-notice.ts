@@ -8,14 +8,14 @@
 //
 // No `server-only`: the Entrants panel reads it as the name is typed.
 
-/** What an add would redraw: the first round the joiner joins before, and the session's last round. */
+/** What an add would redraw - an americano's unstarted rounds, or a mexicano's round 1 before Start: the first round the joiner joins before, and the session's last round. */
 export interface AmericanoLateJoinPlan {
   firstRound: number;
   lastRound: number;
 }
 
-/** What the add form reads (T15 F10, review m-13): an americano's redraw plan, or "mexicano" - a drawn mexicano redraws nothing (it draws a
- *  joiner in at its next round), but seats one person per entry all the same, so its form owes the "pick one person" hint. */
+/** What the add form reads (T15 F10, review m-13): an americano's redraw plan, or "mexicano" - a started mexicano redraws nothing (it draws a
+ *  joiner in at its next round; before Start it has a plan, its round 1: T15 fix round 2, B-4), but seats one person per entry all the same, so its form owes the "pick one person" hint. */
 export type AmericanoLateJoin = AmericanoLateJoinPlan | "mexicano";
 
 type Msg = (key: never, vars?: Record<string, string | number>) => string;

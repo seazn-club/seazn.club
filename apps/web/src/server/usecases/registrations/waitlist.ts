@@ -18,7 +18,7 @@ import { loadEntrantShape } from "../entrant-shape";
 import { divisionTakesKind } from "@/lib/division-entrant-kinds";
 import type { AnySql, Tx, RegistrationSettingsRow, RegistrationWithGroupRow, DivisionCtx } from "./types";
 import { divisionNameOf, regGroupCols, loadSettings } from "./lookups";
-import { clearExpiresIfNoLongerNeeded, materialise } from "./materialise";
+import { clearExpiresIfNoLongerNeeded, materialise, type MaterialiseDoor } from "./materialise";
 import { issuePayLink, recordPayToken } from "./pay-token";
 import { queueRegistrationPromotionSkippedMail } from "./lifecycle-mail";
 import { promotionVerdict } from "./places-left";
@@ -224,6 +224,8 @@ export async function promoteOldestWaitlisted(
    *  registrations/promote-into-room.ts): they are left out of this pick, and each one passed over now is added to it. Without it every
    *  place would pass the same unseatable registrant over again - a second ledger row and a second "skipped" mail for one skip. */
   passedOver?: string[],
+  /** T15 fix round 2: who promotes (`materialise`'s door). The organiser's own Promote passes itself; a freed place is automatic. */
+  door: MaterialiseDoor = "automatic",
 ): Promise<RegistrationWithGroupRow | null> {
   // FU1: where a promotion SEATS the next in line (free, auto approval), it seats them as the settings' kind - and a kind
   // the division no longer takes (Entrant kinds narrowed since they joined) would be refused by `materialise`, failing the
@@ -249,7 +251,7 @@ export async function promoteOldestWaitlisted(
     if (!picked) return null;
     if (!seatGate) {
       await beforePromote?.(picked);
-      return promoteWaitlistedRow(tx, picked.id, picked.group_id, settings);
+      return promoteWaitlistedRow(tx, picked.id, picked.group_id, settings, undefined, door);
     }
     // ONLINE division: the promotion seats the registrant at once (free, auto-approval - `promotionSeats`), and the seat gate may
     // refuse them (no Lichess link that plays). That must neither fail the withdrawal / sweep / organiser act that freed the spot
@@ -271,7 +273,7 @@ export async function promoteOldestWaitlisted(
     }
     await beforePromote?.(picked);
     try {
-      return await tx.savepoint((sp) => promoteWaitlistedRow(sp, picked.id, picked.group_id, settings, seatGate));
+      return await tx.savepoint((sp) => promoteWaitlistedRow(sp, picked.id, picked.group_id, settings, seatGate, door));
     } catch (err) {
       if (!isLichessRosterRefusal(err)) throw err;
       await recordSkippedPromotion(tx, divisionId, picked.id, err);
@@ -423,6 +425,7 @@ export async function promoteWaitlistedRow(
   groupId: string,
   settings: RegistrationSettingsRow | null,
   seatGate?: SeatGate,
+  door: MaterialiseDoor = "automatic",
 ): Promise<RegistrationWithGroupRow | null> {
   // FAIL CLOSED. Whether a promotion seats is decided from `settings` here, in the transaction; the caller decided whether to open a
   // seat gate from a read it made BEFORE it. A settings edit in the window between the two (a fee dropped to 0, approval set to auto)
@@ -500,7 +503,7 @@ export async function promoteWaitlistedRow(
   // still emailed the registrant as if they were in.
   // Re-review N1: decided on the row's OWN price (above), not the team fee.
   if (promotionConfirmsRow(settings, row.amount_cents)) {
-    await materialise(tx, row, settings.entrant_kind, seatGate, "waitlist");
+    await materialise(tx, row, settings.entrant_kind, seatGate, "waitlist", door);
     const [confirmed] = await tx<RegistrationWithGroupRow[]>`
       select ${regGroupCols(tx)}
       from registrations r join registration_groups g on g.id = r.group_id

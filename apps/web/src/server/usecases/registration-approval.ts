@@ -456,14 +456,14 @@ export async function promoteFromWaitlist(
       } else {
         // A solo sign-up never takes a TEAM place (RS012), so there is no place to check for it.
         if (!target.free_agent) await assertOrganiserPromotionHasRoom(tx, divisionId, room);
-        promoted = await promoteWaitlistedRow(tx, target.id, target.group_id, settings, seatGate);
+        promoted = await promoteWaitlistedRow(tx, target.id, target.group_id, settings, seatGate, { organiser: auth.userId });
       }
     } else {
       // The room is judged for the entry that would actually be promoted (`beforePromote`): an empty queue on a full division is
       // "nobody to promote" (null), not a refusal, and a solo at the head takes no team place, as on the explicit-id path.
       promoted = await promoteOldestWaitlisted(tx, divisionId, settings, undefined, seatGate, async (picked) => {
         if (!picked.free_agent) await assertOrganiserPromotionHasRoom(tx, divisionId, room);
-      });
+      }, undefined, { organiser: auth.userId });
     }
 
     if (promoted && !alreadySettled) {

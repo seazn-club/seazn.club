@@ -352,7 +352,7 @@ export const StageConfig = z
 // whole class of bug from silent to loud: the same POST now 400s, naming the
 // offending key (zod's unrecognized_keys issue). `config` carries the same
 // guarantee one level down since 2026-09-10 — see StageConfig above.
-export const CreateStage = z
+const StageBody = z
   .object({
     seq: z.number().int().min(1),
     kind: StageKind,
@@ -360,7 +360,9 @@ export const CreateStage = z
     config: StageConfig,
     progression: ProgressionSchema.nullish(),
   })
-  .strict()
+  .strict();
+
+export const CreateStage = StageBody
   // W7a app PR B Task 7 (RB7-E8), T15 F9: an americano's rounds under one or past `AMERICANO_ROUNDS.max`, refused by name (`http.ts`: 422 AMERICANO_ROUNDS_INVALID) - asked even when
   // the config's own floor already failed (`when`), so the named issue sits beside zod's and the reader finds it. `rounds` is the Swiss's key
   // too, so only the stage's kind can say which sentence is owed.
@@ -372,6 +374,16 @@ export const CreateStage = z
 
 /** POST /divisions/{id}/stages — the stage graph, one or many (doc 08 §3). */
 export const CreateStages = z.union([CreateStage, z.array(CreateStage).min(1).max(20)]);
+
+/** PUT /divisions/{id}/stages: the same graph, but for an americano's rounds past the cap (T15 fix round 2, B-5). A stage stored past it before
+ *  the cap existed may be sent back as it stands, and only the stored stage can say so: `replaceStages` asks, and refuses any other with the
+ *  same 422 AMERICANO_ROUNDS_INVALID. Under one is refused here, as at the create. */
+const ReplaceStage = StageBody.refine((v) => !(v.kind === "americano" && typeof v.config?.rounds === "number" && v.config.rounds < AMERICANO_ROUNDS.min), {
+  error: AMERICANO_ROUNDS_INVALID_EN,
+  path: ["config", "rounds"],
+  when: () => true,
+});
+export const ReplaceStages = z.union([ReplaceStage, z.array(ReplaceStage).min(1).max(20)]);
 
 /** POST /stages/{id}/fixtures — ad-hoc single fixture (PROMPT-66).
  *

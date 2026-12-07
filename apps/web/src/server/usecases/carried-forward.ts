@@ -62,10 +62,12 @@ export async function carriedForwardFacts(
                                             else false end
                 from fixtures l where l.id = f.loser_to_fixture), false) as loser_feed_filled,
       -- T15 F2 (review I3): a mexicano's round N + 1 is drawn from round N's table, exactly as a Swiss round is paired from it; an
-      -- americano draws every round at Generate, so its later rounds carry nothing forward.
+      -- americano draws every round at Generate, so its later rounds carry nothing forward. Fix round 2 (B-7): a mexicano round cancelled
+      -- whole (below four present) stands on nothing, and its number is skipped, so ANY later round still standing was drawn from this one.
       ((s.kind = 'swiss' or (s.kind = 'americano' and s.config ->> 'mode' = 'mexicano')) and exists (
          select 1 from fixtures n
-         where n.stage_id = f.stage_id and n.round_no = f.round_no + 1
+         where n.stage_id = f.stage_id
+           and case when s.kind = 'swiss' then n.round_no = f.round_no + 1 else n.round_no > f.round_no and n.status <> 'cancelled' end
            and (n.home_entrant_id is not null or n.away_entrant_id is not null)
            -- C7: an ad-hoc match (addFixture in stages.ts, ext_key 'adhoc-' || n)
            -- lands at max(round_no)+1 already seated; it is not the next pairing.

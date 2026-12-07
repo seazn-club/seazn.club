@@ -343,6 +343,27 @@ describe("T15 F10 m-7 re-applying an americano or mexicano keeps the card's cour
   });
 });
 
+// T15 fix round 2 (re-review section C, F9): the sign-ups so far are not the field. Generate fits the stored courts to who is there.
+describe("T15 fix round 2: an americano picked in the Format dialog stores the division's courts, not what the sign-ups so far fill", () => {
+  it("8 of 32 signed up on 8 courts stores 8; nobody yet, 5 courts, stores 5; 11 courts stores the most a session takes (32 players: 8)", async () => {
+    // differential: today 8 sign-ups store 2, so 32 players are later drawn on 2 courts; with nobody signed up the template's 2 is stored.
+    let checked = 0;
+    for (const mode of ["americano", "mexicano"] as const) {
+      for (const [entrants, places, want] of [[8, 8, 8], [0, 5, 5], [32, 11, 8], [16, 1, 1]] as const) {
+        apiV1Mock.mockReset();
+        apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);
+        const { h } = mountDialog({ stages: [], entrants, places });
+        pickTemplate(h as never, mode);
+        click(h, "division-format-save");
+        await flush();
+        expect((calls()[1]!.json![0]!.config as { courtCount: number }).courtCount, `${mode}: ${entrants} signed up, ${places} courts`).toBe(want);
+        checked++;
+      }
+    }
+    expect(checked).toBe(8);
+  });
+});
+
 describe("Save: the dry run, then the write (FMT5)", () => {
   it("no fixtures: the dry run answers no token, so ONE plain PUT of the same body follows - no confirm - and the page refreshes", async () => {
     apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);

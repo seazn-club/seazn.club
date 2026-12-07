@@ -78,16 +78,23 @@ async function roundsOf(tx: Tx, stageId: string): Promise<{ round_no: number; st
     select f.round_no, ${fixtureStartedSql(tx, "f")} as started from fixtures f where f.stage_id = ${stageId} and f.round_no is not null`;
 }
 
-/** What an add would redraw in the division's drawn AMERICANO session (app PR B Task 10; R24 pick 6 "A"; RB7-O5, O6): the round a late
+/** What an add would redraw in the division's drawn session (app PR B Task 10; R24 pick 6 "A"; RB7-O5, O6): the round a late
  *  joiner joins before (`lateJoinRound`, the writer's own rule) and the session's last round (`config.rounds`, else its highest drawn
  *  round - the `redrawn.to_round` the add answers). `firstRound > lastRound`: every round has started, so nothing is redrawn and the
- *  add is admitted with `redrawn: null`. "mexicano": only a mexicano is drawn (T15 F10: it redraws nothing). Null: no drawn session is open.
+ *  add is admitted with `redrawn: null`. A mexicano drawn and NOT STARTED redraws its round 1 to seat a joiner (m-17), so it has a plan too (T15 fix
+ *  round 2, B-4): that one round. "mexicano": one is drawn and its next draw takes the joiner (T15 F10: nothing is redrawn). Null: no drawn session is open.
  *  The Entrants tab's read, for the add form's notice before saving. Unlocked: a notice, not the write. */
 export async function readAmericanoLateJoin(auth: AuthCtx, divisionId: string): Promise<AmericanoLateJoin | null> {
   return withTenant(auth.orgId, async (tx) => {
     const sessions = await drawnSessions(tx, divisionId);
     const stage = sessions.find((s) => s.mode === "americano");
-    if (stage === undefined) return sessions.length > 0 ? "mexicano" : null;
+    if (stage === undefined) {
+      const [mexicano] = sessions;
+      if (mexicano === undefined) return null;
+      const drawn = await roundsOf(tx, mexicano.id);
+      const joins = lateJoinRound("mexicano", drawn, await divisionHasStarted(tx, divisionId));
+      return drawn.some((r) => r.round_no === joins) ? { firstRound: joins, lastRound: joins } : "mexicano";
+    }
     const rows = await roundsOf(tx, stage.id);
     return { firstRound: lateJoinRound("americano", rows), lastRound: stage.rounds ?? Math.max(0, ...rows.map((r) => r.round_no)) };
   });
@@ -190,12 +197,12 @@ export async function admitAmericanoLateEntrant(
 }
 
 /**
- * B4 batch-fix (B4 I-2): the AUTOMATIC arrival door (a registration confirm - the organiser's approval, the free confirm and the card
- * payment's webhook alike). A webhook that throws is redelivered for ever, while the payment has moved; so a DOMAIN refusal here - a coded
+ * B4 batch-fix (B4 I-2): the AUTOMATIC arrival door (the card payment's webhook, the submit's own free confirm, and a promotion a
+ * withdrawal or the sweep causes). A webhook that throws is redelivered for ever, while the payment has moved; so a DOMAIN refusal here - a coded
  * refusal (`HttpError`, the engine's `EngineError`), a fault reading the session (a plain `Error`) or a deterministic Postgres error (T15
  * F3: a CHECK, a bad value) - never fails the confirm: it is rolled back to a savepoint, logged by name, and the entrant stays confirmed
  * and unseated (as past the 32 cap, `overCap: "skip"`). Only a transient database or driver fault throws (`isDriverFault`), so it is
- * retried. The ORGANISER's own doors (approve, confirm, mark paid, waive) do not come here: they refuse by name (`materialise`, door
+ * retried. The ORGANISER's own doors (approve, confirm, mark paid, waive, Promote) do not come here: they refuse by name (`materialise`, door
  * "organiser").
  */
 export async function admitAmericanoArrival(tx: Tx, divisionId: string, entrantId: string): Promise<AmericanoLateEntryResult | null> {

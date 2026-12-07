@@ -122533,7 +122533,7 @@
     },
     "/api/v1/registrations/{id}/confirm": {
       "post": {
-        "summary": "Approve: materialise the entrant (idempotent). Seating a waitlisted or expired entry takes the same room check as Promote: 409 PROMOTE_OVER_CAPACITY unless confirm_over_capacity is true; 422 PROMOTE_PLAN_LIMIT past the plan's per-division entrant limit, always; 422 ONLINE_DIVISION_FULL for an online chess division already holding 256, always; 422 ONLINE_SIZE_FULL (details.size, details.nextSize) for one already holding the size its organiser chose, always; 422 FORMAT_TOO_MANY_ENTRANTS past the format's max entrants (details.max, details.entrants), always. Into a drawn americano or mexicano session that already holds its 32 players it is 422 AMERICANO_FIELD_CAP (details.players, details.max), and nothing is confirmed",
+        "summary": "Approve: materialise the entrant (idempotent). Seating a waitlisted or expired entry takes the same room check as Promote: 409 PROMOTE_OVER_CAPACITY unless confirm_over_capacity is true; 422 PROMOTE_PLAN_LIMIT past the plan's per-division entrant limit, always; 422 ONLINE_DIVISION_FULL for an online chess division already holding 256, always; 422 ONLINE_SIZE_FULL (details.size, details.nextSize) for one already holding the size its organiser chose, always; 422 FORMAT_TOO_MANY_ENTRANTS past the format's max entrants (details.max, details.entrants), always. Into a drawn americano or mexicano session that already holds its 32 players it is 422 AMERICANO_FIELD_CAP (details.players, details.max), and once the division has started an entry that is not exactly one person is 422 AMERICANO_LATE_ENTRY_NEEDS_PERSON; nothing is confirmed",
         "tags": [
           "registration"
         ],
@@ -123081,7 +123081,7 @@
     },
     "/api/v1/registrations/{id}/mark-paid": {
       "post": {
-        "summary": "Record an offline (cash/bank) payment — confirms the entry; on a manual-approval division an entry not yet approved stays paid, awaiting approval. Into a drawn americano or mexicano session that already holds its 32 players it is 422 AMERICANO_FIELD_CAP (details.players, details.max), and nothing is confirmed",
+        "summary": "Record an offline (cash/bank) payment — confirms the entry; on a manual-approval division an entry not yet approved stays paid, awaiting approval. Into a drawn americano or mexicano session that already holds its 32 players it is 422 AMERICANO_FIELD_CAP (details.players, details.max), and once the division has started an entry that is not exactly one person is 422 AMERICANO_LATE_ENTRY_NEEDS_PERSON; nothing is confirmed",
         "tags": [
           "registration"
         ],
@@ -123566,7 +123566,7 @@
     },
     "/api/v1/registrations/{id}/waive": {
       "post": {
-        "summary": "Confirm without payment (fee waived, audited). Waiving a waitlisted entry takes the same room check as Promote: 409 PROMOTE_OVER_CAPACITY unless confirm_over_capacity is true; 422 PROMOTE_PLAN_LIMIT past the plan's per-division entrant limit, always; 422 ONLINE_DIVISION_FULL for an online chess division already holding 256, always; 422 ONLINE_SIZE_FULL (details.size, details.nextSize) for one already holding the size its organiser chose, always; 422 FORMAT_TOO_MANY_ENTRANTS past the format's max entrants (details.max, details.entrants), always. Into a drawn americano or mexicano session that already holds its 32 players it is 422 AMERICANO_FIELD_CAP (details.players, details.max), and nothing is confirmed",
+        "summary": "Confirm without payment (fee waived, audited). Waiving a waitlisted entry takes the same room check as Promote: 409 PROMOTE_OVER_CAPACITY unless confirm_over_capacity is true; 422 PROMOTE_PLAN_LIMIT past the plan's per-division entrant limit, always; 422 ONLINE_DIVISION_FULL for an online chess division already holding 256, always; 422 ONLINE_SIZE_FULL (details.size, details.nextSize) for one already holding the size its organiser chose, always; 422 FORMAT_TOO_MANY_ENTRANTS past the format's max entrants (details.max, details.entrants), always. Into a drawn americano or mexicano session that already holds its 32 players it is 422 AMERICANO_FIELD_CAP (details.players, details.max), and once the division has started an entry that is not exactly one person is 422 AMERICANO_LATE_ENTRY_NEEDS_PERSON; nothing is confirmed",
         "tags": [
           "registration"
         ],
@@ -124114,7 +124114,7 @@
     },
     "/api/v1/registrations/{id}/approve": {
       "post": {
-        "summary": "Manual-approval review: paid (or a fee-free pending) → confirmed, materialises the entrant (idempotent); an unpaid entry is approved but stays pending (approved_at set) until its payment confirms it; refused on an auto-approval division, an already-rejected row, or one already refunded. Into a drawn americano or mexicano session that already holds its 32 players it is 422 AMERICANO_FIELD_CAP (details.players, details.max), and nothing is confirmed",
+        "summary": "Manual-approval review: paid (or a fee-free pending) → confirmed, materialises the entrant (idempotent); an unpaid entry is approved but stays pending (approved_at set) until its payment confirms it; refused on an auto-approval division, an already-rejected row, or one already refunded. Into a drawn americano or mexicano session that already holds its 32 players it is 422 AMERICANO_FIELD_CAP (details.players, details.max), and once the division has started an entry that is not exactly one person is 422 AMERICANO_LATE_ENTRY_NEEDS_PERSON; nothing is confirmed",
         "tags": [
           "registration"
         ],
@@ -125569,7 +125569,7 @@
     },
     "/api/v1/registrations/{id}/promote": {
       "post": {
-        "summary": "Promote from the waitlist: oldest-first in id's division by default, or an explicit registration_id override. 409 PROMOTE_OVER_CAPACITY unless confirm_over_capacity is true; 422 PROMOTE_PLAN_LIMIT past the plan's per-division entrant limit, always; 422 ONLINE_DIVISION_FULL for an online chess division already holding 256, always; 422 ONLINE_SIZE_FULL (details.size, details.nextSize) for one already holding the size its organiser chose, always; 422 FORMAT_TOO_MANY_ENTRANTS past the format's max entrants (details.max, details.entrants), always",
+        "summary": "Promote from the waitlist: oldest-first in id's division by default, or an explicit registration_id override. 409 PROMOTE_OVER_CAPACITY unless confirm_over_capacity is true; 422 PROMOTE_PLAN_LIMIT past the plan's per-division entrant limit, always; 422 ONLINE_DIVISION_FULL for an online chess division already holding 256, always; 422 ONLINE_SIZE_FULL (details.size, details.nextSize) for one already holding the size its organiser chose, always; 422 FORMAT_TOO_MANY_ENTRANTS past the format's max entrants (details.max, details.entrants), always. A promotion that confirms at once (free, auto-approval) into a drawn americano or mexicano session is refused as the approval is: 422 AMERICANO_FIELD_CAP (details.players, details.max) or 422 AMERICANO_LATE_ENTRY_NEEDS_PERSON, and the entry keeps its place in the queue",
         "tags": [
           "registration"
         ],

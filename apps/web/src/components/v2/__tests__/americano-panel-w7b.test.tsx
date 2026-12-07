@@ -396,6 +396,21 @@ describe("RB7-A6 I-3 the Courts stepper sets the courts the rounds are drawn on"
     expect(opens(59)).not.toMatch(plusOff);
   });
 
+  it("T15 fix round 2 (B-5): a count stored past 60 steps down to 60 in one press, and Save leaves it alone until it moves", async () => {
+    // differential: today minus goes 70, 69, 68 ..., each of which Save is refused.
+    const card = island({ rounds: 70, courts: 3, players: 12, drawn: false });
+    const testid = at(card);
+    (propsOf(card.tree().find((e) => propsOf(e).value === "none")!).onChange as () => void)();
+    (propsOf(testid("americano-settings-save")).onClick as () => void)();
+    await flush();
+    expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.json), "the stored 70 is not sent back").toEqual([{ byeCredit: "none", matchLength: "game_out" }]);
+    (propsOf(testid("americano-rounds-minus")).onClick as () => void)();
+    expect(propsOf(testid("americano-rounds"))["data-rounds"]).toBe(60);
+    (propsOf(testid("americano-rounds-minus")).onClick as () => void)();
+    expect(propsOf(testid("americano-rounds"))["data-rounds"], "then one at a time").toBe(59);
+    card.unmount?.();
+  });
+
   it("I-3 Save sends the courts picked (m4: the body), only when they moved; drawn, the courts are read-only with the reason", async () => {
     const card = island({ rounds: 11, courts: 3, players: 12, drawn: false });
     const testid = at(card);

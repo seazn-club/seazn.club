@@ -1,7 +1,7 @@
 import { HttpError } from "@/lib/errors";
 import { v1, reply, parseBody, assertOneOf } from "@/server/api-v1/http";
 import { requireResourceAuth } from "@/server/api-v1/auth";
-import { CreateStages } from "@/server/api-v1/schemas";
+import { CreateStages, ReplaceStages } from "@/server/api-v1/schemas";
 import { listStagesWithTableRules, createStages, previewReplaceStages, replaceStages } from "@/server/usecases/stages";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -24,7 +24,7 @@ export async function GET(req: Request, { params }: Ctx) {
 export async function PUT(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;
-    const body = await parseBody(req, CreateStages);
+    const body = await parseBody(req, ReplaceStages);
     const auth = await requireResourceAuth(req, "division", id, "write");
     const query = new URL(req.url).searchParams;
     // Fix round 1 (review m1): `dry_run` takes only its documented value (`assertOneOf`). Any other one is a 400, never

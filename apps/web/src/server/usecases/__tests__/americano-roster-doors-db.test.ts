@@ -12,13 +12,16 @@ import postgres from "postgres";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { EngineError } from "@seazn/engine/core";
 import { sql, withTenant, type Tx } from "@/lib/db";
-import { admitAmericanoArrival } from "../americano-roster";
+import { admitAmericanoArrival, readAmericanoLateJoin } from "../americano-roster";
+import { resultCarriedForward } from "../carried-forward";
+import { promoteFromWaitlist } from "../registration-approval";
+import { startDivision } from "../schedule";
 import { HttpError } from "@/lib/errors";
 import { log } from "@/server/logger";
 import { americanoFieldAt, americanoView } from "../americano";
 import { createEntrants, patchEntrant } from "../entrants";
 import { commitImport, createImport } from "../imports";
-import { confirmRegistration, handleRegistrationCheckoutCompleted, putRegistrationSettings } from "../registrations";
+import { confirmRegistration, handleRegistrationCheckoutCompleted, putRegistrationSettings, withdrawRegistrationPublic } from "../registrations";
 import { generateStageFixtures } from "../stages";
 import { appendFixturesGenerated } from "../stages/helpers";
 import { withdrawEntrantCascade } from "../withdrawal";
@@ -421,5 +424,109 @@ describe("T15 F14 m-18: a redraw's barrier row names who caused it", () => {
     const reg = await paidRegistration(r, "Paid Act");
     await handleRegistrationCheckoutCompleted(fakeSession(reg, 500));
     expect(await actorsOf(r.stageId)).toEqual([null]);
+  });
+});
+
+// T15 fix round 2 (re-review B-8 and the F3 CALL): a person at the screen is told; a place that frees itself is filled without them.
+describe("T15 fix round 2: the organiser's confirm and Promote are refused by name, an automatic promotion never is", () => {
+  const regOf = async (id: string) => (await sql<{ status: string; entrant_id: string | null }[]>`select status, entrant_id from registrations where id = ${id}`)[0]!;
+  /** A free, auto-approval division: a promotion out of the waitlist confirms and seats at once. */
+  const freeAuto = (r: TruthRig, kind: "individual" | "pair" = "individual") =>
+    putRegistrationSettings(r.auth, r.divisionId, {
+      enabled: true, entrant_kind: kind, payment_method: "offline", fee_cents: 0, form_fields: [], opens_at: null, closes_at: null, capacity: null, refund_lock_at: null, approval: "auto",
+    } as never);
+  const waiting = async (r: TruthRig, name: string) =>
+    (await seedRegistration(r.competitionId, r.divisionId, { fee_cents: 0, currency: "eur", payment_method: "offline" }, { displayName: name, status: "waitlisted", players: [{ name }] })).registration;
+  const barriers = (r: TruthRig) => sql<{ actor_id: string | null }[]>`select actor_id from division_events where division_id = ${r.divisionId} and type = 'americano_redraw' order by seq`;
+
+  it.skipIf(!HAS_DB)("B-8 RB7-O5 the organiser's confirm of an entry that is not one person is refused after Start, nothing written; before Start it goes through", async () => {
+    // differential: today the two are confirmed and seated nowhere, without a word.
+    let checked = 0;
+    for (const start of [true, false]) {
+      const r = await truthRig({ players: 8, rounds: 4, start });
+      await sql`update divisions set config = jsonb_set(coalesce(config, '{}'::jsonb), '{entrants}', '{"kinds":["individual","pair"],"defaultKind":"individual"}'::jsonb) where id = ${r.divisionId}`;
+      await freeAuto(r, "pair");
+      const { registration } = await seedRegistration(r.competitionId, r.divisionId, { fee_cents: 0, currency: "eur", payment_method: "offline" }, {
+        displayName: "Two Of Us", players: [{ name: "One Of Us" }, { name: "Other Of Us" }],
+      });
+      const before = (await sql<{ n: number }[]>`select count(*)::int as n from entrants where division_id = ${r.divisionId}`)[0]!.n;
+      if (start) {
+        await expect(confirmRegistration(r.auth, registration.id)).rejects.toMatchObject({ status: 422, code: "AMERICANO_LATE_ENTRY_NEEDS_PERSON" });
+        expect(await regOf(registration.id), "nothing confirmed").toEqual({ status: "pending", entrant_id: null });
+        expect((await sql<{ n: number }[]>`select count(*)::int as n from entrants where division_id = ${r.divisionId}`)[0]!.n).toBe(before);
+      } else {
+        expect((await confirmRegistration(r.auth, registration.id)).status, "before Start: Generate and Start name it").toBe("confirmed");
+      }
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it.skipIf(!HAS_DB)("F3 RB7-E14 the organiser's Promote into a full session is refused by name, by entry and oldest first; the entry keeps its place in the queue", async () => {
+    // differential: today the 33rd is confirmed and unseated, a log line only.
+    const r = await truthRig({ players: 32, rounds: 3, stageConfig: { courtCount: 8 } });
+    await freeAuto(r);
+    const reg = await waiting(r, "Thirty Three");
+    for (const opts of [{ registrationId: reg.id }, {}]) {
+      await expect(promoteFromWaitlist(r.auth, r.divisionId, opts), JSON.stringify(opts)).rejects.toMatchObject({ status: 422, code: "AMERICANO_FIELD_CAP", extra: { players: 33, max: 32 } });
+      expect(await regOf(reg.id), "still waiting").toEqual({ status: "waitlisted", entrant_id: null });
+    }
+    expect((await barriers(r)).length, "nothing redrawn").toBe(0);
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("F14 RB7-O5 a Promote that seats names the organiser on its redraw, by entry and oldest first", async () => {
+    const r = await truthRig({ players: 8, rounds: 4 });
+    await freeAuto(r);
+    const first = await waiting(r, "First In Line");
+    expect((await promoteFromWaitlist(r.auth, r.divisionId, { registrationId: first.id }))?.status, "premise: free and auto, so confirmed").toBe("confirmed");
+    expect((await barriers(r)).map((b) => b.actor_id), "the button's presser").toEqual([r.auth.userId]);
+    // Oldest first, the same presser.
+    await waiting(r, "Second In Line");
+    expect((await promoteFromWaitlist(r.auth, r.divisionId, {}))?.status).toBe("confirmed");
+    expect((await barriers(r)).map((b) => b.actor_id)).toEqual([r.auth.userId, r.auth.userId]);
+  });
+
+  it.skipIf(!HAS_DB)("F3 RB7-E14 a withdrawal that frees a place promotes the next in line whatever the session holds: never refused", async () => {
+    // A pending entry holds a place and no seat, so withdrawing it frees a place in the division while the session still holds 32.
+    const r = await truthRig({ players: 32, rounds: 3, stageConfig: { courtCount: 8 } });
+    await freeAuto(r);
+    const holder = await seedRegistration(r.competitionId, r.divisionId, { fee_cents: 0, currency: "eur", payment_method: "offline" }, { displayName: "Holds A Place", players: [{ name: "Holds A Place" }] });
+    const next = await waiting(r, "Next In Line");
+    await withdrawRegistrationPublic(holder.registration.id, holder.access_token);
+    expect((await regOf(holder.registration.id)).status, "the withdrawal goes through").toBe("withdrawn");
+    expect((await regOf(next.id)).status, "the promotion stays automatic").toBe("confirmed");
+    expect((await barriers(r)).length, "seated nowhere: the session is full").toBe(0);
+  }, 120_000);
+});
+
+describe("T15 fix round 2: a mexicano's drawn round, before Start and cancelled (re-review B-4, B-7)", () => {
+  it.skipIf(!HAS_DB)("B-4 RB7-O7 the add form's plan for a mexicano drawn and not started is round 1, which the add then redraws; after Start it redraws nothing", async () => {
+    // differential: today the plan is "mexicano" (no notice), and the add redraws round 1 unsaid.
+    const r = await truthRig({ mode: "mexicano", players: 7, rounds: 9, start: false });
+    expect(await readAmericanoLateJoin(r.auth, r.divisionId)).toEqual({ firstRound: 1, lastRound: 1 });
+    const [person] = await sql<{ id: string }[]>`insert into persons (org_id, full_name) values (${r.auth.orgId}, 'Ivy Moreno') returning id`;
+    const [row] = await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "Ivy Moreno", members: [{ person_id: person!.id, is_captain: false, roles: [] }] }] as never);
+    expect((row as { late_entry?: { redrawn?: unknown } }).late_entry?.redrawn, "the add does what the notice said").toEqual({ from_round: 1, to_round: 1 });
+    await startDivision(r.auth, r.divisionId);
+    expect(await readAmericanoLateJoin(r.auth, r.divisionId), "after Start the next draw takes the joiner").toBe("mexicano");
+  });
+
+  it.skipIf(!HAS_DB)("B-7 RB7-M5 a next round cancelled whole carried nothing forward; a later round drawn from the same table did", async () => {
+    // differential: today round 2's cancelled court still refuses a device that takes back round 1.
+    const r = await truthRig({ mode: "mexicano", players: 4, rounds: 9, stageConfig: { courtCount: 1 } });
+    await playRoundGeneric(r, 1);
+    const [one] = await fixturesOf(r.stageId);
+    const carried = () => withTenant(r.auth.orgId, (tx) => resultCarriedForward(tx, one!.id));
+    expect(await carried(), "nothing drawn from it yet").toBe(false);
+    await generateStageFixtures(r.auth, r.stageId);
+    expect(await carried(), "premise: round 2 is drawn from it").toBe(true);
+    await withdrawEntrantCascade(r.auth, r.ids[0]!);
+    const rounds = async () => (await sql<{ round_no: number; status: string }[]>`select round_no, status from fixtures where stage_id = ${r.stageId} order by round_no`).map((f) => [f.round_no, f.status]);
+    expect((await rounds())[1], "premise: below four, round 2 is cancelled").toEqual([2, "cancelled"]);
+    expect(await carried(), "no round stands on it").toBe(false);
+    await patchEntrant(r.auth, r.ids[0]!, { status: "registered" });
+    await generateStageFixtures(r.auth, r.stageId);
+    expect((await rounds()).at(-1), "premise: the next draw is round 3, from round 1's table").toEqual([3, "scheduled"]);
+    expect(await carried(), "round 3 stands on it").toBe(true);
   });
 });

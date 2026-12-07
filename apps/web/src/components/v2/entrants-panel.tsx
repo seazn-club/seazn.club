@@ -217,9 +217,10 @@ interface Props {
    *  running with its fixtures drawn (`readTableLatePools`): an entrant added here joins it late and plays catch-up matches, so the
    *  form says so; a group of several pools adds the Group field (default the smallest), sent as `late_entry_pool`. */
   tableLateEntry?: Pick<TableLatePools, "kind" | "pools" | "defaultKey"> | null;
-  /** W7a app PR B Task 10 (R24 pick 6 "A"; RB7-O5, O6): set when the division's americano session is drawn (`readAmericanoLateJoin`): an
-   *  add redraws its unstarted rounds to seat the player, so the form says which rounds before saving and the button reads "Add and
-   *  redraw". Absent: an ordinary add (a mexicano draws a joiner in at its next round, with nothing redrawn). */
+  /** W7a app PR B Task 10 (R24 pick 6 "A"; RB7-O5, O6): set when the division's americano or mexicano session is drawn (`readAmericanoLateJoin`):
+   *  an add redraws an americano's unstarted rounds, or a mexicano's round 1 before Start, to seat the player, so the form says which rounds
+   *  before saving and the button reads "Add and redraw". "mexicano": started, so its next draw takes the joiner and nothing is redrawn (the
+   *  form only asks for one person). Absent: an ordinary add. */
   americanoLateJoin?: AmericanoLateJoin | null;
 }
 

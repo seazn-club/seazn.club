@@ -605,7 +605,7 @@ export function SettingsCard({
                   aria-label={msg("americano.settings.rounds.fewer")}
                   data-testid="americano-rounds-minus"
                   disabled={!roundsEditable || rounds <= 1}
-                  onClick={() => setRounds((r) => Math.max(1, r - 1))}
+                  onClick={() => setRounds((r) => Math.max(1, Math.min(AMERICANO_ROUNDS.max, r - 1)))}
                 >
                   −
                 </button>

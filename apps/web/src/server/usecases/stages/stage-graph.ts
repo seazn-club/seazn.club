@@ -8,6 +8,7 @@ import { HttpError } from "@/lib/errors";
 import { isChessSport } from "@/lib/chess-individual-only";
 import { refusePairFormatOf, type PairFormatDivision } from "@/lib/pair-format-refusal";
 import { refuseTimedWithoutMinutes } from "@/lib/americano-settings";
+import { AMERICANO_ROUNDS, AMERICANO_ROUNDS_INVALID, AMERICANO_ROUNDS_INVALID_EN } from "@/lib/americano-setup-refusals";
 import { assertWithinLimit, getLimit, requireFeature } from "@/lib/entitlements";
 import { assertNotFrozen, frozenCompetitionIds } from "../entitlement-freeze";
 import { stageNeedsAdvancedFormatsGate, stageNeedsDoubleElimGate } from "../format-gates";
@@ -669,11 +670,19 @@ async function runReplaceStages(
     await assertFormatUnlocked(tx, divisionId);
     // The slots' stored rules, for the pair-format question (what a body that names none will carry; asked again under the lock).
     // W7a app PR B Task 9: and an americano slot's round format and minutes, for the timed-minutes question (what the slot carries).
-    const standing = await tx<{ seq: number; kind: string; rules: unknown; match_length: unknown; round_minutes: unknown }[]>`
-      select seq, kind, config -> 'rules' as rules, config -> 'matchLength' as match_length, config -> 'roundMinutes' as round_minutes
+    const standing = await tx<{ seq: number; kind: string; rules: unknown; match_length: unknown; round_minutes: unknown; rounds: unknown }[]>`
+      select seq, kind, config -> 'rules' as rules, config -> 'matchLength' as match_length, config -> 'roundMinutes' as round_minutes, config -> 'rounds' as rounds
         from stages where division_id = ${divisionId}`;
     return { head, standing };
   });
+  // T15 fix round 2 (B-5): an americano's rounds past the cap are taken only as the same slot stores them already (`ReplaceStages`).
+  for (const s of inputs) {
+    const rounds = s.config?.rounds;
+    if (s.kind !== "americano" || typeof rounds !== "number" || rounds <= AMERICANO_ROUNDS.max) continue;
+    if (!standing.some((r) => r.seq === s.seq && r.kind === s.kind && r.rounds === rounds)) {
+      throw new HttpError(422, AMERICANO_ROUNDS_INVALID_EN, AMERICANO_ROUNDS_INVALID, { ...AMERICANO_ROUNDS });
+    }
+  }
   const standingRules = new Map<string, { rules: Record<string, unknown>; matchLength?: unknown; roundMinutes?: unknown }>(
     standing.map((r) => [
       `${r.seq}:${r.kind}`,

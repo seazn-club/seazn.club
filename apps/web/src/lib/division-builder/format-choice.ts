@@ -5,7 +5,7 @@
 //
 // Pure: the picker's state lives in the screen (`useFormatKnobs`), the derivations here.
 import { FORMAT_BOUNDS, type FormatBoundKey, withinFormatBounds } from "@/lib/format-bounds";
-import { americanoCourtsFor } from "@/lib/americano-setup-refusals";
+import { AMERICANO_MAX_COURTS, americanoCourtsFor } from "@/lib/americano-setup-refusals";
 import { stageGraphSizeGate, type SizeRefusal } from "@/lib/format-size-gates";
 import { formatMaxEntrants, formatMaxGate, type FormatMaxGate } from "@/lib/format-max-entrants";
 import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess-cap";
@@ -184,8 +184,10 @@ export function formatBoundText(issue: FormatBoundIssue, msg: (key: MessageKey, 
 
 /** The stage drafts a format sends. A cleared knob reads as Number("") === 0, so every number knob goes through the one
  *  clampKnob over FORMAT_BOUNDS; the Top N is read only where it is on screen, and a template that does not show it gets
- *  the templates' default 4. */
-export function formatStagesFor(template: string, knobs: FormatKnobValues, entrants?: number, courts?: number): StageDraft[] {
+ *  the templates' default 4.
+ *  `field` says what `entrants` is to an americano's courts: the builder's plan ("planned", the number the organiser typed), or the sign-ups
+ *  so far ("so_far", the Format dialog on a live division), which never hold the courts down - Generate fits them to who is there. */
+export function formatStagesFor(template: string, knobs: FormatKnobValues, entrants?: number, courts?: number, field: "planned" | "so_far" = "planned"): StageDraft[] {
   const shown = formatKnobsShown(template);
   const drafts = applyStandingsCarry(
     buildTemplateStages(template, {
@@ -210,7 +212,9 @@ export function formatStagesFor(template: string, knobs: FormatKnobValues, entra
     // T15 F10 (m-7): what the card stores for this same mode stands over both.
     if (d.kind === "americano") {
       const kept = knobs.americano?.mode === d.config?.mode ? knobs.americano : null;
-      const planned = courts !== undefined && entrants !== undefined && entrants >= 4 ? americanoCourtsFor(entrants, courts) : null;
+      // T15 fix round 2: the Format dialog stores the division's own courts, at most the eight a session takes.
+      const all = field === "so_far" && courts !== undefined ? Math.max(1, Math.min(Math.floor(courts), AMERICANO_MAX_COURTS)) : null;
+      const planned = all ?? (courts !== undefined && entrants !== undefined && entrants >= 4 ? americanoCourtsFor(entrants, courts) : null);
       const courtCount = kept?.courtCount ?? planned;
       return { ...d, config: { ...d.config, ...(courtCount != null ? { courtCount } : {}), ...(kept?.rounds != null ? { rounds: kept.rounds } : {}) } };
     }
