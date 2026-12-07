@@ -60,6 +60,13 @@ export async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
 export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
   const subId = invoiceSubId(invoice);
   if (!subId) return;
+  // FIRST, because it is the one step that refuses an invoice whose subscription is not linked yet (BillingGroupNotLinkedError: a new
+  // subscription's first invoice can outrun the event that links it, sandbox 2026-12-07). Every step below finds its group by that link
+  // and does NOTHING without one, silently: with the refusal last, an event that ran them unlinked could see the link land before the
+  // refusal was asked, and finish having skipped the dunning recovery, the seat true-up and the referral report, never to run again.
+  // Refused first, the retry runs all of them. The activation mail for a subscription's first payment, or the renewal receipt (billing
+  // lifecycle mails, 2026-11-15).
+  await queuePaidInvoiceMail(invoice, subId);
   // Not a trialing mirror (its own events move it), and not a CANCELLED one: a retry that succeeds after a cancel NOW inside the retry
   // window must not revive a deleted subscription — a revived 'active' would also block the payer's next checkout (review round 2 m-b).
   const [row] = await sql<{ id: string }[]>`
@@ -70,8 +77,6 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
   if (row) await invalidateGroupEntitlements(row.id);
   await trueUpQuantityPaid(invoice, subId);
   await reportRevshareSale(invoice, subId);
-  // The activation mail for a subscription's first payment, or the renewal receipt (billing lifecycle mails, 2026-11-15).
-  await queuePaidInvoiceMail(invoice, subId);
 }
 
 /**

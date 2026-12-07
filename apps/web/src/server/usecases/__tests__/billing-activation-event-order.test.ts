@@ -149,10 +149,13 @@ describe.skipIf(!HAS_DB)("the activation email, in either event order", () => {
     expect(h.syncGroupQuantity).toHaveBeenCalledTimes(1);
   });
 
-  it("both at once, in a few interleavings: always exactly one activation, one referral report and one seat true-up", async () => {
+  it("both at once, in many interleavings: always exactly one activation, one referral report and one seat true-up", async () => {
+    // Many, not a few: the bad interleaving (the invoice event passes its seat and referral steps BEFORE the link lands and its mail step
+    // AFTER it) is a window of a few milliseconds, and six runs hit it about one run in four.
+    const ROUNDS = 40;
     let refused = 0;
     let ran = 0;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < ROUNDS; i++) {
       h.reportSale.mockClear();
       h.syncGroupQuantity.mockClear();
       const { g, invoice, created } = await newPaidSubscription();
@@ -171,8 +174,8 @@ describe.skipIf(!HAS_DB)("the activation email, in either event order", () => {
       expect((await leaseOf(invoice.id)).processed_at, `interleaving ${i}: the invoice ends processed`).not.toBeNull();
     }
     // Anti-vacuity: every interleaving was checked, whichever way it fell.
-    expect(refused + ran).toBe(6);
-  });
+    expect(refused + ran).toBe(ROUNDS);
+  }, 120_000);
 
   it("a paid invoice that is not paid yet (still open) is not mailed by the link: the invoice event owns it", async () => {
     const { g, invoice, created } = await newPaidSubscription({ invoicePaid: false });
