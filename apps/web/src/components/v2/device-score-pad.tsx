@@ -950,6 +950,8 @@ export function DeviceScorePad({
               canOrganise={false}
               // Quick match (decision log 2026-11-13): the guest's pad scores a capped sport (cricket) up to its ceiling.
               quickMatch={quickMatch}
+              // Hall TV task 10 re-review: a court screen's scan records no ending and asks no withdrawal preview.
+              screenScan={tvScan}
               onEvents={handlePadEvents}
               onTerminalRefusal={enterCarriedForward}
             />

@@ -861,6 +861,14 @@ describe("DeviceScorePad — a court screen's scan (task 10 re-review (d))", () 
     expect(byTestId(guest.tree(), "device-void-mine")).toBeDefined();
   });
 
+  it("in play the inner pad is told it is a scan (it then offers no ending); the guest's pad is not", () => {
+    const padOf = (p: Record<string, unknown>) => renderIsland(DeviceScorePad, p as never).tree().find((e) => e.type === ScorePad);
+    const scanPad = padOf(scan("in_play", null, true));
+    expect(scanPad, "premise: the pad is up").toBeDefined();
+    expect(propsOf(scanPad!).screenScan).toBe(true);
+    expect(propsOf(padOf({ ...props("in_play", null), quickMatch: true })!).screenScan, "the pair: no scan").toBe(false);
+  });
+
   it("in play the scan keeps its own undo (it may void its own events), and a write met by a dead link says scan the screen again", async () => {
     api.postRefusal = { code: "LINK_EXPIRED", status: 401 };
     const island = renderIsland(DeviceScorePad, scan("in_play", null, true));

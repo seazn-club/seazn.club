@@ -341,5 +341,32 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
     expect((output?.props as { skin?: unknown }).skin).toBe(FAKE_V3_SKIN);
     expect((output?.props as { fixtureId?: unknown }).fixtureId).toBe("fx-1");
     expect((output?.props as { queueDbName?: unknown }).queueDbName).toBe("scorepad-fx-1");
+    // Hall TV task 10 re-review: no prop, no scan.
+    expect((output?.props as { screenScan?: unknown }).screenScan).toBeUndefined();
+  });
+
+  it("a court screen's scan reaches the host verbatim (hall TV task 10 re-review: the pad then offers no ending)", () => {
+    const island = renderIsland(ScorePad, {
+      fixtureId: "fx-1",
+      sportKey: "generic",
+      moduleVersion: "1.0.0",
+      resolvedConfig: genericConfig,
+      home,
+      away,
+      initialEvents: [],
+      auth: { kind: "device_link" as const, token: "dl_scan" },
+      identity: { recordedBy: null, deviceLinkId: "dl-1" },
+      entitlements: {},
+      stageKind: "league",
+      rulesVersion: 4,
+      onRulesChanged: () => {},
+      canOrganise: false,
+      quickMatch: true,
+      screenScan: true,
+    });
+    const [output] = island.tree();
+    expect(output?.type).toBe(PadHostV3);
+    expect((output?.props as { screenScan?: unknown }).screenScan).toBe(true);
+    expect((output?.props as { quickMatch?: unknown }).quickMatch, "the scan is not mistaken for the quick match flag").toBe(true);
   });
 });
