@@ -4,6 +4,10 @@
 // design's surface fits, so a sport's design swaps its glyph in without moving a figure.
 import type { ReactElement } from "react";
 
+/** A playing surface as a screen draws it: into the 134 by 61 box, in the class the screen gives it (the board's court, the wall cell's, the
+ *  between-matches screens' ghost). A sport's design passes its own to the shared screens, which place and size it the same way. */
+export type CourtDrawing = (p: { className: string }) => ReactElement;
+
 export function CourtGlyph({ className }: { className: string }): ReactElement {
   return (
     <svg className={className} viewBox="0 0 134 61" aria-hidden="true" focusable="false">

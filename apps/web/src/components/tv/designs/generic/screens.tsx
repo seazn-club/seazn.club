@@ -5,7 +5,7 @@ import type { ReactElement } from "react";
 import { ScoringQr } from "../shared/scoring-qr";
 import { sideTonesOf } from "../shared/side-tones";
 import type { TvFrame, TvState } from "../types";
-import { CourtGlyph } from "./court-glyph";
+import { CourtGlyph, type CourtDrawing } from "./court-glyph";
 import { Chrome, paletteStyle, rootAttrs, sideVars } from "./parts";
 
 /** The root every board screen shares: a 16:9 container carrying the sport's palette and the state the sheet keys on. */
@@ -18,13 +18,14 @@ export function BoardRoot({ frame, drawn, qr, children }: { frame: TvFrame; draw
   );
 }
 
-/** Up next: the two sides of the next match on this court, plain. The scheduled time and a countdown are not here by design. */
-export function UpNextScreen({ frame, qr }: { frame: TvFrame; qr: string | null }): ReactElement {
+/** Up next: the two sides of the next match on this court, plain. The scheduled time and a countdown are not here by design. `Court` is the
+ *  sport's own surface, drawn as the ghost behind the words (the generic glyph by default). */
+export function UpNextScreen({ frame, qr, Court = CourtGlyph }: { frame: TvFrame; qr: string | null; Court?: CourtDrawing }): ReactElement {
   const match = frame.match;
   const tones = sideTonesOf(frame.sportKey);
   return (
     <BoardRoot frame={frame} drawn="upnext" qr={qr}>
-      <CourtGlyph className="tv-ghost" />
+      <Court className="tv-ghost" />
       <Chrome frame={frame} drawn="upnext" />
       <div className="tv-upnext" data-testid="tv-upnext">
         <p className="tv-upnext-lead">{frame.labels.upNext}</p>
@@ -49,10 +50,10 @@ export function UpNextScreen({ frame, qr }: { frame: TvFrame; qr: string | null 
 
 /** The day over on this court. The read model carries no table for it yet, so the screen says so in the caller's words and holds the
  *  court and sponsor, rather than draw a table nobody gave it. */
-export function StandingsScreen({ frame }: { frame: TvFrame }): ReactElement {
+export function StandingsScreen({ frame, Court = CourtGlyph }: { frame: TvFrame; Court?: CourtDrawing }): ReactElement {
   return (
     <BoardRoot frame={frame} drawn="standings" qr={null}>
-      <CourtGlyph className="tv-ghost" />
+      <Court className="tv-ghost" />
       <Chrome frame={frame} drawn="standings" />
       <div className="tv-standings" data-testid="tv-standings">
         <h2 className="tv-title">{frame.labels.standingsTitle}</h2>

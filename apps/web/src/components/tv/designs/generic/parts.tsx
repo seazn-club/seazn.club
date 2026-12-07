@@ -48,15 +48,19 @@ export function Plate({ side, i, tone }: { side: Side; i: 0 | 1; tone: string })
   );
 }
 
-/** One half of the court: the side's figure, and the serving dot when the data names this side. */
-export function Half({ i, match, frame }: { i: 0 | 1; match: CourtMatch; frame: TvFrame }): ReactElement {
+/** One half of the court: the side's figure, and the serving dot when the data names this side. `dotAt` is a sport's own word for WHERE in
+ *  the half the dot rests (badminton's service court); it rides on the dot as `data-at` for that sport's sheet and means nothing to the
+ *  generic one, which rests the dot in the half's lower corner. */
+export function Half({ i, match, frame, dotAt }: { i: 0 | 1; match: CourtMatch; frame: TvFrame; dotAt?: string }): ReactElement {
   const figure = figuresOf(match, frame.labels)[i];
   return (
     <div className={`tv-half tv-half-${i}`} data-testid={`tv-half-${i}`}>
       <span className="tv-figure" data-testid={`tv-figure-${i}`} data-size={figureSize(figure)}>
         {figure}
       </span>
-      {match.serving === i ? <i className="tv-dot" data-testid="tv-dot" role="img" aria-label={frame.labels.servingAria} /> : null}
+      {match.serving === i ? (
+        <i className="tv-dot" data-testid="tv-dot" {...(dotAt === undefined ? {} : { "data-at": dotAt })} role="img" aria-label={frame.labels.servingAria} />
+      ) : null}
     </div>
   );
 }

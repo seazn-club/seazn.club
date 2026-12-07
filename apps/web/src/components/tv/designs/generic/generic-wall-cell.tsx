@@ -3,15 +3,18 @@
 // says what is next, or that the court is free. A cell carries ITS OWN sport's palette (a mixed-sport hall reads at a glance), and
 // it NEVER carries a QR: the wall is the one screen that shows every court, and the scoring QR belongs to one court's screen.
 //
+// `CourtWallCell` is the ONE composition (Task 5): a sport's cell is this one with its own surface (`Court`) and its own resting place
+// for the serving dot (`dotAt`), as the board's `CourtBoard` is.
+//
 // The cell fills the box its grid gives it (a container in both axes: its type scales with the smaller side, so one rule serves a
 // 3 by 2 wall and a 3 by 3 one) and holds no clock, no strip and no context line: the wall's own stage draws those once.
 import type { ReactElement } from "react";
 import { sideTonesOf } from "../shared/side-tones";
 import type { TvFrame } from "../types";
-import { CourtGlyph } from "./court-glyph";
+import { CourtGlyph, type CourtDrawing } from "./court-glyph";
 import { Half, LiveChip, drawnState, paletteStyle, rootAttrs, sideVars } from "./parts";
 
-export function GenericWallCell({ frame }: { frame: TvFrame }): ReactElement {
+export function CourtWallCell({ frame, Court, dotAt }: { frame: TvFrame; Court: CourtDrawing; dotAt?: string }): ReactElement {
   const drawn = drawnState(frame);
   const match = frame.match;
   const live = drawn === "live" && match !== null;
@@ -29,11 +32,11 @@ export function GenericWallCell({ frame }: { frame: TvFrame }): ReactElement {
         </div>
         <div className="tv-cell-stage">
           <div className="tv-cell-pitch">
-            <CourtGlyph className="tv-cell-court" />
+            <Court className="tv-cell-court" />
             {live ? (
               <div className="tv-cell-halves">
-                <Half i={0} match={match} frame={frame} />
-                <Half i={1} match={match} frame={frame} />
+                <Half i={0} match={match} frame={frame} dotAt={dotAt} />
+                <Half i={1} match={match} frame={frame} dotAt={dotAt} />
               </div>
             ) : null}
           </div>
@@ -72,4 +75,9 @@ export function GenericWallCell({ frame }: { frame: TvFrame }): ReactElement {
       </div>
     </div>
   );
+}
+
+// Called, not mounted, as `GenericBoard` is: the contract's hookless check calls it as a plain function.
+export function GenericWallCell({ frame }: { frame: TvFrame }): ReactElement {
+  return CourtWallCell({ frame, Court: CourtGlyph });
 }
