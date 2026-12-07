@@ -1456,6 +1456,9 @@ describe("registration hub - the entrant limit's notice (plan limits PR 2, B4)",
       const tree = walkPage(await Page({ params, searchParams: noTab }));
       const rows = propsOf(tree.find((e) => e.type === RegistrationHubSettingsPanel)!).rows as { capNotice: unknown; doorCap: number | null; held: number | null }[];
       expect(rows.map((r) => [r.capNotice, r.doorCap, r.held]), which).toEqual([[null, null, null]]);
+      // A plan that could not be read is "unknown"; one that was read stays what it is (the facts read failing says nothing about the plan).
+      const ctx = propsOf(tree.find((e) => e.type === RegistrationHubSettingsPanel)!).context as { viewerPlan: string };
+      expect(ctx.viewerPlan, which).toBe(which === "planFails" ? "unknown" : "community");
       expect(capH.errors, `${which}: logged once`).toHaveLength(1);
       capH[which] = false;
       checked++;

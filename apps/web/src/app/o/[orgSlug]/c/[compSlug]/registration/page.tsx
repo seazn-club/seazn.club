@@ -134,9 +134,9 @@ export default async function RegistrationHubPage({
     // for the whole competition. Asked for every viewer, because the capacity meter's count and cap are the same for everyone; the strip
     // itself goes to the row only for someone who can act on it. Everything here, the plan read included, is a courtesy to the row: a
     // read that fails is logged and the rows draw as they always did.
-    // Only the strip reads the plan. One that cannot be read leaves "enterprise" (`viewerPlanFrom`'s answer for a plan it cannot place),
-    // which sells nothing, and the facts that need it are then not asked for.
-    let viewerPlan: ViewerPlan = "enterprise";
+    // Only the strip reads the plan. One that cannot be read is "unknown" (the type's own answer for a plan nobody could resolve), and the
+    // facts that need it are then not asked for, so no strip is drawn.
+    let viewerPlan: ViewerPlan = "unknown";
     let capFacts = new Map<string, DivisionCapFacts>();
     try {
       viewerPlan = viewerPlanFrom(await orgPlanKey(auth.orgId));
