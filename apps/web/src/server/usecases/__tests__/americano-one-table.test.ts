@@ -206,8 +206,9 @@ describe("W7a T15 I1: one americano table on every surface", () => {
     await sql`update fixtures set status = 'cancelled' where id = ${courts[4]!.id}`;
     await playGeneric(r.auth, courts[5]!.id, 10, 21);
     await parity("a cancel, then a result");
-    // A withdrawal. Every court is settled, so the cascade writes no fixture - only her status, last. Her leave is read by round (her
-    // last seat + 1, `left_before_round`), so a later sit-out no longer earns its credit: the panel moves on the status write alone.
+    // A withdrawal. Every court is settled, so the cascade writes no fixture - only her presence row (left after round 6, the last) and her
+    // status. B4 batch-fix (B4 I-1; RB7-B7, F13): a RECORDED leave is authoritative - she was in the field for every round, so a sit-out
+    // after her last seat was sat while present and its bye and credit stand (PR A's derived "last seat + 1" bound no longer cuts it).
     // The leaver: one who has played and sat out a round after her last seat.
     const lastSeat = (p: string) => Math.max(0, ...courts.filter((c) => c.people.includes(p)).map((c) => c.round_no!));
     const before = await panel(r);
@@ -215,7 +216,17 @@ describe("W7a T15 I1: one americano table on every surface", () => {
     expect(leaver, `premise: a player who played and sat out after her last seat: ${JSON.stringify(courts.map((c) => c.people))}`).toBeDefined();
     await withdrawEntrantCascade(r.auth, r.ids[r.persons.indexOf(leaver!)]!);
     const totalOf = (rows: Awaited<ReturnType<typeof panel>>) => rows.find((x) => x.person_id === leaver)!.total;
-    expect(totalOf(await panel(r)), "premise: the status write alone moved her total (the later credit went)").toBeLessThan(totalOf(before));
+    const rowOf = (rows: Awaited<ReturnType<typeof panel>>) => rows.find((x) => x.person_id === leaver)!;
+    const after = await panel(r);
+    expect(rowOf(before).byes, "premise: she has sat out").toBeGreaterThan(0);
+    const [rec] = await sql<{ left_after_round: number | null }[]>`
+      select left_after_round from americano_presence where stage_id = ${r.stageId} and person_id = ${leaver!}`;
+    expect(rec?.left_after_round, "premise: the leave is recorded after round 6, the last").toBe(6);
+    expect([rowOf(after).byes, rowOf(after).credit, totalOf(after)], "B7: the byes she sat while present, and their credit, stand").toEqual([
+      rowOf(before).byes,
+      rowOf(before).credit,
+      totalOf(before),
+    ]);
     await parity("a withdrawal");
     expect(checked, "anti-vacuity: every write checked").toBe(6);
   }, 120_000);

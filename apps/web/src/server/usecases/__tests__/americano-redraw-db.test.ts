@@ -841,3 +841,59 @@ async function joinerRotates(r: TruthRig, mode: "americano" | "mexicano", joiner
   expect(rounds).toBe(to - from + 1);
   expect(joinerPlayed, "the joiner plays, never sits until caught up").toBeGreaterThan(0);
 }
+
+// B4 batch-fix (B4 I-1; RB7-B7, F13, RB7-O8): a RECORDED leave is authoritative - a bye the leaver sat while in the field stands, with its
+// credit, even when it came after her last seat. PR A's derived bound ("last seat + 1") cut exactly that bye.
+describe("W7a-B B4 batch-fix: a recorded leave keeps the byes sat while present", () => {
+  /** B5 (rulebook): credit = sit-outs × own average (counted points ÷ counted games), half-up to one decimal - in whole tenths, integers only. */
+  const creditTenthsOf = (byes: number, points: number, games: number) => (games === 0 ? 0 : Math.floor((byes * points * 20 + games) / (2 * games)));
+
+  it.skipIf(!HAS_DB)("B4 I-1 RB7-O8 americano, odd field: she sits round 4, withdraws once it has started - that bye and its credit stand", async () => {
+    // Five on one court: one sits each round, each once in five. She is round 4's sitter; round 4 starts; she withdraws (left after round 4).
+    const r = await truthRig({ players: 5, rounds: 5, stageConfig: { courtCount: 1, byeCredit: "average" } });
+    for (let n = 1; n <= 3; n++) await playRoundGeneric(r, n);
+    const rows3 = await rowsOf(r.stageId);
+    const idx = r.persons.findIndex((p) => !seatedIn(rows3, 4).has(p));
+    expect(idx, "premise: one of the five sits round 4").toBeGreaterThanOrEqual(0);
+    const her = r.persons[idx]!;
+    const court4 = (await fixturesOf(r.stageId)).find((f) => f.round_no === 4)!;
+    await scoreEvent(r.auth, court4.id, { expected_seq: 0, type: "core.start", payload: {} });
+    await withdrawEntrantCascade(r.auth, r.ids[idx]!);
+    expect((await presenceOf(r.stageId, her))[0]?.left_after_round, "premise: left after round 4 (round 4 had started)").toBe(4);
+    await scoreEvent(r.auth, court4.id, { expected_seq: 1, type: "generic.result", payload: { p1Score: 24, p2Score: 18 } });
+    await playRoundGeneric(r, 5);
+    const rows = await rowsOf(r.stageId);
+    const lastSeat = Math.max(...[1, 2, 3, 4, 5].filter((n) => seatedIn(rows, n).has(her)));
+    expect(lastSeat, "premise: her last seat is before the round she sat").toBeLessThan(4);
+    // Rounds 1-4 were hers (presence); round 5 is after the leave.
+    const expectedByes = [1, 2, 3, 4].filter((n) => !seatedIn(rows, n).has(her)).length;
+    expect(expectedByes, "premise: round 4's bye is among them").toBe(1);
+    const row = (await americanoView(r.auth, r.stageId)).leaderboard.find((l) => l.person_id === her)!;
+    expect(row.byes, "the bye sat while present stands").toBe(expectedByes);
+    expect(row.creditTenths, "B5: byes × her average, half-up").toBe(creditTenthsOf(expectedByes, row.points, row.games));
+    expect(row.creditTenths, "premise: her average is not zero").toBeGreaterThan(0);
+  });
+
+  it.skipIf(!HAS_DB)("B4 I-1 RB7-O8 mexicano, odd field: she sits round 2, withdraws with round 3 drawn - round 2's bye stands", async () => {
+    const r = await truthRig({ mode: "mexicano", players: 5, rounds: 4, stageConfig: { courtCount: 1, byeCredit: "average" } });
+    await playRoundGeneric(r, 1);
+    await generateStageFixtures(r.auth, r.stageId);
+    await playRoundGeneric(r, 2);
+    const rows2 = await rowsOf(r.stageId);
+    const idx = r.persons.findIndex((p) => !seatedIn(rows2, 2).has(p));
+    expect(idx, "premise: one of the five sat round 2").toBeGreaterThanOrEqual(0);
+    const her = r.persons[idx]!;
+    expect(seatedIn(rows2, 1).has(her), "premise: she played round 1 (her last seat), then sat round 2").toBe(true);
+    await generateStageFixtures(r.auth, r.stageId);
+    await withdrawEntrantCascade(r.auth, r.ids[idx]!);
+    expect((await presenceOf(r.stageId, her))[0]?.left_after_round, "premise: left after round 2 (round 3 open, redrawn without her)").toBe(2);
+    await playRoundGeneric(r, 3);
+    const rows = await rowsOf(r.stageId);
+    expect(seatedIn(rows, 3).has(her), "premise: round 3 was drawn again without her").toBe(false);
+    const expectedByes = [1, 2].filter((n) => !seatedIn(rows, n).has(her)).length;
+    const row = (await americanoView(r.auth, r.stageId)).leaderboard.find((l) => l.person_id === her)!;
+    expect(row.byes, "the bye sat while present stands").toBe(expectedByes);
+    expect(row.creditTenths, "B5: byes × her average, half-up").toBe(creditTenthsOf(expectedByes, row.points, row.games));
+    expect(row.creditTenths, "premise: her average is not zero").toBeGreaterThan(0);
+  });
+});

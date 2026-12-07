@@ -155,3 +155,23 @@ describe("RB7-R4 a failed load says its sentence in the reader's language", () =
     h.throws = null;
   });
 });
+
+// B4 batch-fix (B4 I-2): a court the table could not read is named on ITS row, in the reader's words - the door stays (open it to check),
+// and a court read whole says nothing of it.
+describe("B4 I-2 an unreadable court is named on its own row", () => {
+  it("names the court the view marks AMERICANO_COURT_UNREADABLE, keeps its door, and says nothing on a readable court", () => {
+    const bad = row(court({ status: "decided", unreadable: "AMERICANO_COURT_UNREADABLE" }));
+    expect(bad).toContain('data-testid="americano-unreadable-fx1"');
+    expect(bad).toContain(UI["americano.courtUnreadable"]!.replace(/'/g, "&#x27;"));
+    expect(bad, "the door stays, to check the score").toContain('data-testid="americano-score-fx1"');
+    for (const ok of [court({ status: "decided", unreadable: null }), court({ status: "decided" })]) expect(row(ok)).not.toContain("americano-unreadable-");
+  });
+  it("the sentence exists in all four locales", () => {
+    let checked = 0;
+    for (const d of [en, es, fr, nl] as Record<string, string>[]) {
+      expect(d["americano.courtUnreadable"]?.length ?? 0).toBeGreaterThan(20);
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+});

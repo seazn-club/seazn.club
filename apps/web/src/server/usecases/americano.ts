@@ -7,7 +7,7 @@ import "server-only";
 // carry-over's seeding (`americanoPlacementTables`, stages/carry-over.ts) and the mexicano draw's input (`mexicanoDrawInput`, read by
 // stages/generators.ts) — so the table, the next stage and the next round can never count different results.
 import { americanoSettingsOf, type AmericanoSettings } from "@/lib/americano-settings";
-import { ABSENCE_READ_STATUSES, AMERICANO_BYES_METRIC, AMERICANO_CREDIT_METRIC, americanoRowsOf, americanoStandings, countsPoints, inFieldByPresence, joinedBeforeRoundByTime, roundIsTerminal, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
+import { ABSENCE_READ_STATUSES, AMERICANO_COURT_UNREADABLE, AMERICANO_BYES_METRIC, AMERICANO_CREDIT_METRIC, americanoRowsOf, americanoStandings, countsPoints, inFieldByPresence, joinedBeforeRoundByTime, roundIsTerminal, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
 import { withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { routes } from "@/lib/routes";
@@ -32,6 +32,9 @@ export interface AmericanoMatch {
   href: string;
   /** Voided with a withdrawal's expunge: no match any more, so the panel gives the court no door (R27). */
   expunged: boolean;
+  /** B4 batch-fix (B4 I-2): `AMERICANO_COURT_UNREADABLE` when the table could not read this court (it counts nothing and is named here, the
+   *  court keeping its door so the scorer can be opened to check it); null on a court read whole. */
+  unreadable: typeof AMERICANO_COURT_UNREADABLE | null;
   court: number;
   status: string;
   team1: AmericanoSide;
@@ -195,6 +198,10 @@ export async function loadAmericanoStandings(tx: Tx, stageId: string): Promise<S
 async function readAmericanoTable(
   tx: Tx,
   stageId: string,
+  /** B4 batch-fix (B4 I-2): `seatsOnly` - the roster doors' read (`americanoFieldAt`: a join, a leave, a redraw's field). It reads presence
+   *  and seats, never a court's folded state or the stored split: a counted court's points are not read (its rows' points are 0 and never
+   *  shown or stored), so no fold fault can block a withdrawal, an add, a Reinstate, an import or a registration confirm. */
+  opts: { seatsOnly?: boolean } = {},
 ): Promise<{ rows: StandingsRow[]; fixtures: StandingsFixture[]; settings: AmericanoSettings; presence: ReadonlyMap<string, Presence>; persons: StandingsPerson[] }> {
   const [read] = await tx<StandingsRead[]>`
     with st as (
@@ -251,9 +258,7 @@ async function readAmericanoTable(
 
   const fixtures: StandingsFixture[] = read.fixtures.map((f) => {
     if (f.round_no === null) throw new Error(`loadAmericanoStandings: fixture ${f.id} has no round`);
-    // A walkover side stands only on the statuses that hold one (Task 7: forfeited, or finalized after it).
-    const forfeitBy = ABSENCE_READ.has(f.status) ? f.forfeit_by : null;
-    const fx: StandingsFixture = {
+    const seats: StandingsFixture = {
       id: f.id,
       round_no: f.round_no,
       created_at: f.created_at,
@@ -261,20 +266,40 @@ async function readAmericanoTable(
       expunged: f.expunged,
       home: { entrant_id: f.home ?? "", persons: f.home_persons, score: null },
       away: { entrant_id: f.away ?? "", persons: f.away_persons, score: null },
-      forfeit_by: forfeitBy,
-      absent: f.absent,
-      winner: winnerOf(f),
-      // App PR B Task 9 (RB7-O2): did play begin before the abandon - the engine's one reader (`playRecorded`, the division's module).
-      ...(f.ledger === null ? {} : { played: playRecorded(f.ledger, sportModule) }),
+      forfeit_by: null,
+      absent: [],
+      winner: null,
     };
-    // RB7-L3, O2: THE counted predicate (`countsPoints`, the table's own reading), so the points read here and the fixtures the table
-    // counts cannot disagree. Every other fixture's pairs bank nothing, and its state is never read for points (an awarded walkover's
-    // synthesised state included: `awardedMatchState`).
-    if (!countsPoints(fx, settings)) return fx;
-    // A counted fixture was folded, so it has a stored state; one without is a broken read, refused by name.
-    if (f.state === null || f.state === undefined) throw new Error(`loadAmericanoStandings: counted fixture ${f.id} (${f.status}) has no folded state`);
-    const points = pairPointsOf(sportKey, moduleVersion, f.state);
-    return { ...fx, home: { ...fx.home, score: points.home }, away: { ...fx.away, score: points.away } };
+    // B4 batch-fix (B4 I-2; B3 PRIORITY, Task 6 m4 class): one court the table cannot read degrades ALONE - logged, carried as
+    // AMERICANO_COURT_UNREADABLE (seated, nothing counted) - so the panel, every other court and every roster door stay usable.
+    try {
+      // A walkover side stands only on the statuses that hold one (Task 7: forfeited, or finalized after it).
+      const forfeitBy = ABSENCE_READ.has(f.status) ? f.forfeit_by : null;
+      const fx: StandingsFixture = {
+        ...seats,
+        forfeit_by: forfeitBy,
+        absent: f.absent,
+        winner: winnerOf(f),
+        // App PR B Task 9 (RB7-O2): did play begin before the abandon - the engine's one reader (`playRecorded`, the division's module).
+        ...(f.ledger === null ? {} : { played: playRecorded(f.ledger, sportModule) }),
+      };
+      // RB7-L3, O2: THE counted predicate (`countsPoints`, the table's own reading), so the points read here and the fixtures the table
+      // counts cannot disagree. Every other fixture's pairs bank nothing, and its state is never read for points (an awarded walkover's
+      // synthesised state included: `awardedMatchState`).
+      if (!countsPoints(fx, settings)) return fx;
+      // The roster doors' read counts the seat, never the fold (I-2): the court is counted with no points read.
+      if (opts.seatsOnly === true) return { ...fx, home: { ...fx.home, score: 0 }, away: { ...fx.away, score: 0 } };
+      // A counted fixture was folded, so it has a stored state; one without is a broken read, refused by name (and degraded, below).
+      if (f.state === null || f.state === undefined) throw new Error(`loadAmericanoStandings: counted fixture ${f.id} (${f.status}) has no folded state`);
+      const points = pairPointsOf(sportKey, moduleVersion, f.state);
+      for (const n of [points.home, points.away]) {
+        if (!Number.isInteger(n) || n < 0) throw new Error(`loadAmericanoStandings: counted fixture ${f.id}'s points ${n} are not a whole non-negative number`);
+      }
+      return { ...fx, home: { ...fx.home, score: points.home }, away: { ...fx.away, score: points.away } };
+    } catch (err) {
+      log.warn({ err, stageId, fixtureId: f.id }, "americano court unreadable: left off the table, named on its court");
+      return { ...seats, unreadable: AMERICANO_COURT_UNREADABLE };
+    }
   });
 
   // Each round's draw (its earliest court, as the standings read it) and, per person, the rounds seating them on a court not expunged.
@@ -325,8 +350,11 @@ async function readAmericanoTable(
   const persons: StandingsPerson[] = [...byPerson.entries()].map(([person_id, s]) => {
     const name = nameOf.get(person_id);
     if (name === undefined) throw new Error(`loadAmericanoStandings: person ${person_id} has no name row`);
-    const left_at = s.active ? null : derivedLeave(person_id);
     const row = presence.get(person_id);
+    // B4 batch-fix (B4 I-1): a recorded leave (`left_after_round`) is the leave - no derived time or round bound rides beside it. The derived
+    // bound is PR A's, only for a person whose leave nobody recorded (a stage drawn before V577, or a bare status PATCH).
+    const recordedLeave = (row?.left_after_round ?? null) !== null;
+    const left_at = s.active || recordedLeave ? null : derivedLeave(person_id);
     return {
       person_id,
       name,
@@ -338,7 +366,16 @@ async function readAmericanoTable(
       left_before_round: left_at === null ? null : (lastSeatRound.get(person_id) ?? 0) + 1,
     };
   });
-  return { rows: americanoStandings(persons, fixtures, settings, splitRunsOf(stageId, read.split)), fixtures, settings, presence, persons };
+  // B4 I-2 (Task 6 m4): a malformed stored split only loses its labels - logged, never a refused table. The roster read never reads it.
+  let runs: string[][] = [];
+  if (opts.seatsOnly !== true) {
+    try {
+      runs = splitRunsOf(stageId, read.split);
+    } catch (err) {
+      log.warn({ err, stageId }, "americano split_by_draw_seed unreadable: no split labels");
+    }
+  }
+  return { rows: americanoStandings(persons, fixtures, settings, runs), fixtures, settings, presence, persons };
 }
 
 /** App PR B Task 8 (RB7-O5, O8, O9, B1, B9): the session's field at round `round`, off the ONE table read. */
@@ -355,7 +392,8 @@ export interface AmericanoFieldAt {
   joined: ReadonlyMap<string, number>;
 }
 export async function americanoFieldAt(tx: Tx, stageId: string, round: number): Promise<AmericanoFieldAt> {
-  const { rows, fixtures, presence, persons } = await readAmericanoTable(tx, stageId);
+  // B4 I-2: the roster doors read presence + seats (`seatsOnly`), never the folded table.
+  const { rows, fixtures, presence, persons } = await readAmericanoTable(tx, stageId, { seatsOnly: true });
   const rotation = new Map(americanoRowsOf(rows, presence).map((r) => [r.playerId, r.rotation]));
   const seatedIn = new Map<number, Set<string>>();
   for (const f of fixtures) {
@@ -539,6 +577,7 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
         fixture_no: f.fixture_no,
         href: routes.fixture(stage.org_slug, stage.comp_slug, stage.div_slug, f.fixture_no),
         expunged: own?.expunged ?? false,
+        unreadable: own?.unreadable ?? null,
         court: f.seq_in_round ?? 1,
         status: f.status,
         team1: { entrant_id: f.home_entrant_id ?? "", label: f.home_label ?? "TBD", score: own?.home.score ?? null, players: playersOf(f.home_entrant_id) },

@@ -4418,6 +4418,7 @@
   "americano.err.TIME_CALLED_NOT_OFFERED.time_called": "Time has already been called on this match; undo it to keep scoring.",
   "americano.err.TIME_CALLED_NOT_OFFERED.unnamed": "Time can only be called in a timed americano or mexicano round that is in play.",
   "americano.walkover": "Walkover",
+  "americano.courtUnreadable": "This court's result can't be read, so it isn't counted on the table. Open it to check the score.",
   "americano.drawNext": "Draw next round",
   "americano.drawNext.done": "The next round is drawn.",
   "americano.finish": "Finish",

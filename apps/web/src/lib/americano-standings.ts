@@ -14,8 +14,9 @@
 //    COUNTED at its recorded points, the side ahead wins and a level score is no win (T3); one abandoned before any play has no score to
 //    stand and credits all four, as a game-out abandon does. A leaver's in-play court the withdrawal cascade abandons is such an abandon.
 //  - bye (B7, F13): a terminal round the person was in the field for and not seated in. In the field = from `joined_before_round` on
-//    (app PR B Task 7: by round, off V577 `americano_presence`), not after a recorded `left_after_round`, and not yet left (`left_at`,
-//    and `left_before_round` when the leave is known by round); a withdrawn player keeps the byes sat before leaving.
+//    (app PR B Task 7: by round, off V577 `americano_presence`), not after a recorded `left_after_round` (until a recorded return), and -
+//    ONLY when no leave is recorded (B4 batch-fix I-1) - not yet left by PR A's derived bound (`left_at`, `left_before_round`); a withdrawn
+//    player keeps the byes sat before leaving.
 //  - credit (B5, L4a): sit-outs (byes + credits) × own average (counted points ÷ counted games; 0 with no game), half-up to one
 //    decimal — the shown value is the ranked value. `byeCredit: "none"` credits 0.
 //  - order (L1, L2, L4, L5): total, then diff, then won; a full tie SHARES the place (1 + rows strictly better), shown by name.
@@ -53,7 +54,14 @@ export interface StandingsFixture {
   /** App PR B Task 9 (RB7-O2): whether play began before the abandon - the engine's `playRecorded` over the fixture's ledger (a bare
    *  Start is not play, ruling 112). Read only for an abandoned fixture of a TIMED session, where it is required; absent elsewhere. */
   played?: boolean;
+  /** B4 batch-fix (B4 I-2): the loader could not read this court (a counted court with no folded state, or a result the table refuses) -
+   *  `AMERICANO_COURT_UNREADABLE`. The row degrades alone: its four are seated (no bye), and it gives no points, no game and no credit;
+   *  the panel names it on that court and every other court and the table stay usable. Absent on a court read whole. */
+  unreadable?: typeof AMERICANO_COURT_UNREADABLE;
 }
+
+/** B4 batch-fix (B4 I-2): the code a court the table could not read carries (`StandingsFixture.unreadable`, the view's `unreadable`). */
+export const AMERICANO_COURT_UNREADABLE = "AMERICANO_COURT_UNREADABLE";
 
 export interface StandingsPerson {
   person_id: string;
@@ -173,6 +181,8 @@ function timeOf(value: string, what: string): number {
 }
 
 function readingOf(f: StandingsFixture, settings: AmericanoSettings): Reading {
+  // B4 I-2: a court the loader could not read gives nothing - its four were seated, so no bye either.
+  if (f.unreadable !== undefined) return { kind: "nothing" };
   const seated = [...f.home.persons, ...f.away.persons];
   // expunged — nobody, not counted (O10; Task 6b: a withdrawal before round 1 expunges too).
   if (f.expunged) {
@@ -398,6 +408,12 @@ export function americanoStandings(
       // A recorded leave (V577): a round after the last one in the field was not theirs to sit - until a recorded return (I5): the field
       // is [joined, left] u [returned, ...), so the gap is missed and a bye sat before leaving stands.
       if (!inFieldByPresence(t.person, roundNo)) continue;
+      // B4 batch-fix (B4 I-1; RB7-B7, F13): a RECORDED leave is authoritative - presence alone says she was in the field for this round, so
+      // the bye she sat while present stands. PR A's derived bound (time and round below) is only for a person with no recorded leave.
+      if ((t.person.left_after_round ?? null) !== null) {
+        t.byes += 1;
+        continue;
+      }
       const leftAt = left.get(id)!;
       // F13: once left, no further byes — the byes sat before leaving stand. Left AT the draw instant = gone before the draw read the
       // field (in the field ⇔ joined ≤ draw < left), so no bye. With no leave time, an inactive entrant was never in the field.

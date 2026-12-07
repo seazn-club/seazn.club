@@ -163,6 +163,7 @@ export type DictionaryKey =
   | "affiliates.subhead"
   | "americano.byes"
   | "americano.court"
+  | "americano.courtUnreadable"
   | "americano.credit"
   | "americano.creditTitle"
   | "americano.diff"

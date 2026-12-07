@@ -4365,6 +4365,7 @@
   "americano.err.TIME_CALLED_NOT_OFFERED.time_called": "De tijd is al afgeroepen voor deze wedstrijd; maak dat ongedaan om verder te scoren.",
   "americano.err.TIME_CALLED_NOT_OFFERED.unnamed": "De tijd kan alleen worden afgeroepen in een lopende americano- of mexicanoronde op tijd.",
   "americano.walkover": "Walk-over",
+  "americano.courtUnreadable": "De uitslag van deze baan is niet te lezen en telt dus niet mee in de stand. Open hem om de score te controleren.",
   "americano.drawNext": "Volgende ronde loten",
   "americano.drawNext.done": "De volgende ronde is geloot.",
   "americano.finish": "Afronden",

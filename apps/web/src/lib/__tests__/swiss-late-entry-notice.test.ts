@@ -418,3 +418,22 @@ describe("swiss late-entry notice: a knockout result is not a Swiss one", () => 
     expect(checked).toBe(KNOCKOUT_RESULTS.length);
   });
 });
+
+// B4 batch-fix: W7a Task 8 added an americano arm to `LateEntryResult` (no `case`). It is never read as a Swiss case: alone it says
+// nothing here (its notice is the americano panel's, Task 10), and beside a Swiss (c) the Swiss line is said exactly once.
+describe("swiss late-entry notice: an americano result is not a Swiss one", () => {
+  const AMERICANO_RESULTS: Extract<LateEntryResult, { format: "americano" }>[] = [
+    { format: "americano", entrant_id: BEN, stage_id: STAGE, mode: "americano", joined_before_round: 2, sit_out_baseline: 0, redrawn: { from_round: 2, to_round: 5 } },
+    { format: "americano", entrant_id: BEN, stage_id: STAGE, mode: "mexicano", joined_before_round: 3, sit_out_baseline: 1, redrawn: null },
+  ];
+  it("says nothing of its own and never a Swiss sentence, alone or beside a Swiss (c)", () => {
+    let checked = 0;
+    for (const am of AMERICANO_RESULTS) {
+      expect(lateEntryNotice([am], NAMES, { locale: "en" }), am.mode).toEqual([]);
+      const batch = render(lateEntryNotice([am, result({ case: "c", round: 2 })], NAMES, { locale: "en" }));
+      expect(batch, am.mode).toEqual([{ text: "Elif joins from round 2.", tone: "done" }]);
+      checked++;
+    }
+    expect(checked).toBe(AMERICANO_RESULTS.length);
+  });
+});

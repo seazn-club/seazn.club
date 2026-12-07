@@ -42,6 +42,8 @@ interface Match {
   href: string;
   /** Voided with a withdrawal's expunge: the court is no match any more, so it has no door. */
   expunged: boolean;
+  /** B4 batch-fix (I-2): the table could not read this court - it counts nothing, and the row says so (the door stays, to check it). */
+  unreadable?: string | null;
   court: number;
   status: string;
   team1: Team;
@@ -179,6 +181,11 @@ export function MatchRow({ match, canEdit, onRecorded }: { match: Match; canEdit
         {decided && <span className="text-emerald-600">{msg("americano.scored")}</span>}
         {match.status === "forfeited" && <span className="text-amber-700">{msg("americano.walkover")}</span>}
       </div>
+      {match.unreadable != null && (
+        <p data-testid={`americano-unreadable-${match.fixture_id}`} className="mb-1 break-words text-xs text-red-600">
+          {msg("americano.courtUnreadable")}
+        </p>
+      )}
       {hasDoor ? (
         <a
           href={match.href}

@@ -4365,6 +4365,7 @@
   "americano.err.TIME_CALLED_NOT_OFFERED.time_called": "Ya se ha señalado el final por tiempo en este partido; deshazlo para seguir anotando.",
   "americano.err.TIME_CALLED_NOT_OFFERED.unnamed": "Solo se puede señalar el final por tiempo en una ronda de americano o mexicano con tiempo que esté en juego.",
   "americano.walkover": "Incomparecencia",
+  "americano.courtUnreadable": "No se puede leer el resultado de esta pista, así que no cuenta en la clasificación. Ábrela para revisar el marcador.",
   "americano.drawNext": "Sortear la siguiente ronda",
   "americano.drawNext.done": "Se ha sorteado la siguiente ronda.",
   "americano.finish": "Finalizar",

@@ -1,0 +1,223 @@
+// W7a app PR B, B4 batch-fix (B4 I-2; controller ruling "no table-read failure may block a roster door or the registration webhook"): a
+// session whose table holds ONE unreadable row - a counted court with no folded state (B3 PRIORITY), or a malformed stored split (Task 6
+// m4) - still lets every roster door through: the withdrawal, the organiser's add, the Reinstate, an import commit, a registration confirm
+// and the card payment's webhook. The doors read presence + seats (`americanoFieldAt`, `seatsOnly`), never the folded table; the panel
+// names the bad court and stays usable. And the registration door never throws a domain refusal into the webhook (which would redeliver
+// for ever while the payment has moved): the arrival is logged, rolled back to a savepoint, and the entry stays confirmed and unseated.
+//
+// Driven through the real doors only; the rows are read back from the database. Expected values: who is in the field is the rulebook's
+// (O5 a joiner is in the field from the late-join round; O8 a leaver is out after her last round; I5 a Reinstate returns her).
+import { randomUUID } from "node:crypto";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { EngineError } from "@seazn/engine/core";
+import { sql, withTenant } from "@/lib/db";
+import { HttpError } from "@/lib/errors";
+import { americanoView } from "../americano";
+import { createEntrants, patchEntrant } from "../entrants";
+import { commitImport, createImport } from "../imports";
+import { confirmRegistration, handleRegistrationCheckoutCompleted, putRegistrationSettings } from "../registrations";
+import { generateStageFixtures } from "../stages";
+import { appendFixturesGenerated } from "../stages/helpers";
+import { withdrawEntrantCascade } from "../withdrawal";
+import { fakeSession, seedRegistration } from "./_registration-fixtures";
+import { fixturesOf, playRoundGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
+
+// No network on the arrival doors: a Stripe call is a failure (the webhook is fed its session), and mail never leaves.
+const getStripeMock = vi.hoisted(() =>
+  vi.fn(() => {
+    throw new Error("this suite makes no Stripe call");
+  }),
+);
+vi.mock("@/lib/stripe", async (io) => ({ ...(await io<typeof import("@/lib/stripe")>()), getStripe: getStripeMock }));
+vi.mock("@/server/email-outbox/transport", () => ({ deliver: vi.fn() }));
+
+const HAS_DB = !!process.env.DATABASE_URL;
+
+afterAll(async () => {
+  if (!HAS_DB) return;
+  const g = globalThis as { _sql?: { end(): Promise<void> } };
+  const client = g._sql;
+  g._sql = undefined;
+  await client?.end();
+});
+
+type Fault = "no folded state" | "malformed split";
+const FAULTS: readonly Fault[] = ["no folded state", "malformed split"];
+
+async function presenceOf(stageId: string, personId: string) {
+  return sql<{ joined_before_round: number; left_after_round: number | null; returned_before_round: number | null }[]>`
+    select joined_before_round, left_after_round, returned_before_round from americano_presence where stage_id = ${stageId} and person_id = ${personId}`;
+}
+async function personOfEntrant(entrantId: string): Promise<string> {
+  const [m] = await sql<{ person_id: string }[]>`select person_id from entrant_members where entrant_id = ${entrantId}`;
+  return m!.person_id;
+}
+
+/** Eight on two courts, round 1 played, then ONE unreadable row seeded. Returns the court left unreadable (none for the split). */
+async function brokenSession(mode: "americano" | "mexicano", fault: Fault): Promise<{ r: TruthRig; unreadable: string | null }> {
+  const r = await truthRig({ mode, players: 8, rounds: 5 });
+  expect(await playRoundGeneric(r, 1), "premise: round 1 played on two courts").toBe(2);
+  // A mexicano's round 2 is drawn and open, so the leave below redraws it (the draw reads the table's totals, the bad row degraded).
+  if (mode === "mexicano") expect((await generateStageFixtures(r.auth, r.stageId)).created, "premise: round 2 drawn").toBe(2);
+  if (fault === "no folded state") {
+    const [c1] = (await fixturesOf(r.stageId)).filter((f) => f.round_no === 1);
+    await sql`delete from match_states where fixture_id = ${c1!.id}`;
+    return { r, unreadable: c1!.id };
+  }
+  // The ledger is append-only: the malformed row is appended through the real appender, as any writer would.
+  await withTenant(r.auth.orgId, (tx) => appendFixturesGenerated(tx, r.divisionId, { stage_id: r.stageId, fixture_ids: [], split_by_draw_seed: [[r.persons[0], 1]] }));
+  return { r, unreadable: null };
+}
+
+/** The panel still reads, and names exactly the unreadable court (none for a malformed split). */
+async function panelNames(r: TruthRig, unreadable: string | null): Promise<void> {
+  const view = await americanoView(r.auth, r.stageId);
+  const named = view.rounds.flatMap((x) => x.matches).filter((m) => m.unreadable !== null).map((m) => m.fixture_id);
+  expect(named, "the panel names the bad court only").toEqual(unreadable === null ? [] : [unreadable]);
+  expect(view.leaderboard.length, "the table still reads").toBeGreaterThan(0);
+}
+
+/** A player seated on the court that is still readable: the one who leaves (her own court must not be the broken one). */
+async function personOffBrokenCourt(r: TruthRig, unreadable: string | null): Promise<number> {
+  const round1 = (await fixturesOf(r.stageId)).filter((f) => f.round_no === 1);
+  const readable = round1.find((f) => f.id !== unreadable)!;
+  const idx = r.persons.findIndex((p) => readable.people.includes(p));
+  expect(idx, "premise: a player on the readable court").toBeGreaterThanOrEqual(0);
+  return idx;
+}
+
+describe("W7a-B B4 batch-fix I-2: one unreadable row blocks no roster door", () => {
+  let doors = 0;
+  for (const fault of FAULTS) {
+    for (const mode of ["americano", "mexicano"] as const) {
+      it.skipIf(!HAS_DB)(`I-2 ${mode}, ${fault}: the withdrawal goes through, her leave is recorded, the panel names the bad court`, async () => {
+        const { r, unreadable } = await brokenSession(mode, fault);
+        const idx = await personOffBrokenCourt(r, unreadable);
+        await withdrawEntrantCascade(r.auth, r.ids[idx]!);
+        expect((await presenceOf(r.stageId, r.persons[idx]!))[0]?.left_after_round, "O8: out after round 1").toBe(1);
+        const round2 = (await fixturesOf(r.stageId)).filter((f) => f.round_no === 2 && f.status !== "cancelled");
+        expect(round2.flatMap((f) => f.people), "round 2 is drawn again without her").not.toContain(r.persons[idx]!);
+        const [e] = await sql<{ status: string }[]>`select status from entrants where id = ${r.ids[idx]!}`;
+        expect(e?.status).toBe("withdrawn");
+        await panelNames(r, unreadable);
+        doors++;
+      });
+    }
+
+    it.skipIf(!HAS_DB)(`I-2 americano, ${fault}: the organiser's add seats the late player from round 2`, async () => {
+      const { r, unreadable } = await brokenSession("americano", fault);
+      const [p] = await sql<{ id: string }[]>`insert into persons (org_id, full_name, consent) values (${r.auth.orgId}, ${"Late " + randomUUID().slice(0, 6)}, ${sql.json({})}) returning id`;
+      const [row] = await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "Late", members: [{ person_id: p!.id, is_captain: false, roles: [] }] }] as never);
+      expect((row as { late_entry?: { format: string } }).late_entry?.format).toBe("americano");
+      expect((await presenceOf(r.stageId, p!.id))[0]?.joined_before_round, "O5: in from round 2").toBe(2);
+      await panelNames(r, unreadable);
+      doors++;
+    });
+
+    it.skipIf(!HAS_DB)(`I-2 americano, ${fault}: the Reinstate returns the leaver`, async () => {
+      const r = await truthRig({ mode: "americano", players: 8, rounds: 5 });
+      await playRoundGeneric(r, 1);
+      const round1 = (await fixturesOf(r.stageId)).filter((f) => f.round_no === 1);
+      const idx = r.persons.findIndex((p) => round1[1]!.people.includes(p));
+      await withdrawEntrantCascade(r.auth, r.ids[idx]!);
+      await playRoundGeneric(r, 2);
+      // The fault, seeded after the leave (on round 1's other court, or the split).
+      let unreadable: string | null = null;
+      if (fault === "no folded state") {
+        await sql`delete from match_states where fixture_id = ${round1[0]!.id}`;
+        unreadable = round1[0]!.id;
+      } else {
+        await withTenant(r.auth.orgId, (tx) => appendFixturesGenerated(tx, r.divisionId, { stage_id: r.stageId, fixture_ids: [], split_by_draw_seed: [[r.persons[0], 1]] }));
+      }
+      await patchEntrant(r.auth, r.ids[idx]!, { status: "registered" });
+      expect((await presenceOf(r.stageId, r.persons[idx]!))[0], "I5: left after 1, back from 3").toMatchObject({ left_after_round: 1, returned_before_round: 3 });
+      await panelNames(r, unreadable);
+      doors++;
+    });
+
+    it.skipIf(!HAS_DB)(`I-2 americano, ${fault}: an import commit seats the imported player`, async () => {
+      const { r, unreadable } = await brokenSession("americano", fault);
+      const [{ slug }] = await sql<{ slug: string }[]>`select slug from divisions where id = ${r.divisionId}`;
+      const file = {
+        filename: "import.csv",
+        contentType: "text/csv",
+        buffer: Buffer.from(["Club,Team,Player,DOB,Number,Position,Captain,Division", `Imp SC,Imp Nine,Imp Nine,1990-01-01,9,,,${slug}`].join("\r\n"), "utf8"),
+      };
+      const preview = await createImport(r.auth, file as never);
+      expect(preview.plan.issues, "premise: the file plans clean").toEqual([]);
+      await commitImport(r.auth, preview.importId, null);
+      const [e] = await sql<{ id: string }[]>`select id from entrants where division_id = ${r.divisionId} and display_name = 'Imp Nine'`;
+      expect((await presenceOf(r.stageId, await personOfEntrant(e!.id)))[0]?.joined_before_round, "O5: in from round 2").toBe(2);
+      await panelNames(r, unreadable);
+      doors++;
+    });
+
+    it.skipIf(!HAS_DB)(`I-2 americano, ${fault}: a registration confirm seats the registered player`, async () => {
+      const { r, unreadable } = await brokenSession("americano", fault);
+      const { registration } = await seedRegistration(r.competitionId, r.divisionId, { fee_cents: 0, currency: "eur", payment_method: "offline" }, {
+        displayName: "Reg Nine",
+        players: [{ name: "Reg Nine" }],
+      });
+      const confirmed = await confirmRegistration(r.auth, registration.id);
+      expect(confirmed.status).toBe("confirmed");
+      expect((await presenceOf(r.stageId, await personOfEntrant(confirmed.entrant_id!)))[0]?.joined_before_round, "O5: in from round 2").toBe(2);
+      await panelNames(r, unreadable);
+      doors++;
+    });
+
+    it.skipIf(!HAS_DB)(`I-2 americano, ${fault}: a card payment's webhook confirms and seats, once`, async () => {
+      const { r, unreadable } = await brokenSession("americano", fault);
+      const reg = await paidRegistration(r, "Paid Nine");
+      await handleRegistrationCheckoutCompleted(fakeSession(reg, 500));
+      const [row] = await sql<{ status: string; entrant_id: string | null }[]>`select status, entrant_id from registrations where id = ${reg}`;
+      expect(row?.status).toBe("confirmed");
+      expect((await presenceOf(r.stageId, await personOfEntrant(row!.entrant_id!)))[0]?.joined_before_round, "O5: in from round 2").toBe(2);
+      await panelNames(r, unreadable);
+      expect(getStripeMock).not.toHaveBeenCalled();
+      doors++;
+    });
+  }
+
+  it.skipIf(!HAS_DB)("I-2 the webhook never retries on a domain refusal: a session the redraw refuses leaves the payment confirmed and unseated, once", async () => {
+    // A session the redraw refuses (a stored config of zero courts, which no door writes: the engine's draw refuses it). The organiser's add
+    // is refused by name; before the fix the same refusal failed the webhook, which the provider redelivers for ever. Now the arrival is
+    // rolled back to a savepoint and logged, and the entry stays confirmed.
+    const r = await truthRig({ mode: "americano", players: 8, rounds: 5 });
+    await playRoundGeneric(r, 1);
+    await sql`update stages set config = jsonb_set(config, '{courtCount}', '0') where id = ${r.stageId}`;
+    const [p] = await sql<{ id: string }[]>`insert into persons (org_id, full_name, consent) values (${r.auth.orgId}, ${"Org add " + randomUUID().slice(0, 6)}, ${sql.json({})}) returning id`;
+    const refusal = await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "Org add", members: [{ person_id: p!.id, is_captain: false, roles: [] }] }] as never).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(refusal instanceof HttpError || refusal instanceof EngineError, `premise: the organiser's add is refused by a domain refusal: ${String(refusal)}`).toBe(true);
+    const reg = await paidRegistration(r, "Paid Ten");
+    const entrants = async () => (await sql<{ n: number }[]>`select count(*)::int as n from entrants where division_id = ${r.divisionId}`)[0]!.n;
+    const before = await entrants();
+    let deliveries = 0;
+    for (let i = 0; i < 2; i++) {
+      await handleRegistrationCheckoutCompleted(fakeSession(reg, 500));
+      deliveries++;
+    }
+    expect(deliveries, "both deliveries answered, neither threw").toBe(2);
+    const [row] = await sql<{ status: string; entrant_id: string | null }[]>`select status, entrant_id from registrations where id = ${reg}`;
+    expect(row?.status, "the payment's entry is confirmed").toBe("confirmed");
+    expect(await entrants(), "one entrant for one payment").toBe(before + 1);
+    expect(await presenceOf(r.stageId, await personOfEntrant(row!.entrant_id!)), "not seated: the savepoint rolled the arrival back").toEqual([]);
+  });
+
+  it.skipIf(!HAS_DB)("I-2 anti-vacuity: every door ran under both faults", () => {
+    // Order-dependent counter: this `it` runs after the door tests above (vitest runs a file's tests in order).
+    expect(doors, "2 faults × (withdrawal ×2 modes, add, Reinstate, import, confirm, webhook)").toBe(FAULTS.length * 7);
+  });
+});
+
+async function paidRegistration(r: TruthRig, name: string): Promise<string> {
+  const [{ org_id: orgId }] = await sql<{ org_id: string }[]>`select c.org_id from divisions d join competitions c on c.id = d.competition_id where d.id = ${r.divisionId}`;
+  await sql`update organizations set stripe_charges_enabled = true, stripe_account_id = ${"acct_" + randomUUID().slice(0, 8)} where id = ${orgId}`;
+  const settings = await putRegistrationSettings(r.auth, r.divisionId, {
+    enabled: true, entrant_kind: "individual", payment_method: "stripe", fee_cents: 500, form_fields: [], opens_at: null, closes_at: null, capacity: null, refund_lock_at: null,
+  });
+  const { registration } = await seedRegistration(r.competitionId, r.divisionId, settings, { displayName: name, players: [{ name }] });
+  return registration.id;
+}

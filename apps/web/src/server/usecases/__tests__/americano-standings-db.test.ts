@@ -433,7 +433,7 @@ describe("W7a Task 9: the carry-over seeds in the table's order (L1)", () => {
     expect(order[0], "premise: the table's first differs from the by-name first of the 24s").not.toBe(byName([...better.homeP, ...worse.homeP].filter((p) => p !== leaver))[0]);
   });
 
-  it.skipIf(!HAS_DB)("RB7-E11 a leaver keeps a bye drawn before a seat they played and loses one after their last seat (derived leave time)", async () => {
+  it.skipIf(!HAS_DB)("RB7-E11 a leaver keeps a bye drawn before a seat they played, and (B4 I-1) a bye sat while present after their last seat", async () => {
     // No withdrawal time is stored (controller ruling 2026-12-04): the leave is derived as a lower bound - the draw of the first round
     // drawn after the last round that seats them on a court not expunged. Rulebook (Task 8): a bye counts when drawn before the leave.
     // Kept: an americano draws every round at once, so a sit-out drawn with (or before) a seat they then played is provably theirs.
@@ -448,8 +448,9 @@ describe("W7a Task 9: the carry-over seeds in the table's order (L1)", () => {
     const k = (await tableOf(am)).by.get(kept)!;
     expect([k.byes, k.games], "the round-1 bye, drawn with the round-2 seat they played: kept").toEqual([1, 1]);
 
-    // Dropped: a mexicano draws round by round; a sit-out after the last seat cannot be told from having already left (a bye then an
-    // exit reads as an exit), so the derived leave is that round's draw and the bye is not counted.
+    // B4 batch-fix (ruling B4 I-1; RB7-B7): a mexicano draws round by round, and PR A's derived leave read a sit-out after the last seat
+    // as having already left. The leave is now RECORDED (left after round 2: round 3 was not drawn), and it is authoritative - round 2 was
+    // theirs, so the bye they sat in it stands.
     const mx = await truthRig({ mode: "mexicano", rounds: 7, players: 9 });
     const m1 = await seatedIn(mx, 1);
     for (const c of await courts(mx, 1)) await playGeneric(mx.auth, c.id, 21, 15);
@@ -462,8 +463,11 @@ describe("W7a Task 9: the carry-over seeds in the table's order (L1)", () => {
     await generateStageFixtures(mx.auth, mx.stageId);
     expect(await roundCount(mx, 3), "premise: round 3 drawn without them").toBe(2);
     const d = (await tableOf(mx)).by.get(dropped)!;
-    // Every sit-out of theirs comes after their last seat (round 1 if they played it, else none): none is counted.
-    expect([d.byes, d.games], "no bye after their last seat").toEqual([0, m1.has(dropped) ? 1 : 0]);
+    const [rec] = await sql<{ left_after_round: number | null }[]>`
+      select left_after_round from americano_presence where stage_id = ${mx.stageId} and person_id = ${dropped}`;
+    expect(rec?.left_after_round, "premise: the leave is recorded after round 2").toBe(2);
+    // Byes: rounds 1-2 (in the field) not seated in - round 2, and round 1 if they sat it too. Games: round 1 if they played it.
+    expect([d.byes, d.games], "the bye sat while present stands").toEqual([m1.has(dropped) ? 1 : 2, m1.has(dropped) ? 1 : 0]);
     // I1 (Task 9 review): an americano draws every round at once, so the time cannot tell a round before the leave from one after
     // it - the leave is read by round. Nine players, five rounds: one who played round 1 and sits out a LATER round withdraws after
     // round 1; that later sit-out is not a bye (they had left). By hand: 0 byes, 1 game.
@@ -652,16 +656,24 @@ describe("W7a Task 9 fix round 1: one field rule, and a merge that waits for the
 });
 
 describe("W7a PR B Task 4: the loader reads each counted court's folded state (X-AM-9, RB7-S2)", () => {
-  it.skipIf(!HAS_DB)("X-AM-9 RB7-S2 a counted court with no folded state is refused by name, never read as 0-0", async () => {
-    // Assumption made a guard: a decided or finalized fixture was folded, so its state is stored. One without is a broken read; the table
-    // (and the panel, the draw and the carry-over behind it) refuses it by name instead of banking nothing.
+  it.skipIf(!HAS_DB)("X-AM-9 RB7-S2 B4 I-2 a counted court with no folded state is named on its court and counts nothing - never read as 0-0, never the whole table refused", async () => {
+    // Assumption made a guard: a decided or finalized fixture was folded, so its state is stored. One without is a broken read. B4 batch-fix
+    // (ruling B4 I-2): it degrades ALONE - named on its court (AMERICANO_COURT_UNREADABLE), no points and no game for its four, and no bye
+    // either (they were seated) - while the table, the panel and every other court stay readable.
     const r = await truthRig({ mode: "americano", rounds: 1 });
-    const [c1] = await courts(r, 1);
+    const [c1, c2] = await courts(r, 1);
     await playGeneric(r.auth, c1!.id, 24, 18);
+    await playGeneric(r.auth, c2!.id, 21, 15);
     expect((await loaded(r)).filter((x) => x.points === 24).length, "premise: the court counts").toBe(2);
     await sql`delete from match_states where fixture_id = ${c1!.id}`;
     expect(await statusOf(c1!.id), "premise: still decided").toBe("decided");
-    await expect(loaded(r)).rejects.toThrow(`counted fixture ${c1!.id} (decided) has no folded state`);
+    const rows = await loaded(r);
+    const four = [...c1!.homeP, ...c1!.awayP];
+    expect(rows.filter((x) => four.includes(x.person_id)).map((x) => [x.points, x.games, x.byes]), "the unreadable court counts nothing, not 0-0").toEqual(four.map(() => [0, 0, 0]));
+    expect(rows.filter((x) => x.points === 21).length, "the other court still counts").toBe(2);
+    const view = await americanoView(r.auth, r.stageId);
+    const named = view.rounds.flatMap((x) => x.matches).map((m) => [m.fixture_id, m.unreadable]);
+    expect(named.sort(), "named on its court only").toEqual([[c1!.id, "AMERICANO_COURT_UNREADABLE"], [c2!.id, null]].sort());
   });
 });
 

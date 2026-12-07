@@ -368,12 +368,17 @@ describe("W7a-B T6: the order on the courts (X-MX-2, X-MX-3; RB7-M1–M4, E15, O
     expect(level.map((p) => [after.get(p)!.place, after.get(p)!.split]), "labelled").toEqual(level.map(() => [3, true]));
   }, 120_000);
 
-  it.skipIf(!HAS_DB)("RB7-L6 a stored split that is not a list of runs of player ids is refused by name, never read as no split", async () => {
-    // The ledger is append-only: a malformed row is appended through the real appender (as any writer would), never edited in.
+  it.skipIf(!HAS_DB)("RB7-L6 B4 I-2 a stored split that is not a list of runs of player ids loses only its labels - the table still reads", async () => {
+    // The ledger is append-only: a malformed row is appended through the real appender (as any writer would), never edited in. B4 batch-fix
+    // (ruling B4 I-2, Task 6 m4): it no longer refuses every americano read on the stage - it is logged and read as no split label.
     const r = await truthRig({ mode: "mexicano", rounds: 7 });
-    expect((await leaderboard(r)).size, "premise: the table reads before").toBe(8);
+    const before = await leaderboard(r);
+    expect(before.size, "premise: the table reads before").toBe(8);
     await withTenant(r.auth.orgId, (tx) => appendFixturesGenerated(tx, r.divisionId, { stage_id: r.stageId, fixture_ids: [], split_by_draw_seed: [[r.persons[0], 1]] }));
-    await expect(americanoView(r.auth, r.stageId)).rejects.toThrow(/split_by_draw_seed is not a list of runs of player ids/);
+    const after = await leaderboard(r);
+    expect([...after.values()].map((x) => [x.person_id, x.place, x.total, x.split]).sort(), "same table, no split label").toEqual(
+      [...before.values()].map((x) => [x.person_id, x.place, x.total, false]).sort(),
+    );
   }, 120_000);
 
   it.skipIf(!HAS_DB)("RB7-O7 a late joiner is seated at the next draw by 0 points", async () => {

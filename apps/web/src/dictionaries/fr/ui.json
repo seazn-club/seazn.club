@@ -4418,6 +4418,7 @@
   "americano.err.TIME_CALLED_NOT_OFFERED.time_called": "La fin du temps a déjà été sifflée pour ce match ; annulez-la pour continuer à marquer.",
   "americano.err.TIME_CALLED_NOT_OFFERED.unnamed": "La fin du temps ne peut être sifflée que dans une manche chronométrée d'Americano ou de Mexicano en cours.",
   "americano.walkover": "Forfait",
+  "americano.courtUnreadable": "Le résultat de ce terrain est illisible, il n'est donc pas compté au classement. Ouvrez-le pour vérifier le score.",
   "americano.drawNext": "Tirer la manche suivante",
   "americano.drawNext.done": "La manche suivante est tirée.",
   "americano.finish": "Terminer",

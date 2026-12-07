@@ -16,6 +16,8 @@ import "server-only";
 //
 // Both run in the caller's transaction, under the `division:` lock, so the field read, the row and the redraw are one atomic step.
 import { joinerSitOutBaseline, AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
+import postgres from "postgres";
+import { EngineError } from "@seazn/engine/core";
 import type { Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { log } from "@/server/logger";
@@ -122,6 +124,29 @@ export async function admitAmericanoLateEntrant(
     };
   }
   return answer;
+}
+
+/**
+ * B4 batch-fix (B4 I-2): the AUTOMATIC arrival door (a registration confirm - the organiser's approval, the free confirm and the card
+ * payment's webhook alike). A webhook that throws is redelivered for ever, while the payment has moved; so a DOMAIN refusal here - a coded
+ * refusal (`HttpError`, the engine's `EngineError`) or a fault reading the session (a plain `Error`) - never fails the confirm: it is
+ * rolled back to a savepoint, logged by name, and the entrant stays confirmed and unseated (as past the 32 cap, `overCap: "skip"`). A
+ * database or driver fault is not a refusal and still throws, so a transient one is retried.
+ */
+export async function admitAmericanoArrival(tx: Tx, divisionId: string, entrantId: string): Promise<AmericanoLateEntryResult | null> {
+  try {
+    return await tx.savepoint((sp) => admitAmericanoLateEntrant(sp, divisionId, entrantId, { overCap: "skip" }));
+  } catch (err) {
+    if (isDriverFault(err)) throw err;
+    log.error({ err, divisionId, entrantId }, "americano arrival refused: confirmed, not seated (the organiser can add them)");
+    return null;
+  }
+}
+
+/** A fault of the database or its driver (a PostgresError, or a driver/socket Error carrying a string `code`) - never one of ours. */
+function isDriverFault(err: unknown): boolean {
+  if (err instanceof HttpError || err instanceof EngineError) return false;
+  return err instanceof postgres.PostgresError || (err instanceof Error && typeof (err as { code?: unknown }).code === "string");
 }
 
 /** What `markAmericanoLeave` recorded on one session: the last round the leaver was in the field for. Every later round was drawn again
