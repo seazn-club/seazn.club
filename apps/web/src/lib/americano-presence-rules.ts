@@ -7,6 +7,7 @@
 //  - `redrawFromRound`, `lateJoinRound` (RB7-O5, O6, O7): lib/americano-redraw.ts (re-exported there);
 //  - `americanoLeaveRound` (RB7-O8, O9): server/usecases/americano-roster.ts `markAmericanoLeave`;
 //  - `americanoLeaveInputValid`, `recordedLeaveRound` (RB7-O8; the never-in-field ruling): server/usecases/americano-presence.ts `writeLeave`;
+//  - `neverInField` (rulings "defect I-1", "defect I-2"): `writeJoin`, `americanoStandings`, the view's `field_changes`;
 //  - `halfPlayedSitOuts` (B9): server/usecases/americano.ts `americanoFieldAt`'s unfinished-round sit-outs;
 //  - `timeCallGuardReason` (RB7-T1, T2, T5): lib/time-called-policy.ts `timeCallRefusalReason`.
 
@@ -61,6 +62,30 @@ export function americanoLeaveInputValid(leftAfterRound: number, joinedIfNew: nu
  *  joined before was played - is recorded at the table's floor (`americano_presence_leave_after_join`), `joined - 1`: zero rounds in the field. */
 export function recordedLeaveRound(leftAfterRound: number, joined: number): number {
   return Math.max(leftAfterRound, joined - 1);
+}
+
+/** A person's stint in the field as a presence row reads it ([joined, left] u [returned, ...)), plus PR A's derived first round out
+ *  (`left_before_round`, the table's bound for a leave nobody recorded). Absent fields read null. */
+export interface FieldStint {
+  joined_before_round: number;
+  left_after_round?: number | null;
+  returned_before_round?: number | null;
+  left_before_round?: number | null;
+}
+
+/**
+ * NEVER IN THE FIELD (rulings "defect I-1", "defect I-2"): the stint holds no round at all - a recorded leave before the round joined
+ * (`writeLeave`'s floor: a joiner withdrawn before their first round, a leaver before round 1) with no return, or, with no recorded leave,
+ * a derived first round out at or before the join (a withdrawal the draw never seated). THE one predicate: `writeJoin` (a re-join of such
+ * a row is a plain join), `americanoStandings` (such a departed person is left off the table, as a withdrawal before the draw is), the
+ * view's `field_changes` (no chip) and the matrix model's twin.
+ */
+export function neverInField(p: FieldStint): boolean {
+  if ((p.returned_before_round ?? null) !== null) return false;
+  const left = p.left_after_round ?? null;
+  if (left !== null) return left < p.joined_before_round;
+  const out = p.left_before_round ?? null;
+  return out !== null && out <= p.joined_before_round;
 }
 
 /**

@@ -33,6 +33,7 @@ import { fixturesOf, playGeneric, playRoundGeneric, truthRig, type TruthRig } fr
 import { seedOrg } from "./_seed";
 import { readAmericanoLateJoin } from "../americano-roster";
 import { callFixtureToCourt, undoCall } from "../match-day-call";
+import { moveFixture } from "../schedule";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -1010,6 +1011,26 @@ describe("W7a-B defect: a joiner withdrawn before entering the field leaves clea
     (await sql<{ n: number }[]>`select count(*)::int as n from division_events where type = 'americano_redraw' and payload->>'stage_id' = ${stageId}`)[0]!.n;
   const rowOf = async (r: TruthRig, person: string) => (await americanoView(r.auth, r.stageId)).leaderboard.find((l) => l.person_id === person)!;
   const changeOf = async (r: TruthRig, person: string) => (await americanoView(r.auth, r.stageId)).field_changes.filter((c) => c.person_id === person);
+  /** The stored public table's entrants (`standings_snapshots`, written by `americanoStoredTable` on every refold). */
+  const storedEntrants = async (stageId: string) =>
+    (await sql<{ rows: { entrantId: string }[] }[]>`select rows from standings_snapshots where stage_id = ${stageId} and pool_id is null`)[0]?.rows.map((x) => x.entrantId) ?? [];
+  // Ruling "defect I-2": a person withdrawn without ever entering the field is off the americano/mexicano table - the organiser's panel and the
+  // stored public table - as a withdrawal before the draw is; the rest of the night is ranked on both (anti-vacuity: `ranked` rows each).
+  const offTable = async (r: TruthRig, person: string, entrantId: string, ranked: number, label: string) => {
+    const board = (await americanoView(r.auth, r.stageId)).leaderboard;
+    expect(board.map((l) => l.person_id), `${label}: not on the panel's table`).not.toContain(person);
+    expect(board.length, `${label}: the rest of the night is ranked on the panel`).toBe(ranked);
+    const stored = await storedEntrants(r.stageId);
+    expect(stored, `${label}: not in the stored public table`).not.toContain(entrantId);
+    expect(stored.length, `${label}: the rest of the night is in the stored table`).toBe(ranked);
+    return board;
+  };
+  /** B1 for everyone else: each in-field player's byes on the table are the rounds they sat (from the stored rows), and they differ by at most one. */
+  const byesHold = (board: { person_id: string; byes: number }[], sat: Map<string, number>) => {
+    expect(Object.fromEntries(board.map((l) => [l.person_id, l.byes])), "byes on the table = rounds sat").toEqual(Object.fromEntries(sat));
+    const b = [...sat.values()];
+    expect(Math.max(...b) - Math.min(...b), "B1: the byes spread by at most one").toBeLessThanOrEqual(1);
+  };
 
   it.skipIf(!HAS_DB)("RB7-O8 RB7-O7 mexicano: a joiner withdrawn while round 1 is open leaves never-in-field - no 500, nothing redrawn, no chip, no bye", async () => {
     // differential: today the withdrawal throws a plain Error (leave after round 0, before the round before joining, 1) - an unnamed 500.
@@ -1034,10 +1055,11 @@ describe("W7a-B defect: a joiner withdrawn before entering the field leaves clea
     expect((await generateStageFixtures(r.auth, r.stageId)).created, "round 2: five present on one court").toBe(1);
     expect(seatedIn(await rowsOf(r.stageId), 2).has(late.personId), "the next draw does not seat her").toBe(false);
     await playRoundGeneric(r, 2);
-    const row = await rowOf(r, late.personId);
-    expect([row.games, row.byes, row.credits, row.creditTenths, row.pointsTenths], "no game, no bye, no credit").toEqual([0, 0, 0, 0, 0]);
+    // I-2: off the panel's table and the stored one; the five are ranked, their byes the rounds they sat (B1).
+    const board = await offTable(r, late.personId, late.entrantId, 5, "never in the field");
     const sat = satOuts(await rowsOf(r.stageId), r.persons, 2);
     expect([...sat.values()].reduce((a, b) => a + b, 0), "premise: the five shared two sit-outs").toBe(2);
+    byesHold(board, sat);
   });
 
   it.skipIf(!HAS_DB)("RB7-O8 RB7-O6 americano: a joiner withdrawn after the call that set her join round was undone leaves never-in-field - no 500", async () => {
@@ -1070,8 +1092,71 @@ describe("W7a-B defect: a joiner withdrawn before entering the field leaves clea
     expect(checked).toBe(5);
     expect(noDoubleSeat(rows)).toBe(5);
     expect(await changeOf(r, late.personId), "no field change").toEqual([]);
-    const row = await rowOf(r, late.personId);
-    expect([row.games, row.byes, row.credits], "no game, no bye, no credit").toEqual([0, 0, 0]);
+    await playRoundGeneric(r, 2);
+    // I-2: off both tables; the eight are ranked, two rounds on two courts: nobody sat.
+    const board = await offTable(r, late.personId, late.entrantId, 8, "never in the field");
+    byesHold(board, satOuts(await rowsOf(r.stageId), r.persons, 2));
+  });
+
+  // Review m-3: the started predicate's call arm turns back a second way - a board move of the called match ends the call (`liveCallSql`:
+  // still on the court and at the time the call put it). The court is placed and moved by the schedule board's own door (`moveFixture`).
+  it.skipIf(!HAS_DB)("RB7-O8 RB7-O6 americano: a joiner withdrawn after the board moved the called match that set her join round leaves never-in-field - no 500", async () => {
+    const r = await truthRig({ players: 8, rounds: 5 });
+    await playRoundGeneric(r, 1);
+    const called = (await fixturesOf(r.stageId)).find((f) => f.round_no === 2)!;
+    const [venue] = await sql<{ id: string }[]>`insert into venues (org_id, name) values (${r.auth.orgId}, 'Club') returning id`;
+    const [court] = await sql<{ id: string }[]>`insert into courts (org_id, venue_id, name) values (${r.auth.orgId}, ${venue!.id}, 'Court 1') returning id`;
+    const at = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
+    await moveFixture(r.auth, called.id, { scheduled_at: at(30), court_id: court!.id });
+    await callFixtureToCourt(r.auth, called.id, court!.id);
+    const late = await addLate(r, "Late Nine");
+    expect(late.late, "premise: O6 - seated from round 3, round 2 holds a called court").toMatchObject({ joined_before_round: 3, redrawn: { from_round: 3, to_round: 5 } });
+    // The board moves the called match to a later time: the call no longer holds, so round 2 is unstarted again.
+    await moveFixture(r.auth, called.id, { scheduled_at: at(240), court_id: court!.id });
+    expect((await readAmericanoLateJoin(r.auth, r.divisionId))?.firstRound, "premise: the move ended the call - round 2 is unstarted again").toBe(2);
+    const out = await withdrawEntrantCascade(r.auth, late.entrantId);
+    expect([out.walkovers, out.voided], "nothing to settle: she was on no court of rounds 1-2").toEqual([0, 0]);
+    expect((await presenceOf(r.stageId, late.personId))[0], "never in the field").toMatchObject({ joined_before_round: 3, left_after_round: 2, returned_before_round: null });
+    const rows = await rowsOf(r.stageId);
+    expect([1, 2, 3, 4, 5].filter((n) => seatedIn(rows, n).has(late.personId)), "no round seats her").toEqual([]);
+    expect(noDoubleSeat(rows)).toBe(5);
+    expect(await changeOf(r, late.personId), "no field change").toEqual([]);
+    await playRoundGeneric(r, 2);
+    await offTable(r, late.personId, late.entrantId, 8, "never in the field (board move)");
+  });
+
+  // Review m-1: the clamp's premise - a joiner who PLAYED a round left after it, never before (the clamp cannot fire for her: her leave is
+  // at least that round, and she stays on the table with it).
+  it.skipIf(!HAS_DB)("RB7-O8 a joiner who played round N and then left records a leave after round N or later - and stays on the table", async () => {
+    let checked = 0;
+    for (const mode of ["americano", "mexicano"] as const) {
+      const r = mode === "americano"
+        ? await truthRig({ players: 9, rounds: 5 })
+        : await truthRig({ mode: "mexicano", players: 5, rounds: 9, stageConfig: { courtCount: 1, byeCredit: "average" } });
+      if (mode === "americano") await playRoundGeneric(r, 1);
+      const late = await addLate(r, "Late Played");
+      const joined = (await presenceOf(r.stageId, late.personId))[0]!.joined_before_round;
+      expect(joined, `${mode}: premise - she joins before round 2`).toBe(2);
+      if (mode === "mexicano") {
+        await playRoundGeneric(r, 1);
+        expect((await generateStageFixtures(r.auth, r.stageId)).created).toBe(1);
+      }
+      // Play from her join until a round seats her; a mexicano draws each next round, an americano's are all drawn.
+      let played = 0;
+      for (let n = joined; played === 0 && n <= 5; n++) {
+        if (mode === "mexicano" && n > joined) expect((await generateStageFixtures(r.auth, r.stageId)).created).toBe(1);
+        await playRoundGeneric(r, n);
+        if (seatedIn(await rowsOf(r.stageId), n).has(late.personId)) played = n;
+      }
+      expect(played, `${mode}: premise - she played a round`).toBeGreaterThanOrEqual(joined);
+      await withdrawEntrantCascade(r.auth, late.entrantId);
+      const left = (await presenceOf(r.stageId, late.personId))[0]!.left_after_round!;
+      expect(left, `${mode}: the leave is after the round she played, or later`).toBeGreaterThanOrEqual(played);
+      const row = (await americanoView(r.auth, r.stageId)).leaderboard.find((l) => l.person_id === late.personId);
+      expect(row?.games, `${mode}: she is on the table with her game`).toBe(1);
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 
   // The sequence (TEST-STRATEGY R27): the same joiner withdrawn once her first round is played (a normal leave), withdrawn and reinstated
@@ -1173,8 +1258,9 @@ describe("W7a-B defect: a joiner withdrawn before entering the field leaves clea
       expect((await generateStageFixtures(r.auth, r.stageId)).created).toBe(1);
       expect(seatedIn(await rowsOf(r.stageId), 2).has(personId), "the next draw does not seat her").toBe(false);
       await playRoundGeneric(r, 2);
-      const row = (await americanoView(r.auth, r.stageId)).leaderboard.find((l) => l.person_id === personId);
-      expect([row?.games ?? 0, row?.byes ?? 0, row?.credits ?? 0], "no game, no bye, no credit").toEqual([0, 0, 0]);
+      // I-2: off the panel's table and the stored one; the five are ranked with the rounds they sat (B1).
+      const board = await offTable(r, personId, entrantId, 5, door);
+      byesHold(board, satOuts(await rowsOf(r.stageId), r.persons, 2));
     });
   }
 
@@ -1185,6 +1271,8 @@ describe("W7a-B defect: a joiner withdrawn before entering the field leaves clea
       await withdrawEntrantCascade(r.auth, r.ids[0]!);
       expect((await presenceOf(r.stageId, r.persons[0]!))[0], `${mode}: premise - left after round 0`).toMatchObject({ joined_before_round: 1, left_after_round: 0 });
       expect(await changeOf(r, r.persons[0]!), `${mode}: no field change`).toEqual([]);
+      // I-2: a withdrawal before Start, after the draw, is off the table too (the panel, and the stored table once the night is played).
+      expect((await americanoView(r.auth, r.stageId)).leaderboard.map((l) => l.person_id), `${mode}: not on the panel's table`).not.toContain(r.persons[0]!);
       checked++;
     }
     expect(checked).toBe(2);

@@ -1,5 +1,5 @@
 // The import-free leaves (cap-256 review m2): constants that a runner OUTSIDE the Next build imports by relative path - the Playwright
-// load harness (e2e/load, which cannot load a `server-only` module or resolve `@/`) and the smoke suite (scripts/smoke, bare node).
+// load harness (e2e/load, which cannot load a `server-only` module or resolve `@/`), the smoke suite (scripts/smoke, bare node) and the matrix model (tools/matrix).
 // vitest stubs `server-only` (vitest.config.ts), so an import added to a leaf stays green in every unit test and kills that runner at
 // start - on a manual load dispatch, or the smoke job, long after the merge. This scan is the guard: each leaf imports NOTHING, and each
 // runner still imports the leaf (not the module behind it, which is the import the leaf exists to avoid).
@@ -18,6 +18,8 @@ const LEAVES: [leaf: string, runner: string | null, specifier: string | null][] 
   ["server/external-play/video/budget-limits.ts", "apps/web/e2e/load/load-stats.ts", "../../src/server/external-play/video/budget-limits"],
   ["lib/online-chess-cap.ts", "scripts/smoke/suites/onlineChessDesk.ts", "../../../apps/web/src/lib/online-chess-cap.ts"],
   ["lib/online-chess-package.ts", "scripts/smoke/suites/onlineChessDesk.ts", "../../../apps/web/src/lib/online-chess-package.ts"], // the price leaf: the smoke suite picks sizes off its ladder
+  // W7a app PR B (ruling "Task 12 N1/N2", review m-2): the americano presence rules, which the matrix model's twin imports under bare node.
+  ["lib/americano-presence-rules.ts", "tools/matrix/__tests__/model-fake-americano.ts", "../../../apps/web/src/lib/americano-presence-rules.ts"],
 ];
 
 /** Every module a source depends on: a static import (bare, with bindings, or type-only), a re-export from, a dynamic import, a require.
@@ -75,7 +77,8 @@ describe("the import-free leaves import nothing (cap-256 review m2)", () => {
     let withRunner = 0;
     for (const [leaf, runner, specifier] of LEAVES) {
       const source = readFileSync(join(WEB, "src", leaf), "utf8");
-      expect(source, `${leaf}: anti-vacuity - the file read declares a constant`).toMatch(/^export const \w+/m);
+      // A rules leaf declares functions, a constants leaf constants: either is a declaration the read found.
+      expect(source, `${leaf}: anti-vacuity - the file read declares an export`).toMatch(/^export (const|function) \w+/m);
       expect(moduleDependencies(source), `${leaf} must import nothing: ${runner ?? "its smoke runner"} cannot load what it would pull in`).toEqual([]);
       if (runner !== null && specifier !== null) {
         const runnerSource = readFileSync(join(REPO, runner), "utf8");
@@ -84,8 +87,8 @@ describe("the import-free leaves import nothing (cap-256 review m2)", () => {
       }
       checked += 1;
     }
-    expect(checked, "leaves scanned").toBe(4);
-    expect(withRunner, "leaves whose runner was checked").toBe(4);
+    expect(checked, "leaves scanned").toBe(5);
+    expect(withRunner, "leaves whose runner was checked").toBe(5);
   });
 
   it("the tripwire's own detector: it fires on a relative import, with or without .ts, and on an aliased one; it is silent otherwise", () => {

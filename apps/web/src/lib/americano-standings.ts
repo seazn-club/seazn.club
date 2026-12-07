@@ -25,9 +25,10 @@
 //    No head-to-head. App PR B Task 6 (X-AM-8): the credit, the total and the order are the ENGINE's (`americanoPlaces` over
 //    `rankAmericano`) - the comparator the mexicano draw ranks by - and PR A's own comparator is gone.
 import { rankAmericano, type AmericanoRow } from "@seazn/engine/scheduling";
-import type { AmericanoSettings } from "./americano-settings";
-import { engineFixtureStatus } from "./fixture-engine-status";
-import { PAIR_ROUND_TERMINAL_STATUSES, type FixtureStatusValue } from "./fixture-status";
+import type { AmericanoSettings } from "./americano-settings-of.ts"; // .ts on every import here, and the import-free -of leaf: tools/matrix (its americano twin) reaches this under node module resolution
+import { engineFixtureStatus } from "./fixture-engine-status.ts";
+import { PAIR_ROUND_TERMINAL_STATUSES, type FixtureStatusValue } from "./fixture-status.ts";
+import { neverInField } from "./americano-presence-rules.ts";
 
 export interface StandingsSide {
   entrant_id: string;
@@ -328,8 +329,16 @@ export function americanoStandings(
   splitByDrawSeed: readonly (readonly string[])[] = [],
 ): StandingsRow[] {
   const tally = new Map<string, Tally>();
+  // Ruling "defect I-2": a departed person (not active) NEVER in the field (`neverInField`: a joiner withdrawn before their first round, a
+  // leaver before round 1, a withdrawal the draw never seated) and seated on no court is left off the table - ranking a person who never
+  // played at zero is false, and she counts for no one else (no bye, no seat, no credit). The entrants panel still shows the withdrawal.
+  // A seat keeps a person on the roster whatever her presence (the roster holds everyone seated).
+  const seatedAnywhere = new Set(fixtures.flatMap((f) => [...f.home.persons, ...f.away.persons]));
+  const seen = new Set<string>();
   for (const person of persons) {
-    if (tally.has(person.person_id)) throw new Error(`americanoStandings: person ${person.person_id} is on the roster twice`);
+    if (seen.has(person.person_id)) throw new Error(`americanoStandings: person ${person.person_id} is on the roster twice`);
+    seen.add(person.person_id);
+    if (!person.active && !seatedAnywhere.has(person.person_id) && neverInField(person)) continue;
     tally.set(person.person_id, { person, points: 0, conceded: 0, won: 0, drawn: 0, games: 0, byes: 0, credits: 0 });
   }
   const of = (f: StandingsFixture, p: string): Tally => {

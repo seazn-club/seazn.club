@@ -29,7 +29,7 @@ import { AmericanoPanel, MatchRow, SettingsCard, Standings } from "../americano-
 import { propsOf } from "@/components/__tests__/_hook-harness";
 import { plural as pluralRuntime, t } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
-import type { StandingsRow } from "@/lib/americano-standings";
+import { americanoStandings, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
 import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
 import { AMERICANO_MAX_COURTS, americanoCourtsMax } from "@/lib/americano-setup-refusals";
 
@@ -483,3 +483,41 @@ describe("RB7-L6 O5 O8 the table's rows say why (R24 pick 5)", () => {
   });
 });
 
+describe("ruling defect I-2: a person withdrawn without entering the field has no row (the product's table, rendered)", () => {
+  // The rows are `americanoStandings`' own over one played court - the table the panel and the stored table read - so the render shows
+  // what the product ranks, not a list typed here. Zoe was withdrawn before her first round (never in the field: left after round 1,
+  // joined before round 2); Eve joined before round 2 and is still in the field - a zero row that IS hers to hold.
+  const side = (entrant_id: string, persons: string[], score: number) => ({ entrant_id, persons, score });
+  const FIXTURES: StandingsFixture[] = [{
+    id: "fx1", round_no: 1, created_at: "2026-12-01T19:00:00.000Z", status: "decided", expunged: false,
+    home: side("p1", ["ana", "ben"], 21), away: side("p2", ["cleo", "dan"], 15), forfeit_by: null, absent: [], winner: "home",
+  }];
+  const person = (person_id: string, name: string, over: Partial<StandingsPerson> = {}): StandingsPerson =>
+    ({ person_id, name, active: true, joined_before_round: 1, left_at: null, left_after_round: null, returned_before_round: null, ...over });
+  const PERSONS: StandingsPerson[] = [
+    person("ana", "Ana Ruiz"), person("ben", "Ben Okafor"), person("cleo", "Cleo Marsh"), person("dan", "Dan Ito"),
+    person("eve", "Eve Laine", { joined_before_round: 2 }),
+    person("zoe", "Zoe Lane", { active: false, joined_before_round: 2, left_after_round: 1, left_at: "2026-12-01T19:05:00.000Z" }),
+  ];
+  const rows = americanoStandings(PERSONS, FIXTURES, { byeCredit: "average", matchLength: "game_out", roundMinutes: null });
+  const html = renderToStaticMarkup(<Standings rows={rows} fieldChanges={[]} />);
+
+  it("no row, no zero row, for her; every other player keeps theirs, the joiner's zero row included", () => {
+    expect(rows.map((r) => r.person_id).sort(), "the table ranks the five in the field").toEqual(["ana", "ben", "cleo", "dan", "eve"]);
+    expect(html, "no row for her").not.toContain('data-testid="americano-row-zoe"');
+    expect(html, "her name is nowhere on the table").not.toContain("Zoe Lane");
+    let checked = 0;
+    for (const id of ["ana", "ben", "cleo", "dan", "eve"]) {
+      expect(html, `${id}: a row`).toContain(`data-testid="americano-row-${id}"`);
+      checked++;
+    }
+    expect(checked).toBe(5);
+    expect(rows.find((r) => r.person_id === "eve")?.games, "the joiner's own zero row").toBe(0);
+  });
+
+  it("a departed person who WAS in the field keeps her row (the same Zoe, left after round 1 having joined before it)", () => {
+    const sat = PERSONS.map((p) => (p.person_id === "zoe" ? { ...p, joined_before_round: 1 } : p));
+    const kept = americanoStandings(sat, FIXTURES, { byeCredit: "average", matchLength: "game_out", roundMinutes: null });
+    expect(kept.find((r) => r.person_id === "zoe")?.byes, "she sat round 1: her bye stands, and so does her row").toBe(1);
+  });
+});

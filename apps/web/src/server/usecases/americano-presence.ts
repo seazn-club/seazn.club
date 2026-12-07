@@ -13,17 +13,19 @@ import "server-only";
 // holds no round (Rebuild refuses an americano, STAGE_NOT_ROOT); Task 8 writes the late join and the early leave.
 import type { Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { americanoLeaveInputValid, recordedLeaveRound } from "@/lib/americano-presence-rules";
+import { americanoLeaveInputValid, neverInField, recordedLeaveRound } from "@/lib/americano-presence-rules";
 
 /** The reason `writeLeave` refuses input no door builds (`americanoLeaveRefusal`). */
 export const AMERICANO_LEAVE_ROUND_INVALID = "americano_leave_round_invalid";
 
 /** `writeLeave`'s refusal of input only the app's own code can build: 500 INTERNAL with a named reason - the house's answer to an app
  *  defect (as `americanoEngineRefusal`'s internal reasons), never an organiser's guidance, and never an unnamed plain Error. */
-export function americanoLeaveRefusal(stageId: string, personId: string, leftAfterRound: number, joinedIfNew: number): HttpError {
+export function americanoLeaveRefusal(leftAfterRound: number, joinedIfNew: number): HttpError {
+  // Fix round 1 (m-4): no person or stage id in the sentence, which the response body carries - as the precedent (`americanoEngineRefusal`),
+  // which names none and logs nothing itself: a 5xx is logged and paged by the route door (http.ts), the registrant door logs its own context.
   return new HttpError(
     500,
-    `americano presence: person ${personId} cannot leave stage ${stageId} after round ${leftAfterRound} (joined before round ${joinedIfNew}): not a round`,
+    `americano presence: a leave after round ${leftAfterRound} (joined before round ${joinedIfNew}) is not a round`,
     "INTERNAL",
     { reason: AMERICANO_LEAVE_ROUND_INVALID, left_after_round: leftAfterRound, joined_before_round: joinedIfNew },
   );
@@ -110,8 +112,8 @@ export async function writeRoundOneField(tx: Tx, stageId: string, personIds: rea
  * for the sit-outs they earned.
  */
 export async function writeJoin(tx: Tx, stageId: string, personId: string, joinedBeforeRound: number, baseline: number, ownRotation = 0): Promise<void> {
-  const [row] = await tx<{ joined_before_round: number; sit_out_baseline: number; left_after_round: number | null }[]>`
-    select joined_before_round, sit_out_baseline, left_after_round from americano_presence where stage_id = ${stageId} and person_id = ${personId}`;
+  const [row] = await tx<{ joined_before_round: number; sit_out_baseline: number; left_after_round: number | null; returned_before_round: number | null }[]>`
+    select joined_before_round, sit_out_baseline, left_after_round, returned_before_round from americano_presence where stage_id = ${stageId} and person_id = ${personId}`;
   if (row === undefined) {
     await tx`
       insert into americano_presence (stage_id, person_id, org_id, joined_before_round, sit_out_baseline, left_after_round, updated_at)
@@ -121,8 +123,9 @@ export async function writeJoin(tx: Tx, stageId: string, personId: string, joine
   const raised = row.sit_out_baseline + Math.max(0, baseline - ownRotation);
   const noGap = row.left_after_round === null || joinedBeforeRound <= row.left_after_round + 1;
   // Defect fix (ruling "candidate defect"): a row that was NEVER in the field (`writeLeave`'s floor: left before the round joined) holds
-  // no stint to return to - the re-join is a join, from `joinedBeforeRound`, with no leave and no gap (no "left after round N" chip).
-  const neverIn = row.left_after_round !== null && row.left_after_round < row.joined_before_round;
+  // no stint to return to - the re-join is a join, from `joinedBeforeRound`, with no leave and no gap (no "left after round N" chip). The
+  // presence rules' one predicate (ruling "defect I-1").
+  const neverIn = neverInField(row);
   await tx`
     update americano_presence
        set joined_before_round = ${neverIn ? joinedBeforeRound : row.joined_before_round},
@@ -147,7 +150,7 @@ export async function writeJoin(tx: Tx, stageId: string, personId: string, joine
  */
 export async function writeLeave(tx: Tx, stageId: string, personId: string, leftAfterRound: number, joinedIfNew: number): Promise<number> {
   if (!americanoLeaveInputValid(leftAfterRound, joinedIfNew)) {
-    throw americanoLeaveRefusal(stageId, personId, leftAfterRound, joinedIfNew);
+    throw americanoLeaveRefusal(leftAfterRound, joinedIfNew);
   }
   const [row] = await tx<{ joined_before_round: number; left_after_round: number | null; returned_before_round: number | null }[]>`
     select joined_before_round, left_after_round, returned_before_round from americano_presence where stage_id = ${stageId} and person_id = ${personId}`;

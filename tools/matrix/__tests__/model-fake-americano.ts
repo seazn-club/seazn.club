@@ -22,7 +22,7 @@ import { timeCallAdmitted } from "@seazn/engine/core";
 import { drawMexicanoRound, generateAmericano, joinerSitOutBaseline, redrawAmericano, type AmericanoRound, type AmericanoRow as EngineRow } from "@seazn/engine/scheduling";
 import type { StagePostBody } from "../lib/catalogue.ts";
 import { americanoRowsOf, americanoStandings, type StandingsFixture, type StandingsPerson, type StandingsRow } from "../../../apps/web/src/lib/americano-standings.ts";
-import { americanoLeaveRound, halfPlayedSitOuts, lateJoinRound as productLateJoinRound, openRoundRedrawOwed, recordedLeaveRound, timeCallGuardReason } from "../../../apps/web/src/lib/americano-presence-rules.ts";
+import { americanoLeaveRound, halfPlayedSitOuts, lateJoinRound as productLateJoinRound, neverInField, openRoundRedrawOwed, recordedLeaveRound, timeCallGuardReason } from "../../../apps/web/src/lib/americano-presence-rules.ts";
 import { RefusedCall, type AmericanoViewOut, type CompleteOut, type EntrantInput, type EntrantMember, type EntrantRow, type FixtureRow, type GenerateOut, type PostedEvent, type StageRef, type StartOut, type WithdrawOut } from "../lib/driver/types.ts";
 import { foldStream } from "../lib/fold.ts";
 import { isTerminal } from "../lib/observed.ts";
@@ -328,8 +328,8 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
         rounds: rounds.map((round_no) => ({ round_no, matches: this.fixtures.filter((f) => f.round_no === round_no).map((f) => ({ fixture_id: f.id, status: f.status, team1: { entrant_id: f.home_entrant_id ?? "" }, team2: { entrant_id: f.away_entrant_id ?? "" } })) })),
         leaderboard: table.map((r) => ({ person_id: r.person_id, points: r.points, games: r.games, place: r.place, byes: r.byes, credits: r.credits })),
         late_join_round: this.lateJoinRound(), court_count: this.#num("courtCount", 1), field_size: this.players().length,
-        // americano.ts americanoView: a person never in the field (left before the round joined) changed no round - no chip.
-        field_changes: [...this.presence].filter(([, x]) => !(x.leftAfter !== undefined && x.leftAfter < x.joinedBefore)).filter(([, x]) => x.joinedBefore > 1 || x.leftAfter !== undefined).map(([person_id, x]) => ({ person_id, joined_before_round: x.joinedBefore, left_after_round: x.leftAfter ?? null })),
+        // americano.ts americanoView: a person never in the field changed no round - no chip. The product's own predicate, called (ruling "defect I-1").
+        field_changes: [...this.presence].filter(([, x]) => !neverInField({ joined_before_round: x.joinedBefore, left_after_round: x.leftAfter ?? null })).filter(([, x]) => x.joinedBefore > 1 || x.leftAfter !== undefined).map(([person_id, x]) => ({ person_id, joined_before_round: x.joinedBefore, left_after_round: x.leftAfter ?? null })),
       };
     });
   }

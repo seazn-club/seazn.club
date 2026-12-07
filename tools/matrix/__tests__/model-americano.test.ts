@@ -442,6 +442,9 @@ describe("RB7-O8 a leave before the round before the person's own join (the defe
     const person = m.americano!.persons.get(joiner)!;
     const view = await driver.americanoView(m.stageId);
     expect(view.field_changes?.filter((c) => c.person_id === person), "no chip: never in the field").toEqual([]);
+    // Ruling "defect I-2": a departed person never in the field is off the table (the product's `americanoStandings`, called); everyone of the night still is.
+    expect(view.leaderboard.map((r) => r.person_id), "she is not ranked").not.toContain(person);
+    expect(view.leaderboard.length, "anti-vacuity: the night's field is ranked").toBe(AMERICANO_ENTRANTS);
     expect(driver.rowsOfRound(1).map((f) => f.id), "no redraw owed: round 1 never held her").toEqual(round1);
   });
 });

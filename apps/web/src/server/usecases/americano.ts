@@ -19,7 +19,7 @@ import type { StandingsRow as EngineStandingsRow } from "@seazn/engine/competiti
 import type { MexicanoDrawInput } from "@seazn/engine/scheduling";
 import { standingAbsencesSql } from "./americano-off-script";
 import { presenceOf, type Presence, type PresenceRow } from "./americano-presence";
-import { halfPlayedSitOuts, lateJoinRound } from "@/lib/americano-presence-rules";
+import { halfPlayedSitOuts, lateJoinRound, neverInField } from "@/lib/americano-presence-rules";
 import { fixtureStartedSql } from "./fixture-started-sql";
 
 export interface AmericanoMatch {
@@ -431,7 +431,8 @@ export async function americanoFieldAt(tx: Tx, stageId: string, round: number): 
  * standings.ts: every result's refold, the generate's, the completion's), so it is never a second computation - only the rows of the one.
  *
  * Each row is a player's individual entrant of the division's field (`americanoFieldEntrantSql`): the active one, else the newest (a
- * withdrawn player keeps her place in the table, as on the panel; the readers mark her by status). `rank` is the place (a shared place is
+ * withdrawn player keeps her place in the table, as on the panel; the readers mark her by status - but one never in the field is not in
+ * the table at all, ruling "defect I-2", `americanoStandings`). `rank` is the place (a shared place is
  * one rank twice), `points` the ranked total (points + credit), `won`/`drawn`/`lost` the counted matches, and `metrics` the counted points
  * for and against and their difference (`for`, `against`, `diff`: the generic score sport's own metric keys, so its table prints them;
  * another sport's metric columns read "—"; the points are each sport's own unit, app PR B Task 4). Nothing counted: every row
@@ -616,7 +617,7 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
       // Defect fix (ruling "candidate defect"): a person NEVER in the field (left before the round they joined, `writeLeave`'s floor - a
       // joiner withdrawn before their first round, or a leaver before round 1) changed no round: no "joined" and no "left after round N" chip.
       field_changes: table.persons
-        .filter((p) => !(p.left_after_round != null && p.left_after_round < p.joined_before_round && p.returned_before_round == null))
+        .filter((p) => !neverInField(p))
         .filter((p) => (p.joined_before_round > 1 && (plan.planned_rounds === null || p.joined_before_round <= plan.planned_rounds)) || p.left_after_round != null)
         .map((p) => ({ person_id: p.person_id, joined_before_round: p.joined_before_round, left_after_round: p.left_after_round ?? null,
                        returned_before_round: p.returned_before_round ?? null })) };
