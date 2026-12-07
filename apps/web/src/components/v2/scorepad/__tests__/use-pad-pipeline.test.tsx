@@ -238,6 +238,9 @@ function mountPipeline(params: UsePadPipelineParams) {
      *  re-render". */
     unmount() {
       island.unmount();
+      // A reload keeps the queue's data and loses the page's memory, which is held per store INSTANCE (`queue.ts`, `hand-over.ts`): the next mount gets a
+      // new instance over the same data. Two pads of one page, which share the instance, are pad-hand-over.test.tsx's.
+      for (const [name, store] of queueStoreRegistry) queueStoreRegistry.set(name, { ...store });
     },
   };
 }

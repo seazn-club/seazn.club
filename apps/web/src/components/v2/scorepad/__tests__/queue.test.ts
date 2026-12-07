@@ -22,6 +22,7 @@ import {
   renegotiateExpectedSeq,
   restampBehindDropped,
   takeBackHeld,
+  takeOverQueue,
 } from "../queue";
 
 /** A `heldUntil` still ahead for the whole run: a tap that is held. */
@@ -282,6 +283,22 @@ describe("restampBehindDropped", () => {
 // answered and its write not yet issued. Each case makes the second call after
 // every number of the first call's queue answers, so it lands in every window
 // the first one opens, and checks that BOTH effects are in the queue.
+describe("takeOverQueue", () => {
+  it("stamps every never-sent entry for its place; a sent one keeps its stamp, and the ones behind it follow on from that", async () => {
+    const store = memoryQueueStore();
+    // Ledger tip 7. "a" was sent at 4 (it may have landed there), the rest never: one stamped too high, one too low, one for the slot it has.
+    for (const e of [event("a", { expectedSeq: 4, attempts: 1 }), event("b", { expectedSeq: 9 }), event("c", { expectedSeq: 1 }), event("d", { expectedSeq: 7 })]) await enqueue(store, e);
+    const stamps = async () => (await peekInOrder(store)).map((e) => [e.idempotencyKey, e.expectedSeq]);
+    const seen = await takeOverQueue(store, 7);
+    expect(await stamps()).toEqual([["a", 4], ["b", 5], ["c", 6], ["d", 7]]);
+    expect(seen, "what it answers is what it wrote").toEqual(await peekInOrder(store));
+    await markAcked(store, "a");
+    await takeOverQueue(store, 7);
+    expect(await stamps(), "with no sent one ahead, from the tip").toEqual([["b", 7], ["c", 8], ["d", 9]]);
+    expect(await takeOverQueue(memoryQueueStore(), 3)).toEqual([]);
+  });
+});
+
 describe("two queue writes to one entry, the second made at any point of the first, both take effect", () => {
   /**
    * `memoryQueueStore`, but every call waits its turn, one at a time in the

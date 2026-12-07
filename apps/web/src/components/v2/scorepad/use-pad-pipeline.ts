@@ -340,7 +340,9 @@ import {
   settleCorrectionsOf,
   stillHeld,
   takeBackHeld,
+  takeOverQueue,
 } from "./queue";
+import { queueShareOf, successorOf } from "./hand-over";
 import type { QueueStore } from "./queue-store";
 import { deepEqual, nextOfflineRetryMs, reconcile, sendOne } from "./pipeline";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "./types";
@@ -1377,7 +1379,11 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // resolve BEFORE its own event was actually sent, showing a stale fold.
   // Resolves `true` when the drain stopped on a queue read that came back
   // empty — see `runDrain`'s first lines for why a waiter needs to know.
-  const drainInFlight = useRef<Promise<boolean> | null>(null);
+  // Per QUEUE, not per pad (pad gate review I-1, `hand-over.ts`): a pad that replaces another on the page shares its queue with it.
+  const share = queueShareOf(store);
+  const [pad] = useState(() => ({}));
+  /** Set while this pad takes the queue over from one that still has an entry on the wire: its own drain waits for it. */
+  const takingOver = useRef<Promise<void> | null>(null);
 
   // Scoring-defects item 2 — the retry of a stalled queue (pipeline.ts `nextOfflineRetryMs`). One timer at most: armed
   // when a drain stops on an entry that did not go (network, throttle, an unreadable 409, an unreadable void target),
@@ -1625,7 +1631,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     },
     [fixtureId, transport, commitLedgerEvents, reconcileAfterAck, clearHealedRefusal],
   );
-  const drainNow = useCallback(() => drainInFlight.current, []);
+  const drainNow = useCallback(() => share.running, [share]);
   useFixtureStream({
     fixtureId,
     auth: params.auth ?? SESSION_AUTH,
@@ -1792,6 +1798,15 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     [store, releaseRows, reaimBehind, refreshDepth],
   );
 
+  /** A refusal is said on this pad - or, once it has left, kept for the one in its place. */
+  const sayRefused = useCallback(
+    (rejection: RejectionInfo) => {
+      setLastRejection(rejection);
+      if (!share.pads.has(pad)) share.refused = rejection;
+    },
+    [share, pad],
+  );
+
   const runDrain = useCallback(async () => {
     // Wait out an already-running drain — never two loops on the store at
     // once — and, if it stopped on an EMPTY read, make a pass of our own.
@@ -1801,8 +1816,14 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     // and nothing left to send it. A drain that stopped at an entry that
     // cannot go yet (held, or the network) is not re-run: everything behind
     // that entry waits for it, as before.
-    for (let running = drainInFlight.current; running !== null; running = drainInFlight.current) {
-      if (!(await running)) return;
+    //
+    // Pad gate review I-1: a pad that has left hands this to the one in its place; a pad that is taking over finishes that first.
+    for (;;) {
+      const successor = successorOf(share, pad);
+      if (successor !== null) return successor();
+      if (takingOver.current !== null) await takingOver.current;
+      else if (share.running === null) break;
+      else if (!(await share.running)) return;
     }
     const run = (async (): Promise<boolean> => {
       // True when this pass stopped on an entry that did not go FOR A REASON A RETRY CAN CURE (the network, a
@@ -1814,6 +1835,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       let throttledStall = false;
       const epoch = retryEpochRef.current;
       for (;;) {
+        if (successorOf(share, pad) !== null) return false; // the pad in this one's place drains the rest (`takeOver`)
         const queued = await peekInOrder(store);
         if (queued.length === 0) {
           if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
@@ -1926,7 +1948,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
               // (scoring-vocab.ts) fall back to its own already-localized
               // `scorepad.rejection.fallback` copy rather than showing raw,
               // untranslated English.
-              setLastRejection({ code: "VOID_TARGET_UNKNOWN", message: "" });
+              sayRefused({ code: "VOID_TARGET_UNKNOWN", message: "" });
               continue;
             }
             if (resolution.kind === "unresolvable-transient") {
@@ -2088,6 +2110,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             if (voidSurvivor !== undefined) markOwn(voidSurvivor.id);
           }
           commitLedgerEvents(withAck);
+          if (survivor !== undefined) share.landed.push({ key: next.idempotencyKey, row: survivor });
+          if (ackedVoid !== null && boundVoid !== undefined) share.landed.push({ key: boundVoid.idempotencyKey, row: ackedVoid });
           // device-void-mine, review round 1 — when the ledger now holds this
           // event under an id other than the key it was queued under (Fix A's
           // `event_id`, or R5's already-applied adopting the server's copy),
@@ -2131,7 +2155,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // Cleared on every resolved outcome, exactly like `offline` — a
           // chip that latches "Catching up" forever lies the other way.
           setThrottled(false);
-          setLastRejection({
+          sayRefused({
             code: outcome.code,
             message: outcome.message,
             ...(outcome.nextMatch ? { nextMatch: outcome.nextMatch } : {}),
@@ -2174,17 +2198,73 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       }
       return false;
     })().finally(() => {
-      drainInFlight.current = null;
+      share.running = null;
     });
-    drainInFlight.current = run;
+    share.running = run;
     await run;
-  }, [store, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, reloadRules, releaseRows, reaimBehind, dropUnlanded]);
+  }, [store, share, pad, sayRefused, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, reloadRules, releaseRows, reaimBehind, dropUnlanded]);
 
   // The timer above calls the CURRENT `runDrain`, and stops with the pad. Kept out of the mount effect below on purpose:
   // that one returns before its cleanup in a window-less environment, and this one has no such exit.
   useEffect(() => {
     runDrainRef.current = runDrain;
   }, [runDrain]);
+  // Pad gate review I-1: this pad is on the page (`hand-over.ts`). Before the mount effect below, which drains.
+  useEffect(() => {
+    share.pads.set(pad, () => runDrainRef.current());
+    return () => void share.pads.delete(pad);
+  }, [share, pad]);
+
+  /** What the pads before this one sent and the server took, into the ledger - the page may have been rendered before it. Only in an unbroken run from
+   *  the tip: a row past a gap would put the gap's first row out of the stream's reach (`sinceSeq` above), so then the ledger is read instead. */
+  const adoptLanded = useCallback(async () => {
+    const take = () => {
+      const tip = ledgerTipSeq(ledgerEventsRef.current);
+      const ahead = share.landed.filter((l) => l.row.seq > tip).sort((a, b) => a.row.seq - b.row.seq);
+      const run = ahead.filter((l, i) => l.row.seq === tip + 1 + i);
+      for (const { key, row } of share.landed) {
+        // As this pad's own ack would have (`runDrain`): a queued undo names the tap by its key, and a landed seq is no other entry's.
+        markOwn(key);
+        if (row.id !== key) voidTargetServerIdRef.current.set(key, row.id);
+        ackedSeqsRef.current.add(row.seq);
+      }
+      if (run.length > 0) commitLedgerEvents(mergeEnvelopesIntoLedger(ledgerEventsRef.current, run.map((l) => l.row)));
+      return ahead.length > run.length;
+    };
+    if (!take()) return;
+    try {
+      const rows = await transport.listEventsSince(fixtureId, ledgerEventsRef.current.length);
+      commitLedgerEvents(mergeLedgerEvents(fixtureId, ledgerEventsRef.current, rows));
+    } catch {
+      // Best-effort, like every read here: the server's own state still corrects the board.
+    }
+  }, [share, transport, fixtureId, markOwn, commitLedgerEvents]);
+
+  /** Show the queue as the pad before this one left it: its rows, in its order, and no others. */
+  const takeOver = useCallback(
+    async (before: Promise<boolean>) => {
+      await before.catch(() => false);
+      await adoptLanded();
+      for (;;) {
+        const rowsBefore = new Set(pendingEnvelopesRef.current.keys());
+        const queued = await takeOverQueue(store, ledgerTipSeq(ledgerEventsRef.current));
+        // A tap made during these reads was stamped by the rows they replace: read again, with it.
+        if ([...pendingEnvelopesRef.current.keys()].some((key) => !rowsBefore.has(key))) continue;
+        commitPendingEnvelopes(
+          new Map(
+            queued.map((p) => [
+              p.idempotencyKey,
+              pendingToEnvelope(fixtureId, identity, pendingWithLocalVoidTarget(p, ledgerEventsRef.current, voidTargetServerIdRef.current)),
+            ]),
+          ),
+        );
+        break;
+      }
+      await refreshDepth();
+    },
+    [store, fixtureId, identity, adoptLanded, commitPendingEnvelopes, refreshDepth],
+  );
+
   // Keyed on the pad's queue + fixture: a new one is a different queue, so a timer (and a doubled delay) armed for the old
   // one must not drain it. Today a changed key means a remount anyway; this keeps that true without relying on it.
   useEffect(() => {
@@ -2216,7 +2296,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     // below for a leftover HELD entry, so unmounting before one fires can
     // clear it rather than leave it referencing a stale closure.
     const rearmedHoldTimers: ReturnType<typeof setTimeout>[] = [];
-    void (async () => {
+    const before = share.running;
+    const handedDown = before !== null || share.landed.length > 0;
+    const seeded = (async () => {
+      if (handedDown) await adoptLanded();
       const leftover = await peekInOrder(store);
       if (cancelled) return;
       if (leftover.length > 0) {
@@ -2263,9 +2346,21 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         commitPendingEnvelopes(seeded);
       }
       await refreshDepth();
-      if (cancelled) return;
-      await runDrain();
+      if (before !== null && !cancelled) await takeOver(before);
+      if (share.refused !== null && !cancelled) {
+        setLastRejection(share.refused);
+        share.refused = null;
+      }
     })();
+    // A first pad on its queue waits for nothing, as ever.
+    if (handedDown) {
+      takingOver.current = seeded
+        .catch(() => undefined)
+        .finally(() => {
+          takingOver.current = null;
+        });
+    }
+    void seeded.then(() => (cancelled ? undefined : runDrain()));
     if (typeof window === "undefined") return;
     const onOnline = () => void runDrain();
     window.addEventListener("online", onOnline);

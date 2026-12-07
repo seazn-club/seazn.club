@@ -218,6 +218,27 @@ async function restampNow(store: QueueStore, order: readonly string[], dropped: 
   return moved;
 }
 
+/**
+ * The queue as a pad that takes it over must see it, every never-sent entry stamped for its place (pad gate review I-1). Taps made while the pad it
+ * replaces still had one out were stamped by the rows on screen, which that pad's answer changes: too high strands a tap (`restampBehindDropped`).
+ * So each never-sent entry claims the slot after the one ahead of it, the first one the slot after the ledger's `tip`; a sent one keeps its own stamp,
+ * as there. One `exclusive` section.
+ */
+export function takeOverQueue(store: QueueStore, tip: number): Promise<PendingEvent[]> {
+  return exclusive(store, async () => {
+    const queued = await store.list();
+    let next = tip;
+    for (const [i, entry] of queued.entries()) {
+      if ((entry.attempts ?? 0) === 0 && entry.expectedSeq !== next) {
+        queued[i] = { ...entry, expectedSeq: next };
+        await store.put(queued[i]);
+      }
+      next = queued[i]!.expectedSeq + 1;
+    }
+    return queued;
+  });
+}
+
 // ---------------------------------------------------------------------------
 // R55 review follow-up m1 (#1336) — a Correct made while the event it corrects is still QUEUED names that event by
 // this pad's own key (`PendingEvent.replaces`), and so does its bound void (`dropWith` on the replacement). Whether
