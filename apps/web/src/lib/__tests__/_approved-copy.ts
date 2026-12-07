@@ -71,8 +71,8 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
   {
     id: "plans.md#event-pass-opening",
     find: /^An Event Pass is a one-time payment that lifts one competition/,
-    why: "the pass's scope again, on the page most readers meet first. It said 'for that event's lifetime' until this wave, which V328/V334 contradict. Source of truth: lib/entitlements.ts. RE-APPROVED 2026-09-05 (owner decision: the L rung off sale): the trailing 'it comes in two sizes, and the only difference between them is how big that one event may get' went with the size ladder it introduced. The load-bearing half — 'while that competition is still running' — is untouched, which is the clause this fixture exists to hold. RE-APPROVED 2026-11-22 (Task 14a rewrite): 'lifts one competition while it runs' carries the same clause; the caps are tokens (proseBlocks drops their underscores, which is why the text reads 'percompetition').",
-    text: "An Event Pass is a one-time payment that lifts one competition while it runs. It raises that competition to {{plan:divisions.percompetition.max:eventpass}} divisions of {{plan:entrants.perdivision.max:eventpass}} entrants and adds most of Pro's features to it. There is no subscription.",
+    why: "the pass's scope again, on the page most readers meet first. It said 'for that event's lifetime' until this wave, which V328/V334 contradict. Source of truth: lib/entitlements.ts. RE-APPROVED 2026-09-05 (owner decision: the L rung off sale): the trailing 'it comes in two sizes, and the only difference between them is how big that one event may get' went with the size ladder it introduced. The load-bearing half — 'while that competition is still running' — is untouched, which is the clause this fixture exists to hold. RE-APPROVED 2026-11-22 (Task 14a rewrite): 'lifts one competition while it runs' carries the same clause; the caps are tokens (proseBlocks drops their underscores, which is why the text reads 'percompetition'). RE-APPROVED 2026-12-07 (plan-limits F4): entrants per division is no longer a number on the pass (V577 made it NULL, the format's maximum), so the sentence says 'with entrants per division up to <token>' and the token prints the phrase; the load-bearing clause 'while it runs' is untouched.",
+    text: "An Event Pass is a one-time payment that lifts one competition while it runs. It raises that competition to {{plan:divisions.percompetition.max:eventpass}} divisions, with entrants per division up to {{plan:entrants.perdivision.max:eventpass}}, and adds most of Pro's features to it. There is no subscription.",
   },
 ];
 
@@ -215,14 +215,17 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
  *   annual divergence are restated. Read against server/usecases/extra-orgs.ts
  *   and lib/billing-group.ts.
  */
+// RE-APPROVED 2026-12-07 (plan-limits F4), four surfaces, each read against lib/on-sale.ts and server/help-switches.ts: the price sentence
+// (now an {{#onsale event_pass}} block that prints {{price:event_pass}}), the 'pass raises its competition' sentence (entrants per division up to
+// the NULL-cap phrase), and the two ends of the 'Where you see it' offer list (the {{#onsale}} block around the buy surfaces).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "7af62a47607d7223",
   "df693590fa631354",
   "a9ea405a3ad2513e",
   "0a3180517e9fd935",
-  "95589dd3a0ce9957",
+  "f7b07ebbc2cb7f07",
   "c27678f55e74fd41",
-  "d96820bb60012e5f",
+  "2757b9d63988141a",
   "72d25d5c1ac4d390",
   "7bc95c0f047118eb",
   "dc6c0d1b03ea81a7",
@@ -246,11 +249,11 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "013e3950b602f09c",
   "40fbc88927e20225",
   "73aa826ddff87619",
-  "3442438e57357be2",
+  "ac7b23bcac8cc768",
   "04f19471d6641a4d",
   "2c71ecc7e7b6fd93",
   "a0aa3d50e6ac79e4",
-  "bf30ae9cd2bdbde8",
+  "cd15295be8476d4f",
   "79fe07dbdd2047af",
   "5ca9255bef66b31f",
   "2cbb33072d1f7a5b",
@@ -272,6 +275,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
  * is a real tax on whoever edits this page next; it is recorded in the wave
  * notes so it is not mistaken for a broken test.
  */
+// RE-APPROVED 2026-12-07 (plan-limits F4): the Event Pass and Pro paragraphs say 'entrants per division up to <token>' (V577 made the cap NULL: the format's maximum).
 export const APPROVED_PLANS_INVENTORY: string[] = [
   "bc2337dbe88e419f",
   "ae32da130f61f2ff",
@@ -299,11 +303,11 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "8d492ed84863d364",
   "f5efc5625de91596",
   "a07947b88760f99c",
-  "517e0c7d69b84931",
+  "5d2c921683c93232",
   "a82fdfa5d03bab21",
   "5763f3e946991ded",
   "631d2073630b49af",
-  "5394abf0df6228e4",
+  "a61de7c0f309fb94",
   "3051b1364a98c37a",
   "466b9af18f9265c5",
   "08d435dfaa3d7aab",
@@ -694,11 +698,14 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
  *  against app/api/billing/pass-checkout/route.ts and lib/entitlements.ts
  *  and driven on the helpview environment (Task 14a claim sheet). Gated from day
  *  one: it is money copy. */
+// RE-APPROVED 2026-12-07 (plan-limits F4): the buying sections sit in one {{#onsale event_pass}} block (with the closing marker and the example's own block),
+// and the opening paragraph now points a holder of a pass at the pages that explain it. Read against lib/on-sale.ts: the switch gates new sales only.
 export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "c73139ddc9789671",
   "7a01d2f2cc74de5e",
   "dea2ec39ded036dd",
-  "9df2569fa41e977b",
+  "80347750ee3b785c",
+  "da2c0e6e1cdb899a",
   "96ef6868cf0aa234",
   "9a140822010acac6",
   "92620ca2a81f2c5e",
@@ -718,10 +725,11 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "339db44a7d003dee",
   "b732633a6a2698b6",
   "dc372937dae68303",
+  "e5d08ca88472b094",
   "18eeab7c0d735ce0",
   "f1431f56abbc20c2",
   "487e95de5aeef702",
-  "73a088018b4b2fc5",
+  "96b59514c92531f8",
 ];
 
 /** Every user-visible surface of `content/help/billing/event-pass-ends.md`,

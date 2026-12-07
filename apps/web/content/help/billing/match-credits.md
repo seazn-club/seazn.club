@@ -7,7 +7,7 @@ related: scheduling/match-day-stream, billing/credits, billing/plans
 
 A **Seazn credit** pays for two things, on every plan: streaming a match live from a phone, and running a division of [Online Chess](/help/sports/chess). Without a credit, a match shows **You need a Seazn credit to go live.**
 
-1 credit = 1 match stream, up to 3 hours. An Online Chess package costs credits by size: its price table is on the [chess page](/help/sports/chess).
+One Seazn credit pays for one match stream, up to {{stream:length}}. An Online Chess package costs credits by size: its price table is on the [chess page](/help/sports/chess).
 
 ## Open your Seazn credits
 

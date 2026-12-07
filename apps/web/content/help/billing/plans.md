@@ -40,7 +40,7 @@ Community is free, with no card. It runs up to {{plan:competitions.max_active:co
 
 ## Event Pass, for one competition
 
-An Event Pass is a one-time payment that lifts **one competition** while it runs. It raises that competition to **{{plan:divisions.per_competition.max:event_pass}} divisions** of **{{plan:entrants.per_division.max:event_pass}} entrants** and adds most of Pro's features to it. There is no subscription.
+An Event Pass is a one-time payment that lifts **one competition** while it runs. It raises that competition to **{{plan:divisions.per_competition.max:event_pass}} divisions**, with entrants per division up to {{plan:entrants.per_division.max:event_pass}}, and adds most of Pro's features to it. There is no subscription.
 
 Buying a pass also adds a one-time top-up of AI credits to your organisation, and a one-time batch of Seazn credits. The amounts are on the [pricing page](/pricing). See [the Event Pass](/help/billing/event-pass).
 
@@ -48,7 +48,7 @@ The pass stops once the competition is completed or archived, or a week after it
 
 ## Pro, for every competition
 
-Pro lifts every competition in your organisation to {{plan:divisions.per_competition.max:pro}} divisions and {{plan:entrants.per_division.max:pro}} entrants per division, with no limit on active competitions, and up to {{plan:members.max:pro}} team members. It adds:
+Pro lifts every competition in your organisation to {{plan:divisions.per_competition.max:pro}} divisions, with entrants per division up to {{plan:entrants.per_division.max:pro}}. It has no limit on active competitions and allows up to {{plan:members.max:pro}} team members. It adds:
 
 - your brand colour on public pages and the slideshow
 - branded PDF and spreadsheet exports, and public player profiles

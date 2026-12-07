@@ -17,10 +17,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import onSaleJson from "@/config/on-sale.json";
+import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
 import type { MatrixData } from "@/lib/pricing-matrix";
 import { hasHelpTokens, resolveHelpTokens, stripHelpTokens } from "@/server/help-tokens";
 import {
-  helpPlainText, renderHelpArticleHtml, renderHelpMarkdown, staticHelpSlugs,
+  helpHeadings, helpPlainText, renderHelpArticle, renderHelpArticleHtml, renderHelpMarkdown, staticHelpSlugs,
   type HelpArticle,
 } from "@/server/help-content";
 
@@ -117,6 +119,36 @@ describe("resolveHelpTokens", () => {
     expect(() => resolveHelpTokens("{{plan:pass.expiry:community}}", MATRIX)).toThrow(/pass\.expiry:community/);
   });
 
+  describe("a NULL cap: only the listed feature has a phrase, every other NULL still throws", () => {
+    // The phrase is the brief's (plan-limits F4): Pro and the Event Pass have no entrant cap of their own, the format sets it.
+    const NULLS: MatrixData = {
+      "entrants.per_division.max": {
+        community: cell(32), pro: cell(null, null), event_pass: cell(null, null), flagged: cell(null, true),
+      },
+      "divisions.per_competition.max": { enterprise: cell(null, null) },
+    };
+
+    it("prints the format's maximum for a NULL entrants cell, on every plan that has one, and the figure for a number", () => {
+      expect(resolveHelpTokens("{{plan:entrants.per_division.max:pro}}", NULLS)).toBe("the format's maximum");
+      expect(resolveHelpTokens("{{plan:entrants.per_division.max:event_pass}}", NULLS)).toBe("the format's maximum");
+      expect(resolveHelpTokens("{{plan:entrants.per_division.max:community}}", NULLS)).toBe("32");
+    });
+
+    it("an unlisted feature's NULL throws, naming the token (the phrase is not a general 'unlimited')", () => {
+      expect(() => resolveHelpTokens("{{plan:divisions.per_competition.max:enterprise}}", NULLS)).toThrow(
+        /\{\{plan:divisions\.per_competition\.max:enterprise\}\}.*no integer value/,
+      );
+    });
+
+    it("a BOOLEAN cell on the listed feature is not a NULL cap: it throws", () => {
+      expect(() => resolveHelpTokens("{{plan:entrants.per_division.max:flagged}}", NULLS)).toThrow(/entrants\.per_division\.max:flagged/);
+    });
+
+    it("a missing row on the listed feature is not a NULL cap either: it throws", () => {
+      expect(() => resolveHelpTokens("{{plan:entrants.per_division.max:enterprise}}", NULLS)).toThrow(/no plan_entitlements row/);
+    });
+  });
+
   it("an empty matrix (the loader's fail-soft value) throws rather than rendering an empty figure", () => {
     expect(() => resolveHelpTokens("{{plan:registration.fee_bps:pro}}", {})).toThrow(/registration\.fee_bps:pro/);
   });
@@ -144,6 +176,21 @@ describe("hasHelpTokens", () => {
     // Calling it twice is the same: no sticky regex state.
     expect(hasHelpTokens("{{plan:registration.fee_bps:pro}}")).toBe(true);
     expect(hasHelpTokens("{{plan:registration.fee_bps:pro}}")).toBe(true);
+  });
+
+  it("is true for a {{#feature}} block (it reads the plan table) and false for config-only tokens (they need no database)", () => {
+    expect(hasHelpTokens("{{#feature streaming.own_channel_free event_pass}}\nx\n{{/feature}}")).toBe(true);
+    expect(hasHelpTokens("{{#onsale event_pass}}\nCosts {{price:event_pass}} for {{stream:length}}.\n{{/onsale}}")).toBe(false);
+  });
+
+  it("a page with only config tokens is prerendered at build, one with a feature block is not", () => {
+    const mk = (slug: string, markdown: string) => ({ slug, markdown });
+    const slugs = staticHelpSlugs([
+      mk("a/config-only", "{{#onsale event_pass}}\n{{price:event_pass}}\n{{/onsale}}"),
+      mk("a/feature", "{{#feature streaming.own_channel_free event_pass}}\nx\n{{/feature}}"),
+      mk("a/plan", "{{plan:registration.fee_bps:pro}}"),
+    ]);
+    expect(slugs).toEqual(["a/config-only"]);
   });
 });
 
@@ -192,6 +239,35 @@ const article = (slug: string, markdown: string): HelpArticle => ({
 });
 const TOKEN_ARTICLE = article("billing/fixture-token", "Fee **{{plan:registration.fee_bps:pro}}%** on Pro.\n\n".repeat(3));
 const PLAIN_ARTICLE = article("billing/fixture-plain", "No figures here, just words about plans.\n\n".repeat(3));
+
+describe("the config tokens reach the real renderer (help-content.ts), with and without a plan table", () => {
+  const offPass = { registry: { ...Object.fromEntries(SELLABLE_IDS.map((id) => [id, true])), event_pass: false } as Record<SellableId, boolean> };
+
+  it("a bare price for an off-sale id fails the render and names the PAGE the renderer was given", async () => {
+    await expect(
+      renderHelpArticle({ slug: "billing/fixture-offer", markdown: "{{price:event_pass}}" }, async () => MATRIX, offPass),
+    ).rejects.toThrow(/\{\{price:event_pass\}\}.*billing\/fixture-offer/s);
+  });
+
+  it("an onsale block hides in the headings walk (no plan table) exactly as in the page", async () => {
+    const md = "## Always\n\n{{#onsale event_pass}}\n## Offer\n\ntext\n{{/onsale}}\n";
+    expect((await helpHeadings(md, offPass)).map((h) => h.text)).toEqual(["Always"]);
+    expect((await helpHeadings(md)).map((h) => h.text)).toEqual(onSaleJson.event_pass === true ? ["Always", "Offer"] : ["Always"]);
+    const { html, headings } = await renderHelpArticle({ slug: "x/y", markdown: md }, async () => MATRIX, offPass);
+    expect(html).not.toContain("Offer");
+    expect(headings.map((h) => h.text)).toEqual(["Always"]);
+  });
+
+  it("a page with a feature block loads the plan table and is resolved by it; the matrix-less walk keeps the body", async () => {
+    const md = "{{#feature branding.custom_colour pro}}\nPro colour.\n{{/feature}}\n{{#feature branding.custom_colour community}}\nCommunity colour.\n{{/feature}}\n";
+    const load = vi.fn(async () => MATRIX);
+    const { html } = await renderHelpArticle({ slug: "x/z", markdown: md }, load);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(html).toContain("Pro colour.");
+    expect(html).not.toContain("Community colour.");
+    expect(await renderHelpMarkdown(md)).toContain("Community colour.");
+  });
+});
 
 describe("freshness: token articles are not prerendered, plain ones are", () => {
   it("staticHelpSlugs drops token-bearing articles and keeps token-free ones", () => {

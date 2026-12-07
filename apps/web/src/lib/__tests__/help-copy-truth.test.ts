@@ -68,7 +68,6 @@ import {
 import {
   ALL_PLAN_KEYS,
   HIDDEN_PASS_KEYS,
-  PASS_KEYS,
   SELLABLE_PASS_KEYS,
 } from "@/lib/currency";
 import { HELP_ARTICLE_SLUGS, helpUrl } from "@/lib/help";
@@ -992,6 +991,11 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     [/^free seazn credits a month$/i, "streaming.credits.monthly"],
     [/^platform fee/i, "registration.fee_bps"],
   ];
+  /** The features whose NULL cell is "the format's maximum", not "no limit" (the brief's phrase, plan-limits F4). */
+  const NULL_CAP_FEATURES = new Set(["entrants.per_division.max"]);
+  const FORMAT_MAX = "the format's maximum";
+  /** NULL-cap cells the table readers below found; both pass tables carry Pro's, so zero means the branch never ran. */
+  let nullCapCells = 0;
   const tokenTableCells = async (label: string, markdown: string) => {
     const faults: string[] = [];
     const compared: string[] = [];
@@ -1022,7 +1026,18 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
         compared.push(where);
         const live = await capFor(feature, planKey);
         if (live === null) {
-          if (!/^no limit$/i.test(cell)) faults.push(`${where} says "${cell}", but ${feature} is unlimited on ${planKey}`);
+          // A NULL entrants cap is the FORMAT's maximum, said by the token (the resolver's phrase). Enterprise's typed "No limit" is the
+          // Enterprise-removal PR's to repoint (plan-limits E): it is still accepted there, and nowhere else.
+          const tokenCell = /^\{\{plan:([\w.]+):(\w+)\}\}$/.exec(cell);
+          if (NULL_CAP_FEATURES.has(feature) && planKey !== "enterprise") {
+            if (!tokenCell) faults.push(`${where} says "${cell}", but ${feature} is the format's maximum on ${planKey}: it must be the {{plan:${feature}:${planKey}}} token`);
+            else if (tokenCell[1] !== feature || tokenCell[2] !== planKey) {
+              faults.push(`${where} carries {{plan:${tokenCell[1]}:${tokenCell[2]}}}, but the row and column name ${feature} on ${planKey}`);
+            }
+            nullCapCells++;
+          } else if (!/^no limit$/i.test(cell)) {
+            faults.push(`${where} says "${cell}", but ${feature} is unlimited on ${planKey}`);
+          }
           continue;
         }
         // A token may be followed by words ("… for each organisation the
@@ -1044,8 +1059,11 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
   // column: the Event Pass cell must be the pass's own rate, and its neighbours
   // their own plans'.
   it("the pass comparison table pairs every cell with its own plan's live value", async () => {
+    const before = nullCapCells;
     const { faults, compared } = await tokenTableCells("event-pass.md", eventPass);
     expect(faults).toEqual([]);
+    // Pro's and the pass's entrants cells are NULL: both are read as the format's maximum, not skipped.
+    expect(nullCapCells - before, "the NULL entrants cells of the comparison table were not read").toBe(2);
     // ANTI-VACUITY: three rows (divisions, entrants, platform fee) by three plans.
     expect(compared.length, "the comparison table was not read").toBe(9);
     expect(compared.filter((c) => c.includes("/ Event Pass")), "no Event Pass column").toHaveLength(3);
@@ -1062,8 +1080,10 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
   });
 
   it("plans.md's limits table pairs every cell with its own plan's live value", async () => {
+    const before = nullCapCells;
     const { faults, compared } = await tokenTableCells("plans.md", plans);
     expect(faults).toEqual([]);
+    expect(nullCapCells - before, "Pro's NULL entrants cell was not read").toBe(1);
     // Eight rows by three plans, plus the fee ladder's four plan rows.
     expect(compared.length, "the limits table was not read").toBe(28);
   });
@@ -1101,11 +1121,23 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     expect(l.entrants).not.toBe(m.entrants);
     expect(l.divisions).not.toBe(m.divisions);
 
+    // How the pages say an entrants cap: "entrants per division up to <N>", where a NULL cell reads as the format's maximum.
+    const entrantsClaim = (cap: number | null) => `entrants per division up to ${cap ?? FORMAT_MAX}`;
+    // Both shapes of the claim are driven, so the live cell (NULL today) cannot leave the numeric branch dead.
+    const withCap = (cap: number | null) => ({
+      ...matrix,
+      "entrants.per_division.max": { ...matrix["entrants.per_division.max"], event_pass: { int_value: cap, bool_value: null } },
+    });
+    for (const cap of [77, null]) {
+      expect(resolveHelpTokens(eventPass, withCap(cap)), `event-pass.md says ${cap ?? "NULL"}`).toContain(entrantsClaim(cap));
+      expect(resolveHelpTokens(plansPassSection!, withCap(cap)), `plans.md says ${cap ?? "NULL"}`).toContain(entrantsClaim(cap));
+    }
+
     for (const [label, text] of [
       ["event-pass.md", resolveHelpTokens(eventPass, matrix)],
       ["plans.md#event-pass", resolveHelpTokens(plansPassSection!, matrix)],
     ] as const) {
-      expect(text, `${label}: M's entrant cap`).toContain(`${m.entrants} entrants`);
+      expect(text, `${label}: M's entrant cap`).toContain(entrantsClaim(m.entrants));
       expect(text, `${label}: M's division cap`).toContain(`${m.divisions} divisions`);
       // …and NOT the withdrawn rung's, which are the only reason a reader would
       // want it. An article that still lists 512 entrants is still selling L,
@@ -1158,16 +1190,9 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     for (const key of ["community", "pro", "enterprise"]) {
       expect(row, `${key}'s monthly grant`).toContain(`{{plan:ai.credits.monthly:${key}}}`);
     }
-    // …and NO rung has a monthly row at all: the pass grant is a one-time
-    // top-up. Asked of EVERY rung, hidden ones included — it is a fact about
-    // the matrix, and a dormant rung that quietly grew a monthly credit row
-    // would start paying a held pass a salary.
-    for (const key of PASS_KEYS) {
-      const [row] = await sql<{ int_value: number | null }[]>`
-        select int_value from plan_entitlements
-        where plan_key = ${key} and feature_key = 'ai.credits.monthly'`;
-      expect(row, `${key} must have no monthly credit row`).toBeUndefined();
-    }
+    // The pass's own AI grant sits in the catalogue as an `ai.credits.monthly` cell on the pass rows (V577: the figure the pass's
+    // credits are read from), so "no rung has a monthly row" is no longer a fact about the matrix. What the PAGE says is unchanged
+    // and pinned below: a one-time top-up, with no figure typed.
     // The ARTICLE says the pass adds a one-time top-up of AI credits and sends the reader to the pricing page for the
     // size (final review m4): a typed figure is a plan figure, and this one has no help token (it is `PASS_CREDIT_GRANT`,
     // not a matrix row). So it states the grant by reference and types NO rung's figure, sellable or not.

@@ -26,7 +26,8 @@ import { featureReason } from "@/lib/feature-copy";
 import { PASS_FEATURES } from "@/lib/pass-features";
 import { planLabel } from "@/lib/plan-label";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
-import { resolveHelpTokens } from "@/server/help-tokens";
+import type { MatrixData } from "@/lib/pricing-matrix";
+import { helpTokensIn, resolveHelpTokens } from "@/server/help-tokens";
 import { helpArticleBySlug, webSource } from "./_help-copy";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -130,6 +131,28 @@ describe("directory/clubs-and-teams.md says its limits are the DIRECTORY's, not 
     expect(entrantsSrc).toMatch(/getLimit\(\s*auth\.orgId,\s*"entrants\.per_division\.max",\s*ref\?\.competition_id/);
   });
 
+  // A NULL cap reads as the format's maximum (the brief's phrase, plan-limits F4), a number as itself: both branches are driven from a
+  // fixture, so the live read below cannot leave one of them dead.
+  describe("the entrants cap, quoted in both of its shapes (no database)", () => {
+    const cell = (int_value: number | null) => ({ int_value, bool_value: null });
+    const page_ = helpArticleBySlug(SLUG);
+    // Every OTHER token the page carries gets a placeholder integer, so only the entrants cells under test are the fixture's choice.
+    const resolveWith = (community: number | null, pro: number | null) => {
+      const matrix: MatrixData = {};
+      for (const { feature, plan } of helpTokensIn(page_)) (matrix[feature] ??= {})[plan] = cell(1);
+      matrix["entrants.per_division.max"] = { community: cell(community), pro: cell(pro) };
+      return resolveHelpTokens(page_, matrix);
+    };
+    it("a numeric cap is quoted as the number", () => {
+      expect(resolveWith(40, 90)).toContain("40 on Community and 90 on Pro");
+    });
+    it("a NULL cap is quoted as the format's maximum, never as a number or an empty word", () => {
+      const out = resolveWith(40, null);
+      expect(out).toContain("40 on Community and the format's maximum on Pro");
+      expect(out).not.toMatch(/\bnull\b|\bundefined\b/i);
+    });
+  });
+
   describe.skipIf(!HAS_DB)("against the live matrix", () => {
     it("the section renders, and quotes the entrants cap the matrix enforces for Community and Pro", async () => {
       const resolved = resolveHelpTokens(helpArticleBySlug(SLUG), await loadPricingMatrix());
@@ -138,9 +161,9 @@ describe("directory/clubs-and-teams.md says its limits are the DIRECTORY's, not 
         where feature_key = 'entrants.per_division.max' and plan_key in ('community', 'pro')`;
       expect(rows.length, "no entrants.per_division.max rows for community/pro: the pin would pass vacuously").toBe(2);
       for (const r of rows) {
-        expect(r.int_value, `${r.plan_key} has no integer cap`).not.toBeNull();
-        expect(resolved, `the page does not quote ${r.plan_key}'s ${r.int_value}`).toContain(
-          `${r.int_value} on ${planLabel(r.plan_key)}`,
+        // The cell as the table has it: a number, or NULL (the format sets the cap), said as the page says it.
+        expect(resolved, `the page does not quote ${r.plan_key}'s ${r.int_value ?? "NULL"}`).toContain(
+          `${r.int_value ?? "the format's maximum"} on ${planLabel(r.plan_key)}`,
         );
       }
     });

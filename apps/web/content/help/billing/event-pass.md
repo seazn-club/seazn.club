@@ -7,11 +7,13 @@ related: billing/buy-an-event-pass, billing/event-pass-ends, billing/plans, bill
 
 An **Event Pass** upgrades one competition while it is running. You pay once, and there is no subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day.
 
-The price is on the [pricing page](/pricing) and on the competition's upgrade page.
+{{#onsale event_pass}}
+A pass costs {{price:event_pass}} in dollars, euros, pounds and rupees, and you pay in your billing currency. The price is also on the [pricing page](/pricing) and on the competition's upgrade page.
+{{/onsale}}
 
 ## What changes for the competition
 
-The pass raises its competition to **{{plan:divisions.per_competition.max:event_pass}} divisions** and **{{plan:entrants.per_division.max:event_pass}} entrants** per division.
+The pass raises its competition to **{{plan:divisions.per_competition.max:event_pass}} divisions**, with entrants per division up to {{plan:entrants.per_division.max:event_pass}}.
 
 | | Community | Event Pass | Pro |
 | --- | --- | --- | --- |
@@ -47,12 +49,14 @@ The pass's lower platform fee applies to entries paid by card while the pass app
 
 ## Where you see it
 
+{{#onsale event_pass}}
 On Community, the pass is offered:
 
 - on the competition's overview, as **Event Pass — from** with the price
 - on the competition's settings page
 - on **Plan & Billing**, under **Event Pass**, with a button for each competition that can take one
 
+{{/onsale}}
 Once a competition holds a pass, its overview shows **Event Pass active**, and the pass is listed on **Plan & Billing** under **Event Pass purchases**.
 
 On Pro and Enterprise, the pass is not offered. The upgrade page says **Your plan already includes every Event Pass feature, on every competition in** your organisation's name **— not just this one.**

@@ -16,21 +16,37 @@
 //  - A boolean or null cell, an unknown feature or an unknown plan THROWS,
 //    naming the token. Never an empty string, never the raw token: a help page
 //    showing a hole where a price should be is worse than a failed render.
+//    ONE null cell is not an error: a NULL cap is "no limit of the plan's own", and the
+//    features in NULL_CELL_PHRASES say what then governs, in words (entrants per division:
+//    the format sets it). Any other NULL still throws; a BOOLEAN cell or a MISSING row on
+//    a listed feature is not a NULL cap and throws too.
+//  - Config-sourced tokens (prices, on-sale blocks, boolean-feature blocks, the stream
+//    length) are help-switches.ts; resolveHelpTokens runs that layer first.
 //  - Prices and currency amounts are not rendered by this token. There is no
 //    single right rendering for them (currency, billing interval, tax), so a
 //    price stays typed until a task decides that.
 import { FEE_BPS_KEY, LEGACY_FEE_PERCENT_KEY, MAX_FEE_BPS, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { ONLINE_SIZES, includedRounds, packagePrice } from "@/lib/online-chess-package";
 import type { MatrixData } from "@/lib/pricing-matrix";
+import { hasFeatureBlocks, resolveHelpSwitches, type HelpSwitchOptions } from "@/server/help-switches";
 
 const TOKEN_OPEN = "{{plan:";
+
+/**
+ * What a NULL integer cell prints as, per feature. A NULL cap means the plan sets no limit of its own; for entrants per division
+ * the division's format does (a knockout of 64 takes 64, a league the field it was drawn for), so the page says that instead of a
+ * number nobody set. Only features listed here may be NULL in a help token; every other NULL throws.
+ */
+export const NULL_CELL_PHRASES: Readonly<Record<string, string>> = {
+  "entrants.per_division.max": "the format's maximum",
+};
 
 /** `{{plan:feature.key:plan_key}}` — the feature key is dotted/snake, the plan is snake. */
 const TOKEN_SOURCE = String.raw`\{\{plan:([A-Za-z0-9_.-]+):([A-Za-z0-9_]+)\}\}`;
 
-/** True when the Markdown carries a plan token — or something that tries to be one. */
+/** True when the page needs the plan table: it carries a plan token (or something that tries to be one) or a `{{#feature}}` block. */
 export function hasHelpTokens(markdown: string): boolean {
-  return markdown.includes(TOKEN_OPEN);
+  return markdown.includes(TOKEN_OPEN) || hasFeatureBlocks(markdown);
 }
 
 /** Every well-formed plan token in the Markdown, in order (a repeated token is listed each time). */
@@ -38,8 +54,10 @@ export function helpTokensIn(markdown: string): { token: string; feature: string
   return [...markdown.matchAll(new RegExp(TOKEN_SOURCE, "g"))].map((m) => ({ token: m[0], feature: m[1]!, plan: m[2]! }));
 }
 
-export function resolveHelpTokens(markdown: string, matrix: MatrixData): string {
-  const out = markdown.replace(new RegExp(TOKEN_SOURCE, "g"), (token, feature: string, plan: string) => {
+export function resolveHelpTokens(markdown: string, matrix: MatrixData, opts: HelpSwitchOptions = {}): string {
+  // The switch layer first: a hidden block takes its plan tokens with it, so a cell that only an off-sale offer reads never throws.
+  const switched = resolveHelpSwitches(markdown, matrix, opts);
+  const out = switched.replace(new RegExp(TOKEN_SOURCE, "g"), (token, feature: string, plan: string) => {
     // The legacy percent cell still sits in plan_entitlements beside the bps one until the contract batch, and holds numbers that
     // disagree with what a checkout charges (Pro 2 against 300 bps). A token on it would print a rate nobody is billed, so the
     // resolver refuses it by name and says what to write instead.
@@ -53,6 +71,9 @@ export function resolveHelpTokens(markdown: string, matrix: MatrixData): string 
       throw new Error(
         `help token ${token}: no plan_entitlements row for feature '${feature}' on plan '${plan}'`,
       );
+    }
+    if (cell.int_value === null && (cell.bool_value === null || cell.bool_value === undefined) && Object.hasOwn(NULL_CELL_PHRASES, feature)) {
+      return NULL_CELL_PHRASES[feature]!;
     }
     if (cell.int_value === null || cell.int_value === undefined) {
       throw new Error(
@@ -85,7 +106,11 @@ export function resolveHelpTokens(markdown: string, matrix: MatrixData): string 
  * a near-miss (`{{plan:fee}}`, a space inside) is dropped the same way.
  */
 export function stripHelpTokens(text: string): string {
-  return text.replace(/\{\{plan:[^}]*\}\}/g, "").replace(/ {2,}/g, " ").trim();
+  return text
+    .replace(/\{\{(?:plan|price|stream):[^}]*\}\}/g, "")
+    .replace(/\{\{[#/][^}]*\}\}/g, "")
+    .replace(/ {2,}/g, " ")
+    .trim();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

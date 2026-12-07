@@ -15,6 +15,8 @@ import { blogLeakText, findBlogLeaks } from "@/blog/leaks";
 import { BlogArtFigure } from "@/components/blog/blog-art";
 import { BlogFrontmatterError, PLAN_WORD, TYPED_FIGURE, allBlogPosts, parseBlogFrontmatter } from "@/server/blog-content";
 import { renderBlogPost } from "@/server/blog-render";
+import { resolveHelpSwitches } from "@/server/help-switches";
+import { MAX_DURATION_MINUTES } from "@/server/relay/config";
 
 const PUBLIC = join(process.cwd(), "public");
 /** help-figures.ts holds a help picture to this; the artwork keeps the same budget. */
@@ -116,14 +118,24 @@ describe("a post may carry art in place of an example", () => {
 });
 
 describe("the streaming guide's credit sentence", () => {
-  it("says how long one credit covers, as the Seazn credits help page says it, and links that page", () => {
+  // PLAN-LIMITS F4: the blog runs no help tokens, so a length typed into the post ("up to 3 hours") was a second authority beside
+  // `MAX_DURATION_MINUTES` and went stale with it. The post now types no length and sends the reader to /pricing for it; the help page
+  // the post also links prints it from `{{stream:length}}`. Both halves are held: nothing typed on the blog side, the real figure on
+  // the help side (resolved through the shipped resolver, expected value worked from the relay's own cap).
+  it("types no length of its own, links the pricing page and the credits page, and the credits page prints the relay's cap", () => {
     const help = readFileSync(join(process.cwd(), "content", "help", "billing", "match-credits.md"), "utf8");
-    const hours = /1 credit = 1 match stream, up to (\d+) hours/.exec(help)?.[1];
-    expect(hours, "premise: the help page states the length").toBeDefined();
+    expect(help, "premise: the help page prints the length from its token").toContain("{{stream:length}}");
+    expect(help, "the help page types no length beside the token").not.toMatch(/\bup to \d+(?:\.\d+)? (?:hours?|minutes?)\b/i);
+    const printed = resolveHelpSwitches(help, undefined, { where: "billing/match-credits" });
+    expect(printed, "the credits page says how long one credit's match may run, from the relay's own cap").toContain(
+      `one match stream, up to ${MAX_DURATION_MINUTES / 60} hours`,
+    );
+
     const post = allBlogPosts().find((p) => p.slug === "what-you-need-to-stream-a-match")!;
     const line = post.markdown.split("\n").find((l) => l.includes("](/help/billing/match-credits)"));
     expect(line, "the post links the credits page").toBeDefined();
-    expect(line).toMatch(new RegExp(`one match stream, up to ${hours} hours`));
+    expect(line, "and the pricing page, where the length and the packs are").toContain("](/pricing)");
+    expect(line, "and types no match length of its own").not.toMatch(/\b\d+(?:\.\d+)?\s*(?:hours?|minutes?)\b/i);
   });
 });
 

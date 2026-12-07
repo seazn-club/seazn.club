@@ -27,7 +27,7 @@ async function build(articles: Iterable<HelpArticle>, matrix?: MatrixData): Prom
         headings: (await helpHeadings(a.markdown)).map((h) => h.text),
       };
       // A guard, not a hope: nothing that looks like a token leaves this function.
-      if (/\{\{(?:plan|online)/.test(JSON.stringify(row))) throw new Error(`help search index: a plan token survived in ${a.slug}`);
+      if (/\{\{[#/]?(?:plan|online|price|stream|onsale|feature)/.test(JSON.stringify(row))) throw new Error(`help search index: a plan token survived in ${a.slug}`);
       return row;
     }),
   );
