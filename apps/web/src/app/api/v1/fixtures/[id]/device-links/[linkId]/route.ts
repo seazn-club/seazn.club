@@ -1,6 +1,6 @@
 import { v1 } from "@/server/api-v1/http";
-import { requireResourceAuth, assertUuid } from "@/server/api-v1/auth";
-import { revokeDeviceLink } from "@/server/usecases/device-links";
+import { requireOrgAuth, assertUuid } from "@/server/api-v1/auth";
+import { deviceLinkOrg, revokeDeviceLink } from "@/server/usecases/device-links";
 
 type Ctx = { params: Promise<{ id: string; linkId: string }> };
 
@@ -8,8 +8,9 @@ type Ctx = { params: Promise<{ id: string; linkId: string }> };
 export async function DELETE(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id, linkId } = await params;
+    assertUuid(id, "fixture");
     assertUuid(linkId, "device link");
-    const auth = await requireResourceAuth(req, "fixture", id, "write");
+    const auth = await requireOrgAuth(req, await deviceLinkOrg(id, linkId), "write");
     return revokeDeviceLink(auth, id, linkId);
   });
 }

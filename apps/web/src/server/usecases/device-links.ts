@@ -581,7 +581,27 @@ export async function placeDeviceLinks(tx: Tx, links: readonly LiftedDeviceLink[
   }
 }
 
-/** Revoke one link (immediate 401 for the holder). */
+/** Fix round 4 (M-3): the named match is gone, and a redraw of the division the link (`device_links`) is in now is what took it away. */
+const redrawnAway = (tx: Tx, fixtureId: string) => tx`(
+  not exists (select 1 from fixtures gone where gone.id = ${fixtureId})
+  and exists (select 1 from fixtures held join division_events ev on ev.division_id = held.division_id
+               where held.id = device_links.fixture_id and ev.type = 'fixtures_cleared' and ev.payload->'fixture_ids' @> to_jsonb(${fixtureId}::text)))`;
+
+/**
+ * Whose link a Revoke names, so the route can judge the caller: the match's org, as ever, for a match that stands. A match a redraw deleted has no row to
+ * ask, and its link went to the new match of that court (`placeDeviceLinks`): then the link's own org. Neither: 404, as for any match nobody has.
+ */
+export async function deviceLinkOrg(fixtureId: string, linkId: string): Promise<string> {
+  const [row] = await sql<{ org_id: string }[]>`
+    select org_id from fixtures where id = ${fixtureId}
+    union all
+    select org_id from device_links where id = ${linkId} and ${redrawnAway(sql as unknown as Tx, fixtureId)}
+    limit 1`;
+  if (!row) throw new HttpError(404, "fixture not found");
+  return row.org_id;
+}
+
+/** Revoke one link (immediate 401 for the holder), on the match named or, when a redraw deleted that match, wherever the link is now. */
 export async function revokeDeviceLink(
   auth: AuthCtx,
   fixtureId: string,
@@ -589,12 +609,15 @@ export async function revokeDeviceLink(
 ): Promise<DeviceLinkRow> {
   requireSessionEditor(auth);
   return withTenant(auth.orgId, async (tx) => {
-    const [row] = await tx<DeviceLinkRow[]>`
-      update device_links set revoked_at = coalesce(revoked_at, now())
-      where id = ${linkId} and fixture_id = ${fixtureId}
-      returning ${tx(COLS)}`;
-    if (!row) throw new HttpError(404, "device link not found");
-    return row;
+    // Asked again when it finds nothing: a redraw moving the link deletes the row this waits for and writes it anew, which only a new statement sees.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const [row] = await tx<DeviceLinkRow[]>`
+        update device_links set revoked_at = coalesce(revoked_at, now())
+        where id = ${linkId} and (fixture_id = ${fixtureId} or ${redrawnAway(tx, fixtureId)})
+        returning ${tx(COLS)}`;
+      if (row) return row;
+    }
+    throw new HttpError(404, "device link not found");
   });
 }
 
