@@ -34,7 +34,7 @@ import { decidersOffRulesFor, entrantKindFor, resolveSportCfg, sportModule, stag
 import { RESET_LOCK, bracketDecided, doubleElimChecks, gf1StateOfView, reachOf, titleOfRows, type DeCompletion, type DeRow, type DoubleElimKind } from "./double-elim.ts";
 import type { Gf1State } from "@seazn/reference";
 import { foldLedger, ledgerEnvelopes, liveEntries, type LedgerEntry } from "./ledger-fold.ts";
-import { NO_5XX_CHECK, americanoChecks, americanoRows, matchStarted, newAmericanoModel, type AmericanoKind, type AmericanoModel } from "./americano.ts";
+import { COURTS_CHECK, americanoChecks, americanoRows, matchStarted, newAmericanoModel, type AmericanoKind, type AmericanoModel } from "./americano.ts";
 
 export const COMMAND_KINDS = ["Start", "AddEntrant", "Withdraw", "Score", "Walkover", "Void", "Correct", "Generate", "Rebuild", "Complete"] as const;
 export type CommandKind = (typeof COMMAND_KINDS)[number];
@@ -555,7 +555,7 @@ export async function newModelState(input: { driver: OrganiserDriver; row: RowKe
   // (`bestOf: 1`) where the sport has the key. The session is TIMED (matchLength + its minutes: Task 9, the one source of `timed`) when the cell asks.
   const stageRules = rowBodies[0] === undefined ? undefined : isAmericano ? americanoStageRules(cfg) : decidersOffRulesFor(input.sport, input.variant, rowBodies[0].kind as StageKind);
   const timed = isAmericano && input.timed === true;
-  const bodies = rowBodies.map((b, i) => (i === 0 && (stageRules !== undefined || timed) ? { ...b, config: { ...b.config, ...(stageRules !== undefined ? { rules: stageRules } : {}), ...(timed ? { matchLength: "timed", roundMinutes: AMERICANO_ROUND_MINUTES } : {}) } } : b));
+  const bodies = rowBodies.map((b, i) => (i === 0 && (stageRules !== undefined || timed) ? { ...b, config: { ...b.config, ...(stageRules !== undefined ? { rules: stageRules } : {}), ...(isAmericano && typeof b.config.courtCount === "number" ? { courtCount: Math.max(1, Math.min(b.config.courtCount, Math.floor(input.entrants / 4))) } : {}), ...(timed ? { matchLength: "timed", roundMinutes: AMERICANO_ROUND_MINUTES } : {}) } } : b));
   const kind = entrantKindFor(input.sport, cfg);
   if (isAmericano && kind !== "individual") throw new Error(`model: ${input.row} on ${input.sport} fields ${kind} entrants - an americano plays one person per entrant, and the model posts no pair members`);
   const who = { sport: input.sport, cfg, kind, ...(isAmericano ? { americano: true } : {}) };
@@ -624,14 +624,15 @@ export function modelFoldCfg(m: Pick<ModelState, "sport" | "cfg" | "stageKind" |
 }
 
 /** The model's sinks for the shared lineup planner: every message a finding,
- *  every unexpected warning a model-lineup-warned violation. An americano
- *  stage cannot reach the model (D6 refuses the ladder family), so a
- *  product-minted pair side is a named refusal here, never a skip. */
+ *  every unexpected warning a model-lineup-warned violation. A product-minted
+ *  pair side (an americano stage's) is a named refusal here, never a skip: the
+ *  model never PUTs a lineup for one - newModelState refuses a non-individual
+ *  americano, and putOwedLineups returns before any team lineup is owed. */
 function modelLineupSink(m: ModelState): LineupSink {
   return {
     prefix: "model", actor: "model",
     locked: (line) => recordFinding(m, LINEUP_LOCKED_FINDING, line),
-    pairSideSkipped: (line) => { throw new Error(`model: ${line} — the model drives no americano stage (D6 refuses the ladder family before any run)`); },
+    pairSideSkipped: (line) => { throw new Error(`model: ${line} — the model PUTs no lineup for a product-minted pair side (an americano stage's: newModelState refuses a non-individual americano and putOwedLineups owes a team lineup only)`); },
     knownWarning: (line) => recordFinding(m, LINEUP_SIDE_SIZE_FINDING, line),
     warned: (w) => new ModelViolation(LINEUP_WARNED_CHECK, [lineupWarningLine(w.row, w.fixtureId, w.entrantId, w.kind, w.warning)]),
   };
@@ -897,13 +898,46 @@ export async function checkStep(m: ModelState, d: OrganiserDriver): Promise<void
   if (m.doubleElim !== undefined) await doubleElimStep(m, m.doubleElim, d, mine);
   if (m.americano !== undefined) {
     const started = (id: string, status: string) => matchStarted(m.americano!, id, status, m.fixtures.get(id)?.ledger?.length ?? null);
-    const seats = await americanoRows(m.americano, d, mine, started);
-    add(m, NO_5XX_CHECK, 1);
+    const seats = await americanoRows(m.americano, d, mine, started, (r, home, away) => creditedOf(m, m.americano!, r, home, away));
+    if (m.started && !m.americano.courtsRead) {
+      // Ruling 334 / Task 10: the courts setting the model posted is the one the product serves (and reads back in `stage.config`).
+      m.americano.courtsRead = true;
+      const served = (await d.americanoView(m.stageId)).court_count;
+      add(m, COURTS_CHECK, 1);
+      if (served !== m.americano.courtCount) throw new ModelViolation(COURTS_CHECK, [`the stage was posted with courtCount ${m.americano.courtCount} and the view serves ${served ?? "none"}`]);
+    }
     for (const c of americanoChecks(m.americano, seats)) {
       add(m, c.id, c.checked);
       if (c.fails.length > 0) throw new ModelViolation(c.id, c.fails.slice(0, 12));
     }
   }
+}
+
+/** B10, O1, O3, O10 (the rulebook's reading, off the ledger the model posted): the seated persons a court credits. A no-show credits the persons NOT on the
+ *  forfeiting side (both sides forfeiting: nobody); an abandon in a game-out session credits all four, and in a timed one only when it was never started (O2: after
+ *  Start the score as recorded stands); a withdrawal's expunged court, a cancelled one and a played one credit nobody. A court whose ledger the model lost
+ *  (the withdrawal cascade wrote it) is a no-show of the leaver. */
+export function creditedOf(m: ModelState, am: AmericanoModel, r: { id: string; status: string; home_entrant_id: string; away_entrant_id: string }, home: readonly string[], away: readonly string[]): readonly string[] {
+  const all = [...home, ...away];
+  if (am.expunged.has(r.id)) return [];
+  const led = m.fixtures.get(r.id)?.ledger ?? null;
+  if (r.status === "forfeited" || r.status === "finalized") {
+    const ff = led?.find((e) => e.type === "core.forfeit");
+    if (ff !== undefined) {
+      const by = (ff.payload as { by?: string }).by;
+      if (by === "both") return [];
+      const absent = by === r.home_entrant_id ? home : by === r.away_entrant_id ? away : [];
+      return all.filter((p) => !absent.includes(p));
+    }
+    if (led !== null) return [];
+    const gone = all.filter((p) => am.leftAfter.has(p));
+    return gone.length === 0 ? [] : all.filter((p) => !gone.includes(p));
+  }
+  if (r.status === "abandoned") {
+    if (!am.timed) return all;
+    return led !== null && led.some((e) => e.type === "core.start") ? [] : all;
+  }
+  return [];
 }
 
 /** W6 app PR B, Task 14 (T6-i): the double-elimination invariants, over the rows the product shows now (double-elim.ts doubleElimChecks). The stage's

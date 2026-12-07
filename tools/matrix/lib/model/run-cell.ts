@@ -43,7 +43,7 @@ import { RefusedCall, RequestTimedOut, productMessageOf, type OrganiserDriver } 
 import { STEP_INVARIANTS } from "../invariants.ts";
 import { MATCH_REQUIRED_CHECKS, type RegressionCase } from "../scenario-catalogue.ts";
 import { AMERICANO_BIAS, AMERICANO_KINDS, COMMAND_KINDS, DOUBLE_ELIM_KINDS, ModelViolation, OPT_IN_KINDS, SWISS_BIAS, modelCommands, type AmericanoKind } from "./commands.ts";
-import { AMERICANO_ACTIONS, AMERICANO_CHECKS, MEXICANO_CHECKS } from "./americano.ts";
+import { AMERICANO_ACTIONS, AMERICANO_CHECKS, B1_ABSTAINED, B1_CHECK, MEXICANO_CHECKS } from "./americano.ts";
 import { GF1_STATES, type Gf1State } from "@seazn/reference";
 import { DOUBLE_ELIM_ACTIONS, DOUBLE_ELIM_BIAS, DOUBLE_ELIM_CHECKS, DOUBLE_ELIM_RARE_STATES, DOUBLE_ELIM_UNREACHABLE_STATES } from "./double-elim.ts";
 import { triggersOf, type RosterTrigger } from "./fences.ts";
@@ -256,9 +256,9 @@ export interface VacuityInput {
   entrantKind: string | null;
   /** A double-elimination cell's extra counts (T6-i): every one of its twelve actions ran, each of its checks judged something, and the sequences
    *  reached the grand final and an owed reset. Absent on every other cell, which owes none of it. */
+  doubleElim?: { optIn: Partial<Record<OptInKind | DoubleElimKind | AmericanoKind, CommandCounts>>; reach: DoubleElimReach };
   /** An americano or mexicano cell (americano.ts): its own actions, checks and kinds are owed instead of the default ten's. `mexicano` adds the mexicano-only checks. */
   americano?: { optIn: Partial<Record<AmericanoKind, CommandCounts>>; mexicano: boolean };
-  doubleElim?: { optIn: Partial<Record<OptInKind | DoubleElimKind | AmericanoKind, CommandCounts>>; reach: DoubleElimReach };
 }
 
 /** R25 for one cell, summed across its runs: every line is a zero count the
@@ -275,6 +275,10 @@ export function vacuityOf(v: VacuityInput): string[] {
     for (const a of AMERICANO_ACTIONS) if (ran(a.kind) === 0) out.push(`americano action '${a.action}' (${a.kind}) never ran`);
     if (v.counts.Score.accepted === 0) out.push("no Score was accepted");
     for (const id of [...AMERICANO_CHECKS, ...(v.americano.mexicano ? MEXICANO_CHECKS : [])]) if ((v.stepChecks[id] ?? 0) === 0) out.push(`step check ${id} checked zero items`);
+    // I2: B1 stands aside from the first credited court, and may not become the whole judgement: it judged rounds, and stood aside from no more than it judged.
+    const judged = v.stepChecks[B1_CHECK] ?? 0;
+    const abstained = v.stepChecks[B1_ABSTAINED] ?? 0;
+    if (abstained > judged) out.push(`${B1_CHECK} stood aside from ${abstained} round(s) and judged only ${judged}: the abstention outweighs the judgement`);
     if (v.foldParity === 0) out.push("fold parity compared zero fixtures");
     if (v.informative === 0) out.push(`no informative step (${VACUITY_CHECK})`);
     return out;

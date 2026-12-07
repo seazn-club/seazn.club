@@ -5,12 +5,21 @@
 // takes the joiner at its next draw; a withdrawal draws the rest again without the leaver and turns their unstarted court into a no-show; a Time
 // is offered only on a timed session's match in play and refused by name (TIME_CALLED_NOT_OFFERED) otherwise or after one.
 //
-// Three DEFECT switches witness the checks (a deliberately WRONG product): `skewedRotation` (the same players sit every round, RB7-B1),
-// `staleSeatOnLeave` (a leaver stays in the rows still to be played, RB7-O9) and `drawIgnoresTable` (a mexicano draw that reads no points, RB7-L3).
+// WHERE THE PRODUCT'S OWN PURE FUNCTIONS CAN BE IMPORTED (tools/matrix cannot resolve the app's `@/` alias, so only the modules with relative
+// imports), the fake CALLS them: the table, the byes, the credits (B10), the baseline mapping and the draw rows are `americanoStandings` and
+// `americanoRowsOf` (lib/americano-standings.ts), exactly as the loader hands them. What sits behind `@/` is COPIED here and held to the product by a
+// parity test that runs in apps/web (src/lib/__tests__/matrix-americano-parity.test.ts): `lateJoinRound` / `redrawFromRound` (americano-redraw.ts),
+// the Time guard (`timeCallRefusalReason`, `timeCalledRefusal`) - both in lib/model/americano-product-copies.ts. The leave round (americano-roster.ts markAmericanoLeave, database-bound) is copied inline in `withdraw` and left to the live run (Task 14).
+//
+// DEFECT switches witness the checks (a deliberately WRONG product): `skewedRotation` (the same players sit every round, RB7-B1), `skewedRedraw` and
+// `skewedMexicanoSitters` (the highest rotation sits, RB7-B6), `staleSeatOnLeave` and `staleMexicanoOpenRound` (a leaver stays in the rows still to be
+// played, RB7-O9), `drawReadsTableBackwards` (a mexicano draw that seats the table upside down, RB7-L3), `rawTimeRefusal` (the engine's own ALREADY_DECIDED reaches the
+// organiser, R4) and `lateJoinOffByOne`.
 import { timeCallAdmitted } from "@seazn/engine/core";
-import { drawMexicanoRound, generateAmericano, redrawAmericano, type AmericanoRound } from "@seazn/engine/scheduling";
-import { rankAmericano, type AmericanoRow as EngineRow } from "@seazn/engine/scheduling";
+import { drawMexicanoRound, generateAmericano, joinerSitOutBaseline, redrawAmericano, type AmericanoRound, type AmericanoRow as EngineRow } from "@seazn/engine/scheduling";
 import type { StagePostBody } from "../lib/catalogue.ts";
+import { americanoRowsOf, americanoStandings, type StandingsFixture, type StandingsPerson, type StandingsRow } from "../../../apps/web/src/lib/americano-standings.ts";
+import { productLateJoinRound, productTimeGuard } from "../lib/model/americano-product-copies.ts";
 import { RefusedCall, type AmericanoViewOut, type CompleteOut, type EntrantInput, type EntrantMember, type EntrantRow, type FixtureRow, type GenerateOut, type PostedEvent, type StageRef, type StartOut, type WithdrawOut } from "../lib/driver/types.ts";
 import { foldStream } from "../lib/fold.ts";
 import { isTerminal } from "../lib/observed.ts";
@@ -24,7 +33,11 @@ const settle = <T>(fn: () => T): Promise<T> => new Promise((res, rej) => { try {
 export interface ModelFakeAmericanoOptions {
   readonly skewedRotation?: boolean;
   readonly staleSeatOnLeave?: boolean;
-  readonly drawIgnoresTable?: boolean;
+  readonly staleMexicanoOpenRound?: boolean;
+  readonly drawReadsTableBackwards?: boolean;
+  readonly skewedRedraw?: boolean;
+  readonly skewedMexicanoSitters?: boolean;
+  readonly rawTimeRefusal?: boolean;
 }
 interface Pair { id: string; members: [string, string] }
 interface Presence { joinedBefore: number; baseline: number; leftAfter?: number }
@@ -41,7 +54,7 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
   /** A new division is a clean slate (the model builds one per run on the one driver). */
   override createDivision(c: string, i: Parameters<FakeLeagueDriver["createDivision"]>[1]) {
     this.entrants = []; this.fixtures = []; this.members = new Map(); this.stage = null; this.completed = false; this.minted = 0;
-    this.#pairs.length = 0; this.presence.clear(); this.#entrantSeq = 0; this.keys.clear();
+    this.#pairs.length = 0; this.presence.clear(); this.absent.clear(); this.timeRefusals.length = 0; this.#entrantSeq = 0; this.keys.clear();
     return super.createDivision(c, i);
   }
   override acceptsStage(kind: string): boolean { return kind === "americano"; }
@@ -105,12 +118,55 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
   #roundSeated(r: number): Set<string> { return new Set(this.#live().filter((f) => f.round_no === r).flatMap((f) => [...this.#persons(f.home_entrant_id), ...this.#persons(f.away_entrant_id)])); }
   #highest(started: boolean): number { return this.#live().reduce((hi, f) => (!started || this.#started(f) ? Math.max(hi, f.round_no ?? 0) : hi), 0); }
   /** RB7-O5/O7: an americano joins before the round after its last started one; a mexicano before its next draw. */
-  lateJoinRound(): number { return (this.mode === "mexicano" ? this.#highest(false) : this.#highest(true)) + 1; }
+  lateJoinRound(): number { return productLateJoinRound(this.mode, this.#live().map((f) => ({ round_no: f.round_no ?? 0, started: this.#started(f) }))); }
   #presentAt(p: string, r: number): boolean { const x = this.presence.get(p); return x !== undefined && x.joinedBefore <= r && (x.leftAfter === undefined || r <= x.leftAfter); }
-  /** A person's rotation through round `through`: baseline + the rounds they sat while present. */
-  #rotation(p: string, through: number): number {
-    let n = this.presence.get(p)?.baseline ?? 0;
-    for (let r = 1; r <= through; r++) if (this.#presentAt(p, r) && this.#live().some((f) => f.round_no === r) && !this.#roundSeated(r).has(p)) n++;
+  /** The product's table over the fixtures as they stand: `americanoStandings`, called, not copied (byes B7, credits B10, the points, the places). */
+  productTable(): StandingsRow[] {
+    const module = sportModule(this.sport);
+    const everyone = this.entrants.filter((x) => this.#personOf(x.id) !== null);
+    const persons: StandingsPerson[] = everyone.map((e) => {
+      const person = this.#personOf(e.id)!;
+      const x = this.presence.get(person);
+      return { person_id: person, name: person, active: e.status === "registered", joined_before_round: x?.joinedBefore ?? 1, left_at: null, left_after_round: x?.leftAfter ?? null };
+    });
+    const fixtures: StandingsFixture[] = this.fixtures.filter((f) => f.home_entrant_id !== null && f.away_entrant_id !== null).map((f) => {
+      const home = f.home_entrant_id!;
+      const away = f.away_entrant_id!;
+      const folded = foldStream(module, this.foldCfgOf(f), home, away, f.events);
+      const pts = folded.timeCall !== null ? { home: folded.timeCall.home, away: folded.timeCall.away } : (module as { americano?: { pointsWon(s: unknown): { home: number; away: number } } }).americano?.pointsWon(folded.state) ?? { home: 0, away: 0 };
+      const forfeit = f.events.find((e) => e.type === "core.forfeit");
+      const by = (forfeit?.payload as { by?: string } | undefined)?.by ?? null;
+      const counted = f.status === "decided" || f.status === "finalized" || (f.status === "abandoned" && this.timed && f.events.some((e) => e.type === "core.start"));
+      const outcome = folded.outcome as { kind?: string; winner?: string } | null;
+      return {
+        id: f.id, round_no: f.round_no ?? 0, created_at: new Date(Date.UTC(2026, 0, 1, 0, f.round_no ?? 0)).toISOString(), status: f.status, expunged: false,
+        home: { entrant_id: home, persons: this.#persons(home), score: counted && by === null ? pts.home : null },
+        away: { entrant_id: away, persons: this.#persons(away), score: counted && by === null ? pts.away : null },
+        forfeit_by: by, absent: by === null ? [] : (this.absent.get(f.id) ?? []),
+        winner: f.status === "abandoned" ? null : outcome?.kind === "win" ? (outcome.winner === home ? "home" : outcome.winner === away ? "away" : null) : null,
+        began: f.events.some((e) => e.type === "core.start"),
+      };
+    });
+    return americanoStandings(persons, fixtures, { byeCredit: "average", matchLength: this.timed ? "timed" : "game_out", roundMinutes: this.timed ? 12 : null }, []);
+  }
+  /** Persons the withdrawal cascade marked absent on a no-show court (O1: the writer marks the leaver). */
+  readonly absent = new Map<string, string[]>();
+  /** The engine's draw rows over the product's table: `americanoRowsOf`, called (B9/B10: byes = withheld + credits, rotation = byes + baseline). */
+  #engineRows(players: readonly string[]): EngineRow[] {
+    const rows = americanoRowsOf(this.productTable().filter((r) => players.includes(r.person_id)), new Map([...this.presence].map(([p, x]) => [p, { sit_out_baseline: x.baseline }])));
+    return rows;
+  }
+  /** A person's rotation BEFORE `round` as a draw reads it: `americanoFieldAt` (server/usecases/americano.ts, database-bound and so copied): the table's rotation
+   *  (byes of the finished rounds + credits + baseline: `americanoRowsOf`, called) plus each earlier round NOT yet finished that the person was in the field for
+   *  and was seated on no court - a half-played round's sitters read as having sat. */
+  #rotation(p: string, round: number): number {
+    let n = this.#engineRows([p])[0]?.rotation ?? 0;
+    for (const q of new Set(this.fixtures.map((f) => f.round_no ?? 0))) {
+      if (q >= round) continue;
+      const rows = this.fixtures.filter((f) => f.round_no === q && f.home_entrant_id !== null);
+      if (rows.length > 0 && rows.every((f) => isTerminal(f.status))) continue;
+      if (this.#presentAt(p, q) && !this.#roundSeated(q).has(p)) n++;
+    }
     return n;
   }
   #join(entrantId: string): void {
@@ -118,7 +174,8 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
     if (person === null) return;
     const jb = this.lateJoinRound();
     const others = this.players().filter((p) => p !== person && this.#presentAt(p, jb));
-    const baseline = others.length === 0 ? 0 : Math.min(...others.map((p) => this.#rotation(p, jb - 1)));
+    // B9: the joiner's baseline is the present field's fewest rotation - `joinerSitOutBaseline`, the engine's, over the product's own rotation.
+    const baseline = joinerSitOutBaseline(new Map(others.map((p) => [p, this.#rotation(p, jb)])));
     this.presence.set(person, { joinedBefore: jb, baseline });
     if (this.mode === "americano" && this.#highest(false) > 0) this.#redraw(jb);
   }
@@ -152,39 +209,22 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
     const present = this.players();
     this.fixtures = this.fixtures.filter((f) => (f.round_no ?? 0) < from || this.#started(f));
     if (present.length < 4) { for (const f of this.fixtures.filter((x) => (x.round_no ?? 0) >= from && !this.#started(x))) f.status = "cancelled"; return; }
-    const sitOuts = new Map(present.map((p) => [p, this.#rotation(p, from - 1)]));
+    // B9, B10: each present player's rotation as the product reads it (`americanoRowsOf`: byes + credits + baseline). The skewed twin hands the draw the opposite order.
+    const rot = new Map(present.map((p) => [p, this.#rotation(p, from)]));
+    const top = Math.max(...rot.values());
+    const sitOuts = this.opts.skewedRedraw === true ? new Map([...rot].map(([p, r]) => [p, top - r])) : rot;
     const planned = redrawAmericano({ players: present, courtCount: this.#num("courtCount", 1), fromRound: from, toRound: this.#num("rounds", 3), history: this.#history(from), sitOuts, drawSeed: SEED });
     for (const r of planned) this.#seatRound(r);
   }
   #mexicanoRound(roundNo: number): AmericanoRound {
     const players = this.players().filter((p) => this.#presentAt(p, roundNo));
     if (players.length < 4) throw new RefusedCall("POST", `/api/v1/stages/s1/${roundNo === 1 ? "generate" : "next-round"}`, 422, "STAGE_NOT_READY", "americano needs at least 4 individual players with linked persons");
-    const points = this.#points();
-    const rows: EngineRow[] = players.map((p) => ({
-      playerId: p, pointsWon: this.opts.drawIgnoresTable === true ? 0 : (points.get(p)?.won ?? 0), pointsConceded: 0, matchesWon: 0,
-      gamesPlayed: points.get(p)?.games ?? 0, byes: this.#rotation(p, roundNo - 1), rotation: this.#rotation(p, roundNo - 1),
-    }));
+    let rows = this.#engineRows(players).map((r) => ({ ...r, rotation: this.#rotation(r.playerId, roundNo) }));
+    if (this.opts.drawReadsTableBackwards === true) { const top = Math.max(...rows.map((r) => r.pointsWon)); rows = rows.map((r) => ({ ...r, pointsWon: top - r.pointsWon })); }
+    if (this.opts.skewedMexicanoSitters === true) { const top = Math.max(...rows.map((r) => r.rotation)); rows = rows.map((r) => ({ ...r, byes: top - r.byes, rotation: top - r.rotation })); }
     const partnerHistory = this.#live().map((f) => [this.#persons(f.home_entrant_id), this.#persons(f.away_entrant_id)]).flat().filter((x): x is [string, string] => x.length === 2);
     return drawMexicanoRound({ roundNo, courtCount: this.#num("courtCount", 1), rows, credit: "average", partnerHistory, drawSeed: SEED });
   }
-  /** Points won and games played per person over the COUNTED matches (decided), in the sport's own unit (`module.americano.pointsWon`, a Time's score as called). */
-  #points(): Map<string, { won: number; lost: number; games: number }> {
-    const out = new Map<string, { won: number; lost: number; games: number }>();
-    const module = sportModule(this.sport);
-    for (const f of this.#live().filter((x) => x.status === "decided" && x.home_entrant_id !== null)) {
-      const folded = foldStream(module, this.foldCfgOf(f), f.home_entrant_id!, f.away_entrant_id!, f.events);
-      const won = folded.timeCall !== null ? { home: folded.timeCall.home, away: folded.timeCall.away } : (module as { americano?: { pointsWon(s: unknown): { home: number; away: number } } }).americano?.pointsWon(folded.state) ?? { home: 0, away: 0 };
-      for (const [side, mine, theirs] of [[f.home_entrant_id, won.home, won.away], [f.away_entrant_id, won.away, won.home]] as const) {
-        for (const p of this.#persons(side)) {
-          const row = out.get(p) ?? { won: 0, lost: 0, games: 0 };
-          row.won += mine; row.lost += theirs; row.games++;
-          out.set(p, row);
-        }
-      }
-    }
-    return out;
-  }
-
   // ---- the stage's doors ----
   override start(): Promise<StartOut> {
     return settle(() => {
@@ -223,30 +263,43 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
   }
   /** append-event.ts, Task 9: the app's own Time guards, before the fold. */
   #refuseTime(f: FakeFixture, ev: StreamEvent): void {
-    const no = (reason: string): never => { this.timeRefusals.push(reason); throw new RefusedCall("POST", `/api/v1/fixtures/${f.id}/events`, 422, "TIME_CALLED_NOT_OFFERED", `Time not offered: ${reason}`, null, { fixtureId: f.id, reason }); };
-    const module = sportModule(this.sport);
-    if (ev.type === "core.time_called") {
-      if (!timeCallAdmitted(module as never, this.foldCfgOf(f))) no("game_out");
-      if (f.status === "scheduled") no("not_in_play");
-    }
-    if (f.events.length > 0 && foldStream(module, this.foldCfgOf(f), f.home_entrant_id!, f.away_entrant_id!, f.events).timeCall !== null && !["core.note", "core.finalize", "core.void"].includes(ev.type)) no("time_called");
+    const module0 = sportModule(this.sport);
+    const hasTime = f.events.length > 0 && foldStream(module0, this.foldCfgOf(f), f.home_entrant_id!, f.away_entrant_id!, f.events).timeCall !== null;
+    const reason = productTimeGuard({ admitted: timeCallAdmitted(module0 as never, this.foldCfgOf(f)), status: f.status, eventType: ev.type, hasTimeCall: hasTime });
+    if (reason === null) return;
+    this.timeRefusals.push(reason);
+    // R4: the engine's own refusal is translated to the coded 422 (timeCalledRefusal); the raw twin lets it through.
+    if (reason === "time_called" && this.opts.rawTimeRefusal === true) throw new RefusedCall("POST", `/api/v1/fixtures/${f.id}/events`, 422, "ALREADY_DECIDED", "the match was decided by Time", null, { reason: "time_called_final" });
+    throw new RefusedCall("POST", `/api/v1/fixtures/${f.id}/events`, 422, "TIME_CALLED_NOT_OFFERED", `Time not offered: ${reason}`, null, { fixtureId: f.id, reason });
   }
   override async withdraw(entrantId: string): Promise<WithdrawOut> {
     this.log("withdraw", entrantId);
     const e = this.entrants.find((x) => x.id === entrantId);
     if (e === undefined) throw new RefusedCall("POST", `/api/v1/entrants/${entrantId}/withdraw`, 404, "NOT_FOUND", "entrant not found");
     const person = this.#personOf(entrantId);
-    const last = this.mode === "mexicano" ? this.#highest(false) : this.#highest(true);
     e.status = "withdrawn";
     if (person !== null) {
+      // markAmericanoLeave (americano-roster.ts): a mexicano's newest round with no started match is OPEN - she leaves after the round before it, and it is drawn again
+      // without her; otherwise she leaves after the round the next draw / join is before. An americano's unstarted rounds are drawn again without her (O8).
+      const highest = this.#highest(false);
+      const open = this.mode === "mexicano" && highest > 0 && !this.#live().some((f) => f.round_no === highest && this.#started(f)) ? highest : null;
+      const after = open !== null ? open - 1 : this.lateJoinRound() - 1;
       const p = this.presence.get(person);
-      if (p !== undefined) p.leftAfter = last;
-      // The leaver's unplayed court in a round they were in becomes a no-show that credits the other three (designer's call 314).
-      for (const f of this.#live().filter((x) => (x.round_no ?? 0) <= last && !this.#started(x))) {
-        const side = [f.home_entrant_id, f.away_entrant_id].find((s) => this.#persons(s).includes(person));
-        if (side !== undefined) await super.postStream(f.id, [{ type: "core.forfeit", payload: { by: side, reason: "withdrew" } }], `wd-${f.id}`);
+      // writeLeave (americano-presence.ts:140): a leave before the round before the person's own join is a plain Error in the product - a 500, not a refusal.
+      if (p !== undefined && after < p.joinedBefore - 1) throw new RefusedCall("POST", `/api/v1/entrants/${entrantId}/withdraw`, 500, null, `americano presence: person ${person} cannot leave after round ${after}, before the round before joining (${p.joinedBefore - 1})`);
+      if (p !== undefined) p.leftAfter = after;
+      if (this.mode === "americano" && this.opts.staleSeatOnLeave !== true) this.#redraw(after + 1);
+      if (open !== null && this.opts.staleMexicanoOpenRound !== true) {
+        this.fixtures = this.fixtures.filter((f) => f.round_no !== open);
+        if (this.players().filter((q) => this.#presentAt(q, open)).length >= 4) this.#seatRound(this.#mexicanoRound(open));
       }
-      if (this.mode === "americano" && this.opts.staleSeatOnLeave !== true) this.#redraw(last + 1);
+      // The leaver's unplayed court in a round they were in becomes a no-show that credits the other three (designer's call 314; O1: the writer marks the leaver absent).
+      for (const f of this.#live().filter((x) => (x.round_no ?? 0) <= after && !this.#started(x))) {
+        const side = [f.home_entrant_id, f.away_entrant_id].find((s2) => this.#persons(s2).includes(person));
+        if (side === undefined) continue;
+        this.absent.set(f.id, [person]);
+        await super.postStream(f.id, [{ type: "core.forfeit", payload: { by: side, reason: "withdrew" } }], `wd-${f.id}`);
+      }
     }
     return { entrant_id: entrantId, status: "withdrawn", policy: "expunge", walkovers: 0, voided: 0, skipped_cancelled: 0, walked_over_held: 0 };
   }
@@ -262,20 +315,12 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
   override americanoView(stageId: string): Promise<AmericanoViewOut> {
     return settle(() => {
       this.log("americanoView", stageId);
-      const pts = this.#points();
+      const table = this.productTable();
       const rounds = [...new Set(this.fixtures.map((f) => f.round_no ?? 0))].sort((a, b) => a - b);
-      const over = (r: number) => this.fixtures.filter((f) => f.round_no === r).every((f) => isTerminal(f.status));
-      const everyone = this.entrants.filter((x) => this.#personOf(x.id) !== null).map((x) => this.#personOf(x.id)!);
-      const rows: EngineRow[] = everyone.map((p) => {
-        const byes = rounds.filter((r) => over(r) && this.#presentAt(p, r) && !this.#roundSeated(r).has(p)).length;
-        const got = pts.get(p);
-        return { playerId: p, pointsWon: got?.won ?? 0, pointsConceded: got?.lost ?? 0, matchesWon: 0, gamesPlayed: got?.games ?? 0, byes, rotation: byes };
-      });
-      const placed = rankAmericano(rows, "average");
       return {
         mode: this.mode,
         rounds: rounds.map((round_no) => ({ round_no, matches: this.fixtures.filter((f) => f.round_no === round_no).map((f) => ({ fixture_id: f.id, status: f.status, team1: { entrant_id: f.home_entrant_id ?? "" }, team2: { entrant_id: f.away_entrant_id ?? "" } })) })),
-        leaderboard: placed.map((pl) => ({ person_id: pl.playerId, points: (pts.get(pl.playerId)?.won ?? 0), games: pts.get(pl.playerId)?.games ?? 0, place: pl.rank, byes: rows.find((r) => r.playerId === pl.playerId)!.byes, credits: 0 })),
+        leaderboard: table.map((r) => ({ person_id: r.person_id, points: r.points, games: r.games, place: r.place, byes: r.byes, credits: r.credits })),
         late_join_round: this.lateJoinRound(), court_count: this.#num("courtCount", 1), field_size: this.players().length,
         field_changes: [...this.presence].filter(([, x]) => x.joinedBefore > 1 || x.leftAfter !== undefined).map(([person_id, x]) => ({ person_id, joined_before_round: x.joinedBefore, left_after_round: x.leftAfter ?? null })),
       };
@@ -286,3 +331,4 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
   /** Persons of a minted pair, for the tests. */
   personsOf(entrantId: string): string[] { return this.#persons(entrantId); }
 }
+

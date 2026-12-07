@@ -64,7 +64,6 @@ import { ROW_KEYS, SPORT_KEYS, builderDefaultVariant, cellId, stagesForRow, type
 import { isMainModule } from "../../scripts/lib/main-module.ts";
 import { productMessageOf, type OrganiserDriver } from "./lib/driver/types.ts";
 import { AMERICANO_ENTRANTS, MODEL_ENTRANTS, newModelState } from "./lib/model/commands.ts";
-
 import { runCell, type CellReport } from "./lib/model/run-cell.ts";
 import { modelRowRefusal } from "./lib/model/state.ts";
 import { BaseNotUrl, baseScrubber, findSecrets, mapStrings, redact } from "./lib/redact.ts";
@@ -114,6 +113,8 @@ async function competitionSlots(d: OrganiserDriver, cap: number | null, input: (
   };
 }
 
+/** An americano or mexicano row (W7a app PR B Task 12): ten players (two courts with byes), and the session alternates game-out and timed run by run, so a cell judges both. */
+const americanoRow = (row: RowKey): boolean => stagesForRow(row)[0]?.kind === "americano";
 /** The cells a run takes with no --cell: W1a's slice, in registry order. */
 const SLICE_CELLS: ReadonlyMap<string, { row: RowKey; sport: string }> = new Map(
   SLICE_ROWS.flatMap((row) => SLICE_SPORTS.map((sport) => [cellId(row, sport), { row, sport }] as const)),
@@ -121,8 +122,6 @@ const SLICE_CELLS: ReadonlyMap<string, { row: RowKey; sport: string }> = new Map
 /** Every grid cell: `--cell` may name any of them (W1-driving Task 14), and a
  *  committed regression may too. A row the model does not drive is refused
  *  by family before the run (runModel, D6). */
-/** An americano or mexicano row (W7a app PR B Task 12): six players, and the session alternates game-out and timed run by run, so a cell judges both. */
-const americanoRow = (row: RowKey): boolean => stagesForRow(row)[0]?.kind === "americano";
 const GRID_CELLS: ReadonlyMap<string, { row: RowKey; sport: string }> = new Map(ROW_KEYS.flatMap((row) => SPORT_KEYS.map((sport) => [cellId(row, sport), { row, sport }] as const)));
 const GRID_SPORT: ReadonlyMap<string, string> = new Map([...GRID_CELLS].map(([cell, { sport }]) => [cell, sport] as const));
 

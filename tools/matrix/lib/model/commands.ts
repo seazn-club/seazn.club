@@ -32,12 +32,13 @@ import { postedTeamSides } from "../scenarios/lineup-plan.ts";
 import { BRACKET_OF } from "../scenarios/terminal-finals.ts";
 import { DOUBLE_ELIM_KINDS, GRAND_FINAL_EXT_KEY, RESET_EXT_KEY, RESET_LOCK, declaredDivergences, grandFinalSettled, unexplainedDivergences, type DoubleElimKind } from "./double-elim.ts";
 import { fenceBlocking } from "./fences.ts";
-import { AMERICANO_GENERIC_KINDS, AMERICANO_KINDS, JOIN_CHECK, L3_CHECK, LEAVE_CHECK, NEEDS_PERSON_CHECK, O4_CHECK, TIME_CHECK, americanoRows, baselineOf, joinRoundOf, l3Check, matchStarted, roundIsOver, rotationThrough, type AmericanoKind } from "./americano.ts";
+import { AMERICANO_GENERIC_KINDS, AMERICANO_KINDS, JOIN_CHECK, L3_CHECK, LEAVE_CHECK, NEEDS_PERSON_CHECK, NO_5XX_CHECK, O4_CHECK, TIME_CHECK, americanoRows, baselineOf, joinRoundOf, l3Check, matchStarted, roundIsOver, rotationThrough, type AmericanoKind } from "./americano.ts";
 import { ledgerEnvelopes, liveEntries, type LedgerEntry } from "./ledger-fold.ts";
 import {
   COMMAND_KINDS, FORFEIT_REFUSAL_CHECK, OPT_IN_KINDS, SETTLE_REFUSAL_CHECK, ModelViolation, NEXT_MATCH_CHECK, NEXT_MATCH_LOCK, REFUSAL_NAMED, ROSTER_LOCK, ROSTER_LOCK_CHECK, ROSTER_LOCK_FINDING, UNEXPECTED_REFUSAL,
   absorbFixtures, checkStep, ensureModelLineups, entrantInput, modelFoldCfg, recordPlayer, fedCandidates, fedMatchStarted, inLastRound, lastRoundReadDiverges, markUnknown, modelHoldsRootKnockout, modelHoldsRootTable, nextMatchLockOf, readRoster, recordFinding, rosterLocked,
   type AnyCommandKind, type CommandCounts, type CommandKind, type FixtureModel, type ModelState, type OptInKind, type StepVerdict,
+  creditedOf,
 } from "./state.ts";
 
 export { AMERICANO_KINDS, AMERICANO_GENERIC_KINDS, type AmericanoKind } from "./americano.ts";
@@ -196,8 +197,14 @@ abstract class Cmd implements fc.AsyncCommand<ModelState, OrganiserDriver> {
       await this.act(m, d);
       if (expected) throw new ModelViolation(this.expectedCheck(), [`${this.toString()}: the product accepted a command the model expected it to refuse`]);
       c.accepted++;
+      if (m.americano !== undefined) m.stepChecks.set(NO_5XX_CHECK, (m.stepChecks.get(NO_5XX_CHECK) ?? 0) + 1);
     } catch (e) {
       if (!(e instanceof RefusedCall)) throw e;
+      if (m.americano !== undefined) {
+        // "No 5xx" covers every command: one item per answer, judged on its status (a refusal the model expected is still no server fault).
+        m.stepChecks.set(NO_5XX_CHECK, (m.stepChecks.get(NO_5XX_CHECK) ?? 0) + 1);
+        if (e.status >= 500) throw new ModelViolation(NO_5XX_CHECK, [`${this.toString()}: ${e.method} ${e.path} answered ${e.status} ${e.code ?? "(no code)"}`], e.message);
+      }
       const line = `${this.toString()}: ${e.method} ${e.path} → ${e.status} ${e.code ?? "(no code)"}`;
       // The product's own words (redacted, RefusedCall): a committed case's
       // `match` names its failure by them, and by nothing else (T15 fix
@@ -872,7 +879,7 @@ class AmAbandon extends Cmd {
 
 /** RB7-T1 to T5: Time. Offered only in a TIMED session, on a match in play, on a sport the engine admits a Time on (`timeCallAdmitted`, its own declaration);
  *  refused by name elsewhere (TIME_CALLED_NOT_OFFERED, reason `game_out` in a session that plays each game out, `not_in_play` before Start) - and after one,
- *  scoring and a second Time are refused by name (`time_called`; the engine's own ALREADY_DECIDED `time_called_final` is the same refusal one door lower). */
+ *  scoring and a second Time are refused by exactly that code with reason `time_called` (append-event.ts translates the engine's ALREADY_DECIDED; R4). */
 class AmTime extends Cmd {
   readonly kind = "AmTime" as const;
   private pool(m: ModelState): FixtureModel[] {
@@ -900,7 +907,8 @@ class AmTime extends Cmd {
     const plan = this.#plan ?? this.plan(m);
     const got = this.#refused;
     if (plan.accept || got === null) return;
-    const named = got.status === 422 && ((got.code === "TIME_CALLED_NOT_OFFERED" && got.reason === plan.reason) || (plan.reason === "time_called" && got.code === "ALREADY_DECIDED" && got.reason === "time_called_final"));
+    // R4: the answer is the coded 422 and nothing else - the engine's own ALREADY_DECIDED reaches the organiser only if the translation (timeCalledRefusal) is lost.
+    const named = got.status === 422 && got.code === "TIME_CALLED_NOT_OFFERED" && got.reason === plan.reason;
     if (!named) throw new ModelViolation(TIME_CHECK, [`${this.toString()}: a Time expected refused with TIME_CALLED_NOT_OFFERED '${plan.reason}' was answered ${got.status} ${got.code ?? "(no code)"} ('${got.reason ?? "no reason"}')`]);
     await restoreLedger(m, d, this.#chosen!, this.#before);
   }
@@ -988,7 +996,7 @@ class AmDrawNext extends Cmd {
       const fresh = [...m.fixtures.values()].filter((f) => f.round === before + 1);
       if (fresh.length > 0) {
         const mine = (await d.listFixtures(m.divisionId)).filter((r) => r.stage_id === m.stageId && r.round_no === before + 1);
-        const seats = await americanoRows(am, d, mine, (id, status) => matchStarted(am, id, status, m.fixtures.get(id)?.ledger?.length ?? null));
+        const seats = await americanoRows(am, d, mine, (id, status) => matchStarted(am, id, status, m.fixtures.get(id)?.ledger?.length ?? null), (r, home, away) => creditedOf(m, am, r, home, away));
         const c = l3Check(seats, place);
         m.stepChecks.set(L3_CHECK, (m.stepChecks.get(L3_CHECK) ?? 0) + c.checked);
         if (c.fails.length > 0) throw new ModelViolation(L3_CHECK, c.fails);
@@ -1002,7 +1010,7 @@ class AmDrawNext extends Cmd {
 class AmLateJoin extends Cmd {
   readonly kind = "AmLateJoin" as const;
   private nameOnly(m: ModelState): boolean { return m.started && this.w % 2 === 1; }
-  protected ready(m: ModelState) { return m.americano !== undefined && m.entrants.length < MAX_ENTRANTS && !m.completed; }
+  protected ready(m: ModelState) { return m.americano !== undefined && m.entrants.length < AMERICANO_MAX && !m.completed; }
   protected override mustAccept(m: ModelState) { return !this.nameOnly(m); }
   protected override expectsRefusal(m: ModelState) { return this.nameOnly(m); }
   protected override expectedCheck() { return NEEDS_PERSON_CHECK; }
@@ -1021,7 +1029,7 @@ class AmLateJoin extends Cmd {
     const am = amOf(m);
     const rows = (await d.listFixtures(m.divisionId)).filter((r) => r.stage_id === m.stageId);
     absorbFixtures(m, rows);
-    const seats = await americanoRows(am, d, rows, (id, status) => matchStarted(am, id, status, m.fixtures.get(id)?.ledger?.length ?? null));
+    const seats = await americanoRows(am, d, rows, (id, status) => matchStarted(am, id, status, m.fixtures.get(id)?.ledger?.length ?? null), (r, home, away) => creditedOf(m, am, r, home, away));
     const joinBefore = joinRoundOf(am.mode, seats);
     const baseline = baselineOf(rotationThrough(am, seats, joinBefore - 1));
     // O5 against the product's own read, taken BEFORE the add (the notice the organiser sees).
@@ -1060,14 +1068,17 @@ class AmWithdraw extends Cmd {
     if (person === undefined) throw new Error(`model: entrant ${id} has no recorded person`);
     const rowsBefore = (await d.listFixtures(m.divisionId)).filter((r) => r.stage_id === m.stageId);
     absorbFixtures(m, rowsBefore);
-    const seatsBefore = await americanoRows(am, d, rowsBefore, (fid, status) => matchStarted(am, fid, status, m.fixtures.get(fid)?.ledger?.length ?? null));
+    const seatsBefore = await americanoRows(am, d, rowsBefore, (fid, status) => matchStarted(am, fid, status, m.fixtures.get(fid)?.ledger?.length ?? null), (r, home, away) => creditedOf(m, am, r, home, away));
     // Their last round: an americano's last started round (the rest is drawn again); a mexicano's open round (the next draw is without them).
-    const lastRound = am.mode === "mexicano" ? Math.max(0, ...seatsBefore.map((r) => r.round)) : joinRoundOf("americano", seatsBefore) - 1;
+    // (americano-roster.ts markAmericanoLeave): a mexicano's newest round with no started match is OPEN - she leaves after the round before it and it is drawn again without her.
+    const highest = Math.max(0, ...seatsBefore.map((r) => r.round));
+    const openRound = am.mode === "mexicano" && highest > 0 && !seatsBefore.some((r) => r.round === highest && r.started) ? highest : null;
+    const lastRound = openRound !== null ? openRound - 1 : am.mode === "mexicano" ? highest : joinRoundOf("americano", seatsBefore) - 1;
     const unplayed = seatsBefore.filter((r) => r.persons.includes(person) && !r.started).map((r) => r.id);
     const viewBefore = await d.americanoView(m.stageId);
     const byesBefore = viewBefore.leaderboard.find((r) => r.person_id === person)?.byes;
     // The cascade writes events the model does not (the leaver's court becomes a no-show, a redraw moves rows): those ledgers are unknown from here.
-    for (const f of m.fixtures.values()) if (seatsBefore.some((r) => r.id === f.id && r.persons.includes(person))) f.ledger = null;
+    for (const f of m.fixtures.values()) if (seatsBefore.some((r) => r.id === f.id && r.persons.includes(person) && !r.started)) f.ledger = null; // a court already under way keeps the ledger the model wrote
     await d.withdraw(id);
     m.withdrawn.add(id);
     am.leftAfter.set(person, lastRound);
@@ -1112,7 +1123,9 @@ export const SWISS_BIAS: Readonly<Partial<Record<CommandKind, number>>> = Object
 /** The americano cell's command set: the generic Start, Score, Walkover and Complete, then its own five (americano.ts). */
 export const AMERICANO_SET: readonly AnyCommandKind[] = Object.freeze([...AMERICANO_GENERIC_KINDS, ...AMERICANO_KINDS]);
 /** An americano or mexicano cell starts with six players (courts 2 give c* = 1, two byes a round), so a rotation is judged from the first round; late joins grow it to eight. */
-export const AMERICANO_ENTRANTS = 6;
+export const AMERICANO_ENTRANTS = 10;
+/** The most players a cell seats (a late join stops here): room for two courts with byes, and a withdrawal still leaves a full court. */
+export const AMERICANO_MAX = 14;
 /** Generator weights for an americano cell: the round-moving commands drawn a little more often so a run reaches a draw, a Time and a leave. */
 export const AMERICANO_BIAS: Readonly<Partial<Record<AnyCommandKind, number>>> = Object.freeze({ Start: 3, Score: 3, AmTime: 2, AmDrawNext: 2 });
 

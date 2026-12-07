@@ -4,14 +4,16 @@
 // how many items it judged, and zero judged is a failure (R25). Each defect the checks exist for has a deliberately WRONG twin that must go red.
 import { describe, expect, it } from "vitest";
 import { ROW_KEYS, SPORT_KEYS, stagesForRow, type RowKey } from "../lib/catalogue.ts";
-import { AMERICANO_ACTIONS, B1_CHECK, B1_WITHHELD, JOIN_CHECK, L3_CHECK, LEAVE_CHECK, NEEDS_PERSON_CHECK, NO_5XX_CHECK, O4_CHECK, O9_CHECK, TIME_CHECK, b1Check, newAmericanoModel, type AmRow } from "../lib/model/americano.ts";
-import { AMERICANO_ENTRANTS, AMERICANO_SET, commandOf, type AnyCommandKind, type ModelState } from "../lib/model/commands.ts";
-import { runCell } from "../lib/model/run-cell.ts";
+import { AMERICANO_CHECKS, AMERICANO_ACTIONS, MEXICANO_CHECKS, B1_ABSTAINED, B1_CHECK, B1_WITHHELD, B6_CHECK, COURTS_CHECK, JOIN_CHECK, L3_CHECK, LEAVE_CHECK, NEEDS_PERSON_CHECK, NO_5XX_CHECK, O4_CHECK, O9_CHECK, TIME_CHECK, b1Check, drawChecks, l3Check, newAmericanoModel, type AmRow } from "../lib/model/americano.ts";
+import { AMERICANO_ENTRANTS, COMMAND_KINDS, commandOf, type AnyCommandKind, type ModelState } from "../lib/model/commands.ts";
+import { runCell, vacuityOf } from "../lib/model/run-cell.ts";
 import { MODEL_FAMILY_ROUTE, ModelUnsupported, REFUSAL_NAMED, modelRowRefusal, newModelState } from "../lib/model/state.ts";
-import { RefusedCall, type GenerateOut } from "../lib/driver/types.ts";
+import { RefusedCall, type EntrantRow, type GenerateOut } from "../lib/driver/types.ts";
+import { ModelFakeDriver } from "./model-fake-driver.ts";
 import { sportModule } from "../lib/sport-cfg.ts";
 import { offlineBuilderDefault } from "../lib/variants.ts";
-import { ModelFakeAmericano, type ModelFakeAmericanoOptions } from "./model-fake-americano.ts";
+import { ModelFakeAmericano } from "./model-fake-americano.ts";
+import { appendFileSync } from "node:fs";
 
 /** R26: the sports the engine declares an americano points entry for - the offered set, derived (never typed), asserted to be the five the design names. */
 const OFFERED = SPORT_KEYS.filter((k) => sportModule(k).americano !== undefined);
@@ -66,21 +68,53 @@ describe("RB7-E12 the model drives americano and mexicano and refuses ladder", (
     expect(report.vacuous).toEqual([]);
     const ran = { ...report.counts, ...report.optInCounts } as Record<string, { ran: number } | undefined>;
     for (const a of AMERICANO_ACTIONS) expect(ran[a.kind]?.ran ?? 0, `${a.action} (${a.kind}) ran`).toBeGreaterThan(0);
-    for (const id of [B1_CHECK, B1_WITHHELD, O9_CHECK, TIME_CHECK, NO_5XX_CHECK, JOIN_CHECK, LEAVE_CHECK, NEEDS_PERSON_CHECK, ...(row === "mexicano" ? [L3_CHECK, O4_CHECK] : [])]) {
+    for (const id of [B1_CHECK, B1_WITHHELD, B6_CHECK, COURTS_CHECK, O9_CHECK, TIME_CHECK, NO_5XX_CHECK, JOIN_CHECK, LEAVE_CHECK, NEEDS_PERSON_CHECK, ...(row === "mexicano" ? [L3_CHECK, O4_CHECK] : [])]) {
       expect(report.stepChecks[id] ?? 0, `${id} judged items`).toBeGreaterThan(0);
     }
-    expect(AMERICANO_SET.length).toBe(9);
+    // I2: B1's abstention is bounded by what it judged, and every draw after the first credit was judged by B6 instead.
+    const judged = report.stepChecks[B1_CHECK] ?? 0;
+    const abstained = report.stepChecks[B1_ABSTAINED] ?? 0;
+    expect(abstained).toBeLessThanOrEqual(judged);
+    if (process.env.MATRIX_RATIO_FILE !== undefined) appendFileSync(process.env.MATRIX_RATIO_FILE, `${row} ${sport} B1 judged=${judged} abstained=${abstained} ratio=${(abstained / judged).toFixed(2)} B6=${report.stepChecks[B6_CHECK]} courts=${report.stepChecks[COURTS_CHECK]} L3=${report.stepChecks[L3_CHECK] ?? 0}\n`);
   });
 
-  it("RB7-E12 a cell with no americano model judges nothing of it: a league cell carries none of the checks (the empty case)", async () => {
-    const m = await newModelState({ driver: new ModelFakeAmericano(), row: "americano", sport: "badminton", variant: offlineBuilderDefault("badminton"), entrants: 4, tag: "e" });
-    expect(m.americano?.mode).toBe("americano");
-    expect(m.americano?.persons.size).toBe(4);
+  it("RB7-E12 a league cell carries no americano model: no model-am check is ever judged (the empty case)", async () => {
+    const d = new ModelFakeDriver();
+    const m = await newModelState({ driver: d, row: "league", sport: "badminton", variant: offlineBuilderDefault("badminton"), entrants: 4, tag: "lg" });
+    await drive(d as never, m, [["Start", 0, 0], ["Score", 0, 0]]);
+    expect(m.americano).toBeUndefined();
+    expect([...m.stepChecks.keys()].filter((k) => k.startsWith("model-am"))).toEqual([]);
+    expect(m.counts.Score.accepted).toBe(1);
+  });
+});
+
+describe("R25 the cell's own vacuity lines (vacuityOf, americano arm)", () => {
+  const one = { ran: 1, accepted: 1, refused: 0, expected: 0, unexpected: 0 };
+  const covered = (mexicano: boolean, over: Record<string, number> = {}, skipKinds: readonly string[] = []) => ({
+    counts: Object.fromEntries(COMMAND_KINDS.map((k) => [k, one])) as never,
+    stepChecks: { ...Object.fromEntries([...AMERICANO_CHECKS, ...(mexicano ? MEXICANO_CHECKS : [])].map((id) => [id, 3])), [B1_ABSTAINED]: 1, ...over },
+    foldParity: 2, informative: 4, stageKind: "americano", entrantKind: "individual",
+    americano: { optIn: Object.fromEntries(AMERICANO_ACTIONS.filter((a) => !skipKinds.includes(a.kind)).map((a) => [a.kind, one])), mexicano },
+  });
+  it("empty case first: a covered cell is vacuous on nothing, americano and mexicano", () => {
+    expect(vacuityOf(covered(false))).toEqual([]);
+    expect(vacuityOf(covered(true))).toEqual([]);
+  });
+  it("RB7-B1 I2 the abstention outweighing the judgement is a named vacuity line, equal is not (the bound)", () => {
+    expect(vacuityOf(covered(false, { [B1_ABSTAINED]: 4 }))).toEqual([`${B1_CHECK} stood aside from 4 round(s) and judged only 3: the abstention outweighs the judgement`]);
+    expect(vacuityOf(covered(false, { [B1_ABSTAINED]: 3 }))).toEqual([]);
+  });
+  it("RB7-B6 RB7-L3 a draw check, the courts check, or the mexicano's comparisons judging zero is a line each; an action that never ran is one too", () => {
+    expect(vacuityOf(covered(false, { [B6_CHECK]: 0 }))).toEqual([`step check ${B6_CHECK} checked zero items`]);
+    expect(vacuityOf(covered(false, { [COURTS_CHECK]: 0 }))).toEqual([`step check ${COURTS_CHECK} checked zero items`]);
+    expect(vacuityOf(covered(true, { [L3_CHECK]: 0 }))).toEqual([`step check ${L3_CHECK} checked zero items`]);
+    expect(vacuityOf(covered(false, { [L3_CHECK]: 0 }))).toEqual([]); // an americano owes no L3
+    expect(vacuityOf(covered(false, {}, ["AmWithdraw"]))).toEqual(["americano action 'withdraw' (AmWithdraw) never ran"]);
   });
 });
 
 describe("RB7-B1 the rotation is even, and a skewed twin goes red", () => {
-  it("RB7-B1 the engine's draw is even over six players: judged rounds, and some player sat (control)", async () => {
+  it("RB7-B1 the engine's draw is even over ten players: judged rounds, and some player sat (control)", async () => {
     const driver = new ModelFakeAmericano();
     const m = await stateOf(driver, "americano", "badminton");
     await drive(driver, m, [["Start", 0, 0]]);
@@ -97,7 +131,7 @@ describe("RB7-B1 the rotation is even, and a skewed twin goes red", () => {
   it("RB7-B1 b1Check judges the rows: a spread of 2 fails, a spread of 1 passes, no rows judge nothing (empty case)", () => {
     const am = newAmericanoModel({ mode: "americano", timed: false, courtCount: 1 });
     for (const p of ["a", "b", "c", "d", "e"]) { am.joinedBefore.set(p, 1); am.baseline.set(p, 0); }
-    const row = (round: number, persons: string[]): AmRow => ({ id: `r${round}`, round, court: 1, persons, status: "decided", started: true });
+    const row = (round: number, persons: string[]): AmRow => ({ id: `r${round}`, round, court: 1, persons, status: "decided", started: true, credited: [] });
     const evenRounds = [row(1, ["a", "b", "c", "d"]), row(2, ["b", "c", "d", "e"])]; // e sat, then a sat: spread 1
     expect(b1Check(am, evenRounds)[0]).toMatchObject({ checked: 2, fails: [] });
     const skew = [row(1, ["a", "b", "c", "d"]), row(2, ["a", "b", "c", "d"])]; // e sat twice, the rest never: spread 2
@@ -105,15 +139,87 @@ describe("RB7-B1 the rotation is even, and a skewed twin goes red", () => {
     expect(b1Check(am, [])[0]).toMatchObject({ checked: 0, fails: [] });
   });
 
-  it("RB7-B9 a late joiner's baseline is the present field's fewest: the joiner is judged from their baseline, never from zero", async () => {
+  it("RB7-B1 B10 a credit is a sit-out: b1Check stands aside from the first credited round, named, and B6 judges the draws instead (counted)", () => {
+    const am = newAmericanoModel({ mode: "americano", timed: false, courtCount: 1 });
+    for (const p of ["a", "b", "c", "d", "e"]) { am.joinedBefore.set(p, 1); am.baseline.set(p, 0); }
+    const row = (round: number, persons: string[], credited: string[] = [], status = "decided"): AmRow => ({ id: `r${round}`, round, court: 1, persons, status, started: true, credited });
+    const rows = [row(1, ["a", "b", "c", "d"]), row(2, ["a", "b", "c", "d"], ["a", "b"], "forfeited")];
+    const [judged, , abstained] = b1Check(am, rows);
+    expect([judged!.checked, abstained!.checked]).toEqual([1, 1]); // round 1 judged, round 2 (credited) stood aside
+  });
+
+  it("RB7-B9 a late joiner's baseline is the present field's fewest rotation: five players, one court, five rounds terminal, every player has sat once, so the joiner's baseline is 1 (hand count, RB7-B2)", async () => {
+    const driver = new ModelFakeAmericano();
+    const m = await stateOf(driver, "americano", "badminton", { entrants: 5 });
+    // 5 players on 1 court: one sits each round, five rounds seat each player out once (RB7-B2). Score all five (one court each), then add a person before round 6.
+    await drive(driver, m, [["Start", 0, 0], ...Array.from({ length: 5 }, () => ["Score", 0, 0] as Step), ["AmLateJoin", 0, 0]]);
+    const joiner = [...m.americano!.joinedBefore].find(([, r]) => r > 1);
+    expect(joiner?.[1]).toBe(6);
+    expect(m.americano!.baseline.get(joiner![0])).toBe(1);
+    expect(driver.presence.get(joiner![0])?.baseline).toBe(1);
+    expect(checked(m, JOIN_CHECK)).toBe(1);
+  });
+
+  it("RB7-B9 the same field with nothing played yet: the joiner's baseline is 0, never carried over (the other value)", async () => {
+    const driver = new ModelFakeAmericano();
+    const m = await stateOf(driver, "americano", "badminton", { entrants: 5 });
+    await drive(driver, m, [["Start", 0, 0], ["AmLateJoin", 0, 0]]);
+    const joiner = [...m.americano!.joinedBefore].find(([, r]) => r > 1);
+    expect(joiner).toBeUndefined(); // before any started match the joiner joins round 1: part of the starting field
+    expect([...m.americano!.baseline.values()].every((b) => b === 0)).toBe(true);
+  });
+});
+
+describe("RB7-B6 every draw after a credit is judged, and skewed draws are red", () => {
+  const afterCredit: readonly Step[] = [["Start", 0, 0], ["Walkover", 0, 0], ["AmLateJoin", 0, 0]];
+
+  it("RB7-B6 RB7-B10 the redraw after a credited court seats the lowest rotation out: judged, green (control, counted)", async () => {
     const driver = new ModelFakeAmericano();
     const m = await stateOf(driver, "americano", "badminton");
-    await drive(driver, m, [["Start", 0, 0], ["Score", 0, 0], ["AmLateJoin", 0, 0]]);
-    const joiner = [...m.americano!.joinedBefore].find(([, r]) => r > 1);
-    expect(joiner).toBeDefined();
-    expect(m.americano!.baseline.get(joiner![0])).toBeGreaterThanOrEqual(0);
-    expect(checked(m, JOIN_CHECK)).toBe(1);
-    expect(checked(m, B1_CHECK)).toBeGreaterThan(0);
+    await drive(driver, m, afterCredit.slice(0, 2));
+    const before = checked(m, B6_CHECK);
+    await drive(driver, m, afterCredit.slice(2));
+    expect(checked(m, B6_CHECK)).toBeGreaterThan(before); // the redraw's rounds were judged, not skipped
+    expect(checked(m, COURTS_CHECK)).toBeGreaterThan(0);
+  });
+
+  it("RB7-B6 a twin whose redraw reads the rotation backwards (the highest sits) is red by name after a credit (the mutation witness)", async () => {
+    const driver = new ModelFakeAmericano({ skewedRedraw: true });
+    const m = await stateOf(driver, "americano", "badminton");
+    await expect(drive(driver, m, afterCredit)).rejects.toMatchObject({ name: "ModelViolation", check: B6_CHECK });
+  });
+
+  it("RB7-B6 a twin whose mexicano draw seats the players who have sat the most out is red by name (the mutation witness)", async () => {
+    const driver = new ModelFakeAmericano({ skewedMexicanoSitters: true });
+    const m = await stateOf(driver, "mexicano", "badminton");
+    await expect(drive(driver, m, [["Start", 0, 0], ["Walkover", 0, 0], ["Score", 0, 0], ["AmDrawNext", 0, 0]])).rejects.toMatchObject({ name: "ModelViolation", check: B6_CHECK });
+  });
+
+  it("RB7-B6 the mexicano draw after a round holds the lowest rotation out: judged, green (control)", async () => {
+    const driver = new ModelFakeAmericano();
+    const m = await stateOf(driver, "mexicano", "badminton");
+    await drive(driver, m, [["Start", 0, 0], ["Score", 0, 0], ["Score", 0, 0]]);
+    const before = checked(m, B6_CHECK);
+    await drive(driver, m, [["AmDrawNext", 0, 0]]);
+    expect(checked(m, B6_CHECK)).toBe(before + 1);
+  });
+
+  it("RB7-B6 drawChecks judges a round once per draw: the same seats again judge nothing (the second call)", () => {
+    const am = newAmericanoModel({ mode: "americano", timed: false, courtCount: 1 });
+    for (const p of ["a", "b", "c", "d", "e"]) { am.joinedBefore.set(p, 1); am.baseline.set(p, 0); }
+    const rows: AmRow[] = [{ id: "r1", round: 1, court: 1, persons: ["a", "b", "c", "d"], status: "scheduled", started: false, credited: [] }];
+    expect(drawChecks(am, rows)[0]).toMatchObject({ checked: 1, fails: [] });
+    expect(drawChecks(am, rows)[0]).toMatchObject({ checked: 0, fails: [] });
+    expect(drawChecks(am, [])[0]).toMatchObject({ checked: 0, fails: [] });
+  });
+
+  it("ruling 334 a round that seats the wrong number of courts is red: 10 present and courtCount 2 draw two courts, one is a failure (courts)", () => {
+    const am = newAmericanoModel({ mode: "americano", timed: false, courtCount: 2 });
+    for (let i = 1; i <= 10; i++) { am.joinedBefore.set(`p${i}`, 1); am.baseline.set(`p${i}`, 0); }
+    const one: AmRow[] = [{ id: "r1", round: 1, court: 1, persons: ["p1", "p2", "p3", "p4"], status: "scheduled", started: false, credited: [] }];
+    const [, courts] = drawChecks(am, one);
+    expect(courts).toMatchObject({ checked: 1 });
+    expect(courts!.fails.length).toBe(1);
   });
 });
 
@@ -131,6 +237,22 @@ describe("RB7-O9 no stale seat", () => {
     const driver = new ModelFakeAmericano({ staleSeatOnLeave: true });
     const m = await stateOf(driver, "americano", "badminton", { entrants: 8 }); // every player is seated every round: the leaver is in the rounds still to be played
     await expect(drive(driver, m, [["Start", 0, 0], ["Score", 0, 0], ["AmWithdraw", 2, 0]])).rejects.toMatchObject({ name: "ModelViolation", check: O9_CHECK });
+  });
+
+  it("RB7-O9 RB7-O8 a mexicano leave while the newest round is OPEN is recorded after the round before it (hand: round 1 open, so left after 0), and that round is drawn again without her (control)", async () => {
+    const driver = new ModelFakeAmericano();
+    const m = await stateOf(driver, "mexicano", "badminton");
+    await drive(driver, m, [["Start", 0, 0], ["AmWithdraw", 2, 0]]);
+    expect([...m.americano!.leftAfter.values()]).toEqual([0]);
+    const leaver = [...m.americano!.leftAfter.keys()][0]!;
+    expect([...m.fixtures.values()].filter((f) => f.round === 1).every((f) => !driver.personsOf(f.home!).concat(driver.personsOf(f.away!)).includes(leaver))).toBe(true);
+    expect(checked(m, O9_CHECK)).toBeGreaterThan(0);
+  });
+
+  it("RB7-O9 a mexicano twin that leaves her in the open round is red by name (the mutation witness)", async () => {
+    const driver = new ModelFakeAmericano({ staleMexicanoOpenRound: true });
+    const m = await stateOf(driver, "mexicano", "badminton");
+    await expect(drive(driver, m, [["Start", 0, 0], ["AmWithdraw", 2, 0]])).rejects.toMatchObject({ name: "ModelViolation", check: O9_CHECK });
   });
 
   it("RB7-O9 after a withdrawal and a second withdrawal the rows still hold (the sequence, another sport)", async () => {
@@ -158,15 +280,34 @@ describe("RB7-L3, O4 mexicano's door", () => {
     expect(checked(m, O4_CHECK)).toBe(2);
   });
 
-  it("RB7-L3 the draw reads the table: each court holds the table's places in order, judged per court (control, eight players, two courts)", async () => {
+  it("RB7-L3 the draw reads the table: two courts are ONE comparison (court 1 holds places at or above court 2's), counted as one (control, eight players)", async () => {
     const driver = new ModelFakeAmericano();
     const m = await stateOf(driver, "mexicano", "badminton", { entrants: 8 });
     await drive(driver, m, [["Start", 0, 0], ["Score", 0, 0], ["Score", 0, 1], ["AmDrawNext", 0, 0]]);
-    expect(checked(m, L3_CHECK)).toBe(2);
+    expect(checked(m, L3_CHECK)).toBe(1);
   });
 
-  it("RB7-L3 a twin whose draw reads no points is red by name (the mutation witness)", async () => {
-    const driver = new ModelFakeAmericano({ drawIgnoresTable: true });
+  it("RB7-L3 a one-court draw compares nothing, so it judges ZERO items (five players, one court: the door is O4's, the table is not L3's to judge)", async () => {
+    const driver = new ModelFakeAmericano();
+    const m = await stateOf(driver, "mexicano", "badminton", { entrants: 5 });
+    await drive(driver, m, [["Start", 0, 0], ["Score", 0, 0], ["AmDrawNext", 0, 0]]);
+    expect(checked(m, L3_CHECK)).toBe(0);
+    expect(checked(m, O4_CHECK)).toBe(1);
+  });
+
+  it("RB7-L3 l3Check counts comparisons: three courts are two, a table with a missing player fails, a single court is zero (the pure function)", () => {
+    const row = (id: string, court: number, persons: string[]): AmRow => ({ id, round: 2, court, persons, status: "scheduled", started: false, credited: [] });
+    const table = new Map(Array.from({ length: 12 }, (_, i) => [`p${i + 1}`, i + 1] as const));
+    const three = [row("a", 1, ["p1", "p2", "p3", "p4"]), row("b", 2, ["p5", "p6", "p7", "p8"]), row("c", 3, ["p9", "p10", "p11", "p12"])];
+    expect(l3Check(three, table)).toMatchObject({ checked: 2, fails: [] });
+    expect(l3Check([three[0]!], table)).toMatchObject({ checked: 0, fails: [] });
+    const swapped = [row("a", 1, ["p5", "p6", "p7", "p8"]), row("b", 2, ["p1", "p2", "p3", "p4"])];
+    expect(l3Check(swapped, table).fails.length).toBe(1);
+    expect(l3Check([row("a", 1, ["p1", "zz", "p3", "p4"]), row("b", 2, ["p5", "p6", "p7", "p8"])], table).fails.length).toBeGreaterThan(0);
+  });
+
+  it("RB7-L3 a twin whose draw seats the table upside down is red by name (the mutation witness)", async () => {
+    const driver = new ModelFakeAmericano({ drawReadsTableBackwards: true });
     const m = await stateOf(driver, "mexicano", "badminton", { entrants: 8 });
     await expect(drive(driver, m, [["Start", 0, 0], ["Score", 0, 0], ["Score", 0, 1], ["AmDrawNext", 0, 0]])).rejects.toMatchObject({ name: "ModelViolation", check: L3_CHECK });
   });
@@ -208,6 +349,17 @@ describe("RB7-T1 to T5 Time", () => {
     const m = await stateOf(driver, "americano", "badminton", { timed: true });
     await drive(driver, m, [["Start", 0, 0], ["AmTime", 0, 1]]);
     expect(driver.timeRefusals).toEqual(["not_in_play"]);
+  });
+
+  it("RB7-T2 R4 a twin that lets the engine's raw ALREADY_DECIDED reach the organiser after a Time is red by name: only TIME_CALLED_NOT_OFFERED time_called is the answer (the mutation witness)", async () => {
+    const driver = new ModelFakeAmericano({ rawTimeRefusal: true });
+    const m = await stateOf(driver, "americano", "badminton", { timed: true });
+    await drive(driver, m, [["Start", 0, 0], ["AmTime", 0, 0]]);
+    await expect(drive(driver, m, [["AmTime", 0, 1]])).rejects.toMatchObject({ name: "ModelViolation", check: TIME_CHECK });
+    const second = new ModelFakeAmericano({ rawTimeRefusal: true });
+    const m2 = await stateOf(second, "americano", "badminton", { timed: true });
+    await drive(second, m2, [["Start", 0, 0], ["AmTime", 0, 0]]);
+    await expect(drive(second, m2, [["AmTime", 0, 0]])).rejects.toMatchObject({ name: "ModelViolation", check: TIME_CHECK });
   });
 
   it("RB7-T2 a wrong refusal is red: a Time refused with another reason than the rule's is a violation (the guard, mutated by a twin that says not_in_play for game_out)", async () => {
@@ -254,21 +406,46 @@ describe("RB7-O5 late join and its refusal", () => {
   });
 });
 
+describe("RB7-O8 a leave before the round before the person's own join (candidate PRODUCT defect)", () => {
+  it("a mexicano joiner withdrawn while the newest round is still open answers 500 by the product's own rule (writeLeave, americano-presence.ts:140): the model reds it by name, never skips it", async () => {
+    // Round 1 is drawn and unstarted (open), so a person added now joins before round 2 (RB7-O7) and, leaving while it is open, leaves after round 0 (markAmericanoLeave:
+    // open round - 1) - one round before the round before they joined (1), which writeLeave refuses with a plain Error: an unnamed 500. Read from the code; unconfirmed live.
+    const driver = new ModelFakeAmericano();
+    const m = await stateOf(driver, "mexicano", "badminton");
+    await drive(driver, m, [["Start", 0, 0], ["AmLateJoin", 0, 0]]);
+    const joiner = m.entrants[m.entrants.length - 1]!;
+    expect(m.entrants.indexOf(joiner)).toBe(AMERICANO_ENTRANTS); // the joiner is the newest entrant: AmWithdraw's k picks the active list by index
+    await expect(drive(driver, m, [["AmWithdraw", AMERICANO_ENTRANTS, 0]])).rejects.toMatchObject({ name: "ModelViolation", check: NO_5XX_CHECK });
+  });
+});
+
 describe("no 5xx covers every command", () => {
-  it("a draw answered 500 is a violation by name (REFUSAL_NAMED), never a skip", async () => {
+  it("a draw answered 500 is a violation of the no-5xx item by name, never a skip", async () => {
     class Broken extends ModelFakeAmericano {
       override nextRound(): Promise<GenerateOut> { return Promise.reject(new RefusedCall("POST", "/api/v1/stages/s1/next-round", 500, "INTERNAL", "boom")); }
     }
     const driver = new Broken();
     const m = await stateOf(driver, "mexicano", "badminton", { entrants: 8 });
     await drive(driver, m, [["Start", 0, 0], ["Walkover", 0, 0], ["AmAbandon", 0, 1]]);
-    await expect(drive(driver, m, [["AmDrawNext", 0, 0]])).rejects.toMatchObject({ name: "ModelViolation", check: REFUSAL_NAMED });
+    await expect(drive(driver, m, [["AmDrawNext", 0, 0]])).rejects.toMatchObject({ name: "ModelViolation", check: NO_5XX_CHECK });
   });
 
-  it("every command of a run reaches the 5xx item: one per step, counted", async () => {
+  it("a late add answered 500 is red too: the item reads every command's status, not only the draw's", async () => {
+    class Broken extends ModelFakeAmericano {
+      override addEntrants(d: string, es: Parameters<ModelFakeAmericano["addEntrants"]>[1]): Promise<EntrantRow[]> {
+        return this.stage?.status === "active" ? Promise.reject(new RefusedCall("POST", "/api/v1/divisions/d1/entrants", 502, "BAD_GATEWAY", "boom")) : super.addEntrants(d, es);
+      }
+    }
+    const driver = new Broken();
+    const m = await stateOf(driver, "americano", "badminton");
+    await expect(drive(driver, m, [["Start", 0, 0], ["AmLateJoin", 0, 0]])).rejects.toMatchObject({ name: "ModelViolation", check: NO_5XX_CHECK });
+  });
+
+  it("every command of a run reaches the item: one per answer (accepted or refused as expected), counted", async () => {
     const driver = new ModelFakeAmericano();
     const m = await stateOf(driver, "americano", "badminton");
-    await drive(driver, m, [["Start", 0, 0], ["Score", 0, 0], ["Walkover", 0, 0], ["AmAbandon", 0, 0], ["AmTime", 0, 0], ["AmLateJoin", 0, 0], ["AmWithdraw", 0, 0], ["Complete", 0, 0]]);
-    expect(checked(m, NO_5XX_CHECK)).toBe(8);
+    const steps: readonly Step[] = [["Start", 0, 0], ["Score", 0, 0], ["Walkover", 0, 0], ["AmAbandon", 0, 0], ["AmTime", 0, 0], ["AmLateJoin", 0, 0], ["AmWithdraw", 0, 0], ["Complete", 0, 0]];
+    await drive(driver, m, steps);
+    expect(checked(m, NO_5XX_CHECK)).toBe(steps.length);
   });
 });

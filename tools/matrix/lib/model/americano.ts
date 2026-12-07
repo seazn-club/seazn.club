@@ -9,9 +9,11 @@
 // shows, over the field the model itself recorded joining and leaving. Every check reports the items it judged; a cell that judged
 // none of a check it owes is vacuous (run-cell.ts vacuityOf, R25).
 //
-// Where a rule's counting is the app's own design, not the rulebook's - a credited court (O1, O3) adds a sit-out to the rotation the
-// NEXT draw reads (B10) - the check does not guess: B1 stands aside from the first round holding a credited court and says so
-// (`model-am-b1-even-rotation:abstained`), the way the double elimination's shape check stands aside on a stale draw.
+// A credited court (O1, O3) adds a sit-out to the rotation the NEXT draw reads (RB7-B10, OWNER 321: a rulebook row). The rounds of an
+// americano are drawn at Start, before any credit lands, so strict B1 (spread <= 1) is not reachable from the first credited round on and
+// B1 stands aside there, named and counted (`model-am-b1-even-rotation:abstained`, bounded: judged > 0 and abstained <= judged). It never
+// stands aside from a DRAW: every round drawn or redrawn (Start, O6, O8, a mexicano's) is judged by B6 (X-AM-5: every sitter's rotation,
+// credits and baseline included, is at most every player's who plays) and by the courts it seats (334: c* = min(c, floor(n/4))).
 import type { OrganiserDriver } from "../driver/types.ts";
 import { isTerminal } from "../observed.ts";
 
@@ -39,7 +41,11 @@ export const O9_CHECK = "model-am-o9-no-stale-seat";
 export const O4_CHECK = "model-am-o4-terminal-offers-door";
 /** RB7-T1 to T5: a Time is offered only in a timed session on a match in play, refused by name elsewhere, and scoring after one is refused by name. */
 export const TIME_CHECK = "model-am-time-offered-or-named";
-/** "No 5xx" over every command (one item per command that reached its step check). */
+/** RB7-B6 (X-AM-5): in every round drawn or redrawn, each sitter's rotation (B9 baseline + sit-outs + credits, B10) is at most each seated player's. */
+export const B6_CHECK = "model-am-b6-sitters-have-fewest";
+/** Ruling 334: a drawn round seats c* = min(courtCount, floor(present / 4)) courts, and the served courtCount is the one posted. */
+export const COURTS_CHECK = "model-am-courts-in-use";
+/** "No 5xx" over every command: one item per command, judged on the status the product answered it with (Cmd.run). */
 export const NO_5XX_CHECK = "model-am-no-5xx";
 /** RB7-O5: the round a late joiner joins before is the first round with no started match (a mexicano's: the next draw). */
 export const JOIN_CHECK = "model-am-o5-join-round";
@@ -53,11 +59,8 @@ export const B1_WITHHELD = `${B1_CHECK}:withheld`;
 export const B1_ABSTAINED = `${B1_CHECK}:abstained`;
 
 /** Every check an americano cell owes (zero items is vacuous), and the ones only a mexicano cell owes. */
-export const AMERICANO_CHECKS: readonly string[] = Object.freeze([B1_CHECK, B1_WITHHELD, O9_CHECK, TIME_CHECK, NO_5XX_CHECK, JOIN_CHECK, LEAVE_CHECK, NEEDS_PERSON_CHECK]);
+export const AMERICANO_CHECKS: readonly string[] = Object.freeze([B1_CHECK, B1_WITHHELD, B6_CHECK, COURTS_CHECK, O9_CHECK, TIME_CHECK, NO_5XX_CHECK, JOIN_CHECK, LEAVE_CHECK, NEEDS_PERSON_CHECK]);
 export const MEXICANO_CHECKS: readonly string[] = Object.freeze([L3_CHECK, O4_CHECK]);
-
-/** The statuses whose court the app credits (O1 a no-show, O3 a game-out abandon): a sit-out for the rotation the next draw reads (B10). */
-const CREDITED: readonly string[] = ["forfeited", "abandoned"];
 
 /** What an americano cell keeps beyond the generic model. */
 export interface AmericanoModel {
@@ -77,15 +80,29 @@ export interface AmericanoModel {
   readonly leftAfter: Map<string, number>;
   /** Matches a withdrawal voided before they were played (the cascade's expunged abandon): never "started" (fixtureStartedSql less expungedBeforePlaySql). */
   readonly expunged: Set<string>;
+  /** Each drawn round's seats as last judged (B6, courts): a round is judged when it is first seen or its seats change (a redraw). */
+  readonly drawn: Map<number, string>;
+  /** Has the served `court_count` been read against the one posted (once, after Start)? */
+  courtsRead: boolean;
+  /** The courts whose credit stood at the end of the previous step: a credit that lands in the SAME step as a draw (a withdrawal's cascade writes the leaver's
+   *  no-show after the redraw, americano-roster.ts) was not in the rotation that draw read. */
+  readonly creditSeen: Set<string>;
+  /** The rounds B1 has judged, and the ones it has stood aside from WITHOUT ever judging them: B1's counts are per round, not per step, so a round re-read every step is one item. */
+  readonly b1Judged: Set<number>;
+  readonly b1Stood: Set<number>;
 }
 
 /** The row an americano check reads: a fixture as its four persons (home pair first). */
-export interface AmRow { id: string; round: number; court: number; persons: readonly string[]; status: string; started: boolean }
+export interface AmRow {
+  id: string; round: number; court: number; persons: readonly string[]; status: string; started: boolean;
+  /** The seated persons this court credits (B10): a no-show's other pair, a game-out abandon's four (the model reads them off the ledger it posted). */
+  credited: readonly string[];
+}
 
 export interface CheckOut { id: string; checked: number; fails: string[] }
 
 export function newAmericanoModel(o: { mode: "americano" | "mexicano"; timed: boolean; courtCount: number }): AmericanoModel {
-  return { mode: o.mode, timed: o.timed, courtCount: o.courtCount, persons: new Map(), pairPersons: new Map(), joinedBefore: new Map(), baseline: new Map(), leftAfter: new Map(), expunged: new Set() };
+  return { mode: o.mode, timed: o.timed, courtCount: o.courtCount, persons: new Map(), pairPersons: new Map(), joinedBefore: new Map(), baseline: new Map(), leftAfter: new Map(), expunged: new Set(), drawn: new Map(), courtsRead: false, creditSeen: new Set(), b1Judged: new Set(), b1Stood: new Set() };
 }
 
 /** The court a stored match is on: the engine's id `am-r{round}-c{court}` (ext_key), else 0 (callers order by fixture number then). */
@@ -113,30 +130,43 @@ export function presentAt(am: AmericanoModel, person: string, r: number): boolea
   return left === undefined || r <= left;
 }
 
-/** The rows a check reads: every match with two seats, less a cancelled one (nobody plays it, E15). */
+/** The rows a check reads as PLAYED or to be played: every match with two seats, less a cancelled one (nobody plays it, E15). */
 export function liveRows(rows: readonly AmRow[]): AmRow[] {
   return rows.filter((r) => r.status !== "cancelled" && r.persons.length > 0);
 }
 
-/** The first round holding a court the app credits (B10), or Infinity. */
+/** Who a round seats: every drawn court, a CANCELLED one included (ruling 327, E15: a cancelled court is not a sit-out for its four). */
+function seatedIn(rows: readonly AmRow[], round: number): Set<string> {
+  return new Set(rows.filter((x) => x.round === round).flatMap((x) => x.persons));
+}
+
+/** The first round holding a court that credits someone (B10), or Infinity. */
 export function firstCreditedRound(rows: readonly AmRow[]): number {
   let first = Number.POSITIVE_INFINITY;
-  for (const r of rows) if (CREDITED.includes(r.status) && r.round < first) first = r.round;
+  for (const r of rows) if (r.credited.length > 0 && r.round < first) first = r.round;
   return first;
 }
 
-/** Each present player's rotation (baseline + the rounds they sat) through round `through`, over the players present at `through + 1`
- *  (B9's "present field"): what a late joiner's baseline is read from. Credits are not counted (the callers stand aside once a court
- *  was credited). */
-export function rotationThrough(am: AmericanoModel, rows: readonly AmRow[], through: number): Map<string, number> {
-  const live = liveRows(rows);
+/** RB7-B9, B10: each player's rotation BEFORE round `r`, over the players present at `r`: the joiner baseline + every earlier drawn round they were in the field for
+ *  and sat out + the courts that credited them. A round still being played counts too: the product reads a half-played round's sitters as having sat
+ *  (americano.ts `americanoFieldAt`, "B1 holds every later round"), so a redraw never sits the same people out twice because their first sit was not yet finished.
+ *  A cancelled court seats its four (E15, ruling 327): not a sit-out. `notYet` are courts whose credit landed after the draw being judged. */
+export function rotationBefore(am: AmericanoModel, rows: readonly AmRow[], r: number, notYet: ReadonlySet<string> = new Set()): Map<string, number> {
   const rot = new Map<string, number>();
-  for (const p of am.joinedBefore.keys()) if (presentAt(am, p, through + 1)) rot.set(p, am.baseline.get(p) ?? 0);
-  for (const r of [...new Set(live.map((x) => x.round))].filter((x) => x <= through).sort((a, b) => a - b)) {
-    const seated = new Set(live.filter((x) => x.round === r).flatMap((x) => x.persons));
-    for (const p of rot.keys()) if (presentAt(am, p, r) && !seated.has(p)) rot.set(p, (rot.get(p) ?? 0) + 1);
+  for (const p of am.joinedBefore.keys()) if (presentAt(am, p, r)) rot.set(p, am.baseline.get(p) ?? 0);
+  for (const q of [...new Set(rows.map((x) => x.round))].filter((x) => x < r).sort((a, b) => a - b)) {
+    const seated = seatedIn(rows, q);
+    for (const p of rot.keys()) {
+      if (presentAt(am, p, q) && !seated.has(p)) rot.set(p, (rot.get(p) ?? 0) + 1);
+      if (rows.some((x) => x.round === q && !notYet.has(x.id) && x.credited.includes(p))) rot.set(p, (rot.get(p) ?? 0) + 1);
+    }
   }
   return rot;
+}
+
+/** The present field's rotation through round `through` (what a late joiner's baseline is read from, B9). */
+export function rotationThrough(am: AmericanoModel, rows: readonly AmRow[], through: number): Map<string, number> {
+  return rotationBefore(am, rows, through + 1);
 }
 
 /** RB7-B9: a joiner's baseline is the present field's fewest rotation, 0 with nobody present. */
@@ -152,7 +182,7 @@ export function joinRoundOf(mode: "americano" | "mexicano", rows: readonly Pick<
 }
 
 /** RB7-B1 (and B9): over every drawn round, the spread of the present players' rotation is at most 1. Judged per round; stands aside from
- *  the first credited court on (named). */
+ *  the first credited court on (named, counted, bounded by the cell's vacuity), where B6 judges each draw instead. */
 export function b1Check(am: AmericanoModel, rows: readonly AmRow[]): CheckOut[] {
   const live = liveRows(rows);
   const rounds = [...new Set(live.map((r) => r.round))].sort((a, b) => a - b);
@@ -164,13 +194,16 @@ export function b1Check(am: AmericanoModel, rows: readonly AmRow[]): CheckOut[] 
   for (const r of rounds) {
     const present = [...am.joinedBefore.keys()].filter((p) => presentAt(am, p, r));
     for (const p of present) if (!rot.has(p)) rot.set(p, am.baseline.get(p) ?? 0);
-    const seated = new Set(live.filter((x) => x.round === r).flatMap((x) => x.persons));
+    const seated = seatedIn(rows, r);
     const withheld = present.filter((p) => !seated.has(p));
     for (const p of withheld) rot.set(p, (rot.get(p) ?? 0) + 1);
-    if (r >= stop) { abstained.checked++; continue; }
+    if (r >= stop) {
+      // Stood aside: counted once per round, and only when B1 never judged the round clean (a pre-drawn round it judged at Start is not one it could not judge).
+      if (!am.b1Judged.has(r) && !am.b1Stood.has(r)) { am.b1Stood.add(r); abstained.checked++; }
+      continue;
+    }
     if (present.length === 0) continue;
-    out.checked++;
-    withheldTotal.checked += withheld.length;
+    if (!am.b1Judged.has(r)) { am.b1Judged.add(r); out.checked++; withheldTotal.checked += withheld.length; }
     const values = present.map((p) => rot.get(p) ?? 0);
     const spread = Math.max(...values) - Math.min(...values);
     if (spread > 1) {
@@ -180,6 +213,43 @@ export function b1Check(am: AmericanoModel, rows: readonly AmRow[]): CheckOut[] 
     }
   }
   return [out, withheldTotal, abstained];
+}
+
+/** RB7-B6 (X-AM-5) and ruling 334, judged on every DRAW: a round seen for the first time, or whose seats changed (a redraw, O6/O8), that no match of
+ *  has started. Its sitters each hold a rotation at most every seated player's (the rotation the draw read: baseline + sit-outs + credits, B9/B10),
+ *  and it seats c* = min(courtCount, floor(present / 4)) courts. One B6 item per round that seats someone out, one courts item per round judged.
+ *  The seats are remembered (`am.drawn`) so a round is judged once per draw, not once per step. */
+export function drawChecks(am: AmericanoModel, rows: readonly AmRow[]): CheckOut[] {
+  const b6: CheckOut = { id: B6_CHECK, checked: 0, fails: [] };
+  const courts: CheckOut = { id: COURTS_CHECK, checked: 0, fails: [] };
+  const live = liveRows(rows);
+  const fresh = new Set(rows.filter((x) => x.credited.length > 0 && !am.creditSeen.has(x.id)).map((x) => x.id));
+  for (const x of fresh) am.creditSeen.add(x);
+  for (const r of [...new Set(rows.map((x) => x.round))].sort((a, b) => a - b)) {
+    const mine = live.filter((x) => x.round === r);
+    const sig = mine.map((x) => `${x.court}:${[...x.persons].sort().join("+")}`).sort().join("|");
+    if (am.drawn.get(r) === sig) continue;
+    am.drawn.set(r, sig);
+    if (mine.some((x) => x.started)) continue; // under way when first seen: not a draw this step made
+    const present = [...am.joinedBefore.keys()].filter((p) => presentAt(am, p, r));
+    if (present.length < 4) continue; // E13: nothing is drawn below four
+    const want = Math.min(am.courtCount, Math.floor(present.length / 4));
+    courts.checked++;
+    if (mine.length !== want) courts.fails.push(`round ${r} seats ${mine.length} court(s) for ${present.length} present and courtCount ${am.courtCount}: c* is ${want} (ruling 334)`);
+    const seated = seatedIn(rows, r);
+    const sitters = present.filter((p) => !seated.has(p));
+    if (sitters.length === 0) continue;
+    const rot = rotationBefore(am, rows, r, fresh);
+    const worstSitter = Math.max(...sitters.map((p) => rot.get(p) ?? 0));
+    const playersMin = Math.min(...present.filter((p) => seated.has(p)).map((p) => rot.get(p) ?? 0));
+    b6.checked++;
+    if (worstSitter > playersMin) {
+      const sat = sitters.find((p) => (rot.get(p) ?? 0) === worstSitter);
+      const plays = present.find((p) => seated.has(p) && (rot.get(p) ?? 0) === playersMin);
+      b6.fails.push(`round ${r}: ${sat} sits at rotation ${worstSitter} while ${plays} plays at rotation ${playersMin} (RB7-B6: the lowest rotation sits)`);
+    }
+  }
+  return [b6, courts];
 }
 
 /** RB7-O9: no unplayed row names a player who has left (a row after their last round), and nobody plays twice in a round. One item per
@@ -205,7 +275,8 @@ export function o9Check(am: AmericanoModel, rows: readonly AmRow[]): CheckOut {
 
 /** RB7-L3, M2: a mexicano round's courts hold the table's places in order - every place on court c is at or above every place on court c+1
  *  (a shared place may straddle two courts: the draw seed splits it, L6). `place` is the table the draw read, read BEFORE it was drawn. One
- *  item per court judged; a player the table does not list is a failure (the draw's input is the table). */
+ *  item per COMPARISON made (an adjacent pair of courts; a one-court round compares nothing and judges zero); a player the table does not
+ *  list is a failure too (the draw's input is the table). */
 export function l3Check(round: readonly AmRow[], place: ReadonlyMap<string, number>): CheckOut {
   const out: CheckOut = { id: L3_CHECK, checked: 0, fails: [] };
   const courts = [...liveRows(round)].sort((a, b) => a.court - b.court || a.id.localeCompare(b.id));
@@ -215,8 +286,8 @@ export function l3Check(round: readonly AmRow[], place: ReadonlyMap<string, numb
     for (const p of missing) out.fails.push(`${c.id} seats ${p}, whom the table the draw read does not list`);
     return { id: c.id, lo: Math.min(...places.filter((x): x is number => x !== undefined)), hi: Math.max(...places.filter((x): x is number => x !== undefined)) };
   });
-  out.checked = courts.length;
   for (let i = 0; i + 1 < range.length; i++) {
+    out.checked++;
     if (range[i]!.hi > range[i + 1]!.lo) out.fails.push(`${range[i]!.id} holds place ${range[i]!.hi}, below place ${range[i + 1]!.lo} on ${range[i + 1]!.id}: the draw is not in the table's order (M2)`);
   }
   return out;
@@ -235,19 +306,24 @@ export async function americanoRows(
   d: Pick<OrganiserDriver, "entrantMembers">,
   mine: readonly { id: string; round_no: number | null; fixture_no?: number | null; home_entrant_id: string | null; away_entrant_id: string | null; status: string; ext_key?: string | null }[],
   started: (id: string, status: string) => boolean,
+  credited: (r: { id: string; status: string; home_entrant_id: string; away_entrant_id: string }, home: readonly string[], away: readonly string[]) => readonly string[] = () => [],
 ): Promise<AmRow[]> {
   const out: AmRow[] = [];
   for (const r of mine) {
     if (r.round_no === null || r.home_entrant_id === null || r.away_entrant_id === null) continue;
-    const persons = [...(await personsOfSide(am, d, r.home_entrant_id)), ...(await personsOfSide(am, d, r.away_entrant_id))];
-    out.push({ id: r.id, round: r.round_no, court: courtOf(r.ext_key) || (r.fixture_no ?? 0), persons, status: r.status, started: started(r.id, r.status) });
+    const home = await personsOfSide(am, d, r.home_entrant_id);
+    const away = await personsOfSide(am, d, r.away_entrant_id);
+    out.push({
+      id: r.id, round: r.round_no, court: courtOf(r.ext_key) || (r.fixture_no ?? 0), persons: [...home, ...away], status: r.status,
+      started: started(r.id, r.status), credited: credited({ id: r.id, status: r.status, home_entrant_id: r.home_entrant_id, away_entrant_id: r.away_entrant_id }, home, away),
+    });
   }
   return out;
 }
 
 /** Every americano check judged on the rows now (the model's own bookkeeping against what the product shows). */
 export function americanoChecks(am: AmericanoModel, rows: readonly AmRow[]): CheckOut[] {
-  return [...b1Check(am, rows), o9Check(am, rows)];
+  return [...b1Check(am, rows), ...drawChecks(am, rows), o9Check(am, rows)];
 }
 
 /** Has the match started, as the product's predicate reads it (fixtureStartedSql): any recorded event or a status past scheduled, less a match a
