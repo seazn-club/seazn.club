@@ -147,6 +147,17 @@ describe("block syntax is strict: a near miss throws instead of printing raw tex
   });
 });
 
+describe("a near miss in another letter case throws as well (the resolver reads lower case only, so it would print raw)", () => {
+  const run = (md: string) => () => resolveHelpSwitches(md, MATRIX, { registry: allOn(), where: "x/y" });
+  it("{{Price:..}}, {{PRICE}}, {{ Stream:length}} and a capitalised block each throw, naming the page", () => {
+    const bad = ["{{Price:event_pass}}", "{{PRICE}}", "{{ Stream:length}}", "{{#OnSale event_pass}}a{{/onsale}}", "{{/OnSale}}"];
+    for (const md of bad) expect(run(md), md).toThrow(/malformed.*x\/y/s);
+    expect(bad.length, "anti-vacuity: near misses tried").toBe(5);
+    // The positive pair: the lower-case forms of the same tokens resolve.
+    expect(run("{{stream:length}}"), "the lower-case form still resolves").not.toThrow();
+  });
+});
+
 describe("{{#feature <key> <plan>}} shows its body only while the boolean cell is true", () => {
   const BODY = (plan: string) => `{{#feature streaming.own_channel_free ${plan}}}\nfree\n{{/feature}}\n`;
   it("true shows, false hides", () => {

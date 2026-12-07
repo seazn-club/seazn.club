@@ -802,6 +802,11 @@ export function capClaimFaults(rungs: Rung[], caps: RungCaps[]): string[] {
   return faults;
 }
 
+/** One English number word, zero to a thousand, and "dozen": the parts of a spelled-out figure ("twenty-five", "one hundred and twenty-eight"). */
+const SPELLED_NUMBER =
+  "(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|" +
+  "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen)";
+
 /**
  * A pass rung's name and description type NO cap, NO fee rate and NO credit grant (plan-limits F4).
  *
@@ -818,6 +823,8 @@ export function capClaimFaults(rungs: Rung[], caps: RungCaps[]): string[] {
 export const PASS_TYPED_FIGURE_PATTERNS: ReadonlyArray<readonly [what: string, pattern: RegExp]> = [
   ["a cap", /\b\d[\d,]*\s+(?:entrants?|divisions?)\b/i],
   ["a cap in words", /\bunlimited\s+(?:entrants?|divisions?)\b/i],
+  // A number spelled out is the same second copy as a digit: "ten entrants", "twenty-five divisions", "one hundred and twenty-eight entrants".
+  ["a cap spelled out", new RegExp(String.raw`\b${SPELLED_NUMBER}(?:[\s-]+(?:and\s+)?${SPELLED_NUMBER})*\s+(?:entrants?|divisions?)\b`, "i")],
   ["a credit grant", /\+?\d[\d,]*\s+(?:AI\s+)?credits?\b/i],
   ["a fee rate", /\d+(?:\.\d+)?\s*%/],
 ];

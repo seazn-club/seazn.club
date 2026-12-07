@@ -151,8 +151,8 @@ export function resolveHelpSwitches(markdown: string, matrix: MatrixData | undef
     if (name !== "length") throw new Error(`help token ${token}${at(opts)}: only {{stream:length}} exists`);
     return streamLength(enMarketing as unknown as Dict, "en");
   });
-  // A near miss ({{ #onsale x}}, {{price}}, {{price:}}, {{stream}}) must not ship as raw text.
-  const stray = /\{\{\s*(?:[#/]|price\b|stream\b)/.exec(out);
+  // A near miss ({{ #onsale x}}, {{price}}, {{price:}}, {{stream}}, any letter case) must not ship as raw text.
+  const stray = /\{\{\s*(?:[#/]|price\b|stream\b)/i.exec(out);
   if (stray) throw new Error(`help token malformed${at(opts)} near '${out.slice(stray.index, stray.index + 60)}'`);
   return out;
 }

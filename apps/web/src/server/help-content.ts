@@ -268,21 +268,6 @@ export function helpNav(): { section: string; label: string; articles: HelpArtic
   })).filter((s) => s.articles.length > 0);
 }
 
-/**
- * Plain text of an article for the search index (strip markdown syntax).
- * Synchronous: plan tokens resolve only when the loaded matrix is passed,
- * otherwise they stay as written (the search-index route passes none).
- */
-export function helpPlainText(markdown: string, matrix?: MatrixData): string {
-  return resolveOnlineTokens(matrix ? resolveHelpTokens(markdown, matrix) : resolveHelpSwitches(markdown, undefined))
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[#>*_`|-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 /** A section's display label (its key when it has none). */
 export function helpSectionLabel(key: string): string {
   return HELP_SECTIONS.find((s) => s.key === key)?.label ?? key;

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { BLOG_GOLDENS } from "@/blog/examples/goldens";
 import type { ExampleResult } from "@/blog/examples/types";
 import { BLOG_LEAK_ALLOW, blogLeakText, findBlogLeaks, withoutDiagramKind } from "@/blog/leaks";
-import { helpPlainText } from "@/server/help-content";
+import { helpPlainText } from "@/server/__tests__/_help-plain-text";
 
 const rulesOf = (text: string) => findBlogLeaks(text).map((l) => l.rule);
 

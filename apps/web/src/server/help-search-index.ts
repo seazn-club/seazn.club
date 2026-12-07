@@ -16,15 +16,16 @@ import { resolveHelpTokens, resolveOnlineTokens, stripHelpTokens } from "@/serve
 let cached: Promise<HelpSearchRow[]> | null = null;
 
 async function build(articles: Iterable<HelpArticle>, matrix?: MatrixData): Promise<HelpSearchRow[]> {
-  const text = (s: string) => resolveOnlineTokens(matrix ? resolveHelpTokens(s, matrix) : stripHelpTokens(s));
+  // `where` is the page's slug, so a token that throws names the page it is on (the build path an editor reads the error from).
+  const text = (s: string, where: string) => resolveOnlineTokens(matrix ? resolveHelpTokens(s, matrix, { where }) : stripHelpTokens(s));
   return Promise.all(
     [...articles].map(async (a) => {
       const row: HelpSearchRow = {
         slug: a.slug,
-        title: text(a.title),
+        title: text(a.title, a.slug),
         section: helpSectionLabel(a.section),
-        description: text(a.description),
-        headings: (await helpHeadings(a.markdown)).map((h) => h.text),
+        description: text(a.description, a.slug),
+        headings: (await helpHeadings(a.markdown, { where: a.slug })).map((h) => h.text),
       };
       // A guard, not a hope: nothing that looks like a token leaves this function.
       if (/\{\{[#/]?(?:plan|online|price|stream|onsale|feature)/.test(JSON.stringify(row))) throw new Error(`help search index: a plan token survived in ${a.slug}`);

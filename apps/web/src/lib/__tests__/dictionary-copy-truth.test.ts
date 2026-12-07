@@ -654,6 +654,7 @@ const KNOWN_POSITIVES: string[] = [
   // ── A pass rung types no cap, fee rate or credit grant (plan-limits F4): one fixture per pattern of PASS_TYPED_FIGURE_PATTERNS ──
   "10 divisions, 128 entrants per division",
   "unlimited entrants per division",
+  "up to twenty-five entrants per division",
   "a one-time +5 AI credits added to your wallet",
   "a 3% entry-fee rate instead of 5%",
   // ── Retired AI-run cap (task 1/3) ──

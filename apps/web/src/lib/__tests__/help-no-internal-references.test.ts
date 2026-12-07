@@ -29,7 +29,8 @@ vi.mock("@/lib/pricing-matrix-server", async (importOriginal) => {
   return { loadPricingMatrix: () => (process.env.DATABASE_URL ? real.loadPricingMatrix() : Promise.resolve({})) };
 });
 import { LEAK_ALLOW, LEAK_RULES, findLeaks, scanCopy, type LeakRule } from "@/lib/copy-leaks";
-import { allHelpArticles, helpPlainText, renderHelpMarkdown } from "@/server/help-content";
+import { allHelpArticles, renderHelpMarkdown } from "@/server/help-content";
+import { helpPlainText } from "@/server/__tests__/_help-plain-text";
 import { FORMAT_FAMILIES } from "@/config/format-gallery";
 import FormatGalleryPage from "@/app/help/formats/page";
 import FormatExplainerPage from "@/app/help/formats/[family]/page";

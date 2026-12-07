@@ -97,6 +97,39 @@ describe("the search index", () => {
     expect(resolved!.description).toBe("Community pays 9% per entry.");
   });
 
+  // The survival guard: nothing that looks like a token leaves the index, and the strip layer does not catch every near miss. Each
+  // fixture below slips through `stripHelpTokens` (no `price:`/`stream:` colon, no closing braces), so only the guard stops it.
+  it("a near-miss token in a title or description is refused, naming the page, never shipped as raw text", async () => {
+    const slipsThroughStrip: Array<[string, Partial<HelpArticle>]> = [
+      ["a bare price", { description: "From {{price}} a pass." }],
+      ["a bare stream", { description: "{{stream}} each." }],
+      ["an unclosed onsale block", { description: "A pass {{#onsale event_pass for one competition." }],
+      ["an unclosed feature block", { title: "Embeds {{#feature embeds.enabled pro" }],
+      ["an onsale word without its hash", { description: "A pass {{onsale event_pass}} for one competition." }],
+    ];
+    for (const [what, extra] of slipsThroughStrip) {
+      const slug = `billing/fixture-${what.replace(/\s+/g, "-")}`;
+      await expect(helpSearchIndex([article(slug, "## A\n\nbody\n", extra)]), what).rejects.toThrow(
+        new RegExp(`a plan token survived in ${slug}`),
+      );
+    }
+    expect(slipsThroughStrip.length, "anti-vacuity: near misses tried").toBe(5);
+    // The positive pair: tokens the strip layer DOES know are removed, and nothing throws.
+    const [ok] = await helpSearchIndex([article("billing/fixture-clean", "## A\n\nbody\n", { description: "From {{price:event_pass}} a pass, {{#onsale event_pass}}{{/onsale}}done." })]);
+    expect(ok!.description).not.toContain("{{");
+  });
+
+  it("an error from a token in a page's title, description or headings names the page", async () => {
+    // Title / description with the plan table: an unknown sellable throws from the switch layer.
+    await expect(
+      helpSearchIndex([article("billing/fixture-bad-price", "## A\n\nbody\n", { description: "From {{price:nope}}." })], MATRIX),
+    ).rejects.toThrow(/billing\/fixture-bad-price/);
+    // Headings: the body is walked without a plan table, and a bad block in it throws from the switch layer.
+    await expect(
+      helpSearchIndex([article("billing/fixture-bad-block", "{{#onsale nope}}\n## A\n{{/onsale}}\n")]),
+    ).rejects.toThrow(/billing\/fixture-bad-block/);
+  });
+
   it("an empty tree gives an empty index", async () => {
     expect(await helpSearchIndex([])).toEqual([]);
   });

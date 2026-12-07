@@ -15,9 +15,10 @@ import FlexSearch from "flexsearch";
 import type { Dict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import {
-  HELP_SCHEMA, HELP_SECTIONS, allHelpArticles, helpHeadings, helpNav, helpPlainText, renderHelpMarkdown,
+  HELP_SCHEMA, HELP_SECTIONS, allHelpArticles, helpHeadings, helpNav, renderHelpMarkdown,
 } from "@/server/help-content";
 import { slugifyHeading } from "@/server/help-heading-ids";
+import { helpPlainText } from "./_help-plain-text";
 import { HELP_PICTURE_MAX_BYTES } from "@/server/help-figures";
 import { HELP_ARTICLE_SLUGS, helpUrl } from "@/lib/help";
 import { helpRedirectTarget } from "@/server/help-redirects";

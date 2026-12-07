@@ -20,9 +20,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import onSaleJson from "@/config/on-sale.json";
 import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
 import type { MatrixData } from "@/lib/pricing-matrix";
+import { helpPlainText } from "./_help-plain-text";
 import { hasHelpTokens, resolveHelpTokens, stripHelpTokens } from "@/server/help-tokens";
 import {
-  helpHeadings, helpPlainText, renderHelpArticle, renderHelpArticleHtml, renderHelpMarkdown, staticHelpSlugs,
+  helpHeadings, renderHelpArticle, renderHelpArticleHtml, renderHelpMarkdown, staticHelpSlugs,
   type HelpArticle,
 } from "@/server/help-content";
 
