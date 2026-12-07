@@ -983,12 +983,12 @@ async function repointFixtureAbsences(tx: Tx, survivorId: string, absorbedId: st
 
 /** W7a app PR B T7 (V580): one human is in a session's field once. Where both records hold a row in one stage, the survivor's row takes
  *  the UNION of the two fields (T15 F4, review I7: `mergePresenceFields` - a round either record was in the field for is hers, a gap only
- *  where both missed it, every stint kept; the smaller baseline) and the absorbed row goes; the absorbed one lives on in the snapshot. Both
+ *  where both missed it, every stint kept; the smaller baseline; a wait only while she is out of the field, from the earlier of the two) and the absorbed row goes; the absorbed one lives on in the snapshot. Both
  *  seated in one round of that stage is refused first (MERGE_SEATED_TOGETHER), so this is the case of two records in one field never
  *  seated together. The rest move to the survivor in place. */
 async function repointAmericanoPresence(tx: Tx, survivorId: string, absorbedId: string): Promise<void> {
-  const pairs = await tx<{ stage_id: string; s: PresenceField; a: PresenceField }[]>`
-    select s.stage_id,
+  const pairs = await tx<{ stage_id: string; waiting_since: string | null; s: PresenceField; a: PresenceField }[]>`
+    select s.stage_id, least(s.waiting_since, a.waiting_since)::text as waiting_since,
            json_build_object('joined_before_round', s.joined_before_round, 'sit_out_baseline', s.sit_out_baseline, 'left_after_round', s.left_after_round,
                              'returned_before_round', s.returned_before_round, 'earlier_gaps', s.earlier_gaps) as s,
            json_build_object('joined_before_round', a.joined_before_round, 'sit_out_baseline', a.sit_out_baseline, 'left_after_round', a.left_after_round,
@@ -1001,7 +1001,7 @@ async function repointAmericanoPresence(tx: Tx, survivorId: string, absorbedId: 
       update americano_presence
          set joined_before_round = ${m.joined_before_round}, sit_out_baseline = ${m.sit_out_baseline}, left_after_round = ${m.left_after_round},
              returned_before_round = ${m.returned_before_round}, earlier_gaps = ${tx.json(m.earlier_gaps as never)}, baseline_before_return = null,
-             updated_at = now()
+             waiting_since = ${m.left_after_round !== null && m.returned_before_round === null ? pair.waiting_since : null}, updated_at = now()
        where stage_id = ${pair.stage_id} and person_id = ${survivorId}`;
   }
   await tx`

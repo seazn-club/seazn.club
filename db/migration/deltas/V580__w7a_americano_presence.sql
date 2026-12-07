@@ -20,6 +20,10 @@
 --                        [joined_before_round, ...) less every earlier gap, less the current one. '[]' while she has left at most once.
 --   baseline_before_return  T15 F4 (review N3): the sit_out_baseline the latest return raised FROM; a leave before any round of that
 --                        return is played undoes the return and restores it. Null with no return (`americano_presence_baseline_with_return`).
+--   waiting_since        fix round 4 (re-review 4, m-1 to m-3): since when an active player has waited for a place in a session that could not seat them
+--                        (past 32, an arrival that faulted, a replacement whose leaver has not gone yet): the queue's order. Null for everyone else.
+--                        Set only beside a row that is out of the field (`americano_presence_waits_outside`), so a half-finished withdrawal, which
+--                        leaves the same row, never reads as waiting. Cleared by a join and by a leave; carried by a claim and a merge.
 -- THE reader is `readPresence` / the table's one read (apps/web/src/server/usecases/americano-presence.ts, americano.ts): a person
 -- with no row reads joined_before_round 1, baseline 0, never left - so a stage with no rows reads {1, 0, null} for everyone.
 --
@@ -56,6 +60,7 @@ create table americano_presence (
   returned_before_round int null,
   earlier_gaps        jsonb not null default '[]'::jsonb check (jsonb_typeof(earlier_gaps) = 'array'),
   baseline_before_return int null check (baseline_before_return >= 0),
+  waiting_since       timestamptz null,
   updated_at          timestamptz not null default now(),
   primary key (stage_id, person_id),
   -- Task 8 (Task 7 review m-2): a leave is never before the round before joining - a joiner who leaves before playing a round left
@@ -67,7 +72,9 @@ create table americano_presence (
   constraint americano_presence_return_after_leave check (
     returned_before_round is null or (left_after_round is not null and returned_before_round > left_after_round)),
   -- T15 F4: the baseline a return raised from exists only beside that return.
-  constraint americano_presence_baseline_with_return check (baseline_before_return is null or returned_before_round is not null)
+  constraint americano_presence_baseline_with_return check (baseline_before_return is null or returned_before_round is not null),
+  -- Fix round 4: only a player out of the field waits for a place in it.
+  constraint americano_presence_waits_outside check (waiting_since is null or (left_after_round is not null and returned_before_round is null))
 );
 -- The foreign keys' own lookups: a person delete and an org delete cascade by these columns (the key's prefix serves the stage).
 create index americano_presence_person_idx on americano_presence (person_id);

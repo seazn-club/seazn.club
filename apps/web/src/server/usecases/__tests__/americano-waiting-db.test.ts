@@ -6,10 +6,12 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import { sql, withTenant } from "@/lib/db";
 import { americanoFieldAt } from "../americano";
-import { markAmericanoLeave } from "../americano-roster";
+import { readPresence, writeRoundOneField, writeWaiting } from "../americano-presence";
+import { markAmericanoLeave, repointAmericanoPlayer } from "../americano-roster";
 import { ensureDeviceLink, resolveDeviceLinkToken } from "../device-links";
 import { createEntrants, deleteEntrant, patchEntrant } from "../entrants";
 import { createOfficial, patchFixtureOfficials } from "../officials";
+import { mergePersons } from "../person-merge";
 import { assignSoloSignUp } from "../registration-assign";
 import { confirmRegistration, materialise, putRegistrationSettings, withdrawRegistrationOrganiser, withdrawRegistrationPublic } from "../registrations";
 import { startDivision } from "../schedule";
@@ -19,8 +21,8 @@ import { loadWithGroup, seedRegistration } from "./_registration-fixtures";
 import { fixturesOf, playRoundGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
 
 vi.mock("@/server/email-outbox/transport", () => ({ deliver: vi.fn() }));
-/** The next withdrawal cascade throws once, before it does anything; the next arrival written faults once. */
-const fault = vi.hoisted(() => ({ cascade: false, join: false, hits: 0 }));
+/** The next withdrawal cascade throws once, before it does anything; the next arrival written faults once; the next wait written faults once. */
+const fault = vi.hoisted(() => ({ cascade: false, join: false, wait: false, hits: 0 }));
 vi.mock("../withdrawal", async (io) => {
   const real = await io<typeof import("../withdrawal")>();
   return {
@@ -44,6 +46,12 @@ vi.mock("../americano-presence", async (io) => {
       await real.writeJoin(...args);
       throw new Error("the arrival faulted after its row was written");
     },
+    writeWaiting: async (...args: Parameters<typeof real.writeWaiting>) => {
+      if (!fault.wait) return real.writeWaiting(...args);
+      fault.wait = false;
+      fault.hits++;
+      await args[0]`select 1 / 0`;
+    },
   };
 });
 
@@ -56,7 +64,7 @@ const BADMINTON = {
   config: { entrants: { kinds: ["individual", "team"], defaultKind: "team" } },
 };
 
-beforeEach(() => Object.assign(fault, { cascade: false, join: false, hits: 0 }));
+beforeEach(() => Object.assign(fault, { cascade: false, join: false, wait: false, hits: 0 }));
 afterAll(async () => {
   if (!HAS_DB) return;
   const g = globalThis as { _sql?: { end(): Promise<void> } };
@@ -80,8 +88,8 @@ const settings = (r: TruthRig, over: Record<string, unknown> = {}) =>
 const signUp = (r: TruthRig, name: string, over: Record<string, unknown> = {}) =>
   seedRegistration(r.competitionId, r.divisionId, { fee_cents: 0, currency: "eur", payment_method: "offline" }, { displayName: name, players: [{ name }], ...over } as never);
 /** Confirmed with no organiser at the screen (a card payment): never refused, so past 32 they are on the list and in no round. */
-async function paidSignUp(r: TruthRig, name: string) {
-  const reg = await signUp(r, name);
+async function paidSignUp(r: TruthRig, name: string, dob: string | null = null) {
+  const reg = await signUp(r, name, { players: [{ name, dob }] });
   const entrantId = (await sql.begin(async (tx) => materialise(tx as never, await loadWithGroup(reg.registration.id), "team")))!;
   return { name, reg, entrantId, person: await personOf(entrantId) };
 }
@@ -383,4 +391,214 @@ describe("a withdrawal before Start that promotes from the waiting list", () => 
     }
     expect(checked).toBe(2);
   }, 240_000);
+});
+
+// Item 8 (re-review 4, I-1 and m-1 to m-3).
+describe("a place freed in a started session below 32", () => {
+  /** Seven players and Ann on two courts, started, round 1 played, round 2 drawn and not begun, and Wes on the waiting list. */
+  async function eight(mode: Mode = "mexicano") {
+    const r = await truthRig({ mode, players: 7, rounds: 4, kind: "team", generate: false, start: false });
+    await settings(r, { capacity: 1 });
+    const ann = await signUp(r, "Ann");
+    const annEntrant = (await confirmRegistration(r.auth, ann.registration.id)).entrant_id!;
+    await generateStageFixtures(r.auth, r.stageId);
+    await startDivision(r.auth, r.divisionId);
+    await playRoundGeneric(r, 1);
+    if (mode === "mexicano") await drawNextMexicanoRound(r.auth, r.stageId);
+    const wes = await signUp(r, "Wes", { status: "waitlisted" });
+    const wesPerson = async () => personOf((await sql<{ entrant_id: string }[]>`select entrant_id from registrations where id = ${wes.registration.id}`)[0]!.entrant_id);
+    return { r, ann, annEntrant, wesPerson };
+  }
+
+  it.skipIf(!HAS_DB)("RB7-O7 O8 (I-1) the promoted player joins the round that is drawn again, and court 2 keeps its time, its place, its official and its link", async () => {
+    // differential: he joins from round 3 as any late arrival, so round 2 is drawn for seven on one court.
+    const { r, ann, wesPerson } = await eight();
+    const kept = await scheduled(r, 2, 2);
+    await withdrawRegistrationOrganiser(r.auth, ann.registration.id);
+    await kept("mexicano");
+    expect([(await seatedIn(r, 2)).length, (await seatedIn(r, 2)).includes(await wesPerson()), (await presentAt(r, 2)).length]).toEqual([8, true, 8]);
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("RB7-O7 (I-1) the table withdrawal fails: he joins when it is finished, or at the next draw if it never is", async () => {
+    let checked = 0;
+    for (const finished of [true, false]) {
+      const { r, ann, annEntrant, wesPerson } = await eight();
+      const kept = await scheduled(r, 2, 2);
+      fault.cascade = true;
+      await withdrawRegistrationOrganiser(r.auth, ann.registration.id);
+      const wes = await wesPerson();
+      expect([fault.hits, await statusOf(annEntrant), (await seatedIn(r, 2)).includes(wes)], "premise: cut off").toEqual([checked + 1, "confirmed", false]);
+      if (finished) {
+        await withdrawEntrantCascade(r.auth, annEntrant);
+        await kept("finished");
+        expect(await seatedIn(r, 2)).toContain(wes);
+      } else {
+        await playRoundGeneric(r, 2);
+        await drawNextMexicanoRound(r.auth, r.stageId);
+        expect([(await presentAt(r, 2)).includes(wes), (await presentAt(r, 3)).includes(wes)], "from round 3").toEqual([false, true]);
+      }
+      checked++;
+    }
+    expect(checked).toBe(2);
+  }, 240_000);
+
+  it.skipIf(!HAS_DB)("RB7-O5 an americano seats the promoted player at once, so a table withdrawal that fails leaves him in the next round", async () => {
+    const { r, ann, wesPerson } = await eight("americano");
+    fault.cascade = true;
+    await withdrawRegistrationOrganiser(r.auth, ann.registration.id);
+    expect([fault.hits, (await presentAt(r, 2)).includes(await wesPerson())]).toEqual([1, true]);
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("RB7-O7 one promoted by a sign-up that held no player replaces nobody: round 2 stands and he is in from round 3", async () => {
+    const { r, wesPerson } = await eight();
+    const pip = await signUp(r, "Pip");
+    const [drawn, courts] = [await redraws(r), await fixturesOf(r.stageId)];
+    await withdrawRegistrationOrganiser(r.auth, pip.registration.id);
+    const wes = await wesPerson();
+    expect([await redraws(r), await fixturesOf(r.stageId)], "round 2 stands").toEqual([drawn, courts]);
+    expect([(await presentAt(r, 2)).includes(wes), (await presentAt(r, 3)).includes(wes)]).toEqual([false, true]);
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("RB7-O7 a late arrival who replaces nobody still waits for the next draw", async () => {
+    const { r } = await eight();
+    const [drawn, courts] = [await redraws(r), await fixturesOf(r.stageId)];
+    const { person } = await paidSignUp(r, "Lou");
+    expect([await redraws(r), await fixturesOf(r.stageId)], "round 2 stands").toEqual([drawn, courts]);
+    expect([(await presentAt(r, 2)).includes(person), (await presentAt(r, 3)).includes(person)]).toEqual([false, true]);
+  }, 120_000);
+});
+
+describe("who waits, and in what order", () => {
+  const waits = async (r: TruthRig, person: string) => (await sql<{ at: string | null }[]>`
+    select waiting_since::text as at from americano_presence where stage_id = ${r.stageId} and person_id = ${person}`)[0]?.at;
+
+  it.skipIf(!HAS_DB)("RB7-O5 a wait is written once, only for a player out of the field, and ends when round 1 is drawn with them", async () => {
+    const { r } = await full("americano");
+    const { person } = await paidSignUp(r, "Wyn");
+    const since = await waits(r, person);
+    expect(since).toEqual(expect.any(String));
+    await withTenant(r.auth.orgId, async (tx) => {
+      await writeWaiting(tx, r.stageId, person, 1);
+      await writeWaiting(tx, r.stageId, r.persons[0]!, 1);
+    });
+    expect([await waits(r, person), await waits(r, r.persons[0]!)], "the first turn is kept; a player in the field has none").toEqual([since, null]);
+    await withTenant(r.auth.orgId, (tx) => writeRoundOneField(tx, r.stageId, [...r.persons.slice(0, 7), person]));
+    expect(await waits(r, person)).toBeNull();
+    expect((await withTenant(r.auth.orgId, (tx) => readPresence(tx, r.stageId))).get(person)).toMatchObject({ joined_before_round: 1, left_after_round: null });
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("RB7-O5 neither the arrival nor the wait can be written: the paid sign-up is confirmed all the same", async () => {
+    const r = await truthRig({ mode: "americano", players: 9, rounds: 4, kind: "team", start: false });
+    await settings(r);
+    Object.assign(fault, { join: true, wait: true });
+    const wyn = await paidSignUp(r, "Wyn");
+    expect([fault.hits, await statusOf(wyn.entrantId), await waits(r, wyn.person), (await presentAt(r, 1)).length]).toEqual([2, "confirmed", undefined, 9]);
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("RB7-O5 (m-1) a player who played, left and signed up again when the session is full is given the next place", async () => {
+    // differential: their row says they played a round, so they were never offered a place and played no round more.
+    let checked = 0;
+    for (const mode of MODES) {
+      const r = await truthRig({ mode, players: 31, rounds: 3, kind: "team", generate: false, start: false, stageConfig: { courtCount: 8 } });
+      await settings(r);
+      const first = await paidSignUp(r, "Ann", "1990-01-02");
+      await generateStageFixtures(r.auth, r.stageId);
+      await startDivision(r.auth, r.divisionId);
+      await playRoundGeneric(r, 1);
+      await withdrawEntrantCascade(r.auth, first.entrantId);
+      await paidSignUp(r, "Cal");
+      const again = await paidSignUp(r, "Ann", "1990-01-02");
+      const inField = async () => [(await presentAt(r, 2)).length, (await presentAt(r, 2)).includes(first.person)];
+      expect([again.person === first.person, ...(await inField())], `${mode}: premise - the same person, past 32`).toEqual([true, 32, false]);
+      await withdrawEntrantCascade(r.auth, r.ids[0]!);
+      expect(await inField(), mode).toEqual([32, true]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  }, 240_000);
+
+  it.skipIf(!HAS_DB)("RB7-O5 (m-1) a player whose arrival faulted is given the next place, at any field size", async () => {
+    // differential: the rollback took the row that said they wait, so nothing ever found them.
+    let checked = 0;
+    for (const mode of MODES) {
+      for (const started of [false, true]) {
+        const at = `${mode}, ${started ? "started" : "before Start"}`;
+        const r = await truthRig({ mode, players: 9, rounds: 4, kind: "team", start: started });
+        await settings(r);
+        if (started) await playRoundGeneric(r, 1);
+        fault.join = true;
+        const wyn = await paidSignUp(r, "Wyn");
+        const round = started ? 2 : 1;
+        expect([fault.hits, await statusOf(wyn.entrantId), (await presentAt(r, round)).includes(wyn.person)], `${at}: premise - confirmed, not seated`).toEqual([checked + 1, "confirmed", false]);
+        await withdrawEntrantCascade(r.auth, r.ids[0]!);
+        expect([(await presentAt(r, round)).length, (await presentAt(r, round)).includes(wyn.person)], at).toEqual([9, true]);
+        checked++;
+      }
+    }
+    expect(checked).toBe(4);
+  }, 240_000);
+
+  it.skipIf(!HAS_DB)("RB7-O8 (m-2) a withdrawal cut off before round 1 is played is not undone by the next leaver", async () => {
+    // differential: never in the field and still active, they read exactly as a waiting player.
+    let checked = 0;
+    for (const mode of MODES) {
+      const r = await truthRig({ mode, players: 9, rounds: 3, kind: "team", start: false });
+      await withTenant(r.auth.orgId, (tx) => markAmericanoLeave(tx, null, r.divisionId, r.ids[0]!));
+      expect(await statusOf(r.ids[0]!), `${mode}: premise - the run was cut off`).not.toBe("withdrawn");
+      await withdrawEntrantCascade(r.auth, r.ids[1]!);
+      const present = await presentAt(r, 1);
+      expect([present.length, present.includes(r.persons[0]!)], mode).toEqual([7, false]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("RB7-O5 (m-2) a waiting player who leaves and whose run is cut off waits no more", async () => {
+    const { r } = await full("americano");
+    const [wyn, xia] = [await paidSignUp(r, "Wyn"), await paidSignUp(r, "Xia")];
+    await withTenant(r.auth.orgId, (tx) => markAmericanoLeave(tx, null, r.divisionId, wyn.entrantId));
+    await withdrawEntrantCascade(r.auth, r.ids[0]!);
+    const present = await presentAt(r, 1);
+    expect([present.length, present.includes(wyn.person), present.includes(xia.person)]).toEqual([32, false, true]);
+    // differential: next in line, the player who has left is taken back in.
+    await withdrawEntrantCascade(r.auth, r.ids[1]!);
+    expect([(await presentAt(r, 1)).length, (await presentAt(r, 1)).includes(wyn.person)], "nobody waits now").toEqual([31, false]);
+  }, 120_000);
+
+  it.skipIf(!HAS_DB)("RB7-O5 (m-3) a claim and a merge carry the place in the queue", async () => {
+    // differential: both stamped the row as written now, and that was the queue's order.
+    const MOVE = {
+      claim: (r: TruthRig, from: string, to: string) => withTenant(r.auth.orgId, async (tx) => {
+        expect(await repointAmericanoPlayer(tx, r.divisionId, from, to)).toBe(true);
+        await tx`update entrant_members set person_id = ${to} where person_id = ${from}`;
+      }),
+      merge: (r: TruthRig, from: string, to: string) => mergePersons(r.auth, to, from, { confirmedBy: r.auth.userId! }),
+    } as const;
+    let checked = 0;
+    for (const how of Object.keys(MOVE) as (keyof typeof MOVE)[]) {
+      const { r } = await full("americano");
+      const [wyn, xia] = [await paidSignUp(r, "Wyn"), await paidSignUp(r, "Xia")];
+      const known = await newPerson(r, "Wyn W");
+      await MOVE[how](r, wyn.person, known);
+      await withdrawEntrantCascade(r.auth, r.ids[0]!);
+      const present = await presentAt(r, 1);
+      expect([present.length, present.includes(known), present.includes(xia.person)], how).toEqual([32, true, false]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  }, 240_000);
+
+  it.skipIf(!HAS_DB)("RB7-O5 (m-3) two waiting records of one person are one wait, from the earlier; merged with a player in the field they wait no more", async () => {
+    const { r } = await full("americano");
+    const [wyn, xia, twin] = [await paidSignUp(r, "Wyn"), await paidSignUp(r, "Xia"), await paidSignUp(r, "Wyn two")];
+    await mergePersons(r.auth, twin.person, wyn.person, { confirmedBy: r.auth.userId! });
+    const rows = await sql<{ person_id: string; waits: boolean; earlier: boolean }[]>`
+      select p.person_id, p.waiting_since is not null as waits, p.waiting_since < (select x.waiting_since from americano_presence x where x.stage_id = p.stage_id and x.person_id = ${xia.person}) as earlier
+        from americano_presence p where p.stage_id = ${r.stageId} and p.person_id in ${sql([wyn.person, twin.person])}`;
+    expect([...rows]).toEqual([{ person_id: twin.person, waits: true, earlier: true }]);
+    await mergePersons(r.auth, r.persons[5]!, xia.person, { confirmedBy: r.auth.userId! });
+    const [seated] = await sql<{ waiting_since: Date | null; left_after_round: number | null }[]>`
+      select waiting_since, left_after_round from americano_presence where stage_id = ${r.stageId} and person_id = ${r.persons[5]!}`;
+    expect(seated).toEqual({ waiting_since: null, left_after_round: null });
+  }, 120_000);
 });

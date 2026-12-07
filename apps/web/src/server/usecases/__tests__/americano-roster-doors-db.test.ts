@@ -221,7 +221,12 @@ describe("W7a-B B4 batch-fix I-2: one unreadable row blocks no roster door", () 
     const [row] = await sql<{ status: string; entrant_id: string | null }[]>`select status, entrant_id from registrations where id = ${reg}`;
     expect(row?.status, "the payment's entry is confirmed").toBe("confirmed");
     expect(await entrants(), "one entrant for one payment").toBe(before + 1);
-    expect(await presenceOf(r.stageId, await personOfEntrant(row!.entrant_id!)), "not seated: the savepoint rolled the arrival back").toEqual([]);
+    const person = await personOfEntrant(row!.entrant_id!);
+    // Fix round 4 (m-1): not seated (the savepoint rolled the arrival back: left before the round they were to join), and waiting for the next place.
+    const rows = await sql<{ joined_before_round: number; left_after_round: number | null; waits: boolean }[]>`
+      select joined_before_round, left_after_round, waiting_since is not null as waits from americano_presence where stage_id = ${r.stageId} and person_id = ${person}`;
+    expect([...rows]).toEqual([{ joined_before_round: 2, left_after_round: 1, waits: true }]);
+    expect((await fixturesOf(r.stageId)).flatMap((f) => f.people), "in no court of any round").not.toContain(person);
   });
 
   it.skipIf(!HAS_DB)("I-2 anti-vacuity: every door ran under both faults", () => {

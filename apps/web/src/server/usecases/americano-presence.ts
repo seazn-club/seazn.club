@@ -117,7 +117,7 @@ export async function writeRoundOneField(tx: Tx, stageId: string, personIds: rea
        where s.id = ${stageId}
       on conflict (stage_id, person_id) do update
         set joined_before_round = 1, sit_out_baseline = 0, left_after_round = null, returned_before_round = null, earlier_gaps = '[]'::jsonb,
-            baseline_before_return = null, updated_at = now()
+            baseline_before_return = null, waiting_since = null, updated_at = now()
       returning person_id
     )
     delete from americano_presence where stage_id = ${stageId} and not (person_id = any(${ids}::uuid[]))`;
@@ -161,20 +161,23 @@ export async function writeJoin(tx: Tx, stageId: string, personId: string, joine
            left_after_round = ${returns ? row.left_after_round : null},
            returned_before_round = ${returns ? joinedBeforeRound : null},
            baseline_before_return = ${returns ? row.sit_out_baseline : null},
+           waiting_since = null,
            updated_at = now()
      where stage_id = ${stageId} and person_id = ${personId}`;
 }
 
 /**
- * Fix round 4: a player past the 32 at a door that never refuses, waiting for a place from now (`updated_at`). The row of one never in the field
- * (`neverInField`: left before the round joined), so no round, no bye and no chip is theirs, and a place that frees makes it a plain join
- * (`writeJoin`). One whose row already says they left keeps it: only the wait is stamped.
+ * Fix round 4: an active player the session could not seat waits for a place from now (`waiting_since`; one already waiting keeps their turn). The row
+ * of one never in the field (`neverInField`: left before the round joined), so no round, no bye and no chip is theirs, and a place that frees makes it
+ * a plain join (`writeJoin`). One whose row already says they left keeps it, their rounds with it: only the wait is written.
  */
 export async function writeWaiting(tx: Tx, stageId: string, personId: string, joinsBefore: number): Promise<void> {
   await tx`
-    insert into americano_presence (stage_id, person_id, org_id, joined_before_round, sit_out_baseline, left_after_round, updated_at)
-    select s.id, ${personId}, s.org_id, ${joinsBefore}, 0, ${joinsBefore - 1}, now() from stages s where s.id = ${stageId}
-    on conflict (stage_id, person_id) do update set updated_at = now()`;
+    insert into americano_presence (stage_id, person_id, org_id, joined_before_round, sit_out_baseline, left_after_round, waiting_since, updated_at)
+    select s.id, ${personId}, s.org_id, ${joinsBefore}, 0, ${joinsBefore - 1}, clock_timestamp(), now() from stages s where s.id = ${stageId}
+    on conflict (stage_id, person_id) do update
+      set waiting_since = coalesce(americano_presence.waiting_since, excluded.waiting_since), updated_at = now()
+      where americano_presence.left_after_round is not null and americano_presence.returned_before_round is null`;
 }
 
 /**
@@ -229,7 +232,7 @@ export async function writeLeave(tx: Tx, stageId: string, personId: string, left
     insert into americano_presence (stage_id, person_id, org_id, joined_before_round, sit_out_baseline, left_after_round, updated_at)
     select s.id, ${personId}, s.org_id, ${joined}, 0, ${left}, now() from stages s where s.id = ${stageId}
     on conflict (stage_id, person_id) do update
-      set left_after_round = coalesce(americano_presence.left_after_round, excluded.left_after_round), updated_at = now()
+      set left_after_round = coalesce(americano_presence.left_after_round, excluded.left_after_round), waiting_since = null, updated_at = now()
     returning left_after_round`;
   if (!stored) throw new Error(`americano presence: stage ${stageId} not found`);
   return stored.left_after_round;

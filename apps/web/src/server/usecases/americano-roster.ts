@@ -23,7 +23,7 @@ import { withTenant, type Tx } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { HttpError } from "@/lib/errors";
 import { log } from "@/server/logger";
-import { americanoLeaveRound, lateJoinRound, neverInField, openRoundRedrawOwed } from "@/lib/americano-presence-rules";
+import { americanoLeaveRound, lateJoinRound, openRoundRedrawOwed } from "@/lib/americano-presence-rules";
 import type { AmericanoLateJoin } from "@/lib/americano-late-join-notice";
 import { AMERICANO_ENGINE_REFUSAL_EN, AMERICANO_FIELD_CAP } from "@/lib/americano-engine-refusal";
 import type { AmericanoLateEntryResult } from "@/server/api-v1/schemas";
@@ -135,6 +135,11 @@ export async function americanoReinstateUnseated(tx: Tx, divisionId: string, ent
  * E14 at 33 present: `overCap: "refuse"` (the organiser's doors and the import - one transaction, nothing written) refuses by name;
  * `"skip"` (a registration confirm: a payment that has moved cannot be un-taken by a 422, and a webhook that throws is redelivered for
  * ever) seats them nowhere, logged: they wait (fix round 4, `writeWaiting`), and the next place that frees is theirs (`seatLongestWaiting`).
+ *
+ * `replaces` (fix round 4, I-1): a registration's withdrawal after Start promoted them, and its table withdrawal comes next. In a mexicano with a round
+ * drawn they wait for that leave, at any field size: it draws the open round again, and that draw seats them (RB7-O7, `recordAmericanoLeave`). Admitted
+ * now they would join the round after, and eight on two courts would be drawn for seven on one. Were the leave never to come, the next draw takes them.
+ * An americano seats them now: its leave redraws the rounds they are already in, so no court is lost.
  */
 export async function admitAmericanoLateEntrant(
   tx: Tx,
@@ -142,7 +147,7 @@ export async function admitAmericanoLateEntrant(
   actorId: string | null,
   divisionId: string,
   entrantId: string,
-  opts: { overCap?: "refuse" | "skip"; unseatable?: "refuse" | "ignore" } = {},
+  opts: { overCap?: "refuse" | "skip"; unseatable?: "refuse" | "ignore"; replaces?: boolean } = {},
 ): Promise<AmericanoLateEntryResult | null> {
   const sessions = await lockedSessions(tx, divisionId);
   if (sessions.length === 0) return null;
@@ -160,6 +165,10 @@ export async function admitAmericanoLateEntrant(
     if (stage.mode === "mexicano" && !sessionStarted) await lockAmericanoSession(tx, stage.id, stage.division_id);
     const rows = await roundsOf(tx, stage.id);
     const joinedBeforeRound = lateJoinRound(stage.mode, rows, sessionStarted);
+    if (opts.replaces === true && stage.mode === "mexicano") {
+      await writeWaiting(tx, stage.id, person, joinedBeforeRound);
+      continue;
+    }
     // B9: the field the joiner joins, without them - their own earlier rotation (a re-join) never sets their baseline.
     const field = await americanoFieldAt(tx, stage.id, joinedBeforeRound);
     const others = field.present.filter((p) => p !== person);
@@ -204,17 +213,33 @@ export async function admitAmericanoLateEntrant(
  * refusal (`HttpError`, the engine's `EngineError`), a fault reading the session (a plain `Error`) or a deterministic Postgres error (T15
  * F3: a CHECK, a bad value) - never fails the confirm: it is rolled back to a savepoint, logged by name, and the entrant stays confirmed
  * and unseated (as past the 32 cap, `overCap: "skip"`). Only a transient database or driver fault throws (`isDriverFault`), so it is
- * retried. The ORGANISER's own doors (approve, confirm, mark paid, waive, Promote) do not come here: they refuse by name (`materialise`, door
+ * retried. Fix round 4 (m-1): the rollback takes the arrival's rows, so the wait is written after it (`waitForPlace`) and the next place that
+ * frees is theirs. `replaces`: see `admitAmericanoLateEntrant`. The ORGANISER's own doors (approve, confirm, mark paid, waive, Promote) do not come here: they refuse by name (`materialise`, door
  * "organiser").
  */
-export async function admitAmericanoArrival(tx: Tx, divisionId: string, entrantId: string): Promise<AmericanoLateEntryResult | null> {
+export async function admitAmericanoArrival(tx: Tx, divisionId: string, entrantId: string, opts: { replaces?: boolean } = {}): Promise<AmericanoLateEntryResult | null> {
   try {
-    return await tx.savepoint((sp) => admitAmericanoLateEntrant(sp, null, divisionId, entrantId, { overCap: "skip" }));
+    return await tx.savepoint((sp) => admitAmericanoLateEntrant(sp, null, divisionId, entrantId, { overCap: "skip", ...opts }));
   } catch (err) {
     if (isDriverFault(err)) throw err;
-    log.error({ err, divisionId, entrantId }, "americano arrival refused: confirmed, not seated (the organiser can add them)");
-    return null;
+    log.error({ err, divisionId, entrantId }, "americano arrival refused: confirmed, not seated (they wait for a place)");
   }
+  try {
+    await tx.savepoint((sp) => waitForPlace(sp, divisionId, entrantId));
+  } catch (err) {
+    if (isDriverFault(err)) throw err;
+    log.error({ err, divisionId, entrantId }, "americano arrival refused: their wait for a place was not written either (the organiser can add them)");
+  }
+  return null;
+}
+
+/** Fix round 4 (m-1): `entrantId`'s player waits for a place in every drawn session of the division. */
+async function waitForPlace(tx: Tx, divisionId: string, entrantId: string): Promise<void> {
+  const sessions = await lockedSessions(tx, divisionId);
+  const person = sessions.length === 0 ? null : await fieldPersonOf(tx, entrantId);
+  if (person === null) return;
+  const started = await divisionHasStarted(tx, divisionId);
+  for (const stage of sessions) await writeWaiting(tx, stage.id, person, lateJoinRound(stage.mode, await roundsOf(tx, stage.id), started));
 }
 
 /** T15 F3 (review I2): the SQLSTATEs a redelivery can get past (Postgres Appendix A): 40001 serialization_failure, 40P01 deadlock_detected,
@@ -262,8 +287,8 @@ export async function holdAmericanoLeave(
   entrantId: string,
 ): Promise<{ leaves: AmericanoLeave[]; settle: (promotedEntrantId: string | null) => Promise<void> }> {
   const held: { stageId: string; redraw: LeaveRedraw }[] = [];
-  const leaves = await recordAmericanoLeave(tx, divisionId, entrantId, async (redraw, stageId, leaver) => {
-    if ((await longestWaiting(tx, divisionId, stageId, leaver)) === null) held.push({ stageId, redraw });
+  const leaves = await recordAmericanoLeave(tx, divisionId, entrantId, async (redraw, stageId) => {
+    if ((await longestWaiting(tx, divisionId, stageId)) === null) held.push({ stageId, redraw });
     else await redraw(actorId);
   });
   const settle = async (promotedEntrantId: string | null) => {
@@ -278,27 +303,27 @@ export async function holdAmericanoLeave(
 }
 
 /**
- * Fix round 4: who has waited longest for a place in a full session - an active player whose row says they were never in its field: past 32 at an
- * automatic door (`writeWaiting`), or released past 32. `updated_at` is when they began to wait. Never one who is leaving themself: a withdrawal
- * running, or a withdrawn registration whose table withdrawal is still owed (the entry stays active until that ends). Nor `leaver`, whose place it is:
- * one who leaves before round 1 was never in the field either, and at Delete and a release nothing else says so yet.
+ * Fix round 4: who has waited longest for a place - an active player whose row says since when (`waiting_since`, written by `writeWaiting` alone). Never
+ * one who is leaving themself: a withdrawal running, or a withdrawn registration whose table withdrawal is still owed (the entry stays active until
+ * that ends). Their own leave, once recorded, has ended the wait, so `leaver` and a withdrawal cut off half way are never found here.
  */
-async function longestWaiting(tx: Tx, divisionId: string, stageId: string, leaver: string): Promise<string | null> {
-  const rows = await tx<{ person_id: string; joined_before_round: number; left_after_round: number | null; returned_before_round: number | null; earlier_gaps: [number, number][] }[]>`
-    select p.person_id, p.joined_before_round, p.left_after_round, p.returned_before_round, p.earlier_gaps
+async function longestWaiting(tx: Tx, divisionId: string, stageId: string): Promise<string | null> {
+  const [row] = await tx<{ person_id: string }[]>`
+    select p.person_id
       from americano_presence p join entrant_members em on em.person_id = p.person_id join entrants e on e.id = em.entrant_id
-     where p.stage_id = ${stageId} and p.person_id <> ${leaver} and p.left_after_round is not null and e.division_id = ${divisionId}
+     where p.stage_id = ${stageId} and p.waiting_since is not null and e.division_id = ${divisionId}
        and e.status in ('registered', 'confirmed') and ${americanoFieldEntrantSql(tx, "e")}
        and not exists (select 1 from registrations r where r.entrant_id = e.id and r.status = 'withdrawn')
        and not exists (select 1 from import_locks l where l.division_id = ${divisionId} and l.import_id = ${WITHDRAWAL_CASCADE_LOCK_PREFIX} || e.id::text and l.expires_at > now())
-     order by p.updated_at, e.created_at, e.id`;
-  return rows.find((r) => neverInField(r))?.person_id ?? null;
+     order by p.waiting_since, e.created_at, e.id
+     limit 1`;
+  return row?.person_id ?? null;
 }
 
 /** Gives the place a leave freed to the player who has waited longest, from round `joins`. One place, one player, never past 32. False: nobody waits,
  *  or the field is still full (the leaver held no place in that round). */
-async function seatLongestWaiting(tx: Tx, stage: DrawnStage, joins: number, leaver: string): Promise<boolean> {
-  const person = await longestWaiting(tx, stage.division_id, stage.id, leaver);
+async function seatLongestWaiting(tx: Tx, stage: DrawnStage, joins: number): Promise<boolean> {
+  const person = await longestWaiting(tx, stage.division_id, stage.id);
   if (person === null) return false;
   const field = await americanoFieldAt(tx, stage.id, joins);
   if (field.present.length >= AMERICANO_MAX_PLAYERS) return false;
@@ -312,7 +337,7 @@ type LeaveRedraw = (actorId: string | null) => Promise<void>;
 
 /** `markAmericanoLeave`'s record, with each session's redraw handed to `owe`: run at once (a leave), or kept until the player who takes the
  *  place is written (`changeAmericanoPlayer`: one redraw for the two). */
-async function recordAmericanoLeave(tx: Tx, divisionId: string, entrantId: string, owe: (redraw: LeaveRedraw, stageId: string, leaver: string) => Promise<void> | void): Promise<AmericanoLeave[]> {
+async function recordAmericanoLeave(tx: Tx, divisionId: string, entrantId: string, owe: (redraw: LeaveRedraw, stageId: string) => Promise<void> | void): Promise<AmericanoLeave[]> {
   const sessions = await lockedSessions(tx, divisionId);
   if (sessions.length === 0) return [];
   const person = await fieldPersonOf(tx, entrantId);
@@ -346,7 +371,7 @@ async function recordAmericanoLeave(tx: Tx, divisionId: string, entrantId: strin
       // Fix round 4: the arrival and the one redraw together, or neither. A fault there never reaches the leave, whose own redraw then runs.
       try {
         const seated = await tx.savepoint(async (sp) => {
-          if (!(await seatLongestWaiting(sp, stage, joins, person))) return false;
+          if (!(await seatLongestWaiting(sp, stage, joins))) return false;
           await redraw(sp);
           return true;
         });
@@ -355,7 +380,7 @@ async function recordAmericanoLeave(tx: Tx, divisionId: string, entrantId: strin
         log.error({ err, divisionId, stageId: stage.id }, "americano: the player waiting was not seated in a freed place (the organiser can add them); drawn for the leave alone");
       }
       await redraw(tx);
-    }, stage.id, person);
+    }, stage.id);
     out.push({ stageId: stage.id, personId: person, leftAfterRound });
   }
   return out;

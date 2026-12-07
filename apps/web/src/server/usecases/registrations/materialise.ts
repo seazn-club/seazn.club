@@ -102,7 +102,7 @@ export async function clearExpiresIfNoLongerNeeded(
 }
 
 /** Who confirms an entry (`materialise`'s `door`). */
-export type MaterialiseDoor = "automatic" | { organiser: string | null };
+export type MaterialiseDoor = "automatic" | "replacement" | { organiser: string | null };
 
 /** Exported for `registration-submit.ts` (RS002 W4) — the submit path
  *  auto-confirms a free, auto-approval, non-waitlisted entry INLINE in the
@@ -118,7 +118,9 @@ export async function materialise(
   /** T15 F3 (review I12): who confirms. `{ organiser }` (the user id, for the redraw's barrier row - T15 F14; their approve, confirm, mark paid, waive, Promote) is refused by name when a drawn
    *  americano/mexicano session cannot seat the entry (422 AMERICANO_FIELD_CAP past 32; fix round 2, B-8: 422
    *  AMERICANO_LATE_ENTRY_NEEDS_PERSON after Start when it is not one person), nothing written; `"automatic"` (a payment's webhook, the
-   *  submit's inline confirm, a promotion a withdrawal or the sweep causes) is never refused - a payment that has moved cannot be un-taken. */
+   *  submit's inline confirm, a promotion a withdrawal or the sweep causes) is never refused - a payment that has moved cannot be un-taken.
+   *  Fix round 4 (I-1): `"replacement"` is the automatic promotion of a withdrawal after Start, whose leave is recorded next
+   *  (`admitAmericanoLateEntrant`'s `replaces`). */
   door: MaterialiseDoor = "automatic",
 ): Promise<string | null> {
   if (reg.entrant_id) return reg.entrant_id;
@@ -251,8 +253,8 @@ export async function materialise(
   // (B4 batch-fix I-2) any domain refusal or session-read fault is logged and rolled back to a savepoint - the webhook never retries on one.
   // T15 F3 (review I12): the organiser's own approval is refused by name instead - they are at the screen and can act on it.
   if (late === null) {
-    if (door !== "automatic") await admitAmericanoLateEntrant(tx, door.organiser, reg.division_id, entrant.id, { overCap: "refuse", unseatable: "refuse" });
-    else await admitAmericanoArrival(tx, reg.division_id, entrant.id);
+    if (typeof door === "object") await admitAmericanoLateEntrant(tx, door.organiser, reg.division_id, entrant.id, { overCap: "refuse", unseatable: "refuse" });
+    else await admitAmericanoArrival(tx, reg.division_id, entrant.id, { replaces: door === "replacement" });
   }
   // A running ladder takes the confirmed entry at the bottom of its order (a no-op for any other format).
   await appendToLadderOrder(tx, reg.division_id);

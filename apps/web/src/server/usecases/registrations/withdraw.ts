@@ -346,7 +346,7 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
     // the one leaving (`cascadeOwed`), and counted out while it is live.
     const promoted =
       freedSpot && !(await capHoldsPromotion(tx, reg.division_id, capGuard, cascadeOwed ? locked.entrant_id : null))
-        ? await promoteOldestWaitlisted(tx, reg.division_id, settings, undefined, seatGate)
+        ? await promoteOldestWaitlisted(tx, reg.division_id, settings, undefined, seatGate, undefined, undefined, cascadeOwed ? "replacement" : "automatic")
         : null;
     // Fix round 4: one redraw for the leave and the promotion - the promoted player's arrival drew it, or the leave's own runs now.
     await settleLeave?.(promoted?.entrant_id ?? null);
