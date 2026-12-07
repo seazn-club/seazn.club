@@ -756,10 +756,13 @@ async function assertEntitledToScore(
   // ONE exception, D13 (spec 2026-10-28 §5.2, rule X-SE-3): a scorer — a device link or an official scorer alike — may
   // record the ENDING of the side's own match-ending sanction, `core.forfeit` right after it (`isOwnSanctionEnding`
   // below). Every other scorer forfeit stays organiser-only.
+  // Never for a link scanned off a court screen (task 10 re-review (a), owner 2026-12-07): whoever can see the screen holds it,
+  // and the ending disqualifies the entrant and withdraws her from the stage (`disqualifyFromMatch`). It scores its match and no
+  // more; the guest's link and every other device link keep the exception.
   if (
     isOrganiserOnlyEvent(input.type, input.payload) &&
     (isLinkActor(auth) || subjectToScorerCapabilityGates(auth)) &&
-    !(await isOwnSanctionEnding(auth.orgId, fixtureId, sport, input))
+    !(auth.deviceLinkFromScreen !== true && (await isOwnSanctionEnding(auth.orgId, fixtureId, sport, input)))
   ) {
     const verb =
       input.type === "core.settle"

@@ -13,6 +13,7 @@
 //
 // Real Postgres required (skipped without DATABASE_URL; CI runs them).
 import { describe, expect, it } from "vitest";
+import { builtinModules } from "@seazn/engine/sports";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { systemAuth } from "@/lib/quick-match-auth";
@@ -197,5 +198,56 @@ describe.skipIf(!HAS_DB)("1. a quick match's guest undoes what a screen's link r
     expect((await attempt(organiserLink, f.id, "core.void", voidOf(tvEvent!.id))).status, "not its event: refused, as before").toBe(403);
     // Positive pair: the organiser's own session voids it (an organiser undoes anything before finalize).
     expect((await attempt(day.auth, f.id, "core.void", voidOf(tvEvent!.id))).status).toBe(201);
+  });
+});
+
+// 2. A screen's link never records the ending of a match-ending sanction (D13's scorer exception, scoring.ts `isOwnSanctionEnding`):
+//    that forfeit disqualifies the entrant and its cascade withdraws her from the stage (her other matches walked over or voided,
+//    no Reinstate in a quick match). Anyone who can see the screen holds the scan, so it scores the match and no more (owner
+//    2026-12-07). The guest's link, and every ordinary device link (in-match-dq-cascade.test.ts), keep the exception.
+//    End levels are the engine's declaration (`sanctionEnding.endLevels`), never typed here.
+const BADMINTON = builtinModules.find((m) => m.key === "badminton")!;
+const ENDING = BADMINTON.sanctionEnding!;
+const entrantStatus = async (id: string): Promise<string> => (await sql<{ status: string }[]>`select status from entrants where id = ${id}`)[0]!.status;
+
+describe.skipIf(!HAS_DB)("2. a screen's link never ends a match by disqualification (D13 exception withheld; re-review (a))", () => {
+  it("the scan's sanction lands, its ending is refused and nobody is withdrawn; the guest's identical ending is admitted and the cascade runs", async () => {
+    expect(ENDING.endLevels.length, "premise: badminton declares an end level").toBeGreaterThan(0);
+    const s = await quickMatchScene();
+    const [seats] = await sql<{ home: string; away: string }[]>`
+      select home_entrant_id as home, away_entrant_id as away from fixtures where id = ${s.fixtureId}`;
+    const victim = seats!.home;
+    const before = await entrantStatus(victim);
+    expect(before, "premise: the entrant is in the field").not.toBe("disqualified");
+    expect((await attempt(s.tv, s.fixtureId, "core.start", {})).status).toBe(201);
+    expect((await attempt(s.tv, s.fixtureId, ENDING.eventType, { by: victim, level: ENDING.endLevels[0] })).status, "the sanction itself is a scorer's").toBe(201);
+    const ending = { by: victim, reason: "disqualified" };
+    expect((await attempt(s.tv, s.fixtureId, "core.forfeit", ending)).status, "its ending is not a screen's to record").toBe(403);
+    expect(await entrantStatus(victim), "nobody was withdrawn").toBe(before);
+    expect(await statusOf(s.fixtureId), "the match is not decided").toBe("in_play");
+    // Positive pair, on the SAME ledger (the sanction still the last live event): the guest records the ending, the cascade runs.
+    expect((await attempt(s.guest, s.fixtureId, "core.forfeit", ending)).status, "the guest's ending is admitted").toBe(201);
+    expect(await statusOf(s.fixtureId)).not.toBe("in_play");
+    expect(await entrantStatus(victim), "the cascade ran for the guest's").toBe("disqualified");
+  });
+
+  it("every organiser-only event is refused to a screen's link (checked: settle, abandon, walkover, retirement, a bare disqualification)", async () => {
+    const s = await quickMatchScene();
+    const [seats] = await sql<{ home: string }[]>`select home_entrant_id as home from fixtures where id = ${s.fixtureId}`;
+    expect((await attempt(s.tv, s.fixtureId, "core.start", {})).status).toBe(201);
+    const kinds: [string, unknown][] = [
+      ["core.settle", { winner: seats!.home }],
+      ["core.abandon", { reason: "weather" }],
+      ["core.forfeit", { by: seats!.home, reason: "walkover" }],
+      ["core.forfeit", { by: seats!.home, reason: "retired" }],
+      ["core.forfeit", { by: seats!.home, reason: "disqualified" }],
+    ];
+    let checked = 0;
+    for (const [type, payload] of kinds) {
+      expect((await attempt(s.tv, s.fixtureId, type, payload)).status, `${type} ${JSON.stringify(payload)}`).toBe(403);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity").toBe(kinds.length);
+    expect(await entrantStatus(seats!.home)).not.toBe("disqualified");
   });
 });
