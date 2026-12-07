@@ -322,6 +322,50 @@ describe.skipIf(!HAS_DB)("/tv/{code}: a competition's wall (Task 8)", () => {
     expect(qrOf(await htmlOf(r.link.code)), "the court's own link does").not.toBeNull();
   });
 
+  /** The two elements the wall's page returned, before they are drawn: the document-language setter and the client shell's props. */
+  async function wallParts(code: string, lang?: string): Promise<{ htmlLang: { type: unknown; props: Record<string, unknown> }; shell: Record<string, unknown> }> {
+    const element = (await TvPage({ params: Promise.resolve({ code }), searchParams: Promise.resolve(lang === undefined ? {} : { lang }) })) as {
+      props: { children: { type: unknown; props: Record<string, unknown> }[] };
+    };
+    return { htmlLang: element.props.children[0]!, shell: element.props.children[1]!.props };
+  }
+
+  it("the DOCUMENT's language (`<html lang>`, written by HtmlLang, which draws nothing) is the wall's locale in every case, never a pinned one", async () => {
+    const r = await wallRig();
+    let checked = 0;
+    for (const [orgLocale, lang, want] of [
+      ["es", undefined, "es"],
+      ["fr", undefined, "fr"],
+      ["en", "nl", "nl"],
+      ["es", "klingon", "es"],
+      ["en", undefined, "en"],
+    ] as const) {
+      await sql`update organizations set default_locale = ${orgLocale} where id = ${r.day.orgId}`;
+      visitor();
+      const { htmlLang, shell } = await wallParts(r.wall.code, lang);
+      expect(htmlLang.type, "the setter is on the wall's page").toBe(HtmlLang);
+      expect(htmlLang.props["lang"], `org ${orgLocale}, ?lang=${String(lang)}`).toBe(want);
+      expect(shell["locale"], "and it is the shell's own locale").toBe(want);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: five cases, three of them not English").toBe(5);
+  });
+
+  it("the org's `realtime` reaches the wall's shell as the org has it, on BOTH polarities", async () => {
+    const r = await wallRig();
+    let checked = 0;
+    for (const on of [true, false, true]) {
+      await sql`
+        insert into org_entitlement_overrides (org_id, feature_key, bool_value) values (${r.day.orgId}, 'realtime', ${on})
+        on conflict (org_id, feature_key) do update set bool_value = ${on}, int_value = null`;
+      await invalidateOrgEntitlements(r.day.orgId);
+      visitor();
+      expect((await wallParts(r.wall.code)).shell["realtime"], `override ${on}`).toBe(on);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: three reads, both polarities").toBe(3);
+  });
+
   it("neither the wall's code nor any scoring path is text or an attribute anywhere in the markup", async () => {
     const r = await wallRig({ scoringQr: true });
     const poll = await tvViewAnswer(new Request("http://localhost:3000/x", { headers: { "x-forwarded-for": "203.0.113.249" } }), r.link.code);

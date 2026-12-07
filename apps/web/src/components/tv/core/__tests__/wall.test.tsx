@@ -185,6 +185,16 @@ describe("WallStage: N courts are N cells in the grid the rule gives", () => {
     expect(nameOf(draw(wallOf(courtsOf(12)), { page: 2 })), "page 2 of 2 is page 0").toEqual(courtsOf(9).map((c) => c.courtName));
     expect(nameOf(draw(wallOf(courtsOf(5)), { page: 7 })), "one page is always page 0").toHaveLength(5);
   });
+
+  it("a page before the start is read from the end, never an empty grid or a blank page marker (a guard: nothing in the shell goes negative, so it is reached here)", () => {
+    const twelve = wallOf(courtsOf(12));
+    const lastPage = courtsOf(12)
+      .slice(9)
+      .map((c) => c.courtName);
+    expect(nameOf(draw(twelve, { page: -1 })), "page -1 of 2 is the last page").toEqual(lastPage);
+    expect(textOf(partOf(draw(twelve, { page: -1 }), "tv-wall-page")!), "and says which page it is").toBe("⟦page⟧ 2/2");
+    expect(nameOf(draw(twelve, { page: -2 })), "page -2 of 2 is page 0").toEqual(courtsOf(9).map((c) => c.courtName));
+  });
 });
 
 describe("WallStage: each cell is its own court's, in its own sport's design", () => {
@@ -247,6 +257,30 @@ describe("WallStage: each cell is its own court's, in its own sport's design", (
     expect(countOf(upnext, "tv-cell-free")).toBe(0);
     for (const c of [cells[2]!, cells[3]!]) expect(textOf(partOf(c, "tv-cell-free")!), "nothing to say but that").toBe("⟦free⟧");
     expect(countOf(cells[0]!, "tv-cell-next") + countOf(cells[0]!, "tv-cell-free"), "a live court says neither").toBe(0);
+  });
+
+  it("the wall's locale reaches every cell's clock: the same match up next reads in the dictionary's own numerals (a probe locale, as the board's test does)", () => {
+    const at = "2026-12-07T13:50:00.000Z";
+    const next = courtOf(1, {
+      state: "upnext",
+      match: matchOf({
+        fixtureId: "fx-9",
+        status: "scheduled",
+        elapsed: null,
+        sides: [
+          { name: "Ada Park", colour: null },
+          { name: "Bo Wren", colour: null },
+        ],
+      }),
+      nextAt: at,
+      timeZone: "Europe/Amsterdam",
+    });
+    const persian = new Intl.DateTimeFormat("fa", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Europe/Amsterdam" }).format(new Date(at));
+    expect(persian, "premise: the probe locale writes the time differently from English").not.toBe("14:50");
+    expect(textOf(partOf(draw(wallOf([next]), { locale: "en" }), "tv-cell-next")!)).toContain("14:50");
+    const fa = textOf(partOf(draw(wallOf([next]), { locale: "fa" }), "tv-cell-next")!);
+    expect(fa).toContain(persian);
+    expect(fa, "and not English's digits").not.toContain("14:50");
   });
 });
 
@@ -370,6 +404,20 @@ describe("WallStage: an empty wall and an unavailable one say so", () => {
     expect(message).toContain('data-kind="unavailable"');
     expect(textOf(message)).toBe("⟦unavailableTitle⟧ ⟦unavailableBody⟧");
     for (const id of ["tv-wall-grid", "tv-cell", "tv-wall-title", "tv-strip", "tv-wall-page"]) expect(countOf(markup, id), id).toBe(0);
+  });
+
+  it("an unavailable wall draws no sponsor strip even if its view carries one (the strip is a ready wall's), and the same sponsor on a ready wall does (the pair)", () => {
+    const gone = wallOf([], { state: "unavailable", competitionId: "", competitionName: "", sponsor: SPONSOR });
+    expect(countOf(draw(gone), "tv-strip"), "unavailable").toBe(0);
+    expect(countOf(draw(wallOf(courtsOf(2), { sponsor: SPONSOR })), "tv-strip"), "ready, the same sponsor").toBe(1);
+  });
+
+  it("a wall whose competition has no name draws no title (and still the product's mark and its cells)", () => {
+    const markup = draw(wallOf(courtsOf(2), { competitionName: "" }));
+    expect(countOf(markup, "tv-wall-title"), "no empty title").toBe(0);
+    expect(countOf(markup, "tv-wall-mark"), "the mark stays").toBe(1);
+    expect(countOf(markup, "tv-cell")).toBe(2);
+    expect(countOf(draw(wallOf(courtsOf(2), { competitionName: "Spring Open" })), "tv-wall-title"), "the pair: a named one draws it").toBe(1);
   });
 
   it("only a READY wall draws courts: a court-shaped or half-built view in the wall's seat draws the unavailable message and never throws (a guard, reached)", () => {

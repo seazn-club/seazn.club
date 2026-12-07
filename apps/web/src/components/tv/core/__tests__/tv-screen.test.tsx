@@ -536,15 +536,17 @@ describe("TvScreen: a code that turns out to be a WALL's (a throttled first pain
 
   it("the reload seam is read once, at the start: a new function every render is the first one's (the minifier inlines a default parameter as a fresh function per render)", async () => {
     const first = vi.fn();
+    const second = vi.fn();
     const r = rig();
     const p = props({ view: UNAVAILABLE(), scoring: null, deps: r.deps });
     const s = mount({ ...p, seams: { ...p.seams, reload: first } });
     r.server.view = WALL as unknown as CourtView;
     await advance(IDLE_POLL_MS);
     expect(first).toHaveBeenCalledTimes(1);
-    s.rerender({ ...p, seams: { ...p.seams, reload: vi.fn() } });
+    s.rerender({ ...p, seams: { ...p.seams, reload: second } });
     await advance(IDLE_POLL_MS * 2);
     expect(first, "re-rendering with another function does not re-ask").toHaveBeenCalledTimes(1);
+    expect(second, "and the new function is never the one asked (the effect is not keyed on a seam's identity)").not.toHaveBeenCalled();
     s.unmount();
   });
 });
