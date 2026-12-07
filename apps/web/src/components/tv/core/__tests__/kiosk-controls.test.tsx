@@ -270,6 +270,32 @@ describe("useIdleReveal", () => {
     expect(up(island), "a deadline after the last input").toBe("false");
   });
 
+  it("a re-render does NOT restart the countdown, even when it hands the hook a NEW source function each time (a poll tick must not keep the chrome up)", () => {
+    // Seen in a browser, in the production bundle only: the minifier inlined the default source into the hook's parameter list, so every
+    // render built a fresh function, the effect (keyed on it) re-ran, and EVERY render re-armed the 6 s clock: a screen that renders more
+    // often than every 6 s never hid its chrome or its pointer. A fresh source per render is exactly what that looks like from outside.
+    const input = fakeInput();
+    const fresh = (): ActivitySource => (cb) => input.source(cb);
+    const island = renderIsland(Probe, { source: fresh(), ms: 1000 });
+    expect(input.listenerCount(), "premise: listening").toBe(1);
+    vi.advanceTimersByTime(600);
+    island.rerender({ source: fresh(), ms: 1000 }); // a render 600 ms in, with a source that is a different function
+    vi.advanceTimersByTime(400);
+    expect(up(island), "the deadline is counted from the load, not from the render").toBe("false");
+    let renders = 0;
+    for (let i = 0; i < 5; i++) {
+      island.rerender({ source: fresh(), ms: 1000 });
+      renders++;
+    }
+    expect(renders, "anti-vacuity: five more renders with five more sources").toBe(5);
+    expect(up(island), "renders never reveal by themselves").toBe("false");
+    expect(input.listenerCount(), "and never pile up listeners").toBe(1);
+    input.fire();
+    expect(up(island), "the source it started with still works: input reveals").toBe("true");
+    island.unmount();
+    expect(input.listenerCount(), "closed: nothing listens").toBe(0);
+  });
+
   it("lets go of its listener and its timer when the screen is closed (nothing fires into a closed screen)", () => {
     const input = fakeInput();
     const island = renderIsland(Probe, { source: input.source, ms: 1000 });

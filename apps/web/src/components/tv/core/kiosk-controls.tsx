@@ -72,8 +72,13 @@ export const browserActivity: ActivitySource = (cb) => {
 };
 
 /** True for `ms` after the page loads and after every input, false otherwise. The screen draws its pointer with it too. */
-export function useIdleReveal(source: ActivitySource = browserActivity, ms: number = REVEAL_MS): boolean {
+export function useIdleReveal(given: ActivitySource = browserActivity, ms: number = REVEAL_MS): boolean {
   const [revealed, setRevealed] = useState(true);
+  // The source the screen STARTED with, kept for its whole life. It cannot be a dependency of the effect below: the production bundle
+  // inlines the default into this parameter list, so every render builds a fresh function, and an effect keyed on it re-arms the clock
+  // on every render (a poll tick, a health change), which on a screen that renders more often than `ms` never lets the chrome or the
+  // pointer hide. Seen in a browser, invisible to node tests; the test passes a new source per render to pin it.
+  const [source] = useState(() => given);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const arm = () => {
