@@ -14,30 +14,49 @@ const LOCALES = [
   { locale: "nl", ui: nlUi as Record<string, string> },
 ] as const;
 
-const NBSP = " ";
-/** A sentence with its placeholders filled by plain digits, so what is left is the words and the spaces between them. */
-const filled = (text: string) => text.replaceAll("{cap}", "32").replaceAll("{max}", "4096");
+const NBSP = "\u00a0";
+/** A sentence with its placeholders filled by realistic figures (Community's cap, the format's grouped maximum), so what is left is the
+ *  words and the spaces between them. */
+const filled = (text: string) => text.replaceAll("{cap}", "32").replaceAll("{max}", "4,096");
 
-describe("the builder's Community line (B3 wording): where it may break", () => {
+describe("the builder's Community line: where it may break", () => {
   const KEYS = ["divBuilder.card.capCommunity", "divBuilder.card.capCommunityNoMax"] as const;
+  /** The line's box at 320 px is 172 px wide (measured in the page, 12 px Geist: the card's padding and icon come off the 320). The
+   *  widest glyphs in these sentences are about 7 px, and a piece must leave 15% spare so another font (Linux's rendering is a few px
+   *  wider) never cuts it: 172 x 0.85 / 7 = 20 characters. The browser measurement in the task report is the real proof; this is the
+   *  regression guard on it. */
+  const LONGEST_PIECE_CHARS = 20;
 
-  it("in every language the only place the line may break is after the separator, before 'Pro' (never between 'up to' and a number)", () => {
+  it("in every language a break may fall before 'Pro' and between words, never before the separator or between a number and the word ahead of it", () => {
     let checked = 0;
     for (const { locale, ui } of LOCALES) {
       for (const key of KEYS) {
-        const text = filled(ui[key]!);
-        const breakable = [...text].map((ch, i) => (ch === " " ? i : -1)).filter((i) => i >= 0);
-        expect(breakable, `${locale} ${key}: exactly one ordinary space, so exactly one place to break`).toHaveLength(1);
-        const at = breakable[0]!;
-        expect(text.slice(at - 1, at), `${locale} ${key}: the break follows the separator`).toBe("·");
-        expect(text.slice(at + 1, at + 4), `${locale} ${key}: the break falls before "Pro"`).toBe("Pro");
-        // The two halves hold their own words together with the non-breaking space (a regular space would be counted above).
-        expect(text.split(" ")[0]!.includes(NBSP), `${locale} ${key}: the first half is held together`).toBe(true);
-        expect(text.split(" ")[1]!.includes(NBSP), `${locale} ${key}: the Pro half is held together`).toBe(true);
+        const raw = ui[key]!;
+        const text = filled(raw);
+        expect(text, `${locale} ${key}: no ordinary space before the separator (a line never starts with it)`).not.toContain(" \u00b7");
+        expect(text, `${locale} ${key}: the separator stays on the word before it; the break may fall right after it, before Pro`).toContain(`${NBSP}\u00b7 Pro`);
+        expect(raw, `${locale} ${key}: Community's figure is tied to the word before it`).toMatch(new RegExp(`${NBSP}\\{cap\\}`));
+        if (key === KEYS[0]) expect(raw, `${locale} ${key}: the format's maximum is tied to the word before it`).toMatch(new RegExp(`${NBSP}\\{max\\}`));
+        const proHalf = text.split("\u00b7 ")[1]!;
+        expect(proHalf.includes(" "), `${locale} ${key}: the Pro half is one piece`).toBe(false);
         checked++;
       }
     }
     expect(checked, "anti-vacuity: two sentences in four languages").toBe(KEYS.length * LOCALES.length);
+  });
+
+  it("in every language no unbreakable piece is longer than the box at 320 px can hold with room to spare", () => {
+    let pieces = 0;
+    for (const { locale, ui } of LOCALES) {
+      for (const key of KEYS) {
+        for (const piece of filled(ui[key]!).split(" ")) {
+          expect([...piece].length, `${locale} ${key}: "${piece.replaceAll(NBSP, "~")}"`).toBeLessThanOrEqual(LONGEST_PIECE_CHARS);
+          pieces++;
+        }
+      }
+    }
+    // Five or six pieces a sentence: a split that found one piece per sentence would be reading the wrong space.
+    expect(pieces, "anti-vacuity: every sentence in four languages broke into several pieces").toBeGreaterThanOrEqual(KEYS.length * LOCALES.length * 4);
   });
 });
 
