@@ -59,6 +59,7 @@ const viewOf = (over: Partial<CourtView> = {}): CourtView => ({
   nextAt: null,
   timeZone: null,
   standings: null,
+  sponsor: null,
   ...over,
 });
 const withMatch = (fixtureId: string, over: Partial<CourtView> = {}): CourtView => viewOf({ match: matchOf({ fixtureId }), ...over });

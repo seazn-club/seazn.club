@@ -32,6 +32,7 @@ const wallOf = (over: Partial<WallView> = {}): WallView => ({
   realtime: true,
   divisionIds: ["dv-b", "dv-a"],
   nextRefreshAt: null,
+  sponsor: null,
   ...over,
 });
 const UNAVAILABLE_WALL = (): WallView => wallOf({ state: "unavailable", competitionId: "", competitionName: "", realtime: false, divisionIds: [] });

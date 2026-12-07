@@ -57,6 +57,7 @@ import { log } from "@/server/logger";
 import { maskPublicEntrantNames } from "@/server/public-site/data";
 import { divisionDays } from "@/server/usecases/match-day-call";
 import { resolveTvCode, type TvLink } from "./links";
+import { presentingSponsorOf } from "./sponsor";
 import { tvStandingsOf, TV_TABLE_KINDS, type TvStandings } from "./standings";
 
 export type CourtState = "live" | "upnext" | "standings" | "unavailable";
@@ -81,6 +82,9 @@ export type CourtMatch = {
   /** Whole seconds since kick-off, counting UP; null when the match is not in play or has no recorded kick-off. */
   elapsed: number | null;
 };
+/** The lockup of a screen's bottom strip: who the competition is presented by (`./sponsor.ts` says who, and what each field has been
+ *  checked for). `colour` is the org's brand colour as a hex colour, or null; `logoUrl` an http(s) address or a site path, or null. */
+export type CourtSponsor = { name: string; logoUrl: string | null; colour: string | null };
 export type CourtView = {
   state: CourtState;
   sportKey: string;
@@ -109,6 +113,9 @@ export type CourtView = {
   /** The compact table of the division the court played, set only on the "standings" state of a court with a table-stage match
    *  (league, group, Swiss), never on a wall cell; null otherwise (a knockout has no table: the screen keeps its message). */
   standings: TvStandings | null;
+  /** Who the competition is presented by, or null (none, a quick match, a wall's cell, a link that opens nothing). A court's own screen
+   *  carries it for its bottom strip; on a wall it is the wall's (`WallView.sponsor`), never a cell's. */
+  sponsor: CourtSponsor | null;
 };
 export type WallView = {
   state: "ready" | "unavailable";
@@ -120,6 +127,8 @@ export type WallView = {
   divisionIds: string[];
   /** As `CourtView.nextRefreshAt`, earliest over the courts shown. */
   nextRefreshAt: string | null;
+  /** The wall's bottom strip: who the competition is presented by, or null. Carried even when no court holds a match. */
+  sponsor: CourtSponsor | null;
 };
 
 /** WCAG 2.x text contrast, the line a team colour must clear against the board it is painted on. */
@@ -152,6 +161,7 @@ const unavailable = (): CourtView => ({
   nextAt: null,
   timeZone: null,
   standings: null,
+  sponsor: null,
 });
 const unavailableWall = (): WallView => ({
   state: "unavailable",
@@ -161,6 +171,7 @@ const unavailableWall = (): WallView => ({
   realtime: false,
   divisionIds: [],
   nextRefreshAt: null,
+  sponsor: null,
 });
 /** The two neutral views, for the public view door (`view-endpoint.ts`), which answers EVERY link that opens nothing with one JSON. */
 export { unavailable as unavailableCourtView, unavailableWall as unavailableWallView };
@@ -514,6 +525,8 @@ async function viewsOf(
       nextAt: when === null ? null : when.at,
       timeZone: when === null ? null : when.zone,
       standings: state === "standings" ? (tables[index] ?? null) : null,
+      // The lockup is the competition's, read once by the door that holds the scope (`getCourtView`, `getWallView`); a cell never has it.
+      sponsor: null,
     };
   });
 }
@@ -541,7 +554,8 @@ export async function getCourtView(code: string, now: Date = new Date()): Promis
   const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
   const rows = await matchesOf(scope, { courtId: link.courtId });
   const [view] = await viewsOf(link.scoringQr, scope.competitionId, realtime, [{ id: link.courtId, name: court.name }], rows, now, await dayReadOf(scope, now), true);
-  return view ?? unavailable();
+  // A quick match (above) has no lockup and is not asked: its competition belongs to the system org, which has no sponsors.
+  return view === undefined ? unavailable() : { ...view, sponsor: await presentingSponsorOf(scope) };
 }
 
 /** What a wall link's screen shows now: one court view per court that holds a match of the competition, in the board's court
@@ -575,5 +589,6 @@ export async function getWallView(code: string, now: Date = new Date()): Promise
     realtime,
     divisionIds,
     nextRefreshAt: day.rollsAt(divisionIds),
+    sponsor: await presentingSponsorOf(scope),
   };
 }

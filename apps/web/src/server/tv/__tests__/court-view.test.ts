@@ -85,18 +85,19 @@ const UNAVAILABLE: CourtView = {
   nextAt: null,
   timeZone: null,
   standings: null,
+  sponsor: null,
 };
 
 /** The wall of a link that opens nothing. */
-const UNAVAILABLE_WALL = { state: "unavailable", courts: [], competitionId: "", competitionName: "", realtime: false, divisionIds: [], nextRefreshAt: null };
+const UNAVAILABLE_WALL = { state: "unavailable", courts: [], competitionId: "", competitionName: "", realtime: false, divisionIds: [], nextRefreshAt: null, sponsor: null };
 
 // ── what the type may and may not carry (review focus 1; ruling a, b, d) ─────────────────────────────────────────────────
 /** Every key of the types, from the brief (plus the three the wall and the transport need, named in the report). A new key is a
  *  decision, not an accident: this list fails until it is made. */
-const COURT_VIEW_KEYS = ["competitionId", "courtName", "divisionIds", "match", "nextAt", "nextRefreshAt", "palette", "realtime", "scoringQr", "sportKey", "standings", "state", "timeZone"];
+const COURT_VIEW_KEYS = ["competitionId", "courtName", "divisionIds", "match", "nextAt", "nextRefreshAt", "palette", "realtime", "scoringQr", "sponsor", "sportKey", "standings", "state", "timeZone"];
 const COURT_MATCH_KEYS = ["divisionId", "elapsed", "fixtureId", "levels", "lines", "serving", "sides", "status"];
 const SIDE_KEYS = ["colour", "name"];
-const WALL_VIEW_KEYS = ["competitionId", "competitionName", "courts", "divisionIds", "nextRefreshAt", "realtime", "state"];
+const WALL_VIEW_KEYS = ["competitionId", "competitionName", "courts", "divisionIds", "nextRefreshAt", "realtime", "sponsor", "state"];
 /** What the owner ruled OUT of the board: a countdown (5.5), another court's match or a ticker (6b, review focus 1), a follow QR (5.4). */
 const FORBIDDEN_KEY = /countdown|remaining|startsin|startin|eta$|ticker|chip|follow|other|alsolive|nextmatch/i;
 

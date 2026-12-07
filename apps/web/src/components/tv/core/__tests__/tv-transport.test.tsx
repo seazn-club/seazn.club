@@ -175,6 +175,7 @@ describe("the hook through the REAL fixture connector (the seam)", () => {
     nextAt: null,
     timeZone: null,
     standings: null,
+    sponsor: null,
   });
 
   type P = { rt: ReturnType<typeof fakeRealtime>; server: { lines: [string, string] }; reads: { n: number } };
@@ -247,6 +248,7 @@ describe("the hook through the REAL court connector: the fixture channel AND the
     nextAt: null,
     timeZone: null,
     standings: null,
+    sponsor: null,
   });
 
   type P = { rt: ReturnType<typeof fakeRealtime>; door: ReturnType<typeof divisionRig>; server: { lines: [string, string] }; reads: { n: number } };

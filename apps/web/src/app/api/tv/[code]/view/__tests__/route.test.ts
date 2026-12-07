@@ -24,6 +24,7 @@ import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { __setRateLimitCounterForTests } from "@/lib/rate-limit";
 import { resolveDeviceLinkToken } from "@/server/usecases/device-links";
+import { createSponsor } from "@/server/usecases/sponsors";
 import { between, place, seedDay, setStatus, type Day, type Fx } from "@/server/usecases/__tests__/_match-day-seed";
 import { TV_VIEW_IP_LIMIT } from "@/server/tv/view-endpoint";
 import { createTvLink, generateTvCode, regenerateTvLink, revokeTvLink, setScoringQr, type TvLink } from "@/server/tv/links";
@@ -77,8 +78,8 @@ const NEUTRAL = {
   nextAt: null,
   timeZone: null,
   standings: null,
+  sponsor: null,
   courts: [],
-  competitionId: "",
   competitionName: "",
 };
 
@@ -302,6 +303,25 @@ describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: a wall's poll never carries a
     const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from device_links where tv_link_id = ${wall.id}`;
     expect(n, "no scoring link was minted for a wall").toBe(0);
     expect((await poll(link.code)).body.data.scoring, "positive pair: the court link beside it").not.toBeNull();
+  });
+});
+
+describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: the sponsor lockup rides the view (Task 8)", () => {
+  it("a court's poll and a wall's carry the competition's presenting sponsor as the view's `sponsor`, a wall's cells carry none, and with no sponsor the field is null (positive pair first, then the sequence)", async () => {
+    const { day, link } = await rig();
+    const wall = await createTvLink(day.auth, { kind: "wall", competitionId: day.comp.id });
+    expect((await poll(link.code)).body.data.view.sponsor, "no sponsor yet: null, present as a key").toBeNull();
+    expect(Object.keys((await poll(link.code)).body.data.view), "the key is always there").toContain("sponsor");
+    await createSponsor(day.auth, { name: "Northfield Sports", tier: "title", status: "active", logo_path: "https://cdn.example.test/n.png" });
+    const expected = { name: "Northfield Sports", logoUrl: "https://cdn.example.test/n.png", colour: null };
+    expect((await poll(link.code)).body.data.view.sponsor, "the court's poll").toEqual(expected);
+    const wallView = (await poll(wall.code)).body.data.view as { sponsor: unknown; courts: { sponsor: unknown }[] };
+    expect(wallView.sponsor, "the wall's poll").toEqual(expected);
+    expect(wallView.courts.length).toBeGreaterThan(0);
+    for (const cell of wallView.courts) expect(cell.sponsor, "a cell carries none").toBeNull();
+    // A revoked link answers the neutral view, which has none whatever the org has.
+    await revokeTvLink(day.auth, link.id);
+    expect((await poll(link.code)).body.data.view.sponsor).toBeNull();
   });
 });
 

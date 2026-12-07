@@ -7,7 +7,7 @@
 import type { ReactElement } from "react";
 // TYPES ONLY, erased at build: the read model's own shapes are the frame's, so the two cannot drift. No design component
 // names this module; they take these types from here (`import-boundary.test.ts` holds that).
-import type { CourtMatch, CourtState, Side } from "@/server/tv/court-view";
+import type { CourtMatch, CourtSponsor, CourtState, Side } from "@/server/tv/court-view";
 import type { StandingLine, TvStandings } from "@/server/tv/standings";
 
 export type { CourtMatch, Side, StandingLine, TvStandings };
@@ -61,12 +61,9 @@ export type TvLabels = Record<(typeof TV_LABEL_KEYS)[number], string>;
 // `{time}` the clock time the frame carries (`TvFrame.nextAt`), `{key}` a pool's key. The caller's dictionary owns the words around it.
 
 /** The sponsor lockup of the bottom strip: the competition's presenting sponsor. The org's brand colour has this one slot (spec
- *  §5.2), as a swatch when there is no logo. */
-export interface TvSponsor {
-  name: string;
-  logoUrl: string | null;
-  colour: string | null;
-}
+ *  §5.2), as a swatch when there is no logo. It IS the read model's (`CourtView.sponsor`, `server/tv/sponsor.ts` says who it is and what
+ *  each field was checked for), so the producer and the frame cannot drift. */
+export type TvSponsor = CourtSponsor;
 
 export interface TvFrame {
   sportKey: string;
