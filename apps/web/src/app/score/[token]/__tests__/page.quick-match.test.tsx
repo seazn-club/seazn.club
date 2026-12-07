@@ -30,6 +30,9 @@ import { findQuickMatchByCompetition } from "@/server/usecases/quick-match-home"
 import { skipQuickMatchFixture } from "@/server/usecases/quick-match-skip";
 import { readScanFixture } from "@/server/usecases/scan-fixture";
 import { hashVisitorKey, mintVisitorKey } from "@/server/usecases/quick-match-tokens";
+import { ensureQuickMatchTv } from "@/server/usecases/quick-match-tv";
+import { getCourtView } from "@/server/tv/court-view";
+import { getScoringQrUrl } from "@/server/tv/scoring-qr";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
 import { fixturesOf, seedStage } from "@/server/usecases/__tests__/_sheets-rig";
 import { log } from "@/server/logger";
@@ -574,5 +577,64 @@ describe.skipIf(!HAS_DB)("FR4 m2: the pad's first paint says whether a Not playe
     const state = initialOf((await render(secret)).tree);
     expect(state.status, "precondition: the page read it cancelled").toBe("cancelled");
     expect("quick_match_finished" in state).toBe(false);
+  });
+});
+
+/** Every string an element tree carries in its props, nested objects and arrays included: what a client component's props
+ *  serialise to in the page's flight payload, which `renderToStaticMarkup` (the HTML alone) never shows. */
+function propStrings(node: unknown, out: string[] = [], seen = new Set<unknown>()): string[] {
+  if (typeof node === "string") {
+    out.push(node);
+    return out;
+  }
+  if (node === null || typeof node !== "object" || seen.has(node)) return out;
+  seen.add(node);
+  if (isValidElement(node)) return propStrings(node.props, out, seen);
+  for (const v of Array.isArray(node) ? node : Object.values(node)) propStrings(v, out, seen);
+  return out;
+}
+
+// Hall TV C1 (task 10 review, 2026-12-07; spec 2026-12-06 hall TV §5.4 "minted for the court's current match only"): the scoring QR a
+// quick match's TV shows (ON by default) is read by anyone in the hall. Its link opens THE PAD FOR THAT MATCH and nothing else: no way
+// back to the quick match's home, whose `/q/<home token>` is the guest's whole credential (add, skip, edit, save, revoke the TV). The
+// link is made by the REAL producer, the screen's own scoring path (`ensureQuickMatchTv` -> `getCourtView` -> `getScoringQrUrl`),
+// never by hand; the positive pair is the guest's own link (`ensureGuestDeviceLink`) for the SAME match, which keeps its way back.
+// Sport: one (badminton). The rule reads where the link came from (`tv_link_id`), never the sport.
+describe.skipIf(!HAS_DB)("a scan of the quick match's TV scores the match on the screen and never reaches its home (hall TV C1)", () => {
+  it("the TV's link opens the pad with no back link, the home token nowhere in the HTML or the props, and never opened; the guest's link for the SAME match keeps its way back", async () => {
+    const out = await createQuickMatch(twoSides(), { visitorHash: hashVisitorKey(mintVisitorKey()), mailAllowed: async () => true });
+    const row = await findQuickMatchByCompetition(out.competitionId);
+    expect(row, "premise: the quick match has its row").not.toBeNull();
+    const screen = await ensureQuickMatchTv(row!);
+    expect(screen.scoringQr, "premise: ON by default for a quick match (spec §5.4)").toBe(true);
+    const fixtureId = (await getCourtView(screen.code)).scoringQr.fixtureId;
+    expect(fixtureId, "premise: the screen offers its match for scoring").not.toBeNull();
+    const path = await getScoringQrUrl(screen, fixtureId!);
+    expect(path, "premise: the screen's QR is a pad path").toMatch(/^\/score\/dl_/);
+    const tvSecret = path!.slice("/score/".length);
+    // The one authority: the link itself says it is a screen's.
+    expect(await resolveDeviceLinkToken(tvSecret)).toMatchObject({ org_id: QUICK_MATCH_SYSTEM_ORG_ID, fixture_id: fixtureId, tv_link_id: screen.id });
+
+    lookup().mockClear();
+    const tv = await render(tvSecret);
+    const pad = find(tv.tree, DeviceScorePad);
+    expect(pad, "the scan scores: the pad itself renders").not.toBeNull();
+    expect((pad!.props as { fixture: { id: string } }).fixture.id, "for the match on the screen").toBe(fixtureId);
+    expect(find(tv.tree, QuickMatchBackLink), "no way back").toBeNull();
+    expect(backAnchor(tv.html)).toBeNull();
+    expect(tv.html).not.toContain('href="/q/');
+    expect(tv.html, "the home token is not in the page").not.toContain(out.token);
+    const tvProps = propStrings(tv.tree);
+    expect(tvProps, "anti-vacuity: the walk reaches the client pad's own props (its token)").toContain(tvSecret);
+    expect(tvProps.filter((s) => s.includes(out.token)), "nor in any prop a client component would carry").toEqual([]);
+    expect(lookup(), "the home token is never even opened for a screen's link").not.toHaveBeenCalled();
+
+    // Positive pair: the guest's own link for the same match (made through the home, by its holder) keeps its way back.
+    const { secret: guestSecret } = await ensureGuestDeviceLink(row!, fixtureId!);
+    expect(await resolveDeviceLinkToken(guestSecret)).toMatchObject({ fixture_id: fixtureId, tv_link_id: null });
+    const guest = await render(guestSecret);
+    expect(backAnchor(guest.html)?.tag).toContain(`href="/q/${out.token}"`);
+    expect(propStrings(guest.tree).some((s) => s.includes(out.token)), "positive pair for the walk: the guest's href is a prop").toBe(true);
+    await hardDeleteQuickMatchCompetition(out.competitionId);
   });
 });

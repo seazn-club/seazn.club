@@ -586,6 +586,10 @@ export interface ResolvedDeviceLink {
   org_id: string;
   fixture_id: string;
   issued_by: string;
+  /** The hall TV screen link that minted this one (its scoring QR, `provideTvScoringLink`), or null for every other lane. THE
+   *  authority for "this link came off a screen": whoever can see the screen holds it, so it scores its match and is given
+   *  nothing beyond it (task 10 review C1: never a quick match's way home, `/score/[token]/page.tsx`). */
+  tv_link_id: string | null;
 }
 
 /**
@@ -669,7 +673,7 @@ export async function resolveDeviceLinkToken(token: string): Promise<ResolvedDev
     if (state === "revoked") throw new HttpError(401, "This device link was revoked — ask the organiser", "LINK_REVOKED");
     if (state === "ended") throw new HttpError(401, "This device link has expired — ask the organiser", "LINK_EXPIRED");
   }
-  return { id: link.id, org_id: link.org_id, fixture_id: link.fixture_id, issued_by: link.issued_by };
+  return { id: link.id, org_id: link.org_id, fixture_id: link.fixture_id, issued_by: link.issued_by, tv_link_id: link.tv_link_id };
 }
 
 /**

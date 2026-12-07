@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 // render the shell; every scoring call from the client re-presents it as
 // `Authorization: Bearer dl_…`. The token lives in this tab only — never
 // localStorage.
-import { deviceLinkOrgId, resolveDeviceLinkToken } from "@/server/usecases/device-links";
+import { deviceLinkOrgId, resolveDeviceLinkToken, type ResolvedDeviceLink } from "@/server/usecases/device-links";
 import {
   getFixtureState,
   getLineup,
@@ -140,13 +140,14 @@ export default async function ScorePadPage({
   // The match and each still-empty seat, named the way the schedule board
   // names them (owner ruling 2026-09-24: "QF·1", "Winner of QF·2"), in the
   // viewer's language.
-  // Quick match C12: the way back to its home, or null for every other pad (whose org guard returns before a query).
+  // Quick match C12: the way back to its home, or null for every other pad (whose org guard returns before a query) and for a
+  // hall TV screen's scan (whoever can see the screen holds that link: hall TV C1).
   // Read before the screen split: a later round's pad drops back to the waiting screen when a feeder's result is voided,
   // and the guest there needs the way home too (review Q3, controller ruling 2026-11-08). Only a quick match's waiting
   // poll pays for it.
   const [names, quickMatchHref] = await Promise.all([
     withTenant(link.org_id, (tx) => scanMatchNames(tx, fixture.id, t)),
-    quickMatchHomeHref(link.org_id, fixture.competition_id),
+    quickMatchHomeHref(link, fixture.competition_id),
   ]);
   const backLabel = t("quickMatch.backToMatch");
   const ref = names.ref;
@@ -381,9 +382,17 @@ function scanColumn(backHref: string | null, backLabel: string, children: ReactN
  * token cannot be opened, whether the KEK is missing, the envelope is damaged, or a KEK was rotated without re-sealing,
  * the screen renders without the link and the server logs ONE warning with that case's reason code. The warning
  * carries the reason and the competition id only: never the token, the envelope, or the crypto error's own message.
+ *
+ * Never for a hall TV screen's scoring link (`tv_link_id`, the resolver's word for where a link came from; task 10 review C1, spec
+ * 2026-12-06 hall TV §5.4): the screen's QR is read by anyone in the hall, and the home token is the guest's whole credential (add,
+ * skip, edit, save, revoke the screen). A scan scores the match on the screen and nothing else, so the token is not even opened.
  */
-async function quickMatchHomeHref(orgId: string, competitionId: string): Promise<string | null> {
-  if (orgId !== QUICK_MATCH_SYSTEM_ORG_ID) return null;
+async function quickMatchHomeHref(
+  link: Pick<ResolvedDeviceLink, "org_id" | "tv_link_id">,
+  competitionId: string,
+): Promise<string | null> {
+  if (link.org_id !== QUICK_MATCH_SYSTEM_ORG_ID) return null;
+  if (link.tv_link_id !== null) return null;
   const row = await findQuickMatchByCompetition(competitionId);
   if (!row) return null;
   // The non-throwing open (quick-match-tokens.ts): kek_missing, malformed or rejected, never by an error's message.
