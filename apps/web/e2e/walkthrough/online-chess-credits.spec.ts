@@ -31,7 +31,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { apiJson, setOrgPlanBySql, withDb } from "../helpers";
 import { dismissConsent, freshOrg } from "../directory-kit";
-import { fill, seedOnlineRound, uiEn, fundOnlinePayment, type SeededRound } from "../match-room-kit";
+import { fill, seedOnlineRound, uiEn, fundOnlinePayment, spendOnlineMonth, type SeededRound } from "../match-room-kit";
 import { openRoundPanel, openRoundSent, focus } from "../match-day-online-kit";
 import { ONLINE_SIZES, packagePrice, type OnlineSize } from "../../src/lib/online-chess-package";
 import { STREAM_CREDIT_PACKS } from "../../src/lib/stream-credit-packs";
@@ -73,21 +73,34 @@ async function unpaidDivision(page: Page, label: string): Promise<SeededRound> {
 const orgIdOf = (divisionId: string) =>
   withDb(async (sql) => (await sql<{ org_id: string }[]>`select org_id from divisions where id = ${divisionId}`)[0]!.org_id);
 
-/** The unpaid division's size set so the receipt is SHORT by exactly one credit: a size priced above the balance, the balance topped up to one
- *  under its price (the grant is this org's own, nobody else's balance moves). One credit short, so the smallest covering pack is the 1-credit
- *  one, whatever the org held. Returns the size, the one-credit shortfall's pack and the balance before the pack. */
+/** The pro plan's declared month of included credits (the catalogue's `streaming.credits.monthly`): what a brand-new Pro org holds. */
+const proMonth = (): Promise<number> =>
+  withDb(async (sql) => {
+    const [row] = await sql<{ n: number | null }[]>`
+      select int_value as n from plan_entitlements where plan_key = 'pro' and feature_key = 'streaming.credits.monthly'`;
+    expect(row?.n, "premise: the Pro catalogue row declares a month of included credits").toBeGreaterThan(0);
+    return row!.n!;
+  });
+
+/** The unpaid division's size set so the receipt is SHORT by exactly one credit: a size above the stored one, the org's balance SET to one under
+ *  its price (the org is this scene's own, nobody else's balance moves). A fresh Pro org holds its whole month of included credits, which today
+ *  covers every size, so the balance is brought DOWN by spending that month, or UP by a grant when the month is smaller than the price. One credit
+ *  short, so the smallest covering pack is the 1-credit one, whatever the org held. Returns the size, that pack and the balance before the pack. */
 async function setShortByOne(page: Page, divisionId: string): Promise<{ size: OnlineSize; pack: (typeof STREAM_CREDIT_PACKS)[number]; balance: number }> {
   const held = await balanceOf(page, divisionId);
-  const found = ONLINE_SIZES.find((s) => priceOf(s) > held);
-  expect(found, `premise: some size is priced above a balance of ${held}`).toBeDefined();
-  const size: OnlineSize = found!;
-  await fundOnlinePayment(divisionId, priceOf(size) - 1 - held);
+  const month = await proMonth();
+  expect(held, "premise: a brand-new Pro org holds exactly its plan's month of included credits").toBe(month);
+  const size = ONLINE_SIZES.find((s) => priceOf(s) > priceOf(ONLINE_SIZES[0]!));
+  expect(size, "premise: some size is priced above the smallest").toBeDefined();
+  const target = priceOf(size!) - 1;
+  if (held > target) await spendOnlineMonth(divisionId, month, target);
+  else await fundOnlinePayment(divisionId, target - held);
   const balance = await balanceOf(page, divisionId);
-  expect(priceOf(size) - balance, "premise: short by exactly one credit").toBe(1);
+  expect(priceOf(size!) - balance, "premise: short by exactly one credit").toBe(1);
   const pack = [...STREAM_CREDIT_PACKS].sort((a, b) => a.credits - b.credits).find((p) => p.credits >= 1)!;
   const patched = await apiJson(page.request, `/api/v1/divisions/${divisionId}`, "PATCH", { online_size: size });
   expect(patched.status, `online_size ${size}: ${JSON.stringify(patched.error)}`).toBeLessThan(300);
-  return { size, pack, balance };
+  return { size: size!, pack, balance };
 }
 
 const packageRow = (divisionId: string) =>
