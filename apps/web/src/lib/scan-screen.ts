@@ -34,14 +34,18 @@ export function viewOnlyKey(reason: ViewOnlyReason, quickMatch: boolean): Messag
 }
 
 /** The decided match's line under the pad: an organiser finalizes an ordinary match; a quick match has none, so its guest
- *  reads how to correct the result themselves (the same ruling). */
-export function decidedKey(quickMatch: boolean): MessageKey {
+ *  reads how to correct the result themselves (the same ruling). A link scanned off a court screen (`tvScan`, any org) dies with
+ *  the result, so it can void nothing: its scanner is sent to whoever set the match up (task 10 re-review (d), owner 2026-12-07). */
+export function decidedKey(quickMatch: boolean, tvScan = false): MessageKey {
+  if (tvScan) return "device.tvScan.resultSaved";
   return quickMatch ? "device.quickMatch.resultSaved" : "device.resultRecorded";
 }
 
 /** The dead-link screen's hint: an ordinary scorer asks the organiser for a fresh link; a quick match's guest has none to
- *  ask, and mints a fresh link themselves by tapping Score on the quick match's home (the same rulings). */
-export function askFreshLinkKey(quickMatch: boolean): MessageKey {
+ *  ask, and mints a fresh link themselves by tapping Score on the quick match's home (the same rulings). A screen's scan (any
+ *  org) holds neither: it scans the screen again, which offers the court's match as it is now (the same re-review). */
+export function askFreshLinkKey(quickMatch: boolean, tvScan = false): MessageKey {
+  if (tvScan) return "device.tvScan.askFreshLink";
   return quickMatch ? "device.quickMatch.askFreshLink" : "device.askFreshLink";
 }
 

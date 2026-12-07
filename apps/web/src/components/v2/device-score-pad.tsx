@@ -124,6 +124,10 @@ interface Props {
    *  the COPY only (`decidedKey`, `viewOnlyKey`, `askFreshLinkKey`): a guest has no organiser to ask. Absent: an
    *  ordinary pad. */
   quickMatch?: boolean;
+  /** Task 10 re-review (owner 2026-12-07): this link was scanned off a court screen (`device_links.tv_link_id`), in any org. It
+   *  dies with the result and records no match-ending sanction, so its copy says so (`decidedKey`, `askFreshLinkKey`) and the pad
+   *  offers no level that ends the match (`PadHostV3.screenScan`). Absent: no scan. */
+  tvScan?: boolean;
 }
 
 const DEAD_CODES = new Set(["LINK_EXPIRED", "LINK_REVOKED", "LINK_INVALID", "UNAUTHENTICATED"]);
@@ -148,6 +152,7 @@ export function DeviceScorePad({
   initialViewOnly = null,
   rulesVersion: loadedRulesVersion,
   quickMatch = false,
+  tvScan = false,
 }: Props) {
   const msg = useMsg();
   // Design audit 1.5: formatting only (a refusal's list of reasons) — English outside a provider.
@@ -581,7 +586,7 @@ export function DeviceScorePad({
       <div data-testid="scan-dead-link" className="flex min-h-[60vh] flex-col items-center justify-center text-center">
         <p className="text-4xl">⏱️</p>
         <h1 className="mt-3 text-lg font-semibold text-slate-100">{msg(deadLinkKey(dead))}</h1>
-        <p className="mt-2 text-sm text-slate-400">{msg(askFreshLinkKey(quickMatch))}</p>
+        <p className="mt-2 text-sm text-slate-400">{msg(askFreshLinkKey(quickMatch, tvScan))}</p>
       </div>
     );
   }
@@ -888,7 +893,8 @@ export function DeviceScorePad({
         </section>
       )}
 
-      {canAct && scoring && home && away && lastOwnVoidable && (
+      {/* A screen's scan dies with the result (task 10 re-review): once decided its undo could only meet the dead link. */}
+      {canAct && scoring && home && away && lastOwnVoidable && !(tvScan && decided) && (
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -953,7 +959,7 @@ export function DeviceScorePad({
 
       {canAct && decided && scoring && (
         <p className="rounded-md border border-emerald-900/50 bg-emerald-950/60 px-3 py-2 text-sm text-emerald-300">
-          {msg(decidedKey(quickMatch))}
+          {msg(decidedKey(quickMatch, tvScan))}
         </p>
       )}
     </div>

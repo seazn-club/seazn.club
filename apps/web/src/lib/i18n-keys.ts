@@ -2086,6 +2086,8 @@ export type DictionaryKey =
   | "device.scan.waitingFor"
   | "device.scan.waitingHint"
   | "device.seqConflict"
+  | "device.tvScan.askFreshLink"
+  | "device.tvScan.resultSaved"
   | "device.undoMine"
   | "dialog.cancel"
   | "dialog.typedInstruction"

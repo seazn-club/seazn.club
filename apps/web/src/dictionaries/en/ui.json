@@ -4131,6 +4131,8 @@
   "device.quickMatch.notPlayed": "This match was marked Not played. Put it back from the match list to score it.",
   "device.quickMatch.checkAgain": "Check again",
   "device.quickMatch.notPlayedFinal": "This match was not played.",
+  "device.tvScan.askFreshLink": "Scan the screen again.",
+  "device.tvScan.resultSaved": "Result saved. To change it, ask whoever set up this match.",
   "device.scan.viewOnly.finalized": "Match over — result finalised. A finalised result can't be changed.",
   "device.scan.viewOnly.cancelled": "This match was cancelled.",
   "device.scan.viewOnly.noOpponent": "There is no match to score here — one side has no opponent.",

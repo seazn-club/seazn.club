@@ -4078,6 +4078,8 @@
   "device.quickMatch.notPlayed": "Este partido se marcó como no jugado. Restáuralo desde la lista de partidos para puntuarlo.",
   "device.quickMatch.checkAgain": "Volver a comprobar",
   "device.quickMatch.notPlayedFinal": "Este partido no se jugó.",
+  "device.tvScan.askFreshLink": "Vuelve a escanear la pantalla.",
+  "device.tvScan.resultSaved": "Resultado guardado. Para cambiarlo, pídeselo a quien preparó este partido.",
   "device.scan.viewOnly.finalized": "Partido terminado — resultado cerrado. Un resultado cerrado no se puede cambiar.",
   "device.scan.viewOnly.cancelled": "Este partido se ha cancelado.",
   "device.scan.viewOnly.noOpponent": "Aquí no hay partido que puntuar — un lado no tiene rival.",

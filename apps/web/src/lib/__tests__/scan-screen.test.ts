@@ -277,6 +277,43 @@ describe("the quick match's pad copy: no organiser to ask (review Q1/Q2)", () =>
     for (const reason of others) expect(viewOnlyKey(reason, true), reason).toBe(VIEW_ONLY_COPY[reason]);
   });
 
+  // Task 10 re-review (d), owner 2026-12-07: a link scanned off a court screen (any org) is sent back to the SCREEN when it dies,
+  // and its decided line promises no void (the scan dies with the result) and sends the scanner to whoever set the match up.
+  // The words are the owner's, typed here; the keys are the helpers' answer for a screen's scan.
+  it("a screen's scan, in a quick match or an organiser's court: scan the screen again; result saved, ask whoever set it up", () => {
+    let checked = 0;
+    for (const quickMatch of [true, false]) {
+      expect(askFreshLinkKey(quickMatch, true), `quickMatch=${quickMatch}`).toBe("device.tvScan.askFreshLink");
+      expect(decidedKey(quickMatch, true), `quickMatch=${quickMatch}`).toBe("device.tvScan.resultSaved");
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+    // Positive pair: no scan, each keeps its own words (and an absent flag is no scan).
+    expect([askFreshLinkKey(true, false), askFreshLinkKey(false, false), askFreshLinkKey(true)]).toEqual([
+      "device.quickMatch.askFreshLink",
+      "device.askFreshLink",
+      "device.quickMatch.askFreshLink",
+    ]);
+    expect([decidedKey(true, false), decidedKey(false, false), decidedKey(false)]).toEqual([
+      "device.quickMatch.resultSaved",
+      "device.resultRecorded",
+      "device.resultRecorded",
+    ]);
+    expect(load("en")["device.tvScan.askFreshLink"]).toBe("Scan the screen again.");
+    expect(load("en")["device.tvScan.resultSaved"]).toBe("Result saved. To change it, ask whoever set up this match.");
+  });
+
+  it.each(["en", "es", "fr", "nl"])("%s: the screen-scan lines exist and promise no void (the quick match's line does)", (locale) => {
+    const d = load(locale);
+    const VOID: Record<string, RegExp> = { en: /\bvoid/i, es: /\banula/i, fr: /\bannul/i, nl: /vernietig/i };
+    for (const key of ["device.tvScan.askFreshLink", "device.tvScan.resultSaved"]) {
+      expect(d[key], `${locale} ${key}`).toBeTruthy();
+      expect(d[key], `${locale} ${key}`).not.toMatch(VOID[locale]!);
+    }
+    // Positive pair: the word the check looks for IS in the quick match's own decided line, so the check can fail.
+    expect(d["device.quickMatch.resultSaved"], locale).toMatch(VOID[locale]!);
+  });
+
   it("the Not played line, verbatim, is the home's own Score refusal: one sentence on the pad and on the home (T1 G1)", () => {
     let checked = 0;
     for (const locale of ["en", "es", "fr", "nl"]) {

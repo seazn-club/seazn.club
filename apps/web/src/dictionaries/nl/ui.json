@@ -4078,6 +4078,8 @@
   "device.quickMatch.notPlayed": "Deze wedstrijd is als niet gespeeld gemarkeerd. Zet hem terug in de lijst met wedstrijden om hem te scoren.",
   "device.quickMatch.checkAgain": "Opnieuw controleren",
   "device.quickMatch.notPlayedFinal": "Deze wedstrijd is niet gespeeld.",
+  "device.tvScan.askFreshLink": "Scan het scherm opnieuw.",
+  "device.tvScan.resultSaved": "Uitslag opgeslagen. Wil je die wijzigen? Vraag het aan wie deze wedstrijd heeft aangemaakt.",
   "device.scan.viewOnly.finalized": "Wedstrijd voorbij — uitslag definitief. Een definitieve uitslag kan niet worden gewijzigd.",
   "device.scan.viewOnly.cancelled": "Deze wedstrijd is geannuleerd.",
   "device.scan.viewOnly.noOpponent": "Hier valt geen wedstrijd te scoren — één kant heeft geen tegenstander.",

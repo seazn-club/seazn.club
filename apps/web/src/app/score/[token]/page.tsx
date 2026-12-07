@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 // render the shell; every scoring call from the client re-presents it as
 // `Authorization: Bearer dl_…`. The token lives in this tab only — never
 // localStorage.
-import { deviceLinkOrgId, resolveDeviceLinkToken, type ResolvedDeviceLink } from "@/server/usecases/device-links";
+import { deviceLinkCopyFacts, resolveDeviceLinkToken, type ResolvedDeviceLink } from "@/server/usecases/device-links";
 import {
   getFixtureState,
   getLineup,
@@ -72,9 +72,13 @@ export default async function ScorePadPage({
     // coded: anything else (the database itself failing) keeps the screen it always had, never a second query's throw.
     const code = err instanceof HttpError ? (err.code ?? null) : null;
     let quickMatch = false;
+    // A screen's scan is sent back to the screen, in any org (task 10 re-review (d)).
+    let tvScan = false;
     if (code !== null) {
       try {
-        quickMatch = (await deviceLinkOrgId(token)) === QUICK_MATCH_SYSTEM_ORG_ID;
+        const facts = await deviceLinkCopyFacts(token);
+        quickMatch = facts?.orgId === QUICK_MATCH_SYSTEM_ORG_ID;
+        tvScan = facts?.fromScreen === true;
       } catch {
         // The lookup only refines the hint: its failure (the database, after the resolver answered) never costs the dead
         // screen, which keeps its code's message and the ordinary hint (final review A m-1). No error object is logged: a
@@ -82,7 +86,7 @@ export default async function ScorePadPage({
         log.warn({ code }, "dead link: the org lookup for its hint failed; the ordinary hint is shown");
       }
     }
-    return <DeadLink message={t(deadLinkKey(code))} hint={t(askFreshLinkKey(quickMatch))} />;
+    return <DeadLink message={t(deadLinkKey(code))} hint={t(askFreshLinkKey(quickMatch, tvScan))} />;
   }
 
   // Server-trusted read context: this page IS the device-link surface, so it
@@ -99,7 +103,9 @@ export default async function ScorePadPage({
 
   const fixture = await readScanFixture(link.org_id, link.fixture_id);
   if (!fixture) {
-    return <DeadLink message={t("device.dead.gone")} hint={t(askFreshLinkKey(link.org_id === QUICK_MATCH_SYSTEM_ORG_ID))} />;
+    return (
+      <DeadLink message={t("device.dead.gone")} hint={t(askFreshLinkKey(link.org_id === QUICK_MATCH_SYSTEM_ORG_ID, link.tv_link_id !== null))} />
+    );
   }
 
   // Same brand chain as the public pages / noticeboard (Pro entitlements
@@ -347,6 +353,9 @@ export default async function ScorePadPage({
         rulesVersion={rulesVersion}
         // Branch-fix A review Q1/Q2: a guest's pad (the system org, orphan or not) names no organiser. Copy only.
         quickMatch={link.org_id === QUICK_MATCH_SYSTEM_ORG_ID}
+        // Task 10 re-review: a link scanned off a court screen. Its copy (a dead link, the decided line) and the pad's sanction
+        // sheet (no level that ends the match, which the server refuses it) say so.
+        tvScan={link.tv_link_id !== null}
         />,
         ),
       )}

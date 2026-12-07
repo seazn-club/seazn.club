@@ -836,6 +836,45 @@ describe("DeviceScorePad — the pad gets the stage kind and is never an organis
   });
 });
 
+// Hall TV task 10 re-review (d), owner 2026-12-07: a pad opened from a court screen's scan (`tvScan`, any org). The scan dies with
+// the result, so its decided line promises no void and sends the scanner to whoever set the match up, it offers no undo once
+// decided (the write could only meet the dead link), and a dead link sends the scanner back to the SCREEN. The words are the
+// dictionary's, read by key; the pair is the same state without the prop.
+describe("DeviceScorePad — a court screen's scan (task 10 re-review (d))", () => {
+  const scan = (status: string, outcome: unknown, quickMatch: boolean) => ({ ...props(status, outcome), quickMatch, tvScan: true });
+
+  it("decided, in a quick match and an organiser's court: result saved, ask whoever set it up; no undo on screen", () => {
+    let checked = 0;
+    for (const quickMatch of [true, false]) {
+      const island = renderIsland(DeviceScorePad, scan("decided", { kind: "win" }, quickMatch));
+      const text = textOfTree(island.tree());
+      expect(text, `quickMatch=${quickMatch}`).toContain(dict["device.tvScan.resultSaved"]);
+      expect(text).not.toContain(dict["device.quickMatch.resultSaved"]);
+      expect(text).not.toContain(dict["device.resultRecorded"]);
+      expect(byTestId(island.tree(), "device-void-mine"), "no undo: the scan died with the result").toBeUndefined();
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+    // The pair: the same decided state on the guest's own pad keeps its line and its undo.
+    const guest = renderIsland(DeviceScorePad, { ...props("decided", { kind: "win" }), quickMatch: true });
+    expect(textOfTree(guest.tree())).toContain(dict["device.quickMatch.resultSaved"]);
+    expect(byTestId(guest.tree(), "device-void-mine")).toBeDefined();
+  });
+
+  it("in play the scan keeps its own undo (it may void its own events), and a write met by a dead link says scan the screen again", async () => {
+    api.postRefusal = { code: "LINK_EXPIRED", status: 401 };
+    const island = renderIsland(DeviceScorePad, scan("in_play", null, true));
+    const undo = byTestId(island.tree(), "device-void-mine");
+    expect(undo, "in play: its own undo").toBeDefined();
+    (propsOf(undo!).onClick as () => void)();
+    await flush();
+    const dead = byTestId(island.tree(), "scan-dead-link");
+    expect(dead, "premise: the dead screen").toBeDefined();
+    expect(textOf(dead)).toContain(dict["device.tvScan.askFreshLink"]);
+    expect(textOf(dead)).not.toContain(dict["device.quickMatch.askFreshLink"]);
+  });
+});
+
 // Quick match (branch-fix A review Q1/Q2, controller ruling 2026-11-12): a guest's pad names no organiser. The prop branches
 // the COPY only: the same screens, the same controls, the same refusals as every other pad (the cases above, with no prop,
 // are the ordinary pad's half of the pair and still read the organiser's lines).

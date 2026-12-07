@@ -23,14 +23,14 @@ import { DeviceScorePad } from "@/components/v2/device-score-pad";
 import { QuickMatchBackLink } from "@/components/v2/quick-match-back-link";
 import { ScanWaiting } from "@/components/v2/scan-waiting";
 import type { CreateQuickMatch } from "@/server/api-v1/schemas";
-import { deviceLinkOrgId, ensureDeviceLink, ensureGuestDeviceLink, resolveDeviceLinkToken } from "@/server/usecases/device-links";
+import { deviceLinkCopyFacts, ensureDeviceLink, ensureGuestDeviceLink, resolveDeviceLinkToken } from "@/server/usecases/device-links";
 import { createQuickMatch, type CreatedQuickMatch } from "@/server/usecases/quick-match-create";
 import { hardDeleteQuickMatchCompetition } from "@/server/usecases/quick-match-delete";
 import { findQuickMatchByCompetition } from "@/server/usecases/quick-match-home";
 import { skipQuickMatchFixture } from "@/server/usecases/quick-match-skip";
 import { readScanFixture } from "@/server/usecases/scan-fixture";
 import { hashVisitorKey, mintVisitorKey } from "@/server/usecases/quick-match-tokens";
-import { ensureQuickMatchTv } from "@/server/usecases/quick-match-tv";
+import { ensureQuickMatchTv, setQuickMatchTvScoringQr } from "@/server/usecases/quick-match-tv";
 import { getCourtView } from "@/server/tv/court-view";
 import { getScoringQrUrl } from "@/server/tv/scoring-qr";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
@@ -65,7 +65,7 @@ vi.mock("@/server/usecases/device-links", async (orig) => {
   return {
     ...real,
     resolveDeviceLinkToken: vi.fn(real.resolveDeviceLinkToken),
-    deviceLinkOrgId: vi.fn(real.deviceLinkOrgId),
+    deviceLinkCopyFacts: vi.fn(real.deviceLinkCopyFacts),
   };
 });
 // The page's own "match gone" screen: a link that resolves to a fixture the read cannot find. The real read, switchable.
@@ -487,36 +487,36 @@ describe.skipIf(!HAS_DB)("the dead link's hint names no organiser on a quick mat
   it("a resolver failure with no code (the database, not the link): the not-valid screen it always had, no second query", async () => {
     const { secret } = await quickMatchPad();
     const down = new Error("connection terminated");
-    const realOrgId = vi.mocked(deviceLinkOrgId).getMockImplementation()!;
+    const realOrgId = vi.mocked(deviceLinkCopyFacts).getMockImplementation()!;
     vi.mocked(resolveDeviceLinkToken).mockRejectedValueOnce(down);
-    vi.mocked(deviceLinkOrgId).mockClear();
+    vi.mocked(deviceLinkCopyFacts).mockClear();
     // Were it asked, it would fail as the database does, and the page would throw instead of drawing a screen.
-    vi.mocked(deviceLinkOrgId).mockRejectedValueOnce(down);
+    vi.mocked(deviceLinkCopyFacts).mockRejectedValueOnce(down);
     try {
       const { html } = await render(secret);
       expect(html, "the screen a failed resolve always drew").toContain(en["device.dead.invalid"]);
       expect(html).toContain(ORGANISER_HINT);
-      expect(vi.mocked(deviceLinkOrgId), "no org lookup for a refusal the resolver did not code").not.toHaveBeenCalled();
+      expect(vi.mocked(deviceLinkCopyFacts), "no org lookup for a refusal the resolver did not code").not.toHaveBeenCalled();
     } finally {
       // An unspent rejection must not reach the next case.
-      vi.mocked(deviceLinkOrgId).mockReset().mockImplementation(realOrgId);
+      vi.mocked(deviceLinkCopyFacts).mockReset().mockImplementation(realOrgId);
     }
   });
 
   it("a coded refusal whose org lookup then fails (the database, after the resolver): the plain dead screen, never a 500 (final review A m-1)", async () => {
     const { fixtureId, secret } = await quickMatchPad();
     await revoke(fixtureId);
-    const realOrgId = vi.mocked(deviceLinkOrgId).getMockImplementation()!;
-    vi.mocked(deviceLinkOrgId).mockClear();
-    vi.mocked(deviceLinkOrgId).mockRejectedValueOnce(new Error("connection terminated"));
+    const realOrgId = vi.mocked(deviceLinkCopyFacts).getMockImplementation()!;
+    vi.mocked(deviceLinkCopyFacts).mockClear();
+    vi.mocked(deviceLinkCopyFacts).mockRejectedValueOnce(new Error("connection terminated"));
     try {
       const { html } = await render(secret);
-      expect(vi.mocked(deviceLinkOrgId), "precondition: the coded refusal asked for the org, and that ask failed").toHaveBeenCalledTimes(1);
+      expect(vi.mocked(deviceLinkCopyFacts), "precondition: the coded refusal asked for the org, and that ask failed").toHaveBeenCalledTimes(1);
       expect(html, "the revoked screen still draws, for its own code").toContain(en["device.dead.revoked"]);
       expect(html, "with the hint a failed lookup cannot refine: the ordinary one").toContain(ORGANISER_HINT);
       expect(html).not.toContain(QM_HINT);
     } finally {
-      vi.mocked(deviceLinkOrgId).mockReset().mockImplementation(realOrgId);
+      vi.mocked(deviceLinkCopyFacts).mockReset().mockImplementation(realOrgId);
     }
   });
 
@@ -628,12 +628,23 @@ describe.skipIf(!HAS_DB)("a scan of the quick match's TV scores the match on the
     expect(tvProps, "anti-vacuity: the walk reaches the client pad's own props (its token)").toContain(tvSecret);
     expect(tvProps.filter((s) => s.includes(out.token)), "nor in any prop a client component would carry").toEqual([]);
     expect(lookup(), "the home token is never even opened for a screen's link").not.toHaveBeenCalled();
+    // Task 10 re-review (d): the pad is told it is a screen's scan (its copy says so), the guest's is not.
+    expect((pad!.props as { tvScan?: boolean }).tvScan, "the pad knows it is a screen's scan").toBe(true);
 
     // Positive pair: the guest's own link for the same match (made through the home, by its holder) keeps its way back.
     const { secret: guestSecret } = await ensureGuestDeviceLink(row!, fixtureId!);
     expect(await resolveDeviceLinkToken(guestSecret)).toMatchObject({ fixture_id: fixtureId, tv_link_id: null });
     const guest = await render(guestSecret);
     expect(backAnchor(guest.html)?.tag).toContain(`href="/q/${out.token}"`);
+    expect((find(guest.tree, DeviceScorePad)!.props as { tvScan?: boolean }).tvScan, "the guest's pad is no scan").toBe(false);
+
+    // The scan dies (the guest turns the screen's QR off): its dead screen sends the scanner back to the SCREEN, never to the quick
+    // match (which a scanner does not hold); the guest's dead link keeps its own hint (the describe above).
+    await setQuickMatchTvScoringQr(row!, screen.id, false);
+    const dead = await render(tvSecret);
+    expect(dead.html, "premise: the dead screen").toContain(en["device.dead.revoked"]);
+    expect(dead.html).toContain(en["device.tvScan.askFreshLink"]);
+    expect(dead.html).not.toContain(en["device.quickMatch.askFreshLink"]);
     expect(propStrings(guest.tree).some((s) => s.includes(out.token)), "positive pair for the walk: the guest's href is a prop").toBe(true);
     await hardDeleteQuickMatchCompetition(out.competitionId);
   });

@@ -677,12 +677,13 @@ export async function resolveDeviceLinkToken(token: string): Promise<ResolvedDev
 }
 
 /**
- * The org a dl_ token was issued in, whatever its state now (revoked, expired), or null for a token no link holds. For
- * the dead-link screen's COPY only (a quick match's guest has no organiser to ask, controller ruling 2026-11-12): it
- * authorises nothing, and a dead link stays dead.
+ * What a dl_ token's dead-link screen says, whatever the link's state now (revoked, expired), or null for a token no link
+ * holds: the org it was issued in (a quick match's guest has no organiser to ask, controller ruling 2026-11-12) and whether
+ * it came off a court screen (its scanner scans the screen again, task 10 re-review (d)). For the COPY only: it authorises
+ * nothing, and a dead link stays dead.
  */
-export async function deviceLinkOrgId(token: string): Promise<string | null> {
-  const [link] = await sql<{ org_id: string }[]>`
-    select org_id from device_links where token_hash = ${hashDeviceLinkToken(token)} limit 1`;
-  return link?.org_id ?? null;
+export async function deviceLinkCopyFacts(token: string): Promise<{ orgId: string; fromScreen: boolean } | null> {
+  const [link] = await sql<{ org_id: string; from_screen: boolean }[]>`
+    select org_id, (tv_link_id is not null) as from_screen from device_links where token_hash = ${hashDeviceLinkToken(token)} limit 1`;
+  return link ? { orgId: link.org_id, fromScreen: link.from_screen } : null;
 }
