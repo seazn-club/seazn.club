@@ -60,14 +60,19 @@ export function fakeStripeCards(init: FakeInit) {
       card: p.type === "card" ? { brand: "visa", last4: p.id.slice(-4).padStart(4, "0"), exp_month: 12, exp_year: 2030, fingerprint: p.fingerprint } : undefined,
     }) as unknown as Stripe.PaymentMethod;
 
+  /** A call that fails the way a Stripe outage does: a typed SDK error with no `resource_missing` code. */
   const guard = (name: string) => {
-    if (failOn.has(name)) throw new Error(`fake stripe: ${name} failed`);
+    if (failOn.has(name)) throw Object.assign(new Error(`fake stripe: ${name} failed`), { type: "StripeAPIError", statusCode: 500 });
   };
+  /** The answer for an id Stripe does not hold: a 404 `resource_missing`. */
+  const missing = (what: string, id: string) =>
+    Object.assign(new Error(`No such ${what}: '${id}'`), { type: "StripeInvalidRequestError", code: "resource_missing", statusCode: 404 });
 
   const stripe = {
     customers: {
       retrieve: async (id: string) => {
-        if (id !== customerId) throw new Error(`fake stripe: no customer ${id}`);
+        guard("customers.retrieve");
+        if (id !== customerId) throw missing("customer", id);
         if (init.customer?.deleted) return { id, object: "customer", deleted: true } as unknown as Stripe.DeletedCustomer;
         return {
           id,
@@ -87,17 +92,21 @@ export function fakeStripeCards(init: FakeInit) {
         return {} as Stripe.Customer;
       },
       // Stripe's default page is 10; a caller that does not ask for more never sees the 11th card.
-      listPaymentMethods: async (_id: string, params?: { type?: string; limit?: number }) => ({
-        data: [...state.pms.values()]
-          .filter((p) => p.attached && (!params?.type || p.type === params.type))
-          .slice(0, params?.limit ?? 10)
-          .map(asPm),
-      }),
+      listPaymentMethods: async (_id: string, params?: { type?: string; limit?: number }) => {
+        guard("customers.listPaymentMethods");
+        return {
+          data: [...state.pms.values()]
+            .filter((p) => p.attached && (!params?.type || p.type === params.type))
+            .slice(0, params?.limit ?? 10)
+            .map(asPm),
+        };
+      },
     },
     paymentMethods: {
       retrieve: async (id: string) => {
+        guard("paymentMethods.retrieve");
         const p = state.pms.get(id);
-        if (!p) throw new Error(`fake stripe: no payment method ${id}`);
+        if (!p) throw missing("PaymentMethod", id);
         return asPm(p);
       },
       update: async (id: string, params: Stripe.PaymentMethodUpdateParams) => {

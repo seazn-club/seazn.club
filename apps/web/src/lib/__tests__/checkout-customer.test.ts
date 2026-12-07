@@ -83,13 +83,18 @@ describe("customerCheckoutParams: a first purchase", () => {
 });
 
 describe("customerFacts", () => {
-  it("reads a street address from line1 only: a country and postcode (what address auto itself leaves) is not one", () => {
-    expect(customerFacts({ name: "Acme", address: { line1: "1 High St" } })).toEqual({ hasStreetAddress: true, hasName: true });
-    expect(customerFacts({ name: "Acme", address: { line1: null } })).toEqual({ hasStreetAddress: false, hasName: true });
+  it("a street address is a street AND a country: a country and postcode (what address auto itself leaves) is not one, and neither is a street with no country", () => {
+    expect(customerFacts({ name: "Acme", address: { line1: "1 High St", country: "GB" } })).toEqual({ hasStreetAddress: true, hasName: true });
+    expect(customerFacts({ name: "Acme", address: { line1: null, country: "GB" } })).toEqual({ hasStreetAddress: false, hasName: true });
     expect(customerFacts({ address: null })).toEqual({ hasStreetAddress: false, hasName: false });
+    // Measured in the sandbox (2026-12-07): a street with no country is refused for automatic tax (`customer_tax_location_invalid`)
+    // unless `address: "auto"` is sent, so it counts as no street address and the checkout asks for one.
+    expect(customerFacts({ name: "Acme", address: { line1: "1 High St", country: null } })).toEqual({ hasStreetAddress: false, hasName: true });
+    expect(customerFacts({ name: "Acme", address: { line1: "1 High St" } })).toEqual({ hasStreetAddress: false, hasName: true });
   });
 
-  it("treats a blank name or street as none (Stripe stores what it is given)", () => {
-    expect(customerFacts({ name: "  ", address: { line1: " " } })).toEqual({ hasStreetAddress: false, hasName: false });
+  it("treats a blank name, street or country as none (Stripe stores what it is given)", () => {
+    expect(customerFacts({ name: "  ", address: { line1: " ", country: "GB" } })).toEqual({ hasStreetAddress: false, hasName: false });
+    expect(customerFacts({ name: "  ", address: { line1: "1 High St", country: " " } })).toEqual({ hasStreetAddress: false, hasName: false });
   });
 });

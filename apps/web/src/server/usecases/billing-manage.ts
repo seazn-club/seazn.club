@@ -563,7 +563,7 @@ export async function setDefaultPaymentMethod(
     // again. Best-effort: the card is already attached and usable; failing to stamp it must not undo the person's choice.
     try {
       const user = await requireUser();
-      await stampSavedCard(stripe, pmId, { name: user.display_name, email: user.email });
+      await stampSavedCard(stripe, customerId, pmId, { name: user.display_name, email: user.email });
     } catch (err) {
       log.warn({ err, orgId }, "setDefaultPaymentMethod: could not mark the new card as saved for later purchases");
     }

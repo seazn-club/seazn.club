@@ -34,13 +34,33 @@ const idOf = (x: string | { id: string } | null | undefined): string | null => (
 /** A subscription that can no longer be charged (Stripe refuses to update it too). */
 const DEAD_STATUSES = new Set(["canceled", "incomplete_expired"]);
 
-/** A payment method still attached to this customer (a detached one keeps being named by the subscription and is not charged). */
+/** Stripe's answer for an id it does not hold: a 404 with the code `resource_missing`. */
+function isMissingInStripe(err: unknown): boolean {
+  const e = err as { code?: unknown; statusCode?: unknown } | null;
+  return e?.code === "resource_missing" || e?.statusCode === 404;
+}
+
+/** An error the Stripe SDK raised for a request (every one carries a `type` of `Stripe…Error`), as against a bug in this code. */
+function isStripeRequestError(err: unknown): boolean {
+  const type = (err as { type?: unknown } | null)?.type;
+  return typeof type === "string" && type.startsWith("Stripe");
+}
+
+/**
+ * A payment method still attached to this customer (a detached one keeps being named by the subscription and is not charged). It answers
+ * "not attached" ONLY when Stripe says so: the method is attached to nobody or to another customer, or Stripe holds no such method. Any
+ * other failure (a timeout, an outage, a rate limit) is rethrown: it is not an answer, and reading it as "not attached" made the card
+ * that IS charged look uncharged, so Remove detached it and the heal cleared it.
+ */
 async function isAttached(stripe: Stripe, customerId: string, pmId: string): Promise<boolean> {
+  let pm: Stripe.PaymentMethod;
   try {
-    return idOf((await stripe.paymentMethods.retrieve(pmId)).customer as string | { id: string } | null) === customerId;
-  } catch {
-    return false;
+    pm = await stripe.paymentMethods.retrieve(pmId);
+  } catch (err) {
+    if (isMissingInStripe(err)) return false;
+    throw err;
   }
+  return idOf(pm.customer as string | { id: string } | null) === customerId;
 }
 
 async function readSubscription(stripe: Stripe, subscriptionId: string | null): Promise<Stripe.Subscription | null> {
@@ -127,26 +147,62 @@ export async function removeCard(stripe: Stripe, a: CardOwner & { paymentMethodI
   return { detached: copies };
 }
 
-/** Staff removal (audited by the caller): every copy, the charged card included. */
+/**
+ * Staff removal (audited by the caller): every copy, the charged card included. A payment method that is not a card (a bank debit) is
+ * not in the card list, so it is read directly and removed alone when it is attached to this customer, as staff could always do.
+ */
 export async function removeCardAsStaff(
   stripe: Stripe,
   a: { customerId: string; paymentMethodId: string },
 ): Promise<{ detached: string[]; brand: string; last4: string }> {
   const pms = await cardsOf(stripe, a.customerId);
   const copies = copiesOfCard(pms, a.paymentMethodId);
-  if (copies.length === 0) throw new HttpError(400, "That card does not belong to this account.");
-  const shown = pms.find((p) => p.id === a.paymentMethodId);
-  for (const id of copies) await stripe.paymentMethods.detach(id);
-  return { detached: copies, brand: shown?.card?.brand ?? "card", last4: shown?.card?.last4 ?? "····" };
+  if (copies.length > 0) {
+    const shown = pms.find((p) => p.id === a.paymentMethodId);
+    for (const id of copies) await stripe.paymentMethods.detach(id);
+    return { detached: copies, brand: shown?.card?.brand ?? "card", last4: shown?.card?.last4 ?? "····" };
+  }
+  let pm: Stripe.PaymentMethod | null = null;
+  try {
+    pm = await stripe.paymentMethods.retrieve(a.paymentMethodId);
+  } catch (err) {
+    if (!isMissingInStripe(err)) throw err;
+  }
+  if (!pm || idOf(pm.customer as string | { id: string } | null) !== a.customerId) {
+    throw new HttpError(400, "That card does not belong to this account.");
+  }
+  await stripe.paymentMethods.detach(pm.id);
+  return { detached: [pm.id], brand: pm.card?.brand ?? "card", last4: pm.card?.last4 ?? "····" };
+}
+
+/**
+ * The name and email a saved card is given so that Checkout will offer it. The customer's own billing name comes first (a club's name
+ * stays a club's), the account's display name only when the customer has none; the email is the account's, else the customer's.
+ */
+function cardDetailsFor(customer: { name?: string | null; email?: string | null } | null, who: { name?: string | null; email?: string | null }) {
+  return { name: customer?.name?.trim() ? customer.name : who.name, email: who.email ?? customer?.email };
 }
 
 /**
  * A card just added on the billing page: the person agreed to save it for later purchases (the line beside the form says so), so it is
- * marked `always`, and given the name and email Checkout needs before it will offer a saved card. Only what is missing is added.
+ * marked `always`, and given the name and email Checkout needs before it will offer a saved card. Only what is missing is added. A
+ * customer that cannot be read costs nothing: the card is stamped from the account.
  */
-export async function stampSavedCard(stripe: Stripe, pmId: string, who: { name?: string | null; email?: string | null }): Promise<void> {
+export async function stampSavedCard(
+  stripe: Stripe,
+  customerId: string,
+  pmId: string,
+  who: { name?: string | null; email?: string | null },
+): Promise<void> {
+  let customer: Stripe.Customer | null = null;
+  try {
+    const read = await stripe.customers.retrieve(customerId);
+    customer = read.deleted ? null : read;
+  } catch (err) {
+    log.warn({ customerId, err }, "billing: could not read the customer to name a saved card; using the account's details");
+  }
   const pm = (await stripe.paymentMethods.retrieve(pmId)) as unknown as CardPm;
-  const add = offerableDetails({ allow_redisplay: "always", billing_details: pm.billing_details }, who);
+  const add = offerableDetails({ allow_redisplay: "always", billing_details: pm.billing_details }, cardDetailsFor(customer, who));
   await stripe.paymentMethods.update(pmId, { allow_redisplay: "always", ...(add ? { billing_details: add } : {}) });
 }
 
@@ -168,9 +224,12 @@ export async function makeCardsOfferable(stripe: Stripe, customerId: string, who
 
 /**
  * What every checkout reads about a customer it reuses, once, before building its params: what the customer already has on file (so the
- * checkout overwrites none of it) and, on the way, that its saved cards can be offered. Best-effort by design: a failure here must never
- * cost the person their purchase, so the card step logs and goes on, and an unreadable customer returns undefined (the checkout then
- * sends the shape Stripe cannot refuse).
+ * checkout overwrites none of it) and, on the way, that its saved cards can be offered.
+ *
+ * The card step is best-effort: a failure there must never cost the person their purchase, so it logs and goes on. The read of the
+ * customer is not: when Stripe fails for a moment (a timeout, an outage), the facts are unknown, and a checkout built without them
+ * would overwrite the saved street address and billing name, so the person gets the existing "try again" answer instead. A customer
+ * Stripe holds no record of, or has deleted, returns undefined (the checkout then sends the shape Stripe cannot refuse, as before).
  */
 export async function prepareCheckoutCustomer(
   stripe: Stripe,
@@ -184,8 +243,12 @@ export async function prepareCheckoutCustomer(
     const customer = await stripe.customers.retrieve(customerId);
     if (customer.deleted) return undefined;
     facts = customerFacts(customer);
-    from = { name: who.name ?? customer.name, email: who.email ?? customer.email };
+    from = cardDetailsFor(customer, who);
   } catch (err) {
+    if (isStripeRequestError(err) && !isMissingInStripe(err)) {
+      log.warn({ customerId, err }, "billing: could not read the customer before checkout; the checkout is refused rather than overwrite what it has on file");
+      throw new HttpError(502, "Checkout could not be opened. Please try again.", "checkout_unavailable");
+    }
     log.warn({ customerId, err }, "billing: could not read the customer before checkout");
     return undefined;
   }
@@ -199,8 +262,8 @@ export async function prepareCheckoutCustomer(
 
 /**
  * `prepareCheckoutCustomer` on the real Stripe client, for the five checkouts. The client is asked for INSIDE the guard: a Stripe that
- * cannot be reached or configured here must reach the person as the checkout's own error (or not at all), never as a failure of this
- * preparatory read.
+ * cannot be configured here must reach the person as the checkout's own error (or not at all), never as a failure of this preparatory
+ * read. The refusal for a customer that could not be read is the one thing that passes through.
  */
 export async function customerForCheckout(
   customerId: string | null | undefined,
@@ -210,6 +273,7 @@ export async function customerForCheckout(
   try {
     return await prepareCheckoutCustomer(getStripe(), customerId, who);
   } catch (err) {
+    if (err instanceof HttpError) throw err;
     log.warn({ customerId, err }, "billing: could not prepare the customer before checkout");
     return undefined;
   }

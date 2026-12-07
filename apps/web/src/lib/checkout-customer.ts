@@ -10,7 +10,8 @@ import type Stripe from "stripe";
  *    postcode. A customer with a full street address that paid with `address: "auto"` came out with no street. Sent only when the
  *    customer has no street address, it keeps a full one and still saves the location automatic tax needs.
  *  - Automatic tax needs a valid address on the customer: a customer with none, and no `address: "auto"`, is refused
- *    (`customer_tax_location_invalid`). A customer with only a country and postcode is accepted without it.
+ *    (`customer_tax_location_invalid`), and so is one with a street and NO country. A customer with only a country and postcode, or a
+ *    street and a country, is accepted without it.
  *  - `tax_id_collection` is refused for ANY existing customer unless `customer_update.name` is "auto" ("Tax ID collection requires
  *    updating business name on the customer"), saved name or not. And `name: "auto"` writes the CARDHOLDER's name over the billing
  *    name: "Acme Ltd" came out "Pat Cardholder". So a customer that already has a name is not offered the tax-ID box at checkout
@@ -20,7 +21,7 @@ import type Stripe from "stripe";
 
 /** What a reused customer already has on file that a checkout could overwrite. */
 export interface CustomerFacts {
-  /** A street address (`address.line1`). Country and postcode alone do not count: that is what `address: "auto"` itself leaves. */
+  /** A street address: a street (`address.line1`) AND a country. Country and postcode alone do not count (that is what `address: "auto"` itself leaves), and a street with no country is refused by automatic tax unless `address: "auto"` is sent. */
   hasStreetAddress: boolean;
   /** A billing name. */
   hasName: boolean;
@@ -29,10 +30,10 @@ export interface CustomerFacts {
 /** The facts a checkout needs, read off a Stripe customer. */
 export function customerFacts(customer: {
   name?: string | null;
-  address?: { line1?: string | null } | null;
+  address?: { line1?: string | null; country?: string | null } | null;
 }): CustomerFacts {
   return {
-    hasStreetAddress: !!customer.address?.line1?.trim(),
+    hasStreetAddress: !!customer.address?.line1?.trim() && !!customer.address?.country?.trim(),
     hasName: !!customer.name?.trim(),
   };
 }

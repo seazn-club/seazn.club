@@ -106,6 +106,14 @@ describe("healSubscriptionDefault", () => {
     expect(f.state.sub!.defaultPm).toBeNull();
   });
 
+  it("when Stripe cannot say whether the subscription's default card is attached, it writes nothing (it never clears a card it could not see)", async () => {
+    const f = checkoutState();
+    f.failOn.add("paymentMethods.retrieve");
+    await expect(healSubscriptionDefault(f.stripe, owner(f))).rejects.toBeTruthy();
+    expect(f.writes).toEqual([]);
+    expect(f.charged(), "the card charged did not change").toBe("pm_visa");
+  });
+
   it("leaves a canceled subscription alone (Stripe refuses to update one)", async () => {
     const f = checkoutState();
     f.state.sub!.status = "canceled";
@@ -177,6 +185,11 @@ describe("chargedCard", () => {
     const f = fakeStripeCards({ pms: [{ id: "pm_gone", fingerprint: "f", attached: false }], customerDefault: null, subscriptionDefault: "pm_gone" });
     expect(await chargedCard(f.stripe, owner(f))).toEqual({ chargedId: null, ownDefaultId: null, customerDefaultId: null });
   });
+  it("does not guess when Stripe cannot say whether the subscription's default card is attached: it throws, it does not report 'not charged'", async () => {
+    const f = checkoutState();
+    f.failOn.add("paymentMethods.retrieve");
+    await expect(chargedCard(f.stripe, owner(f))).rejects.toBeTruthy();
+  });
 });
 
 describe("removeCard (the person's own Remove)", () => {
@@ -234,6 +247,59 @@ describe("removeCard (the person's own Remove)", () => {
     await removeCard(f.stripe, { ...owner(f), paymentMethodId: "pm_b" });
     expect(f.charged()).toBe("pm_a");
   });
+
+  it("a subscription default that names a card Stripe no longer holds at all (resource_missing) does not block removing another card", async () => {
+    const f = fakeStripeCards({
+      pms: [{ id: "pm_a", fingerprint: "fa" }, { id: "pm_b", fingerprint: "fb" }],
+      customerDefault: "pm_a",
+      subscriptionDefault: "pm_never_existed_here",
+    });
+    await removeCard(f.stripe, { ...owner(f), paymentMethodId: "pm_b" });
+    expect(f.charged()).toBe("pm_a");
+  });
+
+  // I1 (review of b7eaca0a1e): `isAttached` turned ANY error into "not attached", so a Stripe hiccup while asking whether the subscription's
+  // own default card is attached made the charged card look like it was not charged, and Remove detached it.
+  it("FAILS CLOSED: when Stripe cannot say whether the card the subscription charges is still attached, nothing is detached", async () => {
+    const f = checkoutState();
+    f.state.customer.defaultPm = "pm_mc";
+    expect(f.charged(), "premise: the card the subscription names is the one charged, not the customer's").toBe("pm_visa");
+    f.failOn.add("paymentMethods.retrieve");
+    await expect(removeCard(f.stripe, { ...owner(f), paymentMethodId: "pm_visa" })).rejects.toBeTruthy();
+    expect(f.writes.filter((w) => w.startsWith("paymentMethods.detach")), "no card was detached").toEqual([]);
+    expect(f.charged(), "and the card charged is still the one that was").toBe("pm_visa");
+  });
+
+  it("FAILS CLOSED on every read it depends on: the subscription, the customer, and the card list", async () => {
+    const reads = ["subscriptions.retrieve", "customers.retrieve", "customers.listPaymentMethods"] as const;
+    let checked = 0;
+    for (const name of reads) {
+      const f = checkoutState();
+      f.state.customer.defaultPm = "pm_mc";
+      f.failOn.add(name);
+      await expect(removeCard(f.stripe, { ...owner(f), paymentMethodId: "pm_visa" }), name).rejects.toBeTruthy();
+      expect(f.writes, name).toEqual([]);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both reads were swept").toBe(reads.length);
+  });
+
+  // The customer-default leg of the guard on its own: the card CHARGED is another card (the subscription's own default), so the leg that
+  // reads the charged card cannot refuse; only the customer-default leg, applied to EVERY copy, can.
+  it("refuses a card whose OTHER copy is the customer default, when a third card is the one charged (the customer-default leg, through a copy)", async () => {
+    const f = fakeStripeCards({
+      pms: [
+        { id: "pm_page", fingerprint: "fp_visa", allow_redisplay: "always", created: 100 },
+        { id: "pm_checkout", fingerprint: "fp_visa", allow_redisplay: "limited", created: 200 },
+        { id: "pm_mc", fingerprint: "fp_mc" },
+      ],
+      customerDefault: "pm_checkout",
+      subscriptionDefault: "pm_mc",
+    });
+    expect(f.charged(), "premise: a third card is the one charged").toBe("pm_mc");
+    await expect(removeCard(f.stripe, { ...owner(f), paymentMethodId: "pm_page" })).rejects.toMatchObject({ status: 400 });
+    expect(f.writes).toEqual([]);
+  });
 });
 
 describe("removeCardAsStaff", () => {
@@ -248,19 +314,63 @@ describe("removeCardAsStaff", () => {
     expect(r.brand).toBe("visa");
     expect(f.charged()).toBeNull();
   });
+
+  // Before this branch staff could detach ANY payment method of the customer. The card list the new code reads is cards only.
+  it("still removes a payment method that is not a card (a bank debit), alone, as it did before the copies were grouped", async () => {
+    const f = fakeStripeCards({
+      pms: [{ id: "pm_card", fingerprint: "fp" }, { id: "pm_sepa", fingerprint: null, type: "sepa_debit" }],
+      customerDefault: "pm_card",
+      subscriptionDefault: null,
+    });
+    const r = await removeCardAsStaff(f.stripe, { customerId: f.customerId, paymentMethodId: "pm_sepa" });
+    expect(r.detached).toEqual(["pm_sepa"]);
+    expect(f.state.pms.get("pm_sepa")!.attached).toBe(false);
+    expect(f.state.pms.get("pm_card")!.attached, "the card is untouched").toBe(true);
+  });
+
+  it("refuses a payment method that is detached or does not exist, card or not", async () => {
+    const f = fakeStripeCards({
+      pms: [{ id: "pm_gone", fingerprint: null, type: "sepa_debit", attached: false }, { id: "pm_card", fingerprint: "fp" }],
+      customerDefault: null,
+      subscriptionDefault: null,
+    });
+    let refused = 0;
+    for (const id of ["pm_gone", "pm_never"]) {
+      await expect(removeCardAsStaff(f.stripe, { customerId: f.customerId, paymentMethodId: id }), id).rejects.toMatchObject({ status: 400 });
+      refused++;
+    }
+    expect(refused, "anti-vacuity: both ids were tried").toBe(2);
+    expect(f.writes).toEqual([]);
+  });
 });
 
 describe("stampSavedCard: a card added on the billing page is saved with consent, and with what Checkout needs to offer it", () => {
   it("sets allow_redisplay to always and adds the payer's name and email, keeping the country the form collected", async () => {
     const f = fakeStripeCards({ pms: [{ id: "pm_new", fingerprint: "fn", billing_details: { address: { country: "GB" } } }] });
-    await stampSavedCard(f.stripe, "pm_new", WHO);
+    await stampSavedCard(f.stripe, f.customerId, "pm_new", WHO);
     const pm = f.state.pms.get("pm_new")!;
     expect(pm.allow_redisplay).toBe("always");
     expect(pm.billing_details).toEqual({ name: "Pat Payer", email: "pat@example.com", address: { country: "GB" } });
   });
+  // Review of b7eaca0a1e: the account's display name was written onto the card even when the customer already has a billing name.
+  it("the customer's billing name comes first; the account's display name only when the customer has none", async () => {
+    const named = fakeStripeCards({ customer: { name: "Acme Ltd" }, pms: [{ id: "pm_new", fingerprint: "fn", billing_details: { address: { country: "GB" } } }] });
+    await stampSavedCard(named.stripe, named.customerId, "pm_new", WHO);
+    expect(named.state.pms.get("pm_new")!.billing_details, "the billing name wins over the display name").toMatchObject({ name: "Acme Ltd", email: "pat@example.com" });
+    const unnamed = fakeStripeCards({ customer: { name: "  " }, pms: [{ id: "pm_new", fingerprint: "fn", billing_details: { address: { country: "GB" } } }] });
+    await stampSavedCard(unnamed.stripe, unnamed.customerId, "pm_new", WHO);
+    expect(unnamed.state.pms.get("pm_new")!.billing_details, "a blank billing name is none").toMatchObject({ name: "Pat Payer" });
+  });
+  it("when the customer cannot be read, the card is still stamped, from the account", async () => {
+    const f = fakeStripeCards({ customer: { name: "Acme Ltd" }, pms: [{ id: "pm_new", fingerprint: "fn", billing_details: { address: { country: "GB" } } }] });
+    f.failOn.add("customers.retrieve");
+    await stampSavedCard(f.stripe, f.customerId, "pm_new", WHO);
+    expect(f.state.pms.get("pm_new")!.allow_redisplay).toBe("always");
+    expect(f.state.pms.get("pm_new")!.billing_details).toMatchObject({ name: "Pat Payer" });
+  });
   it("does not overwrite a name the card already carries", async () => {
     const f = fakeStripeCards({ pms: [{ id: "pm_new", fingerprint: "fn", billing_details: { name: "Card Holder" } }] });
-    await stampSavedCard(f.stripe, "pm_new", WHO);
+    await stampSavedCard(f.stripe, f.customerId, "pm_new", WHO);
     expect(f.state.pms.get("pm_new")!.billing_details).toMatchObject({ name: "Card Holder", email: "pat@example.com" });
   });
 });
@@ -307,7 +417,7 @@ describe("prepareCheckoutCustomer: what every checkout reads about a reused cust
       pms: [{ id: "pm_old", fingerprint: "fp", billing_details: { address: { country: "GB" } } }],
     });
     expect(await prepareCheckoutCustomer(f.stripe, f.customerId, WHO)).toEqual({ hasStreetAddress: true, hasName: true });
-    expect(f.state.pms.get("pm_old")!.billing_details).toMatchObject({ name: "Pat Payer", email: "pat@example.com" });
+    expect(f.state.pms.get("pm_old")!.billing_details, "the customer's billing name first, the account's email").toMatchObject({ name: "Acme Ltd", email: "pat@example.com" });
   });
   it("a customer with neither: both false", async () => {
     const f = fakeStripeCards({ pms: [] });
@@ -319,7 +429,7 @@ describe("prepareCheckoutCustomer: what every checkout reads about a reused cust
     expect(await prepareCheckoutCustomer(f.stripe, undefined, WHO)).toBeUndefined();
   });
   it("a failure while making cards offerable never costs the person their checkout: the facts still come back", async () => {
-    const f = fakeStripeCards({ customer: { name: "Acme", address: { line1: "1 High St" } }, pms: [{ id: "pm_old", fingerprint: "fp" }] });
+    const f = fakeStripeCards({ customer: { name: "Acme", address: { line1: "1 High St", country: "GB" } }, pms: [{ id: "pm_old", fingerprint: "fp" }] });
     f.failOn.add("paymentMethods.update");
     expect(await prepareCheckoutCustomer(f.stripe, f.customerId, WHO)).toEqual({ hasStreetAddress: true, hasName: true });
   });
@@ -330,15 +440,34 @@ describe("prepareCheckoutCustomer: what every checkout reads about a reused cust
   });
   it("fills a card's missing name and email from the customer's own when the payer's account has none", async () => {
     const f = fakeStripeCards({
-      customer: { name: "Acme Ltd", email: "billing@acme.example", address: { line1: "1 High St" } },
+      customer: { name: "Acme Ltd", email: "billing@acme.example", address: { line1: "1 High St", country: "GB" } },
       pms: [{ id: "pm_old", fingerprint: "fp", allow_redisplay: "always", billing_details: { address: { country: "GB" } } }],
     });
     await prepareCheckoutCustomer(f.stripe, f.customerId, {});
     expect(f.state.pms.get("pm_old")!.billing_details).toMatchObject({ name: "Acme Ltd", email: "billing@acme.example" });
   });
-  it("a customer that cannot be read: undefined, so the checkout falls back to the shape that cannot be refused", async () => {
+  it("a customer Stripe holds no record of (resource_missing): undefined, as before, so the checkout falls back to the shape that cannot be refused", async () => {
     const f = fakeStripeCards({ pms: [] });
     expect(await prepareCheckoutCustomer(f.stripe, "cus_other", WHO)).toBeUndefined();
+  });
+  // Review of b7eaca0a1e: when the read failed the checkout sent both `customer_update`s, and a read that fails for a moment then
+  // overwrote a saved street address and billing name. A person who has them gets "try again" instead.
+  it("a customer that cannot be read because Stripe failed for a moment: the checkout is REFUSED with the existing try-again answer, and nothing is written", async () => {
+    const f = fakeStripeCards({ customer: { name: "Acme", address: { line1: "1 High St", country: "GB" } }, pms: [{ id: "pm_old", fingerprint: "fp" }] });
+    f.failOn.add("customers.retrieve");
+    const err = await prepareCheckoutCustomer(f.stripe, f.customerId, WHO).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HttpError);
+    expect(err).toMatchObject({ status: 502, code: "checkout_unavailable", message: "Checkout could not be opened. Please try again." });
+    expect(f.writes).toEqual([]);
+  });
+  it("every kind of Stripe failure that is not 'no such customer' refuses the checkout (a timeout, an outage, a rate limit)", async () => {
+    let checked = 0;
+    for (const type of ["StripeConnectionError", "StripeAPIError", "StripeRateLimitError"]) {
+      const stripe = { customers: { retrieve: async () => { throw Object.assign(new Error("boom"), { type }); } } } as unknown as Parameters<typeof prepareCheckoutCustomer>[0];
+      await expect(prepareCheckoutCustomer(stripe, "cus_x", WHO), type).rejects.toMatchObject({ status: 502, code: "checkout_unavailable" });
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(3);
   });
 });
 
@@ -347,7 +476,7 @@ describe("no path here ever detaches a card on its own", () => {
     const f = checkoutState();
     await healSubscriptionDefault(f.stripe, owner(f));
     await makeCardDefault(f.stripe, { ...owner(f), paymentMethodId: "pm_mc" });
-    await stampSavedCard(f.stripe, "pm_mc", WHO);
+    await stampSavedCard(f.stripe, f.customerId, "pm_mc", WHO);
     await makeCardsOfferable(f.stripe, f.customerId, WHO);
     await prepareCheckoutCustomer(f.stripe, f.customerId, WHO);
     expect(f.writes.length, "anti-vacuity: the sequence did write").toBeGreaterThan(0);
@@ -357,15 +486,21 @@ describe("no path here ever detaches a card on its own", () => {
 
 
 describe("customerForCheckout: the five checkouts' one call", () => {
-  it("is undefined with no customer, and never throws: a Stripe that cannot be built or read costs the person nothing but the preparation", async () => {
+  it("is undefined with no customer, and a Stripe that cannot be built here costs the person nothing but the preparation (the checkout then meets the same fault itself)", async () => {
     h.client = () => {
       throw new Error("no stripe key");
     };
     expect(await customerForCheckout(null, WHO)).toBeUndefined();
     expect(await customerForCheckout("cus_x", WHO)).toBeUndefined();
   });
+  it("passes the refusal through: a customer that cannot be read for a moment is not a checkout that overwrites the saved address", async () => {
+    const f = fakeStripeCards({ customer: { name: "Acme", address: { line1: "1 High St", country: "GB" } }, pms: [] });
+    f.failOn.add("customers.retrieve");
+    h.client = () => f.stripe;
+    await expect(customerForCheckout(f.customerId, WHO)).rejects.toMatchObject({ status: 502, code: "checkout_unavailable" });
+  });
   it("on a working client it returns the facts", async () => {
-    const f = fakeStripeCards({ customer: { name: "Acme", address: { line1: "1 High St" } }, pms: [] });
+    const f = fakeStripeCards({ customer: { name: "Acme", address: { line1: "1 High St", country: "GB" } }, pms: [] });
     h.client = () => f.stripe;
     expect(await customerForCheckout(f.customerId, WHO)).toEqual({ hasStreetAddress: true, hasName: true });
   });
@@ -381,7 +516,7 @@ describe("the second purchase: which saved card Checkout offers back", () => {
   it("a card added on the billing page is offered (consent given by the form, name and email stamped)", async () => {
     const f = fakeStripeCards({ pms: [{ id: "pm_new", fingerprint: "fp", billing_details: { address: { country: "GB" } } }] });
     expect(f.offeredAtCheckout(filtersOfSecondCheckout()), "premise: as the form saves it, nothing is offered").toEqual([]);
-    await stampSavedCard(f.stripe, "pm_new", WHO);
+    await stampSavedCard(f.stripe, f.customerId, "pm_new", WHO);
     expect(f.offeredAtCheckout(filtersOfSecondCheckout())).toEqual(["pm_new"]);
   });
 
