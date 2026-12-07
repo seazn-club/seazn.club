@@ -4,8 +4,24 @@
 // the same thing under the same code. The organiser reads it in their language off the code (`lib/americano-error.ts`).
 
 export const AMERICANO_NEEDS_COURT = "AMERICANO_NEEDS_COURT";
+
+/** App PR B Task 10 fix round 1 (I-3): the most courts a session can fill - ⌊AMERICANO_MAX_PLAYERS ÷ 4⌋ = ⌊32 ÷ 4⌋, four players a court.
+ *  Typed here (this file is import-free, read bare by the OpenAPI generator); americano-panel-w7b.test.tsx pins it to the engine's cap. */
+export const AMERICANO_MAX_COURTS = 8;
 export const AMERICANO_ROUNDS_INVALID = "AMERICANO_ROUNDS_INVALID";
 
 /** The server's English for each (the envelope carries no locale). */
 export const AMERICANO_NEEDS_COURT_EN = "Choose at least one court.";
 export const AMERICANO_ROUNDS_INVALID_EN = "Choose at least one round.";
+
+/** The most courts `players` can fill - four a court, at least one, at most AMERICANO_MAX_COURTS. The settings card's Courts stepper's top. */
+export function americanoCourtsMax(players: number): number {
+  return Math.max(1, Math.min(Math.floor(players / 4), AMERICANO_MAX_COURTS));
+}
+
+/** The courts a NEW session is drawn on (fix round 1, I-3; closes T7's C1): the venue courts the organiser picked in the builder, never
+ *  more than the players fill (`americanoCourtsMax`). The builder's drafts carry it as `config.courtCount`, so the estimate, Generate and
+ *  the settings card read one number. */
+export function americanoCourtsFor(players: number, picked: number): number {
+  return Math.max(1, Math.min(Math.floor(picked), americanoCourtsMax(players)));
+}

@@ -9602,5 +9602,13 @@
   "entrants.americanoLate.stayMany": "Les manches 1 à {to} restent telles quelles.",
   "entrants.americanoLate.submit": "Ajouter et retirer",
   "americano.err.AMERICANO_ROUNDS_DRAWN": "Les manches sont déjà tirées, leur nombre ne peut donc pas changer. Annulez d'abord le tirage pour le modifier.",
-  "americano.err.MEXICANO_NO_ROUND_COUNT": "Un mexicano tire une manche à la fois : il n'a pas de nombre de manches à fixer."
+  "americano.err.MEXICANO_NO_ROUND_COUNT": "Un mexicano tire une manche à la fois : il n'a pas de nombre de manches à fixer.",
+  "americano.settings.courts": "Terrains",
+  "americano.settings.courts.fewer": "Moins de terrains",
+  "americano.settings.courts.more": "Plus de terrains",
+  "americano.settings.courts.count.one": "{n} terrain",
+  "americano.settings.courts.count.other": "{n} terrains",
+  "americano.settings.courts.hint": "Quatre joueurs par terrain : {players} joueurs en remplissent jusqu'à {max}.",
+  "americano.settings.courts.drawn": "Les manches sont tirées sur ces terrains, leur nombre est donc fixé. Annulez le tirage pour le changer.",
+  "americano.err.AMERICANO_COURTS_DRAWN": "Les manches sont déjà tirées sur ces terrains, le nombre de terrains ne peut donc pas changer. Annulez d'abord le tirage pour le modifier."
 }

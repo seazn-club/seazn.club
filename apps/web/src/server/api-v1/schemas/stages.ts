@@ -20,7 +20,7 @@ import { FORMAT_BOUNDS, POOL_COUNT_MAX } from "../../../lib/format-bounds.ts";
 import { ADJUST_DELTA_MAX } from "../../../lib/points-adjustment-offer.ts";
 import { DEPARTED_STATUS_KEYS } from "../../../lib/departed-status-keys.ts";
 // W7a app PR B Task 7 (RB7-E3, E8): an americano's court count and rounds refused by name at create - import-free, so it loads bare.
-import { AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS_INVALID_EN } from "../../../lib/americano-setup-refusals.ts";
+import { AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS_INVALID_EN } from "../../../lib/americano-setup-refusals.ts";
 // W2c Task 13b finish-up (R-13b-1) — the deciders a stage config refuses at its top level, the engine's own set (shared
 // with the create door). RELATIVE with `.ts`; the module's only imports are the bare engine packages, which load under
 // strip-types as the engine imports above do.
@@ -277,8 +277,9 @@ export const StageConfig = z
     // Americano / Mexicano.
     mode: z.enum(["americano", "mexicano"]).optional(),
     // W7a app PR B Task 7 (RB7-E3): fewer than one court is refused by NAME (`http.ts` reads this sentence as 422 AMERICANO_NEEDS_COURT).
-    courtCount: z.number().int().min(1, { error: AMERICANO_NEEDS_COURT_EN }).optional()
-      .meta({ description: "Americano / mexicano: the courts in play, a whole number of at least 1. Fewer is refused 422 AMERICANO_NEEDS_COURT." }),
+    // App PR B Task 10 fix round 1 (I-3): at most AMERICANO_MAX_COURTS (⌊32 players ÷ 4⌋) - the PATCH door's bound too.
+    courtCount: z.number().int().min(1, { error: AMERICANO_NEEDS_COURT_EN }).max(AMERICANO_MAX_COURTS).optional()
+      .meta({ description: `Americano / mexicano: the courts in play, a whole number from 1 to ${AMERICANO_MAX_COURTS}. Fewer is refused 422 AMERICANO_NEEDS_COURT.` }),
     // W7a Task 6 (RB7-B4, RB7-T1): the session settings. A new americano or mexicano stage created with none is stored `byeCredit: "average"`,
     // `matchLength: "game_out"` (`usecases/stage-defaults.ts`); a stage stored before that reads the same defaults (`lib/americano-settings.ts`).
     // App PR B Task 9: `timed` needs its round length (`roundMinutes`, here or already stored on the slot), else 422

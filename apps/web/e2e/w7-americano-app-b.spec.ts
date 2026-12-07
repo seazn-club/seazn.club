@@ -588,11 +588,12 @@ test.describe("W7a-B T10 timed screens", () => {
       await ctx.close();
     }
 
-    // R4: a Spanish reader on court 2, in play at 15-15, with Call time open. Another device calls Time first; this screen's confirm then
-    // reaches the server at the ledger's tip (the route sets `expected_seq` to it, so the refusal is the Time guard's and not the stale
-    // seq's) and the server refuses it 422 TIME_CALLED_NOT_OFFERED: the screen says the Spanish sentence, never the server's English.
-    // The reader's language is the `seazn_locale` cookie the page resolves first: the e2e org is shared by parallel tests, so its own
-    // default_locale is not flipped here.
+    // R4: a Spanish reader on court 2, in play at 15-15, with Call time open. Another device calls Time first - posted INSIDE the route
+    // handler of this screen's own confirm (fix round 1, I-4), so the confirm is clicked while it is certainly shown and no live update
+    // (the stream, its 15 s poll) can unmount it first. The request then reaches the server at the ledger's new tip (the handler sets
+    // `expected_seq` to it, so the refusal is the Time guard's, not a stale seq's) and the server refuses it 422 TIME_CALLED_NOT_OFFERED:
+    // the screen says the Spanish sentence, never the server's English. The reader's language is the `seazn_locale` cookie: the device
+    // link resolves its locale with no org default (`app/score/[token]/page.tsx`, `resolveLocale()`), so "an es org" cannot reach it.
     const court2 = (await apiJson<View>(request, `/api/v1/stages/${s.stageId}/americano`)).data!.rounds.find((r) => r.round_no === 1)!.matches.find((m) => m.court === 2)!;
     await fifteenAll(request, court2);
     const link = await apiJson<{ secret: string }>(request, `/api/v1/fixtures/${court2.fixture_id}/device-links`, "POST", { label: "W7B T10 es" });
@@ -606,22 +607,28 @@ test.describe("W7a-B T10 timed screens", () => {
       await p.getByTestId("pad-time-call").click();
       await expect(p.getByTestId("pad-time-confirm")).toBeVisible({ timeout: STEP_MS });
       const tip = async () => (await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${court2.fixture_id}/state`)).data!.last_seq;
-      const first = await apiJson<{ status: string }>(request, `/api/v1/fixtures/${court2.fixture_id}/events`, "POST", { expected_seq: await tip(), type: TIME_CALLED_EVENT, payload: {} });
-      expect([first.status, first.data?.status], "the other device's Time decides the court").toEqual([201, "decided"]);
-      const atTip = await tip();
+      let first: { status: number; decided: string | undefined } | null = null;
       await p.route(`**/api/v1/fixtures/${court2.fixture_id}/events`, async (route) => {
+        const other = await apiJson<{ status: string }>(request, `/api/v1/fixtures/${court2.fixture_id}/events`, "POST", { expected_seq: await tip(), type: TIME_CALLED_EVENT, payload: {} });
+        first = { status: other.status, decided: other.data?.status };
         const body = route.request().postDataJSON() as Record<string, unknown>;
-        await route.continue({ postData: JSON.stringify({ ...body, expected_seq: atTip }) });
+        await route.continue({ postData: JSON.stringify({ ...body, expected_seq: await tip() }) });
       });
       const answered = p.waitForResponse((r) => r.url().endsWith(`/api/v1/fixtures/${court2.fixture_id}/events`) && r.request().method() === "POST");
       await p.getByTestId("pad-time-confirm").click();
       const res = await answered;
+      expect(first, "the other device's Time decides the court, first").toEqual({ status: 201, decided: "decided" });
       const err = ((await res.json()) as { error?: { code?: string; reason?: string; message?: string } }).error;
       expect([res.status(), err?.code], "the server's own refusal").toEqual([422, TIME_CALLED_NOT_OFFERED]);
       const sentence = ES[`americano.err.TIME_CALLED_NOT_OFFERED.${err!.reason}`];
       expect(sentence, `es has the sentence for reason ${err?.reason}`).toBeDefined();
       await expect(p.getByText(sentence!, { exact: false }), "the Spanish sentence").toBeVisible({ timeout: STEP_MS });
       if (err?.message) await expect(p.getByText(err.message, { exact: false }), "never the server's English").toHaveCount(0);
+      // The brief's "a tap on a now-hidden control is impossible": once the page reads the decided match, Call time is gone.
+      await p.unroute(`**/api/v1/fixtures/${court2.fixture_id}/events`);
+      await p.reload();
+      await expect(p.getByTestId("pad-time-call"), "no Call time on the decided court").toHaveCount(0, { timeout: STEP_MS });
+      await expect(p.locator("[data-tile-id]"), "no scoring control").toHaveCount(0);
     } finally {
       await es.close();
     }

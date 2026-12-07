@@ -374,11 +374,17 @@ export async function w7AmericanoBSuite(): Promise<void> {
     const court1 = (timed.stageId ? v1data<View | undefined>(await v1(owner, `/api/v1/stages/${timed.stageId}/americano`)) : undefined)?.rounds
       ?.find((r) => r.round_no === 1)?.matches?.find((x) => x.court === 1);
     const started1 = court1 ? await v1(owner, `/api/v1/fixtures/${court1.fixture_id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} }) : undefined;
+    // Fix round 1 (first run of this check): the console's Match actions panel is absent until its button opens it (fixture-console.tsx),
+    // so the organiser's page is asked for that door; the court's device link renders Call time on the page itself.
     const pad = court1?.href ? await html(owner, court1.href) : undefined;
+    const link = court1 ? await v1(owner, `/api/v1/fixtures/${court1.fixture_id}/device-links`, "POST", { label: "W7B T10 court" }) : undefined;
+    const secret = link ? (v1data<{ secret?: string } | undefined>(link)?.secret ?? "") : "";
+    const phone = secret ? await html(newSession(), `/score/${secret}`) : undefined;
     w7Check(
-      "W7a-B T10 RB7-S1 RB7-T5: a started court of a timed americano offers Call time on its scorer page (pad-time-call)" +
-        (pad?.status === 200 ? "" : ` — start ${started1?.status}, page ${pad?.status} ${court1?.href}`),
-      started1?.status === 201 && pad?.status === 200 && pad.body.includes('data-testid="pad-time-call"'),
+      "W7a-B T10 RB7-S1 RB7-T5: a started court of a timed americano offers Call time - its scorer page holds the Match actions door, its device link the control (pad-time-call)" +
+        (pad?.status === 200 && phone?.status === 200 ? "" : ` — start ${started1?.status}, page ${pad?.status} ${court1?.href}, link ${link?.status}, device ${phone?.status}`),
+      started1?.status === 201 && pad?.status === 200 && pad.body.includes('data-testid="match-actions-toggle"') &&
+        phone?.status === 200 && phone.body.includes('data-testid="pad-time-call"'),
     );
 
     const gameOut = await session("game-out");

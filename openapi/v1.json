@@ -27124,10 +27124,10 @@
                             ]
                           },
                           "courtCount": {
-                            "description": "Americano / mexicano: the courts in play, a whole number of at least 1. Fewer is refused 422 AMERICANO_NEEDS_COURT.",
+                            "description": "Americano / mexicano: the courts in play, a whole number from 1 to 8. Fewer is refused 422 AMERICANO_NEEDS_COURT.",
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 9007199254740991
+                            "maximum": 8
                           },
                           "byeCredit": {
                             "description": "Americano / mexicano: what a player who sits a round out is credited — `average` (their own average points per game, the default) or `none`. Locked once a fixture of the stage starts.",
@@ -27637,10 +27637,10 @@
                               ]
                             },
                             "courtCount": {
-                              "description": "Americano / mexicano: the courts in play, a whole number of at least 1. Fewer is refused 422 AMERICANO_NEEDS_COURT.",
+                              "description": "Americano / mexicano: the courts in play, a whole number from 1 to 8. Fewer is refused 422 AMERICANO_NEEDS_COURT.",
                               "type": "integer",
                               "minimum": 1,
-                              "maximum": 9007199254740991
+                              "maximum": 8
                             },
                             "byeCredit": {
                               "description": "Americano / mexicano: what a player who sits a round out is credited — `average` (their own average points per game, the default) or `none`. Locked once a fixture of the stage starts.",
@@ -28686,10 +28686,10 @@
                             ]
                           },
                           "courtCount": {
-                            "description": "Americano / mexicano: the courts in play, a whole number of at least 1. Fewer is refused 422 AMERICANO_NEEDS_COURT.",
+                            "description": "Americano / mexicano: the courts in play, a whole number from 1 to 8. Fewer is refused 422 AMERICANO_NEEDS_COURT.",
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 9007199254740991
+                            "maximum": 8
                           },
                           "byeCredit": {
                             "description": "Americano / mexicano: what a player who sits a round out is credited — `average` (their own average points per game, the default) or `none`. Locked once a fixture of the stage starts.",
@@ -29199,10 +29199,10 @@
                               ]
                             },
                             "courtCount": {
-                              "description": "Americano / mexicano: the courts in play, a whole number of at least 1. Fewer is refused 422 AMERICANO_NEEDS_COURT.",
+                              "description": "Americano / mexicano: the courts in play, a whole number from 1 to 8. Fewer is refused 422 AMERICANO_NEEDS_COURT.",
                               "type": "integer",
                               "minimum": 1,
-                              "maximum": 9007199254740991
+                              "maximum": 8
                             },
                             "byeCredit": {
                               "description": "Americano / mexicano: what a player who sits a round out is credited — `average` (their own average points per game, the default) or `none`. Locked once a fixture of the stage starts.",
@@ -37946,9 +37946,16 @@
                         "maximum": 120
                       },
                       "rounds": {
+                        "description": "Americano: the rotation's rounds, a whole number of at least 1 - fewer is refused 422 AMERICANO_ROUNDS_INVALID.",
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "courtCount": {
+                        "description": "Americano / mexicano: the courts in play, a whole number from 1 to 8. Fewer than one is refused 422 AMERICANO_NEEDS_COURT; once anything is drawn the change is refused 409 AMERICANO_COURTS_DRAWN.",
                         "type": "integer",
                         "minimum": 1,
-                        "maximum": 9007199254740991
+                        "maximum": 8
                       }
                     },
                     "additionalProperties": false,

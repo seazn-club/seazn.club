@@ -10,14 +10,15 @@ import fr from "@/dictionaries/fr/ui.json";
 import nl from "@/dictionaries/nl/ui.json";
 import { ApiV1Error } from "@/lib/client-v1";
 
-const h = vi.hoisted(() => ({ calls: [] as { url: string; method?: string }[], throws: null as unknown, view: null as unknown }));
+const h = vi.hoisted(() => ({ calls: [] as { url: string; method?: string; json?: unknown }[], throws: null as unknown, view: null as unknown }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock("@/lib/client-v1", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client-v1")>();
   return {
     ...actual,
-    apiV1: async (url: string, options?: { method?: string }) => {
-      h.calls.push({ url, method: options?.method });
+    apiV1: async (url: string, options?: { method?: string; json?: unknown }) => {
+      // Fix round 1 (m4): the body each request sends, so a Save test asserts what it PATCHes, not only where.
+      h.calls.push({ url, method: options?.method, json: options?.json });
       if (h.throws !== null) throw h.throws;
       return h.view;
     },
@@ -29,6 +30,8 @@ import { propsOf } from "@/components/__tests__/_hook-harness";
 import { plural as pluralRuntime, t } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import type { StandingsRow } from "@/lib/americano-standings";
+import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
+import { AMERICANO_MAX_COURTS, americanoCourtsMax } from "@/lib/americano-setup-refusals";
 
 const UI = en as Record<string, string>;
 const flush = () => new Promise((r) => setTimeout(r, 5));
@@ -169,6 +172,10 @@ describe("B4 I-2 an unreadable court is named on its own row", () => {
     expect(bad).toContain(UI["americano.courtUnreadable"]!.replace(/'/g, "&#x27;"));
     expect(bad, "the door stays, to check the score").toContain('data-testid="americano-score-fx1"');
     for (const ok of [court({ status: "decided", unreadable: null }), court({ status: "decided" })]) expect(row(ok)).not.toContain("americano-unreadable-");
+    // Fix round 1 (m2): the unreadable court shows its unreadable line, not "scored" beside it; a readable decided court says scored.
+    const scored = `>${UI["americano.scored"]!}<`;
+    expect(bad, "no scored beside the unreadable line").not.toContain(scored);
+    expect(row(court({ status: "decided", unreadable: null })), "positive control: a readable decided court is scored").toContain(scored);
   });
   it("the sentence exists in all four locales", () => {
     let checked = 0;
@@ -219,6 +226,9 @@ describe("RB7-T1 the timed setting asks its minutes, opening at 12 (R24 pick 3)"
     (propsOf(island.tree().find((e) => propsOf(e)["data-testid"] === "americano-settings-save")!).onClick as () => void)();
     await flush();
     expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.url)).toEqual(["/api/v1/stages/s1"]);
+    expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.json), "the body: timed, at the 12 it opened at").toEqual([
+      { byeCredit: "average", matchLength: "timed", roundMinutes: 12 },
+    ]);
     island.unmount?.();
     // A stored length off the chips opens Other with it; a stored chip length opens on its chip.
     const other = renderToStaticMarkup(<SettingsCard stageId="s1" settings={{ byeCredit: "average", matchLength: "timed", roundMinutes: 25 }} locked={false} canEdit onSaved={async () => {}} />);
@@ -242,6 +252,11 @@ describe("RB7-T1 the timed setting asks its minutes, opening at 12 (R24 pick 3)"
     expect(propsOf(save()).disabled).toBe(false);
     sent = propsOf(island.tree().find((e) => propsOf(e)["data-testid"] === "americano-round-minutes")!)["data-minutes"];
     expect(sent).toBe(45);
+    (propsOf(save()).onClick as () => void)();
+    await flush();
+    expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.json), "the body carries the 45 typed").toEqual([
+      { byeCredit: "average", matchLength: "timed", roundMinutes: 45 },
+    ]);
     island.unmount?.();
   });
 });
@@ -267,7 +282,9 @@ describe("RB7-A6 the Rounds stepper says what its number gives (R24 pick 4)", ()
     expect(card(11, 12, 2)).not.toContain("americano-rounds-full-at");
   });
 
-  it("RB7-A6 the count is set by the stepper until the rounds are drawn", () => {
+  it("RB7-A6 the count is set by the stepper until the rounds are drawn", async () => {
+    h.calls.length = 0;
+    h.throws = null;
     const island = renderIsland(SettingsCard, { stageId: "s1", settings: GAME_OUT, locked: false, canEdit: true, onSaved: async () => {}, plan: { rounds: 11, courts: 3, players: 12, drawn: false } });
     const testid = (id: string) => island.tree().find((e) => propsOf(e)["data-testid"] === id)!;
     expect(propsOf(testid("americano-rounds"))["data-rounds"]).toBe(11);
@@ -276,10 +293,91 @@ describe("RB7-A6 the Rounds stepper says what its number gives (R24 pick 4)", ()
     (propsOf(testid("americano-rounds-minus")).onClick as () => void)();
     (propsOf(testid("americano-rounds-minus")).onClick as () => void)();
     expect(propsOf(testid("americano-rounds"))["data-rounds"]).toBe(10);
+    (propsOf(testid("americano-settings-save")).onClick as () => void)();
+    await flush();
+    expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.json), "m4: the body carries the count, and no courts (unchanged)").toEqual([
+      { byeCredit: "average", matchLength: "game_out", rounds: 10 },
+    ]);
     island.unmount?.();
     const drawn = card(11, 12, 3, true);
     expect(drawn).toMatch(/data-testid="americano-rounds-plus"[^>]*disabled=""|disabled=""[^>]*data-testid="americano-rounds-plus"/);
     expect(drawn).toContain(esc(say("americano.settings.rounds.drawn")));
+  });
+});
+
+// Fix round 1 (I-3; T7's C1): the session's courts on the card, beside Rounds - the same stepper, 1 to ⌊players ÷ 4⌋ (at most 8), opening at
+// the stored courts (class 19). The Rounds hint is worked out on the courts the stepper shows.
+describe("RB7-A6 I-3 the Courts stepper sets the courts the rounds are drawn on", () => {
+  beforeEach(() => {
+    h.calls.length = 0;
+    h.throws = null;
+    h.view = null;
+  });
+  const island = (plan: { rounds: number | null; courts: number | null; players: number; drawn: boolean }) =>
+    renderIsland(SettingsCard, { stageId: "s1", settings: GAME_OUT, locked: false, canEdit: true, onSaved: async () => {}, plan });
+  const at = (i: ReturnType<typeof island>) => (id: string) => i.tree().find((e) => propsOf(e)["data-testid"] === id)!;
+
+  it("I-3: 12 players on 3 courts - the hint offers \"everyone partners everyone once\"; on 2 it does not", () => {
+    const card = island({ rounds: 11, courts: 2, players: 12, drawn: false });
+    const testid = at(card);
+    expect(propsOf(testid("americano-courts"))["data-courts"], "class 19: opens at the stored 2").toBe(2);
+    expect(propsOf(testid("americano-rounds-hint"))["data-hint"], "2 courts seat 8 of 12: no full rotation").not.toBe("full");
+    (propsOf(testid("americano-courts-plus")).onClick as () => void)();
+    expect(propsOf(testid("americano-courts"))["data-courts"]).toBe(3);
+    expect(propsOf(testid("americano-rounds-hint"))["data-hint"], "3 courts, 11 rounds: everyone partners everyone once").toBe("full");
+    expect(propsOf(testid("americano-courts-plus")).disabled, "12 players fill 3 courts: the top").toBe(true);
+    card.unmount?.();
+  });
+
+  it("I-3 class 19: the stepper opens at the stored courts; none stored, at the courts the players fill; the range is 1..min(⌊n/4⌋, 8)", () => {
+    const cases: [plan: { courts: number | null; players: number }, opens: number, max: number][] = [
+      [{ courts: 3, players: 12 }, 3, 3],
+      [{ courts: 1, players: 12 }, 1, 3],
+      [{ courts: null, players: 12 }, 3, 3],
+      [{ courts: 8, players: 32 }, 8, 8],
+      [{ courts: null, players: 32 }, 8, 8],
+      [{ courts: 5, players: 33 }, 5, 8],
+      [{ courts: null, players: 3 }, 1, 1],
+    ];
+    let checked = 0;
+    for (const [p, opens, max] of cases) {
+      const html = renderToStaticMarkup(<SettingsCard stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds: 7, ...p, drawn: false }} />);
+      const at = `${p.players} players, stored ${p.courts}`;
+      expect(html, at).toContain(`data-testid="americano-courts" data-courts="${opens}" data-max="${max}"`);
+      expect(html, `${at}: the value says it`).toContain(`>${esc(sayN("americano.settings.courts.count", opens, { n: opens }))}<`);
+      expect(html, `${at}: − at 1 is disabled`).toMatch(opens === 1 ? /disabled=""[^>]*data-testid="americano-courts-minus"|data-testid="americano-courts-minus"[^>]*disabled=""/ : /data-testid="americano-courts-minus"(?![^>]*disabled)/);
+      checked++;
+    }
+    expect(checked).toBe(cases.length);
+    // The top is the engine's: ⌊AMERICANO_MAX_PLAYERS ÷ 4⌋ (the constant is typed import-free for the OpenAPI generator).
+    expect(AMERICANO_MAX_COURTS).toBe(Math.floor(AMERICANO_MAX_PLAYERS / 4));
+    expect(americanoCourtsMax(10_000)).toBe(AMERICANO_MAX_COURTS);
+  });
+
+  it("I-3 Save sends the courts picked (m4: the body), only when they moved; drawn, the courts are read-only with the reason", async () => {
+    const card = island({ rounds: 11, courts: 3, players: 12, drawn: false });
+    const testid = at(card);
+    (propsOf(testid("americano-courts-minus")).onClick as () => void)();
+    expect(propsOf(testid("americano-courts"))["data-courts"]).toBe(2);
+    (propsOf(testid("americano-settings-save")).onClick as () => void)();
+    await flush();
+    expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.json)).toEqual([{ byeCredit: "average", matchLength: "game_out", courtCount: 2 }]);
+    card.unmount?.();
+    const drawn = renderToStaticMarkup(<SettingsCard stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds: 11, courts: 3, players: 12, drawn: true }} />);
+    for (const b of ["americano-courts-minus", "americano-courts-plus"]) expect(drawn, b).toMatch(new RegExp(`data-testid="${b}"[^>]*disabled=""|disabled=""[^>]*data-testid="${b}"`));
+    expect(drawn).toContain(esc(say("americano.settings.courts.drawn")));
+    // A mexicano (no round count): the courts, and no Rounds stepper.
+    const mex = renderToStaticMarkup(<SettingsCard stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds: null, courts: 2, players: 8, drawn: false }} />);
+    expect(mex).toContain('data-testid="americano-courts"');
+    expect(mex).not.toContain('data-testid="americano-rounds"');
+    let checked = 0;
+    for (const d of [en, es, fr, nl] as Record<string, string>[]) {
+      for (const k of ["americano.settings.courts", "americano.settings.courts.fewer", "americano.settings.courts.more", "americano.settings.courts.count.one", "americano.settings.courts.count.other", "americano.settings.courts.hint", "americano.settings.courts.drawn", "americano.err.AMERICANO_COURTS_DRAWN"]) {
+        expect(d[k]?.length ?? 0, k).toBeGreaterThan(4);
+      }
+      checked++;
+    }
+    expect(checked).toBe(4);
   });
 });
 
@@ -345,6 +443,18 @@ describe("RB7-L6 O5 O8 the table's rows say why (R24 pick 5)", () => {
       checked++;
     }
     expect(checked).toBe(4);
+  });
+
+  it("RB7-O5 fix round 1 (I-2): \"joined round N\" only for a round of the night - none past an americano's last round", () => {
+    // Gia joined before round 4. On a night of 5 rounds that is a round she plays: the chip. On a night of 3 there is no round 4 (she was
+    // added after every round started, Task 8 m3): no chip. A mexicano's next round is still to come: no bound (lastRound null).
+    const at = (lastRound: number | null) => renderToStaticMarkup(<Standings rows={ROWS} fieldChanges={CHANGES} lastRound={lastRound} />);
+    expect(at(5), "round 4 of 5: the chip").toContain('data-testid="americano-row-joined-gia"');
+    expect(at(4), "round 4 of 4: the chip").toContain('data-testid="americano-row-joined-gia"');
+    expect(at(3), "round 4 of a 3-round night: no chip").not.toContain('data-testid="americano-row-joined-gia"');
+    expect(at(3), "her row stays on the table").toContain(">Gia Romano<");
+    expect(at(3), "the leave chip is not gated by it").toContain('data-testid="americano-row-left-cleo"');
+    expect(at(null), "no bound: the chip").toContain('data-testid="americano-row-joined-gia"');
   });
 });
 

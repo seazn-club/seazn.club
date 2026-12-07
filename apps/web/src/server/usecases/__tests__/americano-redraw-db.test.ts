@@ -368,22 +368,30 @@ describe("W7a-B T8 late arrivals and early leavers redraw the unplayed rounds", 
   });
 
   it.skipIf(!HAS_DB)("RB7-E15 a redraw does not treat a cancelled court's partnership as history", async () => {
-    const r = await truthRig({ players: 8, rounds: 5 });
-    const r1 = (await rowsOf(r.stageId)).filter((x) => x.round_no === 1);
-    // No product door cancels one americano court: rigged by SQL (as a cancel_rest cancels one).
-    await sql`update fixtures set status = 'cancelled' where id = ${r1[0]!.id}`;
-    await playGeneric(r.auth, r1[1]!.id, 24, 18);
-    const seed = await seedOfGenerate(r.stageId);
-    const ninth = await addLate(r, "Late Nine");
-    const after = await rowsOf(r.stageId);
-    const present = [...r.persons, ninth.personId];
-    // Round 1's cancelled court sat four players out of play: their rotation reads it as nothing (it is not a bye either: they were drawn).
-    const withoutCancelled = engineShape(engineRedraw(after, present, 2, 5, seed));
-    expect(storedShape(after, 2, 5), "history = round 1's played court only").toEqual(withoutCancelled);
-    // Premise: counting the cancelled court as history would draw something else, so the assertion above can see the difference.
-    const asHistory = after.map((x) => (x.status === "cancelled" ? { ...x, status: "decided" } : x));
-    expect(engineShape(engineRedraw(asHistory, present, 2, 5, seed)), "premise: the two histories draw differently").not.toEqual(withoutCancelled);
-  });
+    // The draw seed comes off the stage's id (a fresh uuid per rig), and for a few seeds the two histories happen to draw the same rounds -
+    // the premise below then cannot see the difference (fix round 1: that flaked the test). A seed that tells them apart is looked for, a
+    // few rigs at most; every rig's stored draw is still asserted to be the engine's no-history one.
+    let premiseHeld = false;
+    for (let attempt = 0; attempt < 6 && !premiseHeld; attempt++) {
+      const r = await truthRig({ players: 8, rounds: 5 });
+      const r1 = (await rowsOf(r.stageId)).filter((x) => x.round_no === 1);
+      // No product door cancels one americano court: rigged by SQL (as a cancel_rest cancels one).
+      await sql`update fixtures set status = 'cancelled' where id = ${r1[0]!.id}`;
+      await playGeneric(r.auth, r1[1]!.id, 24, 18);
+      const seed = await seedOfGenerate(r.stageId);
+      const ninth = await addLate(r, "Late Nine");
+      const after = await rowsOf(r.stageId);
+      const present = [...r.persons, ninth.personId];
+      // Round 1's cancelled court sat four players out of play: their rotation reads it as nothing (it is not a bye either: they were drawn).
+      const withoutCancelled = engineShape(engineRedraw(after, present, 2, 5, seed));
+      expect(storedShape(after, 2, 5), "history = round 1's played court only").toEqual(withoutCancelled);
+      // Premise: counting the cancelled court as history would draw something else, so the assertion above can see the difference.
+      const asHistory = after.map((x) => (x.status === "cancelled" ? { ...x, status: "decided" } : x));
+      const key = (m: Map<string, string[]>) => JSON.stringify([...m].sort(([a], [b]) => a.localeCompare(b)));
+      premiseHeld = key(engineShape(engineRedraw(asHistory, present, 2, 5, seed))) !== key(withoutCancelled);
+    }
+    expect(premiseHeld, "premise: for some seed the two histories draw differently").toBe(true);
+  }, 240_000);
 
   it.skipIf(!HAS_DB)("RB7-O9 a redraw leaves no orphan pair entrant", async () => {
     const r = await truthRig({ players: 8, rounds: 6 });
@@ -909,8 +917,11 @@ describe("W7a-B T10 the late-join notice names what the add redraws", () => {
     await scoreEvent(r.auth, first!.id, { expected_seq: 0, type: "core.start", payload: {} });
     const plan = await readAmericanoLateJoin(r.auth, r.divisionId);
     expect(plan, "rounds 2–5 will be redrawn, round 1 stays").toEqual({ firstRound: 2, lastRound: 5 });
-    const { late } = await addLate(r, "Ivy Moreno");
+    const { late, personId } = await addLate(r, "Ivy Moreno");
     expect((late as { redrawn: unknown }).redrawn, "the add redraws exactly the rounds the notice named").toEqual({ from_round: plan!.firstRound, to_round: plan!.lastRound });
+    // Fix round 1, I-2 (the positive control): a join into a round of the night IS a field change - "joined round 2".
+    const view = await americanoView(r.auth, r.stageId);
+    expect(view.field_changes.filter((c) => c.person_id === personId).map((c) => c.joined_before_round), "her field change names round 2").toEqual([2]);
   });
 
   it.skipIf(!HAS_DB)("Task 8 m3: every round started - the notice has no rounds left to redraw, and the add redraws none", async () => {
@@ -922,8 +933,19 @@ describe("W7a-B T10 the late-join notice names what the add redraws", () => {
     }
     const plan = await readAmericanoLateJoin(r.auth, r.divisionId);
     expect(plan, "past the last round: nothing to redraw").toEqual({ firstRound: 3, lastRound: 2 });
-    const { late } = await addLate(r, "Ivy Moreno");
+    const { late, personId } = await addLate(r, "Ivy Moreno");
     expect((late as { redrawn: unknown }).redrawn).toBeNull();
+    // Fix round 1, I-2: the writer's answer is unchanged (she joins before round 3, which is no round of this night: nothing redrawn), and
+    // her presence row keeps that so the table credits her no bye. The table reads her as in the field with no game and no bye - and the
+    // view names no field change for her, so no "joined round 3" chip on a 2-round night.
+    expect((late as { joined_before_round: number }).joined_before_round, "the writer's answer (T8 m3)").toBe(3);
+    expect((await presenceOf(r.stageId, personId)).map((p) => p.joined_before_round), "her presence row").toEqual([3]);
+    const view = await americanoView(r.auth, r.stageId);
+    const row = view.leaderboard.find((l) => l.person_id === personId);
+    expect(row, "table.persons holds her: she is in the field").toBeDefined();
+    expect([row!.games, row!.byes, row!.points], "no game, no bye, no points - no round read for her").toEqual([0, 0, 0]);
+    expect(view.planned_rounds, "premise: a night of 2 rounds").toBe(2);
+    expect(view.field_changes.filter((c) => c.person_id === personId), "no field change: round 3 is no round of the night").toEqual([]);
   });
 
   it.skipIf(!HAS_DB)("a mexicano, and a division with no drawn session, have no redraw notice", async () => {

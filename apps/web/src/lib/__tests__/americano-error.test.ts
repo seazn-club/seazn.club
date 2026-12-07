@@ -34,6 +34,8 @@ const CODED: Readonly<Record<AmericanoErrorCode, Case>> = {
   // App PR B Task 10 (RB7-A6, E8): the round count's two refusals.
   AMERICANO_ROUNDS_DRAWN: { code: "AMERICANO_ROUNDS_DRAWN", extra: { stageId: "s", rounds: 7 }, key: "americano.err.AMERICANO_ROUNDS_DRAWN" },
   MEXICANO_NO_ROUND_COUNT: { code: "MEXICANO_NO_ROUND_COUNT", extra: { stageId: "s" }, key: "americano.err.MEXICANO_NO_ROUND_COUNT" },
+  // Fix round 1 (I-3): the courts, once anything is drawn.
+  AMERICANO_COURTS_DRAWN: { code: "AMERICANO_COURTS_DRAWN", extra: { stageId: "s", courtCount: 2 }, key: "americano.err.AMERICANO_COURTS_DRAWN" },
   STAGE_NOT_AMERICANO: { code: "STAGE_NOT_AMERICANO", extra: { stageId: "s", kind: "league" }, key: "americano.err.STAGE_NOT_AMERICANO" },
   // App PR B Task 9 (RB7-T1, R24 pick 3): timed rounds with no round length; the door sends the range (Other: 5-120).
   AMERICANO_ROUND_MINUTES_REQUIRED: { code: "AMERICANO_ROUND_MINUTES_REQUIRED", extra: { min: 5, max: 120 }, key: "americano.err.AMERICANO_ROUND_MINUTES_REQUIRED", vars: { min: 5, max: 120 } },
@@ -102,9 +104,9 @@ describe("RB7-R4 americanoErrorMessage localises every code in four locales and 
     }
     // 21 codes (T15 m2 adds MEXICANO_WITHDRAWAL_RUNNING; app PR B Task 2 the draw's three and TIME_CALLED_NOT_OFFERED; Task 4
     // PAIR_FORMAT_NO_POINTS_UNIT; Task 9 swaps AMERICANO_TIMED_NOT_YET for AMERICANO_ROUND_MINUTES_REQUIRED; Task 10 the round count's
-    // AMERICANO_ROUNDS_DRAWN and MEXICANO_NO_ROUND_COUNT) = 23 codes + 14 shapes (Task 9 +1), × 4 locales.
+    // AMERICANO_ROUNDS_DRAWN and MEXICANO_NO_ROUND_COUNT; fix round 1 AMERICANO_COURTS_DRAWN) = 24 codes + 14 shapes (Task 9 +1), × 4 locales.
     expect(checked).toBe((AMERICANO_ERROR_CODES.length + SHAPES.length) * LOCALES.length);
-    expect(checked).toBe(148);
+    expect(checked).toBe(152);
   });
 
   it("RB7-R4 a fact the copy names changes the sentence (the courts, the round, the player count)", () => {

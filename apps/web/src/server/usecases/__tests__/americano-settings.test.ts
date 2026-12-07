@@ -464,8 +464,17 @@ describe("RB7-A6 E8 the americano's round count, set on the settings card (app P
     const { americanoView } = await import("../americano");
     const view = await americanoView(r.auth, r.stageId);
     expect([view.planned_rounds, view.court_count, view.field_size], "the stepper's inputs").toEqual([7, 2, 8]);
-    for (const bad of [{ byeCredit: "average", rounds: 0 }, { byeCredit: "average", rounds: 2.5 }]) {
-      expect((await call(r.stageId, r.auth, bad)).status, JSON.stringify(bad)).toBe(400);
+    // Fix round 1 (m9): under one round beside a session key is refused BY NAME, 422 AMERICANO_ROUNDS_INVALID, as at the create door; a
+    // count that is no whole number is a malformed body (400); a lone `{ rounds: 0 }` is the Swiss arm's body and keeps its 400.
+    const refusals: [body: Record<string, unknown>, status: number, code: string][] = [
+      [{ byeCredit: "average", rounds: 0 }, 422, "AMERICANO_ROUNDS_INVALID"],
+      [{ matchLength: "game_out", rounds: -2 }, 422, "AMERICANO_ROUNDS_INVALID"],
+      [{ byeCredit: "average", rounds: 2.5 }, 400, "VALIDATION"],
+      [{ rounds: 0 }, 400, "VALIDATION"],
+    ];
+    for (const [bad, status, code] of refusals) {
+      const res = await call(r.stageId, r.auth, bad);
+      expect([res.status, res.json.error?.code], JSON.stringify(bad)).toEqual([status, code]);
     }
     expect((await configOf(r.stageId)).rounds, "the refused bodies wrote nothing").toBe(7);
   });
@@ -489,5 +498,48 @@ describe("RB7-A6 E8 the americano's round count, set on the settings card (app P
     expect(await configOf(r.stageId)).toEqual(before);
     const { americanoView } = await import("../americano");
     expect((await americanoView(r.auth, r.stageId)).planned_rounds).toBeNull();
+  });
+});
+
+// App PR B Task 10 fix round 1 (I-3; T7's C1): the session's courts, set on the settings card beside Rounds until the draw. Every door that
+// takes `courtCount` holds the same bound: 1 to AMERICANO_MAX_COURTS (⌊32 ÷ 4⌋ = 8) - the PATCH here, the create and replace doors' schema.
+describe("RB7-A6 I-3 the session's courts, set until the draw", () => {
+  it.skipIf(!HAS_DB)("I-3 PATCH { courtCount } alone picks the americano arm and writes it; the view reads it back; 0 and 9 are refused", async () => {
+    const r = await rigOf(SPORTS[0]!, { generate: false, start: false });
+    const set = await call(r.stageId, r.auth, { courtCount: 1 });
+    expect([set.status, set.json.ok], JSON.stringify(set.json.error)).toEqual([200, true]);
+    expect((await configOf(r.stageId)).courtCount).toBe(1);
+    const { americanoView } = await import("../americano");
+    expect((await americanoView(r.auth, r.stageId)).court_count, "the stepper opens at what was saved").toBe(1);
+    const refusals: [body: Record<string, unknown>, status: number, code: string][] = [
+      [{ courtCount: 0 }, 422, "AMERICANO_NEEDS_COURT"],
+      [{ byeCredit: "average", courtCount: 0 }, 422, "AMERICANO_NEEDS_COURT"],
+      [{ courtCount: 9 }, 400, "VALIDATION"],
+      [{ courtCount: 1.5 }, 400, "VALIDATION"],
+    ];
+    for (const [bad, status, code] of refusals) {
+      const res = await call(r.stageId, r.auth, bad);
+      expect([res.status, res.json.error?.code], JSON.stringify(bad)).toEqual([status, code]);
+    }
+    expect((await configOf(r.stageId)).courtCount, "the refused bodies wrote nothing").toBe(1);
+    // The create and replace doors (`CreateStages`, both `/divisions/{id}/stages` verbs) hold the same top.
+    const { CreateStages } = await import("@/server/api-v1/schemas");
+    const draft = (courtCount: number) => ({ seq: 1, kind: "americano", name: "A", config: { mode: "americano", courtCount, rounds: 3 } });
+    expect([CreateStages.safeParse(draft(8)).success, CreateStages.safeParse(draft(9)).success], "8 is the top, 9 refused").toEqual([true, false]);
+  });
+
+  it.skipIf(!HAS_DB)("I-3 once anything is drawn the courts are refused AMERICANO_COURTS_DRAWN, config unchanged; the same value is no change", async () => {
+    const r = await rigOf(SPORTS[0]!, { start: false });
+    const before = await configOf(r.stageId);
+    expect(before.courtCount, "premise: drawn on 2").toBe(2);
+    const e = await refusal(patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none", courtCount: 1 }));
+    expect([e.status, e.code]).toEqual([409, "AMERICANO_COURTS_DRAWN"]);
+    expect(await configOf(r.stageId), "nothing written, the bye credit beside it included").toEqual(before);
+    // A Save that sends the stored courts (the card sends only moved values, but an API client may) is not refused.
+    await patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none", courtCount: 2 });
+    expect((await configOf(r.stageId)).byeCredit).toBe("none");
+    // A mexicano's round 1 is drawn on its courts too.
+    const m = await rigOf(SPORTS[0]!, { mode: "mexicano", start: false });
+    expect((await refusal(patchAmericanoStage(m.auth, m.stageId, { courtCount: 1 }))).code).toBe("AMERICANO_COURTS_DRAWN");
   });
 });

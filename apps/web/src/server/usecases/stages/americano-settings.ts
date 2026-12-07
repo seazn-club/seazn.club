@@ -30,7 +30,7 @@ export interface PatchAmericanoStageResult {
 export async function patchAmericanoStage(auth: AuthCtx, stageId: string, body: PatchAmericanoStage): Promise<PatchAmericanoStageResult> {
   // Only the keys sent: an absent key keeps what is stored (or its default).
   const patch: Record<string, unknown> = {};
-  for (const key of ["byeCredit", "matchLength", "roundMinutes", "rounds"] as const) if (body[key] !== undefined) patch[key] = body[key];
+  for (const key of ["byeCredit", "matchLength", "roundMinutes", "rounds", "courtCount"] as const) if (body[key] !== undefined) patch[key] = body[key];
 
   const out = await withTenant(auth.orgId, async (tx) => {
     // FIRST read: only what cannot move under us (a stage never changes division). Another org's stage is a missing one (RLS): 404.
@@ -65,11 +65,18 @@ export async function patchAmericanoStage(auth: AuthCtx, stageId: string, body: 
       if (drawn !== undefined) throw americanoSettingsRefusal("AMERICANO_ROUNDS_DRAWN", { stageId, rounds: before.rounds ?? null });
     }
 
+    // Fix round 1 (I-3): the courts are the draw's width - an americano's every round, a mexicano's each round - so they move only while
+    // nothing is drawn. An unchanged value is no change (a Save that sends the stored courts after the draw is not refused).
+    if (patch.courtCount !== undefined && patch.courtCount !== before.courtCount) {
+      const [drawn] = await tx`select 1 from fixtures where stage_id = ${stageId} limit 1`;
+      if (drawn !== undefined) throw americanoSettingsRefusal("AMERICANO_COURTS_DRAWN", { stageId, courtCount: before.courtCount ?? null });
+    }
+
     const changed = Object.keys(patch).some((k) => before[k] !== patch[k]);
     // A visible literal of the four setting keys (an absent one is undefined, which JSON drops): the tie-break writers' source scan
     // (table-writers-source.test.ts) can prove this write carries no tie-break order, as it does for patchSwissStage.
     if (changed) {
-      await tx`update stages set config = config || ${tx.json({ byeCredit: patch.byeCredit, matchLength: patch.matchLength, roundMinutes: patch.roundMinutes, rounds: patch.rounds } as never)} where id = ${stageId}`;
+      await tx`update stages set config = config || ${tx.json({ byeCredit: patch.byeCredit, matchLength: patch.matchLength, roundMinutes: patch.roundMinutes, rounds: patch.rounds, courtCount: patch.courtCount } as never)} where id = ${stageId}`;
     }
     return { result: { stage_id: stageId, settings: americanoSettingsOf(after) }, changed };
   });

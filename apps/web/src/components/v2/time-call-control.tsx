@@ -19,28 +19,21 @@ export interface TimeCallControlProps {
   busy: boolean;
   /** Posts `core.time_called {}`; resolves true when the server took it. A refusal is said by the door's own error line. */
   onCall: () => Promise<boolean>;
-  /** `light`: the console's panel; `dark`: the device link's court-side page. */
-  tone?: "light" | "dark";
 }
 
-export function TimeCallControl({ offer, homeName, awayName, roundMinutes, busy, onCall, tone = "light" }: TimeCallControlProps) {
+export function TimeCallControl({ offer, homeName, awayName, roundMinutes, busy, onCall }: TimeCallControlProps) {
   const msg = useMsg();
   const [confirming, setConfirming] = useState(false);
-  const dark = tone === "dark";
   const winner = offer.winner === "home" ? homeName : offer.winner === "away" ? awayName : null;
   const score = `${offer.home}–${offer.away}`;
   return (
     <div data-role="time-call" className="min-w-0">
-      <div
-        className={`flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3 ${
-          dark ? "border-white/10 bg-white/5" : "border-purple-100 bg-white"
-        }`}
-      >
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-100 bg-white p-3">
         <div className="min-w-0 flex-1 basis-56">
-          <p className={`text-sm font-semibold ${dark ? "text-white" : "text-slate-900"}`}>{msg("pad.timeCall.title")}</p>
-          <p className={`mt-0.5 text-xs ${dark ? "text-slate-300" : "text-slate-600"}`}>{msg("pad.timeCall.body")}</p>
+          <p className="text-sm font-semibold text-slate-900">{msg("pad.timeCall.title")}</p>
+          <p className="mt-0.5 text-xs text-slate-600">{msg("pad.timeCall.body")}</p>
           {roundMinutes !== null && (
-            <p data-testid="pad-round-length" className={`mt-1 text-xs font-medium ${dark ? "text-lime-300" : "text-purple-700"}`}>
+            <p data-testid="pad-round-length" className="mt-1 text-xs font-medium text-purple-700">
               {msg("pad.timeCall.roundLength", { minutes: roundMinutes })}
             </p>
           )}
@@ -50,9 +43,11 @@ export function TimeCallControl({ offer, homeName, awayName, roundMinutes, busy,
           data-testid="pad-time-call"
           aria-expanded={confirming}
           aria-controls="pad-time-confirm-panel"
-          disabled={busy}
+          // Fix round 1 (m1): while its confirm is open the trigger is disabled, so one action never shows two live "Call time"
+          // buttons; the confirm's own button is the one that posts.
+          disabled={busy || confirming}
           onClick={() => setConfirming(true)}
-          className={dark ? "btn min-h-11 border border-white/20 bg-transparent text-white hover:bg-white/10" : "btn btn-ghost min-h-11"}
+          className="btn btn-ghost min-h-11"
         >
           {msg("pad.timeCall.button")}
         </button>
@@ -63,12 +58,12 @@ export function TimeCallControl({ offer, homeName, awayName, roundMinutes, busy,
           role="group"
           aria-labelledby="pad-time-confirm-title"
           data-testid="pad-time-confirm-panel"
-          className={`mt-2 min-w-0 rounded-xl border p-3 ${dark ? "border-lime-400/40 bg-lime-400/10" : "border-purple-300 bg-purple-50"}`}
+          className="mt-2 min-w-0 rounded-xl border border-purple-300 bg-purple-50 p-3"
         >
-          <p id="pad-time-confirm-title" className={`text-sm font-semibold ${dark ? "text-white" : "text-slate-900"}`}>
+          <p id="pad-time-confirm-title" className="text-sm font-semibold text-slate-900">
             {msg("pad.timeCall.confirmTitle", { score })}
           </p>
-          <p data-testid="pad-time-confirm-outcome" className={`mt-0.5 break-words text-xs ${dark ? "text-slate-200" : "text-slate-600"}`}>
+          <p data-testid="pad-time-confirm-outcome" className="mt-0.5 break-words text-xs text-slate-600">
             {winner === null ? msg("pad.timeCall.confirmDraw") : msg("pad.timeCall.confirmWin", { side: winner })}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -77,7 +72,7 @@ export function TimeCallControl({ offer, homeName, awayName, roundMinutes, busy,
               data-testid="pad-time-keep-playing"
               disabled={busy}
               onClick={() => setConfirming(false)}
-              className={dark ? "btn min-h-11 border border-white/20 bg-transparent text-white hover:bg-white/10" : "btn btn-ghost min-h-11"}
+              className="btn btn-ghost min-h-11"
             >
               {msg("pad.timeCall.keepPlaying")}
             </button>

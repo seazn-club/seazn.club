@@ -9602,5 +9602,13 @@
   "entrants.americanoLate.stayMany": "Rondes 1–{to} blijven zoals ze zijn.",
   "entrants.americanoLate.submit": "Toevoegen en opnieuw loten",
   "americano.err.AMERICANO_ROUNDS_DRAWN": "De rondes zijn al geloot, dus hun aantal kan niet meer veranderen. Maak eerst de loting ongedaan om het te wijzigen.",
-  "americano.err.MEXICANO_NO_ROUND_COUNT": "Een mexicano loot één ronde tegelijk, dus er is geen aantal rondes in te stellen."
+  "americano.err.MEXICANO_NO_ROUND_COUNT": "Een mexicano loot één ronde tegelijk, dus er is geen aantal rondes in te stellen.",
+  "americano.settings.courts": "Banen",
+  "americano.settings.courts.fewer": "Minder banen",
+  "americano.settings.courts.more": "Meer banen",
+  "americano.settings.courts.count.one": "{n} baan",
+  "americano.settings.courts.count.other": "{n} banen",
+  "americano.settings.courts.hint": "Vier spelers per baan: {players} spelers vullen er tot {max}.",
+  "americano.settings.courts.drawn": "De rondes zijn op deze banen geloot, dus hun aantal ligt vast. Maak de loting ongedaan om het te wijzigen.",
+  "americano.err.AMERICANO_COURTS_DRAWN": "De rondes zijn al op deze banen geloot, dus het aantal banen kan niet veranderen. Maak eerst de loting ongedaan om het te wijzigen."
 }

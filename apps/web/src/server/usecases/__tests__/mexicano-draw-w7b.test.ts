@@ -16,6 +16,7 @@ import en from "@/dictionaries/en/ui.json";
 import { mexicanoDoor } from "@/lib/americano-door";
 import { americanoErrorText } from "@/lib/americano-error";
 import type { StandingsRow } from "@/lib/americano-standings";
+import { randomUUID } from "node:crypto";
 import { sql, withTenant } from "@/lib/db";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { Dict } from "@/lib/i18n-constants";
@@ -390,13 +391,36 @@ describe("W7a-B T6: the order on the courts (X-MX-2, X-MX-3; RB7-M1–M4, E15, O
     expect(level.map((p) => redone.get(p)!.split), "labelled again").toEqual(level.map(() => true));
   }, 180_000);
 
+  it.skipIf(!HAS_DB)("RB7-L6 fix round 1 (m6): after Undo of the draw, a later ledger append (the watermark cleared) does not bring the label back", async () => {
+    const r = await truthRig({ mode: "mexicano", rounds: 7 });
+    const s = r.persons;
+    const [c1, c2] = await courts(r, 1);
+    await playGeneric(r.auth, c1!.id, 21, 15);
+    await playGeneric(r.auth, c2!.id, 15, 15);
+    const level = [s[4]!, s[5]!, s[6]!, s[7]!];
+    expect((await drawNextMexicanoRound(r.auth, r.stageId)).created).toBe(2);
+    const drawn = await leaderboard(r);
+    expect(level.map((p) => drawn.get(p)!.split), "premise: labelled after the draw").toEqual(level.map(() => true));
+    await undoDivision(r.auth, r.divisionId);
+    expect((await courts(r, 2)).length, "premise: the undo took round 2 away").toBe(0);
+    // Any later append through the real appender (here an unrelated stage's generation row, as any writer appends) clears the watermark.
+    await withTenant(r.auth.orgId, (tx) => appendFixturesGenerated(tx, r.divisionId, { stage_id: randomUUID(), fixture_ids: [] }));
+    const [{ wm }] = await sql<{ wm: number | null }[]>`select edit_watermark as wm from divisions where id = ${r.divisionId}`;
+    expect(wm, "premise: the watermark is cleared").toBeNull();
+    expect((await courts(r, 2)).length, "premise: round 2 is still gone").toBe(0);
+    const after = await leaderboard(r);
+    expect(level.map((p) => [after.get(p)!.place, after.get(p)!.split]), "still 3=, still no label").toEqual(level.map(() => [3, false]));
+  }, 180_000);
+
   it.skipIf(!HAS_DB)("RB7-L6 B4 I-2 a stored split that is not a list of runs of player ids loses only its labels - the table still reads", async () => {
     // The ledger is append-only: a malformed row is appended through the real appender (as any writer would), never edited in. B4 batch-fix
     // (ruling B4 I-2, Task 6 m4): it no longer refuses every americano read on the stage - it is logged and read as no split label.
     const r = await truthRig({ mode: "mexicano", rounds: 7 });
     const before = await leaderboard(r);
     expect(before.size, "premise: the table reads before").toBe(8);
-    await withTenant(r.auth.orgId, (tx) => appendFixturesGenerated(tx, r.divisionId, { stage_id: r.stageId, fixture_ids: [], split_by_draw_seed: [[r.persons[0], 1]] }));
+    // Fix round 1 (m6): the split is read off a draw whose rows stand, so the malformed row names a round-1 fixture that exists.
+    const [standing] = await courts(r, 1);
+    await withTenant(r.auth.orgId, (tx) => appendFixturesGenerated(tx, r.divisionId, { stage_id: r.stageId, fixture_ids: [standing!.id], split_by_draw_seed: [[r.persons[0], 1]] }));
     const after = await leaderboard(r);
     expect([...after.values()].map((x) => [x.person_id, x.place, x.total, x.split]).sort(), "same table, no split label").toEqual(
       [...before.values()].map((x) => [x.person_id, x.place, x.total, false]).sort(),

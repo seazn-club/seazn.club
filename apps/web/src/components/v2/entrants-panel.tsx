@@ -1514,7 +1514,9 @@ export function NewEntrantFields({
   const nameValue = isTeam || nameTouched ? name : derivedName;
   const submitName = nameValue;
   // W7a app PR B Task 10 (R24 pick 6 "A"): a drawn americano says which rounds the add redraws, naming the player being added.
-  const lateJoinNotice = americanoLateJoin === null ? null : americanoLateJoinNotice(americanoLateJoin, submitName, msg as never);
+  // Fix round 1 (m5): only for the kind the session seats - one player (`admitAmericanoLateEntrant` acts on a one-member, non-pair entrant;
+  // `americanoFieldEntrantSql`). A pair or a team added to the division joins no rotation: no notice, and the button says the plain Add.
+  const lateJoinNotice = americanoLateJoin === null || !isIndividual ? null : americanoLateJoinNotice(americanoLateJoin, submitName, msg as never);
 
   function pickKind(next: string) {
     setKind(next);

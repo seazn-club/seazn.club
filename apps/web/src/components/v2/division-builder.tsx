@@ -552,7 +552,8 @@ export function DivisionBuilder({
   /** The picked format's drafts (format-choice.ts `formatStagesFor`: B, round-4 review — one clampKnob over one set of
    *  bounds; the Top N read only where it is on screen). */
   function buildStages(): StageDraft[] {
-    return formatStagesFor(template, { qualified, swissRounds, poolCount, legs, standingsCarry, thirdPlace, bracketReset }, planEntrantCount);
+    // App PR B Task 10 fix round 1 (I-3): the plan's courts ride into an americano's draft (`courtCount`), so Generate draws on them.
+    return formatStagesFor(template, { qualified, swissRounds, poolCount, legs, standingsCarry, thirdPlace, bracketReset }, planEntrantCount, planNumber(planVenues, PLAN_BOUNDS.venues));
   }
 
   // What the division will be created with (the variant's preset under the rules typed on Division rules): the points

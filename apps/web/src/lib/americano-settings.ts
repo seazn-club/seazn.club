@@ -23,6 +23,7 @@ export type AmericanoSettingsRefusalCode =
   | "AMERICANO_SETTINGS_LOCKED"
   | "STAGE_NOT_AMERICANO"
   | "AMERICANO_ROUNDS_DRAWN"
+  | "AMERICANO_COURTS_DRAWN"
   | "MEXICANO_NO_ROUND_COUNT";
 
 /** Each refusal's status and the server's English sentence (Task 10 localises the codes; pre-flight F5). 422 when re-sending can never
@@ -44,6 +45,11 @@ export const AMERICANO_SETTINGS_REFUSALS: Readonly<Record<AmericanoSettingsRefus
   AMERICANO_ROUNDS_DRAWN: {
     status: 409,
     en: "The rounds are already drawn, so their number can't change. Undo the draw first to change it.",
+  },
+  // Fix round 1 (I-3): the courts are the draw's width, so they change only before anything is drawn (a mexicano's round 1 included).
+  AMERICANO_COURTS_DRAWN: {
+    status: 409,
+    en: "The rounds are already drawn on these courts, so the number of courts can't change. Undo the draw first to change it.",
   },
   // RB7-E8: a mexicano draws one round at a time and has no round count.
   MEXICANO_NO_ROUND_COUNT: {

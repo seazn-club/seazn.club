@@ -179,7 +179,8 @@ export function DivisionFormatDialog({
   const swissRounds = knobs.swissRoundsPicked ?? swissRoundsDefault(plan.entrants);
   const shown = formatKnobsShown(template);
   const values = { qualified: knobs.qualified, swissRounds, poolCount: knobs.poolCount, legs: knobs.legs, standingsCarry: knobs.standingsCarry, thirdPlace: knobs.thirdPlace, bracketReset: knobs.bracketReset };
-  const drafts = formatStagesFor(template, values, counted ? entrants : 0);
+  // App PR B Task 10 fix round 1 (I-3): a re-applied americano is drawn on the division's courts, as the builder's is.
+  const drafts = formatStagesFor(template, values, counted ? entrants : 0, plan.venues);
   const view = formatPickerView({ offer, plan, template, stages: drafts, showAll: knobs.showAll, templateLocks, carryAllowed, standingsCarry: knobs.standingsCarry, pairGated: new Set(offer.filter((k) => pairGateOf(k) !== null)), onlineChess: onlinePlay });
   const venue = venueNoun(sportKey);
   const placesText = (n: number) => msgPlural(`divBuilder.places.${venue}`, n, { count: n });

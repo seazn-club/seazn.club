@@ -243,9 +243,13 @@ describe("RB7-T2 the confirm names the score the Time will stand at", () => {
     expect(textOf(panel!)).toContain(say("pad.timeCall.confirmTitle", { score: "17–15" }));
     expect(textOf(panel!)).toContain(say("pad.timeCall.confirmWin", { side: HOME.name }));
     expect(textOf(panel!)).toContain(say("pad.timeCall.keepPlaying"));
+    // m1: while the confirm is open its trigger is disabled (one live "Call time" for one action), and says so to assistive tech.
+    expect(propsOf(byTestid("pad-time-call")!).disabled, "the trigger is disabled under its own confirm").toBe(true);
+    expect(propsOf(byTestid("pad-time-call")!)["aria-expanded"]).toBe(true);
     expect(onCall, "only the confirm posts").not.toHaveBeenCalled();
     (propsOf(byTestid("pad-time-keep-playing")!).onClick as () => void)();
     expect(byTestid("pad-time-confirm-panel"), "Keep playing closes it, nothing sent").toBeUndefined();
+    expect(propsOf(byTestid("pad-time-call")!).disabled, "closed: the trigger is live again").toBe(false);
     expect(onCall).not.toHaveBeenCalled();
     (propsOf(byTestid("pad-time-call")!).onClick as () => void)();
     (propsOf(byTestid("pad-time-confirm")!).onClick as () => void)();
@@ -268,7 +272,11 @@ describe("RB7-T2 the confirm names the score the Time will stand at", () => {
     expect(textOf(panel)).toContain(say("pad.timeCall.confirmDraw"));
   });
 
-  it("RB7-T2: after Time the pad, from its own fold, shows decided + take-back and no scoring control", () => {
+  // What a STATIC render can reach (fix round 1, I-1): the doors decide "decided" from the server's state the page hands them (the
+  // append answers `decided` for a Time, Task 9), and unmount the pad's board; the pad's OWN fold after a Time (its pipeline folds the
+  // ledger in effects, which renderToStaticMarkup never runs) refuses a tap with `time_called_final` - witnessed by the RB7-R4 test
+  // below (refusalText over that reason) and by module-client-time-called.test.ts (the pad's facts carry the Time).
+  it("RB7-T2: after Time each door shows decided + take-back and no scoring control (the board unmounted; in play it is there)", () => {
     // 15–12 and Time: the engine's fold holds the Time, and the outcome is read through the app's ONE facts builder (`foldedFactsOf`).
     const winners = [...Array.from({ length: 12 }, () => ["H", "A"]).flat(), "H", "H", "H"];
     const ledger = [...ledgerOf(winners)];
@@ -278,15 +286,21 @@ describe("RB7-T2 the confirm names the score the Time will stand at", () => {
     const outcome = outcomeOf(badminton, foldedFactsOf(fold as never));
     expect(outcome, "the Time decided the match").not.toBeNull();
 
+    // The positive control: the same door, the same ledger before the Time, in play - its board (`data-role="v3-tiles"`, the tile
+    // grid pad-host mounts) and its Call time are in the markup, so the probes below can fail.
+    const beforeTime = ledger.slice(0, -1);
+    const inPlay = foldMatchWithStoppage(badminton, cfg as never, lineups, beforeTime, {});
+    const BOARD = 'data-role="v3-tiles"';
     let checked = 0;
-    for (const html of [
-      deviceHtml("badminton", cfg, "americano", 15, ledger, fold.state, outcome),
-      consoleHtml("badminton", cfg, "americano", 15, ledger, fold.state, outcome),
-    ]) {
-      const door = checked === 0 ? "device link" : "console";
-      expect(html, `${door}: no Call time on a decided match`).not.toContain(CALL);
-      expect(html, `${door}: the pad is unmounted - no scoring tile`).not.toContain('data-role="v3-tile"');
-      expect(html, `${door}: no rally control`).not.toMatch(/data-testid="[^"]*rally[^"]*"/);
+    for (const [door, live, decided] of [
+      ["device link", deviceHtml("badminton", cfg, "americano", 15, beforeTime, inPlay.state, null), deviceHtml("badminton", cfg, "americano", 15, ledger, fold.state, outcome)],
+      ["console", consoleHtml("badminton", cfg, "americano", 15, beforeTime, inPlay.state, null), consoleHtml("badminton", cfg, "americano", 15, ledger, fold.state, outcome)],
+    ] as const) {
+      expect(live, `${door} in play: its board is mounted (the probe can see it)`).toContain(BOARD);
+      expect(live, `${door} in play: Call time is offered`).toContain(CALL);
+      expect(decided, `${door}: no Call time on a decided match`).not.toContain(CALL);
+      expect(decided, `${door}: the pad's board is unmounted - no scoring control`).not.toContain(BOARD);
+      expect(decided, `${door}: no scoring tile`).not.toContain("data-tile-id=");
       checked++;
     }
     const device = deviceHtml("badminton", cfg, "americano", 15, ledger, fold.state, outcome);
@@ -363,4 +377,5 @@ describe("Task 2 leftover: the console hands an active Time to the forfeit dialo
     expect(consoleHtml("generic", cfg, "league", null, [...ledger, time], state), "the Time stands: no Forfeit").not.toContain(FORFEIT);
     expect(UI["score.forfeit"], "premise: the control's label exists").toBeTruthy();
   });
+
 });

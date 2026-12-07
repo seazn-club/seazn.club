@@ -251,9 +251,11 @@ async function readAmericanoTable(
            (select e.payload -> 'split_by_draw_seed' from division_events e
              where e.division_id = (select division_id from st) and e.type = 'fixtures_generated'
                and e.payload ->> 'stage_id' = ${stageId} and e.payload ? 'split_by_draw_seed'
-               -- App PR B Task 10 (Task 6 m1): an UNDONE draw (past the division's edit watermark, the undone flag of history/queries.ts) split
-               -- nobody - after Undo of "Draw next round" the label goes with the round; a Redo brings both back.
-               and e.seq <= coalesce((select d.edit_watermark from divisions d where d.id = e.division_id), e.seq)
+               -- App PR B Task 10 (Task 6 m1; fix round 1, m6): an UNDONE draw split nobody - after Undo of "Draw next round" the label goes
+               -- with the round; a Redo brings both back. Read off the draw's own rows (fixture_ids, the Undo contract: Undo deletes every one,
+               -- Redo restores them under the same ids), not the edit watermark, which any later append clears while the round stays gone.
+               and exists (select 1 from fixtures f
+                            where f.stage_id = ${stageId} and f.id::text in (select jsonb_array_elements_text(e.payload -> 'fixture_ids')))
              order by e.seq desc limit 1) as split,
            coalesce((select json_agg(json_build_object('person_id', ap.person_id, 'joined_before_round', ap.joined_before_round,
                                                        'sit_out_baseline', ap.sit_out_baseline, 'left_after_round', ap.left_after_round,
@@ -607,8 +609,12 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
       field_size: await americanoFieldSize(tx, stage.division_id),
     };
     return { stage_id: stageId, mode, settings: americanoSettingsOf(stage.config), rounds, leaderboard: table.rows, late_join_round: lateJoinRound(mode, started), ...plan,
+      // Fix round 1, I-2 (ruling: "joined round N" only when N is one of the night's rounds): an americano player added after every round
+      // started is admitted with nothing to redraw (Task 8 m3) - their presence row keeps `joined_before_round` past the last round so the
+      // table credits them no bye, but that is no round they joined, so it is no field change. A mexicano's next round is still to be drawn:
+      // its joiner joins it.
       field_changes: table.persons
-        .filter((p) => p.joined_before_round > 1 || p.left_after_round != null)
+        .filter((p) => (p.joined_before_round > 1 && (plan.planned_rounds === null || p.joined_before_round <= plan.planned_rounds)) || p.left_after_round != null)
         .map((p) => ({ person_id: p.person_id, joined_before_round: p.joined_before_round, left_after_round: p.left_after_round ?? null,
                        returned_before_round: p.returned_before_round ?? null })) };
   });

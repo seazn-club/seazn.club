@@ -9602,5 +9602,13 @@
   "entrants.americanoLate.stayMany": "Las rondas 1–{to} se quedan como están.",
   "entrants.americanoLate.submit": "Añadir y resortear",
   "americano.err.AMERICANO_ROUNDS_DRAWN": "Las rondas ya están sorteadas, así que su número no puede cambiar. Deshaz primero el sorteo para cambiarlo.",
-  "americano.err.MEXICANO_NO_ROUND_COUNT": "Un mexicano sortea una ronda cada vez, así que no tiene un número de rondas que fijar."
+  "americano.err.MEXICANO_NO_ROUND_COUNT": "Un mexicano sortea una ronda cada vez, así que no tiene un número de rondas que fijar.",
+  "americano.settings.courts": "Pistas",
+  "americano.settings.courts.fewer": "Menos pistas",
+  "americano.settings.courts.more": "Más pistas",
+  "americano.settings.courts.count.one": "{n} pista",
+  "americano.settings.courts.count.other": "{n} pistas",
+  "americano.settings.courts.hint": "Cuatro jugadores por pista: {players} jugadores llenan hasta {max}.",
+  "americano.settings.courts.drawn": "Las rondas ya están sorteadas en estas pistas, así que su número es fijo. Deshaz el sorteo para cambiarlo.",
+  "americano.err.AMERICANO_COURTS_DRAWN": "Las rondas ya están sorteadas en estas pistas, así que el número de pistas no puede cambiar. Deshaz primero el sorteo para cambiarlo."
 }

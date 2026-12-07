@@ -5,6 +5,7 @@
 //
 // Pure: the picker's state lives in the screen (`useFormatKnobs`), the derivations here.
 import { FORMAT_BOUNDS, type FormatBoundKey, withinFormatBounds } from "@/lib/format-bounds";
+import { americanoCourtsFor } from "@/lib/americano-setup-refusals";
 import { stageGraphSizeGate, type SizeRefusal } from "@/lib/format-size-gates";
 import { formatMaxEntrants, formatMaxGate, type FormatMaxGate } from "@/lib/format-max-entrants";
 import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess-cap";
@@ -176,7 +177,7 @@ export function formatBoundText(issue: FormatBoundIssue, msg: (key: MessageKey, 
 /** The stage drafts a format sends. A cleared knob reads as Number("") === 0, so every number knob goes through the one
  *  clampKnob over FORMAT_BOUNDS; the Top N is read only where it is on screen, and a template that does not show it gets
  *  the templates' default 4. */
-export function formatStagesFor(template: string, knobs: FormatKnobValues, entrants?: number): StageDraft[] {
+export function formatStagesFor(template: string, knobs: FormatKnobValues, entrants?: number, courts?: number): StageDraft[] {
   const shown = formatKnobsShown(template);
   const drafts = applyStandingsCarry(
     buildTemplateStages(template, {
@@ -195,6 +196,12 @@ export function formatStagesFor(template: string, knobs: FormatKnobValues, entra
   return drafts.map((d) => {
     if (d.kind === "knockout") return { ...d, config: { ...d.config, thirdPlace: thirdPlaceFlagOf(mode) } };
     if (d.kind === "double_elim") return { ...d, config: { ...d.config, bracketReset: knobs.bracketReset } };
+    // App PR B Task 10 fix round 1 (I-3; T7's C1): an americano or mexicano is drawn on the courts the plan picked (as many as its players
+    // fill), never the template's fixed 2 - so 32 players on 8 picked courts draw 8 courts a round. With no plan (no courts or fewer than
+    // four players counted) the template's own count stands; the settings card's Courts stepper changes it until the draw.
+    if (d.kind === "americano" && courts !== undefined && entrants !== undefined && entrants >= 4) {
+      return { ...d, config: { ...d.config, courtCount: americanoCourtsFor(entrants, courts) } };
+    }
     return d;
   });
 }

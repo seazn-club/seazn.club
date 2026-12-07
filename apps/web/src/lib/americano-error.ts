@@ -38,6 +38,7 @@ export const AMERICANO_ERROR_CODES = [
   "AMERICANO_ROUND_MINUTES_REQUIRED",
   // App PR B Task 10 (RB7-A6, E8; R24 pick 4): the round count, set before the rounds are drawn and never on a mexicano.
   "AMERICANO_ROUNDS_DRAWN",
+  "AMERICANO_COURTS_DRAWN",
   "MEXICANO_NO_ROUND_COUNT",
   // Task 7: the no-show.
   "NO_SHOW_NOT_AMERICANO",
@@ -79,6 +80,7 @@ const PLAIN_KEY: Readonly<Partial<Record<AmericanoErrorCode, MessageKey>>> = {
   AMERICANO_SETTINGS_LOCKED: "americano.err.AMERICANO_SETTINGS_LOCKED",
   STAGE_NOT_AMERICANO: "americano.err.STAGE_NOT_AMERICANO",
   AMERICANO_ROUNDS_DRAWN: "americano.err.AMERICANO_ROUNDS_DRAWN",
+  AMERICANO_COURTS_DRAWN: "americano.err.AMERICANO_COURTS_DRAWN",
   MEXICANO_NO_ROUND_COUNT: "americano.err.MEXICANO_NO_ROUND_COUNT",
   NO_SHOW_NOT_AMERICANO: "americano.err.NO_SHOW_NOT_AMERICANO",
   NO_SHOW_ALREADY_SETTLED: "americano.err.NO_SHOW_ALREADY_SETTLED",

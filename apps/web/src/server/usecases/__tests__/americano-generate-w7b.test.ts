@@ -453,3 +453,35 @@ describe("W7a-B T7: setup refused by name before the engine (RB7-E3, E8, E14)", 
     expect(await signUp(), "sign-up number 33").toBe("waitlisted");
   });
 });
+
+// App PR B Task 10 fix round 1 (I-3; closes T7's C1): the builder's drafts carry the courts the plan picked (as many as the players fill),
+// never the template's fixed 2 - and Generate draws every round on them.
+describe("W7a-B T10 I-3 Generate draws on the courts the builder picked", () => {
+  const KNOBS = { qualified: 4, swissRounds: 5, poolCount: 2, legs: 1, standingsCarry: "none", thirdPlace: "shared", bracketReset: true } as const;
+  const draftConfig = async (players: number, picked: number) => {
+    const { formatStagesFor } = await import("@/lib/division-builder/format-choice");
+    const [draft] = formatStagesFor("americano", KNOBS as never, players, picked);
+    return draft!.config as Record<string, unknown>;
+  };
+
+  it.skipIf(!HAS_DB)("I-3 32 players on 8 picked courts: every round draws 8 courts; 12 on 6 picked: 3 (the players fill no more)", async () => {
+    const cases: [players: number, picked: number, courts: number][] = [
+      [32, 8, 8],
+      [12, 6, 3],
+      [12, 3, 3],
+      [9, 1, 1],
+    ];
+    let checked = 0;
+    for (const [players, picked, courts] of cases) {
+      const config = await draftConfig(players, picked);
+      expect(config.courtCount, `${players}/${picked}: the draft`).toBe(courts);
+      const r = await truthRig({ players, rounds: 2, start: false, stageConfig: { courtCount: config.courtCount } });
+      expect((await sql<{ c: Record<string, unknown> }[]>`select config as c from stages where id = ${r.stageId}`)[0]!.c.courtCount, "stored").toBe(courts);
+      const fx = await fixturesOf(r.stageId);
+      const perRound = [1, 2].map((round) => fx.filter((f) => f.round_no === round).length);
+      expect(perRound, `${players} players, ${picked} picked: ${courts} courts a round`).toEqual([courts, courts]);
+      checked++;
+    }
+    expect(checked).toBe(cases.length);
+  });
+});

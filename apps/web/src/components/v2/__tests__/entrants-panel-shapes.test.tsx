@@ -407,4 +407,25 @@ describe("NewEntrantFields — the americano late-join notice", () => {
     expect(html).not.toContain("entrants-americano-late-note");
     expect(html).toMatch(new RegExp(`data-testid="entrants-add-submit"[^>]*>${testMsg("entrants.add.submit")}<`));
   });
+
+  it("fix round 1 (m5): a pair or a team joins no rotation - no notice and the plain add, beside a plan that would redraw", () => {
+    const plan = { firstRound: 5, lastRound: 7 };
+    const withKind = (model: EffectiveEntrantModel) =>
+      renderToStaticMarkup(<NewEntrantFields persons={PERSONS} busy={false} onSubmit={async () => undefined} entrantModel={model} americanoLateJoin={plan} />);
+    const cases: [label: string, model: EffectiveEntrantModel, notice: boolean][] = [
+      ["individual (positive control)", em, true],
+      ["pair", { ...em, kinds: ["pair"], defaultKind: "pair" }, false],
+      ["team", { ...em, kinds: ["team"], defaultKind: "team", maxTeamMembers: 4 }, false],
+      ["individual or pair, opening on pair", { ...em, kinds: ["individual", "pair"], defaultKind: "pair" }, false],
+    ];
+    let checked = 0;
+    for (const [label, model, notice] of cases) {
+      const html = withKind(model);
+      expect(html.includes('data-testid="entrants-americano-late-note"'), label).toBe(notice);
+      const submit = notice ? testMsg("entrants.americanoLate.submit") : testMsg("entrants.add.submit");
+      expect(html, `${label}: the button`).toMatch(new RegExp(`data-testid="entrants-add-submit"[^>]*>${submit}<`));
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
 });

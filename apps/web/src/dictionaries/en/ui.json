@@ -9602,5 +9602,13 @@
   "entrants.americanoLate.stayMany": "Rounds 1–{to} stay as they are.",
   "entrants.americanoLate.submit": "Add and redraw",
   "americano.err.AMERICANO_ROUNDS_DRAWN": "The rounds are already drawn, so their number can't change. Undo the draw first to change it.",
-  "americano.err.MEXICANO_NO_ROUND_COUNT": "A mexicano draws one round at a time, so it has no number of rounds to set."
+  "americano.err.MEXICANO_NO_ROUND_COUNT": "A mexicano draws one round at a time, so it has no number of rounds to set.",
+  "americano.settings.courts": "Courts",
+  "americano.settings.courts.fewer": "Fewer courts",
+  "americano.settings.courts.more": "More courts",
+  "americano.settings.courts.count.one": "{n} court",
+  "americano.settings.courts.count.other": "{n} courts",
+  "americano.settings.courts.hint": "Four players a court: {players} players fill up to {max}.",
+  "americano.settings.courts.drawn": "The rounds are drawn on these courts, so their number is set. Undo the draw to change it.",
+  "americano.err.AMERICANO_COURTS_DRAWN": "The rounds are already drawn on these courts, so the number of courts can't change. Undo the draw first to change it."
 }
