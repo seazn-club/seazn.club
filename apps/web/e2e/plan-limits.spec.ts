@@ -153,7 +153,7 @@ test.describe.serial("teams, competitions and the registration capacity at the p
     }
     const over = await apiJson(page.request, "/api/v1/teams", "POST", { name: `Over ${TAG}` });
     expect(over.status, "the team past the cap").toBe(402);
-    expect(over.error?.code).toBe("PAYMENT_REQUIRED");
+    expect(over.error, "the refusal names the saved-teams limit, not another plan limit").toMatchObject({ code: "PAYMENT_REQUIRED", feature_key: "teams.max" });
     expect((await apiJson<unknown[]>(page.request, "/api/v1/teams")).data!.length, "the refused team was not written").toBe(cap);
   });
 
@@ -172,7 +172,8 @@ test.describe.serial("teams, competitions and the registration capacity at the p
     expect((await newCompetition(page.request, "Replacement")).status, "the archived one freed its slot").toBe(201);
     const reopen = await apiJson(page.request, `/api/v1/competitions/${made[0]}`, "PATCH", { status: "draft" });
     expect(reopen.status, "reopening it needs a slot again: refused").toBe(402);
-    expect(reopen.error?.code).toBe("PAYMENT_REQUIRED");
+    // The competitions here are public, so the public-dashboard limit could answer too: the refusal must name the active-competition one.
+    expect(reopen.error, "the refusal names the active-competitions limit").toMatchObject({ code: "PAYMENT_REQUIRED", feature_key: "competitions.max_active" });
   });
 
   test("a NEW capacity past the plan's cap is refused 422 CAPACITY_OVER_PLAN; one already stored above the cap is kept, lowered, but not raised", async ({ page }) => {

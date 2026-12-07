@@ -16,7 +16,7 @@
 // Two sports (a generic scored division and football) share every case: the rule does not depend on the sport. Skipped without DATABASE_URL.
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { sql } from "@/lib/db";
+import { sql, type Tx } from "@/lib/db";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { planFiniteInt } from "@/lib/__tests__/_plan-catalogue";
@@ -24,7 +24,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { publicRegistrationInfo, putRegistrationSettings } from "../registrations";
-import { heldOf, outcomeOf } from "./_online-size-rig";
+import { heldOf, outcomeOf, sizeRig } from "./_online-size-rig";
 import { SETTINGS_BASE, seedRegistration } from "./_registration-fixtures";
 import { seedOwner } from "./_external-play-seed";
 
@@ -98,6 +98,43 @@ async function holders(r: Rig, n: number): Promise<void> {
 async function storeCapacity(r: Rig, capacity: number | null): Promise<void> {
   await save(r, { capacity: null }); // the row, saved through the door
   await sql`update registration_settings set capacity = ${capacity} where division_id = ${r.division.id}`;
+}
+
+/** Hold the settings row's lock from ANOTHER connection, start `door`, change the row while the door is queued, then commit and answer what
+ *  the door did. `waited` is read from the server (`pg_blocking_pids`: some backend is blocked by the holder), never assumed. The change
+ *  runs on the holder's own transaction, so it commits when the holder does - the shape of a concurrent save that lowers the capacity. */
+async function holdingSettingsRow<T>(
+  divisionId: string,
+  door: () => Promise<T>,
+  whileWaiting: (tx: Tx) => Promise<void>,
+): Promise<{ waited: boolean; outcome: PromiseSettledResult<T> }> {
+  let held!: () => void;
+  const holding = new Promise<void>((r) => (held = r));
+  let queued!: () => void;
+  const queuedSignal = new Promise<void>((r) => (queued = r));
+  let holderPid = 0;
+  let waited = false;
+  let settled = false;
+  const holder = sql.begin(async (tx) => {
+    await tx`select 1 from registration_settings where division_id = ${divisionId} for update`;
+    holderPid = (await tx<{ pid: number }[]>`select pg_backend_pid() as pid`)[0]!.pid;
+    held();
+    await queuedSignal;
+    if (waited && !settled) await whileWaiting(tx);
+  });
+  await holding;
+  const run = door().then(
+    (value): PromiseSettledResult<T> => ((settled = true), { status: "fulfilled", value }),
+    (reason): PromiseSettledResult<T> => ((settled = true), { status: "rejected", reason }),
+  );
+  for (let i = 0; i < 200 && !waited && !settled; i++) {
+    const [w] = await sql<{ x: number }[]>`select 1 as x from pg_stat_activity where ${holderPid} = any(pg_blocking_pids(pid)) limit 1`;
+    waited = w !== undefined;
+    if (!waited) await new Promise((r) => setTimeout(r, 50));
+  }
+  queued();
+  await holder;
+  return { waited, outcome: await run };
 }
 
 const overPlan = (limit: number) => ({ kind: "refused", status: 422, code: "CAPACITY_OVER_PLAN", extra: { limit } });
@@ -183,5 +220,62 @@ describe.skipIf(!HAS_DB).each(Object.keys(SPORTS) as SportName[])("registration 
     const full = await placesOf();
     expect(full.remaining, "full, never negative").toBe(0);
     expect(full.closed_reason, "still open, it joins the waitlist").toBe("full");
+  }, 120_000);
+});
+
+describe.skipIf(!HAS_DB)("registration capacity against the plan's limit: concurrent saves and the online arm", () => {
+  it("a stale re-save of the stored capacity cannot undo a concurrent lowering: the settings row is read under its lock, so a net raise past the limit is refused", async () => {
+    const r = await rigOf("generic");
+    const above = 2 * r.cap;
+    const lowered = r.cap + 1;
+    await storeCapacity(r, above);
+    expect(await outcomeOf(() => save(r, { capacity: above })), "control: with nothing racing, the unchanged re-save saves").toMatchObject(OK);
+    // The stale save re-sends what it read (`above`) while another save lowers the stored value to `lowered` (still above the limit).
+    // Judged on the committed row after the lock, the re-save is now a RAISE (lowered -> above) and is refused; judged on the value it
+    // read before the lock, it would be written over the lowering.
+    const { waited, outcome } = await holdingSettingsRow(
+      r.division.id,
+      () => save(r, { capacity: above }),
+      async (tx) => {
+        await tx`update registration_settings set capacity = ${lowered} where division_id = ${r.division.id}`;
+      },
+    );
+    expect(waited, "premise: the stale save queued behind the row's lock").toBe(true);
+    expect(outcome.status, "the stale re-save is refused").toBe("rejected");
+    expect((outcome as PromiseRejectedResult).reason).toMatchObject({ status: 422, code: "CAPACITY_OVER_PLAN", extra: { limit: r.cap } });
+    expect((await storedRow(r.division.id))!.capacity, "the lowering stands: nothing wrote the stale value back").toBe(lowered);
+  }, 120_000);
+
+  it("an online chess division (sport: boardgame, size 64) on a plan with a lower cap: the stored 64 re-saves unchanged, and a raise is the plan's refusal, not the size's", async () => {
+    // The size-64 package is bought while the plan is wide (a package larger than the plan's cap is refused at creation); the plan then
+    // drops to Community's, which leaves the division with a promise above its limit: the shape the rule keeps and does not widen.
+    const r = await sizeRig({ size: 64, approval: "auto" });
+    await setOrgPlan(r.auth.orgId, "community");
+    await invalidateOrgEntitlements(r.auth.orgId);
+    const cap = await planFiniteInt(sql, "community", KEY);
+    expect(r.online, "premise: the division plays online").toBe(true);
+    expect(await r.sizeNow(), "premise: the package is the size-64 one").toBe(64);
+    expect(await getLimit(r.auth.orgId, KEY, r.competition.id), "premise: the plan's limit reads back as Community's figure").toBe(cap);
+    expect(cap, "premise: a figure below the size, so the plan binds before the size").toBeLessThan(64);
+    const saveOnline = (capacity: number | null, extra: Record<string, unknown> = {}) =>
+      putRegistrationSettings(r.auth, r.division.id, {
+        ...SETTINGS_BASE,
+        entrant_kind: "individual",
+        payment_method: "offline",
+        fee_cents: 0,
+        approval: "auto",
+        allow_free_agents: false,
+        capacity,
+        ...extra,
+      } as never);
+    await saveOnline(null);
+    await sql`update registration_settings set capacity = 64 where division_id = ${r.division.id}`; // stored when the plan was wider
+    expect(await outcomeOf(() => saveOnline(64)), "the stored 64, re-sent unchanged").toMatchObject(OK);
+    expect(await outcomeOf(() => saveOnline(64, { closes_at: CLOSES })), "and again with an unrelated change").toMatchObject(OK);
+    expect((await storedRow(r.division.id))!.capacity).toBe(64);
+    expect(await outcomeOf(() => saveOnline(65)), "a raise: the plan's refusal answers before the size's (65 is past both)").toEqual(overPlan(cap));
+    expect(await outcomeOf(() => saveOnline(63)), "a lowering that is still above the limit saves").toMatchObject(OK);
+    expect(await outcomeOf(() => saveOnline(64)), "and putting it back up is a raise now").toEqual(overPlan(cap));
+    expect((await storedRow(r.division.id))!.capacity, "the refused saves changed nothing").toBe(63);
   }, 120_000);
 });

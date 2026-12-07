@@ -311,8 +311,10 @@ export async function openOnlineCapGuard(divisionId: string): Promise<OnlineCapG
 /** The guard of the AUTOMATIC promotions, for a division of any sport: one where something is counted under the `division:` lock - a
  *  sport that can play online, or a plan with a cap (judged on the places held before Start, `capHoldsPromotion`). `undefined` only where
  *  nothing is counted: a sport that cannot play online on a plan with no cap, and a started division that does not play online (the plan
- *  stops judging it at Start and it has no size or 256 of its own). That promotion neither reads a count nor takes the lock. A started
- *  division cannot be turned online, so the answer does not change between this read and the promotion. */
+ *  stops judging it at Start and it has no size or 256 of its own). That promotion neither reads a count nor takes the lock. One window
+ *  remains, and it is accepted: online play CAN be switched on for a division whose format is locked (`withoutDivisionMetaKeys` lets
+ *  `onlinePlay` change), so a promotion that read `undefined` here and races that switch runs with no size or 256 check and can seat one
+ *  place past the size. The window is the gap between this read and the promotion's own transaction. */
 export async function openPromotionCapGuard(divisionId: string): Promise<OnlineCapGuard | undefined> {
   const [d] = await sql<{ org_id: string; competition_id: string; sport_key: string; config: unknown; status: string }[]>`
     select org_id, competition_id, sport_key, config, status from divisions where id = ${divisionId}`;

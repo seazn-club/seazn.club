@@ -79,13 +79,13 @@ describe("effectiveEntrantCap: min(plan cap, 256) for an online division, the pl
     // [online, plan cap, effective cap]
     const table: [boolean, number | null, number | null][] = [
       [true, 64, 64], // a plan cap below 256: the plan binds (a stand-in number, see the header)
-      [true, 128, 128], // an Event Pass's 128: the plan binds now (at a cap of 128 it was the tie)
+      [true, 128, 128], // a plan cap of 128: the plan binds now (at a cap of 128 it was the tie)
       [true, 255, 255],
-      [true, 256, 256], // Pro: exactly the online cap
-      [true, 512, 256], // Event Pass L: the online cap binds
+      [true, 256, 256], // a plan cap of 256: exactly the online cap
+      [true, 512, 256], // a plan cap of 512: the online cap binds
       [true, null, 256], // unlimited: the online cap is the only cap
       [false, 64, 64],
-      [false, 512, 512], // not online: Event Pass L keeps 512
+      [false, 512, 512], // not online: a plan cap of 512 keeps its 512
       [false, null, null], // not online and unlimited: no cap
     ];
     let checked = 0;
@@ -99,9 +99,9 @@ describe("effectiveEntrantCap: min(plan cap, 256) for an online division, the pl
 
   it("onlineCapBinds: only for an online division whose plan cap is absent or no lower than 256 (the tie goes to the online cap)", () => {
     expect(onlineCapBinds(true, 64, null), "a lower plan cap binds first - an upgrade lifts it").toBe(false);
-    expect(onlineCapBinds(true, 128, null), "an Event Pass's 128 is below the cap now: an upgrade does lift it").toBe(false);
+    expect(onlineCapBinds(true, 128, null), "a plan cap of 128 is below the cap now: an upgrade does lift it").toBe(false);
     expect(onlineCapBinds(true, MAX - 1, null)).toBe(false);
-    expect(onlineCapBinds(true, MAX, null), "equal (Pro's 256): no upgrade changes anything").toBe(true);
+    expect(onlineCapBinds(true, MAX, null), "equal (a plan cap of 256): no upgrade changes anything").toBe(true);
     expect(onlineCapBinds(true, 512, null)).toBe(true);
     expect(onlineCapBinds(true, null, null)).toBe(true);
     expect(onlineCapBinds(false, 512, null), "not online: never").toBe(false);
@@ -117,13 +117,13 @@ describe("assertEntrantRoom: which refusal answers, and where the line falls", (
       [64, 65, "plan"], // a plan cap of 64: still refused at 65, with the plan message - the min
       [64, 257, "plan"],
       [128, 128, "ok"],
-      [128, 129, "plan"], // an Event Pass's 128 is below the online cap now: the plan answers, and an upgrade lifts it
+      [128, 129, "plan"], // a plan cap of 128 is below the online cap now: the plan answers, and an upgrade lifts it
       [255, 256, "plan"],
       [256, 255, "ok"],
-      [256, 256, "ok"], // the 256th, on Pro
-      [256, 257, "online"], // the 257th on Pro (exactly the online cap): the online cap answers, no upgrade changes anything
+      [256, 256, "ok"], // the 256th, on a plan cap of 256
+      [256, 257, "online"], // the 257th on a plan cap of 256 (exactly the online cap): the online cap answers, no upgrade changes anything
       [512, 256, "ok"],
-      [512, 257, "online"], // Event Pass L: the online cap, not the plan's 512
+      [512, 257, "online"], // a plan cap of 512: the online cap, not the plan's 512
       [null, 256, "ok"],
       [null, 257, "online"], // unlimited plan: still 256
       [null, 5_000, "online"],
@@ -136,12 +136,12 @@ describe("assertEntrantRoom: which refusal answers, and where the line falls", (
     expect(checked).toBe(table.length);
   });
 
-  it("an over-the-board division follows the plan's cap alone: 257 is fine on Event Pass L, refused past 512, and unlimited stays unlimited", () => {
+  it("an over-the-board division follows the plan's cap alone: 257 is fine on a plan cap of 512, refused past it, and unlimited stays unlimited", () => {
     const table: [number | null, number, Verdict][] = [
       [64, 64, "ok"],
       [64, 65, "plan"],
       [256, 256, "ok"],
-      [256, 257, "plan"], // Pro over the board: the plan's own 402, at the line the online cap draws for an online division
+      [256, 257, "plan"], // a plan cap of 256 over the board: the plan's own 402, at the line the online cap draws for an online division
       [512, 257, "ok"],
       [512, 512, "ok"],
       [512, 513, "plan"],
@@ -164,8 +164,8 @@ describe("assertEntrantRoom: which refusal answers, and where the line falls", (
       [512, 255, 1, "ok"], // the 256th place
       [512, 256, 1, "online"], // the 257th place: held says full though fewer rows exist (sign-ups let in fill places that are not rows)
       [512, 255, 2, "online"], // a batch of two on 255 held
-      [256, 256, 1, "online"], // the tie (Pro): both full, the online cap answers (no upgrade changes anything)
-      [128, 128, 1, "plan"], // an Event Pass's 128, below the online cap: the PLAN's refusal, on the places held
+      [256, 256, 1, "online"], // the tie (a plan cap of 256): both full, the online cap answers (no upgrade changes anything)
+      [128, 128, 1, "plan"], // a plan cap of 128, below the online cap: the PLAN's refusal, on the places held
       [64, 64, 1, "plan"], // a plan cap of 64, on the places held
       [64, 10, 1, "ok"], // 64 rows of which 54 are withdrawn hold 10 places: room, where the row count used to refuse
       [96, 95, 1, "ok"], // a size pack's 96: the 96th place
@@ -258,11 +258,11 @@ describe("assertOnlinePlayFits: turning online play on", () => {
     const table: [number | null, number, "ok" | "plan" | "too_many"][] = [
       [128, 0, "ok"], // the empty case first
       [128, 128, "ok"],
-      [128, 129, "plan"], // an Event Pass's 128: more than the plan holds is the plan's refusal, and an upgrade lifts it
+      [128, 129, "plan"], // a plan cap of 128: more than the plan holds is the plan's refusal, and an upgrade lifts it
       [128, 257, "plan"], // past both: the lower line (the plan's) answers
       [64, 65, "plan"],
       [256, 256, "ok"],
-      [256, 257, "too_many"], // Pro's 256: the tie goes to the online cap
+      [256, 257, "too_many"], // a plan cap of 256: the tie goes to the online cap
       [512, 257, "too_many"],
       [null, 257, "too_many"],
     ];
@@ -298,10 +298,10 @@ describe("assertOnlineHeldRoom: a door that adds a place but no row (Reinstate) 
     const table: [number | null, number, "ok" | "plan" | "online"][] = [
       [128, 1, "ok"], // the empty case first: the first place back
       [128, 128, "ok"],
-      [128, 129, "plan"], // an Event Pass's 128: the plan's refusal (the bug this closes: the flat check admitted it, up to 256)
+      [128, 129, "plan"], // a plan cap of 128: the plan's refusal (the bug this closes: the flat check admitted it, up to 256)
       [96, 97, "plan"],
       [256, 256, "ok"],
-      [256, 257, "online"], // Pro's 256: the tie goes to the online cap
+      [256, 257, "online"], // a plan cap of 256: the tie goes to the online cap
       [512, 257, "online"],
       [null, 257, "online"],
     ];
@@ -376,7 +376,7 @@ describe("Task 7: effectiveEntrantCap and capBinder with the size", () => {
     [true, 96, 128, 96, "plan"], // a size pack's 96 under a bought 128: the plan binds (P17: "the division seats 96")
     [true, 128, 64, 64, "size"],
     [true, 64, 64, 64, "plan"], // the tie between plan and size goes to the plan
-    [true, 256, 256, 256, "online"], // Pro's 256 and a 256 size: both ARE the online cap
+    [true, 256, 256, 256, "online"], // a plan cap of 256 and a 256 size: both ARE the online cap
     [true, 300, 256, 256, "online"],
     [true, 64, 16, 16, "size"], // a plan cap of 64 over a size of 16: the size
     [true, 64, 128, 64, "plan"],
