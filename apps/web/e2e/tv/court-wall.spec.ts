@@ -31,6 +31,14 @@ const newCode = (): string => Array.from({ length: 8 }, () => CODE_ALPHABET[rand
 const PAGE_MS = 15_000;
 const TURN_TIMEOUT = PAGE_MS + 12_000;
 
+/** Owner ruling 2026-12-07: a court screen (the board and the wall) is for 1280 px wide and above, a TV or a desktop; nothing here opens a
+ *  phone or tablet width. The two sizes the wall is verified at: a TV's and a laptop's. */
+const TV_MIN_WIDTH = 1280;
+const WALL_SIZES = [
+  [1920, 1080],
+  [1280, 720],
+] as const;
+
 interface WallSeed {
   competitionId: string;
   orgId: string;
@@ -109,7 +117,10 @@ async function createWallLink(seed: WallSeed): Promise<string> {
   return code;
 }
 
+/** A signed-out visitor's page at a TV's size. A width under 1280 is refused before any context opens: a phone or tablet size is never what
+ *  the wall is verified at, so a spec cannot slip one in. */
 async function anonymous(browser: Browser, width = 1920, height = 1080): Promise<{ page: Page; close: () => Promise<void> }> {
+  if (width < TV_MIN_WIDTH) throw new Error(`court-wall.spec: ${width}px is under ${TV_MIN_WIDTH}px; court screens are verified at TV and laptop widths only`);
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: { width, height } });
   return { page: await context.newPage(), close: () => context.close() };
 }
@@ -178,7 +189,9 @@ function expectWellLaidOut(g: Awaited<ReturnType<typeof geometry>>, where: strin
     expect(c.box.right).toBeLessThanOrEqual(g.grid!.right + 1);
     expect(c.box.top).toBeGreaterThanOrEqual(g.grid!.top - 1);
     expect(c.box.bottom).toBeLessThanOrEqual(g.grid!.bottom + 1);
-    expect(c.box.right, `${where}: cell ${i} inside the viewport`).toBeLessThanOrEqual(g.scroll.iw + 1);
+    expect(c.box.left, `${where}: cell ${i} inside the viewport`).toBeGreaterThanOrEqual(-1);
+    expect(c.box.top).toBeGreaterThanOrEqual(-1);
+    expect(c.box.right).toBeLessThanOrEqual(g.scroll.iw + 1);
     expect(c.box.bottom).toBeLessThanOrEqual(g.scroll.ih + 1);
     expect(c.stray, `${where}: cell ${i} draws nothing outside itself`).toBe(0);
     expect(c.nameClipped, `${where}: cell ${i}'s court name is not cut off`).toBe(false);
@@ -200,6 +213,29 @@ function expectWellLaidOut(g: Awaited<ReturnType<typeof geometry>>, where: strin
 const namesOn = async (page: Page): Promise<string[]> => (await geometry(page)).cells.map((c) => c.name);
 
 test.describe("hall TV court wall", () => {
+  // The seven phone and tablet width projects select only e2e/mobile/ (playwright.config.ts MOBILE_SPECS), so none picks this file up; if
+  // that ever changed, a phone project would be running a TV screen's spec, which the owner's ruling rules out: fail loudly.
+  test.beforeEach(async ({}, testInfo) => {
+    expect(testInfo.project.name, "the wall spec runs in a desktop project, never a phone or tablet width project").not.toMatch(/^(mobile|tablet)-/);
+  });
+
+  test("the spec only ever opens a TV's width: every size it verifies at is 1280 px or more, and a phone or tablet width is refused", async ({ browser }) => {
+    expect(WALL_SIZES.length, "anti-vacuity: the two sizes the wall is verified at").toBe(2);
+    for (const [w, h] of WALL_SIZES) {
+      expect(w, `${w}x${h} is a TV or laptop width`).toBeGreaterThanOrEqual(TV_MIN_WIDTH);
+    }
+    let refused = 0;
+    for (const w of [320, 375, 768, 834, 1279]) {
+      await expect(anonymous(browser, w, 900), `${w}px is refused`).rejects.toThrow(/court screens are verified at TV and laptop widths only/);
+      refused++;
+    }
+    expect(refused, "anti-vacuity: five narrow widths tried").toBe(5);
+    // 1280 itself is the floor and is allowed.
+    const floor = await anonymous(browser, TV_MIN_WIDTH, 720);
+    expect(floor.page.viewportSize()).toEqual({ width: TV_MIN_WIDTH, height: 720 });
+    await floor.close();
+  });
+
   test("a TV with no login draws every court as a cell in a 2 by 2 grid, the live ones with the ledger's figures and the idle one dashed with what is next, follows the ledger without a reload, and shows no QR and no code", async ({
     browser,
     request,
@@ -322,6 +358,7 @@ test.describe("hall TV court wall", () => {
     const seed = await seedWall(request, "fit", 12, 4);
     const code = await createWallLink(seed);
     let checked = 0;
+    let cellsSeen = 0;
     // The courts come off the wall by taking their fixtures off them: 12, then 9, 4 and 1 (downwards, so each step only removes).
     for (const [count, cols, rows] of [
       [12, 3, 3],
@@ -330,16 +367,31 @@ test.describe("hall TV court wall", () => {
       [1, 1, 1],
     ] as const) {
       for (const fixtureId of seed.fixtureIds.slice(count)) await withDb((sql) => sql`update fixtures set court_id = null where id = ${fixtureId}`);
-      for (const [w, h] of [
-        [1920, 1080],
-        [1280, 720],
-      ] as const) {
+      for (const [w, h] of WALL_SIZES) {
         const { page, close } = await anonymous(browser, w, h);
         try {
+          const shown = Math.min(count, 9);
           await page.goto(`/tv/${code}`);
-          await expect(page.getByTestId("tv-cell")).toHaveCount(Math.min(count, 9));
-          expectWellLaidOut(await geometry(page), `${count} courts at ${w}x${h}`, cols, rows, Math.min(count, 9));
+          await expect(page.getByTestId("tv-cell")).toHaveCount(shown);
+          expectWellLaidOut(await geometry(page), `${count} courts at ${w}x${h}`, cols, rows, shown);
           await expectNoHorizontalScroll(page);
+          // Every cell fully visible, not just inside the arithmetic: all of its box is in the viewport, and what the browser puts at its
+          // centre is the cell itself (nothing paints over it).
+          const cells = page.getByTestId("tv-cell");
+          for (let i = 0; i < shown; i++) {
+            const cell = cells.nth(i);
+            await expect(cell, `${count} courts at ${w}x${h}: cell ${i} is visible`).toBeVisible();
+            await expect(cell, `${count} courts at ${w}x${h}: cell ${i} is wholly in the viewport`).toBeInViewport({ ratio: 1 });
+            expect(
+              await cell.evaluate((el) => {
+                const r = el.getBoundingClientRect();
+                const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                return top !== null && el.contains(top);
+              }),
+              `${count} courts at ${w}x${h}: nothing paints over cell ${i}'s centre`,
+            ).toBe(true);
+            cellsSeen++;
+          }
           checked++;
         } finally {
           await close();
@@ -347,6 +399,8 @@ test.describe("hall TV court wall", () => {
       }
     }
     expect(checked, "anti-vacuity: four walls at two sizes").toBe(8);
+    // 9 + 9 + 4 + 1 cells at each of the two sizes; the nine-court wall (3 by 3, the full screen) is two of the eight walls.
+    expect(cellsSeen, "anti-vacuity: every cell of every wall was checked").toBe((9 + 9 + 4 + 1) * WALL_SIZES.length);
   });
 
   test("a wall with no court placed says so; a revoked wall and an unknown code are the neutral 404; a lowercase wall code redirects to its capitals", async ({
