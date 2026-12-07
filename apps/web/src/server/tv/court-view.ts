@@ -551,11 +551,14 @@ export async function getCourtView(code: string, now: Date = new Date()): Promis
   const [court] = await sql<{ name: string }[]>`
     select name from courts where id = ${link.courtId} and archived_at is null`;
   if (!court) return unavailable();
+  // The lockup is read beside the view, not after it: it never rejects (a failed read is no lockup, `./sponsor.ts`), so nothing here can
+  // leave it unhandled, and it costs the screen no more than the slower of the two reads. A quick match (above) has no lockup and is not
+  // asked: its competition belongs to the system org, which has no sponsors.
+  const sponsorRead = presentingSponsorOf(scope);
   const realtime = await hasFeature(scope.orgId, "realtime", scope.competitionId);
   const rows = await matchesOf(scope, { courtId: link.courtId });
   const [view] = await viewsOf(link.scoringQr, scope.competitionId, realtime, [{ id: link.courtId, name: court.name }], rows, now, await dayReadOf(scope, now), true);
-  // A quick match (above) has no lockup and is not asked: its competition belongs to the system org, which has no sponsors.
-  return view === undefined ? unavailable() : { ...view, sponsor: await presentingSponsorOf(scope) };
+  return view === undefined ? unavailable() : { ...view, sponsor: await sponsorRead };
 }
 
 /** What a wall link's screen shows now: one court view per court that holds a match of the competition, in the board's court
@@ -565,6 +568,7 @@ export async function getWallView(code: string, now: Date = new Date()): Promise
   if (link === null || link.kind !== "wall") return unavailableWall();
   const scope = await competitionOf(link);
   if (scope === null) return unavailableWall();
+  const sponsorRead = presentingSponsorOf(scope); // beside the view's reads, as the court's door does (it never rejects)
   const rows = await matchesOf(scope, { placed: true });
   const courtIds = [...new Set(rows.flatMap((r) => (r.court_id === null ? [] : [r.court_id])))];
   const courts =
@@ -589,6 +593,6 @@ export async function getWallView(code: string, now: Date = new Date()): Promise
     realtime,
     divisionIds,
     nextRefreshAt: day.rollsAt(divisionIds),
-    sponsor: await presentingSponsorOf(scope),
+    sponsor: await sponsorRead,
   };
 }
