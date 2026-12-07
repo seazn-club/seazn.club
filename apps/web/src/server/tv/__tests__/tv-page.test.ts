@@ -5,7 +5,7 @@
 //      of that match, next to the clock of the server (a TV's own clock is often wrong); the screen's locale is the org's, or `?lang=`;
 //  (b) a code that opens nothing (unknown, malformed, lowercase, revoked, regenerated, a deleted or archived competition or court) is
 //      the same answer whichever it is, and carries none of the org's data;
-//  (c) a wall opens as a wall (Task 8 draws it);
+//  (c) a wall opens as a wall: its own view, the server's clock and its locale, NO scoring path, and the same view the poll answers;
 //  (d) the page is limited per address and per address and code, in buckets of its OWN (a hall rebooting its screens must not spend
 //      what its screens' polls need, nor the other way round), fail-open; and a limited visit reads NOTHING: no lookup, no mint;
 //  (e) it is the SAME door as the poll: for any code the page's view and scoring are what `/api/tv/{code}/view` answers.
@@ -33,7 +33,7 @@ vi.mock("@/server/logger", () => {
 });
 vi.mock("@/lib/posthog-server", async (orig) => ({ ...(await orig<typeof import("@/lib/posthog-server")>()), captureServer: vi.fn() }));
 // The two doors the page reads through, counted: a limited visit must not reach either.
-const reads = vi.hoisted(() => ({ lookups: 0, mints: 0 }));
+const reads = vi.hoisted(() => ({ lookups: 0, mints: 0, wallReads: 0 }));
 vi.mock("@/server/tv/links", async (orig) => {
   const real = await orig<typeof import("@/server/tv/links")>();
   return {
@@ -41,6 +41,16 @@ vi.mock("@/server/tv/links", async (orig) => {
     resolveTvCode: async (...a: Parameters<typeof real.resolveTvCode>) => {
       reads.lookups += 1;
       return real.resolveTvCode(...a);
+    },
+  };
+});
+vi.mock("@/server/tv/court-view", async (orig) => {
+  const real = await orig<typeof import("@/server/tv/court-view")>();
+  return {
+    ...real,
+    getWallView: async (...a: Parameters<typeof real.getWallView>) => {
+      reads.wallReads += 1;
+      return real.getWallView(...a);
     },
   };
 });
@@ -78,6 +88,7 @@ beforeEach(() => {
   cache.configured = false;
   reads.lookups = 0;
   reads.mints = 0;
+  reads.wallReads = 0;
   answerOverride.value = null;
   buckets.clear();
   logged.calls.length = 0;
@@ -119,6 +130,11 @@ async function rig(opts: { scoringQr?: boolean } = {}): Promise<Rig> {
 /** The court page of a visit that must have opened a court. */
 function courtOf(page: Awaited<ReturnType<typeof visit>>) {
   if (page.kind !== "court") throw new Error(`expected a court page, got ${page.kind}`);
+  return page;
+}
+
+function wallOf(page: Awaited<ReturnType<typeof visit>>) {
+  if (page.kind !== "wall") throw new Error(`expected a wall page, got ${page.kind}`);
   return page;
 }
 
@@ -212,11 +228,68 @@ describe.skipIf(!HAS_DB)("tvPage: a code that opens nothing (b) and a wall (c)",
     expect(await visit(b.link.code), "an archived competition").toEqual(UNAVAILABLE);
   });
 
-  it("a wall code opens as a wall, and carries no scoring path (Task 8 draws it)", async () => {
-    const { day } = await rig({ scoringQr: true });
+  it("a wall code opens as a wall that carries its OWN view (the courts, the competition), the server's clock and its locale, and no scoring path; the court link beside it carries a path (the pair)", async () => {
+    const { day, link, fixtureId } = await rig({ scoringQr: true });
     const wall = await createTvLink(day.auth, { kind: "wall", competitionId: day.comp.id });
-    expect(await visit(wall.code)).toEqual({ kind: "wall" });
+    const before = Date.now();
+    const page = wallOf(await visit(wall.code));
+    expect(page.view).toMatchObject({ state: "ready", competitionId: day.comp.id, courts: [{ courtName: "Court 1", state: "live", match: { fixtureId } }] });
+    expect(page.view.courts.length, "anti-vacuity: a court was drawn from").toBeGreaterThan(0);
+    expect(Math.abs(Date.parse(page.serverTime) - before), "the server's own clock, now").toBeLessThan(60_000);
+    expect(page.locale).toBe("en");
+    expect("scoring" in page, "a wall carries no scoring path at all").toBe(false);
     expect(reads.mints, "a wall never mints").toBe(0);
+    expect(courtOf(await visit(link.code)).scoring, "the court link beside it does").not.toBeNull();
+  });
+
+  it("a wall is read ONCE per visit (the door answers it; the page does not read the wall and throw it away)", async () => {
+    const { day } = await rig();
+    const wall = await createTvLink(day.auth, { kind: "wall", competitionId: day.comp.id });
+    const before = reads.wallReads;
+    await visit(wall.code);
+    expect(reads.wallReads - before, "one wall read for one visit").toBe(1);
+  });
+
+  it("a wall's locale is the organisation's default and `?lang=` wins over it, as a court's does", async () => {
+    const { day } = await rig();
+    const wall = await createTvLink(day.auth, { kind: "wall", competitionId: day.comp.id });
+    let checked = 0;
+    for (const [orgLocale, lang, want] of [
+      ["es", undefined, "es"],
+      ["fr", undefined, "fr"],
+      ["es", "nl", "nl"],
+      ["es", "pseudo", "es"],
+    ] as const) {
+      await sql`update organizations set default_locale = ${orgLocale} where id = ${day.orgId}`;
+      expect(wallOf(await visit(wall.code, freshIp(), lang === undefined ? {} : { lang })).locale, `org ${orgLocale}, ?lang=${String(lang)}`).toBe(want);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four cases").toBe(4);
+  });
+
+  it("is the SAME door as the poll: the page's wall view equals the endpoint's, and a wall with no court placed is a READY wall with none (not unavailable)", async () => {
+    const { day } = await rig();
+    const wall = await createTvLink(day.auth, { kind: "wall", competitionId: day.comp.id });
+    const req = new Request("http://localhost:3000/x", { headers: { "x-forwarded-for": freshIp() } });
+    const poll = await tvViewAnswer(req, wall.code);
+    expect(wallOf(await visit(wall.code)).view).toEqual(poll.view);
+    // The empty case: a competition whose matches are on no court.
+    await sql`update fixtures set court_id = null where division_id in (select id from divisions where competition_id = ${day.comp.id})`;
+    const empty = wallOf(await visit(wall.code));
+    expect(empty.view.state).toBe("ready");
+    expect(empty.view.courts, "no court holds a match").toEqual([]);
+  });
+
+  it("a revoked wall, and one of an archived competition, open nothing: the one neutral answer (after a change)", async () => {
+    const a = await rig();
+    const wallA = await createTvLink(a.day.auth, { kind: "wall", competitionId: a.day.comp.id });
+    expect((await visit(wallA.code)).kind, "premise: it opens before").toBe("wall");
+    await revokeTvLink(a.day.auth, wallA.id);
+    expect(await visit(wallA.code), "revoked").toEqual(UNAVAILABLE);
+    const b = await rig();
+    const wallB = await createTvLink(b.day.auth, { kind: "wall", competitionId: b.day.comp.id });
+    await sql`update competitions set status = 'archived' where id = ${b.day.comp.id}`;
+    expect(await visit(wallB.code), "an archived competition's wall").toEqual(UNAVAILABLE);
   });
 
   it("the switch turned off after the page was first drawn takes the path away on the next visit (a second call, after a change)", async () => {
@@ -228,7 +301,16 @@ describe.skipIf(!HAS_DB)("tvPage: a code that opens nothing (b) and a wall (c)",
 });
 
 describe.skipIf(!HAS_DB)("tvPage: a court link must answer a court's view (the guard that replaced a cast)", () => {
-  const WALL_VIEW = { state: "ready", courts: [], competitionId: "c", competitionName: "n", realtime: false, divisionIds: [], nextRefreshAt: null };
+  const WALL_VIEW = {
+    state: "ready",
+    courts: [],
+    competitionId: "c",
+    competitionName: "n",
+    realtime: false,
+    divisionIds: [],
+    nextRefreshAt: null,
+    sponsor: null,
+  };
   const NEUTRAL_VIEW = { ...unavailableCourtView(), ...unavailableWallView(), state: "unavailable" };
 
   it("a court link whose answer is a wall's view, the neutral view or an unavailable court's is REFUSED loudly, never drawn as a court; a real court's view passes (the pair)", async () => {
@@ -253,6 +335,34 @@ describe.skipIf(!HAS_DB)("tvPage: a court link must answer a court's view (the g
     expect(err, "premise: it refused").not.toBeNull();
     expect(err!.message).toContain(link.id);
     expect(err!.message).not.toContain(link.code);
+  });
+
+  it("and a WALL link whose answer is a court's view, the neutral view or an unavailable wall is refused the same way, naming the row and not the code; a real wall passes (the pair)", async () => {
+    const { day } = await rig();
+    const wall = await createTvLink(day.auth, { kind: "wall", competitionId: day.comp.id });
+    const wallLink = { ...wall, orgId: day.orgId };
+    const court = await rig();
+    const courtView = (await tvViewAnswer(new Request("http://localhost:3000/x", { headers: { "x-forwarded-for": freshIp() } }), court.link.code)).view;
+    let refused = 0;
+    for (const [name, view] of [
+      ["a court's", courtView],
+      ["the neutral", NEUTRAL_VIEW],
+      ["an unavailable wall's", { ...WALL_VIEW, state: "unavailable" }],
+    ] as const) {
+      answerOverride.value = { answer: { view, scoring: null, serverTime: new Date().toISOString() }, link: wallLink };
+      const err = await visit(wall.code).then(
+        () => null,
+        (e: unknown) => e as Error,
+      );
+      expect(err, name).not.toBeNull();
+      expect(err!.message, name).toMatch(/not a wall's view/);
+      expect(err!.message, name).toContain(wall.id);
+      expect(err!.message, name).not.toContain(wall.code);
+      refused++;
+    }
+    expect(refused, "anti-vacuity: three wrong views, each refused").toBe(3);
+    answerOverride.value = null;
+    expect(wallOf(await visit(wall.code)).view).toMatchObject({ state: "ready", courts: [{ courtName: "Court 1" }] });
   });
 });
 

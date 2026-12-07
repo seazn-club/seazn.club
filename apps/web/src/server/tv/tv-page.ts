@@ -28,7 +28,7 @@ import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { DEFAULT_LOCALE, hasLocale, toLocale, type Locale } from "@/lib/i18n-constants";
 import { rateLimit, type RateLimitConfig } from "@/lib/rate-limit";
-import type { CourtView } from "./court-view";
+import type { CourtView, WallView } from "./court-view";
 import { isTvCodeShape } from "./links";
 import { readTvAnswer, type TvScoring, type TvViewAnswer } from "./view-endpoint";
 
@@ -40,8 +40,9 @@ export type TvPage =
   /** A court screen: its first view, the scoring path that came with it (null unless the switch is on and a match is offered), the
    *  server's clock for the midnight read, and the language its words are in. */
   | { kind: "court"; view: CourtView; scoring: TvScoring | null; serverTime: string; locale: Locale }
-  /** A competition's wall (Task 8 draws it; this task's page treats it as not yet drawable). */
-  | { kind: "wall" }
+  /** A competition's wall: its first view, the server's clock for the midnight read, and the language its words are in. A wall carries no
+   *  scoring path (it has no QR), so there is none here to mint or to leak. */
+  | { kind: "wall"; view: WallView; serverTime: string; locale: Locale }
   /** A code that opens nothing, whichever way: the page answers 404 with a neutral screen. */
   | { kind: "unavailable" }
   /** A visit over its budget: nothing was read. */
@@ -49,6 +50,9 @@ export type TvPage =
 
 /** Whether an answer's view is a court's own: not a wall's (it holds `courts`) and not the neutral unavailable one. */
 const isCourtView = (view: TvViewAnswer["view"]): view is CourtView => !("courts" in view) && view.state !== "unavailable";
+
+/** Whether an answer's view is a READY wall's: it holds `courts`, and it is not the neutral unavailable view (which holds them too). */
+const isWallView = (view: TvViewAnswer["view"]): view is WallView => "courts" in view && view.state === "ready";
 
 /** The locale a visitor asked for with `?lang=`, if it is one the product ships (the pseudolocale and anything else is not). */
 const askedLocale = (lang: string | undefined): Locale | null => (lang !== undefined && hasLocale(lang) ? lang : null);
@@ -74,7 +78,12 @@ export async function tvPage(headers: Headers, code: string, opts: { lang?: stri
 
   const { answer, link } = await readTvAnswer(code, now);
   if (link === null) return { kind: "unavailable" };
-  if (link.kind === "wall") return { kind: "wall" };
+  if (link.kind === "wall") {
+    // A wall link answers a ready wall's view (`readTvAnswer`: a wall that is gone answers `link: null`). Anything else is a broken
+    // invariant, and a stranger's screen must never be drawn as this wall: refuse loudly, naming the row and never the code.
+    if (!isWallView(answer.view)) throw new Error(`tv page: the wall link ${link.id} answered something that is not a wall's view`);
+    return { kind: "wall", view: answer.view, serverTime: answer.serverTime, locale: asked ?? (await orgLocale(link.orgId)) };
+  }
   // A court link answers a court's view (`readTvAnswer`: only a wall link answers a wall's, and a code that opens nothing answers
   // `link: null`). Anything else here is a broken invariant, and a stranger's screen must never be drawn as this court: refuse loudly.
   if (!isCourtView(answer.view)) throw new Error(`tv page: the court link ${link.id} answered something that is not a court's view`);

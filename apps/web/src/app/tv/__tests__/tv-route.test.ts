@@ -9,6 +9,7 @@
 //  (c) a code that opens nothing (unknown, revoked, regenerated, archived) is a 404 and nothing else, and a lowercase code that would
 //      be a code once uppercased is sent to its uppercase address WITHOUT looking anything up (no oracle);
 //  (d) a visit over its budget still draws a screen (it recovers on its own), carrying none of the org's data;
+//  (f) a competition's WALL draws too (Task 8): its courts, no QR, the sponsor strip, the locale's words, and the same 404 for a code that opens nothing;
 //  (e) the page is never cached or indexed (`force-dynamic`, noindex, no referrer), its layout carries the TV face as `--font-tv` with
 //      the width axis, and a code's scoring credential is a registered secret route the scrub suites sweep.
 // Real Postgres required for the data scenarios (skipped without DATABASE_URL; CI runs them).
@@ -27,7 +28,8 @@ import { __setRateLimitCounterForTests } from "@/lib/rate-limit";
 import { SEAZN_QR_LOGO_PATH, seaznQrModules } from "@/lib/seazn-qr";
 import { secretRoutes, VERDICTS } from "@/lib/__tests__/_route-scan";
 import { between, place, seedDay, setStatus, type Day } from "@/server/usecases/__tests__/_match-day-seed";
-import { createTvLink, regenerateTvLink, setScoringQr, type TvLink } from "@/server/tv/links";
+import { createTvLink, regenerateTvLink, revokeTvLink, setScoringQr, type TvLink } from "@/server/tv/links";
+import { createSponsor } from "@/server/usecases/sponsors";
 import { tvViewAnswer } from "@/server/tv/view-endpoint";
 import { TV_PAGE_CODE_LIMIT } from "@/server/tv/tv-page";
 import { HtmlLang } from "@/components/i18n/html-lang";
@@ -296,13 +298,118 @@ describe.skipIf(!HAS_DB)("/tv/{code}: a code that opens nothing (c)", () => {
     expect(await open("abc")).toEqual({ notFound: true });
     expect(await open("abcdefg1")).toEqual({ notFound: true });
   });
+});
 
-  it("a wall's code is a 404 for now (Task 8 draws the wall), and never a court's board", async () => {
-    const { day } = await rig();
-    const wall = await createTvLink(day.auth, { kind: "wall", competitionId: day.comp.id });
-    expect(await open(wall.code)).toEqual({ notFound: true });
+describe.skipIf(!HAS_DB)("/tv/{code}: a competition's wall (Task 8)", () => {
+  async function wallRig(opts: { scoringQr?: boolean } = {}) {
+    const r = await rig(opts);
+    const wall = await createTvLink(r.day.auth, { kind: "wall", competitionId: r.day.comp.id });
+    return { ...r, wall };
+  }
+
+  it("a wall's code draws the WALL in the HTML a TV is sent (its courts and its competition, in a <main> in the org's language), never a court's board and never a QR even beside a court link whose switch is on", async () => {
+    const r = await wallRig({ scoringQr: true });
+    const html = await htmlOf(r.wall.code);
+    expect(html).toMatch(/<main[^>]*\blang="en"/);
+    expect(html).toContain('data-testid="tv-screen"');
+    expect(partOf(html, "tv-wall-grid"), "the wall's grid").not.toBeNull();
+    expect(textOf(partOf(html, "tv-wall-title")!), "the competition").toBe(r.day.comp.name);
+    expect(textOf(partOf(html, "tv-cell-name")!), "the court's cell").toBe("Court 1");
+    expect(html.includes('data-testid="tv-board"'), "a wall is not a board").toBe(false);
+    expect(qrOf(html), "a wall draws no QR").toBeNull();
+    expect(html.includes("tv-qr"), "and no QR slot").toBe(false);
+    // the pair: the court link beside it, with its switch on, draws one (so the probe can see a QR on this page)
+    expect(qrOf(await htmlOf(r.link.code)), "the court's own link does").not.toBeNull();
+  });
+
+  it("neither the wall's code nor any scoring path is text or an attribute anywhere in the markup", async () => {
+    const r = await wallRig({ scoringQr: true });
+    const poll = await tvViewAnswer(new Request("http://localhost:3000/x", { headers: { "x-forwarded-for": "203.0.113.249" } }), r.link.code);
+    const html = await htmlOf(r.wall.code);
+    expect(html, "premise: a wall is drawn, so a leak would have somewhere to be").toContain('data-testid="tv-wall-grid"');
+    for (const secret of [r.wall.code, r.link.code, poll.scoring!.path, "dl_", ORIGIN, r.fixtureId]) expect(html, secret).not.toContain(secret);
+  });
+
+  it("the org's language and `?lang=` set the wall's: <main lang> and the cells' own words come from that locale's dictionary", async () => {
+    const r = await wallRig();
+    let checked = 0;
+    for (const [orgLocale, lang, want] of [
+      ["es", undefined, "es"],
+      ["fr", undefined, "fr"],
+      ["en", "nl", "nl"],
+      ["es", "klingon", "es"],
+    ] as const) {
+      await sql`update organizations set default_locale = ${orgLocale} where id = ${r.day.orgId}`;
+      visitor();
+      const html = await htmlOf(r.wall.code, lang);
+      expect(html, `org ${orgLocale}, ?lang=${String(lang)}`).toMatch(new RegExp(`<main[^>]*\\blang="${want}"`));
+      expect(textOf(html), `${want}: that locale's own Live word`).toContain(FILES[want]["overlay.header.live"]);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four cases").toBe(4);
+  });
+
+  it("a wall with no court placed says so in the locale's own wall words (an empty wall is a screen, not a 404)", async () => {
+    const r = await wallRig();
+    await sql`update fixtures set court_id = null where division_id in (select id from divisions where competition_id = ${r.day.comp.id})`;
+    await sql`update organizations set default_locale = 'nl' where id = ${r.day.orgId}`;
+    const html = await htmlOf(r.wall.code);
+    const message = partOf(html, "tv-wall-message")!;
+    expect(message, "premise: the empty wall's message").toContain('data-kind="empty"');
+    expect(textOf(message)).toBe(`${FILES.nl["tv.wallEmptyTitle"]} ${FILES.nl["tv.wallEmptyBody"]}`);
+    expect(html.includes('data-testid="tv-wall-grid"')).toBe(false);
+  });
+
+  it("the sponsor reaches the page through the real producer: a title sponsor is on the wall's strip and on the court's, and a competition without one has neither (the pair)", async () => {
+    const r = await wallRig();
+    expect(html0(await htmlOf(r.wall.code)).strip, "no sponsor yet: no wall strip").toBeNull();
+    expect(html0(await htmlOf(r.link.code)).strip, "no sponsor yet: no court strip").toBeNull();
+    await createSponsor(r.day.auth, { name: "Northfield Sports", tier: "title", status: "active" });
+    const wall = html0(await htmlOf(r.wall.code));
+    const court = html0(await htmlOf(r.link.code));
+    expect(wall.strip, "the wall's strip").toContain("Northfield Sports");
+    expect(court.strip, "the court's strip").toContain("Northfield Sports");
+    expect(wall.strip).toBe(court.strip);
+  });
+
+  it("a code that opens nothing is a 404 for a wall exactly as for a court: a revoked wall, a regenerated one's old code, an archived competition's wall (and the new code opens: positive pair)", async () => {
+    const a = await wallRig();
+    await revokeTvLink(a.day.auth, a.wall.id);
+    expect(await open(a.wall.code), "revoked").toEqual({ notFound: true });
+    const b = await wallRig();
+    const next = await regenerateTvLink(b.day.auth, b.wall.id);
+    expect(await open(b.wall.code), "the old code").toEqual({ notFound: true });
+    expect((await open(next.code)).hasOwnProperty("html"), "positive pair: the new code opens").toBe(true);
+    const c = await wallRig();
+    await sql`update competitions set status = 'archived' where id = ${c.day.comp.id}`;
+    expect(await open(c.wall.code), "an archived competition's wall").toEqual({ notFound: true });
+    expect(await open(c.link.code), "and its court").toEqual({ notFound: true });
+  });
+
+  it("a lowercase wall code goes to its uppercase address and looks NOTHING up, as a court's does", async () => {
+    const r = await wallRig();
+    expect(await open(r.wall.code.toLowerCase())).toEqual({ redirect: `/tv/${r.wall.code}` });
+    expect(buckets.size, "no bucket was spent: nothing was looked up").toBe(0);
+  });
+
+  it("a wall visit over its budget still draws a screen with none of the org's data (the neutral screen, whose shell reloads once it knows what it is), and the next minute draws the wall (the pair)", async () => {
+    const r = await wallRig();
+    visitor();
+    for (let i = 0; i < TV_PAGE_CODE_LIMIT.max; i++) await htmlOf(r.wall.code);
+    const over = await htmlOf(r.wall.code);
+    expect(over, "a screen, not a 404").toContain('data-testid="tv-stage"');
+    expect(partOf(over, "tv-board")).toContain('data-state="unavailable"');
+    expect(textOf(over), "none of the competition's data").not.toContain(r.day.comp.name);
+    buckets.clear();
+    expect(await htmlOf(r.wall.code)).toContain('data-testid="tv-wall-grid"');
   });
 });
+
+/** The strip of a page's markup (its text), or null. */
+function html0(html: string): { strip: string | null } {
+  const strip = partOf(html, "tv-strip");
+  return { strip: strip === null ? null : textOf(strip) };
+}
 
 describe.skipIf(!HAS_DB)("/tv/{code}: a visit over its budget (d)", () => {
   it("still draws a screen, carrying none of the org's data, and the same visitor's next minute is served", async () => {

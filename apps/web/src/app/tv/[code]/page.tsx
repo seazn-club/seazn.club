@@ -8,7 +8,7 @@
 //   a code that opens nothing -> 404 (`app/tv/not-found.tsx`): unknown, malformed, revoked, replaced and archived are one answer.
 //   a lowercase code          -> its uppercase address, with no lookup (a TV's keyboard types lowercase; the redirect says nothing
 //                                about whether the code exists, so it is no oracle).
-//   a wall's code             -> 404 for now: Task 8 draws the wall.
+//   a wall's code             -> the competition's court wall (`WallScreen`): every court, no QR, the sponsor strip.
 //   a visit over its budget   -> a screen anyway (the neutral "unavailable" one, none of the org's data) that reads again on its own
 //                                slow cadence, so a screen that was only too eager comes back to its board with no reload.
 //
@@ -21,8 +21,9 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { HtmlLang } from "@/components/i18n/html-lang";
-import { tvChromeFrom, tvLabelsFrom, tvReplacedLabelsFrom } from "@/components/tv/core/tv-labels";
+import { tvChromeFrom, tvLabelsFrom, tvReplacedLabelsFrom, tvWallWordsFrom } from "@/components/tv/core/tv-labels";
 import { TvScreen } from "@/components/tv/core/tv-screen";
+import { WallScreen } from "@/components/tv/core/wall-screen";
 import { baseUrlFromHeaders } from "@/lib/base-url";
 import { getDictionary } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
@@ -56,9 +57,26 @@ export default async function TvScreenPage({ params, searchParams }: { params: P
   if (upper !== code && isTvCodeShape(upper)) redirect(`${routes.tv(upper)}${lang !== undefined && hasLocale(lang) ? `?lang=${lang}` : ""}`);
 
   const page = await tvPage(await headers(), code, { lang });
-  if (page.kind === "unavailable" || page.kind === "wall") notFound();
+  if (page.kind === "unavailable") notFound();
 
   const dict = await getDictionary(page.locale, "public");
+  if (page.kind === "wall") {
+    return (
+      <>
+        <HtmlLang lang={page.locale} />
+        <WallScreen
+          code={code}
+          init={{ view: page.view, serverTime: page.serverTime }}
+          realtime={page.view.realtime}
+          locale={page.locale}
+          labels={tvLabelsFrom(dict)}
+          replacedLabels={tvReplacedLabelsFrom(dict)}
+          words={tvWallWordsFrom(dict)}
+          chrome={tvChromeFrom(dict)}
+        />
+      </>
+    );
+  }
   const init =
     page.kind === "court"
       ? { view: page.view, scoring: page.scoring, serverTime: page.serverTime }
