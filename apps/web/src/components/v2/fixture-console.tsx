@@ -98,7 +98,7 @@ import { ForfeitDialog, forfeitBaseState, forfeitDialogModel, forfeitPlayRecorde
 import { lineupPairFrom } from "@/components/v2/scorepad/registry";
 import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
 import { runTossThenStart } from "@/lib/start-with-toss";
-import { FIXTURE_PLAYERS_CHANGED, rereadMoved } from "@/lib/players-changed";
+import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
 import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import type { AnySportModule } from "@seazn/engine/sport";
 import type { WriterForfeitReason } from "@/lib/forfeit-phase-refusal";
@@ -628,6 +628,9 @@ const STATUS_STYLE: Record<string, string> = {
  */
 export const OPPORTUNISTIC_RESYNC_MS = 10_000;
 
+/** The server has no match with this screen's id any more. */
+const matchGone = (err: unknown): boolean => err instanceof ApiV1Error && err.status === 404;
+
 export function FixtureConsole({
   fixture,
   sport,
@@ -785,6 +788,10 @@ export function FixtureConsole({
         setEvents(all);
         // Fix round 4 (item 7): the match has other players than this screen shows. The page loads them.
         if (rereadMoved({ home: homeId, away: awayId }, state)) reportPlayersChanged({ lost: false });
+      } catch (err) {
+        // A mexicano round drawn again has new matches under the same numbers, and an undone one has none: the page finds out which.
+        if (matchGone(err)) reportPlayersChanged({ lost: false, gone: true });
+        throw err;
       } finally {
         if (timer !== null) clearTimeout(timer);
       }
@@ -860,10 +867,12 @@ export function FixtureConsole({
           return { ok: false, message: msg("score.seqConflict") };
         }
         if (err instanceof ApiV1Error && err.code === FIXTURE_PLAYERS_CHANGED) {
-          // Fix round 4 (item 7): nothing was written. The page loads the new names; a Start is simply pressed again, anything else was lost.
-          reportPlayersChanged({ lost: type !== "core.start" });
+          // Fix round 4 (item 7): nothing was written. The page loads the new names; what was refused decides what it says (`refusedEntry`).
+          reportPlayersChanged(refusedEntry(type));
           return { ok: false, message: msg("scorepad.refusal.playersChanged") };
         }
+        // The match is gone: the page loads what has replaced it. The line below says it until then.
+        if (matchGone(err)) reportPlayersChanged({ ...refusedEntry(type), gone: true });
         if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
           setPaywallFeature(String(err.extra.feature_key ?? ""));
           return { ok: false, message: null };

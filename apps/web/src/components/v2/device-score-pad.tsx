@@ -42,7 +42,7 @@ import { TIME_CALLED_EVENT } from "@/lib/time-called-policy";
 import { RulesChangedBanner } from "@/components/v2/scorepad/v3/rules-changed-banner";
 import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
 import { runTossThenStart } from "@/lib/start-with-toss";
-import { FIXTURE_PLAYERS_CHANGED, rereadMoved } from "@/lib/players-changed";
+import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
 import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import { rulesVersionOf, type FixtureRulesResult } from "@/components/v2/scorepad/transport";
 import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
@@ -469,9 +469,9 @@ export function DeviceScorePad({
           await followCorrection();
           await resync().catch(() => undefined);
         } else if (err instanceof ApiV1Error && err.code === FIXTURE_PLAYERS_CHANGED) {
-          // Fix round 4 (item 7): nothing was written. The page loads the new names; a Start is simply pressed again, anything else was lost.
+          // Fix round 4 (item 7): nothing was written. The page loads the new names; what was refused decides what it says (`refusedEntry`).
           setError(msg("scorepad.refusal.playersChanged"));
-          reportPlayersChanged({ lost: type !== "core.start" });
+          reportPlayersChanged(refusedEntry(type));
         } else if (err instanceof ApiV1Error && err.code === "SEQ_CONFLICT") {
           await resync().catch(() => undefined);
           setError(msg("device.seqConflict"));

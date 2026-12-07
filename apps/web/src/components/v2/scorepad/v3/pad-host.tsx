@@ -53,14 +53,14 @@ import type { AnySportModule, FidelityBand, PadSpec } from "@seazn/engine/sport"
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { WithdrawalConsequence, type ConsequenceState } from "@/components/v2/withdrawal-consequence";
 import type { MessageKey } from "@/lib/messages";
-import { FIXTURE_PLAYERS_CHANGED } from "@/lib/players-changed";
+import { FIXTURE_PLAYERS_CHANGED, refusedEntry } from "@/lib/players-changed";
 import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import { useLocalStorageItem, writeLocalStorageItem } from "@/lib/use-client-snapshot";
 import { type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
 import { deepEqual } from "../pipeline";
 import { refusalText } from "../refusal-copy";
 import { terminalRefusalOf, type PadAuthMode, type PadTransport } from "../transport";
-import type { OwnIdentity } from "../types";
+import type { OwnIdentity, PendingEvent } from "../types";
 import { usePadPipeline } from "../use-pad-pipeline";
 import type { RejectionInfo, UsePadPipelineResult } from "../use-pad-pipeline";
 import { HOLD_MS } from "../queue";
@@ -2153,8 +2153,10 @@ export function PadHostV3(props: PadHostV3Props) {
   // Fix round 4 (item 7): a tap refused because the match has other players now - the page loads them and says the tap was lost.
   const reportPlayersChanged = useReportPlayersChanged();
   const onRefused = useCallback(
-    ({ code }: { code: string }) => {
-      if (code === FIXTURE_PLAYERS_CHANGED) reportPlayersChanged({ lost: true });
+    ({ code, event }: { code: string; event: PendingEvent }) => {
+      // NOT_FOUND: the match itself is gone (a mexicano round drawn again, or undone).
+      if (code !== FIXTURE_PLAYERS_CHANGED && code !== "NOT_FOUND") return;
+      reportPlayersChanged({ ...refusedEntry(event.type), gone: code === "NOT_FOUND", madeFor: event.sides });
     },
     [reportPlayersChanged],
   );

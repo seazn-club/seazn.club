@@ -11,15 +11,16 @@ import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harnes
 
 const seam = vi.hoisted(() => ({
   posts: [] as Record<string, unknown>[],
-  reports: [] as { lost: boolean }[],
+  reports: [] as { lost: boolean; unsaved?: boolean; gone?: boolean }[],
   /** The code every POST, and every GET, is refused with; null answers it. */
   refusePost: null as string | null,
   refuseGet: null as string | null,
+  httpStatus: 409,
   /** Who `/state` says plays now; null is an older server, which names nobody. */
   now: null as { home: string | null; away: string | null } | null,
   status: "in_play",
 }));
-const report = vi.hoisted(() => (what: { lost: boolean }) => void seam.reports.push(what));
+const report = vi.hoisted(() => (what: (typeof seam.reports)[number]) => void seam.reports.push(what));
 vi.mock("@/components/v2/players-changed-gate", () => ({ useReportPlayersChanged: () => report }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/lib/client-v1", async (importOriginal) => {
@@ -29,7 +30,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
     apiV1: vi.fn((url: string, options?: { method?: string; json?: unknown }) => {
       const refused = options?.method === "POST" ? seam.refusePost : seam.refuseGet;
       if (options?.method === "POST") seam.posts.push(options.json as Record<string, unknown>);
-      if (refused !== null) return Promise.reject(new actual.ApiV1Error("SERVER ENGLISH", 409, refused, {}));
+      if (refused !== null) return Promise.reject(new actual.ApiV1Error("SERVER ENGLISH", seam.httpStatus, refused, {}));
       if (options?.method === "POST") return Promise.resolve({});
       if (url.includes("/events")) return Promise.resolve([SEEDED]);
       return Promise.resolve({
@@ -93,7 +94,7 @@ async function reread(island: Island) {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(seam, { posts: [], reports: [], refusePost: null, refuseGet: null, now: null, status: "in_play" });
+  Object.assign(seam, { posts: [], reports: [], refusePost: null, refuseGet: null, httpStatus: 409, now: null, status: "in_play" });
 });
 afterEach(() => void vi.useRealTimers());
 
@@ -114,10 +115,10 @@ describe.each(Object.keys(SCREENS) as (keyof typeof SCREENS)[])("the %s", (which
     expect([seam.posts.length, seam.reports]).toEqual([1, [{ lost: false }]]);
   });
 
-  it("a write refused for other players is reported lost, and is not sent again", async () => {
+  it("a void refused for other players is reported as not saved, with no score to enter again, and is not sent again", async () => {
     seam.refusePost = CODE;
     await voidLast(mount());
-    expect([seam.posts.length, seam.reports]).toEqual([1, [{ lost: true }]]);
+    expect([seam.posts.length, seam.reports]).toEqual([1, [{ lost: false, unsaved: true }]]);
   });
 
   it("another refusal reports nothing", async () => {
@@ -149,6 +150,29 @@ describe("the phone on a mexicano match a redraw took away", () => {
     await reread(island);
     expect(seam.reports).toEqual([{ lost: false }]);
     expect(island.tree().some((e) => e.type === ScorePad), "not the dead-link screen").toBe(true);
+  });
+});
+
+describe("the console on a mexicano match a redraw took away, or whose round was undone", () => {
+  beforeEach(() => Object.assign(seam, { httpStatus: 404 }));
+
+  it("its own re-read asks for what has replaced the match", async () => {
+    seam.refuseGet = "NOT_FOUND";
+    await reread(SCREENS.console());
+    expect(seam.reports).toEqual([{ lost: false, gone: true }]);
+  });
+
+  it("so does its own write, with what the write was", async () => {
+    seam.refusePost = "NOT_FOUND";
+    await start(SCREENS.console);
+    await voidLast(SCREENS.console());
+    expect([seam.posts.length, seam.reports]).toEqual([2, [{ lost: false, gone: true }, { lost: false, unsaved: true, gone: true }]]);
+  });
+
+  it("a read that failed another way asks for nothing", async () => {
+    Object.assign(seam, { refuseGet: "INTERNAL", httpStatus: 500 });
+    await reread(SCREENS.console());
+    expect(seam.reports).toEqual([]);
   });
 });
 

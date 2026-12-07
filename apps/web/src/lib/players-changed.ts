@@ -12,6 +12,19 @@ export interface ShownSides {
   away: string;
 }
 
+/** What a refused entry was to the scorer. `lost`: a score, which has to be entered again. `unsaved`: something else they did, which was not saved. */
+export interface RefusedEntry {
+  lost: boolean;
+  unsaved?: boolean;
+}
+
+/** A Start is simply pressed again. An undo, a ruling on the match (every other `core.` event) or a toss is no score. */
+export function refusedEntry(type: string): RefusedEntry {
+  if (type === "core.start") return { lost: false };
+  if (type.startsWith("core.") || type.endsWith(".toss")) return { lost: false, unsaved: true };
+  return { lost: true };
+}
+
 /** Do the entrants a screen shows still stand in `now`, in the same seats? A seat the screen has no entrant for (a bracket seat not filled) counts. */
 export function sidesMoved(shown: { home: string | null; away: string | null }, now: { home: string | null; away: string | null }): boolean {
   return shown.home !== now.home || shown.away !== now.away;

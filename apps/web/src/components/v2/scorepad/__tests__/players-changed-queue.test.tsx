@@ -167,11 +167,12 @@ describe("the pad host", () => {
   it("hands its taps the two entrants it shows, and says a tap refused for other players was lost; another refusal is not that", () => {
     host();
     expect([(seams.params as UsePadPipelineParams).sides, seams.reports]).toEqual([NEW, []]);
+    const SIDES_OF_THE_TAP = { home: "x", away: "y" };
     // The drain's own word for it; the whole way from a queued tap to the notice is players-changed-host.test.tsx.
-    const refused = (code: string) => (seams.params as UsePadPipelineParams).onRefused!({ code, event: { type: "generic.result" } as PendingEvent });
+    const refused = (code: string) => (seams.params as UsePadPipelineParams).onRefused!({ code, event: { type: "generic.result", sides: SIDES_OF_THE_TAP } as PendingEvent });
     refused("FIXTURE_RULES_CHANGED");
     expect(seams.reports).toEqual([]);
     refused("FIXTURE_PLAYERS_CHANGED");
-    expect(seams.reports).toEqual([{ lost: true }]);
+    expect(seams.reports).toEqual([{ lost: true, gone: false, madeFor: SIDES_OF_THE_TAP }]);
   });
 });

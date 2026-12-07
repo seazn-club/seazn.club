@@ -11,19 +11,34 @@ const ROUTER = { refresh };
 
 const CHECK = "The players in this match have changed. Check the names before you score.";
 const LOST = "The players in this match have changed, so what you entered was not saved. Check the names, then enter the score again.";
+const UNSAVED = "The players in this match have changed, so your last action was not saved. Check the names before you go on.";
 
 type GateProps = { fixtureId: string; home: string | null; away: string | null; children: ReactNode };
 const at = (over: Partial<GateProps> = {}): GateProps => ({ fixtureId: "m1", home: "a", away: "b", children: "THE PAD", ...over });
 
+type Told = { lost: boolean; unsaved?: boolean; gone?: boolean };
+
 function mount(props = at()) {
-  const island = renderIsland(PlayersChangedGate, props);
+  // `transitionPending` is read at every render, so a test says when the reload is under way and when it is done.
+  const options = { transitionPending: false };
+  const island = renderIsland(PlayersChangedGate, props, undefined, options);
   const tree = () => island.tree();
   const notice = () => tree().find((e) => propsOf(e)["data-testid"] === "players-changed");
   const screen = () => tree().find((e) => e.type === Fragment && propsOf(e).children === "THE PAD") as ReactElement;
+  /** What a screen under the gate is handed: the provider's own value. */
+  const handed = () => propsOf(tree().find((e) => "value" in propsOf(e) && isValidElement(e))!).value as (w: Told) => void;
   return {
     rerender: (p: GateProps) => island.rerender(p),
-    /** What a screen under the gate is handed: the provider's own value. */
-    report: (lost: boolean) => (propsOf(tree().find((e) => "value" in propsOf(e) && isValidElement(e))!).value as (w: { lost: boolean }) => void)({ lost }),
+    handed,
+    report: (lost: boolean) => handed()({ lost }),
+    tell: (what: Told) => handed()(what),
+    /** The reload `report` asked for: under way, then done with what the page now says. */
+    reload: (p: GateProps) => {
+      options.transitionPending = true;
+      island.rerender(at());
+      options.transitionPending = false;
+      island.rerender(p);
+    },
     says: () => (notice() === undefined ? null : textOf(propsOf(notice()!).children as ReactNode).replace("Got it", "").trim()),
     dismiss: () => (propsOf(tree().find((e) => e.type === "button")!).onClick as () => void)(),
     key: () => screen().key,
@@ -85,5 +100,62 @@ describe("the players of an open screen changed", () => {
     lost.report(true);
     lost.rerender(at());
     expect(lost.says()).toBe(LOST);
+  });
+});
+
+describe("what was refused decides what is said (M-4)", () => {
+  it("an undo or a toss was not saved, and there is no score to enter again", () => {
+    const g = mount();
+    g.tell({ lost: false, unsaved: true });
+    expect(g.says()).toBe(UNSAVED);
+    g.rerender(at({ home: "c" }));
+    expect(g.says(), "the new names do not soften it").toBe(UNSAVED);
+    g.tell({ lost: true });
+    expect(g.says(), "a lost score outranks it").toBe(LOST);
+    g.tell({ lost: false, unsaved: true });
+    expect(g.says(), "and is not softened by the next refused undo").toBe(LOST);
+  });
+});
+
+describe("one reload for a run of refused taps (M-7)", () => {
+  it("asks once while a reload is under way, and says every loss", () => {
+    const g = mount();
+    for (let i = 0; i < 5; i++) g.report(true);
+    expect([refresh.mock.calls.length, g.says()]).toEqual([1, LOST]);
+  });
+
+  it("asks again after a reload that came back with the same players: it may have read them too early", () => {
+    const g = mount();
+    g.report(false);
+    g.reload(at());
+    g.report(false);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("a screen already replaced says its losses and asks for nothing", () => {
+    const g = mount();
+    const old = g.handed();
+    old({ lost: true });
+    g.reload(at({ home: "c" }));
+    g.dismiss();
+    old({ lost: true });
+    expect([refresh.mock.calls.length, g.says()]).toEqual([1, LOST]);
+  });
+});
+
+describe("a match that is gone (I-3)", () => {
+  it("is looked for once, and nothing is said of players until the new match is there", () => {
+    for (const [what, says] of [[{ lost: false }, CHECK], [{ lost: false, unsaved: true }, UNSAVED], [{ lost: true }, LOST]] as const) {
+      refresh.mockClear();
+      const g = mount();
+      g.tell({ ...what, gone: true });
+      g.tell({ lost: false, gone: true });
+      expect([refresh.mock.calls.length, g.says()], "asked, nothing said").toEqual([1, null]);
+      g.reload(at({ fixtureId: "m2", home: "c" }));
+      expect(g.says()).toBe(says);
+      g.dismiss();
+      g.reload(at({ fixtureId: "m3", home: "d" }));
+      expect(g.says(), "said once, not again at the next change").toBe(CHECK);
+    }
   });
 });

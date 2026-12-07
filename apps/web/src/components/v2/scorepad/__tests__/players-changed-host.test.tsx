@@ -41,6 +41,7 @@ vi.mock("../module-client", async (importOriginal) => {
 });
 
 const LOST = "The players in this match have changed, so what you entered was not saved. Check the names, then enter the score again.";
+const UNSAVED = "The players in this match have changed, so your last action was not saved. Check the names before you go on.";
 const OLD = { home: "11111111-1111-4111-8111-111111111111", away: "22222222-2222-4222-8222-222222222222" };
 const NEW = { home: "33333333-3333-4333-8333-333333333333", away: OLD.away };
 const side = (id: string): SideInfo => ({ id, name: id, members: [], lineup: [] });
@@ -103,6 +104,7 @@ async function mountHost(sportKey: string, cfg: Record<string, unknown>, taps: T
 }
 const BADMINTON = builtinModules.find((m) => m.key === "badminton")!;
 const badminton = Object.values(BADMINTON.variants)[0] as Record<string, unknown>;
+const carrom = Object.values(builtinModules.find((m) => m.key === "carrom")!.variants)[0] as Record<string, unknown>;
 const generic = { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false };
 const rally: Tap = { type: "badminton.rally", payload: { wonBy: OLD.home } };
 const result: Tap = { type: "generic.result", payload: { p1Score: 21, p2Score: 15 } };
@@ -121,6 +123,28 @@ describe("a queued tap made for players who have gone", () => {
     const pad = await mountHost("badminton", badminton, [rally, { type: "badminton.rally", payload: { wonBy: OLD.away } }, rally]);
     expect(pad.posts.length).toBe(3);
     expect(pad.text()).toContain("the players in this match have changed");
+  });
+
+  it("an undo or a toss is said without asking for the score again; a score lost beside it is", async () => {
+    const undone: Tap = { type: "core.void", payload: { event_id: "e-1" } };
+    for (const [taps, says] of [[[undone], UNSAVED], [[{ type: "carrom.toss", payload: { wonBy: OLD.home, choice: "strike" } }], UNSAVED], [[result, undone], LOST]] as const) {
+      const gate = mountGate();
+      const sport = taps[0]!.type.startsWith("carrom") ? "carrom" : "generic";
+      const pad = await mountHost(sport, sport === "generic" ? generic : carrom, [...taps]);
+      expect([pad.posts.length, gate.says()]).toEqual([taps.length, says]);
+    }
+  });
+
+  it("a tap refused because the match is gone asks the page once what has replaced it", async () => {
+    const gate = mountGate();
+    const pad = await mountHost("generic", generic, [{ ...result, sides: NEW }], "NOT_FOUND", 404);
+    expect([pad.posts.length, refresh.mock.calls.length, gate.says()]).toEqual([1, 1, null]);
+  });
+
+  it("a tap made for players the page has already replaced is said, and asks for no page reload (M-7)", async () => {
+    const gate = mountGate();
+    await mountHost("generic", generic, [result, result, result]);
+    expect([gate.says(), refresh.mock.calls.length]).toEqual([LOST, 0]);
   });
 
   it("another refusal raises no such notice", async () => {
