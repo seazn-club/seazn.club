@@ -22,6 +22,7 @@ import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hoo
 import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/components/v2/seazn-qr-image";
 import en from "@/dictionaries/en/ui.json";
 import { t as tRuntime } from "@/lib/i18n-runtime";
+import { routes } from "@/lib/routes";
 import type { TvLink, TvScreens } from "@/server/api-v1/schemas";
 import { ShowOnTvPanel, type ShowOnTvPanelProps } from "../show-on-tv-panel";
 
@@ -525,6 +526,36 @@ describe("reading the address, and naming a screen (review I3, m4, m6)", () => {
     click(in_(card(i, C1), "tv-copy"));
     await flush();
     expect(writeText.mock.calls).toEqual([[`${ORIGIN}/tv/CODE0001`]]);
+  });
+
+  // Review (re-review 3): a route that stops ending in the code cannot be split to bold it. The render must not throw: the address line
+  // is left out and the field (and Copy) still carry the address. The pair: with the route as shipped, the line is there.
+  it("a route that no longer ends in the code leaves out the address line quietly (no throw); the field and Copy still carry the address", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
+    browser({ clipboard: { writeText } });
+    const spy = vi.spyOn(routes, "tv").mockImplementation((code: string) => `/tv/${code}/screen`);
+    try {
+      seedTwoCourtsAndWall(server);
+      const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+      expect(html.split('data-testid="tv-link-url"').length - 1, "the three screens are drawn (no throw)").toBe(3);
+      expect(html, "no address line when the code cannot be split off").not.toContain('data-testid="tv-link-text"');
+      server.links.length = 0;
+      server.n = 0;
+      const i = mount(seedTwoCourtsAndWall);
+      expect(has(card(i, C1), "tv-link-text")).toBe(false);
+      expect(fieldValue(i, C1), "the field still holds the full address").toBe(`${ORIGIN}/tv/CODE0001/screen`);
+      click(in_(card(i, C1), "tv-copy"));
+      await flush();
+      expect(writeText.mock.calls).toEqual([[`${ORIGIN}/tv/CODE0001/screen`]]);
+    } finally {
+      spy.mockRestore();
+    }
+    // Restored: the line is back.
+    server.links.length = 0;
+    server.n = 0;
+    seedTwoCourtsAndWall(server);
+    const back = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+    expect(back).toContain('data-testid="tv-link-text"');
   });
 
   it("the server's HTML (no origin yet) prints the path with the bold code, and a regenerated screen prints its NEW code", async () => {
