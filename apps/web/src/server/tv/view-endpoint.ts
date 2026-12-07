@@ -44,7 +44,7 @@ import { HttpError } from "@/lib/errors";
 import { rateLimit, type RateLimitConfig } from "@/lib/rate-limit";
 import { log } from "@/server/logger";
 import { getCourtView, getWallView, unavailableCourtView, unavailableWallView, type CourtView, type WallView } from "./court-view";
-import { isTvCodeShape, resolveTvCode } from "./links";
+import { isTvCodeShape, resolveTvCode, type TvLink } from "./links";
 import { getScoringQrUrl } from "./scoring-qr";
 
 // `failClosed: false` is written out, not left to the default: this door must stay OPEN when the limiter cannot count (the header says why).
@@ -64,34 +64,43 @@ export type TvViewAnswer = {
 
 const neutral = (): TvUnavailableView => ({ ...unavailableCourtView(), ...unavailableWallView(), state: "unavailable" });
 
+/** What a code opens, after the limits: the answer a screen is given and the link behind it (null when the code opens nothing: unknown,
+ *  malformed, revoked, regenerated, or a link whose competition or court is gone). The ONE reader of "what does this code show", so the
+ *  poll (`tvViewAnswer`) and the page's first paint (`tv-page.ts`) cannot disagree. A code that is not shaped like one opens nothing
+ *  without a query. */
+export async function readTvAnswer(code: string, now: Date = new Date()): Promise<{ answer: TvViewAnswer; link: TvLink | null }> {
+  const serverTime = now.toISOString();
+  const nothing = { answer: { view: neutral(), scoring: null, serverTime }, link: null };
+  if (!isTvCodeShape(code)) return nothing;
+  const link = await resolveTvCode(code);
+  if (link === null) return nothing;
+  if (link.kind === "wall") {
+    const wall = await getWallView(code, now);
+    return wall.state === "unavailable" ? nothing : { answer: { view: wall, scoring: null, serverTime }, link };
+  }
+  const view = await getCourtView(code, now);
+  if (view.state === "unavailable") return nothing;
+  const fixtureId = view.scoringQr.fixtureId;
+  if (fixtureId === null) return { answer: { view, scoring: null, serverTime }, link };
+  try {
+    const path = await getScoringQrUrl(link, fixtureId, now);
+    return { answer: { view, scoring: path === null ? null : { fixtureId, path }, serverTime }, link };
+  } catch (err) {
+    // A server that cannot seal a scoring link loses the QR, never the screen. Anything else is not ours to hide.
+    if (err instanceof HttpError && err.code === "DEVICE_LINK_KEK_MISSING") {
+      log.error({ tvLinkId: link.id, fixtureId }, "tv view: the scoring link could not be sealed, so the screen carries no QR");
+      return { answer: { view, scoring: null, serverTime }, link };
+    }
+    throw err;
+  }
+}
+
 /** The screen's view for `code`, after the limits. Throws the limiter's 429 (with Retry-After) when a bucket is spent. `now` is the
  *  clock the view is read at (tests); the route passes nothing. */
 export async function tvViewAnswer(req: Request, code: string, now: Date = new Date()): Promise<TvViewAnswer> {
   const ip = limiterSubject(clientIp(req.headers));
   await rateLimit(`tvview:ip:${ip}`, TV_VIEW_IP_LIMIT);
-  const serverTime = now.toISOString();
-  if (!isTvCodeShape(code)) return { view: neutral(), scoring: null, serverTime };
-  await rateLimit(`tvview:code:${ip}:${code}`, TV_VIEW_CODE_LIMIT);
-
-  const link = await resolveTvCode(code);
-  if (link === null) return { view: neutral(), scoring: null, serverTime };
-  if (link.kind === "wall") {
-    const wall = await getWallView(code, now);
-    return { view: wall.state === "unavailable" ? neutral() : wall, scoring: null, serverTime };
-  }
-  const view = await getCourtView(code, now);
-  if (view.state === "unavailable") return { view: neutral(), scoring: null, serverTime };
-  const fixtureId = view.scoringQr.fixtureId;
-  if (fixtureId === null) return { view, scoring: null, serverTime };
-  try {
-    const path = await getScoringQrUrl(link, fixtureId, now);
-    return { view, scoring: path === null ? null : { fixtureId, path }, serverTime };
-  } catch (err) {
-    // A server that cannot seal a scoring link loses the QR, never the screen. Anything else is not ours to hide.
-    if (err instanceof HttpError && err.code === "DEVICE_LINK_KEK_MISSING") {
-      log.error({ tvLinkId: link.id, fixtureId }, "tv view: the scoring link could not be sealed, so the screen carries no QR");
-      return { view, scoring: null, serverTime };
-    }
-    throw err;
-  }
+  // A string that is not shaped like a code spends nothing more (it is answered neutral without a lookup, in `readTvAnswer`).
+  if (isTvCodeShape(code)) await rateLimit(`tvview:code:${ip}:${code}`, TV_VIEW_CODE_LIMIT);
+  return (await readTvAnswer(code, now)).answer;
 }
