@@ -29,6 +29,7 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { sql } from "@/lib/db";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
+import { ONLINE_SIZES, packagePrice } from "@/lib/online-chess-package";
 import { ONLINE_MAX_OWED, OnlinePackagePayInput, OnlinePackagePayResult, OnlinePackageQuote } from "@/server/api-v1/schemas";
 import { createApiKey } from "@/server/usecases/api-keys";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
@@ -177,14 +178,26 @@ describe.skipIf(!HAS_DB)("GET and POST /divisions/{id}/online-package", () => {
     expect(stale.body.error?.code).toBe("ONLINE_QUOTE_CHANGED");
     expect(OnlinePackageQuote.parse(stale.body.error?.quote)).toMatchObject({ size: 64, owed: PRICE[64] });
     expect((await written(r)).row.paid_at).toBeNull();
+    // A pro org with no purchase holds the plan's month of included credits, and nothing else (the quote projects the month without
+    // writing it). The package it is short for is DERIVED from the catalogue's month and the price leaf, never typed: the smallest
+    // cell the month cannot cover, so a change of either figure moves the case with it.
+    const [month] = await sql<{ n: number | null }[]>`
+      select int_value as n from plan_entitlements where plan_key = 'pro' and feature_key = 'streaming.credits.monthly'`;
+    expect(month?.n, "premise: the Pro catalogue row declares a month of included credits").toBeGreaterThan(0);
+    const included = month!.n!;
+    const cells = ONLINE_SIZES.flatMap((s) => [[s, false], [s, true]] as const);
+    const cell = cells.filter(([s, c]) => packagePrice(s, c) > included).sort(([a, ac], [b, bc]) => packagePrice(a, ac) - packagePrice(b, bc))[0];
+    expect(cell, `premise: some package costs more than ${included} included credits`).toBeDefined();
+    const [size, cameras] = cell!;
     const poor = await rig(0);
     authState.userId = poor.ownerId;
-    const owed = OnlinePackageQuote.parse((await read(await get(poor.divisionId, "size=256"))).body.data);
-    expect(owed.owed).toBe(16);
-    const short = await read(await post(poor.divisionId, { size: 256, expectedOwed: owed.owed }));
+    const owed = OnlinePackageQuote.parse((await read(await get(poor.divisionId, `size=${size}&cameras=${cameras}`))).body.data);
+    expect(owed.owed, "the whole price: nothing is paid yet").toBe(packagePrice(size, cameras));
+    expect(owed.balance, "the month alone: no pack was bought").toBe(included);
+    const short = await read(await post(poor.divisionId, { size, expectedOwed: owed.owed, cameras }));
     expect(short.status).toBe(402);
     expect(short.body.error?.code).toBe("ONLINE_CHESS_NO_CREDITS");
-    expect(short.body.error).toMatchObject({ owed: 16, balance: owed.balance });
+    expect(short.body.error).toMatchObject({ owed: owed.owed, balance: included });
     expect(await written(poor), "nothing written, not even the month's grant").toMatchObject({ ledger: 0, row: { paid_at: null } });
   });
 
