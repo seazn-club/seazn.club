@@ -490,6 +490,29 @@ describe.skipIf(!HAS_DB)("revoke, regenerate, scoring QR", () => {
     // The code did not move: toggling the QR is not a new link.
     expect(off.code).toBe(link.code);
   });
+
+  // Hall TV Task 9 (spec §5.4, the brief): a competition's WALL has no switch and never a scoring QR. The service is the one place that
+  // knows a link's kind atomically, so a wall asked to turn ON is refused 422 and nothing moves; OFF on a wall is a no-op (it is
+  // already off), and the same call on a court (the positive pair) goes through.
+  it("a wall cannot turn the scoring QR ON (422, row untouched, no voucher stamped); a court can; OFF is allowed on both", async () => {
+    const r = await rig();
+    const wall = await createTvLink(r.auth, { kind: "wall", competitionId: r.competitionId });
+    const court = await courtLink(r);
+    const state = async (id: string) =>
+      (await sql<{ scoring_qr: boolean; scoring_qr_by: string | null }[]>`select scoring_qr, scoring_qr_by from tv_links where id = ${id}`)[0]!;
+
+    await expect(setScoringQr(r.auth, wall.id, true)).rejects.toMatchObject({ status: 422 });
+    expect(await state(wall.id)).toEqual({ scoring_qr: false, scoring_qr_by: null });
+    expect((await resolveTvCode(wall.code))?.scoringQr).toBe(false);
+
+    expect((await setScoringQr(r.auth, wall.id, false)).scoringQr).toBe(false);
+    expect((await setScoringQr(r.auth, court.id, true)).scoringQr).toBe(true);
+    expect((await state(court.id)).scoring_qr_by, "the court's switch records who vouches").toBe(r.auth.userId);
+
+    // A revoked wall asked ON is the same clean 404 as any dead link, not a 422 about a thing that no longer exists.
+    await revokeTvLink(r.auth, wall.id);
+    await expect(setScoringQr(r.auth, wall.id, true)).rejects.toMatchObject({ status: 404 });
+  });
 });
 
 describe.skipIf(!HAS_DB)("a link dies with what it points at", () => {

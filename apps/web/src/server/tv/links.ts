@@ -124,7 +124,7 @@ const linkNotFound = (): HttpError => new HttpError(404, "tv link not found");
 
 /** Who may manage links: an owner or admin SESSION. A viewer, an API key and a device link are refused (403), as the device
  *  link usecases refuse everything but a session: a link is a public URL, not something an integration or a scorer mints. */
-function requireManager(auth: AuthCtx): void {
+export function requireManager(auth: AuthCtx): void {
   if (auth.via !== "session" || !auth.userId || !isEditorRole(auth.role)) {
     throw new HttpError(403, "Managing screen links needs an owner or admin session");
   }
@@ -176,6 +176,23 @@ export async function resolveTvCode(code: string): Promise<TvLink | null> {
   if (!CODE_RE.test(code)) return null;
   const [row] = await sql<TvLinkRow[]>`
     select ${sql(COLS)} from tv_link_by_code(${code}) where revoked_at is null`;
+  return row ? toLink(row) : null;
+}
+
+// ── readers for the organiser's panel ───────────────────────────────────────────────────────────────────────────────────────
+
+/** Every LIVE link of one competition (its courts' and its wall), on the caller's open tenant transaction: the panel's read. */
+export async function liveTvLinksOfCompetition(tx: Tx, competitionId: string): Promise<TvLink[]> {
+  const rows = await tx<TvLinkRow[]>`
+    select ${tx(COLS)} from tv_links where competition_id = ${competitionId} and revoked_at is null`;
+  return rows.map(toLink);
+}
+
+/** A link by id, LIVE OR REVOKED, but only if it belongs to this competition (a quick match's never does, a link of another
+ *  competition or organisation is not found through RLS). Null when it is none of those: the caller answers 404, never saying which. */
+export async function tvLinkInCompetition(tx: Tx, competitionId: string, linkId: string): Promise<TvLink | null> {
+  const [row] = await tx<TvLinkRow[]>`
+    select ${tx(COLS)} from tv_links where id = ${linkId} and competition_id = ${competitionId}`;
   return row ? toLink(row) : null;
 }
 
@@ -258,15 +275,22 @@ export async function createQuickMatchTvLink(qm: QuickMatchCtx): Promise<TvLink>
 
 /** Turn the scoring QR on or off for a LIVE link (404 for a revoked, unknown or other org's one). The code does not move. ON:
  *  this session's user vouches for the screen's scoring links from now on (`scoring_qr_by`). OFF: every scoring link the screen
- *  minted is stamped revoked, in this transaction; the voucher is left as it was (the switch alone says off). */
+ *  minted is stamped revoked, in this transaction; the voucher is left as it was (the switch alone says off). A competition's WALL
+ *  has no switch (spec §5.4: the wall never carries a scoring QR), so turning one ON is refused 422 and the row is left as it was. */
 export async function setScoringQr(auth: AuthCtx, linkId: string, on: boolean): Promise<TvLink> {
   requireManager(auth);
   assertUuid(linkId, "tv link");
   return withTenant(auth.orgId, async (tx) => {
     const [row] = await tx<TvLinkRow[]>`
       update tv_links set scoring_qr = ${on} ${on ? tx`, scoring_qr_by = ${auth.userId}` : tx``}
-       where id = ${linkId} and revoked_at is null returning ${tx(COLS)}`;
-    if (!row) throw linkNotFound();
+       where id = ${linkId} and revoked_at is null and not (kind = 'wall' and ${on}) returning ${tx(COLS)}`;
+    if (!row) {
+      if (on) {
+        const [wall] = await tx<{ id: string }[]>`select id from tv_links where id = ${linkId} and revoked_at is null and kind = 'wall'`;
+        if (wall) throw new HttpError(422, "A court wall has no scoring QR");
+      }
+      throw linkNotFound();
+    }
     if (!on) await revokeTvScoringLinks(tx, row.id);
     return toLink(row);
   });
