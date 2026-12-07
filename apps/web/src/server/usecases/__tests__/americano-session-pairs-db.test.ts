@@ -5,9 +5,12 @@
 import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
+import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
+import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { readMintedPairIds, readSessionPairIds } from "../americano-session-pairs";
 import { createEntrants, deleteEntrant, listEntrants, patchEntrant } from "../entrants";
 import { redoDivision, undoDivision } from "../history";
+import { planCapNoticesFor } from "../plan-cap-notice";
 import { createStages, deleteStage, generateStageFixtures, previewReplaceStages, replaceStages } from "../stages";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, truthRig, type TruthRig } from "./_americano-truth-rig";
@@ -249,4 +252,32 @@ describe("Fix round 4: a format change takes the session's pairs with it", () =>
     await undoDivision(r.auth, r.divisionId);
     expect(await uncounted(), "the draw undone").toEqual(entries);
   }, 60_000);
+});
+
+describe("the session's own pair rows take no place under an entrant limit", () => {
+  it.skipIf(!HAS_DB)("eight players drawn over seven rounds, not started: eight places held, nobody to remove, and the ninth player is let in", async () => {
+    // differential: the limits count every live entrants row, so the 28 pairs the draw made fill a division of eight. The desk says to remove four before
+    // Start (the format's 32, on every plan), and where the plan has a limit (the organisation moved down since) the add is its 402.
+    let checked = 0;
+    for (const mode of MODES) {
+      const r = await truthRig({ mode, players: 8, rounds: 7, start: false });
+      const rows = (await sql<{ n: number }[]>`select count(*)::int as n from entrants where division_id = ${r.divisionId} and status in ('registered', 'confirmed')`)[0]!.n;
+      // A mexicano draws one round at a time, so its first draw makes four pairs; an americano's whole session is past 32 in rows.
+      expect(rows, `${mode}: premise`).toBe(mode === "americano" ? 36 : 12);
+      const desk = async (viewerPlan: "pro" | "community") =>
+        (await planCapNoticesFor({ orgId: r.auth.orgId, competitionId: r.competitionId, viewerPlan, divisions: [{ id: r.divisionId, status: "setup", online: false }] })).get(r.divisionId);
+      expect(await desk("pro"), `${mode}: Pro`).toMatchObject({ held: 8, notice: { limit: { kind: "none" } } });
+
+      await setOrgPlan(r.auth.orgId, "community");
+      await invalidateOrgEntitlements(r.auth.orgId);
+      const cap = await getLimit(r.auth.orgId, "entrants.per_division.max", r.competitionId);
+      expect(cap, "premise: Community has a limit").not.toBeNull();
+      if (mode === "americano") expect(rows, "premise: past it in rows").toBeGreaterThan(cap!);
+      expect(await desk("community"), `${mode}: Community`).toMatchObject({ held: 8, notice: { limit: { kind: "none" } } });
+      const [ninth] = await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "Nine", members: [member(await newPerson(r, "Nine"))] }] as never);
+      expect(await exists(ninth!.id), mode).toBe(true);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  }, 120_000);
 });

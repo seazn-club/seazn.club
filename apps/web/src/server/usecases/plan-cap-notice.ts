@@ -10,7 +10,8 @@ import "server-only";
 //   - the format's maximum is `divisionFormatMaxes` (the first stage's, `lib/format-max-entrants.ts`);
 //   - "there is room now" is Promote's own verdict (`promotionVerdict` on the registrations holding a place, the count `waitlist.ts` uses)
 //     together with the places held under the doors' cap - the two halves Promote itself judges;
-//   - the entrants to remove before Start are the ones Start counts (registered or confirmed: `refuseFormatTooManyAtStart`);
+//   - the entrants to remove before Start are the ones Start counts (registered or confirmed: `refuseFormatTooManyAtStart`), never the pairs
+//     an americano or mexicano draw made to seat them (`session_pair`);
 //   - an online division's bought size is one read for all of them (`division_online_packages`, the live row), never a door's
 //     `sizeForDoor`, which reports a division with no package as a fault: here it is simply a division with no size;
 //   - the card rate this competition pays today is `feeBpsFor` (an Event Pass's lower rate included) and Pro's is `planFeeBps("pro")`.
@@ -90,7 +91,7 @@ export async function planCapNoticesFor(args: {
                ${onlineHeldSql(tx, tx`d.id`)} as held,
                (select count(*)::int from registrations r
                  where r.division_id = d.id and r.status in ${tx([...SPOT_HOLDERS])} and r.free_agent = false) as active,
-               (select count(*)::int from entrants e where e.division_id = d.id and e.status in ('registered', 'confirmed')) as start_field,
+               (select count(*)::int from entrants e where e.division_id = d.id and not e.session_pair and e.status in ('registered', 'confirmed')) as start_field,
                (select count(*)::int from registrations r where r.division_id = d.id and r.status = 'waitlisted') as waiting,
                (select count(*)::int from registrations r
                  where r.division_id = d.id and r.status in ${tx([...SPOT_HOLDERS])} and r.charged_at is not null) as paid,
