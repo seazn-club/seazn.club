@@ -4,7 +4,7 @@ import "server-only";
 import { admitKnockoutLateEntrant } from "../knockout-late-entry";
 import { admitTableLateEntrant } from "../roundrobin-late-entry";
 import { admitSwissLateEntrant } from "../swiss-late-entry";
-import { admitAmericanoArrival } from "../americano-roster";
+import { admitAmericanoArrival, admitAmericanoLateEntrant } from "../americano-roster";
 import { appendToLadderOrder } from "../ladder-late-entry";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
 import { logOnlineCapBreach } from "@/server/external-play/online-entrant-cap";
@@ -112,6 +112,10 @@ export async function materialise(
   seatGate?: SeatGate,
   /** W3 T9: how the entrant arrives, for its `swiss_late_entry` row — a promotion out of the waitlist says so. */
   arrival: "registration" | "waitlist" = "registration",
+  /** T15 F3 (review I12): who confirms. `"organiser"` (their approve, confirm, mark paid, waive) is refused by name when a drawn
+   *  americano/mexicano session cannot seat the player (422 AMERICANO_FIELD_CAP past 32), nothing written; `"automatic"` (a payment's
+   *  webhook, the submit's inline confirm, a promotion) is never refused - a payment that has moved cannot be un-taken. */
+  door: "automatic" | "organiser" = "automatic",
 ): Promise<string | null> {
   if (reg.entrant_id) return reg.entrant_id;
   // RS009 — a SOLO SIGN-UP is not a team of one, and must not become an
@@ -241,7 +245,11 @@ export async function materialise(
   // W7a app PR B Task 8 fix round 1 (I4; RB7-O5, B9): or its drawn americano/mexicano session - seated from the late-join round with the
   // field's fewest sit-outs (an americano redraws its unstarted rounds). Never refused: past 32 the arrival is logged and not seated, and
   // (B4 batch-fix I-2) any domain refusal or session-read fault is logged and rolled back to a savepoint - the webhook never retries on one.
-  if (late === null) await admitAmericanoArrival(tx, reg.division_id, entrant.id);
+  // T15 F3 (review I12): the organiser's own approval is refused by name instead - they are at the screen and can act on it.
+  if (late === null) {
+    if (door === "organiser") await admitAmericanoLateEntrant(tx, reg.division_id, entrant.id, { overCap: "refuse" });
+    else await admitAmericanoArrival(tx, reg.division_id, entrant.id);
+  }
   // A running ladder takes the confirmed entry at the bottom of its order (a no-op for any other format).
   await appendToLadderOrder(tx, reg.division_id);
   await tx`

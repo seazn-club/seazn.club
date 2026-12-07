@@ -157,9 +157,11 @@ export async function admitAmericanoLateEntrant(
 /**
  * B4 batch-fix (B4 I-2): the AUTOMATIC arrival door (a registration confirm - the organiser's approval, the free confirm and the card
  * payment's webhook alike). A webhook that throws is redelivered for ever, while the payment has moved; so a DOMAIN refusal here - a coded
- * refusal (`HttpError`, the engine's `EngineError`) or a fault reading the session (a plain `Error`) - never fails the confirm: it is
- * rolled back to a savepoint, logged by name, and the entrant stays confirmed and unseated (as past the 32 cap, `overCap: "skip"`). A
- * database or driver fault is not a refusal and still throws, so a transient one is retried.
+ * refusal (`HttpError`, the engine's `EngineError`), a fault reading the session (a plain `Error`) or a deterministic Postgres error (T15
+ * F3: a CHECK, a bad value) - never fails the confirm: it is rolled back to a savepoint, logged by name, and the entrant stays confirmed
+ * and unseated (as past the 32 cap, `overCap: "skip"`). Only a transient database or driver fault throws (`isDriverFault`), so it is
+ * retried. The ORGANISER's own doors (approve, confirm, mark paid, waive) do not come here: they refuse by name (`materialise`, door
+ * "organiser").
  */
 export async function admitAmericanoArrival(tx: Tx, divisionId: string, entrantId: string): Promise<AmericanoLateEntryResult | null> {
   try {
@@ -171,10 +173,17 @@ export async function admitAmericanoArrival(tx: Tx, divisionId: string, entrantI
   }
 }
 
-/** A fault of the database or its driver (a PostgresError, or a driver/socket Error carrying a string `code`) - never one of ours. */
+/** T15 F3 (review I2): the SQLSTATEs a redelivery can get past (Postgres Appendix A): 40001 serialization_failure, 40P01 deadlock_detected,
+ *  class 08 (connection exception), 57P01-57P03 (admin/crash shutdown, cannot connect now) and class 53 (insufficient resources). Every
+ *  other class - 22 data, 23 integrity (a CHECK from `writeJoin`), 42, P0 - answers the same on every delivery: a refusal, never retried. */
+const RETRYABLE_SQLSTATE = /^(40001|40P01|08...|57P0[123]|53...)$/;
+
+/** A TRANSIENT fault of the database or its driver - a retryable SQLSTATE, or a driver/socket Error carrying a string `code` (not a
+ *  PostgresError: ECONNRESET, CONNECTION_CLOSED) - never one of ours, and never a deterministic Postgres error. */
 function isDriverFault(err: unknown): boolean {
   if (err instanceof HttpError || err instanceof EngineError) return false;
-  return err instanceof postgres.PostgresError || (err instanceof Error && typeof (err as { code?: unknown }).code === "string");
+  if (err instanceof postgres.PostgresError) return RETRYABLE_SQLSTATE.test(String(err.code));
+  return err instanceof Error && typeof (err as { code?: unknown }).code === "string";
 }
 
 /** What `markAmericanoLeave` recorded on one session: the last round the leaver was in the field for. Every later round was drawn again

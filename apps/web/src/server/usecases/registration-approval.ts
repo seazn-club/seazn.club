@@ -169,7 +169,7 @@ export async function approveRegistration(
       const approved = await orgRegAfter(tx, regId);
       return { row: approved, mailIds: await queueRegistrationApprovedMails(tx, { reg: approved }) };
     }
-    await materialise(tx, reg, settings.entrant_kind, seatGate);
+    await materialise(tx, reg, settings.entrant_kind, seatGate, "registration", "organiser");
     await audit(tx, competitionId, auth.orgId, "registration.approved", {
       registration_id: regId,
       paid: reg.status === "paid",

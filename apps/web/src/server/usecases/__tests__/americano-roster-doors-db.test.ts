@@ -8,9 +8,11 @@
 // Driven through the real doors only; the rows are read back from the database. Expected values: who is in the field is the rulebook's
 // (O5 a joiner is in the field from the late-join round; O8 a leaver is out after her last round; I5 a Reinstate returns her).
 import { randomUUID } from "node:crypto";
+import postgres from "postgres";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { EngineError } from "@seazn/engine/core";
-import { sql, withTenant } from "@/lib/db";
+import { sql, withTenant, type Tx } from "@/lib/db";
+import { admitAmericanoArrival } from "../americano-roster";
 import { HttpError } from "@/lib/errors";
 import { americanoView } from "../americano";
 import { createEntrants, patchEntrant } from "../entrants";
@@ -215,6 +217,56 @@ describe("W7a-B B4 batch-fix I-2: one unreadable row blocks no roster door", () 
     // Order-dependent counter: this `it` runs after the door tests above (vitest runs a file's tests in order).
     expect(doors, "2 faults × (withdrawal ×2 modes, add, Reinstate, import, confirm, webhook)").toBe(FAULTS.length * 7);
   });
+});
+
+describe("T15 F3 an arrival's refusals (review I2, I12)", () => {
+  it("I2 the automatic arrival rethrows only a transient fault: a retryable SQLSTATE or a socket fault is redelivered, a deterministic one is a refusal", async () => {
+    // differential: today every PostgresError rethrows, so a CHECK (23514) from writeJoin fails the webhook, which is redelivered for ever.
+    // The classes are Postgres's own (Appendix A): 40001 serialization_failure, 40P01 deadlock_detected, class 08 connection exception,
+    // 57P01-03 admin/crash shutdown and cannot-connect-now, class 53 insufficient resources - retrying can succeed. Every other class (22
+    // data, 23 integrity, 42 syntax/undefined, P0 raise) answers the same on every redelivery.
+    const pg = (code: string) => new postgres.PostgresError({ message: `pg ${code}`, code } as never);
+    const throwing = (err: unknown) => ({ savepoint: async () => { throw err; } }) as unknown as Tx;
+    const RETRY = ["40001", "40P01", "08000", "08006", "57P01", "57P02", "57P03", "53100", "53200", "53300"];
+    const REFUSE = ["23514", "23505", "23503", "22P02", "22003", "42P01", "P0001", "XX000"];
+    let checked = 0;
+    for (const code of RETRY) {
+      const err = pg(code);
+      await expect(admitAmericanoArrival(throwing(err), "d", "e"), `${code} is retried`).rejects.toBe(err);
+      checked++;
+    }
+    for (const code of REFUSE) {
+      await expect(admitAmericanoArrival(throwing(pg(code)), "d", "e"), `${code} is a refusal`).resolves.toBeNull();
+      checked++;
+    }
+    // A driver or socket fault (not a PostgresError) carries a string code: transient, rethrown.
+    for (const code of ["ECONNRESET", "CONNECTION_CLOSED"]) {
+      const err = Object.assign(new Error(code), { code });
+      await expect(admitAmericanoArrival(throwing(err), "d", "e"), `${code} is retried`).rejects.toBe(err);
+      checked++;
+    }
+    // A domain refusal is still a refusal (the B4 I-2 contract).
+    for (const err of [new HttpError(422, "x", "AMERICANO_FIELD_CAP"), new EngineError("INVALID_EVENT" as never, "x"), new Error("plain")]) {
+      await expect(admitAmericanoArrival(throwing(err), "d", "e")).resolves.toBeNull();
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(RETRY.length + REFUSE.length + 2 + 3);
+  });
+
+  it.skipIf(!HAS_DB)("I12 RB7-E14 the organiser's confirm into a full session is refused by name; nothing confirmed, nobody seated", async () => {
+    // differential: today the organiser's confirm goes through the webhook's door (overCap "skip"): confirmed, unseated, a log line only.
+    const r = await truthRig({ mode: "americano", players: 32, rounds: 3, stageConfig: { courtCount: 8 } });
+    const { registration } = await seedRegistration(r.competitionId, r.divisionId, { fee_cents: 0, currency: "eur", payment_method: "offline" }, {
+      displayName: "Thirty Three",
+      players: [{ name: "Thirty Three" }],
+    });
+    const entrants = async () => (await sql<{ n: number }[]>`select count(*)::int as n from entrants where division_id = ${r.divisionId}`)[0]!.n;
+    const before = await entrants();
+    await expect(confirmRegistration(r.auth, registration.id)).rejects.toMatchObject({ status: 422, code: "AMERICANO_FIELD_CAP", extra: { players: 33, max: 32 } });
+    const [row] = await sql<{ status: string; entrant_id: string | null }[]>`select status, entrant_id from registrations where id = ${registration.id}`;
+    expect([row?.status, row?.entrant_id], "nothing confirmed").toEqual(["pending", null]);
+    expect(await entrants(), "nobody added").toBe(before);
+  }, 120_000);
 });
 
 async function paidRegistration(r: TruthRig, name: string): Promise<string> {

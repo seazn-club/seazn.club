@@ -107,6 +107,7 @@ import { FORMAT_MAX_PROMOTION } from "@/lib/roundrobin-refusals";
 import { REMINDER_CAP_PER_DAY, REMINDER_CONFIRM_WITHIN_MS, REMINDER_LIMIT_CODE } from "@/lib/registration-reminder";
 import type { MessageKey } from "@/lib/messages";
 import { onlineEntrantCapText } from "@/components/v2/online-entrant-cap-refusal";
+import { americanoErrorText } from "@/lib/americano-error";
 import type { RegistrationListRow } from "@/server/usecases/registrations";
 
 type Status = RegistrationListRow["status"];
@@ -276,7 +277,9 @@ export function RegistrationHubRegistrantActions({
     const said =
       onlineEntrantCapText(err, (key, vars) => msg(key as MessageKey, vars)) ??
       registrantKindRefusalText(err, (key, vars) => msg(key, vars)) ??
-      lichessRegistrantRefusalText(err, (key) => msg(key as MessageKey));
+      lichessRegistrantRefusalText(err, (key) => msg(key as MessageKey)) ??
+      // T15 F3 (review I12): an approval a drawn americano/mexicano session cannot seat (AMERICANO_FIELD_CAP past 32) - said off its code.
+      americanoErrorText(err, (key, vars) => msg(key, vars));
     return said ?? errorText(err);
   }
 
