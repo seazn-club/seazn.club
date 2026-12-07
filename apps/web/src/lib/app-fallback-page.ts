@@ -72,6 +72,9 @@ const SCORE_SCRIPTS: Record<AppPackage, string> = {
 /** The Play link's box: one size whatever the language (lib/play-badge-size.ts). */
 const PLAY_BOX = boxAt(BADGE_HEIGHT.md);
 
+/** The app's own name, the same in every language (as the logo's alt is). */
+const APP_NAME = "Seazn Club Mobile App";
+
 const face = (weight: number, uri: string) =>
   `@font-face{font-family:"sz-display";font-weight:${weight};font-display:swap;src:url(${uri}) format("woff2")}`;
 
@@ -121,6 +124,8 @@ export async function appFallbackResponse(kind: AppFallbackKind, request: Reques
   const appButton = offersApp
     ? `<button type="button" class="open" id="${APP_BUTTON_ID}" data-testid="score-open-in-app" hidden>${escape(t(dict, "openApp.button"))}</button>\n`
     : "";
+  // Where the button may show, the tab is named after the app: "isn't on this phone yet" would sit over Open in app, and
+  // the script may not write the tab's name (a place a code could leak).
   // Served hidden: the script shows them only with the button, which it shows only for a code it holds.
   const appTitle = offersApp ? `<h1 id="${APP_TITLE_ID}" hidden>${copy("titleApp")}</h1>\n` : "";
   const getLine = offersApp ? `<p class="get" id="${GET_ID}" hidden>${copy("getIt")}</p>\n` : "";
@@ -133,7 +138,7 @@ export async function appFallbackResponse(kind: AppFallbackKind, request: Reques
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>${title}</title>
+<title>${offersApp ? APP_NAME : title}</title>
 <link rel="icon" href="data:,">
 <style>${STYLE}</style>
 </head>

@@ -664,6 +664,20 @@ describe("Open in app on the scoring page (Android, owner 2026-12-07)", () => {
     expect(checked).toBe(4);
   });
 
+  it("where the button may show, the tab is named after the app; elsewhere it keeps today's words — counted", async () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      vi.stubEnv("NEXT_PUBLIC_OPEN_IN_APP", "1");
+      const android = await render("score", { "x-nonce": NONCE, "x-seazn-locale": locale, "user-agent": ANDROID });
+      const desktop = await render("score", { "x-nonce": NONCE, "x-seazn-locale": locale });
+      vi.unstubAllEnvs();
+      expect(android.html, locale).toContain("<title>Seazn Club Mobile App</title>");
+      expect(desktop.html, locale).toContain(`<title>${notInstalled(locale)[0]}</title>`);
+      checked += 1;
+    }
+    expect(checked).toBe(4);
+  });
+
   it("the line about getting the app sits between Open in app and the badge", async () => {
     vi.stubEnv("NEXT_PUBLIC_OPEN_IN_APP", "1");
     const { html } = await render("score", { "user-agent": ANDROID });
