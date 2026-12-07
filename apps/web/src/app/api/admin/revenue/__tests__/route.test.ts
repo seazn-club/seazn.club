@@ -17,6 +17,8 @@ vi.mock("@/server/usecases/platform-revenue", () => ({
   platformRevenue: (range: { from: Date; to: Date }) => revenueMock(range),
 }));
 
+vi.mock("@/server/usecases/platform-sales", () => ({ platformSales: async () => [] }));
+
 import { GET } from "../route";
 
 const fixture: PlatformRevenue = {

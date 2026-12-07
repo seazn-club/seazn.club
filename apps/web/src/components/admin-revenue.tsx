@@ -24,7 +24,29 @@ interface RevenueData {
   byMonth: Record<string, Record<string, Bucket>>;
   byOrg: Record<string, Record<string, OrgBucket>>;
   rows: unknown[];
+  sales: SalesRow[];
 }
+interface SalesRow {
+  product: string;
+  currency: string;
+  full: number;
+  discount: number;
+  tax: number;
+  paid: number;
+  refunded: number;
+  stripe_fee: number;
+  keep: number;
+  count: number;
+}
+
+const SALES_LABELS: Record<string, string> = {
+  pro: "Pro",
+  event_pass: "Event Pass",
+  ai_credits: "AI credits",
+  seazn_credits: "Seazn credits",
+  chess_sizes: "Online chess sizes",
+  organiser_fee: "Our fee on organisers' payments",
+};
 
 type Preset = "12m" | "year" | "all" | "custom";
 
@@ -177,6 +199,12 @@ export function AdminRevenue() {
         >
           Download CSV
         </a>
+        <a
+          href={`${csvHref}&table=sales`}
+          className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-slate-300 hover:text-white"
+        >
+          Sales CSV
+        </a>
       </div>
 
       {error && (
@@ -186,6 +214,53 @@ export function AdminRevenue() {
       )}
 
       {loading && !data && <div className="rounded-lg bg-slate-800 p-6 text-sm text-slate-400">Loading…</div>}
+
+      {data && data.sales.length > 0 && (
+        <section className="rounded-lg bg-slate-800 p-4" data-testid="admin-sales">
+          <h2 className="text-sm font-semibold text-white">Sales</h2>
+          <p className="mt-1 text-xs text-slate-400">
+            What was really paid, read from Stripe. A sale counts on the day it was made; its refunds count against
+            it, whenever they happened. Tax is not ours to keep. Our own costs are not included.
+          </p>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wider text-slate-500">
+                  <th className="py-1.5 pr-3 font-medium">Product</th>
+                  <th className="py-1.5 pr-3 font-medium">Currency</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Sales</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Full price</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Discount</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Tax</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Paid</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Refunds</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Stripe&apos;s charge</th>
+                  <th className="py-1.5 text-right font-medium">What we keep</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.sales.map((row) => (
+                  <tr key={`${row.product}-${row.currency}`} className="border-t border-slate-700/60">
+                    <td className="py-1.5 pr-3 text-slate-200">{SALES_LABELS[row.product] ?? row.product}</td>
+                    <td className="py-1.5 pr-3 text-slate-400">{row.currency.toUpperCase()}</td>
+                    <td className="py-1.5 pr-3 text-right tabular-nums text-slate-300">{row.count}</td>
+                    {([row.full, row.discount, row.tax, row.paid, row.refunded, row.stripe_fee] as const).map(
+                      (minor, i) => (
+                        <td key={i} className="py-1.5 pr-3 text-right tabular-nums text-slate-300">
+                          {money(minor, row.currency)}
+                        </td>
+                      ),
+                    )}
+                    <td className="py-1.5 text-right font-medium tabular-nums text-white">
+                      {money(row.keep, row.currency)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {data && data.rows.length === 0 && !error && (
         <div className="rounded-lg bg-slate-800 p-6 text-sm text-slate-400">

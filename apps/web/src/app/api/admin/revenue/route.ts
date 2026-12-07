@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireSuperadmin } from "@/lib/admin";
 import { handler } from "@/lib/http";
 import { platformRevenue, type PlatformRevenue } from "@/server/usecases/platform-revenue";
+import { platformSales, type SalesRow } from "@/server/usecases/platform-sales";
 
 const DAY_MS = 86_400_000;
 
@@ -10,6 +11,7 @@ const querySchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD").optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD").optional(),
   format: z.enum(["csv"]).optional(),
+  table: z.enum(["sales"]).optional(),
 }).strict();
 
 /** Default = the last 12 calendar months including the current one, on
@@ -46,8 +48,27 @@ function csvResponse(result: PlatformRevenue, from: Date, to: Date): Response {
   });
 }
 
+function salesCsvResponse(sales: SalesRow[], from: Date, to: Date): Response {
+  const header =
+    "product,currency,full_minor,discount_minor,tax_minor,paid_minor,refunded_minor,stripe_fee_minor,keep_minor,sale_count";
+  const lines = sales.map((r) =>
+    [r.product, r.currency, r.full, r.discount, r.tax, r.paid, r.refunded, r.stripe_fee, r.keep, r.count]
+      .map(esc)
+      .join(","),
+  );
+  const stamp = `${from.toISOString().slice(0, 10)}-${to.toISOString().slice(0, 10)}`;
+  return new NextResponse([header, ...lines].join("\n") + "\n", {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="platform-sales-${stamp}.csv"`,
+    },
+  });
+}
+
 /** GET /api/admin/revenue — platform application-fee rollups (superadmin).
- *  ?from=YYYY-MM-DD&to=YYYY-MM-DD (to inclusive), ?format=csv for export.
+ *  ?from=YYYY-MM-DD&to=YYYY-MM-DD (to inclusive), ?format=csv for export
+ *  (&table=sales for the Sales table's rows). `sales` is what was really paid
+ *  per product and currency, read from Stripe.
  *  Range >24 months and missing Stripe config reject in the usecase (422/503). */
 export async function GET(req: Request) {
   return handler(async () => {
@@ -56,11 +77,15 @@ export async function GET(req: Request) {
     const q = querySchema.parse(Object.fromEntries(url.searchParams));
     const { from, to } = resolveRange(q);
     const result = await platformRevenue({ from, to });
-    if (q.format === "csv") return csvResponse(result, from, to);
+    const sales = await platformSales({ from, to }, result.byMonth);
+    if (q.format === "csv") {
+      return q.table === "sales" ? salesCsvResponse(sales, from, to) : csvResponse(result, from, to);
+    }
     return {
       from: from.toISOString().slice(0, 10),
       to: to.toISOString().slice(0, 10),
       ...result,
+      sales,
     };
   });
 }
