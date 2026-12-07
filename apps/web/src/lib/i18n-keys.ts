@@ -5984,6 +5984,8 @@ export type DictionaryKey =
   | "pad.ending.body.both"
   | "pad.ending.body.neither"
   | "pad.ending.body.recordOnly"
+  | "pad.ending.body.screen.neither"
+  | "pad.ending.body.screen.voidOnly"
   | "pad.ending.body.voidOnly"
   | "pad.ending.record"
   | "pad.ending.title"

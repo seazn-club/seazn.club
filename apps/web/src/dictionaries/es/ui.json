@@ -8612,6 +8612,8 @@
   "pad.ending.body.recordOnly": "Registra el final para cerrar el partido.",
   "pad.ending.body.voidOnly": "Solo un organizador puede registrar el final. Anula la sanción para seguir jugando, o pídeselo al organizador.",
   "pad.ending.body.neither": "Solo un organizador puede registrar el final o anular la sanción. Avisa al organizador.",
+  "pad.ending.body.screen.neither": "Solo quien preparó este partido puede registrar el final o anular la sanción. Pídeselo a esa persona.",
+  "pad.ending.body.screen.voidOnly": "Solo quien preparó este partido puede registrar el final. Anula la sanción para seguir jugando, o pídeselo a esa persona.",
   "pad.ending.record": "Registrar el final",
   "pad.ending.void": "Anular la sanción",
   "pad.ending.blocked": "Registra el final o anula la sanción primero. Ese toque no se registró.",

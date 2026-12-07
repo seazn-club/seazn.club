@@ -8612,6 +8612,8 @@
   "pad.ending.body.recordOnly": "Leg het einde vast om de wedstrijd af te sluiten.",
   "pad.ending.body.voidOnly": "Alleen een organisator kan het einde vastleggen. Maak de sanctie ongedaan om verder te spelen, of vraag het de organisator.",
   "pad.ending.body.neither": "Alleen een organisator kan het einde vastleggen of de sanctie ongedaan maken. Vraag het de organisator.",
+  "pad.ending.body.screen.neither": "Alleen wie deze wedstrijd heeft aangemaakt kan het einde vastleggen of de sanctie ongedaan maken. Vraag het aan die persoon.",
+  "pad.ending.body.screen.voidOnly": "Alleen wie deze wedstrijd heeft aangemaakt kan het einde vastleggen. Maak de sanctie ongedaan om verder te spelen, of vraag het aan die persoon.",
   "pad.ending.record": "Einde vastleggen",
   "pad.ending.void": "Sanctie ongedaan maken",
   "pad.ending.blocked": "Leg eerst het einde vast of maak de sanctie ongedaan. Die tik is niet vastgelegd.",

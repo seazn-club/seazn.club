@@ -8612,6 +8612,8 @@
   "pad.ending.body.recordOnly": "Record the ending to finish the match.",
   "pad.ending.body.voidOnly": "Only an organiser can record the ending. Void the sanction to keep playing, or ask the organiser.",
   "pad.ending.body.neither": "Only an organiser can record the ending or void the sanction. Ask the organiser.",
+  "pad.ending.body.screen.neither": "Only whoever set up this match can record the ending or void the sanction. Ask them.",
+  "pad.ending.body.screen.voidOnly": "Only whoever set up this match can record the ending. Void the sanction to keep playing, or ask them.",
   "pad.ending.record": "Record the ending",
   "pad.ending.void": "Void the sanction",
   "pad.ending.blocked": "Record the ending or void the sanction first. That tap was not recorded.",

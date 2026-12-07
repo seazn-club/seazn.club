@@ -3283,6 +3283,7 @@ export function PadHostV3(props: PadHostV3Props) {
             sideName={sideNameOf(props.entrantNames, endingPrompt.side, t)}
             canRecord={endingPrompt.canRecord}
             canVoid={endingPrompt.canVoid}
+            screenScan={props.screenScan === true}
             busy={endingActing}
             onRecord={() => void recordEnding()}
             onVoid={() => void voidSanction()}

@@ -25,10 +25,14 @@ import { defaultLineupPair, makeEnvelope } from "@seazn/engine/testkit";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import type { Dict } from "@/lib/i18n-constants";
 import en from "@/dictionaries/en/ui.json";
+import es from "@/dictionaries/es/ui.json";
+import fr from "@/dictionaries/fr/ui.json";
+import nl from "@/dictionaries/nl/ui.json";
 import { foldClient } from "../../module-client";
 import type { PadTransport } from "../../transport";
 import { answerStep, currentStep, initialSheetState, type GuidedSheetState } from "../guided-sheet";
 import { PadHostV3, endingPlanOf, endingPromptOf, screenScanSkin } from "../pad-host";
+import { endingBodyKey } from "../ending-prompt";
 import { resolvePad } from "../registry";
 import type { GuidedSheetSpec, SheetCompletion } from "../types";
 import { liveView } from "./_views";
@@ -277,10 +281,54 @@ describe("a screen's scan: a pending ending is shown, never with 'Record the end
         const scan = renderHost(m, events, true);
         expect(scan, `${m.key}/${side}`).toContain('data-testid="pad-ending-pending"');
         expect(scan, `${m.key}/${side}`).not.toContain('data-testid="pad-ending-record"');
+        // Its words name whoever set the match up, never an organiser (security check, copy); the ordinary pad's are unchanged.
+        expect(scan, `${m.key}/${side}`).toContain(enT("pad.ending.body.screen.neither"));
+        expect(scan, `${m.key}/${side}`).not.toMatch(/organi[sz]er/i);
         hosts += 1;
       }
     }
     expect(hosts).toBe(DECLARING.length * 2);
+  });
+});
+
+// Task 10 security check (copy): a scanner who meets a pending ending someone else recorded is told to ask whoever set the match
+// up, in the words of the scan's other lines (`device.tvScan.*`), never "Ask the organiser". The ordinary pad's words are unchanged.
+describe("a screen's scan: the pending ending's words name whoever set the match up (security check, copy)", () => {
+  const DICTS: Record<string, Record<string, string>> = { en, es, fr, nl };
+  /** The word for an organiser in each locale: the ordinary lines carry it (the pair), the scan's never do. */
+  const ORGANISER: Record<string, RegExp> = { en: /organi[sz]er/i, es: /organizador/i, fr: /organisat/i, nl: /organisator/i };
+
+  it("endingBodyKey: a scan reads its own two lines (it never records the ending); every other pad reads the four it did", () => {
+    let checked = 0;
+    for (const canVoid of [false, true]) {
+      for (const canRecord of [false, true]) {
+        expect(endingBodyKey(canRecord, canVoid), `ordinary ${canRecord}/${canVoid}`).toBe(
+          canRecord ? (canVoid ? "pad.ending.body.both" : "pad.ending.body.recordOnly") : canVoid ? "pad.ending.body.voidOnly" : "pad.ending.body.neither",
+        );
+        expect(endingBodyKey(canRecord, canVoid, false), `screenScan=false ${canRecord}/${canVoid}`).toBe(endingBodyKey(canRecord, canVoid));
+        checked += 1;
+      }
+      expect(endingBodyKey(false, canVoid, true), `scan canVoid=${canVoid}`).toBe(canVoid ? "pad.ending.body.screen.voidOnly" : "pad.ending.body.screen.neither");
+    }
+    expect(checked).toBe(4);
+  });
+
+  it.each(["en", "es", "fr", "nl"])("%s: the scan's two lines exist and name no organiser; the ordinary two do (the pair)", (locale) => {
+    const d = DICTS[locale]!;
+    let checked = 0;
+    for (const [scan, ordinary] of [
+      ["pad.ending.body.screen.neither", "pad.ending.body.neither"],
+      ["pad.ending.body.screen.voidOnly", "pad.ending.body.voidOnly"],
+    ] as const) {
+      expect(d[scan], `${locale} ${scan}`).toBeTruthy();
+      expect(d[scan], `${locale} ${scan}`).not.toMatch(ORGANISER[locale]!);
+      expect(d[ordinary], `${locale} ${ordinary}`).toMatch(ORGANISER[locale]!);
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+    if (locale === "en") {
+      expect(d["pad.ending.body.screen.neither"]).toBe("Only whoever set up this match can record the ending or void the sanction. Ask them.");
+    }
   });
 });
 

@@ -8612,6 +8612,8 @@
   "pad.ending.body.recordOnly": "Enregistrez la fin pour clore le match.",
   "pad.ending.body.voidOnly": "Seul un organisateur peut enregistrer la fin. Annulez la sanction pour continuer à jouer, ou demandez à l'organisateur.",
   "pad.ending.body.neither": "Seul un organisateur peut enregistrer la fin ou annuler la sanction. Demandez à l'organisateur.",
+  "pad.ending.body.screen.neither": "Seule la personne qui a créé ce match peut enregistrer la fin ou annuler la sanction. Demandez-lui.",
+  "pad.ending.body.screen.voidOnly": "Seule la personne qui a créé ce match peut enregistrer la fin. Annulez la sanction pour continuer à jouer, ou demandez-lui.",
   "pad.ending.record": "Enregistrer la fin",
   "pad.ending.void": "Annuler la sanction",
   "pad.ending.blocked": "Enregistrez d'abord la fin ou annulez la sanction. Ce geste n'a pas été enregistré.",

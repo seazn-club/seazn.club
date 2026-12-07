@@ -35,10 +35,15 @@ export interface EndingPromptProps {
   /** W5 T8b (X-WDT-10, ruling 289): what recording the ending also does — the stage's withdrawal, before the tap that writes
    *  it. Shown only to a person who may record it. */
   consequence?: ReactNode;
+  /** Hall TV task 10 security check: the pad was opened from a court screen's scan, which never records the ending. Its words
+   *  send the scanner to whoever set the match up (the `device.tvScan.*` lines' wording), never to "the organiser". */
+  screenScan?: boolean;
 }
 
-/** The dictionary key for what the prompt says under its sentence, from what this person may do. */
-export function endingBodyKey(canRecord: boolean, canVoid: boolean): string {
+/** The dictionary key for what the prompt says under its sentence, from what this person may do. A screen's scan has its own two
+ *  lines: it never records the ending (pad-host's `endingPromptOf` and the server both refuse it). */
+export function endingBodyKey(canRecord: boolean, canVoid: boolean, screenScan = false): string {
+  if (screenScan) return canVoid ? "pad.ending.body.screen.voidOnly" : "pad.ending.body.screen.neither";
   if (canRecord) return canVoid ? "pad.ending.body.both" : "pad.ending.body.recordOnly";
   return canVoid ? "pad.ending.body.voidOnly" : "pad.ending.body.neither";
 }
@@ -49,7 +54,7 @@ const recordButtonClass =
 const voidButtonClass =
   "min-w-0 max-w-full break-words rounded-full border border-slate-300 bg-white px-6 py-1.5 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-lime-400 max-md:w-full";
 
-export function EndingPrompt({ sideName, canRecord, canVoid, busy, onRecord, onVoid, t, consequence }: EndingPromptProps) {
+export function EndingPrompt({ sideName, canRecord, canVoid, busy, onRecord, onVoid, t, consequence, screenScan = false }: EndingPromptProps) {
   return (
     <section
       data-testid="pad-ending-pending"
@@ -64,7 +69,7 @@ export function EndingPrompt({ sideName, canRecord, canVoid, busy, onRecord, onV
           {t("pad.ending.title", { side: sideName })}
         </h2>
         <p id="pad-ending-body" className="break-words text-sm leading-snug text-slate-600">
-          {t(endingBodyKey(canRecord, canVoid))}
+          {t(endingBodyKey(canRecord, canVoid, screenScan))}
         </p>
         {canRecord && consequence}
       </div>
