@@ -9628,5 +9628,6 @@
   "americano.err.AMERICANO_COURTS_INVALID": "Kies hoogstens 8 banen: de 32 spelers die een sessie toelaat vullen er 8.",
   "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON": "De sessie is begonnen, dus wie laat komt doet mee als één speler. Kies één persoon uit Spelers en voeg die toe.",
   "americano.err.AMERICANO_ROSTER_LOCKED": "De sessie is begonnen, dus deze inschrijving houdt haar speler. Trek die speler terug en voeg de andere speler toe als nieuwe inschrijving.",
+  "americano.err.AMERICANO_SESSION_PAIR": "De loting heeft dit paar gemaakt om twee spelers in te delen. Wijzig de eigen inschrijving van de speler of trek die terug.",
   "entrants.americanoLate.pickPerson": "Kies één persoon uit Spelers om een laatkomer in de rotatie te plaatsen."
 }

@@ -12674,7 +12674,7 @@
         ]
       },
       "patch": {
-        "summary": "Set status, seed, name or members. A status change is a plain write (no fixture surgery — see /withdraw), with one exception: status disqualified on an entrant still in the field runs the withdrawal's fixture surgery (W3 T15, RB3-17: a disqualification is a withdrawal from that moment) — played results stand, her open matches are walked over (or a table's expunged) as /withdraw does them, and the reply carries that report as `cascade` (`left_to_organiser` names an abandoned board still the organiser's to settle). The rest of such a patch is written first, so a field it refuses (422 ENTRANT_ROSTER_TOO_BIG) changes nothing. On a division with a drawn americano or mexicano, status withdrawn on a player still in the field also records her leave by round first, as /withdraw does: an americano's unplayed rounds and a mexicano's open round are drawn again without her. A reinstatement after Start of an entrant such a session cannot seat (it is not exactly one person) is written, and the reply says `americano_unseated: \"AMERICANO_LATE_ENTRY_NEEDS_PERSON\"`: the entrant is back on the list and plays no round. A members-only patch also renames an ad-hoc entrant whose name was derived from its people (e.g. 'A & B' − B + C → 'A & C'); a custom name, a team-linked entrant or an explicit display_name in the same patch is never renamed. Members that make a one-person entrant of a drawn americano or mexicano another player draw the unplayed rounds again before Start (the old player leaves, the new one is seated, and the reply says `late_entry`); after Start they are 422 AMERICANO_ROSTER_LOCKED (withdraw the player, then add the other). Members naming a person already on another entrant of the division is 409 PERSON_ON_OTHER_TEAM (error.conflicts), the roster unchanged. Reinstating a departed entrant (withdrawn or disqualified, back into the field) of a division that plays online is judged against min(plan, 256) places held: 422 ONLINE_DIVISION_FULL (details.limit) past the online cap, 422 ONLINE_SIZE_FULL (details.size, details.nextSize) past the size the organiser chose where that is the lowest line, or 402 PAYMENT_REQUIRED (the plan's) where a lower plan limit binds; the entrant stays departed",
+        "summary": "Set status, seed, name or members. A status change is a plain write (no fixture surgery — see /withdraw), with one exception: status disqualified on an entrant still in the field runs the withdrawal's fixture surgery (W3 T15, RB3-17: a disqualification is a withdrawal from that moment) — played results stand, her open matches are walked over (or a table's expunged) as /withdraw does them, and the reply carries that report as `cascade` (`left_to_organiser` names an abandoned board still the organiser's to settle). The rest of such a patch is written first, so a field it refuses (422 ENTRANT_ROSTER_TOO_BIG) changes nothing. On a division with a drawn americano or mexicano, status withdrawn on a player still in the field also records her leave by round first, as /withdraw does: an americano's unplayed rounds and a mexicano's open round are drawn again without her. A reinstatement after Start of an entrant such a session cannot seat (it is not exactly one person) is written, and the reply says `americano_unseated: \"AMERICANO_LATE_ENTRY_NEEDS_PERSON\"`: the entrant is back on the list and plays no round. A members-only patch also renames an ad-hoc entrant whose name was derived from its people (e.g. 'A & B' − B + C → 'A & C'); a custom name, a team-linked entrant or an explicit display_name in the same patch is never renamed. Members that make a one-person entrant of a drawn americano or mexicano another player draw the unplayed rounds again before Start (the old player leaves, the new one is seated, and the reply says `late_entry`); after Start they are 422 AMERICANO_ROSTER_LOCKED (withdraw the player, then add the other). Members or a status on a pair an americano or mexicano draw made to seat two players is 422 AMERICANO_SESSION_PAIR while a court seats it (change or withdraw the player's own entrant). Members naming a person already on another entrant of the division is 409 PERSON_ON_OTHER_TEAM (error.conflicts), the roster unchanged. Reinstating a departed entrant (withdrawn or disqualified, back into the field) of a division that plays online is judged against min(plan, 256) places held: 422 ONLINE_DIVISION_FULL (details.limit) past the online cap, 422 ONLINE_SIZE_FULL (details.size, details.nextSize) past the size the organiser chose where that is the lowest line, or 402 PAYMENT_REQUIRED (the plan's) where a lower plan limit binds; the entrant stays departed",
         "tags": [
           "entrants"
         ],
@@ -13686,7 +13686,7 @@
         ]
       },
       "delete": {
-        "summary": "Delete an entrant while its division is still setup (204); started → 409 ENTRANT_DIVISION_STARTED (withdraw instead)",
+        "summary": "Delete an entrant while its division is still setup (204); started → 409 ENTRANT_DIVISION_STARTED (withdraw instead). A pair an americano or mexicano draw made to seat two players is 422 AMERICANO_SESSION_PAIR while a court seats it",
         "tags": [
           "entrants"
         ],
@@ -13908,6 +13908,50 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Rejected by the engine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "error",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "current_seq": {
+                          "type": "integer",
+                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -13922,7 +13966,7 @@
     },
     "/api/v1/entrants/{id}/withdraw": {
       "post": {
-        "summary": "Withdraw with fixture surgery (spec 05 §5): tables expunge (<50% played) or walk over remaining; brackets walk over; a ladder awards the player's open challenges (issued or received) to the other player as walkovers; an americano or mexicano records the leave by round and keeps the points they earned (W7a, RB7-O8): an americano's rounds with no started match are redrawn without them (below four players present they are cancelled, so the stage can be completed), and in the rounds they stayed for their court not yet started is a no-show (`walkovers`, `policy` 'walkover'), their court in play is abandoned (`voided`), and a settled court stands; a mexicano's drawn round with no started match is drawn again without them, and its next round too; a reinstatement re-joins them from the next round with no started match, keeping the byes they sat before leaving. An americano or mexicano redraw is an undo barrier: Undo past it is 409 AMERICANO_REDRAW_NOT_UNDOABLE. A qualifier holding a round-1 seat of a knockout fed by a knockout source's rank cut, whose line has not started (a score, live play, a result or a Match Day call), is replaced by a LUCKY LOSER instead (W4, RB4-V2): the source's best loser below the cut — latest knock-out round first, then seed, then a lot drawn with the destination's own seed; a walkover, withdrawal or disqualification loser is never eligible — and the reply's `lucky_loser` names them and the line; with nobody eligible, or the line started, the opponent walks over and `lucky_loser` is null",
+        "summary": "Withdraw with fixture surgery (spec 05 §5): tables expunge (<50% played) or walk over remaining; brackets walk over; a ladder awards the player's open challenges (issued or received) to the other player as walkovers; an americano or mexicano records the leave by round and keeps the points they earned (W7a, RB7-O8): an americano's rounds with no started match are redrawn without them (below four players present they are cancelled, so the stage can be completed), and in the rounds they stayed for their court not yet started is a no-show (`walkovers`, `policy` 'walkover'), their court in play is abandoned (`voided`), and a settled court stands; a mexicano's drawn round with no started match is drawn again without them, and its next round too; a reinstatement re-joins them from the next round with no started match, keeping the byes they sat before leaving. An americano or mexicano redraw is an undo barrier: Undo past it is 409 AMERICANO_REDRAW_NOT_UNDOABLE. A pair the draw made to seat two players is 422 AMERICANO_SESSION_PAIR (withdraw the player's own entrant). A qualifier holding a round-1 seat of a knockout fed by a knockout source's rank cut, whose line has not started (a score, live play, a result or a Match Day call), is replaced by a LUCKY LOSER instead (W4, RB4-V2): the source's best loser below the cut — latest knock-out round first, then seed, then a lot drawn with the destination's own seed; a walkover, withdrawal or disqualification loser is never eligible — and the reply's `lucky_loser` names them and the line; with nobody eligible, or the line started, the opponent walks over and `lucky_loser` is null",
         "tags": [
           "entrants"
         ],

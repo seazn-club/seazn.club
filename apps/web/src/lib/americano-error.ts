@@ -63,6 +63,7 @@ export const AMERICANO_ERROR_CODES = [
   "AMERICANO_LATE_ENTRY_NEEDS_PERSON",
   // T15 fix round 2: a started session's entry made another player.
   "AMERICANO_ROSTER_LOCKED",
+  "AMERICANO_SESSION_PAIR",
   "TIME_CALLED_NOT_OFFERED",
   // App PR B Task 4 (RB7-S3): a sport with no entry in the engine's per-sport points table, through Task 3's key family (F5).
   "PAIR_FORMAT_NO_POINTS_UNIT",
@@ -97,6 +98,7 @@ const PLAIN_KEY: Readonly<Partial<Record<AmericanoErrorCode, MessageKey>>> = {
   AMERICANO_COURTS_INVALID: "americano.err.AMERICANO_COURTS_INVALID",
   AMERICANO_LATE_ENTRY_NEEDS_PERSON: "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON",
   AMERICANO_ROSTER_LOCKED: "americano.err.AMERICANO_ROSTER_LOCKED",
+  AMERICANO_SESSION_PAIR: "americano.err.AMERICANO_SESSION_PAIR",
 };
 
 /** TIME_CALLED_NOT_OFFERED's sentence per reason (`TIME_CALLED_NOT_OFFERED_REASONS`, exhaustive: a reason added there is a tsc red here). */

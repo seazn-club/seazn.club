@@ -71,7 +71,7 @@ export async function pairEntrantsFor(
     select e.id, array_agg(em.person_id order by em.person_id) as members
     from entrants e
     join entrant_members em on em.entrant_id = e.id
-    where e.division_id = ${divisionId} and e.kind = 'pair'
+    where e.division_id = ${divisionId} and e.session_pair
     group by e.id`;
   for (const row of existing) {
     const key = row.members.join(",");
@@ -92,6 +92,7 @@ export async function pairEntrantsFor(
     id: randomUUID(),
     division_id: divisionId,
     kind: "pair",
+    session_pair: true,
     display_name: sorted.map((id) => nameOf.get(id) ?? id).join(" / "),
   }));
   await tx`insert into entrants ${tx(entrantRows)}`;

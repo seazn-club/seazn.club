@@ -157,11 +157,12 @@ export async function redrawAmericanoRemaining(tx: Tx, stageId: string, actorId:
   for (const r of newRows) if (!Number.isInteger(r.seq_in_round)) throw new Error(`redrawAmericanoRemaining: key ${r.ext_key} names no court`);
   await insertFixtureRows(tx, newRows);
   await dropPlayingOfficials(tx, stageId, stage.division_id, plan.fromRound);
-  // O9: a pair this redraw took off its last fixture is gone with it (a pair is a seat, not an entrant anyone registered).
+  // O9: a pair this redraw took off its last fixture is gone with it (a pair is a seat, not an entrant anyone registered). Fix round 3 (D-1): the
+  // session's own only; a pair somebody entered that an earlier draw seated is never deleted.
   if (vacated.size > 0) {
     await tx`
       delete from entrants e
-       where e.id in ${tx([...vacated])} and e.kind = 'pair'
+       where e.id in ${tx([...vacated])} and e.session_pair
          and not exists (select 1 from fixtures f where f.home_entrant_id = e.id or f.away_entrant_id = e.id)`;
   }
   await appendFixturesGenerated(tx, stage.division_id, {
@@ -349,7 +350,7 @@ export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: nu
   await dropPlayingOfficials(tx, stageId, stage.division_id, round);
   await tx`
     delete from entrants e
-     where e.id in ${tx([...vacated])} and e.kind = 'pair'
+     where e.id in ${tx([...vacated])} and e.session_pair
        and not exists (select 1 from fixtures f where f.home_entrant_id = e.id or f.away_entrant_id = e.id)`;
   await appendFixturesGenerated(tx, stage.division_id, {
     stage_id: stageId,

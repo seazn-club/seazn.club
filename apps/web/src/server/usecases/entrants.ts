@@ -50,6 +50,7 @@ import { admitSwissLateEntrant, afterSwissLateEntry, hasRootSwissStage } from ".
 import { admitKnockoutLateEntrant, afterKnockoutLateEntry, hasRootKnockoutStage } from "./knockout-late-entry";
 import { AMERICANO_LATE_ENTRY_NEEDS_PERSON } from "@/lib/americano-setup-refusals";
 import { admitAmericanoLateEntrant, afterAmericanoLateEntry, americanoReinstateUnseated, changeAmericanoPlayer, markAmericanoLeave, refoldAmericanoStages } from "./americano-roster"; // W7a app PR B T8
+import { refuseSessionPair } from "./americano-session-pairs";
 import { knockoutRefusal } from "./knockout-refusal";
 // A running ladder takes a late player at the bottom of its order (ladder-late-entry.ts, one owner of the rule).
 import { appendToLadderOrder } from "./ladder-late-entry";
@@ -681,6 +682,8 @@ export async function deleteEntrant(auth: AuthCtx, id: string): Promise<void> {
     // and the same acquire-then-write order as the sibling paths, so there is
     // no lock-ordering inversion to deadlock on.
     await tx`select pg_advisory_xact_lock(hashtext(${"division:" + row.division_id}))`;
+    // T15 fix round 3 (D-1): the session's own pair. Under the lock, and before the started answer, which would offer its Withdraw.
+    await refuseSessionPair(tx, id);
     const [division] = await tx<{ status: string }[]>`
       select status from divisions where id = ${row.division_id}`;
     if (!division) throw new HttpError(404, "division not found");
@@ -1067,6 +1070,8 @@ export async function patchEntrant(
   id: string,
   patch: PatchEntrant,
 ): Promise<EntrantWithMembers & { cascade?: WithdrawCascadeOut; late_entry?: LateEntryResult; reinstate?: ReinstateTableOut }> {
+  // T15 fix round 3 (D-1): the session's own pair keeps its roster and status (a name or a seed is still written).
+  if (patch.members !== undefined || patch.status !== undefined) await withTenant(auth.orgId, (tx) => refuseSessionPair(tx, id));
   // W5 T10 (X-RP-2, X-RP-3; RB5-R2, RB5-R3, R12): judged FIRST, before any write and before the disqualification door below —
   // a roster smuggled in beside `status: "disqualified"` would otherwise be written by that door's own "rest of the patch".
   const pair = await pairRosterVerdict(auth, id, patch);

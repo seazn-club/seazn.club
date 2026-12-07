@@ -88,6 +88,7 @@ import { replaceDepartedQualifier } from "./lucky-loser";
 import { dropPinsOfEntrant } from "./rank-override";
 import { afterScheduleWrite } from "./schedule";
 import { markAmericanoLeave } from "./americano-roster";
+import { refuseSessionPair } from "./americano-session-pairs";
 import { recordAmericanoNoShow } from "./americano-off-script";
 
 const TABLE_KINDS = new Set(["league", "group", "swiss"]);
@@ -564,6 +565,8 @@ export async function withdrawEntrantCascade(
   opts: { as?: "withdrawn" | "disqualified"; actor?: CascadeActor } = {},
 ): Promise<WithdrawCascadeOut> {
   const { division_id: divisionId } = await getEntrant(auth, entrantId);
+  // T15 fix round 3 (D-1): the session's own pair is never withdrawn by itself; its players are.
+  await withTenant(auth.orgId, (tx) => refuseSessionPair(tx, entrantId));
   return withCascadeLock(auth.orgId, divisionId, entrantId, () => runWithdrawEntrantCascade(auth, entrantId, opts));
 }
 

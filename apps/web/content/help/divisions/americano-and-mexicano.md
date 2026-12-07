@@ -92,6 +92,8 @@ Because an abandoned court is never shared, **Share the points** is not availabl
 
 **Changing who an entry is.** Before you start, you can give an entry another player by editing its roster, syncing it from the squad, or importing onto it: the old player leaves and the rounds are drawn again with the new one. An entry that becomes two people is not seated until it is one person again. After Start an entry keeps its player, because the points already played are theirs, and the change is refused by name: "The session has started, so this entry keeps its player. Withdraw them, then add the other player as a new entry." A player who claims their own place by the join link keeps their seat and points.
 
+The Entrants tab lists your players, not the pairs each draw makes from them. To change who plays, change or withdraw the player's own entry.
+
 **A leaver who comes back.** Choose **Reinstate** on their row and they are back in the field from the next round that can still be drawn. The rounds they were away for are missed: neither a bye nor a credit. The byes they sat before leaving stand. If they leave again, the byes of every stretch they played still stand and every gap stays missed. If they leave again before a round of their return has started, it is as if they never came back. Merging two records of the same player keeps every round either record was in the field for. An entry that is not one person (a name with no person, a pair or a team of several) comes back to the list after Start but plays no round, and the Entrants tab says so: withdraw it and add the player by picking one person from **Players**.
 
 ## What the app refuses

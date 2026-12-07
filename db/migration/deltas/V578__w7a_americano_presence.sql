@@ -34,7 +34,13 @@
 -- under the caller's own org id. Unlike fixture_absences, a row is edited in place (a leave sets left_after_round; a return sets
 -- returned_before_round and may raise the baseline; a second leave moves the gap into earlier_gaps), hence the update grant and its policy.
 --
--- Data changes: V578, a new, empty table; no backfill.
+-- entrants.session_pair (T15 fix round 3, D-1): true on a `pair` row an americano or mexicano DRAW minted to seat two players
+--   (`pairEntrantsFor`, the one writer). It tells the session's own rows from a pair somebody entered, which may hold the same two people: only
+--   the session's, while a court seats them, are kept off the Entrants tab and refused a roster, status or Delete (`AMERICANO_SESSION_PAIR`).
+--
+-- Data changes: V578, a new, empty table (no backfill); and entrants.session_pair, false on every row but the pairs earlier draws minted, set by
+-- the backfill at the end of this file: a pair on a court of an americano stage written in the same transaction as that court (a draw writes both, and
+-- both take the transaction's `now()`). A pair somebody entered was written in its own transaction and is never marked.
 
 create table americano_presence (
   stage_id            uuid not null references stages(id) on delete cascade,
@@ -83,3 +89,10 @@ create policy americano_presence_update on americano_presence for update to app_
 create policy americano_presence_delete on americano_presence for delete to app_user
   using (org_id = current_org_id());
 grant select, insert, update, delete on americano_presence to app_user;
+
+alter table entrants add column session_pair boolean not null default false;
+update entrants e
+   set session_pair = true
+ where e.kind = 'pair'
+   and exists (select 1 from fixtures f join stages s on s.id = f.stage_id
+                where s.kind = 'americano' and e.id in (f.home_entrant_id, f.away_entrant_id) and f.created_at = e.created_at);

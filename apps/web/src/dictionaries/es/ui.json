@@ -9628,5 +9628,6 @@
   "americano.err.AMERICANO_COURTS_INVALID": "Elige como máximo 8 pistas: los 32 jugadores que admite una sesión llenan 8.",
   "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON": "La sesión ya ha empezado, así que quien llega tarde se une como un jugador. Elige una persona de Jugadores y añádela.",
   "americano.err.AMERICANO_ROSTER_LOCKED": "La sesión ya ha empezado, así que esta inscripción conserva a su jugador. Retíralo y añade al otro jugador como una inscripción nueva.",
+  "americano.err.AMERICANO_SESSION_PAIR": "El sorteo creó esta pareja para colocar a dos jugadores. Cambia o retira la inscripción propia del jugador.",
   "entrants.americanoLate.pickPerson": "Para sentar a quien llega tarde en la rotación, elige una persona de Jugadores."
 }

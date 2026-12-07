@@ -181,6 +181,7 @@ export type DictionaryKey =
   | "americano.err.AMERICANO_ROUNDS_DRAWN"
   | "americano.err.AMERICANO_ROUNDS_INVALID"
   | "americano.err.AMERICANO_ROUND_MINUTES_REQUIRED"
+  | "americano.err.AMERICANO_SESSION_PAIR"
   | "americano.err.AMERICANO_SETTINGS_LOCKED"
   | "americano.err.AMERICANO_TEAM_ENTRANT"
   | "americano.err.MERGE_SEATED_TOGETHER.named"

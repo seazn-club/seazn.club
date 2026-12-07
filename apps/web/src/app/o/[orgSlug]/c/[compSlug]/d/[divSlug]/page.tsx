@@ -52,6 +52,7 @@ import { consoleFinalPlacesCopy, finalPlacesView, type FinalPlacesView } from "@
 import { finalPlacesOfDivision } from "@/server/usecases/final-places";
 import { msgFor } from "@/lib/messages-i18n";
 import { bracketPlacement } from "@/lib/bracket-view";
+import { readSessionPairIds } from "@/server/usecases/americano-session-pairs";
 import { listEntrants, listLichessLinkGaps, DEPARTED_STATUSES } from "@/server/usecases/entrants";
 import { summariseLinkGaps } from "@/lib/online-link-gaps";
 import { log } from "@/server/logger";
@@ -780,6 +781,9 @@ export default async function DivisionPage({
   // rounds to seat the player - the form says which before saving ("Rounds 5–7 will be redrawn to seat Ivy. Rounds 1–4 stay as they are.").
   const americanoLateJoin =
     tab === "entrants" && editable && stages.some((s) => s.kind === "americano") ? await readAmericanoLateJoin(auth, id) : null;
+  // T15 fix round 3 (D-1): the pairs the draw made to seat its players are not entries, so this tab (and only this tab) leaves them out.
+  const sessionPairs: ReadonlySet<string> =
+    tab === "entrants" && stages.some((s) => s.kind === "americano") ? await readSessionPairIds(auth, id) : new Set<string>();
   // T20: the controls that START online chess (turning it on, the camera policy) render only while the club is
   // offered it (the PostHog flag `online-chess`). Asked only where one of them can render: a chess division's settings
   // here, and (above) the fixtures tab's entry into the panel of a division that plays online.
@@ -1136,7 +1140,7 @@ export default async function DivisionPage({
             <EntrantsPanel
               divisionId={id}
               changeSizeHref={editable ? routes.division(orgSlug, compSlug, divSlug, "fixtures") : null}
-              entrants={entrants}
+              entrants={entrants.filter((e) => !sessionPairs.has(e.id))}
               logoUrls={entrantLogos}
               canEdit={editable}
               positionGroups={lineupCatalog.groups}

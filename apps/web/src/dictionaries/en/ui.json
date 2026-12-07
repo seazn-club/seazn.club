@@ -9628,5 +9628,6 @@
   "americano.err.AMERICANO_COURTS_INVALID": "Choose at most 8 courts: the 32 players a session takes fill 8.",
   "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON": "The session has started, so a late arrival joins it as one player. Pick one person from Players for them, then add them.",
   "americano.err.AMERICANO_ROSTER_LOCKED": "The session has started, so this entry keeps its player. Withdraw them, then add the other player as a new entry.",
+  "americano.err.AMERICANO_SESSION_PAIR": "The draw made this pair to seat two players. Change or withdraw the player's own entry instead.",
   "entrants.americanoLate.pickPerson": "To seat a late arrival in the rotation, pick one person from Players."
 }

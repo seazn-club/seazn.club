@@ -16,11 +16,12 @@ that ignores an unknown field is unaffected by one.
 | `PATCH /api/v1/stages/{id}` with `matchLength: "timed"` | `422 AMERICANO_TIMED_NOT_YET` | stored, when the stage holds or the body sends `roundMinutes` 5-120; else `422 AMERICANO_ROUND_MINUTES_REQUIRED` |
 | `roundMinutes` out of 5-120 | `400` | `422 AMERICANO_ROUND_MINUTES_REQUIRED` with `min`, `max` |
 | Confirming, approving, marking paid or waiving a registration into a drawn session of 32 | 200 | `422 AMERICANO_FIELD_CAP` with `players`, `max`; nothing confirmed |
+| `PATCH` (members, status) or `DELETE /api/v1/entrants/{id}`, or `POST /api/v1/entrants/{id}/withdraw`, on a pair an americano or mexicano draw made and a court seats | written, which left a court with an empty or wrong side | `422 AMERICANO_SESSION_PAIR` with `entrant_id`; nothing written |
 
 The additive fields and the other named refusals are on the developer changelog page (2026-12-07).
 
-Pinning tests: `apps/web/src/server/usecases/__tests__/scoring-engine-epoch.test.ts`, `withdrawal-americano.test.ts`, `americano-settings.test.ts` and
-`americano-roster-doors-db.test.ts` in the same folder.
+Pinning tests: `apps/web/src/server/usecases/__tests__/scoring-engine-epoch.test.ts`, `withdrawal-americano.test.ts`, `americano-settings.test.ts`,
+`americano-session-pairs-db.test.ts` and `americano-roster-doors-db.test.ts` in the same folder.
 
 ## 2026-11-18 — promoting, confirming or waiving a waitlisted entry is checked for room
 

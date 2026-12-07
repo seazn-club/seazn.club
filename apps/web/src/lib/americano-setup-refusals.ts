@@ -22,6 +22,10 @@ export const AMERICANO_LATE_ENTRY_NEEDS_PERSON = "AMERICANO_LATE_ENTRY_NEEDS_PER
  *  one it holds, so the entry keeps them: withdraw them, then add the other. */
 export const AMERICANO_ROSTER_LOCKED = "AMERICANO_ROSTER_LOCKED";
 
+/** T15 fix round 3 (D-1): the roster, status, Withdraw or Delete of a pair the draw itself made to seat two players. */
+export const AMERICANO_SESSION_PAIR = "AMERICANO_SESSION_PAIR";
+export const AMERICANO_SESSION_PAIR_EN = "The draw made this pair to seat two players. Change or withdraw the player's own entry instead.";
+
 /** The server's English for each (the envelope carries no locale). */
 export const AMERICANO_NEEDS_COURT_EN = "Choose at least one court.";
 export const AMERICANO_ROUNDS_INVALID_EN = `Choose between ${AMERICANO_ROUNDS.min} and ${AMERICANO_ROUNDS.max} rounds.`;
