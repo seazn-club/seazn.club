@@ -1,7 +1,7 @@
 // Hall TV court screens, plan Task 6a (docs/superpowers/plans/2026-12-06-hall-tv-court-screens.md; spec
 // docs/superpowers/specs/2026-12-06-hall-tv-court-screens-and-slideshow-design.md §5.4, §5.6, §6b, §6c rulings 1 and 2):
 // `GET /api/tv/{code}/view`, the PUBLIC, no-login poll behind every hall TV. A screen on `/tv/{code}` re-reads it on a nudge (push
-// orgs) or on its poll (the rest: 5 s while live, else 10 s) and once at its venue's local midnight, so it is a door anyone can call with a code.
+// orgs) or on its poll (no push: 5 s while live, else 10 s) and once at its venue's local midnight, so it is a door anyone can call with a code.
 //
 // The rules under test, from the dispatch and the spec (never from the code):
 //  (a) it answers the court's view, or the wall's, for the code, and for a COURT link also the scoring PATH of the match the screen
@@ -378,8 +378,8 @@ describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: a code that opens nothing ans
 
 describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: rate limiting (e)", () => {
   /** The reads a screen makes in a minute, beyond its poll: reconnect bursts (a join read, a nudge read, a visibility resume) and the
-   *  midnight re-read. 6 polls a minute plus 20 of them is what the limit must carry for ONE screen. */
-  const POLLS_A_MINUTE = 6;
+   *  midnight re-read. A match in play is polled every 5 s: 12 polls a minute plus 20 of those is what the limit must carry for ONE screen. */
+  const POLLS_A_MINUTE = 12;
   const BURST = 20;
 
   it("one screen's poll plus a reconnect burst passes; a script hammering one code is refused with a 429, Retry-After and no-store, and a window later it is served again", async () => {
@@ -407,7 +407,18 @@ describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: rate limiting (e)", () => {
     expect((await call(link.code, ip)).status, "recovered").toBe(200);
   });
 
-  it("a hall of screens behind one address keeps working: nine screens, each polling six times in a minute (54 reads), none is refused", async () => {
+  it("eight TVs of ONE code behind one address, each polling a live match every 5 s, plus a reconnect burst, are all served", async () => {
+    const { link } = await rig();
+    const ip = freshIp();
+    let served = 0;
+    for (let i = 0; i < 8 * POLLS_A_MINUTE + BURST; i++) {
+      expect((await call(link.code, ip)).status, `read ${i + 1}`).toBe(200);
+      served++;
+    }
+    expect(served).toBe(116);
+  });
+
+  it("a hall of screens behind one address keeps working: nine screens, each polling twelve times in a minute (108 reads), none is refused", async () => {
     const day = await seedDay();
     await publish(day.comp.id);
     const codes: string[] = [];
@@ -416,18 +427,18 @@ describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: rate limiting (e)", () => {
     while (codes.length < 9) codes.push(generateTvCode()); // screens whose links have since gone: they poll too
     const ip = freshIp();
     let served = 0;
-    for (let round = 0; round < 6; round++) {
+    for (let round = 0; round < POLLS_A_MINUTE; round++) {
       for (const code of codes) {
         expect((await call(code, ip)).status, `${code.slice(0, 2)}… round ${round + 1}`).toBe(200);
         served++;
       }
     }
-    expect(served).toBe(54);
+    expect(served).toBe(108);
   });
 
   it("the per-IP ceiling stops a walk over many codes (and over garbage) that no single code's bucket would: a hall's worth passes, a flood of made-up codes does not", async () => {
     const ip = freshIp();
-    const HALL = 150; // 20 screens polling every 10 s is 120 a minute, plus their bursts
+    const HALL = 150; // 12 screens polling a live match every 5 s is 144 a minute, plus their bursts
     for (let i = 0; i < HALL; i++) expect((await call(generateTvCode(), ip)).status, `code ${i + 1}`).toBe(200);
     let refusedAt = -1;
     for (let i = HALL; i < 5000; i++) {
