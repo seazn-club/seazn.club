@@ -612,6 +612,7 @@ describe("a plan cap of NULL: the format's maximum is the bound, and the doors t
       checked += 1;
     }
     expect(checked, "shapes driven").toBe(shapes.size);
+    console.info(`[plan cap sweep] Start refused one past the maximum for ${checked} distinct first-stage shapes`);
   }, 600_000);
 
   it.skipIf(!HAS_DB)("with no plan cap the add door never refuses on the plan, however many the division already holds (football and chess)", async () => {
