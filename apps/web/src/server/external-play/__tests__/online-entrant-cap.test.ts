@@ -561,7 +561,7 @@ describe("Task 7: the door list is data in the leaf, and it names every place th
    *  - its size is the request's (the save writes the row), judged by `assertSizeFits` (online-package/size.ts). */
   const SITES: Record<string, string[]> = {
     "usecases/entrants.ts": ["add_entrants", "reinstate"],
-    "usecases/registration-submit.ts": ["sign_up"],
+    "usecases/registration-submit/submit-group.ts": ["sign_up"],
     "usecases/registrations/waitlist.ts": ["promote", "confirm", "waive"],
     "usecases/registrations/settings.ts": ["capacity_save", "places_left"],
     "external-play/online-entrant-cap.ts": ["auto_promotion"],
@@ -571,7 +571,7 @@ describe("Task 7: the door list is data in the leaf, and it names every place th
    *  share the ONE guard (`onlineCapHoldsPromotion`, in the cap module itself). */
   const CALLS: Record<string, number> = {
     "usecases/entrants.ts": 2,
-    "usecases/registration-submit.ts": 1,
+    "usecases/registration-submit/submit-group.ts": 1,
     "usecases/registrations/waitlist.ts": 1,
     "usecases/registrations/settings.ts": 2,
     "external-play/online-entrant-cap.ts": 1,
