@@ -128,13 +128,15 @@ function deskWith(o: {
   };
 }
 
-async function render(desk: CompetitionDesk | null, canEdit = true, visibility: "private" | "public" = "private"): Promise<string> {
+/** `paidPlan` true (the default) is an org the Event Pass has nothing to add for, so the header's pass chip draws nothing; false is an
+ *  org it is offered to (a Community org, or a Pro one whose division ceiling a pass still exceeds), so the chip draws. */
+async function render(desk: CompetitionDesk | null, canEdit = true, visibility: "private" | "public" = "private", paidPlan = true): Promise<string> {
   h.desk = desk;
   h.canEdit = canEdit;
   h.visibility = visibility;
   const el = await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }), searchParams: Promise.resolve({}) });
   return renderToStaticMarkup(
-    <CompetitionPassProvider passKey={null} paidPlan>
+    <CompetitionPassProvider passKey={null} paidPlan={paidPlan}>
       {el}
     </CompetitionPassProvider>,
   );
@@ -471,6 +473,30 @@ describe("the competition page's Open menu (C5)", () => {
     ];
     expect(idx.every((i) => i >= 0), "all four are in the row").toBe(true);
     expect(idx).toEqual([...idx].sort((a, b) => a - b));
+  });
+
+  // The Event Pass chip is a discovery link, not one of the organiser's tools, and it is 242px wide: a Pro org is now offered it (a pass
+  // still lifts the division ceiling) and, leading the row, it pushed Settings onto a second line at 768 and 834 (e2e organiser-console,
+  // "Open and Settings share a line"). It is the row's LAST item, so at a width that cannot hold it the chip is what wraps and the
+  // tools stay on one line. On a phone `max-md:order-5` already put it last in paint; the same place in source keeps Tab order = paint.
+  it("the Event Pass chip is the row's last item, after Settings and the phone fold, so a narrow row wraps the chip and not a tool", async () => {
+    const html = await render(deskWith({ fixturesToday: 0 }), true, "public", false);
+    const row = subtreeOf(html, "desk-tool-row")!;
+    expect(row, "premise: the chip is drawn for an org the pass is offered to").toContain("data-pass-entry");
+    const chip = row.indexOf("data-pass-entry");
+    const tools = [
+      ["the schedule board", row.indexOf('data-testid="desk-tool-schedule"')],
+      ["registration", row.indexOf(`href="${REGISTRATION}"`)],
+      ["the Open menu", row.indexOf('data-testid="desk-open-menu"')],
+      ["Settings", row.indexOf(`href="${SETTINGS}"`)],
+      ["the phone fold", row.indexOf('data-testid="desk-tools-more"')],
+    ] as const;
+    for (const [what, at] of tools) {
+      expect(at, `${what} is in the row`).toBeGreaterThanOrEqual(0);
+      expect(chip, `the chip comes after ${what}`).toBeGreaterThan(at);
+    }
+    // And its phone place is unchanged: the wrapper that carries `max-md:order-5` is the chip's own.
+    expect(row.slice(row.lastIndexOf("<div", chip), chip)).toMatch(/class="max-md:order-5"/);
   });
 
   // Keyboard Tab follows the DOM, not the paint. The desktop row is therefore in source order only if CSS `order` never reaches it:
