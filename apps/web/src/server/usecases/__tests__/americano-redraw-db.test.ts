@@ -11,7 +11,6 @@
 //
 // Differential: before Task 8 a late add seated nobody (the rounds stayed as Generate drew them) and a leaver's unplayed courts were
 // expunged (2026-11-18): every test here is red on the old code.
-import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { redrawAmericano, type AmericanoHistoryRound, type AmericanoRound } from "@seazn/engine/scheduling";
 import { builtinModules } from "@seazn/engine/sports";
