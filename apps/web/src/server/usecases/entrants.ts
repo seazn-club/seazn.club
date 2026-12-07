@@ -578,7 +578,7 @@ export async function createEntrants(
       let late: LateEntryResult | null =
         (await admitSwissLateEntrant(tx, auth, divisionId, row.id, "organiser")) ??
         (await admitKnockoutLateEntrant(tx, auth, divisionId, row.id, "organiser")) ??
-        (await admitAmericanoLateEntrant(tx, divisionId, row.id, { unseatable: "refuse" })); // T10 fix round 2 (m5): an add it cannot seat is refused
+        (await admitAmericanoLateEntrant(tx, auth.userId, divisionId, row.id, { unseatable: "refuse" })); // T10 fix round 2 (m5): an add it cannot seat is refused
       if (late === null) {
         const table = await admitTableLateEntrant(tx, auth, divisionId, row.id, "organiser", {
           poolKey: input.late_entry_pool,
@@ -1115,7 +1115,7 @@ export async function patchEntrant(
   if (patch.status === "withdrawn") {
     const [current] = await withTenant(auth.orgId, (tx) => tx<{ division_id: string; status: string }[]>`select division_id, status from entrants where id = ${id}`);
     if (current !== undefined && !DEPARTED_STATUSES.has(current.status)) {
-      const leaves = await withTenant(auth.orgId, (tx) => markAmericanoLeave(tx, current.division_id, id));
+      const leaves = await withTenant(auth.orgId, (tx) => markAmericanoLeave(tx, auth.userId, current.division_id, id));
       const out = await writeEntrantPatch(auth, id, patch);
       for (const stageId of new Set(leaves.map((l) => l.stageId))) await refoldStageTable(auth.orgId, { id: stageId, kind: "americano" }, "skip");
       return out;
@@ -1265,7 +1265,7 @@ export async function writeEntrantPatch(
         ? null
         : (await admitSwissLateEntrant(tx, auth, row.division_id, id, "reinstate")) ??
           (await admitKnockoutLateEntrant(tx, auth, row.division_id, id, "reinstate")) ??
-          (await admitAmericanoLateEntrant(tx, row.division_id, id)) ?? // W7a app PR B T8: a re-join returns (RB7-O5; fix round 1 I5)
+          (await admitAmericanoLateEntrant(tx, auth.userId, row.division_id, id)) ?? // W7a app PR B T8: a re-join returns (RB7-O5; fix round 1 I5)
           // W5 T6 (X-CU-8): a running root league or group — a reinstated entrant whose lines still exist keeps them and never
           // waits; one with no fixture in the stage waits for the organiser's tap. Never refused.
           ((await admitTableLateEntrant(tx, auth, row.division_id, id, "reinstate"))?.result ?? null);

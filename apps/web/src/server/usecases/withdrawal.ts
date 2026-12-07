@@ -648,7 +648,7 @@ async function runWithdrawEntrantCascade(
   // W7a app PR B Task 8 (RB7-O8, O9, E13): a drawn americano or mexicano records her leave by round, and an americano redraws its
   // unstarted rounds without her, a mexicano its open round (fix round 1, I2/I3) - below four present: cancels them - before Start too.
   // One transaction under `division:` (americano-roster.ts); her courts in the rounds she stayed for are settled below, once started.
-  const americanoLeaves = await withTenant(auth.orgId, (tx) => markAmericanoLeave(tx, division.id, entrantId));
+  const americanoLeaves = await withTenant(auth.orgId, (tx) => markAmericanoLeave(tx, auth.userId, division.id, entrantId));
   const americanoWritten = new Set(americanoLeaves.map((l) => l.stageId));
 
   // Before the tournament starts there is nothing to settle: fixtures (if

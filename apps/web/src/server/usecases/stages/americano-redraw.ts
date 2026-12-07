@@ -71,9 +71,10 @@ export async function lockAmericanoSession(tx: Tx, stageId: string, divisionId: 
 }
 
 /** I1: the redraw's undo barrier, appended LAST - after its `fixtures_generated` row - so an Undo of that row (or of anything before it)
- *  crosses it and is refused (`AMERICANO_REDRAW_NOT_UNDOABLE`). Every redraw writes one, whichever door caused it. */
-function appendRedrawBarrier(tx: Tx, divisionId: string, stageId: string, kind: string, fromRound: number | null): Promise<void> {
-  return appendUndoBarrierRow(tx, divisionId, "americano_redraw", { stage_id: stageId, kind, from_round: fromRound }, null);
+ *  crosses it and is refused (`AMERICANO_REDRAW_NOT_UNDOABLE`). Every redraw writes one, whichever door caused it, with the user who
+ *  caused it (T15 F14, review m-18; null: an arrival nobody signed in caused, or an API key). */
+function appendRedrawBarrier(tx: Tx, divisionId: string, stageId: string, kind: string, fromRound: number | null, actorId: string | null): Promise<void> {
+  return appendUndoBarrierRow(tx, divisionId, "americano_redraw", { stage_id: stageId, kind, from_round: fromRound }, actorId);
 }
 
 /**
@@ -81,7 +82,7 @@ function appendRedrawBarrier(tx: Tx, divisionId: string, stageId: string, kind: 
  * caller's transaction, and answer the plan it wrote. A mexicano (drawn one round at a time: its next draw reads the field) and a stage
  * with no round drawn are a `noop`. An engine refusal (33 present: AMERICANO_FIELD_CAP) is the app's own answer, nothing written.
  */
-export async function redrawAmericanoRemaining(tx: Tx, stageId: string): Promise<AmericanoRedrawPlan> {
+export async function redrawAmericanoRemaining(tx: Tx, stageId: string, actorId: string | null): Promise<AmericanoRedrawPlan> {
   const [stage] = await tx<{ division_id: string; kind: string; config: Record<string, unknown> | null }[]>`
     select division_id, kind, config from stages where id = ${stageId}`;
   if (!stage) throw new Error(`redrawAmericanoRemaining: stage ${stageId} not found`);
@@ -108,7 +109,7 @@ export async function redrawAmericanoRemaining(tx: Tx, stageId: string): Promise
     await tx`update fixtures set status = 'cancelled' where stage_id = ${stageId} and id in ${tx(plan.cancel)}`;
     await cancelBoardInvites(tx, plan.cancel, BOARD_SETTLED_REASON);
     await appendFixturesGenerated(tx, stage.division_id, { stage_id: stageId, fixture_ids: [], reason: AMERICANO_REDRAW_REASON, draw_seed: drawSeed });
-    await appendRedrawBarrier(tx, stage.division_id, stageId, plan.kind, null);
+    await appendRedrawBarrier(tx, stage.division_id, stageId, plan.kind, null, actorId);
     return plan;
   }
 
@@ -167,7 +168,7 @@ export async function redrawAmericanoRemaining(tx: Tx, stageId: string): Promise
     reason: AMERICANO_REDRAW_REASON,
     draw_seed: drawSeed,
   });
-  await appendRedrawBarrier(tx, stage.division_id, stageId, plan.kind, plan.fromRound);
+  await appendRedrawBarrier(tx, stage.division_id, stageId, plan.kind, plan.fromRound, actorId);
   return plan;
 }
 
@@ -200,7 +201,7 @@ export type MexicanoOpenRoundRedraw =
  * No score event is written, so a round-1 redraw locks no format (T6b). Fewer than four present: the round is cancelled (E13). A round a
  * match of which has started (read again under the locks), or no round at all, is a `noop`.
  */
-export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: number): Promise<MexicanoOpenRoundRedraw> {
+export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: number, actorId: string | null): Promise<MexicanoOpenRoundRedraw> {
   const [stage] = await tx<{ division_id: string; config: Record<string, unknown> | null }[]>`
     select division_id, config from stages where id = ${stageId}`;
   if (!stage) throw new Error(`redrawMexicanoOpenRound: stage ${stageId} not found`);
@@ -213,7 +214,7 @@ export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: nu
     await tx`update fixtures set status = 'cancelled' where stage_id = ${stageId} and id in ${tx(ids)}`;
     await cancelBoardInvites(tx, ids, BOARD_SETTLED_REASON);
     await appendFixturesGenerated(tx, stage.division_id, { stage_id: stageId, fixture_ids: [], reason: AMERICANO_REDRAW_REASON });
-    await appendRedrawBarrier(tx, stage.division_id, stageId, "cancel_rest", round);
+    await appendRedrawBarrier(tx, stage.division_id, stageId, "cancel_rest", round, actorId);
     return { kind: "cancel_rest", round, cancel: ids };
   };
   if (field.present.length < 4) return cancelRound();
@@ -292,6 +293,6 @@ export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: nu
     draw_seed: drawSeed,
     split_by_draw_seed: drawn.splitByDrawSeed.map((run) => [...run]),
   });
-  await appendRedrawBarrier(tx, stage.division_id, stageId, "redrawn", round);
+  await appendRedrawBarrier(tx, stage.division_id, stageId, "redrawn", round, actorId);
   return { kind: "redrawn", round, deleted: ids, inserted: newRows.map((r) => r.id) };
 }

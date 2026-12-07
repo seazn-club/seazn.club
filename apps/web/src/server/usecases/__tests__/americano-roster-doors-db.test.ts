@@ -331,3 +331,64 @@ describe("T15 F11 an import into a running session names the rows it refuses, at
     expect(preview.plan.issues).toEqual([]);
   });
 });
+
+// T15 F14 (review m-18): every redraw writes its undo barrier (`americano_redraw`) with the user whose act caused it, as every other barrier
+// row is written; an arrival nobody signed in caused (the card payment's webhook) has none.
+describe("T15 F14 m-18: a redraw's barrier row names who caused it", () => {
+  const actorsOf = async (stageId: string) =>
+    (await sql<{ actor_id: string | null }[]>`
+      select actor_id from division_events where type = 'americano_redraw' and payload->>'stage_id' = ${stageId} order by seq`).map((e) => e.actor_id);
+  const played = async (mode: "americano" | "mexicano") => {
+    const r = await truthRig({ mode, players: 8, rounds: 5 });
+    expect(r.auth.userId, "premise: a signed-in organiser").toEqual(expect.any(String));
+    expect(await playRoundGeneric(r, 1), "premise: round 1 played").toBe(2);
+    if (mode === "mexicano") expect((await generateStageFixtures(r.auth, r.stageId)).created, "premise: round 2 drawn").toBe(2);
+    expect(await actorsOf(r.stageId), "premise: no redraw yet").toEqual([]);
+    return r;
+  };
+
+  it.skipIf(!HAS_DB)("m-18 the withdrawal (both modes), the bare withdrawn, the Reinstate, the add, the import and the organiser's confirm: the organiser", async () => {
+    // differential: today every one of these rows has actor null
+    let rows = 0;
+    const said = async (r: TruthRig, n: number, door: string) => {
+      expect(await actorsOf(r.stageId), door).toEqual(Array.from({ length: n }, () => r.auth.userId));
+      rows++;
+    };
+    const mex = await played("mexicano");
+    await withdrawEntrantCascade(mex.auth, mex.ids[0]!);
+    await said(mex, 1, "mexicano: the withdrawal");
+
+    const r = await played("americano");
+    await withdrawEntrantCascade(r.auth, r.ids[0]!);
+    await said(r, 1, "the withdrawal");
+    await patchEntrant(r.auth, r.ids[0]!, { status: "registered" });
+    await said(r, 2, "the Reinstate");
+    await patchEntrant(r.auth, r.ids[1]!, { status: "withdrawn" });
+    await said(r, 3, "the bare withdrawn");
+    const [p] = await sql<{ id: string }[]>`insert into persons (org_id, full_name, consent) values (${r.auth.orgId}, 'Late Act', ${sql.json({})}) returning id`;
+    await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "Late Act", members: [{ person_id: p!.id, is_captain: false, roles: [] }] }] as never);
+    await said(r, 4, "the add");
+    const { registration } = await seedRegistration(r.competitionId, r.divisionId, { fee_cents: 0, currency: "eur", payment_method: "offline" }, {
+      displayName: "Reg Act",
+      players: [{ name: "Reg Act" }],
+    });
+    await confirmRegistration(r.auth, registration.id);
+    await said(r, 5, "the organiser's confirm");
+    const [{ slug }] = await sql<{ slug: string }[]>`select slug from divisions where id = ${r.divisionId}`;
+    const preview = await createImport(r.auth, {
+      filename: "import.csv",
+      contentType: "text/csv",
+      buffer: Buffer.from(["Club,Team,Player,DOB,Number,Position,Captain,Division", `Act SC,Imp Act,Imp Act,1990-01-01,9,,,${slug}`].join("\r\n"), "utf8"),
+    } as never);
+    await commitImport(r.auth, preview.importId, null);
+    await said(r, 6, "the import");
+    expect(rows, "doors checked").toBe(7);
+  });
+
+  it.skipIf(!HAS_DB)("m-18 a card payment's webhook redraws with no actor", async () => {
+    const r = await played("americano");
+    const reg = await paidRegistration(r, "Paid Act");
+    await handleRegistrationCheckoutCompleted(fakeSession(reg, 500));
+    expect(await actorsOf(r.stageId)).toEqual([null]);
+  });
+});

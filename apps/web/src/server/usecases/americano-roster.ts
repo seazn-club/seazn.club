@@ -130,6 +130,8 @@ export async function americanoReinstateUnseated(tx: Tx, divisionId: string, ent
  */
 export async function admitAmericanoLateEntrant(
   tx: Tx,
+  /** Who caused the arrival, for the redraw's barrier row (T15 F14): the signed-in user; null for an automatic arrival. */
+  actorId: string | null,
   divisionId: string,
   entrantId: string,
   opts: { overCap?: "refuse" | "skip"; unseatable?: "refuse" | "ignore" } = {},
@@ -167,11 +169,11 @@ export async function admitAmericanoLateEntrant(
     const lastRound = stage.rounds ?? Math.max(0, ...rows.map((r) => r.round_no));
     let redrawn: AmericanoLateEntryResult["redrawn"] = null;
     if (stage.mode === "americano") {
-      const plan = await redrawAmericanoRemaining(tx, stage.id);
+      const plan = await redrawAmericanoRemaining(tx, stage.id, actorId);
       if (plan.kind === "patch") redrawn = { from_round: plan.fromRound, to_round: lastRound };
     } else if (rows.some((r) => r.round_no === joinedBeforeRound)) {
       // m-17: the round they join before is already drawn (round 1, before Start): drawn again, whole, with them.
-      const plan = await redrawMexicanoOpenRound(tx, stage.id, joinedBeforeRound);
+      const plan = await redrawMexicanoOpenRound(tx, stage.id, joinedBeforeRound, actorId);
       if (plan.kind === "redrawn") redrawn = { from_round: plan.round, to_round: plan.round };
     }
     answer ??= {
@@ -198,7 +200,7 @@ export async function admitAmericanoLateEntrant(
  */
 export async function admitAmericanoArrival(tx: Tx, divisionId: string, entrantId: string): Promise<AmericanoLateEntryResult | null> {
   try {
-    return await tx.savepoint((sp) => admitAmericanoLateEntrant(sp, divisionId, entrantId, { overCap: "skip" }));
+    return await tx.savepoint((sp) => admitAmericanoLateEntrant(sp, null, divisionId, entrantId, { overCap: "skip" }));
   } catch (err) {
     if (isDriverFault(err)) throw err;
     log.error({ err, divisionId, entrantId }, "americano arrival refused: confirmed, not seated (the organiser can add them)");
@@ -233,7 +235,7 @@ export interface AmericanoLeave {
  * O9) - below four present, cancels them (E13). One answer per session; none when the entrant is not one player, or when another active
  * entrant of the division still holds her person (she is still in the field).
  */
-export async function markAmericanoLeave(tx: Tx, divisionId: string, entrantId: string): Promise<AmericanoLeave[]> {
+export async function markAmericanoLeave(tx: Tx, actorId: string | null, divisionId: string, entrantId: string): Promise<AmericanoLeave[]> {
   const sessions = await lockedSessions(tx, divisionId);
   if (sessions.length === 0) return [];
   const person = await fieldPersonOf(tx, entrantId);
@@ -255,8 +257,8 @@ export async function markAmericanoLeave(tx: Tx, divisionId: string, entrantId: 
     const field = await americanoFieldAt(tx, stage.id, Math.max(1, after));
     // A person with no presence row is read as the table reads them, never later than the round after the leave (a row's own floor).
     const leftAfterRound = await writeLeave(tx, stage.id, person, after, Math.min(field.joined.get(person) ?? 1, after + 1));
-    if (stage.mode === "americano") await redrawAmericanoRemaining(tx, stage.id);
-    else if (openRoundRedrawOwed(openRound, leftAfterRound)) await redrawMexicanoOpenRound(tx, stage.id, openRound!);
+    if (stage.mode === "americano") await redrawAmericanoRemaining(tx, stage.id, actorId);
+    else if (openRoundRedrawOwed(openRound, leftAfterRound)) await redrawMexicanoOpenRound(tx, stage.id, openRound!, actorId);
     out.push({ stageId: stage.id, personId: person, leftAfterRound });
   }
   return out;
