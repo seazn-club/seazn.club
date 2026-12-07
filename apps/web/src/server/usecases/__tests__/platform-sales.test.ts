@@ -6,7 +6,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 const lists = vi.hoisted(() => ({
-  charges: [] as unknown[],
+  charges: {} as Record<string, unknown>,
+  fees: [] as unknown[],
   sessions: [] as unknown[],
   invoices: [] as unknown[],
 }));
@@ -18,7 +19,8 @@ vi.mock("@/lib/stripe", () => {
   });
   return {
     getStripe: () => ({
-      charges: { list: iter(() => lists.charges) },
+      paymentIntents: { retrieve: async (id: string) => ({ latest_charge: lists.charges[id] ?? null }) },
+      applicationFees: { list: iter(() => lists.fees) },
       checkout: { sessions: { list: iter(() => lists.sessions) } },
       invoices: { list: iter(() => lists.invoices) },
     }),
@@ -30,15 +32,10 @@ vi.mock("@/lib/stripe-env", () => ({ SEAZN_ENV_KEY: "seazn_env", seaznEnvName: (
 import { platformSales } from "../platform-sales";
 
 const range = { from: new Date("2026-01-01T00:00:00Z"), to: new Date("2026-02-01T00:00:00Z") };
-const inRange = Math.floor(Date.parse("2026-01-10T00:00:00Z") / 1000);
 
-const charge = (intent: string, fee: number, refunded = 0, applicationFee: number | null = null) => ({
-  paid: true,
-  created: inRange,
+const charge = (fee: number, refunded = 0) => ({
   currency: "gbp",
-  payment_intent: intent,
   amount_refunded: refunded,
-  application_fee_amount: applicationFee,
   balance_transaction: { currency: "gbp", fee, exchange_rate: null },
 });
 
@@ -60,12 +57,14 @@ const session = (
 
 describe("platformSales", () => {
   it("rolls real Stripe payments up per product and currency", async () => {
-    lists.charges = [
-      charge("pi_ai", 50),
-      charge("pi_pass", 80, 2400), // fully refunded
-      charge("pi_pro", 60),
-      charge("pi_reg", 90, 0, 300), // an organiser's payment: destination charge
-    ];
+    process.env.STRIPE_SECRET_KEY = "sk_test_fake";
+    lists.charges = {
+      pi_ai: charge(50),
+      pi_pass: charge(80, 2400), // fully refunded
+      pi_pro: charge(60),
+    };
+    // Our 300 fee on an organiser's payment; Stripe took 90 on that payment.
+    lists.fees = [{ currency: "gbp", amount: 300, amount_refunded: 0, charge: charge(90) }];
     lists.sessions = [
       // 1000 list, 200 off, 160 tax: 960 paid.
       session("pi_ai", { kind: "credit_pack", seazn_env: "stg" }, { subtotal: 1000, discount: 200, tax: 160, total: 960 }),
@@ -94,9 +93,7 @@ describe("platformSales", () => {
       { currency: "gbp", parent: null, subtotal: 1, total: 1, total_excluding_tax: 1, total_discount_amounts: [], amount_paid: 1 },
     ];
 
-    const rows = await platformSales(range, {
-      gbp: { "2026-01": { gross: 300, refunded: 0, net: 300, count: 1 } },
-    });
+    const rows = await platformSales(range);
 
     const row = (product: string, currency: string) => rows.find((r) => r.product === product && r.currency === currency);
     expect(rows.map((r) => `${r.product}:${r.currency}`)).toEqual([

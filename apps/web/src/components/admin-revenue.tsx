@@ -24,7 +24,6 @@ interface RevenueData {
   byMonth: Record<string, Record<string, Bucket>>;
   byOrg: Record<string, Record<string, OrgBucket>>;
   rows: unknown[];
-  sales: SalesRow[];
 }
 interface SalesRow {
   product: string;
@@ -82,6 +81,8 @@ export function AdminRevenue() {
   const [data, setData] = useState<RevenueData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sales, setSales] = useState<SalesRow[] | null>(null);
+  const [salesError, setSalesError] = useState<string | null>(null);
 
   // Loading/error flips happen in the range handlers (and initial state),
   // not synchronously here — react-hooks/set-state-in-effect.
@@ -100,6 +101,26 @@ export function AdminRevenue() {
       })
       .finally(() => {
         if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [query]);
+
+  // The Sales table is its own request: it reads much more of Stripe, and a
+  // slow or failed read must not take the fee tables down with it.
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/admin/revenue${query ? `${query}&` : "?"}table=sales`)
+      .then(async (res) => {
+        const body = (await res.json()) as { ok: boolean; data?: { sales: SalesRow[] }; error?: string };
+        if (!res.ok || !body.ok || !body.data) {
+          throw new Error(body.error ?? `Load failed (${res.status})`);
+        }
+        if (alive) setSales(body.data.sales);
+      })
+      .catch((err: unknown) => {
+        if (alive) setSalesError(err instanceof Error ? err.message : "Load failed");
       });
     return () => {
       alive = false;
@@ -146,6 +167,8 @@ export function AdminRevenue() {
     setPreset(next);
     setLoading(true);
     setError(null);
+    setSales(null);
+    setSalesError(null);
     setQuery(presetQuery(next, custom));
   };
 
@@ -215,13 +238,16 @@ export function AdminRevenue() {
 
       {loading && !data && <div className="rounded-lg bg-slate-800 p-6 text-sm text-slate-400">Loading…</div>}
 
-      {data && data.sales.length > 0 && (
-        <section className="rounded-lg bg-slate-800 p-4" data-testid="admin-sales">
+      <section className="rounded-lg bg-slate-800 p-4" data-testid="admin-sales">
           <h2 className="text-sm font-semibold text-white">Sales</h2>
           <p className="mt-1 text-xs text-slate-400">
             What was really paid, read from Stripe. A sale counts on the day it was made; its refunds count against
             it, whenever they happened. Tax is not ours to keep. Our own costs are not included.
           </p>
+          {salesError && <p className="mt-2 text-sm text-red-300">Sales could not be read: {salesError}</p>}
+          {!sales && !salesError && <p className="mt-2 text-sm text-slate-400">Loading…</p>}
+          {sales && sales.length === 0 && <p className="mt-2 text-sm text-slate-400">No sales in this range.</p>}
+          {sales && sales.length > 0 && (
           <div className="mt-2 overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -239,7 +265,7 @@ export function AdminRevenue() {
                 </tr>
               </thead>
               <tbody>
-                {data.sales.map((row) => (
+                {sales.map((row) => (
                   <tr key={`${row.product}-${row.currency}`} className="border-t border-slate-700/60">
                     <td className="py-1.5 pr-3 text-slate-200">{SALES_LABELS[row.product] ?? row.product}</td>
                     <td className="py-1.5 pr-3 text-slate-400">{row.currency.toUpperCase()}</td>
@@ -259,8 +285,8 @@ export function AdminRevenue() {
               </tbody>
             </table>
           </div>
-        </section>
-      )}
+          )}
+      </section>
 
       {data && data.rows.length === 0 && !error && (
         <div className="rounded-lg bg-slate-800 p-6 text-sm text-slate-400">

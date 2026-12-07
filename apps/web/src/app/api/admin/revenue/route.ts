@@ -66,9 +66,10 @@ function salesCsvResponse(sales: SalesRow[], from: Date, to: Date): Response {
 }
 
 /** GET /api/admin/revenue — platform application-fee rollups (superadmin).
- *  ?from=YYYY-MM-DD&to=YYYY-MM-DD (to inclusive), ?format=csv for export
- *  (&table=sales for the Sales table's rows). `sales` is what was really paid
- *  per product and currency, read from Stripe.
+ *  ?from=YYYY-MM-DD&to=YYYY-MM-DD (to inclusive), ?format=csv for export.
+ *  ?table=sales answers the Sales table instead (JSON or CSV): what was really
+ *  paid per product and currency. It is its own request because it reads far
+ *  more of Stripe than the fee rollup does.
  *  Range >24 months and missing Stripe config reject in the usecase (422/503). */
 export async function GET(req: Request) {
   return handler(async () => {
@@ -76,16 +77,17 @@ export async function GET(req: Request) {
     const url = new URL(req.url);
     const q = querySchema.parse(Object.fromEntries(url.searchParams));
     const { from, to } = resolveRange(q);
-    const result = await platformRevenue({ from, to });
-    const sales = await platformSales({ from, to }, result.byMonth);
-    if (q.format === "csv") {
-      return q.table === "sales" ? salesCsvResponse(sales, from, to) : csvResponse(result, from, to);
+    if (q.table === "sales") {
+      const sales = await platformSales({ from, to });
+      if (q.format === "csv") return salesCsvResponse(sales, from, to);
+      return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), sales };
     }
+    const result = await platformRevenue({ from, to });
+    if (q.format === "csv") return csvResponse(result, from, to);
     return {
       from: from.toISOString().slice(0, 10),
       to: to.toISOString().slice(0, 10),
       ...result,
-      sales,
     };
   });
 }
