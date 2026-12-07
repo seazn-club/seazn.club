@@ -13,6 +13,7 @@ import "server-only";
 //   ledger            billing_events: claim/run, replay, stuck-event sweep, reads
 //   checkout          checkout.session.completed (packs, passes, subscriptions)
 //   subscriptions     customer.subscription.* and payment-method mirroring
+//   subscription-link what follows a subscription's write to its group: the first payment's mail, whichever event came first
 //   invoices          invoice.payment_failed / payment_succeeded / payment_action_required, renewal true-up
 //   refunds           charge.refunded: pass revoke, AI pack + match-credit claw-back
 //   disputes          platform-charge disputes

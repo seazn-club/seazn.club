@@ -24,6 +24,7 @@ import { syncSeatAddonsForSubscription, syncOrgAddonsForSubscription, orgAddonPl
 import { syncGroupQuantity } from "@/server/usecases/billing-groups";
 import { getStripe } from "@/lib/stripe";
 import { convergeOrgAddonPrices } from "./addon-pricing";
+import { settleSubscriptionLink } from "./subscription-link";
 import {
   billingPayer,
   queueSubscriptionChangedMail,
@@ -66,6 +67,10 @@ export async function handleSubscriptionChanged(stripeSub: Stripe.Subscription) 
   const resolved = await resolveGroupForStripeSub(stripeSub);
   if (!resolved) return;
   if (!(await mayWriteGroup(resolved, stripeSub))) return;
+  // Whether THIS write is the link, read before it: the group stored another subscription (or none) until now.
+  const [before] = await sql<{ stripe_subscription_id: string | null }[]>`
+    select stripe_subscription_id from subscriptions where id = ${resolved.subscriptionId}`;
+  const linkedNow = before?.stripe_subscription_id !== stripeSub.id;
   await syncSubscriptionForGroup(resolved.subscriptionId, stripeSub);
   log.info(
     {
@@ -126,6 +131,9 @@ export async function handleSubscriptionChanged(stripeSub: Stripe.Subscription) 
       log.error({ subscriptionId: resolved.subscriptionId, err }, "billing: plan item re-sync after a places change failed");
     }
   }
+
+  // The link itself: the activation mail for a first payment that already happened (subscription-link.ts).
+  await settleSubscriptionLink(stripeSub, linkedNow);
 
   // Pass-to-Pro credit (v3/07 D12; grant timing moved 2026-07-26 — see
   // docs/superpowers/specs/2026-07-26-pass-credit-redemption-design.md §1). This
