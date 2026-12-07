@@ -12,12 +12,12 @@ import type { QueueStore } from "../queue-store";
 import { peekInOrder, releaseHeld } from "../queue";
 import { lineupPairFrom } from "../registry";
 import { deviceLinkTransport, type PadTransport } from "../transport";
-import type { OwnIdentity } from "../types";
+import type { OwnIdentity, PendingEvent } from "../types";
 import { usePadPipeline, type UsePadPipelineParams, type UsePadPipelineResult } from "../use-pad-pipeline";
 import { PadHostV3, type PadHostV3Props } from "../v3/pad-host";
 import { resolvePad } from "../v3/registry";
 
-const seams = vi.hoisted(() => ({ stores: new Map<string, unknown>(), reports: [] as { lost: boolean }[], params: null as unknown, forced: null as { code: string; message: string } | null }));
+const seams = vi.hoisted(() => ({ stores: new Map<string, unknown>(), reports: [] as { lost: boolean }[], params: null as unknown }));
 vi.mock("../queue-store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../queue-store")>();
   return {
@@ -28,15 +28,14 @@ vi.mock("../queue-store", async (importOriginal) => {
     },
   };
 });
-// The real hook; `forced` puts a refusal on the pad host's own call, and `params` is what the host handed the hook.
+// The real hook; `params` is what the pad host handed it.
 vi.mock("../use-pad-pipeline", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../use-pad-pipeline")>();
   return {
     ...actual,
     usePadPipeline: (p: UsePadPipelineParams) => {
       seams.params = p;
-      const real = actual.usePadPipeline(p);
-      return seams.forced === null ? real : { ...real, lastRejection: seams.forced };
+      return actual.usePadPipeline(p);
     },
   };
 });
@@ -46,7 +45,6 @@ vi.mock("@/components/v2/players-changed-gate", () => ({ useReportPlayersChanged
 beforeEach(() => {
   seams.stores.clear();
   seams.reports.length = 0;
-  seams.forced = null;
 });
 
 const ME: OwnIdentity = { recordedBy: null, deviceLinkId: "dl-1" };
@@ -169,11 +167,11 @@ describe("the pad host", () => {
   it("hands its taps the two entrants it shows, and says a tap refused for other players was lost; another refusal is not that", () => {
     host();
     expect([(seams.params as UsePadPipelineParams).sides, seams.reports]).toEqual([NEW, []]);
-    seams.forced = { code: "FIXTURE_RULES_CHANGED", message: "" };
-    host();
+    // The drain's own word for it; the whole way from a queued tap to the notice is players-changed-host.test.tsx.
+    const refused = (code: string) => (seams.params as UsePadPipelineParams).onRefused!({ code, event: { type: "generic.result" } as PendingEvent });
+    refused("FIXTURE_RULES_CHANGED");
     expect(seams.reports).toEqual([]);
-    seams.forced = { code: "FIXTURE_PLAYERS_CHANGED", message: "" };
-    host();
+    refused("FIXTURE_PLAYERS_CHANGED");
     expect(seams.reports).toEqual([{ lost: true }]);
   });
 });

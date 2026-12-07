@@ -473,6 +473,8 @@ export interface UsePadPipelineParams {
   rulesVersion?: number;
   /** Fix round 4 (item 7) — the two entrants this pad shows. Every tap captures them and sends them (`PendingEvent.sides`). Absent: never checked. */
   sides?: ShownSides;
+  /** An entry the server refused for good, as it was queued. Called from the drain, also once this pad has left the page: what hears it outlives the pad. */
+  onRefused?: (refused: { code: string; event: PendingEvent }) => void;
 }
 
 /** W2c Task 15 — the rules a pad reloaded after a correction, until its own page hands down newer ones. */
@@ -1798,6 +1800,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     [store, releaseRows, reaimBehind, refreshDepth],
   );
 
+  const onRefusedRef = useRef(params.onRefused);
+  useEffect(() => {
+    onRefusedRef.current = params.onRefused;
+  }, [params.onRefused]);
   /** A refusal is said on this pad - or, once it has left, kept for the one in its place. */
   const sayRefused = useCallback(
     (rejection: RejectionInfo) => {
@@ -2155,18 +2161,21 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // Cleared on every resolved outcome, exactly like `offline` — a
           // chip that latches "Catching up" forever lies the other way.
           setThrottled(false);
-          sayRefused({
-            code: outcome.code,
-            message: outcome.message,
-            ...(outcome.nextMatch ? { nextMatch: outcome.nextMatch } : {}),
-            ...(outcome.reason ? { reason: outcome.reason } : {}),
-          });
+          // Told from the drain, not from `lastRejection`: the pad's own fold of the same entry can put its error there first (pad gate review I-2).
+          onRefusedRef.current?.({ code: outcome.code, event: next });
           const queuedAfter = await store.list();
           const followers = boundTo(queuedAfter, next.idempotencyKey);
           // Review I-2: the refused entry and its followers never land, so the entries behind them move down into the
           // slots they freed — left where they were stamped they claim a seq the ledger never reaches. A Correct of the
           // refused entry is settled in the same step (R55 follow-up m1): recorded plain, its void unsent.
           await dropUnlanded([next, ...queuedAfter], [next.idempotencyKey], followers);
+          // After its row is gone, so the last word is the server's and not an error of the fold that still held it.
+          sayRefused({
+            code: outcome.code,
+            message: outcome.message,
+            ...(outcome.nextMatch ? { nextMatch: outcome.nextMatch } : {}),
+            ...(outcome.reason ? { reason: outcome.reason } : {}),
+          });
           // W2c Task 15 (X-SR-7): the tap was made under rules the organiser has since corrected. Dropped above, never
           // resent; said out loud (`lastRejection`); and the pad moves to the corrected rules so the scorer retakes it
           // under them.

@@ -2150,6 +2150,15 @@ export function PadHostV3(props: PadHostV3Props) {
   // reaches for a locale itself.
   const pluralMsg = useMsgPlural();
 
+  // Fix round 4 (item 7): a tap refused because the match has other players now - the page loads them and says the tap was lost.
+  const reportPlayersChanged = useReportPlayersChanged();
+  const onRefused = useCallback(
+    ({ code }: { code: string }) => {
+      if (code === FIXTURE_PLAYERS_CHANGED) reportPlayersChanged({ lost: true });
+    },
+    [reportPlayersChanged],
+  );
+
   const pipeline = usePadPipeline({
     fixtureId: props.fixtureId,
     module: props.module,
@@ -2162,6 +2171,7 @@ export function PadHostV3(props: PadHostV3Props) {
     queueDbName: props.queueDbName,
     rulesVersion: props.rulesVersion,
     sides: { home: props.lineups.home.entrantId, away: props.lineups.away.entrantId },
+    onRefused,
   });
   // W2c Task 15 (X-SR-7): the format this pad scores under NOW — the loaded one, or the rules the pipeline reloaded
   // after a correction. Read below in place of `props.cfg`, so the board, the actions and the fold never disagree.
@@ -2177,11 +2187,6 @@ export function PadHostV3(props: PadHostV3Props) {
     if (terminal) props.onTerminalRefusal?.(terminal);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pipeline.lastRejection]);
-  // Fix round 4 (item 7): a tap refused because the match has other players now - the page loads them and says the tap was lost.
-  const reportPlayersChanged = useReportPlayersChanged();
-  useEffect(() => {
-    if (pipeline.lastRejection?.code === FIXTURE_PLAYERS_CHANGED) reportPlayersChanged({ lost: true });
-  }, [pipeline.lastRejection, reportPlayersChanged]);
   // W2c Task 15: keyed on the VERSION (not the object, which a dismiss nulls): each correction is reported once.
   const reloadedRulesVersion = pipeline.rulesChanged?.rulesVersion;
   useEffect(() => {
