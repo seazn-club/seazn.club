@@ -61,7 +61,7 @@ export type TvViewAnswer = {
   serverTime: string;
 };
 
-const neutral = (): TvUnavailableView => ({ ...unavailableCourtView(), ...unavailableWallView() });
+const neutral = (): TvUnavailableView => ({ ...unavailableCourtView(), ...unavailableWallView(), state: "unavailable" });
 
 /** The screen's view for `code`, after the limits. Throws the limiter's 429 (with Retry-After) when a bucket is spent. `now` is the
  *  clock the view is read at (tests); the route passes nothing. */

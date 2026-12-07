@@ -40,6 +40,19 @@ vi.mock("@/server/logger", () => {
   return { log };
 });
 vi.mock("@/lib/posthog-server", async (orig) => ({ ...(await orig<typeof import("@/lib/posthog-server")>()), captureServer: vi.fn() }));
+// The scoring mint passes through to the real one; a test can make it fail the way a database or a bug would.
+const fault = vi.hoisted(() => ({ next: null as Error | null, calls: 0 }));
+vi.mock("@/server/tv/scoring-qr", async (orig) => {
+  const real = await orig<typeof import("@/server/tv/scoring-qr")>();
+  return {
+    ...real,
+    getScoringQrUrl: async (...args: Parameters<typeof real.getScoringQrUrl>) => {
+      fault.calls += 1;
+      if (fault.next !== null) throw fault.next;
+      return real.getScoringQrUrl(...args);
+    },
+  };
+});
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const SCORE_PATH = /^\/score\/dl_[A-Za-z0-9_-]{43}$/;
@@ -63,6 +76,8 @@ const NEUTRAL = {
 // ── the limiter, counted in memory (the repo's seam): `count > max` refuses, clearing the map is the window passing ──────────
 const buckets = new Map<string, number>();
 beforeEach(() => {
+  fault.next = null;
+  fault.calls = 0;
   buckets.clear();
   logged.calls.length = 0;
   __setRateLimitCounterForTests(async (key) => {
@@ -220,6 +235,44 @@ describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: a court screen's poll (a)", (
     expect(errors, "the failure is reported once, by id").toHaveLength(1);
     expect(JSON.stringify(errors[0]!.args)).toContain(link.id);
     expect(JSON.stringify(logged.calls)).not.toContain(link.code);
+  });
+});
+
+describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: the scoring mint is asked only when the screen offers a match to score (b)", () => {
+  it("nothing offered (the match is over, the switch is off, a wall): the mint is not asked at all, not even to be refused; offered: asked once per poll", async () => {
+    const { day, f1, link } = await rig({ scoringQr: true });
+    await poll(link.code);
+    expect(fault.calls, "offered: one ask").toBe(1);
+    await poll(link.code);
+    expect(fault.calls, "and one per poll").toBe(2);
+
+    await setStatus(f1.id, "decided");
+    await poll(link.code);
+    expect(fault.calls, "the match is over: nothing offered, nothing asked").toBe(2);
+
+    await setStatus(f1.id, "in_play");
+    await setScoringQr(day.auth, link.id, false);
+    await poll(link.code);
+    expect(fault.calls, "the switch is off: nothing asked").toBe(2);
+
+    const wall = await createTvLink(day.auth, { kind: "wall", competitionId: day.comp.id });
+    await poll(wall.code);
+    expect(fault.calls, "a wall never asks").toBe(2);
+  });
+});
+
+describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: only a server that cannot seal is forgiven (a)", () => {
+  it("any OTHER failure of the scoring mint is a failure of the poll, not a QR-less screen: a 500 that is reported, never a 200 that hides it", async () => {
+    const { link } = await rig({ scoringQr: true });
+    fault.next = new Error("connection terminated");
+    const { res, body } = await poll(link.code);
+    expect(res.status).toBe(500);
+    expect(body.ok).toBe(false);
+    expect(res.headers.get("cache-control"), "an error is never cached either").toBe("no-store");
+    fault.next = new HttpError(409, "not now", "SOME_OTHER_REFUSAL");
+    expect((await poll(link.code)).res.status, "an HttpError of another code keeps its own status").toBe(409);
+    fault.next = null;
+    expect((await poll(link.code)).res.status, "positive pair: the same screen, healthy again").toBe(200);
   });
 });
 
