@@ -19,7 +19,7 @@ import type { StandingsRow as EngineStandingsRow } from "@seazn/engine/competiti
 import type { MexicanoDrawInput } from "@seazn/engine/scheduling";
 import { standingAbsencesSql } from "./americano-off-script";
 import { presenceOf, type Presence, type PresenceRow } from "./americano-presence";
-import { lateJoinRound } from "@/lib/americano-redraw";
+import { halfPlayedSitOuts, lateJoinRound } from "@/lib/americano-presence-rules";
 import { fixtureStartedSql } from "./fixture-started-sql";
 
 export interface AmericanoMatch {
@@ -412,10 +412,10 @@ export async function americanoFieldAt(tx: Tx, stageId: string, round: number): 
     seatedIn.set(f.round_no, set);
   }
   const inField = (p: StandingsPerson, r: number) => inFieldByPresence(p, r);
-  for (const [r, seated] of seatedIn) {
-    if (r >= round || roundIsTerminal(fixtures, r)) continue;
-    for (const p of persons) if (inField(p, r) && !seated.has(p.person_id)) rotation.set(p.person_id, (rotation.get(p.person_id) ?? 0) + 1);
-  }
+  // B9: an unfinished earlier round's sitters read as having sat (the presence rules' `halfPlayedSitOuts`).
+  const byId = new Map(persons.map((p) => [p.person_id, p]));
+  const extra = halfPlayedSitOuts(seatedIn, round, persons.map((p) => p.person_id), (r) => roundIsTerminal(fixtures, r), (id, r) => inField(byId.get(id)!, r));
+  for (const [p, n] of extra) rotation.set(p, (rotation.get(p) ?? 0) + n);
   return {
     present: persons.filter((p) => p.active && inField(p, round)).map((p) => p.person_id).sort(),
     rotation,

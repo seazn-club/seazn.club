@@ -7,9 +7,12 @@
 //
 // WHERE THE PRODUCT'S OWN PURE FUNCTIONS CAN BE IMPORTED (tools/matrix cannot resolve the app's `@/` alias, so only the modules with relative
 // imports), the fake CALLS them: the table, the byes, the credits (B10), the baseline mapping and the draw rows are `americanoStandings` and
-// `americanoRowsOf` (lib/americano-standings.ts), exactly as the loader hands them. What sits behind `@/` is COPIED here and held to the product by a
-// parity test that runs in apps/web (src/lib/__tests__/matrix-americano-parity.test.ts): `lateJoinRound` / `redrawFromRound` (americano-redraw.ts),
-// the Time guard (`timeCallRefusalReason`, `timeCalledRefusal`) - both in lib/model/americano-product-copies.ts. The leave round (americano-roster.ts markAmericanoLeave, database-bound) is copied inline in `withdraw` and left to the live run (Task 14).
+// `americanoRowsOf` (lib/americano-standings.ts), exactly as the loader hands them. The presence rules the product's database-bound sites hold are in
+// ONE import-free module, apps/web/src/lib/americano-presence-rules.ts (ruling "Task 12 N1/N2", ruling 56: imports go tools -> apps only), which the
+// product calls and this twin CALLS too - no copy: the late-join round (`lateJoinRound`), the leave round and its open-round redraw
+// (`americanoLeaveRound`, `openRoundRedrawOwed`: markAmericanoLeave), the leave writer's floor (`recordedLeaveRound`: writeLeave), the half-played
+// round's sit-outs (`halfPlayedSitOuts`: americanoFieldAt) and the app's Time guard before the fold (`timeCallGuardReason`: timeCallRefusalReason).
+// The one rule still written here is the ENGINE fold's refusal of an event after a Time (`AFTER_TIME_ALLOWED`; Task 12 re-review D7, deferred).
 //
 // DEFECT switches witness the checks (a deliberately WRONG product): `skewedRotation` (the same players sit every round, RB7-B1), `skewedRedraw` and
 // `skewedMexicanoSitters` (the highest rotation sits, RB7-B6), `staleSeatOnLeave` and `staleMexicanoOpenRound` (a leaver stays in the rows still to be
@@ -19,7 +22,7 @@ import { timeCallAdmitted } from "@seazn/engine/core";
 import { drawMexicanoRound, generateAmericano, joinerSitOutBaseline, redrawAmericano, type AmericanoRound, type AmericanoRow as EngineRow } from "@seazn/engine/scheduling";
 import type { StagePostBody } from "../lib/catalogue.ts";
 import { americanoRowsOf, americanoStandings, type StandingsFixture, type StandingsPerson, type StandingsRow } from "../../../apps/web/src/lib/americano-standings.ts";
-import { productLateJoinRound, productTimeGuard } from "../lib/model/americano-product-copies.ts";
+import { americanoLeaveRound, halfPlayedSitOuts, lateJoinRound as productLateJoinRound, openRoundRedrawOwed, recordedLeaveRound, timeCallGuardReason } from "../../../apps/web/src/lib/americano-presence-rules.ts";
 import { RefusedCall, type AmericanoViewOut, type CompleteOut, type EntrantInput, type EntrantMember, type EntrantRow, type FixtureRow, type GenerateOut, type PostedEvent, type StageRef, type StartOut, type WithdrawOut } from "../lib/driver/types.ts";
 import { foldStream } from "../lib/fold.ts";
 import { isTerminal } from "../lib/observed.ts";
@@ -28,6 +31,9 @@ import type { StreamEvent } from "../lib/streams/types.ts";
 import { FakeLeagueDriver, type FakeFixture } from "./fake-driver.ts";
 
 const SEED = 1;
+/** The engine fold (core/events.js) refuses any event after an active Time except the ones that do not change the result; the app answers its refusal
+ *  422 TIME_CALLED_NOT_OFFERED `time_called` (timeCalledRefusal). The engine's rule, not the app's (Task 12 re-review D7: pin it to the fold, deferred). */
+const AFTER_TIME_ALLOWED: readonly string[] = ["core.note", "core.finalize", "core.void"];
 const settle = <T>(fn: () => T): Promise<T> => new Promise((res, rej) => { try { res(fn()); } catch (e) { rej(e); } });
 
 export interface ModelFakeAmericanoOptions {
@@ -160,14 +166,12 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
    *  (byes of the finished rounds + credits + baseline: `americanoRowsOf`, called) plus each earlier round NOT yet finished that the person was in the field for
    *  and was seated on no court - a half-played round's sitters read as having sat. */
   #rotation(p: string, round: number): number {
-    let n = this.#engineRows([p])[0]?.rotation ?? 0;
-    for (const q of new Set(this.fixtures.map((f) => f.round_no ?? 0))) {
-      if (q >= round) continue;
+    const seatedByRound = new Map([...new Set(this.fixtures.map((f) => f.round_no ?? 0))].map((q) => [q, this.#roundSeated(q)] as const));
+    const finished = (q: number) => {
       const rows = this.fixtures.filter((f) => f.round_no === q && f.home_entrant_id !== null);
-      if (rows.length > 0 && rows.every((f) => isTerminal(f.status))) continue;
-      if (this.#presentAt(p, q) && !this.#roundSeated(q).has(p)) n++;
-    }
-    return n;
+      return rows.length > 0 && rows.every((f) => isTerminal(f.status));
+    };
+    return (this.#engineRows([p])[0]?.rotation ?? 0) + (halfPlayedSitOuts(seatedByRound, round, [p], finished, (q, r) => this.#presentAt(q, r)).get(p) ?? 0);
   }
   #join(entrantId: string): void {
     const person = this.#personOf(entrantId);
@@ -265,7 +269,9 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
   #refuseTime(f: FakeFixture, ev: StreamEvent): void {
     const module0 = sportModule(this.sport);
     const hasTime = f.events.length > 0 && foldStream(module0, this.foldCfgOf(f), f.home_entrant_id!, f.away_entrant_id!, f.events).timeCall !== null;
-    const reason = productTimeGuard({ admitted: timeCallAdmitted(module0 as never, this.foldCfgOf(f)), status: f.status, eventType: ev.type, hasTimeCall: hasTime });
+    // The app's guard before the fold (the product's own rule, called), then the engine fold's refusal of anything after a Time (translated by the app to `time_called`).
+    const before = ev.type === "core.time_called" ? timeCallGuardReason({ stageKind: "americano", admitted: () => timeCallAdmitted(module0 as never, this.foldCfgOf(f)), fixtureStatus: f.status }) : null;
+    const reason = before ?? (hasTime && !AFTER_TIME_ALLOWED.includes(ev.type) ? "time_called" : null);
     if (reason === null) return;
     this.timeRefusals.push(reason);
     // R4: the engine's own refusal is translated to the coded 422 (timeCalledRefusal); the raw twin lets it through.
@@ -281,17 +287,15 @@ export class ModelFakeAmericano extends FakeLeagueDriver {
     if (person !== null) {
       // markAmericanoLeave (americano-roster.ts): a mexicano's newest round with no started match is OPEN - she leaves after the round before it, and it is drawn again
       // without her; otherwise she leaves after the round the next draw / join is before. An americano's unstarted rounds are drawn again without her (O8).
-      const highest = this.#highest(false);
-      const open = this.mode === "mexicano" && highest > 0 && !this.#live().some((f) => f.round_no === highest && this.#started(f)) ? highest : null;
-      const after = open !== null ? open - 1 : this.lateJoinRound() - 1;
+      const { openRound: open, after } = americanoLeaveRound(this.mode, this.#live().map((f) => ({ round_no: f.round_no ?? 0, started: this.#started(f) })));
       const p = this.presence.get(person);
       // writeLeave (americano-presence.ts): a leave before the round before the person's own join is NEVER-IN-FIELD - recorded at joined - 1 (zero rounds
       // in the field, no redraw owed), never a 5xx (defect fix, ruling "candidate defect"; it was a plain Error, a 500).
-      const left = p !== undefined ? Math.max(after, p.joinedBefore - 1) : after;
+      const left = p !== undefined ? recordedLeaveRound(after, p.joinedBefore) : after;
       if (p !== undefined) p.leftAfter = left;
       if (this.mode === "americano" && this.opts.staleSeatOnLeave !== true) this.#redraw(after + 1);
       // markAmericanoLeave: the open round is drawn again only when it held her (left before it).
-      if (open !== null && left < open && this.opts.staleMexicanoOpenRound !== true) {
+      if (open !== null && openRoundRedrawOwed(open, left) && this.opts.staleMexicanoOpenRound !== true) {
         this.fixtures = this.fixtures.filter((f) => f.round_no !== open);
         if (this.players().filter((q) => this.#presentAt(q, open)).length >= 4) this.#seatRound(this.#mexicanoRound(open));
       }

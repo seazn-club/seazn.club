@@ -22,7 +22,7 @@ import { withTenant, type Tx } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { HttpError } from "@/lib/errors";
 import { log } from "@/server/logger";
-import { lateJoinRound } from "@/lib/americano-redraw";
+import { americanoLeaveRound, lateJoinRound, openRoundRedrawOwed } from "@/lib/americano-presence-rules";
 import type { AmericanoLateJoinPlan } from "@/lib/americano-late-join-notice";
 import { AMERICANO_ENGINE_REFUSAL_EN, AMERICANO_FIELD_CAP } from "@/lib/americano-engine-refusal";
 import type { AmericanoLateEntryResult } from "@/server/api-v1/schemas";
@@ -208,15 +208,13 @@ export async function markAmericanoLeave(tx: Tx, divisionId: string, entrantId: 
     await lockAmericanoSession(tx, stage.id, stage.division_id);
     const rows = await roundsOf(tx, stage.id);
     // An americano: the round before the first redrawn round; a mexicano: the round drawn last (its next draw is the join round).
-    // A mexicano's drawn round with no started match is one she does not stay for: she leaves after the round before it.
-    const highest = Math.max(0, ...rows.map((r) => r.round_no));
-    const openRound = stage.mode === "mexicano" && highest > 0 && !rows.some((r) => r.round_no === highest && r.started) ? highest : null;
-    const after = openRound !== null ? openRound - 1 : lateJoinRound(stage.mode, rows) - 1;
+    // A mexicano's drawn round with no started match is one she does not stay for: she leaves after the round before it (the presence rules).
+    const { openRound, after } = americanoLeaveRound(stage.mode, rows);
     const field = await americanoFieldAt(tx, stage.id, Math.max(1, after));
     // A person with no presence row is read as the table reads them, never later than the round after the leave (a row's own floor).
     const leftAfterRound = await writeLeave(tx, stage.id, person, after, Math.min(field.joined.get(person) ?? 1, after + 1));
     if (stage.mode === "americano") await redrawAmericanoRemaining(tx, stage.id);
-    else if (openRound !== null && leftAfterRound < openRound) await redrawMexicanoOpenRound(tx, stage.id, openRound);
+    else if (openRoundRedrawOwed(openRound, leftAfterRound)) await redrawMexicanoOpenRound(tx, stage.id, openRound!);
     out.push({ stageId: stage.id, personId: person, leftAfterRound });
   }
   return out;

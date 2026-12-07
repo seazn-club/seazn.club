@@ -13,6 +13,7 @@
 // No `server-only`: pure, so the pad and the tests read the same predicate the server asks.
 import { EngineError, timeCallAdmitted } from "@seazn/engine/core";
 import { HttpError } from "@/lib/errors";
+import { timeCallGuardReason } from "@/lib/americano-presence-rules";
 import { TIME_CALLED_NOT_OFFERED, type TimeCalledReason } from "@/lib/time-called-reason";
 
 export { TIME_CALLED_NOT_OFFERED, TIME_CALLED_NOT_OFFERED_REASONS, type TimeCalledReason } from "@/lib/time-called-reason";
@@ -51,10 +52,8 @@ export interface TimeCallContext {
  * second Time), `not_in_play` (an abandon). The guard does not pre-empt them with a blanket `not_in_play`.
  */
 export function timeCallRefusalReason(ctx: TimeCallContext): TimeCalledReason | null {
-  if (ctx.stageKind !== "americano") return "not_americano";
-  if (!timeCallAdmitted(ctx.module, ctx.cfg)) return "game_out";
-  if (ctx.fixtureStatus === "scheduled") return "not_in_play";
-  return null;
+  // The rule itself is the import-free presence rules' (ruling "Task 12 N1/N2"), which the matrix model's twin imports too.
+  return timeCallGuardReason({ stageKind: ctx.stageKind, admitted: () => timeCallAdmitted(ctx.module, ctx.cfg), fixtureStatus: ctx.fixtureStatus });
 }
 
 /** The one refusal both guards answer. */

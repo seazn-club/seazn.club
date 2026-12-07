@@ -13,6 +13,7 @@ import "server-only";
 // holds no round (Rebuild refuses an americano, STAGE_NOT_ROOT); Task 8 writes the late join and the early leave.
 import type { Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { americanoLeaveInputValid, recordedLeaveRound } from "@/lib/americano-presence-rules";
 
 /** The reason `writeLeave` refuses input no door builds (`americanoLeaveRefusal`). */
 export const AMERICANO_LEAVE_ROUND_INVALID = "americano_leave_round_invalid";
@@ -145,7 +146,7 @@ export async function writeJoin(tx: Tx, stageId: string, personId: string, joine
  * from 0, a join that is not one from 1): refused by name, `americanoLeaveRefusal` - the app's own defect, never guidance.
  */
 export async function writeLeave(tx: Tx, stageId: string, personId: string, leftAfterRound: number, joinedIfNew: number): Promise<number> {
-  if (!Number.isInteger(leftAfterRound) || leftAfterRound < 0 || !Number.isInteger(joinedIfNew) || joinedIfNew < 1) {
+  if (!americanoLeaveInputValid(leftAfterRound, joinedIfNew)) {
     throw americanoLeaveRefusal(stageId, personId, leftAfterRound, joinedIfNew);
   }
   const [row] = await tx<{ joined_before_round: number; left_after_round: number | null; returned_before_round: number | null }[]>`
@@ -166,7 +167,7 @@ export async function writeLeave(tx: Tx, stageId: string, personId: string, left
   }
   const joined = row?.joined_before_round ?? joinedIfNew;
   // Never in the field: left before the round before joining reads as the round before joining (the CHECK's floor).
-  const left = Math.max(leftAfterRound, joined - 1);
+  const left = recordedLeaveRound(leftAfterRound, joined);
   const [stored] = await tx<{ left_after_round: number }[]>`
     insert into americano_presence (stage_id, person_id, org_id, joined_before_round, sit_out_baseline, left_after_round, updated_at)
     select s.id, ${personId}, s.org_id, ${joined}, 0, ${left}, now() from stages s where s.id = ${stageId}

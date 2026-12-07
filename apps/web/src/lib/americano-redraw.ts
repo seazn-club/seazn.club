@@ -13,6 +13,9 @@
 //  - fewer than 4 present (E13): every unstarted row is cancelled and nothing is drawn; played results stand.
 import type { AmericanoHistoryRound, redrawAmericano } from "@seazn/engine/scheduling";
 import { AMERICANO_MIN_PLAYERS } from "./americano-door";
+import { redrawFromRound } from "./americano-presence-rules";
+
+export { lateJoinRound, redrawFromRound } from "./americano-presence-rules";
 
 /** One stored fixture of an americano stage, as the driver reads it. `started` is THE started predicate (`fixtureStartedSql`: a result or
  *  any recorded evidence). `home_persons` / `away_persons` are the two persons of each pair entrant. */
@@ -52,23 +55,8 @@ export interface AmericanoRedrawInput {
   drawSeed: number;
 }
 
-/** The first round a redraw may touch: the round after the last round holding a started fixture, or 1 when none has started. Every round
- *  from it on has no started fixture; every round before it is kept as stored. Also the round a late joiner joins before (O5). */
-export function redrawFromRound(rows: readonly Pick<StoredAmericanoRow, "round_no" | "started">[]): number {
-  let last = 0;
-  for (const r of rows) if (r.started && r.round_no > last) last = r.round_no;
-  return last + 1;
-}
-
-/** The round a late joiner joins before (RB7-O5, O7): an americano's first round with no started fixture from there on (`redrawFromRound`:
- *  the rounds from it are redrawn to seat them); a mexicano's next draw (O7: "included at the next draw"), the round after its highest
- *  drawn round, started or not. The join's writer and the panel (the late-join notice, R24 pick 6) read this one rule. */
-export function lateJoinRound(mode: "americano" | "mexicano", rows: readonly Pick<StoredAmericanoRow, "round_no" | "started">[]): number {
-  if (mode === "americano") return redrawFromRound(rows);
-  let highest = 0;
-  for (const r of rows) if (r.round_no > highest) highest = r.round_no;
-  return highest + 1;
-}
+// `redrawFromRound` (the first round a redraw may touch) and `lateJoinRound` (the round a late joiner joins before, RB7-O5, O7) live in the
+// import-free presence rules (ruling "Task 12 N1/N2"), which the matrix model's twin imports too; re-exported here for their callers.
 
 const CANCELLED = "cancelled";
 const SCHEDULED = "scheduled";
