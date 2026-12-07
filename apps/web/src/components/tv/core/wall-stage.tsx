@@ -55,10 +55,22 @@ function Message({ kind, title, body }: { kind: "empty" | "unavailable"; title: 
   );
 }
 
+/** A cell's identity across reads: its court's name, and for a name two courts share (two venues) its place among them. A court view carries
+ *  no id (a TV needs none), and an index would hand a cell to the NEXT court when one leaves the wall. */
+export function courtKeysOf(courts: readonly CourtView[]): string[] {
+  const seen = new Map<string, number>();
+  return courts.map((c) => {
+    const n = seen.get(c.courtName) ?? 0;
+    seen.set(c.courtName, n + 1);
+    return `${n}:${c.courtName}`;
+  });
+}
+
 export function WallStage({ view, page, health, labels, words, locale, reducedMotion }: WallStageProps): ReactElement {
   const ready = view.state === "ready" && Array.isArray(view.courts);
   const courts = wallCourtsOf(view);
-  const pages = wallPagesOf(courts);
+  const keys = courtKeysOf(courts);
+  const pages = wallPagesOf(courts.map((court, i) => ({ court, key: keys[i]! })));
   const grid = wallGridOf(courts.length);
   const at = pages.length === 0 ? 0 : ((page % pages.length) + pages.length) % pages.length;
   const sponsor = ready ? (view.sponsor ?? null) : null;
@@ -93,11 +105,11 @@ export function WallStage({ view, page, health, labels, words, locale, reducedMo
           <Message kind="empty" title={words.emptyTitle} body={words.emptyBody} />
         ) : (
           <div className="tv-wall-grid" data-testid="tv-wall-grid" data-cols={grid.cols} data-rows={grid.rows} style={tracks}>
-            {(pages[at] ?? []).map((court, i) => {
+            {(pages[at] ?? []).map(({ court, key }) => {
               // No scoring link, ever: a wall has no QR to draw, whatever a court's own flag says.
               const frame = buildTvFrame(court, { health }, { scoringQr: null }, { labels, locale, reducedMotion });
               const { WallCell } = designFor(frame.sportKey);
-              return <WallCell key={i} frame={frame} />;
+              return <WallCell key={key} frame={frame} />;
             })}
           </div>
         )}

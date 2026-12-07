@@ -25,7 +25,7 @@ import type { TvHealth, TvSponsor } from "../../designs/types";
 import { SCORING_URL, countOf, frameOf, keyLabels, matchOf, partOf, partsOf, textOf } from "../../designs/__tests__/_frame";
 import { WALL_MAX_CELLS, WALL_PAGE_MS, wallGridOf, wallPagesOf } from "../wall-layout";
 import { useWallPage } from "../use-wall-page";
-import { WallStage, wallPageCountOf, type WallStageProps } from "../wall-stage";
+import { WallStage, courtKeysOf, wallPageCountOf, type WallStageProps } from "../wall-stage";
 
 const NOW = Date.parse("2026-12-07T10:00:00.000Z");
 beforeEach(() => vi.useFakeTimers({ now: NOW }));
@@ -194,6 +194,48 @@ describe("WallStage: N courts are N cells in the grid the rule gives", () => {
     expect(nameOf(draw(twelve, { page: -1 })), "page -1 of 2 is the last page").toEqual(lastPage);
     expect(textOf(partOf(draw(twelve, { page: -1 }), "tv-wall-page")!), "and says which page it is").toBe("⟦page⟧ 2/2");
     expect(nameOf(draw(twelve, { page: -2 })), "page -2 of 2 is page 0").toEqual(courtsOf(9).map((c) => c.courtName));
+  });
+});
+
+describe("WallStage: a cell's identity is its court's, never its place on the page", () => {
+  /** The keys React was handed for a page's cell elements, in order. */
+  const keysOf = (view: WallView, page = 0): (string | null)[] =>
+    renderIsland(WallStage, pageProps(view, { page }))
+      .tree()
+      .filter((e) => propsOf(e)["frame"] !== undefined)
+      .map((e) => e.key);
+  const named = (...names: string[]): CourtView[] => names.map((n, i) => courtOf(i + 1, { courtName: n }));
+
+  it("an empty wall has no keys, and courts of one name (two venues) still get one key each (the empty case, then the duplicate one)", () => {
+    expect(courtKeysOf([])).toEqual([]);
+    const twins = named("Court 1", "Court 1", "Court 2", "Court 1");
+    const keys = courtKeysOf(twins);
+    expect(keys).toHaveLength(4);
+    expect(new Set(keys).size, "every court its own key, so React never sees a duplicate").toBe(4);
+  });
+
+  it("the cells carry their court's key: a court that leaves the wall does not hand its cell to the next one", () => {
+    const before = keysOf(wallOf(named("Court 1", "Court 2", "Court 3", "Court 4")));
+    expect(before, "premise: four keyed cells").toHaveLength(4);
+    expect(
+      before.every((k) => typeof k === "string" && k !== ""),
+      "and every one has a key",
+    ).toBe(true);
+    const after = keysOf(wallOf(named("Court 2", "Court 3", "Court 4")));
+    expect(after, "Court 2, 3 and 4 keep the keys they had").toEqual(before.slice(1));
+    // the pair: an index would have renumbered them
+    expect(before.slice(1)).not.toEqual(["1", "2", "3"]);
+  });
+
+  it("every cell of every page of a 20-court wall has a distinct key (counted), whatever the names", () => {
+    const wall = wallOf(named(...Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? "Court A" : `Court ${i}`))));
+    let cells = 0;
+    for (const page of [0, 1, 2]) {
+      const keys = keysOf(wall, page);
+      expect(new Set(keys).size, `page ${page}`).toBe(keys.length);
+      cells += keys.length;
+    }
+    expect(cells, "anti-vacuity: 9 + 9 + 2 cells").toBe(20);
   });
 });
 
