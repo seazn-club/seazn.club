@@ -34,7 +34,8 @@ import { americanoView } from "../americano";
 import { loadFixturePadCfg } from "../fixtures";
 import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
-import { generateStageFixtures } from "../stages";
+import { drawNextMexicanoRound, generateStageFixtures } from "../stages";
+import { deviceFor } from "./_sheets-rig";
 import { putStageRules } from "../stage-rules";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, truthRig, type TruthRig } from "./_americano-truth-rig";
@@ -579,5 +580,38 @@ describe("RB7-T8 RB7-T6 the scorer's device", () => {
     const { seedBracket, declaredVariant } = await import("@/server/engine-db/__tests__/helpers/seed-bracket");
     const league = await seedBracket({ sport: "generic", variant: declaredVariant("generic", "score"), stageKind: "league", entrants: 4 });
     expect((await loadFixturePadCfg(league.auth, league.fixtureIds[0]!)).americanoTiming, "league").toBeNull();
+  }, 300_000);
+});
+
+describe("T15 F2 a mexicano round drawn from a result carries that result forward (review I3)", () => {
+  it.skipIf(!HAS_DB)("RB7-M5 RB7-T2 a device link's void of a Time is admitted before Draw next round and refused 403 RESULT_CARRIED_FORWARD after it", async () => {
+    // Round N + 1 of a mexicano is drawn from round N's table; a scorer's takeback afterwards would leave the table and the drawn round
+    // disagreeing, silently. The organiser corrects it (the device link may not), as after a Swiss pairing (scorer sheets 4.3).
+    // differential: today the device's void after the draw is admitted (the predicate asks swiss only).
+    const r = await rigOf("generic", { mode: "mexicano" });
+    const [c1, c2] = await courtsOf(r);
+    const device = await deviceFor(r.auth, c1!.id);
+    const [timeId] = (await post(device, c1!.id, [START, ...scoreOf("generic", c1!, 5, 3), TIME_EV])).slice(-1);
+    // Before the draw: the device's own takeback is admitted (empty case: nothing has moved on), and its Time again decides the court.
+    await post(device, c1!.id, [{ type: "core.void", payload: { event_id: timeId! } }]);
+    expect((await rowOf(c1!.id)).status, "before the draw: the void is admitted").toBe("in_play");
+    const [again] = (await post(device, c1!.id, [TIME_EV])).slice(-1);
+    await post(r.auth, c2!.id, [START, ...scoreOf("generic", c2!, 4, 2), TIME_EV]);
+    await drawNextMexicanoRound(r.auth, r.stageId);
+    expect((await fixturesOf(r.stageId)).filter((f) => f.round_no === 2).length, "premise: round 2 drawn").toBe(2);
+    const ledger = await ledgerOf(c1!.id);
+    const e = await refusalOf(scoreEvent(device, c1!.id, { expected_seq: await seqOf(c1!.id), type: "core.void", payload: { event_id: again! } }));
+    expect([e.status, e.code], "after the draw: carried forward").toEqual([403, "RESULT_CARRIED_FORWARD"]);
+    expect(await ledgerOf(c1!.id), "nothing written").toEqual(ledger);
+    // The organiser still corrects it (the house contract for a carried result).
+    await post(r.auth, c1!.id, [{ type: "core.void", payload: { event_id: again! } }]);
+    expect((await rowOf(c1!.id)).status, "the organiser's void stands").toBe("in_play");
+    // Another mode: an americano draws every round at Generate, so its later rounds never carry a round's result forward.
+    const am = await rigOf("generic");
+    const [a1] = await courtsOf(am);
+    const amDevice = await deviceFor(am.auth, a1!.id);
+    const [amTime] = (await post(amDevice, a1!.id, [START, ...scoreOf("generic", a1!, 5, 3), TIME_EV])).slice(-1);
+    await post(amDevice, a1!.id, [{ type: "core.void", payload: { event_id: amTime! } }]);
+    expect((await rowOf(a1!.id)).status, "an americano's device takeback stays admitted").toBe("in_play");
   }, 300_000);
 });

@@ -16,7 +16,7 @@ export interface CarriedForwardFacts {
   winnerFeedFilled: boolean;
   /** `loser_to_fixture`'s `loser_to_slot` side is occupied. */
   loserFeedFilled: boolean;
-  /** Swiss only: some board of round_no + 1 in this stage has a side seated. */
+  /** Swiss or mexicano (T15 F2): some board of round_no + 1 in this stage has a side seated - the next round was drawn from this one. */
   swissNextRoundSeated: boolean;
   /** `stages.status = 'complete'`. */
   stageComplete: boolean;
@@ -61,7 +61,9 @@ export async function carriedForwardFacts(
                                             when 2 then l.away_entrant_id is not null
                                             else false end
                 from fixtures l where l.id = f.loser_to_fixture), false) as loser_feed_filled,
-      (s.kind = 'swiss' and exists (
+      -- T15 F2 (review I3): a mexicano's round N + 1 is drawn from round N's table, exactly as a Swiss round is paired from it; an
+      -- americano draws every round at Generate, so its later rounds carry nothing forward.
+      ((s.kind = 'swiss' or (s.kind = 'americano' and s.config ->> 'mode' = 'mexicano')) and exists (
          select 1 from fixtures n
          where n.stage_id = f.stage_id and n.round_no = f.round_no + 1
            and (n.home_entrant_id is not null or n.away_entrant_id is not null)
