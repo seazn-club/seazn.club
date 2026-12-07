@@ -49,7 +49,7 @@ import {
   type SwissFinishAnswer,
   type SwissFinishPlan,
 } from "@/lib/swiss-finish-plan";
-import { americanoLateJoinNotice, type AmericanoLateJoinPlan } from "@/lib/americano-late-join-notice";
+import { americanoLateJoinNotice, type AmericanoLateJoin } from "@/lib/americano-late-join-notice";
 import { americanoErrorText } from "@/lib/americano-error";
 import { lateEntryNotice, lateEntryNoticeText, luckyLoserNotice, reinstateReplyNotice, type LateEntryNoticeLine } from "@/lib/swiss-late-entry-notice";
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
@@ -220,7 +220,7 @@ interface Props {
   /** W7a app PR B Task 10 (R24 pick 6 "A"; RB7-O5, O6): set when the division's americano session is drawn (`readAmericanoLateJoin`): an
    *  add redraws its unstarted rounds to seat the player, so the form says which rounds before saving and the button reads "Add and
    *  redraw". Absent: an ordinary add (a mexicano draws a joiner in at its next round, with nothing redrawn). */
-  americanoLateJoin?: AmericanoLateJoinPlan | null;
+  americanoLateJoin?: AmericanoLateJoin | null;
 }
 
 /** The late-entry answers on a create's response: the POST answers one row for an object body, an array for a batch. */
@@ -1151,7 +1151,7 @@ function AddEntrantForm({
   /** W5 T23 (X-CU-11): the late add's Group field, under the form's title, above whichever mode's fields. */
   poolField?: React.ReactNode;
   /** W7a app PR B Task 10: the drawn americano's redraw plan, said above the add (`americanoLateJoinNotice`). */
-  americanoLateJoin?: AmericanoLateJoinPlan | null;
+  americanoLateJoin?: AmericanoLateJoin | null;
 }) {
   // "Existing team" mode enrolls a whole team, so it only makes sense when this
   // division actually accepts a team kind AND the org has teams (created by
@@ -1455,7 +1455,7 @@ export function NewEntrantFields({
   busy: boolean;
   onSubmit: (payload: Record<string, unknown>) => Promise<unknown>;
   /** W7a app PR B Task 10 (R24 pick 6 "A"): the drawn americano's redraw plan; the notice names the typed player. */
-  americanoLateJoin?: AmericanoLateJoinPlan | null;
+  americanoLateJoin?: AmericanoLateJoin | null;
 }) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
@@ -1528,7 +1528,7 @@ export function NewEntrantFields({
   // AMERICANO_LATE_ENTRY_NEEDS_PERSON), and the button says the plain Add.
   const seatsOnePerson = kind !== "pair" && memberIds.length === 1;
   const lateJoinNotice =
-    americanoLateJoin === null || !seatsOnePerson ? null : americanoLateJoinNotice(americanoLateJoin, submitName, msg as never);
+    americanoLateJoin === null || americanoLateJoin === "mexicano" || !seatsOnePerson ? null : americanoLateJoinNotice(americanoLateJoin, submitName, msg as never);
   const lateJoinPickHint = americanoLateJoin !== null && !seatsOnePerson;
 
   function pickKind(next: string) {

@@ -40,6 +40,14 @@ export interface FormatKnobValues {
    *  format builds. Sent explicitly, always: `replaceStages` keeps a STORED setting only when the key is absent, so a draft that carried the template's
    *  own `true` would overwrite an organiser's Single match on a re-Apply. */
   bracketReset: boolean;
+  /** T15 F10 (review m-7): the americano or mexicano stage the division already has, as its settings card stores it. Re-applying the SAME mode
+   *  sends its courts and rounds back; absent (the builder), or another mode picked, the plan and the template decide. */
+  americano?: StoredAmericano | null;
+}
+export interface StoredAmericano {
+  mode: "americano" | "mexicano";
+  courtCount: number | null;
+  rounds: number | null;
 }
 
 /** Which knobs a format shows. The picker renders exactly these, and `formatBoundIssue` / `formatStagesFor` read the same
@@ -199,8 +207,12 @@ export function formatStagesFor(template: string, knobs: FormatKnobValues, entra
     // App PR B Task 10 fix round 1 (I-3; T7's C1): an americano or mexicano is drawn on the courts the plan picked (as many as its players
     // fill), never the template's fixed 2 - so 32 players on 8 picked courts draw 8 courts a round. With no plan (no courts or fewer than
     // four players counted) the template's own count stands; the settings card's Courts stepper changes it until the draw.
-    if (d.kind === "americano" && courts !== undefined && entrants !== undefined && entrants >= 4) {
-      return { ...d, config: { ...d.config, courtCount: americanoCourtsFor(entrants, courts) } };
+    // T15 F10 (m-7): what the card stores for this same mode stands over both.
+    if (d.kind === "americano") {
+      const kept = knobs.americano?.mode === d.config?.mode ? knobs.americano : null;
+      const planned = courts !== undefined && entrants !== undefined && entrants >= 4 ? americanoCourtsFor(entrants, courts) : null;
+      const courtCount = kept?.courtCount ?? planned;
+      return { ...d, config: { ...d.config, ...(courtCount != null ? { courtCount } : {}), ...(kept?.rounds != null ? { rounds: kept.rounds } : {}) } };
     }
     return d;
   });
@@ -449,12 +461,14 @@ export function formatChoiceFromStages(stages: SavedStage[]): {
   standingsCarry: StandingsCarry;
   thirdPlace: ThirdPlaceMode;
   bracketReset: boolean;
+  americano: StoredAmericano | null;
 } {
   const configOf = (kinds: readonly string[]) => stages.find((st) => kinds.includes(st.kind))?.config ?? null;
   const rounds = (configOf(["swiss"]) as { rounds?: unknown } | null)?.rounds;
   const legs = (configOf(["league", "group"]) as { legs?: unknown } | null)?.legs;
   const pools = (configOf(["group"]) as { pools?: { count?: unknown } } | null)?.pools?.count;
   const doubleElim = stages.find((st) => st.kind === "double_elim");
+  const session = configOf(["americano"]) as { mode?: unknown; courtCount?: unknown; rounds?: unknown } | null;
   return {
     template: stages.length === 0 ? null : detectTemplate(stages.map((st) => ({ ...st, config: st.config ?? null }))),
     qualified: currentQualifiedFromStages(stages),
@@ -467,5 +481,13 @@ export function formatChoiceFromStages(stages: SavedStage[]): {
     // X-DE-9: the stored setting as it is (a double elimination stored with no key is a Single match - never defaulted on read). A division with no
     // double elimination yet opens at the default a NEW one is created with, so switching its format to one starts at "Reset if needed".
     bracketReset: doubleElim === undefined ? true : bracketResetOf(doubleElim.config),
+    americano:
+      session === null
+        ? null
+        : {
+            mode: session.mode === "mexicano" ? "mexicano" : "americano",
+            courtCount: typeof session.courtCount === "number" ? session.courtCount : null,
+            rounds: typeof session.rounds === "number" ? session.rounds : null,
+          },
   };
 }

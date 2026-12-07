@@ -21,7 +21,7 @@ Americano and Mexicano are offered in **Any other game**, badminton, carrom, tab
 
 ## Set up the session
 
-The stage has a **Session settings** card. Set it before play starts. Once round 1 has started the card is locked ("These are locked because round 1 has started."), and a save is refused with "The session settings are locked because round 1 has started."
+The stage has a **Session settings** card. Set it before play starts. Once round 1 has started the card is locked ("These are locked because round 1 has started."), and a save is refused with "The session settings are locked because round 1 has started." The first thing recorded on any match counts as the start, a note included. Saving the same format again in the **Format** dialog keeps the courts and the rounds the card holds.
 
 - **Players sitting out a round.** See [Sitting out, and the bye credit](#sitting-out-and-the-bye-credit).
 - **How a round is played.** **Play the game out** ends each court when the game ends, as in any match. **Timed rounds** ends each court when the scorer calls Time (see [Timed rounds](#timed-rounds-and-call-time)). A timed session asks for **Minutes per round**: choose 10, 12, 15 or 20, or **Other** for any whole number from 5 to 120. It opens on 12. The length is shown to the scorers; nothing counts down.
@@ -72,7 +72,7 @@ In a timed session each court is played for the round length, and the scorer end
 
 ## A player who does not turn up
 
-On the match, press **Record a no-show**. It asks "Who did not turn up?": tick each absent player and press **Record no-show**. The match is recorded as a **Walkover**, and the players who did turn up are credited. An absent player gets nothing for the match. Their partner and both opponents are credited, and nobody is given a win for it. Only a player seated in that match can be ticked, and a match that is already settled refuses with "This match is already settled, so a no-show can't be recorded on it."
+On the match, press **Record a no-show**. It asks "Who did not turn up?": tick each absent player and press **Record no-show**. The match is recorded as a **Walkover**, which its court keeps showing, and the players who did turn up are credited. An absent player gets nothing for the match. Their partner and both opponents are credited, and nobody is given a win for it. Only a player seated in that match can be ticked, and a match that is already settled refuses with "This match is already settled, so a no-show can't be recorded on it."
 
 ## An abandoned court, and a cancelled one
 
@@ -90,7 +90,7 @@ Because an abandoned court is never shared, **Share the points** is not availabl
 
 **A leaver.** A player who leaves keeps the points they played and the byes they earned, and the table shows "left after round N" beside the name. Their matches are dealt with by state. A round that has not started is drawn again without them. In the rounds they stayed for, a court that has not started is recorded as a no-show for them, with the other three credited, a court in play is abandoned (see above), and a court that is finished stands. A person who is withdrawn before they ever entered the field, such as a late joiner withdrawn before the first round they would have played, is not on the table at all.
 
-**A leaver who comes back.** Choose **Reinstate** on their row and they are back in the field from the next round that can still be drawn. The rounds they were away for are missed: neither a bye nor a credit. The byes they sat before leaving stand. If they leave again, the byes of every stretch they played still stand and every gap stays missed. If they leave again before a round of their return has started, it is as if they never came back. Merging two records of the same player keeps every round either record was in the field for.
+**A leaver who comes back.** Choose **Reinstate** on their row and they are back in the field from the next round that can still be drawn. The rounds they were away for are missed: neither a bye nor a credit. The byes they sat before leaving stand. If they leave again, the byes of every stretch they played still stand and every gap stays missed. If they leave again before a round of their return has started, it is as if they never came back. Merging two records of the same player keeps every round either record was in the field for. An entry that is not one person (a name with no person, a pair or a team of several) comes back to the list after Start but plays no round, and the Entrants tab says so: withdraw it and add the player by picking one person from **Players**.
 
 ## What the app refuses
 

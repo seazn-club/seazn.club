@@ -312,6 +312,37 @@ describe("the Format dialog: the picker over the division's own format", () => {
   });
 });
 
+// T15 F10 (review m-7): Save on the format the division already has must not undo what its settings card stores.
+describe("T15 F10 m-7 re-applying an americano or mexicano keeps the card's courts and rounds", () => {
+  const stored = (mode: "americano" | "mexicano", over: Record<string, unknown>) => stagesOf(mode).map((s) => ({ ...s, config: { ...s.config, ...over } }));
+  const sentConfig = async (stages: DivisionFormatStage[], pick: string | null) => {
+    apiV1Mock.mockReset();
+    apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);
+    const { h } = mountDialog({ stages, entrants: 16, places: 4 });
+    if (pick !== null) pickTemplate(h as never, pick);
+    click(h, "division-format-save");
+    await flush();
+    const sent = calls();
+    expect(sent.length, "the dry run and the write").toBe(2);
+    return sent[1]!.json![0]!.config as { mode: string; courtCount: number; rounds: number };
+  };
+
+  it("the stored 3 courts and 11 rounds are sent back; another format starts at its own (16 players on 4 courts: 4, the template's 7)", async () => {
+    // differential: today { courtCount: 4, rounds: 7 } for the same format - the card's 3 and 11 were overwritten, unsaid.
+    const offer = props().offer;
+    expect([offer.includes("americano"), offer.includes("mexicano")], "premise: both are offered").toEqual([true, true]);
+    let checked = 0;
+    for (const mode of ["americano", "mexicano"] as const) {
+      const other = mode === "americano" ? "mexicano" : "americano";
+      expect(await sentConfig(stored(mode, { courtCount: 3, rounds: 11 }), null), `${mode} again`).toMatchObject({ mode, courtCount: 3, rounds: 11 });
+      expect(await sentConfig(stored(mode, { courtCount: 3, rounds: 11 }), other), `${mode} to ${other}`).toMatchObject({ mode: other, courtCount: 4, rounds: 7 });
+      expect(await sentConfig(stored(mode, { courtCount: undefined, rounds: undefined }), null), `${mode}, nothing stored`).toMatchObject({ mode, courtCount: 4, rounds: 7 });
+      checked += 3;
+    }
+    expect(checked).toBe(6);
+  });
+});
+
 describe("Save: the dry run, then the write (FMT5)", () => {
   it("no fixtures: the dry run answers no token, so ONE plain PUT of the same body follows - no confirm - and the page refreshes", async () => {
     apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);

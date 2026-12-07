@@ -47,6 +47,8 @@ interface Match {
   expunged: boolean;
   /** B4 batch-fix (I-2): the table could not read this court - it counts nothing, and the row says so (the door stays, to check it). */
   unreadable?: string | null;
+  /** T15 F10 (m-10): a walkover stands here, forfeited or finalized since. */
+  walkover?: boolean;
   court: number;
   status: string;
   team1: Team;
@@ -67,6 +69,8 @@ interface View {
   stage_id: string;
   mode: "americano" | "mexicano";
   settings: AmericanoSettings;
+  /** T15 F10 (m-6): the server's own answer to "would a settings Save be refused now". */
+  settings_locked?: boolean;
   rounds: Round[];
   leaderboard: StandingsRow[];
   /** App PR B Task 8/10 (RB7-O5, O8; R24 pick 5): the "joined round N" / "left after round N" chips. Absent from an older reply. */
@@ -113,9 +117,6 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
     return <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{failureText}</p>;
   if (!view) return <p className="text-sm text-slate-500">{msg("americano.loading")}</p>;
 
-  // The settings lock once a fixture of round 1 has started (the server's `fixtureStartedSql` is the arbiter; a refusal is said below).
-  const started = view.rounds.some((r) => r.matches.some((m) => m.status !== "scheduled"));
-
   return (
     <div className="mb-6 space-y-4" aria-label={msg("americano.rotationAria")}>
       <div className="flex flex-wrap items-center gap-2">
@@ -139,7 +140,7 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
       <SettingsCard
         stageId={stageId}
         settings={view.settings}
-        locked={started}
+        locked={view.settings_locked === true}
         canEdit={canEdit}
         onSaved={load}
         plan={{
@@ -183,18 +184,18 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
  */
 export function MatchRow({ match, canEdit, onRecorded }: { match: Match; canEdit: boolean; onRecorded: () => Promise<void> }) {
   const msg = useMsg();
-  const decided = match.status === "decided" || match.status === "finalized";
+  const walkover = match.walkover === true || match.status === "forfeited";
+  const decided = !walkover && (match.status === "decided" || match.status === "finalized");
   // A cancelled or expunged court is no match: no door. A court still to play (the no-show statuses, a walkover apart) says Score to an editor.
   const hasDoor = !match.expunged && match.status !== "cancelled";
   const chip = canEdit && NO_SHOW_STATUSES.has(match.status) && match.status !== "forfeited" ? msg("americano.score") : msg("americano.open");
   // WCAG 2.5.3: the accessible name carries the visible chip word (Score or Open) and, where the row shows a result, the result.
   const names = { n: match.court, home: match.team1.label, away: match.team2.label };
+  const toScore = chip === msg("americano.score");
   const linkName =
-    chip === msg("americano.score")
-      ? msg("americano.scoreLinkAria", names)
-      : match.team1.score !== null && match.team2.score !== null
-        ? msg("americano.openLinkResultAria", { ...names, a: match.team1.score, b: match.team2.score })
-        : msg("americano.openLinkAria", names);
+    match.team1.score !== null && match.team2.score !== null
+      ? msg(toScore ? "americano.scoreLinkLiveAria" : "americano.openLinkResultAria", { ...names, a: match.team1.score, b: match.team2.score })
+      : msg(toScore ? "americano.scoreLinkAria" : "americano.openLinkAria", names);
   const pair = (team: Team) => (
     <span className="flex min-w-0 items-baseline justify-between gap-3">
       {/* Fix round 1 (m8): a pair's label is "A / B"; each name is a unit that wraps whole to the next line and, when one name is
@@ -229,7 +230,7 @@ export function MatchRow({ match, canEdit, onRecorded }: { match: Match; canEdit
         {msg("americano.court", { n: match.court })}
         {/* Fix round 1 (m2): an unreadable court is not shown as scored - its red line below says what it is. */}
         {decided && match.unreadable == null && <span className="text-emerald-600">{msg("americano.scored")}</span>}
-        {match.status === "forfeited" && <span className="text-amber-700">{msg("americano.walkover")}</span>}
+        {walkover && <span className="text-amber-700">{msg("americano.walkover")}</span>}
       </div>
       {match.unreadable != null && (
         <p data-testid={`americano-unreadable-${match.fixture_id}`} className="mb-1 break-words text-xs text-red-600">

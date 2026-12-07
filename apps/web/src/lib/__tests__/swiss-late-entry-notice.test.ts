@@ -378,9 +378,10 @@ describe("swiss late-entry copy in all four locales", () => {
     // TABLE_LATE_ENTRY_MESSAGE_KEYS / TABLE_LATE_ENTRY_PLURAL_KEYS, whose locale coverage that module's test pins). A hand copy of
     // that module's count here went stale when B5 G1 added `rebuiltMany` and the `pinsCleared` base (168 checked vs 156 typed).
     // The Swiss and knockout shares stay typed: this module owns them. Dropping either table spread still reds this count.
+    // W7a T15 F10 (m-13): + 1 americano key, the Reinstate a started session cannot seat.
     expect(TABLE_LATE_ENTRY_MESSAGE_KEYS.length).toBeGreaterThan(0);
     expect(TABLE_LATE_ENTRY_PLURAL_KEYS.length).toBeGreaterThan(0);
-    expect(checked).toBe((7 + 9 + TABLE_LATE_ENTRY_MESSAGE_KEYS.length + (3 + 1 + TABLE_LATE_ENTRY_PLURAL_KEYS.length) * 2) * 4);
+    expect(checked).toBe((7 + 9 + 1 + TABLE_LATE_ENTRY_MESSAGE_KEYS.length + (3 + 1 + TABLE_LATE_ENTRY_PLURAL_KEYS.length) * 2) * 4);
   });
 });
 

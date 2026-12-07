@@ -14,6 +14,10 @@ export interface AmericanoLateJoinPlan {
   lastRound: number;
 }
 
+/** What the add form reads (T15 F10, review m-13): an americano's redraw plan, or "mexicano" - a drawn mexicano redraws nothing (it draws a
+ *  joiner in at its next round), but seats one person per entry all the same, so its form owes the "pick one person" hint. */
+export type AmericanoLateJoin = AmericanoLateJoinPlan | "mexicano";
+
 type Msg = (key: never, vars?: Record<string, string | number>) => string;
 
 export interface AmericanoLateJoinNotice {

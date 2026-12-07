@@ -226,6 +226,20 @@ describe("X-CU-7 / X-CU-8 the late-entry notice for a league or group: one row p
     expect(checked, "(locale, count) sentences read").toBe(8);
   });
 
+  it("T15 F10 m-13 a Reinstate an americano session cannot seat is said, in four locales, as something still to do", () => {
+    const reply = { americano_unseated: "AMERICANO_LATE_ENTRY_NEEDS_PERSON" };
+    const lines = reinstateReplyNotice(reply, WES, NAMES, { locale: "en" });
+    expect(lines.map((l) => ["key" in l ? l.key : l.plural, l.tone])).toEqual([["entrants.americanoLate.reinstatedUnseated", "todo"]]);
+    const dicts = { en, es, fr, nl } as unknown as Record<string, Record<string, string>>;
+    const texts = new Set<string>();
+    for (const [loc, dict] of Object.entries(dicts)) {
+      const raw = dict["entrants.americanoLate.reinstatedUnseated"];
+      expect(raw, loc).toContain("{name}");
+      texts.add(raw!);
+    }
+    expect(texts.size, "four sentences, none a copy of another").toBe(4);
+  });
+
   it("m3 the panel's one reader: a knockout late-entry answer and a not-restored list are both said; neither alone adds the other's line; a plain reply says nothing", () => {
     const koBye = { format: "knockout", case: "bye", entrant_id: WES, stage_id: STAGE, source: "organiser", opponent_id: "e-ivy" } as LateEntryResult;
     const lost = { not_restored: ["11111111-1111-4111-8111-111111111111"] };

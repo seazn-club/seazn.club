@@ -643,3 +643,78 @@ describe('T15 F7 a timed set-sport americano under a division pointsMap with no 
     expect(snap!.rows.reduce((n, x) => n + x.points, 0)).toBe(16);
   }, 120_000);
 });
+
+// ─── T15 F10: what the panel and the public profile say of a court (review m-10, m-11, m-14) ──────────────────────────────────────────────
+
+describe("T15 F10 the court row and the public line say what the table counts", () => {
+  const courtIn = async (r: TruthRig, c: Court) => (await americanoView(r.auth, r.stageId)).rounds.flatMap((x) => x.matches).find((x) => x.fixture_id === c.id)!;
+
+  it.skipIf(!HAS_DB)("m-11 a court in play shows its points so far, in each offered sport; they count nothing on the table yet", async () => {
+    // differential: today [null, null] - a dash under the Score chip while the match is being scored.
+    let checked = 0;
+    for (const sport of OFFERED) {
+      const r = await rigOf(sport);
+      const [c, untouched] = await courtsOf(r);
+      const [h, a] = LEAD[sport]!;
+      const before = await tableOf(r);
+      await post(r.auth, c!.id, [START, ...scoreOf(sport, c!, h, a)]);
+      expect((await rowOf(c!.id)).status, `${sport}: premise`).toBe("in_play");
+      expect(await courtScore(r, c!), `${sport}: the points so far`).toEqual([h, a]);
+      expect(await courtScore(r, untouched!), `${sport}: a court not started has none`).toEqual([null, null]);
+      expect(delta(before, await tableOf(r), c!), `${sport}: nothing counted`).toEqual([[0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]);
+      checked++;
+    }
+    expect(checked).toBe(5);
+  }, 300_000);
+
+  it.skipIf(!HAS_DB)("m-10 a walkover stays a walkover on the court once it is finalized; a played court is none", async () => {
+    let checked = 0;
+    for (const sport of OFFERED) {
+      const r = await rigOf(sport);
+      const [gone, played] = await courtsOf(r);
+      const [h, a] = LEAD[sport]!;
+      await post(r.auth, gone!.id, [{ type: "core.forfeit", payload: { by: gone!.away, reason: "walkover" } }]);
+      expect([(await rowOf(gone!.id)).status, (await courtIn(r, gone!)).walkover], `${sport}: forfeited`).toEqual(["forfeited", true]);
+      await post(r.auth, gone!.id, [{ type: "core.finalize", payload: {} }]);
+      await post(r.auth, played!.id, [START, ...scoreOf(sport, played!, h, a), TIME_EV, { type: "core.finalize", payload: {} }]);
+      expect([(await rowOf(gone!.id)).status, (await rowOf(played!.id)).status], `${sport}: premise, both finalized`).toEqual(["finalized", "finalized"]);
+      expect([(await courtIn(r, gone!)).walkover, (await courtIn(r, played!)).walkover], `${sport}: the walkover, the played court`).toEqual([true, false]);
+      expect(await courtScore(r, gone!), `${sport}: a walkover has no points`).toEqual([null, null]);
+      checked++;
+    }
+    expect(checked).toBe(5);
+  }, 300_000);
+
+  it.skipIf(!HAS_DB)("m-14 RB7-O2 a timed court abandoned after Start: the public line says won, lost or drawn as the table counts it; game out says none", async () => {
+    // differential: today null for every player of an abandoned court, while the same court is a win, a loss or a draw on the table.
+    let checked = 0;
+    for (const sport of OFFERED) {
+      const [h, a] = LEAD[sport]!;
+      const n = LEVEL[sport]!;
+      const ABANDON: Ev = { type: "core.abandon", payload: { reason: "rain" } };
+      for (const timed of [true, false]) {
+        const r = await rigOf(sport, { timed });
+        await sql`update competitions set visibility = 'unlisted' where id = ${r.competitionId}`;
+        const [ahead, level, behind] = await courtsOf(r);
+        await post(r.auth, ahead!.id, [START, ...scoreOf(sport, ahead!, h, a), ABANDON]);
+        await post(r.auth, level!.id, [START, ...scoreOf(sport, level!, n, n), ABANDON]);
+        await post(r.auth, behind!.id, [START, ...scoreOf(sport, behind!, a, h), ABANDON]);
+        const said = async (personId: string, c: Court) => {
+          const line = (await readPlayerMatchLines(sql as never, { personId, competitionId: r.competitionId, orgSlug: "o", compSlug: "c", locale: "en" })).find((l) => l.fixtureId === c.id);
+          expect(line, `${sport}: premise, the court is listed`).toBeDefined();
+          return line!.result;
+        };
+        const got = [
+          await said(ahead!.homeP[0]!, ahead!), await said(ahead!.awayP[0]!, ahead!),
+          await said(level!.homeP[0]!, level!), await said(level!.awayP[0]!, level!),
+          await said(behind!.homeP[0]!, behind!), await said(behind!.awayP[0]!, behind!),
+        ];
+        expect(got, `${sport} ${timed ? "timed (O2: counted)" : "game out (O3: a credit, no result)"}`).toEqual(
+          timed ? ["won", "lost", "drawn", "drawn", "lost", "won"] : [null, null, null, null, null, null],
+        );
+        checked++;
+      }
+    }
+    expect(checked, "two round formats x five sports").toBe(10);
+  }, 600_000);
+});

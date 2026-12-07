@@ -178,8 +178,9 @@ export function DivisionFormatDialog({
   };
   const swissRounds = knobs.swissRoundsPicked ?? swissRoundsDefault(plan.entrants);
   const shown = formatKnobsShown(template);
-  const values = { qualified: knobs.qualified, swissRounds, poolCount: knobs.poolCount, legs: knobs.legs, standingsCarry: knobs.standingsCarry, thirdPlace: knobs.thirdPlace, bracketReset: knobs.bracketReset };
-  // App PR B Task 10 fix round 1 (I-3): a re-applied americano is drawn on the division's courts, as the builder's is.
+  const values = { qualified: knobs.qualified, swissRounds, poolCount: knobs.poolCount, legs: knobs.legs, standingsCarry: knobs.standingsCarry, thirdPlace: knobs.thirdPlace, bracketReset: knobs.bracketReset, americano: stored.americano };
+  // App PR B Task 10 fix round 1 (I-3): an americano picked here is drawn on the division's courts, as the builder's is. T15 F10 (m-7): the one
+  // the division already has keeps its settings card's courts and rounds (`stored.americano`).
   const drafts = formatStagesFor(template, values, counted ? entrants : 0, plan.venues);
   const view = formatPickerView({ offer, plan, template, stages: drafts, showAll: knobs.showAll, templateLocks, carryAllowed, standingsCarry: knobs.standingsCarry, pairGated: new Set(offer.filter((k) => pairGateOf(k) !== null)), onlineChess: onlinePlay });
   const venue = venueNoun(sportKey);

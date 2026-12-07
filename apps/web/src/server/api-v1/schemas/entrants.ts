@@ -312,6 +312,9 @@ export const PatchedEntrant = Entrant.extend({
       not_restored: z.array(z.string().uuid()),
     })
     .optional(),
+  /** T15 F10 (W7a): a REINSTATE, after Start, of an entrant a drawn americano or mexicano session cannot seat (it seats one person per
+   *  entry: a name with no person, a pair, a team of several). The entrant is back on the list and plays no round. Absent otherwise. */
+  americano_unseated: z.literal("AMERICANO_LATE_ENTRY_NEEDS_PERSON").optional(),
 });
 
 /** POST /divisions/{id}/entrants response row: the entrant, plus `late_entry` when it joined a running Swiss or a

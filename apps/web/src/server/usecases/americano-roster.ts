@@ -24,7 +24,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { HttpError } from "@/lib/errors";
 import { log } from "@/server/logger";
 import { americanoLeaveRound, lateJoinRound, openRoundRedrawOwed } from "@/lib/americano-presence-rules";
-import type { AmericanoLateJoinPlan } from "@/lib/americano-late-join-notice";
+import type { AmericanoLateJoin } from "@/lib/americano-late-join-notice";
 import { AMERICANO_ENGINE_REFUSAL_EN, AMERICANO_FIELD_CAP } from "@/lib/americano-engine-refusal";
 import type { AmericanoLateEntryResult } from "@/server/api-v1/schemas";
 import { americanoFieldAt, americanoFieldEntrantSql } from "./americano";
@@ -81,13 +81,13 @@ async function roundsOf(tx: Tx, stageId: string): Promise<{ round_no: number; st
 /** What an add would redraw in the division's drawn AMERICANO session (app PR B Task 10; R24 pick 6 "A"; RB7-O5, O6): the round a late
  *  joiner joins before (`lateJoinRound`, the writer's own rule) and the session's last round (`config.rounds`, else its highest drawn
  *  round - the `redrawn.to_round` the add answers). `firstRound > lastRound`: every round has started, so nothing is redrawn and the
- *  add is admitted with `redrawn: null`. Null: no drawn americano session is open (a mexicano draws a joiner in at its next round). */
-
-/** The Entrants tab's read of `AmericanoLateJoinPlan`, for the add form's notice before saving. Unlocked: a notice, not the write. */
-export async function readAmericanoLateJoin(auth: AuthCtx, divisionId: string): Promise<AmericanoLateJoinPlan | null> {
+ *  add is admitted with `redrawn: null`. "mexicano": only a mexicano is drawn (T15 F10: it redraws nothing). Null: no drawn session is open.
+ *  The Entrants tab's read, for the add form's notice before saving. Unlocked: a notice, not the write. */
+export async function readAmericanoLateJoin(auth: AuthCtx, divisionId: string): Promise<AmericanoLateJoin | null> {
   return withTenant(auth.orgId, async (tx) => {
-    const stage = (await drawnSessions(tx, divisionId)).find((s) => s.mode === "americano");
-    if (stage === undefined) return null;
+    const sessions = await drawnSessions(tx, divisionId);
+    const stage = sessions.find((s) => s.mode === "americano");
+    if (stage === undefined) return sessions.length > 0 ? "mexicano" : null;
     const rows = await roundsOf(tx, stage.id);
     return { firstRound: lateJoinRound("americano", rows), lastRound: stage.rounds ?? Math.max(0, ...rows.map((r) => r.round_no)) };
   });
@@ -106,6 +106,12 @@ export async function readAmericanoArrivalLimits(tx: Tx, divisionId: string): Pr
     present.push(new Set((await americanoFieldAt(tx, stage.id, joinsBefore)).present));
   }
   return { started, present };
+}
+
+/** T15 F10 (review m-13): whether a Reinstate just put back an entrant the division's drawn session cannot seat - not exactly one person,
+ *  after Start. `admitAmericanoLateEntrant` leaves it out (never refused: the entrant was there before), so the reply says so instead. */
+export async function americanoReinstateUnseated(tx: Tx, divisionId: string, entrantId: string): Promise<boolean> {
+  return (await drawnSessions(tx, divisionId)).length > 0 && (await divisionHasStarted(tx, divisionId)) && (await fieldPersonOf(tx, entrantId)) === null;
 }
 
 /**

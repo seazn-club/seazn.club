@@ -33,6 +33,7 @@ import { POST as stagesPost, PUT as stagesPut } from "@/app/api/v1/divisions/[id
 import { PATCH as stagePatch } from "@/app/api/v1/stages/[id]/route";
 import { createFromTemplate, instantiateTemplate } from "../templates";
 import { createStages, generateStageFixtures, patchAmericanoStage, replaceStages } from "../stages";
+import { americanoView } from "../americano";
 import { scoreEvent } from "../scoring";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, truthRig, type TruthRig } from "./_americano-truth-rig";
@@ -189,6 +190,7 @@ describe("RB7-B4 the organiser changes the settings until round 1 starts", () =>
                    where f.stage_id = ${r.stageId} and f.status = 'scheduled' and em.person_id = ${r.persons[0]!}) as seated`;
         expect([n, seated], `${s.label} ${mode}: premise, the withdrawal redrew her out, nothing expunged`).toEqual([0, 0]);
         expect((await patchAmericanoStage(r.auth, r.stageId, { byeCredit: "none" })).settings.byeCredit, `${s.label} ${mode}`).toBe("none");
+        expect((await americanoView(r.auth, r.stageId)).settings_locked, `${s.label} ${mode}: the view agrees`).toBe(false);
         checked++;
       }
     }
@@ -337,7 +339,10 @@ describe("RB7-T1 timed rounds need their minutes at every door (app PR B Task 9)
       const first = (await fixturesOf(r.stageId)).find((f) => f.round_no === 1)!;
       // Premise (the other direction): before the note the settings are open.
       expect((await patchAmericanoStage(r.auth, r.stageId, { roundMinutes: 15 })).settings.roundMinutes, s.label).toBe(15);
+      // T15 F10 (review m-6): the view carries the PATCH's own answer, so the card is locked exactly when a Save would be refused.
+      expect((await americanoView(r.auth, r.stageId)).settings_locked, `${s.label}: open before the note`).toBe(false);
       await scoreEvent(r.auth, first.id, { expected_seq: 0, type: "core.note", payload: { text: "court 1 delayed" } });
+      expect((await americanoView(r.auth, r.stageId)).settings_locked, `${s.label}: locked by the note, every court still scheduled`).toBe(true);
       const [f] = await sql<{ status: string; frozen: boolean }[]>`select status, config_snapshot is not null as frozen from fixtures where id = ${first.id}`;
       expect([f!.status, f!.frozen], `${s.label}: premise, a scheduled fixture with its cfg frozen`).toEqual(["scheduled", true]);
       const before = await configOf(r.stageId);

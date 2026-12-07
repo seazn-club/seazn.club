@@ -21,7 +21,7 @@ import type { MexicanoDrawInput } from "@seazn/engine/scheduling";
 import { standingAbsencesSql } from "./americano-off-script";
 import { presenceOf, type Presence, type PresenceRow } from "./americano-presence";
 import { halfPlayedSitOuts, lateJoinRound, neverInField } from "@/lib/americano-presence-rules";
-import { fixtureStartedSql } from "./fixture-started-sql";
+import { americanoSettingsLocked, fixtureStartedSql } from "./fixture-started-sql";
 import { divisionHasStarted } from "./stages/helpers";
 
 export interface AmericanoMatch {
@@ -35,6 +35,8 @@ export interface AmericanoMatch {
   /** B4 batch-fix (B4 I-2): `AMERICANO_COURT_UNREADABLE` when the table could not read this court (it counts nothing and is named here, the
    *  court keeping its door so the scorer can be opened to check it); null on a court read whole. */
   unreadable: typeof AMERICANO_COURT_UNREADABLE | null;
+  /** T15 F10 (review m-10): a walkover stands on this court (forfeited, or finalized after it), so a finalized one is never read as scored. */
+  walkover: boolean;
   court: number;
   status: string;
   team1: AmericanoSide;
@@ -42,8 +44,9 @@ export interface AmericanoMatch {
 }
 /** One pair of a court: the entrant, its label, its points and the persons seated (the no-show control names them). `score` is the
  *  pair's points as the table counts them (app PR B Task 4, RB7-S2/S4/S8: the sport's own unit, summed over every game or set) on a
- *  COUNTED court (app PR B Task 9, RB7-O2: a timed session's court abandoned after play began included), and null on any other (not played
- *  yet, a walkover, a game-out abandon, a cancelled or expunged court). */
+ *  COUNTED court (app PR B Task 9, RB7-O2: a timed session's court abandoned after play began included); on a court IN PLAY, the points so
+ *  far in the same unit (T15 F10, review m-11: they count nothing on the table yet); and null on any other (not played yet, a walkover, a
+ *  game-out abandon, a cancelled or expunged court). */
 export interface AmericanoSide {
   entrant_id: string;
   label: string;
@@ -60,6 +63,8 @@ export interface AmericanoView {
   mode: "americano" | "mexicano";
   /** The session settings the table reads (Task 6: bye credit, round format). */
   settings: AmericanoSettings;
+  /** T15 F10 (review m-6): whether a settings PATCH would be refused AMERICANO_SETTINGS_LOCKED now (`americanoSettingsLocked`, its own read). */
+  settings_locked: boolean;
   rounds: AmericanoRound[];
   /** The table, in display order (place, then name within a shared place): every player on the roster, at 0 before anything counts. */
   leaderboard: StandingsRow[];
@@ -572,12 +577,26 @@ interface FxRow {
   status: string;
   home_label: string | null;
   away_label: string | null;
+  /** The folded state of a court in play; null on every other. */
+  live_state: unknown;
+}
+
+/** T15 F10 (review m-11): the points so far on a court in play, off its folded state by the table's own reader. Null on any other court, and
+ *  on one whose state cannot be read (logged: a court being scored never takes the panel down). */
+function livePoints(sportKey: string, moduleVersion: string, f: FxRow): { home: number; away: number } | null {
+  if (f.live_state === null || f.live_state === undefined) return null;
+  try {
+    return pairPointsOf(sportKey, moduleVersion, f.live_state);
+  } catch (err) {
+    log.warn({ err, fixtureId: f.id }, "americano court in play unreadable: no points so far shown");
+    return null;
+  }
 }
 
 export async function americanoView(auth: AuthCtx, stageId: string): Promise<AmericanoView> {
   return withTenant(auth.orgId, async (tx) => {
-    const [stage] = await tx<{ kind: string; config: Record<string, unknown>; org_slug: string; comp_slug: string; div_slug: string; division_id: string }[]>`
-      select s.kind, s.config, o.slug as org_slug, c.slug as comp_slug, d.slug as div_slug, s.division_id
+    const [stage] = await tx<{ kind: string; config: Record<string, unknown>; org_slug: string; comp_slug: string; div_slug: string; division_id: string; sport_key: string; module_version: string }[]>`
+      select s.kind, s.config, o.slug as org_slug, c.slug as comp_slug, d.slug as div_slug, s.division_id, d.sport_key, d.module_version
         from stages s join divisions d on d.id = s.division_id join competitions c on c.id = d.competition_id join organizations o on o.id = c.org_id
        where s.id = ${stageId}`;
     if (!stage) throw new HttpError(404, "stage not found");
@@ -586,7 +605,8 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
 
     const fixtures = await tx<FxRow[]>`
       select f.id, f.fixture_no, f.round_no, f.seq_in_round, f.home_entrant_id, f.away_entrant_id, f.status,
-             eh.display_name as home_label, ea.display_name as away_label
+             eh.display_name as home_label, ea.display_name as away_label,
+             case when f.status = 'in_play' then (select m.state from match_states m where m.fixture_id = f.id) end as live_state
       from fixtures f
       left join entrants eh on eh.id = f.home_entrant_id
       left join entrants ea on ea.id = f.away_entrant_id
@@ -612,16 +632,18 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
       const list = roundMap.get(round) ?? [];
       // A fixture of a drawn stage always has its number (the division's ordinal); one without is a broken read, refused by name.
       if (f.fixture_no === null) throw new Error(`americanoView: fixture ${f.id} has no fixture number`);
+      const live = livePoints(stage.sport_key, stage.module_version, f);
       list.push({
         fixture_id: f.id,
         fixture_no: f.fixture_no,
         href: routes.fixture(stage.org_slug, stage.comp_slug, stage.div_slug, f.fixture_no),
         expunged: own?.expunged ?? false,
         unreadable: own?.unreadable ?? null,
+        walkover: (own?.forfeit_by ?? null) !== null,
         court: f.seq_in_round ?? 1,
         status: f.status,
-        team1: { entrant_id: f.home_entrant_id ?? "", label: f.home_label ?? "TBD", score: own?.home.score ?? null, players: playersOf(f.home_entrant_id) },
-        team2: { entrant_id: f.away_entrant_id ?? "", label: f.away_label ?? "TBD", score: own?.away.score ?? null, players: playersOf(f.away_entrant_id) },
+        team1: { entrant_id: f.home_entrant_id ?? "", label: f.home_label ?? "TBD", score: own?.home.score ?? live?.home ?? null, players: playersOf(f.home_entrant_id) },
+        team2: { entrant_id: f.away_entrant_id ?? "", label: f.away_label ?? "TBD", score: own?.away.score ?? live?.away ?? null, players: playersOf(f.away_entrant_id) },
       });
       roundMap.set(round, list);
     }
@@ -638,7 +660,7 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
       court_count: wholeAtLeastOne(stage.config.courtCount),
       field_size: await americanoFieldSize(tx, stage.division_id),
     };
-    return { stage_id: stageId, mode, settings: americanoSettingsOf(stage.config), rounds, leaderboard: table.rows, late_join_round: lateJoinRound(mode, started, await divisionHasStarted(tx, stage.division_id)), ...plan,
+    return { stage_id: stageId, mode, settings: americanoSettingsOf(stage.config), settings_locked: await americanoSettingsLocked(tx, stageId), rounds, leaderboard: table.rows, late_join_round: lateJoinRound(mode, started, await divisionHasStarted(tx, stage.division_id)), ...plan,
       // Fix round 1, I-2 (ruling: "joined round N" only when N is one of the night's rounds): an americano player added after every round
       // started is admitted with nothing to redraw (Task 8 m3) - their presence row keeps `joined_before_round` past the last round so the
       // table credits them no bye, but that is no round they joined, so it is no field change. A mexicano's next round is still to be drawn:
@@ -650,5 +672,6 @@ export async function americanoView(auth: AuthCtx, stageId: string): Promise<Ame
         .filter((p) => (p.joined_before_round > 1 && (plan.planned_rounds === null || p.joined_before_round <= plan.planned_rounds)) || p.left_after_round != null)
         .map((p) => ({ person_id: p.person_id, joined_before_round: p.joined_before_round, left_after_round: p.left_after_round ?? null,
                        returned_before_round: p.returned_before_round ?? null })) };
-  });
+    // T15 F10 (review m-12): one moment - a result committed between two of these statements is in all of them or in none.
+  }, { snapshot: true });
 }

@@ -314,22 +314,26 @@ export async function withTenant<T>(
      *  what the prelude read or `fn` returned, never by a read of a row `fn` just deleted. A throw rolls back `fn` too.
      *  Allow-listed: lib/__tests__/privileged-epilogue-boundary.test.ts names every caller. */
     privilegedEpilogue?: (tx: Tx, result: T) => Promise<void>;
+    /** A READ made of several statements that must describe one moment (T15 F10, review m-12: the americano view): the whole transaction
+     *  reads the snapshot its first statement took, and writes nothing (REPEATABLE READ, READ ONLY - so it can never fail to serialise). */
+    snapshot?: boolean;
   } = {},
 ): Promise<T> {
   // postgres types begin() as Promise<UnwrapPromiseArray<T>>; for non-array T
   // this equals T at runtime but TS can't prove it — safe cast.
+  const body = async (tx: Tx): Promise<T> => {
+    if (opts.privilegedPrelude) await opts.privilegedPrelude(tx);
+    await tx`select set_config('app.current_org', ${orgId}, true)`;
+    await tx`set local role app_user`;
+    const result = await fn(tx);
+    if (opts.privilegedEpilogue) {
+      await tx`reset role`;
+      await opts.privilegedEpilogue(tx, result);
+    }
+    return result;
+  };
   const run = (): Promise<T> =>
-    getClient().begin(async (tx) => {
-      if (opts.privilegedPrelude) await opts.privilegedPrelude(tx);
-      await tx`select set_config('app.current_org', ${orgId}, true)`;
-      await tx`set local role app_user`;
-      const result = await fn(tx);
-      if (opts.privilegedEpilogue) {
-        await tx`reset role`;
-        await opts.privilegedEpilogue(tx, result);
-      }
-      return result;
-    }) as unknown as Promise<T>;
+    (opts.snapshot === true ? getClient().begin("isolation level repeatable read read only", body) : getClient().begin(body)) as unknown as Promise<T>;
 
   if (guardMode() === "off") return run();
   // A nested withTenant is the same pool checkout by another name — it calls

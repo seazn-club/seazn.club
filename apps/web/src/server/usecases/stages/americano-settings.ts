@@ -19,7 +19,7 @@ import { HttpError } from "@/lib/errors";
 import { americanoSettingsOf, americanoSettingsRefusal, refuseTimedWithoutMinutes, type AmericanoSettings } from "@/lib/americano-settings";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { PatchAmericanoStage } from "@/server/api-v1/schemas";
-import { expungedBeforePlaySql, fixtureStartedSql } from "../fixture-started-sql";
+import { americanoSettingsLocked } from "../fixture-started-sql";
 import { fireStageRevalidate } from "./helpers";
 
 export interface PatchAmericanoStageResult {
@@ -51,11 +51,7 @@ export async function patchAmericanoStage(auth: AuthCtx, stageId: string, body: 
     // "Round 1 starts" includes a match's FIRST EVENT of any kind (a note, a lineup): it freezes the match's cfg (`config_snapshot`, the
     // started predicate's evidence arm), and since app PR B Task 9 that cfg carries the round format (`timed`, fixture-cfg.ts), so a
     // setting that moved after it would leave a frozen match and its session disagreeing.
-    const [started] = await tx`
-      select 1 from fixtures f
-       where f.stage_id = ${stageId} and ${fixtureStartedSql(tx, "f")} and not ${expungedBeforePlaySql(tx, "f")}
-       limit 1`;
-    if (started !== undefined) throw americanoSettingsRefusal("AMERICANO_SETTINGS_LOCKED", { stageId });
+    if (await americanoSettingsLocked(tx, stageId)) throw americanoSettingsRefusal("AMERICANO_SETTINGS_LOCKED", { stageId });
     // App PR B Task 10 (RB7-A6, E8; R24 pick 4 "A"): an americano's round count is the length of the draw Generate makes, so it moves only
     // while nothing is drawn (any fixture row of the stage, started or not - a redraw of drawn rounds is the late-join path, not this one).
     // A mexicano has no round count (RB7-E8: it draws one round at a time).

@@ -538,3 +538,50 @@ describe("ruling defect I-2: a person withdrawn without entering the field has n
     expect(kept.find((r) => r.person_id === "zoe")?.byes, "she sat round 1: her bye stands, and so does her row").toBe(1);
   });
 });
+
+// T15 F10 (review m-6, m-10, m-11): the panel says the server's own facts - its settings lock, a walkover, the points so far.
+describe("T15 F10 the panel reads the server's facts", () => {
+  const lockedOf = async (over: Record<string, unknown>, status: string) => {
+    h.throws = null;
+    h.view = {
+      stage_id: "s1", mode: "americano", settings: { byeCredit: "average", matchLength: "game_out", roundMinutes: null }, leaderboard: [],
+      rounds: [{ round_no: 1, matches: [court({ status })] }], ...over,
+    };
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, revision: "r" });
+    await flush();
+    const card = island.tree().find((el) => el.type === SettingsCard);
+    expect(card, "premise: the card is on the panel").toBeDefined();
+    const locked = propsOf(card!).locked;
+    island.unmount?.();
+    return locked;
+  };
+
+  it("m-6 the card locks on the view's settings_locked, not on a court's status", async () => {
+    // differential: today [false, true] - open after a note (the Save is then refused), locked by a court a withdrawal voided before play.
+    expect([await lockedOf({ settings_locked: true }, "scheduled"), await lockedOf({ settings_locked: false }, "abandoned")]).toEqual([true, false]);
+  });
+
+  it("m-10 a walkover is tagged on a forfeited and on a finalized court, never as scored; a played finalized court is scored", () => {
+    const [walkover, scored] = [UI["americano.walkover"]!, UI["americano.scored"]!];
+    const tags = (over: Record<string, unknown>) => [row(court(over)).includes(walkover), row(court(over)).includes(scored)];
+    expect(tags({ status: "forfeited", walkover: true })).toEqual([true, false]);
+    expect(tags({ status: "finalized", walkover: true }), "today [false, true]").toEqual([true, false]);
+    expect(tags({ status: "finalized", walkover: false, team1: side("e1", "Ana / Bo", 5), team2: side("e2", "Cy / Di", 3) })).toEqual([false, true]);
+  });
+
+  it("m-11 the points so far are in the link's name, in four locales, beside the visible chip word", () => {
+    const live = court({ status: "in_play", team1: side("e1", "Ana / Bo", 5), team2: side("e2", "Cy / Di", 3) });
+    expect(row(live)).toMatch(/>5<\/span>[\s\S]*>3<\/span>/);
+    const want = t(en as unknown as Dict, "americano.scoreLinkLiveAria", { n: 2, home: "Ana / Bo", away: "Cy / Di", a: 5, b: 3 });
+    expect(row(live)).toContain(`aria-label="${want}"`);
+    expect(row(court({ status: "in_play" })), "no points read: the plain name").toContain(`aria-label="${t(en as unknown as Dict, "americano.scoreLinkAria", { n: 2, home: "Ana / Bo", away: "Cy / Di" })}"`);
+    let checked = 0;
+    for (const dict of [en, es, fr, nl] as unknown as Record<string, string>[]) {
+      const raw = dict["americano.scoreLinkLiveAria"]!;
+      for (const v of ["{n}", "{home}", "{away}", "{a}", "{b}"]) expect(raw).toContain(v);
+      expect(raw.startsWith(dict["americano.score"]!), "WCAG 2.5.3: it opens with the chip's word").toBe(dict["americano.scoreLinkAria"]!.startsWith(dict["americano.score"]!));
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+});

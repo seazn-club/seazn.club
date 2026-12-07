@@ -48,7 +48,8 @@ import type { LateEntryResult } from "@/server/api-v1/schemas";
 import { admitSwissLateEntrant, afterSwissLateEntry, hasRootSwissStage } from "./swiss-late-entry";
 // W4 T9: and while its root knockout is drawn (X-LE-1).
 import { admitKnockoutLateEntrant, afterKnockoutLateEntry, hasRootKnockoutStage } from "./knockout-late-entry";
-import { admitAmericanoLateEntrant, afterAmericanoLateEntry, markAmericanoLeave } from "./americano-roster"; // W7a app PR B T8
+import { AMERICANO_LATE_ENTRY_NEEDS_PERSON } from "@/lib/americano-setup-refusals";
+import { admitAmericanoLateEntrant, afterAmericanoLateEntry, americanoReinstateUnseated, markAmericanoLeave } from "./americano-roster"; // W7a app PR B T8
 import { knockoutRefusal } from "./knockout-refusal";
 // A running ladder takes a late player at the bottom of its order (ladder-late-entry.ts, one owner of the rule).
 import { appendToLadderOrder } from "./ladder-late-entry";
@@ -1248,6 +1249,7 @@ export async function writeEntrantPatch(
     // W4 T19 (K13): how a reinstated player rejoins the division's running entry stage — the reply carries it, so the
     // desk can say "waiting to join the bracket" or "their place has been played on" instead of a silent flip.
     let late: LateEntryResult | null = null;
+    let americanoUnseated = false;
     // An automatic arrival (case (c) only, never a refusal): the rounds they were away for are missed and score 0
     // (ruling 251), and they rejoin at the next round's Pair. Null before Start or with no running Swiss.
     if (reinstating && !DEPARTED_STATUSES.has(row.status)) {
@@ -1268,6 +1270,7 @@ export async function writeEntrantPatch(
           // waits; one with no fixture in the stage waits for the organiser's tap. Never refused.
           ((await admitTableLateEntrant(tx, auth, row.division_id, id, "reinstate"))?.result ?? null);
       if (late) [row] = await tx<EntrantRow[]>`select ${tx(COLS)} from entrants where id = ${id}`;
+      else americanoUnseated = await americanoReinstateUnseated(tx, row.division_id, id); // T15 F10 (m-13)
     }
     if (members) {
       // Full roster replacement — recheck the count against THIS entrant's kind
@@ -1327,7 +1330,11 @@ export async function writeEntrantPatch(
       }
     }
     return {
-      out: { ...(await withMembers(tx, row)), ...(late ? { late_entry: late } : {}) },
+      out: {
+        ...(await withMembers(tx, row)),
+        ...(late ? { late_entry: late } : {}),
+        ...(americanoUnseated ? { americano_unseated: AMERICANO_LATE_ENTRY_NEEDS_PERSON } : {}),
+      },
       fieldChanged,
       // W5 T11: this write took her OUT of the field (the other direction of `fieldChanged` is a Reinstate).
       departed: fieldChanged && DEPARTED_STATUSES.has(row.status),

@@ -32,12 +32,18 @@ import { ROUND_ROBIN_REFUSALS } from "@/lib/roundrobin-refusals";
 import { seedRegistration } from "./_registration-fixtures";
 import { fixturesOf, playGeneric, playRoundGeneric, truthRig, type TruthRig } from "./_americano-truth-rig";
 import { seedOrg } from "./_seed";
-import { readAmericanoLateJoin } from "../americano-roster";
+import { americanoReinstateUnseated, readAmericanoLateJoin } from "../americano-roster";
 import { callFixtureToCourt, undoCall } from "../match-day-call";
 import { moveFixture, startDivision } from "../schedule";
 import { mergePersons } from "../person-merge";
 
 const HAS_DB = !!process.env.DATABASE_URL;
+/** The drawn americano's redraw plan (T15 F10: the reader also answers "mexicano", which has none). */
+const planOf = async (r: { auth: TruthRig["auth"]; divisionId: string }) => {
+  const plan = await readAmericanoLateJoin(r.auth, r.divisionId);
+  if (plan === "mexicano") throw new Error("expected an americano's plan");
+  return plan;
+};
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -931,7 +937,7 @@ describe("W7a-B T10 the late-join notice names what the add redraws", () => {
     const r = await truthRig({ players: 8, rounds: 5 });
     const [first] = await fixturesOf(r.stageId);
     await scoreEvent(r.auth, first!.id, { expected_seq: 0, type: "core.start", payload: {} });
-    const plan = await readAmericanoLateJoin(r.auth, r.divisionId);
+    const plan = await planOf(r);
     expect(plan, "rounds 2–5 will be redrawn, round 1 stays").toEqual({ firstRound: 2, lastRound: 5 });
     const { late, personId } = await addLate(r, "Ivy Moreno");
     expect((late as { redrawn: unknown }).redrawn, "the add redraws exactly the rounds the notice named").toEqual({ from_round: plan!.firstRound, to_round: plan!.lastRound });
@@ -947,7 +953,7 @@ describe("W7a-B T10 the late-join notice names what the add redraws", () => {
       const f = fx.find((x) => x.round_no === round)!;
       await scoreEvent(r.auth, f.id, { expected_seq: 0, type: "core.start", payload: {} });
     }
-    const plan = await readAmericanoLateJoin(r.auth, r.divisionId);
+    const plan = await planOf(r);
     expect(plan, "past the last round: nothing to redraw").toEqual({ firstRound: 3, lastRound: 2 });
     const { late, personId } = await addLate(r, "Ivy Moreno");
     expect((late as { redrawn: unknown }).redrawn).toBeNull();
@@ -993,11 +999,43 @@ describe("W7a-B T10 the late-join notice names what the add redraws", () => {
     expect(checked).toBe(2);
   });
 
-  it.skipIf(!HAS_DB)("a mexicano, and a division with no drawn session, have no redraw notice", async () => {
+  // T15 F10 (review m-13): a drawn mexicano redraws nothing, so it has no plan, but its form still owes the "pick one person" hint: an add it
+  // cannot seat is refused after Start there too (the m5 case above). differential: today null, so the form said nothing.
+  it.skipIf(!HAS_DB)("a drawn mexicano has no redraw plan but is named; a division with no drawn session has neither", async () => {
     const mex = await truthRig({ mode: "mexicano", players: 8, rounds: 5 });
-    expect(await readAmericanoLateJoin(mex.auth, mex.divisionId)).toBeNull();
+    expect(await readAmericanoLateJoin(mex.auth, mex.divisionId)).toBe("mexicano");
     const undrawn = await truthRig({ players: 8, rounds: 5, generate: false, start: false });
     expect(await readAmericanoLateJoin(undrawn.auth, undrawn.divisionId)).toBeNull();
+    const undrawnMex = await truthRig({ mode: "mexicano", players: 8, rounds: 5, generate: false, start: false });
+    expect(await readAmericanoLateJoin(undrawnMex.auth, undrawnMex.divisionId)).toBeNull();
+  });
+
+  it.skipIf(!HAS_DB)("m-13 a Reinstate the session cannot seat says so after Start (both modes); before Start, and for a player it seats, it does not", async () => {
+    // differential: today the reply is the bare entrant, so a name with no person came back to the list and sat every round out, unsaid.
+    const said = (reply: unknown) => (reply as { americano_unseated?: string }).americano_unseated;
+    let checked = 0;
+    for (const mode of ["americano", "mexicano"] as const) {
+      const r = await truthRig({ mode, players: 8, rounds: 5, start: false });
+      const [wes] = (await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "Walk-in Wes", members: [] }] as never)) as { id: string }[];
+      await patchEntrant(r.auth, wes!.id, { status: "withdrawn" });
+      expect(said(await patchEntrant(r.auth, wes!.id, { status: "registered" })), `${mode}: before Start`).toBeUndefined();
+      await patchEntrant(r.auth, wes!.id, { status: "withdrawn" });
+      await startDivision(r.auth, r.divisionId);
+      const back = await patchEntrant(r.auth, wes!.id, { status: "registered" });
+      expect([said(back), (back as { status: string }).status], `${mode}: after Start he is back on the list, and the reply says he is not seated`).toEqual([
+        "AMERICANO_LATE_ENTRY_NEEDS_PERSON", "registered",
+      ]);
+      // The reader's own answer, asked alone: the PATCH asks it only when nobody was seated, so the reply cannot tell "no person" from "always".
+      const unseated = (id: string) => withTenant(r.auth.orgId, (tx) => americanoReinstateUnseated(tx, r.divisionId, id));
+      expect([await unseated(wes!.id), await unseated(r.ids[1]!)], `${mode}: the name with no person, not the player with one`).toEqual([true, false]);
+      // A patch that reinstates nobody says nothing, and a player with a person is seated (positive control).
+      expect(said(await patchEntrant(r.auth, wes!.id, { display_name: "Wes" })), `${mode}: a rename`).toBeUndefined();
+      await withdrawEntrantCascade(r.auth, r.ids[0]!);
+      const seated = await patchEntrant(r.auth, r.ids[0]!, { status: "registered" });
+      expect([said(seated), (seated as { late_entry?: { format?: string } }).late_entry?.format], `${mode}: a person is seated`).toEqual([undefined, "americano"]);
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 });
 
@@ -1081,7 +1119,7 @@ describe("W7a-B defect: a joiner withdrawn before entering the field leaves clea
     expect([3, 4, 5].some((n) => seatedIn(seatedAfterAdd, n).has(late.personId)), "premise: the add seated her in rounds 3-5").toBe(true);
     expect(seatedIn(seatedAfterAdd, 2).has(late.personId), "premise: round 2 (called) does not seat her").toBe(false);
     await undoCall(r.auth, called.id);
-    expect((await readAmericanoLateJoin(r.auth, r.divisionId))?.firstRound, "premise: round 2 is unstarted again").toBe(2);
+    expect((await planOf(r))?.firstRound, "premise: round 2 is unstarted again").toBe(2);
     const out = await withdrawEntrantCascade(r.auth, late.entrantId);
     expect([out.walkovers, out.voided], "nothing to settle: she was on no court of rounds 1-2").toEqual([0, 0]);
     expect((await presenceOf(r.stageId, late.personId))[0], "never in the field").toMatchObject({ joined_before_round: 3, left_after_round: 2, returned_before_round: null });
@@ -1115,7 +1153,7 @@ describe("W7a-B defect: a joiner withdrawn before entering the field leaves clea
     expect(late.late, "premise: O6 - seated from round 3, round 2 holds a called court").toMatchObject({ joined_before_round: 3, redrawn: { from_round: 3, to_round: 5 } });
     // The board moves the called match to a later time: the call no longer holds, so round 2 is unstarted again.
     await moveFixture(r.auth, called.id, { scheduled_at: at(240), court_id: court!.id });
-    expect((await readAmericanoLateJoin(r.auth, r.divisionId))?.firstRound, "premise: the move ended the call - round 2 is unstarted again").toBe(2);
+    expect((await planOf(r))?.firstRound, "premise: the move ended the call - round 2 is unstarted again").toBe(2);
     const out = await withdrawEntrantCascade(r.auth, late.entrantId);
     expect([out.walkovers, out.voided], "nothing to settle: she was on no court of rounds 1-2").toEqual([0, 0]);
     expect((await presenceOf(r.stageId, late.personId))[0], "never in the field").toMatchObject({ joined_before_round: 3, left_after_round: 2, returned_before_round: null });

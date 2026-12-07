@@ -256,6 +256,24 @@ function countedScores(f: StandingsFixture): readonly [number, number] {
 
 /** The winner of a counted fixture: the fold's (`winner`); for a timed abandon counted at its recorded points (O2), which carries none
  *  (an americano abandon is never settled), the side ahead - level is no win (T3). An abandon naming a winner is a broken read. */
+/** T15 F10 (review m-14): who won an ABANDONED court, for a reader of one court outside the table (the public player line): the table's own
+ *  answer - null when it counts no game there (game out, abandoned before play began, expunged), else the side ahead, or "level". `points`
+ *  is asked only of a court that counts. */
+export function abandonedCourtWinner(
+  court: { id: string; home: string; away: string; expunged: boolean; began: boolean },
+  settings: AmericanoSettings,
+  points: () => { home: number; away: number },
+): "home" | "away" | "level" | null {
+  const side = (entrant_id: string) => ({ entrant_id, persons: [], score: null });
+  const fx: StandingsFixture = {
+    id: court.id, round_no: 1, created_at: "", status: "abandoned", expunged: court.expunged, home: side(court.home), away: side(court.away),
+    forfeit_by: null, absent: [], winner: null, began: court.began,
+  };
+  if (!countsPoints(fx, settings)) return null;
+  const { home, away } = points();
+  return countedWinner(fx, home, away) ?? "level";
+}
+
 function countedWinner(f: StandingsFixture, h: number, a: number): "home" | "away" | null {
   if (f.status !== "abandoned") return f.winner;
   if (f.winner !== null) refuse(f, "an abandoned fixture names a winner (an americano abandon is never settled)");
