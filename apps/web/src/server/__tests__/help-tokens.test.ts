@@ -20,7 +20,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import onSaleJson from "@/config/on-sale.json";
 import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
 import type { MatrixData } from "@/lib/pricing-matrix";
-import { helpPlainText } from "./_help-plain-text";
 import { hasHelpTokens, resolveHelpTokens, stripHelpTokens } from "@/server/help-tokens";
 import {
   helpHeadings, renderHelpArticle, renderHelpArticleHtml, renderHelpMarkdown, staticHelpSlugs,
@@ -195,7 +194,7 @@ describe("hasHelpTokens", () => {
   });
 });
 
-describe("renderHelpMarkdown / helpPlainText take the matrix as an OPTIONAL argument", () => {
+describe("renderHelpMarkdown takes the matrix as an OPTIONAL argument", () => {
   const md = "Platform fee on Community is **{{plan:registration.fee_bps:community}}%**.";
 
   it("renderHelpMarkdown resolves tokens when given the matrix", async () => {
@@ -204,18 +203,12 @@ describe("renderHelpMarkdown / helpPlainText take the matrix as an OPTIONAL argu
     expect(html).not.toContain("{{");
   });
 
-  it("helpPlainText resolves tokens when given the matrix", () => {
-    expect(helpPlainText(md, MATRIX)).toContain("Community is 9% .");
-  });
-
-  it("helpPlainText leaves tokens as written without a matrix (it is synchronous); it no longer feeds the search index", () => {
-    // Unresolved: the token is still there (the plain-text pass strips "_" like any other text),
-    // and no figure was invented. The leak sweeps read this text; the search index does NOT (it was
-    // the /api/help-index body until the template task) — the index strips a token it cannot resolve,
-    // below, and help-template.test.tsx pins that no row carries "{{".
-    const text = helpPlainText(md);
-    expect(text).toContain("{{plan:registration.fee bps:community}}");
-    expect(text).not.toContain("9%");
+  it("renderHelpMarkdown leaves a plan token as written without a matrix, and invents no figure", async () => {
+    // What production renders when no table is passed (an article with no token never loads one). The search index does not take this
+    // path: it strips a token it cannot resolve, below, and help-template.test.tsx pins that no row carries "{{".
+    const html = await renderHelpMarkdown(md);
+    expect(html).toContain("{{plan:registration.fee_bps:community}}");
+    expect(html).not.toContain("9%");
   });
 
   it("stripHelpTokens (the search index without a matrix) drops every token, near-misses too, and invents no figure", () => {
@@ -228,7 +221,6 @@ describe("renderHelpMarkdown / helpPlainText take the matrix as an OPTIONAL argu
   it("a token-free article renders identically with and without the matrix", async () => {
     const plain = "Plain **text** here.";
     expect(await renderHelpMarkdown(plain, MATRIX)).toBe(await renderHelpMarkdown(plain));
-    expect(helpPlainText(plain, MATRIX)).toBe(helpPlainText(plain));
   });
 });
 

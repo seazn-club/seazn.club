@@ -1,10 +1,11 @@
 // With the Event Pass off sale (config/on-sale.json `event_pass: false`), no help page may still OFFER it (plan-limits F4 fix round 1).
 //
 // An offer is a line of the page (a paragraph, a list item, a table row, a heading) that names a pass AND carries an offer word: buy,
-// purchase, offered, a price or cost, "the pricing page", the one-time payment, or the console's own offer labels. A page that
+// purchase, get, grab, pay, order, sign up, checkout, "be bought", offered, a price or cost, "the pricing page", the one-time payment, or
+// the console's own offer labels. A page that
 // explains a pass someone ALREADY HOLDS (when it stops, what it adds, how it comes off a Pro invoice) is not an offer and stays; the
 // switch gates new sales only. The sweep renders EVERY help article through the real switch layer with the pass off and fails on any
-// such line, unless the line is only a phrase in EXPLAINS below (each is about a pass already held, and each must still be found, so
+// such line, unless the line is only a phrase in EXPLAINS below (each gives its reason, and each must still be found, so
 // the list cannot rot into dead weight). The page's front-matter description is scanned as written: it cannot carry a token.
 //
 // ANTI-VACUITY, three ways. (1) The same detector run with the pass ON finds the offers on the pages the switch is meant to hide
@@ -26,9 +27,13 @@ const registry = (passOn: boolean): Registry =>
 /** A line names a pass. */
 // `pass` is also a verb ("If the 48 hours pass"), so a bare one counts only after a determiner; "Event Pass" always counts.
 const PASS_WORD = /\bEvent Pass(?:es)?\b|\b(?:a|an|the|your|this|that|one|each|its|every|any|no) pass(?:es)?\b|\bpasses\b/i;
-/** A line offers it: buy / purchase in any non-past form, "offered", a price or cost, the one-time payment, or the console's own offer labels. */
+/**
+ * A line offers it: buy / purchase / get / grab / pay / order in any non-past form, "sign up", "checkout", "be bought", "offered", a price or
+ * cost, the one-time payment, or the console's own offer labels. The detector is a word list: a phrasing outside it is not seen, and the
+ * count of pages that carry an on-sale block (below) is what notices a page that stops hiding its offer.
+ */
 const OFFER_WORD =
-  /\b(?:buy|buys|buying|purchase|purchases|purchasing|is bought|are bought|offered|offers?|prices?|costs?|pricing page)\b|one-time payment|Event Pass — from|Upgrade — from|Buy the pass/i;
+  /\b(?:buy|buys|buying|purchase|purchases|purchasing|is bought|are bought|be bought|gets?|getting|grabs?|grabbing|pay|pays|paying|checkout|orders?|ordering|sign(?:s|ing)? up|offered|offers?|prices?|costs?|pricing page)\b|one-time payment|Event Pass — from|Upgrade — from|Buy the pass/i;
 
 /** The Markdown as a reader sees it, one entry per line: images and link targets gone, emphasis marks gone. */
 function unitsOf(markdown: string): string[] {
@@ -43,16 +48,59 @@ function unitsOf(markdown: string): string[] {
     .filter((l) => l !== "");
 }
 
-/** Phrases about a pass already HELD, which stay while the pass is off sale. A line is cleared when it is an offer only because of one. */
-const EXPLAINS: readonly string[] = [
-  // buy-an-event-pass.md, "Starting Pro after a pass": the invoice credit for a pass already bought.
-  "If you start Pro within 30 days of buying your most recent pass, the pass comes off your Pro invoice.",
+/**
+ * Phrases that are not an offer to buy a pass, with the reason each is not. Two kinds: a line that explains a pass already HELD (it stays
+ * while the pass is off sale, because the switch gates new sales only), and an offer word that is about something else. A line is cleared
+ * only when the phrase is the whole reason it reads as an offer; the same line with another offer word in it still fails.
+ */
+const EXPLAINS: readonly { phrase: string; reason: string }[] = [
+  {
+    phrase: "If you start Pro within 30 days of buying your most recent pass, the pass comes off your Pro invoice.",
+    reason: "billing/buy-an-event-pass, 'Starting Pro after a pass': the invoice credit for a pass already bought.",
+  },
+  {
+    phrase: "the checkout asks for a card",
+    reason: "billing/change-plan: what the Pro checkout asks of an organisation that already holds a pass.",
+  },
+  {
+    phrase: "the owner gets an email",
+    reason: "billing/event-pass-ends: what happens after a pass has been refunded or lost a dispute and removed.",
+  },
+  {
+    phrase: "a competition with a pass gets whichever number is higher",
+    reason: "billing/event-pass: what a pass already on a competition does for a Pro organisation, limit by limit.",
+  },
+  {
+    phrase: "starts the Pro checkout",
+    reason: "billing/groups: the Pro checkout and which of its pass the credit counts; the pass is already bought.",
+  },
+  {
+    phrase: "keeps paying",
+    reason: "billing/groups: the payer's card paying the bill; 'passes' there is a verb ('the bill passes to the longest-standing owner').",
+  },
+  {
+    phrase: "Community does not get it",
+    reason: "players/player-stats-and-photo: a plan requirement for the career rollup, not an offer.",
+  },
+  {
+    phrase: "later entries pay that same rate",
+    reason: "registration/card-payments: what entrants are charged on a competition that holds a pass.",
+  },
+  {
+    phrase: "the first player pays",
+    reason: "registration/card-payments: an entrant paying an entry fee, in an example about a competition that holds a pass.",
+  },
+  {
+    phrase: "a pay link",
+    reason: "sharing/sponsor-deals: the link on a sponsor's invoice, on a page that says only that the feature needs a plan or a pass.",
+  },
 ];
 
 /** `aboutPass`: the line sits on a page that is about the pass (its description), so it names the pass whether or not it says the word. */
 const isOffer = (unit: string, aboutPass = false): boolean => (aboutPass || PASS_WORD.test(unit)) && OFFER_WORD.test(unit);
 /** An offer once the allowed phrases are taken out of it. */
-const isOfferBeyondExplains = (h: Hit): boolean => isOffer(EXPLAINS.reduce((u, e) => u.split(e).join(" "), h.sentence), h.aboutPass);
+const isOfferBeyondExplains = (h: Hit): boolean =>
+  isOffer(EXPLAINS.reduce((u, e) => u.split(e.phrase).join(" "), h.sentence), h.aboutPass);
 
 interface Hit { slug: string; sentence: string; aboutPass: boolean }
 
@@ -97,10 +145,12 @@ describe("with the Event Pass off sale, no help page offers it", () => {
     expect(leftovers.map((h) => `${h.slug}: ${h.sentence}`)).toEqual([]);
   });
 
-  it("every EXPLAINS entry is still a sentence on some page (the allow-list holds nothing dead)", () => {
+  it("every EXPLAINS entry gives its reason and is still a sentence on some page (the allow-list holds nothing dead)", () => {
     const off = offers(false);
+    expect(EXPLAINS.length, "anti-vacuity: allow-list entries").toBeGreaterThan(0);
     for (const entry of EXPLAINS) {
-      expect(off.hits.some((h) => h.sentence.includes(entry)), `no page says: ${entry}`).toBe(true);
+      expect(entry.reason.length, `no reason given for: ${entry.phrase}`).toBeGreaterThan(30);
+      expect(off.hits.some((h) => h.sentence.includes(entry.phrase)), `no page says: ${entry.phrase}`).toBe(true);
     }
   });
 

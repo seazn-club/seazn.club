@@ -39,7 +39,7 @@ export const APPROVED_EVENT_PASS: ApprovedParagraph[] = [
     id: "event-pass.md#opening",
     find: /^An Event Pass upgrades one competition/,
     why: "the pass's SCOPE — one competition, and only while that competition runs. Source of truth: lib/entitlements.ts (org_has_feature, PASS_END_GRACE_DAYS) and V328/V334. RE-APPROVED 2026-11-22 (Task 14a rewrite): same scope, house voice.",
-    text: "An Event Pass upgrades one competition while it is running. You pay once, and there is no subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day.",
+    text: "An Event Pass upgrades one competition while it is running. It is not a subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day.",
   },
   {
     id: "event-pass.md#fee-lock",
@@ -222,11 +222,15 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // the description (explains the pass, no longer invites a payment), the one-time-credits bullet (the pricing-page pointer sits in an {{#onsale}} block),
 // a held-pass sentence for Pro (the higher number wins on each limit), the Pro offer paragraph (offered where the pass raises a limit Pro caps, Enterprise not,
 // every figure a plan token, all inside {{#onsale event_pass}}), and the example (the pass is added, not bought).
+// RE-APPROVED 2026-12-07 (plan-limits F5), four surfaces, each read against upgrade/page.tsx and the dictionary's `upgrade.beyondPlan` / `upgrade.beyondPlanTable`:
+// the opening ("It is not a subscription": no sentence that invites a payment while the pass is off sale), the Pro offer paragraph (it now quotes the page's own two
+// lines and says the comparison lists every row: `PASS_COMPARE_ROWS.map` is unfiltered, only the pass COLUMNS are), 'one pass, one competition' ("a second cannot be
+// added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "7af62a47607d7223",
   "7638bb8eff573bea",
   "a9ea405a3ad2513e",
-  "0a3180517e9fd935",
+  "a4f0e4aa7e0ba376",
   "f7b07ebbc2cb7f07",
   "c27678f55e74fd41",
   "2757b9d63988141a",
@@ -259,10 +263,10 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "a0aa3d50e6ac79e4",
   "cd15295be8476d4f",
   "0f47d78e0a57fb52",
-  "dda6f4f3bc8dddd7",
+  "a5db65ae8b0b9922",
   "5ca9255bef66b31f",
-  "2cbb33072d1f7a5b",
-  "955c47ed838649b9",
+  "45a84a443dd08718",
+  "f0524d4cbc061210",
 ];
 
 /**
@@ -711,9 +715,11 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
 // and the opening paragraph now points a holder of a pass at the pages that explain it. Read against lib/on-sale.ts: the switch gates new sales only.
 // RE-APPROVED 2026-12-07 (plan-limits F4 fix round 1), two surfaces: the description (explains how a pass reaches a competition, no longer invites a payment) and the
 // 'Your plan already covers it' bullet (the upgrade-page quote is Enterprise's; Pro is offered a pass where it raises a limit Pro caps). Read against lib/pass-vs-plan.ts.
+// RE-APPROVED 2026-12-07 (plan-limits F5), one surface: the description now names only what the page says with the pass on or off sale (starting Pro after a pass, and
+// archiving a competition that holds one), since the off-sale body no longer has 'who it is for' or 'what you get afterwards'. Read against the page's own sections.
 export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "c73139ddc9789671",
-  "076fc1607323d8dc",
+  "5bdcb5ee4582d852",
   "dea2ec39ded036dd",
   "80347750ee3b785c",
   "da2c0e6e1cdb899a",

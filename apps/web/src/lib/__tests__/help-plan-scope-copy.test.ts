@@ -32,6 +32,7 @@ import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import type { MatrixData } from "@/lib/pricing-matrix";
 import { helpTokensIn, resolveHelpTokens } from "@/server/help-tokens";
 import { allHelpArticles } from "@/server/help-content";
+import uiEn from "@/dictionaries/en/ui.json";
 import { helpArticleBySlug, webSource } from "./_help-copy";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -367,7 +368,18 @@ describe("the Event Pass pages say a Pro organisation can be offered a pass for 
   it("says Enterprise is the plan a pass is not offered to, and Pro is offered one only where the pass raises something", () => {
     expect(proParagraph!).toMatch(/On Enterprise, the pass is not offered/);
     expect(proParagraph!).toMatch(/when it raises something Pro caps/);
-    expect(proParagraph!).toMatch(/The upgrade page then shows only what the pass would raise/);
+  });
+
+  it("quotes the two lines the upgrade page shows a paying organisation, as the dictionary spells them", () => {
+    // The page's own words (upgrade/page.tsx: `upgrade.beyondPlan` above the ticket, `upgrade.beyondPlanTable` under the comparison),
+    // read from the dictionary rather than typed here, so a reworded screen line moves this pin with it. {plan} is the plan's name.
+    const lead = (uiEn["upgrade.beyondPlan"] as string).replace("{plan}", "Pro").split(/(?<=\.)\s/)[0]!;
+    const note = uiEn["upgrade.beyondPlanTable"] as string;
+    expect(lead.length, "the dictionary's lead sentence read as empty").toBeGreaterThan(20);
+    expect(proParagraph!, "the Pro paragraph does not quote the line above the ticket").toContain(`**${lead}**`);
+    expect(proParagraph!, "the Pro paragraph does not quote the note under the comparison").toContain(`**${note}**`);
+    // The comparison is the same table for everyone: it lists every row, so the page may not say it narrows to the raised ones.
+    expect(proParagraph!).toMatch(/comparison still lists every row/);
   });
 
   it("the Pro offer is inside an on-sale block, so a pass that is off sale is not offered to Pro either", () => {

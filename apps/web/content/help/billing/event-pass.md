@@ -5,7 +5,7 @@ order: 8
 related: billing/buy-an-event-pass, billing/event-pass-ends, billing/plans, billing/change-plan
 ---
 
-An **Event Pass** upgrades one competition while it is running. You pay once, and there is no subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day.
+An **Event Pass** upgrades one competition while it is running. It is not a subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day.
 
 {{#onsale event_pass}}
 A pass costs {{price:event_pass}} in dollars, euros, pounds and rupees, and you pay in your billing currency. The price is also on the [pricing page](/pricing) and on the competition's upgrade page.
@@ -62,12 +62,12 @@ Once a competition holds a pass, its overview shows **Event Pass active**, and t
 On Pro, a competition with a pass gets whichever number is higher, the pass's or your plan's, on each limit. A pass never lowers a limit your plan already gives you.
 
 {{#onsale event_pass}}
-On Pro, the pass is offered for one competition when it raises something Pro caps: the divisions a competition can hold ({{plan:divisions.per_competition.max:event_pass}} with a pass, {{plan:divisions.per_competition.max:pro}} on Pro) and the platform fee on card entries ({{plan:registration.fee_bps:event_pass}}% with a pass, {{plan:registration.fee_bps:pro}}% on Pro). The upgrade page then shows only what the pass would raise, and your plan keeps everything else. On Enterprise, the pass is not offered, because nothing it raises is above what Enterprise already has. The upgrade page says **Your plan already includes every Event Pass feature, on every competition in** your organisation's name **— not just this one.**
+On Pro, the pass is offered for one competition when it raises something Pro caps: the divisions a competition can hold ({{plan:divisions.per_competition.max:event_pass}} with a pass, {{plan:divisions.per_competition.max:pro}} on Pro) and the platform fee on card entries ({{plan:registration.fee_bps:event_pass}}% with a pass, {{plan:registration.fee_bps:pro}}% on Pro). The upgrade page then says **Your Pro plan already covers this competition, apart from the limits it caps — the Event Pass below raises those.** Its comparison still lists every row, with your plan's column beside the pass's, and under it the page says **Where your plan is already higher, your plan's number applies — buying a pass never lowers a limit you have.** On Enterprise, the pass is not offered, because nothing it raises is above what Enterprise already has. The upgrade page says **Your plan already includes every Event Pass feature, on every competition in** your organisation's name **— not just this one.**
 {{/onsale}}
 
 ## One pass, one competition
 
-A competition holds one pass, and it cannot be bought twice. A pass stays with its competition: you can rename the competition and the pass goes with it. A new competition, even the next edition of the same event, needs its own pass.
+A competition holds one pass, and a second cannot be added to it. A pass stays with its competition: you can rename the competition and the pass goes with it. A new competition, even the next edition of the same event, needs its own pass.
 
 > **Example**
-> Riverside Racquets is on Community. Autumn Open already has {{plan:divisions.per_competition.max:community}} divisions, and adding one more is refused. Autumn Open then gets an Event Pass. Now the club can add divisions up to {{plan:divisions.per_competition.max:event_pass}}, and **Usage** on **Plan & Billing** counts one active competition fewer. Spring Ladder, in the same organisation, still stops at {{plan:divisions.per_competition.max:community}} divisions.
+> Riverside Racquets is on Community. Autumn Open already has {{plan:divisions.per_competition.max:community}} divisions, and adding one more is refused. Autumn Open then holds an Event Pass. Now the club can add divisions up to {{plan:divisions.per_competition.max:event_pass}}, and **Usage** on **Plan & Billing** counts one active competition fewer. Spring Ladder, in the same organisation, still stops at {{plan:divisions.per_competition.max:community}} divisions.

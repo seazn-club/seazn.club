@@ -1,6 +1,6 @@
 ---
 title: Buy an Event Pass
-description: How an Event Pass reaches a competition: who it is for, what you get afterwards, and when a competition stops taking one.
+description: What to know about a competition's Event Pass: starting Pro after one, and why a competition that holds one is archived, not deleted.
 order: 9
 related: billing/event-pass, billing/event-pass-ends, billing/change-plan
 ---
