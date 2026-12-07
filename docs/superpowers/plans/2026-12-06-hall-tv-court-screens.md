@@ -118,6 +118,7 @@
 
 ### Task 6: Live transport
 
+
 **Files:** Create `components/tv/core/use-court-live.ts`; Test `.../__tests__/use-court-live.test.ts`.
 
 **Interfaces:**
@@ -186,6 +187,15 @@ Why: a TV scoring-QR scan, or any shared `/score/{token}` link, lands in the bro
 **Follow-up note (mobile repo, NOT in this plan):** let the Android app also claim `https://seazn.club/score/*` (intent filter + Play release; `assetlinks.json` is already served by `app/.well-known/assetlinks.json`). Then a scan of the TV scoring QR, or any `/score/{token}` link, opens the app directly when installed and the browser pad otherwise, with no button tap. The web side needs no change: the TV QR already encodes `/score/{token}`. The app must treat the path token as a credential (no logging, no analytics), as `/app/score#` does. iOS has no app; some in-app browsers (e.g. WhatsApp) skip app links.
 
 ---
+
+## Carry-forward requirements (from Task 1-3 reviews; binding on the named tasks)
+
+- **T2 follow-up (done in Task 3 fix round):** organiser court "up next" and the scoring QR only cover matches scheduled on the competition's current local day; quick match exempt.
+- **T6:** the live refresh endpoint `/api/tv/[code]/view` must also return a fresh scoring-QR PATH (via `getScoringQrUrl`) for the current fixture, else the QR goes stale after the first match. That endpoint is a minting door polled every 10 s: `Cache-Control: no-store`, rate-limited. The view cannot tell "link replaced" from "unknown": word the flip from "was showing, now unavailable".
+- **T7:** `getScoringQrUrl` returns a PATH; put the public origin in front. Per-IP rate limit on `/tv/{code}` (a 40-bit code unlocks a scoring credential when the QR is on); `Cache-Control: no-store`; keep the token out of DOM text and out of analytics capture (`ph-no-capture`); each poll costs ~8-10 queries plus a second `getCourtView`: cache briefly. Copy owed (owner's call): why a court looks idle until its schedule is published.
+- **T9:** `competition-desk.ts:615-627` `fixturesWithLink` counts a screen's live link as "has a scorer"; a screen's QR must NOT count (so the in-play "No scorer" alert still shows). The POST/PATCH routes read `link.scoringQr` back (idempotent create ignores the input flag).
+- **T10:** check `link.quickMatchId === qm.id` before a guest regenerates.
+- **T11:** help page + PR body document: a decided match ends the screen's scoring link (no undo after the decision); reopening a finished match before the screen mints a new link revives its old link; archiving does not kill the link by itself.
 
 ## Self-review
 
