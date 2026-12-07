@@ -81,6 +81,9 @@ export const VERDICTS: Record<string, true | string> = {
   "api/claims/[token]": true,
   "api/orgs/[id]/invites/[token]": true,
   "api/v1/capture/codes/[code]": true,
+  // Hall TV court screens (Task 6a): the screen's code opens a live scoring link while the court's switch is on. The PAGE
+  // (`tv/[code]`, Task 7) takes its verdict here when it is created.
+  "api/tv/[code]": true,
   "(public)/r/[ref]": "a registration reference is a lookup, not auth; the emailed ?token= authorises a withdrawal",
   // R4 S14: the sponsor report link IS a credential (32 random bytes; whoever holds it reads that sponsor's figures), though it
   // sits under `/r/` beside the registration lookup above.
