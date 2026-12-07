@@ -567,7 +567,7 @@ test("the cards panel lists a physical card once, badges the card that is charge
   test.setTimeout(budget(3, 16));
   const stripe = sandboxStripe();
   const seeded = await seedStray(request, { plan: "pro", label: "W-saved-cards" });
-  const details = { name: "Cards Walkthrough", email: `cards-${randomUUID().slice(0, 8)}@example.com`, address: { country: "GB" } };
+  const details = { name: "Cards Walkthrough", email: `delivered+cards-${randomUUID().slice(0, 8)}@resend.dev`, address: { country: "GB" } };
   const customer = await stripe.customers.create({ name: details.name, email: details.email, metadata: { e2e: "settings-billing-panels" } });
   const groupId = await orgGroupIdSql(seeded.orgId);
   try {
