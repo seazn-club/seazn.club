@@ -929,8 +929,9 @@ export interface EventOut {
   device_link_id: string | null;
   /** R56 — a correction's replacement names the event it replaces; null on every other event. */
   replaces_event_id: string | null;
-  /** Present (true) only for a caller `mayVoidScreenEntry` allows (a quick match's guest), on an entry a court screen's scan
-   *  recorded: the caller may void it though it did not record it. Absent for every other caller and entry. */
+  /** Present (true) only for a caller `mayVoidScreenEntry` allows (a quick match's guest), on a live entry a court screen's scan
+   *  recorded: the caller may void it though it did not record it. Absent for every other caller and entry, for a core.void and
+   *  for an entry already voided. */
   screen_entry_voidable?: true;
 }
 
@@ -948,8 +949,15 @@ export async function listEvents(auth: AuthCtx, fixtureId: string, sinceSeq: num
     if (!mayVoidScreenEntry(auth, true)) return events;
     const screens = await tx<{ id: string }[]>`select id from device_links where fixture_id = ${fixtureId} and tv_link_id is not null`;
     const fromScreen = new Set(screens.map((l) => l.id));
+    // A void is not itself voidable, and neither is an entry already voided (the engine refuses both). A void always comes after the
+    // entry it names, so every void of a row read here is in this same read.
+    const voided = new Set(events.map((e) => e.voids_event_id));
     return events.map((e) =>
-      mayVoidScreenEntry(auth, e.device_link_id !== null && fromScreen.has(e.device_link_id)) ? { ...e, screen_entry_voidable: true as const } : e,
+      e.type !== "core.void" &&
+      !voided.has(e.id) &&
+      mayVoidScreenEntry(auth, e.device_link_id !== null && fromScreen.has(e.device_link_id))
+        ? { ...e, screen_entry_voidable: true as const }
+        : e,
     );
   });
 }

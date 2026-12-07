@@ -264,6 +264,25 @@ describe.skipIf(!HAS_DB)("1. a quick match's guest undoes what a screen's link r
     expect(tv, "the scan: its own two entries, nothing marked").toEqual({ checked: 4, offered: 2, refused: 2, marked: 0 });
   });
 
+  it("a void row and an entry already voided are never marked: only the screen's live entries are offered to the guest", async () => {
+    const s = await quickMatchScene();
+    // The screen starts the match and records two notes; it voids the first itself, the guest voids the second.
+    expect((await attempt(s.tv, s.fixtureId, "core.start", {})).status, "premise: the screen starts it").toBe(201);
+    expect((await attempt(s.tv, s.fixtureId, "core.note", { text: "a" })).status).toBe(201);
+    expect((await attempt(s.tv, s.fixtureId, "core.note", { text: "b" })).status).toBe(201);
+    const [start, a, b] = await eventsBy(s.tv.deviceLinkId!, s.fixtureId);
+    expect((await attempt(s.tv, s.fixtureId, "core.void", voidOf(a!.id))).status, "premise: the screen voids its own note").toBe(201);
+    expect((await attempt(s.guest, s.fixtureId, "core.void", voidOf(b!.id))).status, "premise: the guest voids the other").toBe(201);
+
+    const rows = await readAs(s.guestSecret, s.fixtureId);
+    // Premise: the screen's own void row is on the ledger the guest reads, under the screen's link, so it could have been marked.
+    expect(rows.filter((r) => r.type === "core.void" && r.device_link_id === s.tv.deviceLinkId)).toHaveLength(1);
+    expect(rows).toHaveLength(5);
+    expect(rows.filter((r) => r.screen_entry_voidable !== undefined).map((r) => r.id), "marked: the live start, nothing else").toEqual([start!.id]);
+    // And the one mark is what the gate admits.
+    expect(await gateAdmits(s.guest, s.fixtureId, start!.id)).toBe(true);
+  });
+
   it("an organiser court: neither the organiser's device link nor the scan is marked anything, and the gate agrees", async () => {
     const day = await seedDay();
     const [p1, p2] = day.comp.pairs;
