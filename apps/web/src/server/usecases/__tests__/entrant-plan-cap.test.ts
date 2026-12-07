@@ -825,6 +825,55 @@ describe.skipIf(!HAS_DB)("automatic promotion judges the plan's cap for every sp
   }, 900_000);
 });
 
+// ─── B2 Commit 0: a promotion that has nothing to count takes no lock ─────────────────────────────────────────────
+//
+// An automatic promotion counts and locks only where something is counted: before Start (the plan's cap applies) or for a division that
+// plays online (its own size and 256 apply at any status). A started division of a sport that does not play online has nothing to judge,
+// so a withdrawal, rejection, expiry or lapse there must not queue behind another door's `division:` lock.
+
+/** The site's real door run while ANOTHER connection holds the division lock: did it queue, and what became of the waiter. */
+async function leaveWhileLockHeld(sport: Sport, site: Site, shape: Exclude<Shape, "full">) {
+  const s = await scene(sport, "community");
+  await openRegistration(s, "manual");
+  await fill(s, shape === "room" ? CAP - 1 : CAP);
+  if (shape === "running") await startLeague(s);
+  const { w, leave } = await leaverAndWaiter(s, site);
+  const { waited, outcome } = await holdingDivisionLock(s.divisionId, leave);
+  return { waited, outcome, waiter: await regStatus(w) };
+}
+
+describe.skipIf(!HAS_DB)("an automatic promotion on a started division that does not play online takes no division lock", () => {
+  it("withdrawal, rejection, expiry and a lapsed window run past a held lock on a started Community division (football and chess)", async () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      for (const site of SITES) {
+        const o = await leaveWhileLockHeld(sport, site, "running");
+        const at = `${sport}/${site}`;
+        expect(o.waited, `${at}: nothing is counted on a started division, so nothing is waited for`).toBe(false);
+        expect(o.outcome.status, `${at}: the departure itself went through`).toBe("fulfilled");
+        expect(o.waiter, `${at}: and the next in line was served`).toBe("pending");
+        checked += 1;
+      }
+    }
+    expect(checked, "sites driven").toBe(SPORTS.length * SITES.length);
+  }, 600_000);
+
+  it("control: the same departures before Start DO queue on the lock (the plan's cap is counted under it), so the probe can see a wait", async () => {
+    let checked = 0;
+    for (const sport of SPORTS) {
+      for (const site of SITES) {
+        const o = await leaveWhileLockHeld(sport, site, "room");
+        const at = `${sport}/${site}`;
+        expect(o.waited, `${at}: before Start the promotion counts under the lock`).toBe(true);
+        expect(o.outcome.status, `${at}: and goes through once it is released`).toBe("fulfilled");
+        expect(o.waiter, `${at}: serving the next in line`).toBe("pending");
+        checked += 1;
+      }
+    }
+    expect(checked, "sites driven").toBe(SPORTS.length * SITES.length);
+  }, 600_000);
+});
+
 
 // ─── Fix round 1 (I2): the locks and the running exemption have teeth ───────────────────────────────────────────
 //

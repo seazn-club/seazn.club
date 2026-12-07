@@ -31,6 +31,7 @@ import {
   ONLINE_DIVISION_FULL,
   ONLINE_PLAY_TOO_MANY_ENTRANTS,
 } from "@/lib/online-chess";
+import { ONLINE_SIZES } from "@/lib/online-chess-package";
 import { PROMOTE_PLAN_LIMIT_CODE } from "@/lib/registration-promote";
 import { logOnlineCapBreach } from "@/server/external-play/online-entrant-cap";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -1373,6 +1374,38 @@ describe.skipIf(!HAS_DB)("a withdrawal AFTER Start still promotes at the online 
     expect(await statusOfReg(holder)).toBe("withdrawn");
     expect(await statusOfReg(w), "256 after the leaver: still full").toBe("waitlisted");
     expect(await heldOf(r.division.id)).toBe(MAX);
+  });
+
+  // B2 Commit 0: the plan arm of an ONLINE division's promotion is the plan's cap in the division's status (`planCapIn`), none once it is
+  // running, as the other doors judge it - so a started Community division is held to its bought size and 256 and not to the plan's cap.
+  // The size is the smallest rung of the ladder above Community's cap, so the plan's cap and the size give different answers.
+  it("a started Community online division holding more than the plan's cap still promotes within its bought size, and not past it", async () => {
+    const cap = PLANS.community.cap!;
+    const size = ONLINE_SIZES.find((s) => s > cap);
+    expect(size, `premise: the ladder has a size above Community's cap (${cap})`).toBeDefined();
+    const run = async (others: number) => {
+      const r = await regRig("community", "online", "manual");
+      await sql`update division_online_packages set size = ${size!} where division_id = ${r.division.id} and refunded_at is null`;
+      const [holder] = await r.holders(1);
+      await fillEntrants(r.division.id, others);
+      const w = await r.waiting();
+      await sql`update divisions set status = 'active' where id = ${r.division.id}`;
+      const before = await heldOf(r.division.id);
+      await withdrawRegistration(r.auth, holder!);
+      expect(await statusOfReg(holder!), "premise: the registration withdrew").toBe("withdrawn");
+      return { before, waiter: await statusOfReg(w), after: await heldOf(r.division.id) };
+    };
+    // The holder is one of the `size` places, and it is leaving: the division then holds size - 1, a place free under its size.
+    const room = await run(size! - 1);
+    expect(room.before, "premise: the division holds its whole size, past the plan's cap").toBe(size);
+    expect(room.before, "premise: past the plan's cap").toBeGreaterThan(cap);
+    expect(room.waiter, "a place is free under the size: the next in line is served, the plan's cap no longer judges a started division").toBe("pending");
+    expect(room.after, "full again, never past the size").toBe(size);
+    // One more held than the size: the leaver's place is not a free one, so nobody is served (the size is still a line).
+    const full = await run(size!);
+    expect(full.before, "premise: one past the size").toBe(size! + 1);
+    expect(full.waiter, "the size still holds a started division").toBe("waitlisted");
+    expect(full.after, "exactly the size").toBe(size);
   });
 
   it("the double free on a started division: the organiser withdrew the entrant from the table and filled its place, so the registrant's withdrawal frees nothing", async () => {
