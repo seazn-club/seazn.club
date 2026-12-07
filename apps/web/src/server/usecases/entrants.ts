@@ -700,6 +700,9 @@ export async function deleteEntrant(auth: AuthCtx, id: string): Promise<void> {
     // #837 / ruling 288 (G7): a league's or group's lines the entrant sat in go with it, and its recorded byes - the FK alone left
     // a half-filled line no button could repair. Same lock, same transaction, read while the seats are still filled.
     await dropEntrantFromRoundRobins(tx, row.division_id, id);
+    // T15 fix round 2 (O-1's sibling door): a drawn americano or mexicano seats PERSONS in pair entrants of its own, which this delete never
+    // reaches, and it is not drawn again at Start: the player leaves it here, and its rounds are drawn without them.
+    if (inTheField(row)) await markAmericanoLeave(tx, auth.userId, row.division_id, id);
     // The division's stages that have a table to refresh (W2d concern 2, review
     // I1): any with fixtures (the generate stored a table) or a stored table
     // (one an undo left behind).
@@ -1099,6 +1102,29 @@ export async function patchEntrant(
       return { ...(await getEntrant(auth, id)), cascade };
     }
   }
+  // T15 F4 (review I5): a bare `withdrawn` of a player still in the field of a drawn americano/mexicano records her leave by round - the
+  // cascade's own first step (`markAmericanoLeave`: the leave, an americano's unplayed rounds redrawn without her, a mexicano's open round)
+  // - before the flip, so she is never left seated in a round she will not play. A division with no drawn session records nothing.
+  // Fix round 2 (B-3): the rest of the patch lands FIRST, as the disqualification's above does (a refusal there changes nothing), and the
+  // whole runs under the cascade lock, so no cascade or Reinstate of hers runs between the leave and the flip.
+  if (patch.status === "withdrawn") {
+    const [found] = await withTenant(auth.orgId, (tx) => tx<{ division_id: string; status: string }[]>`select division_id, status from entrants where id = ${id}`);
+    if (found !== undefined && !DEPARTED_STATUSES.has(found.status)) {
+      const { withCascadeLock } = await import("./withdrawal");
+      return withCascadeLock(auth.orgId, found.division_id, id, async () => {
+        const rest: PatchEntrant = { ...patch };
+        delete rest.status;
+        if (Object.keys(rest).length > 0) await writeEntrantPatch(auth, id, rest);
+        // Read again under the lock: a withdrawal that held it has recorded her leave already.
+        const [current] = await withTenant(auth.orgId, (tx) => tx<{ status: string }[]>`select status from entrants where id = ${id}`);
+        const stays = current !== undefined && !DEPARTED_STATUSES.has(current.status);
+        const leaves = stays ? await withTenant(auth.orgId, (tx) => markAmericanoLeave(tx, auth.userId, found.division_id, id)) : [];
+        const out = await writeEntrantPatch(auth, id, { status: "withdrawn" });
+        for (const stageId of new Set(leaves.map((l) => l.stageId))) await refoldStageTable(auth.orgId, { id: stageId, kind: "americano" }, "skip");
+        return out;
+      });
+    }
+  }
   // W5 T8 (RB5-W6, X-WDT-8): a Reinstate — a departed entrant back in the field — reverses her league or group withdrawal
   // AFTER the status write commits (her lines still exist, so Task 6's door in `writeEntrantPatch` never makes her wait).
   // The reverse is many score writes (each its own transaction, as the cascade's are), so it cannot share the status write's
@@ -1109,18 +1135,6 @@ export async function patchEntrant(
   // (`withCascadeLock`), the one a live withdrawal holds. Any other write (a rename, a seed, the Withdrawn card's Save) asks
   // nothing: asked of every write, the reverse ran beside a live cascade and undid its expunges, after which the cascade wrote
   // her departed over restored lines. A Reinstate sent during a cascade waits for it, then reads her as it left her.
-  // T15 F4 (review I5): a bare `withdrawn` of a player still in the field of a drawn americano/mexicano records her leave by round - the
-  // cascade's own first step (`markAmericanoLeave`: the leave, an americano's unplayed rounds redrawn without her, a mexicano's open round)
-  // - before the flip, so she is never left seated in a round she will not play. A division with no drawn session records nothing.
-  if (patch.status === "withdrawn") {
-    const [current] = await withTenant(auth.orgId, (tx) => tx<{ division_id: string; status: string }[]>`select division_id, status from entrants where id = ${id}`);
-    if (current !== undefined && !DEPARTED_STATUSES.has(current.status)) {
-      const leaves = await withTenant(auth.orgId, (tx) => markAmericanoLeave(tx, auth.userId, current.division_id, id));
-      const out = await writeEntrantPatch(auth, id, patch);
-      for (const stageId of new Set(leaves.map((l) => l.stageId))) await refoldStageTable(auth.orgId, { id: stageId, kind: "americano" }, "skip");
-      return out;
-    }
-  }
   if (patch.status === undefined || !inTheField({ status: patch.status })) return writeEntrantPatch(auth, id, patch);
   const [home] = await withTenant(auth.orgId, (tx) => tx<{ division_id: string }[]>`select division_id from entrants where id = ${id}`);
   if (home === undefined) return writeEntrantPatch(auth, id, patch); // its own 404

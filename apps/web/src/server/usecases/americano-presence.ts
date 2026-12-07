@@ -130,8 +130,9 @@ export async function writeRoundOneField(tx: Tx, stageId: string, personIds: rea
  * Fix round 1 (I5; controller ruling, overruling the plan's "a re-join replaces the row"): a person who already holds a row RETURNS. The
  * original join stays (B7: only rounds before JOINING are missed, so a bye sat before leaving stays a bye and keeps its credit), the gap
  * after the leave is missed, and the field reads again from `joinedBeforeRound` (`returned_before_round`). Back before a round after the
- * leave was played (`joinedBeforeRound <= left + 1`, or a row that never left) is no gap at all: the leave is cleared. The baseline only
- * rises - to `baseline - ownSitOuts` above the stored one, so their rotation reaches the present field's fewest (B9) without paying twice
+ * leave was played (`joinedBeforeRound <= left + 1`, or a row that never left) is no gap at all: the leave is cleared and the baseline is what it
+ * was (T15 fix round 2, B-9: she missed no round, so her rotation is her own). After a gap, or for a person never in the field, the baseline
+ * only rises - to `baseline - ownSitOuts` above the stored one, so their rotation reaches the present field's fewest (B9) without paying twice
  * for the sit-outs they earned.
  */
 export async function writeJoin(tx: Tx, stageId: string, personId: string, joinedBeforeRound: number, baseline: number, ownRotation = 0): Promise<void> {
@@ -145,13 +146,13 @@ export async function writeJoin(tx: Tx, stageId: string, personId: string, joine
       select s.id, ${personId}, s.org_id, ${joinedBeforeRound}, ${baseline}, null, now() from stages s where s.id = ${stageId}`;
     return;
   }
-  const raised = row.sit_out_baseline + Math.max(0, baseline - ownRotation);
   const noGap = row.left_after_round === null || joinedBeforeRound <= row.left_after_round + 1;
   // Defect fix (ruling "candidate defect"): a row that was NEVER in the field (`writeLeave`'s floor: left before the round joined) holds
   // no stint to return to - the re-join is a join, from `joinedBeforeRound`, with no leave and no gap (no "left after round N" chip). The
   // presence rules' one predicate (ruling "defect I-1").
   const neverIn = neverInField(row);
   const returns = !(noGap || neverIn);
+  const raised = noGap && !neverIn ? row.sit_out_baseline : row.sit_out_baseline + Math.max(0, baseline - ownRotation);
   // T15 F4 (review N3): a return records the baseline it raised from, so a leave before any round of it is played restores it exactly.
   await tx`
     update americano_presence
@@ -180,8 +181,8 @@ export async function writeLeave(tx: Tx, stageId: string, personId: string, left
   if (!americanoLeaveInputValid(leftAfterRound, joinedIfNew)) {
     throw americanoLeaveRefusal(leftAfterRound, joinedIfNew);
   }
-  const [row] = await tx<{ joined_before_round: number; left_after_round: number | null; returned_before_round: number | null }[]>`
-    select joined_before_round, left_after_round, returned_before_round from americano_presence where stage_id = ${stageId} and person_id = ${personId}`;
+  const [row] = await tx<{ joined_before_round: number; left_after_round: number | null; returned_before_round: number | null; earlier_gaps: [number, number][] }[]>`
+    select joined_before_round, left_after_round, returned_before_round, earlier_gaps from americano_presence where stage_id = ${stageId} and person_id = ${personId}`;
   // I5: a returned leaver leaving again. Gone before a round of the return was played: the return is undone, the first leave stands
   // exactly - and the baseline the return raised goes back (T15 F4, review N3). Otherwise (T15 F4, review I7) every stint is kept: the gap
   // just closed joins `earlier_gaps`, the join stays, and the new leave is recorded - the first stint's byes stand, its gap stays missed.
@@ -199,6 +200,15 @@ export async function writeLeave(tx: Tx, stageId: string, personId: string, left
              left_after_round = ${leftAfterRound}, returned_before_round = null, baseline_before_return = null, updated_at = now()
        where stage_id = ${stageId} and person_id = ${personId}`;
     return leftAfterRound;
+  }
+  // T15 fix round 2 (B-2): back in the field with the last gap closed, and leaving before the round that return began (the Match Day call that
+  // started it was undone): nothing of the return was played, so that gap is open again - the same rule as the undone return above.
+  const lastGap = row?.earlier_gaps.at(-1);
+  if (row !== undefined && row.left_after_round === null && lastGap !== undefined && leftAfterRound < lastGap[1]) {
+    await tx`
+      update americano_presence set left_after_round = ${lastGap[0]}, earlier_gaps = earlier_gaps - (-1), updated_at = now()
+       where stage_id = ${stageId} and person_id = ${personId}`;
+    return lastGap[0];
   }
   const joined = row?.joined_before_round ?? joinedIfNew;
   // Never in the field: left before the round before joining reads as the round before joining (the CHECK's floor).

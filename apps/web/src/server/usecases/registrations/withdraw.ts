@@ -12,7 +12,7 @@ import { fireDivisionRevalidate } from "@/server/public-site/revalidate";
 // The entrant status flip inside `withdrawCore` is raw SQL, so `patchEntrant`'s
 // own hook cannot fire — this is what refreshes a seeding draft that still
 // names the registrant (review finding F3).
-import { divisionHasStarted, markFieldChangeSeedProposalsStale } from "../stages";
+import { divisionHasStarted, markFieldChangeSeedProposalsStale, refoldStageTable } from "../stages";
 import { audit } from "../audit";
 import type { Tx, RegistrationWithGroupRow } from "./types";
 import { regGroupCols, loadSettings, divisionCtx, fallbackOrigin } from "./lookups";
@@ -275,16 +275,23 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
       where id = ${reg.id}`;
     // W5 T8b (X-WDT-9, ruling 111 joins the withdrawal door, ruling 288): once the division has started, the entrant leaves
     // through the table withdrawal — the cascade, after this commits (below), which writes her status LAST. Before Start it is
-    // the bare flip it always was (the field regenerates). "Started" is the cascade's own predicate (`divisionHasStarted`, T9's
+    // the bare flip it always was (the field regenerates) - but for a drawn americano or mexicano, which is drawn again only by the leave
+    // itself (T15 fix round 2, O-1: `markAmericanoLeave`, the cascade's own first step), before the flip. "Started" is the cascade's own predicate (`divisionHasStarted`, T9's
     // one reading, C17), read here under the registration's lock: were the two to disagree, a bare flip after Start would leave
     // her lines seated against a departed entrant.
     const cascadeOwed = locked.entrant_id !== null && (await divisionHasStarted(tx, reg.division_id));
+    let americanoLeaves: { stageId: string }[] = [];
     if (locked.entrant_id && !cascadeOwed) {
       // W5 T6 review m2: a player waiting for a table place (`table_waiting_stage_id`) stops waiting as they leave — this write
       // never reaches `writeEntrantPatch`, which clears it on every other departure.
       // B3 fix wave (I-2): never over a departure already written - a disqualified entrant stays disqualified (the first
       // departure governs, RB3-17); the registration itself still withdraws by its own rules above and below.
       const { DEPARTED_STATUSES } = await import("../entrants");
+      const [entrant] = await tx<{ status: string }[]>`select status from entrants where id = ${locked.entrant_id}`;
+      if (entrant !== undefined && !DEPARTED_STATUSES.has(entrant.status)) {
+        const { markAmericanoLeave } = await import("../americano-roster");
+        americanoLeaves = await markAmericanoLeave(tx, actorId, reg.division_id, locked.entrant_id);
+      }
       await tx`update entrants set status = 'withdrawn', table_waiting_stage_id = null
                 where id = ${locked.entrant_id} and status not in ${tx([...DEPARTED_STATUSES])}`;
     }
@@ -323,9 +330,9 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
     // Polish wave P2 (W11): the ORGANISER's withdrawal is news to the registrant; their own is not (the status page and the reference page,
     // which refund and receipt on their own). Queued with the fact, so the two commit together.
     const mailIds = by === "organiser" ? await queueRegistrationWithdrawnMails(tx, { reg: locked }) : [];
-    return { locked, promoted, mailIds, cascadeOwed, pairLosses };
+    return { locked, promoted, mailIds, cascadeOwed, pairLosses, americanoLeaves };
   })) as unknown as
-    | { locked: RegistrationWithGroupRow; promoted: RegistrationWithGroupRow | null; mailIds: string[]; cascadeOwed: boolean; pairLosses: string[] }
+    | { locked: RegistrationWithGroupRow; promoted: RegistrationWithGroupRow | null; mailIds: string[]; cascadeOwed: boolean; pairLosses: string[]; americanoLeaves: { stageId: string }[] }
     | null;
   // Idempotent: only the call whose transaction moved the row to `withdrawn` (under its `for update`) gets here, so a double
   // POST or a retry runs no second cascade.
@@ -338,6 +345,8 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
   if (outcome.cascadeOwed && outcome.locked.entrant_id) {
     await settleStartedWithdrawal(ctx.org_id, reg.id, outcome.locked.entrant_id, by, actorId);
   }
+  // The session's stored table, off the rounds as they stand now (the cascade refolds its own).
+  for (const stageId of new Set(outcome.americanoLeaves.map((l) => l.stageId))) await refoldStageTable(ctx.org_id, { id: stageId, kind: "americano" }, "skip");
   // W5 T10 fix round 1 (R12): the pairs this placed solo's leaving left a partner short withdraw too (the entrant's own pair, when
   // she was a team's target, was settled just above).
   await dissolvePairsAfterRelease(ctx.org_id, reg.id, outcome.pairLosses.filter((e) => e !== outcome.locked.entrant_id), by, actorId);

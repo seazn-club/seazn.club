@@ -33,6 +33,7 @@ import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { americanoFieldAt, americanoFieldEntrantSql, mexicanoDrawInput } from "../americano";
 import { cancelBoardInvites } from "../external-play/cancel-invites";
 import { insertFixtureRows } from "../fixture-insert";
+import { DEFAULT_MATCH_MINUTES, refreshOfficialsCache } from "../officials";
 import { appendUndoBarrierRow } from "../swiss-late-entry";
 import { fixtureStartedSql } from "../fixture-started-sql";
 import { americanoDrawSeed, pairEntrantsFor } from "./generators";
@@ -155,6 +156,7 @@ export async function redrawAmericanoRemaining(tx: Tx, stageId: string, actorId:
   // The engine's key is `am-r{round}-c{court}`; a key that names no court is a broken draw, refused by name before anything is inserted.
   for (const r of newRows) if (!Number.isInteger(r.seq_in_round)) throw new Error(`redrawAmericanoRemaining: key ${r.ext_key} names no court`);
   await insertFixtureRows(tx, newRows);
+  await dropPlayingOfficials(tx, stageId, stage.division_id, plan.fromRound);
   // O9: a pair this redraw took off its last fixture is gone with it (a pair is a seat, not an entrant anyone registered).
   if (vacated.size > 0) {
     await tx`
@@ -172,7 +174,8 @@ export async function redrawAmericanoRemaining(tx: Tx, stageId: string, actorId:
   return plan;
 }
 
-/** The columns a schedule writes on a fixture: what an americano's in-place redraw keeps, and a mexicano's open round carries by court. */
+/** The court's own columns - its slot, its stream link, its match format: what an americano's in-place redraw keeps, and a mexicano's open
+ *  round carries by court (T15 fix round 2, O-2: the last two). Its officials are rows of their own (`CourtOfficial`). */
 interface CourtSlot {
   seq_in_round: number;
   scheduled_at: Date | null;
@@ -182,7 +185,62 @@ interface CourtSlot {
   court_id: string | null;
   schedule_source: string | null;
   schedule_locked: boolean;
-  officials: unknown;
+  stream_url: string | null;
+  rules_override: unknown;
+}
+
+/** One assignment on a court (`fixture_officials`, the write source: `fixtures.officials` is only its read cache). */
+interface CourtOfficial {
+  seq_in_round: number;
+  official_id: string;
+  role_key: string;
+  source: string;
+  locked: boolean;
+  response: string;
+  responded_at: Date | null;
+  decline_reason: string | null;
+}
+
+/**
+ * T15 fix round 2 (B-1): the old round's officials, put on the new round's courts - the assignment rows as they stood (the pin, the official's
+ * answer), then the read cache. No notice is queued: nobody is newly assigned. A court the new round does not have takes its assignments with
+ * it. Who plays in the round now is `dropPlayingOfficials`'s to take off.
+ */
+async function carryOfficials(tx: Tx, stageId: string, round: number, officials: readonly CourtOfficial[]): Promise<void> {
+  const courts = new Set<string>();
+  for (const o of officials) {
+    const [court] = await tx<{ id: string }[]>`
+      select id from fixtures where stage_id = ${stageId} and round_no = ${round} and seq_in_round = ${o.seq_in_round}`;
+    if (court === undefined) continue;
+    courts.add(court.id);
+    await tx`
+      insert into fixture_officials (fixture_id, official_id, role_key, source, locked, response, responded_at, decline_reason)
+      values (${court.id}, ${o.official_id}, ${o.role_key}, ${o.source}, ${o.locked}, ${o.response}, ${o.responded_at}, ${o.decline_reason})`;
+  }
+  await refreshOfficialsCache(tx, [...courts]);
+}
+
+/**
+ * T15 fix round 2 (B-1): a redraw moves players under officials already assigned. Nobody officiates while they play - the rule the automatic
+ * assignment holds as a hard overlap (the engine's `assignOfficials`, over the division's match length) - so an official who now plays
+ * (themself, or a member of the entrant standing as referee) on this court, or on another court of the round at an overlapping time, is taken
+ * off: the row and the read cache together, pinned or not. A court with no time yet plays at the same time as the rest of its round.
+ */
+async function dropPlayingOfficials(tx: Tx, stageId: string, divisionId: string, fromRound: number): Promise<void> {
+  const [settings] = await tx<{ config: { matchMinutes?: number } | null }[]>`select config from schedule_settings where division_id = ${divisionId}`;
+  const seconds = (settings?.config?.matchMinutes ?? DEFAULT_MATCH_MINUTES) * 60;
+  const dropped = await tx<{ fixture_id: string }[]>`
+    delete from fixture_officials fo using fixtures c, officials ref
+     where c.id = fo.fixture_id and ref.id = fo.official_id and c.stage_id = ${stageId} and c.round_no >= ${fromRound}
+       and exists (
+         select 1 from fixtures p join entrant_members seat on seat.entrant_id in (p.home_entrant_id, p.away_entrant_id)
+          where p.stage_id = c.stage_id and p.round_no = c.round_no
+            and (p.id = c.id or p.scheduled_at is null or c.scheduled_at is null
+                 or abs(extract(epoch from p.scheduled_at - c.scheduled_at)) < ${seconds})
+            and (seat.person_id = ref.person_id
+                 or seat.person_id in (select em.person_id from entrant_members em where em.entrant_id = ref.entrant_id)))
+    returning fo.fixture_id`;
+  await refreshOfficialsCache(tx, [...new Set(dropped.map((d) => d.fixture_id))]);
 }
 
 /** What `redrawMexicanoOpenRound` did to the open round. */
@@ -248,8 +306,13 @@ export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: nu
   }
   const vacated = new Set(rows.flatMap((r) => [r.home_entrant_id, r.away_entrant_id]).filter((e): e is string => e !== null));
   const slots = await tx<CourtSlot[]>`
-    select seq_in_round, scheduled_at, venue, venue_id, court_label, court_id, schedule_source, schedule_locked, officials
+    select seq_in_round, scheduled_at, venue, venue_id, court_label, court_id, schedule_source, schedule_locked, stream_url, rules_override
       from fixtures where stage_id = ${stageId} and id in ${tx(ids)}`;
+  // Read before the delete: it cascades to them.
+  const officials = await tx<CourtOfficial[]>`
+    select f.seq_in_round, fo.official_id, fo.role_key, fo.source, fo.locked, fo.response, fo.responded_at, fo.decline_reason
+      from fixture_officials fo join fixtures f on f.id = fo.fixture_id
+     where f.stage_id = ${stageId} and f.id in ${tx(ids)}`;
   await recordFixturesCleared(tx, stage.division_id, stageId, ids);
   await cancelBoardInvites(tx, ids, FIXTURE_DELETED_REASON);
   await tx`delete from fixtures where stage_id = ${stageId} and id in ${tx(ids)}`;
@@ -279,9 +342,11 @@ export async function redrawMexicanoOpenRound(tx: Tx, stageId: string, round: nu
     await tx`
       update fixtures set scheduled_at = ${s.scheduled_at}, venue = ${s.venue}, venue_id = ${s.venue_id}, court_label = ${s.court_label},
                           court_id = ${s.court_id}, schedule_source = ${s.schedule_source}, schedule_locked = ${s.schedule_locked},
-                          officials = ${s.officials === null ? null : tx.json(s.officials as never)}
+                          stream_url = ${s.stream_url}, rules_override = ${s.rules_override === null ? null : tx.json(s.rules_override as never)}
        where stage_id = ${stageId} and round_no = ${round} and seq_in_round = ${s.seq_in_round}`;
   }
+  await carryOfficials(tx, stageId, round, officials);
+  await dropPlayingOfficials(tx, stageId, stage.division_id, round);
   await tx`
     delete from entrants e
      where e.id in ${tx([...vacated])} and e.kind = 'pair'
