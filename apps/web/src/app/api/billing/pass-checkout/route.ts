@@ -230,7 +230,7 @@ export async function POST(req: Request) {
       `${baseUrl(req)}${routes.competitionUpgrade(org.slug, comp.slug)}` +
       `?checkout=success&session_id={CHECKOUT_SESSION_ID}`;
 
-    const params = withSeaznEnv(buildPassCheckoutParams({
+    const params = buildPassCheckoutParams({
       priceId: price.price_id,
       // Same rung as the price above, always: the metadata is what the webhook
       // and reconcile-on-return record, so a mismatch entitles the buyer to a
@@ -245,9 +245,9 @@ export async function POST(req: Request) {
       customerFacts: await customerForCheckout(isPayer ? sub?.stripe_customer_id : null, { name: user.display_name, email: user.email }),
       customerId: (isPayer ? sub?.stripe_customer_id : null) ?? undefined,
       customerEmail: user.email,
-    }));
+    });
     const session = await getStripe().checkout.sessions.create(
-      params,
+      withSeaznEnv(params),
       // Scope the key to the REQUESTING owner (org+comp+user). A double-click /
       // retry of the SAME owner's purchase still reuses one session (dedup,
       // ~24h). But two DIFFERENT owners racing the same comp send different

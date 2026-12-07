@@ -3,6 +3,8 @@ import type Stripe from "stripe";
 import { HttpError } from "@/lib/errors";
 import { getStripe } from "@/lib/stripe";
 import { log } from "@/server/logger";
+// The one predicate over STRIPE's status vocabulary (a subscription that can no longer be charged); never a hand-written copy here.
+import { isTerminalStripeStatus } from "@/lib/subscription-status";
 import { customerFacts, type CustomerFacts } from "@/lib/checkout-customer";
 import {
   chargedPaymentMethodId,
@@ -31,8 +33,6 @@ export interface CardOwner {
 
 const idOf = (x: string | { id: string } | null | undefined): string | null => (typeof x === "string" ? x : (x?.id ?? null));
 
-/** A subscription that can no longer be charged (Stripe refuses to update it too). */
-const DEAD_STATUSES = new Set(["canceled", "incomplete_expired"]);
 
 /** Stripe's answer for an id it does not hold: a 404 with the code `resource_missing`. */
 function isMissingInStripe(err: unknown): boolean {
@@ -66,7 +66,7 @@ async function isAttached(stripe: Stripe, customerId: string, pmId: string): Pro
 async function readSubscription(stripe: Stripe, subscriptionId: string | null): Promise<Stripe.Subscription | null> {
   if (!subscriptionId) return null;
   const sub = await stripe.subscriptions.retrieve(subscriptionId);
-  return DEAD_STATUSES.has(sub.status) ? null : sub;
+  return isTerminalStripeStatus(sub.status) ? null : sub;
 }
 
 /**
@@ -78,7 +78,7 @@ export async function chargedFrom(
   stripe: Stripe,
   a: { customerId: string; customerDefaultId: string | null; sub: Stripe.Subscription | null; listedIds: readonly string[] },
 ): Promise<{ chargedId: string | null; ownDefaultId: string | null }> {
-  const live = a.sub && !DEAD_STATUSES.has(a.sub.status) ? a.sub : null;
+  const live = a.sub && !isTerminalStripeStatus(a.sub.status) ? a.sub : null;
   const raw = idOf(live?.default_payment_method as string | { id: string } | null | undefined);
   const ownDefaultId = raw && (a.listedIds.includes(raw) || (await isAttached(stripe, a.customerId, raw))) ? raw : null;
   return { chargedId: chargedPaymentMethodId({ subscriptionDefault: ownDefaultId, customerDefault: a.customerDefaultId }), ownDefaultId };

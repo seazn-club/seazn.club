@@ -68,7 +68,7 @@ export async function createSizePackCheckout(args: {
   // comp moments later (buy +32 twice → +64) is never blocked (mirrors credit packs). The key also digests the parameters, which vary with
   // what the customer has on file (`sizePackCheckoutIdempotencyKey`), so a changed name or address between two taps is not a Stripe refusal.
   const bucket = Math.floor(Date.now() / 30_000);
-  const params = withSeaznEnv(buildSizePackCheckoutParams({
+  const params = buildSizePackCheckoutParams({
     priceId,
     sizePackKey: pack.key,
     targetOrgId,
@@ -82,8 +82,8 @@ export async function createSizePackCheckout(args: {
     customerFacts: await customerForCheckout(isPayer ? sub?.stripe_customer_id : null, { name: user.display_name, email: user.email }),
     customerId: (isPayer ? sub?.stripe_customer_id : null) ?? undefined,
     customerEmail: user.email,
-  }));
-  return getStripe().checkout.sessions.create(params, {
+  });
+  return getStripe().checkout.sessions.create(withSeaznEnv(params), {
     idempotencyKey: sizePackCheckoutIdempotencyKey(params, { orgId, competitionId: args.competitionId, packKey: pack.key }, bucket),
   });
 }
