@@ -161,6 +161,10 @@ export function americanoErrorText(err: unknown, msg: Msg): string | null {
         max: isCount(extra.max) && extra.max > 0 ? extra.max : AMERICANO_ROUNDS.max,
       });
     case "AMERICANO_FIELD_CAP":
+      // Fix round 3 (N-7): a mexicano's next round (`round` on the wire) cannot be split into two sessions: players are withdrawn.
+      if (isCount(extra.round) && extra.round > 0 && isCount(extra.players)) {
+        return msg("americano.err.AMERICANO_FIELD_CAP.nextRound", { players: extra.players, max: isCount(extra.max) && extra.max > 0 ? extra.max : AMERICANO_MAX_PLAYERS });
+      }
       // The cap is the engine's (`AMERICANO_MAX_PLAYERS`); the wire's `max` is read first, so the sentence and the refusal agree.
       return msg("americano.err.AMERICANO_FIELD_CAP", { max: isCount(extra.max) && extra.max > 0 ? extra.max : AMERICANO_MAX_PLAYERS });
     case "TIME_CALLED_NOT_OFFERED": {

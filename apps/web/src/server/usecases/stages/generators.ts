@@ -27,6 +27,7 @@ import {
   type DoorFixture,
 } from "@/lib/americano-door";
 import { americanoFieldEntrantSql, americanoTeamEntrantError, mexicanoDrawInput } from "../americano";
+import { admitDrawnArrivals } from "../americano-draw-field";
 import { writeRoundOneField } from "../americano-presence";
 import { americanoEngineRefusal } from "@/lib/americano-engine-refusal";
 import { swissDrawSeed } from "@/lib/swiss-draw";
@@ -217,8 +218,10 @@ export async function americanoGen(
     // (`mexicanoDrawInput`: the present players' rows, the stage's bye credit, the History rule, round 1's seeds).
     // X-MX-1 (RB7-M1): the entrants' seeds, by person; the input reads them in round 1 only.
     const seeds = new Map(entrants.flatMap((e) => (e.seed === null || !personOf.has(e.id) ? [] : [[personOf.get(e.id)!, e.seed] as const])));
+    // Fix round 3 (N-1): a player this draw seats whom the field does not hold (left, or never admitted past 32) is in it from this round.
+    if (highest >= 1) await admitDrawnArrivals(tx, stageId, players, highest + 1);
     const input = await mexicanoDrawInput(tx, stageId, { players, roundNo: highest + 1, courtCount, drawSeed, seeds });
-    const round = drawOrRefuse(() => drawMexicanoRound(input));
+    const round = drawOrRefuse(() => drawMexicanoRound(input), highest >= 1 ? highest + 1 : undefined);
     planned = [round];
     // App PR B Task 7 (RB7-B7, V578): round 1's draw writes its field as round 1's (the Generate over a stage holding no round).
     if (highest === 0) await writeRoundOneField(tx, stageId, players);
@@ -247,12 +250,13 @@ export async function americanoGen(
   return { gen, splitByDrawSeed };
 }
 
-/** An americano/mexicano draw, its engine refusal translated (`americanoEngineRefusal`); any other throw stands. */
-function drawOrRefuse<T>(draw: () => T): T {
+/** An americano/mexicano draw, its engine refusal translated (`americanoEngineRefusal`); any other throw stands. `nextRound`: the later
+ *  mexicano round being drawn, which the cap's refusal names. */
+function drawOrRefuse<T>(draw: () => T, nextRound?: number): T {
   try {
     return draw();
   } catch (err) {
-    throw americanoEngineRefusal(err) ?? err;
+    throw americanoEngineRefusal(err, nextRound) ?? err;
   }
 }
 

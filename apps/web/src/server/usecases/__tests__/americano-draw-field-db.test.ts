@@ -1,12 +1,22 @@
 // W7a app PR B, T15 fix round 3 (re-review 2: N-2, N-1): who a draw is for. A player swapped before Start is one change of the field, and the next
 // mexicano draw takes players no round has recorded yet. Driven through the real doors; the rows are read back from the database.
 // Expected values: the rulebook (RB7-O5, O7, O8, B7, B9, E14), never the code under test.
-import { afterAll, describe, expect, it } from "vitest";
-import { sql } from "@/lib/db";
-import { patchEntrant } from "../entrants";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { builtinModules } from "@seazn/engine/sports";
+import { sql, withTenant } from "@/lib/db";
+import { americanoFieldAt, loadAmericanoStandings } from "../americano";
+import { createEntrants, patchEntrant } from "../entrants";
 import { createOfficial, patchFixtureOfficials } from "../officials";
-import { generateStageFixtures } from "../stages";
+import { assignSoloSignUp } from "../registration-assign";
+import { confirmRegistration, materialise, putRegistrationSettings, withdrawRegistrationPublic } from "../registrations";
+import { startDivision } from "../schedule";
+import { scoreEvent } from "../scoring";
+import { drawNextMexicanoRound, generateStageFixtures } from "../stages";
+import { withdrawEntrantCascade } from "../withdrawal";
+import { loadWithGroup, seedRegistration } from "./_registration-fixtures";
 import { fixturesOf, truthRig, type TruthRig } from "./_americano-truth-rig";
+
+vi.mock("@/server/email-outbox/transport", () => ({ deliver: vi.fn() }));
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const MODES = ["americano", "mexicano"] as const;
@@ -69,4 +79,88 @@ describe("N-2 a player swapped before Start is one redraw", () => {
     }
     expect(checked).toBe(2);
   });
+});
+
+describe("N-1 the next mexicano draw takes a player the session's field does not hold", () => {
+  const BADMINTON = {
+    sport: "badminton",
+    variant: Object.keys(builtinModules.find((m) => m.key === "badminton")!.variants)[0]!,
+    config: { entrants: { kinds: ["individual", "team"], defaultKind: "team" } },
+  };
+  const signUp = (r: TruthRig, name: string) =>
+    seedRegistration(r.competitionId, r.divisionId, { fee_cents: 0, currency: "eur", payment_method: "offline" }, { displayName: name, players: [{ name }] });
+  const personOf = async (entrantId: string) => (await sql<{ person_id: string }[]>`select person_id from entrant_members where entrant_id = ${entrantId}`)[0]!.person_id;
+  const fieldAt = (r: TruthRig, round: number) => withTenant(r.auth.orgId, (tx) => americanoFieldAt(tx, r.stageId, round));
+  const rowOf = async (r: TruthRig, person: string) =>
+    (await sql<{ joined_before_round: number; sit_out_baseline: number; left_after_round: number | null }[]>`
+      select joined_before_round, sit_out_baseline, left_after_round from americano_presence where stage_id = ${r.stageId} and person_id = ${person}`)[0];
+  /** Every court of the round abandoned in play: terminal, and each of its four credited as a sat-out round (RB7-O3). */
+  async function abandonRound(r: TruthRig, n: number): Promise<number> {
+    const round = (await open(r)).filter((f) => f.round_no === n);
+    for (const f of round) {
+      await scoreEvent(r.auth, f.id, { expected_seq: 0, type: "core.start", payload: {} });
+      await scoreEvent(r.auth, f.id, { expected_seq: 1, type: "core.abandon", payload: { reason: "rain" } });
+    }
+    return round.length;
+  }
+
+  /** A started mexicano of 32 on eight courts and one player too many: an active entry of one person the session could not take. */
+  async function thirtyThree(how: "released" | "signed up") {
+    const r = await truthRig({ mode: "mexicano", players: 31, rounds: 4, kind: "team", generate: false, start: false, stageConfig: { courtCount: 8 }, ...BADMINTON });
+    await putRegistrationSettings(r.auth, r.divisionId, {
+      enabled: true, entrant_kind: "team", payment_method: "offline", fee_cents: 0, form_fields: [], opens_at: null, closes_at: null, capacity: null, refund_lock_at: null, approval: "auto",
+    } as never);
+    const ann = await signUp(r, "Ann");
+    let her: string;
+    if (how === "released") {
+      // Bea is placed on Ann's entry before Start, so Ann leaves the draw; somebody else takes the 32nd place; Bea withdraws after Start.
+      her = await personOf((await confirmRegistration(r.auth, ann.registration.id)).entrant_id!);
+      await generateStageFixtures(r.auth, r.stageId);
+      const bea = await signUp(r, "Bea");
+      await sql`update registrations set free_agent = true, status = 'confirmed' where id = ${bea.registration.id}`;
+      await assignSoloSignUp(r.auth, { registration_id: bea.registration.id, target_registration_id: ann.registration.id });
+      await createEntrants(r.auth, r.divisionId, [{ kind: "team", display_name: "Cal", members: one(await newPerson(r, "Cal")) }] as never);
+      await startDivision(r.auth, r.divisionId);
+      await withdrawRegistrationPublic(bea.registration.id, bea.access_token);
+      expect(await rowOf(r, her), "premise: recorded as gone before round 1").toMatchObject({ left_after_round: 0 });
+    } else {
+      // Confirmed with no organiser at the screen (a card payment): never refused, so past 32 it is on the list and in no round.
+      await createEntrants(r.auth, r.divisionId, [{ kind: "team", display_name: "Cal", members: one(await newPerson(r, "Cal")) }] as never);
+      await generateStageFixtures(r.auth, r.stageId);
+      await startDivision(r.auth, r.divisionId);
+      const reg = await loadWithGroup(ann.registration.id);
+      her = await personOf((await sql.begin((tx) => materialise(tx as never, reg, "team")))!);
+      expect(await rowOf(r, her), "premise: no row at all").toBeUndefined();
+    }
+    expect(await abandonRound(r, 1), "premise: 32 on eight courts").toBe(8);
+    return { r, her };
+  }
+
+  for (const how of ["released", "signed up"] as const) {
+    it.skipIf(!HAS_DB)(`RB7-O7 B9 E14 a player ${how} past 32 is in the field from the round that seats them, level with the fewest sit-outs`, async () => {
+      // differential: today the draw seats her from the list of entries and writes nothing: a released player still reads as gone (the next redraw
+      // drops her and her sit-outs are no byes), and one signed up starts a sit-out short, so she sits before players who are level with her.
+      const { r, her } = await thirtyThree(how);
+      const before = await rowOf(r, her);
+      await expect(drawNextMexicanoRound(r.auth, r.stageId)).rejects.toMatchObject({ status: 422, code: "AMERICANO_FIELD_CAP", message: expect.stringContaining("Withdraw players until 32 are left"), extra: { players: 33, max: 32, round: 2 } });
+      expect(await rowOf(r, her), "refused: nothing written").toEqual(before);
+
+      await withdrawEntrantCascade(r.auth, r.ids[0]!);
+      await drawNextMexicanoRound(r.auth, r.stageId);
+      expect((await open(r)).filter((f) => f.round_no === 2).flatMap((f) => f.people), "premise: 32 on eight courts, everyone plays").toContain(her);
+      // All 32 of round 1 were credited once, so the field's fewest is 1 (B9).
+      expect(await rowOf(r, her)).toEqual({ joined_before_round: 2, sit_out_baseline: 1, left_after_round: null });
+      const field = await fieldAt(r, 2);
+      expect([field.present.length, field.present.includes(her), field.rotation.get(her)]).toEqual([32, true, 1]);
+
+      // Round 2 is drawn again for another leaver: 31 present, seven courts. She plays it or sits it out, and a sit-out is a bye (B7).
+      await withdrawEntrantCascade(r.auth, r.ids[1]!);
+      expect((await fieldAt(r, 2)).present, "still in the field").toContain(her);
+      const plays = (await open(r)).some((f) => f.round_no === 2 && f.people.includes(her));
+      expect(await abandonRound(r, 2), "premise: seven courts").toBe(7);
+      const row = (await withTenant(r.auth.orgId, (tx) => loadAmericanoStandings(tx, r.stageId))).find((x) => x.person_id === her);
+      expect(row?.byes, plays ? "credited on an abandoned court" : "credited as a sit-out").toBe(plays ? 0 : 1);
+      expect((await fieldAt(r, 3)).rotation.get(her), "one more, either way").toBe(2);
+    }, 180_000);
+  }
 });

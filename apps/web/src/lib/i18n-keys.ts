@@ -174,6 +174,7 @@ export type DictionaryKey =
   | "americano.err.AMERICANO_COURTS_DRAWN"
   | "americano.err.AMERICANO_COURTS_INVALID"
   | "americano.err.AMERICANO_FIELD_CAP"
+  | "americano.err.AMERICANO_FIELD_CAP.nextRound"
   | "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON"
   | "americano.err.AMERICANO_NEEDS_COURT"
   | "americano.err.AMERICANO_ROSTER_LOCKED"

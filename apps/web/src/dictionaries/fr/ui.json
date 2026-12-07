@@ -4411,6 +4411,7 @@
   "americano.err.courtUnreadable": "Un terrain de la manche {round} n'a pas pu être lu : il manquerait ses points au classement. Ouvrez la feuille de score de ce terrain pour vérifier son résultat, puis réessayez.",
   "americano.err.courtUnreadableUnnamed": "Un terrain de cette session n'a pas pu être lu : il manquerait ses points au classement. Ouvrez la feuille de score du terrain pour vérifier son résultat, puis réessayez.",
   "americano.err.AMERICANO_FIELD_CAP": "L'Americano et le Mexicano acceptent au plus {max} joueurs ; répartissez-les en deux sessions.",
+  "americano.err.AMERICANO_FIELD_CAP.nextRound": "Cette session compte {players} joueurs et en accepte au plus {max}. Retirez des joueurs jusqu'à ce qu'il en reste {max}, puis tirez la manche suivante.",
   "americano.err.AMERICANO_NEEDS_COURT": "Choisissez au moins un terrain.",
   "americano.err.AMERICANO_ROUNDS_INVALID": "Choisissez entre {min} et {max} manches.",
   "americano.err.TIME_CALLED_NOT_OFFERED.not_americano": "La fin du temps ne peut être sifflée que dans une manche d'Americano ou de Mexicano. Jouez ce match jusqu'au bout.",

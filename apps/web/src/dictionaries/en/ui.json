@@ -4411,6 +4411,7 @@
   "americano.err.courtUnreadable": "A court in round {round} could not be read, so the table would be missing its points. Open that court's scorer to check its result, then try again.",
   "americano.err.courtUnreadableUnnamed": "A court of this session could not be read, so the table would be missing its points. Open the court's scorer to check its result, then try again.",
   "americano.err.AMERICANO_FIELD_CAP": "Americano and Mexicano take at most {max} players; split the field into two sessions.",
+  "americano.err.AMERICANO_FIELD_CAP.nextRound": "This session has {players} players and takes at most {max}. Withdraw players until {max} are left, then draw the next round.",
   "americano.err.AMERICANO_NEEDS_COURT": "Choose at least one court.",
   "americano.err.AMERICANO_ROUNDS_INVALID": "Choose between {min} and {max} rounds.",
   "americano.err.TIME_CALLED_NOT_OFFERED.not_americano": "Time can only be called in an americano or mexicano round. Play this match out.",

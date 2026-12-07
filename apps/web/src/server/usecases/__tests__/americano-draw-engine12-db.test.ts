@@ -63,8 +63,9 @@ describe("W7a app PR B Task 2: Generate on the engine-12 americano draw", () => 
     const before = await written(r.stageId, r.divisionId);
     const err = await refusal(generateStageFixtures(r.auth, r.stageId));
     expect(err).toBeInstanceOf(HttpError);
-    expect([(err as HttpError).status, codeOf(err), extraOf(err)]).toEqual([422, "AMERICANO_FIELD_CAP", { players: over, max: AMERICANO_MAX_PLAYERS }]);
-    expect(err.message, "the guidance: split the field").toMatch(/split/i);
+    expect([(err as HttpError).status, codeOf(err), extraOf(err)]).toEqual([422, "AMERICANO_FIELD_CAP", { players: over, max: AMERICANO_MAX_PLAYERS, round: 2 }]);
+    // T15 fix round 3 (N-7): round 1 is played, so the session cannot be split: the guidance is to withdraw.
+    expect(err.message, "the guidance: withdraw a player").toMatch(/withdraw players until 32 are left/i);
     expect(await written(r.stageId, r.divisionId), "nothing written").toEqual(before);
     expect(before.fixtures, "premise: the started session's round 1 stands").toBe(8);
   });
