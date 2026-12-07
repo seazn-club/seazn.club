@@ -317,9 +317,10 @@ describe("template catalog", () => {
     });
 
     it("X-BD-3 t20-super8 is byte-identical", () => {
-      // pin, no defect expected: the file as committed before W5 touched the catalog.
+      // pin, no defect expected: the file as committed before W5 touched the catalog, minus the deleted suggestedCourtTags key
+      // (2026-12-07 owner ruling; re-pinned, the only byte change).
       const bytes = readFileSync(join(__dirname, "..", "catalog", "t20-super8.json"));
-      expect(createHash("sha256").update(bytes).digest("hex")).toBe("f2f599f2a73b0f3a0a77a4b1ac7319e2cfa49959d41745449054481b208f744c");
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe("c92fbe5ed0f8b8294a9bb6d775a7ea7a83c6a191c0470dd1ec2cbbd7fb7ad3e4");
       // And with no choice a fixed template resolves to itself: the very object, so every existing create is unchanged.
       const t20 = getTemplate("t20-super8")!;
       const r = resolveTemplate(t20, undefined);

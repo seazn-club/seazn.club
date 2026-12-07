@@ -167,3 +167,5 @@ item in the bench spec.
 No user-generated/save-as-template, no template marketplace/sharing, no
 entrant seeding data in templates, no venue references (tags as hints
 only).
+
+> Note 2026-12-07: `suggestedCourtTags` was removed by the owner's ruling because it was never read as a hint.

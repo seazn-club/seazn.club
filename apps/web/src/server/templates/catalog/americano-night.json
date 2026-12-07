@@ -28,8 +28,7 @@
           },
           "scheduleDefaults": {
             "matchMinutes": 25,
-            "gapMinutes": 5,
-            "suggestedCourtTags": ["indoor"]
+            "gapMinutes": 5
           }
         }
       ]

@@ -32,7 +32,7 @@ vi.mock("@/lib/posthog-server", () => ({ captureServer: vi.fn().mockResolvedValu
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
-type RawStage = { kind: string; scheduleDefaults?: { matchMinutes: number; gapMinutes: number; sessionWindows?: unknown[]; suggestedCourtTags?: string[] } };
+type RawStage = { kind: string; scheduleDefaults?: { matchMinutes: number; gapMinutes: number; sessionWindows?: unknown[] } };
 type RawDivision = { sportKey: string; variantKey: string; entrantKind: string; entrantCount: number; stages: RawStage[] };
 type RawTemplate = { key: string; divisions: RawDivision[] };
 
@@ -113,12 +113,12 @@ describe("template scheduleDefaults reach the division (inert seam, W7a app PR B
     expect(declared.some((sd) => sd.gapMinutes !== SCHEMA_DEFAULT.gapMinutes)).toBe(true);
   });
 
-  it("RB7-S4 ScheduleDefaults.sessionWindows and suggestedCourtTags have no reader: no template may rely on them (finding, not wired)", () => {
+  it("RB7-S4 ScheduleDefaults.sessionWindows has no reader: no template may rely on it (finding, not wired)", () => {
     // sessionWindows: a catalog template has no dates, while the division's windows are instants (ScheduleConfig.sessionWindows,
-    // IsoDateTime) - there is nothing to write them to. suggestedCourtTags: the one court-tag reader is the HARD filter
-    // `required_court_tags` (Auto-schedule's candidate courts), and writing a hint there would leave untagged courts unused.
+    // IsoDateTime) - there is nothing to write them to. (suggestedCourtTags was deleted 2026-12-07, owner ruling.)
     // Recorded as a finding; this pins that no template declares windows, so a future one fails here rather than vanishing.
     let stages = 0;
+    expect(JSON.stringify(RAW), "the deleted court-tag hint stays out of the catalog").not.toContain("suggestedCourtTags");
     for (const t of RAW) for (const d of t.divisions) for (const s of d.stages) {
       stages++;
       expect(s.scheduleDefaults?.sessionWindows, `${t.key} ${s.kind}`).toBeUndefined();

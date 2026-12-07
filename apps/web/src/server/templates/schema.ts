@@ -80,16 +80,14 @@ export const TemplateI18n = z.object({
 
 /** A stage's slot defaults. `matchMinutes` and `gapMinutes` are applied: instantiation writes them to the new division's
  *  `schedule_settings.config` (`usecases/templates.ts`), the one slot length the board, Auto-schedule and the desk read —
- *  there is no per-stage slot, so every declaring stage of one division must agree (`checkDivision`). `sessionWindows` and
- *  `suggestedCourtTags` have NO reader: a catalog has no dates for the division's instant windows, and the only court-tag
- *  reader is the hard `required_court_tags` filter, which a hint must not become (W7a app PR B defect report). */
+ *  there is no per-stage slot, so every declaring stage of one division must agree (`checkDivision`). `sessionWindows` has NO
+ *  reader: a catalog has no dates for the division's instant windows (W7a app PR B defect report). The court-tag hint
+ *  `suggestedCourtTags` was deleted 2026-12-07 (owner ruling): never read, and the only court-tag reader is the hard
+ *  `required_court_tags` filter. This object is not strict, so an old payload carrying the key parses with it ignored. */
 export const ScheduleDefaults = z.object({
   matchMinutes: z.number().int().positive(),
   gapMinutes: z.number().int().min(0),
   sessionWindows: z.array(z.object({ from: z.string(), to: z.string() })).optional(),
-  /** Hints only (v1 non-goal: no venue references) — valid with or without
-   *  the venue model landing later (D5). */
-  suggestedCourtTags: z.array(z.string()).optional(),
 });
 export type ScheduleDefaults = z.infer<typeof ScheduleDefaults>;
 

@@ -19,8 +19,7 @@
           "size": 128,
           "scheduleDefaults": {
             "matchMinutes": 180,
-            "gapMinutes": 30,
-            "suggestedCourtTags": ["grass", "show-court"]
+            "gapMinutes": 30
           }
         }
       ]
