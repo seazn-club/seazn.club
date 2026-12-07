@@ -1,0 +1,375 @@
+// The client shell of a hall TV screen (hall TV court screens, Task 7): `TvScreen` joins the first paint the server handed it, the live
+// feed (`useCourtLive`, the REAL hook here, on fake timers with a fake read and a fake channel), the frame builder and the stage. The
+// rules under test come from the dispatch and the spec, never from the shell:
+//  - the scoring QR is drawn only for the match the read model says can be scored, and decodes to `origin + path` (the seam is proven
+//    the way the design's own test proves it: rasterised by a real renderer, read by a real decoder) - and the pair: none without a link,
+//    none for another match's link, none when the view says the switch is off;
+//  - the code and the scoring path are never text in the page;
+//  - a screen that WAS a board and now is not says "replaced or switched off"; one that never was says the plain words (the pair);
+//  - a feed that goes quiet says "reconnecting" and then "offline", in the caller's words;
+//  - the dictionary's locale (not the browser's) sets the words and the clock; the viewer's reduced-motion query reaches the frame;
+//  - every engine sport draws (counted).
+// The shell is mounted with `renderIsland` and its stage drawn with `renderToStaticMarkup`: `apps/web` vitest has no DOM, so what a
+// browser PAINTS (the 16:9 fit, the fade, the cursor) is the e2e spec's and the visual pass's, not proven here.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import jsQR from "jsqr";
+import sharp from "sharp";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { forEachSport } from "@seazn/engine/testkit";
+import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { LOCALES, type Locale } from "@/lib/i18n-constants";
+import { SEAZN_QR_LOGO_PATH, seaznQrModules } from "@/lib/seazn-qr";
+import type { CourtView } from "@/server/tv/court-view";
+import type { TvScoring } from "@/server/tv/view-endpoint";
+import { STANDINGS, countOf, matchOf, partOf, textOf } from "../../designs/__tests__/_frame";
+import type { TvFrame } from "../../designs/types";
+import { TvStage } from "../tv-stage";
+import { healthThresholds } from "../tv-health";
+import { TV_CHROME_DICT_KEYS, tvChromeFrom, tvLabelsFrom, tvReplacedLabelsFrom } from "../tv-labels";
+import { labelsFor, scoringUrlOf, TvScreen, type TvScreenProps } from "../tv-screen";
+import type { ChannelEvents } from "@/components/overlay/live/overlay-live-transport";
+import type { TvTarget } from "../tv-transport";
+import { POLL_MS, type TvLiveDeps } from "../use-tv-live";
+
+const NOW = Date.parse("2026-12-07T10:00:00.000Z");
+beforeEach(() => vi.useFakeTimers({ now: NOW }));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+const DICT_DIR = resolve(__dirname, "../../../../dictionaries");
+const FILES = Object.fromEntries(LOCALES.map((l) => [l, JSON.parse(readFileSync(resolve(DICT_DIR, l, "public.json"), "utf8")) as Record<string, string>])) as Record<Locale, Record<string, string>>;
+const publicFile = (path: string) => readFileSync(resolve(__dirname, "../../../../../public", `.${path}`));
+const LOGO = `data:image/png;base64,${publicFile(SEAZN_QR_LOGO_PATH).toString("base64")}`;
+
+const CODE = "K7M2QX9P";
+const ORIGIN = "https://seazn.example";
+const PATH = `/score/dl_${"aB3-_x9Zq".repeat(5).slice(0, 43)}`;
+const SCORING: TvScoring = { fixtureId: "fx-1", path: PATH };
+
+const viewOf = (over: Partial<CourtView> = {}): CourtView => ({
+  state: "live",
+  sportKey: "badminton",
+  courtName: "Court 3",
+  match: matchOf(),
+  realtime: true,
+  palette: { sportKey: "badminton" },
+  scoringQr: { enabled: true, fixtureId: "fx-1" },
+  competitionId: "",
+  divisionIds: [],
+  nextRefreshAt: null,
+  nextAt: null,
+  timeZone: null,
+  standings: null,
+  ...over,
+});
+const UNAVAILABLE = (): CourtView => viewOf({ state: "unavailable", match: null, sportKey: "generic", courtName: "", scoringQr: { enabled: false, fixtureId: null } });
+
+/** A fake server and the deps the hook is handed: a read that answers `server.view`, a channel that opens, a tab that is visible. */
+function rig() {
+  const server = { view: viewOf(), scoring: SCORING as TvScoring | null, fail: false };
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the typed parameters are what `mock.calls` reports
+  const read = vi.fn(async (_code: string, _signal?: AbortSignal) => {
+    if (server.fail) throw new Error("offline");
+    return { view: server.view, scoring: server.scoring, serverTime: new Date(Date.now()).toISOString() };
+  });
+  const channels: { target: TvTarget; on: ChannelEvents }[] = [];
+  const connect = vi.fn(async (target: TvTarget, on: ChannelEvents) => {
+    channels.push({ target, on });
+    return vi.fn();
+  });
+  const deps: Partial<TvLiveDeps<CourtView>> = { read, connect, visibility: { hidden: () => false, subscribe: () => () => {} }, now: () => Date.now(), random: () => 0.5 };
+  return { server, read, connect, channels, deps };
+}
+
+const EN = FILES.en;
+function props(over: Partial<TvScreenProps> & { view?: CourtView; scoring?: TvScoring | null; deps?: Partial<TvLiveDeps<CourtView>> } = {}): TvScreenProps {
+  const { view, scoring, deps, ...rest } = over;
+  return {
+    code: CODE,
+    init: { view: view ?? viewOf(), scoring: scoring === undefined ? SCORING : scoring, serverTime: new Date(NOW).toISOString() },
+    realtime: false,
+    origin: ORIGIN,
+    locale: "en",
+    labels: tvLabelsFrom(EN),
+    replacedLabels: tvReplacedLabelsFrom(EN),
+    chrome: tvChromeFrom(EN),
+    // Every mount has fake deps: the hook's own would read `document`, which this environment does not have.
+    seams: { live: deps ?? rig().deps, activity: () => () => {} },
+    ...rest,
+  };
+}
+
+/** Mount the shell; `frame()` is the frame the stage was last handed, `markup()` the stage drawn from it. */
+function mount(p: TvScreenProps, options: { clientMount?: boolean } = {}) {
+  const island = renderIsland(TvScreen, p, undefined, options);
+  const stageEl = (): ReactElement => island.tree().find((e) => e.type === TvStage)!;
+  const frame = (): TvFrame => propsOf(stageEl())["frame"] as TvFrame;
+  return { ...island, frame, markup: () => renderToStaticMarkup(createElement(TvStage, { frame: frame() })), root: () => island.tree()[0]! };
+}
+
+/** The inline `<svg>` the design drew for the QR symbol, or null when none is drawn. */
+function symbolOf(markup: string): string | null {
+  const slot = partOf(markup, "tv-qr-symbol");
+  return slot === null ? null : (/<svg[\s\S]*<\/svg>/.exec(slot)?.[0] ?? null);
+}
+async function decode(svg: string): Promise<string | null> {
+  const px = seaznQrModules(`${ORIGIN}${PATH}`) * 8;
+  const { data, info } = await sharp(Buffer.from(svg.replace(`href="${SEAZN_QR_LOGO_PATH}"`, `href="${LOGO}"`))).resize(px, px).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return jsQR(new Uint8ClampedArray(data.buffer, data.byteOffset, data.length), info.width, info.height)?.data ?? null;
+}
+const settle = () => vi.advanceTimersByTimeAsync(0);
+const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+describe("scoringUrlOf: the origin put in front of the path the endpoint hands", () => {
+  it("is origin + path with the fixture it was minted for, however the origin ends", () => {
+    expect(scoringUrlOf("https://seazn.example", SCORING)).toEqual({ fixtureId: "fx-1", url: `https://seazn.example${PATH}` });
+    expect(scoringUrlOf("https://seazn.example/", SCORING)?.url, "a trailing slash").toBe(`https://seazn.example${PATH}`);
+    expect(scoringUrlOf("http://localhost:3000", SCORING)?.url, "a dev origin with a port").toBe(`http://localhost:3000${PATH}`);
+  });
+
+  it("is nothing for no link, and nothing for a path that is not a site path (a protocol-relative one would name another site)", () => {
+    expect(scoringUrlOf(ORIGIN, null)).toBeNull();
+    let refused = 0;
+    for (const path of ["", "score/dl_x", "//evil.example/score/dl_x", "https://evil.example/score/dl_x"]) {
+      expect(scoringUrlOf(ORIGIN, { fixtureId: "fx-1", path }), JSON.stringify(path)).toBeNull();
+      refused++;
+    }
+    expect(refused, "anti-vacuity: four refusals").toBe(4);
+  });
+});
+
+describe("labelsFor: the words an unavailable screen swaps in once its link was replaced", () => {
+  const labels = tvLabelsFrom(EN);
+  const replacedLabels = tvReplacedLabelsFrom(EN);
+  it("a screen that is not replaced keeps its words as they are; a replaced one changes the two unavailable words and ONLY those", () => {
+    expect(labelsFor(labels, replacedLabels, false)).toBe(labels);
+    const replaced = labelsFor(labels, replacedLabels, true);
+    expect(replaced.unavailableTitle).toBe(replacedLabels.unavailableTitle);
+    expect(replaced.unavailableBody).toBe(replacedLabels.unavailableBody);
+    const changed = (Object.keys(labels) as (keyof typeof labels)[]).filter((k) => replaced[k] !== labels[k]);
+    expect(changed.sort()).toEqual(["unavailableBody", "unavailableTitle"]);
+    expect(replaced, "a copy: the plain labels are not touched").not.toBe(labels);
+    expect(labels.unavailableTitle).not.toBe(replacedLabels.unavailableTitle);
+  });
+});
+
+describe("TvScreen: the first paint", () => {
+  it("is one <main> in the screen's language, drawing the board the sport's row names, with the chrome beside it", () => {
+    const s = mount(props({ locale: "nl" }));
+    expect(s.root().type).toBe("main");
+    expect(propsOf(s.root()).lang).toBe("nl");
+    expect(propsOf(s.root())["data-testid"]).toBe("tv-screen");
+    const html = s.markup();
+    expect(countOf(html, "tv-stage")).toBe(1);
+    expect(partOf(html, "tv-board")).toContain('data-sport="badminton"');
+    expect(partOf(html, "tv-board")).toContain('data-state="live"');
+    expect(textOf(html), "the court's name").toContain("Court 3");
+  });
+
+  it("hands the stage the frame's health as `live`, the dictionary's locale and the caller's words (a sentinel proves the join, not the words)", () => {
+    const labels = { ...tvLabelsFrom(EN), live: "⟦LIVE-WORD⟧" };
+    const s = mount(props({ labels }));
+    expect(s.frame().health).toBe("live");
+    expect(s.frame().labels.live).toBe("⟦LIVE-WORD⟧");
+    expect(textOf(s.markup()), "the design drew the caller's word, not its own").toContain("⟦LIVE-WORD⟧");
+  });
+
+  it("the cursor rule follows the reveal clock: shown at load, and the chrome sits inside the same <main>", () => {
+    const s = mount(props());
+    expect(propsOf(s.root())["data-revealed"]).toBe("true");
+    const kinds = (propsOf(s.root()).children as ReactElement[]).map((c) => (typeof c.type === "string" ? c.type : c.type.name));
+    expect(kinds, "stage then chrome").toEqual(["TvStage", "KioskControls"]);
+  });
+});
+
+describe("TvScreen: the scoring QR (isolation seam)", () => {
+  it("draws a QR that DECODES to origin + path for the match the view says can be scored", async () => {
+    const svg = symbolOf(mount(props()).markup());
+    expect(svg, "a symbol is drawn").not.toBeNull();
+    expect(await decode(svg!)).toBe(`${ORIGIN}${PATH}`);
+  });
+
+  it("draws NONE without a link, none for another match's link, and none when the view says the switch is off (the negative half of the pair)", () => {
+    expect(symbolOf(mount(props({ scoring: null })).markup()), "no link").toBeNull();
+    expect(symbolOf(mount(props({ scoring: { fixtureId: "fx-OTHER", path: PATH } })).markup()), "another match's link").toBeNull();
+    expect(symbolOf(mount(props({ view: viewOf({ scoringQr: { enabled: false, fixtureId: null } }) })).markup()), "the switch is off").toBeNull();
+    expect(symbolOf(mount(props({ scoring: { fixtureId: "fx-1", path: "//evil.example/x" } })).markup()), "a path naming another site").toBeNull();
+  });
+
+  it("the QR follows the feed: the link a poll hands over replaces the first paint's, and a view that turns the switch off takes it away", async () => {
+    const r = rig();
+    const s = mount(props({ scoring: null, deps: r.deps }));
+    expect(symbolOf(s.markup()), "no link at first paint").toBeNull();
+    r.server.scoring = SCORING;
+    await advance(POLL_MS);
+    expect(await decode(symbolOf(s.markup())!), "the link arrived with a read").toBe(`${ORIGIN}${PATH}`);
+    r.server.view = viewOf({ scoringQr: { enabled: false, fixtureId: null } });
+    r.server.scoring = null;
+    await advance(POLL_MS);
+    expect(symbolOf(s.markup()), "the organiser turned it off").toBeNull();
+    s.unmount();
+  });
+
+  it("neither the code nor the scoring path (nor its secret) is text or an attribute anywhere in the page", () => {
+    const html = mount(props()).markup();
+    expect(symbolOf(html), "premise: a QR is drawn, so a leak would have somewhere to be").not.toBeNull();
+    for (const secret of [CODE, PATH, PATH.slice(-12), "dl_", ORIGIN]) expect(html, secret).not.toContain(secret);
+  });
+});
+
+describe("TvScreen: a link that stops opening, and a feed that goes quiet", () => {
+  it("a screen that WAS a board and is now unavailable says it was replaced or switched off; one that never was says the plain words (the pair)", async () => {
+    const replacedWords = tvReplacedLabelsFrom(EN);
+    const plain = tvLabelsFrom(EN);
+    const r = rig();
+    const s = mount(props({ deps: r.deps }));
+    expect(s.frame().state).toBe("live");
+    r.server.view = UNAVAILABLE();
+    r.server.scoring = null;
+    await advance(POLL_MS);
+    expect(s.frame().state).toBe("unavailable");
+    expect(textOf(s.markup()), "the replaced title").toContain(replacedWords.unavailableTitle);
+    expect(textOf(s.markup())).not.toContain(plain.unavailableTitle);
+    s.unmount();
+
+    const never = mount(props({ view: UNAVAILABLE(), scoring: null, deps: rig().deps }));
+    expect(textOf(never.markup()), "a screen that was never a board").toContain(plain.unavailableTitle);
+    expect(textOf(never.markup())).not.toContain(replacedWords.unavailableTitle);
+    never.unmount();
+  });
+
+  it("a feed silent for two polls says 'reconnecting', for three says 'offline', and a read that lands takes the marker away", async () => {
+    const r = rig();
+    r.server.fail = true;
+    const { staleMs, offlineMs } = healthThresholds(POLL_MS);
+    const labels = tvLabelsFrom(EN);
+    const s = mount(props({ deps: r.deps }));
+    expect(countOf(s.markup(), "tv-health"), "live at first").toBe(0);
+    await advance(staleMs + 1);
+    expect(partOf(s.markup(), "tv-health")).toContain('data-health="stale"');
+    expect(textOf(partOf(s.markup(), "tv-health")!)).toBe(labels.reconnecting);
+    await advance(offlineMs - staleMs);
+    expect(textOf(partOf(s.markup(), "tv-health")!)).toBe(labels.offline);
+    r.server.fail = false;
+    await advance(POLL_MS);
+    expect(countOf(s.markup(), "tv-health"), "back").toBe(0);
+    s.unmount();
+  });
+});
+
+describe("TvScreen: transport and the dictionary's locale", () => {
+  it("the org's `realtime` reaches the hook: push opens a channel and polls nothing; its absence polls and opens no channel (the pair)", async () => {
+    const push = rig();
+    const court = viewOf({ competitionId: "co-1", divisionIds: ["dv-1"] });
+    push.server.view = court; // the server answers what the first paint showed: the same court, so the channel is not re-targeted
+    const a = mount(props({ realtime: true, view: court, deps: push.deps }));
+    await settle();
+    expect(push.connect, "push: a channel was asked for").toHaveBeenCalledTimes(1);
+    expect(push.channels[0]!.target, "for the fixture on the court and its divisions").toMatchObject({ kind: "court", fixtureId: "fx-1" });
+    push.channels[0]!.on.joined();
+    await settle();
+    const afterJoin = push.read.mock.calls.length;
+    await advance(POLL_MS * 3);
+    expect(push.read.mock.calls.length, "a joined push screen reads nothing on a timer").toBe(afterJoin);
+    a.unmount();
+
+    const poll = rig();
+    const b = mount(props({ realtime: false, deps: poll.deps }));
+    await advance(POLL_MS * 3);
+    expect(poll.connect, "poll: no channel").not.toHaveBeenCalled();
+    expect(poll.read, "poll: read each 10 s").toHaveBeenCalledTimes(3);
+    expect(poll.read.mock.calls[0]![0], "the screen's code is the poll's key").toBe(CODE);
+    b.unmount();
+  });
+
+  it("every dictionary's words reach the board: a live screen in each locale draws that locale's own `Live` word and its court", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const s = mount(props({ locale, labels: tvLabelsFrom(FILES[locale]), replacedLabels: tvReplacedLabelsFrom(FILES[locale]) }));
+      expect(textOf(s.markup()), locale).toContain(FILES[locale]["overlay.header.live"]);
+      expect(propsOf(s.root()).lang).toBe(locale);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+  });
+
+  it("the clock up next is the VENUE's clock, written by the dictionary's locale (not the browser's): the same instant reads 14:50 in Amsterdam and 22:50 in Tokyo, 24-hour, in every locale", () => {
+    const at = "2026-12-07T13:50:00.000Z"; // 14:50 in Amsterdam in winter (CET, UTC+1), 22:50 in Tokyo (UTC+9)
+    let checked = 0;
+    for (const [zone, clock] of [["Europe/Amsterdam", "14:50"], ["Asia/Tokyo", "22:50"]] as const) {
+      for (const locale of LOCALES) {
+        const next = viewOf({ state: "upnext", match: matchOf({ status: "scheduled", elapsed: null }), scoringQr: { enabled: false, fixtureId: null }, nextAt: at, timeZone: zone });
+        const s = mount(props({ view: next, scoring: null, locale, labels: tvLabelsFrom(FILES[locale]) }));
+        expect(s.frame().nextAt, `${locale} in ${zone}`).toBe(new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone }).format(new Date(at)));
+        expect(s.frame().nextAt, `${locale} in ${zone}: the venue's clock`).toContain(clock);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: two venues x four locales").toBe(8);
+  });
+
+  it("the viewer's reduced-motion query reaches the frame, and no query reads as motion allowed (the pair)", () => {
+    vi.stubGlobal("window", { matchMedia: (q: string) => ({ matches: q.includes("reduce"), addEventListener: () => {}, removeEventListener: () => {} }) });
+    const reduced = mount(props(), { clientMount: true });
+    expect(reduced.frame().reducedMotion).toBe(true);
+    expect(partOf(reduced.markup(), "tv-board")).toContain('data-motion="reduced"');
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }) });
+    const allowed = mount(props(), { clientMount: true });
+    expect(allowed.frame().reducedMotion).toBe(false);
+    expect(partOf(allowed.markup(), "tv-board")).toContain('data-motion="on"');
+  });
+});
+
+describe("TvScreen: the other screens a court shows", () => {
+  it("the day-over table draws, in the caller's words, with no QR (nothing to score)", () => {
+    const labels = tvLabelsFrom(EN);
+    const s = mount(props({ view: viewOf({ state: "standings", match: null, standings: STANDINGS, scoringQr: { enabled: true, fixtureId: null } }), scoring: null }));
+    const text = textOf(s.markup());
+    expect(text).toContain(labels.standingsTitle);
+    expect(text).toContain("R. Kumar / S. Lee");
+    expect(symbolOf(s.markup())).toBeNull();
+  });
+
+  it("a court with nothing on it today says so in the idle words, with no QR and no stale names", () => {
+    const labels = tvLabelsFrom(EN);
+    const s = mount(props({ view: viewOf({ state: "upnext", match: null, scoringQr: { enabled: true, fixtureId: null } }), scoring: SCORING }));
+    expect(s.frame().match).toBeNull();
+    expect(textOf(s.markup())).toContain(labels.free);
+    expect(symbolOf(s.markup()), "no match, so a link has nothing to be for").toBeNull();
+  });
+
+  it("every engine sport draws its board and a QR that decodes, counted", async () => {
+    let drawn = 0;
+    const keys: string[] = [];
+    forEachSport(({ key }) => void keys.push(key));
+    for (const key of keys) {
+      const s = mount(props({ view: viewOf({ sportKey: key, palette: { sportKey: key } }) }));
+      const html = s.markup();
+      expect(partOf(html, "tv-board"), key).toContain(`data-sport="${key}"`);
+      expect(await decode(symbolOf(html)!), `${key}: the QR decodes`).toBe(`${ORIGIN}${PATH}`);
+      drawn++;
+    }
+    expect(drawn, "anti-vacuity: the registry's sports were drawn").toBe(keys.length);
+    expect(drawn).toBeGreaterThan(0);
+  });
+});
+
+describe("the chrome words come from the same dictionaries as the board", () => {
+  it("the shell's chrome props are the three control strings, and every locale has its own (counted)", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const chrome = tvChromeFrom(FILES[locale]);
+      for (const key of Object.keys(TV_CHROME_DICT_KEYS) as (keyof typeof TV_CHROME_DICT_KEYS)[]) {
+        expect(chrome[key], `${locale}.${key}`).toBe(FILES[locale][TV_CHROME_DICT_KEYS[key]]);
+        checked++;
+      }
+    }
+    expect(checked).toBe(12);
+  });
+});

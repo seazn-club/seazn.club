@@ -1,3 +1,13 @@
+/* The screen's own box (`tv-screen.tsx`, and the 404 screen): the whole viewport, black, never a scrollbar. The pointer goes with the
+   kiosk chrome (`kiosk-controls.css`): a mouse left on a TV must not sit on the score. */
+.tv-screen {
+  position: fixed;
+  inset: 0;
+  background: black;
+}
+.tv-screen[data-revealed="false"] {
+  cursor: none;
+}
 /* The TV stage (hall TV Task 4): the 16:9 frame a design is drawn into, whatever shape the screen is, and the feed's health marker.
    Letterboxed in black on a screen of another shape; never a scrollbar (a TV has no pointer to use one). The design inside is a
    container of its own and measures everything in `cqw` of THIS frame's width. */

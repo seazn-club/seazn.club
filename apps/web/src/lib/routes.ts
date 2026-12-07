@@ -184,6 +184,9 @@ export const routes = {
   publicFixturePlay: (orgSlug: Slug, compSlug: Slug, divSlug: Slug, fixtureId: string, token?: string) =>
     `${PUBLIC_HUB_ROOT}/${orgSlug}/${compSlug}/${divSlug}/fixtures/${fixtureId}/play` +
     (token ? `?t=${encodeURIComponent(token)}` : ""),
+  /** A hall TV screen (hall TV court screens, Task 7): the code IS the address, in the path and never a query string. A court's board or a
+   *  competition's wall, by what the code was made for. `/tv/` is a scrubbed secret path (lib/scrub-score-url.ts SECRET_PATH_ROUTES). */
+  tv: (code: string) => `/tv/${code}`,
   /** Player home (PROMPT-53) — cross-org, deliberately NOT under /o. */
   me: () => "/me",
   /** Token surfaces (PROMPT-53): the token IS the address, no org in the URL. */

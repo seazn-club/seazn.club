@@ -98,4 +98,19 @@ describe("the scoring QR stays on /tv/{code}", () => {
     expect(sources.some((s) => /components\/public-site\/kiosk-[^/]*\.tsx?$/.test(s.path)), "a kiosk component was read").toBe(true);
     expect(breaches).toEqual([]);
   });
+  // THE POSITIVE PAIR (hall TV court screens, Task 7): the sweep above would stay green if the TV tree were imported by nobody, so it
+  // proves the QR's ONE mount is real. `/tv/{code}` (app/tv) is where the scoring QR is shown: its page mounts the TV shell, and the
+  // door it reads through reaches the minting module. If either edge goes, the QR is shown nowhere and the isolation proves nothing.
+  it("the positive pair: app/tv imports the TV shell, and the TV door's read model reaches the minting module (the QR has a mount)", () => {
+    const mount = sourcesUnder(join(SRC, "app/tv"));
+    expect(mount.length, "anti-vacuity: the TV route was read").toBeGreaterThan(0);
+    const mountReaches = mount.flatMap(({ path, src }) => specifiersOf(path, src).filter((s) => !s.typeOnly && reachesScoringQr(path, s.from) === "the TV components"));
+    expect(mountReaches.map((s) => s.from), "the page mounts the shell").toContain("@/components/tv/core/tv-screen");
+    const door = sourcesUnder(join(SRC, "server/tv")).filter(({ path }) => /view-endpoint\.ts$/.test(path));
+    expect(door.length, "anti-vacuity: the view endpoint was read").toBe(1);
+    const reaches = specifiersOf(door[0]!.path, door[0]!.src).filter((s) => reachesScoringQr(door[0]!.path, s.from) === "the scoring-QR minting module");
+    expect(reaches.length, "the door that hands the scoring path imports the mint").toBeGreaterThan(0);
+    // And the guarded surfaces really are different from the mount: none of them is under app/tv.
+    for (const [label, dir] of GUARDED) expect(within(join(SRC, "app/tv"), dir), `${label} is not the TV route`).toBe(false);
+  });
 });

@@ -611,7 +611,8 @@ describe("every element that paints a scrubbed secret carries ph-no-capture, or 
     // quickMatchAddMatch: its "Add a match" post, `/q/<token>/add-match` (plan 2 Task 8); quickMatchSaveConfirm: its Save post,
     // `/q/<token>/save/confirm` (plan 3 Task 5); quickMatchSkip and quickMatchPutBack: its "Not played" and "Put back" posts,
     // `/q/<token>/skip/<fixture>` and `/q/<token>/put-back/<fixture>` (plan 4 Task 1); quickMatchCutToss and quickMatchCutPick:
-    // its two answers to a tie at the knockout's cut, `/q/<token>/cut/toss` and `/q/<token>/cut/pick` (plan 5 Task 1).
+    // its two answers to a tie at the knockout's cut, `/q/<token>/cut/toss` and `/q/<token>/cut/pick` (plan 5 Task 1); tv: a hall TV
+    // screen, `/tv/<code>` (hall TV court screens, Task 7), whose code opens a live scoring link while the court's switch is on.
     expect(secretBuilderNames().sort()).toEqual([
       "checkin",
       "claim",
@@ -624,6 +625,7 @@ describe("every element that paints a scrubbed secret carries ph-no-capture, or 
       "quickMatchSaveConfirm",
       "quickMatchScore",
       "quickMatchSkip",
+      "tv",
     ]);
     expect(oneTimeLinkPaths().length).toBeGreaterThanOrEqual(5);
     expect(secretSegments().sort()).toEqual(expect.arrayContaining(["checkin", "claim", "join", "score"]));

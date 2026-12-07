@@ -179,6 +179,18 @@ const nextConfig = {
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       },
       {
+        // A hall TV screen (`/tv/<code>`, hall TV court screens Task 7): the page's own address is a credential (while the court's
+        // scoring switch is on, the code opens a live scoring link), so no shared cache holds a copy, nothing it requests is told
+        // where it came from, and it is not a page to find. After the catch-all with the same Referrer-Policy key, so it REPLACES
+        // that value. tv-screen-headers.test.ts pins it; e2e/tv/court-board.spec.ts reads it off a live response.
+        source: "/tv/:path*",
+        headers: [
+          { key: "Cache-Control", value: "no-store" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
         // LAST: replaces the catch-all's Permissions-Policy (see above).
         source: MATCH_ROOM_SOURCE,
         headers: [
