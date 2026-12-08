@@ -13,7 +13,7 @@ export const OFFLINE_AFTER_MS = 3 * STALE_AFTER_MS;
 /** The two thresholds for a screen whose only proof of life is a read every `cadenceMs` (its poll), or null when it has a channel's
  *  heartbeat to go by. A fixed 20 s / 60 s would read a healthy screen that is read once a minute (the idle cadence: nothing on the
  *  court to hear) as "reconnecting" for two thirds of every minute, so a cadence widens both: stale after two missed reads, offline
- *  after three. A cadence at or below 20 s (the 10 s poll) changes nothing. */
+ *  after three. The 5 s and 10 s polls change nothing. */
 export function healthThresholds(cadenceMs: number | null): { staleMs: number; offlineMs: number } {
   if (cadenceMs === null) return { staleMs: STALE_AFTER_MS, offlineMs: OFFLINE_AFTER_MS };
   return { staleMs: Math.max(STALE_AFTER_MS, 2 * cadenceMs), offlineMs: Math.max(OFFLINE_AFTER_MS, 3 * cadenceMs) };

@@ -3,7 +3,7 @@
 // more than one page has a clock.
 //
 // KEYED ON THE PAGE COUNT, A NUMBER, and on nothing else: the screen's view is a new object on every poll, and an effect keyed on it (or
-// on anything derived from it by identity) would restart the 15 s clock on each read, so a wall on a 10 s poll would never turn. The
+// on anything derived from it by identity) would restart the 15 s clock on each read, so a wall on a 5 s or 10 s poll would never turn. The
 // count changes only when courts are added or taken off, which is when a restart is right.
 //
 // The tick is kept raw and read modulo the count, so a wall that loses courts under the clock never shows a page that no longer exists.

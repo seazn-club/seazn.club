@@ -10,6 +10,8 @@
 // 3 by 2 wall and a 3 by 3 one) and holds no clock, no strip and no context line: the wall's own stage draws those once.
 import type { ReactElement } from "react";
 import { interpolate } from "@/lib/i18n-runtime";
+import { nameEm } from "../shared/names";
+import { SideName, widthStyle } from "../shared/side-name";
 import { sideTonesOf } from "../shared/side-tones";
 import type { TvFrame } from "../types";
 import { CourtGlyph, type CourtDrawing } from "./court-glyph";
@@ -48,7 +50,7 @@ export function CourtWallCell({ frame, Court, dotAt }: { frame: TvFrame; Court: 
                   {frame.labels.unavailableTitle}
                 </b>
               ) : drawn === "upnext" && match !== null ? (
-                <div data-testid="tv-cell-next">
+                <div data-testid="tv-cell-next" style={widthStyle(Math.max(nameEm(match.sides[0].name), nameEm(`${frame.labels.versus} ${match.sides[1].name}`)))}>
                   <b className="tv-cell-word">
                     {frame.nextAt === null
                       ? frame.labels.next
@@ -56,10 +58,8 @@ export function CourtWallCell({ frame, Court, dotAt }: { frame: TvFrame; Court: 
                           time: frame.nextAt,
                         })}
                   </b>
-                  <span className="tv-cell-vs">{match.sides[0].name}</span>
-                  <span className="tv-cell-vs">
-                    {frame.labels.versus} {match.sides[1].name}
-                  </span>
+                  <SideName name={match.sides[0].name} className="tv-cell-vs" />
+                  <SideName name={match.sides[1].name} lead={frame.labels.versus} className="tv-cell-vs" />
                 </div>
               ) : (
                 <b className="tv-cell-word" data-testid="tv-cell-free">
@@ -70,13 +70,9 @@ export function CourtWallCell({ frame, Court, dotAt }: { frame: TvFrame; Court: 
           )}
         </div>
         {live ? (
-          <div className="tv-cell-names">
-            <span className="tv-cell-na" style={sideVars(match.sides[0], tones[0])}>
-              {match.sides[0].name}
-            </span>
-            <span className="tv-cell-nb" style={sideVars(match.sides[1], tones[1])}>
-              {match.sides[1].name}
-            </span>
+          <div className="tv-cell-names" style={widthStyle(Math.max(...match.sides.map((side) => nameEm(side.name))))}>
+            <SideName name={match.sides[0].name} className="tv-cell-na" style={sideVars(match.sides[0], tones[0])} />
+            <SideName name={match.sides[1].name} className="tv-cell-nb" style={sideVars(match.sides[1], tones[1])} />
           </div>
         ) : null}
       </div>

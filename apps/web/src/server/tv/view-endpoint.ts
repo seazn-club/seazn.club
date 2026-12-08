@@ -1,8 +1,8 @@
 import "server-only";
 // The answer to a hall TV screen's poll (`GET /api/tv/{code}/view`, hall TV court screens plan Task 6a; spec §5.4, §5.6, §6b, §6c).
 //
-// WHO CALLS IT. Every `/tv/{code}` screen: on a push nudge (orgs with `realtime`), every 10 s (the rest), at its venue's local
-// midnight, and on a reconnect. No login: the code is the only key, and it is a LOOKUP key, not a credential, except that a court
+// WHO CALLS IT. Every `/tv/{code}` screen: on a push nudge (orgs with `realtime`), on its poll (a screen without push: every 5 s while
+// a match is live, every 10 s otherwise), at its venue's local midnight, and on a reconnect. No login: the code is the only key, and it is a LOOKUP key, not a credential, except that a court
 // whose switch is on hands the caller a live scoring link, so this is a door worth limiting (below) and one that must say the same
 // thing about everything that opens nothing.
 //
@@ -25,11 +25,13 @@ import "server-only";
 // LIMITS (owner ruling 2026-12-06: a 40-bit code unlocks a scoring credential when the QR is on, so this door is limited per
 // client; and a hall's screens sit behind ONE address, so the limits are generous per address). Two buckets, both fail-open (a Redis
 // blip must not blank a hall's screens: 2^40 codes cannot be walked at any rate this door is answered at):
-//   `TV_VIEW_IP_LIMIT`   600 a minute per address over every code: the ceiling. A hall polling every 10 s is 6 a minute a screen, so
-//                        60 screens still fit with their reconnect bursts; a loop over made-up codes (or garbage) stops at it.
-//   `TV_VIEW_CODE_LIMIT`  60 a minute per address and code: a screen's own poll (6) plus the reads of a reconnect (a join read, a
-//                        nudge read, a visibility resume, the midnight re-read) and a scorer's burst of nudges, many times over; a
-//                        script hammering one code stops at it. Three TVs of one code behind one address fit comfortably.
+//   `TV_VIEW_IP_LIMIT`   600 a minute per address over every code: the ceiling. A screen polling a live match is 12 a minute (6
+//                        between matches), so 40 live screens still fit with their reconnect bursts (50 would take it all); a loop
+//                        over made-up codes (or garbage) stops at it.
+//   `TV_VIEW_CODE_LIMIT`  120 a minute per address and code: a screen's own poll (12 while live) plus the reads of a reconnect (a
+//                        join read, a nudge read, a visibility resume, the midnight re-read) and a scorer's burst of nudges; a
+//                        script hammering one code stops at it. Eight live TVs of one code behind one address (96) fit with their
+//                        bursts (ten would take it all).
 // The ceiling is spent FIRST, before the code is looked at; a string that is not shaped like a code is answered neutral right after
 // and spends nothing else, so the buckets cannot grow with what a client invents.
 //
@@ -49,7 +51,7 @@ import { getScoringQrUrl } from "./scoring-qr";
 
 // `failClosed: false` is written out, not left to the default: this door must stay OPEN when the limiter cannot count (the header says why).
 export const TV_VIEW_IP_LIMIT: RateLimitConfig = { max: 600, windowSeconds: 60, failClosed: false };
-export const TV_VIEW_CODE_LIMIT: RateLimitConfig = { max: 60, windowSeconds: 60, failClosed: false };
+export const TV_VIEW_CODE_LIMIT: RateLimitConfig = { max: 120, windowSeconds: 60, failClosed: false };
 
 /** The one JSON of a link that opens nothing: both screens' unavailable views in one object, so a court's hook and a wall's both
  *  take it as their own. `CourtView & WallView` is exactly this object: their `state`s meet in "unavailable". */

@@ -244,7 +244,7 @@ describe("a live frame whose match is not in play", () => {
     expect(partOf(b, "tv-board")).toContain('data-state="upnext"');
     expect(countOf(b, "tv-upnext")).toBe(1);
     for (const id of ["tv-clock", "tv-live", "tv-figure-0", "tv-figure-1", "tv-dot", "tv-levels"]) expect(countOf(b, id), id).toBe(0);
-    for (const s of SIDES) expect(b).toContain(s.name);
+    for (const s of SIDES) expect(textOf(b)).toContain(s.name);
     const live = board(frameOf({ match: matchOf({ serving: 0 }) }));
     expect(partOf(live, "tv-board")).toContain('data-state="live"');
     for (const id of ["tv-clock", "tv-live", "tv-figure-0", "tv-dot"]) expect(countOf(live, id), `in play: ${id}`).toBe(1);
@@ -274,7 +274,7 @@ describe("generic wall cell", () => {
     expect(countOf(c, "tv-live")).toBe(1);
     expect(textOf(partOf(c, "tv-figure-0")!)).toBe("14");
     expect(textOf(partOf(c, "tv-figure-1")!)).toBe("11");
-    for (const s of SIDES) expect(root).toContain(s.name);
+    for (const s of SIDES) expect(textOf(root)).toContain(s.name);
     for (const id of ["tv-qr", "tv-strip", "tv-ctx"]) expect(countOf(c, id), id).toBe(0);
   });
 
@@ -289,7 +289,7 @@ describe("generic wall cell", () => {
     const next = cell(frameOf({ state: "upnext", match: matchOf({ status: "scheduled", elapsed: null }) }));
     expect(partOf(next, "tv-cell")).toContain('data-idle="true"');
     expect(partOf(next, "tv-cell-next")).toContain(keyLabels.next);
-    for (const s of SIDES) expect(partOf(next, "tv-cell-next")).toContain(s.name);
+    for (const s of SIDES) expect(textOf(partOf(next, "tv-cell-next")!)).toContain(s.name);
     for (const id of ["tv-figure-0", "tv-live", "tv-dot"]) expect(countOf(next, id), id).toBe(0);
     const free = cell(frameOf({ state: "upnext", match: null }));
     expect(partOf(free, "tv-cell")).toContain('data-idle="true"');
@@ -389,7 +389,7 @@ describe("up next: the time the next match is planned for (never a countdown)", 
     expect(textOf(partOf(plain, "tv-cell-next")!)).toContain(keyLabels.next);
     expect(plain).not.toContain("⟦nextAt⟧");
     // The sides are named either way.
-    for (const c of [withTime, plain]) for (const side of SIDES) expect(c).toContain(side.name);
+    for (const c of [withTime, plain]) for (const side of SIDES) expect(textOf(c)).toContain(side.name);
   });
 });
 

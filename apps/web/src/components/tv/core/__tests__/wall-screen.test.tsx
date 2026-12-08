@@ -24,7 +24,7 @@ import { healthThresholds } from "../tv-health";
 import { kioskWordsFrom } from "@/components/kiosk/kiosk-words";
 import { TV_WALL_DICT_KEYS, tvLabelsFrom, tvReplacedLabelsFrom, tvWallWordsFrom } from "../tv-labels";
 import type { TvTarget } from "../tv-transport";
-import { IDLE_POLL_MS, POLL_MS, type TvLiveDeps } from "../use-tv-live";
+import { IDLE_POLL_MS, LIVE_POLL_MS, POLL_MS, type TvLiveDeps } from "../use-tv-live";
 import { WALL_PAGE_MS } from "../wall-layout";
 import { WallStage } from "../wall-stage";
 import { WallScreen, type WallScreenProps } from "../wall-screen";
@@ -269,9 +269,9 @@ describe("WallScreen: transport and the dictionary's locale", () => {
 
     const poll = rig();
     const b = mount(props({ realtime: false, deps: poll.deps }));
-    await advance(POLL_MS * 3);
+    await advance(LIVE_POLL_MS * 3);
     expect(poll.connect, "poll: no channel").not.toHaveBeenCalled();
-    expect(poll.read, "poll: read each 10 s").toHaveBeenCalledTimes(3);
+    expect(poll.read, "poll: a screen with a match live is read each 5 s").toHaveBeenCalledTimes(3);
     expect(poll.read.mock.calls[0]![0], "the wall's code is the poll's key").toBe(CODE);
     b.unmount();
   });

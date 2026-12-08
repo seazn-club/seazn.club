@@ -1,10 +1,12 @@
 // The generic design's non-live screens (spec §5.2, §6b): between matches, the day over, and a link that opens nothing. A sport's own
 // design draws its own LIVE board and reuses these. None of them holds a countdown (no field of the frame can: the read model has
 // none), and the unavailable one holds none of the organisation's data.
-import type { ReactElement } from "react";
+import type { CSSProperties, ReactElement } from "react";
 import { interpolate } from "@/lib/i18n-runtime";
+import { versusFit } from "../shared/names";
 import { ScoringQr } from "../shared/scoring-qr";
 import { SeaznMark } from "../shared/seazn-mark";
+import { SideName, widthStyle } from "../shared/side-name";
 import { sideTonesOf } from "../shared/side-tones";
 import type { TvFrame, TvState } from "../types";
 import { CourtGlyph, type CourtDrawing } from "./court-glyph";
@@ -26,6 +28,7 @@ export function BoardRoot({ frame, drawn, qr, children }: { frame: TvFrame; draw
 export function UpNextScreen({ frame, qr, Court = CourtGlyph }: { frame: TvFrame; qr: string | null; Court?: CourtDrawing }): ReactElement {
   const match = frame.match;
   const tones = sideTonesOf(frame.sportKey);
+  const fit = versusFit(match?.sides[0].name ?? "", match?.sides[1].name ?? "", qr !== null);
   return (
     <BoardRoot frame={frame} drawn="upnext" qr={qr}>
       <Court className="tv-ghost" />
@@ -34,13 +37,17 @@ export function UpNextScreen({ frame, qr, Court = CourtGlyph }: { frame: TvFrame
         <p className="tv-upnext-lead">{frame.labels.upNext}</p>
         {match !== null ? (
           <>
-            <div className="tv-vs">
+            <div
+              className="tv-vs"
+              data-share={fit.share === null ? undefined : "true"}
+              style={{ ...widthStyle(fit.em), ...(fit.share === null ? {} : ({ "--tv-vs-share": fit.share } as CSSProperties)) }}
+            >
               <div className="tv-vs-side" style={sideVars(match.sides[0], tones[0])}>
-                <b>{match.sides[0].name}</b>
+                <SideName as="b" name={match.sides[0].name} className="tv-vs-name" />
               </div>
               <span className="tv-vs-mark">{frame.labels.versus}</span>
               <div className="tv-vs-side" style={sideVars(match.sides[1], tones[1])}>
-                <b>{match.sides[1].name}</b>
+                <SideName as="b" name={match.sides[1].name} className="tv-vs-name" />
               </div>
             </div>
             {frame.nextAt !== null ? (

@@ -4,6 +4,7 @@
 // schedule change anywhere in them is one read of the whole wall.
 import type { WallView } from "@/server/tv/court-view";
 import type { TvTarget } from "./tv-transport";
+import { courtIsLive } from "./use-court-live";
 import { useTvLive, type TvLive, type TvLiveDeps, type TvLiveInit } from "./use-tv-live";
 
 export type WallLiveInit = TvLiveInit<WallView>;
@@ -16,10 +17,13 @@ export function wallTargetOf(view: WallView): TvTarget | null {
   return { kind: "divisions", competitionId: view.competitionId, divisionIds: [...view.divisionIds].sort() };
 }
 
+/** A match is in play on any court of the wall. */
+export const wallIsLive = (view: WallView): boolean => view.courts.some(courtIsLive);
+
 export function useWallLive(
   init: WallLiveInit,
   opts: { code: string; realtime: boolean },
   overrides?: Partial<TvLiveDeps<WallView>>,
 ): WallLiveResult {
-  return useTvLive<WallView>(init, { ...opts, targetOf: wallTargetOf }, overrides);
+  return useTvLive<WallView>(init, { ...opts, targetOf: wallTargetOf, liveOf: wallIsLive }, overrides);
 }

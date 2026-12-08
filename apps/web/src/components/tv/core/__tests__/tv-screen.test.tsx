@@ -20,6 +20,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { forEachSport } from "@seazn/engine/testkit";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { MATCH_ELAPSED_CAP_MS } from "@/components/overlay/use-match-elapsed";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 import { SEAZN_QR_LOGO_PATH, seaznQrModules } from "@/lib/seazn-qr";
 import { unavailableCourtView, unavailableWallView, type CourtView } from "@/server/tv/court-view";
@@ -34,7 +35,7 @@ import { KioskControls, REVEAL_MS, type ActivitySource } from "@/components/kios
 import { labelsFor, scoringUrlOf, TvScreen, type TvScreenProps } from "../tv-screen";
 import type { ChannelEvents } from "@/components/overlay/live/overlay-live-transport";
 import type { TvTarget } from "../tv-transport";
-import { IDLE_POLL_MS, POLL_MS, type TvLiveDeps } from "../use-tv-live";
+import { IDLE_POLL_MS, LIVE_POLL_MS, POLL_MS, type TvLiveDeps } from "../use-tv-live";
 
 const NOW = Date.parse("2026-12-07T10:00:00.000Z");
 beforeEach(() => vi.useFakeTimers({ now: NOW }));
@@ -342,9 +343,9 @@ describe("TvScreen: transport and the dictionary's locale", () => {
 
     const poll = rig();
     const b = mount(props({ realtime: false, deps: poll.deps }));
-    await advance(POLL_MS * 3);
+    await advance(LIVE_POLL_MS * 3);
     expect(poll.connect, "poll: no channel").not.toHaveBeenCalled();
-    expect(poll.read, "poll: read each 10 s").toHaveBeenCalledTimes(3);
+    expect(poll.read, "poll: a screen with a match live is read each 5 s").toHaveBeenCalledTimes(3);
     expect(poll.read.mock.calls[0]![0], "the screen's code is the poll's key").toBe(CODE);
     b.unmount();
   });
@@ -606,3 +607,169 @@ describe("TvScreen: a code that turns out to be a WALL's (a throttled first pain
   });
 });
 
+
+// Owner defect (2026-12-07): the court board's match clock only moved when an update arrived or somebody tapped the screen. The view
+// carries `elapsed` as whole seconds AT THE READ; the screen must count on from there: `elapsed + time since THAT answer arrived`, a
+// duration on the device's own clock. Expected clock strings are written out from that rule (872 s is 14:32), never read off the code.
+describe("TvScreen: the match clock runs between answers", () => {
+  const clockOf = (s: ReturnType<typeof mount>): string | null => {
+    const part = partOf(s.markup(), "tv-clock");
+    return part === null ? null : textOf(part);
+  };
+  const ticking = (elapsed: number, over: Partial<CourtView> = {}): CourtView => viewOf({ match: matchOf({ elapsed }), ...over });
+  /** A screen whose feed gives NO new answer: every read fails, so only the screen's own clock can move the board. */
+  const silent = (view: CourtView) => {
+    const r = rig();
+    r.server.view = view;
+    r.server.fail = true;
+    return { r, s: mount(props({ view, deps: r.deps })) };
+  };
+
+  it("counts up one second a second with no update at all, from the number the answer carried", async () => {
+    const { r, s } = silent(ticking(872));
+    expect(clockOf(s), "first paint: the answer's own number").toBe("14:32");
+    await advance(999);
+    expect(clockOf(s)).toBe("14:32");
+    await advance(1);
+    expect(clockOf(s)).toBe("14:33");
+    await advance(4_000);
+    expect(clockOf(s)).toBe("14:37");
+    await advance(55_000);
+    expect(clockOf(s), "past the minute, and past the 20 s that marks the feed stale").toBe("15:32");
+    expect(r.read.mock.calls.length, "premise: the polls were tried and every one failed").toBeGreaterThan(0);
+    s.unmount();
+    expect(vi.getTimerCount(), "closed: no timer left behind").toBe(0);
+  });
+
+  it("a new answer re-bases the clock on its number and on the moment it arrived", async () => {
+    const r = rig();
+    r.server.view = ticking(900);
+    const s = mount(props({ view: ticking(872), deps: r.deps }));
+    await advance(LIVE_POLL_MS - 1_000);
+    expect(clockOf(s), "before the read: counted from the first paint").toBe("14:36");
+    await advance(1_000);
+    expect(clockOf(s), "the read landed: its number, not the counted one").toBe("15:00");
+    r.server.fail = true;
+    await advance(3_000);
+    expect(clockOf(s), "and it counts on from there").toBe("15:03");
+    s.unmount();
+  });
+
+  it("an answer with the SAME number re-bases too (a second call is not ignored)", async () => {
+    const r = rig();
+    r.server.view = ticking(872);
+    const s = mount(props({ view: ticking(872), deps: r.deps }));
+    await advance(LIVE_POLL_MS - 1_000);
+    expect(clockOf(s)).toBe("14:36");
+    await advance(1_000);
+    expect(clockOf(s), "the server still says 872: so does the board").toBe("14:32");
+    await advance(2_000);
+    expect(clockOf(s)).toBe("14:34");
+    await advance(LIVE_POLL_MS - 2_000);
+    expect(clockOf(s), "and again at the next read").toBe("14:32");
+    s.unmount();
+  });
+
+  it("measures a duration on the device's clock: a TV whose date is decades wrong counts the same", async () => {
+    vi.setSystemTime(Date.parse("2001-01-01T00:00:00.000Z")); // the server's answer still says 2026
+    const { s } = silent(ticking(872));
+    expect(clockOf(s)).toBe("14:32");
+    await advance(5_000);
+    expect(clockOf(s)).toBe("14:37");
+    s.unmount();
+  });
+
+  it("re-rendering the screen neither re-bases nor stalls the clock", async () => {
+    const view = ticking(872);
+    const r = rig();
+    r.server.fail = true;
+    const p = props({ view, deps: r.deps });
+    const s = mount(p);
+    await advance(5_500);
+    s.rerender({ ...p, seams: { ...p.seams } });
+    expect(clockOf(s)).toBe("14:37");
+    await advance(500);
+    expect(clockOf(s), "the next second falls where it did").toBe("14:38");
+    s.unmount();
+  });
+
+  it("draws no clock, and runs none, for a match with no kick-off, an up-next court and a day-over court (counted)", async () => {
+    const quiet: [string, CourtView][] = [
+      ["live with no kick-off", viewOf({ match: matchOf({ elapsed: null }) })],
+      ["up next", viewOf({ state: "upnext", match: matchOf({ status: "scheduled", elapsed: null }) })],
+      ["up next carrying a stray number", viewOf({ state: "upnext", match: matchOf({ status: "scheduled", elapsed: 872 }) })],
+      ["day over", viewOf({ state: "standings", match: null, standings: STANDINGS })],
+    ];
+    /** The timers a mounted screen holds right after its first paint. */
+    const timersOf = (view: CourtView) => {
+      const { s } = silent(view);
+      const held = vi.getTimerCount();
+      s.unmount();
+      return held;
+    };
+    const counting = timersOf(ticking(872));
+    let checked = 0;
+    for (const [what, view] of quiet) {
+      expect(timersOf(view), `${what}: one timer fewer than a screen that is counting`).toBe(counting - 1);
+      const { s } = silent(view);
+      await advance(3_000);
+      expect(clockOf(s), what).toBeNull();
+      s.unmount();
+      expect(vi.getTimerCount(), what).toBe(0);
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(4);
+  });
+
+  it("follows the court: a match that ends takes the clock away, and the next one starts from its own number", async () => {
+    const r = rig();
+    r.server.view = viewOf({ state: "standings", match: null, standings: STANDINGS });
+    const s = mount(props({ view: ticking(872), deps: r.deps }));
+    expect(clockOf(s)).toBe("14:32");
+    await advance(POLL_MS);
+    expect(s.frame().state, "premise: the day is over").toBe("standings");
+    expect(clockOf(s)).toBeNull();
+    r.server.view = viewOf({ match: matchOf({ fixtureId: "fx-2", elapsed: 5 }) });
+    await advance(POLL_MS);
+    expect(clockOf(s)).toBe("00:05");
+    r.server.fail = true;
+    await advance(2_000);
+    expect(clockOf(s)).toBe("00:07");
+    s.unmount();
+  });
+
+  it("stops at the overlay's cap: it reads the last second the cap allows, then shows nothing and runs no timer", async () => {
+    const cap = MATCH_ELAPSED_CAP_MS / 1000;
+    expect(cap, "premise: six hours").toBe(21_600);
+    const { s } = silent(ticking(cap - 2));
+    expect(clockOf(s)).toBe("359:58");
+    await advance(2_000);
+    expect(clockOf(s), "the cap itself still reads, as the overlay's does").toBe("360:00");
+    const before = vi.getTimerCount();
+    await advance(1_000);
+    expect(clockOf(s), "past it: nothing").toBeNull();
+    expect(vi.getTimerCount(), "and the clock's own timer is gone").toBeLessThan(before);
+    await advance(60_000);
+    expect(clockOf(s)).toBeNull();
+    s.unmount();
+
+    const { s: stale } = silent(ticking(cap + 3_600));
+    expect(clockOf(stale), "an answer already past the cap (a match nobody ended)").toBeNull();
+    stale.unmount();
+  });
+
+  it("every engine sport's board counts on (counted)", async () => {
+    const keys: string[] = [];
+    forEachSport(({ key }) => void keys.push(key));
+    let checked = 0;
+    for (const key of keys) {
+      const { s } = silent(ticking(872, { sportKey: key, palette: { sportKey: key } }));
+      await advance(3_000);
+      expect(clockOf(s), key).toBe("14:35");
+      s.unmount();
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(keys.length);
+    expect(checked).toBeGreaterThan(0);
+  });
+});

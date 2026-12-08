@@ -5,8 +5,10 @@ import type { CSSProperties, ReactElement } from "react";
 import { sportThemeStyle } from "@/components/v2/scorepad/v3/sport-theme";
 import { figureSize, figuresOf, formatClock, historyPill, levelsPill, tableSize } from "../shared/figures";
 import { hexOrNull } from "../shared/colour";
+import { nameEm } from "../shared/names";
 import { qrSymbolOf } from "../shared/scoring-qr";
 import { SeaznMark } from "../shared/seazn-mark";
+import { SideName, widthStyle } from "../shared/side-name";
 import type { CourtMatch, Side, TvFrame, TvSponsor, TvState } from "../types";
 
 /** The screen a frame draws. A live screen needs a match IN PLAY: with none, or with one that is not in play, the data is wrong, and
@@ -41,10 +43,11 @@ export const paletteStyle = (sportKey: string): CSSProperties | undefined => spo
 /** The colour a side paints in: its team's own colour, else the sport's fixed tone for that side (`--tv-side`, read by the sheet). */
 export const sideVars = (side: Side, tone: string): CSSProperties => ({ "--tv-side": hexOrNull(side.colour) ?? tone }) as CSSProperties;
 
-export function Plate({ side, i, tone }: { side: Side; i: 0 | 1; tone: string }): ReactElement {
+/** `em` is the wider of the two plates' names: both are drawn at the size it gives. */
+export function Plate({ side, i, tone, em }: { side: Side; i: 0 | 1; tone: string; em: number }): ReactElement {
   return (
     <div className={`tv-plate tv-plate-${i}`} data-testid={`tv-plate-${i}`} style={sideVars(side, tone)}>
-      <span className="tv-plate-name">{side.name}</span>
+      <SideName name={side.name} className="tv-plate-name" style={widthStyle(em)} />
     </div>
   );
 }
@@ -89,8 +92,10 @@ export function Levels({ match, frame, history = false }: { match: CourtMatch; f
 export function TvStandingsTable({ frame }: { frame: TvFrame }): ReactElement | null {
   const standings = frame.standings;
   if (standings === null) return null;
+  // One name size for the whole table: the widest row's.
+  const widest = Math.max(nameEm(""), ...standings.rows.map((row) => nameEm(row.name)));
   return (
-    <div className="tv-table" data-testid="tv-table" data-size={tableSize(standings.rows.length)} role="table" aria-label={standings.divisionName}>
+    <div className="tv-table" data-testid="tv-table" data-size={tableSize(standings.rows.length)} role="table" aria-label={standings.divisionName} style={widthStyle(widest)}>
       <div className="tv-table-row tv-table-head" role="row">
         <span role="columnheader" />
         <span role="columnheader">{frame.labels.standingsName}</span>
@@ -106,9 +111,7 @@ export function TvStandingsTable({ frame }: { frame: TvFrame }): ReactElement | 
           <span className="tv-table-rank" role="cell">
             {row.rank}
           </span>
-          <span className="tv-table-name" role="cell">
-            {row.name}
-          </span>
+          <SideName name={row.name} className="tv-table-name" role="cell" />
           <span className="tv-table-r tv-table-num" role="cell">
             {row.played}
           </span>

@@ -1,6 +1,6 @@
 "use client";
-// The hall TV's live module (hall TV court screens, Task 6a; owner: orgs with `realtime` get push and NO polling, the rest a 10 s
-// poll), for BOTH screens: `use-court-live.ts` and `use-wall-live.ts` say only which channel a view listens to. It hands back the
+// The hall TV's live module (hall TV court screens, Task 6a; owner: orgs with `realtime` get push and NO polling, a screen without
+// push a poll, 5 s while a match is live and 10 s otherwise), for BOTH screens: `use-court-live.ts` and `use-wall-live.ts` say only which channel a view listens to. It hands back the
 // view, the scoring link that came with it, how the feed is doing, and whether the link stopped opening; it knows no sport or layout.
 // Its I/O edges are ACCEPTED, not created (`TvLiveDeps`, the overlay hook's seam), so a test hands it a fake read and a fake channel.
 //
@@ -8,8 +8,11 @@
 //                        divisions), resubscribed when that changes. A nudge makes ONE read; a join makes one (the gap since the page
 //                        was rendered); a heartbeat reply is proof of life. The only timers are the health watchdog (a rearming
 //                        timeout), the venue's midnight, and the retry/reconnect backoffs below, each a timeout, none an interval.
-//   push off          -> a `POLL_MS` (10 s) interval and no subscription (spec §6c ruling 1).
-//   push asked for    -> and not up (refused by the door, never joined, dropped for a whole poll's wait): the same poll, until the
+//   push off          -> no subscription and an interval (spec §6c ruling 1): `LIVE_POLL_MS` (5 s) while the view has a match in play
+//                        (`liveOf`: a court's own, any court of a wall), `POLL_MS` (10 s) otherwise (owner, 2026-12-07). The interval is
+//                        rebuilt only when an answer changes which of the two it is.
+//   push asked for    -> and not up (refused by the door, never joined, dropped for `POLL_MS`): the same poll, at the same two
+//                        cadences (owner, 2026-12-07: a private competition's screen is not slower than a free one's), until the
 //                        channel joins, and a reconnect is tried on a backoff ladder (each wait spread by `RECONNECT_JITTER`, so a hall
 //                        of screens does not ask the door together). A drop that heals inside a poll's wait never polls.
 //                        THE ONE TIMED POLL OF A PUSH SCREEN: a view with nothing to subscribe to (a court with no match AND no
@@ -38,8 +41,11 @@ import { healthThresholds } from "./tv-health";
 import { midnightDelayMs, type MidnightBasis } from "./tv-midnight";
 import { connectTv, readTvView, type TvAnswer, type TvChannelEvents, type TvConnect, type TvRead, type TvTarget } from "./tv-transport";
 
-/** The owner's number (spec §6c ruling 1): an org without `realtime` re-reads every 10 s, and so does a screen whose push is not up. */
+/** The owner's number (spec §6c ruling 1): a screen without push (no `realtime`, or its channel not up) re-reads every 10 s between
+ *  matches. Also how long a push screen waits for its channel before it starts polling. */
 export const POLL_MS = 10_000;
+/** The same screen while a match is in play on it (owner, 2026-12-07): the score is what the hall is watching. */
+export const LIVE_POLL_MS = 5_000;
 /** A screen with nothing to listen to, or whose link stopped opening: one read a minute is all it needs. */
 export const IDLE_POLL_MS = 60_000;
 /** The waits between attempts of a failed read, by failures in a row. The last rung repeats. A read that lands starts the ladder over. */
@@ -50,7 +56,7 @@ export const RECONNECT_MS = [5_000, 15_000, 60_000, 300_000] as const;
 /** A reconnect wait is its rung times a factor in [1 - this, 1 + this]: 25% either way. */
 export const RECONNECT_JITTER = 0.25;
 /** A read that has not answered by now has failed (the view is a small JSON on a hall's network): the next poll, nudge or retry may
- *  start. Under `POLL_MS`, so a hung request costs at most one poll. */
+ *  start. Under `POLL_MS`; reads never overlap, so a poll that comes round while one is in flight only asks for one more after it. */
 export const READ_DEADLINE_MS = 8_000;
 
 /** The tab's visibility: the one browser fact the hook reads. */
@@ -91,6 +97,9 @@ export interface TvLive<V> {
   health: TvHealth;
   /** The screen WAS showing a view and now gets `unavailable`: its link was revoked or regenerated. */
   replaced: boolean;
+  /** The device's time when `view` arrived (the first paint's: when the screen mounted). New with every answer, an unchanged one too:
+   *  what a match clock counts from (`use-match-clock.ts`). */
+  receivedAt: number;
 }
 
 export interface TvLiveOptions<V> {
@@ -99,6 +108,8 @@ export interface TvLiveOptions<V> {
   realtime: boolean;
   /** What a view listens to: null for a view with nothing to hear. Module-level and pure. */
   targetOf: (view: V) => TvTarget | null;
+  /** Whether a match is in play on this view: what quickens the poll of a screen without push. Module-level and pure. */
+  liveOf: (view: V) => boolean;
 }
 
 /** One timeout at a time: setting it again lets the old one go, so a slot can never stack two. */
@@ -119,14 +130,19 @@ function slot() {
   };
 }
 
-type Snap<V> = { view: V; scoring: TvScoring | null; everShown: boolean };
-type Latest = MidnightBasis & { state: string };
+type Snap<V> = { view: V; scoring: TvScoring | null; everShown: boolean; receivedAt: number };
+type Latest = MidnightBasis & { state: string; live: boolean };
 
 const NO_OVERRIDES = {};
 
 export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiveOptions<V>, overrides: Partial<TvLiveDeps<V>> = NO_OVERRIDES): TvLive<V> {
-  const { code, realtime, targetOf } = opts;
-  const [snap, setSnap] = useState<Snap<V>>(() => ({ view: init.view, scoring: init.scoring ?? null, everShown: init.view.state !== "unavailable" }));
+  const { code, realtime, targetOf, liveOf } = opts;
+  const [snap, setSnap] = useState<Snap<V>>(() => ({
+    view: init.view,
+    scoring: init.scoring ?? null,
+    everShown: init.view.state !== "unavailable",
+    receivedAt: (overrides.now ?? Date.now)(),
+  }));
   const [health, setHealth] = useState<TvHealth>("live");
   // Kept across an effect re-run (a new fixture on the court): when the last proof of life was, and the newest answer's clock.
   const lastProof = useRef<number | null>(null);
@@ -148,6 +164,7 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
     if (latest.current === null) {
       latest.current = {
         state: init.view.state,
+        live: liveOf(init.view),
         nextRefreshAt: init.view.nextRefreshAt,
         serverTime: init.serverTime ?? new Date(deps.now()).toISOString(),
         receivedAt: deps.now(),
@@ -205,9 +222,10 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
     const wantedPollMs = (): number | null => {
       if (paused || cancelled) return null;
       if (latest.current!.state === "unavailable") return IDLE_POLL_MS;
-      if (!realtime) return POLL_MS;
+      const cadence = latest.current!.live ? LIVE_POLL_MS : POLL_MS;
+      if (!realtime) return cadence;
       if (channelTarget === null) return IDLE_POLL_MS;
-      return refused || graceOver ? POLL_MS : null; // joined clears both (the `joined` handler), so a joined screen never polls
+      return refused || graceOver ? cadence : null; // joined clears both (the `joined` handler), so a joined screen never polls
     };
     const syncPoll = () => {
       const ms = wantedPollMs();
@@ -227,7 +245,8 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
 
     // ── the read ───────────────────────────────────────────────────────────────────────────────────────────────────────────
     const apply = (a: TvAnswer<V>) => {
-      latest.current = { state: a.view.state, nextRefreshAt: a.view.nextRefreshAt, serverTime: a.serverTime, receivedAt: deps.now() };
+      const receivedAt = deps.now();
+      latest.current = { state: a.view.state, live: liveOf(a.view), nextRefreshAt: a.view.nextRefreshAt, serverTime: a.serverTime, receivedAt };
       // A view that listens to something else re-runs this effect, whose start re-arms the poll and the midnight for it; arming them
       // here too would build timers the cleanup lets go a moment later. One that listens to the same thing re-arms them here.
       const nextTarget = realtime ? targetOf(a.view) : null;
@@ -235,7 +254,7 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
         syncPoll();
         armMidnight();
       }
-      setSnap((prev) => ({ view: a.view, scoring: a.scoring, everShown: prev.everShown || a.view.state !== "unavailable" }));
+      setSnap((prev) => ({ view: a.view, scoring: a.scoring, everShown: prev.everShown || a.view.state !== "unavailable", receivedAt }));
     };
     const scheduleRetry = () => {
       if (poll !== null || paused || cancelled) return; // a poll reads again by itself
@@ -400,9 +419,9 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
       unsubscribeVisibility();
       closer?.();
     };
-    // `init` is the first render's and read once (the refs above hold the rest); `targetOf` is module-level.
+    // `init` is the first render's and read once (the refs above hold the rest); `targetOf` and `liveOf` are module-level.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, realtime, targetKey]);
 
-  return { view: snap.view, scoring: snap.scoring, health, replaced: snap.everShown && snap.view.state === "unavailable" };
+  return { view: snap.view, scoring: snap.scoring, health, replaced: snap.everShown && snap.view.state === "unavailable", receivedAt: snap.receivedAt };
 }

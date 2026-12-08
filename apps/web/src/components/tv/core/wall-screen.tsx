@@ -31,7 +31,7 @@ export interface WallScreenProps {
   code: string;
   /** The first paint, read on the server, and the server's clock (what the view's `nextRefreshAt` is measured against). */
   init: { view: WallView; serverTime: string };
-  /** Push (the org has `realtime`) or the 10 s poll. */
+  /** Push (the org has `realtime`) or the poll. */
   realtime: boolean;
   /** The dictionary's tag (en, es, fr, nl), never the browser's: the wall's words and its cells' clocks are in it. */
   locale: Locale;
