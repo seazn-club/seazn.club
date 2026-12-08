@@ -39,7 +39,7 @@ Eight doubles pairs is eight entrants and sixteen players. Worth getting right w
 - A team's squad lives in the directory. When you enrol the team, the entry gets its own copy as its roster. Add someone to the squad later and the roster does not change until you sync it.
 - In an americano or mexicano, you enter players one at a time and partners change every round. Points belong to the player, so each entry needs a real player behind it.
 
-![The roster of the Riverside entry on the Entrants tab: Asha Rao, Priya Nair and Tom Reyes, with Lena Fox offered below as a player to add.](/help/blog/player-roster-entrant-1.webp "Lena joined the squad after the team was enrolled, so she is not on the roster yet.")
+![The roster of the Riverside entry on the Entrants tab: Asha Rao, Priya Nair and Tom Reyes, with Lena Fox offered below as a player to add.](/help/blog/player-roster-entrant-1.webp "Lena joined the squad after the team was enrolled, so Lena is not on the roster yet.")
 
 ## Quick check
 
