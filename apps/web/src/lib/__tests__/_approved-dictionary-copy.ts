@@ -53,7 +53,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.pass.note",
-    why: "the pass's DURATION, on the public pricing card. Duration since plan-limits C2 (migration V580, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
+    why: "the pass's DURATION, on the public pricing card. Duration since plan-limits C2 (migration V582, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
     text: {
       en: "One-time. No subscription. {window} from your first match.",
       es: "Pago único. Sin suscripción. {window} desde tu primer partido.",
@@ -141,7 +141,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "upgrade.intro",
-    why: "the in-app Event Pass purchase page BEFORE any match is played, read immediately before paying (/o/[orgSlug]/c/[compSlug]/upgrade). The owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 2). Three claims: the pass lasts {window} from the competition's FIRST match (V580 clock_started_at), there is no subscription, and the pass ends {stop} after purchase at the latest (safety stop, V580). Both figures are slots: {window} and {stop} come from lib/event-pass-window.ts (PASS_WINDOW_DAYS, PASS_SAFETY_STOP_DAYS) in the language's own plural, never typed here.",
+    why: "the in-app Event Pass purchase page BEFORE any match is played, read immediately before paying (/o/[orgSlug]/c/[compSlug]/upgrade). The owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 2). Three claims: the pass lasts {window} from the competition's FIRST match (V582 clock_started_at), there is no subscription, and the pass ends {stop} after purchase at the latest (safety stop, V582). Both figures are slots: {window} and {stop} come from lib/event-pass-window.ts (PASS_WINDOW_DAYS, PASS_SAFETY_STOP_DAYS) in the language's own plural, never typed here.",
     text: {
       en: "One payment upgrades this competition for {window}, starting at its first match. No subscription. The pass ends {stop} after you buy it at the latest.",
       es: "Un solo pago mejora esta competición durante {window}, a partir de su primer partido. Sin suscripción. El pase termina como muy tarde {stop} después de comprarlo.",
@@ -152,7 +152,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "upgrade.introPlayed",
-    why: "the same page once matches have been played (competition_has_play, the purchase's own test): the clock then starts at purchase, so the sentence says the {window} start when you buy. The owner-approved sentence of 2026-12-08 (section 2). Source of truth: V580 competition_passes insert path stamps clock_started_at at purchase when competition_has_play is true.",
+    why: "the same page once matches have been played (competition_has_play, the purchase's own test): the clock then starts at purchase, so the sentence says the {window} start when you buy. The owner-approved sentence of 2026-12-08 (section 2). Source of truth: V582 competition_passes insert path stamps clock_started_at at purchase when competition_has_play is true.",
     text: {
       en: "One payment upgrades this competition for {window}. Matches have already been played here, so the {window} start when you buy. No subscription.",
       es: "Un solo pago mejora esta competición durante {window}. Aquí ya se han jugado partidos, así que los {window} empiezan al comprar. Sin suscripción.",
@@ -185,7 +185,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "billing.passOffer.note",
-    why: "the Settings -> Billing offer card (components/billing-pass-offer.tsx). Two claims: the pass's duration, and that a passed competition stops counting against competitions.max_active until the pass ends — the latter is enforced by `not exists (select 1 from competition_passes ...)` in usecases/competitions.ts and usecases/entitlement-freeze.ts (liveUnpassedCompetition; after the pass ends a competition with a division under way stays out for PASS_UNDER_WAY_DAYS more, which this one-line sentence does not describe: the help page does). Duration since plan-limits C2 (migration V580, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
+    why: "the Settings -> Billing offer card (components/billing-pass-offer.tsx). Two claims: the pass's duration, and that a passed competition stops counting against competitions.max_active until the pass ends — the latter is enforced by `not exists (select 1 from competition_passes ...)` in usecases/competitions.ts and usecases/entitlement-freeze.ts (liveUnpassedCompetition; after the pass ends a competition with a division under way stays out for PASS_UNDER_WAY_DAYS more, which this one-line sentence does not describe: the help page does). Duration since plan-limits C2 (migration V582, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
     text: {
       en: "From {price} once, upgrade a single competition for {window} from its first match — and a competition with a pass stops counting against your active-competition limit until the pass ends.",
       es: "Desde {price} una sola vez, mejora una única competición durante {window} desde su primer partido — y una competición con pase deja de contar para tu límite de competiciones activas hasta que termine el pase.",
@@ -865,7 +865,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "pass.dates.waiting.lead",
-    why: "the first sentence of the line on a pass whose 30 days have not started. {window} is the figure from lib/event-pass-window.ts. Owner-approved wording of 2026-12-08 (design A). True because the clock starts at the competition's first match (V580 starts_pass_clock).",
+    why: "the first sentence of the line on a pass whose 30 days have not started. {window} is the figure from lib/event-pass-window.ts. Owner-approved wording of 2026-12-08 (design A). True because the clock starts at the competition's first match (V582 starts_pass_clock).",
     text: {
       en: "Your {window} start at the first match.",
       es: "Tus {window} empiezan en el primer partido.",
@@ -876,7 +876,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "pass.dates.waiting.rest",
-    why: "the second sentence of the same line. {date} is purchase + PASS_SAFETY_STOP_DAYS, the safety stop (V580 safety_stop_at). It is the LATEST end a not-yet-started pass can have, so the sentence says 'at the latest'.",
+    why: "the second sentence of the same line. {date} is purchase + PASS_SAFETY_STOP_DAYS, the safety stop (V582 safety_stop_at). It is the LATEST end a not-yet-started pass can have, so the sentence says 'at the latest'.",
     text: {
       en: "The pass ends {date} at the latest.",
       es: "El pase termina el {date} como muy tarde.",
@@ -909,7 +909,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "pass.dates.ended",
-    why: "the line on an ended pass: nothing is deleted, the day it ended, and that the plan's limits apply again (the resolver stops honouring the pass: V580 pass_applies).",
+    why: "the line on an ended pass: nothing is deleted, the day it ended, and that the plan's limits apply again (the resolver stops honouring the pass: V582 pass_applies).",
     text: {
       en: "Nothing is deleted. The pass ended on {date}, so your plan’s limits apply again.",
       es: "No se elimina nada. El pase terminó el {date}, así que vuelven a aplicarse los límites de tu plan.",
@@ -1002,7 +1002,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.pass.f1",
-    why: "the pass's DURATION, on its own card, with the scope word that is load-bearing too: ONE competition, not the organisation. Duration since plan-limits C2 (migration V580, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
+    why: "the pass's DURATION, on its own card, with the scope word that is load-bearing too: ONE competition, not the organisation. Duration since plan-limits C2 (migration V582, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
     text: {
       en: "Upgrades ONE competition for {window} from its first match",
       es: "Mejora UNA competición durante {window} desde su primer partido",

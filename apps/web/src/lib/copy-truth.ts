@@ -4452,7 +4452,7 @@ export const DURATION_CLAIM_CLASSIFIERS = [
 export const APPROVED_DURATION_FORMS: Array<[form: string, pattern: RegExp]> = [
   ["bounded to a running competition (`while it runs`)", BOUNDED_SCOPE_GRAMMAR],
   [
-    // Since C2 (V580) a pass ends on a COUNT OF DAYS from a named start: the first match, or the day it was bought. It no longer stops with
+    // Since C2 (V582) a pass ends on a COUNT OF DAYS from a named start: the first match, or the day it was bought. It no longer stops with
     // the competition's status or its end date, so the two conditions this form used to name (`completed or archived`, `end date passed`)
     // are GONE from it: a sentence saying the pass stops on either is now a falsehood, and the form must not approve it.
     "ends a counted number of days after a named start (`ends 90 days after the day it was bought`, `the earlier of the two dates`)",

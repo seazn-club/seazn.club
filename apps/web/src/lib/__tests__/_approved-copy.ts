@@ -38,7 +38,7 @@ export const APPROVED_EVENT_PASS: ApprovedParagraph[] = [
   {
     id: "event-pass.md#opening",
     find: /^An Event Pass upgrades one competition/,
-    why: "the pass's SCOPE and LENGTH — one competition, for a counted window from its first match, and never longer than a counted number of days after the day it was bought. The figures are the `{{pass:window}}` and `{{pass:stop}}` help tokens (server/help-switches.ts), read from lib/event-pass-window.ts; the rule is `pass_ends_at` (V580). RE-APPROVED 2026-12-08 (plan-limits C2b): it said \"while it is running\", which the pass no longer does.",
+    why: "the pass's SCOPE and LENGTH — one competition, for a counted window from its first match, and never longer than a counted number of days after the day it was bought. The figures are the `{{pass:window}}` and `{{pass:stop}}` help tokens (server/help-switches.ts), read from lib/event-pass-window.ts; the rule is `pass_ends_at` (V582). RE-APPROVED 2026-12-08 (plan-limits C2b): it said \"while it is running\", which the pass no longer does.",
     text: "An Event Pass upgrades one competition for 30 days, counted from its first match. It is not a subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day. A pass always ends within 90 days of the day it was bought. See when an Event Pass ends.",
   },
   {
@@ -55,7 +55,7 @@ export const APPROVED_PASS_ENDS: ApprovedParagraph[] = [
   {
     id: "event-pass-ends.md#length",
     find: /^An Event Pass lifts its competition for/,
-    why: "HOW LONG the pass lasts. Source of truth: `pass_ends_at` (V580, migration __event_pass_clock_and_credits): the earlier of the first match plus PASS_WINDOW_DAYS and the purchase plus PASS_SAFETY_STOP_DAYS (lib/event-pass-window.ts), read here through the `{{pass:window}}` and `{{pass:stop}}` help tokens. Written 2026-12-08 (plan-limits C2b); it replaces the paragraph that said the pass stopped when the competition was completed or archived or a week after its end date.",
+    why: "HOW LONG the pass lasts. Source of truth: `pass_ends_at` (V582, migration __event_pass_clock_and_credits): the earlier of the first match plus PASS_WINDOW_DAYS and the purchase plus PASS_SAFETY_STOP_DAYS (lib/event-pass-window.ts), read here through the `{{pass:window}}` and `{{pass:stop}}` help tokens. Written 2026-12-08 (plan-limits C2b); it replaces the paragraph that said the pass stopped when the competition was completed or archived or a week after its end date.",
     text: "An Event Pass lifts its competition for 30 days, counted from the competition's first match. A pass also ends 90 days after the day it was bought, played or not, so it ends on the earlier of the two dates.",
   },
   {
@@ -77,7 +77,7 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
   {
     id: "plans.md#event-pass-opening",
     find: /^An Event Pass is a one-time payment that lifts one competition/,
-    why: "the pass's scope again, on the page most readers meet first. It said 'for that event's lifetime' until this wave, which V328/V334 contradict. Source of truth: lib/entitlements.ts. RE-APPROVED 2026-09-05 (owner decision: the L rung off sale): the trailing 'it comes in two sizes, and the only difference between them is how big that one event may get' went with the size ladder it introduced. The load-bearing half — 'while that competition is still running' — is untouched, which is the clause this fixture exists to hold. RE-APPROVED 2026-11-22 (Task 14a rewrite): 'lifts one competition while it runs' carries the same clause; the caps are tokens (proseBlocks drops their underscores, which is why the text reads 'percompetition'). RE-APPROVED 2026-12-07 (plan-limits F4): entrants per division is no longer a number on the pass (V577 made it NULL, the format's maximum), so the sentence says 'with entrants per division up to <token>' and the token prints the phrase; the load-bearing clause 'while it runs' is untouched. RE-APPROVED 2026-12-08 (plan-limits C2b): \"while it runs\" became the counted window of `pass_ends_at` (V580), through the `{{pass:window}}` help token.",
+    why: "the pass's scope again, on the page most readers meet first. It said 'for that event's lifetime' until this wave, which V328/V334 contradict. Source of truth: lib/entitlements.ts. RE-APPROVED 2026-09-05 (owner decision: the L rung off sale): the trailing 'it comes in two sizes, and the only difference between them is how big that one event may get' went with the size ladder it introduced. The load-bearing half — 'while that competition is still running' — is untouched, which is the clause this fixture exists to hold. RE-APPROVED 2026-11-22 (Task 14a rewrite): 'lifts one competition while it runs' carries the same clause; the caps are tokens (proseBlocks drops their underscores, which is why the text reads 'percompetition'). RE-APPROVED 2026-12-07 (plan-limits F4): entrants per division is no longer a number on the pass (V577 made it NULL, the format's maximum), so the sentence says 'with entrants per division up to <token>' and the token prints the phrase; the load-bearing clause 'while it runs' is untouched. RE-APPROVED 2026-12-08 (plan-limits C2b): \"while it runs\" became the counted window of `pass_ends_at` (V582), through the `{{pass:window}}` help token.",
     text: "An Event Pass is a one-time payment that lifts one competition for 30 days, counted from its first match. It raises that competition to {{plan:divisions.percompetition.max:eventpass}} divisions, with entrants per division up to {{plan:entrants.perdivision.max:eventpass}}, and adds most of Pro's features to it. There is no subscription.",
   },
 ];
@@ -234,7 +234,7 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
-  // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V580), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
+  // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "7af62a47607d7223",
   "7aa057ffbd42dc33",
   "a9ea405a3ad2513e",
@@ -297,7 +297,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
 // in their own {{#onsale event_pass}} block, so the page stops offering a pass while it is off sale (lib/on-sale.ts). Nothing else on the page moved.
 export const APPROVED_PLANS_INVENTORY: string[] = [
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
-  // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V580), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
+  // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "bc2337dbe88e419f",
   "d1f7dbec95cf89a8",
   "c6896e734d6f2567",
@@ -725,7 +725,7 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
 // archiving a competition that holds one), since the off-sale body no longer has 'who it is for' or 'what you get afterwards'. Read against the page's own sections.
 export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
-  // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V580), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
+  // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "c73139ddc9789671",
   "5bdcb5ee4582d852",
   "dea2ec39ded036dd",
@@ -762,7 +762,7 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
  *  driven on the helpview environment. */
 export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
-  // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V580), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
+  // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "439c53e3060bf1bf",
   "68da3bf902cadccd",
   "6378d548b3285eb4",

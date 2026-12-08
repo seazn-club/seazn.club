@@ -798,6 +798,8 @@ describe.skipIf(!HAS_DB)("starts_pass_clock", () => {
     "core.forfeit": true,
     "core.abandon": false,
     "core.settle": true,
+    // Time called on a timed match: the app admits it only once the match is under way (lib/time-called-policy.ts).
+    "core.time_called": true,
     "core.void": false,
     "core.finalize": false,
     "core.note": false,

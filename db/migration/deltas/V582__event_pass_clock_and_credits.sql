@@ -1,5 +1,5 @@
 -- =============================================================================
--- V580 — the Event Pass: one rung, a clock that starts at the first qualifying event, and credits that expire with the pass
+-- V582 — the Event Pass: one rung, a clock that starts at the first qualifying event, and credits that expire with the pass
 -- (design docs/superpowers/specs/2026-12-06-plan-limits-and-streaming-credits-design.md; plan
 -- docs/superpowers/plans/2026-12-06-plan-limits-and-streaming-credits.md, batch C).
 --
