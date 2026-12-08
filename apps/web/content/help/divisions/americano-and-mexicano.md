@@ -1,6 +1,6 @@
 ---
 title: Americano and Mexicano
-description: Run a rotating-partner evening for individual players. Set the rounds, courts and round length, draw rounds, rank by personal points, handle no-shows, sit-outs, late arrivals and leavers, and finish the session.
+description: Run a rotating-partner evening for individual players. Set rounds, courts and round length, rank by personal points, and handle no-shows, late arrivals and leavers.
 order: 8
 related: divisions/lifecycle, divisions/add-a-match, scoring/basics
 ---
