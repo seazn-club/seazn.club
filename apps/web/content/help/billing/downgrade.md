@@ -41,7 +41,7 @@ An invitation that would take you past the limit is refused.
 
 ## What keeps going when Pro ends
 
-Three things carry on after Pro ends, so nobody is stopped in the middle of an event:
+Three things carry on after Pro ends:
 
 - **A sent sponsor invoice can still be paid.** An online invoice you already sent can be paid by card from its page. You cannot make a new online sponsor deal, or send an online invoice again, until you are on Pro. An invoice you cancelled or replaced cannot be paid.
 - **A ladder you have keeps taking challenges.** You cannot add a new ladder or americano stage.
