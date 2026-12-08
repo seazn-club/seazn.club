@@ -9,6 +9,7 @@ import { useMsg } from "@/components/i18n/dict-provider";
 import { InviteClaim } from "@/components/v2/invite-claim";
 import { MergeConfirmDialog } from "@/components/v2/duplicates-panel";
 import { Tip } from "@/components/ui/tip";
+import { PersonForm, uploadPersonPhoto } from "@/components/v2/person-form";
 import { nameFieldCommit, nameFieldEnterCommits, nameFieldEscapeCancels } from "@/lib/inline-name-edit";
 import { PERSON_NAME_MAX } from "@/lib/person-name";
 import {
@@ -91,7 +92,11 @@ export function PersonsPanel({
   return (
     <div className="space-y-4">
       {canEdit && (
-        <AddPersonForm
+        <PersonForm
+          layout="card"
+          resetOnSubmit
+          submitLabel={msg("persons.form.add")}
+          busyLabel={msg("persons.form.adding")}
           busy={busy}
           onSubmit={(payload, photo) =>
             run(async () => {
@@ -99,18 +104,7 @@ export function PersonsPanel({
                 method: "POST",
                 json: payload,
               });
-              if (photo) {
-                const form = new FormData();
-                form.append("file", photo);
-                const res = await fetch(`/api/v1/persons/${person.id}/photo`, {
-                  method: "POST",
-                  body: form,
-                });
-                if (!res.ok) {
-                  const p = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-                  throw new Error(p.error?.message ?? "Photo upload failed");
-                }
-              }
+              if (photo) await uploadPersonPhoto(person.id, photo);
             })
           }
         />
@@ -484,103 +478,5 @@ export function PersonNameInput({
       className="input absolute inset-x-0 top-1/2 h-11 w-full min-w-0 -translate-y-1/2 text-sm"
       data-testid="person-name-field"
     />
-  );
-}
-
-function AddPersonForm({
-  busy,
-  onSubmit,
-}: {
-  busy: boolean;
-  onSubmit: (payload: Record<string, unknown>, photo: File | null) => void;
-}) {
-  const msg = useMsg();
-  const [name, setName] = useState("");
-  const [dob, setDob] = useState("");
-  const [gender, setGender] = useState("");
-  const [publicName, setPublicName] = useState(false);
-  const [publicPhoto, setPublicPhoto] = useState(false);
-  const [photo, setPhoto] = useState<File | null>(null);
-  const photoInput = useRef<HTMLInputElement>(null);
-
-  return (
-    <form
-      className="card grid w-full grid-cols-1 gap-3 p-4 sm:grid-cols-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSubmit(
-          {
-            full_name: name,
-            dob: dob || null,
-            gender: gender || null,
-            consent: { public_name: publicName, public_photo: publicPhoto },
-          },
-          photo,
-        );
-        setName("");
-        setDob("");
-        setGender("");
-        setPublicName(false);
-        setPublicPhoto(false);
-        setPhoto(null);
-        if (photoInput.current) photoInput.current.value = "";
-      }}
-    >
-      <label className="block">
-        <span className="label">{msg("persons.form.fullName")}</span>
-        <input
-          required
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className="input"
-          placeholder={msg("persons.form.namePlaceholder")}
-        />
-      </label>
-      <label className="block">
-        <span className="label">{msg("persons.form.dob")}</span>
-        <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="input" />
-      </label>
-      <label className="block">
-        <span className="label">{msg("persons.form.gender")}</span>
-        <select value={gender} onChange={(e) => setGender(e.target.value)} className="select">
-          <option value="">—</option>
-          <option value="m">m</option>
-          <option value="f">f</option>
-          <option value="x">x</option>
-        </select>
-      </label>
-      <label className="block">
-        <span className="label">{msg("persons.form.photo")}</span>
-        <input
-          ref={photoInput}
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          aria-label={msg("persons.form.photoAria")}
-          className="block w-full text-sm text-slate-600 file:mr-2 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white hover:file:bg-slate-700"
-          onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
-        />
-      </label>
-      <label className="flex items-center gap-2 text-sm text-slate-600">
-        <input
-          type="checkbox"
-          checked={publicName}
-          onChange={(e) => setPublicName(e.target.checked)}
-          className="h-4 w-4 rounded border-purple-200 accent-purple-600"
-        />
-        {msg("persons.form.consentName")}
-      </label>
-      <label className="flex items-center gap-2 text-sm text-slate-600">
-        <input
-          type="checkbox"
-          checked={publicPhoto}
-          onChange={(e) => setPublicPhoto(e.target.checked)}
-          className="h-4 w-4 rounded border-purple-200 accent-purple-600"
-        />
-        {msg("persons.form.consentPhoto")}
-      </label>
-      <button type="submit" disabled={busy || !name.trim()} className="btn btn-primary w-full sm:col-span-2 sm:w-auto sm:justify-self-start">
-        {busy ? msg("persons.form.adding") : msg("persons.form.add")}
-      </button>
-    </form>
   );
 }

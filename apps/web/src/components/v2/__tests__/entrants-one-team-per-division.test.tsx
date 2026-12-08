@@ -14,9 +14,9 @@
 // server. Every expected string is read from the dictionaries; names come from the test's own inputs. Rendered through the
 // hook harness (vitest runs `environment: "node"`); `useMsg` is bound to a chosen locale with the production lookup.
 import { describe, expect, it, vi } from "vitest";
-import type { ReactElement } from "react";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { EntrantsPanel, NewEntrantFields, RosterEditor, type EntrantsPanelEligibility } from "@/components/v2/entrants-panel";
+import { NewPlayerDialog } from "@/components/v2/new-player-dialog";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 import type { EffectiveEntrantModel, EntrantKind } from "@seazn/engine/sport";
 import en from "@/dictionaries/en/ui.json";
@@ -118,7 +118,15 @@ function picker(kind: EntrantKind, held: Held[], directory = [person("p-ada", "A
     (propsOf(input!).onChange as (e: unknown) => void)({ target: { value } });
   };
   const selected = () => chips(island.tree()).filter((el) => propsOf(el)["aria-pressed"] === true).map((el) => propsOf(el)["data-person"]);
-  return { island, search, selected };
+  /** "+ New player", then the panel's form submitted with this name. */
+  const newPlayer = async (full_name: string) => {
+    const open = island.tree().find((el) => propsOf(el)["data-testid"] === "new-player-open")!;
+    (propsOf(open).onClick as () => void)();
+    const panel = () => propsOf(island.tree().find((el) => el.type === NewPlayerDialog)!) as unknown as Parameters<typeof NewPlayerDialog>[0];
+    await panel().onCreate({ full_name, dob: null, gender: null, consent: { public_name: false, public_photo: false } }, null);
+    return panel().note;
+  };
+  return { island, search, selected, newPlayer };
 }
 
 describe("the new-entrant picker: one person, one team per division", () => {
@@ -165,12 +173,8 @@ describe("the new-entrant picker: one person, one team per division", () => {
   it("New player typing the name of a held person says who holds them and picks nobody", async () => {
     active.locale = "fr";
     const f = picker("pair", [RED]);
-    const byTestId = (id: string): ReactElement | undefined => f.island.tree().find((el) => propsOf(el)["data-testid"] === id);
-    (propsOf(byTestId("new-player-name")!).onChange as (e: unknown) => void)({ target: { value: "ada shared" } });
-    await (propsOf(byTestId("new-player-add")!).onClick as () => Promise<void>)();
-    const note = byTestId("new-player-note")!;
-    expect(propsOf(note)["data-tone"]).toBe("error");
-    expect(textOf([note])).toBe(say("fr", "entrants.err.personOnOtherTeam", { name: "Ada Shared", team: "Red" }));
+    const note = await f.newPlayer("ada shared");
+    expect(note).toEqual({ tone: "error", text: say("fr", "entrants.err.personOnOtherTeam", { name: "Ada Shared", team: "Red" }) });
     expect(f.selected()).toEqual([]);
   });
 
@@ -184,10 +188,8 @@ describe("the new-entrant picker: one person, one team per division", () => {
       expect(propsOf(ada).disabled, locale).toBe(true);
       expect(textOf([ada]), locale).toContain(say(locale, "entrants.add.alreadyEntered"));
       expect(textOf([ada]), `${locale}: never "On <her own name>"`).not.toContain(say(locale, "entrants.add.onOtherTeam", { team: "Ada Shared" }));
-      const byTestId = (id: string): ReactElement | undefined => f.island.tree().find((el) => propsOf(el)["data-testid"] === id);
-      (propsOf(byTestId("new-player-name")!).onChange as (e: unknown) => void)({ target: { value: "ADA SHARED" } });
-      await (propsOf(byTestId("new-player-add")!).onClick as () => Promise<void>)();
-      expect(textOf([byTestId("new-player-note")!]), locale).toBe(say(locale, "entrants.err.personAlreadyEntered", { name: "Ada Shared" }));
+      const note = await f.newPlayer("ADA SHARED");
+      expect(note?.text, locale).toBe(say(locale, "entrants.err.personAlreadyEntered", { name: "Ada Shared" }));
       expect(f.selected(), locale).toEqual([]);
       checked++;
     }

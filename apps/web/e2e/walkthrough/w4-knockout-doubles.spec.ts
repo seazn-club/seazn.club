@@ -22,6 +22,7 @@
 import { expect, request as pwRequest, test, type APIRequestContext } from "@playwright/test";
 import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, pickBuilderSport, showAllFormats } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
+import { createNewPlayer } from "../support/new-player";
 
 // ---- The budget, derived from the steps (AGENTS.md 20) ----------------------
 const STEP_MS = 20_000;
@@ -170,8 +171,7 @@ test("an organiser builds a doubles Knockout + Plate for seven pairs, adds a lat
   const lateA = `Dbl Late A ${TAG}`;
   const lateB = `Dbl Late B ${TAG}`;
   for (const who of [lateA, lateB]) {
-    await form.getByTestId("new-player-name").fill(who);
-    await form.getByTestId("new-player-add").click();
+    await createNewPlayer(form, who);
     await expect(form.locator(`[aria-pressed="true"]`).filter({ hasText: who }), `${who} is picked into the pair`).toBeVisible({ timeout: STEP_MS });
   }
   const lateName = `${lateA} & ${lateB}`;

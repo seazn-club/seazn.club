@@ -2,7 +2,7 @@
 
 // Entrant & roster management (PROMPT-15 task 1): persons picker, CSV import,
 // position/role assignment from the module catalog, withdraw/seed.
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { entrantKindCap } from "@seazn/engine/sport";
 import type { EffectiveEntrantModel, EntrantKind } from "@seazn/engine/sport";
@@ -10,7 +10,9 @@ import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
 import { ENTRANT_NAME_MAX, rosterDerivedName } from "@/lib/entrant-roster-name";
 import { nameFieldCommit, nameFieldEnterCommits } from "@/lib/inline-name-edit";
-import { cleanPersonName, findPersonByName, PERSON_NAME_MAX } from "@/lib/person-name";
+import { cleanPersonName, findPersonByName } from "@/lib/person-name";
+import { NewPlayerDialog, type NewPlayerNote } from "@/components/v2/new-player-dialog";
+import { uploadPersonPhoto, type PersonDraft } from "@/components/v2/person-form";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { useConfirm } from "@/components/ui/confirm-provider";
@@ -222,6 +224,8 @@ interface Props {
    *  before saving and the button reads "Add and redraw". "mexicano": started, so its next draw takes the joiner and nothing is redrawn (the
    *  form only asks for one person). Absent: an ordinary add. */
   americanoLateJoin?: AmericanoLateJoin | null;
+  /** Owner 2026-12-08: the division has an americano or mexicano stage, which seats people - the add waits for a player. */
+  rotatesPlayers?: boolean;
 }
 
 /** The late-entry answers on a create's response: the POST answers one row for an object body, an array for a batch. */
@@ -278,6 +282,7 @@ export function EntrantsPanel({
   knockoutLateKind,
   tableLateEntry = null,
   americanoLateJoin = null,
+  rotatesPlayers = false,
 }: Props) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
@@ -672,6 +677,7 @@ export function EntrantsPanel({
             entrantModel={entrantModel}
             busy={busy}
             americanoLateJoin={americanoLateJoin}
+            rotatesPlayers={rotatesPlayers}
             poolField={
               pooledLateEntry ? (
                 <div data-testid="entrants-late-pool-field" className="space-y-1">
@@ -1129,6 +1135,7 @@ function AddEntrantForm({
   importControls,
   poolField,
   americanoLateJoin = null,
+  rotatesPlayers = false,
 }: {
   persons: Person[];
   /** Players has finished loading, so New player's duplicate check sees the whole directory. */
@@ -1153,6 +1160,7 @@ function AddEntrantForm({
   poolField?: React.ReactNode;
   /** W7a app PR B Task 10: the drawn americano's redraw plan, said above the add (`americanoLateJoinNotice`). */
   americanoLateJoin?: AmericanoLateJoin | null;
+  rotatesPlayers?: boolean;
 }) {
   // "Existing team" mode enrolls a whole team, so it only makes sense when this
   // division actually accepts a team kind AND the org has teams (created by
@@ -1211,6 +1219,7 @@ function AddEntrantForm({
           busy={busy}
           onSubmit={onSubmit}
           americanoLateJoin={americanoLateJoin}
+          rotatesPlayers={rotatesPlayers}
         />
       )}
 
@@ -1441,6 +1450,7 @@ export function NewEntrantFields({
   busy,
   onSubmit,
   americanoLateJoin = null,
+  rotatesPlayers = false,
 }: {
   persons: Person[];
   /** UI5 item 3: the entrants of this division already holding a person. A held person is left out of the suggestions;
@@ -1457,6 +1467,8 @@ export function NewEntrantFields({
   onSubmit: (payload: Record<string, unknown>) => Promise<unknown>;
   /** W7a app PR B Task 10 (R24 pick 6 "A"): the drawn americano's redraw plan; the notice names the typed player. */
   americanoLateJoin?: AmericanoLateJoin | null;
+  /** An americano or mexicano: Add stays off until a player is picked or created. */
+  rotatesPlayers?: boolean;
 }) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
@@ -1473,12 +1485,26 @@ export function NewEntrantFields({
     () => [...directory, ...created.filter((c) => !directory.some((p) => p.id === c.id))],
     [directory, created],
   );
-  const [newName, setNewName] = useState("");
+  const [panelOpen, setPanelOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [newNote, setNewNote] = useState<{ tone: "done" | "error"; text: string } | null>(null);
+  const [newNote, setNewNote] = useState<NewPlayerNote | null>(null);
   // Single flight: a fast second tap reaches the SAME handler before `creating` re-renders it disabled.
   const createInFlight = useRef(false);
-  const newPlayerId = useId();
+  const openButton = useRef<HTMLButtonElement>(null);
+  const noteLine = useRef<HTMLParagraphElement>(null);
+  const panelWasOpen = useRef(false);
+  // Focus returns to "+ New player" as the panel shuts (Safari never focused it on the tap, so the Modal's own restore
+  // has nothing to go back to). A create that filled the last seat leaves that button off: the note takes focus then.
+  useEffect(() => {
+    if (panelOpen) {
+      panelWasOpen.current = true;
+      return;
+    }
+    if (!panelWasOpen.current) return;
+    panelWasOpen.current = false;
+    if (openButton.current && !openButton.current.disabled) openButton.current.focus();
+    else noteLine.current?.focus();
+  }, [panelOpen]);
 
   const isIndividual = kind === "individual";
   const isTeam = kind === "team";
@@ -1531,6 +1557,8 @@ export function NewEntrantFields({
   const lateJoinNotice =
     americanoLateJoin === null || americanoLateJoin === "mexicano" || !seatsOnePerson ? null : americanoLateJoinNotice(americanoLateJoin, submitName, msg as never);
   const lateJoinPickHint = americanoLateJoin !== null && !seatsOnePerson;
+  // Owner 2026-12-08: an americano or mexicano seats people, so a typed name alone is not addable there.
+  const needsPlayer = rotatesPlayers && memberIds.length === 0;
 
   function pickKind(next: string) {
     setKind(next);
@@ -1549,9 +1577,27 @@ export function NewEntrantFields({
     });
   }
 
-  async function createNewPlayer() {
+  function openPanel() {
+    setNewNote(null);
+    setPanelOpen(true);
+  }
+
+  function closePanel() {
+    // Mid-create the person is already on the way: shutting now would pick them into a form the organiser thinks they left.
+    if (createInFlight.current) return;
+    setNewNote(null);
+    setPanelOpen(false);
+  }
+
+  /** The create is over: the panel shuts and the note says what happened, under the button. */
+  function finishNewPlayer(note: NewPlayerNote) {
+    setNewNote(note);
+    setPanelOpen(false);
+  }
+
+  async function createNewPlayer(draft: PersonDraft, photo: File | null) {
     if (createInFlight.current || seatsFull || !personsReady) return;
-    const fullName = cleanPersonName(newName);
+    const fullName = cleanPersonName(draft.full_name);
     if (!fullName) {
       setNewNote({ tone: "error", text: msg("entrants.add.newPlayer.empty") });
       return;
@@ -1564,20 +1610,24 @@ export function NewEntrantFields({
     }
     if (existing) {
       if (!memberIds.includes(existing.id)) togglePick(existing.id);
-      setNewName("");
-      setNewNote({ tone: "done", text: msg("entrants.add.newPlayer.existing") });
+      finishNewPlayer({ tone: "done", text: msg("entrants.add.newPlayer.existing") });
       return;
     }
     createInFlight.current = true;
     setCreating(true);
     setNewNote(null);
     try {
-      const person = await apiV1<Person>("/api/v1/persons", { method: "POST", json: { full_name: fullName } });
+      const person = await apiV1<Person>("/api/v1/persons", { method: "POST", json: { ...draft, full_name: fullName } });
+      // The person exists from here, so a photo that fails is said, not retried as a second create.
+      let photoFailed = false;
+      if (photo) await uploadPersonPhoto(person.id, photo).catch(() => (photoFailed = true));
       setCreated((prev) => [...prev, person]);
       onPersonCreated?.(person);
       togglePick(person.id);
-      setNewName("");
-      setNewNote({ tone: "done", text: msg("entrants.add.newPlayer.created", { name: person.full_name }) });
+      finishNewPlayer({
+        tone: photoFailed ? "error" : "done",
+        text: msg(photoFailed ? "entrants.add.newPlayer.photoFailed" : "entrants.add.newPlayer.created", { name: person.full_name }),
+      });
     } catch {
       setNewNote({ tone: "error", text: msg("entrants.add.newPlayer.failed") });
     } finally {
@@ -1722,36 +1772,17 @@ export function NewEntrantFields({
           <p className="mt-1 text-xs text-slate-400">{msgPlural("entrants.add.selected", memberIds.length)}</p>
         )}
         <div className="mt-3 min-w-0 border-t border-slate-100 pt-3" data-testid="new-player">
-          <label htmlFor={newPlayerId} className="label">
-            {msg("entrants.add.newPlayer.label")}
-          </label>
-          {/* Wraps on a phone: the field takes the row and the button sits under it, so the hint is never cut. */}
-          <div className="flex min-w-0 flex-wrap gap-2">
-            <input
-              id={newPlayerId}
-              data-testid="new-player-name"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter") return undefined;
-                e.preventDefault();
-                return createNewPlayer();
-              }}
-              maxLength={PERSON_NAME_MAX}
-              disabled={seatsFull}
-              className="input min-w-0 flex-[1_1_14rem]"
-              placeholder={msg("entrants.add.newPlayer.placeholder")}
-            />
-            <button
-              type="button"
-              data-testid="new-player-add"
-              onClick={createNewPlayer}
-              disabled={creating || seatsFull || !personsReady || !cleanPersonName(newName)}
-              className="btn btn-ghost shrink-0"
-            >
-              {creating ? msg("entrants.add.newPlayer.creating") : msg("entrants.add.newPlayer.create")}
-            </button>
-          </div>
+          <button
+            ref={openButton}
+            type="button"
+            data-testid="new-player-open"
+            aria-haspopup="dialog"
+            onClick={openPanel}
+            disabled={seatsFull || !personsReady}
+            className="btn btn-ghost min-h-11"
+          >
+            {`+ ${msg("entrants.add.newPlayer.label")}`}
+          </button>
           {personsFailed && (
             <div
               role="alert"
@@ -1772,15 +1803,18 @@ export function NewEntrantFields({
             </div>
           )}
           <p
+            ref={noteLine}
+            tabIndex={-1}
             role="status"
-            data-testid="new-player-note"
-            data-tone={newNote?.tone}
+            data-testid={panelOpen ? undefined : "new-player-note"}
+            data-tone={panelOpen ? undefined : newNote?.tone}
             className={`mt-1 text-xs empty:hidden ${newNote?.tone === "error" ? "text-red-600" : "text-emerald-600"}`}
           >
-            {newNote?.text}
+            {panelOpen ? null : newNote?.text}
           </p>
         </div>
       </div>
+      {panelOpen && <NewPlayerDialog busy={creating} note={newNote} onCreate={createNewPlayer} onClose={closePanel} />}
 
       {lateJoinNotice !== null && (
         <p
@@ -1796,10 +1830,16 @@ export function NewEntrantFields({
           {msg("entrants.americanoLate.pickPerson")}
         </p>
       )}
+      {/* The late join's own hint already says to pick a person: one line, never two. */}
+      {needsPlayer && !lateJoinPickHint && (
+        <p data-testid="entrants-add-needs-player" className="min-w-0 break-words text-xs text-slate-600">
+          {msg("entrants.add.rotationNeedsPlayer")}
+        </p>
+      )}
       <button
         type="button"
         onClick={submit}
-        disabled={busy || !submitName.trim()}
+        disabled={busy || !submitName.trim() || needsPlayer}
         data-testid="entrants-add-submit"
         className="btn btn-primary w-full sm:w-auto"
       >

@@ -1175,6 +1175,8 @@ export default async function DivisionPage({
                 ) : null
               }
               americanoLateJoin={americanoLateJoin}
+              // Owner 2026-12-08: an americano or mexicano (one stage kind) seats people. Only the stages know the format.
+              rotatesPlayers={stages.some((s) => s.kind === "americano")}
             />
           </div>
         )}

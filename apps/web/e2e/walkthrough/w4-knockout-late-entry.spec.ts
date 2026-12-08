@@ -24,6 +24,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 import { TAG, apiJson, competitionPath, divisionPath, expectNoHorizontalScroll, withDb } from "../helpers";
 import { showAllFixtures, stageFixtures, type Fx } from "../support/swiss-app-a-kit";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
+import { createNewPlayer } from "../support/new-player";
 
 const EN = JSON.parse(readFileSync(fileURLToPath(new URL("../../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
 const say = (key: string, vars: Record<string, string | number> = {}): string => {
@@ -95,8 +96,7 @@ test.describe("W4 late entry: an organiser adds a pair, then taps in a single ma
     await picked.click();
     await expect(picked).toHaveAttribute("aria-pressed", "true");
     const created = page.waitForResponse((r) => r.url().endsWith("/api/v1/persons") && r.request().method() === "POST");
-    await form.getByTestId("new-player-name").fill(personB);
-    await form.getByTestId("new-player-add").click();
+    await createNewPlayer(form, personB);
     expect((await created).status(), "New player creates the partner").toBe(201);
     await expect(form.getByTestId("new-player-note")).toHaveText(say("entrants.add.newPlayer.created", { name: personB }));
     const nameField = form.getByLabel(say("entrants.add.name"), { exact: true });

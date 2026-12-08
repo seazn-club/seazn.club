@@ -47,7 +47,7 @@ You cannot remove a kind while entrants of that kind are still active, or while 
 
 ## Add an entrant of each kind
 
-On the Entrants tab, **Add entrant** starts with a **Kind** choice, then **Name**, **Seed** and a **Player** picker. Pick people already in your directory, or type a name under **New player** and choose **Create player**. [Add entrants](/help/getting-started/add-entrants) walks through the whole form.
+On the Entrants tab, **Add entrant** starts with a **Kind** choice, then **Name**, **Seed** and a **Player** picker. Pick people already in your directory, or press **+ New player** and choose **Create player** in the panel. [Add entrants](/help/getting-started/add-entrants) walks through the whole form.
 
 An individual with two people, or a pair with three, is refused. A pair with only one person is accepted, so you can enter a pair before the second player is known.
 
