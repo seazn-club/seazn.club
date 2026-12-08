@@ -269,20 +269,16 @@ export function fireScoreRevalidate(divisionId: string, competitionId: string): 
 
 /** A player-stats refresh landed (`player-stats-refresh.ts`). The same two tags
  *  and the same effect as `fireScoreRevalidate` — competition stale-while-
- *  revalidate, division expired — but it runs inside `after()`, and there the
- *  score request's own profiles would be DROPPED without a sound:
+ *  revalidate, division expired — but it runs inside `after()`, where the score
+ *  request has already put `competition:x "max"` and `division:y {"expire":0}`
+ *  on `workStore.pendingRevalidatedTags` (Next's flush never clears it).
  *
- *  Next's flush never clears `workStore.pendingRevalidatedTags`. `revalidateTag`
- *  skips a tag whose tag AND profile are already on that list, and
- *  `AfterContext.runCallbacks` flushes only the entries its callbacks ADDED,
- *  keyed `tag:profile` (node_modules/next/dist/server/revalidation-utils.js
- *  `diffRevalidationState`, web/spec-extension/revalidate.js). The score
- *  request already put `competition:x "max"` and `division:y {"expire":0}` on
- *  it, so repeating either call from the after-task adds nothing and flushes
- *  nothing, and a hub document rebuilt between the score and the fold stays
- *  cached with the old leaders.
+ *  Up to Next 16.3 a repeat of either call from the after-task was dropped
+ *  without a sound, so these profiles are spelled differently and mean the same
+ *  thing. Since 16.4 a repeat is flushed again
+ *  (node_modules/next/dist/server/revalidation-utils.js `diffRevalidationState`
+ *  compares `revalidatedAt`); the spelled-out profiles stay, and land either way.
  *
- *  So these profiles are spelled differently and mean the same thing:
  *  `revalidateTags` reads only `expire` from a profile, and "max" is
  *  `expire: 31536000` in Next's defaults (`config-shared` `cacheLife.max`),
  *  which `next.config.js` does not override. If it ever does, this number has
@@ -292,11 +288,17 @@ export function fireScoreRevalidate(divisionId: string, competitionId: string): 
 export const STATS_REFRESH_COMPETITION_PROFILE = { revalidate: 0, expire: 31_536_000 } as const;
 export const STATS_REFRESH_DIVISION_PROFILE = { revalidate: 0, expire: 0 } as const;
 
+/** What `revalidateTag` throws when there is no Next scope at all. Matched on
+ *  the message: Next 16.4 no longer puts an error code (`__NEXT_ERROR_CODE`) on
+ *  it. `player-stats-refresh-after.test.ts` takes the throw from the installed
+ *  Next, so a reworded message goes red there. */
+const NO_NEXT_SCOPE = "static generation store missing";
+
 /** False when Next REFUSED the tags: the call ran inside a cache scope
  *  (`unstable_cache`, "use cache") or a render, where `revalidateTag` throws
- *  (E306, E7) and nothing is cleared (final review m7). The caller owns the
- *  retry. True when the tags were registered, or when there is no Next scope
- *  at all (E263: tests, scripts), where there is nothing to invalidate. */
+ *  and nothing is cleared (final review m7). The caller owns the retry. True
+ *  when the tags were registered, or when there is no Next scope at all (tests,
+ *  scripts), where there is nothing to invalidate. */
 export function fireStatsRevalidate(divisionId: string, competitionId: string): boolean {
   let registered = true;
   try {
@@ -304,7 +306,7 @@ export function fireStatsRevalidate(divisionId: string, competitionId: string): 
     revalidateTag(competitionTag(competitionId), { ...STATS_REFRESH_COMPETITION_PROFILE });
     revalidateTag(divisionTag(divisionId), { ...STATS_REFRESH_DIVISION_PROFILE });
   } catch (err) {
-    registered = (err as { __NEXT_ERROR_CODE?: unknown } | null)?.__NEXT_ERROR_CODE === "E263";
+    registered = err instanceof Error && err.message.includes(NO_NEXT_SCOPE);
   }
   void broadcastRevalidate([divisionTag(divisionId)], "expire");
   void broadcastRevalidate([competitionTag(competitionId)], "swr");

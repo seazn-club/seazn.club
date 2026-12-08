@@ -3,13 +3,13 @@
 //
 // The refresh runs inside Next's `after()` (`lib/deferred.ts`). A tag fired
 // there is flushed by `AfterContext.runCallbacks` → `withExecuteRevalidates`,
-// which flushes only the tag+profile pairs the callbacks ADDED. Next never
+// which flushes only what the callbacks added or fired again. Next never
 // clears `workStore.pendingRevalidatedTags` after the request's own flush, and
-// `revalidateTag` skips a pair already on that list. The score request has
-// already fired `competition "max"` and `division {expire: 0}`, so a refresh
-// that repeated those exact calls would fire, not throw, and land nothing: a
-// hub document rebuilt between the score and the fold would keep the old
-// leaders until its TTL.
+// the score request has already fired `competition "max"` and
+// `division {expire: 0}`. Up to 16.3 a repeat of those exact calls was dropped;
+// since 16.4 `revalidateTag` stamps the pair again and `diffRevalidationState`
+// flushes it. The controls below pin that, because a hub document rebuilt
+// between the score and the fold must not keep the old leaders until its TTL.
 //
 // Every seam here is Next's own: the async-local storages, `after()`, the
 // `AfterContext`, `executeRevalidates`, `FileSystemCache` and the tag manifest
@@ -251,7 +251,7 @@ afterAll(async () => {
 });
 
 describe("harness control — Next's real after-window flush", () => {
-  it("repeating the score request's own tag calls inside after() lands NOTHING", async () => {
+  it("repeating the score request's own tag calls inside after() lands them once more", async () => {
     const div = divisionTag("ctl-div");
     const comp = competitionTag("ctl-comp");
     const request = await inRequestWithAfter(async () => {
@@ -264,10 +264,23 @@ describe("harness control — Next's real after-window flush", () => {
 
     const cachedAt = await cachedJustBefore();
     const afterCalls = await request.close();
-    // Fired, did not throw, and never reached the cache.
-    expect(afterCalls).toEqual([]);
-    expect(areTagsExpired([div], cachedAt)).toBe(false);
-    expect(areTagsStale([comp], cachedAt)).toBe(false);
+    // Each reaches the cache exactly once more: not dropped, not doubled.
+    expect(afterCalls).toEqual([
+      { tags: [comp], durations: { expire: MAX_EXPIRE } },
+      { tags: [div], durations: { expire: 0 } },
+    ]);
+    expect(areTagsExpired([div], cachedAt)).toBe(true);
+    expect(areTagsStale([comp], cachedAt)).toBe(true);
+  });
+
+  it("an after() task that fires no tag does not flush the request's own tags again", async () => {
+    const request = await inRequestWithAfter(async () => {
+      fireScoreRevalidate("quiet-div", "quiet-comp");
+      after(() => {});
+      return 201;
+    });
+    expect(request.requestCalls).toHaveLength(2);
+    expect(await request.close()).toEqual([]);
   });
 
   it("fireStatsRevalidate inside after() expires the division and stales the competition", async () => {
@@ -286,6 +299,31 @@ describe("harness control — Next's real after-window flush", () => {
     expect(areTagsExpired([div], cachedAt), "a division entry cached before the fold is a miss").toBe(true);
     expect(areTagsExpired([comp], cachedAt)).toBe(false);
     expect(areTagsStale([comp], cachedAt)).toBe(true);
+  });
+});
+
+// `fireStatsRevalidate` answers false only when Next refused the tags, so its
+// caller owes the clearing to a later refresh. Each case is Next's own throw.
+describe("fireStatsRevalidate's answer when revalidateTag throws", () => {
+  it("true outside any Next scope (tests, scripts): there is nothing to invalidate", () => {
+    expect(fireStatsRevalidate("noscope-div", "noscope-comp")).toBe(true);
+  });
+
+  it("false inside unstable_cache, and nothing lands", async () => {
+    const request = await inRequestWithAfter(() =>
+      unstable_cache(async () => fireStatsRevalidate("cached-div", "cached-comp"), ["stats-refused", randomUUID()])(),
+    );
+    expect(request.result).toBe(false);
+    expect(request.requestCalls).toEqual([]);
+  });
+
+  it("false during a render, and nothing lands", async () => {
+    const request = await inRequestWithAfter(
+      async () => fireStatsRevalidate("render-div", "render-comp"),
+      "isr-regeneration",
+    );
+    expect(request.result).toBe(false);
+    expect(request.requestCalls).toEqual([]);
   });
 });
 
@@ -435,7 +473,7 @@ describe.skipIf(!HAS_DB)("a deciding score refreshes stats after the response, a
     );
     const refused = await inCache.close();
     expect(probe.folds).toBe(1);
-    expect(refused, "revalidateTag threw E306 inside the cache scope: nothing landed").toEqual([]);
+    expect(refused, "revalidateTag threw inside the cache scope: nothing landed").toEqual([]);
     expect(logMock.warn).toHaveBeenCalledWith(expect.objectContaining({ divisionId }), CLEAR_REFUSED);
 
     const cachedAt = await cachedJustBefore();
