@@ -124,7 +124,8 @@ async function seedCompetitionAndDivision(
 }
 
 test.describe("Nothing stops in the middle of an event when a pass ends (C4)", () => {
-  test("an existing ladder keeps taking challenges from the console after the pass ends", async ({ page, request }) => {
+  test("an existing ladder keeps taking challenges from the console after the pass ends", async ({ page }) => {
+    const request = page.request; // the owner who signs in below; the `request` fixture is the shared Pro account
     const org = await seedCommunityOrg();
     await loginAsOwner(page, org.ownerEmail);
     const rig = await seedCompetitionAndDivision(request, "Pass ladder");
@@ -175,7 +176,8 @@ test.describe("Nothing stops in the middle of an event when a pass ends (C4)", (
     await expectNoHorizontalScroll(page);
   });
 
-  test("a new save point replaces only the oldest when the division holds more than the plan keeps", async ({ page, request }) => {
+  test("a new save point replaces only the oldest when the division holds more than the plan keeps", async ({ page }) => {
+    const request = page.request; // the owner who signs in below; the `request` fixture is the shared Pro account
     const org = await seedCommunityOrg();
     await loginAsOwner(page, org.ownerEmail);
     const rig = await seedCompetitionAndDivision(request, "Pass save points");
