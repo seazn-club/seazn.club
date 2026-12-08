@@ -1,31 +1,23 @@
-import postgres from "postgres";
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import {
-  newSession, raw, call, check, signIn, tag, grantPass, renderedAttr, html, v1, v1data, setPlan, planCap, passRungBeatsPlan,
+  newSession, raw, call, check, signIn, tag, grantPass, renderedAttr, html, v1, v1data, setPlan, planCap, passRungBeatsPlan, smokeDb,
 } from "../harness.ts";
 
 /**
- * Mark a competition completed directly via SQL (v17 gap #301).
+ * Run a pass past its 90 days, directly via SQL (v17 gap #301).
  *
  * Same disposable-DB, SQL-flip convention as grantPass/setPlan, and for the
  * same reason: the thing under test is what every SURFACE says once the
- * resolver stops honouring a pass, and the only way to reach that state through
- * the product is to finish a competition, which is not a checkout flow smoke
- * can drive. The pass ROW is deliberately left untouched — that is the whole
- * point of the gap: the row outlives its own usefulness.
+ * resolver stops honouring a pass, and no journey through the product makes 90
+ * days pass. The pass ROW stays — that is the whole point of the gap: the row
+ * outlives its own usefulness.
  */
-async function endCompetition(competitionId: string): Promise<void> {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL is required to end a competition in smoke");
-  const isLocal = /@(localhost|127\.0\.0\.1)[:/]/.test(url);
-  const sql = postgres(url, {
-    connection: { search_path: process.env.DB_SCHEMA ?? "seazn_club" },
-    ssl: process.env.DATABASE_SSL === "disable" ? false : isLocal ? false : "require",
-    prepare: !url.includes(":6543"),
-    max: 1,
-  });
+async function endPass(competitionId: string): Promise<void> {
+  const sql = smokeDb();
   try {
-    await sql`update competitions set status = 'completed' where id = ${competitionId}`;
+    await sql`
+      update competition_passes set purchased_at = now() - interval '2161 hours', safety_stop_at = now() - interval '1 hour'
+       where competition_id = ${competitionId}`;
   } finally {
     await sql.end();
   }
@@ -151,13 +143,23 @@ export async function pricingV3Suite(): Promise<void> {
     upgradePage.status === 200 && renderedAttr(upgradePage.body, "data-pass-active"),
   );
 
-  // v17 gap #301: finish compA's competition and prove every surface stops
-  // calling its pass "active". The row is untouched, so anything still reading
-  // row existence alone keeps saying active and fails here — which is exactly
-  // the defect, and the reason these are integration checks rather than more
-  // unit tests: each surface passed its own tests while disagreeing with the
-  // resolver.
-  await endCompetition(compA.id);
+  // Finishing the competition ends nothing: the pass runs for its own 30 days.
+  const finish = await v1(buyer, `/api/v1/competitions/${compA.id}`, "PATCH", { status: "completed" });
+  const upgradeFinished = await html(buyer, `/o/${orgRow.slug}/c/${compA.slug}/upgrade`);
+  check(
+    `p301: the upgrade page still marks the pass ACTIVE on a finished competition (${finish.status}, ${upgradeFinished.status})`,
+    finish.status === 200 &&
+      upgradeFinished.status === 200 &&
+      renderedAttr(upgradeFinished.body, "data-pass-active") &&
+      !renderedAttr(upgradeFinished.body, "data-pass-ended"),
+  );
+
+  // v17 gap #301: run the pass out and prove every surface stops calling it
+  // "active". The row stays, so anything still reading row existence alone keeps
+  // saying active and fails here — which is exactly the defect, and the reason
+  // these are integration checks rather than more unit tests: each surface
+  // passed its own tests while disagreeing with the resolver.
+  await endPass(compA.id);
 
   const upgradeEnded = await html(buyer, `/o/${orgRow.slug}/c/${compA.slug}/upgrade`);
   // Three separate checks, deliberately. The first version ANDed all three into
@@ -172,11 +174,11 @@ export async function pricingV3Suite(): Promise<void> {
     upgradeEnded.status === 200,
   );
   check(
-    "p301: upgrade page marks the pass ENDED once its competition finished",
+    "p301: upgrade page marks the pass ENDED once its window is over",
     renderedAttr(upgradeEnded.body, "data-pass-ended"),
   );
   check(
-    "p301: upgrade page drops the ACTIVE marker once its competition finished",
+    "p301: upgrade page drops the ACTIVE marker once its window is over",
     !renderedAttr(upgradeEnded.body, "data-pass-active"),
   );
 
@@ -188,11 +190,11 @@ export async function pricingV3Suite(): Promise<void> {
     dashboardEnded.status === 200 && dashboardEnded.body.includes(`data-comp="${compA.slug}"`),
   );
   check(
-    "p301: dashboard card seal shows ENDED once its competition finished",
+    "p301: dashboard card seal shows ENDED once the window is over",
     dashboardEnded.status === 200 && renderedAttr(dashboardEnded.body, "data-pass-ended"),
   );
   check(
-    "p301: dashboard card seal drops the HELD marker once its competition finished",
+    "p301: dashboard card seal drops the HELD marker once the window is over",
     !renderedAttr(dashboardEnded.body, "data-pass-held"),
   );
 

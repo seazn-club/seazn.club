@@ -1450,7 +1450,7 @@ export async function appendScoreEvent(
  * limited to 5 per 300s per IP and fails CLOSED wherever Redis is configured —
  * i.e. in exactly the environments this bust exists for.
  */
-async function bustOrgEntitlements(owner: Session, orgId: string): Promise<void> {
+export async function bustOrgEntitlements(owner: Session, orgId: string): Promise<void> {
   const setOwnerStaff = async (on: boolean) => {
     const sql = smokeDb();
     try {

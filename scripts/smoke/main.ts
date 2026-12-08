@@ -972,12 +972,11 @@ export async function main() {
   // A ride-out bill takes no new organisation (own user, no Stripe).
   await suite("billingGroupsAttach", () => billingGroupsAttachSuite());
 
-  // --- v17 gap W10: the Event Pass lock's `past_ends_on` arm, which the
-  // resolver honoured and the ENFORCEMENT sites did not. A pass one day past
-  // the grace stops buying its competition out of competitions.max_active
-  // (#347), and the checkout route refuses to sell a pass for a competition
-  // that is already over (#353) — each paired with the same competition ON the
-  // boundary, which must still be honoured. Own fresh orgs; keyless-safe.
+  // --- v17 gap W10: the two sites that read an Event Pass outside the resolver.
+  // An ended pass stops buying its competition out of competitions.max_active
+  // (#347), and the checkout route refuses to sell a pass for a competition that
+  // is already over (#353) — each paired with the same competition while the
+  // pass, or the sale, still stands. Own fresh orgs; keyless-safe.
   await suite("passLockEnforcement", () => passLockEnforcementSuite());
 
   // --- v17 gap W10: purchased add-on capacity dies with the money that rented

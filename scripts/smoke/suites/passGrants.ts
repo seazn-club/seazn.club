@@ -1,7 +1,7 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import {
   BASE, newSession, cookieHeader, call, check, signIn, tag, grantPass, smokeDb, html, type V1Res, v1, v1data, planFigure, planCap,
-  PASS_RUNGS, RETIRED_PASS_RUNGS, postSignedStripeWebhook, walletBalance,
+  PASS_RUNGS, RETIRED_PASS_RUNGS, postSignedStripeWebhook, walletBalance, bustOrgEntitlements, ledger, timedFixture,
 } from "../harness.ts";
 // What one league can START, the engine's own declaration (the same import w5RoundRobinB makes of format-templates): a field one past it is
 // the field no plan limit can be the reason for refusing a first league stage.
@@ -702,49 +702,71 @@ export async function passGrantsSuite(): Promise<void> {
       ent.entitlements["stages.per_division.max"]?.limit === null,
   );
 
-  // === lock (archived) — a pass stops lifting once its competition is
-  // terminal (SPEC-4 §7/§13.5, isPassLocked). Every grant above held while
-  // `passComp` ran; retire it to `archived` and the SAME create that a moment
-  // ago succeeded under the pass — a tiered sponsor (sponsors.tiers, 201 as
-  // passTier) — must now 402. sponsors.tiers is boolean and state-free, so it
-  // flips cleanly, where the entrant cap (already lifted) would 402 either
-  // way. v17 #287: the status write DOES invalidate the resolver's
-  // (org, competition, feature) cache now — patchCompetition busts it inside
-  // the same call — so, unlike every raw-SQL write elsewhere in this suite,
-  // there is deliberately NO bustOrgEntitlements call below. If that
-  // invalidation ever regresses, this 402 goes stale on any Redis-backed
-  // target (staging, a prod smoke run) for up to the 300s TTL; locally/CI
-  // REDIS_URL is normally unset so the cache is inert and this only proves
-  // the resolver logic, not the invalidation itself (see the dedicated
-  // Redis-gated suite, entitlements-cache-invalidation.redis.test.ts).
-  const retire = await v1(s, `/api/v1/competitions/${passComp.id}`, "PATCH", { status: "archived" });
-  check("pass grants/lock: the passed competition retires to archived (200)", retire.status === 200);
-  const lockedTier = await tierOn(passComp.id, "locked");
-  check(
-    "pass grants/lock: once archived the pass no longer lifts sponsors.tiers — the create that held under the pass now 402s",
-    lockedTier.status === 402 && featureKey(lockedTier) === "sponsors.tiers",
-  );
+  // === the clock: a pass ends with its own window, never with its competition ===============
+  // Design §4: it applies from the purchase, its 30 days start at the first match that is started or scored, and it stops 90 days after the
+  // purchase whatever was played. The probe is a tiered sponsor (sponsors.tiers, which the pass grants and the plan does not): boolean and state-free, so it
+  // flips cleanly where the entrant cap, already lifted, would answer the same either way. The first point is scored over the wire; only
+  // the passing of 90 days is forged, in SQL, with the resolver's cache busted after it as after every raw write in this suite.
+  // Its own passed competition: the one above is full of divisions.
+  const clockComp = await mkComp("Grants Clock");
+  await grantPass(orgId, clockComp.id, "event_pass");
+  const THIRTY_DAYS_IN_HOURS = 30 * 24;
+  const NINETY_DAYS_IN_HOURS = 90 * 24;
+  const clockDb = smokeDb();
+  try {
+    const clockOf = async (competitionId: string) => {
+      const [row] = await clockDb<{ started: boolean; hours_from_start: number | null; hours_from_purchase: number; live: boolean }[]>`
+        select clock_started_at is not null as started,
+               (extract(epoch from pass_ends_at(purchased_at, clock_started_at, safety_stop_at) - clock_started_at) / 3600)::float8 as hours_from_start,
+               (extract(epoch from pass_ends_at(purchased_at, clock_started_at, safety_stop_at) - purchased_at) / 3600)::float8 as hours_from_purchase,
+               pass_ends_at(purchased_at, clock_started_at, safety_stop_at) > now() as live
+          from competition_passes where competition_id = ${competitionId}`;
+      return row;
+    };
 
-  // === lock (completed) — the OTHER terminal status (isPassLocked's set is
-  // {archived, completed}), on a fresh comp so it's independent of the
-  // archived case above. Also proves the pass was genuinely lifting the
-  // ENTRANT cap (not just a boolean flag): one seat past community's cap
-  // while live, then the next 402s the instant the completing PATCH commits.
-  const lockComp = await mkComp("Grants Lock Completed");
-  await grantPass(orgId, lockComp.id, "event_pass");
-  const lockDiv = await mkDiv(lockComp.id, "Lock Cap");
-  const lockPastCap = await v1(s, `/api/v1/divisions/${lockDiv.id}/entrants`, "POST", entrants(communityEntrantCap + 1, 1, "L"));
-  check(
-    `pass grants/lock(completed): the pass seats ${communityEntrantCap + 1} — past community's ${communityEntrantCap} — while the competition is live`,
-    lockPastCap.status === 201,
-  );
-  const complete = await v1(s, `/api/v1/competitions/${lockComp.id}`, "PATCH", { status: "completed" });
-  check("pass grants/lock(completed): the competition completes (200)", complete.status === 200);
-  const overCap = await v1(s, `/api/v1/divisions/${lockDiv.id}/entrants`, "POST", entrants(1, communityEntrantCap + 2, "L"));
-  check(
-    `pass grants/lock(completed): once completed the pass stops lifting entrants.per_division.max — the next create (entrant ${communityEntrantCap + 2}) 402s with no stale-cache window`,
-    overCap.status === 402 && featureKey(overCap) === "entrants.per_division.max",
-  );
+    const waiting = await clockOf(clockComp.id);
+    check(
+      `pass grants/clock: nothing played yet - the pass applies, its clock has not started and it would stop 90 days after the purchase (${waiting?.hours_from_purchase} h)`,
+      waiting?.live === true && waiting.started === false && waiting.hours_from_purchase === NINETY_DAYS_IN_HOURS,
+    );
+
+    // The last organiser action on a passed competition is to finish it, and it must not cost them what they paid for.
+    const complete = await v1(s, `/api/v1/competitions/${clockComp.id}`, "PATCH", { status: "completed" });
+    const completedTier = await tierOn(clockComp.id, "completed");
+    const reopen = await v1(s, `/api/v1/competitions/${clockComp.id}`, "PATCH", { status: "live" });
+    const reopenedTier = await tierOn(clockComp.id, "reopened");
+    check(
+      `pass grants/clock: completing the competition ends nothing, and neither does reopening it (${complete.status}/${completedTier.status}, ${reopen.status}/${reopenedTier.status})`,
+      complete.status === 200 && completedTier.status === 201 && reopen.status === 200 && reopenedTier.status === 201,
+    );
+
+    const match = await timedFixture(s, clockComp.id, { name: "Clock Match", ...genericDiv, entrants: entrants(2, 1, "Clock") });
+    const beforePlay = await clockOf(clockComp.id);
+    const pad = ledger(s, match.fixtureId);
+    const started = await pad.send("core.start", {});
+    const result = await pad.send("generic.result", { p1Score: 2, p2Score: 1 });
+    const running = await clockOf(clockComp.id);
+    check(
+      `pass grants/clock: drawing and starting the division does not start it; the first match does (${started.status}, ${result.status}), and the pass then runs 30 days (${running?.hours_from_start} h)`,
+      beforePlay?.started === false && started.status === 201 && running?.started === true && running.live && running.hours_from_start === THIRTY_DAYS_IN_HOURS,
+    );
+
+    await clockDb`
+      update competition_passes
+         set purchased_at = now() - make_interval(hours => ${NINETY_DAYS_IN_HOURS + 1}), clock_started_at = null, safety_stop_at = now() - interval '1 hour'
+       where competition_id = ${clockComp.id}`;
+    await bustOrgEntitlements(s, orgId);
+    const endedTier = await tierOn(clockComp.id, "ended");
+    check(
+      "pass grants/clock: past 90 days the pass no longer lifts sponsors.tiers — the create that held under the pass now 402s",
+      endedTier.status === 402 && featureKey(endedTier) === "sponsors.tiers",
+    );
+    // Out of the active count, so the paid-purchase leg below has the plan's places to itself.
+    await v1(s, `/api/v1/competitions/${clockComp.id}`, "PATCH", { status: "archived" });
+  } finally {
+    await clockDb.end();
+  }
+
   // === the money path — a paid session is filed as the one pass ===============
   // Driven through the app's REAL webhook route with a synthetic, correctly-signed `checkout.session.completed`, because that
   // handler is the only production writer of `competition_passes` and an embedded checkout cannot be completed headlessly. Two

@@ -59,6 +59,8 @@ import { billingGroupRoundTripSuite } from "./suites/billingGroupRoundTrip.ts";
 import { extraOrgAddonSuite, extraOrgPlacesStaffSuite } from "./suites/extraOrgAddon.ts";
 import { planLimitsSuite } from "./suites/planLimits.ts";
 import { passGrantsSuite } from "./suites/passGrants.ts";
+import { passLockEnforcementSuite } from "./suites/passLockEnforcement.ts";
+import { pricingV3Suite } from "./suites/pricingV3.ts";
 
 // --- SMOKE_ONLY (review R1): run named suites alone, without a full smoke -----
 type SubsetCtx = { admin: Session; orgId: string; org2Id: string; org2Slug: string };
@@ -123,6 +125,10 @@ const SELECTABLE_SUITES: Record<string, (c: SubsetCtx) => Promise<void>> = {
   // What an Event Pass delivers, as passed-vs-sibling pairs in one fresh community org, and the paid purchase through the real
   // webhook; its own org and sign-in, nothing from SubsetCtx.
   passGrants: () => passGrantsSuite(),
+  // The active count and the checkout, which read a pass outside the resolver; its own two orgs and sign-ins.
+  passLockEnforcement: () => passLockEnforcementSuite(),
+  // Free -> pass -> Pro -> downgrade, and what every screen says of a pass that has ended; its own org and sign-in.
+  pricingV3: () => pricingV3Suite(),
 };
 
 /** The subset's setup: the same calls main() makes for this state, in main()'s order — the admin sign-in, the plan
