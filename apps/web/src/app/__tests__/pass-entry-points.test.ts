@@ -454,7 +454,8 @@ describe("the competition layout resolves what its islands cannot", () => {
     // generic card, which explains nothing about why the offer has gone.
     const src = code("components", "upgrade-gate.tsx");
     expect(src).toContain('gate === "closed"');
-    expect(src).toContain("PASS_CLOSED_REASON_KEY");
+    // The closed card's one sentence: a competition that never held a pass is closed to one for exactly one reason.
+    expect(src).toContain('"upgrade.closed.reasonTerminal"');
   });
 
   it("keeps every client island free of a VALUE import from lib/entitlements", () => {
@@ -492,10 +493,11 @@ describe("the competition layout resolves what its islands cannot", () => {
     // Not a `"use client"` file itself, so the walk above cannot see it, but
     // `upgrade-gate.tsx` and `competition-pass-entry.tsx` both import it: a
     // value import here reaches the client bundle transitively, by the same
-    // route and with the same build failure.
-    const imports =
-      code("lib", "pass-ladder.ts").match(/^import\s+(?:type\s+)?[^;]*from "@\/lib\/entitlements";$/gm) ?? [];
-    expect(imports.length).toBeGreaterThan(0);
+    // route and with the same build failure. It imports nothing from the
+    // resolver today; whatever it imports from there later must be type-only.
+    const src = code("lib", "pass-ladder.ts");
+    expect(src.length, "the module was read").toBeGreaterThan(0);
+    const imports = src.match(/^import\s+(?:type\s+)?[^;]*from "@\/lib\/entitlements";$/gm) ?? [];
     for (const line of imports) expect(line).toMatch(/^import type /);
   });
 

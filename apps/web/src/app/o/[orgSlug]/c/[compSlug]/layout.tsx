@@ -39,7 +39,11 @@ export const dynamic = "force-dynamic";
 // pre-empting it.
 import { sql } from "@/lib/db";
 import { isPaidPlan, orgPlanKey, passLockReason, type PassLockReason } from "@/lib/entitlements";
-import { passLiveSql } from "@/lib/event-pass-window";
+import { passLine, type PassLine } from "@/lib/event-pass-dates";
+import { passDatesSql, passLiveSql, passStatusOfRow } from "@/lib/event-pass-window";
+import { getDictionary } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/resolve-locale";
+import { resolveVenueTz } from "@/lib/tz";
 import { isPassKey, PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
 import { sellablePassRungs } from "@/lib/pass-vs-plan";
 import { preferredCurrency } from "@/lib/currency-server";
@@ -65,7 +69,7 @@ export default async function CompetitionLayout({
   params: Promise<{ orgSlug: string; compSlug: string }>;
 }) {
   const { orgSlug, compSlug } = await params;
-  const { passKey, paidPlan, sellableRungs, currency, lockReason } = await passState(
+  const { passKey, paidPlan, sellableRungs, currency, lockReason, line } = await passState(
     orgSlug,
     compSlug,
   );
@@ -76,6 +80,7 @@ export default async function CompetitionLayout({
       sellableRungs={sellableRungs}
       currency={currency}
       lockReason={lockReason}
+      passLine={line}
     >
       {children}
     </CompetitionPassProvider>
@@ -112,6 +117,11 @@ export default async function CompetitionLayout({
  * `org_has_feature` call. A status list or a date comparison written here would
  * be a second copy.
  *
+ * The pass's DATES (plan C2b) ride the same read: `pass_at` is `pass_ends_at(...)` and `pass_started` says whether the clock has begun, so one
+ * row answers waiting, running or ended, and `passStatusOfRow` is the one place that reads the three columns. The line is finished HERE, on
+ * the server, in the viewer's language and the organisation's venue zone, and crosses to the client as plain strings: a browser that
+ * formatted a date itself could print a different text from the server's and fail to hydrate.
+ *
  * `stripe_payment_intent` is NOT consulted: it is nullable by design (V271),
  * and a staff-granted pass with a null intent is fully active.
  *
@@ -133,6 +143,7 @@ async function passState(
   sellableRungs: PassKey[];
   currency: Currency;
   lockReason: PassLockReason | null;
+  line: PassLine | null;
 }> {
   const none = {
     passKey: null,
@@ -142,6 +153,7 @@ async function passState(
     sellableRungs: [...PASS_KEYS] as PassKey[],
     currency: "usd" as Currency,
     lockReason: null,
+    line: null,
   };
   const org = await orgBySlug(orgSlug);
   if (!org || "renamedTo" in org) return none;
@@ -152,9 +164,19 @@ async function passState(
     // `competition_passes` meant a competition with no pass returned no row at
     // all — so `status` was never read, and the sale could not be judged even in
     // principle. Same single round trip.
-    sql<{ pass_key: string | null; status: string; pass_live: boolean | null }[]>`
-      select cp.pass_key, c.status, ${passLiveSql(sql)} as pass_live
+    sql<
+      {
+        pass_key: string | null;
+        status: string;
+        pass_live: boolean | null;
+        pass_started: boolean | null;
+        pass_at: Date | null;
+        org_tz: string | null;
+      }[]
+    >`
+      select cp.pass_key, c.status, ${passLiveSql(sql)} as pass_live, ${passDatesSql(sql)}, o.timezone as org_tz
       from competitions c
+      join organizations o on o.id = c.org_id
       left join competition_passes cp on cp.competition_id = c.id
       where c.id = ${comp.id}
       limit 1`,
@@ -183,11 +205,24 @@ async function passState(
       ? []
       : ((await sellablePassRungs(PASS_KEYS, planKey, paid)) as PassKey[]);
   const covered = paid && sellableRungs.length === 0;
+  // Only a competition that holds a pass has dates, and only then is the dictionary read: every other page under /c pays nothing for it.
+  let line: PassLine | null = null;
+  if (hasPass) {
+    const locale = await resolveLocale();
+    line = passLine({
+      dict: await getDictionary(locale, "ui"),
+      locale,
+      tz: resolveVenueTz(null, row.org_tz),
+      status: passStatusOfRow(row),
+      now: new Date(),
+    });
+  }
   return {
     passKey: hasPass && isPassKey(row.pass_key) ? (row.pass_key as PassKey) : hasPass ? "event_pass" : null,
     paidPlan: covered,
     sellableRungs,
     currency,
     lockReason,
+    line,
   };
 }

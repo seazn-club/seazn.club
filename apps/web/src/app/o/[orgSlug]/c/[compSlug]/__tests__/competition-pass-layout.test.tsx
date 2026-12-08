@@ -20,13 +20,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 // EMPTY is the case that matters here, because it makes the org's subscription
 // currency the only thing that can decide the answer, which is exactly the
 // precedence the assertions below rely on.
-const requestHeaders = vi.hoisted(() => ({ acceptLanguage: null as string | null }));
+const requestHeaders = vi.hoisted(() => ({ acceptLanguage: null as string | null, locale: null as string | null }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined }),
-  headers: async () => ({ get: (k: string) => (k === "accept-language" ? requestHeaders.acceptLanguage : null) }),
+  headers: async () => ({
+    get: (k: string) => (k === "accept-language" ? requestHeaders.acceptLanguage : k === "x-seazn-locale" ? requestHeaders.locale : null),
+  }),
 }));
 
 import { sql } from "@/lib/db";
+import { PASS_ENDING_SOON_DAYS, PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
+import { passLineText } from "@/lib/event-pass-dates";
 import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { passBeatsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
 
@@ -43,6 +47,7 @@ import {
   usePassActive,
   usePassCurrency,
   usePassGateState,
+  usePassLine,
   usePassLockReason,
   usePassRung,
   usePassSellableRungs,
@@ -483,5 +488,112 @@ describe.skipIf(!HAS_DB)("competition layout provides the rung and the currency"
     // the paywall hardcoded for ALL of them before this change.
     const rig = await seed();
     expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("currency:usd");
+  });
+});
+
+// Plan C2b. The layout finishes the pass's dates on the server, in the viewer's language and the ORGANISATION's zone, and the provider hands
+// the line down as plain data. The instants are forged far ahead (2031) or far back (2021), so the database's own clock fixes each state by
+// the row alone; the app's clock is the one these cases move, to land on the boundary of the last days.
+describe.skipIf(!HAS_DB)("competition layout provides the pass's dates", () => {
+  const DAY = 24 * 3_600_000;
+  function LineProbe() {
+    const line = usePassLine();
+    return <span id="l">{line === null ? "line:null" : `line:${line.phase}|soon:${line.soon}|${passLineText(line)}|strong:${line.segments.filter((s) => s.strong).map((s) => s.text).join("/")}`}</span>;
+  }
+  async function lineOf(rig: Rig, locale: string | null = null): Promise<string> {
+    requestHeaders.locale = locale;
+    try {
+      const element = await CompetitionLayout({ children: <LineProbe />, params: Promise.resolve({ orgSlug: rig.orgSlug, compSlug: rig.compSlug }) });
+      return /line:[^<]*/.exec(renderToStaticMarkup(element))![0].replace(/&amp;/g, "&");
+    } finally {
+      requestHeaders.locale = null;
+    }
+  }
+  const forge = (rig: Rig, purchased: string, clock: string | null, stop: string | null = null) =>
+    sql`insert into competition_passes (competition_id, org_id, purchased_at, clock_started_at, safety_stop_at)
+        values (${rig.compId}, ${rig.orgId}, ${purchased}::timestamptz, ${clock}::timestamptz, ${stop}::timestamptz)`;
+
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
+  it("has no line for a competition that holds no pass", async () => {
+    const rig = await seed();
+    expect(await lineOf(rig)).toBe("line:null");
+  });
+
+  it("waiting: the latest end is the stop, which is the purchase plus the safety stop", async () => {
+    const rig = await seed();
+    const bought = new Date("2031-03-01T09:30:00.000Z");
+    await forge(rig, bought.toISOString(), null, new Date(bought.getTime() + PASS_SAFETY_STOP_DAYS * DAY).toISOString());
+    // 1 Mar 2031 + 90 days = 30 May 2031. The expected day is worked out from the figure, never read back from the layout.
+    expect(await lineOf(rig)).toBe(
+      `line:waiting|soon:false|Your ${PASS_WINDOW_DAYS} days start at the first match. The pass ends 30 May 2031 at the latest.|strong:Your ${PASS_WINDOW_DAYS} days start at the first match.`,
+    );
+  });
+
+  it("running: the first match plus the window, with the time, in the organisation's zone", async () => {
+    const rig = await seed();
+    await sql`update organizations set timezone = 'Pacific/Auckland' where id = ${rig.orgId}`;
+    const first = new Date("2031-03-05T10:05:00.000Z");
+    await forge(rig, "2031-03-01T09:30:00.000Z", first.toISOString(), new Date(Date.parse("2031-03-01T09:30:00.000Z") + PASS_SAFETY_STOP_DAYS * DAY).toISOString());
+    // 5 Mar 10:05 UTC + 30 days = 4 Apr 10:05 UTC, which is 23:05 in Auckland (NZDT, +13, until the first Sunday of April).
+    expect(await lineOf(rig)).toBe("line:running|soon:false|Ends 4 Apr 2031, 23:05|strong:4 Apr 2031, 23:05");
+    await sql`update organizations set timezone = 'UTC' where id = ${rig.orgId}`;
+    expect(await lineOf(rig)).toBe("line:running|soon:false|Ends 4 Apr 2031, 10:05|strong:4 Apr 2031, 10:05");
+  });
+
+  it("the stop can come before the window: a first match late in the 90 days ends at the stop", async () => {
+    const rig = await seed();
+    const bought = Date.parse("2031-03-01T09:30:00.000Z");
+    const stop = bought + PASS_SAFETY_STOP_DAYS * DAY;
+    const late = new Date(stop - 10 * DAY);
+    await forge(rig, new Date(bought).toISOString(), late.toISOString(), new Date(stop).toISOString());
+    expect(await lineOf(rig)).toBe("line:running|soon:false|Ends 30 May 2031, 09:30|strong:30 May 2031, 09:30");
+  });
+
+  it("the last days begin exactly PASS_ENDING_SOON_DAYS before the end, by the app's clock", async () => {
+    const rig = await seed();
+    const first = new Date("2031-03-05T10:05:00.000Z");
+    await forge(rig, "2031-03-01T09:30:00.000Z", first.toISOString(), new Date(Date.parse("2031-03-01T09:30:00.000Z") + PASS_SAFETY_STOP_DAYS * DAY).toISOString());
+    const ends = first.getTime() + PASS_WINDOW_DAYS * DAY;
+    const seen: Record<string, string> = {};
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const [name, before] of [["a millisecond too early", PASS_ENDING_SOON_DAYS * DAY + 1], ["on the boundary", PASS_ENDING_SOON_DAYS * DAY], ["a day before", DAY]] as const) {
+        vi.setSystemTime(new Date(ends - before));
+        seen[name] = (await lineOf(rig)).split("|")[1]!;
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(seen).toEqual({ "a millisecond too early": "soon:false", "on the boundary": "soon:true", "a day before": "soon:true" });
+  });
+
+  it("ended: says when it ended, in the viewer's language", async () => {
+    const rig = await seed();
+    await forge(rig, "2021-03-01T09:30:00.000Z", "2021-03-05T10:05:00.000Z", "2021-05-30T09:30:00.000Z");
+    // The 30 days end on 4 Apr 2021, ahead of the stop.
+    expect(await lineOf(rig)).toBe("line:ended|soon:false|Nothing is deleted. The pass ended on 4 Apr 2021, so your plan’s limits apply again.|strong:");
+    const es = await lineOf(rig, "es");
+    expect(es).toContain("4 abr 2021");
+    expect(es).not.toContain("Nothing is deleted");
+  });
+
+  it("a pass held under a paid plan still gets its line: the line is the pass's own fact", async () => {
+    const rig = await seed();
+    await forge(rig, "2031-03-01T09:30:00.000Z", null, "2031-05-30T09:30:00.000Z");
+    await sql`update subscriptions set plan_key = 'pro', status = 'active'
+              where id = (select subscription_id from organizations where id = ${rig.orgId})`;
+    expect(await lineOf(rig)).toContain("line:waiting");
+  });
+
+  it("another organisation's competition under this organisation's slug is nobody's line: the lookup is by organisation first", async () => {
+    const mine = await seed();
+    const theirs = await seed();
+    await forge(theirs, "2031-03-01T09:30:00.000Z", null, "2031-05-30T09:30:00.000Z");
+    // theirs.compSlug exists only under theirs.orgSlug: asked through mine, the competition does not resolve and nothing is read.
+    const element = await CompetitionLayout({ children: <LineProbe />, params: Promise.resolve({ orgSlug: mine.orgSlug, compSlug: theirs.compSlug }) });
+    expect(renderToStaticMarkup(element)).toContain("line:null");
   });
 });

@@ -37,7 +37,10 @@
 //               fully active, so it must read as active here too (spec D1). The
 //               signal NAMES the rung (v17 #294) — nothing else in this
 //               competition's chrome says whether the $29 or the $59 pass is
-//               the one running.
+//               the one running — and carries ONE line under it: the pass's
+//               dates (plan C2b). Finished on the server in the viewer's
+//               language and the organisation's zone, so this client island
+//               only draws it and the two renders cannot differ.
 //   none      → the offer.
 //
 // Outside a competition there is no provider and the hook answers "none", so
@@ -46,16 +49,14 @@ import Link from "@/components/ui/console-link";
 import { Ticket } from "lucide-react";
 import {
   usePassGateState,
+  usePassLine,
   usePassLockReason,
   usePassRung,
 } from "@/components/competition-pass-provider";
 import type { PassKey } from "@/lib/currency";
 import { onSale } from "@/lib/on-sale";
-// Type-only. `@/lib/entitlements` imports postgres and ioredis and carries no
-// `server-only` marker, so a VALUE import from this "use client" file would drag
-// both into the browser graph. The lock is JUDGED on the server (the competition
-// layout calls `passLockReason`); this file only renders the verdict.
-import type { PassLockReason } from "@/lib/entitlements";
+import { PassLineView } from "@/components/pass-line";
+import { passLineText } from "@/lib/event-pass-dates";
 
 /** The entry, or null when it has nothing to say. A hook (it reads the layout's pass context), called unconditionally by the exported
  *  wrapper below, which is what lets the wrapper decide whether it has anything to wrap. */
@@ -64,8 +65,6 @@ function usePassEntryNode({
   buyLabel,
   activeLabels,
   endedLabel,
-  endedReasons,
-  closedLinks,
   nextEditionHref,
   nextEditionLabel,
   goProHref,
@@ -92,33 +91,11 @@ function usePassEntryNode({
    *  reused verbatim by the paywall, the upgrade page and the billing purchase
    *  list, and the rung is not resolvable on all of them. */
   endedLabel: string;
-  /**
-   * WHY it ended, one finished sentence per lock reason —
-   * `passEndedReasons(dict)`.
-   *
-   * A `Record<PassLockReason, string>` for the same reason `activeLabels` is a
-   * `Record<PassKey, string>`: the page holds the dictionary and this island
-   * holds the verdict, and a third lock reason must be a compile error at the
-   * page rather than an ended card that silently explains nothing. It also keeps
-   * the WORDING one step from `passLockReason` itself — the function that
-   * decides is the function whose answer selects the sentence, so the copy
-   * cannot disagree with the resolver that enforces the lock.
-   */
-  endedReasons: Record<PassLockReason, string>;
-  /**
-   * The one link the `closed` state offers, per lock reason (#376).
-   *
-   * A `Record<PassLockReason, …>` for the same reason `endedReasons` is one:
-   * the page holds the dictionary and the routes, this island holds the
-   * verdict, and a third lock reason must be a compile error at the page
-   * rather than a card that silently links somewhere wrong. Two reasons may
-   * lead to different places, so this is a Record of `{href,label}`, not a
-   * Record of labels over one href.
-   */
-  closedLinks: Record<PassLockReason, { href: string; label: string }>;
   /** routes.competitionNew(orgSlug) — the blank new-competition form. Never a
    *  copy of this one: no copy-competition feature exists, so a link promising a
-   *  duplicate would be a promise the product cannot keep. */
+   *  duplicate would be a promise the product cannot keep. The ONE link of the
+   *  `closed` state too: a competition that is finished or archived and never
+   *  held a pass has next season and nothing else to offer. */
   nextEditionHref: string;
   nextEditionLabel: string;
   /** routes.billing(orgSlug). The pass cannot come back for THIS competition, so
@@ -136,6 +113,7 @@ function usePassEntryNode({
   const gate = usePassGateState();
   const rung = usePassRung();
   const lockReason = usePassLockReason();
+  const line = usePassLine();
 
   if (gate === "paid_plan") return null;
 
@@ -146,20 +124,18 @@ function usePassEntryNode({
     // competition or edit its dates is noise, not information.
     //
     // `lockReason` cannot be null here (usePassGateState returns "closed" only
-    // when it is set); the guard is what keeps the Record lookup total rather
-    // than an assertion.
+    // when it is set); the guard is what keeps the attribute below honest.
     if (!canBuy || lockReason === null) return null;
-    const link = closedLinks[lockReason];
     return (
       <p data-pass-closed data-pass-closed-reason={lockReason} className="mb-1">
         <Link
-          href={link.href}
+          href={nextEditionHref}
           data-pass-closed-link
           // min-h-11 is the 44px touch target; the negative margin keeps the
           // chip's optical position while the tappable box grows on mobile.
           className="-my-1 inline-flex min-h-11 items-center text-xs font-semibold text-purple-700 underline decoration-purple-300 underline-offset-2 hover:text-purple-800 hover:decoration-purple-500"
         >
-          {link.label} →
+          {nextEditionLabel} →
         </Link>
       </p>
     );
@@ -171,21 +147,23 @@ function usePassEntryNode({
     // rather than as a new kind of banner: an organiser has to read this as the
     // thing that used to be lit, not as a warning about something else.
     //
-    // `lockReason` cannot be null here (usePassGateState returns "ended" only
-    // when it is set), and the sentence is OMITTED rather than defaulted if that
-    // ever changes: an "Event Pass ended" with no reason is thin, but an ended
-    // pass explained by the wrong reason is false.
+    // The sentence is the pass's own ended line (plan C2b): it says that nothing is deleted, the day the pass ended and that the plan's
+    // limits apply again. It is OMITTED rather than defaulted when the layout supplied none: an "Event Pass ended" with no reason is
+    // thin, but a reason written here from nothing could be false.
     return (
       <div
         data-pass-ended
-        data-pass-ended-reason={lockReason ?? undefined}
         className="mb-1 max-w-md rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600"
       >
         <p className="flex items-center gap-1.5 font-semibold text-slate-700">
           <Ticket className="h-3.5 w-3.5 shrink-0 text-slate-400" strokeWidth={2} aria-hidden />
           {endedLabel}
         </p>
-        {lockReason && <p className="mt-1">{endedReasons[lockReason]}</p>}
+        {line && (
+          <p data-pass-line data-pass-line-phase={line.phase} className="mt-1">
+            {passLineText(line)}
+          </p>
+        )}
         {/* Wrapping, and gapped in both axes: at 375px these two labels do not
             fit on one line in any locale, and fr/nl run longer still. */}
         <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
@@ -215,10 +193,16 @@ function usePassEntryNode({
     //
     // `gate === "held"` is derived from the rung being non-null, so the
     // fallback cannot be reached; it is here so no rung is ever invented.
+    //
+    // The dates sit directly under it (plan C2b, the owner's design A): slate text, the date or the first sentence in ink and, in the last
+    // PASS_ENDING_SOON_DAYS, the date in amber. `max-w-sm` keeps a long sentence to a column in the header's tool row at desktop widths.
     return (
-      <p data-pass-held data-pass-held-rung={rung ?? undefined} className="app-eyebrow mb-1">
-        {activeLabels[rung ?? "event_pass"]}
-      </p>
+      <div className="mb-1 max-w-sm">
+        <p data-pass-held data-pass-held-rung={rung ?? undefined} className="app-eyebrow">
+          {activeLabels[rung ?? "event_pass"]}
+        </p>
+        {line && <PassLineView line={line} className="mt-0.5" />}
+      </div>
     );
   }
 

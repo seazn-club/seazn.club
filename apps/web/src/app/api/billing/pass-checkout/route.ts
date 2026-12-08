@@ -176,7 +176,7 @@ export async function POST(req: Request) {
     if (competitionIsEnded(comp.status)) {
       throw new HttpError(
         410,
-        "This competition has already ended, so an Event Pass would not apply to it.",
+        "This competition is finished or archived, so an Event Pass can’t be bought for it.",
       );
     }
 

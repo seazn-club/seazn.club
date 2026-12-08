@@ -30,7 +30,7 @@ import { BillingStreamCredits } from "@/components/billing-stream-credits";
 import { getDictionary } from "@/lib/i18n";
 import type { StreamCreditsTabView } from "@/server/usecases/stream-credits-tab";
 import { StreamCreditsBody, type StreamCreditsBodyProps } from "@/components/v2/fixture-stream-panel/credits";
-import { passActiveLabels, passEndedReasons } from "@/lib/pass-ladder";
+import { passActiveLabels } from "@/lib/pass-ladder";
 import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
 import { STREAM_CREDIT_PACKS } from "@/lib/stream-credit-packs";
 import { onSaleCreditPackOptions, creditPackOptions, type PassKey } from "@/lib/currency";
@@ -64,11 +64,6 @@ const entry = (
         buyLabel="Event Pass — from $29 one-time"
         activeLabels={ACTIVE_LABELS}
         endedLabel={t(uiEn, "pass.entry.ended")}
-        endedReasons={passEndedReasons(uiEn)}
-        closedLinks={{
-          terminal: { href: routes.competitionNew("riverside"), label: t(uiEn, "pass.entry.ended.nextEdition") },
-          expired: { href: routes.competitionSettings("riverside", "summer-league"), label: t(uiEn, "pass.entry.closed.updateEndDate") },
-        }}
         nextEditionHref={routes.competitionNew("riverside")}
         nextEditionLabel={t(uiEn, "pass.entry.ended.nextEdition")}
         goProHref={routes.billing("riverside")}
@@ -101,10 +96,8 @@ describe("the competition's Event Pass chip", () => {
   it("a held, ended or closed pass card is a fact about the competition, so it shows off sale exactly as on sale", () => {
     const cases: { name: string; state: Parameters<typeof entry>[0]; marker: string }[] = [
       { name: "held", state: { passKey: "event_pass" }, marker: "data-pass-held" },
-      { name: "ended (terminal)", state: { passKey: "event_pass", lockReason: "terminal" }, marker: "data-pass-ended" },
-      { name: "ended (expired)", state: { passKey: "event_pass", lockReason: "expired" }, marker: "data-pass-ended" },
-      { name: "closed (terminal)", state: { lockReason: "terminal" }, marker: "data-pass-closed" },
-      { name: "closed (expired)", state: { lockReason: "expired" }, marker: "data-pass-closed" },
+      { name: "ended", state: { passKey: "event_pass", lockReason: "expired" }, marker: "data-pass-ended" },
+      { name: "closed", state: { lockReason: "terminal" }, marker: "data-pass-closed" },
     ];
     let checked = 0;
     for (const c of cases) {

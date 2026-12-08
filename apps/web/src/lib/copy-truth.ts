@@ -338,17 +338,62 @@ export function boundedScopeGrammarSource(
  *    a gerund complement has no subject, so the clause the conjunction
  *    introduces is not about the competition at all.
  */
-export const BOUNDED_SCOPE_GRAMMAR_SOURCE = boundedScopeGrammarSource(
-  [
-    "while",
-    String.raw`for\s+as\s+long\s+as`,
-    String.raw`as\s+long\s+as`,
-    "until",
-    String.raw`during\s+(?:the\s+|that\s+|this\s+|its\s+|your\s+)?(?:competition|event|season|tournament|pass)`,
-  ],
-  ["active", "running", "runs", "open", "live", String.raw`under\s*way`],
+/**
+ * THE SECOND BOUNDED FORM (plan 2026-12-06 Task C2b; the owner's rule, 2026-12-08).
+ *
+ * Until C2 a pass ran "while the competition is running", and the only bounded phrasing was a limiting conjunction governing an activity
+ * word. A pass now lasts a stated number of days from the competition's first match (and ends 90 days after the purchase at the latest),
+ * so the true sentences say "for 30 days", "30 days from its first match", "until the pass ends". Those are bounds too, and a rule that
+ * knew only the first form would red on every one of them and teach the next editor to rephrase the truth into the old shape.
+ *
+ * This form is a FIGURE OF DAYS governed by a preposition, written two ways: the dictionary stores the figure as the `{window}` slot (a
+ * sentence never types it: it comes from lib/event-pass-window.ts, in the language's own plural), the help tree and the Stripe seed carry
+ * it spelled out. A bare "30 days" with nothing around it is NOT a bound ("the pass costs 30 days of work" says nothing about the
+ * pass), so each form pairs the figure with its preposition.
+ *
+ * "until the pass ends" is the first form, with `ends` among the activity words.
+ */
+export const FIGURE_BOUND_SOURCE: Record<keyof typeof CLAUSE_BREAK, string> = {
+  // The `{window}` slot ends in a brace, which has no word boundary after it ("for {window}, starting at…"), so the trailing `\b` sits
+  // on the spelled-out alternative only.
+  en: String.raw`\bfor\s+(?:\{window\}|\d+\s+days?\b)|(?:\{window\}|\d+\s+days?)\s+(?:from|after|starting)\b`,
+  es: String.raw`\bdurante\s+(?:\{window\}|\d+\s+d[ií]as?\b)|(?:\{window\}|\d+\s+d[ií]as?)\s+(?:desde|a\s+partir|despu[eé]s)\b`,
+  fr: String.raw`\bpendant\s+(?:\{window\}|\d+\s+jours?\b)|(?:\{window\}|\d+\s+jours?)\s+(?:à\s+compter|à\s+partir|depuis|après)\b`,
+  nl: String.raw`\bgedurende\s+(?:\{window\}|\d+\s+dagen?\b)|(?:\{window\}|\d+\s+dagen?)\s+(?:vanaf|na|sinds)\b`,
+};
+
+/**
+ * The bound a held pass states: "until the pass ends". English reads it through the first form (`ends` is an activity word); French says
+ * "jusqu'à la fin du pass", a noun phrase the conjunction-plus-verb form cannot see, so it is spelled out. The noun is the pass or the
+ * competition, never a bare "la fin".
+ */
+export const END_BOUND_SOURCE: Record<keyof typeof CLAUSE_BREAK, string> = {
+  en: String.raw`\buntil\s+(?:the\s+)?(?:end\s+of\s+)?(?:the\s+)?pass\b`,
+  es: String.raw`\bhasta\s+(?:el\s+)?(?:fin|final)\s+del\s+pase\b`,
+  fr: String.raw`\bjusqu['’]à\s+la\s+fin\s+du\s+pass\b`,
+  nl: String.raw`\btot\s+het\s+einde\s+van\s+de\s+pass\b`,
+};
+
+/** A scope grammar that also accepts the figure-of-days form and the end-of-pass form for its language. */
+export function withFigureBound(scopeSource: string, locale: keyof typeof CLAUSE_BREAK): string {
+  return `${scopeSource}|${FIGURE_BOUND_SOURCE[locale]}|${END_BOUND_SOURCE[locale]}`;
+}
+
+export const BOUNDED_SCOPE_GRAMMAR_SOURCE = withFigureBound(
+  boundedScopeGrammarSource(
+    [
+      "while",
+      String.raw`for\s+as\s+long\s+as`,
+      String.raw`as\s+long\s+as`,
+      "until",
+      String.raw`during\s+(?:the\s+|that\s+|this\s+|its\s+|your\s+)?(?:competition|event|season|tournament|pass)`,
+    ],
+    // `ends`: "until the pass ends" is the bound a pass has since C2 (the first form, with the new activity word).
+    ["active", "running", "runs", "open", "live", String.raw`under\s*way`, "ends?"],
+    "en",
+    [String.raw`now\b`, String.raw`\w+ing\b`],
+  ),
   "en",
-  [String.raw`now\b`, String.raw`\w+ing\b`],
 );
 
 export const BOUNDED_SCOPE_GRAMMAR = new RegExp(BOUNDED_SCOPE_GRAMMAR_SOURCE, "i");
@@ -2579,9 +2624,12 @@ export const LOCALE_CLAIMS: Record<DictionaryLocale, LocaleClaims> = {
       String.raw`\bsiempre\b[^.;,]{0,24}\b(tuy|activ|válid|acompañ|conserv|dispon)\w*|\b(tuy|activ|válid|acompañ|conserv)\w*[^.;,]{0,24}\bsiempre\b`,
     ].map(claim),
     bounded: claim(
-      boundedScopeGrammarSource(
-        ["mientras", String.raw`hasta\s+que`, String.raw`durante\s+el\s+tiempo\s+que`],
-        ["activ[ao]s?", String.raw`en\s+curso`, String.raw`en\s+marcha`, "abiert[ao]s?", "dure", "dura", String.raw`se\s+juegue`],
+      withFigureBound(
+        boundedScopeGrammarSource(
+          ["mientras", String.raw`hasta\s+que`, String.raw`durante\s+el\s+tiempo\s+que`],
+          ["activ[ao]s?", String.raw`en\s+curso`, String.raw`en\s+marcha`, "abiert[ao]s?", "dure", "dura", String.raw`se\s+juegue`, "termine", "termina"],
+          "es",
+        ),
         "es",
       ),
     ),
@@ -2650,14 +2698,17 @@ export const LOCALE_CLAIMS: Record<DictionaryLocale, LocaleClaims> = {
       String.raw`\btoujours\b[^.;,]{0,24}\b(vôtre|gard|valable|actif|active|conserv)\w*|\b(gard|valable|actif|active|conserv)\w*[^.;,]{0,24}\btoujours\b`,
     ].map(claim),
     bounded: claim(
-      boundedScopeGrammarSource(
-        [
-          String.raw`tant\s+qu\w*`,
-          String.raw`pendant\s+qu\w*`,
-          String.raw`jusqu['’]à\s+ce\s+qu\w*`,
-          String.raw`aussi\s+longtemps\s+qu\w*`,
-        ],
-        [String.raw`activ\w*`, String.raw`en\s+cours`, String.raw`ouvert\w*`, String.raw`se\s+déroule`, "dure"],
+      withFigureBound(
+        boundedScopeGrammarSource(
+          [
+            String.raw`tant\s+qu\w*`,
+            String.raw`pendant\s+qu\w*`,
+            String.raw`jusqu['’]à\s+ce\s+qu\w*`,
+            String.raw`aussi\s+longtemps\s+qu\w*`,
+          ],
+          [String.raw`activ\w*`, String.raw`en\s+cours`, String.raw`ouvert\w*`, String.raw`se\s+déroule`, "dure", String.raw`se\s+termine`],
+          "fr",
+        ),
         "fr",
       ),
     ),
@@ -2726,9 +2777,12 @@ export const LOCALE_CLAIMS: Record<DictionaryLocale, LocaleClaims> = {
       String.raw`\baltijd\b[^.;,]{0,24}\b(van\s+jou|houdt?|geldig|actief|bewaar)\w*|\b(houdt?|geldig|actief)\w*[^.;,]{0,24}\baltijd\b`,
     ].map(claim),
     bounded: claim(
-      boundedScopeGrammarSource(
-        ["zolang", "terwijl", "totdat", String.raw`tot\s+de`],
-        ["loopt", "actief", "open", "bezig", "duurt", "draait"],
+      withFigureBound(
+        boundedScopeGrammarSource(
+          ["zolang", "terwijl", "totdat", String.raw`tot\s+de`],
+          ["loopt", "actief", "open", "bezig", "duurt", "draait", "afloopt"],
+          "nl",
+        ),
         "nl",
       ),
     ),

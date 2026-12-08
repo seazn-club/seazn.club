@@ -1074,7 +1074,10 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // 360 -> 364: F2 added `billing.pro.f2.formatMax`, the billing panel's wording for a NULL Pro entrants cell (1 key x 4 locales). The
     // five existing figure rows (`billing.community.f1/f2/f3`, `billing.pro.f1/f2`) kept their pins and changed their TEXT to placeholders.
     // 372 -> 368: plan-limits C1 removed the size-pack add-on label, `pricing.addons.sizePack` (1 key x 4 locales), with the size pack.
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(368);
+    // 368 -> 388 (97 entries): plan-limits C2b pinned the pass's dates and the buy page's two intros (`pass.dates.waiting.lead/.rest`,
+    // `.running`, `.runningSoon`, `.ended`, `upgrade.introPlayed`, `upgrade.buyError.ended`: 7 keys) and dropped the two ended-reason
+    // sentences (`pass.entry.ended.reasonTerminal/.reasonPastEnds`), which nothing can reach any more.
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(388);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -2229,6 +2232,37 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
 
   it("never sells the Event Pass as permanent, in any language, and says what bounds it", () => {
     expect(localePassBoundFaults(PASS_BOUND_VALUES)).toEqual([]);
+  });
+
+  // The pass now lasts a counted number of days from the first match (plan C2b), so the bounded phrasings are "for {window}", "{window}
+  // from its first match" and "until the pass ends", in each language. The slot is what the dictionary stores: the figure itself is typed
+  // nowhere. These cases pin both sides of every language's rule: the true bound is read as one, and a figure of days that bounds
+  // nothing ("30 days of effort") is not. Counted, because a table that checked nothing would pass.
+  it("reads a counted bound as a bound, in every locale, and a bare figure of days as none", () => {
+    const bounded: Record<DictionaryLocale, string[]> = {
+      en: ["Upgrades this competition for {window}, starting at its first match.", "Upgrades it for 30 days from its first match.", "This competition is upgraded until the pass ends."],
+      es: ["Mejora esta competición durante {window}, a partir de su primer partido.", "Mejora la competición durante 30 días a partir del primer partido.", "Está mejorada hasta que termine el pase."],
+      fr: ["Améliore cette compétition pendant {window}, à partir de son premier match.", "Améliore la compétition pendant 30 jours à compter du premier match.", "Elle est améliorée jusqu’à la fin du pass."],
+      nl: ["Upgradet deze competitie gedurende {window}, vanaf de eerste wedstrijd.", "Upgradet de competitie gedurende 30 dagen vanaf de eerste wedstrijd.", "Ze is geüpgraded tot de pass afloopt."],
+    };
+    const unbounded: Record<DictionaryLocale, string[]> = {
+      en: ["Planning a competition takes 30 days of effort.", "One payment upgrades this competition. No subscription."],
+      es: ["Planificar una competición lleva 30 días de trabajo.", "Un solo pago mejora esta competición. Sin suscripción."],
+      fr: ["Planifier une compétition demande 30 jours de travail.", "Un seul paiement améliore cette compétition. Pas d’abonnement."],
+      nl: ["Een competitie plannen kost 30 dagen werk.", "Eén betaling upgradet deze competitie. Geen abonnement."],
+    };
+    let checked = 0;
+    for (const locale of DICTIONARY_LOCALES) {
+      for (const sentence of bounded[locale]) {
+        expect(LOCALE_CLAIMS[locale].bounded.test(sentence), `${locale} false red: ${sentence}`).toBe(true);
+        checked++;
+      }
+      for (const sentence of unbounded[locale]) {
+        expect(LOCALE_CLAIMS[locale].bounded.test(sentence), `${locale} false green: ${sentence}`).toBe(false);
+        checked++;
+      }
+    }
+    expect(checked, "the table checked nothing").toBe(DICTIONARY_LOCALES.length * 5);
   });
 
   it("carries none of the retired prose, in any locale", () => {

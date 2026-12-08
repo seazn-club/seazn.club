@@ -43,8 +43,6 @@ A competition can take a pass while it is running. It closes to new passes when:
 
 The upgrade page then says **This competition is closed to Event Passes**, and the offer disappears from the overview and from **Plan & Billing**.
 
-If the end date has passed but the event is still being played, the upgrade page offers **Update the end date →**. Correct the date, and the pass is offered again.
-
 {{/onsale}}
 ## Starting Pro after a pass
 

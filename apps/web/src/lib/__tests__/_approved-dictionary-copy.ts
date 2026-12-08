@@ -141,23 +141,45 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "upgrade.intro",
-    why: "the in-app Event Pass purchase page, read immediately before paying (/o/[orgSlug]/c/[compSlug]/upgrade). Same duration claim as pricing.pass.note. Source of truth: V328/V334.",
+    why: "the in-app Event Pass purchase page BEFORE any match is played, read immediately before paying (/o/[orgSlug]/c/[compSlug]/upgrade). The owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 2). Three claims: the pass lasts {window} from the competition's FIRST match (V580 clock_started_at), there is no subscription, and the pass ends {stop} after purchase at the latest (safety stop, V580). Both figures are slots: {window} and {stop} come from lib/event-pass-window.ts (PASS_WINDOW_DAYS, PASS_SAFETY_STOP_DAYS) in the language's own plural, never typed here.",
     text: {
-      en: "One payment upgrades this competition while it’s running — no subscription, and it stays in place even if you never go Pro.",
-      es: "Un solo pago mejora esta competición mientras está en curso — sin suscripción, y se mantiene aunque nunca pases a Pro.",
-      fr: "Un seul paiement améliore cette compétition tant qu’elle est en cours — pas d’abonnement, et cela reste en place même si vous ne passez jamais à Pro.",
-      nl: "Eén betaling upgradet deze competitie zolang ze loopt — geen abonnement, en dat blijft zo, ook als je nooit Pro neemt.",
+      en: "One payment upgrades this competition for {window}, starting at its first match. No subscription. The pass ends {stop} after you buy it at the latest.",
+      es: "Un solo pago mejora esta competición durante {window}, a partir de su primer partido. Sin suscripción. El pase termina como muy tarde {stop} después de comprarlo.",
+      fr: "Un seul paiement améliore cette compétition pendant {window}, à partir de son premier match. Pas d’abonnement. Le pass se termine au plus tard {stop} après son achat.",
+      nl: "Eén betaling upgradet deze competitie gedurende {window}, vanaf de eerste wedstrijd. Geen abonnement. De pass loopt uiterlijk {stop} na aankoop af.",
+    },
+  },
+  {
+    file: "ui",
+    key: "upgrade.introPlayed",
+    why: "the same page once matches have been played (competition_has_play, the purchase's own test): the clock then starts at purchase, so the sentence says the {window} start when you buy. The owner-approved sentence of 2026-12-08 (section 2). Source of truth: V580 competition_passes insert path stamps clock_started_at at purchase when competition_has_play is true.",
+    text: {
+      en: "One payment upgrades this competition for {window}. Matches have already been played here, so the {window} start when you buy. No subscription.",
+      es: "Un solo pago mejora esta competición durante {window}. Aquí ya se han jugado partidos, así que los {window} empiezan al comprar. Sin suscripción.",
+      fr: "Un seul paiement améliore cette compétition pendant {window}. Des matchs ont déjà été joués ici : les {window} commencent donc à l’achat. Pas d’abonnement.",
+      nl: "Eén betaling upgradet deze competitie gedurende {window}. Hier zijn al wedstrijden gespeeld, dus de {window} beginnen bij aankoop. Geen abonnement.",
     },
   },
   {
     file: "ui",
     key: "upgrade.active.body",
-    why: "the same page once the pass is held. Source of truth: V328/V334.",
+    why: "the same page once the pass is held. Says only that the competition is upgraded until the pass ends (the date sits on the line above it) and which things are unlocked; never a figure of days.",
     text: {
-      en: "This competition is upgraded while it’s running — divisions, entrants, formats, fees, branding and exports are all unlocked here.",
-      es: "Esta competición está mejorada mientras está en curso — divisiones, participantes, formatos, cuotas, personalización y exportaciones están todos desbloqueados aquí.",
-      fr: "Cette compétition est améliorée tant qu’elle est en cours — divisions, participants, formats, frais, image de marque et exports sont tous débloqués ici.",
-      nl: "Deze competitie is geüpgraded zolang ze loopt — divisies, deelnemers, formats, kosten, branding en exports zijn hier allemaal ontgrendeld.",
+      en: "This competition is upgraded until the pass ends — divisions, entrants, formats, fees, branding and exports are all unlocked here.",
+      es: "Esta competición está mejorada hasta que termine el pase — divisiones, participantes, formatos, cuotas, personalización y exportaciones están todos desbloqueados aquí.",
+      fr: "Cette compétition est améliorée jusqu’à la fin du pass — divisions, participants, formats, frais, image de marque et exports sont tous débloqués ici.",
+      nl: "Deze competitie is geüpgraded tot de pass afloopt — divisies, deelnemers, formats, kosten, branding en exports zijn hier allemaal ontgrendeld.",
+    },
+  },
+  {
+    file: "ui",
+    key: "upgrade.buyError.ended",
+    why: "the 410 the checkout answers for a finished or archived competition (api/billing/pass-checkout/route.ts has the same sentence in English). It no longer talks about an end date, because a past end date no longer closes a competition to a pass (C2).",
+    text: {
+      en: "This competition is finished or archived, so an Event Pass can’t be bought for it.",
+      es: "Esta competición ha finalizado o está archivada, así que no se puede comprar un Event Pass para ella.",
+      fr: "Cette compétition est terminée ou archivée : un Event Pass ne peut pas être acheté pour elle.",
+      nl: "Deze competitie is afgelopen of gearchiveerd, dus er kan geen Event Pass voor worden gekocht.",
     },
   },
   {
@@ -820,28 +842,6 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   },
   {
     file: "ui",
-    key: "pass.entry.ended.reasonTerminal",
-    why: "WHY a pass stopped applying on the `terminal` arm. Two claims: nothing is deleted (true — the row survives; only refund/dispute deletes it, usecases/billing-events/refunds.ts and usecases/billing-events/disputes.ts) and the pass has stopped lifting LIMITS (true of the competition's own caps, via V338's pass arm requiring a non-terminal status). Deliberately says 'its limits', NOT the org's: #347 records that usecases/competitions.ts:88 and entitlement-freeze.ts still exempt on bare row existence, so the org-level active-competition quota is a claim this sentence must not make.",
-    text: {
-      en: "Nothing is deleted — this competition is finished or archived, so its Event Pass has stopped lifting its limits.",
-      es: "No se ha eliminado nada — esta competición está finalizada o archivada, así que su pase de evento ha dejado de ampliar sus límites.",
-      fr: "Rien n'est supprimé — cette compétition est terminée ou archivée, donc son Event Pass a cessé de relever ses limites.",
-      nl: "Er wordt niets verwijderd — deze competitie is afgerond of gearchiveerd, dus de Event Pass verhoogt de limieten niet meer.",
-    },
-  },
-  {
-    file: "ui",
-    key: "pass.entry.ended.reasonPastEnds",
-    why: "WHY a pass stopped applying on the `past_ends_on` arm, plus the one action that reverses it. 'Update the end date' is honest — the rule reads competitions.ends_on live (entitlements.ts passLockReason, PASS_END_GRACE_DAYS = 7, strict <) so moving the date does restore the pass. Bound worth knowing: the resolver caches for ENT_TTL_SECONDS = 300 and no competition write invalidates it, so the advice takes up to 5 minutes to take effect.",
-    text: {
-      en: "Nothing is deleted — this competition is past its end date, so its Event Pass has stopped lifting its limits. Update the end date if it is still running.",
-      es: "No se ha eliminado nada — esta competición ha superado su fecha de fin, así que su pase de evento ha dejado de ampliar sus límites. Actualiza la fecha de fin si sigue en marcha.",
-      fr: "Rien n'est supprimé — cette compétition a dépassé sa date de fin, donc son Event Pass a cessé de relever ses limites. Modifiez la date de fin si elle est toujours en cours.",
-      nl: "Er wordt niets verwijderd — deze competitie is voorbij de einddatum, dus de Event Pass verhoogt de limieten niet meer. Pas de einddatum aan als de competitie nog loopt.",
-    },
-  },
-  {
-    file: "ui",
     key: "pass.entry.ended.nextBody",
     why: "what is still true once the pass has ended, on the /upgrade page's Pro panel. MUST NOT claim Pro is a superset of the pass — that is #337: plan_entitlements gives event_pass_l entrants.per_division.max = null (unlimited, V341) against pro's 256 (V270), so 'the same limits' is FALSE for an L holder AND is contradicted by the comparison table on the same screen. The approved wording claims only BREADTH (every competition, not just this one) and CONTINUITY (next season), both of which hold for either rung. Source of truth: V341, V270, and upgrade/page.tsx's own header note.",
     text: {
@@ -860,6 +860,61 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
       es: "Crear la próxima edición",
       fr: "Créer la prochaine édition",
       nl: "Volgende editie aanmaken",
+    },
+  },
+  {
+    file: "ui",
+    key: "pass.dates.waiting.lead",
+    why: "the first sentence of the line on a pass whose 30 days have not started. {window} is the figure from lib/event-pass-window.ts. Owner-approved wording of 2026-12-08 (design A). True because the clock starts at the competition's first match (V580 starts_pass_clock).",
+    text: {
+      en: "Your {window} start at the first match.",
+      es: "Tus {window} empiezan en el primer partido.",
+      fr: "Vos {window} commencent au premier match.",
+      nl: "Je {window} beginnen bij de eerste wedstrijd.",
+    },
+  },
+  {
+    file: "ui",
+    key: "pass.dates.waiting.rest",
+    why: "the second sentence of the same line. {date} is purchase + PASS_SAFETY_STOP_DAYS, the safety stop (V580 safety_stop_at). It is the LATEST end a not-yet-started pass can have, so the sentence says 'at the latest'.",
+    text: {
+      en: "The pass ends {date} at the latest.",
+      es: "El pase termina el {date} como muy tarde.",
+      fr: "Le pass se termine le {date} au plus tard.",
+      nl: "De pass loopt uiterlijk af op {date}.",
+    },
+  },
+  {
+    file: "ui",
+    key: "pass.dates.running",
+    why: "the line on a running pass: the end instant, date and time, in the organisation's zone. Source of truth: passEndsAtSql = least(clock + 720 h, stop).",
+    text: {
+      en: "Ends {date}",
+      es: "Termina el {date}",
+      fr: "Se termine le {date}",
+      nl: "Loopt af op {date}",
+    },
+  },
+  {
+    file: "ui",
+    key: "pass.dates.runningSoon",
+    why: "the same line in the last PASS_ENDING_SOON_DAYS days (the date is drawn amber): adds that nothing is deleted when it ends. True: the pass row and the competition's data are never deleted by the end (only a refund or dispute deletes the row).",
+    text: {
+      en: "Ends {date}. Nothing is deleted when it ends.",
+      es: "Termina el {date}. No se elimina nada cuando termina.",
+      fr: "Se termine le {date}. Rien n’est supprimé à la fin.",
+      nl: "Loopt af op {date}. Er wordt niets verwijderd als de pass afloopt.",
+    },
+  },
+  {
+    file: "ui",
+    key: "pass.dates.ended",
+    why: "the line on an ended pass: nothing is deleted, the day it ended, and that the plan's limits apply again (the resolver stops honouring the pass: V580 pass_applies).",
+    text: {
+      en: "Nothing is deleted. The pass ended on {date}, so your plan’s limits apply again.",
+      es: "No se elimina nada. El pase terminó el {date}, así que vuelven a aplicarse los límites de tu plan.",
+      fr: "Rien n’est supprimé. Le pass s’est terminé le {date} : les limites de votre formule s’appliquent de nouveau.",
+      nl: "Er wordt niets verwijderd. De pass is afgelopen op {date}, dus de limieten van je abonnement gelden weer.",
     },
   },
   // ── THE THREE PLAN CARDS' BULLETS (entitlements v18 W2) ────────────────────

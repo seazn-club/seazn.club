@@ -72,25 +72,16 @@ import {
 } from "@/lib/currency";
 import { passExceedsPlan, rungsExceedingPlan } from "@/lib/pass-vs-plan";
 import { onSale } from "@/lib/on-sale";
-import {
-  heldRungName,
-  offeredRungName,
-  PASS_CLOSED_REASON_KEY,
-  PASS_LOCK_REASON_KEY,
-  passLadderOptions,
-  type PassRungOption,
-} from "@/lib/pass-ladder";
-import type { DictionaryKey } from "@/lib/i18n-keys";
+import { heldRungName, offeredRungName, passLadderOptions, type PassRungOption } from "@/lib/pass-ladder";
 import { preferredCurrency } from "@/lib/currency-server";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t, type Dict, type Locale } from "@/lib/i18n";
-import {
-  isPaidPlan,
-  orgPlanKey,
-  passLockReason,
-  type PassLockReason,
-} from "@/lib/entitlements";
-import { passLiveSql } from "@/lib/event-pass-window";
+import { isPaidPlan, orgPlanKey, passLockReason } from "@/lib/entitlements";
+import { passDatesSql, passLiveSql, passStatusOfRow } from "@/lib/event-pass-window";
+import { passLine, passStopSpan, passWindowSpan, type PassLine } from "@/lib/event-pass-dates";
+import { PassLineView } from "@/components/pass-line";
+import { resolveVenueTz } from "@/lib/tz";
+import { competitionHasPlay } from "@/server/usecases/event-pass";
 import { planLabel } from "@/lib/plan-label";
 import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { getPassPurchases, type PassPurchaseRow } from "@/server/usecases/billing-manage";
@@ -171,10 +162,15 @@ export default async function CompetitionUpgradePage({
         pass_key: string | null;
         status: string;
         pass_live: boolean | null;
+        pass_started: boolean | null;
+        pass_at: Date | null;
+        org_tz: string | null;
       }[]
     >`
-      select cp.purchased_at, cp.stripe_payment_intent, cp.pass_key, c.status, ${passLiveSql(sql)} as pass_live
+      select cp.purchased_at, cp.stripe_payment_intent, cp.pass_key, c.status, ${passLiveSql(sql)} as pass_live, ${passDatesSql(sql)},
+             o.timezone as org_tz
       from competitions c
+      join organizations o on o.id = c.org_id
       left join competition_passes cp on cp.competition_id = c.id
       where c.id = ${compId}
       limit 1`,
@@ -297,6 +293,17 @@ export default async function CompetitionUpgradePage({
   });
   /** The #327 branch: a paying customer is being shown a pass, and why. */
   const beyondPlan = state.kind === "offer" && state.beyondPlan;
+
+  // The pass's dates (plan C2b), finished HERE, in this page's language and the organisation's zone: the same line, from the same row, as
+  // the competition page prints. Only where a pass exists: an unsold competition has no dates, and `none` yields null.
+  const line: PassLine | null =
+    pass && compRow
+      ? passLine({ dict, locale, tz: resolveVenueTz(null, compRow.org_tz), status: passStatusOfRow(compRow), now: new Date() })
+      : null;
+  // What the offer says about when the 30 days start. It asks the PURCHASE's own question (`competition_has_play`, through
+  // `competitionHasPlay`), not a copy of it, so "start when you buy" is said exactly when the purchase will start the clock then. Only the
+  // unsold offer is worded by it.
+  const played = state.kind === "offer" ? await competitionHasPlay(compId) : false;
 
   // Which rung this competition holds, if any. A stored key that is not a rung
   // we sell (a larger-pass row the old app wrote) falls back to the one rung —
@@ -484,7 +491,6 @@ export default async function CompetitionUpgradePage({
           dict={dict}
           state={state}
           nextEditionHref={routes.competitionNew(orgSlug)}
-          settingsHref={routes.competitionSettings(orgSlug, compSlug)}
         />
       ) : (
         <Ticket
@@ -500,6 +506,8 @@ export default async function CompetitionUpgradePage({
           granted={!!pass && !pass.stripe_payment_intent}
           heldRung={heldRung}
           ladderOptions={ladderOptions}
+          line={line}
+          played={played}
         />
       )}
 
@@ -585,6 +593,8 @@ function Ticket({
   granted,
   heldRung,
   ladderOptions,
+  line,
+  played,
 }: {
   dict: Dict;
   locale: Locale;
@@ -608,6 +618,10 @@ function Ticket({
   heldRung: PassKey;
   /** Both rungs, smallest first. Rendered only in the unsold state. */
   ladderOptions: PassRungOption[];
+  /** The pass's dates, finished on the server; null where there is no pass. Printed on the owned, ceiling and ended states. */
+  line: PassLine | null;
+  /** Has anything been played here? Words the unsold offer: the 30 days start at the first match, or when you buy. */
+  played: boolean;
 }) {
   const held = state.kind === "owned" || state.kind === "ceiling";
   // A pass that is still ON THE RECORD but no longer applying (v17 gap #301).
@@ -647,18 +661,22 @@ function Ticket({
             <p className="mt-5 text-sm font-semibold text-slate-900">
               {t(dict, "pass.entry.ended")}
             </p>
-            {/* Through the shared Record, never a `state.reason === "terminal"
-                ? … : …` here. The ternary keeps compiling when a third reason
-                joins PASS_LOCK_REASONS and quietly files it under the wrong
-                sentence. Keyed lookup makes that a compile error instead. */}
-            <p className="mt-1 text-sm text-slate-600">
-              {t(dict, PASS_LOCK_REASON_KEY[state.reason])}
-            </p>
+            {/* The pass's own ended line: nothing is deleted, the day it ended, and that the plan's limits apply again. */}
+            {line && <PassLineView line={line} size="body" className="mt-1" />}
           </>
         ) : (
-          <p className="mt-5 text-sm text-slate-600">
-            {t(dict, held ? "upgrade.active.body" : "upgrade.intro")}
-          </p>
+          <>
+            <p className="mt-5 text-sm text-slate-600">
+              {t(dict, held ? "upgrade.active.body" : played ? "upgrade.introPlayed" : "upgrade.intro", {
+                // The figures are the window constants, written as that many days in this language; never typed into the dictionary.
+                window: passWindowSpan(dict, locale),
+                stop: passStopSpan(dict, locale),
+              })}
+            </p>
+            {/* An owned pass says when it ends (or, before the first match, when it ends at the latest), under the sentence about what it
+                unlocks. The offer has no line: there are no dates until there is a pass. */}
+            {held && line && <PassLineView line={line} size="body" className="mt-2" />}
+          </>
         )}
       </div>
 
@@ -762,39 +780,30 @@ function ClosedPanel({
   dict,
   state,
   nextEditionHref,
-  settingsHref,
 }: {
   dict: Dict;
   state: Extract<UpgradePageState, { kind: "closed" }>;
   nextEditionHref: string;
-  settingsHref: string;
 }) {
-  // Through the Record, never `state.reason === "terminal" ? … : …` — a third
-  // lock reason must break the build rather than quietly get filed under the
-  // wrong sentence and the wrong next step.
-  const links: Record<PassLockReason, { href: string; label: DictionaryKey }> = {
-    terminal: { href: nextEditionHref, label: "pass.entry.ended.nextEdition" },
-    expired: { href: settingsHref, label: "pass.entry.closed.updateEndDate" },
-  };
-  const link = links[state.reason];
   return (
     <section className="card mt-6 p-6" data-pass-closed-panel data-pass-closed-reason={state.reason}>
       <h2 className="app-display text-lg font-bold text-slate-900">
         {t(dict, "upgrade.closed.title")}
       </h2>
-      <p className="mt-2 text-sm text-slate-600">{t(dict, PASS_CLOSED_REASON_KEY[state.reason])}</p>
+      {/* One sentence: a competition that never held a pass is closed to one for exactly one reason, that it is finished or archived. A
+          pass that has run out is the ended ticket, never this panel; the layout reads `terminal` here and nothing else. */}
+      <p className="mt-2 text-sm text-slate-600">{t(dict, "upgrade.closed.reasonTerminal")}</p>
       {/* Only for someone who can act on it. `canBuy` is the page's one word
-          for "this viewer is the owner", and both next steps here — creating
-          next season's competition, moving this one's end date — are owner
-          work; a link an admin can only be refused by is a second dead end
-          under a card that exists to remove one. */}
+          for "this viewer is the owner", and the one next step here, creating
+          next season's competition, is owner work; a link an admin can only be
+          refused by is a second dead end under a card that exists to remove one. */}
       {state.canBuy && (
         <Link
-          href={link.href}
+          href={nextEditionHref}
           data-pass-closed-link
           className="-my-1 mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-purple-700 underline decoration-purple-300 underline-offset-2 hover:text-purple-800 hover:decoration-purple-500"
         >
-          {t(dict, link.label)} →
+          {t(dict, "pass.entry.ended.nextEdition")} →
         </Link>
       )}
     </section>

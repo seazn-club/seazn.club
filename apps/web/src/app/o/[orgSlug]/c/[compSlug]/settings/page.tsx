@@ -11,7 +11,7 @@ import { packageRefundPreview } from "@/server/usecases/online-package";
 import { log } from "@/server/logger";
 import { CompetitionPassEntry } from "@/components/competition-pass-entry";
 import { formatMinor } from "@/lib/currency";
-import { lowestPassRung, passActiveLabels, passEndedReasons } from "@/lib/pass-ladder";
+import { lowestPassRung, passActiveLabels } from "@/lib/pass-ladder";
 import { preferredCurrency } from "@/lib/currency-server";
 import { hasFeature, orgPlanKey } from "@/lib/entitlements";
 import { viewerPlanFrom } from "@/lib/viewer-plan";
@@ -149,19 +149,8 @@ export default async function CompetitionSettingsPage({
           })}
           activeLabels={passActiveLabels(dict)}
           endedLabel={t(dict, "pass.entry.ended")}
-          endedReasons={passEndedReasons(dict)}
           nextEditionHref={routes.competitionNew(orgSlug)}
           nextEditionLabel={t(dict, "pass.entry.ended.nextEdition")}
-          closedLinks={{
-            terminal: {
-              href: routes.competitionNew(orgSlug),
-              label: t(dict, "pass.entry.ended.nextEdition"),
-            },
-            expired: {
-              href: routes.competitionSettings(orgSlug, compSlug),
-              label: t(dict, "pass.entry.closed.updateEndDate"),
-            },
-          }}
           goProHref={routes.billing(orgSlug)}
           goProLabel={t(dict, trialAvailable ? "upgrade.proCard.cta" : "upgrade.proCard.ctaNoTrial")}
           canBuy={canEdit}

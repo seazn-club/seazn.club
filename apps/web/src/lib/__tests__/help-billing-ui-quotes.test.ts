@@ -63,12 +63,6 @@ const RENDERED: { quote: string; key: string; render: (value: string) => string;
     where: "the status badge is `.badge`, which globals.css sets to `capitalize`",
   },
   {
-    quote: "Update the end date →",
-    key: "ui.json:pass.entry.closed.updateEndDate",
-    render: (value) => `${value} →`,
-    where: "o/[orgSlug]/c/[compSlug]/upgrade/page.tsx draws the arrow after the label",
-  },
-  {
     quote: "Active competitions 2 / 0",
     key: "ui.json:billing.usage.competitions",
     render: (value) => `${value} 2 / 0`,

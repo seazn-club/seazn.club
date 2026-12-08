@@ -33,12 +33,8 @@ import type { ViewerPlan } from "@/lib/viewer-plan";
 import { CompetitionPassProvider } from "@/components/competition-pass-provider";
 import { PASS_FEATURES, UpgradeGate } from "@/components/upgrade-gate";
 import { formatMinor, passPrice, proPrice, type Currency, type PassKey } from "@/lib/currency";
-import {
-  lowestPassRung,
-  passActiveLabel,
-  PASS_CLOSED_REASON_KEY,
-  PASS_LOCK_REASON_KEY,
-} from "@/lib/pass-ladder";
+import { lowestPassRung, passActiveLabel } from "@/lib/pass-ladder";
+import { passLine, passLineText, type PassLine } from "@/lib/event-pass-dates";
 // Type-only: `@/lib/entitlements` is a server module, and this file renders
 // client components. The value side of it must never reach this bundle.
 import type { PassLockReason } from "@/lib/entitlements";
@@ -116,12 +112,14 @@ function render(
     paidPlan = false,
     currency = "usd",
     lockReason = null,
+    line = null,
     provider = passKey !== null || paidPlan || lockReason !== null,
   }: {
     passKey?: PassKey | null;
     paidPlan?: boolean;
     currency?: Currency;
     lockReason?: PassLockReason | null;
+    line?: PassLine | null;
     provider?: boolean;
   } = {},
 ) {
@@ -132,6 +130,7 @@ function render(
         paidPlan={paidPlan}
         currency={currency}
         lockReason={lockReason}
+        passLine={line}
       >
         {node}
       </CompetitionPassProvider>
@@ -363,11 +362,13 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
   // Event Pass includes here" — two false statements about money, on the one
   // screen where the org is deciding whether to spend more.
   const dictEn = uiEn as unknown as Dict;
-  const ended = (reason: PassLockReason) => ({ passKey: "event_pass" as PassKey, lockReason: reason });
+  // A pass that is held and over reads `expired` and nothing else: `passLockReason` answers terminal only where there is no pass.
+  const ENDED_LINE = passLine({ dict: dictEn, locale: "en", tz: "UTC", status: { kind: "ended", endedAt: new Date("2027-01-11T10:05:00.000Z") }, now: new Date("2027-02-01T00:00:00.000Z") })!;
+  const ended = (line: PassLine | null = null) => ({ passKey: "event_pass" as PassKey, lockReason: "expired" as PassLockReason, line });
 
   it("does not say the pass is active, or that everything on it was used up", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
-    const html = render(<Gate feature={LIFTABLE} />, ended("terminal"));
+    const html = render(<Gate feature={LIFTABLE} />, ended());
     expect(html).not.toContain(passActiveLabel(dictEn, "event_pass"));
     expect(html).not.toMatch(/used everything the Event Pass includes/i);
     expect(html).toContain("data-pass-ended");
@@ -379,7 +380,7 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
     // sale to make here, so a price or a checkout link would be an offer the
     // product cannot honour.
     pathname = "/o/riverside/c/summer-league/d/new";
-    const html = render(<Gate feature={LIFTABLE} />, ended("expired"));
+    const html = render(<Gate feature={LIFTABLE} />, ended());
     expect(html).not.toContain(UPGRADE_HREF);
     expect(html).not.toContain(PASS_PRICE);
     expect(html).not.toContain(FLOOR_USD);
@@ -389,45 +390,18 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
 
   it("still sends the reader to Pro — the only real path left", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
-    const html = render(<Gate feature={LIFTABLE} />, ended("terminal"));
+    const html = render(<Gate feature={LIFTABLE} />, ended());
     expect(html).toContain("/settings/billing");
   });
 
-  it("names the terminal reason distinctly from the expired one", () => {
-    // Both arms, against the dictionary rather than a re-typed English
-    // sentence: this then catches a hardcoded literal, a typo'd key, AND a
-    // wording change, where a copy of today's copy would catch only the last.
-    // A card that hardcodes either arm fails the opposite assertion.
+  it("says, in the pass's own ended line, that nothing is deleted, when it ended and that the plan's limits apply again", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
-    const terminalCopy = t(dictEn, PASS_LOCK_REASON_KEY.terminal);
-    const expiredCopy = t(dictEn, PASS_LOCK_REASON_KEY.expired);
-    expect(terminalCopy).not.toEqual(expiredCopy);
-
-    const terminal = render(<Gate feature={LIFTABLE} />, ended("terminal"));
-    expect(terminal).toContain(terminalCopy);
-    expect(terminal).not.toContain(expiredCopy);
-
-    const expired = render(<Gate feature={LIFTABLE} />, ended("expired"));
-    expect(expired).toContain(expiredCopy);
-    expect(expired).not.toContain(terminalCopy);
-  });
-
-  it("reads both reasons through the shared Record, so a new one cannot go unhandled", () => {
-    // The guard against the `=== "terminal" ? … : …` shape the first draft of
-    // this card used: that ternary keeps compiling when a third reason joins
-    // PASS_LOCK_REASONS and quietly renders the last sentence for it.
-    // Iterating the exported key set means every reason must produce its own
-    // sentence, and a reason added upstream without copy fails here.
-    pathname = "/o/riverside/c/summer-league/d/new";
-    const seen = new Set<string>();
-    for (const reason of Object.keys(PASS_LOCK_REASON_KEY) as PassLockReason[]) {
-      const html = render(<Gate feature={LIFTABLE} />, ended(reason));
-      const copy = t(dictEn, PASS_LOCK_REASON_KEY[reason]);
-      expect(html).toContain(copy);
-      expect(copy).not.toEqual("");
-      seen.add(copy);
-    }
-    expect(seen.size).toBe(Object.keys(PASS_LOCK_REASON_KEY).length);
+    const html = render(<Gate feature={LIFTABLE} />, ended(ENDED_LINE));
+    expect(html).toContain("Nothing is deleted. The pass ended on 11 Jan 2027, so your plan’s limits apply again.");
+    // Control: the sentence is the one the layout supplied, not one the card carries itself.
+    const none = render(<Gate feature={LIFTABLE} />, ended(null));
+    expect(none).toContain("data-pass-ended");
+    expect(none).not.toContain("Nothing is deleted");
   });
 
   it("does not wear the console's 'this is on' eyebrow", () => {
@@ -435,13 +409,13 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
     // earns. On this card it would contradict the sentence beneath it, and a
     // reader scanning for state reads the badge before the prose.
     pathname = "/o/riverside/c/summer-league/d/new";
-    const html = render(<Gate feature={LIFTABLE} />, ended("terminal"));
+    const html = render(<Gate feature={LIFTABLE} />, ended());
     expect(html).not.toContain("app-eyebrow");
   });
 
   it("marks the compact pill too, without changing its state-agnostic copy", () => {
     pathname = "/o/riverside/c/summer-league/d/main/schedule";
-    const html = render(<Gate feature={LIFTABLE} compact />, ended("terminal"));
+    const html = render(<Gate feature={LIFTABLE} compact />, ended());
     expect(html).toContain("data-pass-ended");
     expect(html).toContain('href="/settings/billing"');
     expect(html).not.toContain(UPGRADE_HREF);
@@ -451,9 +425,9 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
     // The ended card explains the PASS's state, not the feature's, so it does
     // not branch on liftability the way the owned card does.
     pathname = "/o/riverside/c/summer-league/schedule";
-    const html = render(<Gate feature={NOT_LIFTABLE} />, ended("terminal"));
+    const html = render(<Gate feature={NOT_LIFTABLE} />, ended(ENDED_LINE));
     expect(html).toContain("data-pass-ended");
-    expect(html).toContain(t(dictEn, PASS_LOCK_REASON_KEY.terminal));
+    expect(html).toContain(passLineText(ENDED_LINE));
   });
 
   it("paid_plan still beats an ended pass", () => {
@@ -501,7 +475,7 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
     // amount on a card uses the currency the org is actually charged in.
     pathname = "/o/riverside/c/summer-league/d/new";
     const html = render(<Gate feature={LIFTABLE} />, {
-      ...ended("terminal"),
+      ...ended(),
       currency: "gbp",
     });
     expect(html).toContain(formatMinor(proPrice("monthly", "gbp"), "gbp"));
@@ -518,7 +492,9 @@ describe("UpgradeGate — competition closed to passes (#376: past the line, nev
   // say the true thing instead of falling through to the generic Pro card,
   // which explains nothing about why the pass it was just offered has gone.
   const dictEn = uiEn as unknown as Dict;
+  // A competition with no pass is closed to one for exactly one reason: `passLockReason` answers terminal where there is no pass.
   const closed = (reason: PassLockReason) => ({ passKey: null, lockReason: reason });
+  const ENDED_LINE = passLine({ dict: dictEn, locale: "en", tz: "UTC", status: { kind: "ended", endedAt: new Date("2027-01-11T10:05:00.000Z") }, now: new Date("2027-02-01T00:00:00.000Z") })!;
 
   it("offers no pass at any price, and does not claim one ended", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
@@ -533,47 +509,14 @@ describe("UpgradeGate — competition closed to passes (#376: past the line, nev
     expect(html).not.toContain("data-pass-owned");
   });
 
-  it("uses the never-bought sentence, not the one about a purchase that stopped", () => {
-    // Every `pass.entry.ended.reason*` string ends "so its Event Pass has
-    // stopped lifting its limits" — a claim about money this org never spent.
-    // Both maps are read from the dictionary rather than re-typed, so a
-    // hardcoded literal, a typo'd key and a reworded string all fail here.
+  it("uses the never-bought sentence, not the line about a purchase that ended", () => {
+    // The ended line talks about a pass that ran out ("The pass ended on …"), a claim about money this org never spent. The closed card
+    // reads its sentence from the dictionary, so a hardcoded literal, a typo'd key and a reworded string all fail here; and a line the
+    // layout would never supply to a competition with no pass is not drawn even if one arrives.
     pathname = "/o/riverside/c/summer-league/d/new";
-    const html = render(<Gate feature={LIFTABLE} />, closed("terminal"));
-    expect(html).toContain(t(dictEn, PASS_CLOSED_REASON_KEY.terminal));
-    expect(html).not.toContain(t(dictEn, PASS_LOCK_REASON_KEY.terminal));
-  });
-
-  it("names each reason distinctly", () => {
-    pathname = "/o/riverside/c/summer-league/d/new";
-    const terminalCopy = t(dictEn, PASS_CLOSED_REASON_KEY.terminal);
-    const expiredCopy = t(dictEn, PASS_CLOSED_REASON_KEY.expired);
-    expect(terminalCopy).not.toEqual(expiredCopy);
-
-    const terminal = render(<Gate feature={LIFTABLE} />, closed("terminal"));
-    expect(terminal).toContain(terminalCopy);
-    expect(terminal).not.toContain(expiredCopy);
-    expect(terminal).toContain('data-pass-closed-gate="terminal"');
-
-    const expired = render(<Gate feature={LIFTABLE} />, closed("expired"));
-    expect(expired).toContain(expiredCopy);
-    expect(expired).not.toContain(terminalCopy);
-    expect(expired).toContain('data-pass-closed-gate="expired"');
-  });
-
-  it("reads both reasons through the shared Record, so a new one cannot go unhandled", () => {
-    // The same guard the ended card carries: a `=== "terminal" ? … : …` keeps
-    // compiling when a third reason joins PASS_LOCK_REASONS and quietly files
-    // it under the last one.
-    pathname = "/o/riverside/c/summer-league/d/new";
-    const seen = new Set<string>();
-    for (const reason of Object.keys(PASS_CLOSED_REASON_KEY) as PassLockReason[]) {
-      const copy = t(dictEn, PASS_CLOSED_REASON_KEY[reason]);
-      expect(render(<Gate feature={LIFTABLE} />, closed(reason))).toContain(copy);
-      expect(copy).not.toEqual("");
-      seen.add(copy);
-    }
-    expect(seen.size).toBe(Object.keys(PASS_CLOSED_REASON_KEY).length);
+    const html = render(<Gate feature={LIFTABLE} />, { ...closed("terminal"), line: ENDED_LINE });
+    expect(html).toContain(t(dictEn, "upgrade.closed.reasonTerminal"));
+    expect(html).not.toContain("The pass ended on");
   });
 
   it("still sends the reader to Pro — the only path that is actually open", () => {
@@ -603,7 +546,7 @@ describe("UpgradeGate — competition closed to passes (#376: past the line, nev
     pathname = "/o/riverside/c/summer-league/schedule";
     const html = render(<Gate feature={NOT_LIFTABLE} />, closed("terminal"));
     expect(html).toContain('data-pass-closed-gate="');
-    expect(html).toContain(t(dictEn, PASS_CLOSED_REASON_KEY.terminal));
+    expect(html).toContain(t(dictEn, "upgrade.closed.reasonTerminal"));
   });
 
   it("is beaten by a paid plan, which closed the gate for a different reason", () => {

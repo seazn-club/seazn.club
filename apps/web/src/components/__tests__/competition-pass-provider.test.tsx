@@ -15,10 +15,12 @@ import {
   usePassActive,
   usePassCurrency,
   usePassGateState,
+  usePassLine,
   usePassLockReason,
   usePassRung,
 } from "@/components/competition-pass-provider";
 import { PASS_KEYS } from "@/lib/currency";
+import { passLineText, type PassLine } from "@/lib/event-pass-dates";
 
 function Probe() {
   return <span id="p">{`pass:${usePassActive()}`}</span>;
@@ -427,5 +429,53 @@ describe("usePassCurrency", () => {
       </CompetitionPassProvider>,
     );
     expect(html).toContain("currency:gbp");
+  });
+});
+
+// The dates (plan C2b). The layout finishes the line on the server; the provider only carries it, and a client island only draws it. The
+// default is "no line", like every other fact here: a gate outside a competition says nothing about dates.
+describe("usePassLine", () => {
+  const running: PassLine = {
+    phase: "running",
+    soon: false,
+    segments: [
+      { text: "Ends ", strong: false },
+      { text: "11 Jan 2027, 10:05", strong: true },
+    ],
+  };
+  function LineProbe() {
+    const line = usePassLine();
+    return <span id="l">{line === null ? "line:null" : `line:${line.phase}:${line.soon}:${passLineText(line)}`}</span>;
+  }
+
+  it("is null outside a competition, and inside one that was given none", () => {
+    expect(renderToStaticMarkup(<LineProbe />)).toContain("line:null");
+    expect(
+      renderToStaticMarkup(
+        <CompetitionPassProvider passKey={null}>
+          <LineProbe />
+        </CompetitionPassProvider>,
+      ),
+    ).toContain("line:null");
+  });
+
+  it("carries the line it was given, whole", () => {
+    const html = renderToStaticMarkup(
+      <CompetitionPassProvider passKey="event_pass" passLine={running}>
+        <LineProbe />
+      </CompetitionPassProvider>,
+    );
+    expect(html).toContain("line:running:false:Ends 11 Jan 2027, 10:05");
+  });
+
+  it("is not folded into the gate state: the same line under a paid plan still reads as paid_plan", () => {
+    const html = renderToStaticMarkup(
+      <CompetitionPassProvider passKey="event_pass" paidPlan passLine={running}>
+        <LineProbe />
+        <StateProbe />
+      </CompetitionPassProvider>,
+    );
+    expect(html).toContain("line:running");
+    expect(html).toContain("state:paid_plan");
   });
 });

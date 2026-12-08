@@ -7,18 +7,14 @@ import { PlanBadge } from "@/components/plan-badge";
 import {
   usePassCurrency,
   usePassGateState,
+  usePassLine,
   usePassLockReason,
   usePassRung,
   usePassSellableRungs,
 } from "@/components/competition-pass-provider";
 import { formatMinor, passPrice, proPrice, type Currency } from "@/lib/currency";
-import {
-  lowestPassRung,
-  lowestPricedRung,
-  passActiveLabel,
-  PASS_CLOSED_REASON_KEY,
-  PASS_LOCK_REASON_KEY,
-} from "@/lib/pass-ladder";
+import { lowestPassRung, lowestPricedRung, passActiveLabel } from "@/lib/pass-ladder";
+import { passLineText } from "@/lib/event-pass-dates";
 import { PASS_FEATURES } from "@/lib/pass-features";
 import { onSale } from "@/lib/on-sale";
 import { planAlreadyHeld, type ViewerPlan } from "@/lib/viewer-plan";
@@ -263,6 +259,7 @@ export function UpgradeGate({
   const heldRung = usePassRung();
   const currency = usePassCurrency();
   const lockReason = usePassLockReason();
+  const passLine = usePassLine();
   const sellable = usePassSellableRungs();
   const passOwned = gate === "held";
   const passEnded = gate === "ended";
@@ -423,10 +420,9 @@ export function UpgradeGate({
   // competition, forever), so the only honest path left is the plan.
   //
   // `lockReason` is non-null whenever `gate === "ended"` — usePassGateState
-  // derives one from the other — so the conjunct never fails in practice. It is
-  // the narrowing TypeScript needs to index PASS_LOCK_REASON_KEY, and if the
-  // impossible pairing ever did arrive it degrades to the plain Pro card rather
-  // than rendering a heading above a missing sentence.
+  // derives one from the other — so the conjunct never fails in practice, and if
+  // the impossible pairing ever did arrive it degrades to the plain Pro card
+  // rather than rendering a heading above a missing sentence.
   if (passEnded && lockReason) {
     const plan = paidPlan(feature, currency, href, planCovers);
     return (
@@ -448,18 +444,9 @@ export function UpgradeGate({
           <PlanBadge feature={feature} />
           {reason}
         </p>
-        {/* Keyed off the reason through the shared Record, never a
-            `=== "terminal" ? … : …` here: the ternary keeps compiling when a
-            third reason joins PASS_LOCK_REASONS and silently files it under
-            the wrong sentence. The Record is a compile error instead.
-
-            Read through `t(dict, …)` rather than `msg(…)` like its neighbours
-            because the two speak different key universes: `useMsg()` takes a
-            `MessageKey` while `PASS_LOCK_REASON_KEY` is a `DictionaryKey` map,
-            which is the wider set. Casting to bridge them would throw away the
-            exhaustiveness this Record exists to provide. `dict` is already read
-            above for the rung label, so this adds no new provider dependency. */}
-        <p className="mt-2">{t(dict, PASS_LOCK_REASON_KEY[lockReason])}</p>
+        {/* The pass's own ended line (plan C2b): nothing is deleted, the day it ended, and that the plan's limits apply again. The same
+            sentence the competition page shows, finished on the server; left out, never invented, when the layout supplied none. */}
+        {passLine && <p className="mt-2">{passLineText(passLine)}</p>}
         <div className="mt-3">
           <PlanCtaButton plan={plan} />
         </div>
@@ -480,8 +467,8 @@ export function UpgradeGate({
   // between an explanation and a silence.
   //
   // NOT the ended card, whose every sentence describes a purchase that stopped
-  // working — false twice over here, since nothing was bought. The two sets of
-  // copy are separate Records for exactly that reason.
+  // working — false twice over here, since nothing was bought. The two cards
+  // carry separate copy for exactly that reason.
   if (passClosed && lockReason) {
     const plan = paidPlan(feature, currency, href, planCovers);
     return (
@@ -502,14 +489,9 @@ export function UpgradeGate({
           <PlanBadge feature={feature} />
           {reason}
         </p>
-        {/* Keyed off the reason through the shared Record, never a
-            `=== "terminal" ? … : …`: the ternary keeps compiling when a third
-            reason joins PASS_LOCK_REASONS and files it under the wrong
-            sentence. Read through `t(dict, …)` rather than `msg(…)` because
-            `useMsg()` takes the narrower `MessageKey` while the Record is a
-            `DictionaryKey` map — casting to bridge them would throw away the
-            exhaustiveness the Record exists to provide. */}
-        <p className="mt-2">{t(dict, PASS_CLOSED_REASON_KEY[lockReason])}</p>
+        {/* One sentence: a competition with no pass is closed to one for exactly one reason. A pass that has run out is the other card,
+            above; the layout reads `terminal` here and nothing else (competition-pass-layout.test.tsx pins both). */}
+        <p className="mt-2">{t(dict, "upgrade.closed.reasonTerminal")}</p>
         <div className="mt-3">
           <PlanCtaButton plan={plan} />
         </div>

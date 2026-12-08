@@ -14,10 +14,7 @@ The 7 days are a grace week, so a competition that runs over its planned end kee
 
 ## What you see
 
-The competition's overview and its upgrade page show **Event Pass ended**, with the reason:
-
-- **Nothing is deleted — this competition is finished or archived, so its Event Pass has stopped lifting its limits.**
-- **Nothing is deleted — this competition is past its end date, so its Event Pass has stopped lifting its limits. Update the end date if it is still running.**
+The competition's overview and its upgrade page show **Event Pass ended**, with the day it ended.
 
 On **Plan & Billing**, the pass stays under **Event Pass purchases**, marked **Event Pass ended**, with its invoice.
 

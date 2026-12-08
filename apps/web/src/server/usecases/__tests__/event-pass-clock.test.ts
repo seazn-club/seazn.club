@@ -20,7 +20,7 @@ import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { declaredVariant, seedBracket, type SeededBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { patchEntrant } from "../entrants";
-import { passStatus } from "../event-pass";
+import { competitionHasPlay, passStatus } from "../event-pass";
 import { resolveExternalPlay } from "../external-play/resolve";
 import { holdForOrganiser, holdRefusedNoShow } from "../external-play/result";
 import { scoreEvent } from "../scoring";
@@ -538,6 +538,31 @@ describe.skipIf(!HAS_DB)("buying a pass", () => {
     await buy(s);
     const row = await passRow(s.competitionId);
     expect(row.clock_started_at).toEqual(row.purchased_at);
+  });
+
+  // The upgrade page words its offer by the same question the purchase answers (plan C2b): "the 30 days start at its first match" before play,
+  // "the 30 days start when you buy" after. So `competitionHasPlay` and the purchase's own stamp must agree in every state, or the page would
+  // promise a start the purchase then does not give.
+  it("the buy page asks the purchase's own question: no and a waiting clock before play, yes and a started clock after", async () => {
+    const before = await unpassed();
+    expect(await competitionHasPlay(before.competitionId)).toBe(false);
+    await buy(before);
+    expect((await passRow(before.competitionId)).clock_started_at, "no play: the clock waits").toBeNull();
+
+    const after = await unpassed();
+    await scoreEvent(after.auth, after.fixtureIds[0]!, { expected_seq: 0, type: "core.start", payload: {} });
+    expect(await competitionHasPlay(after.competitionId)).toBe(true);
+    await buy(after);
+    const row = await passRow(after.competitionId);
+    expect(row.clock_started_at, "play: the clock starts at the purchase").toEqual(row.purchased_at);
+  });
+
+  it("the buy page's question, after a withdrawal and nothing else: no (nobody has played)", async () => {
+    const s = await unpassed();
+    const [f] = await sql<{ home_entrant_id: string }[]>`select home_entrant_id from fixtures where id = ${s.fixtureIds[0]!}`;
+    await withdrawEntrantCascade(s.auth, f!.home_entrant_id);
+    expect(await ledger(s.fixtureIds[0]!), "premise").toEqual(["core.forfeit"]);
+    expect(await competitionHasPlay(s.competitionId)).toBe(false);
   });
 
   it("after a withdrawal and nothing else: nobody has played, so the clock waits", async () => {

@@ -23,6 +23,9 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
 import type { PassLockReason } from "@/lib/entitlements";
+// Type-only: the line is finished on the server (lib/event-pass-dates.ts) and this client file only carries it, so no date is ever
+// formatted in the browser and the server's text and the browser's cannot differ.
+import type { PassLine } from "@/lib/event-pass-dates";
 
 interface PassContext {
   /**
@@ -62,6 +65,11 @@ interface PassContext {
    * a price for something the checkout would refuse is the #294 mis-sale.
    */
   sellableRungs: readonly PassKey[];
+  /**
+   * The pass's dates as one finished line (plan C2b), or null where the competition holds no pass. Finished on the server, in the
+   * viewer's language and the organisation's zone, so a client island draws it and never formats a date itself.
+   */
+  passLine: PassLine | null;
 }
 
 const CompetitionPassContext = createContext<PassContext>({
@@ -70,6 +78,7 @@ const CompetitionPassContext = createContext<PassContext>({
   currency: "usd",
   lockReason: null,
   sellableRungs: PASS_KEYS,
+  passLine: null,
 });
 
 /**
@@ -126,6 +135,8 @@ export function CompetitionPassProvider({
   // an omission has to degrade to the behaviour that shipped before #327, which
   // is "every rung is for sale", never to "nothing is".
   sellableRungs = PASS_KEYS,
+  // Null for the same reason `lockReason` defaults to null: an omission says nothing about dates rather than the wrong thing.
+  passLine = null,
   children,
 }: {
   passKey: PassKey | null;
@@ -133,11 +144,12 @@ export function CompetitionPassProvider({
   currency?: Currency;
   lockReason?: PassLockReason | null;
   sellableRungs?: readonly PassKey[];
+  passLine?: PassLine | null;
   children: ReactNode;
 }) {
   const value = useMemo(
-    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs }),
-    [passKey, paidPlan, currency, lockReason, sellableRungs],
+    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine }),
+    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine],
   );
   return (
     <CompetitionPassContext.Provider value={value}>{children}</CompetitionPassContext.Provider>
@@ -197,6 +209,14 @@ export function usePassCurrency(): Currency {
  */
 export function usePassLockReason(): PassLockReason | null {
   return useContext(CompetitionPassContext).lockReason;
+}
+
+/**
+ * The pass's dates as one finished line, or null (no pass, or no competition in scope). Drawn as given: the server chose the words, the
+ * zone and the language, so this never formats anything.
+ */
+export function usePassLine(): PassLine | null {
+  return useContext(CompetitionPassContext).passLine;
 }
 
 /**

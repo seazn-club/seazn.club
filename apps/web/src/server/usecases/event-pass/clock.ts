@@ -4,25 +4,35 @@ import "server-only";
 // module writes the two columns they read and never works either out itself.
 import type { PassKey } from "@/lib/currency";
 import { sql, type Tx } from "@/lib/db";
-import { PASS_SAFETY_STOP_DAYS, passEndsAtSql, passLiveSql } from "@/lib/event-pass-window";
+import { PASS_SAFETY_STOP_DAYS, passDatesSql, passLiveSql, passStatusOfRow, type PassStatus } from "@/lib/event-pass-window";
 
-export type PassStatus =
-  /** The competition holds no pass. */
-  | { kind: "none" }
-  /** Nothing has been played: the clock has not started, and the pass stops at `stopsAt` whatever happens. */
-  | { kind: "waiting"; stopsAt: Date }
-  | { kind: "running"; endsAt: Date }
-  | { kind: "ended"; endedAt: Date };
+export type { PassStatus };
 
-/** Where a competition's pass stands now. It answers from the pass row alone: the competition's status and dates have no part in it. */
-export async function passStatus(competitionId: string): Promise<PassStatus> {
-  const [row] = await sql<{ started: boolean; live: boolean; at: Date }[]>`
-    select cp.clock_started_at is not null as started, ${passLiveSql(sql)} as live, ${passEndsAtSql(sql)} as at
+/**
+ * Where a competition's pass stands now. It answers from the pass row alone: the competition's status and dates have no part in it.
+ *
+ * It does NOT check who is asking: a caller holds the competition id from a lookup that was already scoped to its organisation (the
+ * competition layout, the upgrade page), and an id taken from a request without that lookup would read another organisation's pass. The
+ * screens that print the dates read the same three columns in the query they already run, through `passStatusOfRow`, so the verdict and the
+ * row cannot be read a moment apart; this is the standalone read for a caller with no such query. `q` is for a test that forges a row and
+ * reads it inside one transaction, so `now()` is the same instant for both.
+ */
+export async function passStatus(competitionId: string, q: typeof sql = sql): Promise<PassStatus> {
+  const [row] = await q<{ pass_live: boolean; pass_started: boolean; pass_at: Date }[]>`
+    select ${passLiveSql(q)} as pass_live, ${passDatesSql(q)}
       from competition_passes cp
      where cp.competition_id = ${competitionId}`;
-  if (!row) return { kind: "none" };
-  if (!row.live) return { kind: "ended", endedAt: row.at };
-  return row.started ? { kind: "running", endsAt: row.at } : { kind: "waiting", stopsAt: row.at };
+  return row ? passStatusOfRow(row) : { kind: "none" };
+}
+
+/**
+ * Has anything that still stands been played in this competition? The database's own `competition_has_play`, the one function the purchase
+ * stamps with and the migration's data step counts with. The buy page words its offer by it ("the 30 days start at its first match" or
+ * "start when you buy"), so the sentence and what the purchase then does are one answer rather than a copy of it.
+ */
+export async function competitionHasPlay(competitionId: string): Promise<boolean> {
+  const [row] = await sql<{ played: boolean }[]>`select competition_has_play(${competitionId}) as played`;
+  return row!.played;
 }
 
 /**
