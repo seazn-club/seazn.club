@@ -101,13 +101,7 @@ const isoDayFromToday = (days: number): string =>
   new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
 async function rig(owner: AuthCtx) {
-  // A competition that always lies ahead. This used to be a fixed window,
-  // '2026-09-15'..'2026-09-20', written 2026-07-19 when that date was still
-  // in the future, and it went stale. An Event Pass stops applying
-  // PASS_END_GRACE_DAYS after ends_on (lib/entitlements.ts `passLockReason`,
-  // matched by the SQL resolver's pass arm). So from 2026-09-28 UTC, the pass
-  // that `withPass` buys was locked on arrival, and the "guard the guard"
-  // below read community's fee instead of the pass's.
+  // A competition that always lies ahead, so registration has not started late and no fixed date goes stale.
   const competition = await createCompetition(owner, {
     name: "Intake Cup " + randomUUID().slice(0, 6),
     visibility: "public",

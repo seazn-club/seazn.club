@@ -121,7 +121,7 @@ import { POST as passCheckoutPOST } from "@/app/api/billing/pass-checkout/route"
 import { maybeAlertPassRungMismatch, reconcilePassCheckout } from "@/lib/billing";
 import { passCheckoutErrorKey } from "@/lib/pass-ladder";
 import { fetchPassCheckoutClientSecret } from "@/lib/billing-checkout-client";
-import { orgPlanKey, PASS_END_GRACE_DAYS } from "@/lib/entitlements";
+import { orgPlanKey } from "@/lib/entitlements";
 import { passBeatsPlan, passExceedsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
 import { passGrantsByRung, planFiniteInt } from "./_plan-catalogue";
 import { retrieveInSyncPassPrice } from "./_pass-price-fixture";
@@ -1483,8 +1483,8 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
 
 describe.skipIf(!HAS_DB)("pass-checkout refuses a re-buy truthfully, locked or not", () => {
   // v17 gap #301. The refusal said "This competition already HAS an Event
-  // Pass." — present tense, and false the moment the pass locks. A buyer whose
-  // competition had finished was told by the checkout that they hold something
+  // Pass." — present tense, and false the moment the pass ends. A buyer whose
+  // pass had run out was told by the checkout that they hold something
   // the upgrade page had just told them had ended, with no way to square the
   // two. The rule itself never changes (decision #248 Q4: one pass per
   // competition, forever), so the sentence is now true in BOTH states rather
@@ -1507,14 +1507,13 @@ describe.skipIf(!HAS_DB)("pass-checkout refuses a re-buy truthfully, locked or n
   });
 
   it("refuses a re-buy on an ENDED pass with the very same sentence", async () => {
-    // A completed competition: `passLockReason` returns "terminal" and every
-    // display surface now says the pass has ended. The checkout must still
-    // refuse — and must not start describing the pass differently from the
-    // page the buyer just came from.
+    // 90 days after the purchase the pass is over and every display surface says
+    // so. The checkout must still refuse — and must not start describing the pass
+    // differently from the page the buyer just came from.
     const { compId, orgId } = await seedCommunityOrgWithComp();
     await givePrice();
-    await sql`update competitions set status = 'completed' where id = ${compId}`;
-    await sql`insert into competition_passes (competition_id, org_id) values (${compId}, ${orgId})`;
+    await sql`insert into competition_passes (competition_id, org_id, purchased_at)
+              values (${compId}, ${orgId}, now() - interval '91 days')`;
 
     const res = await passCheckoutPOST(req(compId));
     expect(res.status).toBe(400);
@@ -1530,37 +1529,20 @@ describe.skipIf(!HAS_DB)("pass-checkout refuses a re-buy truthfully, locked or n
     const liveBody = await (await passCheckoutPOST(req(live.compId))).json();
 
     const ended = await seedCommunityOrgWithComp();
-    await sql`update competitions set status = 'completed' where id = ${ended.compId}`;
-    await sql`insert into competition_passes (competition_id, org_id) values (${ended.compId}, ${ended.orgId})`;
+    await sql`insert into competition_passes (competition_id, org_id, purchased_at)
+              values (${ended.compId}, ${ended.orgId}, now() - interval '91 days')`;
     const endedBody = await (await passCheckoutPOST(req(ended.compId))).json();
 
     expect(endedBody.error).toBe(liveBody.error);
   });
 });
 
-// v17 gap #353 — an Event Pass could be SOLD for a competition the lock rule
-// had already ended.
+// v17 gap #353 — an Event Pass could be SOLD for a competition that was already over.
 //
-// The route read `slug, name, org_id` and nothing else, so a FIRST purchase was
-// never judged against `status`/`ends_on`. The money landed, the pass minted,
-// and every surface in the product said "Event Pass ended" the same second —
-// and on the terminal arm the buyer could not even try again, because decision
-// #248 Q4 (one pass per competition, forever, enforced by the
-// `competition_passes` PK) means there is no second purchase to make. They lost
-// the price AND their one chance at it.
-//
-// Dates are written as explicit UTC CALENDAR strings, derived from the UTC
-// getters rather than from a local-midnight `new Date(...)`: the grace boundary
-// is a date-only comparison against the UTC day, and a local-midnight date sits
-// hours off it — exactly where `<` and `<=` become indistinguishable.
-describe.skipIf(!HAS_DB)("pass-checkout refuses a competition that has already ended (#353)", () => {
-  /** The UTC calendar date `offsetDays` from today, as 'YYYY-MM-DD'. */
-  const utcDay = (offsetDays: number): string => {
-    const now = new Date();
-    const dayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-    return new Date(dayMs + offsetDays * 86_400_000).toISOString().slice(0, 10);
-  };
-
+// The route read `slug, name, org_id` and nothing else, so a FIRST purchase was never judged against the competition's status. Decision
+// #248 Q4 (one pass per competition, forever, enforced by the `competition_passes` PK) means the buyer lost the price AND their one chance.
+// The status is the whole of the rule: an end date in the past refuses nothing (design 2026-12-06 §4, a pass runs from the first match).
+describe.skipIf(!HAS_DB)("pass-checkout refuses a competition that is already over (#353)", () => {
   /** Did the route mint anything? A refusal that still wrote the row would be
    *  the same defect with a different status code. */
   const passExists = async (compId: string): Promise<boolean> => {
@@ -1569,14 +1551,10 @@ describe.skipIf(!HAS_DB)("pass-checkout refuses a competition that has already e
     return rows.length > 0;
   };
 
-  it("410s a LIVE competition whose end date is past the grace window", async () => {
-    // Still 'live' — the organiser never marked it completed. Only the date has
-    // moved, which is the arm a status-only filter misses entirely, and the one
-    // that is RECOVERABLE (moving the end date makes the pass buyable again).
+  it.each(["completed", "archived"])("410s a competition that is %s, and mints nothing", async (status) => {
     const { compId } = await seedCommunityOrgWithComp();
     await givePrice();
-    await sql`update competitions set ends_on = ${utcDay(-(PASS_END_GRACE_DAYS + 1))}
-               where id = ${compId}`;
+    await sql`update competitions set status = ${status} where id = ${compId}`;
 
     const res = await passCheckoutPOST(req(compId));
     expect(res.status).toBe(410);
@@ -1589,26 +1567,10 @@ describe.skipIf(!HAS_DB)("pass-checkout refuses a competition that has already e
     expect(passCheckoutErrorKey(410)).not.toBe(passCheckoutErrorKey(400));
   });
 
-  it("410s an ARCHIVED competition — the arm the buyer can never recover from", async () => {
+  it("sells one for a competition still running long past its end date", async () => {
     const { compId } = await seedCommunityOrgWithComp();
     await givePrice();
-    await sql`update competitions set status = 'archived' where id = ${compId}`;
-
-    const res = await passCheckoutPOST(req(compId));
-    expect(res.status).toBe(410);
-    expect(stripeMock.checkoutCreate).not.toHaveBeenCalled();
-    expect(await passExists(compId)).toBe(false);
-  });
-
-  it("still SELLS a competition sitting exactly on the grace boundary", async () => {
-    // ends_on + grace landing ON today is still applying (`passLockReason`'s
-    // strictly-less `<`). The discriminator for both refusals above: a gate that
-    // simply refused anything with an `ends_on` in the past would pass them and
-    // would stop selling passes for every competition in its final week.
-    const { compId } = await seedCommunityOrgWithComp();
-    await givePrice();
-    await sql`update competitions set ends_on = ${utcDay(-PASS_END_GRACE_DAYS)}
-               where id = ${compId}`;
+    await sql`update competitions set status = 'live', ends_on = '2020-01-01' where id = ${compId}`;
 
     expect((await passCheckoutPOST(req(compId))).status).toBe(200);
     expect(stripeMock.checkoutCreate).toHaveBeenCalledTimes(1);

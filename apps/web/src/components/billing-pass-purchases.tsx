@@ -23,7 +23,7 @@ interface Props {
  * event each charge was.
  *
  * `row.ended` (v17 gap #301) has been computed correctly by `getPassPurchases`
- * (billing-manage.ts:425, via `isPassLocked`) since SPEC-4 — this is the first
+ * (billing-manage.ts, from the pass's own window) — this is the first
  * surface to actually RENDER it. Until now every row read the same whether the
  * pass still lifted anything or not, so the one page listing what an org has
  * bought could not tell it which of those purchases had stopped working.

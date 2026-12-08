@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { withTenant, type Tx } from "@/lib/db";
+import { startPassClock } from "@/server/usecases/event-pass";
 import { knockoutRefusal } from "@/server/usecases/knockout-refusal";
 import {
   advancesNobody,
@@ -145,6 +146,8 @@ interface DivisionRow {
   config: unknown;
   sport_key: string;
   module_version: string;
+  competition_id: string;
+  pass_waiting: boolean;
 }
 interface EventRow {
   id: string;
@@ -463,8 +466,13 @@ export async function appendEventInTx(
     fixture.rules_version = now.rules_version;
   }
 
+  // `pass_waiting`: an Event Pass whose clock has not started (the stamp at the end). Read here so that every other append, which is
+  // nearly all of them, sends no statement for it.
   const [division] = await tx<DivisionRow[]>`
-    select config, sport_key, module_version from divisions where id = ${fixture.division_id}
+    select d.config, d.sport_key, d.module_version, d.competition_id,
+           exists (select 1 from competition_passes cp
+                    where cp.competition_id = d.competition_id and cp.clock_started_at is null) as pass_waiting
+      from divisions d where d.id = ${fixture.division_id}
   `;
   if (!division) {
     throw new EngineError("CONFIG_INVALID", "division not found for fixture", { fixtureId });
@@ -919,6 +927,11 @@ export async function appendEventInTx(
     const reset = await settleReset(tx, fixture.stage_id);
     if (reset.changed && reset.resetFixtureId !== null && !released.includes(reset.resetFixtureId)) released.push(reset.resetFixtureId);
   }
+
+  // The first match played starts the competition's Event Pass (design 2026-12-06 §4). Asked of EVERY event, not a match's first: a note or
+  // a withdrawal can come first and neither is play. A Correct's `core.void` never is, so its replacement answers for both. LAST of the
+  // writes: the pass row is locked only when nothing else is left to lock, and the stamp itself never waits for it.
+  if (division.pass_waiting) await startPassClock(tx, division.competition_id, candidate);
 
   // Delivered to LISTEN'ers on commit (Postgres queues NOTIFY until commit) —
   // the "publish after commit" of spec 03 §5, dependency-free.

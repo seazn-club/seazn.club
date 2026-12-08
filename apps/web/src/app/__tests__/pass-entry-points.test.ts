@@ -161,12 +161,11 @@ describe("no entry point can re-sell a pass the org already holds", () => {
     expect(src).not.toContain("stripe_payment_intent");
   });
 
-  it("the competition list reads status/ends_on to tell an ended pass from an active one", () => {
+  it("the competition list asks whether the pass applies, to tell an ended pass from an active one", () => {
     // v17 gap #301: the dashboard seal read row EXISTENCE only, so it kept
-    // saying "Event Pass active" on a competition that finished months ago —
-    // long after the resolver stopped honouring that row. It now joins
-    // `competitions` and asks `passLockReason`: the SAME predicate, not a
-    // second copy of the terminal-status list.
+    // saying "Event Pass active" long after the resolver stopped honouring that
+    // row. It now asks the resolver's own question in the query that reads the
+    // row (`passLiveSql`) and `passLockReason` names the answer.
     const src = code(...COMPETITION_LIST);
     // The CALL, with the row's own columns — not the bare identifier. Asserting
     // `toContain("passLockReason")` is satisfied by the IMPORT LINE alone, so
@@ -178,9 +177,9 @@ describe("no entry point can re-sell a pass the org already holds", () => {
     // `\w+` for the lambda parameter, not a literal `r` (task 6 review): a
     // rename to `row` is behaviour-identical and arguably cleaner, and pinning
     // the identifier redded on it while adding no teeth — the teeth are the
-    // `.status`/`.ends_on` arguments.
-    expect(src).toMatch(/passLockReason\(\s*\w+\.status\s*,\s*\w+\.ends_on\s*\)/);
-    expect(src).toMatch(/join competitions/i);
+    // `.status`/`.pass_live` arguments.
+    expect(src).toMatch(/passLockReason\(\s*\w+\.status\s*,\s*\w+\.pass_live\s*\)/);
+    expect(src).toMatch(/\$\{passLiveSql\(sql\)\} as pass_live/);
     // …and the verdict has to reach the seal, or it is derived and discarded.
     //
     // WHAT the seal then does with it is pinned by a RENDER test
@@ -188,8 +187,8 @@ describe("no entry point can re-sell a pass the org already holds", () => {
     // task 6 review's I-1: while the decision sat inline in this page, a source
     // scan was the only tool available, and a source scan pins syntax rather
     // than meaning — `passLock.get(c.id) === "terminal"` satisfied every
-    // assertion in this block while re-shipping #301 for the whole
-    // `past_ends_on` arm. Moving the decision into a component moved it
+    // assertion in this block while re-shipping #301 for every other reason.
+    // Moving the decision into a component moved it
     // somewhere a test can watch it behave.
     expect(src).toMatch(/lockReason=\{\s*passLock\.get\(/);
   });
@@ -306,13 +305,13 @@ describe("the competition layout resolves what its islands cannot", () => {
   // marked "use client" drags postgres and ioredis into the browser graph.
   it("resolves the pass's lock reason on the server and hands it down as a prop", () => {
     const src = code(...LAYOUT);
-    // Joined, not a second query: the two columns the rule needs come back
-    // with the pass row itself. `from|join` since #376 turned the join round —
+    // Joined, not a second query: the status and the pass's own answer come
+    // back in one row. `from|join` since #376 turned the join round —
     // `competitions` is now the driving table so a competition with no pass
     // still gets a verdict — which is a stronger form of the same claim.
     expect(src).toMatch(/(?:from|join)\s+competitions\b/);
     expect(src).toMatch(/c\.status/);
-    expect(src).toMatch(/c\.ends_on/);
+    expect(src).toMatch(/\$\{passLiveSql\(sql\)\} as pass_live/);
     expect(src).toContain("passLockReason(");
     expect(src).toMatch(/lockReason=\{lockReason\}/);
   });
@@ -353,8 +352,7 @@ describe("the competition layout resolves what its islands cannot", () => {
     // The third widening (W8 task 4/5 review, M-2, and task 6 review). Two more
     // files on the lock path, both blocklist-clean the day they were added —
     // which, per the note above, is exactly when a guard should acquire a file.
-    // `billing-manage.ts` was the ONE remaining `isPassLocked` call site outside
-    // this list (`:425`, the `ended` field the billing list renders), and
+    // `billing-manage.ts` computes the `ended` field the billing list renders, and
     // `pass-seal.tsx` now holds the dashboard seal's whole decision.
     ["the billing pass purchases read", ["server", "usecases", "billing-manage.ts"]],
     ["the dashboard seal", ["components", "pass-seal.tsx"]],
@@ -364,12 +362,12 @@ describe("the competition layout resolves what its islands cannot", () => {
   // patterns the files are scanned with.
   const RE_DERIVATION: Array<[string, RegExp]> = [
     ["a terminal-status literal", /["'](?:archived|completed)["']/],
-    ["the grace constant", /PASS_END_GRACE_DAYS/],
-    ["grace arithmetic in ms", /86_?400_?000/],
+    ["the pass's window", /PASS_WINDOW_DAYS|PASS_SAFETY_STOP_DAYS/],
+    ["day arithmetic in ms", /86_?400_?000/],
   ];
 
   it.each(LOCK_AWARE_FILES)(
-    "%s never re-derives the lock rule — no status list, no grace arithmetic",
+    "%s never re-derives the lock rule — no status list, no window arithmetic",
     (_name, parts) => {
       const src = code(...parts);
       for (const [what, pattern] of RE_DERIVATION) {
@@ -382,7 +380,7 @@ describe("the competition layout resolves what its islands cannot", () => {
   // assertion, which a typo in a pattern would satisfy on every file forever.
   it("the re-derivation patterns match the code they exist to forbid", () => {
     const planted = `const TERMINAL_STATUSES = ["archived", "completed"];
-      const graceEnd = endsOn.getTime() + PASS_END_GRACE_DAYS * 86_400_000;`;
+      const endsAt = startedAt.getTime() + PASS_WINDOW_DAYS * 86_400_000;`;
     for (const [what, pattern] of RE_DERIVATION) {
       expect(pattern.test(planted), `${what} is not detected`).toBe(true);
     }
@@ -417,14 +415,14 @@ describe("the competition layout resolves what its islands cannot", () => {
   it("the upgrade page judges the lock from the COMPETITION, not from the pass row", () => {
     const src = code(...UPGRADE_PAGE);
     // Same single round trip, turned round: the pass is LEFT JOINed onto the
-    // competition, so `status`/`ends_on` come back whether or not a pass exists.
+    // competition, so `status` comes back whether or not a pass exists.
     expect(src).toMatch(/from\s+competitions\b/);
     expect(src).toMatch(/left join\s+competition_passes\b/i);
     expect(src).toMatch(/c\.status/);
-    expect(src).toMatch(/c\.ends_on/);
+    expect(src).toMatch(/\$\{passLiveSql\(sql\)\} as pass_live/);
     // The CALL with the row's own columns, not the bare identifier — an
     // assertion on `"passLockReason"` alone is satisfied by the import line.
-    expect(src).toMatch(/passLockReason\(\s*\w+\.status\s*,\s*\w+\.ends_on\s*\)/);
+    expect(src).toMatch(/passLockReason\(\s*\w+\.status\s*,\s*\w+\.pass_live\s*\)/);
     // The shape it replaced, pinned negatively. It is the one edit that would
     // silently restore the defect while leaving every assertion above green.
     expect(src).not.toMatch(/pass\s*\?\s*passLockReason\(/);

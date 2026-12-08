@@ -24,10 +24,8 @@ export function deriveYouth(ageMax: number | null): boolean {
  * "completed" mean nothing, and it contradicted the same competition being
  * refused an Event Pass.
  *
- * TERMINAL ONLY. `past_ends_on` must keep accepting writes: that arm is
- * routinely a stale end date on a competition still being played, which is why
- * the pass chip points that organiser at the settings form. The pass line and
- * the write line share a vocabulary, not a threshold.
+ * The STATUS only. A competition past its end date must keep accepting writes:
+ * the date is routinely stale on one still being played.
  *
  * Takes the CALLER'S tx: the status it refuses on must be the one the insert
  * would have run against, and a read outside the transaction could see a

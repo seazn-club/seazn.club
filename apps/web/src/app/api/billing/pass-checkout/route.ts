@@ -11,7 +11,7 @@ import { buildPassCheckoutParams, competitionHasRefusedPassPayment, passCheckout
 import { preferredCurrency } from "@/lib/currency-server";
 import { PASS_KEYS } from "@/lib/currency";
 import { routes } from "@/lib/routes";
-import { isPaidPlan, orgPlanKey, passLockReason } from "@/lib/entitlements";
+import { competitionIsEnded, isPaidPlan, orgPlanKey } from "@/lib/entitlements";
 import { passExceedsPlan } from "@/lib/pass-vs-plan";
 import { requireOnSale } from "@/lib/on-sale";
 import { PassPriceDriftError, requirePassPriceInSync } from "@/lib/pass-price-guard";
@@ -46,22 +46,12 @@ export async function POST(req: Request) {
     // `name` is the Stripe invoice line description — without it an org that
     // buys three passes sees three identical rows on its billing page.
     //
-    // `status`/`ends_on` ride along for the #353 gate below. Read HERE, with the
+    // `status` rides along for the #353 gate below. Read HERE, with the
     // row the rest of the route already needs, so the ownership check and the
-    // "is this competition still running" verdict cannot come from two different
+    // "is this competition over" verdict cannot come from two different
     // moments — and so a sale costs no extra query.
-    const [comp] = await sql<
-      {
-        slug: string;
-        name: string;
-        org_id: string;
-        status: string;
-        // `Date | string | null`, matching the five other sites that feed this
-        // predicate: `ends_on` is a `date` column and the driver hands back a
-        // Date, which is why `passLockReason`'s NaN arm is unreachable here.
-        ends_on: Date | string | null;
-      }[]
-    >`select slug, name, org_id, status, ends_on from competitions where id = ${competition_id}`;
+    const [comp] = await sql<{ slug: string; name: string; org_id: string; status: string }[]>`
+      select slug, name, org_id, status from competitions where id = ${competition_id}`;
     if (!comp || comp.org_id !== orgId) throw new HttpError(404, "competition not found");
 
     // A paid org is refused a pass that would lift NOTHING for it (v3/07 §3
@@ -119,7 +109,7 @@ export async function POST(req: Request) {
       // changes (decision #248 Q4: one pass per competition, forever, no re-buy
       // even once it stops applying), so one sentence true in BOTH states beats
       // two that each describe half the rule — and it cannot drift out of step
-      // with `passLockReason` because it never asks it anything.
+      // with the pass's clock because it never asks it anything.
       throw new HttpError(
         400,
         "This competition already has an Event Pass on file. Passes are one-time and can't be bought again for the same competition.",
@@ -150,15 +140,15 @@ export async function POST(req: Request) {
       throw new HttpError(409, "A payment for this competition is under review.");
     }
 
-    // v17 gap #353 — the competition is already OVER, so the pass would not
-    // apply to a single thing the buyer is about to pay for.
+    // v17 gap #353 — the competition is already OVER (completed or archived), so
+    // there is nothing left in it for a pass to lift. One pass per competition is
+    // forever (#248 Q4, enforced by the `competition_passes` PK), so the buyer
+    // would spend the money AND their one chance.
     //
-    // Until this the route read `slug, name, org_id` and never asked: a FIRST
-    // purchase for a finished or long-past competition was taken in full, the
-    // pass minted, and every surface in the product said "Event Pass ended" the
-    // same second. On the terminal arm the buyer could not even retry, because
-    // one pass per competition is forever (#248 Q4, enforced by the
-    // `competition_passes` PK) — so they lost the money AND their one chance.
+    // The STATUS alone: an end date in the past refuses nothing. It is routinely
+    // stale on an event still being played, and a pass runs from the first match,
+    // not to the end date, so the buyer gets the whole of it. Opening a completed
+    // competition again makes the pass buyable again.
     //
     // THE ROUTE IS THE AUTHORITY. The offer surfaces suppress this as of #376 —
     // before it, they suppressed it only for a competition that HELD a pass,
@@ -170,21 +160,20 @@ export async function POST(req: Request) {
     // active. A suppressed button is a nicety; refusing to take the money is
     // the rule.
     //
-    // Judged by `passLockReason`, never by a status list of its own: the SQL
-    // (`pass_applies`, V343) and this function are already the two authorised
-    // copies of the rule and a third is how they drift (#301's actual cause).
+    // Judged by `competitionIsEnded`, never by a status list of its own: it is
+    // what `passLockReason` asks for the offer surfaces, so the offer and the
+    // refusal cannot drift apart (#301's actual cause).
     //
     // 410 Gone, and its own arm in `passCheckoutErrorKey`: the generic 4xx copy
     // says "the page may be out of date, reload and try again", which is a lie
-    // to this reader — reloading changes nothing, and on the terminal arm
-    // nothing the buyer can do changes anything.
+    // to this reader — reloading changes nothing.
     //
     // AFTER the two refusals above, deliberately. Both are more specific and
     // more actionable than "it ended": an org that already holds a pass is owed
     // the one-pass-forever sentence (#301 pinned that BOTH lock states get that
     // identical refusal), and an org whose money is sitting in a mint refusal is
     // owed news about the money before news about the calendar.
-    if (passLockReason(comp.status, comp.ends_on)) {
+    if (competitionIsEnded(comp.status)) {
       throw new HttpError(
         410,
         "This competition has already ended, so an Event Pass would not apply to it.",

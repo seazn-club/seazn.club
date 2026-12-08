@@ -31,10 +31,10 @@ beforeEach(allOn);
 type In = Parameters<typeof upgradePageState>[0];
 const state = (over: Partial<In> = {}) =>
   upgradePageState({ paidPlan: false, hasPass: false, lockReason: null, isOwner: true, passOnSale: true, ...over });
-const LOCKS: (PassLockReason | null)[] = [null, "terminal", "past_ends_on"];
+const LOCKS: (PassLockReason | null)[] = [null, "terminal", "expired"];
 
 describe("upgradePageState with the Event Pass off sale", () => {
-  it("a competition with NO pass is `off_sale` for every viewer, feature key and lock — the lock's advice would be false off sale", () => {
+  it("a competition with NO pass is `off_sale` for every viewer, feature key and lock", () => {
     let checked = 0;
     for (const isOwner of [true, false]) {
       for (const lockReason of LOCKS) {
@@ -58,7 +58,7 @@ describe("upgradePageState with the Event Pass off sale", () => {
       { name: "owned", over: { hasPass: true }, want: { kind: "owned" } },
       { name: "ceiling", over: { hasPass: true, feature: "entrants.per_division.max" }, want: { kind: "ceiling", feature: "entrants.per_division.max", liftable: true } },
       { name: "ended (terminal)", over: { hasPass: true, lockReason: "terminal" }, want: { kind: "ended", reason: "terminal" } },
-      { name: "ended (past end date)", over: { hasPass: true, lockReason: "past_ends_on" }, want: { kind: "ended", reason: "past_ends_on" } },
+      { name: "ended (expired)", over: { hasPass: true, lockReason: "expired" }, want: { kind: "ended", reason: "expired" } },
     ];
     let checked = 0;
     for (const r of rows) {

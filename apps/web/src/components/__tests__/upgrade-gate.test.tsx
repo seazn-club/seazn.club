@@ -379,7 +379,7 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
     // sale to make here, so a price or a checkout link would be an offer the
     // product cannot honour.
     pathname = "/o/riverside/c/summer-league/d/new";
-    const html = render(<Gate feature={LIFTABLE} />, ended("past_ends_on"));
+    const html = render(<Gate feature={LIFTABLE} />, ended("expired"));
     expect(html).not.toContain(UPGRADE_HREF);
     expect(html).not.toContain(PASS_PRICE);
     expect(html).not.toContain(FLOOR_USD);
@@ -393,29 +393,29 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
     expect(html).toContain("/settings/billing");
   });
 
-  it("names the terminal reason distinctly from past-ends-on", () => {
+  it("names the terminal reason distinctly from the expired one", () => {
     // Both arms, against the dictionary rather than a re-typed English
     // sentence: this then catches a hardcoded literal, a typo'd key, AND a
     // wording change, where a copy of today's copy would catch only the last.
     // A card that hardcodes either arm fails the opposite assertion.
     pathname = "/o/riverside/c/summer-league/d/new";
     const terminalCopy = t(dictEn, PASS_LOCK_REASON_KEY.terminal);
-    const pastEndsCopy = t(dictEn, PASS_LOCK_REASON_KEY.past_ends_on);
-    expect(terminalCopy).not.toEqual(pastEndsCopy);
+    const expiredCopy = t(dictEn, PASS_LOCK_REASON_KEY.expired);
+    expect(terminalCopy).not.toEqual(expiredCopy);
 
     const terminal = render(<Gate feature={LIFTABLE} />, ended("terminal"));
     expect(terminal).toContain(terminalCopy);
-    expect(terminal).not.toContain(pastEndsCopy);
+    expect(terminal).not.toContain(expiredCopy);
 
-    const pastEnds = render(<Gate feature={LIFTABLE} />, ended("past_ends_on"));
-    expect(pastEnds).toContain(pastEndsCopy);
-    expect(pastEnds).not.toContain(terminalCopy);
+    const expired = render(<Gate feature={LIFTABLE} />, ended("expired"));
+    expect(expired).toContain(expiredCopy);
+    expect(expired).not.toContain(terminalCopy);
   });
 
   it("reads both reasons through the shared Record, so a new one cannot go unhandled", () => {
     // The guard against the `=== "terminal" ? … : …` shape the first draft of
     // this card used: that ternary keeps compiling when a third reason joins
-    // PASS_LOCK_REASONS and quietly renders the past-ends-on sentence for it.
+    // PASS_LOCK_REASONS and quietly renders the last sentence for it.
     // Iterating the exported key set means every reason must produce its own
     // sentence, and a reason added upstream without copy fails here.
     pathname = "/o/riverside/c/summer-league/d/new";
@@ -547,24 +547,24 @@ describe("UpgradeGate — competition closed to passes (#376: past the line, nev
   it("names each reason distinctly", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
     const terminalCopy = t(dictEn, PASS_CLOSED_REASON_KEY.terminal);
-    const pastEndsCopy = t(dictEn, PASS_CLOSED_REASON_KEY.past_ends_on);
-    expect(terminalCopy).not.toEqual(pastEndsCopy);
+    const expiredCopy = t(dictEn, PASS_CLOSED_REASON_KEY.expired);
+    expect(terminalCopy).not.toEqual(expiredCopy);
 
     const terminal = render(<Gate feature={LIFTABLE} />, closed("terminal"));
     expect(terminal).toContain(terminalCopy);
-    expect(terminal).not.toContain(pastEndsCopy);
+    expect(terminal).not.toContain(expiredCopy);
     expect(terminal).toContain('data-pass-closed-gate="terminal"');
 
-    const pastEnds = render(<Gate feature={LIFTABLE} />, closed("past_ends_on"));
-    expect(pastEnds).toContain(pastEndsCopy);
-    expect(pastEnds).not.toContain(terminalCopy);
-    expect(pastEnds).toContain('data-pass-closed-gate="past_ends_on"');
+    const expired = render(<Gate feature={LIFTABLE} />, closed("expired"));
+    expect(expired).toContain(expiredCopy);
+    expect(expired).not.toContain(terminalCopy);
+    expect(expired).toContain('data-pass-closed-gate="expired"');
   });
 
   it("reads both reasons through the shared Record, so a new one cannot go unhandled", () => {
     // The same guard the ended card carries: a `=== "terminal" ? … : …` keeps
     // compiling when a third reason joins PASS_LOCK_REASONS and quietly files
-    // it under "ran past its end date".
+    // it under the last one.
     pathname = "/o/riverside/c/summer-league/d/new";
     const seen = new Set<string>();
     for (const reason of Object.keys(PASS_CLOSED_REASON_KEY) as PassLockReason[]) {

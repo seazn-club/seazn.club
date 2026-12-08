@@ -451,8 +451,7 @@ export function UpgradeGate({
         {/* Keyed off the reason through the shared Record, never a
             `=== "terminal" ? … : …` here: the ternary keeps compiling when a
             third reason joins PASS_LOCK_REASONS and silently files it under
-            "ran past its end date", which is the wrong sentence and the wrong
-            next step. The Record is a compile error instead.
+            the wrong sentence. The Record is a compile error instead.
 
             Read through `t(dict, …)` rather than `msg(…)` like its neighbours
             because the two speak different key universes: `useMsg()` takes a
@@ -468,8 +467,8 @@ export function UpgradeGate({
     );
   }
 
-  // #376: the competition itself is past the line — completed, archived, or a
-  // week past its end date — and no pass was ever bought for it. Until the
+  // #376: the competition itself is over — completed or archived — and no pass
+  // was ever bought for it. Until the
   // layout judged the lock from the COMPETITION this org read `none` and was
   // shown the $29 path, which `POST /api/billing/pass-checkout` answers with
   // 410 Gone: a paywall whose one call to action was a dead end.

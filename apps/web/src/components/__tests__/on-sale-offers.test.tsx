@@ -67,7 +67,7 @@ const entry = (
         endedReasons={passEndedReasons(uiEn)}
         closedLinks={{
           terminal: { href: routes.competitionNew("riverside"), label: t(uiEn, "pass.entry.ended.nextEdition") },
-          past_ends_on: { href: routes.competitionSettings("riverside", "summer-league"), label: t(uiEn, "pass.entry.closed.updateEndDate") },
+          expired: { href: routes.competitionSettings("riverside", "summer-league"), label: t(uiEn, "pass.entry.closed.updateEndDate") },
         }}
         nextEditionHref={routes.competitionNew("riverside")}
         nextEditionLabel={t(uiEn, "pass.entry.ended.nextEdition")}
@@ -102,9 +102,9 @@ describe("the competition's Event Pass chip", () => {
     const cases: { name: string; state: Parameters<typeof entry>[0]; marker: string }[] = [
       { name: "held", state: { passKey: "event_pass" }, marker: "data-pass-held" },
       { name: "ended (terminal)", state: { passKey: "event_pass", lockReason: "terminal" }, marker: "data-pass-ended" },
-      { name: "ended (past end date)", state: { passKey: "event_pass", lockReason: "past_ends_on" }, marker: "data-pass-ended" },
+      { name: "ended (expired)", state: { passKey: "event_pass", lockReason: "expired" }, marker: "data-pass-ended" },
       { name: "closed (terminal)", state: { lockReason: "terminal" }, marker: "data-pass-closed" },
-      { name: "closed (past end date)", state: { lockReason: "past_ends_on" }, marker: "data-pass-closed" },
+      { name: "closed (expired)", state: { lockReason: "expired" }, marker: "data-pass-closed" },
     ];
     let checked = 0;
     for (const c of cases) {

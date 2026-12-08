@@ -253,11 +253,9 @@ describe("CreateEntrant.members — inline new persons (PROMPT-60 §2)", () => {
   });
 });
 
-// #376: a competition with no end date can never reach the `past_ends_on`
-// pass lock, and holds a `competitions.max_active` slot forever. The date is
-// therefore mandatory at create, and — the half that actually closes the
-// evasion — non-removable at edit: an org must not be able to PATCH it back
-// to null and drop out of the lock again.
+// #376: a competition with no end date is never asked to wrap up (lib/competition-wrapup),
+// and holds a `competitions.max_active` slot until somebody remembers it. The
+// date is therefore mandatory at create, and non-removable at edit.
 describe("competition end date is mandatory and non-removable (#376)", () => {
   const base = { name: "Summer Cup", starts_on: "2026-06-01" };
   const issuePaths = (r: { success: boolean; error?: { issues: { path: PropertyKey[] }[] } }) =>

@@ -171,17 +171,14 @@ export function passActiveLabels(dict: Dict): Record<PassKey, string> {
  * a card that silently shows the wrong sentence — or none. A chain of
  * `=== "terminal" ? … : …` (which is what every surface reached for first) gets
  * no such protection: it keeps compiling and quietly files the new reason under
- * "ran past its end date".
+ * the last one.
  *
- * The two sentences differ because the two situations do. A competition that
- * reached a terminal status is DONE and the organiser's next move is next
- * season; one that merely ran past `ends_on` is often still being played, and
- * the end date is the thing to fix. Collapsing them shows an apologetic "your
- * pass has ended" to someone whose only problem is a stale date.
+ * `passLockReason` answers `expired` for every pass that is held and over, so
+ * that is the sentence a holder reads.
  */
 export const PASS_LOCK_REASON_KEY: Record<PassLockReason, DictionaryKey> = {
   terminal: "pass.entry.ended.reasonTerminal",
-  past_ends_on: "pass.entry.ended.reasonPastEnds",
+  expired: "pass.entry.ended.reasonPastEnds",
 };
 
 /**
@@ -197,7 +194,7 @@ export const PASS_LOCK_REASON_KEY: Record<PassLockReason, DictionaryKey> = {
  */
 export const PASS_CLOSED_REASON_KEY: Record<PassLockReason, DictionaryKey> = {
   terminal: "upgrade.closed.reasonTerminal",
-  past_ends_on: "upgrade.closed.reasonPastEnds",
+  expired: "upgrade.closed.reasonPastEnds",
 };
 
 /**
@@ -218,7 +215,7 @@ export const PASS_CLOSED_REASON_KEY: Record<PassLockReason, DictionaryKey> = {
 export function passEndedReasons(dict: Dict): Record<PassLockReason, string> {
   return {
     terminal: t(dict, PASS_LOCK_REASON_KEY.terminal),
-    past_ends_on: t(dict, PASS_LOCK_REASON_KEY.past_ends_on),
+    expired: t(dict, PASS_LOCK_REASON_KEY.expired),
   };
 }
 
@@ -325,16 +322,13 @@ export function offeredRungName(dict: Dict, rung: PassKey, sellableCount: number
  *        it has already been charged. It is the one refusal on this route the
  *        buyer cannot clear by any action at all, so the copy says what
  *        happened to their money instead of asking them to retry.
- *   410  the competition itself is over — completed, archived, or more than the
- *        grace week past its end date — so the pass would apply to nothing
- *        (v17 gap #353). Split out of the 4xx bucket for the same reason 409 is,
- *        and it is worth being precise about how it differs from `stale`: a
- *        stale page is a page RELOADING fixes, and reloading fixes nothing here.
- *        On the recoverable arm the remedy is off this page entirely — move the
- *        competition's end date, or reopen it — and on the terminal arm there is
- *        no remedy at all, because a pass cannot be bought twice for one
- *        competition (#248 Q4) and this one was never bought once. So the copy
- *        states the fact rather than issuing an instruction that cannot work.
+ *   410  the competition itself is over — completed or archived — so the pass
+ *        would have nothing to lift (v17 gap #353). Split out of the 4xx bucket
+ *        for the same reason 409 is, and it is worth being precise about how it
+ *        differs from `stale`: a stale page is a page RELOADING fixes, and
+ *        reloading fixes nothing here. The remedy is off this page entirely (open
+ *        the competition again), so the copy states the fact rather than issuing
+ *        an instruction that cannot work here.
  *   503  the only thing this route 503s for is the pass's one-time price not
  *        having been `stripe:sync`'d in this environment. Unambiguous as a
  *        CAUSE, so the copy names the pass; there is one rung, so it offers no

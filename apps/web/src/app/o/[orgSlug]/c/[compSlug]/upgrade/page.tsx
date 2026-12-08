@@ -90,6 +90,7 @@ import {
   passLockReason,
   type PassLockReason,
 } from "@/lib/entitlements";
+import { passLiveSql } from "@/lib/event-pass-window";
 import { planLabel } from "@/lib/plan-label";
 import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { getPassPurchases, type PassPurchaseRow } from "@/server/usecases/billing-manage";
@@ -150,32 +151,29 @@ export default async function CompetitionUpgradePage({
     // PURCHASE from a GRANT further down, where the difference decides whether
     // a receipt and a credit can be promised at all.
     // `pass_key` names the RUNG (v17 #294).
-    // The competition's `status`/`ends_on` decide whether the pass is still
-    // APPLYING (v17 gap #301). Joined rather than queried separately so the row
-    // and the verdict about it cannot be read a moment apart; the arms
-    // themselves stay in `passLockReason`, which is the same predicate V338
-    // enforces in SQL.
+    // `pass_live` says whether the pass is still APPLYING (v17 gap #301), asked
+    // of the function the resolver asks, in the query that reads the row, so the
+    // row and the verdict about it cannot be read a moment apart. What it means
+    // together with the competition's status is `passLockReason`'s.
     //
     // FROM the competition, LEFT JOINing the pass (#376) — the same correction
     // the layout needed, and the same single round trip. The old INNER join
     // through `competition_passes` returned no row whatsoever for a competition
-    // that had never been sold one, so `status` and `ends_on` were never read
-    // and the lock could not be judged in the very case it now has to be. The
-    // lock belongs to the COMPETITION; the pass row only decides which side of
-    // it this org is on. `page.competition` cannot supply the two columns
-    // instead: it is a cached `{id, name, slug}` slug resolution shared with
-    // every other console page, and widening it would put a lifecycle read
-    // behind a 60-second cache.
+    // that had never been sold one, so `status` was never read and the sale could
+    // not be judged in the very case it has to be. `page.competition` cannot
+    // supply the status instead: it is a cached `{id, name, slug}` slug
+    // resolution shared with every other console page, and widening it would put
+    // a lifecycle read behind a 60-second cache.
     sql<
       {
         purchased_at: Date | string | null;
         stripe_payment_intent: string | null;
         pass_key: string | null;
         status: string;
-        ends_on: Date | string | null;
+        pass_live: boolean | null;
       }[]
     >`
-      select cp.purchased_at, cp.stripe_payment_intent, cp.pass_key, c.status, c.ends_on
+      select cp.purchased_at, cp.stripe_payment_intent, cp.pass_key, c.status, ${passLiveSql(sql)} as pass_live
       from competitions c
       left join competition_passes cp on cp.competition_id = c.id
       where c.id = ${compId}
@@ -269,12 +267,11 @@ export default async function CompetitionUpgradePage({
       : null;
 
   const paidPlan = isPaidPlan(planKey);
-  // Judged from the COMPETITION, with or without a pass row (#376). The old
-  // `pass ? … : null` asked the question only where the answer could not
-  // matter: a competition past the line that never held a pass read `null` and
-  // fell through to the ordinary offer, whose Buy button the checkout route
-  // answers with 410 Gone.
-  const lockReason = compRow ? passLockReason(compRow.status, compRow.ends_on) : null;
+  // Asked with or without a pass row (#376). The old `pass ? … : null` asked the
+  // question only where the answer could not matter: a finished competition that
+  // never held a pass read `null` and fell through to the ordinary offer, whose
+  // Buy button the checkout route answers with 410 Gone.
+  const lockReason = compRow ? passLockReason(compRow.status, compRow.pass_live) : null;
   // v17 #327 — which rungs, if any, still raise something this PAID plan caps.
   // Asked only for a paid org with no pass: every rung beats community (so the
   // ordinary offer needs no query at all), and a paid org that already holds one
@@ -652,10 +649,8 @@ function Ticket({
             </p>
             {/* Through the shared Record, never a `state.reason === "terminal"
                 ? … : …` here. The ternary keeps compiling when a third reason
-                joins PASS_LOCK_REASONS and quietly files it under "ran past its
-                end date" — the wrong sentence AND the wrong next step, since
-                one of those two points at the end date and the other does not.
-                Keyed lookup makes that a compile error instead. */}
+                joins PASS_LOCK_REASONS and quietly files it under the wrong
+                sentence. Keyed lookup makes that a compile error instead. */}
             <p className="mt-1 text-sm text-slate-600">
               {t(dict, PASS_LOCK_REASON_KEY[state.reason])}
             </p>
@@ -758,7 +753,7 @@ function Ticket({
 }
 
 /**
- * Past the line, nothing ever bought (#376). Deliberately NOT the ticket: the
+ * The competition is over, nothing ever bought (#376). Deliberately NOT the ticket: the
  * ticket renders a rung name, a purchase date and a receipt stub, and all
  * three would be invented here. A plain card says the true thing and offers
  * the one next step that exists.
@@ -775,11 +770,11 @@ function ClosedPanel({
   settingsHref: string;
 }) {
   // Through the Record, never `state.reason === "terminal" ? … : …` — a third
-  // lock reason must break the build rather than quietly get filed under "ran
-  // past its end date", which is the wrong sentence AND the wrong next step.
+  // lock reason must break the build rather than quietly get filed under the
+  // wrong sentence and the wrong next step.
   const links: Record<PassLockReason, { href: string; label: DictionaryKey }> = {
     terminal: { href: nextEditionHref, label: "pass.entry.ended.nextEdition" },
-    past_ends_on: { href: settingsHref, label: "pass.entry.closed.updateEndDate" },
+    expired: { href: settingsHref, label: "pass.entry.closed.updateEndDate" },
   };
   const link = links[state.reason];
   return (

@@ -283,84 +283,44 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
 
   // v17 gap #301. The layout's pass read was `select pass_key ... limit 1` —
   // row existence and nothing else — so a pass the resolver had ALREADY
-  // stopped honouring (terminal status, or past ends_on + grace) reached every
-  // island underneath looking exactly like a live one. The join to
-  // `competitions` is what makes the difference visible; `passLockReason` is
-  // the only thing allowed to judge it.
-  it("is 'ended' when the pass exists but its competition is archived", async () => {
+  // stopped honouring reached every island underneath looking exactly like a
+  // live one. The ends are the design's (2026-12-06 §4).
+  const passed = async (rig: Rig, bought: string, started: string | null) =>
+    void (await sql`
+      insert into competition_passes (competition_id, org_id, purchased_at, clock_started_at)
+      values (${rig.compId}, ${rig.orgId}, now() - ${bought}::interval, now() - ${started}::interval)`);
+
+  it.each([
+    ["31 days after its first match", "40 days", "31 days"],
+    ["91 days after it was bought, never played", "91 days", null],
+  ])("is 'ended' %s, and says it expired", async (_label, bought, started) => {
     const rig = await seed();
-    await sql`insert into competition_passes (competition_id, org_id)
-              values (${rig.compId}, ${rig.orgId})`;
-    await sql`update competitions set status = 'archived' where id = ${rig.compId}`;
+    await passed(rig, bought, started);
     const html = await renderLayout(rig.orgSlug, rig.compSlug);
     // The ROW is still reported honestly — the org did buy a pass, and it is
     // never re-sold. Only the gate state changes.
     expect(html).toContain("pass:true");
     expect(html).toContain("state:ended");
-    expect(html).toContain("reason:terminal");
+    expect(html).toContain("reason:expired");
   });
 
-  it("is 'ended' when the pass's competition is completed", async () => {
-    // The other half of the terminal set, and the one an organiser actually
-    // reaches: finishing a competition writes 'completed'.
+  it.each([
+    ["live, long past its end date", "live", "2020-01-01"],
+    ["live, with no end date at all", "live", null],
+    ["completed", "completed", "2020-01-01"],
+    ["archived", "archived", null],
+  ])("stays 'held' while the pass applies on a competition that is %s", async (_label, status, endsOn) => {
     const rig = await seed();
-    await sql`insert into competition_passes (competition_id, org_id)
-              values (${rig.compId}, ${rig.orgId})`;
-    await sql`update competitions set status = 'completed' where id = ${rig.compId}`;
-    expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("state:ended");
-  });
-
-  it("is 'ended' when the pass's competition ended beyond the grace window", async () => {
-    const rig = await seed();
-    await sql`insert into competition_passes (competition_id, org_id)
-              values (${rig.compId}, ${rig.orgId})`;
-    const eightDaysAgo = new Date(Date.now() - 8 * 86_400_000).toISOString().slice(0, 10);
-    await sql`update competitions set status = 'live', ends_on = ${eightDaysAgo}
-              where id = ${rig.compId}`;
-    const html = await renderLayout(rig.orgSlug, rig.compSlug);
-    // The reason distinguishes it from the terminal case above — the two get
-    // different wording and different CTAs downstream, so a boolean here would
-    // pass the state assertion and still lose what Tasks 3-6 need.
-    expect(html).toContain("state:ended");
-    expect(html).toContain("reason:past_ends_on");
-  });
-
-  it("stays 'held' — not 'ended' — inside the grace window", async () => {
-    // The control arm for both cases above: a still-running competition, and a
-    // recently-ended one, must keep reading exactly as they do today.
-    const rig = await seed();
-    await sql`insert into competition_passes (competition_id, org_id)
-              values (${rig.compId}, ${rig.orgId})`;
-    const threeDaysAgo = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
-    await sql`update competitions set status = 'live', ends_on = ${threeDaysAgo}
-              where id = ${rig.compId}`;
+    await passed(rig, "40 days", "29 days");
+    await sql`update competitions set status = ${status}, ends_on = ${endsOn} where id = ${rig.compId}`;
     const html = await renderLayout(rig.orgSlug, rig.compSlug);
     expect(html).toContain("state:held");
     expect(html).toContain("reason:null");
   });
 
-  it("stays 'held' for a live competition with no end date at all", async () => {
-    // `ends_on` is nullable in the database and stays that way, but since #376
-    // made it mandatory at create — and non-nullable on PATCH — the API can no
-    // longer produce a null. The case is still real, and still worth pinning,
-    // because the column outlives the schema that writes it: every competition
-    // created before #376 kept whatever it had, and nothing backfills them. So
-    // the read must keep handling null even though no new row can carry one.
-    // If the join or the null handling were wrong, this is the case that would
-    // flip those rows to "ended" at once.
-    const rig = await seed();
-    await sql`insert into competition_passes (competition_id, org_id)
-              values (${rig.compId}, ${rig.orgId})`;
-    await sql`update competitions set status = 'live', ends_on = null
-              where id = ${rig.compId}`;
-    expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("state:held");
-  });
-
   it("prefers 'paid_plan' over an ended pass", async () => {
     const rig = await seed();
-    await sql`insert into competition_passes (competition_id, org_id)
-              values (${rig.compId}, ${rig.orgId})`;
-    await sql`update competitions set status = 'completed' where id = ${rig.compId}`;
+    await passed(rig, "91 days", null);
     await sql`update subscriptions set plan_key = 'pro', status = 'active'
               where id = (select subscription_id from organizations where id = ${rig.orgId})`;
     expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("state:paid_plan");
@@ -368,7 +328,7 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
 
   // #376. The whole defect in one case: the read INNER-joined `competitions`
   // through `competition_passes`, so a competition that had never been sold a
-  // pass produced NO ROW — `status` and `ends_on` were never fetched and
+  // pass produced NO ROW — `status` was never fetched and
   // `passLockReason` could not be called even in principle. The reason came
   // back null for every unsold competition on the product, whatever its status,
   // and the gate then offered a $29 checkout the route answers with 410 Gone.
@@ -399,23 +359,19 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
     expect(html).toContain("sellable:none");
   });
 
-  it("reports past_ends_on for an unsold competition beyond the grace window", async () => {
-    // The date arm, and the reason is load-bearing: this organiser's only
-    // problem may be a stale end date, so the two arms get different wording
-    // and different CTAs downstream. A boolean here would lose that.
+  it("keeps the sale open on an unsold competition long past its end date", async () => {
+    // A stale date on an event still being played: the checkout takes the sale, so the offer stands.
     const rig = await seed();
-    const eightDaysAgo = new Date(Date.now() - 8 * 86_400_000).toISOString().slice(0, 10);
-    await sql`update competitions set status = 'live', ends_on = ${eightDaysAgo}
-              where id = ${rig.compId}`;
+    await sql`update competitions set status = 'live', ends_on = '2020-01-01' where id = ${rig.compId}`;
     const html = await renderLayout(rig.orgSlug, rig.compSlug);
     expect(html).toContain("pass:false");
-    expect(html).toContain("reason:past_ends_on");
-    expect(html).toContain("state:closed");
-    expect(html).toContain("sellable:none");
+    expect(html).toContain("reason:null");
+    expect(html).toContain("state:none");
+    expect(sellableOf(html)).toEqual([...PASS_KEYS]);
   });
 
   it("still reports no lock for a live competition with no pass", async () => {
-    // The control arm for all three above. Without it they would still pass if
+    // The control arm for the closed cases above. Without it they would still pass if
     // the layout simply declared every unsold competition closed, which would
     // silence the $29 offer across the entire product.
     const rig = await seed();

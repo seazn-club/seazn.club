@@ -520,7 +520,7 @@ export default async function CompetitionPage({
                   href: routes.competitionNew(orgSlug),
                   label: t(dict, "pass.entry.ended.nextEdition"),
                 },
-                past_ends_on: {
+                expired: {
                   href: routes.competitionSettings(orgSlug, compSlug),
                   label: t(dict, "pass.entry.closed.updateEndDate"),
                 },

@@ -6,18 +6,12 @@
 // made "completed" mean nothing, and it contradicted the very same competition
 // being refused an Event Pass on the same seam.
 //
-// TERMINAL ONLY. `passLockReason` has two blocking-shaped arms and only one of
-// them may block a WRITE: `past_ends_on` is routinely a stale end date on a
-// competition still being played, which is why the pass chip points that
-// organiser at the settings form rather than at next season. Blocking it would
-// freeze a live competition over a typo. The pass line and the write line share
-// a vocabulary, not a threshold — so the `past_ends_on` case below is the load-
-// bearing one, and it is written to be genuinely long past grace (7 days) so a
-// guard that merely tested `passLockReason(...) !== null` would red on it.
+// The STATUS only. An end date in the past is routinely stale on a competition still being played, and refusing the write would stop a live
+// event over a typo: the case below is long past its date on purpose.
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
-import { invalidateOrgEntitlements, passLockReason } from "@/lib/entitlements";
+import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { CreateDivision } from "@/server/api-v1/schemas";
 import { createCompetition } from "@/server/usecases/competitions";
@@ -105,16 +99,11 @@ describe.skipIf(!HAS_DB)("a terminal competition accepts no new divisions", () =
     });
   });
 
-  // The arm that must NOT block, and the reason this task is not "reuse
-  // isPassLocked". Asserted long past grace so a guard written against the
-  // wrong threshold cannot pass this by accident.
   it("ALLOWS a create on a competition merely past its end date", async () => {
     const { auth, competitionId } = await seedCommunityCompetition();
     await setCompetitionEndsOn(competitionId, "2020-01-01");
-    // Pin the premise: this row really is in the arm we are refusing to block.
-    // Without this the test would still pass if `ends_on` silently failed to
-    // write, and would then be asserting nothing at all.
-    expect(passLockReason("draft", "2020-01-01")).toBe("past_ends_on");
+    const [row] = await sql<{ over: boolean }[]>`select ends_on < current_date - 30 as over from competitions where id = ${competitionId}`;
+    expect(row!.over, "premise: the row really is long past its end date").toBe(true);
 
     const d = await createDivision(auth, competitionId, divisionInput("A"));
     expect(d.id).toBeTruthy();

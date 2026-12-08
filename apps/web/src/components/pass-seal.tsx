@@ -22,18 +22,16 @@ interface Props {
  * tenant DB), so the only guard available was a scan of the source TEXT. A text
  * scan pins syntax, never meaning: `passLock.get(c.id) === "terminal"` keeps the
  * real `passLockReason` call, keeps the join, keeps the `data-pass-ended`
- * string — and re-ships #301 for the whole `past_ends_on` arm while every
+ * string — and re-ships #301 for every other reason while every
  * assertion stays green. So did swapping the two labels, and so did swapping the
  * two colour sets. Three green mutations on the one surface where the seal is
  * the only thing the reader gets.
  *
  * Here they are three failing tests instead, because this renders.
  *
- * ANY reason means ended. Not `=== "terminal"`: a competition still marked
- * `live` whose `ends_on` passed the grace boundary is exactly as unlifted as an
- * archived one, and it is the arm a reader is most likely to be surprised by.
- * The arms themselves stay in `passLockReason` — this asks whether there IS a
- * reason, never which.
+ * ANY reason means ended: the arms stay in `passLockReason`, and this asks
+ * whether there IS a reason, never which. The competition's own status is not
+ * asked: a finished competition whose pass still applies wears the lit seal.
  *
  * `PassLockReason` is imported as a TYPE only: `@/lib/entitlements` reaches
  * postgres and ioredis, and this component sits one prop away from client

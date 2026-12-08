@@ -17,8 +17,7 @@
 //               sells a DOWNGRADE. This is the defect fixed in the gate by
 //               f70b8e52; a new surface must not reintroduce it.
 //   ended     → the org bought this competition's pass and it has STOPPED
-//               applying — the competition reached a terminal status, or ran
-//               past its end date plus grace (SPEC-4 §7). Three things are true
+//               applying: its window is over. Three things are true
 //               at once and the card has to hold all three: the pass is not
 //               lifting anything any more, the row is never deleted, and it can
 //               never be re-bought (pass-checkout refuses on an existing row,
@@ -28,12 +27,11 @@
 //               #301 P1 defect — nor "none", which would put the buy link on a
 //               purchase the API will refuse. It is its own card, and it points
 //               at the two things that CAN still help: next season, and a plan.
-//   closed    → the competition is past the line and NEVER held a pass (#376).
+//   closed    → the competition is over and NEVER held a pass (#376).
 //               Not `ended` (that card reports a purchase stopping, and there
 //               was no purchase) and not `none` (that one offers a sale the
-//               route answers with 410 Gone). One link, chosen by reason: a
-//               finished competition points at next season, a stale end date
-//               points at the settings form that makes the pass buyable again.
+//               route answers with 410 Gone). One link, chosen by reason:
+//               next season.
 //   held      → the "on" signal, never a buy link. Presence is ROW EXISTENCE:
 //               a staff-granted pass has a null `stripe_payment_intent` and is
 //               fully active, so it must read as active here too (spec D1). The
@@ -113,10 +111,9 @@ function usePassEntryNode({
    * A `Record<PassLockReason, …>` for the same reason `endedReasons` is one:
    * the page holds the dictionary and the routes, this island holds the
    * verdict, and a third lock reason must be a compile error at the page
-   * rather than a card that silently links somewhere wrong. The two arms lead
-   * to genuinely different places — a finished competition's next move is next
-   * season, a stale end date's next move is the settings form — so this is a
-   * Record of `{href,label}`, not a Record of labels over one href.
+   * rather than a card that silently links somewhere wrong. Two reasons may
+   * lead to different places, so this is a Record of `{href,label}`, not a
+   * Record of labels over one href.
    */
   closedLinks: Record<PassLockReason, { href: string; label: string }>;
   /** routes.competitionNew(orgSlug) — the blank new-competition form. Never a
@@ -177,8 +174,7 @@ function usePassEntryNode({
     // `lockReason` cannot be null here (usePassGateState returns "ended" only
     // when it is set), and the sentence is OMITTED rather than defaulted if that
     // ever changes: an "Event Pass ended" with no reason is thin, but an ended
-    // pass explained by the wrong reason tells an organiser whose end date is
-    // merely stale that their competition is over.
+    // pass explained by the wrong reason is false.
     return (
       <div
         data-pass-ended

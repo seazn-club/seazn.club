@@ -128,8 +128,8 @@ describe("upgradePageState", () => {
   });
 
   // v17 gap #301. `hasPass` is row existence, and the row outlives the pass's
-  // usefulness: the resolver stops honouring it at a terminal status or a week
-  // past `ends_on`, while the row sits there unchanged forever. Every state
+  // usefulness: the resolver stops honouring it when its window is over, while
+  // the row sits there forever. Every state
   // below this line was therefore reachable with a pass that lifts nothing.
   describe("ended — a held pass that has stopped applying", () => {
     it("shows ended once a held pass has stopped applying", () => {
@@ -137,19 +137,17 @@ describe("upgradePageState", () => {
         kind: "ended",
         reason: "terminal",
       });
-      expect(state({ hasPass: true, lockReason: "past_ends_on" })).toEqual({
+      expect(state({ hasPass: true, lockReason: "expired" })).toEqual({
         kind: "ended",
-        reason: "past_ends_on",
+        reason: "expired",
       });
     });
 
     it("carries the reason through, rather than collapsing the two", () => {
-      // The two arms want different sentences AND different next steps: one
-      // competition is over, the other is probably still being played with a
-      // stale date. A boolean here would force the page to pick one apology
-      // for both.
+      // The two arms have different sentences. A boolean here would force the
+      // page to pick one for both.
       const a = state({ hasPass: true, lockReason: "terminal" });
-      const b = state({ hasPass: true, lockReason: "past_ends_on" });
+      const b = state({ hasPass: true, lockReason: "expired" });
       expect(a).not.toEqual(b);
     });
 
@@ -206,16 +204,16 @@ describe("a competition past the pass line that never held a pass", () => {
     ).toEqual({ kind: "closed", reason: "terminal", canBuy: true });
   });
 
-  it("is `closed` on the past_ends_on arm, carrying the reason", () => {
+  it("is `closed` on the expired arm, carrying the reason", () => {
     expect(
       upgradePageState({
         paidPlan: false,
         hasPass: false,
-        lockReason: "past_ends_on",
+        lockReason: "expired",
         isOwner: true,
         passOnSale: true,
       }),
-    ).toEqual({ kind: "closed", reason: "past_ends_on", canBuy: true });
+    ).toEqual({ kind: "closed", reason: "expired", canBuy: true });
   });
 
   it("is still `closed` for a non-owner, who simply cannot act on it", () => {

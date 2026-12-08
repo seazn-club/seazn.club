@@ -299,7 +299,7 @@ describe("PASS_LOCK_REASON_KEY / passEndedReasons", () => {
   // reworded; these two probes are about subject matter, not wording.
   it("points each reason at a sentence about that reason", () => {
     const terminal = passEndedReasons(dict).terminal;
-    const pastEnds = passEndedReasons(dict).past_ends_on;
+    const expired = passEndedReasons(dict).expired;
 
     // A finished/archived competition. Its next step is next season, NOT a date
     // edit — so the terminal sentence must not send anyone to the end date.
@@ -309,8 +309,8 @@ describe("PASS_LOCK_REASON_KEY / passEndedReasons", () => {
     // A competition that merely ran past `ends_on` is often still being played,
     // and the date IS the fix. It must say so, and must not declare the
     // competition over.
-    expect(pastEnds).toMatch(/end date/i);
-    expect(pastEnds).not.toMatch(/finished|archived/i);
+    expect(expired).toMatch(/end date/i);
+    expect(expired).not.toMatch(/finished|archived/i);
   });
 
   it("pins the two dictionary keys themselves", () => {
@@ -319,7 +319,7 @@ describe("PASS_LOCK_REASON_KEY / passEndedReasons", () => {
     // the case the review found.
     expect(PASS_LOCK_REASON_KEY).toEqual({
       terminal: "pass.entry.ended.reasonTerminal",
-      past_ends_on: "pass.entry.ended.reasonPastEnds",
+      expired: "pass.entry.ended.reasonPastEnds",
     });
   });
 

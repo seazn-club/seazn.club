@@ -46,6 +46,9 @@ const V452 = deltaBySuffix("online_chess_realtime_policy");
 // W5 app PR B Task 6 (K25): a LATER definer of stage_qualification_meta - two OUT columns appended, the body otherwise V475's, in
 // this delta's plpgsql form. The applied catalog is that delta's from then on; the static claims above stay about this delta.
 const V540 = deltaBySuffix("w5_qualification_frozen_cut");
+// The pass clock (design 2026-12-06 §4): a LATER definer of org_has_feature/3 - the pass arm asks the pass's own window, the body otherwise
+// this delta's. The applied catalog is that delta's from then on.
+const PASS_CLOCK = deltaBySuffix("event_pass_clock_and_credits");
 
 const HEADERS = {
   ohf3: /create (?:or replace )?function (?:\$\{flyway:defaultSchema\}\.)?org_has_feature\(\s*p_org_id uuid,\s*p_feature_key text,\s*p_competition_id uuid\s*\)/i,
@@ -123,6 +126,21 @@ describe("the delta's bodies are the previous definers' queries, verbatim", () =
     }
     expect(checked).toBe(3);
   });
+
+  it("the pass clock's re-issue of org_has_feature/3 changes the pass arm and nothing else", () => {
+    const before = norm(bodyAfter(THIS.text, HEADERS.ohf3));
+    const after = norm(bodyAfter(PASS_CLOCK.text, HEADERS.ohf3));
+    const once = (text: string, part: string, by: string) => {
+      expect(text.split(part).length - 1, part).toBe(1);
+      return text.replace(part, () => by);
+    };
+    const expected = once(
+      once(before, " join competitions c on c.id = cp.competition_id", ""),
+      "pass_applies(c.status, c.ends_on, (now() at time zone 'utc')::date)",
+      "pass_ends_at(cp.purchased_at, cp.clock_started_at, cp.safety_stop_at) > now()",
+    );
+    expect(after).toBe(expected);
+  });
 });
 
 type ProcRow = {
@@ -153,6 +171,7 @@ const EXPECTED: { sig: string; args: string[]; modes: string[] | null; ret: stri
     retset: false,
     rows: 0,
     header: HEADERS.ohf3,
+    source: PASS_CLOCK,
   },
   {
     sig: "stage_qualification_meta(uuid)",
@@ -193,7 +212,7 @@ describe.skipIf(!HAS_DB)("the applied resolvers (real Postgres)", () => {
       expect(r.proargnames, e.sig).toEqual(e.args);
       expect(r.modes, e.sig).toEqual(e.modes);
       expect(r.proconfig, e.sig).toEqual([`search_path=${SCHEMA}, pg_temp`]);
-      // What is applied is the latest definer's body (this delta's, or V540's for stage_qualification_meta), not a stale or
+      // What is applied is the latest definer's body (this delta's, or the later one named as its source), not a stale or
       // hand-edited one.
       expect(norm(r.prosrc), e.sig).toBe(norm(bodyAfter((e.source ?? THIS).text, e.header)));
       checked++;

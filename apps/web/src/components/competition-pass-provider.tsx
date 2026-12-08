@@ -47,12 +47,11 @@ interface PassContext {
    */
   currency: Currency;
   /**
-   * v17 #301 — WHY the held pass has stopped applying, or `null` while it still
-   * does (or there is no pass at all). Computed server-side by
-   * `passLockReason(status, ends_on)` in `lib/entitlements.ts`, the ONE place
-   * the arms live, and never re-derived here: a second copy of "which statuses
-   * are terminal" or of the grace-window arithmetic is exactly how the UI and
-   * the resolver drift apart again.
+   * v17 #301 — WHY the held pass has stopped applying, or why none may be
+   * bought; `null` while neither. Named server-side by `passLockReason` in
+   * `lib/entitlements.ts`, the ONE place the arms live, from the database's own
+   * answer about the pass, and never re-derived here: a second copy of the rule
+   * is exactly how the UI and the resolver drift apart again.
    */
   lockReason: PassLockReason | null;
   /**
@@ -80,16 +79,15 @@ const CompetitionPassContext = createContext<PassContext>({
  *   is real and still offered.
  * - `held` — the org bought this competition's pass and it is STILL APPLYING.
  * - `ended` — the org bought this competition's pass, but it has stopped
- *   applying: the competition reached a terminal status, or ran past its end
- *   date plus grace. The row is never deleted and the pass is never re-sold
+ *   applying: its window is over. The row stays and the pass is never re-sold
  *   (one per competition, forever) but it is no longer lifting anything, so
  *   nothing may claim the org is still getting something from it. `held` used
  *   to swallow this case whole — v17 gap #301.
  * - `paid_plan` — the org is on a paid plan, so the pass is MOOT. Not merely
  *   redundant: every key the pass lifts, the paid matrix lifts further, so
  *   offering it sells the customer less than they already hold.
- * - `closed` — the competition is past the line where a pass may be sold at
- *   all, and NO pass was ever held (#376). Distinct from `ended`, which reports
+ * - `closed` — the competition is completed or archived, so no pass is sold for
+ *   it, and NONE was ever held (#376). Distinct from `ended`, which reports
  *   a purchase that has stopped applying: there is no purchase here, so nothing
  *   to report as stopped — only a sale that is no longer available. `none`
  *   used to swallow this whole, which put the buy link on a checkout the route
@@ -185,16 +183,14 @@ export function usePassCurrency(): Currency {
 }
 
 /**
- * WHY a held pass has stopped applying, or `null` — still applying, no pass, or
- * no competition in scope. Only worth reading when `usePassGateState()` is
- * `"ended"`; a surface that just needs the yes/no should use that instead.
+ * WHY a held pass has stopped applying, or why none is sold here; `null` when
+ * neither, or no competition in scope. Only worth reading when
+ * `usePassGateState()` is `"ended"` or `"closed"`; a surface that just needs the
+ * yes/no should use that instead.
  *
- * Carries the REASON rather than a boolean because the two arms want different
- * sentences and different next steps: a competition that finished is done and
- * the org should be pointed at its next one, while a competition that merely
- * ran past `ends_on` is often still being played and the date is the thing to
- * fix. Collapsing them is how one apologetic "your pass has ended" ends up
- * shown to an organiser whose only problem is a stale end date.
+ * Carries the REASON rather than a boolean because the two want different
+ * sentences: a pass whose window is over was bought and used, while a finished
+ * competition that never held one has nothing to report as stopped.
  *
  * Like `usePassActive`/`usePassRung` this answers the PASS's own question and
  * ignores the plan — `usePassGateState()` is where the precedence lives.

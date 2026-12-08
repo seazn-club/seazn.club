@@ -247,32 +247,30 @@ describe.skipIf(!HAS_DB)("getPassPurchases", () => {
     expect(await getPassPurchases(orgId)).toEqual([]);
   });
 
-  // SPEC-4 §9: `ended` mirrors the resolver lock (isPassLocked) — the badge the
-  // billing page will render (SPEC-6 UI). A running competition's pass is
-  // active; a completed/archived one, or one whose end date passed the 7-day
-  // grace, is ended.
-  it("marks the pass ended exactly when its competition is locked", async () => {
+  // `ended` is the resolver's own question about the pass (design 2026-12-06 §4: 30 days from the first match, 90 from the purchase), so the
+  // badge and the limits agree. The competition's status and dates have no part in it.
+  it("marks a pass ended exactly when its window is over", async () => {
     const orgId = await seedOrg();
-    const live = await seedComp(orgId, "live-cup");
-    const done = await seedComp(orgId, "done-cup");
-    const shelved = await seedComp(orgId, "shelved-cup");
-    const lapsed = await seedComp(orgId, "lapsed-cup");
-    await grantPass(live.id, orgId, null, "2026-01-01T09:00:00Z", "event_pass");
-    await grantPass(done.id, orgId, null, "2026-01-02T09:00:00Z", "event_pass");
-    await grantPass(shelved.id, orgId, null, "2026-01-03T09:00:00Z", "event_pass");
-    await grantPass(lapsed.id, orgId, null, "2026-01-04T09:00:00Z", "event_pass");
-    await setCompLifecycle(live.id, "live", null);
-    await setCompLifecycle(done.id, "completed", null);
-    await setCompLifecycle(shelved.id, "archived", null);
-    // A live competition whose end date passed more than 7 days ago (grace).
-    const eightDaysAgo = new Date(Date.now() - 8 * 86_400_000).toISOString().slice(0, 10);
-    await setCompLifecycle(lapsed.id, "live", eightDaysAgo);
-
-    const byId = Object.fromEntries((await getPassPurchases(orgId)).map((r) => [r.competitionId, r]));
-
-    expect(byId[live.id].ended).toBe(false);
-    expect(byId[done.id].ended).toBe(true);
-    expect(byId[shelved.id].ended).toBe(true);
-    expect(byId[lapsed.id].ended).toBe(true);
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const rows = [
+      { slug: "waiting", bought: 89, started: null, status: "live", endsOn: null, ended: false },
+      { slug: "playing", bought: 40, started: 29, status: "live", endsOn: null, ended: false },
+      { slug: "finished-early", bought: 40, started: 29, status: "completed", endsOn: "2020-01-01", ended: false },
+      { slug: "shelved-early", bought: 40, started: 29, status: "archived", endsOn: null, ended: false },
+      { slug: "played-out", bought: 40, started: 31, status: "live", endsOn: "2099-01-01", ended: true },
+      { slug: "never-played", bought: 91, started: null, status: "live", endsOn: null, ended: true },
+    ];
+    const want: Record<string, boolean> = {};
+    for (const row of rows) {
+      const comp = await seedComp(orgId, row.slug);
+      await grantPass(comp.id, orgId, null, daysAgo(row.bought), "event_pass");
+      if (row.started !== null) {
+        await sql`update competition_passes set clock_started_at = ${daysAgo(row.started)} where competition_id = ${comp.id}`;
+      }
+      await setCompLifecycle(comp.id, row.status, row.endsOn);
+      want[comp.id] = row.ended;
+    }
+    expect(Object.fromEntries((await getPassPurchases(orgId)).map((r) => [r.competitionId, r.ended]))).toEqual(want);
+    expect(Object.keys(want)).toHaveLength(rows.length);
   });
 });

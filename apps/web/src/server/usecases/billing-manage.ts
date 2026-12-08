@@ -14,7 +14,8 @@ import {
   syncPaymentMethodFlagFromCards,
   syncSubscription,
 } from "@/lib/billing";
-import { invalidateEntitlementsForOrgGroup, isPassLocked } from "@/lib/entitlements";
+import { invalidateEntitlementsForOrgGroup } from "@/lib/entitlements";
+import { passLiveSql } from "@/lib/event-pass-window";
 import { isPassKey, type PassKey } from "@/lib/currency";
 import { subscriptionIdForOrg } from "@/lib/billing-group";
 import { planItem } from "@/lib/subscription-items";
@@ -414,16 +415,15 @@ export interface PassPurchaseRow {
   currency: string | null;
   hostedInvoiceUrl: string | null;
   /**
-   * SPEC-4 §9: the pass has stopped lifting the plan (its competition is
-   * completed/archived, or its end date passed the 7-day grace). Computed from
-   * `isPassLocked` — the ONE place the lock rule lives (entitlements.ts, T1) —
-   * so the Active/Ended badge the billing page renders cannot disagree with the
-   * resolver about the RULE. Finished events stay readable; the
-   * paid-for-running lifts are what switch off.
+   * The pass has stopped lifting the plan: its window is over (30 days from the
+   * first match, 90 from the purchase at most). Asked of `passLiveSql`, the
+   * resolver's own question, so the Active/Ended badge the billing page renders
+   * cannot disagree with the resolver about the RULE. Finished events stay
+   * readable; the paid-for-running lifts are what switch off.
    *
    * "Cannot disagree" was written here as unqualified, and it is not: this is
    * computed uncached per request while `resolve()` caches for
-   * ENT_TTL_SECONDS = 300, so for up to five minutes after a competition ends
+   * ENT_TTL_SECONDS = 300, so for up to five minutes after a pass ends
    * the badge can read Ended while the resolver still grants. Bounded,
    * self-correcting, and in the SAFE direction — the badge is ahead of the
    * grant, never behind it, which is the opposite of #301. Naming the bound
@@ -491,12 +491,11 @@ export async function getPassPurchases(orgId: string): Promise<PassPurchaseRow[]
       pass_key: string;
       purchased_at: Date | string;
       stripe_payment_intent: string | null;
-      status: string;
-      ends_on: Date | string | null;
+      live: boolean;
     }[]
   >`
     select cp.competition_id, c.name, c.slug, cp.pass_key, cp.purchased_at,
-           cp.stripe_payment_intent, c.status, c.ends_on
+           cp.stripe_payment_intent, ${passLiveSql(sql)} as live
     from competition_passes cp
     join competitions c on c.id = cp.competition_id
     where cp.org_id = ${orgId}
@@ -515,7 +514,7 @@ export async function getPassPurchases(orgId: string): Promise<PassPurchaseRow[]
     amountMinor: invoices[i]?.amountMinor ?? null,
     currency: invoices[i]?.currency ?? null,
     hostedInvoiceUrl: invoices[i]?.hostedInvoiceUrl ?? null,
-    ended: isPassLocked(r.status, r.ends_on),
+    ended: !r.live,
   }));
 }
 

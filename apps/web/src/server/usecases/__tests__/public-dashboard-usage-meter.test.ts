@@ -160,7 +160,7 @@ describe.skipIf(!HAS_DB)(
 
     it("stops counting a dashboard an Event Pass bought out, on BOTH sides", async () => {
       // The second divergence. A pass buys its competition out of the quota for
-      // as long as the pass APPLIES (v3/07 §3, `pass_applies`) — enforcement
+      // as long as the pass APPLIES (v3/07 §3, `liveUnpassedCompetition`) — enforcement
       // stops counting it; the meter counted it anyway and read the org full.
       const auth = await seedOrg();
       const cap = await getLimit(auth.orgId, "dashboard.public.max");

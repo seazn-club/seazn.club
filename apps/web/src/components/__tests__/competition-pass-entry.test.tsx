@@ -15,8 +15,7 @@
 //   held      → never re-sell a pass the org already owns. Presence is ROW
 //               EXISTENCE, never payment: a staff-granted pass carries a null
 //               `stripe_payment_intent` and is fully active.
-//   ended     → a pass whose competition finished, or ran past its end date plus
-//               grace, has STOPPED applying (SPEC-4 §7): the resolver is back on
+//   ended     → a pass whose window is over has STOPPED applying: the resolver is back on
 //               Community caps for it. Saying "Event Pass M active" there was the
 //               literal v17 gap #301 P1 defect — and, once `usePassGateState()`
 //               learned the state, saying nothing at all would drop the org
@@ -62,7 +61,7 @@ const SETTINGS_HREF = "/o/riverside/c/summer-league/settings";
 const UPDATE_END_DATE = t(uiEn, "pass.entry.closed.updateEndDate");
 const CLOSED_LINKS: Record<PassLockReason, { href: string; label: string }> = {
   terminal: { href: NEXT_EDITION_HREF, label: NEXT_EDITION },
-  past_ends_on: { href: SETTINGS_HREF, label: UPDATE_END_DATE },
+  expired: { href: SETTINGS_HREF, label: UPDATE_END_DATE },
 };
 
 /**
@@ -237,7 +236,7 @@ describe("CompetitionPassEntry — ended", () => {
     // The regression this task exists to close: `ended` falling through the
     // `held` branch lands on the buy link, which is a dead end (the checkout
     // route refuses) AND an implicit claim that the org does not already own it.
-    const html = render({ passKey: "event_pass", lockReason: "past_ends_on" });
+    const html = render({ passKey: "event_pass", lockReason: "expired" });
     expect(html).not.toContain("$29");
     expect(html).not.toContain(`href="${HREF}"`);
     expect(html).not.toContain("data-pass-cta");
@@ -245,15 +244,13 @@ describe("CompetitionPassEntry — ended", () => {
     expect(html).not.toContain(BUY);
   });
 
-  it("names the terminal reason distinctly from the past-ends-on reason", () => {
-    // Collapsing the two is how an organiser whose only problem is a stale end
-    // date gets told their competition is over.
+  it("names the terminal reason distinctly from the expired reason", () => {
     const terminal = render({ passKey: "event_pass", lockReason: "terminal" });
-    const pastEnds = render({ passKey: "event_pass", lockReason: "past_ends_on" });
+    const expired = render({ passKey: "event_pass", lockReason: "expired" });
     expect(terminal).toContain(ENDED_REASONS.terminal);
-    expect(pastEnds).toContain(ENDED_REASONS.past_ends_on);
-    expect(terminal).not.toContain(ENDED_REASONS.past_ends_on);
-    expect(pastEnds).not.toContain(ENDED_REASONS.terminal);
+    expect(expired).toContain(ENDED_REASONS.expired);
+    expect(terminal).not.toContain(ENDED_REASONS.expired);
+    expect(expired).not.toContain(ENDED_REASONS.terminal);
   });
 
   // EXHAUSTIVE over the reason set, not over the two arms someone remembered.
@@ -361,11 +358,8 @@ describe("CompetitionPassEntry — closed (#376)", () => {
     expect(html).not.toContain(UPDATE_END_DATE);
   });
 
-  // The recoverable arm. A stale end date is usually a typo on a competition
-  // still being played — fix it and the pass is buyable again, so pointing
-  // this organiser at NEXT season would be the wrong next step entirely.
-  it("points a past-end-date competition at its settings, not at next season", () => {
-    const html = render({ lockReason: "past_ends_on" });
+  it("follows the Record for the other reason too, to its own destination", () => {
+    const html = render({ lockReason: "expired" });
     expect(html).toContain(`href="${SETTINGS_HREF}"`);
     expect(html).toContain(UPDATE_END_DATE);
     expect(html).not.toContain(`href="${NEXT_EDITION_HREF}"`);
@@ -392,7 +386,7 @@ describe("CompetitionPassEntry — closed (#376)", () => {
     // action link, and a lone link shown to someone who can neither create a
     // competition nor edit its dates is noise, not information.
     expect(render({ lockReason: "terminal", canBuy: false })).toBe("");
-    expect(render({ lockReason: "past_ends_on", canBuy: false })).toBe("");
+    expect(render({ lockReason: "expired", canBuy: false })).toBe("");
   });
 
   it("says nothing about a pass, because none was ever bought", () => {

@@ -197,7 +197,7 @@ describe("usePassGateState", () => {
     // Precedence is decided in ONE place. A paid org's gate was closed by its
     // PLAN's ceiling, so neither "held" nor "ended" may explain it.
     const html = state(
-      <CompetitionPassProvider passKey="event_pass" paidPlan lockReason="past_ends_on">
+      <CompetitionPassProvider passKey="event_pass" paidPlan lockReason="expired">
         <StateProbe />
       </CompetitionPassProvider>,
     );
@@ -210,9 +210,9 @@ describe("usePassGateState", () => {
     // and `none` put the buy chip on a sale the checkout answers with 410 Gone.
     // Still not `ended` either — nothing was bought, so there is no purchase to
     // report as stopped, which is exactly the gap `closed` fills. Uses the
-    // `past_ends_on` arm so both reasons are covered across the two describes.
+    // `expired` arm so both reasons are covered across the two describes.
     const html = state(
-      <CompetitionPassProvider passKey={null} lockReason="past_ends_on">
+      <CompetitionPassProvider passKey={null} lockReason="expired">
         <StateProbe />
       </CompetitionPassProvider>,
     );
@@ -281,7 +281,7 @@ describe("usePassGateState — the closed state (#376)", () => {
       <CompetitionPassProvider
         passKey="event_pass"
         paidPlan={false}
-        lockReason="past_ends_on"
+        lockReason="expired"
         sellableRungs={[]}
       >
         <StateProbe />
@@ -291,10 +291,9 @@ describe("usePassGateState — the closed state (#376)", () => {
   });
 });
 
-// The REASON, not just the yes/no (v17 gap #301): the surfaces in Tasks 3-6
-// have to tell "this competition finished" from "it simply ran past its end
-// date", and neither the wording nor the CTA is the same for both. Computed by
-// `passLockReason` server-side — this only carries it.
+// The REASON, not just the yes/no (v17 gap #301): the surfaces tell "this
+// competition finished" from "the pass ran out", and the wording is not the same
+// for both. Named by `passLockReason` server-side — this only carries it.
 describe("usePassLockReason", () => {
   it("is null outside a competition", () => {
     expect(renderToStaticMarkup(<ReasonProbe />)).toContain("reason:null");
@@ -310,10 +309,10 @@ describe("usePassLockReason", () => {
   });
 
   it("surfaces the exact reason the provider was given, both arms", () => {
-    // Both arms, because "reports past_ends_on" proves nothing if the hook
-    // answers past_ends_on to everything — the same shape as the bug being
+    // Both arms, because "reports expired" proves nothing if the hook
+    // answers expired to everything — the same shape as the bug being
     // fixed, with the literal the other way round.
-    for (const reason of ["terminal", "past_ends_on"] as const) {
+    for (const reason of ["terminal", "expired"] as const) {
       const html = renderToStaticMarkup(
         <CompetitionPassProvider passKey="event_pass" lockReason={reason}>
           <ReasonProbe />

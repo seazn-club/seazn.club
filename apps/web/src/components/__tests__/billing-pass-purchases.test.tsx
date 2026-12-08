@@ -100,7 +100,7 @@ describe("BillingPassPurchases", () => {
 
 describe("BillingPassPurchases — Active/Ended badge (v17 gap #301)", () => {
   // `getPassPurchases` has computed `row.ended` correctly since SPEC-4
-  // (billing-manage.ts:425, via `isPassLocked`) and NOTHING rendered it. So the
+  // (billing-manage.ts, from the pass's own window) and NOTHING rendered it. So the
   // one page that lists what an org has bought showed a pass whose competition
   // finished last season identically to one still lifting limits today — on the
   // screen where someone is deciding whether to spend more.

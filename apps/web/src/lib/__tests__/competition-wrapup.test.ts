@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { needsWrapUp, suggestStatus, type FixtureAgg } from "@/lib/competition-wrapup";
-import { PASS_END_GRACE_DAYS } from "@/lib/entitlements";
 
 // v17 gap #362 — "prompt, don't sweep". These pin the population the prompt is
 // FOR, which is the one every pre-#362 arm missed: a competition past its end
@@ -9,7 +8,7 @@ import { PASS_END_GRACE_DAYS } from "@/lib/entitlements";
 /**
  * A `YYYY-MM-DD` date string `days` before today, UTC.
  *
- * String, not a Date, and that is load-bearing: `passLockReason` compares the
+ * String, not a Date, and that is load-bearing: `needsWrapUp` compares the
  * grace boundary with a STRICT `<` against UTC midnight, and a `new Date()`-
  * derived value carries a time of day that lands hours off the boundary, where
  * `<` and `<=` are indistinguishable. The exact-boundary case below is the one
@@ -23,27 +22,39 @@ function daysAgo(days: number): string {
 
 const NO_FIXTURES: FixtureAgg = { total: 0, underway: 0, done: 0, scheduled: 0 };
 
+// The organiser is asked a week after the end date (v17 gap #362): seven days are left alone.
+const GRACE_DAYS = 7;
+
 describe("needsWrapUp", () => {
   it("asks about a live competition past its end date plus grace", () => {
     expect(needsWrapUp("live", daysAgo(30))).toBe(true);
   });
 
   it("stays quiet inside the grace window", () => {
-    expect(needsWrapUp("live", daysAgo(PASS_END_GRACE_DAYS - 1))).toBe(false);
+    expect(needsWrapUp("live", daysAgo(GRACE_DAYS - 1))).toBe(false);
   });
 
   it("stays quiet ON the grace boundary — the arm fires strictly after it", () => {
-    expect(needsWrapUp("live", daysAgo(PASS_END_GRACE_DAYS))).toBe(false);
+    expect(needsWrapUp("live", daysAgo(GRACE_DAYS))).toBe(false);
   });
 
   it("fires the day after the boundary", () => {
-    expect(needsWrapUp("live", daysAgo(PASS_END_GRACE_DAYS + 1))).toBe(true);
+    expect(needsWrapUp("live", daysAgo(GRACE_DAYS + 1))).toBe(true);
   });
 
   it("has nothing to ask about a competition with no end date", () => {
     // The abandoned-with-no-ends_on half is #360's, not this prompt's — there
     // is no date to have passed, so there is no question to put.
     expect(needsWrapUp("live", null)).toBe(false);
+  });
+
+  it("reads the date the driver hands back (a Date at UTC midnight) as it reads the text", () => {
+    expect(needsWrapUp("live", new Date(`${daysAgo(GRACE_DAYS)}T00:00:00Z`))).toBe(false);
+    expect(needsWrapUp("live", new Date(`${daysAgo(GRACE_DAYS + 1)}T00:00:00Z`))).toBe(true);
+  });
+
+  it("asks nothing over an end date it cannot read", () => {
+    expect(needsWrapUp("live", "not-a-date")).toBe(false);
   });
 
   it.each(["draft", "published"])(

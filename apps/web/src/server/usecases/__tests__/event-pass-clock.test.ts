@@ -1,0 +1,545 @@
+// The Event Pass clock (plan 2026-12-06 Task C2; design §4): a pass starts at the first match that is started or scored, in any division, runs
+// 30 days, and stops for good 90 days after it was bought, whichever comes first.
+//
+// Where the expected values come from: the ONE rulebook row below (design §4), typed here and nowhere derived from `pass_ends_at` or from the
+// server's own constants. Every instant is forged in hours against the database's clock and sits at least a day from a boundary, or is a fixed
+// literal, so nothing here depends on the wall clock or on two rows landing in different milliseconds.
+//
+// The match events go through the REAL doors (`scoreEvent`, the withdrawal cascade, the purchase writer): the stamp lives in the one append
+// transaction, and a hand-written row would prove nothing about it. Real Postgres; skipped without DATABASE_URL.
+import { randomUUID } from "node:crypto";
+import { CORE_EVENT_SCHEMAS } from "@seazn/engine/core";
+import { forEachSport } from "@seazn/engine/testkit";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { recordPassPurchase } from "@/lib/billing";
+import { sql, withTenant } from "@/lib/db";
+import { hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
+import { PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS, passEndsAtSql, passLiveSql } from "@/lib/event-pass-window";
+import { CASCADE_ONLY_FORFEIT_REASONS } from "@/lib/forfeit-phase-refusal";
+import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { declaredVariant, seedBracket, type SeededBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
+import { passStatus } from "../event-pass";
+import { scoreEvent } from "../scoring";
+import { withdrawEntrantCascade } from "../withdrawal";
+
+const HAS_DB = !!process.env.DATABASE_URL;
+
+/** Design §4: "It runs for 30 days, with a safety stop 90 days after purchase." A day is 24 hours. */
+const DESIGN = { windowDays: 30, stopDays: 90 } as const;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+/** A feature the pass grants and the free plan does not (the parity suite's own key); the first test proves that premise. */
+const FEATURE = "realtime";
+
+let orgId: string;
+
+async function communityOrg(): Promise<string> {
+  const s = randomUUID().slice(0, 8);
+  const [{ id }] = await sql<{ id: string }[]>`
+    insert into organizations (name, slug) values (${"Clock " + s}, ${"clock-" + s}) returning id`;
+  await setOrgPlan(id, "community");
+  await invalidateOrgEntitlements(id);
+  return id;
+}
+
+async function competition(org: string, status = "live"): Promise<string> {
+  const s = randomUUID().slice(0, 8);
+  const [{ id }] = await sql<{ id: string }[]>`
+    insert into competitions (org_id, name, slug, status) values (${org}, ${"Clock " + s}, ${"clock-" + s}, ${status}) returning id`;
+  return id;
+}
+
+/** A pass bought `boughtDaysAgo` days ago whose first match was `firstMatchDay` days after the purchase (null: none yet). The stop is what
+ *  the purchase writes, 90 days after it; `"unset"` is a row an app version without the column wrote. */
+async function forgePass(
+  competitionId: string,
+  org: string,
+  at: { boughtDaysAgo: number; firstMatchDay: number | null; stop?: "unset" },
+): Promise<void> {
+  const ago = (days: number) => sql`now() - make_interval(hours => ${Math.round(days * 24)})`;
+  await sql`
+    insert into competition_passes (competition_id, org_id, purchased_at, clock_started_at, safety_stop_at)
+    values (${competitionId}, ${org}, ${ago(at.boughtDaysAgo)},
+            ${at.firstMatchDay === null ? null : ago(at.boughtDaysAgo - at.firstMatchDay)},
+            ${at.stop === "unset" ? null : ago(at.boughtDaysAgo - DESIGN.stopDays)})`;
+  await invalidateOrgEntitlements(org);
+}
+
+async function sqlHasFeature(org: string, competitionId: string): Promise<boolean> {
+  const [row] = await sql<{ v: boolean }[]>`select org_has_feature(${org}, ${FEATURE}, ${competitionId}) as v`;
+  return row!.v;
+}
+
+interface PassRow {
+  purchased_at: Date;
+  clock_started_at: Date | null;
+  safety_stop_at: Date | null;
+}
+async function passRow(competitionId: string): Promise<PassRow> {
+  const [row] = await sql<PassRow[]>`
+    select purchased_at, clock_started_at, safety_stop_at from competition_passes where competition_id = ${competitionId}`;
+  if (!row) throw new Error(`no pass on ${competitionId}`);
+  return row;
+}
+
+async function ledger(fixtureId: string): Promise<string[]> {
+  return (await sql<{ type: string }[]>`select type from score_events where fixture_id = ${fixtureId} order by seq`).map((r) => r.type);
+}
+
+/** A running badminton stage whose competition holds a pass with no clock yet. One sport: the stamp never reads the sport (the sweep at the
+ *  bottom holds every sport's event types). */
+async function passedStage(stageKind: "knockout" | "league", entrants: number): Promise<SeededBracket & { seats: string[] }> {
+  const s = await seedBracket({ sport: "badminton", variant: declaredVariant("badminton", "bwf"), stageKind, entrants });
+  await forgePass(s.competitionId, s.auth.orgId, { boughtDaysAgo: 0, firstMatchDay: null });
+  const [f] = await sql<{ home_entrant_id: string; away_entrant_id: string }[]>`
+    select home_entrant_id, away_entrant_id from fixtures where id = ${s.fixtureIds[0]!}`;
+  return { ...s, seats: [f!.home_entrant_id, f!.away_entrant_id] };
+}
+
+beforeAll(async () => {
+  if (HAS_DB) orgId = await communityOrg();
+});
+afterAll(async () => {
+  if (!HAS_DB) return;
+  const g = globalThis as { _sql?: { end(): Promise<void> } };
+  const c = g._sql;
+  g._sql = undefined;
+  await c?.end();
+});
+
+describe.skipIf(!HAS_DB)("when an Event Pass applies", () => {
+  it("premise: the feature is the pass's, not the free plan's", async () => {
+    const bare = await competition(orgId);
+    expect(await hasFeature(orgId, FEATURE, bare)).toBe(false);
+    expect(await passStatus(bare)).toEqual({ kind: "none" });
+  });
+
+  const cases: { name: string; boughtDaysAgo: number; firstMatchDay: number | null; applies: boolean; status: string; stop?: "unset" }[] = [
+    // 1. No match, ever: the safety stop is the only end.
+    { name: "no match, day 89", boughtDaysAgo: 89, firstMatchDay: null, applies: true, status: "waiting" },
+    { name: "no match, day 91", boughtDaysAgo: 91, firstMatchDay: null, applies: false, status: "ended" },
+    // The same, on a row with no stop written: purchase + 90 days is still the stop.
+    { name: "no match, no stop written, day 89", boughtDaysAgo: 89, firstMatchDay: null, applies: true, status: "waiting", stop: "unset" },
+    { name: "no match, no stop written, day 91", boughtDaysAgo: 91, firstMatchDay: null, applies: false, status: "ended", stop: "unset" },
+    // 2. First match on day 5: 30 days from there.
+    { name: "first match on day 5, day 34", boughtDaysAgo: 34, firstMatchDay: 5, applies: true, status: "running" },
+    { name: "first match on day 5, day 36", boughtDaysAgo: 36, firstMatchDay: 5, applies: false, status: "ended" },
+    // 3. First match on day 75: the stop comes first, 15 days later (owner ruling Q2).
+    { name: "first match on day 75, day 89", boughtDaysAgo: 89, firstMatchDay: 75, applies: true, status: "running" },
+    { name: "first match on day 75, day 91", boughtDaysAgo: 91, firstMatchDay: 75, applies: false, status: "ended" },
+  ];
+  it.each(cases)("$name: applies = $applies", async (c) => {
+    const comp = await competition(orgId);
+    await forgePass(comp, orgId, c);
+    expect({
+      server: await hasFeature(orgId, FEATURE, comp),
+      database: await sqlHasFeature(orgId, comp),
+      status: (await passStatus(comp)).kind,
+    }).toEqual({ server: c.applies, database: c.applies, status: c.status });
+  });
+
+  it("the server and the database agree at day {0, 29, 31, 89, 91} with no match and with a match on day 5", async () => {
+    let checked = 0;
+    for (const day of [0, 29, 31, 89, 91]) {
+      for (const firstMatchDay of [null, 5] as const) {
+        // A match on day 5 has not happened yet on day 0: the clock is not set.
+        const played = firstMatchDay !== null && day >= firstMatchDay ? firstMatchDay : null;
+        const comp = await competition(orgId);
+        await forgePass(comp, orgId, { boughtDaysAgo: day, firstMatchDay: played });
+        const end = Math.min(played === null ? Infinity : played + DESIGN.windowDays, DESIGN.stopDays);
+        const label = `day ${day}, first match ${played ?? "none"}`;
+        expect(await hasFeature(orgId, FEATURE, comp), `server, ${label}`).toBe(day < end);
+        expect(await sqlHasFeature(orgId, comp), `database, ${label}`).toBe(day < end);
+        checked++;
+      }
+    }
+    console.log(`event pass clock: server/database parity checked=${checked}`);
+    expect(checked).toBe(10);
+  });
+
+  it("the competition's status and end date end nothing: completed, archived and long past its end date all keep a live pass, and an ended pass stays ended on a live one", async () => {
+    let checked = 0;
+    for (const status of ["live", "completed", "archived"]) {
+      for (const endsOn of ["2020-01-01", null]) {
+        for (const [boughtDaysAgo, applies] of [[10, true], [40, false]] as const) {
+          const comp = await competition(orgId, status);
+          await sql`update competitions set ends_on = ${endsOn}::date where id = ${comp}`;
+          await forgePass(comp, orgId, { boughtDaysAgo, firstMatchDay: 0 });
+          const label = `${status}, ends ${endsOn}, day ${boughtDaysAgo}`;
+          expect(await hasFeature(orgId, FEATURE, comp), `server, ${label}`).toBe(applies);
+          expect(await sqlHasFeature(orgId, comp), `database, ${label}`).toBe(applies);
+          checked++;
+        }
+      }
+    }
+    console.log(`event pass clock: status and end date combinations checked=${checked}`);
+    expect(checked).toBe(12);
+  });
+
+  it("a competition completed on day 10 and reopened on day 12 still has its pass", async () => {
+    const comp = await competition(orgId);
+    await forgePass(comp, orgId, { boughtDaysAgo: 12, firstMatchDay: 0 });
+    const before = await passStatus(comp);
+    await sql`update competitions set status = 'completed' where id = ${comp}`;
+    await sql`update competitions set status = 'live' where id = ${comp}`;
+    await invalidateOrgEntitlements(orgId);
+    expect(before.kind).toBe("running");
+    expect(await passStatus(comp), "the same end, to the instant").toEqual(before);
+    expect(await hasFeature(orgId, FEATURE, comp)).toBe(true);
+  });
+
+  it("passStatus carries the instant its state ends at", async () => {
+    const t = new Date("2031-03-01T09:30:00.000Z"); // far ahead, so each state below is fixed by the row alone
+    const past = new Date("2021-03-01T09:30:00.000Z");
+    const at = async (purchased: Date, clock: Date | null) => {
+      const comp = await competition(orgId);
+      await sql`
+        insert into competition_passes (competition_id, org_id, purchased_at, clock_started_at, safety_stop_at)
+        values (${comp}, ${orgId}, ${purchased}, ${clock}, ${new Date(purchased.getTime() + DESIGN.stopDays * DAY)})`;
+      return passStatus(comp);
+    };
+    expect(await at(t, null)).toEqual({ kind: "waiting", stopsAt: new Date(t.getTime() + DESIGN.stopDays * DAY) });
+    const five = new Date(t.getTime() + 5 * DAY);
+    expect(await at(t, five)).toEqual({ kind: "running", endsAt: new Date(five.getTime() + DESIGN.windowDays * DAY) });
+    expect(await at(past, null), "never played").toEqual({ kind: "ended", endedAt: new Date(past.getTime() + DESIGN.stopDays * DAY) });
+    expect(await at(past, past), "played at once").toEqual({ kind: "ended", endedAt: new Date(past.getTime() + DESIGN.windowDays * DAY) });
+  });
+});
+
+describe.skipIf(!HAS_DB)("pass_ends_at", () => {
+  const ends = async (purchased: string, clock: string | null, stop: string | null, zone = "UTC") =>
+    sql.begin(async (tx) => {
+      await tx`select set_config('timezone', ${zone}, true)`;
+      const [row] = await tx<{ at: Date }[]>`
+        select pass_ends_at(${purchased}::timestamptz, ${clock}::timestamptz, ${stop}::timestamptz) as at`;
+      return row!.at.toISOString();
+    });
+  const plus = (iso: string, days: number) => new Date(Date.parse(iso) + days * DAY).toISOString();
+
+  it("is the same instant in every session time zone, across both clock changes of the year", async () => {
+    // London springs forward on 2031-03-30 and falls back on 2031-10-26: both windows below cross one.
+    let checked = 0;
+    for (const start of ["2031-03-15T12:00:00.000Z", "2031-10-10T12:00:00.000Z"]) {
+      for (const zone of ["UTC", "Europe/London", "Pacific/Auckland"]) {
+        expect(await ends(start, start, null, zone), `clock, ${zone}`).toBe(plus(start, DESIGN.windowDays));
+        expect(await ends(start, null, null, zone), `stop, ${zone}`).toBe(plus(start, DESIGN.stopDays));
+        checked += 2;
+      }
+    }
+    console.log(`event pass clock: time zone combinations checked=${checked}`);
+    expect(checked).toBe(12);
+  });
+
+  it("the server's figures are the design's, and the database's agree with them", async () => {
+    expect([PASS_WINDOW_DAYS, PASS_SAFETY_STOP_DAYS]).toEqual([DESIGN.windowDays, DESIGN.stopDays]);
+    const p = "2031-06-01T00:00:00.000Z";
+    expect(await ends(p, p, null)).toBe(plus(p, PASS_WINDOW_DAYS));
+    expect(await ends(p, null, null)).toBe(plus(p, PASS_SAFETY_STOP_DAYS));
+  });
+
+  it("no pass has no end: a left join that finds no row answers null, so nothing reads as applying", async () => {
+    const bare = await competition(orgId);
+    const [row] = await sql<{ at: Date | null; live: boolean | null }[]>`
+      select ${passEndsAtSql(sql)} as at, ${passLiveSql(sql)} as live
+        from competitions c left join competition_passes cp on cp.competition_id = c.id where c.id = ${bare}`;
+    expect(row).toEqual({ at: null, live: null });
+  });
+
+  it("a written stop wins over purchase + 90 days, earlier or later", async () => {
+    const p = "2031-06-01T00:00:00.000Z";
+    expect(await ends(p, null, plus(p, 1))).toBe(plus(p, 1));
+    expect(await ends(p, null, plus(p, 200))).toBe(plus(p, 200));
+  });
+});
+
+describe.skipIf(!HAS_DB)("what starts the clock", () => {
+  it("starting a match starts it, at the database's time", async () => {
+    const s = await passedStage("knockout", 4);
+    expect((await passRow(s.competitionId)).clock_started_at, "premise: waiting").toBeNull();
+    const [{ t0 }] = await sql<{ t0: Date }[]>`select date_trunc('milliseconds', clock_timestamp()) as t0`;
+    await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 0, type: "core.start", payload: {} });
+    const [{ t1 }] = await sql<{ t1: Date }[]>`select clock_timestamp() as t1`;
+    const clock = (await passRow(s.competitionId)).clock_started_at;
+    expect(clock).not.toBeNull();
+    expect(clock!.getTime()).toBeGreaterThanOrEqual(t0.getTime());
+    expect(clock!.getTime()).toBeLessThanOrEqual(t1.getTime());
+    expect((await passStatus(s.competitionId)).kind).toBe("running");
+  });
+
+  it("a walkover an organiser records, with nothing started, starts it: it is a result", async () => {
+    const s = await passedStage("knockout", 4);
+    await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 0, type: "core.forfeit", payload: { by: s.seats[0], reason: "walkover" } });
+    expect((await passRow(s.competitionId)).clock_started_at).not.toBeNull();
+  });
+
+  it("a withdrawal's forfeit as the first event does not start it", async () => {
+    const s = await passedStage("knockout", 4);
+    await withdrawEntrantCascade(s.auth, s.seats[0]!);
+    expect(await ledger(s.fixtureIds[0]!), "premise: the cascade wrote its forfeit").toEqual(["core.forfeit"]);
+    expect((await passRow(s.competitionId)).clock_started_at).toBeNull();
+  });
+
+  it("a withdrawal's expunge as the first event does not start it, and the next match played does", async () => {
+    const s = await passedStage("league", 4);
+    await withdrawEntrantCascade(s.auth, s.seats[0]!);
+    const events = await sql<{ type: string; expunge: boolean }[]>`
+      select e.type, (e.payload -> 'expunge' = 'true'::jsonb) is true as expunge
+        from score_events e join fixtures f on f.id = e.fixture_id where f.division_id = ${s.divisionId}`;
+    expect(events.length, "premise: the cascade took her matches out").toBeGreaterThan(0);
+    expect(events.every((e) => e.type === "core.abandon" && e.expunge)).toBe(true);
+    expect((await passRow(s.competitionId)).clock_started_at).toBeNull();
+
+    const [next] = await sql<{ id: string }[]>`
+      select id from fixtures where division_id = ${s.divisionId} and status = 'scheduled'
+         and home_entrant_id is not null and away_entrant_id is not null order by fixture_no limit 1`;
+    await scoreEvent(s.auth, next!.id, { expected_seq: 0, type: "core.start", payload: {} });
+    expect((await passRow(s.competitionId)).clock_started_at).not.toBeNull();
+  });
+
+  it("a note first, then the start: the clock starts at the start, the match's second event", async () => {
+    const s = await passedStage("knockout", 4);
+    const f = s.fixtureIds[0]!;
+    await scoreEvent(s.auth, f, { expected_seq: 0, type: "core.note", payload: { text: "Court 2 is wet" } });
+    expect((await passRow(s.competitionId)).clock_started_at, "a note is not play").toBeNull();
+    await scoreEvent(s.auth, f, { expected_seq: 1, type: "core.start", payload: {} });
+    expect(await ledger(f)).toEqual(["core.note", "core.start"]);
+    expect((await passRow(s.competitionId)).clock_started_at).not.toBeNull();
+  });
+
+  it("once started it never moves: a point, a Correct, an undo of everything and another match leave it where it was", async () => {
+    const s = await passedStage("knockout", 4);
+    const [a, b] = s.fixtureIds as [string, string];
+    const start = await scoreEvent(s.auth, a, { expected_seq: 0, type: "core.start", payload: {} });
+    // A known instant in place of the stamp's own, so "did not move" is an equality and never a race between milliseconds.
+    const pinned = new Date(Date.now() - 3 * DAY);
+    await sql`update competition_passes set clock_started_at = ${pinned} where competition_id = ${s.competitionId}`;
+    const clock = async () => (await passRow(s.competitionId)).clock_started_at?.toISOString();
+
+    const point = await scoreEvent(s.auth, a, { expected_seq: 1, type: "badminton.rally", payload: { wonBy: s.seats[0] } });
+    expect(await clock(), "a second event").toBe(pinned.toISOString());
+    const corrected = await scoreEvent(s.auth, a, {
+      expected_seq: 2,
+      type: "badminton.rally",
+      payload: { wonBy: s.seats[1] },
+      replaces_event_id: point.event_id,
+    });
+    expect(await ledger(a), "premise: a Correct is a void and a replacement").toEqual(["core.start", "badminton.rally", "core.void", "badminton.rally"]);
+    expect(await clock(), "a Correct").toBe(pinned.toISOString());
+    await scoreEvent(s.auth, a, { expected_seq: 4, type: "core.void", payload: { event_id: corrected.event_id } });
+    await scoreEvent(s.auth, a, { expected_seq: 5, type: "core.void", payload: { event_id: start.event_id } });
+    expect(await clock(), "every event undone").toBe(pinned.toISOString());
+    await scoreEvent(s.auth, b, { expected_seq: 0, type: "core.start", payload: {} });
+    expect(await clock(), "another match").toBe(pinned.toISOString());
+  });
+
+  it("a Correct starts a clock that is still waiting: its replacement is play", async () => {
+    const s = await passedStage("knockout", 4);
+    const f = s.fixtureIds[0]!;
+    await scoreEvent(s.auth, f, { expected_seq: 0, type: "core.start", payload: {} });
+    const point = await scoreEvent(s.auth, f, { expected_seq: 1, type: "badminton.rally", payload: { wonBy: s.seats[0] } });
+    // The state a purchase leaves when it commits beside the match's first events: a pass that did not see them, still waiting.
+    await sql`update competition_passes set clock_started_at = null where competition_id = ${s.competitionId}`;
+    await scoreEvent(s.auth, f, {
+      expected_seq: 2,
+      type: "badminton.rally",
+      payload: { wonBy: s.seats[1] },
+      replaces_event_id: point.event_id,
+    });
+    expect((await passRow(s.competitionId)).clock_started_at).not.toBeNull();
+  });
+
+  it("a match in another competition of the same organisation starts nothing here", async () => {
+    const s = await passedStage("knockout", 4);
+    const other = await competition(s.auth.orgId);
+    await forgePass(other, s.auth.orgId, { boughtDaysAgo: 0, firstMatchDay: null });
+    await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 0, type: "core.start", payload: {} });
+    expect((await passRow(s.competitionId)).clock_started_at).not.toBeNull();
+    expect((await passRow(other)).clock_started_at).toBeNull();
+  });
+
+  it("scoring never waits for a pass another transaction holds: the point lands, and the next one starts the clock", async () => {
+    const s = await passedStage("knockout", 4);
+    const f = s.fixtureIds[0]!;
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const ready = new Promise<void>((r) => (locked = r));
+    // A refund in flight: it holds the pass row and has not committed.
+    const holder = sql.begin(async (tx) => {
+      await tx`select 1 from competition_passes where competition_id = ${s.competitionId} for update`;
+      locked();
+      await held;
+    });
+    await ready;
+    try {
+      const first = scoreEvent(s.auth, f, { expected_seq: 0, type: "core.start", payload: {} });
+      const won = await Promise.race([first.then(() => "landed"), new Promise((r) => setTimeout(() => r("waited"), 10_000))]);
+      expect(won).toBe("landed");
+      expect(await ledger(f)).toEqual(["core.start"]);
+    } finally {
+      release();
+      await holder;
+    }
+    expect((await passRow(s.competitionId)).clock_started_at, "skipped, not queued").toBeNull();
+    await scoreEvent(s.auth, f, { expected_seq: 1, type: "badminton.rally", payload: { wonBy: s.seats[0] } });
+    expect((await passRow(s.competitionId)).clock_started_at).not.toBeNull();
+  }, 60_000);
+});
+
+describe.skipIf(!HAS_DB)("buying a pass", () => {
+  const buy = (s: SeededBracket) =>
+    recordPassPurchase({ orgId: s.auth.orgId, competitionId: s.competitionId, paymentIntent: `pi_clock_${randomUUID()}`, passKey: "event_pass" });
+  const unpassed = (stageKind: "knockout" | "league" = "knockout") =>
+    seedBracket({ sport: "badminton", variant: declaredVariant("badminton", "bwf"), stageKind, entrants: 4 });
+
+  it("before any match: the clock waits, and the stop is 90 days after the purchase", async () => {
+    const s = await unpassed();
+    expect((await buy(s)).recorded).toBe(true);
+    const row = await passRow(s.competitionId);
+    expect(row.clock_started_at).toBeNull();
+    expect(row.safety_stop_at!.getTime() - row.purchased_at.getTime()).toBe(DESIGN.stopDays * DAY);
+  });
+
+  it("after play has started: the clock starts at the purchase", async () => {
+    const s = await unpassed();
+    await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 0, type: "core.start", payload: {} });
+    await buy(s);
+    const row = await passRow(s.competitionId);
+    expect(row.clock_started_at).toEqual(row.purchased_at);
+  });
+
+  it("after a withdrawal and nothing else: nobody has played, so the clock waits", async () => {
+    const s = await unpassed();
+    const [f] = await sql<{ home_entrant_id: string }[]>`select home_entrant_id from fixtures where id = ${s.fixtureIds[0]!}`;
+    await withdrawEntrantCascade(s.auth, f!.home_entrant_id);
+    expect(await ledger(s.fixtureIds[0]!), "premise").toEqual(["core.forfeit"]);
+    await buy(s);
+    expect((await passRow(s.competitionId)).clock_started_at).toBeNull();
+  });
+
+  it("after a match that was started and taken back: nothing stands, so the clock waits", async () => {
+    const s = await unpassed();
+    const start = await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 0, type: "core.start", payload: {} });
+    await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 1, type: "core.void", payload: { event_id: start.event_id } });
+    await buy(s);
+    expect((await passRow(s.competitionId)).clock_started_at).toBeNull();
+  });
+
+  it("a second delivery of the same payment moves neither the purchase, the clock nor the stop", async () => {
+    const s = await unpassed();
+    const intent = `pi_clock_${randomUUID()}`;
+    const args = { orgId: s.auth.orgId, competitionId: s.competitionId, paymentIntent: intent, passKey: "event_pass" as const };
+    expect((await recordPassPurchase(args)).recorded).toBe(true);
+    await sql`
+      update competition_passes
+         set purchased_at = purchased_at - interval '240 hours', safety_stop_at = safety_stop_at - interval '240 hours'
+       where competition_id = ${s.competitionId}`;
+    const before = await passRow(s.competitionId);
+    await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 0, type: "core.start", payload: {} });
+    const played = await passRow(s.competitionId);
+    expect((await recordPassPurchase(args)).recorded).toBe(false);
+    expect(await passRow(s.competitionId)).toEqual(played);
+    expect([played.purchased_at, played.safety_stop_at]).toEqual([before.purchased_at, before.safety_stop_at]);
+  });
+});
+
+describe.skipIf(!HAS_DB)("what the tenant role may do to a pass", () => {
+  it("it may start a waiting clock of its own organisation, and nothing else", async () => {
+    const mine = await competition(orgId);
+    await forgePass(mine, orgId, { boughtDaysAgo: 1, firstMatchDay: null });
+    const foreignOrg = await communityOrg();
+    const foreign = await competition(foreignOrg);
+    await forgePass(foreign, foreignOrg, { boughtDaysAgo: 1, firstMatchDay: null });
+    const start = (id: string) => withTenant(orgId, async (tx) => (await tx`update competition_passes set clock_started_at = now() where competition_id = ${id}`).count);
+    const refused = async (p: Promise<unknown>) => p.then(() => "allowed", (e: { code?: string }) => e.code);
+
+    expect(await start(foreign), "another organisation's pass").toBe(0);
+    expect(await start(mine), "a waiting clock").toBe(1);
+    expect(await start(mine), "a started clock does not restart").toBe(0);
+    expect(
+      await withTenant(orgId, async (tx) => (await tx`update competition_passes set clock_started_at = null where competition_id = ${mine}`).count),
+      "nor does it clear",
+    ).toBe(0);
+    const waiting = await competition(orgId);
+    await forgePass(waiting, orgId, { boughtDaysAgo: 1, firstMatchDay: null });
+    // 42501: insufficient privilege (a column with no grant, and a row the policy's check refuses).
+    for (const [label, write] of [
+      ["the purchase date", () => withTenant(orgId, async (tx) => void (await tx`update competition_passes set purchased_at = now() where competition_id = ${waiting}`))],
+      ["the stop", () => withTenant(orgId, async (tx) => void (await tx`update competition_passes set safety_stop_at = now() where competition_id = ${waiting}`))],
+      ["a delete", () => withTenant(orgId, async (tx) => void (await tx`delete from competition_passes where competition_id = ${waiting}`))],
+    ] as const) {
+      expect(await refused(write()), label).toBe("42501");
+    }
+  });
+});
+
+describe.skipIf(!HAS_DB)("starts_pass_clock", () => {
+  const starts = async (type: string, payload: unknown = {}) => {
+    const [row] = await sql<{ v: boolean | null }[]>`select starts_pass_clock(${type}, ${sql.json(payload as never)}) as v`;
+    return row!.v;
+  };
+
+  it("no forfeit reason that only a withdrawal may record starts it; every other reason does", async () => {
+    let cascade = 0;
+    for (const reason of CASCADE_ONLY_FORFEIT_REASONS) {
+      expect(await starts("core.forfeit", { by: "x", reason }), reason).toBe(false);
+      cascade++;
+    }
+    const reasons = (CORE_EVENT_SCHEMAS["core.forfeit"].shape.reason as { options: readonly string[] }).options;
+    let others = 0;
+    for (const reason of reasons.filter((r) => !(CASCADE_ONLY_FORFEIT_REASONS as readonly string[]).includes(r))) {
+      expect(await starts("core.forfeit", { by: "x", reason }), reason).toBe(true);
+      others++;
+    }
+    console.log(`event pass clock: forfeit reasons checked=${cascade + others} (cascade-only ${cascade})`);
+    expect(cascade).toBeGreaterThan(0);
+    expect(others).toBeGreaterThan(0);
+  });
+
+  it("an abandon starts it unless it is a withdrawal's expunge, and the answer is never null", async () => {
+    expect(await starts("core.abandon", { reason: "rain" })).toBe(true);
+    expect(await starts("core.abandon", { reason: "rain", noResult: true })).toBe(true);
+    expect(await starts("core.abandon", { reason: "withdrawn", expunge: true })).toBe(false);
+    expect(await starts("core.forfeit", {}), "a payload with no reason").toBe(true);
+  });
+
+  /** Design §4: the first match "scored or started". Started, or given a result, is play; taking back, annotating, pausing and naming who is
+   *  on the court is not. One line per event type the engine's kernel declares, so a type it adds tomorrow fails here until it is classed. */
+  const KERNEL: Record<keyof typeof CORE_EVENT_SCHEMAS, boolean> = {
+    "core.start": true,
+    "core.forfeit": true,
+    "core.abandon": true,
+    "core.settle": true,
+    "core.void": false,
+    "core.finalize": false,
+    "core.note": false,
+    "core.award": false,
+    "core.suspend": false,
+    "core.resume": false,
+    "core.lineup.substitution": false,
+    "core.lineup.replacement": false,
+    "core.lineup.position": false,
+    "core.lineup.retirement": false,
+    "core.lineup.entry": false,
+  };
+
+  it("every event type the engine declares is classed: each kernel type as listed, and every sport's own types start it", async () => {
+    expect(Object.keys(KERNEL).sort()).toEqual(Object.keys(CORE_EVENT_SCHEMAS).sort());
+    let kernel = 0;
+    for (const [type, expected] of Object.entries(KERNEL)) {
+      expect(await starts(type), type).toBe(expected);
+      kernel++;
+    }
+    const types: string[] = [];
+    const sports = forEachSport(({ module }) => {
+      types.push(...Object.keys(module.eventSchemas ?? {}).filter((t) => !(t in CORE_EVENT_SCHEMAS)));
+    });
+    const rows = await sql<{ type: string; v: boolean | null }[]>`
+      select t.type, starts_pass_clock(t.type, '{}'::jsonb) as v from unnest(${types}::text[]) as t(type)`;
+    expect(rows.filter((r) => r.v !== true).map((r) => r.type)).toEqual([]);
+    console.log(`event pass clock: event types checked=${kernel + rows.length} (kernel ${kernel}, sports' own ${rows.length})`, sports);
+    expect(kernel).toBeGreaterThan(0);
+    expect(rows.length).toBe(types.length);
+    expect(rows.length).toBeGreaterThan(0);
+  });
+});

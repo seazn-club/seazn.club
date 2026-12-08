@@ -18,6 +18,7 @@ import { PASS_KEYS, isPassKey, isRetiredPassKey, type PassKey } from "@/lib/curr
 import stripePlans from "@/config/stripe-plans.json";
 import { grantPassPurchaseCredits } from "@/lib/pass-purchase-grants";
 import { planItem } from "@/lib/subscription-items";
+import { insertEventPass } from "@/server/usecases/event-pass";
 import { creditPassTowardSubscription } from "@/server/usecases/pass-credit";
 import {
   passRungMismatchAlertEmail,
@@ -934,16 +935,11 @@ export async function recordPassPurchase(args: {
    *  backstop for rows this function did not write. */
   passKey: PassKey;
 }): Promise<PassPurchaseOutcome> {
-  const { passKey } = args;
   const grantPassCredits = () => grantPassPurchaseCredits(args);
 
-  let inserted: { competition_id: string } | undefined;
+  let inserted: boolean;
   try {
-    [inserted] = await sql<{ competition_id: string }[]>`
-      insert into competition_passes (competition_id, org_id, stripe_payment_intent, pass_key)
-      values (${args.competitionId}, ${args.orgId}, ${args.paymentIntent ?? null}, ${passKey})
-      on conflict (competition_id) do nothing
-      returning competition_id`;
+    inserted = await insertEventPass(args);
   } catch (err) {
     // The competition this payment names is not in THIS database, so the row
     // can never be written and no number of retries will change that. Caught
