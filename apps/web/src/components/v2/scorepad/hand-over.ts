@@ -3,7 +3,8 @@
 // nowhere else: which drain is running, which pads are on the page, and what the last ones sent. Rules, all kept by `use-pad-pipeline.ts`:
 //
 // - A pad that has left hands the queue to one that is there: its drain stops after the entry it has on the wire, and anything that would start it again
-//   (a hold ending, a retry) starts the new pad's instead. With no pad there it goes on to the end, so a scorer who leaves the page loses nothing.
+//   (a hold ending, a retry) starts the new pad's instead. With no pad there it goes on to the end. A scorer who
+//   leaves while one pad takes over from another can stop both: what is not sent yet then waits in the queue until the match is opened again.
 // - The pad that takes over waits for that entry, then reads the queue as it stands and shows that (`takeOverQueue`, queue.ts).
 // - It learns the fate of what the old pad sent from here: the ledger row of what landed, and the refusal of what did not.
 import type { EventEnvelope } from "@seazn/engine/core";

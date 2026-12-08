@@ -2237,6 +2237,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         if (row.id !== key) voidTargetServerIdRef.current.set(key, row.id);
         ackedSeqsRef.current.add(row.seq);
       }
+      // Re-review 8, N-1: these rows carry this device's time, and the shared clock reads that only in a row it knows as own. A row the page already
+      // holds carries the server's, so it is not marked.
+      for (const { row } of run) markOwn(row.id);
       if (run.length > 0) commitLedgerEvents(mergeEnvelopesIntoLedger(ledgerEventsRef.current, run.map((l) => l.row)));
       return ahead.length > run.length;
     };

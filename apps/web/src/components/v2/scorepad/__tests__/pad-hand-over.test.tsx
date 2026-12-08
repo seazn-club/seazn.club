@@ -13,6 +13,7 @@ import { indexedDbQueueStore } from "../queue-store";
 import { lineupPairFrom } from "../registry";
 import { deviceLinkTransport } from "../transport";
 import type { OwnIdentity, PendingEvent } from "../types";
+import { elapsedOf, latestClockAnchor, reconcileClock } from "../v3/clock";
 import { usePadPipeline, type UsePadPipelineParams, type UsePadPipelineResult } from "../use-pad-pipeline";
 
 // --- an in-memory IndexedDB: what queue-store.ts asks of one, transactions strictly one after another as IndexedDB runs overlapping writes ---
@@ -102,14 +103,16 @@ interface LedgerRow { id: string; seq: number; type: string; payload: unknown; r
 function door(sides: Sides) {
   const ledger: LedgerRow[] = [{ id: "e-1", seq: 1, type: "core.start", payload: {}, recorded_at: START.recordedAt, recorded_by: null, voids_event_id: null, device_link_id: null }];
   const posts: AppendEventBody[] = [];
-  const state = { sides, down: false, gates: [] as Promise<void>[], open: 0, most: 0 };
+  /** `aheadMs`: the server's clock minus this device's, as its rows and its `Date` header say it. Null: neither says anything of it. */
+  const state = { sides, down: false, gates: [] as Promise<void>[], open: 0, most: 0, aheadMs: null as number | null };
+  const serverNow = () => (state.aheadMs === null ? null : new Date(Date.now() + state.aheadMs));
   const byKey = new Map<string, LedgerRow>();
-  const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: state.aheadMs === null ? {} : { date: serverNow()!.toUTCString() } });
   const refuse = (status: number, code: string, extra = {}) => answer(status, { ok: false, error: { code, message: "SERVER ENGLISH", ...extra } });
   const append = (type: string, payload: unknown, device: string | null): LedgerRow => {
     const seq = ledger.length + 1;
     const voids = type === "core.void" ? (payload as { event_id: string }).event_id : null;
-    const row = { id: `r-${seq}`, seq, type, payload: voids === null ? payload : {}, recorded_at: START.recordedAt, recorded_by: null, voids_event_id: voids, device_link_id: device };
+    const row = { id: `r-${seq}`, seq, type, payload: voids === null ? payload : {}, recorded_at: serverNow()?.toISOString() ?? START.recordedAt, recorded_by: null, voids_event_id: voids, device_link_id: device };
     ledger.push(row);
     return row;
   };
@@ -152,10 +155,10 @@ function hold(d: Door): () => void {
   return go;
 }
 
-function mount(d: Door, sides: Sides, initialEvents: EventEnvelope[] = [START]) {
+function mount(d: Door, sides: Sides, initialEvents: EventEnvelope[] = [START], sport: Pick<UsePadPipelineParams, "module" | "cfg"> = { module: generic, cfg: CFG }) {
   let latest!: UsePadPipelineResult;
   const params: UsePadPipelineParams = {
-    fixtureId: "fx-1", module: generic, cfg: CFG, lineups: lineupPairFrom(side(sides.home), side(sides.away)), identity: ME, transport: d.transport, initialEvents, sides,
+    fixtureId: "fx-1", ...sport, lineups: lineupPairFrom(side(sides.home), side(sides.away)), identity: ME, transport: d.transport, initialEvents, sides,
     auth: { kind: "device_link", token: "dl_secret" },
     streamFetchFn: (async () => new Response(JSON.stringify({ ok: true, data: { token: "t", channel: "c" } }), { status: 200 })) as unknown as typeof fetch,
     streamConnector: { connect: (p) => (p.onStatus(true), { unsubscribe() {} }) },
@@ -366,6 +369,43 @@ describe("a pad that replaces one still sending", () => {
     await releaseHeld(pad.current.queueStore, held!.heldId);
     await settle();
     expect([d.notes(), d.posts.length, pad.shown(), pad.current.queueDepth]).toEqual([["held"], 1, ["core.start", "held"], 0]);
+  });
+});
+
+describe("re-review 8: a pad that takes over", () => {
+  // single-sport: football - the shared clock reads a row's time as this device's or as the server's, by whose row it is.
+  const FOOTBALL = builtinModules.find((m) => m.key === "football")!;
+  const football = { module: resolveModuleClient("football", FOOTBALL.version), cfg: FOOTBALL.configSchema.parse(Object.values(FOOTBALL.variants)[0]) };
+
+  it("N-1: shows the match clock as the pad before it did, on a device whose own clock is wrong", async () => {
+    for (const aheadMs of [-40_000, 40_000]) {
+      for (const page of ["rendered before the clock was started", "rendered after"] as const) {
+        dbName = `hand-over-${++n}`;
+        const d = door(OLD);
+        d.state.aheadMs = aheadMs;
+        const clock = (pad: ReturnType<typeof mount>) => {
+          const anchor = latestClockAnchor(pad.current.events, "football.clock", pad.current.ownEventIds);
+          expect(anchor, "premise: the started clock is in the pad's ledger").not.toBeNull();
+          return elapsedOf(reconcileClock(null, { period: "H1", shared: true }, anchor, d.transport.serverOffsetMs?.() ?? null)!, Date.now() + 60_000); // a minute on: a run that seems to begin in the future reads as none at first
+        };
+        const old = mount(d, OLD, [START], football);
+        await settle(20);
+        await old.current.submit("football.clock", { running: true, at: { period: "H1", elapsed: 600 } });
+        await settle(40);
+        expect([d.ledger.length, old.current.queueDepth, old.current.lastRejection], "premise: it landed").toEqual([2, 0, null]);
+        const offset = d.transport.serverOffsetMs?.() ?? 0;
+        expect(Math.abs(offset - aheadMs), "premise: the device's error is measured").toBeLessThan(2_000);
+        const before = clock(old);
+        old.unmount();
+        const landed = d.ledger[1]!;
+        const served: EventEnvelope = { id: landed.id, fixtureId: "fx-1", seq: 2, type: landed.type, payload: landed.payload, recordedAt: landed.recorded_at, recordedBy: null };
+        const pad = mount(d, OLD, page === "rendered after" ? [START, served] : [START], football);
+        await settle(40);
+        expect([before, Math.abs(clock(pad) - before) <= 2], `${aheadMs} ms, page ${page}: ${clock(pad)} against ${before}`).toEqual([before, true]);
+        expect(Math.abs(before - 660), "premise: eleven minutes in").toBeLessThanOrEqual(2);
+        pad.unmount();
+      }
+    }
   });
 });
 
