@@ -67,6 +67,7 @@ export function matchOf(over: Partial<CourtMatch> = {}): CourtMatch {
     lines: ["1", "0"],
     status: "in_play",
     elapsed: 872,
+    clock: null,
     ...over,
   };
 }
@@ -81,6 +82,7 @@ export function frameOf(over: Partial<TvFrame> = {}): TvFrame {
     qr: { scoring: null },
     health: "live",
     labels: keyLabels,
+    matchClock: null,
     nextAt: null,
     standings: null,
     ...over,

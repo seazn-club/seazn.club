@@ -11,7 +11,8 @@
 //    off its link) says so; a screen that never was one says the plain unavailable words.
 //  - reduced motion: the viewer's media query, read once here (`usePrefersReducedMotion`), handed to the frame.
 //  - the match clock: the view's `elapsed` is a number at the server's read; the shell counts on from its arrival (`use-match-clock.ts`)
-//    and hands the frame the number to draw, so a design only draws.
+//    and hands the frame the number to draw, so a design only draws. A sport with a clock of its own has that instead
+//    (`use-court-clock.ts`: the stream overlay's clock and words, ticked here).
 //  - the pointer and the kiosk chrome: shown for a few seconds after load and after any input, hidden after.
 //  - the sponsor lockup: the view's own `sponsor` (the producer is `server/tv/sponsor.ts`), so the strip follows the feed like the score
 //    does; a view from a server a deploy behind has none, and a screen that opens nothing never draws one (`buildTvFrame`).
@@ -22,6 +23,7 @@
 // The code and the scoring path are PROPS and are never drawn as text: the QR symbol carries the link (a design's `ph-no-capture` slot),
 // and nothing here puts either into an attribute, a title or a label.
 import { useEffect, useState, type ReactElement } from "react";
+import { t } from "@/lib/i18n-runtime";
 import { usePrefersReducedMotion } from "@/components/ui/use-prefers-reduced-motion";
 import type { Locale } from "@/lib/i18n-constants";
 import type { CourtView } from "@/server/tv/court-view";
@@ -30,8 +32,9 @@ import type { TvLabels } from "../designs/types";
 import { buildTvFrame, type TvScoringLink } from "./build-tv-frame";
 import { KioskControls, useIdleReveal, type ActivitySource, type FullscreenEnv } from "@/components/kiosk/kiosk-controls";
 import type { KioskWords } from "@/components/kiosk/kiosk-words";
-import type { TvReplacedWords } from "./tv-labels";
+import type { TvClockWords, TvReplacedWords } from "./tv-labels";
 import { TvStage } from "./tv-stage";
+import { useCourtClock } from "./use-court-clock";
 import { useCourtLive } from "./use-court-live";
 import { useMatchClock } from "./use-match-clock";
 import type { WakeLockEnv } from "@/components/kiosk/wake-lock";
@@ -62,6 +65,8 @@ export interface TvScreenProps {
   locale: Locale;
   labels: TvLabels;
   replacedLabels: TvReplacedWords;
+  /** The overlay's words for a match clock's period, interval and shoot-out (`tvClockWordsFrom`). */
+  clockWords: TvClockWords;
   chrome: KioskWords;
   /** Test seams. Absent, the real browser's. */
   seams?: {
@@ -81,7 +86,7 @@ const isWallView = (view: unknown): boolean =>
 
 const browserReload = (): void => window.location.reload();
 
-export function TvScreen({ code, init, realtime, origin, locale, labels, replacedLabels, chrome, seams }: TvScreenProps): ReactElement {
+export function TvScreen({ code, init, realtime, origin, locale, labels, replacedLabels, clockWords, chrome, seams }: TvScreenProps): ReactElement {
   const live = useCourtLive(init, { code, realtime }, seams?.live);
   const reducedMotion = usePrefersReducedMotion();
   const revealed = useIdleReveal(seams?.activity);
@@ -96,12 +101,21 @@ export function TvScreen({ code, init, realtime, origin, locale, labels, replace
   const view = walled ? init.view : live.view;
   // Only a live match runs a clock; the same device clock as the feed's.
   const clock = useMatchClock(view.state === "live" ? (view.match?.elapsed ?? null) : null, live.receivedAt, seams?.live?.now);
+  const matchClock = useCourtClock({
+    // `clock` is absent on a view from a server a deploy behind.
+    facts: view.state === "live" ? (view.match?.clock ?? null) : null,
+    fixtureId: view.match?.fixtureId ?? null,
+    sportKey: view.sportKey,
+    serverTime: live.serverTime,
+    receivedAt: live.receivedAt,
+    msg: (key, vars) => t(clockWords, key, vars),
+  });
   const frame = buildTvFrame(
     view.state === "live" && view.match !== null ? { ...view, match: { ...view.match, elapsed: clock } } : view,
     { health: live.health },
     { scoringQr: scoringUrlOf(origin, live.scoring) },
     // `sponsor` is absent on a view from a server a deploy behind (`?? undefined`); an unavailable screen draws none either way.
-    { labels: labelsFor(labels, replacedLabels, live.replaced), locale, reducedMotion, ...(view.sponsor == null ? {} : { sponsor: view.sponsor }) },
+    { labels: labelsFor(labels, replacedLabels, live.replaced), locale, reducedMotion, matchClock, ...(view.sponsor == null ? {} : { sponsor: view.sponsor }) },
   );
   return (
     <main lang={locale} className="tv-screen" data-testid="tv-screen" data-revealed={revealed ? "true" : "false"}>

@@ -157,6 +157,30 @@ describe("generic board, live", () => {
     expect(countOf(board(frameOf({ match: matchOf({ elapsed: null }) })), "tv-clock")).toBe(0);
   });
 
+  it("a match with a clock of its own draws it with its period beside it, a break's word alone, and makes room on the context line", () => {
+    const running = board(footballFrame({ match: matchOf({ levels: null, lines: ["2", "1"], elapsed: null }), matchClock: { reading: "63:10", period: "2ND HALF" } }));
+    expect(textOf(partOf(running, "tv-clock")!)).toBe("63:10");
+    expect(textOf(partOf(running, "tv-period")!)).toBe("2ND HALF");
+    expect(partOf(running, "tv-ctx")).toContain('class="tv-ctx tv-ctx-period"');
+    const brk = board(footballFrame({ match: matchOf({ elapsed: null }), matchClock: { reading: "HT", period: null } }));
+    expect(textOf(partOf(brk, "tv-clock")!)).toBe("HT");
+    expect(countOf(brk, "tv-period")).toBe(0);
+    expect(partOf(brk, "tv-ctx")).toContain('class="tv-ctx"');
+    // Not a live match's screen: neither, whatever the frame carries.
+    const matchClock = { reading: "63:10", period: "2ND HALF" };
+    const quiet = [frameOf({ state: "upnext", match: matchOf({ status: "scheduled" }), matchClock }), frameOf({ state: "standings", match: null, matchClock }), frameOf({ state: "live", match: matchOf({ status: "scheduled" }), matchClock })];
+    let checked = 0;
+    for (const frame of quiet) {
+      const b = board(frame);
+      expect([countOf(b, "tv-clock"), countOf(b, "tv-period")], frame.state).toEqual([0, 0]);
+      checked++;
+    }
+    expect(checked).toBe(3);
+    // A wall cell never draws it.
+    expect(countOf(cell(footballFrame({ matchClock })), "tv-period")).toBe(0);
+    expect(cell(footballFrame({ matchClock }))).not.toContain("63:10");
+  });
+
   it("the context line names the court", () => {
     expect(textOf(partOf(board(frameOf()), "tv-ctx")!)).toBe("Court 3");
   });

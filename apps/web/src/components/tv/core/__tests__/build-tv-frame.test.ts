@@ -42,7 +42,21 @@ describe("buildTvFrame", () => {
     expect(frame.match).toBe(view.match);
     expect(frame.health).toBe("stale");
     expect(frame.labels).toBe(keyLabels);
-    expect(Object.keys(frame).sort()).toEqual(["courtName", "health", "labels", "match", "nextAt", "qr", "reducedMotion", "sportKey", "standings", "state"]);
+    expect(Object.keys(frame).sort()).toEqual(["courtName", "health", "labels", "match", "matchClock", "nextAt", "qr", "reducedMotion", "sportKey", "standings", "state"]);
+  });
+
+  it("the match's own clock is carried on a live screen with a match, and nowhere else (the pair)", () => {
+    const matchClock = { reading: "63:10", period: "2ND HALF" };
+    const of = (view: CourtView) => buildTvFrame(view, { health: "live" }, { scoringQr: null }, { ...extras, matchClock }).matchClock;
+    expect(of(viewOf())).toBe(matchClock);
+    expect(buildTvFrame(viewOf(), { health: "live" }, { scoringQr: null }, extras).matchClock, "none given").toBeNull();
+    let checked = 0;
+    for (const state of TV_STATES.filter((s) => s !== "live")) {
+      expect(of(viewOf({ state })), state).toBeNull();
+      checked++;
+    }
+    expect(of(viewOf({ match: null })), "live with no match").toBeNull();
+    expect(checked).toBe(TV_STATES.length - 1);
   });
 
   it("reduced motion defaults off and a sponsor is carried only when given", () => {

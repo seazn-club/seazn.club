@@ -45,6 +45,14 @@ export function useOverlayClock(
  *  they always did, whichever way a design counts. For `up` the two labels are one string. */
 export type OverlayClockReading = { reading: ClockReading | null; label: string | null; modelLabel: string | null };
 
+/** What a host that outlives one match needs (the hall TV court board; the overlay page is one match and passes nothing). */
+export interface OverlayClockOpts {
+  /** What the clock belongs to (a fixture): the HOLD never crosses from one to another. */
+  holdKey?: string | null;
+  /** The wall time of the first reading, where the host's first answer was stamped at a known one (else now). */
+  mountedAt?: number;
+}
+
 /**
  * `useOverlayClock`'s body, widened: the SAME single 1 Hz timer, the same hold and the same F16 rules (see the comments
  * below), returning the reading beside the label so a design that counts DOWN spells its cell from the one arithmetic
@@ -56,6 +64,7 @@ export function useOverlayClockReading(
   presentationNowOffsetMs: number,
   serverOffsetMs?: () => number | null,
   direction: ClockDirection = "up",
+  opts?: OverlayClockOpts,
 ): OverlayClockReading {
   /**
    * F16 (product ruling 2026-09-10, `_THEMES.md` §3) — THE CLOCK NEVER SHOWS AN
@@ -88,14 +97,15 @@ export function useOverlayClockReading(
   // So the held reading is EXACTLY what was last shown (same clock, same tick
   // time), not whatever the last tick happened to store.
   const noClock = NO_CLOCK_STATUSES.has(status);
-  const [shown, setShown] = useState<Clock | null>(noClock ? null : (clock ?? null));
-  const next = noClock ? null : (clock ?? shown);
-  if (!sameClock(next, shown)) setShown(next);
+  const key = opts?.holdKey ?? null;
+  const [shown, setShown] = useState<{ key: string | null; clock: Clock | null }>({ key, clock: noClock ? null : (clock ?? null) });
+  const next = noClock ? null : (clock ?? (shown.key === key ? shown.clock : null));
+  if (shown.key !== key || !sameClock(next, shown.clock)) setShown({ key, clock: next });
 
   // `tick.offsetMs` is the server offset this reading is taken through, held as the pad holds its own (review I1,
   // `clock.ts` `offsetMoved`): taken when it first forms, and again only when it moves by OFFSET_RESEAT_MS or more, so a
   // jittery median cannot make the cell twitch. Read from the same timer callbacks as the wall clock, never in render.
-  const [tick, setTick] = useState<Tick>(() => ({ at: Date.now(), offsetMs: serverOffsetMs?.() ?? null }));
+  const [tick, setTick] = useState<Tick>(() => ({ at: opts?.mountedAt ?? Date.now(), offsetMs: serverOffsetMs?.() ?? null }));
   // No declared period length, or paused ⇒ the value cannot advance, so no
   // timer is armed. Nor while HOLDING (no clock in the push): `tickAt` stays
   // where it was, so the held reading cannot creep. A push that brings a

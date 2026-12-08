@@ -30,7 +30,7 @@ import type { TvFrame } from "../../designs/types";
 import { TvStage } from "../tv-stage";
 import { healthThresholds } from "../tv-health";
 import { KIOSK_DICT_KEYS, kioskWordsFrom } from "@/components/kiosk/kiosk-words";
-import { tvLabelsFrom, tvReplacedLabelsFrom } from "../tv-labels";
+import { tvClockWordsFrom, tvLabelsFrom, tvReplacedLabelsFrom } from "../tv-labels";
 import { KioskControls, REVEAL_MS, type ActivitySource } from "@/components/kiosk/kiosk-controls";
 import { labelsFor, scoringUrlOf, TvScreen, type TvScreenProps } from "../tv-screen";
 import type { ChannelEvents } from "@/components/overlay/live/overlay-live-transport";
@@ -105,6 +105,7 @@ function props(over: Partial<TvScreenProps> & { view?: CourtView; scoring?: TvSc
     locale: "en",
     labels: tvLabelsFrom(EN),
     replacedLabels: tvReplacedLabelsFrom(EN),
+    clockWords: tvClockWordsFrom(EN),
     chrome: kioskWordsFrom(EN),
     // Every mount has fake deps: the hook's own would read `document`, which this environment does not have.
     seams: { live: deps ?? rig().deps, activity: () => () => {} },

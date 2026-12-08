@@ -21,7 +21,7 @@
 // A countdown with no length to count from (`frame.clock.label === null`) is rule 4 too — never an invented number.
 import type { ReactNode } from "react";
 import type { OverlayFrame } from "../types";
-import { finalWordOf, intervalLabel, periodLabel, shootoutTallyOf, shootoutWord } from "./labels";
+import { finalWordOf, playCellOf, shootoutTallyOf, shootoutWord } from "./labels";
 import { beforeStart, startLabelOf } from "../shared/scene-view";
 import { creditedTagOf } from "./result-line";
 
@@ -50,25 +50,19 @@ export function clockCellOf(frame: OverlayFrame): ClockCellState | null {
     if (tally !== null && pensWord !== null) return { kind: "reading", reading: `${tally.home} – ${tally.away}`, period: pensWord, source: "pens" };
     return { kind: "word", word: finalWordOf(live, msg), source: "final" };
   }
-  // 1. an undecided shoot-out: its word beats whatever interval is still open. `next === null` is the DECIDED one — except
-  //    football's reader (`footballNextKicker`), which also answers null before the first kick (nobody has kicked first yet),
-  //    so a shoot-out with no kicks is undecided whatever `next` says.
-  if (live.shootout != null && (live.shootout.kicks.length === 0 || live.shootout.next !== null)) {
-    const word = shootoutWord(frame.sportKey, msg);
-    if (word !== null) return { kind: "word", word, source: "shootout" };
-  }
-  // 2. an open interval.
-  if (live.intermission != null) {
-    const word = intervalLabel(live.intermission, live.periodPlan, msg);
-    if (word !== null) return { kind: "word", word, source: "interval" };
-  }
-  // 3. a clock.
-  const label = frame.clock.label;
-  if (label !== null) {
-    const phase = live.clock?.phase ?? frame.clock.reading?.period;
-    return { kind: "reading", reading: label, period: phase === undefined ? null : periodLabel(phase, live.periodPlan, msg) };
-  }
-  return null;
+  // 1 to 3 (and 4, nothing): `playCellOf`, shared with the hall TV court board.
+  const so = live.shootout;
+  return playCellOf(
+    {
+      shootout: so == null ? null : { taken: so.kicks.length, next: so.next },
+      intermission: live.intermission,
+      periodPlan: live.periodPlan,
+      reading: frame.clock.label,
+      phase: live.clock?.phase ?? frame.clock.reading?.period,
+    },
+    frame.sportKey,
+    msg,
+  );
 }
 
 /** The orange cell (mock v2 `.ck`: the reading large, the period small beneath it — or the single interval word). */

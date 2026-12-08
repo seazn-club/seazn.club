@@ -9,6 +9,7 @@
 //   - the interval is the engine's own break (`intermission.kind`, `closedPhase`): `half_time` is HT, and every other whistle
 //     is named for the period it closed;
 //   - the shoot-out word is per sport (football's kicks, hockey's attempts, ice hockey's game-winning shots).
+// `playCellOf` puts the three in order for a match in play; the hall TV court board asks it too.
 import type { OverlayIntermission, OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { OverlayMsg } from "@/lib/overlay-model";
 import { shootoutScoreFromDetail } from "@/lib/scoring-vocab";
@@ -84,6 +85,74 @@ export function intervalLabel(i: Pick<OverlayIntermission, "kind" | "closedPhase
   }
   return null;
 }
+
+/** What a clock cell of a match in play can be decided by. The overlay reads these off its wire, the hall TV court board off its
+ *  view (`server/tv/match-clock.ts`). */
+export interface PlayFacts {
+  /** The shoot-out, once entered: how many kicks were taken and who kicks next (null: decided, or nobody has kicked yet). */
+  shootout: { taken: number; next: string | null } | null | undefined;
+  /** The engine's open break, or none. */
+  intermission: Pick<OverlayIntermission, "kind" | "closedPhase"> | null | undefined;
+  periodPlan: readonly string[] | undefined;
+  /** The ticking reading in the sport's direction, or null for none. */
+  reading: string | null;
+  /** The phase the reading is of. */
+  phase: string | undefined;
+}
+
+export type PlayCell =
+  | { kind: "word"; word: string; source: "shootout" | "interval" }
+  | { kind: "reading"; reading: string; period: string | null };
+
+/** What the cell of a match IN PLAY says (rules 1 to 3 of `clock-cell.tsx`'s precedence, and rule 4's nothing): ONE authority
+ *  for the stream overlay and the hall TV court board, so the two cannot disagree. */
+export function playCellOf(facts: PlayFacts, sportKey: string, msg: OverlayMsg): PlayCell | null {
+  // 1. an undecided shoot-out: its word beats whatever interval is still open. `next === null` is the DECIDED one — except
+  //    football's reader (`footballNextKicker`), which also answers null before the first kick (nobody has kicked first yet),
+  //    so a shoot-out with no kicks is undecided whatever `next` says.
+  const so = facts.shootout;
+  if (so != null && (so.taken === 0 || so.next !== null)) {
+    const word = shootoutWord(sportKey, msg);
+    if (word !== null) return { kind: "word", word, source: "shootout" };
+  }
+  // 2. an open interval.
+  if (facts.intermission != null) {
+    const word = intervalLabel(facts.intermission, facts.periodPlan, msg);
+    if (word !== null) return { kind: "word", word, source: "interval" };
+  }
+  // 3. a clock.
+  if (facts.reading !== null) {
+    return { kind: "reading", reading: facts.reading, period: facts.phase === undefined ? null : periodLabel(facts.phase, facts.periodPlan, msg) };
+  }
+  return null;
+}
+
+/** Every dictionary key `periodLabel`, `intervalLabel` and `shootoutWord` can read: what a screen with no dictionary of its own
+ *  (the hall TV) is handed. */
+export const PLAY_WORD_KEYS = [
+  "overlay.period.H1",
+  "overlay.period.H2",
+  "overlay.period.ET_H1",
+  "overlay.period.ET_H2",
+  "overlay.period.Q",
+  "overlay.period.OT",
+  "overlay.period.OTn",
+  "overlay.period.ordinal",
+  "overlay.ordinal.1",
+  "overlay.ordinal.2",
+  "overlay.ordinal.3",
+  "overlay.ordinal.4",
+  "overlay.clock.ht",
+  "overlay.clock.ft",
+  "overlay.clock.etHt",
+  "overlay.clock.aet",
+  "overlay.clock.endQ",
+  "overlay.clock.endOrdinal",
+  "overlay.clock.endOt",
+  "overlay.clock.shootout.football",
+  "overlay.clock.shootout.hockey",
+  "overlay.clock.shootout.icehockey",
+] as const;
 
 /** The shoot-out's word per sport (football's penalty kicks, hockey's shoot-out, ice hockey's game-winning shots). */
 export function shootoutWord(sportKey: string, msg: OverlayMsg): string | null {

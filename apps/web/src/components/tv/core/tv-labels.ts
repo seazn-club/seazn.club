@@ -8,6 +8,7 @@
 // Where the product already has the word, the entry is REUSED, not copied (one authority per fact): the reader's word for a game
 // point called advantage, a group's label, the table's played and points heads, the overlay's "Live" and "Game {n}". Every other
 // word has an entry of its own under `tv.`.
+import { PLAY_WORD_KEYS } from "@/components/overlay/designs/clock-goal/labels";
 import { t } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import type { DictionaryKey } from "@/lib/i18n-keys";
@@ -82,3 +83,9 @@ export function tvWallWordsFrom(dict: Dict): TvWallWords {
   return { page: t(dict, TV_WALL_DICT_KEYS.page), emptyTitle: t(dict, TV_WALL_DICT_KEYS.emptyTitle), emptyBody: t(dict, TV_WALL_DICT_KEYS.emptyBody) };
 }
 
+/** The stream overlay's own words for a match clock's period, interval and shoot-out (`clock-goal/labels.ts`), templates left in
+ *  (`{n}`, `{ordinal}`): the court board says what the stream says, from the same entries. */
+export type TvClockWords = Readonly<Record<string, string>>;
+export function tvClockWordsFrom(dict: Dict): TvClockWords {
+  return Object.fromEntries(PLAY_WORD_KEYS.map((k) => [k, t(dict, k)]));
+}

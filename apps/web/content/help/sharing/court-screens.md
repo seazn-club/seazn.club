@@ -32,7 +32,7 @@ The address is short: `seazn.club/tv/` and an eight-character code. Type it into
 
 ## What a court board shows
 
-- **A match in play:** both sides and the score, with who is serving in sports that have a server, and the time since the match started. Football, hockey and ice hockey, which have a match clock of their own, and chess show no time. Names follow the same rules as your public pages.
+- **A match in play:** both sides and the score, with who is serving in sports that have a server, and the time since the match started. Football, hockey and ice hockey show their own match clock instead, with the period beside it (**2ND HALF** 63:10), once the scorer has started the clock; at a break or a shoot-out the screen says so (**HT**, **PENS**), and ice hockey counts down. Chess shows no time. Names follow the same rules as your public pages.
 - **Nothing in play:** **Up next**, with the time the match is scheduled for.
 - **Nothing left to play today:** **Matches finished for today**, with the table when the stage has one (a league, a group or Swiss). A court whose matches are all on another day reads this too.
 - **No match on the court at all:** **Nothing scheduled today**.

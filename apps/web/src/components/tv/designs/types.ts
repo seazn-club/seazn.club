@@ -65,6 +65,10 @@ export type TvLabels = Record<(typeof TV_LABEL_KEYS)[number], string>;
  *  each field was checked for), so the producer and the frame cannot drift. */
 export type TvSponsor = CourtSponsor;
 
+/** The sport's own match clock as the board draws it, already worded: a running (or stopped) reading with its period beside it, or
+ *  a single word for a break or a shoot-out (`period` null). The stream overlay's rules and words decide both. */
+export type TvMatchClock = { reading: string; period: string | null };
+
 export interface TvFrame {
   sportKey: string;
   /** The screen to draw. */
@@ -73,6 +77,9 @@ export interface TvFrame {
   courtName: string;
   /** What is on the court (live), or next (up next); null for the screens that have none. Names are already masked. */
   match: CourtMatch | null;
+  /** A live match's own clock (football, hockey, ice hockey), or null: every other sport and screen. The time since the start is
+   *  `match.elapsed`; a frame never has both. */
+  matchClock: TvMatchClock | null;
   /** The clock time the match up next is planned for, already written for the viewer (`buildTvFrame`: the venue's zone, the viewer's
    *  locale, 24-hour by that locale's own default): "14:50". Null unless this is an up-next screen with a match and a time the read
    *  model gave; a design draws it in the caller's `upNextAt` / `nextAt` words and never works out a time of its own. */
