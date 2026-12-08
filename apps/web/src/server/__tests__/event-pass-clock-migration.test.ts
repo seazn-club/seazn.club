@@ -4,12 +4,11 @@
 //
 // What is held: a pass that applies today and whose competition has been played starts its clock at the migration; one that has not been played
 // waits for its first match; for both the 90-day stop counts from the migration and never from the purchase; a pass that had already ended
-// stays ended. A withdrawal alone, and a match started and taken back, are not play.
+// stays ended. A withdrawal alone, a match nobody came to, one abandoned before it started, and one started and taken back, are not play.
 //
 // Expected values: the design's 30 and 90 days (§4), typed here. The migration's own instant is bracketed by the database clock read just
 // before and just after it, and every answer is asked a day from the boundary, so no millisecond decides a test.
-// Second call: N/A (a versioned migration runs once; its data step reads `pass_applies`, which a second run would judge on rows this file
-// already dated). Empty case: a database with no pass. Another sport: N/A (the event type is the input, and the app suite sweeps every sport's).
+// Second call: N/A (a versioned migration runs once). Empty case: a database with no pass. Another sport: N/A (the event type is the input, and the app suite sweeps every sport's).
 import { randomUUID } from "node:crypto";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -41,6 +40,9 @@ const SEEDS = {
   unplayed: { boughtDaysAgo: 3 }, // applied
   oldUnplayed: { boughtDaysAgo: 120 }, // applied: the old rule never looked at the purchase date
   withdrawalOnly: { boughtDaysAgo: 5, events: [{ type: "core.forfeit", payload: { by: "x", reason: "withdrew" } }] }, // applied
+  doubleWalkover: { boughtDaysAgo: 5, events: [{ type: "core.forfeit", payload: { by: "both", reason: "walkover" } }] }, // applied
+  abandonedUnstarted: { boughtDaysAgo: 5, events: [{ type: "core.abandon", payload: { reason: "rain" } }] }, // applied
+  playedThenAbandoned: { boughtDaysAgo: 5, events: [{ type: "core.start" }, { type: "core.abandon", payload: { reason: "rain" } }] }, // applied
   takenBack: { boughtDaysAgo: 5, events: [{ type: "core.start" }, { type: "core.void", voids: 0 }] }, // applied
   completed: { boughtDaysAgo: 5, status: "completed", events: [{ type: "core.start" }] }, // ended
   archived: { boughtDaysAgo: 5, status: "archived" }, // ended
@@ -123,12 +125,19 @@ describe.skipIf(!HAS_DB)("Event Pass migration §2: the pass clock", () => {
     expect([await applies("oldUnplayed", 1), await applies("oldUnplayed", DESIGN.stopDays - 1), await applies("oldUnplayed", DESIGN.stopDays + 1)]).toEqual([true, true, false]);
   });
 
-  it("a withdrawal alone, and a match started and taken back, are not play: both wait for a first match", async () => {
-    for (const name of ["withdrawalOnly", "takenBack"] as const) {
+  it("a withdrawal alone, a match nobody came to, one abandoned before it started, and one started and taken back, are not play: each waits for a first match", async () => {
+    let checked = 0;
+    for (const name of ["withdrawalOnly", "doubleWalkover", "abandonedUnstarted", "takenBack"] as const) {
       const r = await row(name);
       expect(r.clock_started_at, name).toBeNull();
       within(r.safety_stop_at, DESIGN.stopDays);
+      checked++;
     }
+    expect(checked).toBe(4);
+  });
+
+  it("played and then abandoned: the match's own start counts, so the clock starts", async () => {
+    within((await row("playedThenAbandoned")).clock_started_at);
   });
 
   it("a pass that had already ended stays ended: completed, archived, or long past its end date", async () => {
@@ -150,8 +159,8 @@ describe.skipIf(!HAS_DB)("Event Pass migration §2: the pass clock", () => {
     expect({ n, undated }).toEqual({ n: Object.keys(SEEDS).length, undated: 0 });
     const line = notices.find((l) => l.includes("§2"));
     expect(line, JSON.stringify(notices)).toBeDefined();
-    // 1 played; 4 waiting; 3 ended — counted from SEEDS above.
-    expect(line).toMatch(/started 1\b.*waiting 4\b.*ended 3\b/);
+    // 2 played; 6 waiting; 3 ended — counted from SEEDS above.
+    expect(line).toMatch(/started 2\b.*waiting 6\b.*ended 3\b/);
   });
 
   it("empty case: a database with no pass applies cleanly and says so", () => {

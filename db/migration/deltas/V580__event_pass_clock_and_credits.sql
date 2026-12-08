@@ -55,16 +55,26 @@ comment on column competition_passes.clock_started_at is
 comment on column competition_passes.safety_stop_at is
   'The pass never applies after this. The purchase writes 2160 hours (90 days) from itself; null (a row written by an app version without the column) reads as exactly that.';
 
--- Play is a match started, scored or given a result. Not play: taking back, annotating, confirming, pausing and resuming, naming who is on
--- the court (the engine kernel's other event types), and the two events a withdrawal writes on matches nobody played: its forfeit, whose
--- reason only the cascade may record (CASCADE_ONLY_FORFEIT_REASONS, apps/web/src/lib/forfeit-phase-refusal.ts), and its expunge. A sport's
--- own event is always play. The app suite event-pass-clock.test.ts classes every type the engine declares, so a new one fails there first.
-create function starts_pass_clock(p_type text, p_payload jsonb) returns boolean
-  language sql immutable as $$
-    select p_type not in ('core.void', 'core.finalize', 'core.note', 'core.award', 'core.suspend', 'core.resume')
-       and not starts_with(p_type, 'core.lineup.')
-       and not (p_type = 'core.forfeit' and coalesce(p_payload ->> 'reason', '') in ('withdrew'))
-       and not (p_type = 'core.abandon' and (p_payload -> 'expunge' = 'true'::jsonb) is true)
+-- Play is a match started, scored, or awarded to one side. Not play: taking back, annotating, confirming, pausing and resuming, and naming who
+-- is on the court (the engine kernel's other event types).
+-- Nor is closing a match nobody played: an abandon (the organiser's, a withdrawal's expunge, an online board's No result), a forfeit by both
+-- sides, and a withdrawal's forfeit, whose reason only the cascade may record (CASCADE_ONLY_FORFEIT_REASONS,
+-- apps/web/src/lib/forfeit-phase-refusal.ts). A match that was played has its own start or score on the ledger and counts through that. The
+-- one exception is an online game, whose moves stay on its own row until it ends: closed before that, its closing event is the only one the
+-- ledger gets, so it is play if a move was made.
+-- A sport's own event is always play. The app suite event-pass-clock.test.ts classes every type the engine declares, so a new one fails there
+-- first.
+create function starts_pass_clock(p_fixture_id uuid, p_type text, p_payload jsonb) returns boolean
+  language sql stable as $$
+    select case
+      when p_type in ('core.void', 'core.finalize', 'core.note', 'core.award', 'core.suspend', 'core.resume')
+        or starts_with(p_type, 'core.lineup.')
+        then false
+      when p_type = 'core.abandon'
+        or (p_type = 'core.forfeit' and (p_payload ->> 'reason' in ('withdrew') or p_payload ->> 'by' = 'both'))
+        then exists (select 1 from fixture_external_play x where x.fixture_id = p_fixture_id and x.move_count > 0)
+      else true
+    end
   $$;
 
 -- A match that was started by mistake and taken back leaves both events on the ledger: nothing of it stands, so it is not play.
@@ -76,7 +86,7 @@ create function competition_has_play(p_competition_id uuid) returns boolean
         join fixtures f on f.division_id = d.id
         join score_events e on e.fixture_id = f.id
        where d.competition_id = p_competition_id
-         and starts_pass_clock(e.type, e.payload)
+         and starts_pass_clock(e.fixture_id, e.type, e.payload)
          and not exists (select 1 from score_events v where v.voids_event_id = e.id))
   $$;
 

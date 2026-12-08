@@ -18,9 +18,14 @@ import { PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS, passEndsAtSql, passLiveSql } f
 import { CASCADE_ONLY_FORFEIT_REASONS } from "@/lib/forfeit-phase-refusal";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { declaredVariant, seedBracket, type SeededBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
+import type { AuthCtx } from "@/server/api-v1/auth";
+import { patchEntrant } from "../entrants";
 import { passStatus } from "../event-pass";
+import { resolveExternalPlay } from "../external-play/resolve";
+import { holdForOrganiser, holdRefusedNoShow } from "../external-play/result";
 import { scoreEvent } from "../scoring";
 import { withdrawEntrantCascade } from "../withdrawal";
+import { seedOnlineChessRound } from "./_external-play-seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -86,10 +91,25 @@ async function ledger(fixtureId: string): Promise<string[]> {
   return (await sql<{ type: string }[]>`select type from score_events where fixture_id = ${fixtureId} order by seq`).map((r) => r.type);
 }
 
+/** Start the division's first match that still has both sides and no result. */
+async function startNextMatch(auth: AuthCtx, divisionId: string): Promise<void> {
+  const [next] = await sql<{ id: string }[]>`
+    select id from fixtures where division_id = ${divisionId} and status = 'scheduled'
+       and home_entrant_id is not null and away_entrant_id is not null order by round_no, seq_in_round limit 1`;
+  if (!next) throw new Error("startNextMatch: no match left to play");
+  await scoreEvent(auth, next.id, { expected_seq: 0, type: "core.start", payload: {} });
+}
+
 /** A running badminton stage whose competition holds a pass with no clock yet. One sport: the stamp never reads the sport (the sweep at the
  *  bottom holds every sport's event types). */
-async function passedStage(stageKind: "knockout" | "league", entrants: number): Promise<SeededBracket & { seats: string[] }> {
-  const s = await seedBracket({ sport: "badminton", variant: declaredVariant("badminton", "bwf"), stageKind, entrants });
+async function passedStage(stageKind: "knockout" | "league" | "swiss", entrants: number): Promise<SeededBracket & { seats: string[] }> {
+  const s = await seedBracket({
+    sport: "badminton",
+    variant: declaredVariant("badminton", "bwf"),
+    stageKind,
+    entrants,
+    ...(stageKind === "swiss" ? { stageConfig: { rounds: 2 } } : {}),
+  });
   await forgePass(s.competitionId, s.auth.orgId, { boughtDaysAgo: 0, firstMatchDay: null });
   const [f] = await sql<{ home_entrant_id: string; away_entrant_id: string }[]>`
     select home_entrant_id, away_entrant_id from fixtures where id = ${s.fixtureIds[0]!}`;
@@ -289,12 +309,99 @@ describe.skipIf(!HAS_DB)("what starts the clock", () => {
     expect(events.every((e) => e.type === "core.abandon" && e.expunge)).toBe(true);
     expect((await passRow(s.competitionId)).clock_started_at).toBeNull();
 
-    const [next] = await sql<{ id: string }[]>`
-      select id from fixtures where division_id = ${s.divisionId} and status = 'scheduled'
-         and home_entrant_id is not null and away_entrant_id is not null order by fixture_no limit 1`;
-    await scoreEvent(s.auth, next!.id, { expected_seq: 0, type: "core.start", payload: {} });
+    await startNextMatch(s.auth, s.divisionId);
     expect((await passRow(s.competitionId)).clock_started_at).not.toBeNull();
   });
+
+  // A match nobody played, by every door that records one. Each door writes the event itself; the premise names the event it wrote.
+  const DOUBLE_WALKOVER = { type: "core.forfeit", payload: { by: "both", reason: "walkover" } };
+  const online = async (hold: (fixtureId: string) => Promise<unknown>, kind: "no_result" | "double_walkover", moves: string[] = []) => {
+    const r = await seedOnlineChessRound({ fixtures: 2, scheduledAt: new Date(Date.now() - 5 * 60_000) });
+    await forgePass(r.competitionId, r.orgId, { boughtDaysAgo: 0, firstMatchDay: null });
+    const f = r.boards[0]!.fixtureId;
+    await sql`insert into stage_round_opens (stage_id, org_id, round_no, opened_by, opened_at) values (${r.stageId}, ${r.orgId}, 1, ${r.ownerUserId}, now() - interval '5 minutes')`;
+    await sql`insert into fixture_external_play (fixture_id, org_id, status, scheduled_at_basis) values (${f}, ${r.orgId}, 'pending', now() - interval '5 minutes')`;
+    // The moves as a running game leaves them: on its own row, with nothing on the match's ledger until the game ends.
+    await sql`
+      update fixture_external_play set moves_uci = ${sql.json(moves)}, move_count = ${moves.length},
+             started_at = case when ${moves.length}::int > 0 then now() end
+       where fixture_id = ${f}`;
+    await hold(f);
+    expect(await resolveExternalPlay(r.owner, f, kind, { defer: () => {}, room: { defer: () => {} } })).toEqual({ status: "finished" });
+    return { auth: r.owner, competitionId: r.competitionId, divisionId: r.divisionId, fixtureId: f };
+  };
+  const unplayed: { name: string; wrote: { type: string; payload: Record<string, unknown> }; act: () => Promise<{ auth: AuthCtx; competitionId: string; divisionId: string; fixtureId: string }> }[] = [
+    {
+      name: "two opponents on one Swiss board both press Withdraw",
+      wrote: { type: "core.forfeit", payload: { reason: "withdrew" } },
+      act: async () => {
+        const s = await passedStage("swiss", 4);
+        await withdrawEntrantCascade(s.auth, s.seats[0]!);
+        await withdrawEntrantCascade(s.auth, s.seats[1]!);
+        return { ...s, fixtureId: s.fixtureIds[0]! };
+      },
+    },
+    {
+      name: "two opponents on one Swiss board leave, the first by a plain status change",
+      wrote: DOUBLE_WALKOVER,
+      act: async () => {
+        const s = await passedStage("swiss", 4);
+        await patchEntrant(s.auth, s.seats[0]!, { status: "withdrawn" });
+        await withdrawEntrantCascade(s.auth, s.seats[1]!);
+        return { ...s, fixtureId: s.fixtureIds[0]! };
+      },
+    },
+    {
+      name: "the organiser's Neither: both sides stayed away",
+      wrote: DOUBLE_WALKOVER,
+      act: async () => {
+        const s = await passedStage("knockout", 4);
+        await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 0, ...DOUBLE_WALKOVER });
+        return { ...s, fixtureId: s.fixtureIds[0]! };
+      },
+    },
+    {
+      name: "a match abandoned before it started: rain",
+      wrote: { type: "core.abandon", payload: { reason: "rain" } },
+      act: async () => {
+        const s = await passedStage("league", 4);
+        await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 0, type: "core.abandon", payload: { reason: "rain" } });
+        return { ...s, fixtureId: s.fixtureIds[0]! };
+      },
+    },
+    {
+      name: "an online board's No result, with no move made",
+      wrote: { type: "core.abandon", payload: { noResult: true } },
+      act: () => online((fixtureId) => holdForOrganiser({ fixtureId, reason: "not_started" }), "no_result"),
+    },
+    {
+      name: "an online board whose players both stayed away",
+      wrote: DOUBLE_WALKOVER,
+      act: () => online((fixtureId) => holdRefusedNoShow({ fixtureId, absent: "both", detail: "TEST" }), "double_walkover"),
+    },
+  ];
+  /** What a purchase, and the migration's data step, ask of the same ledger: they must answer as the stamp did. */
+  const hasPlay = async (competitionId: string) => {
+    const [row] = await sql<{ v: boolean }[]>`select competition_has_play(${competitionId}) as v`;
+    return row!.v;
+  };
+  it.each(unplayed)("nobody played ($name): it does not start, and the next match played starts it", async (c) => {
+    const at = await c.act();
+    const rows = await sql<{ type: string; payload: Record<string, unknown> }[]>`select type, payload from score_events where fixture_id = ${at.fixtureId} order by seq`;
+    expect(rows, "premise: the one event the door wrote").toEqual([{ type: c.wrote.type, payload: expect.objectContaining(c.wrote.payload) }]);
+    expect((await passRow(at.competitionId)).clock_started_at).toBeNull();
+    expect(await hasPlay(at.competitionId)).toBe(false);
+    await startNextMatch(at.auth, at.divisionId);
+    expect((await passRow(at.competitionId)).clock_started_at).not.toBeNull();
+    expect(await hasPlay(at.competitionId)).toBe(true);
+  }, 60_000);
+
+  it("an online game with moves, closed as No result: its only event is an abandon, and it was played, so it starts", async () => {
+    const at = await online((fixtureId) => holdForOrganiser({ fixtureId, reason: "provider_error" }), "no_result", ["e2e4", "e7e5"]);
+    expect(await ledger(at.fixtureId), "premise: nothing but the abandon").toEqual(["core.abandon"]);
+    expect((await passRow(at.competitionId)).clock_started_at).not.toBeNull();
+    expect(await hasPlay(at.competitionId)).toBe(true);
+  }, 60_000);
 
   it("a note first, then the start: the clock starts at the start, the match's second event", async () => {
     const s = await passedStage("knockout", 4);
@@ -417,6 +524,31 @@ describe.skipIf(!HAS_DB)("buying a pass", () => {
     expect((await passRow(s.competitionId)).clock_started_at).toBeNull();
   });
 
+  it("after a match that was played and then abandoned: its own start and score count, so the clock starts", async () => {
+    const s = await unpassed("league");
+    const [f] = await sql<{ home_entrant_id: string }[]>`select home_entrant_id from fixtures where id = ${s.fixtureIds[0]!}`;
+    await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 0, type: "core.start", payload: {} });
+    await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 1, type: "badminton.rally", payload: { wonBy: f!.home_entrant_id } });
+    await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 2, type: "core.abandon", payload: { reason: "rain" } });
+    await buy(s);
+    const row = await passRow(s.competitionId);
+    expect(row.clock_started_at).toEqual(row.purchased_at);
+  });
+
+  it("after a match abandoned before it started, and nothing else: the clock waits", async () => {
+    const s = await unpassed("league");
+    await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 0, type: "core.abandon", payload: { reason: "rain" } });
+    await buy(s);
+    expect((await passRow(s.competitionId)).clock_started_at).toBeNull();
+  });
+
+  it("after a double walkover and nothing else: nobody has played, so the clock waits", async () => {
+    const s = await unpassed();
+    await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 0, type: "core.forfeit", payload: { by: "both", reason: "walkover" } });
+    await buy(s);
+    expect((await passRow(s.competitionId)).clock_started_at).toBeNull();
+  });
+
   it("after a match that was started and taken back: nothing stands, so the clock waits", async () => {
     const s = await unpassed();
     const start = await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 0, type: "core.start", payload: {} });
@@ -489,8 +621,21 @@ describe.skipIf(!HAS_DB)("what the tenant role may do to a pass", () => {
 });
 
 describe.skipIf(!HAS_DB)("starts_pass_clock", () => {
-  const starts = async (type: string, payload: unknown = {}) => {
-    const [row] = await sql<{ v: boolean | null }[]>`select starts_pass_clock(${type}, ${sql.json(payload as never)}) as v`;
+  /** Two online boards of one round: the first has moves on file, the second has a game with none. */
+  let moved: string;
+  let unmoved: string;
+  beforeAll(async () => {
+    const r = await seedOnlineChessRound({ fixtures: 2, scheduledAt: new Date(Date.now() - 5 * 60_000) });
+    [moved, unmoved] = [r.boards[0]!.fixtureId, r.boards[1]!.fixtureId];
+    for (const [f, moves] of [[moved, ["e2e4"]], [unmoved, []]] as const) {
+      await sql`
+        insert into fixture_external_play (fixture_id, org_id, status, scheduled_at_basis, moves_uci, move_count)
+        values (${f}, ${r.orgId}, 'pending', now(), ${sql.json(moves)}, ${moves.length})`;
+    }
+  });
+  /** Of a match with no online game unless one is named. */
+  const starts = async (type: string, payload: unknown = {}, fixtureId: string = randomUUID()) => {
+    const [row] = await sql<{ v: boolean | null }[]>`select starts_pass_clock(${fixtureId}, ${type}, ${sql.json(payload as never)}) as v`;
     return row!.v;
   };
 
@@ -511,19 +656,40 @@ describe.skipIf(!HAS_DB)("starts_pass_clock", () => {
     expect(others).toBeGreaterThan(0);
   });
 
-  it("an abandon starts it unless it is a withdrawal's expunge, and the answer is never null", async () => {
-    expect(await starts("core.abandon", { reason: "rain" })).toBe(true);
-    expect(await starts("core.abandon", { reason: "rain", noResult: true })).toBe(true);
-    expect(await starts("core.abandon", { reason: "withdrawn", expunge: true })).toBe(false);
-    expect(await starts("core.forfeit", {}), "a payload with no reason").toBe(true);
+  /** The events that close a match without saying it was played. */
+  const CLOSINGS: [string, string, Record<string, unknown>][] = [
+    ["a withdrawal's forfeit", "core.forfeit", { by: "x", reason: "withdrew" }],
+    ["a forfeit by both sides", "core.forfeit", { by: "both", reason: "walkover" }],
+    ["an abandon", "core.abandon", { reason: "rain" }],
+    ["a withdrawal's expunge", "core.abandon", { reason: "withdrawn", expunge: true }],
+    ["the organiser's No result", "core.abandon", { reason: "x", noResult: true }],
+  ];
+  it("an event that closes a match is play only if that match has online moves on file", async () => {
+    let checked = 0;
+    for (const [name, type, payload] of CLOSINGS) {
+      expect(
+        { none: await starts(type, payload), unmoved: await starts(type, payload, unmoved), moved: await starts(type, payload, moved) },
+        name,
+      ).toEqual({ none: false, unmoved: false, moved: true });
+      checked++;
+    }
+    console.log(`event pass clock: closing events checked=${checked}`);
+    expect(checked).toBe(5);
+    expect(await starts("core.note", { text: "x" }, moved), "an annotation is never play").toBe(false);
   });
 
-  /** Design §4: the first match "scored or started". Started, or given a result, is play; taking back, annotating, pausing and naming who is
-   *  on the court is not. One line per event type the engine's kernel declares, so a type it adds tomorrow fails here until it is classed. */
+  it("a forfeit by one side is a result, and a payload without the fields is an answer, never null", async () => {
+    expect(await starts("core.forfeit", { by: "x", reason: "walkover" })).toBe(true);
+    expect(await starts("core.forfeit", {})).toBe(true);
+    expect(await starts("core.abandon", {})).toBe(false);
+  });
+
+  /** Design §4: the first match "scored or started". Started, scored, or awarded to one side, is play; taking back, annotating, pausing, naming who
+   *  is on the court, and abandoning is not. One line per event type the engine's kernel declares, so a type it adds tomorrow fails here until it is classed. */
   const KERNEL: Record<keyof typeof CORE_EVENT_SCHEMAS, boolean> = {
     "core.start": true,
     "core.forfeit": true,
-    "core.abandon": true,
+    "core.abandon": false,
     "core.settle": true,
     "core.void": false,
     "core.finalize": false,
@@ -550,7 +716,7 @@ describe.skipIf(!HAS_DB)("starts_pass_clock", () => {
       types.push(...Object.keys(module.eventSchemas ?? {}).filter((t) => !(t in CORE_EVENT_SCHEMAS)));
     });
     const rows = await sql<{ type: string; v: boolean | null }[]>`
-      select t.type, starts_pass_clock(t.type, '{}'::jsonb) as v from unnest(${types}::text[]) as t(type)`;
+      select t.type, starts_pass_clock(gen_random_uuid(), t.type, '{}'::jsonb) as v from unnest(${types}::text[]) as t(type)`;
     expect(rows.filter((r) => r.v !== true).map((r) => r.type)).toEqual([]);
     console.log(`event pass clock: event types checked=${kernel + rows.length} (kernel ${kernel}, sports' own ${rows.length})`, sports);
     expect(kernel).toBeGreaterThan(0);

@@ -58,13 +58,13 @@ export async function insertEventPass(pass: {
  * wait here could close a circle with another append, a refund or a delete. Whoever holds the row is starting the clock or removing the
  * pass: this event leaves it to them, and if neither happens the next event starts the clock.
  */
-export async function startPassClock(tx: Tx, competitionId: string, event: { type: string; payload: unknown }): Promise<void> {
+export async function startPassClock(tx: Tx, competitionId: string, event: { fixtureId: string; type: string; payload: unknown }): Promise<void> {
   await tx`
     update competition_passes set clock_started_at = now()
      where competition_id = (
        select competition_id from competition_passes
         where competition_id = ${competitionId}
           and clock_started_at is null
-          and starts_pass_clock(${event.type}, ${tx.json((event.payload ?? {}) as never)})
+          and starts_pass_clock(${event.fixtureId}, ${event.type}, ${tx.json((event.payload ?? {}) as never)})
         for no key update skip locked)`;
 }
