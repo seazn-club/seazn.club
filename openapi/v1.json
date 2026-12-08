@@ -160903,7 +160903,7 @@
     },
     "/api/v1/stages/{id}/challenges": {
       "post": {
-        "summary": "Ladder challenge: creates the fixture on demand; result reorders the ladder (Pro `formats.advanced`). 422 LADDER_ENTRANT_WITHDRAWN when either side has withdrawn or been disqualified — `config.ladder_order` keeps her rung (a withdrawal is a status flip, and she can be un-withdrawn), so presence in that array is not eligibility",
+        "summary": "Ladder challenge: creates the fixture on demand; result reorders the ladder. The plan (`formats.advanced`) is asked when the ladder stage is CREATED, never at a challenge: a ladder that exists keeps taking challenges after an Event Pass has ended or Pro has been left. 422 LADDER_ENTRANT_WITHDRAWN when either side has withdrawn or been disqualified — `config.ladder_order` keeps her rung (a withdrawal is a status flip, and she can be un-withdrawn), so presence in that array is not eligibility",
         "tags": [
           "stages"
         ],
@@ -161027,50 +161027,6 @@
           },
           "401": {
             "description": "Not authenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "ok",
-                    "error",
-                    "requestId"
-                  ],
-                  "properties": {
-                    "ok": {
-                      "const": false
-                    },
-                    "error": {
-                      "type": "object",
-                      "required": [
-                        "code",
-                        "message"
-                      ],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "current_seq": {
-                          "type": "integer",
-                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
-                        }
-                      },
-                      "additionalProperties": true
-                    },
-                    "requestId": {
-                      "type": "string",
-                      "format": "uuid"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "Plan upgrade required",
             "content": {
               "application/json": {
                 "schema": {

@@ -1236,7 +1236,6 @@ export default async function DivisionPage({
                     departedEntrantIds={departedEntrantIds}
                     locale={locale}
                     canEdit={editable}
-                    viewerPlan={viewerPlan}
                   />
                 </div>
               ))}

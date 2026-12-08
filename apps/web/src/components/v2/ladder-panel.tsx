@@ -3,14 +3,14 @@
 // Ladder console (Jul3/08 §6): the current order + a challenge form. A
 // challenger picks an opponent within `challengeRange` places above; winning
 // the created fixture swaps positions (the scoring hook does the reorder).
+// No paywall here: the plan is asked when a ladder is CREATED, never at a challenge, so a ladder that exists keeps taking challenges
+// after an Event Pass has ended or Pro has been left (Event Pass programme C4, owner 2026-12-08).
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
-import { UpgradeGate } from "@/components/upgrade-gate";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { ladderErrorMessage } from "@/lib/ladder-error";
 import type { Locale } from "@/lib/i18n-constants";
-import type { ViewerPlan } from "@/lib/viewer-plan";
 
 interface Entrant {
   id: string;
@@ -28,7 +28,6 @@ export function LadderPanel({
   departedEntrantIds,
   locale,
   canEdit,
-  viewerPlan,
 }: {
   stageId: string;
   order: string[]; // entrant ids, top first
@@ -44,14 +43,12 @@ export function LadderPanel({
   // places that have none. Same contract as ProgressionPanel's own `locale`.
   locale: Locale;
   canEdit: boolean;
-  viewerPlan: ViewerPlan;
 }) {
   const msg = useMsg();
   const router = useRouter();
   const [challenger, setChallenger] = useState("");
   const [opponent, setOpponent] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [paywall, setPaywall] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   // ranked list — fall back to entrants insertion order before first challenge
@@ -72,7 +69,6 @@ export function LadderPanel({
   async function submit() {
     if (!challenger || !opponent) return;
     setError(null);
-    setPaywall(null);
     setBusy(true);
     try {
       await apiV1(`/api/v1/stages/${stageId}/challenges`, {
@@ -83,9 +79,7 @@ export function LadderPanel({
       setOpponent("");
       router.refresh();
     } catch (err) {
-      if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
-        setPaywall(String(err.extra.feature_key ?? "formats.advanced"));
-      } else if (err instanceof ApiV1Error) {
+      if (err instanceof ApiV1Error) {
         // A recognised LADDER_* code renders in the organiser's own language;
         // anything else falls back to the server's English message, which is
         // still better than a guess at copy nobody wrote.
@@ -100,7 +94,6 @@ export function LadderPanel({
 
   return (
     <div className="space-y-4">
-      {paywall && <UpgradeGate feature={paywall} viewerPlan={viewerPlan} />}
       {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
 
       <div className="card scroll-x scroll-x-fade">

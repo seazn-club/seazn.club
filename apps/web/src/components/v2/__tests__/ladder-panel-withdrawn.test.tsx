@@ -38,7 +38,6 @@ function render(departedEntrantIds: string[], canEdit = true): string {
       departedEntrantIds={departedEntrantIds}
       locale="en"
       canEdit={canEdit}
-      viewerPlan={{ planKey: "pro", isOwner: true } as never}
     />,
   );
 }
