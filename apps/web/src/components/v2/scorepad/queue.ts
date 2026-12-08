@@ -164,9 +164,9 @@ export async function renegotiateExpectedSeq(
  * fix/pad-second-tap-in-flight (review I-2). Each entry was stamped assuming
  * every entry ahead of it lands exactly one slot further on; an entry that
  * never lands leaves the ones behind it claiming a seq the ledger never
- * reaches. That is a 409 whose slot is simply absent, which `resolveConflict`
- * rightly calls indeterminate — so the entry stayed queued forever, every
- * write behind it blocked, its point still on screen. Each survivor moves
+ * reaches. That is a 409 whose slot is simply absent. It used to stay queued
+ * forever; `resolveConflict` now resends it at the ledger's end, but only after
+ * a refused request, so the entry is still re-aimed here. Each survivor moves
  * down by the number of dropped entries that were AHEAD of it in `order`
  * (the queue as it stood before the drops, dropped entries included).
  *

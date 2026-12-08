@@ -945,6 +945,8 @@ export interface EventOut {
   device_link_id: string | null;
   /** R56 — a correction's replacement names the event it replaces; null on every other event. */
   replaces_event_id: string | null;
+  /** The key of the write that made this row (`listEvents` sends it): a scoring pad knows its own queued tap by it. */
+  idempotency_key?: string | null;
   /** Present (true) only for a caller `mayVoidScreenEntry` allows (a quick match's guest), on a live entry a court screen's scan
    *  recorded: the caller may void it though it did not record it. Absent for every other caller and entry, for a core.void and
    *  for an entry already voided. */
@@ -957,7 +959,7 @@ export async function listEvents(auth: AuthCtx, fixtureId: string, sinceSeq: num
     const [fixture] = await tx`select 1 from fixtures where id = ${fixtureId}`;
     if (!fixture) throw new HttpError(404, "fixture not found");
     const events = await tx<EventOut[]>`
-      select id, seq, type, payload, recorded_at, recorded_by, voids_event_id, device_link_id, replaces_event_id
+      select id, seq, type, payload, recorded_at, recorded_by, voids_event_id, device_link_id, replaces_event_id, idempotency_key
       from score_events
       where fixture_id = ${fixtureId} and seq > ${sinceSeq}
       order by seq`;

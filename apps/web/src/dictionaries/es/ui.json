@@ -6700,6 +6700,7 @@
   "scorepad.refusal.resetOwedNeedsAResult": "No se registró: la gran final (desempate) se ha ganado, así que hay que decidirla. Registra su resultado o una incomparecencia.",
   "scorepad.refusal.grandFinalWinnerLocked": "No se registró: el desempate ya ha comenzado, así que el ganador de la primera gran final no puede cambiar. Anula primero el desempate.",
   "scorepad.refusal.grandFinalWinnerLockedJoint": "No se registró: se declararon campeones compartidos en el desempate, así que el ganador de la primera gran final no puede cambiar. Usa primero «Deshacer campeones compartidos».",
+  "scorepad.refusal.jointWinnersDeclared": "No se registró: se declararon campeones compartidos en esta final. El organizador tiene que deshacerlo primero.",
   "scorepad.refusal.queueStalled": "No se registró: esta entrada no se pudo guardar tras varios intentos. Revisa el registro y vuelve a introducirla.",
   "scorepad.refusal.alreadyDecidedDevice": "Este partido ya tiene resultado. Si lo decidió tu última entrada, anúlala con «{control}» para puntuar de nuevo; si lo decidió la de otra persona, pídeselo al organizador. Un resultado cerrado no se puede cambiar.",
   "scorepad.refusal.alreadyDecidedGuest": "Este partido ya tiene resultado. Si lo decidió tu última entrada, anúlala con «{control}» para puntuar de nuevo. Un resultado cerrado no se puede cambiar.",

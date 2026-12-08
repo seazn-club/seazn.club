@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { KNOCKOUT_REFUSALS } from "@/lib/knockout-refusals";
 import type { AppendEventBody } from "../pipeline";
 import {
   authHeadersFor,
@@ -693,6 +694,12 @@ describe("409 classification", () => {
     expect(players, "lib/players-changed.ts declares the code").toBeDefined();
     expect(appendEvent, "and append-event.ts throws it as a 409").toMatch(/new HttpError\(409, FIXTURE_PLAYERS_CHANGED_EN, FIXTURE_PLAYERS_CHANGED\)/);
     thrown.add(players!);
+    // The append path's knockout refusals, thrown by name (`knockoutRefusal("X")`) with the status the shared table gives.
+    const knockout = [appendEvent, read("src/server/usecases/scoring.ts")].flatMap((src) =>
+      [...src.matchAll(/knockoutRefusal\("([A-Z_]+)"/g)].map((m) => m[1] as keyof typeof KNOCKOUT_REFUSALS),
+    );
+    expect(knockout.length, "anti-vacuity: the append path throws a knockout refusal").toBeGreaterThan(0);
+    for (const c of knockout) if (KNOCKOUT_REFUSALS[c].status === 409) thrown.add(c);
     expect([...TERMINAL_CONFLICT_CODES].sort()).toEqual([...thrown].sort());
   });
 });

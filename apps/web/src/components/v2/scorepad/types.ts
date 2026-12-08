@@ -232,6 +232,8 @@ export interface OwnIdentity {
  * `recorded_by`/`device_link_id` below already keep at the wire boundary.
  */
 export interface LedgerSlotEvent {
+  /** score_events.idempotency_key — the key of the write that made this row; null on a Correct's void. */
+  idempotency_key?: string | null;
   /** score_events.id (uuid primary key) — see the class doc above for why
    *  this is optional on the TYPE despite never being null on a real row. */
   id?: string;

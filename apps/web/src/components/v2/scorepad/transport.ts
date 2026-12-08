@@ -84,6 +84,9 @@ const ledgerSlotEventSchema = z.object({
     .string()
     .nullish()
     .transform((v) => v ?? null),
+  // The write's own key, which is how a pad knows a row it reads is a tap it still has queued (use-pad-pipeline.ts,
+  // `retireLanded`). Absent from a server that does not send it: the pad then waits for the resend's answer, as before.
+  idempotency_key: z.string().nullish(),
 });
 const ledgerSlotEventsSchema = z.array(ledgerSlotEventSchema);
 
@@ -334,6 +337,8 @@ export const TERMINAL_CONFLICT_CODES: ReadonlySet<string> = new Set([
   // Fix round 4 (item 7): a tap made for players who no longer play this match. Sent again it would be recorded for the new ones, the one thing the check
   // exists to stop. The pad drops it and says so, and the page loads the new names (`players-changed-gate.tsx`).
   FIXTURE_PLAYERS_CHANGED,
+  // Joint winners were declared on this final: nothing more is recorded on it until the organiser undoes them.
+  "FINAL_JOINT_WINNERS_DECLARED",
 ]);
 
 /**

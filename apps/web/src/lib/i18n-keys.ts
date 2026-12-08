@@ -9719,6 +9719,7 @@ export type DictionaryKey =
   | "scorepad.refusal.grandFinalWinnerLocked"
   | "scorepad.refusal.grandFinalWinnerLockedJoint"
   | "scorepad.refusal.invalid"
+  | "scorepad.refusal.jointWinnersDeclared"
   | "scorepad.refusal.missing"
   | "scorepad.refusal.nextMatchStarted"
   | "scorepad.refusal.nextMatchStartedRef"
