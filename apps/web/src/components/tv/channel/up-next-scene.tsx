@@ -38,7 +38,7 @@ function Court({ court, tbc }: { court: string | undefined; tbc: string }): Reac
 }
 
 /** The sides' column, in cqw, beside the time, the court and the round (the sheet's own widths). */
-const SIDES_CQW = { courts: 50, none: 64 } as const;
+const SIDES_CQW = { courts: 49, none: 63 } as const;
 /** The sheet's smallest name, in cqw, and the room "vs" and its gaps take, in em. */
 const SMALLEST_CQW = 1.7;
 const VS_EM = 2;

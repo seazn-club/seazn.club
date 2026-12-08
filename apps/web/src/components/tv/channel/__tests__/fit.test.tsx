@@ -129,8 +129,9 @@ describe("up next holds two lines a row, whatever the names", () => {
     expect(rule(".tvc .tvc-up-court > span")).toMatch(/overflow-wrap:\s*break-word/);
   });
 
-  it("a feeder's label has three lines, which the row's height holds", () => {
+  it("a feeder's label has three lines, which the row's height holds, and a word too wide for the column breaks", () => {
     expect(rule(".tvc .tvc-up-round")).toMatch(/-webkit-line-clamp:\s*3/);
+    expect(rule(".tvc .tvc-up-round")).toMatch(/overflow-wrap:\s*break-word/);
   });
 
   it("its heading is the name the rail gives it, in every language", () => {
