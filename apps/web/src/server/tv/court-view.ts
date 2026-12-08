@@ -334,7 +334,16 @@ function choose(rows: readonly Row[], kickoffs: ReadonlyMap<string, Kickoff>, to
 
 type EntrantRead = { id: string; kind: string; display_name: string; colour: string | null };
 /** What the second read adds to a chosen row: the division's name policy and the engine's summary (content, never state). */
-type Detail = { fixtureId: string; youth: boolean; player_name_display: string | null; summary: unknown; last_seq: number | null };
+type Detail = {
+  fixtureId: string;
+  youth: boolean;
+  player_name_display: string | null;
+  summary: unknown;
+  /** The three the match's own clock is stored under (`./match-clock.ts`). */
+  last_seq: number | null;
+  rules_version: number;
+  module_version: string;
+};
 
 /** The stored team colour (`team_display_v.colors.home_primary`, never `.primary`: nothing writes that), or null. Only a team
  *  entrant has a `team_id`, so only a team reads one: an individual or a pair joins no `team_display_v` row. */
@@ -379,7 +388,7 @@ async function describeMatches(
   const details = new Map(
     (
       await sql<Detail[]>`
-        select f.id as "fixtureId", d.youth, d.player_name_display, ms.summary, ms.last_seq
+        select f.id as "fixtureId", d.youth, d.player_name_display, ms.summary, ms.last_seq, f.rules_version, d.module_version
           from fixtures f
           join divisions d on d.id = f.division_id
           left join match_states ms on ms.fixture_id = f.id
@@ -436,7 +445,7 @@ async function describeMatches(
         lines: homeLine !== null && awayLine !== null ? [homeLine, awayLine] : null,
         status: inPlay ? "in_play" : "scheduled",
         elapsed: inPlay && kick !== undefined && countsTimeSinceStart(row.sport_key) ? Math.max(0, Math.floor((now.getTime() - kick.at.getTime()) / 1000)) : null,
-        clock: inPlay && withClock ? await tvClockOf(row.id, row.sport_key, d.last_seq) : null,
+        clock: inPlay && withClock ? await tvClockOf(row.id, row.sport_key, { lastSeq: d.last_seq, rulesVersion: d.rules_version, moduleVersion: d.module_version }) : null,
       },
       // Both seats held by an entrant: a bracket's TBD seat is a match nobody can score yet.
       seated: row.home !== null && row.away !== null,

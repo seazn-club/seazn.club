@@ -27,6 +27,13 @@ import { tvClockOf } from "../match-clock";
 import { HAS_DB, courtLink, pairsOf, registerCourtViewRig, seedDay, start, wholeCellOf } from "./_court-view-rig";
 
 vi.mock("@/server/logger", () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+// Next's cache has no store outside its server: pass through here. Storing is `match-clock-cache.test.ts`'s, over the real one.
+vi.mock("next/cache", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/cache")>()),
+  unstable_cache: (fn: (...args: unknown[]) => unknown) => fn,
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
+}));
 
 registerCourtViewRig();
 
@@ -122,20 +129,21 @@ describe.skipIf(!HAS_DB)("getCourtView: the sport's own match clock", () => {
     const rig = await seedFixture("football");
     await write(rig, "core.start", {});
     await write(rig, "football.clock", { running: true, at: { period: "H1", elapsed: 0 } });
+    const at2 = { lastSeq: 2, rulesVersion: 0, moduleVersion: (await sql<{ v: string }[]>`select module_version as v from divisions where id = ${rig.divisionId}`)[0]!.v };
     let checked = 0;
     for (const m of builtinModules.filter((x) => !declaresClock(x))) {
       const before = statementCount();
-      expect(await tvClockOf(rig.fixtureId, m.key, 2), m.key).toBeNull();
+      expect(await tvClockOf(rig.fixtureId, m.key, at2), m.key).toBeNull();
       expect(statementCount() - before, `${m.key}: statements`).toBe(0);
       checked++;
     }
     expect(checked).toBeGreaterThan(0);
     const before = statementCount();
-    expect(await tvClockOf(rig.fixtureId, "football", 2)).not.toBeNull();
+    expect(await tvClockOf(rig.fixtureId, "football", at2)).not.toBeNull();
     expect(statementCount()).toBeGreaterThan(before);
     // Bounded at the score on the board: a clock event past it is not read.
-    expect(await tvClockOf(rig.fixtureId, "football", 1)).toBeNull();
-    expect(await tvClockOf(rig.fixtureId, "football", null), "nothing recorded").toBeNull();
+    expect(await tvClockOf(rig.fixtureId, "football", { ...at2, lastSeq: 1 })).toBeNull();
+    expect(await tvClockOf(rig.fixtureId, "football", { ...at2, lastSeq: null }), "nothing recorded").toBeNull();
   }, 60_000);
 });
 
