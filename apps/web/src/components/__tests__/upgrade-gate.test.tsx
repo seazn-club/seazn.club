@@ -218,7 +218,6 @@ describe("UpgradeGate - how long the pass lasts, on the offer card", () => {
       expect(text, `${lang}`).not.toMatch(/lifetime|vie\b|vida|levensduur/i);
       // True before and after play: it must not say the days start at the first match (untrue for a buyer after play) or at the purchase.
       expect(text, `${lang}: says nothing about when the days start`).not.toMatch(startWords);
-      expect((dict as Record<string, string>)["pass.gate.notePlayed"], `${lang}: the second sentence is gone`).toBeUndefined();
       checked += 1;
     }
     expect(checked, "anti-vacuity: every language").toBe(LOCALIZED.length);

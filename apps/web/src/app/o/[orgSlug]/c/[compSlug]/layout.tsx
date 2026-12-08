@@ -112,7 +112,7 @@ export default async function CompetitionLayout({
  * `org_has_feature` call. A status list or a date comparison written here would
  * be a second copy.
  *
- *  * The pass's DATES (plan C2b) ride the same read (`readPassRowOnce`): `pass_at` is `pass_ends_at(...)` and `pass_started` says whether the
+ * The pass's DATES (plan C2b) ride the same read (`readPassRowOnce`): `pass_at` is `pass_ends_at(...)` and `pass_started` says whether the
  * clock has begun, so one row answers waiting, running or ended. The line is finished HERE, on the server, in the viewer's language and the
  * organisation's venue zone, and crosses to the client as plain strings: a browser that formatted a date itself could print a different text
  * from the server's and fail to hydrate.
