@@ -213,17 +213,20 @@
   line-height: 0.8;
   white-space: nowrap;
 }
+/* A figure is the size its length gives (the bucket), or less when its own width (`--tv-figure-em`) would carry it out of its half:
+   a cricket total with its overs stops short of the centre line, 2cqw clear at each side. */
 .tv-board .tv-figure {
-  font-size: calc(27cqw * var(--tv-scale));
+  --tv-figure-fit: calc((var(--tv-court-w) / 2 - 4cqw) / var(--tv-figure-em, 1));
+  font-size: min(calc(27cqw * var(--tv-scale)), var(--tv-figure-fit));
 }
 .tv-board .tv-figure[data-size="l"] {
-  font-size: calc(21cqw * var(--tv-scale));
+  font-size: min(calc(21cqw * var(--tv-scale)), var(--tv-figure-fit));
 }
 .tv-board .tv-figure[data-size="m"] {
-  font-size: calc(14cqw * var(--tv-scale));
+  font-size: min(calc(14cqw * var(--tv-scale)), var(--tv-figure-fit));
 }
 .tv-board .tv-figure[data-size="s"] {
-  font-size: calc(10cqw * var(--tv-scale));
+  font-size: min(calc(10cqw * var(--tv-scale)), var(--tv-figure-fit));
 }
 
 /* the serving dot: the signal colour, on the serving side's half */
@@ -653,17 +656,19 @@
   align-items: center;
   justify-content: center;
 }
+/* The same rule in a cell: its half is half the pitch (the stage's width, or its height times the court's shape), less a margin. */
 .tv-cell .tv-figure {
-  font-size: min(64cqh, 29cqw);
+  --tv-figure-fit: min(calc(44cqw / var(--tv-figure-em, 1)), calc(96cqh / var(--tv-figure-em, 1)));
+  font-size: min(64cqh, 29cqw, var(--tv-figure-fit));
 }
 .tv-cell .tv-figure[data-size="l"] {
-  font-size: min(48cqh, 21.7cqw);
+  font-size: min(48cqh, 21.7cqw, var(--tv-figure-fit));
 }
 .tv-cell .tv-figure[data-size="m"] {
-  font-size: min(33.5cqh, 15cqw);
+  font-size: min(33.5cqh, 15cqw, var(--tv-figure-fit));
 }
 .tv-cell .tv-figure[data-size="s"] {
-  font-size: min(24cqh, 10.9cqw);
+  font-size: min(24cqh, 10.9cqw, var(--tv-figure-fit));
 }
 .tv-cell .tv-dot {
   left: 14%;

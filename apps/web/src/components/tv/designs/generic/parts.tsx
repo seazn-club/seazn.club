@@ -3,7 +3,7 @@
 // chrome. Draw-only and hookless; every word is the frame's (`frame.labels`), every colour a sport-palette token in `generic.css`.
 import type { CSSProperties, ReactElement } from "react";
 import { sportThemeStyle } from "@/components/v2/scorepad/v3/sport-theme";
-import { figureSize, figuresOf, formatClock, historyPill, levelsPill, tableSize } from "../shared/figures";
+import { figureEms, figureSize, figuresOf, formatClock, historyPill, levelsPill, tableSize } from "../shared/figures";
 import { hexOrNull } from "../shared/colour";
 import { nameEm } from "../shared/names";
 import { qrSymbolOf } from "../shared/scoring-qr";
@@ -56,10 +56,12 @@ export function Plate({ side, i, tone, em }: { side: Side; i: 0 | 1; tone: strin
  *  the half the dot rests (badminton's service court); it rides on the dot as `data-at` for that sport's sheet and means nothing to the
  *  generic one, which rests the dot in the half's lower corner. */
 export function Half({ i, match, frame, dotAt }: { i: 0 | 1; match: CourtMatch; frame: TvFrame; dotAt?: string }): ReactElement {
-  const figure = figuresOf(match, frame.labels)[i];
+  const figures = figuresOf(match, frame.labels);
+  const figure = figures[i];
+  const width = { "--tv-figure-em": figureEms(figures)[i] } as CSSProperties;
   return (
     <div className={`tv-half tv-half-${i}`} data-testid={`tv-half-${i}`}>
-      <span className="tv-figure" data-testid={`tv-figure-${i}`} data-size={figureSize(figure)}>
+      <span className="tv-figure" data-testid={`tv-figure-${i}`} data-size={figureSize(figure)} style={width}>
         {figure}
       </span>
       {match.serving === i ? (

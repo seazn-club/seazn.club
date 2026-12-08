@@ -16,14 +16,45 @@ export function formatClock(seconds: number): string {
   return `${mm}:${ss}`;
 }
 
-/** A figure's size bucket, stepping down with its length so it stays inside its half: a score ("21"), a three-digit run ("142"),
- *  a cricket line ("142/4"), a long one ("142/10"). The sheet maps each bucket to a size in its container's units. */
+/** A figure's size bucket, stepping down with its length: a score ("21"), a three-digit run ("142"), a short total ("142/4"), a
+ *  longer line. The sheet maps each bucket to a size in its container's units, and takes less when the figure's own width
+ *  (`figureEm`) would carry it out of its half. */
 export function figureSize(text: string): "xl" | "l" | "m" | "s" {
   const n = [...text].length;
   if (n <= 2) return "xl";
   if (n <= 3) return "l";
   if (n <= 5) return "m";
   return "s";
+}
+
+/** A character's advance in the figures' face (Archivo 900 at 68% width, tabular numerals), in em: measured in Chrome and rounded
+ *  up. A character the table does not name is taken as a wide capital. */
+const FIGURE_ADVANCES: readonly [RegExp, number][] = [
+  [/ /, 0.12],
+  [/[.:·-]/, 0.25],
+  [/\//, 0.28],
+  [/–/, 0.34],
+  [/[()]/, 0.38],
+  [/[0-9adp]/, 0.47],
+  [/[A-LN-VX-Z]/, 0.6],
+  [/&/, 0.62],
+  [/—/, 0.68],
+];
+const WIDE_ADVANCE = 0.77;
+
+/** How wide a figure is in its own em, to the nearest hundredth above. */
+export function figureEm(text: string): number {
+  const em = [...text].reduce((sum, ch) => sum + (FIGURE_ADVANCES.find(([of]) => of.test(ch))?.[1] ?? WIDE_ADVANCE), 0);
+  return Math.ceil(em * 100 - 1e-6) / 100;
+}
+
+/** The widths the two halves are sized by. Two long lines (cricket's totals with their overs) take ONE width, the wider's, so the
+ *  pair is set at one size; anything shorter keeps its own. */
+export function figureEms(figures: [string, string]): [number, number] {
+  const [home, away] = [figureEm(figures[0]), figureEm(figures[1])];
+  if (!figures.every((f) => figureSize(f) === "s")) return [home, away];
+  const widest = Math.max(home, away);
+  return [widest, widest];
 }
 
 /** What each half draws for a match in play: the open level's points (a set's, a tennis game's, a tie-break's), else the engine's
