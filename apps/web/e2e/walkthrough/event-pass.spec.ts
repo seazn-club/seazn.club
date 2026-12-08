@@ -241,7 +241,7 @@ async function passCreditsHeld(competitionId: string): Promise<{ ai: number; sea
 /** Settings > Credits, both sides: each names the pass's credits and until when they last, or (0) says nothing of a pass. The page answered either way. */
 async function expectPassCreditsOnPage(page: Page, orgSlug: string, count: { ai: number; seazn: number }): Promise<void> {
   for (const [side, query, line] of [
-    [count.ai, "", "[data-pass-credits]"],
+    [count.ai, "?kind=ai", "[data-pass-credits]"],
     [count.seazn, "?kind=stream", '[data-testid="credits-stream-pass"]'],
   ] as const) {
     await page.goto(`/o/${orgSlug}/settings/credits${query}`);
