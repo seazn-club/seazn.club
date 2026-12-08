@@ -994,13 +994,14 @@ describe("addEntrantsUi: the New player panel where Add waits for a player", () 
   interface Loc { d: string; [k: string]: unknown }
   const timeout = (why: string) => Object.assign(new Error(why), { name: "TimeoutError" });
 
-  function addForm(o: { rotates: boolean; storesName?: (typed: string) => string }) {
+  function addForm(o: { rotates: boolean; storesName?: (typed: string) => string; losesConsent?: boolean }) {
     const log: string[] = [];
     const posts: { path: string; body: Record<string, unknown> }[] = [];
     let screen = 0;
     let url = "about:blank";
     let panel = false;
     let panelName = "";
+    let consent = false;
     let picked: string | null = null;
     let name = "";
     let seed = "";
@@ -1038,16 +1039,22 @@ describe("addEntrantsUi: the New player panel where Add waits for a player", () 
         if (d === `label:${NAME.entrantName.text}`) name = v;
         if (d === `label:${NAME.entrantSeed.text}`) seed = v;
       },
+      check: async () => {
+        act(`check ${d}`);
+        if (d === `label:${NAME.consentPublicName.text}`) consent = true;
+      },
       click: async () => {
         if (d === submit && !enabled()) throw timeout("element is not enabled");
         act(`click ${d}`);
-        if (d === `testid:${TESTID.newPlayerOpen.id}`) panel = true;
+        // Each opening is a fresh form: its consent box is unticked (person-form.tsx).
+        if (d === `testid:${TESTID.newPlayerOpen.id}`) [panel, consent] = [true, false];
         if (d === `testid:${TESTID.newPlayerAdd.id}`) {
-          const person = { id: `person-${++people}`, full_name: o.storesName?.(panelName) ?? panelName };
+          const stored = { public_name: o.losesConsent === true ? false : consent, public_photo: false };
+          const person = { id: `person-${++people}`, full_name: o.storesName?.(panelName) ?? panelName, consent: stored };
           panel = false;
           picked = person.id;
           name = person.full_name;
-          answer("/api/v1/persons", { full_name: panelName }, person);
+          answer("/api/v1/persons", { full_name: panelName, consent: stored }, person);
         }
         if (d === submit) {
           const body = { kind: "individual", display_name: name, seed: Number(seed), members: picked === null ? [] : [{ person_id: picked }] };
@@ -1086,6 +1093,9 @@ describe("addEntrantsUi: the New player panel where Add waits for a player", () 
     expect(panelSrc).toContain("const needsPlayer = rotatesPlayers && memberIds.length === 0;");
     expect(panelSrc).toContain("disabled={busy || !submitName.trim() || needsPlayer}");
     expect(src(ORG_DIV_PAGE)).toContain('rotatesPlayers={stages.some((s) => s.kind === "americano")}');
+    // The consent box opens unticked, and a stored `false` masks the public name.
+    expect(src(`${V2}/person-form.tsx`)).toContain("const [publicName, setPublicName] = useState(false);");
+    expect(src("apps/web/src/lib/name-display.ts")).toContain("return consent?.public_name === false || ");
   });
 
   it("each entrant's player is created in the panel, picked, and posted as the entrant's member — once per entrant", async () => {
@@ -1094,9 +1104,12 @@ describe("addEntrantsUi: the New player panel where Add waits for a player", () 
     expect(out.map((e) => [e.display_name, e.seed])).toEqual([["Matrix Player 1", 1], ["Matrix Player 2", 2]]);
     expect(f.posts.map((p) => p.path)).toEqual(["/api/v1/persons", "/api/v1/divisions/div-1/entrants", "/api/v1/persons", "/api/v1/divisions/div-1/entrants"]);
     expect([f.posts[1]!.body.members, f.posts[3]!.body.members]).toEqual([[{ person_id: "person-1" }], [{ person_id: "person-2" }]]);
-    expect(f.log.slice(0, 4)).toEqual([
+    // Both players consented to their public name, the second opening's fresh box included.
+    expect([f.posts[0]!.body.consent, f.posts[2]!.body.consent]).toEqual([{ public_name: true, public_photo: false }, { public_name: true, public_photo: false }]);
+    expect(f.log.slice(0, 5)).toEqual([
       `click testid:${TESTID.newPlayerOpen.id}`,
       `fill testid:${TESTID.newPlayerName.id} = Matrix Player 1`,
+      `check label:${NAME.consentPublicName.text}`,
       `click testid:${TESTID.newPlayerAdd.id}`,
       `fill label:${NAME.entrantName.text} = Matrix Player 1`,
     ]);
@@ -1112,10 +1125,17 @@ describe("addEntrantsUi: the New player panel where Add waits for a player", () 
     expect(waits.posts).toEqual([]);
   });
 
-  it("a person stored under another name than typed is refused by name, before any entrant is added", async () => {
-    const f = addForm({ rotates: true, storesName: (n) => `${n} (2)` });
-    await expect(addEntrantsUi(f.ctx, WHERE, TWO.map((e) => ({ ...e, newPlayer: e.displayName })))).rejects.toThrow(EntrantNotAsTyped);
-    expect(f.posts.map((p) => p.path)).toEqual(["/api/v1/persons"]);
+  it("a person stored other than as typed — another name, or no public-name consent — is refused by name, before any entrant is added", async () => {
+    let refused = 0;
+    for (const [over, why] of [[{ storesName: (n: string) => `${n} (2)` }, /full_name/], [{ losesConsent: true }, /consent\.public_name/]] as const) {
+      const f = addForm({ rotates: true, ...over });
+      const err = await addEntrantsUi(f.ctx, WHERE, TWO.map((e) => ({ ...e, newPlayer: e.displayName }))).catch((x: unknown) => x);
+      expect(err).toBeInstanceOf(EntrantNotAsTyped);
+      expect((err as Error).message).toMatch(why);
+      expect(f.posts.map((p) => p.path)).toEqual(["/api/v1/persons"]);
+      refused++;
+    }
+    expect(refused).toBe(2);
   });
 });
 

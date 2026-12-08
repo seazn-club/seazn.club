@@ -46,7 +46,7 @@ export interface EntrantIn {
 export type EntrantOut = EntrantRow & { kind: string };
 
 export class EntrantNotAsTyped extends Error {
-  constructor(field: "kind" | "display_name" | "seed" | "full_name", typed: unknown, stored: unknown) {
+  constructor(field: "kind" | "display_name" | "seed" | "full_name" | "consent.public_name", typed: unknown, stored: unknown) {
     super(`browser: the add form was given ${field} ${JSON.stringify(typed)}, and the product stored ${JSON.stringify(stored)} — what was typed never reached the form's state`);
     this.name = "EntrantNotAsTyped";
   }
@@ -65,7 +65,11 @@ function entrantRow(page: Page, displayName: string): Locator {
 }
 
 /** Creates `fullName` in the add form's New player panel and waits until the
- *  panel has shut and the form has picked that person. */
+ *  panel has shut and the form has picked that person. The public-name consent
+ *  is ticked: the form's unticked box stores `public_name: false`, which masks
+ *  the name on the public page ("Matrix 1."), and the case compares that page
+ *  with the organiser's names. A person seeded over HTTP carries no consent
+ *  value and is never masked. */
 async function createPlayerUi(c: PageCtx, form: Locator, fullName: string): Promise<void> {
   const { page } = c;
   const t = actBudget(c, 1);
@@ -74,9 +78,11 @@ async function createPlayerUi(c: PageCtx, form: Locator, fullName: string): Prom
   const panel = page.getByTestId(TESTID.newPlayerDialog.id);
   await awaitScreen(() => panel.waitFor({ state: "visible", timeout: t }), "the New player panel", t);
   await panel.getByTestId(TESTID.newPlayerName.id).fill(fullName, { timeout: t });
-  const { data } = await actAndAwait<{ id: string; full_name: string }>(page, { method: "POST", path: exactPath("/api/v1/persons") },
+  await panel.getByLabel(NAME.consentPublicName.text, { exact: true }).check({ timeout: t });
+  const { data } = await actAndAwait<{ id: string; full_name: string; consent: { public_name?: boolean } }>(page, { method: "POST", path: exactPath("/api/v1/persons") },
     () => panel.getByTestId(TESTID.newPlayerAdd.id).click({ timeout: t }), t);
   if (data.full_name !== fullName) throw new EntrantNotAsTyped("full_name", fullName, data.full_name);
+  if (data.consent.public_name !== true) throw new EntrantNotAsTyped("consent.public_name", true, data.consent.public_name);
   await awaitScreen(() => panel.waitFor({ state: "detached", timeout: nav }), "the New player panel, shut", nav);
   const picked = `${attrEquals(DATA.entrantPerson.selector, "person id", data.id)}[aria-pressed="true"]`;
   await awaitScreen(() => form.locator(picked).waitFor({ state: "attached", timeout: nav }), `${fullName}, picked`, nav);

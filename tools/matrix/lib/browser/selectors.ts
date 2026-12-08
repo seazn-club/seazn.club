@@ -195,6 +195,8 @@ export const NAME = names({
   // getByLabel finds the input.
   entrantName: dictionary("entrants.add.name", `${V2}/entrants-panel.tsx`),
   entrantSeed: dictionary("entrants.add.seed", `${V2}/entrants-panel.tsx`),
+  // The New player panel's public-name consent box (person-form.tsx), the text of its wrapping <label>.
+  consentPublicName: dictionary("persons.form.consentName", `${V2}/person-form.tsx`),
   // The organiser standings tab's no-table note (d/[divSlug]/page.tsx), and the
   // public page's champion banner label (public dictionary).
   standingsEmpty: dictionary("div.detail.standings.empty", ORG_DIVISION_PAGE),
