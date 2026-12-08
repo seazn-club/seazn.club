@@ -125,4 +125,95 @@ export async function passLockEnforcementSuite(): Promise<void> {
   } finally {
     await db.end();
   }
+  await passEndsNothingStops();
+}
+
+/**
+ * Event Pass programme C4 (owner, 2026-12-08): the pass ending stops nothing that is under way, over real HTTP. Two of the three places that
+ * used to stop something (the third, a sponsor paying a sent invoice, needs Stripe and is a vitest case): a ladder that exists keeps taking
+ * challenges, and a save point from a division that holds more than the plan keeps replaces only the oldest.
+ *
+ * Each is a PAIR: what stays refused is asserted beside what no longer is, because a gate removed for everything passes the case alone.
+ * Its own organisation, so the competition cap the suite above fills does not apply. The pass is made to end by dating its row (the clock
+ * is the database's), the same forging the unit suites use.
+ */
+async function passEndsNothingStops(): Promise<void> {
+  const s = newSession();
+  const orgId = (await signIn(s, `delivered+passends_${tag}@resend.dev`)).org_id;
+  const featureKey = (r: V1Res) => (r.json.error as { feature_key?: string } | undefined)?.feature_key;
+  const GENERIC = { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false };
+  const comp = v1data<{ id: string }>(
+    await v1(s, "/api/v1/competitions", "POST", { name: `Pass Ends ${tag}`, ends_on: "2030-12-31", visibility: "private" }),
+  );
+  await grantPass(orgId, comp.id, "event_pass");
+  const db = smokeDb();
+  try {
+    // First match 31 days ago: the 30 days are over.
+    const endPass = (competitionId: string) => db`
+      update competition_passes
+         set purchased_at = now() - interval '1000 hours', clock_started_at = now() - interval '744 hours', safety_stop_at = now() + interval '1160 hours'
+       where competition_id = ${competitionId}`;
+    const division = async (competitionId: string, name: string) =>
+      v1data<{ id: string }>(
+        await v1(s, `/api/v1/competitions/${competitionId}/divisions`, "POST", { name, sport_key: "generic", variant_key: "score", config: GENERIC }),
+      );
+    // What community keeps, read from the resolver and never typed.
+    const ent = (await call(s, `/api/orgs/${orgId}/entitlements`)) as { entitlements: Record<string, { limit?: number | null }> };
+    const plan = ent.entitlements["schedule.checkpoints.max"]?.limit;
+
+    // --- a ladder that exists keeps taking challenges
+    const ladderDiv = await division(comp.id, "Ladder");
+    await v1(s, `/api/v1/divisions/${ladderDiv.id}/entrants`, "POST",
+      Array.from({ length: 5 }, (_, i) => ({ kind: "individual", display_name: `Rung ${i + 1}`, seed: i + 1 })));
+    const players = v1data<{ id: string; display_name: string }[]>(await v1(s, `/api/v1/divisions/${ladderDiv.id}/entrants`, "GET"))
+      .sort((a, b) => a.display_name.localeCompare(b.display_name));
+    const ladder = await v1(s, `/api/v1/divisions/${ladderDiv.id}/stages`, "POST", [{ seq: 1, kind: "ladder", name: "Club ladder", config: { challengeRange: 3 } }]);
+    const stageId = v1data<{ id: string }[]>(ladder)[0]?.id;
+    await v1(s, `/api/v1/divisions/${ladderDiv.id}/start`, "POST");
+    const challenge = (challenger: number, opponent: number) =>
+      v1(s, `/api/v1/stages/${stageId}/challenges`, "POST", { challenger_id: players[challenger]?.id, opponent_id: players[opponent]?.id });
+    const before = await challenge(1, 0);
+    await endPass(comp.id);
+    const after = await challenge(2, 1);
+    const afterAgain = await challenge(3, 2);
+    check(
+      "pass ends/ladder: a challenge on a ladder that exists still lands after the pass ended (201, twice) - it was 402 formats.advanced",
+      ladder.status === 201 && before.status === 201 && after.status === 201 && afterAgain.status === 201,
+    );
+    const other = await division(comp.id, "Second ladder division");
+    const newLadder = await v1(s, `/api/v1/divisions/${other.id}/stages`, "POST", [{ seq: 1, kind: "ladder", name: "New ladder", config: { challengeRange: 3 } }]);
+    check(
+      "pass ends/ladder: ...and a NEW ladder stage is still refused (402 formats.advanced)",
+      newLadder.status === 402 && featureKey(newLadder) === "formats.advanced",
+    );
+
+    // --- a save point from a division that holds more than the plan keeps replaces only the oldest
+    // Its own competition, so the answer the resolver cached for the ladder's competition while its pass ran is not read again.
+    const comp2 = v1data<{ id: string }>(
+      await v1(s, "/api/v1/competitions", "POST", { name: `Pass Ends Save Points ${tag}`, ends_on: "2030-12-31", visibility: "private" }),
+    );
+    await grantPass(orgId, comp2.id, "event_pass");
+    const spDiv = await division(comp2.id, "Save points");
+    const manual = async () =>
+      (v1data<{ label: string; kind?: string }[]>(await v1(s, `/api/v1/divisions/${spDiv.id}/checkpoints`, "GET")))
+        .filter((r) => (r.kind ?? "manual") === "manual").map((r) => r.label);
+    const HELD = 5;
+    for (let i = 1; i <= HELD; i++) await v1(s, `/api/v1/divisions/${spDiv.id}/checkpoints`, "POST", { label: `sp ${i} ${tag}` });
+    const heldBefore = await manual();
+    await endPass(comp2.id);
+    const sixth = await v1(s, `/api/v1/divisions/${spDiv.id}/checkpoints`, "POST", { label: `sp 6 ${tag}` });
+    const evicted = (sixth.json.data as { evicted?: { label?: string; limit?: number } } | undefined)?.evicted;
+    const heldAfter = await manual();
+    check(
+      "pass ends/save points: premise - the plan keeps fewer than the division holds",
+      typeof plan === "number" && heldBefore.length === HELD && plan < HELD,
+    );
+    check(
+      "pass ends/save points: a new one replaces ONLY the oldest - five held, it leaves five (it used to delete down to the plan's figure), and names that one and the plan's figure",
+      sixth.status === 201 && heldAfter.length === HELD && !heldAfter.includes(`sp 1 ${tag}`) && heldAfter.includes(`sp 6 ${tag}`) &&
+        evicted?.label === `sp 1 ${tag}` && evicted?.limit === plan,
+    );
+  } finally {
+    await db.end();
+  }
 }
