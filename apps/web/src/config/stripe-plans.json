@@ -53,7 +53,7 @@
       }
     }
   ],
-  "$comment_passes": "Event Pass rungs (v17 #294): TWO one-time price points for the same single-competition upgrade, told apart by size. No cap, fee rate, credit grant or price is restated in this comment or in the descriptions below: the caps and the fee live in plan_entitlements, the one-time AI credit grant is the pass's `ai.credits.monthly` row (the retired L rung keeps a constant), and this file only owns the prices. `key` matches the `plans` row of the same name (M's key is literally `event_pass`, not `event_pass_m`). The rungs are bounded by the annual plan on both sides (3 × L >= annual keeps a third pass a nudge toward subscribing; 2 × L < annual keeps a two-tournament organiser out of one), and M is bounded ABOVE by one MONTH of Pro: that bound was added after its absence let a dominated rung ship, while every other bound compared the rungs against the ANNUAL price and passed. It is a PRICE rule. It once rested on the pass being a strict subset of Pro, which stopped being true when V577 made the pass beat Pro on divisions and on the card fee (lib/pass-vs-plan.ts decides where), so read it as 'a rung dearer than a month of the plan below it needs a reason', not as proof the pass is dominated. All of it is what stripe-plans-ladder.test.ts pins. stripe-sync loops this array by key and writes each price id into plans.stripe_price_id_onetime, so adding a rung needs no sync-script change; lib/currency.ts passPrice(currency, passKey) is the single reader.",
+  "$comment_passes": "Event Pass (v17 #294; one rung since PR 3): the single one-time price point for the single-competition upgrade. No cap, fee rate, credit grant or price is restated in this comment or in the description below: the caps and the fee live in plan_entitlements, the one-time AI credit grant is the pass's `ai.credits.monthly` row, and this file only owns the prices. `key` matches the `plans` row of the same name (the key is literally `event_pass`, not `event_pass_m`). The pass is bounded ABOVE by the annual plan and by one MONTH of Pro: the month bound was added after its absence let a dominated rung ship, while every other bound compared the rungs against the ANNUAL price and passed. It is a PRICE rule. It once rested on the pass being a strict subset of Pro, which stopped being true when V577 made the pass beat Pro on divisions and on the card fee (lib/pass-vs-plan.ts decides where), so read it as 'a rung dearer than a month of the plan below it needs a reason', not as proof the pass is dominated. All of it is what stripe-plans-ladder.test.ts pins. The larger rung (`event_pass_l`) and the size pack are no longer in this file: stripe-sync only reads what is listed here, so it neither creates, updates nor archives a product that was removed from it (archive those by hand in the Dashboard after the release), and the `plans` row for the larger rung keeps its stored price id until the contract migration. stripe-sync loops this array by key and writes each price id into plans.stripe_price_id_onetime; lib/currency.ts passPrice(currency, passKey) is the single reader.",
   "passes": [
     {
       "key": "event_pass",
@@ -65,18 +65,6 @@
         "lookup_key": "seazn_event_pass",
         "unit_amount": 1199,
         "currency_options": { "eur": 999, "gbp": 899, "inr": 49900 }
-      }
-    },
-    {
-      "key": "event_pass_l",
-      "product": {
-        "name": "Seazn Club Event Pass L",
-        "description": "One-time upgrade for a single competition, while it's active: higher division and entrant limits, advanced formats, a lower entry-fee rate, branded exports, public player profiles, sponsor tiers and online sponsor invoices, realtime scoreboard, and a one-time top-up of AI credits added to your wallet."
-      },
-      "price": {
-        "lookup_key": "seazn_event_pass_l",
-        "unit_amount": 4499,
-        "currency_options": { "eur": 3899, "gbp": 3199, "inr": 169900 }
       }
     }
   ],
@@ -150,23 +138,6 @@
         "unit_amount": 199,
         "interval": "month",
         "currency_options": { "eur": 199, "gbp": 199, "inr": 9900 }
-      }
-    }
-  ],
-  "$comment_size_packs": "Size-pack ONE-TIME add-on (v17 SPEC-2 §3/§11.3, Phase 3 Task 3b): a $5 one-time purchase that lifts ONE competition's entrants.per_division.max by delta_each (+32). Unlike the recurring seat it is a mode:'payment' Checkout Session (a competition is a bounded event, not recurring) with NO `interval` on the price. `feature_key`/`delta_each` are OUR fields (never sent to Stripe) — the checkout.session.completed webhook (billing-events.grantSizePackAddon) is the SINGLE writer of the resulting org_addons(target_competition_id, feature_key='entrants.per_division.max', status='active') row, keyed idempotently on the PAYMENT_INTENT id (a one-time pack has no subscription item). The pack SHAPE is admin-editable via the size_pack_catalog DB table (V325); this entry is only the code-seeded default + the Stripe-owned price. Like the packs there is no `plans` row: the checkout resolves the live price by `lookup_key` at request time (stripe.prices.list), so stripe-sync.ts only ensures the price exists. Per-currency amounts mirror the pro monthly rider's scale (the same $5 price point), SET points (v3/07 §4), never FX conversions.",
-  "size_packs": [
-    {
-      "key": "size_pack_32",
-      "feature_key": "entrants.per_division.max",
-      "delta_each": 32,
-      "product": {
-        "name": "Seazn Club Size Pack — +32 entrants",
-        "description": "One-time upgrade for a single competition: adds 32 to its per-division entrant limit. Applies to one competition only."
-      },
-      "price": {
-        "lookup_key": "seazn_size_pack_32",
-        "unit_amount": 499,
-        "currency_options": { "eur": 499, "gbp": 399, "inr": 19900 }
       }
     }
   ],
