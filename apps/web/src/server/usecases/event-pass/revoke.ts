@@ -45,10 +45,12 @@ export async function revokePassForPayment(
       delete from competition_passes where stripe_payment_intent = ${paymentIntent} returning org_id, competition_id`;
     if (pass && opts.inRevoke) await opts.inRevoke(tx, pass);
     // Every wallet that ever held this pass's credits (they move when an organisation joins or leaves a shared bill), in one order, so two
-    // refunds cannot wait for each other.
+    // refunds cannot wait for each other. A grant from before the pass had its own bucket sits in `pack` and names no pass, so it is not in
+    // this list: `takeBackPackPassGrant` finds its wallet and locks it itself, after these. Such a pass has no credits in a pass bucket, so
+    // there is no other wallet here to order it against (C3's review found the old `pass_grant`/`pack` arm of this query redundant; C4 removed it).
     const wallets = await tx<{ wallet_id: string }[]>`
       select distinct wallet_id from ai_credit_ledger
-       where pass_competition_id = ${pass?.competition_id ?? null} or (source = 'pass_grant' and bucket = 'pack' and ref = ${paymentIntent})
+       where pass_competition_id = ${pass?.competition_id ?? null}
        order by wallet_id`;
     for (const w of wallets) await lockWallet(tx, w.wallet_id);
     await takeBackPackPassGrant(tx, paymentIntent);
