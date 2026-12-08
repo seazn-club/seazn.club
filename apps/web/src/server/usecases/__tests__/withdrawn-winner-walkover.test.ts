@@ -203,12 +203,14 @@ function linkTo(html: string, fixtureId: string, where: string): { text: string;
 /** One fixture as every public surface prints it, each through its own builder over the real rows: the visible text
  *  per surface, plus the hub's bye flags. The division page is the page's own tree (its Schedule and Bracket elements,
  *  rendered); the kiosk is both builders; the calendar is the feed's own route; the poster's draw is `buildDrawModel`
- *  with the namer the poster route hands it. */
+ *  with the namer the poster route hands it. A genuine bye is no match, so the two kiosk results lists hold no row for
+ *  it (hall TV review, 2026-12-08): it then answers their row count instead of a text. */
 async function surfacesOf(
   s: { auth: AuthCtx; competitionId: string; divisionId: string },
   fixtureId: string,
 ): Promise<{
   text: Record<string, string>;
+  byeResultRows: number | null;
   hubByeSides: readonly boolean[] | undefined;
   sideIds: Record<string, string[]>;
   scores: Record<string, Record<string, string | null>>;
@@ -226,9 +228,12 @@ async function surfacesOf(
   // The kiosk: a results row has no fixture id, so it is found by its round, its status and the side that is seated.
   const seated = tie.home_entrant_id ?? tie.away_entrant_id;
   const seatedName = seated === null ? null : pub.names[seated];
-  const kioskRow = (slides: Awaited<ReturnType<typeof buildPublicDivisionSlides>>, where: string) => {
-    const rows = slides.flatMap((sl) => (sl.kind === "fixtures" ? sl.items : []))
+  const byeTie = (tie.outcome as { reason?: unknown } | null)?.reason === "bye";
+  const kioskRows = (slides: Awaited<ReturnType<typeof buildPublicDivisionSlides>>) =>
+    slides.flatMap((sl) => (sl.kind === "fixtures" ? sl.items : []))
       .filter((i) => i.round === tie.round_no && i.status === tie.status && (i.home === seatedName || i.away === seatedName));
+  const kioskRow = (slides: Awaited<ReturnType<typeof buildPublicDivisionSlides>>, where: string) => {
+    const rows = kioskRows(slides);
     if (rows.length !== 1) throw new Error(`${where}: ${rows.length} rows for ${fixtureId}, wanted one`);
     return `${rows[0]!.home} ${rows[0]!.away}`;
   };
@@ -270,13 +275,13 @@ async function surfacesOf(
       bracket: linkTo(renderToStaticMarkup(bracket), fixtureId, "bracket").text,
       hub: hub.header.sides.map((x) => x.name).join(" "),
       "match page": doc.header.sides.map((x) => x.name).join(" "),
-      "kiosk results": kioskRow(kiosk, "kiosk"),
+      ...(byeTie ? {} : { "kiosk results": kioskRow(kiosk, "kiosk"), "organiser kiosk results": kioskRow(orgKiosk, "organiser kiosk") }),
       "kiosk bracket": kioskNode(kiosk, "kiosk"),
-      "organiser kiosk results": kioskRow(orgKiosk, "organiser kiosk"),
       "organiser kiosk bracket": kioskNode(orgKiosk, "organiser kiosk"),
       calendar: summary,
       "poster draw": `${JSON.parse(drawRow[1]!)} ${JSON.parse(drawRow[2]!)}`,
     },
+    byeResultRows: byeTie ? kioskRows(kiosk).length + kioskRows(orgKiosk).length : null,
     hubByeSides: hub.byeSides,
     // Who each side IS on the two surfaces that draw a crest: "" is the waiting-slot look (the "?" crest, muted italic).
     sideIds: { hub: hub.header.sides.map((x) => x.entrantId), "match page": doc.header.sides.map((x) => x.entrantId) },
@@ -447,6 +452,8 @@ describe.skipIf(!HAS_DB)("ruling 116: a withdrawn knockout winner's next tie is 
     let byeSurfaces = 0;
     const stillBye = async (seed: typeof odd, id: string, what: string) => {
       const seen = await surfacesOf(seed, id);
+      expect(seen.byeResultRows, `${what}: neither kiosk results list holds the bye`).toBe(0);
+      byeSurfaces += 2;
       for (const [where, text] of Object.entries(seen.text)) {
         expect(text, `${what}: ${where} still reads "${BYE}"`).toMatch(BYE_WORD);
         expect(text, `${what}: ${where} carries no w/o`).not.toContain(WO);

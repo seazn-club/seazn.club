@@ -28,7 +28,9 @@ import { createCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants } from "@/server/usecases/entrants";
 import { startDivision } from "@/server/usecases/schedule";
-import { createStages, generateStageFixtures } from "@/server/usecases/stages";
+import { completeStage, createStages, generateStageFixtures, getStandings, issueChallenge } from "@/server/usecases/stages";
+import { withdrawEntrantCascade } from "@/server/usecases/withdrawal";
+import { truthRig } from "@/server/usecases/__tests__/_americano-truth-rig";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
 import { cutLineOf, finishTimesOf, organiserDeck, publicDeck, type DivisionDeck } from "@/server/tv/channel/deck";
 import { RESULT_ROWS, UP_NEXT_ROWS, buildPublicDivisionSlides, type BoardScope, type FixtureSlideItem, type Slide } from "@/server/slideshow-data";
@@ -59,7 +61,7 @@ const VARIANT: Record<string, string> = { badminton: "bwf", football: "11-a-side
 async function rig(o: {
   sport?: "badminton" | "football";
   entrants?: number;
-  template?: "league" | "league_ko" | "groups_ko" | null;
+  template?: "league" | "league_ko" | "groups_ko" | "knockout" | "swiss" | "ladder" | null;
   qualified?: number;
   poolCount?: number;
   visibility?: "public" | "private";
@@ -472,4 +474,131 @@ describe.skipIf(!HAS_DB)("a locale option writes every builder word in that lang
     expect(strings(plain.slides).some((s) => s.endsWith(t(french, "table.poolLabel", { key: "A" }))), "the org's captions").toBe(true);
     expect(itemsOf(plain.slides, "upnext").filter((i) => i.roundName !== undefined)).toEqual([]);
   }, 240_000);
+});
+
+// A bye is stored as a walkover (`forfeited`, and the database stamps its finish time) or waits as a `scheduled` line with
+// nobody to play. Neither is a match: no result, no up next, no start. Every premise is read off the stored rows.
+describe.skipIf(!HAS_DB)("a bye is not a match", () => {
+  const decksOf = async (r: Rig) => [["organiser", await organiser(r)], ["public", await publicOf(r)]] as const;
+  const resultsOf = (d: DivisionDeck) => itemsOf(d.slides, "results").map(pair).sort();
+  const byesOf = (divisionId: string) =>
+    sql<{ round_no: number; status: string; finished_at: Date | null }[]>`
+      select round_no, status, finished_at from fixtures where division_id = ${divisionId} and outcome->>'reason' = 'bye' order by round_no`;
+
+  it("a knockout with byes: drawn, it has not started and has no result; a withdrew walkover is one", async () => {
+    const r = await rig({ template: "knockout", entrants: 5, start: false });
+    const byes = await byesOf(r.division.id);
+    expect(byes.length, "premise: five into a draw of eight is three byes").toBe(3);
+    expect(byes.filter((b) => b.status === "forfeited" && b.finished_at !== null).length, "premise: each a finished walkover").toBe(3);
+    for (const [who, deck] of await decksOf(r)) {
+      expect(deck.started, `${who}: drawn is not started`).toBe(false);
+      expect(keysOf(deck.slides), `${who}: no results turn`).not.toContain("results");
+      expect(itemsOf(deck.slides, "upnext").length, `${who}: the four matches of a five-player draw`).toBe(4);
+    }
+    await startDivision(r.auth, r.division.id);
+    const open = (await lines(r.division.id)).filter((l) => l.status === "scheduled");
+    expect(open.length, "premise: one first-round match and one semi-final are seated").toBe(2);
+    const [first, semi] = [open[0]!, open[1]!];
+    await playBadminton(r.auth, first.id, true);
+    for (const [who, deck] of await decksOf(r)) expect(resultsOf(deck), `${who}: the one match played`).toEqual([pair(first)]);
+
+    await withdrawEntrantCascade(r.auth, semi.away_entrant_id, {});
+    const [walked] = await sql<{ status: string; reason: string }[]>`select status, outcome->>'reason' as reason from fixtures where id = ${semi.id}`;
+    expect(walked!.status, "premise: the withdrawal walked the semi-final over").toBe("forfeited");
+    expect(walked!.reason, "premise: and not as a bye").not.toBe("bye");
+    for (const [who, deck] of await decksOf(r)) {
+      expect(resultsOf(deck), `${who}: the walkover is a result`).toEqual([pair(first), pair(semi)].sort());
+    }
+  }, 240_000);
+
+  it("a bracket still waiting for its field: its bye line is not up next", async () => {
+    const r = await rig({ template: "league_ko", entrants: 4, qualified: 3 });
+    await generateStageFixtures(r.auth, r.stageIds[1]!);
+    const [waiting] = await sql<{ total: number; bye: number }[]>`
+      select count(*)::int as total,
+             count(*) filter (where home_slot_label->>'key' = 'bracket.slot.bye' or away_slot_label->>'key' = 'bracket.slot.bye')::int as bye
+        from fixtures where stage_id = ${r.stageIds[1]!} and status = 'scheduled'`;
+    expect(waiting, "premise: three through is two semi-finals, one of them a bye line, and a final").toEqual({ total: 3, bye: 1 });
+    for (const line of await lines(r.division.id)) await playBadminton(r.auth, line.id, true);
+    for (const [who, deck] of await decksOf(r)) {
+      expect(itemsOf(deck.slides, "upnext").length, `${who}: the other semi-final and the final`).toBe(2);
+    }
+  }, 240_000);
+
+  it("a Swiss round with a bye: neither the awarded bye nor a waiting round's bye line is listed", async () => {
+    const r = await rig({ template: "swiss", entrants: 5 });
+    const waitingByes = () =>
+      sql<{ round_no: number }[]>`
+        select round_no from fixtures where division_id = ${r.division.id} and status = 'scheduled' and ext_key like '%bye%' order by round_no`;
+    const rounds = async () => (await decksOf(r)).map(([who, d]) => [who, itemsOf(d.slides, "upnext").map((x) => x.round)] as const);
+
+    await generateStageFixtures(r.auth, r.stageIds[0]!); // pair round 1
+    expect((await byesOf(r.division.id)).map((b) => [b.round_no, b.status, b.finished_at !== null]), "premise: round 1's bye is awarded").toEqual([[1, "forfeited", true]]);
+    expect((await waitingByes()).map((b) => b.round_no), "premise: rounds 2 and 3 hold a bye line each").toEqual([2, 3]);
+    for (const [who, deck] of await decksOf(r)) expect(keysOf(deck.slides), `${who}: nothing played`).not.toContain("results");
+    for (const [who, got] of await rounds()) expect(got, `${who}: two matches a round`).toEqual([1, 1, 2, 2, 3, 3]);
+
+    const roundOne = (await lines(r.division.id)).filter((l) => l.status === "scheduled");
+    expect(roundOne.length, "premise: two matches to play").toBe(2);
+    for (const line of roundOne) await playBadminton(r.auth, line.id, true);
+    await generateStageFixtures(r.auth, r.stageIds[0]!); // pair round 2, a new bye
+    expect((await byesOf(r.division.id)).map((b) => b.round_no), "premise: round 2's bye is awarded too").toEqual([1, 2]);
+    for (const [who, deck] of await decksOf(r)) expect(resultsOf(deck), `${who}: the two matches played`).toEqual(roundOne.map(pair).sort());
+    for (const [who, got] of await rounds()) expect(got, `${who}: round 2 and round 3`).toEqual([2, 2, 3, 3]);
+  }, 240_000);
+});
+
+describe.skipIf(!HAS_DB)("both decks draw the same tables", () => {
+  const tablesOf = (d: DivisionDeck) => d.slides.flatMap((s) => (s.kind === "standings" ? [{ key: s.key, names: s.rows.map((x) => x.name) }] : []));
+
+  /** The stored table's entrants by rank, named as stored. */
+  async function storedNames(stageId: string): Promise<string[]> {
+    const [snap] = await sql<{ rows: { entrantId: string; rank: number }[] }[]>`select rows from standings_snapshots where stage_id = ${stageId}`;
+    const named = new Map(
+      (await sql<{ id: string; n: string }[]>`select id, display_name as n from entrants where id = any(${snap!.rows.map((x) => x.entrantId)}::uuid[])`).map((e) => [e.id, e.n]),
+    );
+    return [...snap!.rows].sort((a, b) => a.rank - b.rank).map((x) => named.get(x.entrantId)!);
+  }
+
+  // The case with no champion to show instead: everybody level on top after the only round.
+  it("an americano tied for first has no crown, and shows its final table", async () => {
+    const a = await truthRig({ players: 4, rounds: 1 });
+    const [match] = await sql<{ id: string }[]>`select id from fixtures where division_id = ${a.divisionId}`;
+    await post(a.auth, match!.id, "core.start");
+    await post(a.auth, match!.id, "generic.result", { p1Score: 10, p2Score: 10 });
+    await completeStage(a.auth, a.stageId);
+    await sql`update competitions set visibility = 'public' where id = (select competition_id from divisions where id = ${a.divisionId})`;
+    const [d] = await sql<{ id: string; name: string; sport_key: string; status: string; org: string; comp: string; div: string }[]>`
+      select d.id, d.name, d.sport_key, d.status, o.slug as org, c.slug as comp, d.slug as div
+        from divisions d join competitions c on c.id = d.competition_id join organizations o on o.id = c.org_id where d.id = ${a.divisionId}`;
+    const data = await getPublicDivision(d!.org, d!.comp, d!.div);
+    const decks = [
+      ["organiser", await organiserDeck({ orgId: a.auth.orgId }, d!, { timeZone: "UTC" })],
+      ["public", await publicDeck(data!, { locale: "en", finishedAt: await finishTimesOf(data!.fixtures.map((f) => f.id)) })],
+    ] as const;
+    const want = [{ key: `table:${a.stageId}:-:1`, names: await storedNames(a.stageId) }];
+    expect(want[0]!.names.length, "premise: four players in the table").toBe(4);
+    for (const [who, deck] of decks) {
+      expect(deck.crown, `${who}: four share first`).toBeNull();
+      expect(tablesOf(deck), who).toEqual(want);
+    }
+  }, 180_000);
+
+  // A ladder stores no table of its own (its order lives on the stage): one exists only once a standings read computed it.
+  it("a ladder shows its table on both decks once one is stored, and a screen's read stores none", async () => {
+    const r = await rig({ template: "ladder", entrants: 4 });
+    const seeds = await sql<{ id: string }[]>`select id from entrants where division_id = ${r.division.id} order by seed`;
+    const { fixture_id } = await issueChallenge(r.auth, r.stageIds[0]!, { challenger_id: seeds[1]!.id, opponent_id: seeds[0]!.id });
+    await playBadminton(r.auth, fixture_id, true);
+    const stored = async () => (await sql`select 1 from standings_snapshots where stage_id = ${r.stageIds[0]!}`).length;
+    expect(await stored(), "premise: a ladder result stores no table").toBe(0);
+    expect(tablesOf(await organiser(r)), "organiser, none stored").toEqual([]);
+    expect(tablesOf(await publicOf(r)), "public, none stored").toEqual([]);
+    expect(await stored(), "the screens' reads stored none").toBe(0);
+    await getStandings(r.auth, r.stageIds[0]!); // the console's own standings read computes and stores one
+    const want = [{ key: `table:${r.stageIds[0]}:-:1`, names: await storedNames(r.stageIds[0]!) }];
+    expect(want[0]!.names.length, "premise: the ladder's table is stored").toBeGreaterThan(1);
+    expect(tablesOf(await organiser(r)), "organiser").toEqual(want);
+    expect(tablesOf(await publicOf(r)), "public").toEqual(want);
+  }, 180_000);
 });

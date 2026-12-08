@@ -3,21 +3,23 @@ import "server-only";
 // tables, its champion, and whether and when it starts. No ranking, points or title rule lives here: the cut is
 // `divisionQualification`'s over `stage_qualification_meta`, the champion `./crown`'s.
 import { isLevelTable, type StandingsRow } from "@seazn/engine/competition";
-import { sql, withTenant } from "@/lib/db";
+import { sql } from "@/lib/db";
 import { getDictionary } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n-constants";
-import { stageFeedsOf, type ChampionFixture, type ChampionStandings } from "@/server/public-site/champion";
+import { stageFeedsOf, type ChampionFixture } from "@/server/public-site/champion";
 import type { getPublicDivision } from "@/server/public-site/data";
 import { divisionQualification, qualificationFixtures, type QualStage } from "@/server/public-site/division-qualification";
 import {
   RESULT_STATUSES,
   buildPublicDivisionSlides,
   divisionModule,
+  isBye,
   publicEntrantNames,
   readDivisionBoard,
   tableKey,
   withCutLines,
   type BoardScope,
+  type ByeColumns,
   type DivisionSlideOptions,
   type Slide,
 } from "@/server/slideshow-data";
@@ -29,7 +31,7 @@ export interface DivisionDeck {
   divisionName: string;
   sportKey: string;
   timeZone: string;
-  /** Its status says so, or a match of it is in play or finished. */
+  /** Its status says so, or a match of it (never a bye) is in play or finished. */
   started: boolean;
   /** The earliest scheduled start of any match not called off (ISO). */
   firstStartsAt: string | null;
@@ -71,10 +73,10 @@ function withQualificationCuts(
 /** A match that has been played, or is being played: one held level for the organiser's decision was played too. */
 const hasBeenPlayed = (status: string): boolean => status === "in_play" || status === "needs_decision" || RESULT_STATUSES.has(status);
 
-function startOf(divisionStatus: string, fixtures: readonly { status: string; scheduled_at?: string | null }[]): Pick<DivisionDeck, "started" | "firstStartsAt"> {
+function startOf(divisionStatus: string, fixtures: readonly (ByeColumns & { scheduled_at?: string | null })[]): Pick<DivisionDeck, "started" | "firstStartsAt"> {
   const times = fixtures.flatMap((f) => (f.status !== "cancelled" && f.scheduled_at ? [new Date(f.scheduled_at).getTime()] : []));
   return {
-    started: divisionStatus === "active" || divisionStatus === "completed" || fixtures.some((f) => hasBeenPlayed(f.status)),
+    started: divisionStatus === "active" || divisionStatus === "completed" || fixtures.some((f) => !isBye(f) && hasBeenPlayed(f.status)),
     firstStartsAt: times.length === 0 ? null : new Date(Math.min(...times)).toISOString(),
   };
 }
@@ -88,12 +90,6 @@ export async function organiserDeck(
   const board = await readDivisionBoard(scope, division.id, division.name, opts);
   const stageIds = board.stages.map((s) => s.id);
   const meta = await listStageQualificationMeta(scope, stageIds);
-  // Every stored table, as `public_standings_v` publishes them: a champion can come from a stage the board draws no table of
-  // (an americano). Read after the board, which computes a table that had none.
-  const standings = await withTenant(scope.orgId, (tx) =>
-    tx<ChampionStandings[]>`select stage_id, pool_id, rows from standings_snapshots where stage_id = any(${stageIds}::uuid[])`,
-  );
-
   const qualificationFor = divisionQualification({
     module_: board.module_,
     division: { config: board.config },
@@ -119,7 +115,8 @@ export async function organiserDeck(
     crown: divisionCrown(
       board.stages.map((s) => ({ id: s.id, seq: s.seq, kind: s.kind, status: s.status, feeds_from: feeds.get(s.id) })),
       board.fixtures.map((f) => ({ ...f, outcome: f.outcome as ChampionFixture["outcome"] })),
-      standings,
+      // The champion is read off the very tables the board draws.
+      board.tables.map((t) => ({ stage_id: t.stageId, pool_id: t.poolId, rows: t.rows })),
       board.pools,
       (id) => board.names[id],
     ),

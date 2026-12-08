@@ -10,6 +10,8 @@ import { listEntrantLogoUrls } from "@/server/usecases/teams";
 import { hasFeature } from "@/lib/entitlements";
 import { anyOptedOut, resolvePersonDisplayName } from "@/lib/name-display";
 import { BRACKET_SLIDE_KINDS, bracketSlideLaysOut } from "@/components/v2/slideshow-rotation";
+import { isByeLine } from "@/lib/bye-line";
+import { TABLE_KINDS } from "@/server/engine-db/competition/kinds";
 import { resolveLogoUrl } from "@/server/public-site/data";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
@@ -42,7 +44,8 @@ import { resolveModule } from "@/server/engine-db/registry";
 import { stageTableRulesDocs } from "@/server/engine-db/table-rules";
 import { slideScoreOf, slideWords, type SlideScore, type SlideSide, type SlideWords } from "@/lib/slide-score";
 
-const TABLE_KINDS = new Set(["league", "group", "swiss"]);
+/** The stages a board draws as a table, for BOTH builders: every one that is not drawn as its bracket (ST-G7). */
+const drawsTable = (kind: string): boolean => !BRACKET_SLIDE_KINDS.has(kind);
 
 /** All a board read asks of its caller: the organisation. A signed-in `AuthCtx` is one; so is a TV link's bare org id. */
 export type BoardScope = Pick<AuthCtx, "orgId">;
@@ -411,6 +414,14 @@ export interface DivisionBoard {
   dict: Dict;
 }
 
+/** A stage's stored overall table, or no rows: a read that computes nothing. */
+async function storedStandings(auth: BoardScope, stageId: string): Promise<{ rows: unknown[] }> {
+  const [snap] = await withTenant(auth.orgId, (tx) =>
+    tx<{ rows: unknown[] }[]>`select rows from standings_snapshots where stage_id = ${stageId} and pool_id is null`,
+  );
+  return { rows: snap?.rows ?? [] };
+}
+
 export async function buildDivisionSlides(
   auth: BoardScope,
   divisionId: string,
@@ -525,7 +536,12 @@ export async function readDivisionBoard(
   const drawn: DivisionBoard["tables"] = [];
 
   // ── Standings — one slide per table stage (per pool when pooled) ──
-  for (const stage of stages.filter((s) => TABLE_KINDS.has(s.kind))) {
+  for (const stage of stages.filter((s) => drawsTable(s.kind))) {
+    // A kind with a computed table has it computed when none is stored yet. A ladder stores none of its own: the board shows
+    // one only if it is already there, as the public does, and never creates one by being watched.
+    const standingsOf = TABLE_KINDS.has(stage.kind)
+      ? (poolId?: string) => getStandings(auth, stage.id, poolId)
+      : () => storedStandings(auth, stage.id);
     const pools = await withTenant(auth.orgId, (tx) =>
       tx<{ id: string; key: string }[]>`
         select id, key from pools where stage_id = ${stage.id} order by key`,
@@ -541,10 +557,10 @@ export async function readDivisionBoard(
               // English name (`lib/pool-label.ts`).
               caption: poolCaption(publicDict, stage.name, p.id, named),
               poolId: p.id as string | null,
-              snap: await getStandings(auth, stage.id, p.id),
+              snap: await standingsOf(p.id),
             })),
           )
-        : [{ caption: stage.name, poolId: null, snap: await getStandings(auth, stage.id) }];
+        : [{ caption: stage.name, poolId: null, snap: await standingsOf() }];
     for (const { caption, poolId, snap } of tables) {
       const table = standingsSlideRows(
         snap.rows as StandingsSlideSnapshotRow[],
@@ -619,7 +635,7 @@ export async function readDivisionBoard(
     ...(namer ? { roundName: namer.roundLabel(f.id) ?? "" } : {}),
   });
 
-  const ordered = inDrawOrder(stages, fixtures);
+  const ordered = matchesInDrawOrder(stages, fixtures);
   const live = fixtures.filter((f) => f.status === "in_play").map(item);
   const results = latestResults(ordered, finishedAt).map(item);
   const upcoming = upNext(ordered, opts.upNextOnly).map(item);
@@ -838,11 +854,38 @@ function listSlides(division: string, scene: "results" | "upnext", title: string
   return items.length === 0 ? [] : [{ kind: "fixtures", key: scene, scene, division, title, items }];
 }
 
-/** The division's matches as drawn: by stage (the caller's stages are in `seq` order), then round, then place in the round. Both
- *  reads order differently, so the two builders settle their ties on this. */
-function inDrawOrder<F extends { stage_id: string; round_no: number; seq_in_round: number }>(stages: readonly { id: string }[], fixtures: readonly F[]): F[] {
+/** The columns that say a line is a bye, as either read gives them (the public input types some as optional). */
+export interface ByeColumns {
+  status: string;
+  home_entrant_id: string | null;
+  away_entrant_id: string | null;
+  ext_key?: string | null;
+  outcome?: unknown;
+  home_slot_label?: unknown;
+  away_slot_label?: unknown;
+}
+
+/** A bye line (`isByeLine`): nobody plays it, so no board lists it as a result or as a match to come, and it starts nothing.
+ *  It is stored as a walkover with a finish time once awarded; a `withdrew` walkover is no bye. */
+export const isBye = (f: ByeColumns): boolean =>
+  isByeLine({
+    status: f.status,
+    home_entrant_id: f.home_entrant_id,
+    away_entrant_id: f.away_entrant_id,
+    ext_key: f.ext_key ?? null,
+    outcome: f.outcome ?? null,
+    home_slot_label: f.home_slot_label ?? null,
+    away_slot_label: f.away_slot_label ?? null,
+  });
+
+/** The division's matches (byes left out) as drawn: by stage (the caller's stages are in `seq` order), then round, then place in
+ *  the round. Both reads order differently, so the two builders settle their ties on this. */
+function matchesInDrawOrder<F extends ByeColumns & { stage_id: string; round_no: number; seq_in_round: number }>(
+  stages: readonly { id: string }[],
+  fixtures: readonly F[],
+): F[] {
   const rank = new Map(stages.map((s, i) => [s.id, i]));
-  return [...fixtures].sort(
+  return fixtures.filter((f) => !isBye(f)).sort(
     (a, b) => (rank.get(a.stage_id) ?? 0) - (rank.get(b.stage_id) ?? 0) || a.round_no - b.round_no || a.seq_in_round - b.seq_in_round,
   );
 }
@@ -965,8 +1008,8 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     if (!stage || snap.rows.length === 0) continue;
     // ST-G7 (W4 app A Task 23): a bracket stage is drawn as its bracket slide below, never as a table. Its standings
     // snapshot is the placement table it writes when it completes (rank only, every count zero), which read here as an
-    // all-zero "table" beside the bracket. The organiser board has always walked table stages only.
-    if (BRACKET_SLIDE_KINDS.has(stage.kind)) continue;
+    // all-zero "table" beside the bracket.
+    if (!drawsTable(stage.kind)) continue;
     const table = standingsSlideRows(snap.rows, stageShape(sportModule, stage.table_rules, stage.kind), names, (key) => t(publicDict, key));
     // From the pool's KEY in the org's locale, never its stored English
     // name (`lib/pool-label.ts`).
@@ -1020,7 +1063,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     // "R{round}" code over the raw round_no (a losers' round 1 read "R3").
     roundName: namer.roundLabel(f.id) ?? "",
   });
-  const ordered = inDrawOrder(data.stages, data.fixtures);
+  const ordered = matchesInDrawOrder(data.stages, data.fixtures);
   const live = data.fixtures.filter((f) => f.status === "in_play").map(item);
   const results = latestResults(ordered, data.finishedAt ?? new Map()).map(item);
   const upcoming = upNext(ordered).map(item);
