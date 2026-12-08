@@ -4,7 +4,7 @@ import { expectNoHorizontalScroll } from "./helpers";
 // Prices from the seed, never a literal — see price-kit.ts's own header for
 // why a VALUE import of src/lib/currency here would collect ZERO TESTS
 // (Node's ESM loader refuses currency.ts's bare `stripe-plans.json` import).
-import { HIDDEN_PASS_RUNGS, SELLABLE_PASS_RUNGS, passLabel } from "./price-kit";
+import { PASS_RUNGS, RETIRED_PASS_RUNGS, passLabel } from "./price-kit";
 // Pure — zero runtime imports of its own (both of its own imports are
 // `import type`), so this is safe to pull into the Playwright runtime
 // directly, unlike currency.ts/pricing-matrix.ts.
@@ -28,7 +28,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 // Derived from the same authority pricing-v3.spec.ts already restates here
 // for the same ESM reason — never re-typed as an independent literal.
-const PRICING_PLAN_KEYS = ["community", ...SELLABLE_PASS_RUNGS, "pro"];
+const PRICING_PLAN_KEYS = ["community", ...PASS_RUNGS, "pro"];
 
 /**
  * Every failing NODE, not one per violation.
@@ -121,14 +121,12 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     // below cannot be satisfied by a blank page.
     await expect(body).toContainText(passLabel("event_pass"));
     await expect(body).not.toContainText("Pro Plus");
-    for (const hidden of HIDDEN_PASS_RUNGS) {
-      await expect(body).not.toContainText(passLabel(hidden));
-    }
+    await expect(body).not.toContainText("Event Pass L");
     const matrixColumns = await page
       .locator("[data-pricing-matrix] thead th[data-pricing-column]")
       .evaluateAll((els) => els.map((el) => el.getAttribute("data-pricing-column")!));
-    for (const hidden of HIDDEN_PASS_RUNGS) expect(matrixColumns).not.toContain(hidden);
-    expect(HIDDEN_PASS_RUNGS.length).toBeGreaterThan(0);
+    for (const retired of RETIRED_PASS_RUNGS) expect(matrixColumns).not.toContain(retired);
+    expect(RETIRED_PASS_RUNGS.length).toBeGreaterThan(0);
   });
 
   test("/pricing reads the [lang] PATH, not the cookie — a non-en locale renders non-English copy", async ({

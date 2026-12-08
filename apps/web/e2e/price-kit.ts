@@ -36,7 +36,7 @@ const UI_EN = JSON.parse(
 // import event-pass.spec.ts and helpers.ts already make. Keyed off the real
 // unions so a third rung or a fifth currency is a compile error here rather
 // than a price this kit quietly cannot quote.
-import type { Currency, PassKey } from "../src/lib/currency";
+import type { Currency, PassKey, RetiredPassKey } from "../src/lib/currency";
 
 /** The currency the suite runs in: Playwright's default locale is en-US, and
  *  `currencyFromAcceptLanguage` maps that to usd. Pinned in the parity test. */
@@ -75,48 +75,35 @@ export function money(
 }
 
 /**
- * WHICH RUNGS ARE ON SALE, and which are dormant — restated for the same reason
- * every price in this file is, and guarded the same way.
+ * WHICH RUNGS ARE SOLD, and which are retired — restated for the same reason every price in this file is, and guarded the same way.
  *
- * `SELLABLE_PASS_KEYS` in `src/lib/currency.ts` is the one authority. A VALUE
- * import of it from a spec drags `stripe-plans.json` in through the app's own
- * bare JSON import, Node's ESM loader refuses it, and the importing spec
- * collects ZERO TESTS — the exact failure this file's header describes, and the
- * one that cost a run before these two lines were moved here.
+ * `PASS_KEYS` and `RETIRED_PASS_KEYS` in `src/lib/currency.ts` are the authority. A VALUE import of them from a spec drags
+ * `stripe-plans.json` in through the app's own bare JSON import, Node's ESM loader refuses it, and the importing spec collects ZERO
+ * TESTS — the exact failure this file's header describes.
  *
- * `satisfies readonly PassKey[]` makes a rung that is not a rung a compile
- * error; `e2e-price-kit-parity.test.ts` compares both lists to the production
- * ones, member for member and in order, so a rung going on or off sale reds
- * there rather than leaving the e2e suite asserting last month's shop.
+ * `satisfies` makes a rung that is not a rung a compile error; `e2e-price-kit-parity.test.ts` compares both lists to the production
+ * ones, member for member and in order, so a rung going on or off sale reds there rather than leaving the e2e suite asserting last
+ * month's shop.
  */
-export const SELLABLE_PASS_RUNGS = ["event_pass"] as const satisfies readonly PassKey[];
-export const HIDDEN_PASS_RUNGS = ["event_pass_l"] as const satisfies readonly PassKey[];
+export const PASS_RUNGS = ["event_pass"] as const satisfies readonly PassKey[];
+export const RETIRED_PASS_RUNGS = ["event_pass_l"] as const satisfies readonly RetiredPassKey[];
 
 /**
- * The HELD marker a buyer reads once a pass is active — "Event Pass active",
- * or "Event Pass L active" for the rung that is off sale.
+ * The HELD marker a buyer reads once a pass is active — "Event Pass active".
  *
- * Composed here rather than imported from `lib/pass-ladder`, for this file's
- * whole reason for existing: importing `@/lib/*` into a Playwright spec makes
- * it collect ZERO tests, which reports as a silently missing file rather than
- * a failure.
+ * Composed here rather than imported from `lib/pass-ladder`, for this file's whole reason for existing: importing `@/lib/*` into a
+ * Playwright spec makes it collect ZERO tests, which reports as a silently missing file rather than a failure.
  *
- * The rule it mirrors (`heldRungNeedsNaming`): a held rung is named UNLESS it
- * is exactly the one rung on sale. An L holder must still read "Event Pass L"
- * — v17 #294, a $44.99 buyer must not see their purchase as the $11.99
- * product — while the rung actually being sold drops its letter, because the
- * buy button says "Buy the pass" and a size appearing only after payment names
- * something the buyer was never shown. Stripe's own product name for that rung
- * is "Seazn Club Event Pass", with no letter, so this is also what the receipt
- * says.
+ * The rule it mirrors (`heldRungNeedsNaming`): a held rung is named UNLESS it is exactly the one rung on offer. With one rung sold the
+ * held pass drops its size, because the buy button says "Buy the pass" and a size appearing only after payment names something the
+ * buyer was never shown. Stripe's own product name for that rung is "Seazn Club Event Pass", so this is also what the receipt says.
  *
- * Both halves READ the dictionary, so a reword moves the assertion with it;
- * only the RULE is restated, and `pass-rung-naming.test.ts` pins that against
- * literal sets.
+ * Both halves READ the dictionary, so a reword moves the assertion with it; only the RULE is restated, and `pass-rung-naming.test.ts`
+ * pins that against literal sets.
  */
 export function passActiveMarker(passKey: PassKey): string {
-  const named = !(SELLABLE_PASS_RUNGS.length === 1 && SELLABLE_PASS_RUNGS[0] === passKey);
-  const rung = named ? UI_EN[`upgrade.rung.${passKey === "event_pass_l" ? "l" : "m"}`] : UI_EN["upgrade.rung.plain"];
+  const named = !(PASS_RUNGS.length === 1 && PASS_RUNGS[0] === passKey);
+  const rung = named ? UI_EN["upgrade.rung.m"] : UI_EN["upgrade.rung.plain"];
   if (!rung) throw new Error(`price-kit: en/ui.json has no rung name for ${passKey}`);
   const template = UI_EN["pass.entry.active"];
   if (!template) throw new Error("price-kit: en/ui.json has no pass.entry.active");

@@ -49,7 +49,7 @@ import { disposeFakePhones, pairPhoneOnFixture } from "../helpers/fake-capture-p
 /** lib/currency.ts `PASS_KEYS`, restated: that module cannot be imported here — it pulls `@/config/stripe-plans.json`
  *  without an import attribute, and the spec then collects ZERO tests. The B1 registry test pins this list against the
  *  catalogue, so a rung added there and not here reds that test rather than going unswept. */
-const PASS_KEYS = ["event_pass", "event_pass_l"] as const;
+const PASS_KEYS = ["event_pass"] as const;
 /** Each pass rung's durable Stripe identity, read from the seed `stripe:sync` pushes (src/config/stripe-plans.json,
  *  read as data for the same import-attribute reason) — the lookup key a real pass session's price carries. */
 const PASS_LOOKUP_KEYS: Record<string, string | undefined> = Object.fromEntries(
@@ -872,25 +872,24 @@ test("B4 · a pack bought from the forced chooser: no Stripe request until the t
 // B5 — the Event Pass grant
 // =====================================================================================================================
 
-test("B5 · an Event Pass grants its rung's declared credits into the bought bucket ONCE per pass — the same event replayed and the same payment redelivered grant nothing more; a no-intent (promotion-code) pass is keyed on its competition; the tab shows the sum", async ({
+test("B5 · an Event Pass grants its declared credits into the bought bucket ONCE per pass — the same event replayed and the same payment redelivered grant nothing more; a no-intent (promotion-code) pass is keyed on its competition; the tab shows the sum", async ({
   page,
 }) => {
   test.setTimeout(budget({ seeds: 1, navs: 2, acts: 14, hooks: 7 }));
   const rig = await seedOverlayFixture(page);
-  // A SECOND competition in the same org, for the second rung — a competition holds one pass. Created on the seed's
-  // plan, before the move below.
+  // A SECOND competition in the same org, for the promotion-code pass — a competition holds one pass. Created on the
+  // seed's plan, before the move below.
   const second = await apiJson<{ id: string }>(page.request, "/api/v1/competitions", "POST", {
     ends_on: "2030-12-31",
-    name: `Pass L ${rig.orgSlug}`,
+    name: `Pass B ${rig.orgSlug}`,
     visibility: "public",
   });
   expect(second.status, `POST /api/v1/competitions -> ${JSON.stringify(second.error)}`).toBeLessThan(300);
   const secondCompetitionId = second.data!.id;
   const { monthlyMatchCredits: rate } = await setRigPlan(rig.orgId, "community");
   await invalidateOrgEntitlements(page.request, rig.orgId);
-  const [m, l] = [await declaredCredits("event_pass"), await declaredCredits("event_pass_l")];
-  expect(m, "the M rung grants at least one match").toBeGreaterThanOrEqual(1);
-  expect(l, "the L rung grants at least one match").toBeGreaterThanOrEqual(1);
+  const m = await declaredCredits("event_pass");
+  expect(m, "the pass grants at least one match").toBeGreaterThanOrEqual(1);
 
   // The month first, so the pass lands on a ledger that already has a monthly bucket to stay apart from.
   await page.setViewportSize({ width: 768, height: 900 });
@@ -922,9 +921,14 @@ test("B5 · an Event Pass grants its rung's declared credits into the bought buc
     console.warn("::warning::B5: plans.stripe_price_id_onetime is unset here — the pass price check was NOT exercised");
     test.info().annotations.push({ type: "price-check-unconfigured", description: "run stripe:sync into this database to exercise the pass price check" });
   }
-  // `priceRung` is the rung whose PRICE the session was built on — its id and its lookup key together, as Stripe
-  // returns a real price. It defaults to the rung the metadata names; the refusal case below builds a mismatch.
-  const passSession = (competitionId: string, passKey: string, paymentIntent: string | null, priceRung = passKey) => ({
+  // `price` is the Stripe price the session was built on — its id and its lookup key together, as Stripe returns a real
+  // price. It defaults to the rung's own price; the refusal case below builds a session on a price that is not the pass's.
+  const passSession = (
+    competitionId: string,
+    passKey: string,
+    paymentIntent: string | null,
+    price: { id: string | null; lookup_key: string | null } = { id: priceOf(passKey), lookup_key: PASS_LOOKUP_KEYS[passKey] ?? null },
+  ) => ({
     id: `cs_e2e_${randomBytes(8).toString("hex")}`,
     object: "checkout.session",
     mode: "payment",
@@ -937,12 +941,12 @@ test("B5 · an Event Pass grants its rung's declared credits into the bought buc
     amount_total: paymentIntent ? 1 : 0,
     metadata: { org_id: rig.orgId, competition_id: competitionId, pass_key: passKey },
     // Exactly one line item, as buildPassCheckoutParams builds it — carried expanded, so the guard reads it here.
-    ...(priceOf(priceRung)
+    ...(price.id
       ? {
           line_items: {
             object: "list",
             has_more: false,
-            data: [{ object: "item", quantity: 1, price: { id: priceOf(priceRung), lookup_key: PASS_LOOKUP_KEYS[priceRung] ?? null } }],
+            data: [{ object: "item", quantity: 1, price: { id: price.id, lookup_key: price.lookup_key } }],
           },
         }
       : {}),
@@ -951,14 +955,15 @@ test("B5 · an Event Pass grants its rung's declared credits into the bought buc
   // the wrong key (or none) is still counted, and a double shows as two rows whatever it is keyed on.
   const passRows = async () => (await ledger(rig.orgId)).filter((r) => r.reason === "grant" && r.bucket === "pack");
 
-  // The check is LIVE (priced databases only — see above): M's metadata on a session built on L's price — the $44.99
-  // charge filed under the cheaper rung — is REFUSED: no pass, no credit, one refusal row naming L's price. The
-  // unverified fail-open branch would have minted it. (Not a made-up price id with M's lookup key: the guard accepts a
-  // price whose lookup key names the rung, by design — a stale `plans` row after a `stripe:sync` price replacement.)
+  // The check is LIVE (priced databases only — see above): the pass's metadata on a session built on a price that is not the
+  // pass's — a charge filed under the pass that was not for it — is REFUSED: no pass, no credit, one refusal row naming the price
+  // it saw. The unverified fail-open branch would have minted it. (The price carries no lookup key: the guard accepts a price whose
+  // lookup key names the rung, by design — a stale `plans` row after a `stripe:sync` price replacement.)
   if (priced) {
     const wrongIntent = `pi_e2e_${randomBytes(6).toString("hex")}`;
-    const wrong = passSession(rig.competitionId, "event_pass", wrongIntent, "event_pass_l");
-    expect(priceOf("event_pass_l"), "the two rungs are two different prices").not.toBe(priceOf("event_pass"));
+    const wrongPrice = `price_e2e_wrong_${randomBytes(6).toString("hex")}`;
+    expect(wrongPrice, "the wrong price is not the pass's price").not.toBe(priceOf("event_pass"));
+    const wrong = passSession(rig.competitionId, "event_pass", wrongIntent, { id: wrongPrice, lookup_key: null });
     expect(await deliver(page, signedEvent("checkout.session.completed", wrong)), "a refused pass is still ACKed").toBe(200);
     expect(await passRows(), "a pass on the wrong price minted credits").toEqual([]);
     const refused = await withDb(
@@ -966,17 +971,17 @@ test("B5 · an Event Pass grants its rung's declared credits into the bought buc
         select pass_key, reason, actual_price_id from pass_mint_refusals where stripe_ref = ${wrongIntent}`,
     );
     expect(refused, "the refusal is recorded, naming the price it saw").toEqual([
-      { pass_key: "event_pass", reason: "price_mismatch", actual_price_id: priceOf("event_pass_l") },
+      { pass_key: "event_pass", reason: "price_mismatch", actual_price_id: wrongPrice },
     ]);
   }
 
-  // The M rung, paid by card: keyed on its payment intent.
+  // The pass, paid by card: keyed on its payment intent.
   const intent = `pi_e2e_${randomBytes(6).toString("hex")}`;
   const mSession = passSession(rig.competitionId, "event_pass", intent);
   const mEvent = signedEvent("checkout.session.completed", mSession);
   expect(await deliver(page, mEvent), "the pass webhook was accepted").toBe(200);
   const mRow = { reason: "grant", delta: m, bucket: "pack", idempotency_key: passKeyOf(intent) };
-  expect(await passRows(), "the M pass's credits, once, in the pack bucket").toMatchObject([mRow]);
+  expect(await passRows(), "the pass's credits, once, in the pack bucket").toMatchObject([mRow]);
   // The same event again — runEvent's claim.
   expect(await deliver(page, mEvent)).toBe(200);
   expect(await passRows(), "a replayed pass event granted twice").toMatchObject([mRow]);
@@ -985,10 +990,10 @@ test("B5 · an Event Pass grants its rung's declared credits into the bought buc
   expect(await deliver(page, signedEvent("checkout.session.completed", mSession))).toBe(200);
   expect(await passRows(), "a redelivered pass payment granted twice").toMatchObject([mRow]);
 
-  // The L rung, on a promotion code covering the price: no payment intent, so the key falls back to the competition.
-  const lSession = passSession(secondCompetitionId, "event_pass_l", null);
+  // A second pass, on a promotion code covering the price: no payment intent, so the key falls back to the competition.
+  const lSession = passSession(secondCompetitionId, "event_pass", null);
   expect(await deliver(page, signedEvent("checkout.session.completed", lSession))).toBe(200);
-  const lRow = { reason: "grant", delta: l, bucket: "pack", idempotency_key: passKeyOf(secondCompetitionId) };
+  const lRow = { reason: "grant", delta: m, bucket: "pack", idempotency_key: passKeyOf(secondCompetitionId) };
   expect(await passRows()).toMatchObject([mRow, lRow]);
   expect(await deliver(page, signedEvent("checkout.session.completed", lSession))).toBe(200);
   expect(await passRows(), "a redelivered no-intent pass granted twice").toMatchObject([mRow, lRow]);
@@ -996,19 +1001,19 @@ test("B5 · an Event Pass grants its rung's declared credits into the bought buc
   // Both passes are recorded as passes (the grant rides on a pass that exists).
   const passes = await withDb(
     (sql) => sql<{ competition_id: string; pass_key: string }[]>`
-      select competition_id, pass_key from competition_passes where org_id = ${rig.orgId} order by pass_key`,
+      select competition_id, pass_key from competition_passes where org_id = ${rig.orgId} order by purchased_at, competition_id`,
   );
   expect(passes.map((p) => [p.competition_id, p.pass_key])).toEqual([
     [rig.competitionId, "event_pass"],
-    [secondCompetitionId, "event_pass_l"],
+    [secondCompetitionId, "event_pass"],
   ]);
   // The month is untouched; the passes are bought credits.
-  expect(await buckets(rig.orgId)).toEqual({ monthly: rate, pack: m + l, total: rate + m + l });
+  expect(await buckets(rig.orgId)).toEqual({ monthly: rate, pack: m + m, total: rate + m + m });
 
   // THE TAB shows the sum, and the split names which are which.
   await openPhoneTab(page, rig);
-  await expectBalance(page, rate + m + l);
-  await expectSplit(page, { monthly: rate, pack: m + l });
+  await expectBalance(page, rate + m + m);
+  await expectSplit(page, { monthly: rate, pack: m + m });
   await expectNoPageScroll(page);
   await shot(page, "b5-passes-768.png");
 });

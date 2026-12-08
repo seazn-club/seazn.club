@@ -24,8 +24,8 @@ import type { PassLockReason } from "../../src/lib/entitlements";
 // rendered or charged — comes from the seed through this, because these numbers
 // have now moved three times and a literal has rotted every time.
 import {
-  HIDDEN_PASS_RUNGS,
-  SELLABLE_PASS_RUNGS,
+  PASS_RUNGS,
+  RETIRED_PASS_RUNGS,
   passActiveMarker,
   passLabel,
   passMinor,
@@ -368,7 +368,7 @@ async function passCheckoutProbeStatus(
   request: APIRequestContext,
   orgId: string,
   competitionId: string,
-  passKey: "event_pass" | "event_pass_l" = "event_pass",
+  passKey: "event_pass" = "event_pass",
 ): Promise<number> {
   await apiJson(request, "/api/orgs/active", "POST", { org_id: orgId });
   const probe = await apiJson(request, "/api/billing/pass-checkout", "POST", {
@@ -1212,7 +1212,7 @@ test.describe("checkout sheet vs the cookie banner", () => {
  * The amounts are never written down here: they come from the `plans` row and
  * the live Stripe price, so this stays correct in every currency and at any
  * future price point. What the app ADVERTISES for each rung is compared against
- * what Stripe collects in `pass-checkout-l.live.test.ts`; this file's unique job
+ * what Stripe collects in `pass-checkout.live.test.ts`; this file's unique job
  * is the network hop, which no unit test can reach.
  *
  * Nothing is paid: the sheet is opened and the session expired immediately. The
@@ -1246,20 +1246,9 @@ async function expectPricedForTheRung(
 }
 
 test.describe("the rung the buyer picks is the rung Stripe is asked for", () => {
-  // Owner decision 2026-09-05 took the L rung off sale, and this test is where
-  // that lands hardest: it used to pick L in the ladder and press buy. It could
-  // not simply lose that leg. What it proved was the SEAM — that the rung the
-  // picker highlights is the rung the browser posts and the rung Stripe prices —
-  // and a one-rung ladder cannot witness a seam at all, because every possible
-  // answer is the right one.
-  //
-  // So it is split along the line the decision draws. Through the UI: the ladder
-  // offers exactly the rungs on sale, and the one it opens on is the one that
-  // reaches Stripe at its own price. Through the API: the withdrawn rung is
-  // still a real, priced, purchasable product — the R13 dormancy requirement,
-  // kept because the Stripe price and the backend stay live and an org that
-  // already holds an L pass must go on working. Nothing but a direct POST can
-  // reach it, which is exactly the claim.
+  // The larger rung stopped being sold, and this describes what is left of the seam it used to witness: the ladder offers exactly the
+  // rungs that are sold, the one it opens on is the one the browser posts and the one that reaches Stripe at its own price; and a
+  // direct POST for the retired key is refused rather than sold (the test below).
   test("the ladder offers only what is on sale, and that rung reaches Stripe at its own price", async ({
     page,
   }) => {
@@ -1295,14 +1284,14 @@ test.describe("the rung the buyer picks is the rung Stripe is asked for", () => 
     const offered = await page
       .locator("[data-pass-rung]")
       .evaluateAll((els) => els.map((el) => el.getAttribute("data-pass-rung")!));
-    expect(offered).toEqual([...SELLABLE_PASS_RUNGS]);
-    for (const hidden of HIDDEN_PASS_RUNGS) expect(offered).not.toContain(hidden);
-    expect(HIDDEN_PASS_RUNGS.length).toBeGreaterThan(0);
+    expect(offered).toEqual([...PASS_RUNGS]);
+    for (const retired of RETIRED_PASS_RUNGS) expect(offered).not.toContain(retired);
+    expect(RETIRED_PASS_RUNGS.length).toBeGreaterThan(0);
 
     // The rung the ladder OPENS ON — asserted, not assumed. event-pass.spec.ts
     // presses [data-pass-buy] without touching the picker in half a dozen other
     // tests, so whatever is pre-selected here is what those buy.
-    const opensOn = SELLABLE_PASS_RUNGS[0]!;
+    const opensOn = PASS_RUNGS[0]!;
     await expect(page.locator(`[data-pass-rung="${opensOn}"][data-pass-rung-active]`)).toBeVisible();
 
     await page.locator("[data-pass-buy]").click();
@@ -1325,47 +1314,24 @@ test.describe("the rung the buyer picks is the rung Stripe is asked for", () => 
     await expectPricedForTheRung(session, opensOn);
   });
 
-  test("a rung that is off sale still prices correctly at the API — dormant, not deleted", async ({
-    page,
-  }) => {
-    // THE DORMANCY REQUIREMENT, driven end to end. The rung keeps its plans
-    // row, its stripe-plans.json entry and its Stripe price (R13: backend and
-    // price kept, no purchase UI anywhere), so an org that already holds one
-    // goes on working and the rung can be put back on sale without a repricing.
-    // Nothing in the product offers it — the test above is what proves that —
-    // so this is the only way left to exercise the path, which is precisely why
-    // it is the one most likely to rot.
-    test.setTimeout(180_000);
-    const hidden = HIDDEN_PASS_RUNGS[0];
-    test.skip(hidden === undefined, "no rung is off sale — nothing to keep dormant");
-    const rig = await seedRig("dorm");
+  test("a retired rung is refused at the API — nothing is created, nothing is charged", async ({ page }) => {
+    // A link or a script written before the larger pass stopped being sold still posts its key. The route validates the key against
+    // the rungs that are sold, so the answer is a 400 before any Stripe call: no session, no client secret.
+    test.setTimeout(120_000);
+    const retired = RETIRED_PASS_RUNGS[0];
+    test.skip(retired === undefined, "no rung is retired — nothing to refuse");
+    const rig = await seedRig("retired");
     await signIn(page, rig.ownerEmail);
 
-    const probe = await passCheckoutProbeStatus(page.request, rig.orgId, rig.compId, hidden!);
-    test.skip(probe >= 500, `Stripe not usable / ${hidden} unsynced — skipping`);
-    expect(
-      probe,
-      `${hidden} is off sale but must stay PURCHASABLE at the API — a 4xx here means the rung was retired, not hidden`,
-    ).toBe(200);
+    const probe = await passCheckoutProbeStatus(page.request, rig.orgId, rig.compId);
+    test.skip(probe >= 500, "Stripe not usable / event_pass unsynced — skipping");
 
-    // …and Stripe must quote it at its OWN price, not the entry rung's. That is
-    // the half a status code cannot see, and the mis-sale the rung's own price
-    // point exists to prevent.
-    const res = await apiJson(page.request, "/api/billing/pass-checkout", "POST", {
+    const res = await apiJson<{ client_secret?: string }>(page.request, "/api/billing/pass-checkout", "POST", {
       competition_id: rig.compId,
-      pass_key: hidden,
+      pass_key: retired,
     });
-    const secret = (res.data as { client_secret?: string } | undefined)?.client_secret;
-    expect(secret, "no client_secret came back for the dormant rung").toBeTruthy();
-    const session = await stripe.checkout.sessions.retrieve(secret!.split("_secret_")[0]!, {
-      expand: ["line_items"],
-    });
-    await stripe.checkout.sessions.expire(session.id).catch(() => undefined);
-    expect(session.metadata?.pass_key).toBe(hidden);
-    await expectPricedForTheRung(session, hidden!);
-    // The two rungs must genuinely differ in price, or "its own price" is
-    // satisfied by the entry rung's amount.
-    expect(session.amount_total).not.toBe(passMinor(SELLABLE_PASS_RUNGS[0]!, "usd"));
+    expect(res.status, `${retired} is retired: the route must refuse the key, not sell it`).toBe(400);
+    expect(res.data?.client_secret, "no session may be opened for a retired rung").toBeUndefined();
   });
 });
 
