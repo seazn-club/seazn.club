@@ -233,6 +233,7 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // lines and says the comparison lists every row: `PASS_COMPARE_ROWS.map` is unfiltered, only the pass COLUMNS are), 'one pass, one competition' ("a second cannot be
 // added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
+  // C3 (2026-12-08): the one-time-credits bullet says until when the credits can be spent. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "7af62a47607d7223",
@@ -259,7 +260,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "7bc08add4baa8871",
   "47575ba7b53d0edb",
   "30d5c541b4a2dd45",
-  "1197ad4b3796fad7",
+  "df08806a9a15530e",
   "b90d6ce033e2aacc",
   "363febc178ed3a6d",
   "013e3950b602f09c",
@@ -296,6 +297,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
 // RE-APPROVED 2026-12-07 (plan-limits F4 fix round 1): the Event Pass section, the pass row of the fee table, the sentence that explains that row and the Riverside example each sit
 // in their own {{#onsale event_pass}} block, so the page stops offering a pass while it is off sale (lib/on-sale.ts). Nothing else on the page moved.
 export const APPROVED_PLANS_INVENTORY: string[] = [
+  // C3 (2026-12-08): the pass paragraph says until when its credits can be spent. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "bc2337dbe88e419f",
@@ -326,7 +328,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "2a074af93f4c9265",
   "a07947b88760f99c",
   "61c5fe4c109f83d8",
-  "a82fdfa5d03bab21",
+  "1da46ed0536d69c4",
   "89ef41b18d0a9ebd",
   "e5d08ca88472b094",
   "631d2073630b49af",
@@ -761,6 +763,7 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
  *  it back. Read against lib/entitlements.ts (PASS_END_GRACE_DAYS = 7) and
  *  driven on the helpview environment. */
 export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
+  // C3 (2026-12-08): a Credits bullet under What stops, and the refund paragraph says the credits left go too. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "439c53e3060bf1bf",
@@ -796,6 +799,7 @@ export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
   "218bf999798c36dd",
   "d124ef42da8807ae",
   "79574d6c8ece3b10",
+  "c79ee24a28958616",
   "14f9d57f39b0e563",
   "90839b79155fa06d",
   "4a27610a6001b78e",
@@ -805,7 +809,7 @@ export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
   "ed6a09781126a554",
   "5ed7e43f027aa44b",
   "bf350a0418ba9078",
-  "7f889bb823d1e024",
+  "42ab7cc6d4bdeeba",
   "e048aa2a0856da86",
 ];
 
@@ -867,6 +871,7 @@ export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
  *  server's 409; the picture of the old Create form
  *  (add-organisation-create.webp) was dropped with its file, not re-taken. */
 export const APPROVED_ADD_ORG_INVENTORY: string[] = [
+  // C3 (2026-12-08): the credits of its own Event Passes come with an organisation that joins. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   "cb8ef08a4b41fd66",
   "7686eb11001f7a8d",
   "c0b1fe41ed3c50ad",
@@ -895,7 +900,7 @@ export const APPROVED_ADD_ORG_INVENTORY: string[] = [
   "00999a97621990f3",
   "c4dee8005d8b8a5c",
   "1a23aefaccc463ae",
-  "8e1d5830baa12adc",
+  "133789bbfd58be47",
   "830498f5a1804791",
 ];
 
@@ -919,6 +924,7 @@ export const APPROVED_ADD_ORG_INVENTORY: string[] = [
  *  - credits stay with the bill — `billing-groups.ts:1312-1319`.
  *  - who is emailed — `billing-groups.ts:2049-2082`. */
 export const APPROVED_REMOVE_ORG_INVENTORY: string[] = [
+  // C3 (2026-12-08): the credits of its own Event Passes go with an organisation that leaves. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   "c9c761eadb4f29fe",
   "8a4962e1233e38e5",
   "76513e733834f4df",
@@ -945,7 +951,7 @@ export const APPROVED_REMOVE_ORG_INVENTORY: string[] = [
   "88ffa5a89e539bc4",
   "becaf1af0a9a149b",
   "adf648474c4e80f3",
-  "8185c0f21fd26a46",
+  "f1821eaee77df45a",
   "963a54ec2c19cfd0",
   "b981434fba36477b",
   "8de45fd6f1123c92",

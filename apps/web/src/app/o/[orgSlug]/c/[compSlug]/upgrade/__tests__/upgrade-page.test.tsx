@@ -337,6 +337,13 @@ describe("not owned — the owner", () => {
     expect(html).toContain("Buy the pass");
   });
 
+  it("says before the purchase that the pass's credits expire with it, and no longer once the pass is held", async () => {
+    const note = "The pass comes with AI credits and Seazn credits, given once. They expire when the pass ends.";
+    expect(await render()).toContain(note);
+    heldPass();
+    expect(await render()).not.toContain(note);
+  });
+
   it("offers exactly the rungs on sale, priced, with the entry rung pre-selected", async () => {
     // v17 #294, narrowed to one rung. The default matters beyond taste: event-pass.spec.ts clicks [data-pass-buy]
     // straight through to Stripe without touching the picker, so whatever is

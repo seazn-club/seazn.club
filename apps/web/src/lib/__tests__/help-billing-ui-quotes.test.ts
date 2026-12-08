@@ -44,6 +44,7 @@ const UI_PREFIXES = [
   "upgrade.", // a competition's upgrade page (Event Pass)
   "pass.", // Event Pass chips and banners
   "settings.credits.", // Settings → Credits
+  "credits.pass.", // an Event Pass's credits, on both sides of Settings → Credits
   "stream.", // going live without a Seazn credit
   "chip.", // the Read-only chip on a frozen competition
   "confirm.downgrade.", // the downgrade confirmation

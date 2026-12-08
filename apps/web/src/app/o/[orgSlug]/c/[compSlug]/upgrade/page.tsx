@@ -540,7 +540,9 @@ export default async function CompetitionUpgradePage({
 
       {state.kind === "offer" && (
         <p className="mt-3 flex items-start gap-1.5 text-xs text-slate-500">
-          {t(dict, "upgrade.slotNote")}
+          <span>
+            {t(dict, "upgrade.slotNote")} {t(dict, "upgrade.creditsNote")}
+          </span>
           {passTipVars && <Tip id="billing.event-pass" small vars={passTipVars} />}
         </p>
       )}

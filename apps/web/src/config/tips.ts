@@ -116,7 +116,7 @@ export const TIPS = {
     // longer adds it. What the pass still adds is the cross-division CAREER
     // rollup (`stats.player.career`), for the divisions inside the competition
     // it covers, so that is what this sentence names.
-    body: "For this competition only, for {window} from its first match: the pass raises its limits on divisions and entrants. It adds branded exports, public player cards, career stats, auto officials assignment, discipline tracking, embeds, sponsor tiers and online sponsor invoices, the realtime scoreboard, a one-time AI credit top-up and a {passFee}% platform fee instead of {fee}%. It is not Pro — your brand colour on public pages, API access and your organisation's own limits all stay Pro. A passed competition stops counting against your active-competition limit until the pass ends; the pass doesn't carry to next season's edition.",
+    body: "For this competition only, for {window} from its first match: the pass raises its limits on divisions and entrants. It adds branded exports, public player cards, career stats, auto officials assignment, discipline tracking, embeds, sponsor tiers and online sponsor invoices, the realtime scoreboard, one-time AI and Seazn credits that expire when the pass ends, and a {passFee}% platform fee instead of {fee}%. It is not Pro — your brand colour on public pages, API access and your organisation's own limits all stay Pro. A passed competition stops counting against your active-competition limit until the pass ends; the pass doesn't carry to next season's edition.",
     helpSlug: "billing/event-pass",
   },
   "registration.platform-fee": {

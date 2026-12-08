@@ -264,7 +264,7 @@ export default async function PricingPage({
     // Read by `pricing.faq.eventPass.a`, and only rendered when `faqCaps` and `faqAiCredits` are non-null (see the FAQ_KEYS filter
     // below), so the empty string is unreachable in practice, never a rendered gap.
     caps: faqCaps ?? "",
-    credits: faqAiCredits === null ? "" : String(faqAiCredits),
+    credits: faqAiCredits === null ? "" : plural(d, "pricing.faq.eventPass.credits", faqAiCredits, lang),
     // Read by `pricing.faq.eventPass.a`: the pass's two lengths of time, from lib/event-pass-window.ts in the page's own plural.
     window: passSpanFor(d, lang, PASS_SPAN.window, MARKETING_SPAN_KEY),
     stop: passSpanFor(d, lang, PASS_SPAN.stop, MARKETING_SPAN_KEY),

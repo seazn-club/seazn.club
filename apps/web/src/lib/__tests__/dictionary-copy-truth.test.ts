@@ -1082,7 +1082,9 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // 368 -> 396 (99 entries; the last two are `pricing.pass.span.days.one/other`, the unit words of the pass's lengths): plan-limits C2b pinned the pass's dates and the buy page's two intros (`pass.dates.waiting.lead/.rest`,
     // `.running`, `.runningSoon`, `.ended`, `upgrade.introPlayed`, `upgrade.buyError.ended`: 7 keys) and dropped the two ended-reason
     // sentences (`pass.entry.ended.reasonTerminal/.reasonPastEnds`), which nothing can reach any more.
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(396);
+    // 396 -> 412: plan-limits C3 pinned what the copy says about a pass's credits: `pricing.faq.eventPass.credits.one/other`,
+    // `upgrade.creditsNote` and `credits.pass.expires` (4 keys x 4 locales).
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(412);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -1160,12 +1162,17 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       // F1 (plan limits): the two halves of the Event Pass answer's caps clause. They sit under `pricing.faq.` but they are not
       // questions or whole answers, they are the sentence fragment that quotes the pass's size, and the FORMAT-MAXIMUM half
       // is the claim that a NULL entrants cell is not 'unlimited'.
+      match: /^pricing\.faq\.eventPass\.credits\.(one|other)$/,
+      pinned: true,
+      why: "the count of the pass's AI credits in the Event Pass FAQ answer, in the language's own plural; the number is the pass's own row",
+    },
+    {
       match: /^pricing\.faq\.eventPass\.caps(FormatMax)?$/,
       pinned: true,
       why: "the clause of the Event Pass FAQ answer that quotes the pass's divisions and entrants: numbers when both cells are numbers, 'up to the format's maximum' when the entrants cell is NULL. Claim-bearing copy, pinned verbatim",
     },
     {
-      match: /^pricing\.faq\.(?!eventPass\.caps)/,
+      match: /^pricing\.faq\.(?!eventPass\.(caps|credits\.))/,
       pinned: false,
       why: "answers are classified individually by FAQ_PASS_SCOPED / FAQ_EXEMPT above, and the claim-bearing ones are pinned there; questions make no claim",
     },
@@ -2307,10 +2314,11 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     expect(declared.length).toBe(Object.keys(grants).length);
     expect(PASS_CREDIT_VALUES, "anti-vacuity: the answer in four locales").toHaveLength(DICTIONARY_LOCALES.length);
     for (const { locale, value } of PASS_CREDIT_VALUES) {
-      expect(value, `${locale}: the figure is the placeholder`).toContain("+{credits} ");
+      expect(value, `${locale}: the figure is the placeholder`).toContain("({credits})");
       expect(value, `${locale}: no typed credit figure`).not.toMatch(/\+\d/);
     }
-    const filled = PASS_CREDIT_VALUES.map((v) => ({ ...v, value: v.value.replace("{credits}", String(declared[0])) }));
+    const counted = (locale: DictionaryLocale) => load(locale, "marketing")[`pricing.faq.eventPass.credits.${declared[0] === 1 ? "one" : "other"}`]!.replace("{count}", String(declared[0]));
+    const filled = PASS_CREDIT_VALUES.map((v) => ({ ...v, value: v.value.replace("{credits}", counted(v.locale)) }));
     expect(localeCreditGrantFaults(filled, declared)).toEqual([]);
   });
 

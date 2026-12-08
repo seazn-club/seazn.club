@@ -203,6 +203,14 @@ describe("/pricing's box office board (R14)", () => {
   });
 });
 
+/** The Event Pass answer's words about its AI credits, worked by hand: the count in its own plural, and when they expire. */
+const AI_TOP_UP: Record<string, (n: number) => string> = {
+  en: (n) => `a one-time AI credit top-up (+${n} AI credit${n === 1 ? "" : "s"}) that expires when the pass ends`,
+  es: (n) => `una recarga de créditos de IA de una sola vez (+${n} crédito${n === 1 ? "" : "s"} de IA) que caduca cuando termina el pase`,
+  fr: (n) => `une recharge ponctuelle de crédits IA (+${n} crédit${n === 1 ? "" : "s"} IA) qui expire à la fin du pass`,
+  nl: (n) => `een eenmalige AI-creditbijboeking (+${n} AI-credit${n === 1 ? "" : "s"}) die vervalt als de pass afloopt`,
+};
+
 describe("/pricing's Event Pass ticket sells only the rung that is on sale", () => {
   it("the stub quotes the pass's price, caps and one-time credits — never the retired rung's", async () => {
     const { markup, text, plain } = await render();
@@ -226,7 +234,7 @@ describe("/pricing's Event Pass ticket sells only the rung that is on sale", () 
     const communityCredits = cellOf("community", "streaming.credits.monthly");
     const proCredits = cellOf("pro", "streaming.credits.monthly");
     const hiddenCredits = cellOf("event_pass_l", "streaming.credits.monthly");
-    expect(text).toContain(`+${passCredits} Seazn credits, one-time`);
+    expect(stub).toContain(`+${passCredits} Seazn credits, one-time. They expire when the pass ends.`);
     expect(text).not.toMatch(/AI credits, one-time|AI credits \/ month/);
     // Each plan's own monthly figure, singular or plural by its count.
     expect(text).toContain(`${communityCredits} Seazn credits / month`);
@@ -921,11 +929,51 @@ describe("/pricing reads every figure from its source", () => {
         const answer = plain.slice(at + question.length, at + question.length + 1200);
         expect(answer, `${locale}: the answer names +${want}`).toMatch(new RegExp(`\\(\\+${want} `));
         expect(answer, `${locale}: no other pass figure`).not.toMatch(new RegExp(`\\+${gone}\\b`));
+        expect(answer, `${locale}: and that they expire with the pass`).toContain(AI_TOP_UP[locale]!(want));
         expect(answer, `${locale}: no placeholder`).not.toMatch(/\{[a-z]\w*\}/i);
         checked += 1;
       }
     }
     expect(checked, "anti-vacuity: four locales, the live figure and a moved one").toBe(8);
+  });
+
+  it("one credit of a pass is named in the singular, on the ticket and in the Event Pass answer, in every locale", async () => {
+    const TICKET: Record<string, string> = {
+      en: "+1 Seazn credit, one-time. It expires when the pass ends.",
+      es: "+1 crédito Seazn, una sola vez. Caduca cuando termina el pase.",
+      fr: "+1 crédit Seazn, une seule fois. Il expire à la fin du pass.",
+      nl: "+1 Seazn-credit, eenmalig. Hij vervalt als de pass afloopt.",
+    };
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const ai = (await render(withCell("event_pass", "ai.credits.monthly", 1), locale)).plain;
+      expect(ai, `${locale}: the answer`).toContain(AI_TOP_UP[locale]!(1));
+      const seazn = await render(withCell("event_pass", "streaming.credits.monthly", 1), locale);
+      expect(decode(textOfMarkup(elementOf(seazn.markup, 'data-pass-stub="true"'))), `${locale}: the ticket`).toContain(TICKET[locale]!);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+  });
+
+  it("the comparison's notes on both credits say a pass's expire when the pass ends, in the table and on the phone accordion", async () => {
+    const SAYS: Record<string, string> = {
+      en: "once with an Event Pass, and those expire when the pass ends",
+      es: "una sola vez con un Event Pass, y esos caducan cuando termina el pase",
+      fr: "une seule fois avec un Event Pass, et ceux-ci expirent à la fin du pass",
+      nl: "eenmalig bij een Event Pass, en die vervallen als de pass afloopt",
+    };
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const { markup } = await render(LIVE, locale);
+      const table = decode(/<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!);
+      const accordion = decode(/data-pricing-accordion[\s\S]*$/.exec(markup)![0]);
+      // The table has one row for each credit; the phone layout repeats both rows under Community, Event Pass and Pro.
+      for (const [name, where, rows] of [["table", table, 2], ["accordion", accordion, 2 * 3]] as const) {
+        expect(where.split(SAYS[locale]!).length - 1, `${locale}: the AI row and the Seazn row in the ${name}`).toBe(rows);
+        checked += 1;
+      }
+    }
+    expect(checked, "anti-vacuity: four locales, two layouts").toBe(8);
   });
 
   it("hides the Event Pass FAQ entry, not a half-written sentence, when the pass's AI-credit row cannot be read", async () => {

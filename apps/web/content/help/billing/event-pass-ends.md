@@ -52,6 +52,7 @@ Nothing is deleted. Every entrant, result and page stays where it is. For that c
 - **Formats.** Stages you have stay. You cannot add a new americano or ladder stage.
 - **Automatic tools.** Automatic officials assignment is refused, and manual assignment works. No new result posts are drafted, and the posts you have stay. The Discipline tab and its rules ask for an upgrade, and the rules and suspensions you stored stay.
 - **Public pages.** Public player profiles are no longer shown, and an embed on your own site stops working.
+- **Credits.** Any AI and Seazn credits left from the pass are taken off your balance. Packs you bought and the month's own credits stay. See [AI credits](/help/billing/credits) and [Seazn credits](/help/billing/match-credits).
 - **Statistics and audit.** Career numbers leave this competition out, and the signed scoring audit download is refused.
 
 ## The entry-fee rate
@@ -70,7 +71,7 @@ A pass cannot be renewed, extended or bought again for the same competition. For
 
 ## When a pass is refunded
 
-If a pass is refunded, or a card payment for it is disputed and lost, the pass is removed from the competition. The competition falls back to your plan's limits in the same way, and the owner gets an email. Nothing is deleted.
+If a pass is refunded, or a card payment for it is disputed and lost, the pass is removed from the competition. The competition falls back to your plan's limits in the same way, any credits left from the pass are taken off your balance, and the owner gets an email. Nothing is deleted.
 
 > **Example**
 > Autumn Open holds an Event Pass that Riverside Racquets bought on 8 December. Until the first match, the overview says that the {{pass:window}} start at the first match and that the pass ends 8 March at the latest. The first match is scored on 12 December, so the pass ends on 11 January. In its last {{pass:soon}} the overview adds that nothing is deleted when it ends. Had no match been played by 8 March, the pass would have ended that day.

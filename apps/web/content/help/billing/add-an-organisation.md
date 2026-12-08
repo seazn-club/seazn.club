@@ -52,7 +52,7 @@ If a later invoice fails, the organisation stays on the bill and the usual rules
 
 It moves onto the bill's plan straight away: its limits, its features and its platform fee on card entry fees. A competition that has already taken a card payment keeps the rate it locked. Its own payouts and bank details are not affected, and its members stay as they were.
 
-If it was the only organisation on its old bill, that bill closes and its AI credits come with it into the shared wallet. If other organisations stay on its old bill, the credits stay there with them.
+If it was the only organisation on its old bill, that bill closes and its AI credits come with it into the shared wallet. If other organisations stay on its old bill, the credits stay there with them, apart from those of its own Event Passes, which come with it.
 
 > **Example**
 > Alex Morgan pays for a Pro bill that is in its free trial. Alex opens **Plan & Billing** on Harbour Hockey Club and moves Lakeside Tennis League onto the bill. The dialog says Lakeside rides the free trial to the same end date and that nothing is charged. When the trial converts, Lakeside is billed with the others.

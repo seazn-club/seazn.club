@@ -39,7 +39,7 @@ The pass's lower platform fee applies to entries paid by card while the pass app
 ## What else you get
 
 - **A free slot.** A competition with a pass does not count against your active-competition limit until the pass ends. If one of its divisions is still under way then, it stays out of the count for up to {{pass:underway}} longer.
-- **One-time credits.** An Event Pass adds a one-time top-up of AI credits to your organisation, and a one-time batch of Seazn credits.{{#onsale event_pass}} The amounts are on the [pricing page](/pricing).{{/onsale}}
+- **One-time credits.** An Event Pass adds a one-time top-up of AI credits to your organisation, and a one-time batch of Seazn credits. You can spend them on any competition until the pass ends. What is left then expires.{{#onsale event_pass}} The amounts are on the [pricing page](/pricing).{{/onsale}}
 
 ## What it does not include
 

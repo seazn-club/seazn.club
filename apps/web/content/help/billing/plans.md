@@ -43,7 +43,7 @@ Community is free, with no card. It runs up to {{plan:competitions.max_active:co
 
 An Event Pass is a one-time payment that lifts **one competition** for {{pass:window}}, counted from its first match. It raises that competition to **{{plan:divisions.per_competition.max:event_pass}} divisions**, with entrants per division up to {{plan:entrants.per_division.max:event_pass}}, and adds most of Pro's features to it. There is no subscription.
 
-Buying a pass also adds a one-time top-up of AI credits to your organisation, and a one-time batch of Seazn credits. The amounts are on the [pricing page](/pricing). See [the Event Pass](/help/billing/event-pass).
+Buying a pass also adds a one-time top-up of AI credits to your organisation, and a one-time batch of Seazn credits. You can spend them on any competition until the pass ends. What is left then expires. The amounts are on the [pricing page](/pricing). See [the Event Pass](/help/billing/event-pass).
 
 A pass ends {{pass:window}} after the competition's first match, and never later than {{pass:stop}} after you buy it. Marking the competition completed leaves it as it is. A new competition needs its own pass. See [when an Event Pass ends](/help/billing/event-pass-ends).
 
