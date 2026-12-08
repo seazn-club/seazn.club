@@ -984,3 +984,40 @@ describe.skipIf(!HAS_DB)("ScorePadPage: a timed americano court (W7a app PR B Ta
   });
 });
 
+// W7a app PR B, pad gate review M-5: a finalist taken out again sends an open pad back to the waiting screen, and what could not be saved is still said there.
+describe.skipIf(!HAS_DB)("ScorePadPage: the notice outlives the step between the waiting screen and the pad", () => {
+  /** Where `type` stands in the tree, as React tells one mounted component from another: the child indexes, types and keys on the way down to it. */
+  function placeOf(node: ReactNode, type: unknown, at = ""): string | null {
+    if (Array.isArray(node)) {
+      for (const [i, child] of node.entries()) {
+        const found = placeOf(child as ReactNode, type, `${at}[${i}]`);
+        if (found !== null) return found;
+      }
+      return null;
+    }
+    if (!isValidElement(node)) return null;
+    if (node.type === type) return `${at}${String(node.key)}`;
+    const name = typeof node.type === "string" ? node.type : "component";
+    return placeOf((node.props as { children?: ReactNode }).children, type, `${at}/${name}:${String(node.key)}`);
+  }
+
+  it("the gate stands at one place around both, told the same match and players, with its words in the viewer's language and no dictionary", async () => {
+    const r = await truthRig({ players: 8, rounds: 3, start: false });
+    const [first] = await americanoFixturesOf(r.stageId);
+    const { secret } = await ensureDeviceLink(r.auth, first!.id);
+    const open = () => ScorePadPage({ params: Promise.resolve({ token: secret }) });
+    const waiting = await open();
+    await startDivision(r.auth, r.divisionId);
+    const pad = await open();
+    expect([find(waiting, ScanWaiting) !== null, find(pad, DeviceScorePad) !== null], "premise: the two screens").toEqual([true, true]);
+    expect(placeOf(waiting, PlayersChangedGate)).not.toBeNull();
+    expect(placeOf(waiting, PlayersChangedGate)).toBe(placeOf(pad, PlayersChangedGate));
+    const keys = ["pad.playersChanged", "pad.playersChangedUnsaved", "pad.playersChangedLost", "pad.rulesChangedDismiss"] as const;
+    for (const [tree, inside] of [[waiting, ScanWaiting], [pad, DeviceScorePad]] as const) {
+      const gate = find(tree, PlayersChangedGate);
+      expect(gate?.props).toMatchObject({ fixtureId: first!.id, home: first!.home, away: first!.away, words: Object.fromEntries(keys.map((k) => [k, (en as Record<string, string>)[k]])) });
+      expect(find(gate, inside), "the screen is inside it").not.toBeNull();
+    }
+    expect(find(waiting, DictProvider), "the waiting screen polls: no dictionary").toBeNull();
+  });
+});

@@ -103,6 +103,17 @@ describe("the players of an open screen changed", () => {
   });
 });
 
+it("says it in the page's own words when the page hands them down (the scan page, outside its dictionary)", () => {
+  const words = { "pad.playersChanged": "ÉCRAN", "pad.playersChangedUnsaved": "ACTION", "pad.playersChangedLost": "SCORE", "pad.rulesChangedDismiss": "COMPRIS" };
+  const island = renderIsland(PlayersChangedGate, { ...at(), words });
+  const tell = () => propsOf(island.tree().find((e) => "value" in propsOf(e) && isValidElement(e))!).value as (w: Told) => void;
+  for (const [what, says] of [[{ lost: false, unsaved: true }, "ACTION"], [{ lost: true }, "SCORE"]] as const) {
+    tell()(what);
+    expect(island.text()).toContain(says);
+    expect(island.text()).toContain("COMPRIS");
+  }
+});
+
 describe("what was refused decides what is said (M-4)", () => {
   it("an undo or a toss was not saved, and there is no score to enter again", () => {
     const g = mount();

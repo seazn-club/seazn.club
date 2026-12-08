@@ -56,11 +56,13 @@ const WORDS = ["pad.playersChanged", "pad.playersChangedUnsaved", "pad.playersCh
 type Word = (typeof WORDS)[number];
 const stronger = (a: Word | null, b: Word | null): Word | null => (a === null || (b !== null && WORDS.indexOf(b) > WORDS.indexOf(a)) ? b : a);
 
-export function PlayersChangedGate({ fixtureId, home, away, children }: {
+export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
   fixtureId: string;
   /** The entrants the page loaded; null for a seat not filled yet. */
   home: string | null;
   away: string | null;
+  /** The notice in the viewer's language, for a page that mounts the gate outside its dictionary. Left out: from the dictionary around the gate. */
+  words?: Record<Word | "pad.rulesChangedDismiss", string>;
   children: ReactNode;
 }) {
   const msg = useMsg();
@@ -121,7 +123,7 @@ export function PlayersChangedGate({ fixtureId, home, away, children }: {
           className="sticky top-2 z-20 mb-3 flex min-w-0 items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md"
         >
           <div className="min-w-0 flex-1 space-y-1 break-words">
-            <p>{msg(notice)}</p>
+            <p>{words?.[notice] ?? msg(notice)}</p>
             {dropped.map((name) => (
               <p key={name}>{msg("pad.playersChangedLineup", { name })}</p>
             ))}
@@ -131,7 +133,7 @@ export function PlayersChangedGate({ fixtureId, home, away, children }: {
             onClick={dismiss}
             className="min-h-9 shrink-0 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
           >
-            {msg("pad.rulesChangedDismiss")}
+            {words?.["pad.rulesChangedDismiss"] ?? msg("pad.rulesChangedDismiss")}
           </button>
         </div>
       )}

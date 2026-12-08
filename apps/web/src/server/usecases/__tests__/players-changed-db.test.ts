@@ -214,6 +214,26 @@ describe("other formats", () => {
     expect((await scoreEvent(r.auth, now.id, { expected_seq: 0, type: "core.start", payload: {}, sides: sidesOf(now) })).seq).toBe(1);
   }, 60_000);
 
+  it.skipIf(!HAS_DB)("a final whose finalist was taken out again says the same to the screen that still shows them (M-5)", async () => {
+    // differential: "unassigned entrant" (WRONG_PHASE), which the pad drops with a line that is gone at its next tap.
+    const { r, semis, final } = await knockout();
+    for (const f of semis) {
+      await scoreEvent(r.auth, f.id, { expected_seq: 0, type: "core.start", payload: {} });
+      await scoreEvent(r.auth, f.id, { expected_seq: 1, ...result(21, 15) });
+    }
+    const shown = await final();
+    const secret = (await ensureDeviceLink(r.auth, shown.id, null)).secret;
+    await scoreEvent(r.auth, semis[0]!.id, { expected_seq: 2, type: "core.void", payload: { event_id: (await sql<{ id: string }[]>`select id from score_events where fixture_id = ${semis[0]!.id} and seq = 2`)[0]!.id } });
+    const now = await final();
+    expect([now.id === shown.id, now.home, now.away], "premise: the same final, one seat empty").toEqual([true, null, shown.away]);
+    for (const event of [{ type: "core.start", payload: {} }, result(21, 15)]) {
+      const told = await tap(secret, shown.id, { expected_seq: 0, ...event, sides: sidesOf(shown) });
+      const silent = await tap(secret, shown.id, { expected_seq: 0, ...event });
+      expect([told.status, told.code, silent.status, silent.code], event.type).toEqual([409, CODE, 422, "WRONG_PHASE"]);
+    }
+    expect(await ledger(shown.id)).toEqual([]);
+  }, 60_000);
+
   it.skipIf(!HAS_DB)("a finished match whose sides stand is corrected in one step and undone as before", async () => {
     const { r, semis } = await knockout();
     const f = semis[0]!;

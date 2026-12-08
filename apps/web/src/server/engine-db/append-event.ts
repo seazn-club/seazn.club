@@ -427,16 +427,18 @@ export async function appendEventInTx(
       status: fixture.status,
     });
   }
+
+  // Fix round 4 (item 7): a tap made for players who no longer play this match is never recorded for the ones who do. Under this fixture's lock, which a
+  // redraw holds for every match of its stage (`lockAmericanoSession`), and BEFORE the seq check: a SEQ_CONFLICT is renegotiated and sent again.
+  // Before the empty-seat refusal too: a finalist taken out again is a change of players to the screen that still shows them.
+  if (input.sides !== undefined && sidesMoved(input.sides, { home: fixture.home_entrant_id, away: fixture.away_entrant_id })) {
+    throw new HttpError(409, FIXTURE_PLAYERS_CHANGED_EN, FIXTURE_PLAYERS_CHANGED);
+  }
+
   if (!fixture.home_entrant_id || !fixture.away_entrant_id) {
     throw new EngineError("WRONG_PHASE", "fixture has an unassigned entrant (bye/TBD)", {
       fixtureId,
     });
-  }
-
-  // Fix round 4 (item 7): a tap made for players who no longer play this match is never recorded for the ones who do. Under this fixture's lock, which a
-  // redraw holds for every match of its stage (`lockAmericanoSession`), and BEFORE the seq check: a SEQ_CONFLICT is renegotiated and sent again.
-  if (input.sides !== undefined && sidesMoved(input.sides, { home: fixture.home_entrant_id, away: fixture.away_entrant_id })) {
-    throw new HttpError(409, FIXTURE_PLAYERS_CHANGED_EN, FIXTURE_PLAYERS_CHANGED);
   }
 
   // W2c Task 15 (Task 2 I-1, orchestrator ruling): the FIRST event of a match freezes the division's LIVE config (the

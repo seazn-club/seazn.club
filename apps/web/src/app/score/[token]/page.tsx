@@ -159,6 +159,24 @@ export default async function ScorePadPage({
   ]);
   const backLabel = t("quickMatch.backToMatch");
   const ref = names.ref;
+  // The gate stands at the same place around the waiting screen and around the pad, so what it says outlives the step between them: a tap refused because a
+  // finalist was taken out again is said over "waiting for", which is what this page shows next (pad gate review M-5). So it is OUTSIDE the pad's dictionary
+  // provider, with its four lines as props: the waiting screen polls, and a provider there would send the whole dictionary each time.
+  const gated = (node: ReactNode) => (
+    <PlayersChangedGate
+      fixtureId={fixture.id}
+      home={fixture.home_entrant_id}
+      away={fixture.away_entrant_id}
+      words={{
+        "pad.playersChanged": t("pad.playersChanged"),
+        "pad.playersChangedUnsaved": t("pad.playersChangedUnsaved"),
+        "pad.playersChangedLost": t("pad.playersChangedLost"),
+        "pad.rulesChangedDismiss": t("pad.rulesChangedDismiss"),
+      }}
+    >
+      {node}
+    </PlayersChangedGate>
+  );
   if (screen.screen === "waiting" || screen.screen === "division_not_started") {
     // No pad and no stream yet: Waiting re-renders THIS page (router.refresh)
     // until both sides exist, when it renders the pad fresh — the Waiting →
@@ -188,7 +206,7 @@ export default async function ScorePadPage({
         {scanColumn(
           quickMatchHref,
           backLabel,
-          <ScanWaiting
+          gated(<ScanWaiting
             home={seated(fixture.home_name, fixture.home_kind, fixture.home_members, fixture.home_lineup) ?? names.home}
             away={seated(fixture.away_name, fixture.away_kind, fixture.away_members, fixture.away_lineup) ?? names.away}
             matchRef={ref}
@@ -207,7 +225,7 @@ export default async function ScorePadPage({
                     hint: t("device.scan.waitingHint"),
                   }
             }
-          />,
+          />),
         )}
       </main>
     );
@@ -303,11 +321,12 @@ export default async function ScorePadPage({
 
   return (
     <main style={themeStyle} className="min-h-screen bg-court px-4 py-6">
+      {/* The waiting screen's `HtmlLang` slot, empty here: with it the column is the second child of both (`gated`). */}
+      {null}
       {scanColumn(
         quickMatchHref,
         backLabel,
-        inLocale(
-        <PlayersChangedGate fixtureId={fixture.id} home={home?.id ?? null} away={away?.id ?? null}>
+        gated(inLocale(
         <DeviceScorePad
         token={token}
         logo={chrome.logo}
@@ -363,9 +382,8 @@ export default async function ScorePadPage({
         // sheet (no level that ends the match, which the server refuses it) say so.
         tvScan={link.tv_link_id !== null}
         roundMinutes={americanoTiming?.roundMinutes ?? null}
-        />
-        </PlayersChangedGate>,
-        ),
+        />,
+        )),
       )}
     </main>
   );
