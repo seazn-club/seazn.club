@@ -601,6 +601,10 @@ describe.skipIf(!HAS_DB)("what the tenant role may do to a pass", () => {
       // Each write alone is refused by the policy as well; beside a legal start only the column grant stands in the way.
       ["the stop, beside a start", () => withTenant(orgId, async (tx) => void (await tx`update competition_passes set clock_started_at = now(), safety_stop_at = now() where competition_id = ${waiting}`))],
       ["a start that is no start", () => withTenant(orgId, async (tx) => void (await tx`update competition_passes set clock_started_at = null where competition_id = ${waiting}`))],
+      // A start is dated by the database: the present, and nothing before or after it.
+      ["a start 400 days ago", () => withTenant(orgId, async (tx) => void (await tx`update competition_passes set clock_started_at = now() - interval '9600 hours' where competition_id = ${waiting}`))],
+      ["a start two minutes ago", () => withTenant(orgId, async (tx) => void (await tx`update competition_passes set clock_started_at = now() - interval '2 minutes' where competition_id = ${waiting}`))],
+      ["a start in two minutes", () => withTenant(orgId, async (tx) => void (await tx`update competition_passes set clock_started_at = now() + interval '2 minutes' where competition_id = ${waiting}`))],
       ["a delete", () => withTenant(orgId, async (tx) => void (await tx`delete from competition_passes where competition_id = ${waiting}`))],
     ] as const) {
       expect(await refused(write()), label).toBe("42501");

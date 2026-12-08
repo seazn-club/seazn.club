@@ -104,11 +104,12 @@ create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at time
 
 -- The append that records the first match starts the clock in its own transaction, as the tenant role, which until now could only read this
 -- table. It gets the one column and nothing else, and the policy lets it do one thing: start a clock of its own organisation that has not
--- started. It can neither move nor clear one.
+-- started, at the present time. It can neither move nor clear one, nor date one back or ahead. now() here and in the append is the same
+-- instant, its transaction's start, so an append that takes long is never refused; the minute either way is for a writer that sends its own.
 grant update (clock_started_at) on competition_passes to app_user;
 create policy competition_passes_start_clock on competition_passes for update to app_user
   using (org_id = current_org_id() and clock_started_at is null)
-  with check (org_id = current_org_id() and clock_started_at is not null);
+  with check (org_id = current_org_id() and clock_started_at between now() - interval '1 minute' and now() + interval '1 minute');
 
 -- The passes that exist (owner ruling I1, refined): one that applies today keeps applying, with its clock started now if its competition has
 -- been played and waiting for its first match if not, and with the 90 days counted from now, so that an old purchase date ends nothing at
