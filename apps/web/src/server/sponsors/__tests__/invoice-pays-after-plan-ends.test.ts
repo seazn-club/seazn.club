@@ -100,6 +100,9 @@ const refusal = async (f: () => Promise<unknown>): Promise<{ status?: number; co
     () => ({}),
     (e) => e as { status?: number; code?: string; featureKey?: string },
   );
+const dealCount = async (orgId: string) => (await sql<{ n: number }[]>`select count(*)::int as n from sponsor_orders where org_id = ${orgId}`)[0]!.n;
+const lastInvoiceNumber = async (orgId: string) =>
+  (await sql<{ last_number: number }[]>`select last_number from sponsor_invoice_counters where org_id = ${orgId}`)[0]?.last_number ?? 0;
 /** The deal's stored session is about to lapse, so the next pay retires it and mints a fresh one. */
 const makeStale = (dealId: string) => sql`update sponsor_orders set checkout_expires_at = now() + interval '1 minute' where id = ${dealId}`;
 /** The params the last Checkout session was minted with. */
@@ -227,11 +230,27 @@ describe.skipIf(!HAS_DB)("a sent online invoice is paid after the plan ends (C4 
     await makeStale(d.id);
     // A resend would rotate the token and mint a session: the plan is asked, as it was.
     expect(await refusal(() => sendDealInvoice(d.o.auth, d.id, ORIGIN))).toMatchObject({ status: 402, featureKey: "sponsors.monetize" });
-    // A new online deal: the placement gate may answer first on a scope (sponsors.tiers), the org-wide one reaches the plan; both are 402s.
+    // A new online deal. An ORG-WIDE one reaches createDeal's own plan gate in BOTH arms (the placement gate passes a partner on the whole org),
+    // so the refusal is `sponsors.monetize` itself - and it is refused BEFORE anything is written: no deal row, no invoice number used. Without
+    // the gate in createDeal the send at the end of the same call would still refuse (the same 402), but only after a draft row and a number
+    // were spent, so the featureKey alone could not tell the two apart; the row count and the number can.
     const other = await rigSponsor(d.o);
-    const again = await refusal(() => createDeal(d.o.auth, other.id, dealInput(d.packageId, { payment_method: "online", competition_id: d.competitionId }), ORIGIN));
-    expect(again.status).toBe(402);
-    expect(["sponsors.tiers", "sponsors.monetize"]).toContain(again.featureKey);
+    const dealsBefore = await dealCount(d.o.orgId);
+    const numberBefore = await lastInvoiceNumber(d.o.orgId);
+    expect(dealsBefore, "premise: the org holds the sent deal").toBeGreaterThan(0);
+    expect(numberBefore, "premise: a number was used by the sent deal").toBeGreaterThan(0);
+    const again = await refusal(() => createDeal(d.o.auth, other.id, dealInput(d.packageId, { payment_method: "online", competition_id: null }), ORIGIN));
+    expect(again, "an org-wide online deal after the plan ended").toMatchObject({ status: 402, featureKey: "sponsors.monetize" });
+    expect(await dealCount(d.o.orgId), "the refused deal wrote no row").toBe(dealsBefore);
+    expect(await lastInvoiceNumber(d.o.orgId), "...and used no invoice number").toBe(numberBefore);
+    // On the pass's own competition the placement gate (sponsors.tiers) answers first: still a 402 and still nothing written. Only the pass arm
+    // has a competition scope to try.
+    if (d.competitionId !== null) {
+      const scoped = await refusal(() => createDeal(d.o.auth, other.id, dealInput(d.packageId, { payment_method: "online", competition_id: d.competitionId }), ORIGIN));
+      expect(scoped, "an online deal scoped to the competition whose pass ended").toMatchObject({ status: 402, featureKey: "sponsors.tiers" });
+      expect(await dealCount(d.o.orgId)).toBe(dealsBefore);
+      expect(await lastInvoiceNumber(d.o.orgId)).toBe(numberBefore);
+    }
     expect(stripe.create, "no session for a refused send or a refused deal").not.toHaveBeenCalled();
     // The old link still opens the invoice: the refusal rotated nothing.
     expect(await invoiceDocByToken(d.token)).toMatchObject({ state: "unpaid", payable: true });
