@@ -31,7 +31,7 @@ vi.mock("@/lib/db", async (importOriginal) => ({
 
 import { USER_ID } from "./_fake-sql";
 import { NOT_ONE_TIME, linkBuilders } from "./_route-scan";
-import { clientSpanDetails, otelTraceData, outgoingBreadcrumb, outgoingRequestSpanData, serverSpanDetails, transaction, type SpanData } from "./_sdk-span-data";
+import { clientSpanDetails, otelTraceData, outgoingBreadcrumb, outgoingRequestSpanData, sdkFilteredQuery, serverSpanDetails, transaction, type SpanData } from "./_sdk-span-data";
 import { createInvite } from "@/server/usecases/invites";
 import { createLoginLink } from "@/lib/login-link";
 import { createVerificationToken } from "@/lib/verification";
@@ -65,6 +65,10 @@ describe("the premise: the SDK's own helpers write the bare query, with its ?, w
     const { data } = outgoingBreadcrumb(url);
     expect(data.url).toBe(`${ORIGIN}/magic-link`);
     expect(data["http.query"]).toBe(`?token=${tokens[0]!}&${NEXT}`);
+  });
+  it("the SDK's own name-based filter is no substitute: it removes `token=` and leaves a value under another name", () => {
+    expect(sdkFilteredQuery(url)).toBe(`?token=[Filtered]&${NEXT}`);
+    expect(sdkFilteredQuery(`${ORIGIN}/join?code=ABC123`)).toBe("?code=ABC123");
   });
   it("the one-time routes come from the app's link builders", () => {
     expect(oneTimeRoutes).toEqual(expect.arrayContaining(["/magic-link", "/verify-email", "/start/claim", "/admin/impersonate", "/api/auth/change-email/confirm"]));

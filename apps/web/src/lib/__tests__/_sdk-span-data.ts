@@ -11,6 +11,11 @@
 //  - `getOutgoingRequestSpanData` (@sentry/core, http integration; not in the package's public exports, so it is loaded by its
 //    file path) is what an outgoing request's span is created with: the legacy `http.url` and `http.target`, beside the
 //    `url.*` keys.
+//
+// Since @sentry 10.75 these helpers replace a query parameter whose NAME looks sensitive (`token`, `key`, …) with
+// `[Filtered]` themselves. A scrub test fed that output proves nothing about OUR scrubber, so every helper here puts the
+// request's raw query back (`withRawQuery`): the shape is the SDK's, the value is the one our scrubber has to remove on
+// its own. `sdkFilteredQuery` is the SDK's untouched output, for the premise test that records the filtering.
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -37,25 +42,37 @@ const otel = fromNextjs("@sentry/opentelemetry") as {
 
 export type SpanData = Record<string, unknown>;
 
+const QUERY_KEYS = ["http.query", "url.query", "url.full", "http.url", "http.target"];
+function withRawQuery(data: SpanData, url: string): SpanData {
+  const raw = /\?[^#]*/.exec(url)?.[0];
+  if (!raw) return data;
+  return Object.fromEntries(
+    Object.entries(data).map(([k, v]) => [k, QUERY_KEYS.includes(k) && typeof v === "string" ? v.replace(/\?[^#]*/, () => raw) : v]),
+  );
+}
+export function sdkFilteredQuery(url: string): unknown {
+  return otel.getRequestSpanData({ attributes: { "url.full": url, "http.request.method": "GET" } })["http.query"];
+}
+
 /** What the http server integration records for a request: `url.query`, `url.full`, `url.path`, `http.route`, … */
 export function serverSpanDetails(url: string, route?: string, method = "GET"): { name: string; data: SpanData } {
   const [name, data] = core.getHttpSpanDetailsFromUrlObject(core.parseStringToURLObject(url), "server", "auto.http.otel.http", { method }, route);
-  return { name, data };
+  return { name, data: withRawQuery(data, url) };
 }
 /** What the http client integration records for an outgoing request (`url.template` too, when the request has a route template). */
 export function clientSpanDetails(url: string, method = "GET", route?: string): { name: string; data: SpanData } {
   const [name, data] = core.getHttpSpanDetailsFromUrlObject(core.parseStringToURLObject(url), "client", "auto.http.fetch", { method }, route);
-  return { name, data };
+  return { name, data: withRawQuery(data, url) };
 }
 /** The attributes the http integration creates an outgoing request's span with, from a minimal Node ClientRequest. */
 export function outgoingRequestSpanData(url: string, method = "GET"): SpanData {
   const u = new URL(url);
   const request = { method, protocol: u.protocol, host: u.host, path: `${u.pathname}${u.search}`, getHeader: () => undefined, getHeaders: () => ({}) };
-  return outgoing.getOutgoingRequestSpanData(request).attributes;
+  return withRawQuery(outgoing.getOutgoingRequestSpanData(request).attributes, url);
 }
 /** What an OpenTelemetry http span becomes in a transaction's trace data: a sanitised `url` and the bare `http.query`. */
 export function otelTraceData(url: string, method = "GET"): SpanData {
-  return otel.getRequestSpanData({ attributes: { "url.full": url, "http.request.method": method } });
+  return withRawQuery(otel.getRequestSpanData({ attributes: { "url.full": url, "http.request.method": method } }), url);
 }
 /**
  * The incoming request's headers as @sentry/nextjs copies them onto the ROOT span (`handleOnSpanStart` →

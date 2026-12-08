@@ -109,7 +109,7 @@ afterEach(() => {
 
 describe("premises: where @sentry/replay writes a page URL (pinned to the installed source)", () => {
   it("is the version these pins were read from (a bump means re-reading the source below)", () => {
-    expect(REPLAY_PKG).toMatchObject({ name: "@sentry/replay", version: "10.62.0" });
+    expect(REPLAY_PKG).toMatchObject({ name: "@sentry/replay", version: "10.75.2" });
   });
 
   it("writes the page URL into rrweb's Meta frame, a frame beforeAddRecordingEvent never receives", () => {
