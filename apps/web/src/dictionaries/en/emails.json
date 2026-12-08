@@ -400,7 +400,7 @@
   "sponsorDisputeLost.textRecovered": "{recovered} has been recovered from your Stripe balance; Seazn Club covered Stripe's dispute fee.",
   "sponsorDisputeLost.textNotRecovered": "We could not automatically recover the amount from your Stripe balance — our team will follow up. Seazn Club covered Stripe's dispute fee.",
   "passRevoked.subject": "Your {rung} was refunded",
-  "passRevoked.rung.m": "Event Pass M",
+  "passRevoked.rung.m": "Event Pass",
   "passRevoked.preheader": "The {rung} for {competitionName} has been refunded and removed.",
   "passRevoked.title": "{rung} refunded",
   "passRevoked.body": "The {rung} for <strong>{competitionName}</strong> has been refunded, so the pass has been removed from this competition.",

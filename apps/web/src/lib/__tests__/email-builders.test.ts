@@ -1012,8 +1012,26 @@ describe("pass-revoked names the rung that was refunded", () => {
       emailsEn as Dict,
     );
 
-  it("names the rung in the subject", () => {
-    expect(revoked("event_pass").subject).toContain("Event Pass M");
+  it("names the pass plainly in the subject, and in the body, with no size letter (one pass is sold)", () => {
+    const out = revoked("event_pass");
+    // "Event Pass" is a prefix of "Event Pass M", so the positive alone cannot witness the letter returning: the pair is the point.
+    expect(out.subject).toContain("Event Pass");
+    for (const [where, text] of Object.entries({ subject: out.subject, html: out.html, text: out.text })) {
+      expect(text, where).not.toMatch(/Event Pass M\b/);
+    }
+  });
+
+  it("names the pass in every language as the app's own plain name for the one pass that is sold", async () => {
+    const emails: Record<string, Dict> = { en: emailsEn as Dict, es: emailsEs as Dict, fr: emailsFr as Dict, nl: emailsNl as Dict };
+    let checked = 0;
+    for (const loc of Object.keys(emails)) {
+      const ui = (await import(`@/dictionaries/${loc}/ui.json`)).default as Dict;
+      const subject = passRevokedTemplate({ orgName: "O", competitionName: "C", passKey: "event_pass" }, emails[loc]!).subject;
+      expect(subject, `${loc} subject names the app's plain pass name`).toContain(ui["upgrade.rung.plain"] as string);
+      expect(subject, `${loc} subject carries no size letter`).not.toMatch(/Event Pass M\b/);
+      checked++;
+    }
+    expect(checked, "all four languages checked").toBe(4);
   });
 
   it("never names a rung that is not sold", () => {

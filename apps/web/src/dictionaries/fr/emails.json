@@ -400,7 +400,7 @@
   "sponsorDisputeLost.textRecovered": "{recovered} a été prélevé sur votre solde Stripe ; Seazn Club a couvert les frais de litige de Stripe.",
   "sponsorDisputeLost.textNotRecovered": "Nous n'avons pas pu prélever automatiquement le montant sur votre solde Stripe — notre équipe assurera le suivi. Seazn Club a couvert les frais de litige de Stripe.",
   "passRevoked.subject": "Votre {rung} a été remboursé",
-  "passRevoked.rung.m": "Event Pass M",
+  "passRevoked.rung.m": "Event Pass",
   "passRevoked.preheader": "Le {rung} pour {competitionName} a été remboursé et retiré.",
   "passRevoked.title": "{rung} remboursé",
   "passRevoked.body": "Le {rung} pour <strong>{competitionName}</strong> a été remboursé, le pass a donc été retiré de cette compétition.",
