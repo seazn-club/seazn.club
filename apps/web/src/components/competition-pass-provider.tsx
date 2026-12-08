@@ -21,17 +21,15 @@
 // `competition_passes.stripe_payment_intent` is nullable — a staff-granted pass
 // carries no intent and is fully active. Nothing downstream may filter on it.
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { SELLABLE_PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
+import { PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
 import type { PassLockReason } from "@/lib/entitlements";
 
 interface PassContext {
   /**
    * The RUNG on the `competition_passes` row for the competition in view, or
-   * null when there is no row. Carries the rung and not just a boolean because
-   * two rungs are live (v17 #294) and the surfaces that say "this competition
-   * has a pass" have nothing else on screen to say WHICH one — an org that paid
-   * $59 for L would otherwise read its own competition as holding the $29
-   * product. `usePassActive()` still answers the plain row question.
+   * null when there is no row. Carries the rung and not just a boolean so the
+   * surfaces that say "this competition has a pass" can name WHICH one.
+   * `usePassActive()` still answers the plain row question.
    */
   passKey: PassKey | null;
   /**
@@ -59,13 +57,10 @@ interface PassContext {
   lockReason: PassLockReason | null;
   /**
    * The rungs this org may still BUY here (v17 #327). The whole ladder on a free
-   * plan; on a paid plan only the rungs that beat it, which today means L
-   * against Pro and nothing at all against Pro Plus.
+   * plan; on a paid plan only the rungs that beat it.
    *
-   * Carried so a buy surface can quote the floor of what is ACTUALLY for sale.
-   * Without it a Pro organiser at their entrant ceiling is offered "from $29"
-   * and lands on a page selling one $59 rung — a price for something the
-   * checkout would refuse, which is the #294 mis-sale in a new costume.
+   * Carried so a buy surface can quote the floor of what is ACTUALLY for sale:
+   * a price for something the checkout would refuse is the #294 mis-sale.
    */
   sellableRungs: readonly PassKey[];
 }
@@ -75,7 +70,7 @@ const CompetitionPassContext = createContext<PassContext>({
   paidPlan: false,
   currency: "usd",
   lockReason: null,
-  sellableRungs: SELLABLE_PASS_KEYS,
+  sellableRungs: PASS_KEYS,
 });
 
 /**
@@ -107,8 +102,8 @@ export type PassGateState = "none" | "held" | "ended" | "paid_plan" | "closed";
  * `app/o/[orgSlug]/c/[compSlug]/layout.tsx`; nothing else should mount it.
  *
  * `passKey` is REQUIRED and carries null for "no pass" rather than pairing a
- * boolean with a rung: two sources for one fact is how a card ends up saying
- * "Event Pass M active" over a row that reads `event_pass_l`.
+ * boolean with a rung: two sources for one fact is how a card ends up naming
+ * one rung over a row that holds another.
  *
  * `paidPlan` defaults to false — the SAFE default, because it is today's
  * behaviour (offer the pass). Defaulting the other way would silently suppress
@@ -132,7 +127,7 @@ export function CompetitionPassProvider({
   // Defaults to the WHOLE ladder for the same reason `currency` defaults to usd:
   // an omission has to degrade to the behaviour that shipped before #327, which
   // is "every rung is for sale", never to "nothing is".
-  sellableRungs = SELLABLE_PASS_KEYS,
+  sellableRungs = PASS_KEYS,
   children,
 }: {
   passKey: PassKey | null;
@@ -172,7 +167,7 @@ export function usePassActive(): boolean {
  *
  * Strictly the row's own `pass_key`, with the same "presence, never payment"
  * semantics as `usePassActive()`. A surface that says a pass is active and
- * cannot say which one is naming M's product to an L buyer; this is the only
+ * cannot say which one is naming the wrong product to a buyer; this is the only
  * thing on the client that knows the difference.
  */
 export function usePassRung(): PassKey | null {

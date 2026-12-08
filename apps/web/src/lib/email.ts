@@ -1031,9 +1031,7 @@ export interface PassCreditReversalIncompleteAlertEmail {
   orgId: string;
   orgName: string;
   competitionName: string;
-  /** WHICH Event Pass rung earned the credit being reversed (v17 #294). Every
-   *  sentence below said "An Event Pass credit for …", so whoever triages a $59
-   *  Event Pass L reversal went looking for a $29 charge. */
+  /** WHICH Event Pass rung earned the credit being reversed (v17 #294). */
   passKey: PassKey;
   /** What the original pass credit granted, in minor units. */
   grantedMinor: number;
@@ -1068,8 +1066,8 @@ export function passCreditReversalIncompleteAlertEmail(opts: PassCreditReversalI
   const absorbed = opts.grantedMinor - opts.reversedMinor;
   const undetermined = opts.reason === "undetermined";
   // Ops-only copy, so this is not translated — but it must still name the rung,
-  // and both branches build their own sentence, so both carry it.
-  const rung = opts.passKey === "event_pass_l" ? "Event Pass L" : "Event Pass M";
+  // and both branches build their own sentence, so both carry it. One rung is sold, so one name.
+  const rung = "Event Pass M";
   const subject = undetermined
     ? `Pass credit reversal skipped — needs manual review — org ${opts.orgId}`
     : `Pass credit reversal incomplete — org ${opts.orgId}`;

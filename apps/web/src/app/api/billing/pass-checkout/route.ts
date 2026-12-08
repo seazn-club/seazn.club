@@ -20,16 +20,15 @@ import { customerForCheckout } from "@/server/usecases/billing-cards";
 const schema = z
   .object({
     competition_id: z.string().uuid(),
-    // v17 #294 — the L rung ships alongside M. Built from PASS_KEYS rather than
-    // a fourth hardcoded list (a stale plan-key enumerator is this wave's whole
-    // failure mode), and defaulted so every pre-#294 client keeps buying M.
+    // Built from PASS_KEYS rather than a hardcoded list (a stale plan-key enumerator is a recurring failure mode), and defaulted so
+    // a client that names no rung buys the one pass. A body that names the retired larger rung is a validation error (400): it
+    // opens no session and takes no money, and no surface offers that rung any more.
     pass_key: z.enum(PASS_KEYS).default("event_pass"),
   })
   .strict();
 
 /** POST /api/billing/pass-checkout — start an EMBEDDED one-time Event Pass
- *  checkout for a single competition (v3/07 §3), at either rung (v17 #294), and
- *  return its client_secret. Same embedded_page + reconcile-on-return contract
+ *  checkout for a single competition (v3/07 §3) and return its client_secret. Same embedded_page + reconcile-on-return contract
  *  as the Pro checkout. */
 export async function POST(req: Request) {
   return handler(async () => {
@@ -41,7 +40,7 @@ export async function POST(req: Request) {
     const { competition_id, pass_key } = schema.parse(await req.json());
     // A3: the Event Pass's on-sale switch. The first check after the parse, before ANY read or Stripe call, so a switched-off pass
     // costs nothing. It gates NEW sales only: a session opened while on sale is still fulfilled by the webhook (I10), and a pass
-    // already held keeps lifting its competition. Every rung shares the one `event_pass` switch.
+    // already held keeps lifting its competition.
     requireOnSale("event_pass");
 
     // `name` is the Stripe invoice line description — without it an org that
@@ -68,18 +67,12 @@ export async function POST(req: Request) {
     // A paid org is refused a pass that would lift NOTHING for it (v3/07 §3
     // interplay, reopened by v17 gap #327).
     //
-    // This used to refuse every paid org outright, on the premise that a plan
-    // was a strict superset of any pass. The L rung (#294) ended that: Pro caps
-    // a division's entrants and L caps it at nothing, so a Pro organiser with
-    // a division past the plan's ceiling had no self-serve path — refused here,
-    // and told by the upgrade page that their plan already covered it.
-    //
     // Owner decision (2026-07-29): sell the rung when it genuinely exceeds the
     // plan, and only then. `passExceedsPlan` computes that from
-    // `plan_entitlements` rather than naming L, so the gate reopens by itself if
-    // Pro's entrant cap is ever lifted and closes for a rung that stops adding
-    // anything. The resolver applies the pass on any plan as the BETTER of the
-    // two axes (#337), so what is sold here is what is delivered.
+    // `plan_entitlements`, so the gate reopens by itself when the catalogue
+    // moves and closes for a rung that stops adding anything. The resolver
+    // applies the pass on any plan as the BETTER of the two axes (#337), so what
+    // is sold here is what is delivered.
     //
     // Judged through the RESOLVER (main), not the raw `plan_key` column: the row
     // keeps saying 'pro' after a comp lapses or a subscription is cancelled,
@@ -198,10 +191,9 @@ export async function POST(req: Request) {
       );
     }
 
-    // Priced by RUNG. Each rung's one-time price id is written back by
+    // Priced by RUNG. The rung's one-time price id is written back by
     // `stripe:sync` per environment, so a rung that has not been synced here has
-    // a NULL id and 503s — deliberately, rather than falling back to the other
-    // rung's price and charging M's $29 for L's caps.
+    // a NULL id and 503s — deliberately, rather than guessing a price.
     const [price] = await sql<{ price_id: string | null }[]>`
       select stripe_price_id_onetime as price_id from plans where key = ${pass_key}`;
     if (!price?.price_id) {
@@ -255,9 +247,9 @@ export async function POST(req: Request) {
       // and 400 on the param mismatch, so each owner mints a DISTINCT session;
       // the losing duplicate is caught by the pass auto-refund (P0-3b).
       //
-      // Scoped by RUNG too (v17 #294) for exactly the same reason: one owner who
-      // picks M, backs out and picks L sends different params under the same key
-      // and would be 400'd — stuck on whichever rung they clicked first.
+      // Scoped by RUNG too (v17 #294) for exactly the same reason: an owner who
+      // switches rung sends different params under the same key and would be
+      // 400'd — stuck on whichever rung they clicked first.
       //
       // And by the PARAMETERS themselves (`passCheckoutIdempotencyKey`): they vary with what the
       // customer has on file, so a payer who saved a name or a street between two taps would

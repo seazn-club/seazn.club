@@ -27,7 +27,7 @@ import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import {
   formatMinor,
   lowestOnSaleCreditPackAmount,
-  SELLABLE_PASS_KEYS,
+  PASS_KEYS,
   passPrice,
   proPrice,
   type Currency,
@@ -169,13 +169,12 @@ export default async function PricingPage({
   const proCredits = streamCredits("pro");
   const communityCreditsLine =
     communityCredits != null ? plural(d, "pricing.streams.perMonth", communityCredits, lang) : null;
-  // W2 T5 (design R9): the top-up is sized by rung. The chip used to name both
-  // rungs' grants because the card sold both; with the L rung off sale
-  // (2026-09-05) it names the grant of the rung actually being offered — the
-  // cheapest one on sale, the same rung the headline price quotes, so the two
-  // figures on this card are about the same product.
+  // W2 T5 (design R9): the top-up is sized by rung. It names the grant of the
+  // rung actually being offered — the cheapest one on sale, the same rung the
+  // headline price quotes, so the two figures on this card are about the same
+  // product.
   const offeredRung = lowestPricedRung(
-    SELLABLE_PASS_KEYS.map((key) => ({ key, amountMinor: passPrice(currency, key) })),
+    PASS_KEYS.map((key) => ({ key, amountMinor: passPrice(currency, key) })),
   );
   const passCredits = streamCredits(offeredRung.key);
   const passCreditsLine = passCredits != null ? plural(d, "pricing.streams.passGrant", passCredits, lang) : null;
@@ -185,8 +184,8 @@ export default async function PricingPage({
   const passLabel = formatMinor(passPrice(currency, "event_pass"), currency);
 
   // A3: the Event Pass is one switch (config/on-sale.json). Off sale, the ticket above the plans is not rendered at all (no empty
-  // frame, no orphaned margin), and its column leaves the comparison — the same reasoning that dropped the withdrawn L rung's:
-  // a column for an offer with no checkout behind it is a choice that cannot be taken.
+  // frame, no orphaned margin), and its column leaves the comparison: a column for an offer with no checkout behind it is a
+  // choice that cannot be taken.
   const passOnSale = onSale("event_pass");
   const planColumns = PRICING_PLAN_KEYS.filter((plan) => plan !== "event_pass" || passOnSale);
   // The add-ons strip's credits line quotes the cheapest AI pack ON SALE, and is dropped when none is.
@@ -250,8 +249,6 @@ export default async function PricingPage({
   // interpolated with the same switched amounts instead; `t()` leaves an answer
   // without placeholders untouched, so only the ones that quote a price change.
   // `plus`/`plusAnnual` dropped with the Pro Plus card (entitlements v18).
-  // `passL` dropped with the L rung's copy (2026-09-05): the Event Pass answer
-  // no longer describes two sizes, so nothing interpolates it.
   const faqVars = {
     pass: passLabel,
     pro: proMonthly,
@@ -611,10 +608,6 @@ export default async function PricingPage({
                 <span className="flex items-center gap-1.5">
                   <span aria-hidden>＋</span>
                   {t(d, "pricing.addons.org")}
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span aria-hidden>⤢</span>
-                  {t(d, "pricing.addons.sizePack")}
                 </span>
               </div>
             </div>

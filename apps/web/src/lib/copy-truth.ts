@@ -37,7 +37,7 @@
  * an equality names every fault at once instead of stopping at the first, and
  * cannot be satisfied by a guard that silently scanned nothing.
  */
-import { ALL_PLAN_KEYS } from "@/lib/currency";
+import { ALL_PLAN_KEYS, PASS_KEYS } from "@/lib/currency";
 import { planLabel } from "@/lib/plan-label";
 
 // ── Surfaces ─────────────────────────────────────────────────────────────────
@@ -1011,9 +1011,7 @@ export function freeClaimFaults(
     // The guard was written before the pass held anything worth naming, and
     // nothing widened it when V393 made it hold four things.
     if (attributesPro && !PASS_ATTRIBUTION.test(text)) {
-      const rungs = (["event_pass", "event_pass_l"] as const).filter((rung) =>
-        grants(rows[key]?.[rung]),
-      );
+      const rungs = PASS_KEYS.filter((rung) => grants(rows[key]?.[rung]));
       if (rungs.length > 0) {
         faults.push(
           `${key}: calls it a Pro feature without naming the Event Pass, which grants it too (${rungs.join(", ")})`,
@@ -2106,8 +2104,8 @@ export function aiOfficialsPlanGateFaults(label: string, markdown: string): stri
  * wrong, and V353 (`db/migration/deltas/V353__open_scheduling_entitlements.sql`)
  * made both wrong at once, as a DATA change no compiler could see:
  *
- *   1. `scheduling.multi_division` is granted to `event_pass` and
- *      `event_pass_l`. A $29 pass lifts it for ONE competition, so naming Pro
+ *   1. `scheduling.multi_division` is granted to `event_pass` (and, until the
+ *      contract migration, the retired `event_pass_l` row). A pass lifts it for ONE competition, so naming Pro
  *      as the only door costs the sale the reader is closest to making —
  *      exactly the shape of the upgrade card in `localePassUncoveredFaults`.
  *   2. `scheduling.board` and `scheduling.constraints` are now true on EVERY
@@ -3655,11 +3653,11 @@ export function inertPatternFaults(patterns: LocatedPattern[], corpus: string[])
 // ── The fee ladder table, against the matrix ─────────────────────────────────
 
 /** Which `plan_entitlements.plan_key`s a fee-ladder row is a claim about. The
- *  Event Pass row is a claim about BOTH rungs — they share the 5% rate, and a
- *  rung whose rate moved would otherwise be invisible in this table. */
+ *  Event Pass row is a claim about the one pass sold: the retired larger rung's rows stay in the table until the contract
+ *  migration, and a rate that stays on them is not a claim anyone is shown. */
 export const FEE_LADDER_PLAN_KEYS: Record<string, string[]> = {
   Community: ["community"],
-  "Event Pass": ["event_pass", "event_pass_l"],
+  "Event Pass": ["event_pass"],
   Pro: ["pro"],
   // W2 (entitlements v18): "Pro Plus" -> "Enterprise". V393 deleted `pro_plus`
   // from `plans`, and the 1% floor moved onto `enterprise` — so the ladder's

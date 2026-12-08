@@ -7,10 +7,9 @@ import type { DictionaryKey } from "@/lib/i18n-keys";
 /** The rung's own name, in the emails namespace (the app's `upgrade.rung.*`
  *  lives in `ui`). `Record<PassKey, …>` for the same reason as the staff dispute
  *  alert's KIND_LABEL_KEY: a rung added to PASS_KEYS without a label here is a
- *  compile error, not a $59 refund described to the buyer as the $29 product. */
+ *  compile error, not a refund described to the buyer as another product. */
 const RUNG_NAME_KEY: Record<PassKey, DictionaryKey> = {
   event_pass: "passRevoked.rung.m",
-  event_pass_l: "passRevoked.rung.l",
 };
 
 export interface PassRevokedArgs {
@@ -20,10 +19,9 @@ export interface PassRevokedArgs {
    * WHICH rung was refunded (v17 #294).
    *
    * Required, and read from `competition_passes.pass_key` BEFORE the revoke
-   * deletes the row — the only moment it is still available. Without it this
-   * mail said "Your Event Pass was refunded" to an org that had paid $59 for an
-   * Event Pass L, naming the other product in the one message whose whole job
-   * is telling them what they got their money back for.
+   * deletes the row — the only moment it is still available. A stored key that
+   * is not a rung we sell (a larger-pass row the old app wrote) reads as the one
+   * rung, through `isPassKey`, at the two call sites.
    */
   passKey: PassKey;
 }

@@ -46,10 +46,10 @@ export const dynamic = "force-dynamic";
 //                     the defect f70b8e52 fixed in the paywall. The sales object is absent rather than disabled,
 //                     which is the only version that cannot regress into a
 //                     re-sale.
-//                     Not a strict superset since v17 #294, mind: the L rung
-//                     takes the entrant cap off entirely, above Pro's. The
-//                     copy on this state says "features" for that reason, and
-//                     whether Pro may buy L at all is #327.
+//                     Not a strict superset since V577, mind: the pass takes
+//                     the entrant cap off entirely, above Pro's. The copy on
+//                     this state says "features" for that reason, and whether
+//                     Pro may buy the pass at all is #327.
 //
 // Every figure in the comparison is read from `plan_entitlements` at render
 // time. See lib/pass-comparison.ts for why nothing is written down.
@@ -65,8 +65,8 @@ import { Tip } from "@/components/ui/tip";
 import {
   formatMinor,
   isPassKey,
+  PASS_KEYS,
   proPrice,
-  SELLABLE_PASS_KEYS,
   type Currency,
   type PassKey,
 } from "@/lib/currency";
@@ -149,8 +149,7 @@ export default async function CompetitionUpgradePage({
     // a staff-granted pass is fully active; it is selected only to tell a
     // PURCHASE from a GRANT further down, where the difference decides whether
     // a receipt and a credit can be promised at all.
-    // `pass_key` names the RUNG (v17 #294) — with M and L both live, a $59
-    // buyer must not be told they hold the $29 product.
+    // `pass_key` names the RUNG (v17 #294).
     // The competition's `status`/`ends_on` decide whether the pass is still
     // APPLYING (v17 gap #301). Joined rather than queried separately so the row
     // and the verdict about it cannot be read a moment apart; the arms
@@ -283,18 +282,12 @@ export default async function CompetitionUpgradePage({
   // `plan_entitlements`, which is the same table the comparison below renders,
   // so the page cannot offer a column it would then show as no improvement.
   //
-  // `SELLABLE_PASS_KEYS`, never `PASS_KEYS` (owner decision 2026-09-05). This
-  // list drives an OFFER — the columns beside a paying customer's plan and the
-  // ladder under them — so it must never carry a rung the shop has withdrawn.
-  //
-  // The consequence is deliberate and worth naming: the one rung that exceeds
-  // Pro is the one now off sale, so a Pro org is offered nothing here and the
-  // #327 path is closed for as long as that holds. The RULE is untouched — L
-  // still beats Pro in `plan_entitlements` — so putting the rung back on sale
-  // reopens the path with no further change here.
+  // This list drives an OFFER — the columns beside a paying customer's plan and
+  // the ladder under them. Whether the pass is on sale at all is the registry's
+  // answer (`passOnSale` below), so a switched-off pass shows none of it.
   const exceedingRungs =
     paidPlan && !pass
-      ? ((await rungsExceedingPlan(SELLABLE_PASS_KEYS, planKey)) as PassKey[])
+      ? ((await rungsExceedingPlan(PASS_KEYS, planKey)) as PassKey[])
       : [];
   const state = upgradePageState({
     paidPlan,
@@ -308,8 +301,9 @@ export default async function CompetitionUpgradePage({
   /** The #327 branch: a paying customer is being shown a pass, and why. */
   const beyondPlan = state.kind === "offer" && state.beyondPlan;
 
-  // Which rung this competition holds, if any. Unrecognised keys fall back to
-  // M — the same rule the reconcile and webhook paths apply (lib/billing.ts) —
+  // Which rung this competition holds, if any. A stored key that is not a rung
+  // we sell (a larger-pass row the old app wrote) falls back to the one rung —
+  // the same rule the reconcile and webhook paths apply (lib/billing.ts) —
   // because a ticket naming no rung at all is worse than one naming the rung
   // every historic row actually carries.
   const heldKey = pass?.pass_key;
@@ -318,7 +312,7 @@ export default async function CompetitionUpgradePage({
   // A paid org that HOLDS a pass which beats its plan (#337). Since V344 that
   // pass is not dormant — the resolver takes the better of the two per axis —
   // so the panel's "your plan already includes every Event Pass feature" would
-  // be a plain falsehood for an L holder on Pro, on the one screen that exists
+  // be a plain falsehood for a holder on Pro, on the one screen that exists
   // to explain what they have.
   const heldExceeds = paidPlan && !!pass && (await passExceedsPlan(heldRung, planKey));
 
@@ -326,19 +320,19 @@ export default async function CompetitionUpgradePage({
   // rendering the $29 column for a Pro reader is the soft version of the same
   // downgrade sale.
   //
-  // Both rungs appear only while both are still BUYABLE. Once a pass is held,
-  // the other rung is dropped: there is no M→L upgrade path (#294 open Q3,
-  // deferred by the owner), so a second pass column on the owned or ceiling
-  // state would advertise a purchase this product cannot complete — the same
-  // defect as the paid-plan downgrade sale, pointed the other way.
+  // Once a pass is held, the held rung's column replaces the offered one: a
+  // second pass column on the owned or ceiling state would advertise a purchase
+  // this product cannot complete — the same defect as the paid-plan downgrade
+  // sale, pointed the other way.
   //
   // The one paid-plan exception is #327: when a rung genuinely exceeds the plan
   // it gets a column beside it, because the whole claim being made to a paying
   // customer is "this raises something your plan caps" — and the comparison is
-  // where they check that for themselves. Only the exceeding rungs, never both
-  // as a matter of course: an M column beside Pro would be the downgrade sale.
+  // where they check that for themselves. Only a rung that exceeds the plan,
+  // never as a matter of course: a pass column beside Pro that adds nothing
+  // would be the downgrade sale.
   //
-  // A CLOSED competition (#376) drops both rungs for a third reason, and it is
+  // A CLOSED competition (#376) drops the rung for a third reason, and it is
   // the one that made the table a defect rather than a stale detail: the org can
   // buy neither, at any price, because the checkout refuses the sale outright.
   // The comparison is the page's SECOND offer surface, and a pass column here
@@ -352,12 +346,11 @@ export default async function CompetitionUpgradePage({
       ? ["community", heldRung, "pro"]
       : closedToPasses
         ? ["community", "pro"]
-        // The rungs ON SALE, never every rung (owner decision 2026-09-05). A
-        // comparison column IS an offer — it is where a reader checks the case
-        // for spending the money — so a column for a rung with no checkout
-        // behind it advertises in figures exactly what the picker below refuses
-        // to sell. The HELD arm above keeps naming whichever rung was bought.
-        : ["community", ...SELLABLE_PASS_KEYS, "pro"];
+        // A comparison column IS an offer — it is where a reader checks the case
+        // for spending the money. The off-sale state above drops it, so this arm
+        // only ever runs while the pass can be bought. The HELD arm keeps naming
+        // whichever rung was bought.
+        : ["community", ...PASS_KEYS, "pro"];
   const [matrix, purchases] = await Promise.all([
     readMatrix(columns),
     // Only fetched where a receipt is rendered: one Stripe call per pass the ORG
@@ -372,7 +365,7 @@ export default async function CompetitionUpgradePage({
   ]);
   const receipt = purchases.find((p) => p.competitionId === compId) ?? null;
 
-  // The ladder the stub offers (v17 #294 / spec A7). Caps come out of the SAME
+  // The ladder the stub offers (spec A7). Caps come out of the SAME
   // `matrix` the comparison table below renders from, so the two halves of this
   // page cannot quote different limits for the same rung. Only ever rendered in
   // the `offer` state — a paid org's `columns` has no pass rows at all, and the
@@ -387,7 +380,7 @@ export default async function CompetitionUpgradePage({
   // below prints, and a rate that cannot be read as one (absent, NULL, out of band) drops the tip — a footnote — rather than print
   // a hole or a stale figure. The rung is the first one ON SALE that has a readable rate.
   const feeBpsOf = (plan: string) => matrix.get(plan)?.get(FEE_BPS_KEY)?.int;
-  const passFeeBps = SELLABLE_PASS_KEYS.map((k) => feeBpsOf(k)).find(isFeeBps);
+  const passFeeBps = PASS_KEYS.map((k) => feeBpsOf(k)).find(isFeeBps);
   const communityFeeBps = feeBpsOf("community");
   const passTipVars =
     isFeeBps(passFeeBps) && isFeeBps(communityFeeBps)
@@ -696,14 +689,9 @@ function Ticket({
             >
               {t(dict, ended ? "pass.entry.ended" : "upgrade.active.title")}
             </p>
-            {/* WHICH pass. Two rungs are live (#294) and they differ by more
-                than money — an L holder reading only "Event Pass active" cannot
-                tell whether the 20-division ceiling they were sold is the one
-                this competition actually has.
-
-                The attribute carries the KEY, matching the dashboard seal and
-                <CompetitionPassEntry>. It was a valueless flag here, so
-                `[data-pass-held-rung="event_pass_l"]` — which is how the other
+            {/* WHICH pass. The attribute carries the KEY, matching the dashboard
+                seal and <CompetitionPassEntry>. It was a valueless flag here, so
+                `[data-pass-held-rung="event_pass"]` — which is how the other
                 two are selected — silently matched nothing on this page: a
                 selector that can only ever be wrong, never red. */}
             <p
@@ -914,14 +902,9 @@ function Comparison({
       : planKey === "event_pass"
         ? // Plain "Event Pass" while one rung sells, "Event Pass M" the day two
           // do — the same derived rule as the picker's stamp and buy button
-          // (lib/pass-ladder.ts's `rungNamingRequired`). The `event_pass_l`
-          // branch below keeps its letter unconditionally and that asymmetry is
-          // the point: L is the rung that needs distinguishing FROM the one on
-          // sale, and `columns` never carries both at once.
-          offeredRungName(dict, "event_pass", SELLABLE_PASS_KEYS.length)
-        : planKey === "event_pass_l"
-          ? t(dict, "upgrade.compare.passL")
-          : planLabel(planKey);
+          // (lib/pass-ladder.ts's `rungNamingRequired`).
+          offeredRungName(dict, "event_pass", PASS_KEYS.length)
+        : planLabel(planKey);
 
   return (
     <section className="mt-8">
@@ -974,7 +957,7 @@ function Comparison({
                   role="columnheader"
                   // The column's PLAN KEY, not its label. `upgrade.compare.*`
                   // is copy and copy gets renamed — "Event Pass" became
-                  // "Event Pass M" the day the L rung landed, which silently
+                  // "Event Pass M" once, which silently
                   // emptied the downgrade-sale guard that had been matching on
                   // the heading text (f70b8e52). A guard has to name the thing
                   // that is being sold, and that is the key.
@@ -1052,10 +1035,9 @@ function Comparison({
                   }`}
                 >
                   <PlanNameAbove name={heading(planKey)} />
-                  {/* Both rungs upgrade ONE competition — the difference is how
-                      big that competition may get, never how many it covers.
-                      An L column reading "every competition" would promise a
-                      subscription for $59. */}
+                  {/* A pass upgrades ONE competition — the difference from a plan
+                      is how many it covers. A pass column reading "every
+                      competition" would promise a subscription. */}
                   {t(
                     dict,
                     isPassKey(planKey) ? "upgrade.compare.thisComp" : "upgrade.compare.everyComp",

@@ -12,7 +12,7 @@
 // JSON therefore hides an offer, never opens a door nobody meant to open.
 //
 // ID MAP (the catalogues that declare what is sold; `__tests__/on-sale.test.ts` pins that every one has an entry and none is orphaned):
-//   event_pass                              the Event Pass (`SELLABLE_PASS_KEYS`; every rung shares the one switch)
+//   event_pass                              the Event Pass (`PASS_KEYS`; every rung shares the one switch)
 //   stream_pack_<size>                      a Seazn-credit pack, `STREAM_CREDIT_PACKS[].size` (1 / 5 / 20)
 //   credits_10 / _25 / _50 / _100           an AI credit pack, `config/stripe-plans.json` `packs[].key`
 //   seazn_hosted                            turning Seazn-hosted video ON (a feature, not a Stripe product)

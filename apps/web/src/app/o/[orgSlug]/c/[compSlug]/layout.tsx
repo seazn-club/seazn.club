@@ -39,7 +39,7 @@ export const dynamic = "force-dynamic";
 // pre-empting it.
 import { sql } from "@/lib/db";
 import { isPaidPlan, orgPlanKey, passLockReason, type PassLockReason } from "@/lib/entitlements";
-import { isPassKey, SELLABLE_PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
+import { isPassKey, PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
 import { sellablePassRungs } from "@/lib/pass-vs-plan";
 import { preferredCurrency } from "@/lib/currency-server";
 import { orgBySlug, compBySlug } from "@/server/slug-resolve";
@@ -94,8 +94,9 @@ export default async function CompetitionLayout({
  * `pass_key` rather than `select 1`: same row, same index, one more column, and
  * it is the only place a client island can learn the rung (v17 #294).
  * `isPassKey` guards it rather than a cast — the column is `not null default
- * 'event_pass'` and a row written by a future rung this build predates must
- * degrade to a real label, not to a missing dictionary key.
+ * 'event_pass'` and a row that names a rung this build does not sell (a larger
+ * pass the old app wrote) must degrade to a real label, not to a missing
+ * dictionary key.
  *
  * `status`/`ends_on` (v17 gap #301) ride the same lookup rather than adding a
  * query: the layout is already inside the competition, and the two columns are
@@ -138,12 +139,9 @@ async function passState(
   const none = {
     passKey: null,
     paidPlan: false,
-    // Unresolvable org/competition: the child page owns the 404, and every rung
-    // ON SALE stays nominally for sale, which is what shipped before #327.
-    // Never the full ladder — a fallback that offers a withdrawn rung is the
-    // one place the withdrawal would leak, and it leaks on the path where
-    // nothing else is known.
-    sellableRungs: [...SELLABLE_PASS_KEYS] as PassKey[],
+    // Unresolvable org/competition: the child page owns the 404, and the rung
+    // stays nominally for sale, which is what shipped before #327.
+    sellableRungs: [...PASS_KEYS] as PassKey[],
     currency: "usd" as Currency,
     lockReason: null,
   };
@@ -174,7 +172,7 @@ async function passState(
   // to this competition", which is what every consumer of the flag actually
   // uses it for: `usePassGateState` returns `paid_plan` and the buy chip
   // disappears. Since v17 #327 that is no longer the same as "the org pays" —
-  // the L rung lifts Pro's entrant ceiling — and treating them as the same
+  // the pass lifts Pro's entrant ceiling — and treating them as the same
   // would leave the sale the checkout now accepts with no way to reach it.
   //
   // Asked only when the org IS on a paid plan, so a community competition pays
@@ -187,7 +185,7 @@ async function passState(
   const sellableRungs =
     hasPass || lockReason !== null
       ? []
-      : ((await sellablePassRungs(SELLABLE_PASS_KEYS, planKey, paid)) as PassKey[]);
+      : ((await sellablePassRungs(PASS_KEYS, planKey, paid)) as PassKey[]);
   const covered = paid && sellableRungs.length === 0;
   return {
     passKey: hasPass && isPassKey(row.pass_key) ? (row.pass_key as PassKey) : hasPass ? "event_pass" : null,

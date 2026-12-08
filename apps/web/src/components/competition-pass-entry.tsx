@@ -81,10 +81,9 @@ function usePassEntryNode({
    *  links to. */
   buyLabel: string;
   /**
-   * The held signal for EVERY rung ("Event Pass M active", "Event Pass L
-   * active") — `passActiveLabels(dict)`.
+   * The held signal for EVERY rung — `passActiveLabels(dict)`.
    *
-   * Both, because the page holds the dictionary and this island holds the rung:
+   * Every rung, because the page holds the dictionary and this island holds the rung:
    * only the competition layout read `competition_passes`, and only it knows
    * which pass is running. A `Record<PassKey, string>` rather than one string
    * plus a rung so a third rung is a compile error at the page, not a card that

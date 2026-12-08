@@ -7,7 +7,7 @@ import { fetchPassCheckoutClientSecret } from "@/lib/billing-checkout-client";
 import type { CheckoutSecretResult } from "@/lib/billing-checkout-client";
 import { stripePromise } from "@/lib/stripe-browser";
 import { Modal } from "@/components/modal";
-import { formatMinor, SELLABLE_PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
+import { formatMinor, PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
 // Client-safe i18n: `@/lib/i18n` pulls in `server-only`, which breaks the build
 // for a "use client" island. Same convention as buy-credits.tsx.
 import { t } from "@/lib/i18n-runtime";
@@ -70,13 +70,13 @@ const LIVE_DEPS: PassCheckoutDeps = {
  * Turn a chosen rung into a checkout session.
  *
  * Extracted from the component for one reason: this is the only place the
- * buyer's SELECTION becomes money, and it is the one line where selling L at
- * M's price would be a single-token mistake. A `useState` component cannot be
+ * buyer's SELECTION becomes money, and it is the one line where selling one
+ * rung at another's price would be a single-token mistake. A `useState` component cannot be
  * driven outside React's render loop in this workspace (node vitest env, no
  * jsdom), so the money seam is pulled out to where it can be asserted.
  *
  * `plan_key` rides along for the same reason: analytics that always reported
- * `event_pass` would make the L rung look like it never sold.
+ * one rung would make any other look like it never sold.
  */
 export async function beginPassCheckout(
   competitionId: string,
@@ -154,7 +154,7 @@ export function PassRungLadder({
         <legend className="sr-only">
           {t(
             dict,
-            rungNamingRequired(SELLABLE_PASS_KEYS.length)
+            rungNamingRequired(PASS_KEYS.length)
               ? "upgrade.ladder.legend"
               : "upgrade.ladder.legendOne",
           )}
@@ -212,7 +212,7 @@ export function PassRungLadder({
                   not meet again — on the ticket stub, in the matrix column, or
                   on the invoice. The row keeps its `gap-2.5` and simply starts
                   at the price. */}
-              {rungNamingRequired(SELLABLE_PASS_KEYS.length) && (
+              {rungNamingRequired(PASS_KEYS.length) && (
                 <span
                   aria-hidden
                   // Named so its ABSENCE is assertable. A mutation sweep found
@@ -230,17 +230,17 @@ export function PassRungLadder({
                 </span>
               )}
               <span className="min-w-0 flex-1">
-                {/* The radio's accessible name reads "Event Pass L, $59, …":
+                {/* The radio's accessible name reads "Event Pass M, $59, …":
                     the stamp is decorative, so the full name has to be here.
                     Drops to plain "Event Pass" with one rung on sale, so what
                     is announced matches what is printed. */}
                 <span className="sr-only">
-                  {offeredRungName(dict, option.key, SELLABLE_PASS_KEYS.length)}
+                  {offeredRungName(dict, option.key, PASS_KEYS.length)}
                 </span>
                 <span className="app-display block text-2xl font-bold leading-none text-white tabular-nums">
                   {formatMinor(option.amountMinor, currency)}
                 </span>
-                {/* The difference, led with — an L buyer is buying entrants and
+                {/* The difference, led with — a buyer is buying entrants and
                     divisions, not a letter. Read live from plan_entitlements by
                     the page and never written down (lib/pass-comparison.ts). */}
                 <span className="mt-1.5 block text-[0.6875rem] leading-snug text-white/60">
@@ -282,7 +282,7 @@ export function PassRungLadder({
                 `rungNamingRequired` the day a second rung goes back on sale. */}
             {loading
               ? t(dict, "upgrade.ladder.preparing")
-              : rungNamingRequired(SELLABLE_PASS_KEYS.length)
+              : rungNamingRequired(PASS_KEYS.length)
                 ? t(dict, "upgrade.buyCta", { rung: t(dict, PASS_RUNG_SIZE_KEY[selected]) })
                 : t(dict, "upgrade.buyCtaPlain")}
           </button>
@@ -308,13 +308,12 @@ export function PassRungLadder({
 }
 
 /**
- * In-page Event Pass purchase (spec D11; rungs per v17 #294) — the M/L ladder
+ * In-page Event Pass purchase (spec D11; rungs per v17 #294) — the ladder
  * plus the embedded Stripe sheet it opens.
  *
- * M is pre-selected because `options` arrives smallest-first, so the default
- * sale is exactly what it was before the L rung existed. That is what lets the
- * money-path e2e suite keep driving this button without knowing a picker is
- * there.
+ * The first rung is pre-selected because `options` arrives smallest-first. That
+ * is what lets the money-path e2e suite drive this button without knowing a
+ * picker is there.
  */
 export function PassUpgradeButton({
   competitionId,
@@ -329,7 +328,7 @@ export function PassUpgradeButton({
   dict: Dict;
   canBuy: boolean;
 }) {
-  // `options` is always both rungs, smallest first (`passLadderOptions()`), so
+  // `options` is the rungs on offer, smallest first (`passLadderOptions()`), so
   // the fallback is unreachable today. It is here because a non-null assertion
   // on a prop is a crash waiting for a caller: this is a "use client" island,
   // and a throw during render takes the whole island's interactivity down —

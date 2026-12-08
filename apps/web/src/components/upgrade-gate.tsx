@@ -166,11 +166,9 @@ function paidPlan(
    * need opposite answers. So the answer arrives from outside, and when it is
    * yes there is no priced arm left: everything self-serve is already bought.
    *
-   * This is the dead end the L rung used to cover. L was the only rung
-   * exceeding Pro's `entrants.per_division.max`, and with it off sale a Pro
-   * org with a larger division has no self-serve route at all. The withdrawal
-   * is deliberate; the paywall answering "Go Pro" to an org already on Pro is
-   * not.
+   * This is the dead end a pass that adds nothing over the plan leaves: an org
+   * whose plan already covers the pass has no self-serve route at all, and the
+   * paywall answering "Go Pro" to an org already on Pro would be wrong.
    */
   planCovers: boolean,
 ): PlanCta {
@@ -521,16 +519,10 @@ export function UpgradeGate({
   }
 
   if (passHref) {
-    // "from", and the FLOOR of the ladder — not M's price under a heading that
-    // names the family. This card is the main inbound link to the upgrade page,
-    // where the buyer meets an M/L choice; quoting one rung's price as *the*
-    // price of a two-rung product is the mis-sale #294 exists to stop. The rung
-    // is derived, never typed, so a discount or a third rung moves this number
-    // with it (lib/pass-ladder.ts).
+    // "from", and the FLOOR of the ladder. The rung is derived, never typed, so
+    // a discount or a second rung moves this number with it (lib/pass-ladder.ts).
     // The floor of what is ACTUALLY for sale to THIS org, not the floor of the
-    // ladder (#327). They are the same thing on a free plan. On Pro they are
-    // not: only L beats Pro, so "from $29" would name a rung the checkout
-    // refuses and send the reader to a page selling one $59 option.
+    // ladder (#327): a rung the checkout refuses must not set the quoted price.
     const passLabel = formatMinor(
       sellable.length > 0
         ? lowestPricedRung(sellable.map((key) => ({ key, amountMinor: passPrice(currency, key) })))

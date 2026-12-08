@@ -7,10 +7,11 @@ import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
 import { FEE_BPS_KEY, formatFeePercent, isFeeBps } from "@/lib/fee-rate";
 import {
   ALL_PLAN_KEYS,
-  HIDDEN_PASS_KEYS,
+  isRetiredPassKey,
   PASS_KEYS,
+  RETIRED_PASS_KEYS,
   type AnyPlanKey,
-  type HiddenPassKey,
+  type RetiredPassKey,
 } from "@/lib/currency";
 
 export interface MatrixCell {
@@ -41,20 +42,16 @@ export type MatrixData = Record<string, Record<string, MatrixCell>>;
  * `ADMIN_PLAN_KEYS` derives from the same list unfiltered, so a plan added to
  * one can't be forgotten on the other.
  *
- * Nor is a pass rung that is OFF SALE (owner decision 2026-09-05 — see
- * `SELLABLE_PASS_KEYS` in lib/currency.ts). Same reason as `enterprise`, one
- * step further: this table exists to help a reader CHOOSE between the offers,
- * and a column for an offer with no checkout behind it is a choice that cannot
- * be taken. It is not a courtesy either — the hidden rung's column is the one
- * that beats Pro on entrants, so leaving it in would keep making the exact
- * comparison the rung was withdrawn for.
+ * Nor is the retired larger pass rung (`RETIRED_PASS_KEYS` in lib/currency.ts).
+ * Same reason as `enterprise`, one step further: this table exists to help a
+ * reader CHOOSE between the offers, and a column for an offer with no checkout
+ * behind it is a choice that cannot be taken.
  *
- * `/admin/entitlements` keeps every plan, hidden rungs included: staff need to
- * see what the resolver enforces, not what the shop sells.
+ * `/admin/entitlements` keeps every plan, the retired rung included: staff need
+ * to see what the resolver enforces, not what the shop sells.
  */
 export const PRICING_PLAN_KEYS = ALL_PLAN_KEYS.filter(
-  (k): k is Exclude<AnyPlanKey, "enterprise" | HiddenPassKey> =>
-    k !== "enterprise" && !(HIDDEN_PASS_KEYS as readonly string[]).includes(k),
+  (k): k is Exclude<AnyPlanKey, "enterprise" | RetiredPassKey> => k !== "enterprise" && !isRetiredPassKey(k),
 );
 
 export type PricingPlanKey = (typeof PRICING_PLAN_KEYS)[number];
@@ -70,14 +67,12 @@ export const PRICING_COLUMN_LABEL_KEY: Record<PricingPlanKey, string> = {
 /** The rungs of the Event Pass ladder — the columns that fall through to
  *  community, because a pass grants only what it explicitly lifts.
  *
- *  Derived from `PASS_KEYS`, the FULL rung set, and deliberately not from the
- *  sellable one: this set answers "does this column fall through to community",
- *  which is a fact about how the resolver treats a pass and is true of a rung
- *  whether or not it is on sale. Filtering it by sellability would make the
- *  question accidentally right today and wrong the moment a hidden rung is
- *  rendered anywhere — the membership check below already only ever sees
- *  columns `PRICING_PLAN_KEYS` produced. */
-const PASS_PLANS: ReadonlySet<string> = new Set<string>(PASS_KEYS);
+ *  Derived from the sold rung AND the retired one: this set answers "does this
+ *  column fall through to community", which is a fact about how the resolver
+ *  treats a pass and is true of a rung whether or not it is on sale. The
+ *  membership check below already only ever sees columns `PRICING_PLAN_KEYS`
+ *  produced. */
+const PASS_PLANS: ReadonlySet<string> = new Set<string>([...PASS_KEYS, ...RETIRED_PASS_KEYS]);
 
 export interface PricingRow {
   labelKey: string;
