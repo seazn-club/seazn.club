@@ -88,8 +88,8 @@ export async function createCheckpoint(
   // transaction with the insert (doc 10 §2 rule 1). `getLimit` queries the
   // pooled `sql` proxy, and `withTenant` pins a pooled connection for its whole
   // callback — see `assertWithinLimit` in lib/entitlements.ts.
-  // V393 lifts this cap on an Event Pass (community 2 -> event_pass 5), so the
-  // read is scoped to this division's competition.
+  // V393 lifts this cap on an Event Pass, so the read is scoped to this
+  // division's competition.
   const checkpointLimit = await getLimit(
     auth.orgId,
     "schedule.checkpoints.max",
@@ -119,8 +119,8 @@ export async function createCheckpoint(
     // nothing survives the transaction either.
     await tx`select pg_advisory_xact_lock(hashtext(${"division:" + divisionId}))`;
     const meta = await divisionMeta(tx, divisionId);
-    // Jul3/03 §7 → V290: save points are a per-plan quota (community 1,
-    // pro 5, pro_plus unlimited). schedule.versioning still gates scope locks.
+    // Jul3/03 §7 → V290: save points are a per-plan quota (`schedule.checkpoints.max`
+    // in plan_entitlements; a plan may be unlimited). schedule.versioning still gates scope locks.
     //
     // V303: the count is MANUAL rows only. Charging the organiser for the AI
     // flow's own undo anchor is what previously blocked a community org that
@@ -156,11 +156,10 @@ export async function createCheckpoint(
       // override is a deliberate grant of nothing and must be honoured. The
       // missing row is a mis-seeded database — and there, refusing is still the
       // better answer than the old behaviour, which silently held one save point
-      // and lied about the count. All three real plan keys (community 2, pro 5,
-      // pro_plus unlimited) carry a row, so a correctly migrated database cannot
-      // reach this by accident; `event_pass`/`event_pass_l` have no row, but
-      // they are pass keys, never an org's plan key, and this read passes no
-      // competition so no pass overlay applies.
+      // and lied about the count. Every real plan key carries a row, so a
+      // correctly migrated database cannot reach this by accident; `event_pass`/`event_pass_l` have no row, but
+      // they are pass keys, never an org's plan key: a pass reaches this read as an overlay on the
+      // competition scope passed to `getLimit` above, not as a plan.
       if (limit !== null && limit < 1) throw new PaymentRequiredError("schedule.checkpoints.max");
       // A null limit is unlimited (pro_plus) — never evict.
       if (limit !== null && n >= limit) {

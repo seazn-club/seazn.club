@@ -1,8 +1,8 @@
 // Pay a sponsor invoice by card, POST /r/sponsor/invoice/[token]/pay (sponsor deals, Task 22; spec §7): the invoice page's
 // "Pay by card" form. POST only - a link preview, a crawler or a prefetch never opens a Stripe session. `payInvoice` gets the
 // session from `ensureDealCheckout`, the one reuse-or-retire-and-mint rule (F32), and answers 303 to Stripe Checkout. An
-// invoice that cannot be paid by card now (paid, refunded, cancelled, offline, still a draft; or the club can no longer take
-// cards: its plan, 402, or Connect, 409 `connect_required`) mints nothing and answers 303 BACK to the invoice page (review m7),
+// invoice that cannot be paid by card now (paid, refunded, cancelled, offline, still a draft; or the club's Connect account no
+// longer takes charges, 409 `connect_required`) mints nothing and answers 303 BACK to the invoice page (review m7),
 // which shows where the invoice stands now - the Paid stamp, or "card payment isn't available, contact the club" - instead of a
 // dead-end text page. The page's contract otherwise (../page.tsx): `publicRateLimit` first, one opaque 404, never cached, no
 // referrer (the redirect's own Referrer-Policy keeps the token out of the Referer Stripe sees). The answers that are not a
@@ -36,7 +36,8 @@ export async function POST(req: Request, { params }: Ctx) {
     }
     // Stripe says this invoice's card payment is complete and the webhook has not recorded it yet (409 `deal_paid_online`):
     // back to the invoice WITH its notice, so the sponsor reads "being recorded" rather than a Pay button that refuses again.
-    // Every other refusal (409 not payable now or changed meanwhile, 402 the plan): back to the invoice, as it stands now.
+    // Every other refusal (409 not payable now, changed meanwhile, or Connect no longer taking charges): back to the invoice, as it stands
+    // now. The PLAN is not asked here: an invoice already sent stays payable after the pass ends or Pro is left (Event Pass programme C4).
     const location = err.code === "deal_paid_online" ? invoiceRecordingPath(token) : invoicePath(token);
     return new Response(null, { status: 303, headers: { ...INVOICE_PRIVATE_HEADERS, Location: location } });
   }
