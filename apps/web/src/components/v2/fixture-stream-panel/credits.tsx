@@ -353,17 +353,25 @@ export function creditsCard(
   );
 }
 
-/** Task 14b (R4): the chip stays the TOTAL; the split is its footnote, and only when there is something to SPLIT — both
- *  buckets held (review M2, controller ruling) — and while it still adds up to the balance shown. */
+/** Task 14b (R4): the chip stays the TOTAL; the split is its footnote, and only when there is something to SPLIT — more
+ *  than one bucket held (review M2, controller ruling) — and while it still adds up to the balance shown. */
 export function shownSplit(split: StreamCreditSplit | null, balance: number): StreamCreditSplit | null {
-  return split !== null && split.monthly > 0 && split.pack > 0 && split.total === balance ? split : null;
+  if (split === null || split.total !== balance) return null;
+  return [split.monthly, split.pass, split.pack].filter((n) => n > 0).length > 1 ? split : null;
+}
+
+/** The split as one sentence, naming the buckets that hold something and no other. */
+function splitSentence(msg: Msg, { monthly: m, pass: e, pack: p }: StreamCreditSplit): string {
+  if (e <= 0) return msg("stream.credits.split", { m, p });
+  if (m <= 0) return msg("stream.credits.splitPassBought", { e, p });
+  return p > 0 ? msg("stream.credits.splitAll", { m, e, p }) : msg("stream.credits.splitMonthPass", { m, e });
 }
 
 /** The balance part of a credits line: the plural key's own text, the split as its `title` and a visually hidden copy
  *  (the title is not read by every screen reader, nor shown on touch). */
 export function balancePart(msg: Msg, balance: number, split: StreamCreditSplit | null): ReactNode {
   const credits = balance === 1 ? msg("stream.phone.credits.one") : msg("stream.phone.credits.other", { n: balance });
-  const splitText = split ? msg("stream.credits.split", { m: split.monthly, p: split.pack }) : undefined;
+  const splitText = split ? splitSentence(msg, split) : undefined;
   return (
     <span key="balance">
       <span data-testid="stream-balance" title={splitText} className="tabular-nums">

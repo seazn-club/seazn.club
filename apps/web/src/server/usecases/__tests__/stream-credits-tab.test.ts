@@ -35,6 +35,7 @@ const { relayOfferMock } = vi.hoisted(() => ({
 vi.mock("@/server/stream-panel-context", () => ({ relayOffer: (orgId: string) => relayOfferMock(orgId) }));
 
 import { getStreamCreditsTab } from "../stream-credits-tab";
+import { beforeMonthEnd, buyPass, hoursAgo, passRowFigure, passStopsAt, secondCompetition } from "./_event-pass-credits-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const auth = (orgId: string, via: AuthCtx["via"] = "session"): AuthCtx => ({ orgId, via, userId: null, role: "viewer", keyId: via === "api_key" ? randomUUID() : null });
@@ -71,7 +72,7 @@ describe.skipIf(!HAS_DB)("getStreamCreditsTab", () => {
     const r = await streamRig();
     const view = await getStreamCreditsTab(auth(r.orgId), r.orgId);
     expect(view.offer).toBe("on");
-    expect([view.total, view.monthly, view.pack]).toEqual([rate, rate, 0]);
+    expect([view.total, view.monthly, view.pass, view.pack]).toEqual([rate, rate, 0, 0]);
     expect([view.freeAllowance, view.freeUsed]).toEqual([rate, 0]);
     expect(view.freeResetsInDays).toBeGreaterThanOrEqual(0);
     expect(view.freeResetsInDays).toBeLessThanOrEqual(31);
@@ -79,6 +80,21 @@ describe.skipIf(!HAS_DB)("getStreamCreditsTab", () => {
     // a second read grants nothing more
     const again = await getStreamCreditsTab(auth(r.orgId), r.orgId);
     expect(again.history.rows).toHaveLength(1);
+  });
+
+  it("an Event Pass's credits are a part of their own, spent or not they leave the free meter alone, and they are gone the moment the pass ends", async () => {
+    const [rate, figure] = [await communityRate(), await passRowFigure("streaming.credits.monthly")];
+    const r = await streamRig();
+    const comp = await secondCompetition(r.orgId);
+    await buyPass(r.orgId, comp);
+    await passStopsAt(comp, await beforeMonthEnd());
+    const session = await r.session(r.fixtureIds[0]!);
+    await sql.begin((tx) => consumeForSession(tx, { orgId: r.orgId, fixtureId: r.fixtureIds[0]!, sessionId: session }));
+    const held = await getStreamCreditsTab(auth(r.orgId), r.orgId);
+    expect([held.total, held.monthly, held.pass, held.pack, held.freeUsed]).toEqual([rate + figure - 1, rate, figure - 1, 0, 0]);
+    await passStopsAt(comp, hoursAgo(1));
+    const over = await getStreamCreditsTab(auth(r.orgId), r.orgId);
+    expect([over.total, over.monthly, over.pass, over.pack, over.freeUsed]).toEqual([rate, rate, 0, 0, 0]);
   });
 
   it("a match streamed on the free credit is 1 used; the platform's refund of it hands it back to the meter", async () => {

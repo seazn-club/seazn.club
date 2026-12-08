@@ -297,7 +297,7 @@ describe("the fixture page's credits section", () => {
 
 describe("the Streaming credits card", () => {
   const view = (over: Partial<StreamCreditsTabView> = {}): StreamCreditsTabView => ({
-    offer: "on", total: 7, monthly: 2, pack: 5, freeAllowance: 5, freeUsed: 3, freeResetsInDays: 11,
+    offer: "on", total: 7, monthly: 2, pass: 0, pack: 5, freeAllowance: 5, freeUsed: 3, freeResetsInDays: 11,
     history: { rows: [], nextCursor: null },
     ...over,
   });

@@ -211,9 +211,9 @@ export async function loadStreamPanelContext(args: {
     // or unavailable state (fixture-stream-panel/panel.tsx), which reads no balance.
     orgId: auth.orgId,
     streamBalance: credits?.total ?? 0,
-    // Task 14b (R4): the split behind the chip ("{m} free this month · {p} bought") and the plan's monthly allowance for
+    // Task 14b (R4): the split behind the chip ("{m} free this month · {p} bought", an Event Pass's credits between them) and the plan's monthly allowance for
     // the credits card's note. Null / 0 without the relay, where no tab reads them.
-    streamSplit: credits ? { monthly: credits.monthly, pack: credits.pack, total: credits.total } : null,
+    streamSplit: credits ? { monthly: credits.monthly, pass: credits.pass, pack: credits.pack, total: credits.total } : null,
     monthlyAllowance: credits?.monthlyAllowance ?? 0,
     // P1: the currency `/api/billing/relay-checkout` will CHARGE — the same `preferredCurrency` for the same org and
     // browser (subscription → cookie → Accept-Language) — so the tiles quote the checkout's own amount. Without the

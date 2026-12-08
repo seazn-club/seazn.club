@@ -41,11 +41,13 @@ export type StreamCreditsOffer = "on" | "unavailable" | "notIncluded";
 
 export interface StreamCreditsTabView {
   offer: StreamCreditsOffer;
-  /** monthly + pack — `creditBalance`'s number. */
+  /** monthly + pass + pack — `creditBalance`'s number. */
   total: number;
   /** This month's free credits still held (they expire at the end of the UTC month). */
   monthly: number;
-  /** Bought packs, Event Pass and staff credits still held (they never expire). */
+  /** What is left of the credits that came with Event Passes (they expire when their pass ends). */
+  pass: number;
+  /** Bought packs and staff credits still held (they never expire), and those of a pass bought before its credits had a bucket of their own. */
   pack: number;
   /** M — the free credits this month gave the org (0 when Stream is not on). */
   freeAllowance: number;
@@ -153,6 +155,7 @@ export async function getStreamCreditsTab(
     offer,
     total: credits.split.total,
     monthly: credits.split.monthly,
+    pass: credits.split.pass,
     pack: credits.split.pack,
     freeAllowance,
     // Clamped to [0, M]: a refund that lands after the rollover can net a month's figure below zero, and a meter never

@@ -183,12 +183,12 @@ describe("the checkout return reconciles the session BEFORE the Phone tab's bala
 describe("Task 14b: the Phone tab is handed the split and the monthly allowance from the loader's one credits read", () => {
   it("passes the total as the chip, the split behind it and the allowance — each a value no default could produce", async () => {
     relay.balance.mockResolvedValue(7);
-    relay.split.mockReturnValue({ monthly: 2, pack: 5, monthlyAllowance: 20 });
+    relay.split.mockReturnValue({ monthly: 2, pass: 1, pack: 4, monthlyAllowance: 20 });
     const stream = await load();
     expect(relay.balance).toHaveBeenCalledTimes(1);
     expect(relay.balance.mock.calls[0]![1]).toBe(AUTH.orgId);
     expect(stream?.streamBalance).toBe(7);
-    expect(stream?.streamSplit).toEqual({ monthly: 2, pack: 5, total: 7 });
+    expect(stream?.streamSplit).toEqual({ monthly: 2, pass: 1, pack: 4, total: 7 });
     expect(stream?.monthlyAllowance).toBe(20);
   });
 

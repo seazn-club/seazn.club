@@ -76,6 +76,14 @@ export function BillingCredits({ view, dict, locale, exportHref, packs, currency
           </p>
         </div>
 
+        {/* Credits that came with an Event Pass */}
+        {view.passBalance > 0 && (
+          <p data-pass-credits className="mt-3 text-sm text-slate-600">
+            {t(dict, "credits.pass.held", { count: view.passBalance })}{" "}
+            <span className="text-xs text-slate-500">({t(dict, "credits.pass.expires")})</span>
+          </p>
+        )}
+
         {/* Packs */}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-slate-600">

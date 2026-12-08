@@ -187,6 +187,13 @@ export function BillingStreamCredits({ view, dict, locale, orgId, orgSlug, curre
           </div>
         )}
 
+        {view.pass > 0 && (
+          <p data-testid="credits-stream-pass" className="mt-3 text-sm text-slate-600">
+            {t(dict, "credits.pass.held", { count: view.pass })}{" "}
+            <span className="text-xs text-slate-500">({t(dict, "credits.pass.expires")})</span>
+          </p>
+        )}
+
         <p className="mt-3 text-sm text-slate-600">
           {t(dict, "settings.credits.stream.bought", { count: view.pack })}{" "}
           <span className="text-xs text-slate-500">({t(dict, "settings.credits.stream.boughtNote")})</span>

@@ -62,7 +62,7 @@ export async function streamCreditsForOrg(orgId: string): Promise<{ balance: num
      order by c.created_at desc, c.id desc
      limit ${STREAM_CREDIT_LEDGER_LIMIT}`;
   return {
-    balance: await creditBalance(sql, orgId),   // ONE authority: sum(delta), never rows[0].balance_after
+    balance: await creditBalance(sql, orgId),   // ONE authority: what can be spent, never rows[0].balance_after
     rows: rows.map((r) => ({
       id: r.id, reason: r.reason, delta: r.delta, balanceAfter: r.balance_after, note: r.note,
       createdBy: r.created_by, createdByEmail: r.email, sessionId: r.session_id,

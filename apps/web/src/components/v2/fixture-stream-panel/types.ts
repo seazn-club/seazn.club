@@ -32,10 +32,11 @@ export interface StreamPanelFixture {
  * public catalogue.
  */
 /** Task 14b (V426): the org's match-credit balance split by bucket — `monthly` (this month's free credits, which expire
- *  at the end of the UTC month) and `pack` (bought, never expire). `total` is the chip's number. Declared here rather than
+ *  at the end of the UTC month), `pass` (they came with an Event Pass and expire with it) and `pack` (bought, never expire). `total` is the chip's number. Declared here rather than
  *  imported from the server usecase, which is `server-only`. */
 export interface StreamCreditSplit {
   monthly: number;
+  pass: number;
   pack: number;
   total: number;
 }

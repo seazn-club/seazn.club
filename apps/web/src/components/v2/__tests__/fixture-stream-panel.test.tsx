@@ -664,7 +664,7 @@ describe("the Phone tab reads the §5.3 gate, then hands the container the conte
   });
 
   it("with streaming.relay it mounts the container with THIS row's fixture and the page's org, balance and plan", () => {
-    const split = { monthly: 1, pack: 3, total: 4 };
+    const split = { monthly: 1, pass: 0, pack: 3, total: 4 };
     const tree = phone({ relayEntitled: true, orgId: "o-77", streamBalance: 4, streamSplit: split, monthlyAllowance: 5, currency: "inr", phoneLostMinutes: 7, autoStopMinutes: 9 }).tree();
     expect(byTestId(tree, "stream-switched-off"), "no refusal once entitled").toBeUndefined();
     const tab = tree.find((el) => el.type === PhoneTab);
@@ -1227,22 +1227,35 @@ describe("PhoneTabBody — every §8a state, from the projection alone", () => {
   });
 
   it("Task 14b (R4, review M2): the split line shows ONLY while BOTH buckets are held and the split still adds up to the chip; the chip stays the total", () => {
-    const split = { monthly: 2, pack: 3, total: 5 };
+    const split = { monthly: 2, pass: 0, pack: 3, total: 5 };
     const shown = body({ view: null, balance: 5, split });
     expect(textAt(shown, "stream-credits-split")).toBe(m("stream.credits.split", { m: 2, p: 3 }));
     expect(textAt(shown, "stream-balance"), "the chip is the total").toBe(m("stream.phone.credits.other", { n: 5 }));
     let hidden = 0;
     for (const [why, p] of [
-      ["no free credits held", { balance: 3, split: { monthly: 0, pack: 3, total: 3 } }],
-      ["no bought credits held (M2: the chip already says it)", { balance: 2, split: { monthly: 2, pack: 0, total: 2 } }],
+      ["no free credits held", { balance: 3, split: { monthly: 0, pass: 0, pack: 3, total: 3 } }],
+      ["no bought credits held (M2: the chip already says it)", { balance: 2, split: { monthly: 2, pass: 0, pack: 0, total: 2 } }],
       ["stale: a session moved the balance since the page read it", { balance: 4, split }],
       ["no split read (no relay)", { balance: 5, split: null }],
-      ["nothing at all", { balance: 0, split: { monthly: 0, pack: 0, total: 0 } }],
+      ["only an Event Pass's credits held", { balance: 4, split: { monthly: 0, pass: 4, pack: 0, total: 4 } }],
+      ["nothing at all", { balance: 0, split: { monthly: 0, pass: 0, pack: 0, total: 0 } }],
     ] as const) {
       expect(byTestId(body({ view: null, ...p }), "stream-credits-split"), why).toBeUndefined();
       hidden++;
     }
-    expect(hidden).toBe(5);
+    expect(hidden).toBe(6);
+  });
+
+  it("the split names an Event Pass's credits beside whatever else is held, and never a kind that is not held", () => {
+    const want = [
+      [{ monthly: 2, pass: 4, pack: 0, total: 6 }, "2 free this month · 4 with the Event Pass"],
+      [{ monthly: 0, pass: 4, pack: 3, total: 7 }, "4 with the Event Pass · 3 bought"],
+      [{ monthly: 2, pass: 4, pack: 3, total: 9 }, "2 free this month · 4 with the Event Pass · 3 bought"],
+    ] as const;
+    for (const [split, text] of want) {
+      expect(textAt(body({ view: null, balance: split.total, split }), "stream-credits-split").trim()).toBe(text);
+    }
+    expect(want.length, "anti-vacuity").toBe(3);
   });
 
   it("no destination yet: the empty copy with its Directory link, no select, and Go live DISABLED — even with a stale selection (the empty case)", () => {
@@ -2539,7 +2552,7 @@ describe("PhoneTabBody — the T9b frame: one credits line, Ready's order, the i
     );
     expect(attr(byTestId(tree, "stream-balance")!, "title"), "no split, no title").toBeUndefined();
     // Both buckets held and adding up: the split is the balance's title, and a visually hidden copy reads it out.
-    const split = { monthly: 2, pack: 3, total: 5 };
+    const split = { monthly: 2, pass: 0, pack: 3, total: 5 };
     const both = body({ view: null, balance: 5, split, targets: TARGETS, selectedTargetId: "t1" });
     const sentence = m("stream.credits.split", { m: 2, p: 3 });
     expect(attr(byTestId(both, "stream-balance")!, "title")).toBe(sentence);
@@ -3216,7 +3229,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
 
   it("Task 14b (R4): the container hands the body the page's split and monthly allowance, untouched", async () => {
     serve({ current: null, targets: TARGETS });
-    const split = { monthly: 2, pack: 1, total: 3 };
+    const split = { monthly: 2, pass: 0, pack: 1, total: 3 };
     const island = track(renderIsland(PhoneTab, { ...TAB, streamSplit: split, monthlyAllowance: 5 }));
     await settle();
     expect(bodyOf(island).split).toEqual(split);
@@ -5309,7 +5322,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
     };
 
     it("composition: flag OFF mounts the credits under the OBS overlay with the page's own credit facts; flag ON leaves them to the Phone tab; a switched-off org or a relay-less deployment has none", () => {
-      const facts = { streamBalance: 4, streamSplit: { monthly: 2, pack: 2, total: 4 }, monthlyAllowance: 5, currency: "usd" as const };
+      const facts = { streamBalance: 4, streamSplit: { monthly: 2, pass: 0, pack: 2, total: 4 }, monthlyAllowance: 5, currency: "usd" as const };
       const off = openPanel({ relayEntitled: true, phoneCapture: false, ...facts }).tree();
       const credits = off.find((el) => el.type === StreamCredits);
       expect(credits, "flag off: the purchase is on the panel").toBeDefined();
