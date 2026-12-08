@@ -1,6 +1,6 @@
 # Hall TV slideshow: the channel
 
-Status: DRAFT for owner approval (2026-12-08). Nothing is built.
+Status: APPROVED by owner 2026-12-08. Nothing is built.
 Follows: `2026-12-06-hall-tv-court-screens-and-slideshow-design.md` (court board and wall, shipped in #1374, #1375, #1378). Its section 6d notes are carried in here.
 Mocks (layout and mood; colour comes from the sport palette): `~/seazn-artifacts/2026-12-06_hall-tv-slideshow/index.html`.
 
@@ -58,8 +58,7 @@ Scenes, in rail order:
 - Football, hockey and ice hockey show the real match clock, through the court screens' clock change that ships first (branch `feat/tv-match-clock`; today the court screens show them no timer). Chess and board games show none; other sports keep time since the start, as the court board does.
 - Live keeps today's rhythm: it comes round every other turn, so a live score is never minutes away however many divisions there are (builder check; my call).
 - The holding scene shows only while no ticked division has started. A champion scene belongs to its division and appears when that division finishes; with no single champion (tie, groups only) the final table stands instead (my call).
-- Before the event: one holding scene (name, start time, sponsor), no rail.
-- After the last match: a champion scene first, with Table, Bracket and Results still on the rail.
+- The holding scene is name, start time and sponsor, with no rail. A champion scene comes first for its division, with Table, Bracket and Results still on the rail.
 - Several divisions: the channel takes the divisions in the competition's order, scene by scene within a division, and names the division in the frame. Live matches of all ticked divisions share one Live block.
 
 ## 6. Where it appears
@@ -74,7 +73,7 @@ Scenes, in rail order:
 - A `/tv/<code>` slideshow shows what the court wall's code already may: that competition's board, without sign-in, private competitions included. It carries no scoring link and no QR. Revoking the link ends it.
 - Quick matches get no slideshow in this version (they have the court screen).
 
-## 7b. Pending owner answers (recommendations)
+## 7b. Owner decisions (2026-12-08, second round)
 
 1. TV link content: divisions still in setup are hidden (as on the court wall); Up next lists today's matches only.
 2. A paid organisation's brand colour and crest stay on the frame; the sport palette colours the scenes.
