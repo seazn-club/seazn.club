@@ -1,6 +1,7 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import {
   BASE, newSession, cookieHeader, call, check, signIn, tag, grantPass, smokeDb, html, type V1Res, v1, v1data, planFigure, planCap,
+  PASS_RUNGS, RETIRED_PASS_RUNGS, postSignedStripeWebhook, walletBalance,
 } from "../harness.ts";
 // What one league can START, the engine's own declaration (the same import w5RoundRobinB makes of format-templates): a field one past it is
 // the field no plan limit can be the reason for refusing a first league stage.
@@ -37,7 +38,8 @@ import { formatMaxEntrants } from "../../../apps/web/src/lib/format-max-entrants
  * figure below: nothing here types a cap.
  *
  * ── Keyless- and model-safe ────────────────────────────────────────────────
- * Nothing here needs Stripe, and nothing spends an Anthropic token.
+ * Nothing here needs Stripe, and nothing spends an Anthropic token. The one leg that signs a webhook (the paid-purchase leg at the end)
+ * skips cleanly without the server's Stripe secrets. SMOKE_ONLY=passGrants runs the suite alone (SELECTABLE_SUITES).
  *
  * ── AI credits are no longer part of this pair pattern (v17 Phase 2) ────────
  * The old graded per-division AI run cap (a per-division count, seeded via fake
@@ -48,8 +50,8 @@ import { formatMaxEntrants } from "../../../apps/web/src/lib/format-max-entrants
  * purchase credits to that wallet, not a competition-scoped cap, so there
  * is still no pass-vs-sibling pair to assert
  * here (the grant is proven through every real fulfilment path in
- * billing-pass-ai-credits.test.ts, and passRungL's leg 1 buys a pass over the
- * wire and reads the wallet's delta). The wallet's
+ * billing-pass-ai-credits.test.ts, and the paid-purchase leg at the end of
+ * this suite buys a pass over the wire and reads the wallet's delta). The wallet's
  * plan-matrix figure staying put org-wide, regardless of a competition-scoped
  * pass, is covered by the org-wide entitlements check further down instead.
  */
@@ -65,6 +67,15 @@ export async function passGrantsSuite(): Promise<void> {
   const orgId = (await signIn(s, `delivered+passgrant_${tag}@resend.dev`)).org_id;
   const orgs = (await call(s, "/api/orgs")) as { id: string; slug: string; name: string }[];
   const org = orgs.find((o) => o.id === orgId)!;
+
+  // The rungs smoke seeds with (`PASS_RUNGS`, a hand-kept mirror: smoke cannot import the app's list) must still be the whole truth.
+  // `plans` keeps the retired larger rung's row until the contract migration, so the pass-shaped keys it carries are exactly the
+  // rungs on sale plus the retired ones; a rung added without this file learning of it leaves every assertion below incomplete.
+  const passPlanKeys = await passPlanKeysInDb();
+  check(
+    `pass grants/ladder: plans carries exactly the rungs smoke knows about (${[...PASS_RUNGS, ...RETIRED_PASS_RUNGS].join(", ")}): ${passPlanKeys.length} found`,
+    passPlanKeys.join(",") === [...PASS_RUNGS, ...RETIRED_PASS_RUNGS].sort().join(","),
+  );
 
   // Unlisted, not public: `dashboard.public.max` is 2 on community (V396 —
   // the comment said 1 until the retired-plan copy sweep re-read the row), and
@@ -734,4 +745,71 @@ export async function passGrantsSuite(): Promise<void> {
     `pass grants/lock(completed): once completed the pass stops lifting entrants.per_division.max — the next create (entrant ${communityEntrantCap + 2}) 402s with no stale-cache window`,
     overCap.status === 402 && featureKey(overCap) === "entrants.per_division.max",
   );
+  // === the money path — a paid session is filed as the one pass ===============
+  // Driven through the app's REAL webhook route with a synthetic, correctly-signed `checkout.session.completed`, because that
+  // handler is the only production writer of `competition_passes` and an embedded checkout cannot be completed headlessly. Two
+  // sessions on two competitions of this org: the pass that is sold, and a session that was OPENED for the retired larger rung
+  // before the change and completes after it (the buyer paid; they must hold the one pass and the credits it grants, and must not
+  // be refused). The credit top-up is asserted as the wallet's DELTA against the pass's own catalogue row, read from the table.
+  // Each competition is bought out of the plan's live count before the next is created (the passless sibling already holds one).
+  const canSignWebhooks = !!process.env.STRIPE_WEBHOOK_SECRET && !!process.env.STRIPE_SECRET_KEY;
+  if (canSignWebhooks) {
+    const catalogueCredits = await planCap("event_pass", "ai.credits.monthly");
+    let purchases = 0;
+    for (const [label, claim] of [["the pass that is sold", "event_pass"], ["a session opened for the retired larger rung", "event_pass_l"]] as const) {
+      const comp = await mkComp(`Grants Paid ${claim}`);
+      const intent = `pi_smoke_${tag}_${claim}`;
+      const before = await walletBalance(orgId);
+      const ack = await postSignedStripeWebhook("checkout.session.completed", {
+        id: `cs_smoke_${tag}_${claim}_${comp.id.slice(0, 8)}`,
+        object: "checkout.session",
+        mode: "payment",
+        status: "complete",
+        payment_status: "paid",
+        currency: "usd",
+        customer: null,
+        payment_intent: intent,
+        metadata: { org_id: orgId, competition_id: comp.id, pass_key: claim },
+      });
+      const row = await passRowFor(comp.id);
+      const credited = (await walletBalance(orgId)) - before;
+      check(
+        `pass grants/paid: ${label} is accepted (200) and filed as event_pass, carrying its payment intent`,
+        ack === 200 && row?.pass_key === "event_pass" && row?.stripe_payment_intent === intent,
+      );
+      check(
+        `pass grants/paid: ${label} credits the wallet the pass's own catalogue row (ai.credits.monthly = ${catalogueCredits}), got ${credited}`,
+        credited === catalogueCredits,
+      );
+      purchases++;
+    }
+    check(`pass grants/paid: both sessions were driven through the webhook (${purchases} of 2)`, purchases === 2);
+  } else {
+    check(
+      "pass grants/paid: skipped (no STRIPE_WEBHOOK_SECRET + STRIPE_SECRET_KEY — cannot sign a webhook this server will accept)",
+      true,
+    );
+  }
+}
+
+async function passRowFor(competitionId: string): Promise<{ pass_key: string; stripe_payment_intent: string | null } | null> {
+  const sql = smokeDb();
+  try {
+    const [row] = await sql<{ pass_key: string; stripe_payment_intent: string | null }[]>`
+      select pass_key, stripe_payment_intent from competition_passes where competition_id = ${competitionId}`;
+    return row ?? null;
+  } finally {
+    await sql.end();
+  }
+}
+
+/** The pass-shaped plan keys the `plans` table carries, sorted. */
+async function passPlanKeysInDb(): Promise<string[]> {
+  const sql = smokeDb();
+  try {
+    const rows = await sql<{ key: string }[]>`select key from plans where left(key, 10) = 'event_pass' order by key`;
+    return rows.map((r) => r.key);
+  } finally {
+    await sql.end();
+  }
 }

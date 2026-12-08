@@ -417,11 +417,13 @@ export async function setConnect(
  * `node --experimental-strip-types` and can resolve neither the app's `@/`
  * alias nor the JSON import `currency.ts` pulls in, so the list cannot be
  * imported. It is therefore ASSERTED against the `plans` table rather than
- * trusted — see the ladder check at the top of `passRungLSuite`, which reds the
- * day a third rung is seeded without this file learning about it.
+ * trusted — see the ladder check at the top of `passGrantsSuite`, which reds the
+ * day another rung is seeded without this file learning about it.
  */
-export const PASS_RUNGS = ["event_pass", "event_pass_l"] as const;
+export const PASS_RUNGS = ["event_pass"] as const;
 export type PassRung = (typeof PASS_RUNGS)[number];
+/** The rung that is no longer sold. Its `plans` row stays until the contract migration, so the ladder check counts it. */
+export const RETIRED_PASS_RUNGS = ["event_pass_l"] as const;
 
 /**
  * Insert an Event Pass row directly (v3/07 §3) — smoke targets a disposable DB
@@ -1613,10 +1615,6 @@ export async function cleanup(tag: string): Promise<void> {
     // Task 23 — passGrantsSuite's own org (its two competitions, pass row,
     // sponsors, packages, person and AI ledger rows all cascade with it).
     `delivered+passgrant_${tag}@resend.dev`,
-    // v17 #294 passRungLSuite — the community buyer (three competitions, two
-    // bought passes, the +25 grants) and the Pro org holding an inert L pass.
-    `delivered+passl_${tag}@resend.dev`,
-    `delivered+passlpro_${tag}@resend.dev`,
     // Task 20 — the three extra users seeded per plan org (owner is above).
     ...["community", "pro", "enterprise", "pass"].flatMap((k) => [
       `delivered+official_${k}_${tag}@resend.dev`,
@@ -1766,7 +1764,7 @@ export async function cleanup(tag: string): Promise<void> {
   let teardownError: string | null = null;
   try {
     // billing_events carries NO org FK (it is the raw Stripe ledger, keyed by
-    // event id), so passRungLSuite's synthetic webhook rows survive the org
+    // event id), so the suites' synthetic webhook rows survive the org
     // purge below. Dropped by the run's own `evt_smoke_<tag>_` prefix, which
     // cannot touch another run's rows or a real Stripe event.
     await sql`delete from billing_events where id like ${`evt_smoke_${tag}_%`}`;

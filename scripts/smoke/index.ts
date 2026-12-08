@@ -58,6 +58,7 @@ import { billingGroupsAttachSuite } from "./suites/billingGroupsAttach.ts";
 import { billingGroupRoundTripSuite } from "./suites/billingGroupRoundTrip.ts";
 import { extraOrgAddonSuite, extraOrgPlacesStaffSuite } from "./suites/extraOrgAddon.ts";
 import { planLimitsSuite } from "./suites/planLimits.ts";
+import { passGrantsSuite } from "./suites/passGrants.ts";
 
 // --- SMOKE_ONLY (review R1): run named suites alone, without a full smoke -----
 type SubsetCtx = { admin: Session; orgId: string; org2Id: string; org2Slug: string };
@@ -119,6 +120,9 @@ const SELECTABLE_SUITES: Record<string, (c: SubsetCtx) => Promise<void>> = {
   extraOrgPlacesStaff: () => extraOrgPlacesStaffSuite(),
   // The plan's entrant cap on held places, at the add, Reinstate and sign-up doors; a started division is exempt.
   planLimits: () => planLimitsSuite(),
+  // What an Event Pass delivers, as passed-vs-sibling pairs in one fresh community org, and the paid purchase through the real
+  // webhook; its own org and sign-in, nothing from SubsetCtx.
+  passGrants: () => passGrantsSuite(),
 };
 
 /** The subset's setup: the same calls main() makes for this state, in main()'s order — the admin sign-in, the plan

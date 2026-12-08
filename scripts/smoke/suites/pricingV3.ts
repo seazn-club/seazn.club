@@ -114,7 +114,7 @@ export async function pricingV3Suite(): Promise<void> {
   // includes everything") before Stripe otherwise. Which of the two is DATA: worked out from the catalogue, so the answer moves
   // with the matrix instead of asserting that Pro always makes a pass pointless (it stopped when the pass out-ran Pro on
   // divisions and the card fee). A sale that is allowed through may 503 on an unsynced price here; only the coverage gate's own
-  // answer is asserted. passRungL sweeps every plan and rung; this is the same gate on the path the buyer takes.
+  // answer is asserted. passGrants drives a paid purchase through the webhook; this is the same gate on the path the buyer takes.
   await setPlan(orgId, "pro", buyer);
   const proBuy = await raw(buyer, "/api/billing/pass-checkout", "POST", {
     competition_id: compB.id,

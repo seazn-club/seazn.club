@@ -17,7 +17,6 @@ import { bracketFinishSuite } from "./suites/bracketFinish.ts";
 import { walkoverCreditSuite } from "./suites/walkoverCredit.ts";
 import { publicQuotaDegradeSuite } from "./suites/publicQuotaDegrade.ts";
 import { passGrantsSuite } from "./suites/passGrants.ts";
-import { passRungLSuite } from "./suites/passRungL.ts";
 import { clubsSuite } from "./suites/clubs.ts";
 import { extraOrgAddonSuite, extraOrgPlacesStaffSuite } from "./suites/extraOrgAddon.ts";
 import { billingGroupRoundTripSuite } from "./suites/billingGroupRoundTrip.ts";
@@ -936,13 +935,6 @@ export async function main() {
   // refused there — so no assertion can be satisfied by a passless org. Own
   // fresh org; keyless-safe and spends no AI tokens.
   await suite("passGrants", () => passGrantsSuite());
-
-  // --- v17 #294: the L rung. Proves the LADDER rather than the grants — a paid
-  // purchase (driven through the real signed webhook) is filed as the rung that
-  // was bought, that rung's ceilings are the ones enforced, the flat +25 credit
-  // grant is not keyed by rung, and a pass stays inert on a paid plan. Own
-  // fresh orgs; the purchase leg skips cleanly without Stripe secrets.
-  await suite("passRungL", () => passRungLSuite());
 
   await suite("gap", () => gapSuite(admin, org.id, org2.id));
 
