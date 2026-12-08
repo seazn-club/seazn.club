@@ -932,3 +932,76 @@ test.describe("W7a-B S7 refusals stay (C9 and boardgame)", () => {
     expect(checked, `anti-vacuity: both modes of every refused sport were judged (${seen.join("; ")})`).toBe(refused.length * 2);
   });
 });
+
+// Fix round 4 (item 7): a phone left open on a court that has not begun, while a player leaves and the court is drawn again. Its old screen must never start
+// or score the match for the new players: the refusal is said, the new names load by themselves, and the scorer goes on from there.
+test.describe("W7a-B open pad, players changed", () => {
+  test("a phone open on an unstarted court: Start under the old names is refused, the new names load with the notice, and the score is theirs", async ({ request, browser }) => {
+    test.setTimeout(180_000);
+    type Side = { players: { person_id: string; name: string }[]; score?: number | null };
+    type View = { rounds: { round_no: number; matches: { fixture_id: string; court: number; team1: Side; team2: Side }[] }[]; leaderboard: { person_id: string; name: string; total: number }[] };
+    const s = await startedSession(request, { mode: "americano", name: "W7B pad", tag: TAG, players: 9, courtCount: 2, rounds: 9 });
+    const view = async () => (await apiJson<View>(request, `/api/v1/stages/${s.stageId}/americano`)).data!;
+    const nameOf = (v: View, side: Side) => side.players.map((p) => v.leaderboard.find((l) => l.person_id === p.person_id)!.name);
+    const before = await view();
+    const shown = before.rounds.find((r) => r.round_no === 2)!.matches.find((m) => m.court === 1)!;
+    const minted = await apiJson<{ secret: string }>(request, `/api/v1/fixtures/${shown.fixture_id}/device-links`, "POST", { label: "W7B pad" });
+    expect(minted.status, JSON.stringify(minted.error)).toBe(201);
+
+    const phone = await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: { width: 390, height: 844 } });
+    try {
+      const p = await phone.newPage();
+      const start = p.getByTestId("score-start-match");
+      const notice = p.getByTestId("players-changed");
+      const pressStart = async () => {
+        const answered = p.waitForResponse((r) => r.url().endsWith(`/api/v1/fixtures/${shown.fixture_id}/events`) && r.request().method() === "POST");
+        await start.click();
+        const res = await answered;
+        return [res.status(), ((await res.json()) as { error?: { code?: string } }).error?.code];
+      };
+      await p.goto(`/score/${minted.data!.secret}`);
+      await dismissCookieBanner(p);
+      await expect(start).toBeVisible({ timeout: 20_000 });
+      const leaver = nameOf(before, shown.team1)[0]!;
+      await expect(p.getByText(leaver).first(), "premise: the phone shows the player who is about to leave").toBeVisible();
+      await expect(notice).toHaveCount(0);
+
+      const entrants = (await apiJson<{ id: string; display_name: string }[]>(request, `/api/v1/divisions/${s.divisionId}/entrants`)).data!;
+      expect((await apiJson(request, `/api/v1/entrants/${entrants.find((e) => e.display_name === leaver)!.id}/withdraw`, "POST")).status).toBeLessThan(300);
+      const after = await view();
+      const now = after.rounds.flatMap((r) => r.matches).find((m) => m.fixture_id === shown.fixture_id)!;
+      expect(now, "premise: the same match, drawn again").toBeDefined();
+
+      expect(await pressStart(), "the old screen's Start").toEqual([409, "FIXTURE_PLAYERS_CHANGED"]);
+      await expect(notice).toContainText(say("pad.playersChanged"), { timeout: 20_000 });
+      for (const name of [...nameOf(after, now.team1), ...nameOf(after, now.team2)]) await expect(p.getByText(name).first(), `${name} plays now`).toBeVisible();
+      await expect(p.getByText(leaver), "the player who left is off the screen").toHaveCount(0);
+      expect((await apiJson<unknown[]>(request, `/api/v1/fixtures/${shown.fixture_id}/events?since_seq=0`)).data, "nothing was written").toEqual([]);
+      await expectNoHorizontalScroll(p);
+      await shot(p, "w7a-b-pad-players-changed");
+      await notice.getByRole("button").click();
+      await expect(notice, "it stays until it is read, then goes").toHaveCount(0);
+
+      expect((await pressStart())[0], "Start again, under the new names").toBe(201);
+      const sheet = p.locator('[data-role="v3-sheet"]');
+      await p.locator('[data-tile-id="scoreEntry"]').click({ timeout: 20_000 });
+      for (const points of [21, 15]) {
+        const field = sheet.getByRole("spinbutton");
+        await expect(async () => {
+          await field.fill(String(points));
+          await expect(field).toHaveValue(String(points), { timeout: 1_000 });
+        }).toPass({ timeout: 20_000 });
+        await sheet.getByRole("button", { name: "Confirm", exact: true }).click();
+      }
+      await expect
+        .poll(async () => (await apiJson<{ status: string }>(request, `/api/v1/fixtures/${shown.fixture_id}/state`)).data?.status, { timeout: HOLD_MS + 20_000 })
+        .toBe("decided");
+      const totals = new Map((await view()).leaderboard.map((l) => [l.name, l.total]));
+      expect(nameOf(after, now.team1).map((n) => totals.get(n)), "the new first pair's points").toEqual([21, 21]);
+      expect(nameOf(after, now.team2).map((n) => totals.get(n)), "the new second pair's points").toEqual([15, 15]);
+      await expect(notice).toHaveCount(0);
+    } finally {
+      await phone.close();
+    }
+  });
+});
