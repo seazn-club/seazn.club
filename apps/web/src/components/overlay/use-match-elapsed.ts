@@ -3,6 +3,7 @@
 // whose scorebug carries no clock of its own. A second 1 Hz reading beside `use-overlay-clock.ts`'s, on the same
 // footing: it is information, not movement, so it survives prefers-reduced-motion.
 import { useEffect, useState } from "react";
+import { CLOCK_SPORT_KEYS } from "@/lib/sport-clock";
 import { NO_CLOCK_STATUSES, heldOffset } from "./use-overlay-clock";
 
 /** F16 (`use-overlay-clock.ts`) applies here unchanged: a club that starts a match and never ends it is ordinary, and a
@@ -10,11 +11,8 @@ import { NO_CLOCK_STATUSES, heldOffset } from "./use-overlay-clock";
  *  covers a one-day cricket match with its interval; nothing shorter than that is cut off. */
 export const MATCH_ELAPSED_CAP_MS = 6 * 60 * 60 * 1000;
 
-/** The sports whose scorebug carries a match clock of its own: the engine modules that declare a `<sport>.clock` event
- *  (`__tests__/use-match-elapsed.test.ts` holds this list to the engine's). They NEVER get the timer — not
- *  even before their clock is started, when the header shows none yet: a timer that vanishes at kick-off is worse
- *  than no timer. */
-export const CLOCK_SPORT_KEYS: ReadonlySet<string> = new Set(["football", "hockey", "icehockey"]);
+/** The sports that never get this timer; the list lives where the server (the hall TV's view) can read it too. */
+export { CLOCK_SPORT_KEYS };
 
 const two = (n: number) => String(n).padStart(2, "0");
 

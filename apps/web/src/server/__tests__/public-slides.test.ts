@@ -48,7 +48,8 @@ describe("buildPublicDivisionSlides", () => {
     expect(slides[0]).toMatchObject({ caption: input.stages[0]!.name });
     expect(slides[1]).toMatchObject({ title: "In play", pinned: true });
     const bracket = slides[3] as { fixtures: { home: string | null }[] };
-    expect(bracket.fixtures[0]).toMatchObject({ home: "Mexico", line: "1–0" });
+    // A summary with a headline and nothing structured keeps it, as text.
+    expect(bracket.fixtures[0]).toMatchObject({ home: "Mexico", score: { kind: "text", text: "1–0" } });
   });
 
   it("skips the bracket slide when the knockout shape doesn't lay out", async () => {
@@ -70,6 +71,36 @@ describe("buildPublicDivisionSlides", () => {
       fixtures: input.fixtures.map((f) => ({ ...f, status: "scheduled", summary: null })),
     });
     expect(slides.every((s) => !("pinned" in s) || s.pinned !== true)).toBe(true);
+  });
+});
+
+// Review 2026-12-08: "In play" was the one uncapped score list — 24 live matches ran into the sponsor strip on a 720px screen.
+describe("buildPublicDivisionSlides — more live matches than a slide holds are split over pages", () => {
+  const liveSlides = async (count: number) => {
+    const slides = await buildPublicDivisionSlides({
+      ...input,
+      fixtures: Array.from({ length: count }, (_, i) => ({
+        id: `m${i}`, stage_id: "sg", round_no: 0, seq_in_round: i + 1,
+        home_entrant_id: "e1", away_entrant_id: "e2", status: "in_play", summary: null,
+      })),
+    });
+    return slides.filter((s) => s.kind === "fixtures");
+  };
+
+  it("empty case, one match, a full slide and one over: pages of at most sixteen, none lost (6 counts)", async () => {
+    const want: [number, number[]][] = [[0, []], [1, [1]], [16, [16]], [17, [16, 1]], [24, [16, 8]], [40, [16, 16, 8]]];
+    let checked = 0;
+    for (const [count, sizes] of want) {
+      const pages = await liveSlides(count);
+      expect(pages.map((p) => p.items.length), `${count} live`).toEqual(sizes);
+      expect(pages.every((p) => p.pinned === true), `${count} live: every page pins`).toBe(true);
+      expect(pages.map((p) => p.page), `${count} live: page of pages`).toEqual(
+        sizes.length > 1 ? sizes.map((_, i) => ({ n: i + 1, of: sizes.length })) : sizes.map(() => undefined),
+      );
+      expect(new Set(pages.map((p) => p.pinGroup)).size, `${count} live: one group`).toBe(sizes.length === 0 ? 0 : 1);
+      checked++;
+    }
+    expect(checked).toBe(6);
   });
 });
 
@@ -360,6 +391,15 @@ describe("buildPublicDivisionSlides — waiting sides name their feeder's ROUND;
   });
 });
 
+/** The figures a row draws, as the engine's own per-side lines: each with its bracket back on it. Null when the row draws none. */
+const figuresOf = (score: FixtureSlideItem["score"] | undefined) =>
+  score?.kind === "board" ? score.figures.map((f) => [f.main, f.note].filter(Boolean).join(" ")) : null;
+/** What the engine publishes per side; nothing to draw when both are blank (a board game nobody has won). */
+const linesOf = (summary: unknown) => {
+  const lines = (summary as { perSide: { line: string }[] }).perSide.map((p) => p.line);
+  return lines.every((l) => l === "") ? null : lines;
+};
+
 // Design review I-1 (audit 3.1 on the venue TV): a double walkover credits nobody, but its summary carries a 0 / 0, and
 // the results and bracket slides painted it as a bold score ("Falcons 0 — 0 Hawks"). Each slide now shows the tag in
 // the score's place (the "vs" voice), and a one-sided walkover keeps its credited score. Every outcome is a REAL fold,
@@ -375,7 +415,7 @@ describe("buildPublicDivisionSlides — a double walkover shows its tag, never i
   };
   const TAG = msgFor("en", "forfeit.tag.doubleWalkover");
 
-  it("every sport that admits one: the results and bracket slides carry no line and the tag; the one-sided pair keeps its score", async () => {
+  it("every sport that admits one: the results and bracket slides carry no score and the tag; the one-sided pair keeps its score", async () => {
     const checked: string[] = [];
     for (const m of builtinModules) {
       let dw: ReturnType<typeof fold>, wo: ReturnType<typeof fold>;
@@ -401,13 +441,15 @@ describe("buildPublicDivisionSlides — a double walkover shows its tag, never i
       const results = slides.find((x) => x.kind === "fixtures" && x.title === "Latest results") as { items: FixtureSlideItem[] } | undefined;
       expect(results, `${m.key}: a results slide`).toBeDefined();
       const byHome = (h: string) => results!.items.find((i) => i.home === h)!;
-      expect([byHome("Mexico").line, byHome("Mexico").tag], `${m.key}: the results slide's double walkover`).toEqual([null, TAG]);
-      expect([byHome("Japan").line, byHome("Japan").tag ?? null], `${m.key}: the results slide's walkover keeps its score`).toEqual([woLine, null]);
-      const bracket = slides.find((x) => x.kind === "bracket") as { fixtures: { id: string; line: string | null; tag?: string | null }[] } | undefined;
+      const credited = linesOf(wo.summary);
+      expect(credited, `${m.key}: premise — the walkover credits a figure`).not.toBeNull();
+      expect([byHome("Mexico").score, byHome("Mexico").tag], `${m.key}: the results slide's double walkover`).toEqual([null, TAG]);
+      expect([figuresOf(byHome("Japan").score), byHome("Japan").tag ?? null], `${m.key}: the results slide's walkover keeps its score`).toEqual([credited, null]);
+      const bracket = slides.find((x) => x.kind === "bracket") as { fixtures: { id: string; score: FixtureSlideItem["score"]; tag?: string | null }[] } | undefined;
       expect(bracket, `${m.key}: a bracket slide`).toBeDefined();
       const node = (id: string) => bracket!.fixtures.find((f) => f.id === id)!;
-      expect([node("k1").line, node("k1").tag], `${m.key}: the bracket slide's double walkover`).toEqual([null, TAG]);
-      expect([node("k2").line, node("k2").tag ?? null], `${m.key}: the bracket slide's walkover keeps its score`).toEqual([woLine, null]);
+      expect([node("k1").score, node("k1").tag], `${m.key}: the bracket slide's double walkover`).toEqual([null, TAG]);
+      expect([figuresOf(node("k2").score), node("k2").tag ?? null], `${m.key}: the bracket slide's walkover keeps its score`).toEqual([credited, null]);
       checked.push(m.key);
     }
     expect(checked.length, `sports checked: ${checked.join(", ")}`).toBeGreaterThanOrEqual(5);
@@ -487,7 +529,7 @@ describe("buildPublicDivisionSlides — a credited result's status cell names it
           const [row] = resultsOf(slides, msgFor(locale, "slideshow.slide.latestResults"));
           expect(row, `${m.key}/${reason}/${locale}: on the results slide`).toBeDefined();
           expect(row!.statusTag, `${m.key}/${reason}/${locale}`).toEqual(words(locale, reason));
-          expect(row!.line, `${m.key}/${reason}: the credited score stays`).toBe(folded.summary?.headline ?? null);
+          expect(figuresOf(row!.score), `${m.key}/${reason}: the credited score stays`).toEqual(linesOf(folded.summary));
         }
         sports.add(m.key);
         checked++;

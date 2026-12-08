@@ -40,6 +40,7 @@ import type { TKey } from "@/lib/i18n-runtime";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { resolveModule } from "@/server/engine-db/registry";
 import { stageTableRulesDocs } from "@/server/engine-db/table-rules";
+import { slideScoreOf, slideWords, type SlideScore, type SlideSide, type SlideWords } from "@/lib/slide-score";
 
 const TABLE_KINDS = new Set(["league", "group", "swiss"]);
 
@@ -217,9 +218,13 @@ export interface FixtureSlideItem {
    *  the one surface that may show both sides' badges at once (v3/03 §5). */
   homeLogo: string | null;
   awayLogo: string | null;
-  /** Display-ready score headline from match_states, e.g. "2 – 1" or "21-15, 21-18". */
-  line: string | null;
-  /** Design review I-1 (audit 3.1): a result that credits nobody (a double walkover) carries no `line` — its 0 / 0 would
+  /** The score as the board's TV scoreboard draws it (owner layout A, 2026-12-08; `lib/slide-score.ts`): each side's figure and
+   *  one column per set or game, from the match summary's structured fields — never its headline string. Null when there is
+   *  nothing to draw. */
+  score: SlideScore | null;
+  /** Which side the stored outcome names the winner (0 home, 1 away): drawn bold. Absent on an open or drawn match. */
+  winner?: SlideSide;
+  /** Design review I-1 (audit 3.1): a result that credits nobody (a double walkover) carries no `score` — its 0 / 0 would
    *  read as a played draw — and this, the forfeit tag in the org's locale, drawn where the score would be. Absent on
    *  every other row. */
   tag?: string | null;
@@ -264,8 +269,10 @@ export interface BracketSlideFixture {
    *  the wire. */
   home_slot_label: SlotLabel | null;
   away_slot_label: SlotLabel | null;
-  line: string | null;
-  /** As `FixtureSlideItem.tag` (review I-1): the double walkover's tag, its `line` null. */
+  /** As `FixtureSlideItem.score` and `.winner`. */
+  score: SlideScore | null;
+  winner?: SlideSide;
+  /** As `FixtureSlideItem.tag` (review I-1): the double walkover's tag, its `score` null. */
   tag?: string | null;
   status: string;
   /** W6 Task 14c fix round 1 (I1): a stored void line (`isStoredVoidLine`) is no match. It stays on the wire so the client's bracket layout, which
@@ -277,9 +284,17 @@ export interface BracketSlideFixture {
   reset?: "if_needed" | "not_owed";
 }
 
+/** Which page of a split list a slide is. */
+export interface SlidePage {
+  n: number;
+  of: number;
+}
+
 export type Slide =
   | {
       kind: "standings";
+      /** A table longer than a slide (`STANDINGS_ROWS`) is split: each page says which it is. */
+      page?: SlidePage;
       division: string;
       caption: string;
       /** The result columns, in order (W2d follow-up m8); each row's `results` holds their cells. */
@@ -300,6 +315,9 @@ export type Slide =
       /** v13: the live slide pins — the rotation returns to it every other
        *  step while matches are in play (slideshow-rotation.ts). */
       pinned?: boolean;
+      /** A live list longer than a slide (`SLIDE_ROWS`) is split: the pages share a group, and each says which it is. */
+      pinGroup?: string;
+      page?: SlidePage;
     }
   | {
       kind: "bracket";
@@ -457,34 +475,30 @@ export async function buildDivisionSlides(
           )
         : [{ caption: stage.name, snap: await getStandings(auth, stage.id) }];
     for (const { caption, snap } of tables) {
-      const { columns, rows, level, tiebreakColumns } = standingsSlideRows(
+      const table = standingsSlideRows(
         snap.rows as StandingsSlideSnapshotRow[],
         stageShape(sportModule, tableRules[stage.id], stage.kind),
         names,
         (key) => t(boardDict, key),
       );
-      if (rows.length > 0) {
-        slides.push({ kind: "standings", division: divisionName, caption, columns, rows, level, ...(tiebreakColumns === undefined ? {} : { tiebreakColumns }) });
-      }
+      slides.push(...standingsSlides(divisionName, caption, table));
     }
   }
 
-  // ── Fixtures — score headlines come from match_states.summary ──
+  // ── Fixtures — scores come from match_states.summary ──
   const ids = fixtures.map((f) => f.id);
   const summaries =
     ids.length === 0
       ? []
       : await withTenant(auth.orgId, (tx) =>
-          tx<{ fixture_id: string; summary: { headline?: string } | null }[]>`
+          tx<{ fixture_id: string; summary: unknown }[]>`
             select fixture_id, summary from match_states
             where fixture_id = any(${ids})`,
         );
-  const lineOf = new Map(summaries.map((s) => [s.fixture_id, s.summary?.headline ?? null]));
-  // Design review I-1 (audit 3.1): a double walkover credits nobody — no 0 / 0 on the TV; its tag in the score's place.
-  const scoreOf = (f: (typeof fixtures)[number]): { line: string | null; tag?: string; statusTag?: { word: string; full: string } } =>
-    creditsNobody(f.outcome)
-      ? { line: null, tag: lookup("forfeit.tag.doubleWalkover") }
-      : { line: lineOf.get(f.id) ?? null, ...statusTagOf(lookup, f, statuses) };
+  const summaryOfFixture = new Map(summaries.map((s) => [s.fixture_id, s.summary]));
+  // The board's own words (`boardDict` and English `ui`, as its column headers).
+  const words = slideWords(boardDict, (key, vars) => msgFor(DEFAULT_LOCALE, key, vars));
+  const scoreOf = (f: (typeof fixtures)[number]) => scoreFields(lookup, words, summaryOfFixture.get(f.id), f, statuses);
 
   // Fix round 3 (Important 4): `lookup` (this org's REAL locale, resolved
   // above from `orgLocale`) — was `msg` (client-safe English, always),
@@ -520,10 +534,7 @@ export async function buildDivisionSlides(
     .map(item);
   const upcoming = fixtures.filter((f) => f.status === "scheduled").slice(0, 8).map(item);
 
-  if (live.length > 0)
-    slides.push({
-      kind: "fixtures", division: divisionName, title: "In play", items: live, pinned: true,
-    });
+  slides.push(...inPlaySlides(divisionId, divisionName, "In play", live));
   if (results.length > 0)
     slides.push({ kind: "fixtures", division: divisionName, title: "Latest results", items: results });
   if (upcoming.length > 0)
@@ -619,7 +630,9 @@ export interface PublicSlideInput {
     home_slot_label?: SlotLabel | null;
     away_slot_label?: SlotLabel | null;
     status: string;
-    summary: { headline?: string } | null;
+    /** The engine's summary, which the board's scoreboard is shaped from (`slideScoreOf`): `perSide` and `detail` as well as the
+     *  headline. Both /present pages spread `getPublicDivision`'s fixtures, which carry it whole. */
+    summary: { headline?: string; perSide?: unknown; detail?: unknown } | null;
     /** N1c c3 — the round ROLE the public round namer reads to name a waiting
      *  side's feeder round (`getPublicDivision` carries all five). Optional:
      *  hand-built inputs predate them, and absent reads as a plain lane. */
@@ -699,6 +712,50 @@ function statusTagOf(
   return words === null ? {} : { statusTag: words };
 }
 
+/** The most matches one fixtures slide holds: two columns of eight, which a 720px screen still reads. The other score lists are
+ *  already shorter (the latest eight results, the next eight matches). */
+const SLIDE_ROWS = 16;
+
+/** The most rows one standings slide holds: what a 720px screen shows at the board's own sizes. */
+const STANDINGS_ROWS = 8;
+
+/** A list cut into pages of at most `size`: none for an empty list, and `page` only where there is more than one. */
+function pagesOf<T>(list: readonly T[], size: number): { items: T[]; page?: SlidePage }[] {
+  const of = Math.ceil(list.length / size);
+  return Array.from({ length: of }, (_, i) => ({ items: list.slice(i * size, (i + 1) * size), ...(of > 1 ? { page: { n: i + 1, of } } : {}) }));
+}
+
+/** The "In play" slides: none, one, or as many pages as the live matches need — nothing runs off a kiosk, which cannot scroll. */
+function inPlaySlides(divisionId: string, division: string, title: string, live: FixtureSlideItem[]): Slide[] {
+  return pagesOf(live, SLIDE_ROWS).map((page) => ({ kind: "fixtures", division, title, ...page, pinned: true, pinGroup: `live:${divisionId}` }));
+}
+
+/** One table's standings slides. The columns, tie-breaks and levelness are the whole table's, so every page repeats the header;
+ *  the ranks were taken over the whole table, so they run on. */
+function standingsSlides(division: string, caption: string, { rows, ...table }: ReturnType<typeof standingsSlideRows>): Slide[] {
+  return pagesOf(rows, STANDINGS_ROWS).map(({ items, ...page }) => ({ kind: "standings", division, caption, ...table, rows: items, ...page }));
+}
+
+/** What a row and a bracket node say about their score, for both builders. Design review I-1 (audit 3.1): a double walkover
+ *  credits nobody — no 0 / 0 on the TV; its tag in the score's place. */
+function scoreFields(
+  lookup: SlotLabelLookup,
+  words: SlideWords,
+  summary: unknown,
+  f: { status: string; outcome?: unknown; abandon_reason?: string | null; home_entrant_id: string | null; away_entrant_id: string | null },
+  statuses: Readonly<Record<string, string | undefined>>,
+): { score: SlideScore | null; winner?: SlideSide; tag?: string; statusTag?: { word: string; full: string } } {
+  const outcome = f.outcome ?? null;
+  if (creditsNobody(outcome)) return { score: null, tag: lookup("forfeit.tag.doubleWalkover") };
+  const won = (outcome as { winner?: unknown } | null)?.winner;
+  const winner: SlideSide | null = typeof won !== "string" ? null : won === f.home_entrant_id ? 0 : won === f.away_entrant_id ? 1 : null;
+  return {
+    score: slideScoreOf(summary, { homeId: f.home_entrant_id, awayId: f.away_entrant_id, inPlay: f.status === "in_play", words, outcome }),
+    ...(winner === null ? {} : { winner }),
+    ...statusTagOf(lookup, { ...f, outcome }, statuses),
+  };
+}
+
 export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise<Slide[]> {
   const orgLocale = toLocale(data.orgLocale);
   const lookup: SlotLabelLookup = (k, v) => msgFor(orgLocale, k, v);
@@ -750,18 +807,10 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     // snapshot is the placement table it writes when it completes (rank only, every count zero), which read here as an
     // all-zero "table" beside the bracket. The organiser board has always walked table stages only.
     if (BRACKET_SLIDE_KINDS.has(stage.kind)) continue;
-    const { columns, rows, level, tiebreakColumns } = standingsSlideRows(snap.rows, stageShape(sportModule, stage.table_rules, stage.kind), names, (key) => t(publicDict, key));
-    slides.push({
-      kind: "standings",
-      division: data.division.name,
-      // From the pool's KEY in the org's locale, never its stored English
-      // name (`lib/pool-label.ts`).
-      caption: poolCaption(publicDict, stage.name, snap.pool_id, poolNamed),
-      columns,
-      rows,
-      level,
-      ...(tiebreakColumns === undefined ? {} : { tiebreakColumns }),
-    });
+    const table = standingsSlideRows(snap.rows, stageShape(sportModule, stage.table_rules, stage.kind), names, (key) => t(publicDict, key));
+    // From the pool's KEY in the org's locale, never its stored English
+    // name (`lib/pool-label.ts`).
+    slides.push(...standingsSlides(data.division.name, poolCaption(publicDict, stage.name, snap.pool_id, poolNamed), table));
   }
 
   // The BRACKET slide owns its own "to be decided" word (`bracket.tbd`, a
@@ -789,11 +838,8 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
       : namer.seat(f.id, which, label);
   };
 
-  // Design review I-1 (audit 3.1): a double walkover credits nobody — no 0 / 0 on the TV; its tag in the score's place.
-  const publicScoreOf = (f: PublicSlideInput["fixtures"][number]): { line: string | null; tag?: string; statusTag?: { word: string; full: string } } =>
-    creditsNobody(f.outcome)
-      ? { line: null, tag: lookup("forfeit.tag.doubleWalkover") }
-      : { line: f.summary?.headline ?? null, ...statusTagOf(lookup, { ...f, outcome: f.outcome ?? null }, statuses) };
+  const words = slideWords(publicDict, lookup);
+  const publicScoreOf = (f: PublicSlideInput["fixtures"][number]) => scoreFields(lookup, words, f.summary, f, statuses);
   const item = (f: PublicSlideInput["fixtures"][number]): FixtureSlideItem => ({
     home: f.home_entrant_id
       ? (names[f.home_entrant_id] ?? resolveSlotLabel(null, lookup, "schedule.tbd"))
@@ -818,8 +864,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     .filter((f) => ["decided", "finalized", "forfeited"].includes(f.status))
     .slice(-8).map(item);
   const upcoming = data.fixtures.filter((f) => f.status === "scheduled").slice(0, 8).map(item);
-  if (live.length > 0)
-    slides.push({ kind: "fixtures", division: data.division.name, title: lookup("slideshow.slide.inPlay"), items: live, pinned: true });
+  slides.push(...inPlaySlides(data.division.id, data.division.name, lookup("slideshow.slide.inPlay"), live));
   if (results.length > 0)
     slides.push({ kind: "fixtures", division: data.division.name, title: lookup("slideshow.slide.latestResults"), items: results });
   if (upcoming.length > 0)

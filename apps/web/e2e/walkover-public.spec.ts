@@ -430,7 +430,9 @@ test.describe("W2b — a credited result says which one, on every public surface
     const UI = JSON.parse(readFileSync(fileURLToPath(new URL("../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
     const resultsTitle = UI["slideshow.slide.latestResults"]!;
     expect(resultsTitle, "premise: the results slide's title").toBeTruthy();
-    const seen: Partial<Record<"results" | "bracket", { dw: string; other: string }>> = {};
+    // Layout A (2026-12-08): a score is a scoreboard — each side's figure in its own cell — never a "N — 0" string.
+    type Seen = { text: string; figures: string[] };
+    const seen: Partial<Record<"results" | "bracket", { dw: Seen; other: Seen }>> = {};
     await expect
       .poll(
         async () => {
@@ -439,20 +441,22 @@ test.describe("W2b — a credited result says which one, on every public surface
               const spans = (n: string) => [...root.querySelectorAll("span")].filter((x) => x.textContent?.trim() === n);
               /** The smallest element holding one span named A and one named B — that fixture's row or node. */
               const around = ([a, b]: string[]) => {
-                let best: string | null = null;
+                let best: { text: string; figures: string[] } | null = null;
                 for (const x of spans(a!)) {
                   for (const y of spans(b!)) {
                     let el: Element | null = x;
                     while (el && !el.contains(y)) el = el.parentElement;
-                    const text = el ? (el as HTMLElement).innerText.replace(/\s+/g, " ").trim() : null;
-                    if (text !== null && (best === null || text.length < best.length)) best = text;
+                    if (!el) continue;
+                    const text = (el as HTMLElement).innerText.replace(/\s+/g, " ").trim();
+                    const figures = [...el.querySelectorAll('[data-testid="slide-figure"]')].map((f) => f.textContent?.trim() ?? "");
+                    if (best === null || text.length < best.text.length) best = { text, figures };
                   }
                 }
                 return best;
               };
               const slide = root.querySelector("h2")?.textContent?.trim() ?? "";
               // The bracket slide's canvas: an svg of connector lines under the positioned nodes (`BracketSlide`).
-              return { slide, bracket: root.querySelector(".overflow-x-auto > .relative > svg") !== null, dw: around(dwN), other: around(otherN) };
+              return { slide, bracket: root.querySelector('[data-testid="slide-bracket"] > svg') !== null, dw: around(dwN), other: around(otherN) };
             },
             [sides(dw), sides(other)] as const,
           );
@@ -469,19 +473,21 @@ test.describe("W2b — a credited result says which one, on every public surface
       .toBe("bracket,results");
     for (const kind of ["results", "bracket"] as const) {
       const got = seen[kind]!;
-      console.log(`I-1 slideshow ${kind}: double walkover "${got.dw}" / other semi "${got.other}"`);
-      expect(got.dw, `slideshow ${kind}: the double walkover prints its tag`).toContain(dwTag);
-      expect(got.dw, `slideshow ${kind}: never the stored 0 / 0`).not.toMatch(/0\s*[–—-]\s*0/);
-      expect(got.other, `slideshow ${kind}: the probe's pair — the walkover keeps its credited score`).toMatch(/\d+\s*[–—-]\s*\d+/);
+      console.log(`I-1 slideshow ${kind}: double walkover "${got.dw.text}" / other semi "${got.other.text}"`);
+      expect(got.dw.text, `slideshow ${kind}: the double walkover prints its tag`).toContain(dwTag);
+      expect(got.dw.figures, `slideshow ${kind}: never the stored 0 / 0`).toEqual([]);
+      expect(got.other.figures, `slideshow ${kind}: the probe's pair — the walkover keeps a figure per side`).toHaveLength(2);
+      for (const figure of got.other.figures) expect(figure, `slideshow ${kind}: a credited figure`).toMatch(/^\d+$/);
+      expect(got.other.figures.filter((f) => f === "0"), `slideshow ${kind}: nil to the side that gave the walkover`).toHaveLength(1);
     }
     // Loop R M-11 — the results slide's status cell names the walkover's reason (it read "Forfeit" for every reason),
     // its case kept: innerText applies the cell's uppercase, so a lost `normal-case` reads "W/O". The double walkover's
     // tag is its score's, so its status cell keeps the status word — never the tag twice.
     const woWord = UI["forfeit.tag.walkover"]!;
     const forfeitWord = UI["slideshow.status.forfeit"]!.toUpperCase();
-    expect(seen.results!.other.endsWith(` ${woWord}`), `M-11: the walkover's status cell: "${seen.results!.other}"`).toBe(true);
-    expect(seen.results!.other, "M-11: never the bare status word").not.toContain(forfeitWord);
-    expect(seen.results!.dw.endsWith(` ${forfeitWord}`), `M-11: the double walkover keeps its status word: "${seen.results!.dw}"`).toBe(true);
+    expect(seen.results!.other.text.endsWith(` ${woWord}`), `M-11: the walkover's status cell: "${seen.results!.other.text}"`).toBe(true);
+    expect(seen.results!.other.text, "M-11: never the bare status word").not.toContain(forfeitWord);
+    expect(seen.results!.dw.text.endsWith(` ${forfeitWord}`), `M-11: the double walkover keeps its status word: "${seen.results!.dw.text}"`).toBe(true);
   });
 
   // Owner ruling 116 and R116-1 (W2b Task 16): a semi-final winner withdraws while the final's other seat is TBD, so her

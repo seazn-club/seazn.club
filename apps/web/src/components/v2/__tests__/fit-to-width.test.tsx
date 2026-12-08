@@ -4,7 +4,7 @@
 // contract on the server render; the browser half (the measure, the tile fully inside the screen at 320 / 768 / 1280) is the screen batch and the e2e measure.
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FitToWidth, fitScale, measureScale } from "@/components/v2/fit-to-width";
+import { FitToWidth, fitScale, measureBox, measureFit, measureScale, type NarrowFit } from "@/components/v2/fit-to-width";
 
 describe("fitScale: the scale at which a tree of one width fits a box of another", () => {
   it("a tree that is wider than the box shrinks to exactly fit; one that fits is left at 1", () => {
@@ -39,6 +39,60 @@ describe("measureScale: the scale a MEASURED host asks for", () => {
   });
 });
 
+// Owner layout A (2026-12-08): the set columns widen every node and a big draw is tall too, so the box's HEIGHT bounds the scale as well.
+describe("measureBox: the scale at which a tree fits the box both ways", () => {
+  it("the tighter of the two dimensions decides, and neither enlarges the tree", () => {
+    expect(measureBox({ clientWidth: 1824, clientHeight: 576 }, 1392, 1152), "too tall: half").toBe(0.5);
+    expect(measureBox({ clientWidth: 696, clientHeight: 900 }, 1392, 560), "too wide: half").toBe(0.5);
+    expect(measureBox({ clientWidth: 1824, clientHeight: 900 }, 1392, 560), "it fits").toBe(1);
+  });
+
+  it("a box the page has not laid out answers 1 in either dimension", () => {
+    expect(measureBox({ clientWidth: 0, clientHeight: 0 }, 1392, 560)).toBe(1);
+    expect(measureBox({ clientWidth: 696, clientHeight: 0 }, 1392, 560)).toBe(0.5);
+  });
+
+  it("the fitter takes its parent's height from lg only, so there is a height to fit there and none to be trapped by below it", () => {
+    const classes = (narrow?: NarrowFit) => {
+      const html = renderToStaticMarkup(
+        <FitToWidth width={100} height={100} narrow={narrow}>
+          x
+        </FitToWidth>,
+      );
+      return /class="([^"]*)"/.exec(/<div [^>]*data-testid="fit-to-width"[^>]*>/.exec(html)![0])![1]!.split(" ");
+    };
+    let checked = 0;
+    for (const narrow of ["scroll", "width", "fluid"] as const) {
+      expect(classes(narrow), narrow).toEqual(expect.arrayContaining(["lg:h-full", "lg:min-h-0", "lg:overflow-hidden"]));
+      expect(classes(narrow), `${narrow}: a height below lg would be its own content's, and the tree could never grow back`).not.toContain("h-full");
+      checked++;
+    }
+    expect(checked).toBe(3);
+    expect(classes("scroll"), "a rail").toContain("max-lg:overflow-x-auto");
+    expect(classes("width")).toContain("max-lg:overflow-hidden");
+    expect(classes("width")).not.toContain("max-lg:overflow-x-auto");
+    expect(classes("fluid")).not.toContain("max-lg:overflow-x-auto");
+  });
+});
+
+// Review 2026-12-08: fitted both ways on a phone, a tree shrank to 0.13 of its size, and — its box's height being the shrunk
+// tree's own — never grew again when the phone was turned.
+describe("measureFit: the fit a screen of this width asks for", () => {
+  it("from lg, both ways", () => {
+    expect(measureFit({ clientWidth: 1824, clientHeight: 576 }, 1392, 1152, true, "scroll")).toBe(0.5);
+    expect(measureFit({ clientWidth: 696, clientHeight: 900 }, 1392, 560, true, "fluid")).toBe(0.5);
+  });
+
+  it("below lg the height never bounds it: a rail and a fluid box stay at their own size, a width fit follows the width alone", () => {
+    const shrunk = { clientWidth: 358, clientHeight: 60 };
+    expect(measureFit(shrunk, 1392, 560, false, "scroll")).toBe(1);
+    expect(measureFit(shrunk, 1392, 560, false, "fluid")).toBe(1);
+    expect(measureFit(shrunk, 1392, 560, false, "width")).toBeCloseTo(358 / 1392, 10);
+    // The phone turned: wider, the box's height still what the small tree left it — and the tree grows.
+    expect(measureFit({ clientWidth: 812, clientHeight: 144 }, 1392, 560, false, "width")).toBeCloseTo(812 / 1392, 10);
+  });
+});
+
 describe("FitToWidth markup: the natural-size tree inside a box sized to its scaled self", () => {
   const html = renderToStaticMarkup(
     <FitToWidth width={1392} height={560}>
@@ -52,6 +106,6 @@ describe("FitToWidth markup: the natural-size tree inside a box sized to its sca
     expect(html).toMatch(/style="width:1392px;height:560px"/);
     expect(html).toMatch(/transform:scale\(1\)/);
     expect(html).toContain('data-testid="tree"');
-    expect(html, "no scroller: a kiosk cannot be scrolled").not.toMatch(/overflow-x-auto/);
+    expect(html, "no scroller from lg: a kiosk cannot be scrolled").not.toMatch(/[\s"]overflow-x-auto/);
   });
 });

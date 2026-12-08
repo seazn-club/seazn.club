@@ -39,6 +39,8 @@ describe.skipIf(!HAS_DB)("a double walkover's 0 / 0 on the hosts that read the s
   let dwId: string;
   let woId: string;
   let woHeadline: string;
+  /** The walkover's stored per-side figures, which the slideshow draws (the poster prints the headline). */
+  let woFigures: string[];
   const names: Record<string, string> = {};
   const TAG = msgFor("en", "forfeit.tag.doubleWalkover");
 
@@ -68,6 +70,10 @@ describe.skipIf(!HAS_DB)("a double walkover's 0 / 0 on the hosts that read the s
     expect(headOf(dwId), "premise: the double walkover's stored summary carries a headline to hide").toMatch(/\d/);
     expect(headOf(woId), "premise: the walkover's stored summary carries its credited score").toMatch(/\d/);
     woHeadline = headOf(woId)!;
+    const [stored] = await sql<{ home: string; away: string }[]>`
+      select summary->'perSide'->0->>'line' as home, summary->'perSide'->1->>'line' as away from match_states where fixture_id = ${woId}`;
+    woFigures = [stored!.home, stored!.away];
+    expect(woFigures.join(""), "premise: the walkover's stored summary carries a figure per side").toMatch(/\d/);
   }, 120_000);
 
   it("the result post: a double walkover drafts none (its title read 'A 0 — 0 B'); the walkover drafts one", async () => {
@@ -112,8 +118,9 @@ describe.skipIf(!HAS_DB)("a double walkover's 0 / 0 on the hosts that read the s
     const woItems = items.filter((i) => i.home === names[wo!.home_entrant_id]);
     expect(dwItems.length, "the double walkover is on a results slide").toBeGreaterThan(0);
     expect(woItems.length, "the walkover is on a results slide").toBeGreaterThan(0);
-    for (const i of dwItems) expect([i.line, i.tag], "results slide: the double walkover").toEqual([null, TAG]);
-    for (const i of woItems) expect([i.line, i.tag ?? null], "results slide: the walkover keeps its score").toEqual([woHeadline, null]);
+    const figuresOf = (score: FixtureSlideItem["score"]) => (score?.kind === "board" ? score.figures.map((f) => f.main) : null);
+    for (const i of dwItems) expect([i.score, i.tag], "results slide: the double walkover").toEqual([null, TAG]);
+    for (const i of woItems) expect([figuresOf(i.score), i.tag ?? null], "results slide: the walkover keeps its score").toEqual([woFigures, null]);
     // Loop R M-11: the status cell names the walkover's reason (it read "Forfeit" for every reason) — through the real
     // division read (`listDivisionFixtures`), the dictionary's words. The double walkover's tag is its score's; never twice.
     const woWords = { word: msgFor("en", "forfeit.tag.walkover"), full: msgFor("en", "forfeit.tagFull.walkover") };
@@ -122,8 +129,8 @@ describe.skipIf(!HAS_DB)("a double walkover's 0 / 0 on the hosts that read the s
     const nodes = slides.flatMap((sl) => (sl.kind === "bracket" ? sl.fixtures : []));
     const node = (id: string) => nodes.find((n) => n.id === id);
     expect(node(dwId), "the bracket slide has the double walkover's node").toBeDefined();
-    expect([node(dwId)!.line, node(dwId)!.tag], "bracket slide: the double walkover").toEqual([null, TAG]);
-    expect([node(woId)!.line, node(woId)!.tag ?? null], "bracket slide: the walkover keeps its score").toEqual([woHeadline, null]);
+    expect([node(dwId)!.score, node(dwId)!.tag], "bracket slide: the double walkover").toEqual([null, TAG]);
+    expect([figuresOf(node(woId)!.score), node(woId)!.tag ?? null], "bracket slide: the walkover keeps its score").toEqual([woFigures, null]);
   });
 
   // Re-review N-1, the producer leg: the console finalizes a decided double walkover (`finalizeFixture`, core.finalize),

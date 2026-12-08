@@ -1,36 +1,13 @@
-// K-2 (visual gate, 2026-09-15) — on a TV the kiosk's "Coming up" rows cut
-// entrant names while the same row had empty space beside them.
+// The noticeboard's rows on a TV, priced without a browser. K-2 (visual gate, 2026-09-15): rows cut entrant names beside empty
+// space. Owner layout A (2026-12-08) made a match two lines of a scoreboard: the name takes everything the fixed columns leave and
+// shrinks to it before it is cut. The standings slide's half of this suite is unchanged.
 //
-// What went wrong. Each row centred on a fixed "vs" axis: the two name columns
-// were `minmax(0,1fr)`, equal halves whatever the names were. "North Harbour
-// Rovers" was cut in its half while "West", in the other half, left most of
-// its own empty. And at 1920 the slide was capped at `max-w-6xl` (1152px), so
-// the final ("Winner of Semi-finals, match 1" vs "... match 2") was cut with
-// 768px of the TV unused beside the slide.
+// What this suite measures. `apps/web` vitest has no layout, so it prices a row the way a browser would, from the board's OWN
+// rendered classes and styles (tracks, padding, gaps, text sizes, the slide cap and its breakpoint), Tailwind's own theme, and the
+// committed display face (`public-site/__tests__/font-advance.ts`). Nothing about a row is typed in here except the names.
 //
-// OWNER RULING A (2026-09-15), after the K-1 route-group move widened the
-// board: at 1280 the final's two feeder names need ~390px against a 358px
-// track, and the row's spare room is inside the FIXED round and status columns,
-// so no track sizing can hand it over. The names now WRAP to a second line
-// (`line-clamp-2 break-words`) rather than being cut. This suite prices that
-// allowance from the rendered class, and still treats a name that is short of
-// room BESIDE unused space as the defect — wrapping included.
-//
-// What this suite measures. `apps/web` vitest has no layout, so it prices the
-// row the way a browser would, from the board's OWN rendered classes (tracks,
-// padding, gaps, text sizes, the slide cap and its breakpoint), Tailwind's own
-// theme, and the committed display face (`public-site/__tests__/font-advance.ts`),
-// then applies CSS grid's track sizing for the two track kinds the row can
-// hold. Nothing about the row is typed in here except the names, which are the
-// capture harness's seed, one realistic 43-character name, and the dictionary's
-// own feeder label.
-//
-// What it cannot see, and the capture harness (kiosk-shots.cjs) and the kiosk
-// e2e exist for: a real browser's layout, kerning (unkerned widths are an
-// over-estimate, the safe direction for "fits"), team badges (these rows have
-// none; a badge adds its 40px and a 12px gap to that side's content), and how
-// the stretched free space LOOKS. With content-sized name tracks the "vs" is no
-// longer on one shared axis down the list: it sits between its own two names.
+// What it cannot see, and the screenshots and the kiosk e2e exist for: a real browser's layout, kerning (unkerned widths are an
+// over-estimate, the safe direction for "fits") and team badges (these rows have none).
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -154,226 +131,127 @@ function slideWidth(html: string, vw: number): number {
   return Math.min(vw - 2 * pad, cap);
 }
 
-interface RowFit {
-  /** The name needs more than its line allowance (`truncate`: one line). */
-  homeCut: boolean;
-  awayCut: boolean;
-  /** The name does not fit on ONE line, so it wraps (or, at one line, is cut). */
-  homeWraps: boolean;
-  awayWraps: boolean;
-  /** Space inside the name tracks that neither name uses. */
-  unused: number;
-}
-
-/** One fixtures row at a viewport, priced from the rendered row. */
-function fitRow(html: string, vw: number, home: string, away: string, tracksOverride?: Track[], locale: Loc = "en"): RowFit {
-  const li = classesWhere(html, (tk) => tk.includes("grid") && tk.some((c) => c.startsWith("grid-cols-[")), "row grid");
-  const tracks = tracksOverride ?? tracksOf(li);
-  if (tracks.length !== 5) throw new Error(`the row grid has ${tracks.length} tracks, not round|home|vs|away|status: re-derive this model`);
-  const rowPad = spacingPx(one(li, /^px-(\d+(?:\.\d+)?)$/, "row px")[1]!);
-  const gap = spacingPx(one(li, /^gap-x-(\d+)$/, "row gap-x")[1]!);
-
-  const labels = slideshowLabels(locale);
-  const vsCell = classesAround(html, labels.vs);
-  const vsPx =
-    textWidth(DISPLAY[weightOf(vsCell)]!, labels.vs, themePx(`text-${one(vsCell, /^text-(\d?xl|lg|base|sm)$/, "vs size")[1]}`)) +
-    2 * spacingPx(one(vsCell, /^px-(\d+)$/, "vs px")[1]!);
-  const cell = nameCellOf(html, home);
-  if (!cell) throw new Error(`no name cell wrapping "${home}"`);
-  const namePx = themePx(`text-${one(cell, /^text-(\d?xl|lg|base|sm)$/, "name size")[1]}`);
-  const face = DISPLAY[weightOf(cell)]!;
-  const hw = textWidth(face, home, namePx);
-  const aw = textWidth(face, away, namePx);
-
-  const fixed = [tracks[0]!, tracks[4]!].reduce((a, tr) => {
-    if (tr.kind !== "fixed") throw new Error("the round and status columns are no longer fixed: re-derive this model");
-    return a + tr.px;
-  }, 0);
-  const avail = slideWidth(html, vw) - 2 * rowPad - fixed - vsPx - 4 * gap;
-  const [h, a] = [tracks[1]!, tracks[3]!];
-  let ht: number;
-  let at: number;
-  if (h.kind === "fr" && a.kind === "fr") {
-    ht = at = avail / 2;
-  } else if (h.kind === "need" && a.kind === "need") {
-    // Base 0, growth limit max-content: free space is shared equally until a
-    // track reaches its content, and the rest goes to the other.
-    const half = avail / 2;
-    if (hw + aw <= avail) [ht, at] = [hw, aw];
-    else if (hw <= half) [ht, at] = [hw, avail - hw];
-    else if (aw <= half) [ht, at] = [avail - aw, aw];
-    else [ht, at] = [half, half];
-  } else {
-    throw new Error(`name tracks ${h.kind}/${a.kind}: this model prices fr/fr and minmax(0,auto) pairs only`);
-  }
-  // OWNER RULING A: the name span may use `lines` lines before anything is cut.
-  // Two lines hold a name up to twice the track — an over-estimate only where a
-  // break lands badly, and `break-words` (asserted in linesOf) removes the one
-  // case a break cannot happen at all.
-  const lines = linesOf(html, home);
-  const homeWraps = hw > ht + 0.5;
-  const awayWraps = aw > at + 0.5;
-  const homeCut = hw > lines * ht + 0.5;
-  const awayCut = aw > lines * at + 0.5;
-  return { homeCut, awayCut, homeWraps, awayWraps, unused: Math.max(0, ht - Math.min(hw, ht)) + Math.max(0, at - Math.min(aw, at)) };
-}
-/** The name cell and the name span inside it: `<cell><span class=…>NAME</span>`. */
-function nameSpansOf(html: string, name: string): { cell: string[]; span: string[] } | null {
-  const m = new RegExp(`<span class="([^"]*)"><span class="([^"]*)">${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</span>`).exec(html);
-  if (!m) return null;
-  const span = m[2]!.split(/\s+/).filter(Boolean);
-  if (!span.includes("truncate") && !span.some((c) => /^line-clamp-\d+$/.test(c))) return null;
-  return { cell: m[1]!.split(/\s+/).filter(Boolean), span };
-}
-const nameCellOf = (html: string, name: string): string[] | null => nameSpansOf(html, name)?.cell ?? null;
-
-/** How many lines the name span may use: `truncate` is one, `line-clamp-N` is N. */
-function linesOf(html: string, name: string): number {
-  const span = nameSpansOf(html, name)?.span;
-  if (!span) throw new Error(`no name span wrapping "${name}"`);
-  if (span.includes("truncate")) return 1;
-  const clamp = one(span, /^line-clamp-(\d+)$/, "line-clamp-N").at(1)!;
-  // A wrapped line breaks at a space, so a long single WORD would still be cut
-  // — unless the span may break inside a word, which is what this asserts.
-  expect(span, `a wrapping name span breaks long words ("${name}")`).toContain("break-words");
-  return Number(clamp);
-}
 function weightOf(tokens: string[]): number {
   if (tokens.includes("font-bold")) return 700;
   if (tokens.includes("font-semibold")) return 600;
   throw new Error(`no priced weight in "${tokens.join(" ")}"`);
 }
 
-// ---- The rows ----------------------------------------------------------------
-const item = (home: string, away: string, roundName?: string): FixtureSlideItem => ({
+// ---- The fixtures rows (owner layout A, 2026-12-08) --------------------------
+//
+// A match is two lines: the name takes whatever the fixed columns leave, and shrinks to it before it is cut. The row's size comes from
+// the screen's height AND width, so priced here at the LARGEST size the width term allows (the least room a name ever gets).
+const FIVE_SETS: FixtureSlideItem["score"] = {
+  kind: "board",
+  figures: [{ main: "3" }, { main: "2" }],
+  columns: [0, 1, 2, 3, 4].map((i) => ({ kind: "set" as const, cells: [{ value: "7" }, { value: "6", ...(i === 2 ? { tiebreak: "5" } : {}) }], won: 0 as const })),
+};
+const item = (home: string, away: string, score: FixtureSlideItem["score"], roundName?: string): FixtureSlideItem => ({
   home,
   away,
   homeLogo: null,
   awayLogo: null,
-  line: null,
-  status: "scheduled",
+  score,
+  status: "decided",
   round: 1,
   ...(roundName === undefined ? {} : { roundName }),
 });
-const fixtures = (home: string, away: string, named: boolean): Slide => ({
+const fixtures = (home: string, away: string, named: boolean, score: FixtureSlideItem["score"] = FIVE_SETS): Slide => ({
   kind: "fixtures",
   division: "Cup",
-  title: "Coming up",
-  items: [item(home, away, named ? "Semi-finals" : undefined)],
+  title: "Latest results",
+  items: [item(home, away, score, named ? "Semi-finals" : undefined)],
 });
 
 /** A realistic long entrant name (AGENTS.md: the one that found the phone overflow). */
 const LONG43 = "Northern Harbour Rovers Football Club U18 A";
+const PAIR = "Vandenberghe-Okonkwo / Featherstonehaugh";
 
-async function pairs(): Promise<[string, string][]> {
-  const [ui, pub] = await Promise.all([getDictionary("en", "ui"), getDictionary("en", "public")]);
+const LOCALES4 = ["en", "es", "fr", "nl"] as const;
+
+async function pairs(locale: (typeof LOCALES4)[number]): Promise<[string, string][]> {
+  const [ui, pub] = await Promise.all([getDictionary(locale, "ui"), getDictionary(locale, "public")]);
   const round = t(ui, "bracket.round.semi");
   const feeder = (seq: number) => t(pub, "knockout.feederWinner", { round, seq });
   expect(feeder(1).startsWith("knockout."), "the feeder key resolves").toBe(false);
   return [
     ["North Harbour Rovers", "West"], // kiosk-shots.cjs seed
     [feeder(1), feeder(2)], // the final between two unplayed semi-finals
-    [LONG43, "West"],
     [LONG43, LONG43],
+    [PAIR, "Kalb / Ruiz"],
   ];
 }
 
-const VARIANTS = [
-  { name: "public kiosk row (round name)", named: true },
-  { name: "organiser board row (round code)", named: false },
-] as const;
+/** The row's px widths at a viewport, read off the rendered row: its em tracks, padding and gap, and the size the width allows. */
+function rowAt(html: string, vw: number, font?: number) {
+  const li = /<li class="([^"]*)" style="grid-template-columns:([^;"]*)/.exec(html);
+  if (!li) throw new Error("no fixtures row in the rendered board");
+  const tokens = li[1]!.split(/\s+/);
+  const tracks = li[2]!
+    .replace(/repeat\((\d+),([^)]*)\)/g, (_, n: string, track: string) => Array.from({ length: Number(n) }, () => track).join(" "))
+    .split(" ");
+  const em = (raw: string) => {
+    const m = /^([0-9.]+)em$/.exec(raw);
+    if (!m) throw new Error(`track "${raw}" is not an em width this model prices`);
+    return Number(m[1]);
+  };
+  const fixed = tracks.filter((tr) => tr !== "minmax(0,1fr)");
+  expect(tracks.length - fixed.length, "the name's is the one track that takes free space").toBe(1);
+  const around =
+    2 * Number(one(tokens, /^px-\[([0-9.]+)em\]$/, "row px")[1]) + (tracks.length - 1) * Number(one(tokens, /^gap-x-\[([0-9.]+)em\]$/, "row gap")[1]);
+  const widthTerm = /--ss-font:clamp\([^;"]*?calc\(100cqw \/ ([0-9.]+)\)/.exec(html);
+  // `--ss-font` is the size from `lg` (every TV); `--ss-font-narrow` is the phone's.
+  const largest = Number(/--ss-font:clamp\([^;"]*?, ?([0-9.]+)rem\)/.exec(html)![1]) * 16;
+  const size = font ?? Math.min(largest, widthTerm ? slideWidth(html, vw) / Number(widthTerm[1]) : Infinity);
+  return { size, nameRoom: slideWidth(html, vw) - size * (fixed.reduce((sum, tr) => sum + em(tr), 0) + around) };
+}
 
-const tvWidths = () => [themePx("breakpoint-lg"), 1280, themePx("breakpoint-2xl"), 1920, 2560];
+/** The name's own type: the size of its cell in em of the row, and the floor it shrinks to. */
+function nameType(html: string, name: string) {
+  const m = new RegExp(`font-size:clamp\\(([0-9.]+)em[^"]*">${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</span>`).exec(html);
+  if (!m) throw new Error(`no shrinking name span for "${name}"`);
+  const cell = /class="flex min-w-0 items-center [^"]*text-\[([0-9.]+)em\]/.exec(html)!;
+  return { floor: Number(m[1]), em: Number(cell[1]) };
+}
 
-describe("K-2: the kiosk's Coming up row gives its free space to the names", () => {
-  it.each(VARIANTS)("$name: the two name tracks grow to their content, and nothing else in the row grows", ({ named }) => {
-    const html = board(fixtures("North Harbour Rovers", "West", named));
-    const li = classesWhere(html, (tk) => tk.includes("grid") && tk.some((c) => c.startsWith("grid-cols-[")), "row grid");
-    const tracks = tracksOf(li);
-    expect(tracks.map((tr) => tr.kind)).toHaveLength(5);
-    expect([tracks[1]!.kind, tracks[3]!.kind], "home and away are content-sized, not equal fr halves").toEqual(["need", "need"]);
-    expect(
-      tracks.flatMap((tr, i) => (grows(tr) ? [i] : [])),
-      "only the name tracks take free space (a growing vs or fixed column takes it from the names)",
-    ).toEqual([1, 3]);
-  });
+const TVS = [1280, 1920];
 
-  it.each(VARIANTS)("$name: at every TV width, a name never wraps or is cut beside unused space in its row", async ({ named }) => {
-    const found: string[] = [];
-    for (const [home, away] of await pairs()) {
-      const html = board(fixtures(home, away, named));
-      for (const vw of tvWidths()) {
-        const fit = fitRow(html, vw, home, away);
-        const short = fit.homeCut || fit.awayCut || fit.homeWraps || fit.awayWraps;
-        if (short && fit.unused > 1) found.push(`${vw}: "${home}" | "${away}" ${fit.homeCut || fit.awayCut ? "cut" : "wrapped"} with ${fit.unused.toFixed(0)}px unused`);
+describe("the fixtures row on a TV: five set columns beside names that are whole", () => {
+  it("at 1280 and 1920, in every locale, no name is cut: the feeder final, two 43-character names and a long pair (counted)", async () => {
+    let checked = 0;
+    for (const locale of LOCALES4) {
+      for (const [home, away] of await pairs(locale)) {
+        for (const named of [true, false]) {
+          const html = board(fixtures(home, away, named), locale);
+          for (const vw of TVS) {
+            const row = rowAt(html, vw);
+            for (const name of [home, away]) {
+              const type = nameType(html, name);
+              const smallest = textWidth(DISPLAY[700]!, name, row.size * type.em * type.floor);
+              expect(smallest, `${locale} ${vw} "${name}" in ${row.nameRoom.toFixed(0)}px at ${row.size.toFixed(1)}px`).toBeLessThanOrEqual(row.nameRoom);
+              checked++;
+            }
+          }
+        }
       }
     }
-    expect(found, `short of room beside unused space:\n${found.join("\n")}`).toEqual([]);
+    expect(checked, "4 locales x 4 pairs x 2 rows x 2 widths x 2 names").toBe(4 * 4 * 2 * 2 * 2);
   });
 
-  it("the probe can see K-2: the same public row with equal fr halves cuts North Harbour Rovers beside unused space at lg", () => {
+  it("an ordinary name is drawn at full size, not merely uncut", () => {
     const html = board(fixtures("North Harbour Rovers", "West", true));
-    const halves: Track[] = tracksOf(
-      classesWhere(html, (tk) => tk.includes("grid") && tk.some((c) => c.startsWith("grid-cols-[")), "row grid"),
-    ).map((tr, i) => (i === 1 || i === 3 ? { kind: "fr" } : tr));
-    const fit = fitRow(html, themePx("breakpoint-lg"), "North Harbour Rovers", "West", halves);
-    expect(fit.homeWraps, "the name does not fit its half").toBe(true);
-    expect(fit.unused).toBeGreaterThan(100);
-  });
-
-  it("OWNER RULING A — at 1280 the public row's final between two unplayed semi-finals wraps to its second line instead of being cut", async () => {
-    const [, feeders] = await pairs();
-    const [home, away] = feeders!;
-    const html = board(fixtures(home, away, true));
-    expect(linesOf(html, home), "the name span's line allowance").toBe(2);
-    const fit = fitRow(html, 1280, home, away);
-    // The row is genuinely full at 1280 (the free space is inside the fixed
-    // round and status columns), so the names DO need a second line...
-    expect({ wraps: fit.homeWraps && fit.awayWraps, unused: fit.unused }).toEqual({ wraps: true, unused: 0 });
-    // ...and with that second line nothing is cut. Priced at one line — what
-    // `truncate` gave — both names would be.
-    expect({ homeCut: fit.homeCut, awayCut: fit.awayCut }, "cut with two lines").toEqual({ homeCut: false, awayCut: false });
-    const oneLine = fitRow(html.replace(/line-clamp-2/g, "truncate"), 1280, home, away);
-    expect({ homeCut: oneLine.homeCut, awayCut: oneLine.awayCut }, "cut with one line").toEqual({ homeCut: true, awayCut: true });
-
-    // The organiser board's own row carries a round CODE in a 4rem column
-    // instead of a 9rem round name, and those 80px are enough: the same final
-    // needs no second line there. So the wrap above is this row's shortfall,
-    // not the names being long in themselves.
-    const organiser = fitRow(board(fixtures(home, away, false)), 1280, home, away);
-    expect({ wraps: organiser.homeWraps || organiser.awayWraps, cut: organiser.homeCut || organiser.awayCut }).toEqual({ wraps: false, cut: false });
-  });
-
-  it("OWNER RULING A — the second line holds the feeder final in EVERY locale, not just the English the row failed on", async () => {
-    const needsTwo: string[] = [];
-    for (const locale of ["en", "es", "fr", "nl"] as const) {
-      const [ui, pub] = await Promise.all([getDictionary(locale, "ui"), getDictionary(locale, "public")]);
-      const round = t(ui, "bracket.round.semi");
-      const feeder = (seq: number) => t(pub, "knockout.feederWinner", { round, seq });
-      expect(feeder(1).startsWith("knockout."), `${locale} resolves the feeder key`).toBe(false);
-      const [home, away] = [feeder(1), feeder(2)];
-      const html = board(fixtures(home, away, true), locale);
-      const fit = fitRow(html, 1280, home, away, undefined, locale);
-      expect({ locale, cut: fit.homeCut || fit.awayCut }).toEqual({ locale, cut: false });
-      if (fit.homeWraps || fit.awayWraps) needsTwo.push(locale);
+    for (const vw of TVS) {
+      const row = rowAt(html, vw);
+      const type = nameType(html, "North Harbour Rovers");
+      expect(textWidth(DISPLAY[700]!, "North Harbour Rovers", row.size * type.em), `${vw}`).toBeLessThanOrEqual(row.nameRoom);
     }
-    // Dutch is the longest of the four and English is the one the capture
-    // harness caught: if neither needs the second line, this sweep has stopped
-    // pricing the row that failed.
-    expect(needsTwo, "locales whose feeder final needs the second line").toEqual(expect.arrayContaining(["en", "nl"]));
   });
 
-  it("from 2xl the slide widens, so the final between two unplayed semi-finals, and two 43-character names, fit at 1920 and 2560", async () => {
-    const [, feeders, , longs] = await pairs();
-    for (const [home, away] of [feeders!, longs!]) {
-      const html = board(fixtures(home, away, true));
-      for (const vw of [1920, 2560]) {
-        const fit = fitRow(html, vw, home, away);
-        // On one line each: at these widths the row has the room, so the second
-        // line the 1280 row needs is never reached.
-        expect({ vw, home, cut: fit.homeCut || fit.awayCut, wrapped: fit.homeWraps || fit.awayWraps }).toEqual({ vw, home, cut: false, wrapped: false });
-      }
-    }
+  it("the probe can see a cut: at the largest row size with no width term, the 43-character name does not fit at 1280", () => {
+    const html = board(fixtures(LONG43, LONG43, true));
+    const row = rowAt(html, 1280, 36);
+    const type = nameType(html, LONG43);
+    expect(textWidth(DISPLAY[700]!, LONG43, row.size * type.em * type.floor)).toBeGreaterThan(row.nameRoom);
   });
 
   it("below 2xl the slide keeps its old cap, so lg and 1280 are sized as before", () => {

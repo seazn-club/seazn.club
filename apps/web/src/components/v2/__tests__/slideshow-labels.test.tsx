@@ -338,12 +338,15 @@ describe("public /present kiosk: the Pts ratio column, through the real page and
 
 // --- every branch of the component, es ---------------------------------------
 
-const item = (status: string, round: number, line: string | null = null): FixtureSlideItem => ({
+/** A score as the builder shapes one for a sport with no sets: each side's figure. */
+const scored = (home: string, away: string): FixtureSlideItem["score"] => ({ kind: "board", figures: [{ main: home }, { main: away }], columns: [] });
+
+const item = (status: string, round: number, score: FixtureSlideItem["score"] = null): FixtureSlideItem => ({
   home: "Mexico",
   away: "Canada",
   homeLogo: null,
   awayLogo: null,
-  line,
+  score,
   status,
   round,
 });
@@ -356,7 +359,7 @@ const bf = (id: string, round_no: number, seq_in_round: number, home: string | n
   away: home === null ? null : "Canada",
   home_slot_label: null,
   away_slot_label: null,
-  line: null,
+  score: null,
   status: "scheduled",
 });
 
@@ -391,10 +394,10 @@ const EVERY_BRANCH: Slide[] = [
     division: "Open",
     title: "Board",
     items: [
-      item("in_play", 1, "1–0"),
+      item("in_play", 1, scored("1", "0")),
       item("scheduled", 1),
-      item("decided", 2, "2–1"),
-      item("finalized", 2, "0–3"),
+      item("decided", 2, scored("2", "1")),
+      item("finalized", 2, scored("0", "3")),
       item("forfeited", 3),
       item("abandoned", 3),
       item("cancelled", 3),
@@ -728,13 +731,15 @@ describe("public /present kiosk: the phone card (C1)", () => {
   });
 });
 
-// Design review I-1 (audit 3.1 on the venue TV): a double walkover reaches the slides with no `line` and its `tag`
-// (slideshow-data.ts). Each place a score is drawn — the fixtures slide's centre slot and every bracket kind's node —
+// Design review I-1 (audit 3.1 on the venue TV): a double walkover reaches the slides with no `score` and its `tag`
+// (slideshow-data.ts). Each place a score is drawn — the fixtures row's score columns and every bracket kind's node —
 // shows the tag in the muted "vs" voice, never "vs" (an unplayed match) and never nothing; a credited score keeps the
 // accent. Five render sites, counted.
 describe("<Slideshow> draws a double walkover's tag where the score would be (review I-1)", () => {
   const TAG = "2× w/o";
-  const muted = new RegExp(`<span class="[^"]*text-court-muted[^"]*">${TAG}</span>`);
+  const muted = new RegExp(`<span class="[^"]*text-court-muted[^"]*"[^>]*>${TAG}</span>`);
+  /** A side's match figure in the accent. */
+  const accent = (figure: string) => new RegExp(`data-testid="slide-figure"[^>]*text-accent-line[^>]*>${figure}</span>`);
   const render = (slide: Slide) =>
     renderToStaticMarkup(createElement(Slideshow, { competitionId: "c1", title: "Copa", slides: [slide], backHref: "/", liveHref: "/live/o/c", labels: slideshowLabels("en") }));
 
@@ -742,20 +747,21 @@ describe("<Slideshow> draws a double walkover's tag where the score would be (re
     const sites: string[] = [];
     const fixtures = render({
       kind: "fixtures", division: "Open", title: "Latest results",
-      items: [{ ...item("forfeited", 1), line: null, tag: TAG }, { ...item("forfeited", 1, "3–0"), home: "Japan", away: "Ghana" }],
+      items: [{ ...item("forfeited", 1), tag: TAG }, { ...item("forfeited", 1, scored("3", "0")), home: "Japan", away: "Ghana" }],
     });
-    expect(fixtures, "fixtures slide: the tag in the score's slot").toMatch(new RegExp(`text-court-muted[^"]*">${TAG}</span>`));
-    expect(fixtures, "fixtures slide: the pair's score in the accent").toMatch(/text-accent-line[^"]*">3–0<\/span>/);
+    expect(fixtures, "fixtures slide: the tag in the score's slot").toMatch(muted);
+    expect(fixtures.split(TAG).length - 1, "fixtures slide: once").toBe(1);
+    expect(fixtures, "fixtures slide: the pair's score in the accent").toMatch(accent("3"));
     sites.push("fixtures");
     for (const sl of EVERY_BRANCH.filter((x): x is Extract<Slide, { kind: "bracket" }> => x.kind === "bracket")) {
       const [first, second, ...rest] = sl.fixtures;
       const html = render({
         ...sl,
-        fixtures: [{ ...first!, status: "forfeited", line: null, tag: TAG }, { ...second!, status: "forfeited", line: "3–0" }, ...rest],
+        fixtures: [{ ...first!, status: "forfeited", score: null, tag: TAG }, { ...second!, status: "forfeited", score: scored("3", "0") }, ...rest],
       });
       expect(html, `${sl.stageKind}: the double walkover's node draws the tag, muted`).toMatch(muted);
       expect(html.split(TAG).length - 1, `${sl.stageKind}: once`).toBe(1);
-      expect(html, `${sl.stageKind}: the pair's node keeps its accent score`).toMatch(/text-accent-line">3–0<\/span>/);
+      expect(html, `${sl.stageKind}: the pair's node keeps its accent score`).toMatch(accent("3"));
       sites.push(String(sl.stageKind));
     }
     expect(sites, "every render site").toEqual(["fixtures", "knockout", "stepladder", "double_elim", "page_playoff"]);
@@ -783,7 +789,7 @@ describe("<Slideshow> names a credited result's reason in the status cell (Loop 
 
   it("empty case first: a row with no tag keeps its status word", async () => {
     const { en } = await catalogs();
-    const html = render([item("forfeited", 1, "3–0")]);
+    const html = render([item("forfeited", 1, scored("3", "0"))]);
     expect(shows(html, t(en, "slideshow.status.forfeit"))).toBe(true);
     expect(html).not.toContain('role="img"');
   });
@@ -796,7 +802,7 @@ describe("<Slideshow> names a credited result's reason in the status cell (Loop 
     ] as const;
     let checked = 0;
     for (const c of cases) {
-      const html = render([{ ...item(c.status, 1, "3–0"), statusTag: { word: c.word, full: c.full } }]);
+      const html = render([{ ...item(c.status, 1, scored("3", "0")), statusTag: { word: c.word, full: c.full } }]);
       expect(html, c.status).toContain(TAG_SPAN(c.word, c.full));
       expect(shows(html, t(en, c.replaced)), `${c.status}: the status word gives way`).toBe(false);
       // Inside the status cell's muted span, never the score's slot.

@@ -10014,6 +10014,7 @@ export type DictionaryKey =
   | "slideshow.col.played"
   | "slideshow.col.pointRatio"
   | "slideshow.col.points"
+  | "slideshow.col.superOver"
   | "slideshow.col.won"
   | "slideshow.empty.body"
   | "slideshow.empty.title"

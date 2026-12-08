@@ -52,6 +52,7 @@ import { sql } from "@/lib/db";
 import { hasFeature } from "@/lib/entitlements";
 import { servingSide } from "@/lib/public-site";
 import { closedGames, scoreLevels, type ClosedGame, type ScoreLevels } from "@/lib/score/levels";
+import { countsTimeSinceStart } from "@/lib/sport-clock";
 import { resolveSportPalette } from "@/components/v2/scorepad/v3/sport-theme";
 import { kickoffsOf, type Kickoff } from "@/server/engine-db/kickoff";
 import { servingSideOf, sportReadsServe } from "@/server/engine-db/serving";
@@ -82,7 +83,8 @@ export type CourtMatch = {
   /** Each side's headline figure, as the engine's summary gives it; null before the engine has published one. */
   lines: [string, string] | null;
   status: "in_play" | "scheduled";
-  /** Whole seconds since kick-off, counting UP; null when the match is not in play or has no recorded kick-off. */
+  /** Whole seconds since kick-off, counting UP; null when the match is not in play, has no recorded kick-off, or is in a sport
+   *  whose screen shows no time since the start (`countsTimeSinceStart`). */
   elapsed: number | null;
 };
 /** The lockup of a screen's bottom strip: who the competition is presented by (`./sponsor.ts` says who, and what each field has been
@@ -428,7 +430,7 @@ async function describeMatches(
         levels: levelsOf(d.summary),
         lines: homeLine !== null && awayLine !== null ? [homeLine, awayLine] : null,
         status: inPlay ? "in_play" : "scheduled",
-        elapsed: inPlay && kick !== undefined ? Math.max(0, Math.floor((now.getTime() - kick.at.getTime()) / 1000)) : null,
+        elapsed: inPlay && kick !== undefined && countsTimeSinceStart(row.sport_key) ? Math.max(0, Math.floor((now.getTime() - kick.at.getTime()) / 1000)) : null,
       },
       // Both seats held by an entrant: a bracket's TBD seat is a match nobody can score yet.
       seated: row.home !== null && row.away !== null,
