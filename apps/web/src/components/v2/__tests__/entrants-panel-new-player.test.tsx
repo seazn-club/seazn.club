@@ -135,6 +135,12 @@ describe("New player on the add-entrant form: the button and its panel (owner 20
     expect(f.panel()).toBeDefined();
   });
 
+  it("the button sits at the far right of its row, with its note under it (owner 2026-12-08)", () => {
+    const f = mount("individual");
+    const row = String(propsOf(f.must("new-player")).className).split(" ");
+    expect(row).toEqual(expect.arrayContaining(["flex", "flex-col", "items-end", "text-right"]));
+  });
+
   it("Cancel / Escape (the panel's onClose) leaves the entry form exactly as it was", () => {
     const f = mount("individual");
     f.tapChip("Ana López");

@@ -1771,7 +1771,8 @@ export function NewEntrantFields({
         {memberIds.length > 0 && (
           <p className="mt-1 text-xs text-slate-400">{msgPlural("entrants.add.selected", memberIds.length)}</p>
         )}
-        <div className="mt-3 min-w-0 border-t border-slate-100 pt-3" data-testid="new-player">
+        {/* The button sits at the far right of its row (owner, 2026-12-08), and what it says stays under it. */}
+        <div className="mt-3 flex min-w-0 flex-col items-end border-t border-slate-100 pt-3 text-right" data-testid="new-player">
           <button
             ref={openButton}
             type="button"
@@ -1787,7 +1788,7 @@ export function NewEntrantFields({
             <div
               role="alert"
               data-testid="new-player-load-failed"
-              className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-red-600"
+              className="mt-1 flex min-w-0 flex-wrap items-center justify-end gap-x-2 text-xs text-red-600"
             >
               <span className="min-w-0">{msg("entrants.add.newPlayer.loadFailed")}</span>
               {onRetryPersons && (
