@@ -8555,6 +8555,7 @@
   "pad.playersChanged": "De spelers in deze wedstrijd zijn gewijzigd. Controleer de namen voordat je scoort.",
   "pad.playersChangedLost": "De spelers in deze wedstrijd zijn gewijzigd, dus wat je invoerde is niet opgeslagen. Controleer de namen en voer de score opnieuw in.",
   "pad.playersChangedUnsaved": "De spelers in deze wedstrijd zijn gewijzigd, dus je laatste actie is niet opgeslagen. Controleer de namen voordat je verdergaat.",
+  "pad.playersChangedLineup": "De opstelling die je voor {name} nog niet had opgeslagen is weg: die speelt deze wedstrijd niet meer.",
   "stagePoints.title": "Punten",
   "stagePoints.useDivision": "Punten van de divisie gebruiken",
   "stagePoints.divisionPoints": "Deze fase speelt met de punten van de divisie.",

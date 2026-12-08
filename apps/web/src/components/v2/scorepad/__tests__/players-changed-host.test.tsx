@@ -33,7 +33,7 @@ vi.mock("../module-client", async (importOriginal) => {
   return {
     ...actual,
     foldClientFacts: (...args: Parameters<typeof actual.foldClientFacts>) => {
-      const key = JSON.stringify([args[0].key, args[1], args[2], args[3]]);
+      const key = JSON.stringify([(args[0] as { key?: string }).key, args[1], args[2], args[3]]);
       if (!seen.has(key)) seen.set(key, actual.foldClientFacts(...args));
       return seen.get(key)!;
     },

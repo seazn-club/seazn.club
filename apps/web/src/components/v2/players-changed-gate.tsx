@@ -5,7 +5,7 @@
 //
 // The notice lives HERE, outside what is mounted afresh, and stays until the scorer has read it: taps of an offline queue are refused one by one after the
 // new screen is up, and each must still be said.
-import { createContext, Fragment, useCallback, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { sidesMoved, type RefusedEntry, type ShownSides } from "@/lib/players-changed";
@@ -21,6 +21,35 @@ type Report = (
 const ReportContext = createContext<Report>(() => {});
 /** Tell the gate that this screen's players no longer play the match. A no-op outside a gate. */
 export const useReportPlayersChanged = (): Report => useContext(ReportContext);
+
+/** Whose draft it is. The notice names them when they no longer play the match. */
+type DraftOf = { id: string; name: string };
+/** What an organiser had typed on a screen under the gate and not saved. It outlives the fresh mount, and nothing else: a screen mounted again on the same
+ *  players (a confirmed Discard, a saved format) starts from what is saved. */
+interface Drafts {
+  read: <T>(name: string) => T | null;
+  /** `null`: nothing unsaved (any more). */
+  keep: (name: string, draft: unknown, of?: DraftOf) => void;
+}
+const DraftsContext = createContext<Drafts>({ read: () => null, keep: () => {} });
+export const useKeptDrafts = (): Drafts => useContext(DraftsContext);
+
+function draftStore() {
+  const held = new Map<string, { at: string; draft: unknown; of?: DraftOf }>();
+  const gone = (home: string | null, away: string | null) => [...held].filter(([, d]) => d.of !== undefined && d.of.id !== home && d.of.id !== away);
+  return {
+    /** The drafts as the screens mounted on the players `at` see them. */
+    for: (at: string): Drafts => ({
+      read: <T,>(name: string) => {
+        const d = held.get(name);
+        return d === undefined || d.at === at ? null : (d.draft as T);
+      },
+      keep: (name, draft, of) => void (draft === null ? held.delete(name) : held.set(name, { at, draft, of })),
+    }),
+    namesGone: (home: string | null, away: string | null) => gone(home, away).map(([, d]) => d.of!.name),
+    forgetGone: (home: string | null, away: string | null) => gone(home, away).forEach(([name]) => held.delete(name)),
+  };
+}
 
 /** What the notice says, mildest first. A milder word never takes the place of a stronger one the scorer has not dismissed. */
 const WORDS = ["pad.playersChanged", "pad.playersChangedUnsaved", "pad.playersChangedLost"] as const;
@@ -44,11 +73,22 @@ export function PlayersChangedGate({ fixtureId, home, away, children }: {
   const [held, setHeld] = useState<Word | null>(null);
   // Adjusted during render ("adjusting state when a prop changes"), so no frame shows the new names without the notice. A seat that was empty and is now
   // filled (or emptied) is no change of players: the names simply load.
+  const [drafts] = useState(draftStore);
+  /** The sides whose unsaved lineup went with them. */
+  const [dropped, setDropped] = useState<string[]>([]);
   if (shown.key !== key) {
+    const names = drafts.namesGone(home, away);
     setShown({ key, known });
-    setNotice(stronger(stronger(notice, held), shown.known && known ? "pad.playersChanged" : null));
+    setNotice(stronger(stronger(notice, held), (shown.known && known) || names.length > 0 ? "pad.playersChanged" : null));
     setHeld(null);
+    setDropped([...dropped, ...names]);
   }
+  useEffect(() => drafts.forgetGone(home, away), [drafts, home, away]);
+  const kept = useMemo(() => drafts.for(key), [drafts, key]);
+  const dismiss = () => {
+    setNotice(null);
+    setDropped([]);
+  };
   // One reload at a time: every tap of a queue is refused on its own, and the reload under way brings the names for all of them.
   const [loading, startLoading] = useTransition();
   const asked = useRef(false);
@@ -80,17 +120,24 @@ export function PlayersChangedGate({ fixtureId, home, away, children }: {
           role="alert"
           className="sticky top-2 z-20 mb-3 flex min-w-0 items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md"
         >
-          <p className="min-w-0 flex-1 break-words">{msg(notice)}</p>
+          <div className="min-w-0 flex-1 space-y-1 break-words">
+            <p>{msg(notice)}</p>
+            {dropped.map((name) => (
+              <p key={name}>{msg("pad.playersChangedLineup", { name })}</p>
+            ))}
+          </div>
           <button
             type="button"
-            onClick={() => setNotice(null)}
+            onClick={dismiss}
             className="min-h-9 shrink-0 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
           >
             {msg("pad.rulesChangedDismiss")}
           </button>
         </div>
       )}
-      <Fragment key={key}>{children}</Fragment>
+      <DraftsContext.Provider value={kept}>
+        <Fragment key={key}>{children}</Fragment>
+      </DraftsContext.Provider>
     </ReportContext.Provider>
   );
 }

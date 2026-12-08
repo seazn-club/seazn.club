@@ -8555,6 +8555,7 @@
   "pad.playersChanged": "Les joueurs de ce match ont changé. Vérifiez les noms avant de marquer.",
   "pad.playersChangedLost": "Les joueurs de ce match ont changé : votre saisie n'a pas été enregistrée. Vérifiez les noms, puis saisissez à nouveau le score.",
   "pad.playersChangedUnsaved": "Les joueurs de ce match ont changé : votre dernière action n'a pas été enregistrée. Vérifiez les noms avant de continuer.",
+  "pad.playersChangedLineup": "La composition non enregistrée de {name} est perdue : ce camp ne joue plus ce match.",
   "stagePoints.title": "Points",
   "stagePoints.useDivision": "Utiliser les points de la division",
   "stagePoints.divisionPoints": "Cette phase joue avec les points de la division.",

@@ -8555,6 +8555,7 @@
   "pad.playersChanged": "The players in this match have changed. Check the names before you score.",
   "pad.playersChangedLost": "The players in this match have changed, so what you entered was not saved. Check the names, then enter the score again.",
   "pad.playersChangedUnsaved": "The players in this match have changed, so your last action was not saved. Check the names before you go on.",
+  "pad.playersChangedLineup": "The lineup you had not saved for {name} is gone: they no longer play this match.",
   "stagePoints.title": "Points",
   "stagePoints.useDivision": "Use the division's points",
   "stagePoints.divisionPoints": "This stage plays the division's points.",

@@ -99,7 +99,7 @@ import { lineupPairFrom } from "@/components/v2/scorepad/registry";
 import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
 import { runTossThenStart } from "@/lib/start-with-toss";
 import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
-import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
+import { useKeptDrafts, useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import type { AnySportModule } from "@seazn/engine/sport";
 import type { WriterForfeitReason } from "@/lib/forfeit-phase-refusal";
 
@@ -696,7 +696,14 @@ export function FixtureConsole({
   // Owner 2026-11-11: ONE of the five header panels open at a time — Stream, Remote scoring, Lineup, Match rules, Match
   // actions (`requestPanel`/`nextOpenPanel`). `detailsOpen` and the PhoneDisclosures stay independent. `?stream=open`
   // (streamReturn) opens Stream on the first render only.
-  const [openPanel, setOpenPanel] = useState<OpenPanel>(() => initialPanel ?? (stream && streamReturn ? "stream" : null));
+  // The two panels that hold a draft open again when the match got other players, as their drafts do (players-changed-gate.tsx).
+  const drafts = useKeptDrafts();
+  const [openPanel, setOpenPanel] = useState<OpenPanel>(
+    () => drafts.read<PanelKey>("panel") ?? initialPanel ?? (stream && streamReturn ? "stream" : null),
+  );
+  useEffect(() => {
+    drafts.keep("panel", openPanel === "lineup" || openPanel === "rules" ? openPanel : null);
+  }, [drafts, openPanel]);
   const handoverOpen = openPanel === "handover";
   const streamOpen = openPanel === "stream";
   // Lineup drafts that hold unsaved edits (by side id), and the in-page "discard?" prompt that guards leaving the panel

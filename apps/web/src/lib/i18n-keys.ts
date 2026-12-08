@@ -6345,6 +6345,7 @@ export type DictionaryKey =
   | "pad.icehockey.swap.off"
   | "pad.icehockey.swap.on"
   | "pad.playersChanged"
+  | "pad.playersChangedLineup"
   | "pad.playersChangedLost"
   | "pad.playersChangedUnsaved"
   | "pad.pp.escalation"

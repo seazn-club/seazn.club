@@ -8555,6 +8555,7 @@
   "pad.playersChanged": "Los jugadores de este partido han cambiado. Revisa los nombres antes de puntuar.",
   "pad.playersChangedLost": "Los jugadores de este partido han cambiado, así que lo que anotaste no se guardó. Revisa los nombres y vuelve a anotar el resultado.",
   "pad.playersChangedUnsaved": "Los jugadores de este partido han cambiado, así que tu última acción no se guardó. Revisa los nombres antes de continuar.",
+  "pad.playersChangedLineup": "La alineación que no habías guardado para {name} se ha perdido: ya no juega este partido.",
   "stagePoints.title": "Puntos",
   "stagePoints.useDivision": "Usar los puntos de la división",
   "stagePoints.divisionPoints": "Esta fase juega con los puntos de la división.",

@@ -21,7 +21,10 @@ const seam = vi.hoisted(() => ({
   status: "in_play",
 }));
 const report = vi.hoisted(() => (what: (typeof seam.reports)[number]) => void seam.reports.push(what));
-vi.mock("@/components/v2/players-changed-gate", () => ({ useReportPlayersChanged: () => report }));
+vi.mock("@/components/v2/players-changed-gate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/v2/players-changed-gate")>()),
+  useReportPlayersChanged: () => report,
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/lib/client-v1", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client-v1")>();
