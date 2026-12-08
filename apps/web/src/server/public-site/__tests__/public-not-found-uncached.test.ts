@@ -110,14 +110,14 @@ const incrementalCache = new IncrementalCache({
   serverDistDir: path.join(os.tmpdir(), `public-not-found-uncached-${randomUUID()}`, "server"),
   requestHeaders: {},
   maxMemoryCacheSize: 50 * 1024 * 1024,
-  getPrerenderManifest: () =>
-    ({
-      version: 4,
-      routes: {},
-      dynamicRoutes: {},
-      notFoundRoutes: [],
-      preview: { previewModeId: "t", previewModeSigningKey: "t", previewModeEncryptionKey: "t" },
-    }) as unknown as ReturnType<ConstructorParameters<typeof IncrementalCache>[0]["getPrerenderManifest"]>,
+  previewProps: { previewModeId: "t", previewModeSigningKey: "t", previewModeEncryptionKey: "t" },
+  prerenderManifest: {
+    version: 4,
+    routes: {},
+    dynamicRoutes: {},
+    notFoundRoutes: [],
+    preview: { previewModeId: "t", previewModeSigningKey: "t", previewModeEncryptionKey: "t" },
+  } as unknown as ConstructorParameters<typeof IncrementalCache>[0]["prerenderManifest"],
   fetchCacheKeyPrefix: "",
   CurCacheHandler: FileSystemCache,
   allowedRevalidateHeaderKeys: [],
