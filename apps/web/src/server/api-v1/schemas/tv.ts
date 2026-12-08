@@ -34,7 +34,8 @@ export const TvScreenCourt = z.object({
 export type TvScreenCourt = z.infer<typeof TvScreenCourt>;
 
 /** The competition's slideshow screen: its link, and the divisions it shows. `division_ids` null is every division, including one
- *  added later; a list is the stored choice, which may still name a division archived since (send back only ids of `divisions`). */
+ *  added later; a list is the stored choice, which may still name a division archived or deleted since (send back only ids of
+ *  `divisions`). */
 export const TvSlideshow = z.object({
   link: TvLink,
   division_ids: z.array(z.uuid()).nullable(),
