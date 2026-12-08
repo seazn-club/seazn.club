@@ -119,7 +119,7 @@ const NOT_OWN: ReadonlySet<string> = new Set();
 
 /** The stream's clock event type — its newest event whose type ends `.clock` — or undefined when nobody has started,
  *  paused or corrected a clock in this match. */
-function clockTypeOf(active: FoldedFixture["active"]): string | undefined {
+export function clockTypeOf(active: FoldedFixture["active"]): string | undefined {
   for (let i = active.length - 1; i >= 0; i--) {
     const type = active[i]!.type;
     if (type.endsWith(CLOCK_SUFFIX)) return type;
@@ -170,7 +170,7 @@ export function matchTimeOf(cfg: unknown): MatchTimeCfg {
  *    phase (a voided whistle) is no clock rather than a wrong one: football by its declared period order, the
  *    period kernel by its labels (`periodRank`).
  */
-function clockOf(state: unknown, active: FoldedFixture["active"]): OverlayLiveData["clock"] {
+export function clockOf(state: unknown, active: FoldedFixture["active"]): OverlayLiveData["clock"] {
   if (typeof state !== "object" || state === null) return undefined;
   const s = state as { phase?: unknown; cfg?: unknown };
   if (typeof s.phase !== "string") return undefined;

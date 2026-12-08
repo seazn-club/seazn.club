@@ -14,6 +14,7 @@
 // class, the same DOM.
 import type { ReactNode } from "react";
 import { OVER_CARD_HOLD_MS } from "@/lib/overlay-end-of-over";
+import { clockDirectionOf } from "@/lib/sport-clock";
 import type { CanvasBox } from "../../canvas-geometry";
 import { TitleLockup } from "../../sponsor-card";
 import type { OverlayFrame, SportDesign } from "../types";
@@ -123,7 +124,7 @@ export function clockGoalDesign(sport: ClockGoalSport): SportDesign {
     // The engine's own declared kinds this design airs a card for — every one but `after_goal` (a goal is a slab, not a break card).
     breakCards: CLOCK_GOAL_BREAK_CARDS[sport]!,
     // Ice hockey counts DOWN (R15, P6); football and hockey count up. No engine module declares a direction.
-    clock: sport === "icehockey" ? "down" : "up",
+    clock: clockDirectionOf(sport),
     // MATCH WON (C14): the core stages it for this design; `match-won.tsx` draws it.
     outcomeMoments: ["matchWon"],
     // None of the three sports has an end-of-over card; the field is required, its hold unused (no `over-card` in `draws`).
