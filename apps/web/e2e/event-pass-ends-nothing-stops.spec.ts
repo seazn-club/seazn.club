@@ -231,10 +231,13 @@ test.describe("Nothing stops in the middle of an event when a pass ends (C4)", (
     await expect(notice).toContainText("sp 1");
     await expect(notice).toContainText(`${keeps} save points`);
     await expect(page.getByTestId("checkpoint-row"), "nothing but the oldest was deleted").toHaveCount(held);
-    await expect(page.getByTestId("checkpoint-row").filter({ hasText: label })).toHaveCount(1);
-    await expect(page.getByTestId("checkpoint-row").filter({ hasText: "sp 1" })).toHaveCount(0);
+    // A row's text runs the label into the date ("sp 212/8/2026, ..."), so each label is matched as its OWN element, exactly: a substring
+    // would also match "sp 10", or a label that runs into a date.
+    const labelOf = (text: string) => page.getByTestId("checkpoint-row").getByText(text, { exact: true });
+    await expect(labelOf(label), "the new save point is listed").toHaveCount(1);
+    await expect(labelOf("sp 1"), "the oldest is the one that went").toHaveCount(0);
     for (let i = 2; i <= held; i++) {
-      await expect(page.getByTestId("checkpoint-row").filter({ hasText: new RegExp(`\\bsp ${i}\\b`) }), `sp ${i} kept`).toHaveCount(1);
+      await expect(labelOf(`sp ${i}`), `sp ${i} kept`).toHaveCount(1);
     }
     expect(await heldNow(), "the database agrees").toBe(held);
     await expect(page.locator('[data-feature="schedule.checkpoints.max"]'), "a notice, not a paywall").toHaveCount(0);
