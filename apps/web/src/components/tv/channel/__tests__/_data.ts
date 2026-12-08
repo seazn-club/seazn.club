@@ -15,7 +15,16 @@ export const table = (stage: string, page = 1, of = 1): Slide => ({
 export const list = (scene: "results" | "upnext"): Slide => ({ kind: "fixtures", key: scene, scene, division: "x", title: scene, items: [] });
 /** The deck's own cached "in play" slide: as old as the deck, so the channel never rotates it. */
 export const staleLive = (): Slide => ({ kind: "fixtures", key: "live:1", scene: "live", division: "x", title: "In play", items: [] });
-export const bracket = (stage: string): Slide => ({ kind: "bracket", key: `bracket:${stage}`, division: "x", title: stage, fixtures: [] });
+/** A knockout of two: one final, so one turn under the slide's own key. A slide with no match is no turn at all. */
+export const bracket = (stage: string): Slide => ({
+  kind: "bracket",
+  key: `bracket:${stage}`,
+  division: "x",
+  title: stage,
+  fixtures: [
+    { id: `${stage}-final`, round_no: 1, seq_in_round: 1, home: "A", away: "B", home_slot_label: null, away_slot_label: null, score: null, status: "scheduled" },
+  ],
+});
 
 export const deck = (divisionId: string, slides: Slide[], over: Partial<DivisionDeck> = {}): DivisionDeck => ({
   divisionId,

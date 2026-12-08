@@ -1,4 +1,4 @@
-/* The hall TV channel (design 2026-12-08, §5 and §8): the frame and its five plain scenes. Everything is measured in `cqw` of the
+/* The hall TV channel (design 2026-12-08, §5 and §8): the frame and its scenes. Everything is measured in `cqw` of the
    16:9 stage, so one drawing serves a 1280x720 screen and a 4K wall, and nothing is smaller than 1.5cqw. Colour is the sport's
    own palette (`--sport-*`, sport-theme.ts); the organisation's colour is on the frame alone, its crest and the top edge. The face is the court screens'
    (`--font-tv`): condensed black numerals, width 80 for titles and plates, normal width for names in a list.
@@ -357,7 +357,7 @@
 .tvc .tvc-name.tv-name-pair {
   white-space: normal;
 }
-.tvc .tv-name-part {
+.tvc .tvc-name .tv-name-part {
   display: inline-block;
   max-width: 100%;
   overflow: hidden;
@@ -837,4 +837,253 @@
 }
 .tvc .tvc-champion[data-joint="true"] .tvc-champion-name .tvc-name {
   font-size: clamp(3cqw, calc(76cqw / var(--tv-name-em, 1)), 5.6cqw);
+}
+
+/* ───────────── bracket ───────────── */
+
+/* Wider than the other scenes: the columns need the room, and the heading stays on their line. */
+.tvc .tvc-bracket {
+  padding-left: 2cqw;
+  padding-right: 2cqw;
+}
+.tvc .tvc-bracket .tvc-head {
+  padding: 0 1.5cqw;
+}
+.tvc .tvc-lane {
+  flex: none;
+  white-space: nowrap;
+  font-size: 2.2cqw;
+  font-weight: 700;
+  color: var(--tvc-soft);
+}
+.tvc .tvc-tree {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  margin-bottom: 0.8cqw;
+}
+.tvc .tvc-caps {
+  position: relative;
+  flex: none;
+  height: 3.2cqw;
+}
+/* A round's name over its column: smaller where the column is narrow, then two lines. */
+.tvc .tvc-cap {
+  position: absolute;
+  bottom: 0.5cqw;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  text-align: center;
+  font-size: clamp(1.25cqw, calc(var(--tvc-cap-room) / var(--tv-name-em, 1)), 1.55cqw);
+  line-height: 1.05;
+  font-weight: 700;
+  font-stretch: 80%;
+  font-variation-settings: "wdth" 80;
+  color: var(--tvc-soft);
+}
+.tvc .tvc-plot {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+/* The connectors are court lines. One opacity for the whole drawing, so a joint is no brighter than a line. */
+.tvc .tvc-court-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: 0.5;
+}
+.tvc .tvc-court-lines line {
+  stroke: var(--sport-ink);
+  stroke-width: 0.2cqw;
+  stroke-linecap: square;
+}
+.tvc .tvc-court-lines line.tvc-drop {
+  stroke-linecap: butt;
+  stroke-dasharray: 0.6cqw 0.5cqw;
+}
+.tvc .tvc-lane-note {
+  position: absolute;
+  left: 0;
+  font-size: 1.6cqw;
+  font-weight: 800;
+  font-stretch: 80%;
+  font-variation-settings: "wdth" 80;
+  color: var(--tvc-soft);
+}
+/* A tile's middle is its match's place; it is as tall as its words, and never taller than its share of the column. */
+.tvc .tvc-node {
+  position: absolute;
+  transform: translateY(-50%);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0.25cqw 0.5cqw;
+  background: var(--sport-board-2);
+  line-height: 1.1;
+}
+.tvc .tvc-node[data-live="true"] {
+  box-shadow: 0 0 0 0.3cqw var(--sport-led);
+}
+.tvc .tvc-node-over {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 0.6cqw);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+  font-size: 1.55cqw;
+  font-style: normal;
+  font-weight: 700;
+  font-stretch: 80%;
+  font-variation-settings: "wdth" 80;
+  color: var(--tvc-soft);
+}
+.tvc .tvc-node-cap {
+  flex: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-bottom: 0.15cqw;
+  font-size: max(1.25cqw, 0.75em);
+  font-weight: 700;
+  color: var(--tvc-soft);
+}
+.tvc .tvc-node .tvc-score {
+  min-height: 0;
+  overflow: hidden;
+  column-gap: calc(var(--tvc-score-size) * 0.25);
+}
+.tvc .tvc-node [data-testid="slide-set"] {
+  font-size: var(--tvc-score-size);
+}
+.tvc .tvc-node [data-line] {
+  line-height: 1.1;
+}
+.tvc .tvc-node [data-testid="slide-figure"] {
+  font-size: calc(var(--tvc-score-size) * 1.2);
+  line-height: 1;
+  font-weight: 900;
+}
+/* Eight in a column: the two lines and nothing more. */
+.tvc .tvc-node[data-dense] {
+  padding-top: 0.1cqw;
+  padding-bottom: 0.1cqw;
+}
+.tvc .tvc-node[data-dense] .tvc-score {
+  row-gap: 0;
+}
+.tvc .tvc-node .tvc-score sup,
+.tvc .tvc-node [data-line] > span {
+  font-size: max(1.25cqw, 0.6em);
+}
+.tvc .tvc-node-side {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-weight: 700;
+  container-type: inline-size;
+}
+/* A name is as large as its tile, shrinks to its room, and stops at 16px of a 1280 screen (`--tvc-floor`). */
+.tvc .tvc-node-side .tvc-name {
+  flex: 1;
+  font-size: clamp(var(--tvc-floor), calc(100cqi / (var(--tv-name-em, 1) + 0.3)), 1em);
+  line-height: 1.05;
+}
+/* With room for it, a pair is a line a player and a long name takes a second line before it shrinks to the floor. */
+.tvc .tvc-node:not([data-dense]) .tvc-node-side .tvc-name:not(.tv-name-pair) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tvc .tvc-node[data-dense] .tvc-name.tv-name-pair {
+  display: flex;
+  gap: 0.28em;
+  white-space: nowrap;
+}
+.tvc .tvc-node[data-dense] .tvc-name .tv-name-part {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.tvc .tvc-node-side[data-won="true"] {
+  font-weight: 900;
+}
+.tvc .tvc-node-side[data-lost="true"] {
+  font-weight: 500;
+  color: color-mix(in srgb, var(--sport-ink) 72%, transparent);
+}
+.tvc .tvc-node-words {
+  align-self: center;
+  justify-self: end;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  text-align: right;
+  font-size: max(1.25cqw, 0.85em);
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--tvc-soft);
+}
+.tvc .tvc-node-tag {
+  position: absolute;
+  top: 0;
+  right: 0.5cqw;
+  transform: translateY(-50%);
+  padding: 0 0.4cqw;
+  font-size: 1.25cqw;
+  line-height: 1.2;
+  font-weight: 800;
+  background: var(--sport-board);
+}
+.tvc .tvc-node.tvc-if-needed-tile {
+  align-items: center;
+  padding: 0.6cqw;
+  border: 0.15cqw dashed color-mix(in srgb, var(--sport-ink) 55%, transparent);
+  background: transparent;
+  text-align: center;
+  font-style: italic;
+  font-weight: 700;
+  color: var(--tvc-soft);
+}
+
+/* ───────────── live ───────────── */
+
+/* The court screens' board, whole, as large as 16:9 fits under the frame. */
+.tvc .tvc-live {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  container-type: size;
+  /* The court screens inherit the page's line height; the channel's own is tighter. */
+  line-height: 1.5;
+}
+.tvc .tvc-live-box {
+  width: min(100cqw, calc(100cqh * 16 / 9));
+  aspect-ratio: 16 / 9;
+}
+/* The frame has the product's mark, the floor and the sponsor strip, so the board's own mark and floor are off, and its court
+   name takes the corner the mark left. */
+.tvc .tvc-live .tv-mark {
+  display: none;
+}
+.tvc .tvc-live .tv-ctx {
+  left: 3cqw;
+}
+.tvc .tvc-live .tv-floor {
+  background: none;
+}
+.tvc[data-kind="live"] .tvc-ghost {
+  display: none;
 }

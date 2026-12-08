@@ -6,6 +6,7 @@
 // A refresh rebuilds both lists under the turn on screen, so the cursor remembers WHAT it showed, not where in a list it was:
 // the main turn by its key and its place in the order, the live one by its match. A scene that moved is found again; a scene
 // that vanished is stepped over, and the rotation carries on from where it stood (Review Focus 4).
+import { bracketTurns, type BracketTurn } from "./bracket-turns";
 import type { ChannelData, DivisionDeck, Slide } from "./types";
 
 export const SCENE_MS = 9_000;
@@ -15,7 +16,8 @@ export type SceneKind = "champion" | "table" | "upnext" | "bracket" | "results" 
 
 export interface Turn {
   kind: SceneKind;
-  /** Stable across refreshes: `{divisionId}:{slide key}`, `{divisionId}:champion`, `live:{fixtureId}` or `holding`. */
+  /** Stable across refreshes: `{divisionId}:{slide key}` (a split bracket's part adds its own tail, `bracket-turns.ts`),
+   *  `{divisionId}:champion`, `live:{fixtureId}` or `holding`. */
   key: string;
   order: readonly [division: number, scene: number, part: number];
   divisionId: string | null;
@@ -54,7 +56,11 @@ function divisionTurns(deck: DivisionDeck, index: number): Turn[] {
   });
   return MAIN_KINDS.flatMap((kind) => {
     if (kind === "champion") return deck.crown === null ? [] : [turn("champion", "champion", 0)];
-    return deck.slides.filter((s) => kindOf(s) === kind).map((s, part) => turn(kind, s.key, part));
+    // A bracket takes a turn a screen: none while it cannot be drawn, several where one would crowd the names.
+    const names = deck.slides
+      .filter((s) => kindOf(s) === kind)
+      .flatMap((s) => (s.kind === "bracket" ? bracketTurns(s).map((t) => t.key) : [s.key]));
+    return names.map((name, part) => turn(kind, name, part));
   });
 }
 
@@ -77,7 +83,16 @@ export function playlistOf(data: ChannelData): Playlist {
 /** The slide a turn draws. Champion, live and holding turns draw none. */
 export function slideOfTurn(data: ChannelData, turn: Turn): Slide | undefined {
   const deck = data.divisions.find((d) => d.divisionId === turn.divisionId);
-  return deck?.slides.find((s) => `${deck.divisionId}:${s.key}` === turn.key);
+  return deck?.slides.find((s) => {
+    const key = `${deck.divisionId}:${s.key}`;
+    return turn.key === key || (s.kind === "bracket" && turn.key.startsWith(`${key}:`));
+  });
+}
+
+/** The part of its bracket a bracket turn draws; none for any other turn, or once a refresh has taken it away. */
+export function bracketTurnOf(data: ChannelData, turn: Turn): BracketTurn | undefined {
+  const slide = slideOfTurn(data, turn);
+  return slide?.kind === "bracket" ? bracketTurns(slide).find((t) => `${turn.divisionId}:${t.key}` === turn.key) : undefined;
 }
 
 /** When the holding screen says play starts: the earliest of the divisions, and nothing once any of them has started (a started

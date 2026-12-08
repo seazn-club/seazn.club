@@ -7,6 +7,7 @@ import {
   LIVE_MS,
   SCENE_MS,
   START,
+  bracketTurnOf,
   holdingStartsAt,
   playlistOf,
   railOf,
@@ -17,6 +18,7 @@ import {
   type Turn,
 } from "../playlist";
 import type { ChannelData, DivisionDeck } from "../types";
+import { bracketSlide } from "./_bracket";
 import { bracket, channel, deck, list, onCourt, staleLive, table } from "./_data";
 
 /** `n` turns forward from `from`: the turns in order, and the cursor after the last. */
@@ -163,6 +165,50 @@ describe("the playlist: order and rail", () => {
       }
     }
     expect(found, "anti-vacuity").toBe(8);
+  });
+});
+
+describe("the playlist: a bracket takes as many turns as it needs", () => {
+  it("a bracket slide with no match is no turn, and no segment on the rail", () => {
+    const empty: ReturnType<typeof bracket> = { ...bracket("k"), fixtures: [] } as ReturnType<typeof bracket>;
+    const playlist = playlistOf(channel([deck("d1", [table("g"), empty, list("results")])]));
+    expect(keys(playlist.main)).toEqual(["d1:table:g:-:1", "d1:results"]);
+    expect(railOf(playlist.main[0]!, playlist).map((r) => r.kind)).toEqual(["table", "results"]);
+  });
+
+  it("a split bracket is its turns in order, counted on the rail, and each finds its slide and its part", async () => {
+    const slide = await bracketSlide("double_elim", 8, { bracketReset: true });
+    const data = channel([deck("d1", [table("g"), slide, list("results")]), deck("d2", [bracket("k")])]);
+    const playlist = playlistOf(data);
+    expect(keys(playlist.main)).toEqual(["d1:table:g:-:1", "d1:bracket:s1:winners", "d1:bracket:s1:losers", "d1:results", "d2:bracket:k"]);
+    const rail = (key: string) => railOf(playlist.main.find((t) => t.key === key)!, playlist).find((r) => r.kind === "bracket");
+    expect(rail("d1:bracket:s1:winners")).toEqual({ kind: "bracket", current: true, count: { index: 1, of: 2 } });
+    expect(rail("d1:bracket:s1:losers")).toEqual({ kind: "bracket", current: true, count: { index: 2, of: 2 } });
+    expect(rail("d2:bracket:k")).toEqual({ kind: "bracket", current: true, count: null });
+
+    let checked = 0;
+    for (const turn of playlist.main.filter((t) => t.kind === "bracket")) {
+      expect(slideOfTurn(data, turn)?.kind).toBe("bracket");
+      const part = bracketTurnOf(data, turn)!;
+      expect(`${turn.divisionId}:${part.key}`).toBe(turn.key);
+      expect(part.fixtures.length).toBeGreaterThan(0);
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(3);
+    // A table turn has no bracket part.
+    expect(bracketTurnOf(data, playlist.main[0]!)).toBeUndefined();
+  });
+
+  // Review Focus 4: a refresh that takes the screen's own part away (the stage is gone) steps on, and finds nothing to draw.
+  it("a part that vanishes on refresh finds no slide, and the rotation carries on", async () => {
+    const slide = await bracketSlide("double_elim", 8, { bracketReset: true });
+    const before = channel([deck("d1", [table("g"), slide, list("results")])]);
+    const cursor = at(playlistOf(before), "d1:bracket:s1:losers");
+    const gone = channel([deck("d1", [table("g"), list("results")])]);
+    const turn = playlistOf(before).main.find((t) => t.key === "d1:bracket:s1:losers")!;
+    expect(slideOfTurn(gone, turn)).toBeUndefined();
+    expect(bracketTurnOf(gone, turn)).toBeUndefined();
+    expect(after(cursor, gone)).toBe("d1:results");
   });
 });
 

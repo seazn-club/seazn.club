@@ -4,13 +4,13 @@
 import type { Slide } from "@/server/slideshow-data";
 
 export type { ResolvedSponsor } from "@/server/usecases/sponsors";
-export type { FixtureSlideItem, Slide } from "@/server/slideshow-data";
+export type { BracketSlideFixture, FixtureSlideItem, Slide } from "@/server/slideshow-data";
 export type { ChannelWords } from "@/server/slideshow-labels";
 export type { DivisionCrown } from "@/server/tv/channel/crown";
 export type { DivisionDeck } from "@/server/tv/channel/deck";
 export type { ChannelData } from "@/server/tv/channel/view";
-export type { ChannelLive } from "@/server/tv/court-view";
-export type { TvHealth } from "../designs/types";
+export type { ChannelLive, CourtView } from "@/server/tv/court-view";
+export type { TvDesign, TvHealth, TvLabels, TvMatchClock } from "../designs/types";
 
 export type StandingsSlide = Extract<Slide, { kind: "standings" }>;
 export type FixturesSlide = Extract<Slide, { kind: "fixtures" }>;

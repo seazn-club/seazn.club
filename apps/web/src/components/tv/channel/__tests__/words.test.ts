@@ -61,6 +61,20 @@ describe("the channel's words", () => {
       ]);
       expect(words.liveOf).toContain("{index}");
       expect(words.liveOf).toContain("{of}");
+      // The bracket's headings are the console's own round names.
+      for (const [word, key] of [
+        ["roundOf", "bracket.round.roundOf"],
+        ["quarter", "bracket.round.quarter"],
+        ["semi", "bracket.round.semi"],
+        ["thirdPlace", "bracket.round.thirdPlace"],
+        ["plain", "bracket.round.plain"],
+        ["winnersFinal", "bracket.round.winnersFinal"],
+        ["losersFinal", "bracket.round.losersFinal"],
+      ] as const) {
+        expect(words.rounds[word], `${locale} ${key}`).toBe(UI[locale][key]);
+      }
+      expect(words.rounds.roundOf).toContain("{n}");
+      expect(words.rounds.plain).toContain("{n}");
       checked++;
     }
     expect(checked).toBe(4);
