@@ -81,6 +81,9 @@ export function storedTimeCall(
   entrants: { readonly home: string; readonly away: string },
 ): TimeCall | null {
   if (module.americano === undefined) return null; // no points unit: the fold refuses every Time in this sport
+  // No stored state: nothing was ever folded, so no Time was (a Time is an event). An outcome stored without one (a held line written
+  // straight to `fixtures`) is no Time, and the module is never asked to read a state that is not there (CI run 48024261858).
+  if (state === null || state === undefined) return null;
   const o = outcome as { kind?: unknown; method?: unknown } | null | undefined;
   const byTime = (o?.kind === "win" && o.method === TIME_CALLED_METHOD) || (o?.kind === "draw" && module.outcome(state as never) === null);
   if (!byTime) return null;

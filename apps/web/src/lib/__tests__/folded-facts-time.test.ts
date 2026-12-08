@@ -113,4 +113,22 @@ describe("X-AM-11 storedTimeCall: the stored fixture's Time equals the fold's", 
     const undecided = foldMatchWithStoppage(generic, cfg, lineups, [start], {});
     expect(storedTimeCall(generic, undecided.state, null, entrants)).toBeNull();
   });
+
+  // CI run 48024261858 (match-day-pb3-minors item 2): a held fixture whose outcome is stored with no `match_states` row (the console's
+  // `live.state` is null) took the fixture page down - generic's `outcome(state)` reads `state.outcome`. A Time is an EVENT, so a fixture
+  // with no stored state never folded one: no state, no Time, on every americano sport and for every outcome a Time could have written.
+  it("X-AM-11 a fixture with no stored state holds no Time: storedTimeCall is null and never asks the module (null and undefined)", () => {
+    const modules = americanoModules();
+    const outcomes = [{ kind: "draw" }, { kind: "win", winner: "H", loser: "A", method: TIME_CALLED_METHOD }, null];
+    let checked = 0;
+    for (const m of modules) {
+      for (const state of [null, undefined]) {
+        for (const outcome of outcomes) {
+          expect(storedTimeCall(m, state, outcome, { home: "H", away: "A" }), `${m.key} ${String(state)} ${JSON.stringify(outcome)}`).toBeNull();
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBe(5 * 2 * 3); // anti-vacuity: the five americano sports, both empty states, three outcomes
+  });
 });
