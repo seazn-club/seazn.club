@@ -27,6 +27,13 @@ import {
 // Runtime, by relative path (no `@/` alias to resolve): the server Stripe
 // client's per-request timeout, which PASS_CREDIT_SETTLE_MS is derived from.
 import { STRIPE_REQUEST_TIMEOUT_MS } from "../../src/lib/stripe";
+// The pass's lengths of time, from the one module that holds them (a relative path: no `@/` alias resolves in this runner). It imports nothing at
+// runtime, so it collects.
+import {
+  PASS_ENDING_SOON_DAYS,
+  PASS_SAFETY_STOP_DAYS,
+  PASS_WINDOW_DAYS,
+} from "../../src/lib/event-pass-window";
 
 // Event Pass, end to end, through a REAL Stripe test-mode purchase (task 22).
 //
@@ -1372,5 +1379,146 @@ test.describe("a finished competition sells nothing, one that overran still does
     const box = await panel.locator("[data-pass-closed-link]").boundingBox();
     expect(box, "the closed panel's link must be laid out at 375px").not.toBeNull();
     expect(box!.height).toBeGreaterThanOrEqual(44);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The pass's dates on every screen (plan 2026-12-06 Task C2b).
+//
+// A pass row is SEEDED here, not bought: the dates are the thing under test, and four states (waiting, running, in its last days, ended)
+// cannot be reached by one real purchase inside a test. The figures come from lib/event-pass-window.ts, never typed: the 30 days, the 90
+// days and the 7 days of "the last days" move with it. Each state is asserted on the three screens that show it: the competition's own
+// page, the buy page, and Plan & Billing. The "matches have already been played" wording of the buy page needs scored matches and is
+// held by the DB-backed upgrade-page tests (competition_has_play), not repeated here.
+// ---------------------------------------------------------------------------
+
+const DAY_MS = 24 * 3_600_000;
+const ago = (days: number): Date => new Date(Date.now() - days * DAY_MS);
+
+/** "11 Jan 2027": the date as the page prints it, in the organisation's zone (UTC here: the rig sets it). */
+const dateText = (d: Date): string =>
+  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(d);
+/** "11 Jan 2027, 10:05". */
+const dateTimeText = (d: Date): string =>
+  `${dateText(d)}, ${new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" }).format(d)}`;
+
+interface SeededPass {
+  /** What the pass's own line says it ends (or ended) on; for a waiting pass, the latest date. */
+  at: Date;
+}
+
+/** One pass row for the rig's competition, and the organisation's zone pinned to UTC. `clockStartedAt` null is a pass nothing has been played under. */
+async function seedPassRow(rig: { orgId: string; compId: string }, boughtDaysAgo: number, clockStartedDaysAgo: number | null): Promise<SeededPass> {
+  const bought = ago(boughtDaysAgo);
+  const clock = clockStartedDaysAgo === null ? null : ago(clockStartedDaysAgo);
+  const stop = new Date(bought.getTime() + PASS_SAFETY_STOP_DAYS * DAY_MS);
+  await withDb(async (sql) => {
+    await sql`update organizations set timezone = 'UTC' where id = ${rig.orgId}`;
+    await sql`
+      insert into competition_passes (competition_id, org_id, pass_key, purchased_at, clock_started_at, safety_stop_at)
+      values (${rig.compId}, ${rig.orgId}, 'event_pass', ${bought}, ${clock}, ${stop})`;
+  });
+  // The rule, restated from the design (the earlier of the clock's end and the stop), only to name the date the page must print.
+  const clockEnd = clock === null ? null : new Date(clock.getTime() + PASS_WINDOW_DAYS * DAY_MS);
+  return { at: clockEnd === null ? stop : new Date(Math.min(clockEnd.getTime(), stop.getTime())) };
+}
+
+test.describe("the pass's dates on the competition page, the buy page and Plan & Billing", () => {
+  test("waiting: the clock starts at the first match and the latest end is named", async ({ page }) => {
+    test.setTimeout(120_000);
+    const rig = await seedRig("dwait");
+    const pass = await seedPassRow(rig, 5, null);
+    await signIn(page, rig.ownerEmail);
+
+    const expected = `Your ${PASS_WINDOW_DAYS} days start at the first match. The pass ends ${dateText(pass.at)} at the latest.`;
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}`);
+    const line = page.locator('[data-pass-line][data-pass-line-phase="waiting"]').first();
+    await expect(line).toBeVisible({ timeout: 30_000 });
+    await expect(line).toHaveText(expected);
+    await expect(page.locator("[data-pass-held]")).toBeVisible();
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}/upgrade`);
+    await expect(page.locator('[data-pass-line][data-pass-line-phase="waiting"]').first()).toHaveText(expected, { timeout: 30_000 });
+
+    await page.goto(`/o/${rig.orgSlug}/settings/billing`);
+    await expect(page.locator('[data-pass-purchases] [data-pass-when="waiting"]')).toHaveText("starts at the first match", { timeout: 30_000 });
+  });
+
+  test("running: the end is named, amber and reassuring only in the last days", async ({ page }) => {
+    test.setTimeout(120_000);
+    const rig = await seedRig("drun");
+    // Bought 12 days ago, first match 10 days ago: 30 - 10 = 20 days left, well outside the last days.
+    const pass = await seedPassRow(rig, 12, 10);
+    await signIn(page, rig.ownerEmail);
+    expect(pass.at.getTime() - Date.now(), "the pass is not in its last days").toBeGreaterThan(PASS_ENDING_SOON_DAYS * DAY_MS);
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}`);
+    const line = page.locator('[data-pass-line][data-pass-line-phase="running"]').first();
+    await expect(line).toHaveText(`Ends ${dateTimeText(pass.at)}`, { timeout: 30_000 });
+    await expect(line).not.toHaveAttribute("data-pass-line-soon", /.*/);
+    await expect(page.locator("main")).not.toContainText("Nothing is deleted when it ends");
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}/upgrade`);
+    await expect(page.locator('[data-pass-line][data-pass-line-phase="running"]').first()).toHaveText(`Ends ${dateTimeText(pass.at)}`, { timeout: 30_000 });
+
+    await page.goto(`/o/${rig.orgSlug}/settings/billing`);
+    await expect(page.locator('[data-pass-purchases] [data-pass-when="running"]')).toHaveText(`ends ${dateText(pass.at)}`, { timeout: 30_000 });
+  });
+
+  test("the last days: the same line, flagged, and it says nothing is deleted", async ({ page }) => {
+    test.setTimeout(120_000);
+    const rig = await seedRig("dsoon");
+    // First match PASS_WINDOW_DAYS - 3 days ago: the pass ends in 3 days, inside the last PASS_ENDING_SOON_DAYS.
+    const pass = await seedPassRow(rig, PASS_WINDOW_DAYS, PASS_WINDOW_DAYS - 3);
+    await signIn(page, rig.ownerEmail);
+    expect(pass.at.getTime() - Date.now(), "the pass is in its last days").toBeLessThan(PASS_ENDING_SOON_DAYS * DAY_MS);
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}`);
+    const line = page.locator('[data-pass-line][data-pass-line-phase="running"]').first();
+    await expect(line).toHaveText(`Ends ${dateTimeText(pass.at)}. Nothing is deleted when it ends.`, { timeout: 30_000 });
+    await expect(line).toHaveAttribute("data-pass-line-soon", "true");
+    // The date is the amber piece, nothing else is.
+    await expect(line.locator("b")).toHaveText(dateTimeText(pass.at));
+    await expect(line.locator("b")).toHaveClass(/text-amber-800/);
+  });
+
+  test("ended: nothing is deleted, the day it ended is named, and the next steps are offered", async ({ page }) => {
+    test.setTimeout(120_000);
+    const rig = await seedRig("dend");
+    // Bought 100 days ago, first match 60 days ago: the clock ended it 30 days ago, before the stop (10 days ago).
+    const pass = await seedPassRow(rig, 100, 60);
+    await signIn(page, rig.ownerEmail);
+    expect(pass.at.getTime(), "the pass has ended").toBeLessThan(Date.now());
+
+    const expected = `Nothing is deleted. The pass ended on ${dateText(pass.at)}, so your plan’s limits apply again.`;
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}`);
+    const card = page.locator("[data-pass-ended]").first();
+    await expect(card.locator('[data-pass-line][data-pass-line-phase="ended"]')).toHaveText(expected, { timeout: 30_000 });
+    await expect(card.locator("[data-pass-ended-next]")).toBeVisible();
+    await expect(card.locator("[data-pass-ended-pro]")).toBeVisible();
+    // An ended pass is never shown as held, and nothing offers to buy it again.
+    await expect(page.locator("[data-pass-held]")).toHaveCount(0);
+    await expect(page.locator("[data-pass-entry]")).toHaveCount(0);
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}/upgrade`);
+    await expect(page.locator('[data-pass-line][data-pass-line-phase="ended"]').first()).toHaveText(expected, { timeout: 30_000 });
+    await expect(page.locator("[data-pass-buy]")).toHaveCount(0);
+
+    await page.goto(`/o/${rig.orgSlug}/settings/billing`);
+    await expect(page.locator('[data-pass-purchases] [data-pass-when="ended"]')).toHaveText(`ended ${dateText(pass.at)}`, { timeout: 30_000 });
+  });
+
+  test("a competition with no pass says what the pass would give, before any match", async ({ page }) => {
+    test.setTimeout(120_000);
+    const rig = await seedRig("dnone");
+    await signIn(page, rig.ownerEmail);
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}/upgrade`);
+    const ticket = page.locator("[data-pass-ticket]");
+    await expect(ticket).toContainText(`One payment upgrades this competition for ${PASS_WINDOW_DAYS} days, starting at its first match.`, { timeout: 30_000 });
+    await expect(ticket).toContainText(`The pass ends ${PASS_SAFETY_STOP_DAYS} days after you buy it at the latest.`);
+    // No line of dates: there is no pass.
+    await expect(page.locator("[data-pass-line]")).toHaveCount(0);
   });
 });
