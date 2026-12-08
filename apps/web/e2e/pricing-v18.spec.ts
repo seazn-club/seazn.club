@@ -4,7 +4,7 @@ import { expectNoHorizontalScroll } from "./helpers";
 // Prices from the seed, never a literal — see price-kit.ts's own header for
 // why a VALUE import of src/lib/currency here would collect ZERO TESTS
 // (Node's ESM loader refuses currency.ts's bare `stripe-plans.json` import).
-import { PASS_RUNGS, RETIRED_PASS_RUNGS, passLabel } from "./price-kit";
+import { PASS_RUNGS, passLabel } from "./price-kit";
 // Pure — zero runtime imports of its own (both of its own imports are
 // `import type`), so this is safe to pull into the Playwright runtime
 // directly, unlike currency.ts/pricing-matrix.ts.
@@ -125,8 +125,7 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     const matrixColumns = await page
       .locator("[data-pricing-matrix] thead th[data-pricing-column]")
       .evaluateAll((els) => els.map((el) => el.getAttribute("data-pricing-column")!));
-    for (const retired of RETIRED_PASS_RUNGS) expect(matrixColumns).not.toContain(retired);
-    expect(RETIRED_PASS_RUNGS.length).toBeGreaterThan(0);
+    expect(matrixColumns, "the matrix columns are the free plan, the rungs that are sold, then Pro").toEqual(["community", ...PASS_RUNGS, "pro"]);
   });
 
   test("/pricing reads the [lang] PATH, not the cookie — a non-en locale renders non-English copy", async ({

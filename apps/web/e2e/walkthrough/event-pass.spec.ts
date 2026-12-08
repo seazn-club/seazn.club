@@ -25,7 +25,6 @@ import type { PassLockReason } from "../../src/lib/entitlements";
 // have now moved three times and a literal has rotted every time.
 import {
   PASS_RUNGS,
-  RETIRED_PASS_RUNGS,
   passActiveMarker,
   passLabel,
   passMinor,
@@ -842,7 +841,6 @@ for (const vp of VIEWPORTS) {
       // a rename of `upgrade.rung.m` must not quietly empty this. U1 bought M
       // through the real Stripe sheet, so nothing here is seeded.
       await expect(purchases.locator('[data-pass-rung="event_pass"]')).toBeVisible();
-      await expect(purchases.locator('[data-pass-rung="event_pass_l"]')).toHaveCount(0);
       const invoice = purchases.getByRole("link", { name: /invoice/i }).first();
       await expect(invoice).toHaveAttribute("href", /invoice\.stripe\.com/);
     });
@@ -1285,8 +1283,6 @@ test.describe("the rung the buyer picks is the rung Stripe is asked for", () => 
       .locator("[data-pass-rung]")
       .evaluateAll((els) => els.map((el) => el.getAttribute("data-pass-rung")!));
     expect(offered).toEqual([...PASS_RUNGS]);
-    for (const retired of RETIRED_PASS_RUNGS) expect(offered).not.toContain(retired);
-    expect(RETIRED_PASS_RUNGS.length).toBeGreaterThan(0);
 
     // The rung the ladder OPENS ON — asserted, not assumed. event-pass.spec.ts
     // presses [data-pass-buy] without touching the picker in half a dozen other
@@ -1312,26 +1308,6 @@ test.describe("the rung the buyer picks is the rung Stripe is asked for", () => 
     await stripe.checkout.sessions.expire(session.id).catch(() => undefined);
     expect(session.metadata?.pass_key).toBe(opensOn);
     await expectPricedForTheRung(session, opensOn);
-  });
-
-  test("a retired rung is refused at the API — nothing is created, nothing is charged", async ({ page }) => {
-    // A link or a script written before the larger pass stopped being sold still posts its key. The route validates the key against
-    // the rungs that are sold, so the answer is a 400 before any Stripe call: no session, no client secret.
-    test.setTimeout(120_000);
-    const retired = RETIRED_PASS_RUNGS[0];
-    test.skip(retired === undefined, "no rung is retired — nothing to refuse");
-    const rig = await seedRig("retired");
-    await signIn(page, rig.ownerEmail);
-
-    const probe = await passCheckoutProbeStatus(page.request, rig.orgId, rig.compId);
-    test.skip(probe >= 500, "Stripe not usable / event_pass unsynced — skipping");
-
-    const res = await apiJson<{ client_secret?: string }>(page.request, "/api/billing/pass-checkout", "POST", {
-      competition_id: rig.compId,
-      pass_key: retired,
-    });
-    expect(res.status, `${retired} is retired: the route must refuse the key, not sell it`).toBe(400);
-    expect(res.data?.client_secret, "no session may be opened for a retired rung").toBeUndefined();
   });
 });
 

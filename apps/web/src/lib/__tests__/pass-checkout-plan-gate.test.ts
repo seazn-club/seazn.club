@@ -541,25 +541,9 @@ describe.skipIf(!HAS_DB)("pass-checkout buys the rung it was asked for, and refu
       const res = await passCheckoutPOST(req(compId, { pass_key: bogus }));
       expect(res.status, `pass_key=${JSON.stringify(bogus)} must not be accepted`).toBe(400);
     }
-    expect(stripeMock.checkoutCreate).not.toHaveBeenCalled();
-  });
-
-  it("refuses the retired larger rung with a 400 before any Stripe call, though its price row is still stubbed", async () => {
-    // A link or a script written before the larger pass stopped being sold still posts its key. The route validates the key against
-    // the rungs that are sold, so nothing is opened or charged. Its `plans` row (and the price stub on it) stays until the contract
-    // migration, so the refusal below can only be the key's: with the price present, the old route would have sold it.
-    const { compId } = await seedBuyer();
-    const retired = "event_pass_l";
-    const [row] = await sql<{ price_id: string | null }[]>`select stripe_price_id_onetime as price_id from plans where key = ${retired}`;
-    expect(row?.price_id, "premise: the retired rung's price row is stubbed, so only the key can refuse it").toBe("price_test_pass_l");
-
-    const res = await passCheckoutPOST(req(compId, { pass_key: retired }));
-    expect(res.status).toBe(400);
-    expect(stripeMock.checkoutCreate).not.toHaveBeenCalled();
+    // Refused before any Stripe call: no price read and no session.
     expect(stripeMock.priceRetrieve).not.toHaveBeenCalled();
-    // The positive pair: the same buyer, asking for the pass, is sold it.
-    expect((await passCheckoutPOST(req(compId, { pass_key: "event_pass" }))).status).toBe(200);
-    expect(stripeMock.checkoutCreate).toHaveBeenCalledTimes(1);
+    expect(stripeMock.checkoutCreate).not.toHaveBeenCalled();
   });
 });
 

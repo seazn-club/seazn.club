@@ -19,7 +19,6 @@ import {
 // silently, in the usual runner output. See e2e/price-kit.ts's header.
 import {
   PASS_RUNGS,
-  RETIRED_PASS_RUNGS,
   passLabel,
   proAnnualPerMonthLabel,
   passActiveMarker,
@@ -65,8 +64,6 @@ test.describe("pricing page v3", () => {
         els.map((el) => el.getAttribute("data-pricing-column")!),
       );
       expect(columns).toEqual(["community", ...PASS_RUNGS, "pro"]);
-      for (const retired of RETIRED_PASS_RUNGS) expect(columns).not.toContain(retired);
-      expect(RETIRED_PASS_RUNGS.length).toBeGreaterThan(0);
 
       /** One value cell, addressed by PLAN rather than by ordinal. Cell 0 of a
        *  row is the feature label (a `<td>`), so the plan columns start at 1. */
@@ -82,7 +79,7 @@ test.describe("pricing page v3", () => {
        *  Reading the rung's own row alone would expect a dash where the page
        *  correctly prints a tick. */
       const isPassColumn = (plan: string) =>
-        ([...PASS_RUNGS, ...RETIRED_PASS_RUNGS] as readonly string[]).includes(plan);
+        (PASS_RUNGS as readonly string[]).includes(plan);
 
       /** The cap as the page renders it: a number, ∞ for a null int_value
        *  (UNLIMITED), and an em dash for no row at all. Three outcomes, because
