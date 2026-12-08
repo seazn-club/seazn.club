@@ -94,7 +94,7 @@ import { LockLine } from "@/components/v2/rules/lock-line";
 import { describeDeciders, describeMatchRules } from "@/server/public-site/describe-rules";
 import { rulesLineText } from "@/lib/rules-line";
 import { showKindPill, tiesSummary } from "@/lib/stage-card/layout";
-import { stageKindLabel } from "@/lib/stage-kind-label";
+import { stageKindLabel, stageLabelKind } from "@/lib/stage-kind-label";
 import { stageCardCollapse, stageCounts, unitLabelKey } from "@/lib/stage-card/summaries";
 import { pointsDiffer, stageTakesPoints } from "@/components/v2/stage-rules/stage-points-model";
 import { TiebreaksEditor, stageLikeOf } from "@/components/v2/rules/tiebreaks-editor";
@@ -2045,9 +2045,10 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                       pill said the word twice). */}
                   {/* Fix round 1 (M1): `normal-case` - `.chip` title-cases (globals.css), which turned the dictionary's "Doble eliminación" into "Doble Eliminación" and
                       "Fase de grupos" into "Fase De Grupos". The pill shows the dictionary string verbatim, like the rules chip and the Add stage list. */}
-                  {showKindPill(stage.name, stage.kind) && (
+                  {/* A mexicano is an `americano` stage in mexicano mode, and says Mexicano (`stageLabelKind`). */}
+                  {showKindPill(stage.name, stageLabelKind(stage.kind, stage.config)) && (
                     <span className="chip normal-case" data-testid="stage-kind-pill">
-                      {stageKindLabel(msg, stage.kind)}
+                      {stageKindLabel(msg, stageLabelKind(stage.kind, stage.config))}
                     </span>
                   )}
                   <span className={`badge ${stageStatusStyle(stage.status)}`}>{stageStatusLabel(msg, stage.status)}</span>

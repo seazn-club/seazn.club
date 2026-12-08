@@ -21,9 +21,20 @@ export const STAGE_KIND_LABEL_KEY = {
 
 export type StageKindWithLabel = keyof typeof STAGE_KIND_LABEL_KEY;
 
+/** W7a staging check (2026-12-08): a mexicano is stored as an `americano` stage with `config.mode: "mexicano"` - one engine kind, two formats -
+ *  and is said as the format the organiser chose, never "Americano". Not a wire kind: only what a label is read under. */
+export const MEXICANO_LABEL_KIND = "mexicano";
+
+/** The kind a stage is SAID as: its own, except a mexicano (above). */
+export function stageLabelKind(kind: string, config: { mode?: unknown } | null | undefined): string {
+  return kind === "americano" && config?.mode === "mexicano" ? MEXICANO_LABEL_KIND : kind;
+}
+
 /** The stage kind in the reader's language. A kind outside the table (a stored value no writer produces today) reads as its token with the
- *  underscores spaced: still no snake_case on a screen, and the sweep test names the kind that reached it. */
+ *  underscores spaced: still no snake_case on a screen, and the sweep test names the kind that reached it. A mexicano reads the format's own
+ *  name (`stageLabelKind`). */
 export function stageKindLabel(msg: (key: MessageKey) => string, kind: string): string {
+  if (kind === MEXICANO_LABEL_KIND) return msg("format.template.mexicano.label");
   return Object.hasOwn(STAGE_KIND_LABEL_KEY, kind)
     ? msg(STAGE_KIND_LABEL_KEY[kind as StageKindWithLabel])
     : kind.replace(/_/g, " ");

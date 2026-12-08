@@ -36,6 +36,8 @@ An americano or mexicano round can be drawn again while a phone is already open 
 
 The organiser's console does the same. A lineup or a match format you had not saved is still there, unless that side no longer plays the match, and then the message says whose lineup is gone. If the match itself has gone, because its round was undone, the console you have open says that it no longer exists.
 
+The **Remote scoring** panel follows the same rule, on the match page and on Match Day. If a round is drawn again while the panel is open and you then press **Revoke** or **Revoke & reissue**, the button acts on the link the court has now, but the panel never shows a QR or "A scoring link is live" under the old names. It says "The players in this match have changed. Check the names before you score." and the page loads the new match, where the panel shows the link as it is now. If the panel finds that its match is gone, it says "This match or its scoring link no longer exists. Reload the page." with no buttons.
+
 ## When a link stops working
 
 A link works until the match is finalized or cancelled, or its result moves the competition on. There is no daily cut-off. It stops when:

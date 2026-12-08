@@ -154,8 +154,10 @@ describe("device-link panel — Show QR vs Revoke & reissue (scorer sheets §4.2
     expect(api.posts).toEqual(["/api/v1/fixtures/f1/device-links/reissue"]);
   });
 
-  it("the confirm names the live link, so the server can follow it to the match a redraw moved it to, and Revoke then ends the NEW link", async () => {
-    // The match on screen is gone, so the re-read after the reissue fails: the panel must go by the reply.
+  it("the confirm names the live link, so the server can follow it to the match a redraw moved it to — and the new QR is not painted under the old players", async () => {
+    // The match on screen is gone, so the re-read after the reissue fails. This used to keep the reissued QR and "Revoke now" on screen
+    // under the OLD players while the link scored the redrawn match (staging check 2026-12-08). The panel now drops the link state and says
+    // the match is gone; device-link-panel-redrawn.test.tsx pins the reply that names the new match, in every mount.
     api.moved = { ...SEALED, id: "l2" };
     const island = renderIsland(DeviceLinkPanel, PROPS);
     await flush();
@@ -163,10 +165,10 @@ describe("device-link panel — Show QR vs Revoke & reissue (scorer sheets §4.2
     click(byTestId(island.tree(), "device-link-reissue-confirm"));
     await flush();
     expect(api.json).toEqual({ link_id: "l1" });
-    click(byTestId(island.tree(), "device-link-revoke-now"));
-    click(byTestId(island.tree(), "device-link-revoke-confirm"));
-    await flush();
-    expect(api.deletes).toEqual(["/api/v1/fixtures/f1/device-links/l2"]);
+    expect(dlinkQr(island.tree()), "no QR under the old players").toBeUndefined();
+    expect(byTestId(island.tree(), "device-link-revoke-now")).toBeUndefined();
+    expect(byTestId(island.tree(), "device-link-gone")).toBeDefined();
+    expect(island.text()).toContain(t("dlink.error.notFound"));
   });
 
   it("'Keep this QR' backs out without posting anything and closes the question", async () => {

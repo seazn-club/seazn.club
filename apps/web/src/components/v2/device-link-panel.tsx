@@ -11,7 +11,8 @@
 // asks first too, with the same on-screen question (owner ruling, T3 fix
 // round 2). One question at a time.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { apiV1 } from "@/lib/client-v1";
+import { ApiV1Error, apiV1 } from "@/lib/client-v1";
+import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { failureKey, liveCopy } from "@/components/v2/device-link-copy";
 // The Remote scoring QR is painted at `PHONE_HANDOVER_QR_MAX_PX`, the cap it shares with the stream camera's QR (owner
@@ -46,11 +47,18 @@ export interface DeviceLinkHide {
 
 interface ActiveLink {
   id: string;
+  /** The match the link is on. The server names it in every reply; a Revoke or a reissue that followed the link off a match a mexicano redraw
+   *  deleted answers with the NEW match here. Optional: the panel never needs it to be there. */
+  fixture_id?: string;
   label: string | null;
   /** `null` for a sealed link: it lives until the fixture is over. */
   expires_at: string | null;
   created_at: string;
 }
+
+/** A 404 from the fixture's own link routes (the read, ENSURE): the match on screen is gone - a mexicano round drawn again, a round undone. Never
+ *  used on Revoke's DELETE, whose 404 also means "that link is already gone" on a match that stands. */
+const matchGone = (err: unknown): boolean => err instanceof ApiV1Error && err.status === 404;
 
 /** Put `url` on the clipboard: true when it took it; false when there is no clipboard (an insecure page, an old browser) or it refused
  *  (no permission), so the caller offers the link to select instead of claiming "Copied" (m8). */
@@ -113,6 +121,15 @@ export function DeviceLinkPanel({
   const [confirm, setConfirm] = useState<"reissue" | "revoke" | null>(null);
   /** The fixture is finalized or cancelled: nothing left to hand over. */
   const [over, setOver] = useState(false);
+  /**
+   * W7a staging check (2026-12-08): the match this panel was opened on is not the one on screen any more. `moved`: a Revoke or a reissue
+   * followed the link to the match a mexicano redraw put on this court, and said so (its reply names another match): the players have changed.
+   * `gone`: the panel's own read or ENSURE found no match (404), and what replaced it, if anything, is the host's to find out. Either way the
+   * panel shows no QR, no live line and no control for players nobody is playing any more, and its host loads the match again.
+   */
+  const [left, setLeft] = useState<"moved" | "gone" | null>(null);
+  const reportPlayersChanged = useReportPlayersChanged();
+  const reported = useRef(false);
   /** Hide (opt-in): this tab's own choice, the remembered one, and what the FIRST read of the link said (`true` = none live). */
   const [picked, setPicked] = useState<"open" | "hidden" | null>(null);
   const remembered = useSessionStorageItem(hide?.storageKey ?? null);
@@ -166,14 +183,42 @@ export function DeviceLinkPanel({
     [fixtureId],
   );
 
-  /** Re-read after an action (an event, so awaiting in place is fine). */
-  const refresh = useCallback(async () => {
+  /** The match on screen is not this panel's any more (`left`): nothing of the old match's link stays on screen. */
+  function leave(why: "moved" | "gone") {
+    setLeft(why);
+    setActive(null);
+    setMinted(null);
+    setConfirm(null);
+    setError(null);
+    setSelectUrl(null);
+    setCopied(false);
+  }
+  /** A reply about a link that is on another match than the one on screen. A reply that names none says nothing. */
+  const movedOff = (row: { fixture_id?: string }) => row.fixture_id !== undefined && row.fixture_id !== fixtureId;
+
+  // Said once, whichever path found it: the match page's PlayersChangedGate loads the new players (and says so above the console), and Match
+  // Day's `onChanged` reads the court again, whose next match mounts a panel of its own. Outside both, the panel's line is what is left.
+  useEffect(() => {
+    if (left === null || reported.current) return;
+    reported.current = true;
+    reportPlayersChanged(left === "moved" ? { lost: false } : { lost: false, gone: true });
+    onChanged?.();
+  }, [left, reportPlayersChanged, onChanged]);
+
+  /** Re-read after an action (an event, so awaiting in place is fine). False when the match on screen is gone: the caller has nothing to add. */
+  async function refresh(): Promise<boolean> {
     try {
       setActive(await fetchActive());
-    } catch {
+    } catch (err) {
+      // The match is gone (a redraw): its link, if it had one, is not this screen's to show as live.
+      if (matchGone(err)) {
+        leave("gone");
+        return false;
+      }
       // non-editor or transient — panel just shows the create button
     }
-  }, [fetchActive]);
+    return true;
+  }
 
   // The first read: set from the request's own callback (never synchronously
   // in the effect); a superseded one — another fixture, an unmount — is
@@ -186,9 +231,11 @@ export function DeviceLinkPanel({
         setActive(link);
         setFirstRead(link === null ? "none" : "found");
       },
-      () => {
+      (err: unknown) => {
         // non-editor or transient — panel just shows the create button
-        if (!ignore) setFirstRead("failed");
+        if (ignore) return;
+        setFirstRead("failed");
+        if (matchGone(err)) setLeft("gone");
       },
     );
     return () => {
@@ -214,10 +261,10 @@ export function DeviceLinkPanel({
         { method: "POST", json: {} },
       );
       await showLink(link);
-      await refresh();
-      onChanged?.();
+      if (await refresh()) onChanged?.();
     } catch (err) {
-      refused(err);
+      if (matchGone(err)) leave("gone");
+      else refused(err);
     } finally {
       setBusy(false);
     }
@@ -269,7 +316,8 @@ export function DeviceLinkPanel({
       if (await copyToClipboard(url)) setCopied(true);
       else setSelectUrl(url);
     } catch (err) {
-      refused(err);
+      if (matchGone(err)) leave("gone");
+      else refused(err);
     } finally {
       setBusy(false);
     }
@@ -287,11 +335,15 @@ export function DeviceLinkPanel({
         // match on screen, which is then gone, so the reply says which link is live now.
         { method: "POST", json: active ? { link_id: active.id } : {} },
       );
+      // The link was on the match a redraw put here: the new QR scores OTHER players than this screen names, so it is never painted under them.
+      if (movedOff(link)) {
+        leave("moved");
+        return;
+      }
       setActive(link);
       await showLink(link);
       setConfirm(null);
-      await refresh();
-      onChanged?.();
+      if (await refresh()) onChanged?.();
     } catch (err) {
       // Same rule as a refused revoke: never leave "Yes, reissue" on screen
       // after the server said no. Close the question and re-read what is live.
@@ -309,11 +361,15 @@ export function DeviceLinkPanel({
     setBusy(true);
     setError(null);
     try {
-      await apiV1(`/api/v1/fixtures/${fixtureId}/device-links/${linkId}`, { method: "DELETE" });
+      const row = await apiV1<ActiveLink | null>(`/api/v1/fixtures/${fixtureId}/device-links/${linkId}`, { method: "DELETE" });
+      // Revoked on the match a redraw moved it to: this screen's players are not that match's.
+      if (row && movedOff(row)) {
+        leave("moved");
+        return;
+      }
       setMinted(null);
       setConfirm(null);
-      await refresh();
-      onChanged?.();
+      if (await refresh()) onChanged?.();
     } catch (err) {
       // A refused revoke must not leave "Yes, revoke" on screen — on a 404 the
       // link is already gone. Close the question and re-read what is live.
@@ -399,6 +455,26 @@ export function DeviceLinkPanel({
           className={`text-xs text-slate-600 ${embedded || compact ? "" : "mt-1"}`}
         >
           {msg("dlink.error.matchOver")}
+        </p>
+      </section>
+    );
+  }
+
+  if (left !== null) {
+    return (
+      <section
+        className={embedded || compact ? "rounded-xl border border-purple-100 bg-purple-50/40 p-4" : "card p-5"}
+        data-role="device-link-panel"
+        data-compact={compact ? "true" : undefined}
+      >
+        {compact && hide !== undefined && <div className="mb-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">{hide.heading}</div>}
+        {!embedded && !compact && <h2 className="text-sm font-semibold text-slate-700">{msg("dlink.title")}</h2>}
+        <p
+          data-testid={left === "moved" ? "device-link-players-changed" : "device-link-gone"}
+          role="status"
+          className={`min-w-0 break-words rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900 ${embedded || compact ? "" : "mt-1"}`}
+        >
+          {msg(left === "moved" ? "pad.playersChanged" : "dlink.error.notFound")}
         </p>
       </section>
     );

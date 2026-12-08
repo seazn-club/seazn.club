@@ -239,8 +239,10 @@ export async function listDivisionCardStats(
           where s.division_id = d.id and s.status = 'pending') as bans_to_review,
         rs.capacity,
         ${registrationWindowOpen(tx)} as registration_open,
-        coalesce((select array_agg(distinct s.kind order by s.kind)
-          from stages s where s.division_id = d.id), '{}') as stage_kinds,
+        -- A mexicano is an americano stage in mexicano mode, and is said as one (lib/stage-kind-label.ts, stageLabelKind).
+        coalesce((select array_agg(distinct k.kind order by k.kind)
+          from (select case when s.kind = 'americano' and s.config->>'mode' = 'mexicano' then 'mexicano' else s.kind end as kind
+                  from stages s where s.division_id = d.id) k), '{}') as stage_kinds,
         (select count(*)::int from fixtures f
           where f.division_id = d.id
             and (f.status in ${tx([...PLAYED])}
