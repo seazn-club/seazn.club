@@ -48,8 +48,8 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
   // unique index on stripe_item_id). Handled before the generic org_id gate
   // below because it keys on its own target_org_id metadata, not org_id.
   if (session.metadata?.kind === "size_pack") {
-    // SETTLED, not merely "paid". `buildSizePackCheckoutParams` sets
-    // `allow_promotion_codes: true` (lib/size-packs.ts), so a code covering
+    // SETTLED, not merely "paid". A size-pack session opened before the
+    // sale was removed carries `allow_promotion_codes: true`, so a code covering
     // the whole price is reachable, and Stripe completes that session as
     // `no_payment_required` — never `paid`. Gating on `paid` alone let the
     // buyer redeem a valid code and granted nothing: no org_addons row, no
