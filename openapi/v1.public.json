@@ -87199,7 +87199,7 @@
         ]
       },
       "post": {
-        "summary": "Create a save point at the current watermark (quota `schedule.checkpoints.max`: 2 free / 10 Pro; at the cap the oldest save point is replaced)",
+        "summary": "Create a save point at the current watermark (quota `schedule.checkpoints.max`: 2 free / 10 Pro; at or above the quota the oldest save point is replaced and nothing else is deleted, so a division that holds more than its plan keeps, after an Event Pass has ended or Pro has been left, keeps what it has: the reply's `evicted` names the one replaced and carries `limit`, what the plan keeps)",
         "tags": [
           "history"
         ],
@@ -87467,7 +87467,7 @@
     },
     "/api/v1/divisions/{id}/checkpoints/{checkpointId}": {
       "delete": {
-        "summary": "Delete a save point — frees a quota slot when the save point is manual",
+        "summary": "Delete a save point — frees a quota slot when the save point is manual and the division then holds fewer than its plan keeps",
         "tags": [
           "history"
         ],
