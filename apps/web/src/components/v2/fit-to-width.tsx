@@ -42,6 +42,41 @@ export function measureFit(host: { clientWidth: number; clientHeight: number }, 
   return narrow === "width" ? measureScale(host, width) : 1;
 }
 
+const isWide = (): boolean => typeof window.matchMedia !== "function" || window.matchMedia(WIDE_QUERY).matches;
+
+/** The scale at which content `content` px tall fits a box `host` px tall. A TV's (`wide`) only: below lg the page grows instead. */
+export function heightScale(host: number, content: number, wide: boolean): number {
+  return wide ? fitScale(host, content) : 1;
+}
+
+/** A block of rows held to its parent's height from `lg`: drawn at its own size, and shrunk as one only if the screen cannot hold
+ *  it (a window that is not full screen, a caption on two lines). Give it a parent with a definite height there. */
+export function FitToHeight({ children }: { children: ReactNode }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    const content = contentRef.current;
+    if (host === null || content === null) return;
+    // `offsetHeight` is the layout height, which the transform below does not change.
+    const read = () => setScale(heightScale(host.clientHeight, content.offsetHeight, isWide()));
+    read();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
+    observer?.observe(host);
+    observer?.observe(content);
+    return () => observer?.disconnect();
+  }, []);
+  return (
+    // Centred and scaled about its centre: content taller than the host overflows it equally above and below, and so lands inside it.
+    <div ref={hostRef} data-testid="fit-to-height" data-scale={scale.toFixed(3)} className="w-full lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:justify-center lg:overflow-hidden">
+      <div ref={contentRef} className="shrink-0" style={scale === 1 ? undefined : { transform: `scale(${scale})` }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export function FitToWidth({ width, height, narrow = "width", children }: { width: number; height: number; narrow?: NarrowFit; children: ReactNode }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState({ scale: 1, wide: true });
@@ -49,7 +84,7 @@ export function FitToWidth({ width, height, narrow = "width", children }: { widt
     const host = hostRef.current;
     if (host === null) return;
     const read = () => setFit((prev) => {
-      const wide = typeof window.matchMedia !== "function" || window.matchMedia(WIDE_QUERY).matches;
+      const wide = isWide();
       const scale = measureFit(host, width, height, wide, narrow);
       return scale === prev.scale && wide === prev.wide ? prev : { scale, wide };
     });

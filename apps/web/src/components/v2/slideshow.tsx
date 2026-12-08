@@ -24,8 +24,8 @@ import { KioskPhoneGate } from "@/components/public-site/kiosk-phone-card";
 import { KioskControls, useIdleReveal } from "@/components/kiosk/kiosk-controls";
 import type { KioskWords } from "@/components/kiosk/kiosk-words";
 import type { BracketSlideFixture, FixtureSlideItem, Slide, StandingsSlideColumn } from "@/server/slideshow-data";
-import { FitToWidth } from "@/components/v2/fit-to-width";
-import { LineCells, NodeLines, ScoreTag, ScoreWords, SideName, nodeWidth, scoreTracks, treeColumns, type ScoreTracks, type TreeColumn } from "@/components/v2/slideshow-score";
+import { FitToHeight, FitToWidth } from "@/components/v2/fit-to-width";
+import { LineCells, NodeLines, ScoreTag, ScoreWords, SideName, nameWidthEm, nodeWidth, scoreTracks, treeColumns, type ScoreTracks, type TreeColumn } from "@/components/v2/slideshow-score";
 import { slideAt, stepFor } from "@/components/v2/slideshow-rotation";
 // Type-only: every string on the board arrives resolved in ONE locale as the
 // `labels` prop (R10e u1). The page builds it on the server
@@ -153,6 +153,8 @@ export function standingsTemplate(columns: readonly StandingsSlideColumn[], rati
   if (found === undefined) throw new Error(`standings slide: no grid template for ${shape} result columns with ${tiebreaks} tie-break columns`);
   return found;
 }
+/** The most slides the footer marks with a dot each; past it the dots would run off the screen, and the counter says where you are. */
+const MAX_DOTS = 40;
 /** A cell the board folds below `lg` (the builder's `compact: false`). */
 const foldBelowLg = (shown: boolean) => (shown ? "" : " max-lg:hidden");
 
@@ -351,10 +353,10 @@ export function Slideshow({
       s.kind === "fixtures" ? n + s.items.filter((i) => i.status === "in_play").length : n,
     0,
   );
-  // Owner layout A (2026-12-08): nothing on a score slide may leave the screen — a kiosk cannot be scrolled. From `lg` (a TV; below
-  // it the board is behind the phone card, and a viewer who asks for it anyway keeps a page that scrolls) the board takes the
-  // screen's height exactly, the rows or the tree are sized into what the title leaves, and a short screen gets a smaller title.
-  const scores = slide?.kind === "fixtures" || slide?.kind === "bracket";
+  // Owner (2026-12-08): nothing on a slide may leave the screen — a kiosk cannot be scrolled. From `lg` (a TV; below it the board is
+  // behind the phone card, and a viewer who asks for it anyway keeps a page that scrolls) the board takes the screen's height
+  // exactly, the rows or the tree are sized into what the title leaves, and a short screen gets a smaller title.
+  const page = slide === undefined || slide.kind === "bracket" ? undefined : slide.page;
 
   return (
     // C1: below lg a card stands in for the board until the viewer chooses the
@@ -362,7 +364,7 @@ export function Slideshow({
     <KioskPhoneGate liveHref={liveHref} labels={labels.phoneCard} themeStyle={themeStyle}>
     <div
       style={themeStyle}
-      className={`relative flex min-h-screen${scores ? " lg:h-screen lg:min-h-0" : ""} flex-col overflow-hidden bg-court text-court-ink`}
+      className={`relative flex min-h-screen${slide ? " lg:h-screen lg:min-h-0" : ""} flex-col overflow-hidden bg-court text-court-ink`}
     >
       {/* Static backdrop — soft accent wash from the top, vignette below.
           No animation: this board is left running on a TV all day. */}
@@ -410,7 +412,7 @@ export function Slideshow({
       </header>
 
       {/* Slide — keyed on index so each rotation re-runs the entrance animation */}
-      <main className={`relative z-10 flex flex-1 flex-col justify-center px-12 py-8${scores ? " min-h-0 [@media(max-height:800px)]:py-3" : ""}`}>
+      <main className={`relative z-10 flex flex-1 flex-col justify-center px-12 py-8${slide ? " min-h-0 lg:[@media(max-height:800px)]:py-3" : ""}`}>
         {!slide ? (
           <div className="text-center">
             <p className="font-display text-6xl font-bold uppercase tracking-tight">
@@ -426,19 +428,22 @@ export function Slideshow({
           // into what it is given.
           <div
             key={index}
-            className={`animate-slide-in mx-auto w-full${slide.kind === "bracket" ? "" : " max-w-6xl 2xl:max-w-[100rem]"}${scores ? " lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" : ""}`}
+            className={`animate-slide-in mx-auto w-full${slide.kind === "bracket" ? "" : " max-w-6xl 2xl:max-w-[100rem]"} lg:flex lg:min-h-0 lg:flex-1 lg:flex-col`}
           >
-            <div className={scores ? "mb-8 [@media(max-height:800px)]:mb-3" : "mb-8"}>
+            <div className="mb-8 lg:[@media(max-height:800px)]:mb-3">
               <p className="font-display text-xl font-semibold uppercase tracking-[0.28em] text-accent-line">
                 {slide.division}
               </p>
-              <h2 className={`mt-1 font-display text-7xl font-bold uppercase leading-none tracking-tight${scores ? " [@media(max-height:800px)]:text-5xl" : ""}`}>
-                {slide.kind === "standings" ? slide.caption : slide.title}
-                {slide.kind === "fixtures" && slide.page !== undefined && (
-                  <span data-testid="slide-page" className="ml-4 align-baseline text-[0.5em] font-semibold tabular-nums text-court-muted">{`${slide.page.n}/${slide.page.of}`}</span>
+              <div className="mt-1 flex items-baseline gap-4">
+                <h2 className="font-display text-7xl font-bold uppercase leading-none tracking-tight lg:[@media(max-height:800px)]:text-5xl">
+                  {slide.kind === "standings" ? slide.caption : slide.title}
+                </h2>
+                {/* Beside the title, not in it: a reader finds a table by its heading, on every page of it. */}
+                {page !== undefined && (
+                  <span data-testid="slide-page" className="shrink-0 font-display text-4xl font-semibold tabular-nums text-court-muted lg:[@media(max-height:800px)]:text-2xl">{`${page.n}/${page.of}`}</span>
                 )}
-              </h2>
-              <div aria-hidden className={`mt-4 h-1 w-20 bg-accent${scores ? " [@media(max-height:800px)]:hidden" : ""}`} />
+              </div>
+              <div aria-hidden className="mt-4 h-1 w-20 bg-accent lg:[@media(max-height:800px)]:hidden" />
             </div>
 
             {slide.kind === "bracket" ? (
@@ -446,74 +451,80 @@ export function Slideshow({
                 <BracketSlide fixtures={slide.fixtures} stageKind={slide.stageKind ?? "knockout"} labels={labels} />
               </div>
             ) : slide.kind === "standings" ? (
-              <div>
-                <div className={`grid ${standingsCols} gap-x-5 px-6 pb-2 font-display text-base font-semibold uppercase tracking-[0.2em] text-court-muted`}>
-                  <span>#</span>
-                  <span>{labels.entrant}</span>
-                  {slide.columns.map((c) => (
-                    <span key={c.key} className={`text-right${foldBelowLg(c.compact)}`}>
-                      {labels[c.key]}
-                    </span>
-                  ))}
-                  <span className="text-right">{labels.points}</span>
-                  {ratioColumn && <span className="text-right">{labels.pointRatio}</span>}
-                  {tiebreakColumns.map((c) => (
-                    <span key={c.key} className="text-right max-2xl:hidden">
-                      {c.header}
-                    </span>
-                  ))}
-                </div>
-                <div className="space-y-2">
-                  {slide.rows.slice(0, 10).map((r, i) => (
-                    <div
-                      key={r.rank + r.name}
-                      className={`relative grid ${standingsCols} items-center gap-x-5 rounded-lg bg-white/[0.05] px-6 py-2.5 ring-1 ring-inset ring-white/10`}
-                    >
-                      {i === 0 && !slide.level && (
-                        <span
-                          aria-hidden
-                          className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-accent"
-                        />
-                      )}
-                      <span>
-                        {/* W2d T17 (X-TB-6): a level table draws no row as first. */}
-                        {i === 0 && !slide.level ? (
-                          <span className="flex h-10 w-10 items-center justify-center rounded-md bg-accent font-display text-2xl font-bold text-accent-ink">
-                            {r.rank}
-                          </span>
-                        ) : (
-                          <span className="pl-2.5 font-display text-2xl font-semibold text-court-muted">
-                            {r.rank}
-                          </span>
-                        )}
+              <div className="lg:min-h-0 lg:flex-1">
+                <FitToHeight>
+                  <div className={`grid ${standingsCols} gap-x-5 px-6 pb-2 font-display text-base font-semibold uppercase tracking-[0.2em] text-court-muted`}>
+                    <span>#</span>
+                    <span>{labels.entrant}</span>
+                    {slide.columns.map((c) => (
+                      <span key={c.key} className={`text-right${foldBelowLg(c.compact)}`}>
+                        {labels[c.key]}
                       </span>
-                      <span className="min-w-0 truncate font-display text-3xl font-semibold">
-                        {r.name}
+                    ))}
+                    <span className="text-right">{labels.points}</span>
+                    {ratioColumn && <span className="text-right">{labels.pointRatio}</span>}
+                    {tiebreakColumns.map((c) => (
+                      <span key={c.key} className="text-right max-2xl:hidden">
+                        {c.header}
                       </span>
-                      {slide.columns.map((c, j) => (
-                        <span
-                          key={c.key}
-                          className={`text-right font-display text-2xl tabular-nums text-court-muted${foldBelowLg(c.compact)}`}
+                    ))}
+                  </div>
+                  {/* A short TV tightens the space around eight rows, not their type. */}
+                  <div className="space-y-2 lg:[@media(max-height:800px)]:space-y-1.5">
+                    {slide.rows.map((r, i) => {
+                      // W2d T17 (X-TB-6): a level table draws no row as first — and neither does a later page of any table.
+                      const leads = i === 0 && !slide.level && (slide.page?.n ?? 1) === 1;
+                      return (
+                        <div
+                          key={r.rank + r.name}
+                          className={`relative grid ${standingsCols} items-center gap-x-5 rounded-lg bg-white/[0.05] px-6 py-2.5 ring-1 ring-inset ring-white/10 lg:[@media(max-height:800px)]:py-1`}
                         >
-                          {r.results[j]}
-                        </span>
-                      ))}
-                      <span className="text-right font-display text-4xl font-bold tabular-nums text-accent-line">
-                        {r.points}
-                      </span>
-                      {ratioColumn && (
-                        <span className="text-right font-display text-2xl tabular-nums text-court-muted">
-                          {r.pointRatio ?? "—"}
-                        </span>
-                      )}
-                      {tiebreakColumns.map((c, j) => (
-                        <span key={c.key} className="text-right font-display text-2xl tabular-nums text-court-muted max-2xl:hidden">
-                          {r.tiebreaks?.[j] ?? "—"}
-                        </span>
-                      ))}
-                    </div>
-                  ))}
-                </div>
+                          {leads && (
+                            <span
+                              aria-hidden
+                              className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-accent"
+                            />
+                          )}
+                          <span>
+                            {leads ? (
+                              <span className="flex h-10 w-10 items-center justify-center rounded-md bg-accent font-display text-2xl font-bold text-accent-ink lg:[@media(max-height:800px)]:h-9 lg:[@media(max-height:800px)]:w-9">
+                                {r.rank}
+                              </span>
+                            ) : (
+                              <span className="pl-2.5 font-display text-2xl font-semibold text-court-muted">
+                                {r.rank}
+                              </span>
+                            )}
+                          </span>
+                          <span style={{ "--ss-name-em": nameWidthEm(r.name) } as CSSProperties} className="min-w-0 [container-type:inline-size]">
+                            <span className="block truncate font-display text-3xl font-semibold lg:text-[length:clamp(1.125rem,calc(100cqi/var(--ss-name-em)),1.875rem)]">{r.name}</span>
+                          </span>
+                          {slide.columns.map((c, j) => (
+                            <span
+                              key={c.key}
+                              className={`text-right font-display text-2xl tabular-nums text-court-muted${foldBelowLg(c.compact)}`}
+                            >
+                              {r.results[j]}
+                            </span>
+                          ))}
+                          <span className="text-right font-display text-4xl font-bold tabular-nums text-accent-line lg:[@media(max-height:800px)]:leading-none">
+                            {r.points}
+                          </span>
+                          {ratioColumn && (
+                            <span className="text-right font-display text-2xl tabular-nums text-court-muted">
+                              {r.pointRatio ?? "—"}
+                            </span>
+                          )}
+                          {tiebreakColumns.map((c, j) => (
+                            <span key={c.key} className="text-right font-display text-2xl tabular-nums text-court-muted max-2xl:hidden">
+                              {r.tiebreaks?.[j] ?? "—"}
+                            </span>
+                          ))}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </FitToHeight>
               </div>
             ) : (
               <FixtureRows items={slide.items} labels={labels} />
@@ -558,7 +569,7 @@ export function Slideshow({
             />
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {slides.map((_, i) => (
+            {slides.length <= MAX_DOTS && slides.map((_, i) => (
               <button
                 key={i}
                 type="button"

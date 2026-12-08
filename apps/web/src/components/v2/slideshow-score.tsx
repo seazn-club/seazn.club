@@ -48,13 +48,16 @@ export function scoreTracks(items: readonly { score: SlideScore | null; tag?: st
   return { figure: hundredths(Math.max(1.4, ...figures, ...words)), sets, set: hundredths(set) };
 }
 
+/** A name's width on the board's face, in em of its own size. */
+export const nameWidthEm = (name: string): number => hundredths(nameEm(name) * CONDENSED);
+
 /** A side's name: full size while it fits its room, smaller down to a floor, and only then cut. */
 export function SideName({ name, winner, lost }: { name: string; winner: boolean; lost: boolean }) {
   return (
     <span className="min-w-0 flex-1 [container-type:inline-size]">
       <span
         className={`block truncate ${winner ? "font-bold" : "font-semibold"}${lost ? " text-white/65" : ""}`}
-        style={{ "--ss-name-em": hundredths(nameEm(name) * CONDENSED), fontSize: `clamp(${NAME_FLOOR}em, calc(100cqi / var(--ss-name-em)), 1em)` } as CSSProperties}
+        style={{ "--ss-name-em": nameWidthEm(name), fontSize: `clamp(${NAME_FLOOR}em, calc(100cqi / var(--ss-name-em)), 1em)` } as CSSProperties}
       >
         {name}
       </span>

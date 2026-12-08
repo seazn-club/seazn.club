@@ -22,7 +22,7 @@ The slideshow opens in a new tab. **Back** returns you to the competition.
 
 Each slide stays for 9 seconds. A division's slideshow has:
 
-- **Standings**, as a table.
+- **Standings**, as a table. Each group has its own. A slide holds 8 rows: a longer table is split into pages, marked **1/2**, **2/2** and so on beside its title, one after the other.
 - **Latest results**, with each match labelled by its round.
 - **Coming up**.
 - A bracket slide, for a knockout stage.

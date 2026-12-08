@@ -265,10 +265,6 @@ describe("nothing runs off the screen", () => {
     const list = /<ul[^>]*style="([^"]*)"/.exec(html)![1]!;
     expect(list).toMatch(/--ss-rows:8/);
     expect(list).toMatch(/--ss-font:clamp\([^;]*calc\(100cqh \/ \(var\(--ss-rows\) \* [\d.]+\)\)/);
-    // The standings slide keeps its own height rule (it is not a score surface).
-    const table = board({ kind: "standings", division: "Open", caption: "Table", columns: [{ key: "played", compact: true }, { key: "won", compact: true }, { key: "drawn", compact: true }, { key: "lost", compact: true }], rows: [], level: true });
-    expect(rootClass(table)).toContain("min-h-screen");
-    expect(rootClass(table)).not.toContain("lg:h-screen");
   });
 
   it("every bracket shape draws the node as two scoreboard lines and is scaled into the screen, never scrolled (4 shapes)", () => {

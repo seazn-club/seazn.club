@@ -284,9 +284,17 @@ export interface BracketSlideFixture {
   reset?: "if_needed" | "not_owed";
 }
 
+/** Which page of a split list a slide is. */
+export interface SlidePage {
+  n: number;
+  of: number;
+}
+
 export type Slide =
   | {
       kind: "standings";
+      /** A table longer than a slide (`STANDINGS_ROWS`) is split: each page says which it is. */
+      page?: SlidePage;
       division: string;
       caption: string;
       /** The result columns, in order (W2d follow-up m8); each row's `results` holds their cells. */
@@ -309,7 +317,7 @@ export type Slide =
       pinned?: boolean;
       /** A live list longer than a slide (`SLIDE_ROWS`) is split: the pages share a group, and each says which it is. */
       pinGroup?: string;
-      page?: { n: number; of: number };
+      page?: SlidePage;
     }
   | {
       kind: "bracket";
@@ -467,15 +475,13 @@ export async function buildDivisionSlides(
           )
         : [{ caption: stage.name, snap: await getStandings(auth, stage.id) }];
     for (const { caption, snap } of tables) {
-      const { columns, rows, level, tiebreakColumns } = standingsSlideRows(
+      const table = standingsSlideRows(
         snap.rows as StandingsSlideSnapshotRow[],
         stageShape(sportModule, tableRules[stage.id], stage.kind),
         names,
         (key) => t(boardDict, key),
       );
-      if (rows.length > 0) {
-        slides.push({ kind: "standings", division: divisionName, caption, columns, rows, level, ...(tiebreakColumns === undefined ? {} : { tiebreakColumns }) });
-      }
+      slides.push(...standingsSlides(divisionName, caption, table));
     }
   }
 
@@ -710,18 +716,24 @@ function statusTagOf(
  *  already shorter (the latest eight results, the next eight matches). */
 const SLIDE_ROWS = 16;
 
+/** The most rows one standings slide holds: what a 720px screen shows at the board's own sizes. */
+const STANDINGS_ROWS = 8;
+
+/** A list cut into pages of at most `size`: none for an empty list, and `page` only where there is more than one. */
+function pagesOf<T>(list: readonly T[], size: number): { items: T[]; page?: SlidePage }[] {
+  const of = Math.ceil(list.length / size);
+  return Array.from({ length: of }, (_, i) => ({ items: list.slice(i * size, (i + 1) * size), ...(of > 1 ? { page: { n: i + 1, of } } : {}) }));
+}
+
 /** The "In play" slides: none, one, or as many pages as the live matches need — nothing runs off a kiosk, which cannot scroll. */
 function inPlaySlides(divisionId: string, division: string, title: string, live: FixtureSlideItem[]): Slide[] {
-  const of = Math.ceil(live.length / SLIDE_ROWS);
-  return Array.from({ length: of }, (_, i) => ({
-    kind: "fixtures" as const,
-    division,
-    title,
-    items: live.slice(i * SLIDE_ROWS, (i + 1) * SLIDE_ROWS),
-    pinned: true,
-    pinGroup: `live:${divisionId}`,
-    ...(of > 1 ? { page: { n: i + 1, of } } : {}),
-  }));
+  return pagesOf(live, SLIDE_ROWS).map((page) => ({ kind: "fixtures", division, title, ...page, pinned: true, pinGroup: `live:${divisionId}` }));
+}
+
+/** One table's standings slides. The columns, tie-breaks and levelness are the whole table's, so every page repeats the header;
+ *  the ranks were taken over the whole table, so they run on. */
+function standingsSlides(division: string, caption: string, { rows, ...table }: ReturnType<typeof standingsSlideRows>): Slide[] {
+  return pagesOf(rows, STANDINGS_ROWS).map(({ items, ...page }) => ({ kind: "standings", division, caption, ...table, rows: items, ...page }));
 }
 
 /** What a row and a bracket node say about their score, for both builders. Design review I-1 (audit 3.1): a double walkover
@@ -795,18 +807,10 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     // snapshot is the placement table it writes when it completes (rank only, every count zero), which read here as an
     // all-zero "table" beside the bracket. The organiser board has always walked table stages only.
     if (BRACKET_SLIDE_KINDS.has(stage.kind)) continue;
-    const { columns, rows, level, tiebreakColumns } = standingsSlideRows(snap.rows, stageShape(sportModule, stage.table_rules, stage.kind), names, (key) => t(publicDict, key));
-    slides.push({
-      kind: "standings",
-      division: data.division.name,
-      // From the pool's KEY in the org's locale, never its stored English
-      // name (`lib/pool-label.ts`).
-      caption: poolCaption(publicDict, stage.name, snap.pool_id, poolNamed),
-      columns,
-      rows,
-      level,
-      ...(tiebreakColumns === undefined ? {} : { tiebreakColumns }),
-    });
+    const table = standingsSlideRows(snap.rows, stageShape(sportModule, stage.table_rules, stage.kind), names, (key) => t(publicDict, key));
+    // From the pool's KEY in the org's locale, never its stored English
+    // name (`lib/pool-label.ts`).
+    slides.push(...standingsSlides(data.division.name, poolCaption(publicDict, stage.name, snap.pool_id, poolNamed), table));
   }
 
   // The BRACKET slide owns its own "to be decided" word (`bracket.tbd`, a
