@@ -8,7 +8,7 @@ import {
   splitOrgIntoOwnGroupSql,
 } from "./helpers";
 // Type-only: erased at compile time (same pattern as event-pass.spec.ts's
-// `PassLockReason` import), so it costs nothing at runtime. A VALUE import of
+// `PassKey` import), so it costs nothing at runtime. A VALUE import of
 // anything from settings-nav.tsx is not possible from this process — verified
 // empirically, see the comment on `TABS` below.
 import type { SettingsTab } from "../src/app/o/[orgSlug]/settings/_components/settings-nav";

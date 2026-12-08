@@ -14,7 +14,7 @@ import {
 } from "./helpers";
 // Type-only — erased at build, so it never triggers `@/` alias resolution or
 // currency.ts's runtime import chain (same discipline as event-pass.spec.ts's
-// header comment on `PassKey`/`PassLockReason`).
+// header comment on `PassKey`).
 import type { PassKey } from "../src/lib/currency";
 
 // W4 Task 5 (N1) — the enterprise tier and V393's moved caps had no browser
