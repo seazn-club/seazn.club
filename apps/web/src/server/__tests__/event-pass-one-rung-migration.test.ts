@@ -8,8 +8,11 @@
 // deploy (expand-only); and a payment-refusal history row that names the retired rung is history, not a pass, and is not touched.
 //
 // Expected values come from the seed (rows counted as they are inserted), never from the migration. Another sport: N/A (no sport
-// input). Second call: the empty scratch below is the second application of the same file to a database with nothing to move.
+// input). Second call: section 1 is run AGAIN, from the file, on the data it has already migrated: it must not error, must repoint
+// nothing and change no row; and a larger pass that arrives after the first run (the old app writing one in the migrate -> deploy window)
+// is still repointed, so the second run is not a no-op by construction. The empty scratch covers a database with nothing to move.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrationLocation, openMigrationScratch, type MigrationScratch } from "./_v577-harness";
@@ -127,6 +130,34 @@ describe.skipIf(!HAS_DB)("Event Pass migration §1: one rung", () => {
     const line = emptyNotices.find((l) => l.includes("§1") && l.includes(RETIRED));
     expect(line, `a count notice among ${JSON.stringify(emptyNotices)}`).toBeDefined();
     expect(line).toMatch(/\b0\b/);
+  });
+
+  it("second call: section 1 run again on the migrated data errors on nothing, repoints nothing and changes no row; a larger pass that arrives later is still repointed", async () => {
+    // Both statements are taken FROM THE FILE (section 1's block, and the update inside it), never retyped here, so a change to the
+    // migration is what this runs.
+    const sql = readFileSync(migrationLocation(MIGRATION_SUFFIX).file, "utf8");
+    const section = /--\s*§1\s+One rung\.[\s\S]*?\bdo\s+\$\$[\s\S]*?\$\$;/.exec(sql)?.[0] ?? "";
+    const block = /\bdo\s+\$\$[\s\S]*?\$\$;/.exec(section)?.[0] ?? "";
+    const update = /\bupdate\s+competition_passes\b[^;]*;/i.exec(block)?.[0] ?? "";
+    expect(block, "anti-vacuity: section 1's block was read from the migration file").toContain("competition_passes");
+    expect(update, "anti-vacuity: and its update statement").toContain("update competition_passes");
+
+    const snapshot = async () =>
+      (await seeded.db`select competition_id, pass_key, org_id, stripe_payment_intent, purchased_at from competition_passes order by competition_id`).map((r) => ({ ...r }));
+    const was = await snapshot();
+    expect(was.length, "anti-vacuity: the second run has migrated rows to leave alone").toBe(before.size);
+
+    await seeded.db.unsafe(block); // the whole block again: it must not throw
+    expect(await snapshot(), "no row changed").toEqual(was);
+    expect((await seeded.db.unsafe(update)).count, "a second run repoints nothing").toBe(0);
+
+    // Not a no-op by construction: a larger pass written after the first run is repointed by the same statement, then a third run moves none.
+    const late = await competition(seeded.db, (await seeded.db<{ id: string }[]>`select id from organizations limit 1`)[0]!.id);
+    await seeded.db`insert into competition_passes (competition_id, org_id, pass_key) select ${late}, org_id, ${RETIRED} from competitions where id = ${late}`;
+    expect((await seeded.db.unsafe(update)).count, "a larger pass that arrives later is repointed").toBe(1);
+    const [{ pass_key }] = await seeded.db<{ pass_key: string }[]>`select pass_key from competition_passes where competition_id = ${late}`;
+    expect(pass_key).toBe(LIVE);
+    expect((await seeded.db.unsafe(update)).count, "and a third run moves none").toBe(0);
   });
 
   it("expand-only: the retired rung's plans row and entitlement rows stay for the app version running before the deploy", async () => {
