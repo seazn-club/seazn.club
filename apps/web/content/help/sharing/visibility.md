@@ -35,7 +35,7 @@ You can go public later, and back. Switch a competition to **Private** and its p
 
 ## Plan limit on public competitions
 
-A plan limits how many competitions can be **Public** or **Link only** at once. On Community the limit is {{plan:dashboard.public.max:community}}. On Pro it is {{plan:dashboard.public.max:pro}}. Only published or live competitions count, and a competition does not count while its Event Pass applies. When your plan has no slot free, a new competition is made **Private**. Switching an existing competition to **Public** or **Link only** is refused instead, with a line ending **archive a finished one, or upgrade.** For a new one the form reads **This one will be created private** and **Created as private for now: your plan has no public or link-only slot free.** Make room by switching another one to **Private**.
+A plan limits how many competitions can be **Public** or **Link only** at once. On Community the limit is {{plan:dashboard.public.max:community}}. On Pro it is {{plan:dashboard.public.max:pro}}. Only published or live competitions count, and a competition does not count while its Event Pass applies. If one of its divisions is still under way when the pass ends, it stays out of the count for up to {{pass:underway}} longer. When your plan has no slot free, a new competition is made **Private**. Switching an existing competition to **Public** or **Link only** is refused instead, with a line ending **archive a finished one, or upgrade.** For a new one the form reads **This one will be created private** and **Created as private for now: your plan has no public or link-only slot free.** Make room by switching another one to **Private**.
 
 ## Youth divisions
 

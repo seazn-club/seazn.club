@@ -975,7 +975,7 @@ create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at time
 - **Stamp statement:** `update competition_passes … set clock_started_at = coalesce(clock_started_at, now()) where competition_id = <fixture's> and clock_started_at is null and starts_pass_clock($fixture, $type, $payload)`. It is one primary-key read per append and a no-op once stamped.
 - **I2 bound (owner, 2026-12-08):** a competition is excluded from the active count while `pass_ends_at(...) > now()`, and after that only while a division of it is started and unfinished, until 90 days after the pass ended (`PASS_UNDER_WAY_DAYS`, `lib/event-pass-window.ts`; the clause is in `liveUnpassedCompetition`, `entitlement-freeze.ts`). Then it counts, finished or not. (Built in C2 fix round 1; this replaces the earlier "or while it has a division with `status = 'active'`", which had no end.)
 
-**Interfaces:** `passStatus(competitionId)` → `none | waiting{stopsAt} | running{endsAt} | ended{endedAt}`, read from `pass_ends_at`.
+**Interfaces:** `readPassRow(orgId, competitionId)` (`server/usecases/event-pass/read.ts`; `readPassRowOnce` is the per-request form the pages use) reads the row; `passStatusOfRow(row)` (`lib/event-pass-window.ts`) reads it as `none | waiting{stopsAt} | running{endsAt} | ended{endedAt}`, from `pass_ends_at`; `passScopeOf(row, i18n?)` (`event-pass/scope.ts`) turns it into the rung, the lock reason and the line the client draws. (`passStatus(competitionId)` was written here first and does not exist: every screen reads the row.)
 
 - [ ] **Step 1: failing tests.** Instants are forged. Expected instants are computed in the test from the design's 30 and 90 days (one rulebook row, design §4), never from `pass_ends_at` (m7).
   1. `no qualifying event ever: applies until purchase + 90 days, not after`.
@@ -1001,7 +1001,7 @@ create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at time
 - [ ] **Step 5: smoke.** `passGrants` rows:
   - no play ⇒ applies
   - forged past 90 days ⇒ does not
-  - after one point is scored ⇒ `passStatus` running
+  - after one point is scored ⇒ the status (`passStatusOfRow` over `readPassRow`) is running
 - [ ] **Step 6: e2e (I13 browser proof):**
   - `walkthrough/event-pass.spec.ts` shows "Starts at your first match" before play and "Ends {date}" after the first point.
   - Also `walkthrough/frozen-competition.spec.ts`, `public-dashboards.spec.ts`, `pass-scope-w2.spec.ts`, `pass-scope-officials.spec.ts`.
@@ -1506,7 +1506,7 @@ All UI tasks:
 
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — copy seat.
 
-**Design direction:** pass status "Starts at your first match" / "Ends {date}" / "Ended {date}" from `passStatus`, in the existing pass row.
+**Design direction:** pass status "Starts at your first match" / "Ends {date}" / "Ended {date}" from `passStatusOfRow` (over `readPassRow`), in the existing pass row.
 
 **Files:**
 - billing page, `billing-pass-purchases.tsx`, `competition-pass-entry.tsx`, `upgrade-gate.tsx` copy
@@ -1519,7 +1519,7 @@ All UI tasks:
 - [ ] **Step 0: find the work**, including the m10 phrases (see the Batch F header).
 - [ ] **Step 1: failing tests.**
   - Plural monthly note with `n` from the plan's rate.
-  - Each `passStatus` kind renders.
+  - Each status kind (`passStatusOfRow`) renders.
   - The pass email lists the `event_pass` rows.
   - The match length comes from the constant.
 - [ ] **Step 2–4:** fail, implement, pass.
