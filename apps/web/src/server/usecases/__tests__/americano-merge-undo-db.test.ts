@@ -19,6 +19,19 @@ afterAll(async () => {
 
 const newPerson = async (r: TruthRig, name: string) => (await sql<{ id: string }[]>`insert into persons (org_id, full_name) values (${r.auth.orgId}, ${name}) returning id`)[0]!.id;
 
+// The americano draw turns on random ids (the engine sorts the persons by id; the draw seed is a hash of the stage id), so a fixed leaver (player 9)
+// did not always cost `me` a pair: never their partner, and every partner drawn again. Somebody they partner always does: with the leaver gone, no
+// match holds that pair, so the redraw deletes it. Returns the partner's own entry.
+const partnerEntry = async (r: TruthRig, me: string) => {
+  const [partner] = await sql<{ person_id: string }[]>`
+    select theirs.person_id from entrants e
+      join entrant_members mine on mine.entrant_id = e.id and mine.person_id = ${me}
+      join entrant_members theirs on theirs.entrant_id = e.id and theirs.person_id <> ${me}
+     where e.division_id = ${r.divisionId} limit 1`;
+  expect(partner, "premise: they have a partner in the draw").toBeDefined();
+  return r.ids[r.persons.indexOf(partner!.person_id)]!;
+};
+
 describe("D-2 a merge undone after a redraw", () => {
   it.skipIf(!HAS_DB)("the undo goes through: a pair the redraw deleted is not put back, every other seat is", async () => {
     // differential: the snapshot's member row names an entrant that is gone, so the reinsert breaks its foreign key (23503) and the undo is a 500.
@@ -27,7 +40,7 @@ describe("D-2 a merge undone after a redraw", () => {
     const merge = await mergePersons(r.auth, r.persons[0]!, twin, { confirmedBy: r.auth.userId! });
     const held = async () => (await sql<{ id: string }[]>`select e.id from entrants e join entrant_members em on em.entrant_id = e.id where e.division_id = ${r.divisionId} and em.person_id = ${r.persons[0]!}`).map((x) => x.id);
     const before = await held();
-    await withdrawEntrantCascade(r.auth, r.ids[8]!);
+    await withdrawEntrantCascade(r.auth, await partnerEntry(r, r.persons[0]!));
     const after = await held();
     expect(before.filter((id) => !after.includes(id)).length, "premise: the redraw deleted a pair of theirs").toBeGreaterThan(0);
     await reverseMerge(r.auth, (merge as { merge_id: string }).merge_id, { confirmedBy: r.auth.userId! });
@@ -60,7 +73,7 @@ describe("D-2 a merge undone after a redraw", () => {
        where f.stage_id = ${r.stageId} and em.person_id = ${me}`;
     for (const m of mine) await sql`insert into lineups (org_id, fixture_id, entrant_id, person_id, slot) values (${r.auth.orgId}, ${m.fixture_id}, ${m.entrant_id}, ${me}, 'starting')`;
     const merge = await mergePersons(r.auth, me, await newPerson(r, "Pad 1 twin"), { confirmedBy: r.auth.userId! });
-    await withdrawEntrantCascade(r.auth, r.ids[8]!);
+    await withdrawEntrantCascade(r.auth, await partnerEntry(r, me));
     const left = await sql<{ fixture_id: string; entrant_id: string }[]>`select fixture_id, entrant_id from lineups where person_id = ${me}`;
     const matches = new Set((await fixturesOf(r.stageId)).map((f) => f.id));
     const gone = mine.filter((m) => !left.some((l) => l.entrant_id === m.entrant_id));
