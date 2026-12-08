@@ -113,7 +113,7 @@ create policy competition_passes_start_clock on competition_passes for update to
 
 -- The passes that exist (owner ruling I1, refined): one that applies today keeps applying, with its clock started now if its competition has
 -- been played and waiting for its first match if not, and with the 90 days counted from now, so that an old purchase date ends nothing at
--- once. One that had ended stays ended.
+-- once. One that had ended stays ended. Only a row without a stop is dated, so a second run changes nothing.
 do $$
 declare
   n_started integer;
@@ -124,6 +124,7 @@ begin
     select cp.competition_id as id, pass_applies(c.status, c.ends_on, (now() at time zone 'utc')::date) as applies
       from competition_passes cp
       join competitions c on c.id = cp.competition_id
+     where cp.safety_stop_at is null
   ), dated as (
     update competition_passes cp
        set clock_started_at = case when j.applies and competition_has_play(cp.competition_id) then now() end,

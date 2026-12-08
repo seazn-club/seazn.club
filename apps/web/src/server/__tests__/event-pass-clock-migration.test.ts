@@ -8,11 +8,12 @@
 //
 // Expected values: the design's 30 and 90 days (§4), typed here. The migration's own instant is bracketed by the database clock read just
 // before and just after it, and every answer is asked a day from the boundary, so no millisecond decides a test.
-// Second call: N/A (a versioned migration runs once). Empty case: a database with no pass. Another sport: N/A (the event type is the input, and the app suite sweeps every sport's).
+// Second call: the data step, taken from the file's own text and run again, changes no row. Empty case: a database with no pass. Another sport: N/A (the event type is the input, and the app suite sweeps every sport's).
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { openMigrationScratch, type MigrationScratch } from "./_v577-harness";
+import { migrationLocation, openMigrationScratch, type MigrationScratch } from "./_v577-harness";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const MIGRATION_SUFFIX = "__event_pass_clock_and_credits.sql";
@@ -161,6 +162,24 @@ describe.skipIf(!HAS_DB)("Event Pass migration §2: the pass clock", () => {
     expect(line, JSON.stringify(notices)).toBeDefined();
     // 2 played; 6 waiting; 3 ended — counted from SEEDS above.
     expect(line).toMatch(/started 2\b.*waiting 6\b.*ended 3\b/);
+  });
+
+  it("run again ten days later, the data step changes no row", async () => {
+    const text = readFileSync(migrationLocation(MIGRATION_SUFFIX).file, "utf8");
+    const step = text.split(/^(?=do \$\$$)/m).filter((b) => b.includes("event pass migration §2"));
+    expect(step, "the one data step of section 2, as the file has it").toHaveLength(1);
+    const body = step[0]!.slice(0, step[0]!.indexOf("\n$$;") + "\n$$;".length);
+    const all = () => seeded.db<{ competition_id: string; clock: string | null; stop: string }[]>`
+      select competition_id, clock_started_at::text as clock, safety_stop_at::text as stop from competition_passes order by competition_id`;
+    // Ten days pass: a run that looked at dated rows would move each of them by ten days.
+    await seeded.db`update competition_passes set clock_started_at = clock_started_at - interval '240 hours', safety_stop_at = safety_stop_at - interval '240 hours'`;
+    const was = await all();
+    await seeded.db.unsafe(body);
+    const now = await all();
+    expect(now).toEqual(was);
+    console.log(`event-pass migration §2 rows unchanged by a second run checked=${now.length}`);
+    expect(now).toHaveLength(Object.keys(SEEDS).length);
+    await seeded.db`update competition_passes set clock_started_at = clock_started_at + interval '240 hours', safety_stop_at = safety_stop_at + interval '240 hours'`;
   });
 
   it("empty case: a database with no pass applies cleanly and says so", () => {
