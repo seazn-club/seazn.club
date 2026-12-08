@@ -483,6 +483,18 @@ describe("a place freed in a started session below 32", () => {
     expect([(await presentAt(r, 2)).includes(wes), (await presentAt(r, 3)).includes(wes)]).toEqual([false, true]);
   }, 120_000);
 
+  it.skipIf(!HAS_DB)("RB7-O7 O8 (m-3) the leaver was to join from round 3: round 2, which they were never part of, stands and the promoted player is in from round 3", async () => {
+    // Pins what the help page says about a leaver who had not joined a round yet.
+    const { r, wesPerson } = await eight();
+    const lou = await paidSignUp(r, "Lou");
+    expect([(await presentAt(r, 2)).includes(lou.person), (await presentAt(r, 3)).includes(lou.person)], "premise: Lou joins from round 3").toEqual([false, true]);
+    const [drawn, courts] = [await redraws(r), await fixturesOf(r.stageId)];
+    await withdrawRegistrationOrganiser(r.auth, lou.reg.registration.id);
+    const wes = await wesPerson();
+    expect([await redraws(r), await fixturesOf(r.stageId)], "round 2 stands").toEqual([drawn, courts]);
+    expect([(await presentAt(r, 3)).includes(lou.person), (await presentAt(r, 2)).includes(wes), (await presentAt(r, 3)).includes(wes)]).toEqual([false, false, true]);
+  }, 120_000);
+
   it.skipIf(!HAS_DB)("RB7-O7 O8 (n-2) one who must first be approved or pay takes no place: round 2 is drawn again without the leaver and he is in from round 3", async () => {
     // Pins what the help page says about a promotion that is not confirmed at once.
     const LATER = {
