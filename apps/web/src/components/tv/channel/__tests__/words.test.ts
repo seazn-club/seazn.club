@@ -1,0 +1,79 @@
+// The channel's words: every key in all four languages, translated, and the words the product has already used for the same
+// thing read from where it wrote them. "TBC" is held to the sentence the desk tells an organiser about this very screen.
+import { describe, expect, it } from "vitest";
+import enPublic from "@/dictionaries/en/public.json";
+import esPublic from "@/dictionaries/es/public.json";
+import frPublic from "@/dictionaries/fr/public.json";
+import nlPublic from "@/dictionaries/nl/public.json";
+import enUi from "@/dictionaries/en/ui.json";
+import esUi from "@/dictionaries/es/ui.json";
+import frUi from "@/dictionaries/fr/ui.json";
+import nlUi from "@/dictionaries/nl/ui.json";
+import { LOCALES, type Locale } from "@/lib/i18n-constants";
+import { channelWords, slideshowLabels } from "@/server/slideshow-labels";
+
+const UI: Record<Locale, Record<string, string>> = { en: enUi, es: esUi, fr: frUi, nl: nlUi };
+const PUBLIC: Record<Locale, Record<string, string>> = { en: enPublic, es: esPublic, fr: frPublic, nl: nlPublic };
+
+/** The keys this screen added, and those whose word one language happens to share with English. */
+const NEW_KEYS = ["slideshow.scene.table", "slideshow.scene.results", "slideshow.liveOf", "slideshow.startsAt", "slideshow.tbc", "slideshow.cut"] as const;
+const SHARED: ReadonlySet<string> = new Set([]);
+
+describe("the channel's words", () => {
+  it("each new key exists in four languages, and es, fr and nl are translated", () => {
+    let checked = 0;
+    for (const key of NEW_KEYS) {
+      for (const locale of LOCALES) {
+        expect(UI[locale][key], `${locale} ${key}`).toEqual(expect.any(String));
+        expect(UI[locale][key]!.trim(), `${locale} ${key}`).not.toBe("");
+        if (locale !== "en" && !SHARED.has(`${locale} ${key}`)) expect(UI[locale][key], `${locale} ${key}`).not.toBe(UI.en[key]);
+        checked++;
+      }
+    }
+    console.log(`channel words: ${checked} translations checked`);
+    expect(checked).toBe(NEW_KEYS.length * 4);
+  });
+
+  it("answers one language throughout, the board's own labels with it", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const words = channelWords(locale);
+      expect(words).toMatchObject(slideshowLabels(locale) as unknown as Record<string, unknown>);
+      expect(words.scene).toEqual({
+        table: UI[locale]["slideshow.scene.table"],
+        upnext: PUBLIC[locale]["tv.upNext"],
+        bracket: UI[locale]["bracket.title"],
+        results: UI[locale]["slideshow.scene.results"],
+        live: UI[locale]["chip.live"],
+      });
+      expect([words.liveOf, words.startsAt, words.tbc, words.cut]).toEqual([
+        UI[locale]["slideshow.liveOf"],
+        UI[locale]["slideshow.startsAt"],
+        UI[locale]["slideshow.tbc"],
+        UI[locale]["slideshow.cut"],
+      ]);
+      // One thing, named once: the public site's champion words and the court screens' feed words.
+      expect([words.champion, words.jointWinners, words.reconnecting, words.offline]).toEqual([
+        PUBLIC[locale]["table.champion"],
+        PUBLIC[locale]["title.joint"],
+        PUBLIC[locale]["tv.reconnecting"],
+        PUBLIC[locale]["tv.offline"],
+      ]);
+      expect(words.liveOf).toContain("{index}");
+      expect(words.liveOf).toContain("{of}");
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  // `desk.needsYou.unscheduled.sub` tells the organiser what this screen shows for a match with no time.
+  it("TBC is the word the desk says the slideshow shows, in every language", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const desk = UI[locale]["desk.needsYou.unscheduled.sub"]!;
+      expect(desk.toLocaleLowerCase(locale), locale).toContain(channelWords(locale).tbc.toLocaleLowerCase(locale));
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+});

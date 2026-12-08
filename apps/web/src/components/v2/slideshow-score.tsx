@@ -7,7 +7,7 @@ import { nameEm } from "@/components/kiosk/name-width";
 import type { SlideCell, SlideColumn, SlideFigure, SlideScore, SlideSide } from "@/lib/slide-score";
 
 /** `nameEm` is Archivo's measure; the board's face, Barlow Condensed Bold, takes under three quarters of it
- *  (slideshow-scoreboard.test.tsx holds this against the face itself). */
+ *  (slideshow-scoreboard.test.tsx holds this against the face itself). A screen drawing in another face passes its own factor. */
 const CONDENSED = 0.75;
 /** The smallest a name is drawn, in em of its line, before it is cut. */
 const NAME_FLOOR = 0.6;
@@ -48,16 +48,16 @@ export function scoreTracks(items: readonly { score: SlideScore | null; tag?: st
   return { figure: hundredths(Math.max(1.4, ...figures, ...words)), sets, set: hundredths(set) };
 }
 
-/** A name's width on the board's face, in em of its own size. */
-export const nameWidthEm = (name: string): number => hundredths(nameEm(name) * CONDENSED);
+/** A name's width on the screen's face, in em of its own size. `factor`: the face against `nameEm`'s measure. */
+export const nameWidthEm = (name: string, factor = CONDENSED): number => hundredths(nameEm(name) * factor);
 
 /** A side's name: full size while it fits its room, smaller down to a floor, and only then cut. */
-export function SideName({ name, winner, lost }: { name: string; winner: boolean; lost: boolean }) {
+export function SideName({ name, winner, lost, factor }: { name: string; winner: boolean; lost: boolean; factor?: number }) {
   return (
     <span className="min-w-0 flex-1 [container-type:inline-size]">
       <span
         className={`block truncate ${winner ? "font-bold" : "font-semibold"}${lost ? " text-white/65" : ""}`}
-        style={{ "--ss-name-em": nameWidthEm(name), fontSize: `clamp(${NAME_FLOOR}em, calc(100cqi / var(--ss-name-em)), 1em)` } as CSSProperties}
+        style={{ "--ss-name-em": nameWidthEm(name, factor), fontSize: `clamp(${NAME_FLOOR}em, calc(100cqi / var(--ss-name-em)), 1em)` } as CSSProperties}
       >
         {name}
       </span>
@@ -176,10 +176,10 @@ interface TreeMatch {
 }
 
 /** What a column gains so its longest name is drawn whole at the smallest size rather than cut. */
-function nameExtra(matches: readonly TreeMatch[]): number {
+function nameExtra(matches: readonly TreeMatch[], factor: number): number {
   const needs = matches.flatMap((m) =>
     [m.home, m.away].map((name, side) =>
-      name ? nameEm(name) * CONDENSED * NAME_FLOOR * NODE_FONT_PX + (side === 0 && m.status === "in_play" ? NODE_DOT_PX : 0) : 0,
+      name ? nameEm(name) * factor * NAME_FLOOR * NODE_FONT_PX + (side === 0 && m.status === "in_play" ? NODE_DOT_PX : 0) : 0,
     ),
   );
   return Math.min(NODE_NAME_EXTRA_PX, Math.max(0, Math.ceil(Math.max(0, ...needs) - NODE_NAME_PX)));
@@ -187,11 +187,11 @@ function nameExtra(matches: readonly TreeMatch[]): number {
 
 /** A tree's columns, left to right, each only as wide as its OWN matches' scores need: with one width for all, five sets in the
  *  first round widened the unplayed rounds too, and a draw of eight was scaled until its names could not be read. */
-export function treeColumns(columns: readonly (readonly TreeMatch[])[], base: number, gap: number): TreeColumn[] {
+export function treeColumns(columns: readonly (readonly TreeMatch[])[], base: number, gap: number, factor = CONDENSED): TreeColumn[] {
   let left = 0;
   return columns.map((items) => {
     const tracks = scoreTracks(items);
-    const column = { left, width: nodeWidth(base, tracks) + nameExtra(items), tracks };
+    const column = { left, width: nodeWidth(base, tracks) + nameExtra(items, factor), tracks };
     left += column.width + gap;
     return column;
   });
@@ -206,6 +206,7 @@ export function NodeLines({
   winner,
   live,
   tracks,
+  factor,
 }: {
   home: string;
   away: string;
@@ -214,6 +215,7 @@ export function NodeLines({
   winner?: SlideSide;
   live: boolean;
   tracks: ScoreTracks;
+  factor?: number;
 }) {
   const board = score?.kind === "board";
   const setTracks = board && tracks.sets > 0 ? ` repeat(${tracks.sets},${Math.round(tracks.set * NODE_FONT_PX)}px)` : "";
@@ -226,7 +228,7 @@ export function NodeLines({
       {([0, 1] as const).map((side) => (
         <div key={side} className="contents">
           <span className="flex min-w-0 items-center gap-2 pr-1" style={{ gridColumn: 1, gridRow: side + 1 }}>
-            <SideName name={side === 0 ? home : away} winner={winner === side} lost={winner !== undefined && winner !== side} />
+            <SideName name={side === 0 ? home : away} winner={winner === side} lost={winner !== undefined && winner !== side} factor={factor} />
             {side === 0 && live && <span className="animate-live-pulse h-2 w-2 shrink-0 rounded-full bg-emerald-400" />}
           </span>
           <LineCells score={score} side={side} winner={winner} first={2} />

@@ -584,7 +584,24 @@ describe.skipIf(!HAS_DB)("both decks draw the same tables", () => {
     }
   }, 180_000);
 
-  // A ladder stores no table of its own (its order lives on the stage): one exists only once a standings read computed it.
+  // A ladder's order lives on the stage while it plays: a table is stored only once a standings read computes one, or when the
+  // stage completes, and that one is the finishing order with nothing counted (`placementTable`).
+  it("a completed ladder's table is its finishing order: both decks mark it places only", async () => {
+    const r = await rig({ template: "ladder", entrants: 4 });
+    const seeds = await sql<{ id: string }[]>`select id from entrants where division_id = ${r.division.id} order by seed`;
+    const { fixture_id } = await issueChallenge(r.auth, r.stageIds[0]!, { challenger_id: seeds[1]!.id, opponent_id: seeds[0]!.id });
+    await playBadminton(r.auth, fixture_id, true);
+    const flags = (d: DivisionDeck) => d.slides.flatMap((s) => (s.kind === "standings" ? [s.placesOnly ?? false] : []));
+    await getStandings(r.auth, r.stageIds[0]!);
+    expect(flags(await organiser(r)), "in play: the computed table counts the challenge").toEqual([false]);
+    await completeStage(r.auth, r.stageIds[0]!);
+    const [snap] = await sql<{ rows: { played: number; points: number }[] }[]>`
+      select rows from standings_snapshots where stage_id = ${r.stageIds[0]!}`;
+    expect(snap!.rows.map((x) => [x.played, x.points]), "premise: completion stored places alone").toEqual([[0, 0], [0, 0], [0, 0], [0, 0]]);
+    expect(flags(await organiser(r)), "organiser").toEqual([true]);
+    expect(flags(await publicOf(r)), "public").toEqual([true]);
+  }, 180_000);
+
   it("a ladder shows its table on both decks once one is stored, and a screen's read stores none", async () => {
     const r = await rig({ template: "ladder", entrants: 4 });
     const seeds = await sql<{ id: string }[]>`select id from entrants where division_id = ${r.division.id} order by seed`;

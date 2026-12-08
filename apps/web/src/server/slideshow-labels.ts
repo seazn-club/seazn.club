@@ -142,3 +142,45 @@ export interface KioskPhoneCardLabels {
   openLive: string;
   showBoard: string;
 }
+
+/** The hall TV channel's words: the board's own, and what the channel adds. One thing is named once: "Up next" and the feed's
+ *  two states are the court screens' words, the champion words are the public site's. */
+export type ChannelWords = SlideshowLabels & {
+  /** What the rail calls each scene. */
+  scene: Record<"table" | "upnext" | "bracket" | "results" | "live", string>;
+  /** Template: `{index}`, `{of}`. */
+  liveOf: string;
+  champion: string;
+  jointWinners: string;
+  startsAt: string;
+  /** A match with no time or court yet; the desk tells the organiser this very word (`desk.needsYou.unscheduled.sub`). */
+  tbc: string;
+  /** What the heavy line under a table's qualifying places means. */
+  cut: string;
+  reconnecting: string;
+  offline: string;
+};
+
+export function channelWords(locale: Locale): ChannelWords {
+  const labels = slideshowLabels(locale);
+  const m = (key: Parameters<typeof msgFor>[1]) => msgFor(locale, key);
+  const court = PUBLIC[locale];
+  return {
+    ...labels,
+    scene: {
+      table: m("slideshow.scene.table"),
+      upnext: court["tv.upNext"],
+      bracket: m("bracket.title"),
+      results: m("slideshow.scene.results"),
+      live: labels.live,
+    },
+    liveOf: m("slideshow.liveOf"),
+    champion: court["table.champion"],
+    jointWinners: court["title.joint"],
+    startsAt: m("slideshow.startsAt"),
+    tbc: m("slideshow.tbc"),
+    cut: m("slideshow.cut"),
+    reconnecting: court["tv.reconnecting"],
+    offline: court["tv.offline"],
+  };
+}

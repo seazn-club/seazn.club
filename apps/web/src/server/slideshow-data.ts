@@ -200,7 +200,7 @@ function standingsSlideRows(
   /** The board's words for the tie-break headers' abbreviations (`t(dict, key)`): the page's own locale - the org's on the public
    *  board, the board's label locale on the organiser's. */
   msg: (key: TKey) => string,
-): { columns: StandingsSlideColumn[]; rows: StandingsSlideRow[]; level: boolean; tiebreakColumns?: StandingsSlideTiebreakColumn[] } {
+): { columns: StandingsSlideColumn[]; rows: StandingsSlideRow[]; level: boolean; placesOnly?: true; tiebreakColumns?: StandingsSlideTiebreakColumn[] } {
   const engineRows: StandingsRow[] = snapRows.map((r) => ({ ...r, metrics: r.metrics ?? {} }));
   // The public table's own selection over the same rows, under the stage's layout (`tableColumns`).
   const shown = tableColumns(shape.metricSpecs, shape.cascade, engineRows, shape.layout);
@@ -215,6 +215,9 @@ function standingsSlideRows(
   // W2d T17 (X-TB-6, RB2B-17): the public table's own helpers — a level table has no places and no leader, and the
   // points print in the stage's unit.
   const level = isLevelTable(engineRows);
+  // A finishing order with nothing counted behind it (`placementTable`): every row's count is zero by construction. A level
+  // table is all zeros too, and says so itself.
+  const placesOnly = !level && engineRows.every((r) => [r.played, r.won, r.drawn, r.lost, r.points].every((n) => n === 0));
   // W3 app-B T9 (ST-G21): a Swiss stage's first two ladders - chosen from the stage's own order and the engine's Swiss-only
   // declaration (`slideTiebreakColumns`), their cells the public table's (`cellText`), their headers the table's (`columnHeader`).
   const tiebreaks = slideTiebreakColumns(shown, shape.cascade, shape.swissOnly);
@@ -230,6 +233,7 @@ function standingsSlideRows(
     columns,
     rows,
     level,
+    ...(placesOnly ? { placesOnly: true as const } : {}),
     ...(tiebreaks.length > 0 ? { tiebreakColumns: tiebreaks.map((c) => ({ key: c.key, header: columnHeader(c, msg).abbr })) } : {}),
   };
 }
@@ -333,6 +337,9 @@ export type Slide =
       rows: StandingsSlideRow[];
       /** W2d T17 (X-TB-6, anti-goal 3): no counted fixture yet — no row is drawn as first. */
       level: boolean;
+      /** The stored table is a finishing order and nothing else (a completed ladder's `placementTable`): its zeros are not
+       *  results, so the hall TV channel draws the places alone. Present only when true. */
+      placesOnly?: true;
       /** W3 app-B T9 (ST-G21): a Swiss slide's tie-break columns (at most two, after Pts and the ratio), each row's cells in
        *  its `tiebreaks`. Absent on every slide whose stage holds no Swiss-only key in its order - a pinned older chain, a
        *  league: the slide is then exactly what it was. */
@@ -537,8 +544,9 @@ export async function readDivisionBoard(
 
   // ── Standings — one slide per table stage (per pool when pooled) ──
   for (const stage of stages.filter((s) => drawsTable(s.kind))) {
-    // A kind with a computed table has it computed when none is stored yet. A ladder stores none of its own: the board shows
-    // one only if it is already there, as the public does, and never creates one by being watched.
+    // A kind with a computed table has it computed when none is stored yet. A ladder's is never computed for a board: it shows
+    // what is already stored (a standings read's table in play, the finishing order once complete), as the public does, and
+    // never creates one by being watched.
     const standingsOf = TABLE_KINDS.has(stage.kind)
       ? (poolId?: string) => getStandings(auth, stage.id, poolId)
       : () => storedStandings(auth, stage.id);
