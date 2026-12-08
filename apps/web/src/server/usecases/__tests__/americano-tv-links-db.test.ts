@@ -5,6 +5,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { sql, withTenant } from "@/lib/db";
+import { POST } from "@/app/api/v1/fixtures/[id]/events/route";
 import { mayBeScreenScan, requireFixtureActor } from "@/server/api-v1/auth";
 import { getCourtView } from "@/server/tv/court-view";
 import { createTvLink, regenerateTvLink, revokeTvLink, setScoringQr, type TvLink } from "@/server/tv/links";
@@ -216,6 +217,32 @@ describe("a court's screen after its match is drawn again", () => {
     const ids = (await fixturesOf(r.stageId)).map((f) => f.id);
     expect([ids.includes(next.id), ids.includes(later.id)], "premise: seven players are one court, so the redraw dropped both").toEqual([false, false]);
     expect((await sql`select 1 from device_links where tv_link_id = ${screen.id}`).length, "and their links went with them").toBe(0);
+  }, 60_000);
+
+  it.skipIf(!HAS_DB)("a phone that scanned an americano court's screen: what it sends for the old players is refused, and for the new ones saved", async () => {
+    // differential: an americano's match keeps its id and the link stays live, so only the sides the phone names tell the two pairs apart.
+    const s = await screened("americano");
+    const secret = await scan(s);
+    const send = async (sides: TruthFx, seq: number, type: string, payload: unknown) => {
+      const res = await POST(
+        new Request(`https://test.local/api/v1/fixtures/${s.match.id}/events`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+          body: JSON.stringify({ expected_seq: seq, type, payload, sides: { home: sides.home, away: sides.away } }),
+        }),
+        { params: Promise.resolve({ id: s.match.id }) },
+      );
+      const code = ((await res.json()) as { error?: { code?: string } }).error?.code;
+      return [res.status, code, (await sql<{ type: string }[]>`select type from score_events where fixture_id = ${s.match.id} order by seq`).map((e) => e.type)];
+    };
+    await leave(s);
+    const now = await courtNow(s);
+    expect([now.id, now.home === s.match.home && now.away === s.match.away], "premise: the same match, other pairs").toEqual([s.match.id, false]);
+    const result = { p1Score: 21, p2Score: 15 };
+    expect(await send(s.match, 0, "core.start", {}), "Start, old players").toEqual([409, "FIXTURE_PLAYERS_CHANGED", []]);
+    expect(await send(now, 0, "core.start", {}), "Start, new players").toEqual([201, undefined, ["core.start"]]);
+    expect(await send(s.match, 1, "generic.result", result), "the score, old players").toEqual([409, "FIXTURE_PLAYERS_CHANGED", ["core.start"]]);
+    expect(await send(now, 1, "generic.result", result), "the score, new players").toEqual([201, undefined, ["core.start", "generic.result"]]);
   }, 60_000);
 
   for (const mode of ["americano", "mexicano"] as const) {

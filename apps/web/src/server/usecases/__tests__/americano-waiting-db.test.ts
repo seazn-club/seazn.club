@@ -5,6 +5,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import { sql, withTenant } from "@/lib/db";
+import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
+import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { americanoFieldAt } from "../americano";
 import { readPresence, writeRoundOneField, writeWaiting } from "../americano-presence";
 import { markAmericanoLeave, repointAmericanoPlayer } from "../americano-roster";
@@ -601,4 +603,61 @@ describe("who waits, and in what order", () => {
       select waiting_since, left_after_round from americano_presence where stage_id = ${r.stageId} and person_id = ${r.persons[5]!}`;
     expect(seated).toEqual({ waiting_since: null, left_after_round: null });
   }, 120_000);
+});
+
+describe("a withdrawal before Start in an organisation over its plan's limit", () => {
+  /** The organisation moves down after the draw. Community takes as many as a session does, so it is a confirmed player waiting who puts the division over. */
+  async function movedDown(r: TruthRig): Promise<void> {
+    await setOrgPlan(r.auth.orgId, "community");
+    await invalidateOrgEntitlements(r.auth.orgId);
+    const cap = await getLimit(r.auth.orgId, "entrants.per_division.max", r.competitionId);
+    const [{ n }] = await sql<{ n: number }[]>`
+      select count(*)::int as n from entrants where division_id = ${r.divisionId} and status in ('registered', 'confirmed') and not session_pair`;
+    expect(cap, "premise: Community has a limit").not.toBeNull();
+    expect(n, "premise: over it").toBeGreaterThan(cap!);
+  }
+  const regOf = async (id: string) => (await sql<{ status: string; entrant_id: string | null }[]>`select status, entrant_id from registrations where id = ${id}`)[0]!;
+
+  it.skipIf(!HAS_DB)("the player leaves and the rounds are drawn without them; the limit only keeps the waiting list waiting", async () => {
+    // differential: a limit that refuses (402) holds the leaver in the session. On Pro, which has none, the same withdrawal confirms Wes.
+    let checked = 0;
+    for (const mode of MODES) {
+      for (const plan of ["community", "pro"] as const) {
+        const at = `${mode}, ${plan}`;
+        const { r, ann, annEntrant } = await full(mode);
+        await paidSignUp(r, "Wyn");
+        const wes = await signUp(r, "Wes", { status: "waitlisted" });
+        if (plan === "community") await movedDown(r);
+        const annPerson = await personOf(annEntrant);
+        expect(await seatedIn(r, 1), `${at}: premise`).toContain(annPerson);
+        await withdrawRegistrationPublic(ann.registration.id, ann.access_token);
+        expect([(await regOf(ann.registration.id)).status, await statusOf(annEntrant)], at).toEqual(["withdrawn", "withdrawn"]);
+        const drawn = await open(r);
+        expect(drawn.length, `${at}: there are rounds`).toBeGreaterThan(0);
+        expect(drawn.some((f) => f.people.includes(annPerson)), `${at}: Ann is in none of them`).toBe(false);
+        const w = await regOf(wes.registration.id);
+        expect([w.status, w.entrant_id === null], at).toEqual(plan === "community" ? ["waitlisted", true] : ["confirmed", false]);
+        checked++;
+      }
+    }
+    expect(checked).toBe(4);
+  }, 300_000);
+
+  it.skipIf(!HAS_DB)("at a full 32, the confirmed player who is waiting takes the place in the same redraw", async () => {
+    // differential: the waiting player already holds an entry. A limit asked for them again (402, or the place held back) leaves 31 on seven courts.
+    let checked = 0;
+    for (const mode of MODES) {
+      const { r, ann, annEntrant } = await full(mode);
+      const wyn = await paidSignUp(r, "Wyn");
+      expect((await seatedIn(r, 1)).includes(wyn.person), `${mode}: premise - waiting`).toBe(false);
+      await movedDown(r);
+      const kept = await scheduled(r, 1, 8);
+      await withdrawRegistrationPublic(ann.registration.id, ann.access_token);
+      expect([(await regOf(ann.registration.id)).status, await statusOf(annEntrant)], mode).toEqual(["withdrawn", "withdrawn"]);
+      await kept(mode);
+      expect([await seatedIn(r, 1), (await presentAt(r, 1)).length], mode).toEqual([expect.arrayContaining([wyn.person]), 32]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  }, 300_000);
 });
