@@ -16,7 +16,6 @@ import "server-only";
 // THE DOCUMENT is in the ORG's language (`default_locale`): the club issues it, whoever opens it.
 import { sql, withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { hasFeature } from "@/lib/entitlements";
 import { getDictionary, t } from "@/lib/i18n";
 import { toLocale, type Locale } from "@/lib/i18n-constants";
 import {
@@ -62,10 +61,11 @@ export interface SponsorInvoiceDoc {
    *  `filled`). */
   bankDetails: string | null;
   /** The sponsor can pay this invoice by card now: `cardPayable`, AND the club can take cards (`clubTakesCards`) - the page
-   *  never offers what the pay route would refuse (review m2). */
+   *  never offers what the pay route would refuse (review m2). The club's plan has no part in it: an invoice that was sent stays
+   *  payable after its plan (an Event Pass, or Pro) has ended (Event Pass programme C4). */
   payable: boolean;
-  /** `cardPayable`, but the club cannot take cards now (its plan lost `sponsors.monetize`, or Connect stopped taking charges):
-   *  the page says so and names the club to contact, instead of a button that cannot work. */
+  /** `cardPayable`, but the club cannot take cards now (Connect stopped taking charges): the page says so and names the club to
+   *  contact, instead of a button that cannot work. */
   cardUnavailable: boolean;
   locale: Locale;
 }
@@ -126,16 +126,18 @@ export async function mintInvoiceToken(tx: Tx, dealId: string): Promise<string> 
 }
 
 /**
- * Can the club take a card payment for a deal on this scope now: Connect takes charges and the plan has `sponsors.monetize` on
- * the deal's competition. The same two gates payInvoice asks before Stripe (`assertOnlineAllowed`: 402; `checkoutOrg`: 409
- * `connect_required`), asked here so the page never offers a button the route would refuse (review m2). Privileged (`sql`):
- * outside the doc's tenant transaction, so it never holds a second connection inside one.
+ * Can the club take a card payment now: Stripe Connect takes charges, the one check `payInvoice` still makes before Stripe
+ * (`checkoutOrg`: 409 `connect_required`), asked here so the page never offers a button the route would refuse (review m2).
+ *
+ * The plan is deliberately not asked (Event Pass programme C4, owner 2026-12-08): `sponsors.monetize` gates MAKING and SENDING an
+ * online invoice (`assertOnlineAllowed`, in `createDeal` and `sendDealInvoice`), never paying one that already went out. The sponsor
+ * is a third party in the middle of a payment, and the pass ending or the club leaving Pro does not end what the club promised
+ * them. Privileged (`sql`): outside the doc's tenant transaction, so it never holds a second connection inside one.
  */
-export async function clubTakesCards(orgId: string, competitionId: string | null): Promise<boolean> {
+export async function clubTakesCards(orgId: string): Promise<boolean> {
   const [org] = await sql<{ stripe_account_id: string | null; stripe_charges_enabled: boolean }[]>`
     select stripe_account_id, stripe_charges_enabled from organizations where id = ${orgId}`;
-  if (!org?.stripe_account_id || !org.stripe_charges_enabled) return false;
-  return hasFeature(orgId, "sponsors.monetize", competitionId ?? undefined);
+  return !!org?.stripe_account_id && org.stripe_charges_enabled;
 }
 
 /** The numbered deal a token names, and its org - or null for a token that names none (unknown, rotated, malformed, an
@@ -170,17 +172,11 @@ export async function invoiceDocForDeal(auth: AuthCtx, dealId: string): Promise<
   return withCardGate(auth.orgId, built);
 }
 
-/** A doc as `buildDoc` drew it (card payability by the deal alone), with the deal's scope for the club's card gate. */
-interface BuiltDoc {
-  doc: SponsorInvoiceDoc;
-  competitionId: string | null;
-}
-
-/** Fold the club's card gate into a built doc: a deal a card could pay is `payable` only while the club can take cards, else
- *  `cardUnavailable`. Asked only for a deal a card could pay (one query and one entitlement read; none otherwise). */
-async function withCardGate(orgId: string, { doc, competitionId }: BuiltDoc): Promise<SponsorInvoiceDoc> {
+/** Fold the club's card gate into a built doc (card payability by the deal alone): a deal a card could pay is `payable` only while
+ *  the club can take cards, else `cardUnavailable`. Asked only for a deal a card could pay (one query; none otherwise). */
+async function withCardGate(orgId: string, doc: SponsorInvoiceDoc): Promise<SponsorInvoiceDoc> {
   if (!doc.payable) return doc;
-  const takes = await clubTakesCards(orgId, competitionId);
+  const takes = await clubTakesCards(orgId);
   return { ...doc, payable: takes, cardUnavailable: !takes };
 }
 
@@ -208,7 +204,7 @@ export async function invoiceBankDetails(tx: Tx, orgId: string): Promise<string 
 
 /** Build the document for a numbered deal, on `tx` (its org's tenant). Null when the org is soft-deleted. Card payability here is
  *  the deal's alone (`cardPayable`); `withCardGate` adds the club's, outside the transaction. */
-async function buildDoc(tx: Tx, orgId: string, deal: ServerDeal): Promise<BuiltDoc | null> {
+async function buildDoc(tx: Tx, orgId: string, deal: ServerDeal): Promise<SponsorInvoiceDoc | null> {
   if (deal.invoice_number === null) return null;
   // The logo as the public site shows it: only on a plan with `branding` (server/public-site/data.ts getPublicOrg). The issue
   // day is the deal's creation in the org's timezone (V305; NULL is UTC), the same zone createDeal reads `ends_on` in.
@@ -249,5 +245,5 @@ async function buildDoc(tx: Tx, orgId: string, deal: ServerDeal): Promise<BuiltD
     cardUnavailable: false,
     locale,
   };
-  return { doc, competitionId: deal.competition_id };
+  return doc;
 }

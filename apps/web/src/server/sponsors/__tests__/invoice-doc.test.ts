@@ -316,26 +316,34 @@ describe.skipIf(!HAS_DB)("the invoice document, from the real token (DB, F9)", (
     expect(checked).toBe(3);
   });
 
-  it("card payability is the CLUB's too: a plan without sponsors.monetize, or Connect not taking charges, makes a due online invoice cardUnavailable, and pay refuses it before Stripe (2 counted)", async () => {
-    const cuts: [string, (o: RigOrg) => Promise<void>][] = [
+  it("card payability is the CLUB's CONNECT, not its plan (C4 rule 1): Connect not taking charges makes a due online invoice cardUnavailable and pay refuses it before Stripe; a plan that lost sponsors.monetize does NOT (2 counted)", async () => {
+    // Event Pass programme C4, owner 2026-12-08: a sent online invoice stays payable when the pass ends or Pro is left (the plan is asked at
+    // creating and sending, never at paying). What can still stop a card payment is the club's own Connect account.
+    const cuts: [string, (o: RigOrg) => Promise<void>, boolean][] = [
       ["the plan lost sponsors.monetize", async (o) => {
         await setOrgPlan(o.orgId, "community");
         await invalidateOrgEntitlements(o.orgId);
-      }],
+      }, true],
       ["Connect stopped taking charges", async (o) => {
         await sql`update organizations set stripe_charges_enabled = false where id = ${o.orgId}`;
-      }],
+      }, false],
     ];
     let checked = 0;
-    for (const [label, cut] of cuts) {
+    for (const [label, cut, stillPayable] of cuts) {
       const { o, id } = await made({ payment_method: "online" });
       const token = tokenOf(id);
       expect(await invoiceDocByToken(token), `premise (${label}): payable before`).toMatchObject({ payable: true, cardUnavailable: false });
       await cut(o);
-      expect(await invoiceDocByToken(token), label).toMatchObject({ state: "unpaid", payable: false, cardUnavailable: true, bankDetails: null });
       clearStripe();
-      expect([402, 409], label).toContain(await payStatus(token));
-      expect(stripeCalls(), label).toBe(0);
+      if (stillPayable) {
+        expect(await invoiceDocByToken(token), label).toMatchObject({ state: "unpaid", payable: true, cardUnavailable: false });
+        expect(await payInvoice(token, ORIGIN), `${label}: pay answers the deal's Checkout link`).toMatch(/^https:\/\/checkout\.stripe\.test\//);
+        expect(stripeCalls(), `${label}: pay reached Stripe`).toBeGreaterThan(0);
+      } else {
+        expect(await invoiceDocByToken(token), label).toMatchObject({ state: "unpaid", payable: false, cardUnavailable: true, bankDetails: null });
+        expect(await payStatus(token), label).toBe(409);
+        expect(stripeCalls(), label).toBe(0);
+      }
       checked++;
     }
     expect(checked).toBe(2);
@@ -345,7 +353,7 @@ describe.skipIf(!HAS_DB)("the invoice document, from the real token (DB, F9)", (
     expect(await invoiceDocByToken(tokenOf(off.id))).toMatchObject({ payable: false, cardUnavailable: false });
   });
 
-  it("the card gate reads the DEAL's scope: a community org with an Event Pass on the deal's competition takes cards for it - payable, and pay reaches Stripe (T22 re-review M3)", async () => {
+  it("a community org with an Event Pass on the deal's competition: the online deal is made (assertOnlineAllowed reads the DEAL's scope), and its invoice is payable and pay reaches Stripe (T22 re-review M3)", async () => {
     const o = await rigOrg({ plan: "community" });
     const [comp] = await sql<{ id: string }[]>`
       insert into competitions (org_id, name, slug) values (${o.orgId}, ${`Pass Cup ${uniq()}`}, ${`pass-${uniq()}`}) returning id`;

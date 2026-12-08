@@ -279,27 +279,35 @@ describe.skipIf(!HAS_DB)("the pay handler: Stripe already has the card payment, 
 });
 
 describe.skipIf(!HAS_DB)("the pay handler: the club cannot take cards (review m2, m3)", () => {
-  it("the plan lost sponsors.monetize (402) and Connect stopped taking charges (409 connect_required): each 303 back, nothing at Stripe (2 counted)", async () => {
-    const cuts: [string, (o: RigOrg) => Promise<void>][] = [
-      ["402: the plan", async (o) => {
-        await setOrgPlan(o.orgId, "community");
-        await invalidateOrgEntitlements(o.orgId);
-      }],
-      ["409 connect_required: Connect", async (o) => {
-        await sql`update organizations set stripe_charges_enabled = false where id = ${o.orgId}`;
-      }],
-    ];
+  // Event Pass programme C4, owner 2026-12-08: only the club's CONNECT account stops a card payment on a sent invoice. The plan (the pass ending,
+  // Pro being left) does not: it is asked at creating and sending, never at paying.
+  it("Connect stopped taking charges (409 connect_required): 303 back to the invoice, nothing at Stripe", async () => {
+    const o = await rigOrg();
+    const { id, token } = await deal(o, "online");
+    const before = await stored(id);
+    await sql`update organizations set stripe_charges_enabled = false where id = ${o.orgId}`;
+    clearStripe();
+    const res = await pay(token);
+    expectBackToInvoice(res, token);
+    expect(stripeCalls()).toBe(0);
+    expect(await stored(id)).toEqual(before);
+  });
+
+  it("the plan lost sponsors.monetize (the pass ended, Pro left): pay still goes to Stripe, 303 to the deal's Checkout link, for the stored session and for a fresh mint (2 counted)", async () => {
     let checked = 0;
-    for (const [label, cut] of cuts) {
+    for (const nearExpiry of [false, true]) {
       const o = await rigOrg();
-      const { id, token } = await deal(o, "online");
-      const before = await stored(id);
-      await cut(o);
+      const { id, token, checkoutUrl } = await deal(o, "online");
+      await setOrgPlan(o.orgId, "community");
+      await invalidateOrgEntitlements(o.orgId);
+      if (nearExpiry) await sql`update sponsor_orders set checkout_expires_at = now() + interval '1 minute' where id = ${id}`;
       clearStripe();
       const res = await pay(token);
-      expectBackToInvoice(res, token);
-      expect(stripeCalls(), label).toBe(0);
-      expect(await stored(id), label).toEqual(before);
+      expect(res.status, `nearExpiry=${nearExpiry}`).toBe(303);
+      const location = res.headers.get("location")!;
+      expect(location, "to Stripe, never back to the invoice page").toMatch(/^https:\/\/checkout\.stripe\.test\//);
+      expect(location !== checkoutUrl, `nearExpiry=${nearExpiry}: a near-expiry session is replaced, a live one is reused`).toBe(nearExpiry);
+      expect(stripeCalls(), `nearExpiry=${nearExpiry}: Stripe was reached`).toBeGreaterThan(0);
       checked++;
     }
     expect(checked).toBe(2);
