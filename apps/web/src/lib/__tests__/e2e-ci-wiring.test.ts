@@ -1174,7 +1174,9 @@ describe("e2e CI wiring", () => {
   // 2026-11-25: phones-small (320/360/375) hit the 20-minute cap and was split by width into 320/360 and 375. A rebalance like
   // that can drop a width from CI without a single red - the dropped project simply never runs - so the dispatch is pinned to
   // the CONFIG's width projects, each in exactly one leg, every leg on one worker (the widths in a leg share its setup org).
-  it("e2e-mobile dispatches every width project of the config in exactly one leg, each leg on one worker", async () => {
+  // 2026-12-08: the last pair, 390/430, hit the same cap at test 319 of 334. Every width now has its own leg, and that shape is
+  // pinned too: two widths put back on one leg would pass the exactly-once check and be cancelled at the cap again.
+  it("e2e-mobile dispatches every width project of the config in exactly one leg, one width per leg, on one worker", async () => {
     const yml = readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8")
       .split("\n")
       .map((line) => line.replace(/(^|\s)#.*$/, ""))
@@ -1200,7 +1202,7 @@ describe("e2e CI wiring", () => {
     expect(widths.length, "premise: the config's width projects").toBe(7);
     let checked = 0;
     for (const l of legs) {
-      expect(l.projects.length, `${l.group}: a leg with no width`).toBeGreaterThan(0);
+      expect(l.projects, `${l.group}: a leg runs exactly one width`).toHaveLength(1);
       checked += l.projects.length;
     }
     expect(

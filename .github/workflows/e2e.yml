@@ -25,9 +25,10 @@ name: E2E
 # ever ran in CI. AGENTS.md calls the seven-width matrix "the enforcement
 # backstop"; it was 2 of 7 in practice.
 #
-# The seven are now spread over SIX matrix jobs (1 + 1 + 1 + 2 + 1 + 1 widths
-# since 2026-11-26; 2 + 1 + 2 + 2 from 2026-11-25, 3 + 2 + 2 before, see the
-# e2e-mobile job), each still running its own group with `--workers=1`. Read the two constraints
+# The seven are now spread over SEVEN matrix jobs, one width each, since
+# 2026-12-08 (1 + 1 + 1 + 2 + 1 + 1 from 2026-11-26, 2 + 1 + 2 + 2 from
+# 2026-11-25, 3 + 2 + 2 before, see the e2e-mobile job), each still running
+# with `--workers=1`. Read the two constraints
 # separately, because an earlier version of this comment conflated them and
 # concluded "deliberately NOT one job per width":
 #
@@ -105,6 +106,10 @@ name: E2E
 # `timeout-minutes: 20` is unchanged. e2e-ci-wiring.test.ts now reads these
 # matrices and proves every spec is dispatched by exactly one leg, shards
 # complete.
+#
+# 2026-12-08: e2e-mobile's `phones-large 390/430` was cancelled at the cap at
+# test 319 of 334 with nothing failing (run 48041877351, both attempts). It is
+# now two legs, 390 and 430; see the e2e-mobile job for the measurements.
 #
 # Each job independently migrates its own fresh Postgres and mints its own
 # `setup`-project org — GitHub Actions `services:` are job-scoped, so there
@@ -2734,8 +2739,20 @@ jobs:
     # the workflow's wall clock, so each width now has its own leg: predicted
     # ~6 min of step, ~9 min job (half the pair's step plus the same ~3 min of
     # setup). Cost: two more setups, ~6 runner-minutes. phones-large 390/430
-    # stays a pair: it sits under the new parallel floor. Splitting it is the
-    # next move if it leads a run. PREDICTED, not measured.
+    # stayed a pair then. PREDICTED, not measured.
+    #
+    # phones-large SPLIT INTO TWO, 2026-12-08 (owner). The pair grew to 334
+    # tests. Measured that day (job / step, minutes):
+    #
+    #   run 48041682794 (main)    green      16.1 / 13.4
+    #   run 48035791515 (branch)  green      18.1 / 14.9
+    #   run 48045480440 (branch)  green      19.9 / 16.7
+    #   run 48041877351 (branch)  CANCELLED  20.3 / 17.1, twice, at test 319
+    #                             of 334 with nothing failing
+    #
+    # Setup is ~3.2 min per leg. Each width alone is predicted at half the
+    # pair's step, ~7-9 min, so ~10-12 min job. PREDICTED, not measured. Every
+    # width now has its own leg; e2e-ci-wiring.test.ts holds that.
     strategy:
       fail-fast: false # one width band's failure must not hide another's
       matrix:
@@ -2754,9 +2771,12 @@ jobs:
           - group: phone-se 375
             slug: phone-se
             projects: --project=mobile-se
-          - group: phones-large 390/430
-            slug: phones-large
-            projects: --project=mobile-14 --project=mobile-430
+          - group: phone 390
+            slug: phone-390
+            projects: --project=mobile-14
+          - group: phone 430
+            slug: phone-430
+            projects: --project=mobile-430
           - group: tablet 768
             slug: tablet-768
             projects: --project=tablet-768
