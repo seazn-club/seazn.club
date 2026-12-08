@@ -554,16 +554,34 @@ export interface LiftedDeviceLink {
  * (`placeDeviceLinks`) with the same secret. Only LIVE ones, read by the delete itself: a link revoked or run out, even a moment ago, is never
  * among them. Under each match's link lock, in sorted order (`ensureDeviceLinks`' order), so no link is minted on a match as it goes.
  *
+ * The locks are `lockDeviceLinksOf`'s. A screen's link is lifted only with its screen held; one minted by a screen made since is left to go with the
+ * match, and that screen mints its next.
+ */
+export async function liftLiveDeviceLinks(tx: Tx, fixtureIds: readonly string[]): Promise<LiftedDeviceLink[]> {
+  const screens = await lockDeviceLinksOf(tx, fixtureIds);
+  return tx<LiftedDeviceLink[]>`
+    with lifted as (
+      delete from device_links
+       where fixture_id in ${tx([...fixtureIds])} and revoked_at is null and (expires_at is null or expires_at > now())
+         and (tv_link_id is null or tv_link_id = any(${screens}::uuid[]))
+      returning *
+    )
+    select f.seq_in_round, to_jsonb(l)::text as row from lifted l join fixtures f on f.id = l.fixture_id`;
+}
+
+/**
+ * What a redraw holds before it deletes matches, whether their links move (a mexicano) or go with them (an americano's dropped courts). Answers the
+ * screens it holds.
+ *
  * The matches' ROWS are locked before the link locks, NO KEY UPDATE: a phone opening a match holds its row FOR SHARE and then asks for the link lock
  * (`openMatchForCode`), so the row comes first; and a mint that holds the link lock writes a row whose foreign key asks KEY SHARE, which NO KEY
  * UPDATE lets through. Any other order or strength deadlocks with one of the two.
  *
  * Before both, the court screens that can hold a link on these matches (`tv_links`, in id order), held to the end: a screen's mint, its switch, Revoke and
  * Regenerate take the screen's row first and then want the link lock or the link's own row, and putting a screen's link back asks for that row by its
- * foreign key. FOR SHARE, which waits for the switch's plain update too: it stamps the rows it finds, and would find none while the link is in hand. A
- * screen's link is lifted only with its screen held; one minted by a screen made since is left to go with the match, and that screen mints its next.
+ * foreign key. FOR SHARE, which waits for the switch's plain update too: it stamps the rows it finds, and would find none while the link is in hand.
  */
-export async function liftLiveDeviceLinks(tx: Tx, fixtureIds: readonly string[]): Promise<LiftedDeviceLink[]> {
+export async function lockDeviceLinksOf(tx: Tx, fixtureIds: readonly string[]): Promise<string[]> {
   const screens = await tx<{ id: string }[]>`
     select l.id from tv_links l
      where l.revoked_at is null
@@ -573,14 +591,7 @@ export async function liftLiveDeviceLinks(tx: Tx, fixtureIds: readonly string[])
        for share of l`;
   await tx`select id from fixtures where id in ${tx([...fixtureIds])} order by id for no key update`;
   for (const id of [...fixtureIds].sort()) await lockFixtureLinks(tx, id);
-  return tx<LiftedDeviceLink[]>`
-    with lifted as (
-      delete from device_links
-       where fixture_id in ${tx([...fixtureIds])} and revoked_at is null and (expires_at is null or expires_at > now())
-         and (tv_link_id is null or tv_link_id = any(${screens.map((l) => l.id)}::uuid[]))
-      returning *
-    )
-    select f.seq_in_round, to_jsonb(l)::text as row from lifted l join fixtures f on f.id = l.fixture_id`;
+  return screens.map((l) => l.id);
 }
 
 /** The lifted links on the matches that took their courts (`courts`: seq_in_round -> the new match). A court with no new match loses its link. */

@@ -20,8 +20,8 @@ import "server-only";
 // cascade's lock row and every roster writer take it), the stage's seats, every fixture of the stage, then `division-config:` EXCLUSIVE -
 // a first event takes it SHARED after its fixture lock and before it freezes (append-event.ts), so a match cannot start between the
 // started read below and the write that moves its players. After it this holder takes only the courts' screens, the
-// open round's rows and their `device_link:` locks (fix round 3, E-2), in the order and strength `liftLiveDeviceLinks` sets out; no link writer
-// takes a lock above them.
+// rows it deletes and their `device_link:` locks (fix round 3, E-2), in the order and strength `lockDeviceLinksOf` sets out, then the rows it
+// updates in place; no link writer takes a lock above them.
 import { drawMexicanoRound, redrawAmericano } from "@seazn/engine/scheduling";
 import { randomUUID } from "node:crypto";
 import { planAmericanoRedraw, redrawFromRound, type AmericanoRedrawPlan, type StoredAmericanoRow } from "@/lib/americano-redraw";
@@ -40,7 +40,7 @@ import { DEFAULT_MATCH_MINUTES, refreshOfficialsCache } from "../officials";
 import { appendUndoBarrierRow } from "../swiss-late-entry";
 import { fixtureStartedSql } from "../fixture-started-sql";
 import { americanoDrawSeed, pairEntrantsFor } from "./generators";
-import { liftLiveDeviceLinks, placeDeviceLinks } from "../device-links";
+import { liftLiveDeviceLinks, lockDeviceLinksOf, placeDeviceLinks } from "../device-links";
 import { afterScheduleWrite } from "../schedule/after-write";
 import { appendFixturesGenerated, recordFixturesCleared } from "./helpers";
 import type { Tx } from "./types";
@@ -130,6 +130,7 @@ export async function redrawAmericanoRemaining(tx: Tx, stageId: string, actorId:
     for (const e of [r.home_entrant_id, r.away_entrant_id]) if (e !== null) vacated.add(e);
   }
   if (plan.delete.length > 0) {
+    await lockDeviceLinksOf(tx, plan.delete); // their links go with them, and a court's screen may be moving its link between two of them
     await recordFixturesCleared(tx, stage.division_id, stageId, plan.delete);
     await cancelBoardInvites(tx, plan.delete, FIXTURE_DELETED_REASON);
     await tx`delete from fixtures where stage_id = ${stageId} and id in ${tx(plan.delete)}`;

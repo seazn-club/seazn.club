@@ -34,19 +34,24 @@ interface Screened {
   match: TruthFx;
 }
 
+async function newCourt(r: TruthRig): Promise<string> {
+  const [venue] = await sql<{ id: string }[]>`
+    insert into venues (org_id, name) values (${r.auth.orgId}, ${"Hall " + randomUUID().slice(0, 6)}) returning id`;
+  const [court] = await sql<{ id: string }[]>`
+    insert into courts (venue_id, org_id, name, tags) values (${venue!.id}, ${r.auth.orgId}, 'Court 1', ${sql.array([])}) returning id`;
+  return court!.id;
+}
+
 /** Nine players, round 1 played, round 2 drawn and unplayed; its court 1 on a real court, planned for now, with a screen whose scoring QR is on. */
 async function screened(mode: "americano" | "mexicano"): Promise<Screened> {
   const r = await truthRig({ mode, players: 9, rounds: 9 });
   await playRoundGeneric(r, 1);
   if (mode === "mexicano") await generateStageFixtures(r.auth, r.stageId);
   const match = (await fixturesOf(r.stageId)).find((f) => f.round_no === 2 && f.seq_in_round === 1)!;
-  const [venue] = await sql<{ id: string }[]>`
-    insert into venues (org_id, name) values (${r.auth.orgId}, ${"Hall " + randomUUID().slice(0, 6)}) returning id`;
-  const [court] = await sql<{ id: string }[]>`
-    insert into courts (venue_id, org_id, name, tags) values (${venue!.id}, ${r.auth.orgId}, 'Court 1', ${sql.array([])}) returning id`;
-  await sql`update fixtures set court_id = ${court!.id}, scheduled_at = now() where id = ${match.id}`;
-  const screen = await createTvLink(r.auth, { kind: "court", competitionId: r.competitionId, courtId: court!.id, scoringQr: true });
-  return { r, screen, courtId: court!.id, match };
+  const courtId = await newCourt(r);
+  await sql`update fixtures set court_id = ${courtId}, scheduled_at = now() where id = ${match.id}`;
+  const screen = await createTvLink(r.auth, { kind: "court", competitionId: r.competitionId, courtId, scoringQr: true });
+  return { r, screen, courtId, match };
 }
 
 /** What a phone scans off the screen now: the secret in the path its QR draws. */
@@ -178,6 +183,39 @@ describe("a court's screen after its match is drawn again", () => {
     expect(left).toBe("done");
     expect((await courtNow(s)).id, "premise: drawn again").not.toBe(s.match.id);
     await expect(resolveDeviceLinkToken(secret)).rejects.toMatchObject({ status: 401 });
+  }, 60_000);
+
+  it.skipIf(!HAS_DB)("RB7-O8 an americano redraw that drops two of a court's matches, and the court's screen moving its QR from one to the other: neither is killed", async () => {
+    // differential: the screen has ended its link on the one match and asks for the other's row, by the new link's foreign key; the redraw has deleted
+    // both and asks for the ended link, by the delete's cascade. Postgres kills one (40P01).
+    const r = await truthRig({ mode: "americano", players: 8, rounds: 7 });
+    await playRoundGeneric(r, 1);
+    const court2 = (await fixturesOf(r.stageId)).filter((f) => f.seq_in_round === 2 && (f.round_no === 2 || f.round_no === 3));
+    const [next, later] = [court2.find((f) => f.round_no === 2)!, court2.find((f) => f.round_no === 3)!];
+    const courtId = await newCourt(r);
+    await sql`update fixtures set court_id = ${courtId}, scheduled_at = now() where id = ${later.id}`;
+    const screen = await createTvLink(r.auth, { kind: "court", competitionId: r.competitionId, courtId, scoringQr: true });
+    await scan({ r, screen, courtId, match: later });
+    const [old] = await sql<{ id: string }[]>`select id from device_links where tv_link_id = ${screen.id} and fixture_id = ${later.id} and revoked_at is null`;
+    expect(old, "premise: the screen's link is on round 3's match").toBeDefined();
+    await sql`update fixtures set court_id = ${courtId}, scheduled_at = now() - interval '1 minute' where id = ${next.id}`; // the organiser moves round 2's here
+    let leaving: Promise<unknown> | undefined;
+    let moved: Awaited<ReturnType<typeof provideTvScoringLink>> = null;
+    await withTenant(r.auth.orgId, async (tx) => {
+      // What the mint holds just before it writes the new link: the screen, and its last link.
+      await tx`select id from tv_links where id = ${screen.id} for update`;
+      await tx`select id from device_links where id = ${old!.id} for update`;
+      const [{ pid }] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+      leaving = withdrawEntrantCascade(r.auth, r.ids[7]!);
+      leaving.catch(() => undefined);
+      await waitUntilBlockedBy(pid, "the redraw");
+      moved = await provideTvScoringLink(tx, screen.id, next.id);
+    });
+    await leaving;
+    expect(moved, "the screen had its new link").toMatchObject({ minted: true });
+    const ids = (await fixturesOf(r.stageId)).map((f) => f.id);
+    expect([ids.includes(next.id), ids.includes(later.id)], "premise: seven players are one court, so the redraw dropped both").toEqual([false, false]);
+    expect((await sql`select 1 from device_links where tv_link_id = ${screen.id}`).length, "and their links went with them").toBe(0);
   }, 60_000);
 
   for (const mode of ["americano", "mexicano"] as const) {
