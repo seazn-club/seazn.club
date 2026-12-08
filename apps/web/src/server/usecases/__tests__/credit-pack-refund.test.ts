@@ -57,7 +57,11 @@ vi.mock("@/lib/sentry", async (importOriginal) => {
 // the retrieve REJECT instead, which proves independence rather than absence.
 const stripeMock = vi.hoisted(() => ({ retrieveIntent: vi.fn() }));
 vi.mock("@/lib/stripe", () => ({
-  getStripe: () => ({ paymentIntents: { retrieve: stripeMock.retrieveIntent } }),
+  getStripe: () => ({
+    paymentIntents: { retrieve: stripeMock.retrieveIntent },
+    // A payment nothing here knows is asked about last (unrecorded-pass.ts): no Checkout Session, so no pass was sold with it.
+    checkout: { sessions: { list: async () => ({ data: [] }) } },
+  }),
 }));
 
 const HAS_DB = !!process.env.DATABASE_URL;

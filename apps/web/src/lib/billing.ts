@@ -13,12 +13,13 @@ import {
 } from "@/lib/entitlements";
 import { requireSubscriptionIdForOrg, subscriptionIdForOrg } from "@/lib/billing-group";
 import { LIVE_SUBSCRIPTION_STATUSES, hasLiveSubscription } from "@/lib/subscription-status";
-import { grantTrialForRow, recordPassRefund } from "@/lib/credits";
+import { grantTrialForRow } from "@/lib/credits";
 import { PASS_KEYS, isPassKey, isRetiredPassKey, type PassKey } from "@/lib/currency";
 import stripePlans from "@/config/stripe-plans.json";
 import { grantPassPurchaseCredits } from "@/lib/pass-purchase-grants";
 import { planItem } from "@/lib/subscription-items";
 import { insertEventPass } from "@/server/usecases/event-pass";
+import { knownPassPayment, revokePassForPayment, type RevokedPass } from "@/server/usecases/event-pass/revoke";
 import { creditPassTowardSubscription } from "@/server/usecases/pass-credit";
 import {
   passRungMismatchAlertEmail,
@@ -865,6 +866,11 @@ export type PassPurchaseOutcome = {
    *  second is noise. They are indistinguishable from inside the handler,
    *  which is exactly why this is alerted rather than swallowed. */
   unknownCompetition: boolean;
+  /** The payment's money has already gone back (a full refund, a lost dispute), so
+   *  nothing was bought: no pass, no credits, nobody to tell. How a purchase event
+   *  that is replayed after the refund arrives, and the buyer's return page when it
+   *  is opened again. */
+  paymentReversed: boolean;
 };
 
 /** A foreign key violation on `competition_passes.competition_id`, and nothing
@@ -920,7 +926,8 @@ function isUnknownCompetitionFk(err: unknown): boolean {
  * key, a one-off amount for a pass), on exactly the arms the AI grant runs on:
  * the winning insert and a same-intent replay, never a duplicate second charge.
  * Keyed on the same anchor (`paymentIntent ?? competitionId`), so a replay is a
- * no-op and a re-purchase after a refund grants again.
+ * no-op and a re-purchase after a refund grants again. Both grants are lost when
+ * the pass ends (server/usecases/event-pass/credits.ts).
  */
 export async function recordPassPurchase(args: {
   orgId: string;
@@ -937,18 +944,21 @@ export async function recordPassPurchase(args: {
 }): Promise<PassPurchaseOutcome> {
   const grantPassCredits = () => grantPassPurchaseCredits(args);
 
-  let inserted: boolean;
+  let written: Awaited<ReturnType<typeof insertEventPass>>;
   try {
-    inserted = await insertEventPass(args);
+    written = await insertEventPass(args);
   } catch (err) {
     // The competition this payment names is not in THIS database, so the row
     // can never be written and no number of retries will change that. Caught
     // NARROWLY — one SQLSTATE and one constraint name — so every other foreign
     // key failure still throws and still returns 5xx.
     if (!isUnknownCompetitionFk(err)) throw err;
-    return { recorded: false, duplicateIntent: null, unknownCompetition: true };
+    return { recorded: false, duplicateIntent: null, unknownCompetition: true, paymentReversed: false };
   }
-  if (inserted) {
+  if (written === "reversed") {
+    return { recorded: false, duplicateIntent: null, unknownCompetition: false, paymentReversed: true };
+  }
+  if (written === "recorded") {
     // The pass row is committed above, so it is live from here whatever the grants do: bust the cache in a `finally`
     // (Task 14b re-review N3). A grant that throws still fails the call — the webhook answers 5xx, Stripe retries, and
     // the same-intent replay below heals the grant — but the buyer's pass no longer waits for that retry to show.
@@ -958,7 +968,7 @@ export async function recordPassPurchase(args: {
     } finally {
       await invalidateOrgEntitlements(args.orgId);
     }
-    return { recorded: true, duplicateIntent: null, unknownCompetition: false };
+    return { recorded: true, duplicateIntent: null, unknownCompetition: false, paymentReversed: false };
   }
   const [existing] = await sql<{ stripe_payment_intent: string | null }[]>`
     select stripe_payment_intent from competition_passes
@@ -980,7 +990,7 @@ export async function recordPassPurchase(args: {
   // own errors), so running it on the duplicate-charge branch too costs a Redis
   // DEL of a prefix that is usually already empty and can never fail the ACK.
   await invalidateOrgEntitlements(args.orgId);
-  return { recorded: false, duplicateIntent: dup, unknownCompetition: false };
+  return { recorded: false, duplicateIntent: dup, unknownCompetition: false, paymentReversed: false };
 }
 
 /**
@@ -1009,42 +1019,48 @@ export async function refundDuplicatePassPayment(intent: string): Promise<void> 
  * the quota (the freeze machinery handles any overage lazily). Partial
  * refunds leave the pass; owner outreach is a support flow, not code.
  *
- * v17 money-safety: the refund also claws back the pass's one-time AI grant
- * (`recordPassRefund`, keyed on the same payment intent the grant used, and sized by
- * the ledger row's own `delta`, what THAT purchase was granted) — money back must mean
- * credits back, or they stay farmable after the entitlement is gone. The claw-back runs BEFORE the delete
- * and is idempotent on `pass_refund:${intent}`, so a crash between the two, or a
- * webhook redelivery, self-heals: the retry re-claws (a no-op if it already
- * landed) and re-deletes. It reads the immutable `pass_grant` ledger row, not
- * the `competition_passes` row, so it works even once the pass is deleted. A
- * non-pass refund (no `pass_grant` for this intent) is a harmless no-op.
- *
- * Streaming R1: the pass's MATCH credits are NOT taken back (Task 14b fix round
- * 2 ruling, 2026-09-29). They sit in the pack beside any bought pack, so a
- * `min(grant, pack)` claw-back could take a later-bought pack's PAID credits;
- * forgiving one pass's grant is the better trade.
+ * Money back means credits back: what is left of the pass's AI and Seazn credits
+ * expires in the transaction that deletes the pass, and the payment is remembered,
+ * so a later copy of the purchase event grants nothing (`revokePassForReversedPayment`).
+ * A redelivery, and a refund that was not for a pass, change nothing.
  *
  * `inRevoke` is the caller's write that must exist exactly when the revoke does
- * (the owner's notice, phase 3 wave 2): it runs on the delete's own
- * transaction, only when a pass row was deleted, so a throw from it undoes the
- * delete and a redelivery that finds the pass gone never calls it. This module
- * knows nothing of what it writes.
+ * (the owner's notice, phase 3 wave 2): it runs on that same transaction, only
+ * when a pass row was deleted. This module knows nothing of what it writes.
  */
 export async function revokePassForRefundedCharge(
   charge: Stripe.Charge,
-  opts: { inRevoke?: (tx: Tx, revoked: { org_id: string; competition_id: string }) => Promise<void> } = {},
+  opts: { inRevoke?: (tx: Tx, revoked: RevokedPass) => Promise<void> } = {},
 ): Promise<boolean> {
   const intent =
     typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
   if (!intent || !charge.refunded) return false;
-  await recordPassRefund(intent);
-  const revoked = await sql.begin(async (tx) => {
-    const [row] = await tx<{ org_id: string; competition_id: string }[]>`
-      delete from competition_passes where stripe_payment_intent = ${intent}
-      returning org_id, competition_id`;
-    if (row && opts.inRevoke) await opts.inRevoke(tx, row);
-    return row ?? null;
-  });
+  return revokePassForReversedPayment(intent, opts);
+}
+
+/**
+ * The one way a pass goes when its payment does: a full refund (above) and a lost
+ * dispute (billing-events/disputes.ts). False when there was no pass to take back.
+ *
+ * Both events fire for EVERY charge on the platform, and only a pass's payment is
+ * remembered (`reversed_payments`), so this asks first whether the payment is one this
+ * database knows as a pass's. One that was never recorded is asked about last of all
+ * (billing-events/unrecorded-pass.ts).
+ */
+export async function revokePassForReversedPayment(
+  intent: string,
+  opts: { inRevoke?: (tx: Tx, revoked: RevokedPass) => Promise<void> } = {},
+): Promise<boolean> {
+  if (!(await knownPassPayment(intent))) return false;
+  return revokePassOf(intent, opts);
+}
+
+/** Take back the pass of a payment that IS a pass's, and drop the organisation's cached plan. */
+export async function revokePassOf(
+  intent: string,
+  opts: { inRevoke?: (tx: Tx, revoked: RevokedPass) => Promise<void> } = {},
+): Promise<boolean> {
+  const revoked = await revokePassForPayment(intent, opts);
   if (!revoked) return false;
   await invalidateOrgEntitlements(revoked.org_id);
   return true;
@@ -1516,6 +1532,7 @@ export async function reconcilePassCheckout(
       passKey,
       paymentIntent: typeof session.payment_intent === "string" ? session.payment_intent : null,
     });
+    if (res.paymentReversed) return false; // bought, and given back since: nothing to reconcile
     // The competition named by this payment is not in this database. Report
     // `false` — this function's contract already means that as "nothing to
     // reconcile", and it is the literal truth: the buyer's page renders no

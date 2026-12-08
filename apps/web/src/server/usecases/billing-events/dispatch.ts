@@ -37,7 +37,10 @@ import {
   handleStreamPackChargeRefunded,
 } from "./refunds";
 import { handlePlatformDispute } from "./disputes";
+import { rememberUnrecordedPassReversal } from "./unrecorded-pass";
 import { handleConnectPayout, handleExternalAccountChanged } from "./connect";
+
+const idOf = (ref: string | { id: string } | null | undefined): string | null => (typeof ref === "string" ? ref : (ref?.id ?? null));
 
 /** The dispatch table (formerly inline in the webhook route). Unhandled
  *  types are a silent no-op — the caller still stamps processed_at. */
@@ -154,6 +157,7 @@ export async function processStripeEvent(event: Stripe.Event): Promise<void> {
           `dispute ${dispute.id} matched no registration/sponsor/platform charge yet — retry via sweeper`,
         );
       }
+      if (!matched && dispute.status === "lost") await rememberUnrecordedPassReversal(event, { intent: idOf(dispute.payment_intent) });
       break;
     }
     case "charge.dispute.funds_withdrawn":
@@ -179,6 +183,10 @@ export async function processStripeEvent(event: Stripe.Event): Promise<void> {
       // ledger and a separate currency from the AI credit pack above, so a
       // separate handler; each no-ops on the other's charges.
       await handleStreamPackChargeRefunded(event.data.object as Stripe.Charge);
+      {
+        const charge = event.data.object as Stripe.Charge;
+        if (charge.refunded) await rememberUnrecordedPassReversal(event, { intent: idOf(charge.payment_intent), description: charge.description });
+      }
       break;
     case "payment_intent.succeeded":
       // Sponsor deal paid — moves the deal, which applies to its own sponsor (never inserts one), replay-safe.

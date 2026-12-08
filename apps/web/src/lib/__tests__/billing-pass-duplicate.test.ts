@@ -122,14 +122,14 @@ describe.skipIf(!HAS_DB)("recordPassPurchase duplicates", () => {
       passKey: "event_pass",
       paymentIntent: "pi_a",
     });
-    expect(a).toEqual({ recorded: true, duplicateIntent: null, unknownCompetition: false });
+    expect(a).toEqual({ recorded: true, duplicateIntent: null, unknownCompetition: false, paymentReversed: false });
     const b = await recordPassPurchase({
       orgId,
       competitionId: compId,
       passKey: "event_pass",
       paymentIntent: "pi_b",
     });
-    expect(b).toEqual({ recorded: false, duplicateIntent: "pi_b", unknownCompetition: false });
+    expect(b).toEqual({ recorded: false, duplicateIntent: "pi_b", unknownCompetition: false, paymentReversed: false });
     const same = await recordPassPurchase({
       orgId,
       competitionId: compId,
@@ -139,7 +139,7 @@ describe.skipIf(!HAS_DB)("recordPassPurchase duplicates", () => {
     expect(same).toEqual({
       recorded: false,
       duplicateIntent: null,
-      unknownCompetition: false,
+      unknownCompetition: false, paymentReversed: false,
     }); // replay, not duplicate
   });
 
@@ -159,7 +159,7 @@ describe.skipIf(!HAS_DB)("recordPassPurchase duplicates", () => {
       passKey: "event_pass",
       paymentIntent: null,
     });
-    expect(res).toEqual({ recorded: false, duplicateIntent: null, unknownCompetition: false });
+    expect(res).toEqual({ recorded: false, duplicateIntent: null, unknownCompetition: false, paymentReversed: false });
   });
 
   it("two concurrent purchases: exactly one records, the other is a refundable duplicate", async () => {

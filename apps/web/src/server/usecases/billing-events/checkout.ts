@@ -215,6 +215,12 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
         paymentIntent:
           typeof session.payment_intent === "string" ? session.payment_intent : null,
       });
+      // The money went back before this event ran (a parked event that staff replay
+      // after the refund): nothing was bought, so there is nothing to record or trace.
+      if (res.paymentReversed) {
+        log.info({ sessionId: session.id, orgId, competitionId }, "billing: event pass payment was already refunded or lost; nothing recorded");
+        return;
+      }
       // The competition this payment names is not a row in this database, so
       // there is nothing to record and no retry can change that. ACK the
       // webhook — the same reasoning as the mint guard above — but NEVER

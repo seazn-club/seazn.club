@@ -3,19 +3,14 @@ import "server-only";
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
-import { recordPassRefund } from "@/lib/credits";
-// MATCH credits — a different currency from @/lib/credits above, on its own
-// table and its own writer. Kept adjacent deliberately so the next reader sees
-// that the two are distinct rather than duplicated. The PURCHASE grant lives in
-// stream-credits-checkout.ts, shared with reconcile-on-return (Task 14 G1).
+import { revokePassForReversedPayment } from "@/lib/billing";
+// The PURCHASE grant of a Seazn-credit pack lives in stream-credits-checkout.ts,
+// shared with reconcile-on-return (Task 14 G1).
 import { findStreamPurchase, recordStreamPackRefund } from "@/server/usecases/stream-credits";
 import { isPassKey } from "@/lib/currency";
 import { SEAT_ADDON } from "@/lib/seat-addons";
 import { ORG_ADDON_FEATURE_KEY } from "@/lib/org-addons";
-import {
-  invalidateGroupEntitlements,
-  invalidateOrgEntitlements,
-} from "@/lib/entitlements";
+import { invalidateGroupEntitlements } from "@/lib/entitlements";
 import { getStripe } from "@/lib/stripe";
 import { STREAM_CLAWBACK_REASON, alertStreamClawback, notifyStaffDispute } from "./staff-alerts";
 import { groupForCustomer, primaryOrgForGroup } from "./group-resolution";
@@ -73,19 +68,10 @@ export async function handlePlatformDispute(
   if (intent) {
     const [pass] = await sql<{ org_id: string; pass_key: string }[]>`
       select org_id, pass_key from competition_passes where stripe_payment_intent = ${intent}`;
+    // A lost dispute is a refund by another name: the pass and what is left of its
+    // credits go, and the payment is remembered.
+    if (phase === "closed" && dispute.status === "lost") await revokePassForReversedPayment(intent);
     if (pass) {
-      if (phase === "closed" && dispute.status === "lost") {
-        // Money-safety: claw back the pass's one-time credit grant (keyed on the
-        // same payment intent) BEFORE the delete, so a lost dispute pulls the 25
-        // credits like a refund does. Idempotent on `pass_refund:${intent}` — a
-        // dispute after a refund (or a redelivered event) won't double-claw, and
-        // it reads the immutable `pass_grant` ledger row, not the pass row.
-        await recordPassRefund(intent);
-        // Its MATCH credits stay, as on a refund (lib/billing.ts
-        // `revokePassForRefundedCharge`; Task 14b fix round 2 ruling).
-        await sql`delete from competition_passes where stripe_payment_intent = ${intent}`;
-        await invalidateOrgEntitlements(pass.org_id);
-      }
       // isPassKey, not a cast: the column is `not null default 'event_pass'` and
       // a row written before #294 (or by a future rung this build predates) must
       // still produce a valid label rather than a missing i18n key.
