@@ -9,7 +9,6 @@ import {
   usePassGateState,
   usePassLine,
   usePassLockReason,
-  usePassPlayed,
   usePassRung,
   usePassSellableRungs,
 } from "@/components/competition-pass-provider";
@@ -261,7 +260,6 @@ export function UpgradeGate({
   const currency = usePassCurrency();
   const lockReason = usePassLockReason();
   const passLine = usePassLine();
-  const played = usePassPlayed();
   const locale = useLocaleOrDefault();
   const sellable = usePassSellableRungs();
   const passOwned = gate === "held";
@@ -542,10 +540,11 @@ export function UpgradeGate({
             Go Pro — {proLabel}
           </Link>
         </div>
-        {/* How long the pass lasts, from the window constants and in this language (never typed into the sentence), and when the days start:
-            at the first match, or at the purchase where matches have already been played. Replaces "for its lifetime", false since C2. */}
-        <p className="mt-2 text-xs text-purple-700" data-pass-gate-note data-pass-gate-played={played}>
-          {t(dict, played ? "pass.gate.notePlayed" : "pass.gate.note", { window: passWindowSpan(dict, locale) })}
+        {/* How long the pass lasts, from the window constants and in this language (never typed into the sentence). One sentence, true before
+            and after play: when the days start is the buy page's to say, one tap further, where it asks the database whether anything has been
+            played. Replaces "for its lifetime", false since C2. */}
+        <p className="mt-2 text-xs text-purple-700" data-pass-gate-note>
+          {t(dict, "pass.gate.note", { window: passWindowSpan(dict, locale) })}
         </p>
       </div>
     );

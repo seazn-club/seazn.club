@@ -117,7 +117,6 @@ function render(
     currency = "usd",
     lockReason = null,
     line = null,
-    played = false,
     provider = passKey !== null || paidPlan || lockReason !== null,
   }: {
     passKey?: PassKey | null;
@@ -125,7 +124,6 @@ function render(
     currency?: Currency;
     lockReason?: PassLockReason | null;
     line?: PassLine | null;
-    played?: boolean;
     provider?: boolean;
   } = {},
 ) {
@@ -137,7 +135,6 @@ function render(
         currency={currency}
         lockReason={lockReason}
         passLine={line}
-        played={played}
       >
         {node}
       </CompetitionPassProvider>
@@ -178,21 +175,22 @@ describe("UpgradeGate — pass not held (unchanged behaviour)", () => {
   });
 });
 
-// Review I1 (plan 2026-12-06 Task C2b, fix round 1). The offer card's small print said "The Event Pass upgrades this competition for its
+// Review I1 (plan 2026-12-06 Task C2b, fix rounds 1 and 2). The offer card's small print said "The Event Pass upgrades this competition for its
 // lifetime", hard-coded English and false since C2; every copy guard stayed green because none reads TSX text. It is now a dictionary
-// sentence in four languages, built from the window constant, and worded by whether anything has been played where no pass is held.
+// sentence in four languages, built from the window constant. Round 2 (the owner's ruling): ONE sentence, true before and after play, that
+// says nothing about when the days start; the buy page, one tap further, words that by asking the database whether anything has been played.
 describe("UpgradeGate - how long the pass lasts, on the offer card", () => {
   const LOCALIZED = [
-    ["en", uiEn],
-    ["es", uiEs],
-    ["fr", uiFr],
-    ["nl", uiNl],
+    ["en", uiEn, /first match|when you buy|already been played/i],
+    ["es", uiEs, /primer partido|al comprar|ya se han jugado/i],
+    ["fr", uiFr, /premier match|à l.achat|déjà été joués/i],
+    ["nl", uiNl, /eerste wedstrijd|bij aankoop|al wedstrijden gespeeld/i],
   ] as const;
-  const note = (lang: string, dict: unknown, played: boolean) => {
+  const note = (lang: string, dict: unknown) => {
     pathname = "/o/riverside/c/summer-league/d/new";
     const html = renderToStaticMarkup(
       <DictProvider dict={dict as Dict} locale={lang as "en"}>
-        <CompetitionPassProvider passKey={null} played={played}>
+        <CompetitionPassProvider passKey={null}>
           <Gate feature={LIFTABLE} />
         </CompetitionPassProvider>
       </DictProvider>,
@@ -202,33 +200,28 @@ describe("UpgradeGate - how long the pass lasts, on the offer card", () => {
     return m![1]!.replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
   };
 
-  it("English: for the window from the first match, or from the purchase once matches have been played", () => {
-    const days = `${PASS_WINDOW_DAYS} days`;
-    expect(note("en", uiEn, false)).toBe(
-      `The Event Pass upgrades this competition for ${days} from its first match. Pro covers every competition in your organization.`,
-    );
-    expect(note("en", uiEn, true)).toBe(
-      `The Event Pass upgrades this competition for ${days}. Matches have already been played here, so the ${days} start when you buy. Pro covers every competition in your organization.`,
+  it("English: the window, then Pro, and nothing about when the days start", () => {
+    expect(note("en", uiEn)).toBe(
+      `The Event Pass upgrades this competition for ${PASS_WINDOW_DAYS} days. Pro covers every competition in your organization.`,
     );
   });
 
-  it("every language: the window's figure is the constant, no placeholder is left, nothing says lifetime, and played reads differently", () => {
+  it("every language: the window's figure is the constant, no placeholder is left, and nothing says lifetime or when the days start", () => {
     let checked = 0;
-    for (const [lang, dict] of LOCALIZED) {
-      const first = note(lang, dict, false);
-      const played = note(lang, dict, true);
-      for (const [which, text] of [["from the first match", first], ["after a play", played]] as const) {
-        // The language's own words for that many days, from its own dictionary's plural forms: "30 días", "30 jours", "30 dagen".
-        expect(text, `${lang} ${which}: the figure comes from PASS_WINDOW_DAYS, in this language`).toContain(
-          plural(dict as Dict, "pass.span.days", PASS_WINDOW_DAYS, lang as "en"),
-        );
-        expect(text, `${lang} ${which}: no placeholder left`).not.toMatch(/[{}]/);
-        expect(text, `${lang} ${which}`).not.toMatch(/lifetime|vie\b|vida|levensduur/i);
-        checked += 1;
-      }
-      expect(played, `${lang}: the two cases are two sentences`).not.toBe(first);
+    for (const [lang, dict, startWords] of LOCALIZED) {
+      const text = note(lang, dict);
+      // The language's own words for that many days, from its own dictionary's plural forms: "30 días", "30 jours", "30 dagen".
+      expect(text, `${lang}: the figure comes from PASS_WINDOW_DAYS, in this language`).toContain(
+        plural(dict as Dict, "pass.span.days", PASS_WINDOW_DAYS, lang as "en"),
+      );
+      expect(text, `${lang}: no placeholder left`).not.toMatch(/[{}]/);
+      expect(text, `${lang}`).not.toMatch(/lifetime|vie\b|vida|levensduur/i);
+      // True before and after play: it must not say the days start at the first match (untrue for a buyer after play) or at the purchase.
+      expect(text, `${lang}: says nothing about when the days start`).not.toMatch(startWords);
+      expect((dict as Record<string, string>)["pass.gate.notePlayed"], `${lang}: the second sentence is gone`).toBeUndefined();
+      checked += 1;
     }
-    expect(checked, "anti-vacuity: every language, both cases").toBe(LOCALIZED.length * 2);
+    expect(checked, "anti-vacuity: every language").toBe(LOCALIZED.length);
   });
 
   it("the note leaves the card with no provider's say: outside a competition the card does not exist", () => {
