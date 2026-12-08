@@ -10,7 +10,7 @@
 // there is one answer to "is this org on a paid plan".
 //
 // Real Postgres required; skipped without DATABASE_URL.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, it, expect, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, it, expect, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 
@@ -40,30 +40,28 @@ const stripeMock = vi.hoisted(() => {
 });
 vi.mock("@/lib/stripe", () => ({ getStripe: () => stripeMock.stripe }));
 
-// "The pass has no stored price" is modelled in THIS file's process, never in the database. The pass has one price row, shared by every
-// suite that opens a pass checkout and run in parallel workers against the same database: writing NULL to it for the length of a test
-// turned a neighbouring suite's checkout into a 503 (the larger rung's row, which these two tests used to null, is no longer sold and
-// cannot stand in). So the one query that reads the sold pass's price answers "no price" while `noPassPrice.hidden` is set, and every
-// other statement goes to the real client untouched. The 503 test shows the interposer is live: the same buyer 503s with it on and
-// checks out with it off.
-const noPassPrice = vi.hoisted(() => ({ hidden: false }));
+// The one-time price ids this file's tests need on `plans` are held in THIS file's process, never written to the database. `plans` is
+// global and its pass price row is read by every suite that opens a pass checkout, run in parallel workers against the same database:
+// writing NULL (or a stub) to it for the length of a test turned a neighbouring suite's checkout into a 503. So the one query that
+// reads a plan's one-time price (the checkout route's, and the mint guard's two) answers from `planPrice.rows` for the keys a test has
+// set, and every other statement, and every key not set, goes to the real client untouched. A key set to null is "stripe:sync has not
+// written the price here"; the 503 test shows the interposer is live: the same buyer 503s with the price unset and checks out with it set.
+const planPrice = vi.hoisted(() => ({ rows: new Map<string, string | null>() }));
 vi.mock("@/lib/db", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/db")>();
   const sql = new Proxy(actual.sql, {
     apply(target, thisArg, args: unknown[]) {
       const [strings, ...values] = args as [TemplateStringsArray, ...unknown[]];
-      const isPassPriceRead =
-        noPassPrice.hidden &&
+      const key = values[0];
+      const isPriceRead =
         Array.isArray(strings) &&
-        values[0] === "event_pass" &&
+        typeof key === "string" &&
+        planPrice.rows.has(key) &&
         /select stripe_price_id_onetime as price_id from plans where key = \?/.test(strings.join("?").replace(/\s+/g, " "));
-      return isPassPriceRead ? Promise.resolve([{ price_id: null }]) : Reflect.apply(target, thisArg, args);
+      return isPriceRead ? Promise.resolve([{ price_id: planPrice.rows.get(key) ?? null }]) : Reflect.apply(target, thisArg, args);
     },
   });
   return { ...actual, sql };
-});
-afterEach(() => {
-  noPassPrice.hidden = false;
 });
 
 // PARTIAL mock: lib/billing.ts and usecases/billing-events/ import a dozen other
@@ -188,40 +186,17 @@ const req = (competitionId: string, body?: Record<string, unknown>) =>
     body: JSON.stringify({ competition_id: competitionId, ...body }),
   });
 
-// `plans` is global; the route 503s without a one-time price id. Capture and
-// restore it — the shared dev DB is the same database, and leaving a stub here
-// breaks local Event Pass checkout for everyone (see billing-pass-duplicate).
-let priorOnetime: string | null = null;
-let captured = false;
-// v17 #294: the retired larger rung's one-time price is a SECOND global row this file stubs (its `plans` row stays until the
-// contract migration, and the mint guard reads it for a session opened before the change), and it needs the same capture/restore
-// discipline.
-let priorOnetimeL: string | null = null;
-let capturedL = false;
-// A THIRD global row, for the one test that needs a price some OTHER plan holds (a plan that is not a pass rung at all): the mint guard
-// must accept the retired rung's stored price and no other plan's.
+// A plan that is NOT a pass rung, for the one test that needs a price some OTHER plan holds: the mint guard must accept the retired rung's
+// stored price and no other plan's.
 const OTHER_PLAN = "enterprise";
-let priorOnetimeOther: string | null = null;
-let capturedOther = false;
 
 afterAll(async () => {
   if (!HAS_DB) return;
   await sql`delete from email_outbox where kind = ${KIND} and lower(recipient) like ${`staff-${RUN}-%`}`;
-  if (captured) {
-    await sql`update plans set stripe_price_id_onetime = ${priorOnetime}
-              where key = 'event_pass'`;
-  }
-  if (capturedL) {
-    await sql`update plans set stripe_price_id_onetime = ${priorOnetimeL}
-              where key = 'event_pass_l'`;
-  }
-  if (capturedOther) {
-    await sql`update plans set stripe_price_id_onetime = ${priorOnetimeOther}
-              where key = ${OTHER_PLAN}`;
-  }
 });
 
 beforeEach(() => {
+  planPrice.rows.clear();
   stripeMock.checkoutCreate.mockClear();
   stripeMock.listLineItems.mockClear();
   stripeMock.retrieve.mockClear();
@@ -232,43 +207,20 @@ beforeEach(() => {
   billingState.refusalReadThrows = false;
 });
 
-/** Stub the pass's one-time price id, capturing the real one first. `price_test_pass`
- *  is the literal the sibling pass-checkout suites use too, so a concurrent
- *  worker writing the same global row writes the same value. (An environment where
- *  `stripe:sync` has not written the price is modelled by `noPassPrice`, never by a write.) */
+/** Set the pass's one-time price id for the current test (in this process only; see `planPrice`). `price_test_pass` is the literal the
+ *  sibling pass-checkout suites write to the database, which is what `retrieveInSyncPassPrice` answers for. */
 const givePrice = async (priceId = "price_test_pass") => {
-  if (!captured) {
-    const [prior] = await sql<{ id: string | null }[]>`
-      select stripe_price_id_onetime as id from plans where key = 'event_pass'`;
-    priorOnetime = prior?.id ?? null;
-    captured = true;
-  }
-  await sql`update plans set stripe_price_id_onetime = ${priceId}
-            where key = 'event_pass'`;
+  planPrice.rows.set("event_pass", priceId);
 };
 
 /** Same for the retired larger rung (v17 #294). `null` models an environment where its price was never written. */
 const giveLPrice = async (priceId: string | null) => {
-  if (!capturedL) {
-    const [prior] = await sql<{ id: string | null }[]>`
-      select stripe_price_id_onetime as id from plans where key = 'event_pass_l'`;
-    priorOnetimeL = prior?.id ?? null;
-    capturedL = true;
-  }
-  await sql`update plans set stripe_price_id_onetime = ${priceId}
-            where key = 'event_pass_l'`;
+  planPrice.rows.set("event_pass_l", priceId);
 };
 
-/** Stub a one-time price id onto a plan that is NOT a pass rung, capturing the real one first (see OTHER_PLAN). */
-const giveOtherPlanPrice = async (priceId: string | null) => {
-  if (!capturedOther) {
-    const [prior] = await sql<{ id: string | null }[]>`
-      select stripe_price_id_onetime as id from plans where key = ${OTHER_PLAN}`;
-    priorOnetimeOther = prior?.id ?? null;
-    capturedOther = true;
-  }
-  const rows = await sql`update plans set stripe_price_id_onetime = ${priceId} where key = ${OTHER_PLAN} returning key`;
-  expect(rows.length, `premise: the ${OTHER_PLAN} plans row exists`).toBe(1);
+/** A one-time price id held by a plan that is NOT a pass rung (see OTHER_PLAN). */
+const giveOtherPlanPrice = async (priceId: string) => {
+  planPrice.rows.set(OTHER_PLAN, priceId);
 };
 
 describe.skipIf(!HAS_DB)("pass-checkout eligibility uses the resolver, not raw plan_key", () => {
@@ -515,7 +467,7 @@ describe.skipIf(!HAS_DB)("pass-checkout buys the rung it was asked for, and refu
     const { compId } = await seedBuyer();
     // stripe:sync has not been run here, so the pass has no one-time price id. Falling back to another row's would charge the
     // wrong price.
-    noPassPrice.hidden = true;
+    planPrice.rows.set("event_pass", null);
 
     expect((await passCheckoutPOST(req(compId, { pass_key: "event_pass" }))).status).toBe(503);
     expect(stripeMock.checkoutCreate).not.toHaveBeenCalled();
@@ -525,7 +477,6 @@ describe.skipIf(!HAS_DB)("pass-checkout buys the rung it was asked for, and refu
 
     // The positive pair, and the sequence: once the sync has run, the same buyer reaches the guard, which reads the price exactly once.
     // Without it the "never asked" line above would pass for a spy that cannot see a read.
-    noPassPrice.hidden = false;
     await givePrice();
     const afterSync = await passCheckoutPOST(req(compId, { pass_key: "event_pass" }));
     expect(afterSync.status, "control: with a price id the checkout proceeds").toBe(200);
@@ -821,7 +772,6 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
       } finally {
         errors.mockRestore();
         restoreAlertAddress();
-        await giveOtherPlanPrice(priorOnetimeOther);
       }
     });
 
@@ -1197,7 +1147,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // purchase to close an internal-only desync. Checked BEFORE any Stripe call,
     // so the common unconfigured case costs one indexed read.
     const { orgId, compId } = await seedMintBuyer();
-    noPassPrice.hidden = true;
+    planPrice.rows.set("event_pass", null);
     withAlertAddress();
     try {
       // Stubbed to a price that MISMATCHES on purpose: had the guard compared at
