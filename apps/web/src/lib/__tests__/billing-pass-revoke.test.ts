@@ -14,6 +14,7 @@ import type Stripe from "stripe";
 vi.mock("@/server/email-outbox/transport", () => ({ deliver: vi.fn() }));
 
 import { sql, type Tx } from "@/lib/db";
+import type { PassKey, RetiredPassKey } from "@/lib/currency";
 import { revokePassForRefundedCharge } from "@/lib/billing";
 import { processStripeEvent } from "@/server/usecases/billing-events";
 import { openBody } from "@/server/email-outbox/seal";
@@ -54,7 +55,7 @@ const made = { orgIds: [] as string[], userIds: [] as string[] };
 
 /** `seedPassOrg` (the owner by membership is NOT `created_by`, which is a
  *  trap), its organisation and both accounts tracked for cleanup. */
-async function passOrg(intent: string, passKey?: "event_pass" | "event_pass_l") {
+async function passOrg(intent: string, passKey?: PassKey | RetiredPassKey) {
   const o = await seedPassOrg({ intent, passKey });
   made.orgIds.push(o.orgId);
   made.userIds.push(o.ownerId, o.trapId);

@@ -2216,10 +2216,10 @@ function passRungMismatchScenario(): LiteralKindScenario {
         sessionId,
         orgId: randomUUID(),
         competitionId: randomUUID(),
-        passKey: "event_pass_l",
+        passKey: "event_pass",
         reason: "price_mismatch",
-        expectedPriceId: "price_test_pass_l",
-        actualPriceId: "price_test_pass",
+        expectedPriceId: "price_test_pass",
+        actualPriceId: "price_test_pass_l",
         paymentIntent: `pi_${RUN}_rung`,
       });
       expect(id, "premise: the real alert was queued").toEqual(expect.any(String));

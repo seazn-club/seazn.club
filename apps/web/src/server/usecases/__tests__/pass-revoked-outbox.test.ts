@@ -24,6 +24,7 @@ vi.mock("@/server/email-outbox", async (io) => { const m = await io<typeof impor
 
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
+import type { PassKey, RetiredPassKey } from "@/lib/currency";
 import { enqueueEmailOnce } from "@/server/email-outbox";
 import { idempotencyKey } from "@/server/email-outbox/constants";
 import { dictionarySubject } from "@/server/email-outbox/__tests__/_kind-harness";
@@ -61,7 +62,7 @@ const newIds = () => {
 };
 
 /** An org whose competition holds an Event Pass bought with `intent`; the owner (by membership) is not `created_by`. Tracked for cleanup. */
-async function passOrg(o: { intent: string; passKey?: "event_pass" | "event_pass_l"; ownerLocale: string | null; defaultLocale: "en" | "es" | "fr" | "nl" }) {
+async function passOrg(o: { intent: string; passKey?: PassKey | RetiredPassKey; ownerLocale: string | null; defaultLocale: "en" | "es" | "fr" | "nl" }) {
   const s = await seedPassOrg(o);
   made.orgIds.push(s.orgId);
   made.userIds.push(s.ownerId, s.trapId);

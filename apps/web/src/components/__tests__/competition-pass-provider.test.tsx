@@ -18,6 +18,7 @@ import {
   usePassLockReason,
   usePassRung,
 } from "@/components/competition-pass-provider";
+import { PASS_KEYS } from "@/lib/currency";
 
 function Probe() {
   return <span id="p">{`pass:${usePassActive()}`}</span>;
@@ -355,41 +356,49 @@ describe("usePassRung", () => {
   });
 
   it("reports the rung the competition actually holds", () => {
-    // Both arms, because "reports L" proves nothing if the hook answers L to
-    // everything — which is precisely the shape of the bug being fixed, with
-    // the literal the other way round.
-    for (const rung of ["event_pass", "event_pass_l"] as const) {
+    // Both arms, because "reports the pass" proves nothing if the hook answers the pass to
+    // everything: a competition holding none reports none.
+    let checked = 0;
+    for (const rung of PASS_KEYS) {
       const html = renderToStaticMarkup(
         <CompetitionPassProvider passKey={rung}>
           <RungProbe />
         </CompetitionPassProvider>,
       );
       expect(html).toContain(`rung:${rung}`);
+      const none = renderToStaticMarkup(
+        <CompetitionPassProvider passKey={null}>
+          <RungProbe />
+        </CompetitionPassProvider>,
+      );
+      expect(none).toContain("rung:null");
+      checked++;
     }
+    expect(checked, "anti-vacuity: a rung was checked").toBeGreaterThan(0);
   });
 
   it("still reports the rung under a paid plan", () => {
     // Same contract as usePassActive(): this is the ROW's own question. The
     // "should we offer/advertise it" precedence lives in usePassGateState.
     const html = renderToStaticMarkup(
-      <CompetitionPassProvider passKey="event_pass_l" paidPlan>
+      <CompetitionPassProvider passKey="event_pass" paidPlan>
         <RungProbe />
       </CompetitionPassProvider>,
     );
-    expect(html).toContain("rung:event_pass_l");
+    expect(html).toContain("rung:event_pass");
   });
 
   it("agrees with usePassActive in both directions", () => {
     // Two hooks, ONE field — the whole reason the provider carries a rung
     // instead of a boolean beside a rung that can disagree with it.
-    const both = (passKey: "event_pass_l" | null) =>
+    const both = (passKey: "event_pass" | null) =>
       renderToStaticMarkup(
         <CompetitionPassProvider passKey={passKey}>
           <Probe />
           <RungProbe />
         </CompetitionPassProvider>,
       );
-    expect(both("event_pass_l")).toContain("pass:true");
+    expect(both("event_pass")).toContain("pass:true");
     expect(both(null)).toContain("pass:false");
   });
 });

@@ -394,7 +394,7 @@ describe.skipIf(!HAS_DB)("reversePassCreditOnRefund", () => {
       select o.name as org, c.name as comp from organizations o, competitions c
       where o.id = ${orgId} and c.id = ${competitionId}`;
 
-    await reversePassCreditOnRefund(intent, "event_pass_l");
+    await reversePassCreditOnRefund(intent, "event_pass");
 
     // One row, keyed by the payment intent the redemption is keyed by; the
     // subject is the sender's undetermined literal, typed from its source.
@@ -410,7 +410,7 @@ describe.skipIf(!HAS_DB)("reversePassCreditOnRefund", () => {
     // The org and competition names are read when the alert renders: the
     // fixture's own names, not the "unknown" fallback.
     expect(alertMock, "what the alert says").toHaveBeenCalledWith({
-      passKey: "event_pass_l",
+      passKey: "event_pass",
       orgId,
       orgName: names!.org,
       competitionName: names!.comp,

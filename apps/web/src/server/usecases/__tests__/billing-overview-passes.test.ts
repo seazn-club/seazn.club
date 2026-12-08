@@ -30,7 +30,7 @@ vi.mock("@/lib/stripe", () => ({
 
 import { sql } from "@/lib/db";
 import { getPassPurchases } from "../billing-manage";
-import type { PassKey } from "@/lib/currency";
+import type { PassKey, RetiredPassKey } from "@/lib/currency";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 12);
@@ -63,7 +63,7 @@ async function grantPass(
   orgId: string,
   intent: string | null,
   purchasedAt: string,
-  passKey: PassKey,
+  passKey: PassKey | RetiredPassKey,
 ): Promise<void> {
   await sql`
     insert into competition_passes (competition_id, org_id, stripe_payment_intent, purchased_at, pass_key)
