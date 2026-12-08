@@ -213,8 +213,8 @@ export class HttpDriver implements OrganiserDriver {
     return { checked: true, warnings: [...warnings] };
   }
 
-  /** The browser's roster filler (ruling 47): the entrants tab adds by name
-   *  only, so each member is created as a person (POST /persons) and the
+  /** The browser's roster filler (ruling 47): the harness's tab add types a
+   *  name only (an americano's or mexicano's player apart), so each member is created as a person (POST /persons) and the
    *  entrant's roster is then set in ONE PATCH naming them (api-v1/schemas/entrants.ts
    *  PatchEntrant `members`, a full replacement). Answers the stored roster.
    *  An empty roster is refused before any call: its PATCH would CLEAR the

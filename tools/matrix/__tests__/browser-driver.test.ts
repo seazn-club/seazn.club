@@ -1732,6 +1732,53 @@ describe("BrowserDriver — the roster seam is setup filler (ruling 47, W1-drivi
   });
 });
 
+// PR #1384: an americano or mexicano keeps Add off until a player is picked or created, so the one member goes
+// through the form's New player panel, never a roster PATCH after a name-only add.
+describe("BrowserDriver — a rotating division adds its players through the form", () => {
+  const players = (n: number) => Array.from({ length: n }, (_, i) => ({ displayName: `Matrix Player ${i + 1}`, seed: i + 1, kind: "individual" as const, members: [{ fullName: `Matrix Player ${i + 1}`, squadNumber: 1, isCaptain: true }] }));
+  const rotating = async (row: RowKey) => {
+    const m = make({ http: new FakeHttp(ORG), spec: spec(row) });
+    const b = await built(m.driver, spec(row));
+    return { ...m, divId: b.divId };
+  };
+  const handed = (m: { pageArgs: Record<string, unknown[][]> }) => (m.pageArgs.addEntrantsUi![0]![2] as { newPlayer?: string }[]).map((e) => e.newPlayer);
+
+  it("americano and mexicano: the page is told each player to create, and no roster is seeded over HTTP", async () => {
+    let rows = 0;
+    for (const row of ["americano", "mexicano"] as const) {
+      const m = await rotating(row);
+      await m.driver.addEntrants(m.divId, players(4));
+      expect(handed(m), row).toEqual(["Matrix Player 1", "Matrix Player 2", "Matrix Player 3", "Matrix Player 4"]);
+      expect(m.http.calls, row).not.toContain("setMembers");
+      expect(m.driver.fillers, row).toEqual({});
+      rows++;
+    }
+    expect(rows).toBe(2);
+  });
+
+  it("any other format is told no player: a league's add stays name only, its roster seeded over HTTP as before", async () => {
+    const http = new FakeHttp(ORG);
+    const m = make({ http, pages: { addEntrantsUi: async (_c, w, es) => (await http.addEntrants(w.divisionId, es.map((e, i) => ({ displayName: e.displayName, seed: e.seed ?? i + 1, kind: e.kind })))).map((r, i) => ({ ...r, kind: es[i]!.kind })) } });
+    const b = await built(m.driver, spec("league"));
+    await m.driver.addEntrants(b.divId, players(2));
+    expect(handed(m)).toEqual([undefined, undefined]);
+    expect(m.driver.fillers).toEqual({ setMembers: 2 });
+  });
+
+  it("an entrant that is not one individual with one player is refused by name, before the page is touched", async () => {
+    const one = players(1)[0]!;
+    const bad = [{ ...one, members: undefined }, { ...one, members: [] }, { ...one, members: [...one.members, ...one.members] }, { ...one, kind: "pair" as const }];
+    let refused = 0;
+    for (const input of bad) {
+      const m = await rotating("americano");
+      await expect(m.driver.addEntrants(m.divId, [input])).rejects.toThrow(DriverMisuse);
+      expect(m.pageCalls).not.toContain("addEntrantsUi");
+      refused++;
+    }
+    expect(refused).toBe(4);
+  });
+});
+
 // W1-driving Task 13 (ruling 47, D11): the two template-only cells are built
 // through their gallery card — ONE organiser act creates the competition, the
 // division and its stages, so both creation types run in the browser and no

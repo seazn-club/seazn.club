@@ -37,8 +37,16 @@ describe("selectors are pinned to the product's text", () => {
   it("each testid's needle IS its id in the product's markup: a literal data-testid, or a ConfirmDialog prop the dialog composes", () => {
     const wrong: string[] = [];
     let via = 0;
+    let composed = 0;
     for (const [k, p] of Object.entries(TESTID)) {
-      if ("via" in p && p.via !== undefined) {
+      if ("via" in p && p.via !== undefined && p.needle.startsWith("testIdPrefix=")) {
+        composed++;
+        // `testIdPrefix="new-player"` at the call site + `testId("add")` in the form = new-player-add.
+        const prefix = /^testIdPrefix="([\w-]+)"$/.exec(p.needle)?.[1];
+        const part = /^data-testid=\{testId\("([\w-]+)"\)\}$/.exec(p.via.needle)?.[1];
+        if (prefix === undefined || part === undefined || `${prefix}-${part}` !== p.id) wrong.push(`${k}: ${p.needle} + ${p.via.needle} is not ${p.id}`);
+        if (!src(p.via.file).includes("(testIdPrefix ? `${testIdPrefix}-${part}` : undefined)")) wrong.push(`${k}: ${p.via.file} no longer composes <testIdPrefix>-<part>`);
+      } else if ("via" in p && p.via !== undefined) {
         via++;
         // `testId="start-confirm"` at the call site + `${testId}-confirm` in the dialog = start-confirm-confirm.
         const prop = /^testId="([\w-]+)"$/.exec(p.needle)?.[1];
@@ -53,6 +61,7 @@ describe("selectors are pinned to the product's text", () => {
       }
     }
     expect(via).toBe(2);
+    expect(composed).toBe(2);
     expect(wrong).toEqual([]);
   });
 
@@ -64,7 +73,7 @@ describe("selectors are pinned to the product's text", () => {
       if (tag !== undefined && !d.needle.includes(`<${tag} `)) out.push(`${k}: element ${tag} not in needle ${d.needle}`);
       return out;
     });
-    expect(Object.keys(DATA).length).toBe(16);
+    expect(Object.keys(DATA).length).toBe(17);
     expect(wrong).toEqual([]);
   });
 

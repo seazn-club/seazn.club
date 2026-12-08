@@ -22,7 +22,7 @@ import {
   type HydrationTarget, type PageCtx, type ReloadPage, type VisitPage,
 } from "../lib/browser/pages/ctx.ts";
 import { BUILDER_STEP_COUNT, BuiltOtherThanAsked, StagesForAnotherDivision, assertBuiltAsAsked, awaitDivisionAndStages, createDivisionUi } from "../lib/browser/pages/division-builder.ts";
-import { EntrantNotAsTyped, assertEntrantAsTyped } from "../lib/browser/pages/entrants.ts";
+import { EntrantNotAsTyped, addEntrantsUi, assertEntrantAsTyped } from "../lib/browser/pages/entrants.ts";
 import { ConsoleChoiceNotOffered, FORFEIT_DIALOG_TESTID, FORFEIT_GUIDANCE_NO_NEXT_MATCH_TESTID, FORFEIT_NEITHER_TESTID, ForfeitNeedsBothSides, abandonUi, eventsPath, forfeitBudgets, forfeitSteps, forfeitUi, postForfeit, voidLastUi } from "../lib/browser/pages/fixture-console.ts";
 import { START_UNACKNOWLEDGED, isUnacknowledgedStart } from "../lib/browser/pages/launch.ts";
 import { ORGANISER_TABS, PUBLIC_TABS, paths } from "../lib/browser/pages/paths.ts";
@@ -980,6 +980,142 @@ describe("createDivisionUi: the organiser's picks are pictured before Create", (
       "02-division-built-before: identical to 02-builder-rules",
       "02-division-built: identical to 02-division-built-before",
     ]);
+  });
+});
+
+// PR #1384 (owner, 2026-12-08): an americano or mexicano keeps "Add entrant" off until a player is picked or created.
+// The driver typed a name only, so every such browser case timed out on a disabled button (truth run 48079492480:
+// 10 L1, 6 L2). This fake form holds the product's two rules, pinned to its text below.
+describe("addEntrantsUi: the New player panel where Add waits for a player", () => {
+  const BASE = "http://localhost:3999";
+  const WHERE = { compSlug: "comp", divSlug: "open", divisionId: "div-1" };
+  const TWO = [1, 2].map((n) => ({ displayName: `Matrix Player ${n}`, seed: n, kind: "individual" as const }));
+  interface Resp { request(): { method(): string }; url(): string; status(): number; json(): Promise<unknown> }
+  interface Loc { d: string; [k: string]: unknown }
+  const timeout = (why: string) => Object.assign(new Error(why), { name: "TimeoutError" });
+
+  function addForm(o: { rotates: boolean; storesName?: (typed: string) => string }) {
+    const log: string[] = [];
+    const posts: { path: string; body: Record<string, unknown> }[] = [];
+    let screen = 0;
+    let url = "about:blank";
+    let panel = false;
+    let panelName = "";
+    let picked: string | null = null;
+    let name = "";
+    let seed = "";
+    let people = 0;
+    let rows = 0;
+    type W = { pred: (r: Resp) => boolean; resolve: (r: Resp) => void; timer: ReturnType<typeof setTimeout> };
+    const waiters: W[] = [];
+    const answer = (path: string, body: Record<string, unknown>, data: unknown) => {
+      posts.push({ path, body });
+      const r: Resp = { request: () => ({ method: () => "POST" }), url: () => `${BASE}${path}`, status: () => 201, json: () => Promise.resolve({ ok: true, data }) };
+      for (const w of [...waiters]) if (w.pred(r)) { clearTimeout(w.timer); waiters.splice(waiters.indexOf(w), 1); w.resolve(r); }
+    };
+    const enabled = () => name !== "" && (!o.rotates || picked !== null);
+    const act = (line: string) => { log.push(line); screen++; };
+    const submit = `button:${NAME.addEntrant.text}`;
+    const loc = (d: string): Loc => ({
+      d,
+      filter: () => loc(d),
+      or: () => loc(d),
+      first: () => loc(d),
+      locator: (s: string) => loc(s),
+      getByLabel: (label: string) => loc(`label:${label}`),
+      getByTestId: (id: string) => loc(`testid:${id}`),
+      getByRole: (role: string, n: { name: string; disabled?: boolean }) => loc(`${role}:${n.name}${n.disabled === true ? ":disabled" : ""}`),
+      elementHandles: async () => [{ d, isConnected: true, [`${PRODUCT_PROPS_KEY}b1`]: {}, dispose: async () => undefined }],
+      count: async () => 0,
+      waitFor: async (w: { state: string }) => {
+        if (d === `testid:${TESTID.newPlayerDialog.id}` && (w.state === "detached") === panel) throw timeout(`the panel is ${panel ? "open" : "shut"}`);
+        if (d.startsWith("[data-person=") && d !== `[data-person="${picked}"][aria-pressed="true"]`) throw timeout(`${d} is not picked`);
+        if (d === `${submit}:disabled` && enabled()) throw timeout("Add is on");
+      },
+      fill: async (v: string) => {
+        act(`fill ${d} = ${v}`);
+        if (d === `testid:${TESTID.newPlayerName.id}`) panelName = v;
+        if (d === `label:${NAME.entrantName.text}`) name = v;
+        if (d === `label:${NAME.entrantSeed.text}`) seed = v;
+      },
+      click: async () => {
+        if (d === submit && !enabled()) throw timeout("element is not enabled");
+        act(`click ${d}`);
+        if (d === `testid:${TESTID.newPlayerOpen.id}`) panel = true;
+        if (d === `testid:${TESTID.newPlayerAdd.id}`) {
+          const person = { id: `person-${++people}`, full_name: o.storesName?.(panelName) ?? panelName };
+          panel = false;
+          picked = person.id;
+          name = person.full_name;
+          answer("/api/v1/persons", { full_name: panelName }, person);
+        }
+        if (d === submit) {
+          const body = { kind: "individual", display_name: name, seed: Number(seed), members: picked === null ? [] : [{ person_id: picked }] };
+          [name, seed, picked] = ["", "", null];
+          answer("/api/v1/divisions/div-1/entrants", body, { id: `e${++rows}`, status: "registered", kind: body.kind, display_name: body.display_name, seed: body.seed });
+        }
+      },
+    });
+    const page = {
+      goto: async (u: string) => { url = u; },
+      url: () => url,
+      request: { post: async () => ({ ok: () => true, status: () => 200 }) },
+      getByRole: (role: string, n: { name: string }) => loc(`${role}:${n.name}`),
+      getByTestId: (id: string) => loc(`testid:${id}`),
+      locator: (s: string) => loc(s),
+      waitForResponse: (pred: (r: Resp) => boolean, t: { timeout: number }): Promise<Resp> => new Promise((resolveW, reject) => {
+        const w: W = { pred, resolve: resolveW, timer: setTimeout(() => { waiters.splice(waiters.indexOf(w), 1); reject(timeout("Timeout")); }, t.timeout) };
+        waiters.push(w);
+      }),
+      waitForFunction: async (fn: (a: unknown) => unknown, arg: unknown) => { const v = fn(arg); return { jsonValue: async () => v, dispose: async () => undefined }; },
+      evaluate: async () => ({ scrollWidth: 320, clientWidth: 320 }),
+      screenshot: async () => new TextEncoder().encode(`screen ${screen}`),
+    };
+    const files = new Map<string, Uint8Array>();
+    const fs: EvidenceFs = {
+      mkdir: () => undefined,
+      writeFile: (p, data) => { files.set(p, data); },
+      readFile: (p) => { const f = files.get(p); if (f === undefined) throw new Error(`ENOENT ${p}`); return f; },
+    };
+    const ctx = { page: page as unknown as PageCtx["page"], base: BASE, orgSlug: "org", holdMs: 3000, evidence: new Evidence("/r", "case-1", fs) };
+    return { log, posts, ctx };
+  }
+
+  it("the two rules the fake holds are the product's own: Add is off without a picked player in a rotating division, and that is a division with an americano stage", () => {
+    const panelSrc = src(`${V2}/entrants-panel.tsx`);
+    expect(panelSrc).toContain("const needsPlayer = rotatesPlayers && memberIds.length === 0;");
+    expect(panelSrc).toContain("disabled={busy || !submitName.trim() || needsPlayer}");
+    expect(src(ORG_DIV_PAGE)).toContain('rotatesPlayers={stages.some((s) => s.kind === "americano")}');
+  });
+
+  it("each entrant's player is created in the panel, picked, and posted as the entrant's member — once per entrant", async () => {
+    const f = addForm({ rotates: true });
+    const out = await addEntrantsUi(f.ctx, WHERE, TWO.map((e) => ({ ...e, newPlayer: e.displayName })));
+    expect(out.map((e) => [e.display_name, e.seed])).toEqual([["Matrix Player 1", 1], ["Matrix Player 2", 2]]);
+    expect(f.posts.map((p) => p.path)).toEqual(["/api/v1/persons", "/api/v1/divisions/div-1/entrants", "/api/v1/persons", "/api/v1/divisions/div-1/entrants"]);
+    expect([f.posts[1]!.body.members, f.posts[3]!.body.members]).toEqual([[{ person_id: "person-1" }], [{ person_id: "person-2" }]]);
+    expect(f.log.slice(0, 4)).toEqual([
+      `click testid:${TESTID.newPlayerOpen.id}`,
+      `fill testid:${TESTID.newPlayerName.id} = Matrix Player 1`,
+      `click testid:${TESTID.newPlayerAdd.id}`,
+      `fill label:${NAME.entrantName.text} = Matrix Player 1`,
+    ]);
+  });
+
+  it("with no player to create the panel is never opened — and on a form that waits for one, Add cannot be clicked", async () => {
+    const plain = addForm({ rotates: false });
+    expect(await addEntrantsUi(plain.ctx, WHERE, TWO)).toHaveLength(2);
+    expect(plain.posts.map((p) => p.path)).toEqual(["/api/v1/divisions/div-1/entrants", "/api/v1/divisions/div-1/entrants"]);
+    expect(plain.log.filter((l) => l.includes("new-player"))).toEqual([]);
+    const waits = addForm({ rotates: true });
+    await expect(addEntrantsUi(waits.ctx, WHERE, TWO)).rejects.toThrow("element is not enabled");
+    expect(waits.posts).toEqual([]);
+  });
+
+  it("a person stored under another name than typed is refused by name, before any entrant is added", async () => {
+    const f = addForm({ rotates: true, storesName: (n) => `${n} (2)` });
+    await expect(addEntrantsUi(f.ctx, WHERE, TWO.map((e) => ({ ...e, newPlayer: e.displayName })))).rejects.toThrow(EntrantNotAsTyped);
+    expect(f.posts.map((p) => p.path)).toEqual(["/api/v1/persons"]);
   });
 });
 

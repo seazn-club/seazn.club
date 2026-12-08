@@ -480,6 +480,16 @@ const toStageRef = (s: StageOut): StageRef => ({ id: s.id, seq: s.seq, kind: s.k
 const isApiOnly = (row: string): row is Exclude<ApiOnlyRowKey, KnobRowKey> => (API_ONLY_ROWS as readonly string[]).includes(row) && !isKnobRow(row);
 type ChampionWant = { kind: "abstain"; reason: string } | { kind: "fail"; note: string } | { kind: "name"; name: string } | { kind: "none" };
 
+/** The one player a rotating add creates in the form: an americano or mexicano seats the person behind each entrant,
+ *  so an entrant with no member, or with several, is refused by name before the page is touched. */
+function onePlayerOf(e: EntrantInput): string {
+  const [first, ...more] = e.members ?? [];
+  if (e.kind !== "individual" || first === undefined || more.length > 0) {
+    throw new DriverMisuse(`browser: ${e.displayName} (${e.kind}, ${e.members?.length ?? 0} member(s)) on an americano or mexicano — the add form there takes one player per individual entrant`);
+  }
+  return first.fullName;
+}
+
 export class BrowserDriver implements OrganiserDriver {
   readonly #http: HttpSide;
   readonly #ctx: PageCtx;
@@ -508,6 +518,9 @@ export class BrowserDriver implements OrganiserDriver {
   /** stage id → its division id and its seq (W1d item 22 widened the old stage → division map): every stage this
    *  driver built, posted or listed, so its place among its division's stages is known. */
   readonly #stages = new Map<string, { readonly divisionId: string; readonly seq: number }>();
+  /** Divisions with an americano-kind stage (americano and mexicano): the add form there waits for a player — the
+   *  product's own rule (d/[divSlug]/page.tsx `rotatesPlayers`). */
+  readonly #rotating = new Set<string>();
   /** The builder's answer, until the harness's one postStages for that division consumes it. */
   #built: { divisionId: string; stages: StageOut[]; door: DoorDivision } | null = null;
   #uiPathJudged = false;
@@ -590,8 +603,9 @@ export class BrowserDriver implements OrganiserDriver {
   }
 
   /** Remembers `stages` as `divisionId`'s, whichever path built or listed them. */
-  #know(divisionId: string, stages: readonly { readonly id: string; readonly seq: number }[]): void {
+  #know(divisionId: string, stages: readonly { readonly id: string; readonly seq: number; readonly kind: string }[]): void {
     for (const s of stages) this.#stages.set(s.id, { divisionId, seq: s.seq });
+    if (stages.some((s) => s.kind === "americano")) this.#rotating.add(divisionId);
   }
 
   /** W1d item 22: a stage's place among the stages of its division this driver knows, by seq; null for a stage it
@@ -767,7 +781,9 @@ export class BrowserDriver implements OrganiserDriver {
   /** The http path sends members inline (HttpDriver.addEntrants). The
    *  browser path adds each entrant by name through the entrants tab, so the
    *  type keeps its browser coverage, then seeds every roster it was given as
-   *  HTTP filler (D2, ruling 47). */
+   *  HTTP filler (D2, ruling 47). An americano or mexicano is the exception:
+   *  the tab keeps Add off without a player, so the one member is created in
+   *  the form's New player panel and nothing is seeded after it. */
   async addEntrants(divisionId: string, entrants: readonly EntrantInput[]): Promise<EntrantRow[]> {
     // M-6: an empty add has no organiser act to drive — no click, no ledger row;
     // the API answers it as it would any other caller.
@@ -777,9 +793,13 @@ export class BrowserDriver implements OrganiserDriver {
       return this.#write(() => this.#http.addEntrants(divisionId, entrants));
     }
     const where = this.#whereOf(divisionId);
+    const rotating = this.#rotating.has(divisionId);
+    // Built before the ledger records anything: a refused input is no browser run.
+    const typed = entrants.map((e) => ({ displayName: e.displayName, seed: e.seed, kind: e.kind, ...(rotating ? { newPlayer: onePlayerOf(e) } : {}) }));
     this.#ledger.record("addEntrants", "browser");
-    const rows = await this.#write(() => this.#ui((p) => p.addEntrantsUi(this.#ctx, where, entrants.map((e) => ({ displayName: e.displayName, seed: e.seed, kind: e.kind })))));
-    await this.#seedRosters(entrants, rows);
+    const rows = await this.#write(() => this.#ui((p) => p.addEntrantsUi(this.#ctx, where, typed)));
+    // A rotating add carried its player through the form; a PATCH would swap them for a second person of that name.
+    if (!rotating) await this.#seedRosters(entrants, rows);
     return rows;
   }
 
