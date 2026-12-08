@@ -10,7 +10,7 @@ import type postgres from "postgres";
 import { sql, withTenant } from "@/lib/db";
 import { getLimit } from "@/lib/entitlements";
 import { PaymentRequiredError } from "@/lib/errors";
-import { passLiveSql } from "@/lib/event-pass-window";
+import { PASS_UNDER_WAY_DAYS, passEndsAtSql, passLiveSql } from "@/lib/event-pass-window";
 import {
   PUBLICLY_READABLE_VISIBILITIES,
   type PubliclyReadableVisibility,
@@ -118,12 +118,16 @@ export function countsTowardPublicQuota(
  * is v3/07 §3: a pass buys its competition out of the quota, for as long as
  * the pass APPLIES. "A pass row exists" is NOT the rule and getting that wrong
  * cost a release (#347): a competition kept a free slot for ever. The bound is
- * the owner's (I2, 2026-12-06): out of the count while the pass applies (the
- * resolver's own question, `passLiveSql`), and after that only while a division
- * of a competition that HELD one is started and unfinished, so that a pass that
- * runs out in the middle of an event freezes nothing. An archived division is
- * not being played. A competition that never held a pass is not excused by what
- * its divisions are doing.
+ * the owner's (I2, 2026-12-06, refined 2026-12-08): out of the count while the
+ * pass applies (the resolver's own question, `passLiveSql`), and after that only
+ * while a division of a competition that HELD one is started and unfinished, so
+ * that a pass that runs out in the middle of an event freezes nothing, and only
+ * until `PASS_UNDER_WAY_DAYS` after the pass ended. Then it counts again,
+ * finished or not. An archived division is not being played. A competition that
+ * never held a pass is not excused by what its divisions are doing.
+ *
+ * Nothing runs when those days are over: the first question asked after them
+ * answers differently, and `frozenCompetitionIds` stores what it decides then.
  *
  * Callers must alias the competitions table as `c` — the fragment names
  * `c.id` and `c.status`.
@@ -149,8 +153,9 @@ export function liveUnpassedCompetition(
         select 1 from competition_passes cp
          where cp.competition_id = c.id
            and (${passLiveSql(t)}
-                or exists (select 1 from divisions pd
-                            where pd.competition_id = c.id and pd.status = 'active' and pd.archived_at is null)))`;
+                or (${passEndsAtSql(t)} + make_interval(hours => ${PASS_UNDER_WAY_DAYS * 24}) > now()
+                    and exists (select 1 from divisions pd
+                                 where pd.competition_id = c.id and pd.status = 'active' and pd.archived_at is null))))`;
 }
 
 /**
@@ -331,8 +336,8 @@ export function reconcileFrozen(candidates: readonly HeldCandidate[], limit: num
 // Activity = latest score event anywhere in the competition, else created_at.
 // Passed competitions (v3/07 §3) are excluded here AND from the count below:
 // an Event Pass buys that competition out of the active-comp quota while it
-// applies, and while an event it was bought for is still under way
-// (`liveUnpassedCompetition` has the rule and why it is bounded).
+// applies, and for a bounded time while an event it was bought for is still
+// under way (`liveUnpassedCompetition` has the rule and the bound).
 // `frozen` is the stored mark (`competitions.frozen_at`): read beside the activity, so the reconcile sees both in one statement.
 async function loadCandidates(tx: Tx, orgId: string): Promise<HeldCandidate[]> {
   const rows = await tx<{ id: string; last_active: string; frozen: boolean }[]>`

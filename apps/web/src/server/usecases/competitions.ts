@@ -126,9 +126,10 @@ export async function listCompetitions(
 
 // Doc 10 §1: `competitions.max_active` — draft/published/live competitions
 // count; completed/archived don't, and neither do Event-Passed comps (a pass
-// buys its competition out of the quota, v3/07 §3) — while the pass applies or
-// the event it was bought for is still under way, never for ever (#347): the
-// rule and its bound are `liveUnpassedCompetition`'s (entitlement-freeze.ts).
+// buys its competition out of the quota, v3/07 §3) — while the pass applies,
+// and for a bounded time while the event it was bought for is still under way,
+// never for ever (#347): the rule and its bound are `liveUnpassedCompetition`'s
+// (entitlement-freeze.ts).
 // Enforced at the write (doc 10 §2 rule 1).
 // Exported (only) for createFromTemplate (usecases/templates.ts, D1a): a
 // template-instantiated competition is a competition for quota purposes, and
