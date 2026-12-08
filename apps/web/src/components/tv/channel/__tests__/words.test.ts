@@ -67,14 +67,14 @@ describe("the channel's words", () => {
         ["quarter", "bracket.round.quarter"],
         ["semi", "bracket.round.semi"],
         ["thirdPlace", "bracket.round.thirdPlace"],
-        ["plain", "bracket.round.plain"],
+        ["losersRound", "bracket.round.losersRound"],
         ["winnersFinal", "bracket.round.winnersFinal"],
         ["losersFinal", "bracket.round.losersFinal"],
       ] as const) {
         expect(words.rounds[word], `${locale} ${key}`).toBe(UI[locale][key]);
       }
       expect(words.rounds.roundOf).toContain("{n}");
-      expect(words.rounds.plain).toContain("{n}");
+      expect(words.rounds.losersRound).toContain("{n}");
       checked++;
     }
     expect(checked).toBe(4);

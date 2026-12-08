@@ -15,45 +15,11 @@ import { BracketScene } from "../bracket-scene";
 import { bracketTurns, type BracketTurn } from "../bracket-turns";
 import type { BracketSlide, ChannelWords } from "../types";
 import { SHAPES, bracketSlide, slideFrom, storedRows, type StoredRow } from "./_bracket";
+import { attr, columnsAcross, elements, pct, styleOf, text, tileOf, tilesOf } from "./_markup";
 
 const WORDS = channelWords("en");
 const draw = (turn: BracketTurn, words: ChannelWords = WORDS) => renderToStaticMarkup(createElement(BracketScene, { turn, words }));
-const text = (markup: string) =>
-  markup
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&#x27;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .trim();
 const times = (markup: string, word: string) => markup.split(`>${word.replace(/'/g, "&#x27;")}<`).length - 1;
-
-/** The markup of each element carrying `data-testid="id"`, to its matching close. */
-function elements(markup: string, id: string): string[] {
-  const out: string[] = [];
-  const open = new RegExp(`<([a-z0-9]+)[^>]*data-testid="${id}"[^>]*>`, "g");
-  for (let m = open.exec(markup); m !== null; m = open.exec(markup)) {
-    const tag = m[1]!;
-    const step = new RegExp(`<${tag}[\\s>/]|</${tag}>`, "g");
-    step.lastIndex = m.index + 1;
-    let depth = 1;
-    let end = markup.length;
-    for (let s = step.exec(markup); s !== null; s = step.exec(markup)) {
-      depth += s[0].startsWith("</") ? -1 : 1;
-      if (depth === 0) {
-        end = s.index + s[0].length;
-        break;
-      }
-    }
-    out.push(markup.slice(m.index, end));
-  }
-  return out;
-}
-const attr = (element: string, name: string) => new RegExp(`^<[^>]*\\s${name}="([^"]*)"`).exec(element)?.[1];
-const styleOf = (element: string, prop: string) => new RegExp(`(?:^|;)${prop}:([^;]+)`).exec(attr(element, "style") ?? "")?.[1];
-const pct = (element: string, prop: string) => Number(/(-?[\d.]+)%/.exec(styleOf(element, prop) ?? "")?.[1] ?? NaN);
-const tilesOf = (markup: string) => [...elements(markup, "slide-node"), ...elements(markup, "slide-reset-if-needed")];
-const tileOf = (markup: string, id: string) => tilesOf(markup).find((t) => attr(t, "data-fixture") === id);
-const columnsAcross = (markup: string) => new Set(tilesOf(markup).map((t) => styleOf(t, "left"))).size;
 
 /** The turn that holds the grand final: the one-tree form, or the winners'. */
 const finalsTurn = (slide: BracketSlide) => bracketTurns(slide).find((t) => t.fixtures.some((f) => f.id === "gf"))!;
@@ -253,11 +219,11 @@ describe("the headings", () => {
 
   it("name a lane once, in the heading, and its columns by their round", async () => {
     const [winners, losers] = bracketTurns(await bracketSlide("double_elim", 8, { bracketReset: true }));
-    const round = (n: number) => enUi["bracket.round.plain"].replace("{n}", String(n));
+    const lost = (n: number) => enUi["bracket.round.losersRound"].replace("{n}", String(n));
     expect(text(draw(winners!))).toContain(enUi["bracket.winners"]);
-    expect(elements(draw(winners!), "tvc-column-head").map(text)).toEqual([round(1), round(2), enUi["bracket.round.winnersFinal"], enUi["bracket.grandFinal"], enUi["bracket.reset"]]);
+    expect(elements(draw(winners!), "tvc-column-head").map(text)).toEqual([enUi["bracket.round.quarter"], enUi["bracket.round.semi"], enUi["bracket.round.winnersFinal"], enUi["bracket.grandFinal"], enUi["bracket.reset"]]);
     expect(text(draw(losers!))).toContain(enUi["bracket.losers"]);
-    expect(elements(draw(losers!), "tvc-column-head").map(text)).toEqual([round(1), round(2), round(3), enUi["bracket.round.losersFinal"]]);
+    expect(elements(draw(losers!), "tvc-column-head").map(text)).toEqual([lost(1), lost(2), lost(3), enUi["bracket.round.losersFinal"]]);
   });
 
   it("name the third place, the page play-off's four matches and a ladder's rungs", async () => {

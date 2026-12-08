@@ -101,7 +101,7 @@ describe("up next holds two lines a row, whatever the names", () => {
     // The sheet keeps a side on one line: a pair's two players share it, each cut with an ellipsis of its own.
     expect(rule(".tvc .tvc-up-sides .tvc-name")).toMatch(/white-space:\s*nowrap/);
     expect(rule(".tvc .tvc-up-sides .tvc-name.tv-name-pair")).toMatch(/display:\s*flex/);
-    expect(rule(".tvc .tvc-up-sides .tv-name-part")).toMatch(/min-width:\s*0/);
+    expect(rule(".tvc .tvc-up-sides .tv-name-line")).toMatch(/min-width:\s*0/);
     expect(rule(".tvc .tvc-up-sides[data-stacked]")).toMatch(/flex-direction:\s*column/);
   });
 
@@ -330,5 +330,24 @@ describe("a paid organisation's colour stays on the frame, crest or no crest", (
     expect(frame({ themeStyle: null, crestUrl: "https://example.test/crest.png" })).toContain('data-brand="off"');
     expect(frame({ themeStyle: null })).toContain('data-brand="off"');
     expect(rule('.tvc[data-brand="on"] .tvc-bar')).toMatch(/var\(--ps-accent\)/);
+  });
+});
+
+describe("a pair cut short still reads as a pair", () => {
+  it("the separator is outside the cut box on up next, results and the bracket's full columns (counted)", () => {
+    const rows = upNext([item({ home: LONG_A, away: LONG_B })]);
+    const parts = [...rows.matchAll(/<span class="tv-name-part">([^<]*)<\/span>/g)].map((m) => m[1]!);
+    expect(parts).toHaveLength(4);
+    for (const part of parts) expect(part).not.toContain("/");
+    expect(rows.match(/<span class="tv-name-sep"> \/<\/span>/g)).toHaveLength(2);
+    let checked = 0;
+    for (const selector of [".tvc .tvc-name .tv-name-line", ".tvc .tvc-up-sides .tv-name-line", ".tvc .tvc-node[data-dense] .tvc-name .tv-name-line"]) {
+      expect(rule(selector), selector).toMatch(/min-width:\s*0/);
+      checked++;
+    }
+    expect(rule(".tvc .tvc-name .tv-name-part")).toMatch(/min-width:\s*0/);
+    expect(rule(".tvc .tvc-name .tv-name-sep")).toMatch(/flex:\s*none/);
+    expect(rule(".tvc .tvc-name .tv-name-sep")).toMatch(/white-space:\s*pre/);
+    expect(checked).toBe(3);
   });
 });

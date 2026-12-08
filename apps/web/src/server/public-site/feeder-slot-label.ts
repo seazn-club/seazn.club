@@ -43,7 +43,7 @@ import { resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
 // what makes the public seat rule the SAME rule the organiser surfaces use —
 // a second implementation is how the two sides drifted in the first place.
 import { feedLabels, seatLabel, type FeedRow } from "@/lib/schedule-board";
-import { roundRoleFor, roundRoleLabel, type LaneRoundFixture } from "@/lib/round-role-label";
+import { laneRoundRank, roundRoleFor, roundRoleLabel, roundRoleShort, type LaneRoundFixture } from "@/lib/round-role-label";
 import { t } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
@@ -213,6 +213,12 @@ export interface PublicRoundNamer {
    * there is one rule here, not two.
    */
   seatLabelOf(fixtureId: string, seat: "home" | "away", stored: SlotLabel | null): SlotLabel | null;
+  /**
+   * The short form of a seat waiting on a NUMBERED match, in the product's own round codes ("Winner of QF·2"), for a screen
+   * too narrow for `seat()`'s sentence: cut, that sentence loses its match number and every waiting side reads the same.
+   * Null for any other seat (no feeder, a round of one match, a round with no code).
+   */
+  short(fixtureId: string, seat: "home" | "away", stored: SlotLabel | null): string | null;
 }
 
 /**
@@ -309,6 +315,29 @@ export function publicRoundNamer(a: {
   const seatLabelOf = (fixtureId: string, which: "home" | "away", stored: SlotLabel | null) =>
     seatLabel(stored, feeds[fixtureId], which);
 
+  const short = (fixtureId: string, which: "home" | "away", stored: SlotLabel | null): string | null => {
+    const stageId = stageOf.get(fixtureId);
+    const label = seatLabelOf(fixtureId, which, stored);
+    if (stageId === undefined || label === null || (label.key !== "slot.winner_match" && label.key !== "slot.loser_match")) return null;
+    const seq = Number(label.params.seq);
+    const feeder = fixtureAt.get(stageId)?.(Number(label.params.round), seq);
+    const kind = a.stageKind(stageId);
+    const name = feeder === undefined ? null : (nameById.get(feeder.id) ?? null);
+    if (feeder === undefined || kind === undefined || name === null) return null;
+    // A round of one match has no number to keep.
+    if ((matchesInRound.get(roundKey(stageId, feeder.round_no, name)) ?? 1) < 2) return null;
+    const laneRows = byStage.get(stageId)!.map((f) => ({ round_no: f.round_no, lane: f.lane ?? null }));
+    const role = roundRoleFor(
+      laneRows,
+      { round_no: feeder.round_no, lane: feeder.lane ?? null, is_final: feeder.is_final === true, third_place: feeder.third_place === true, conditional: feeder.conditional === true },
+      kind,
+      feeder.ext_key ?? null,
+    );
+    // The role's own code, with no lane passed: a winners' round reads as its name does (R16, QF), not as the board's WB2.
+    const code = roundRoleShort(a.ui, role, { lane: null, roundInLane: laneRoundRank(laneRows, feeder.lane ?? null, feeder.round_no).roundInLane });
+    return code === null ? null : a.ui(label.key, { ext: `${code}·${seq}` });
+  };
+
   return {
     roundLabel: (fixtureId) => nameById.get(fixtureId) ?? null,
     slot: say,
@@ -318,5 +347,6 @@ export function publicRoundNamer(a: {
       return say(stageId, seatLabelOf(fixtureId, which, stored));
     },
     seatLabelOf,
+    short,
   };
 }

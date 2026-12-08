@@ -20,7 +20,7 @@ import { creditsNobody, forfeitLedgerOfReason, unseatedForfeitLoser } from "@/li
 import { outcomeTagWords } from "@/lib/outcome-text";
 import { isStoredVoidLine } from "@/lib/bye-line";
 import { isIfNeededReset, resetFormOf, type ResetRowShape } from "@/lib/reset-row";
-import { publicRoundNamer } from "@/server/public-site/feeder-slot-label";
+import { publicRoundNamer, type PublicRoundNamer } from "@/server/public-site/feeder-slot-label";
 import { getDictionary, t } from "@/lib/i18n";
 import { poolNaming, poolCaption } from "@/lib/pool-label";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
@@ -283,6 +283,21 @@ function resetMark(f: ResetRowShape & { ext_key?: string | null }): { reset: "if
   return form === "if_needed" || form === "not_owed" ? { reset: form } : {};
 }
 
+/** `BracketSlideFixture.home_short` / `away_short` for a line: only a side still waiting on a numbered match has one. A seated side
+ *  has its name, and so has a seat a walkover was won over (`stoodIn`). */
+function shortSidesOf(
+  namer: PublicRoundNamer | null,
+  f: { id: string; home_entrant_id: string | null; away_entrant_id: string | null; home_slot_label?: SlotLabel | null; away_slot_label?: SlotLabel | null },
+  stoodIn: (which: "home" | "away") => boolean,
+): { home_short?: string; away_short?: string } {
+  const of = (which: "home" | "away"): string | null => {
+    if (namer === null || (which === "home" ? f.home_entrant_id : f.away_entrant_id) || stoodIn(which)) return null;
+    return namer.short(f.id, which, (which === "home" ? f.home_slot_label : f.away_slot_label) ?? null);
+  };
+  const [home, away] = [of("home"), of("away")];
+  return { ...(home === null ? {} : { home_short: home }), ...(away === null ? {} : { away_short: away }) };
+}
+
 /** v13 (PROMPT-64): bracket-slide node — the geometry is computed client-side
  *  by the shared engine twoSidedBracket, so this carries structure + labels. */
 export interface BracketSlideFixture {
@@ -300,6 +315,10 @@ export interface BracketSlideFixture {
    *  the wire. */
   home_slot_label: SlotLabel | null;
   away_slot_label: SlotLabel | null;
+  /** The short form of a side waiting on a numbered match ("Winner of QF·2", `PublicRoundNamer.short`), beside the sentence in
+   *  `home`/`away`: a hall screen takes it where the sentence would be cut. Absent on every other side. */
+  home_short?: string;
+  away_short?: string;
   /** As `FixtureSlideItem.score` and `.winner`. */
   score: SlideScore | null;
   winner?: SlideSide;
@@ -627,6 +646,7 @@ export async function readDivisionBoard(
     const label = namer ? namer.seatLabelOf(f.id, which, stored) : stored;
     return namer && label !== null ? namer.seat(f.id, which, label) : resolveSlotLabel(label, lookup, bracketSeatFallbackKey(f, which));
   };
+  const shortSeats = (f: (typeof fixtures)[number]) => shortSidesOf(namer, f, (which) => unseatedName(f, which) !== null);
   const item = (f: (typeof fixtures)[number]): FixtureSlideItem => ({
     home: f.home_entrant_id
       ? (names[f.home_entrant_id] ?? resolveSlotLabel(null, lookup, "schedule.tbd"))
@@ -680,6 +700,7 @@ export async function readDivisionBoard(
           away: f.away_entrant_id ? (names[f.away_entrant_id] ?? null) : bracketSeat(f, "away"),
           home_slot_label: f.home_slot_label,
           away_slot_label: f.away_slot_label,
+          ...shortSeats(f),
           ...scoreOf(f),
           status: f.status,
           ...(isStoredVoidLine(f) ? { noMatch: true as const } : {}),
@@ -1109,6 +1130,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
           away: f.away_entrant_id ? (names[f.away_entrant_id] ?? null) : bracketSeat(f, "away"),
           home_slot_label: f.home_slot_label ?? null,
           away_slot_label: f.away_slot_label ?? null,
+          ...shortSidesOf(namer, f, (which) => standIn(f, which) !== null),
           ...publicScoreOf(f),
           status: f.status,
           ...(isStoredVoidLine(f) ? { noMatch: true as const } : {}),

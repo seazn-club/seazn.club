@@ -476,6 +476,27 @@ describe.skipIf(!HAS_DB)("a locale option writes every builder word in that lang
   }, 240_000);
 });
 
+// The hall TV bracket draws a waiting side short where its sentence cannot stand: both decks carry the short form, and only there.
+describe.skipIf(!HAS_DB)("a bracket side waiting on a numbered match carries its short form", () => {
+  it("both decks, a knockout of eight in Spanish: the semi-finals say QF and the match, the final SF; a seated side has none", async () => {
+    const r = await rig({ template: "knockout", entrants: 8, locale: "es" });
+    const word = (round: "quarter" | "semi", seq: number) =>
+      msgFor("es", "slot.winner_match", { ext: `${msgFor("es", `bracket.roundShort.${round}`)}·${seq}` });
+    const want = [word("quarter", 1), word("quarter", 2), word("quarter", 3), word("quarter", 4), word("semi", 1), word("semi", 2)].sort();
+    let decks = 0;
+    for (const [who, deck] of [["organiser", await organiser(r, { locale: "es", roundNames: true })], ["public", await publicOf(r, "es")]] as const) {
+      const rows = deck.slides.flatMap((s) => (s.kind === "bracket" ? s.fixtures : []));
+      expect(rows.length, `${who}: a draw of eight`).toBe(7);
+      expect(rows.flatMap((f) => [f.home_short, f.away_short]).filter((x) => x !== undefined).sort(), who).toEqual(want);
+      const seated = rows.filter((f) => f.round_no === 1);
+      expect(seated.length, `${who}: the seated matches`).toBe(4);
+      expect(seated.filter((f) => f.home_short !== undefined || f.away_short !== undefined), `${who}: seated`).toEqual([]);
+      decks++;
+    }
+    expect(decks, "decks checked").toBe(2);
+  }, 120_000);
+});
+
 // A bye is stored as a walkover (`forfeited`, and the database stamps its finish time) or waits as a `scheduled` line with
 // nobody to play. Neither is a match: no result, no up next, no start. Every premise is read off the stored rows.
 describe.skipIf(!HAS_DB)("a bye is not a match", () => {

@@ -164,10 +164,24 @@
 .tv-board .tv-plate-1 .tv-plate-name {
   text-align: right;
 }
-/* a pair's player: a box of its own, so a line breaks between the two and nowhere else; cut only when no line can hold it */
+/* a pair's player: a line of its own, so a name breaks between the two and nowhere else; the player is cut only when no line can
+   hold it, and the separator beside it never is */
+.tv-board .tv-name-line,
+.tv-cell .tv-name-line {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: top;
+}
+.tv-board .tv-name-sep,
+.tv-cell .tv-name-sep {
+  flex: none;
+  white-space: pre;
+}
 .tv-board .tv-name-part,
 .tv-cell .tv-name-part {
   display: inline-block;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;

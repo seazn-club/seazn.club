@@ -357,8 +357,20 @@
 .tvc .tvc-name.tv-name-pair {
   white-space: normal;
 }
+/* A player is a line of the pair's: the name is what is cut, the separator beside it never. */
+.tvc .tvc-name .tv-name-line {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: top;
+}
+.tvc .tvc-name .tv-name-sep {
+  flex: none;
+  white-space: pre;
+}
 .tvc .tvc-name .tv-name-part {
   display: inline-block;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -580,7 +592,7 @@
   display: flex;
   gap: 0.28em;
 }
-.tvc .tvc-up-sides .tv-name-part {
+.tvc .tvc-up-sides .tv-name-line {
   flex: 0 1 auto;
   min-width: 0;
 }
@@ -1012,7 +1024,7 @@
   gap: 0.28em;
   white-space: nowrap;
 }
-.tvc .tvc-node[data-dense] .tvc-name .tv-name-part {
+.tvc .tvc-node[data-dense] .tvc-name .tv-name-line {
   flex: 0 1 auto;
   min-width: 0;
 }

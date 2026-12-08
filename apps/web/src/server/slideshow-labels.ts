@@ -157,8 +157,8 @@ export type ChannelWords = SlideshowLabels & {
   tbc: string;
   /** What the heavy line under a table's qualifying places means. */
   cut: string;
-  /** The bracket scene's column headings, the console's own words. Templates: `roundOf` and `plain` take `{n}`. */
-  rounds: Record<"roundOf" | "quarter" | "semi" | "thirdPlace" | "plain" | "winnersFinal" | "losersFinal", string>;
+  /** The bracket scene's column headings, the words the waiting sides call the rounds by. Templates: `roundOf` and `losersRound` take `{n}`. */
+  rounds: Record<"roundOf" | "quarter" | "semi" | "thirdPlace" | "losersRound" | "winnersFinal" | "losersFinal", string>;
   reconnecting: string;
   offline: string;
 };
@@ -187,7 +187,7 @@ export function channelWords(locale: Locale): ChannelWords {
       quarter: m("bracket.round.quarter"),
       semi: m("bracket.round.semi"),
       thirdPlace: m("bracket.round.thirdPlace"),
-      plain: m("bracket.round.plain"),
+      losersRound: m("bracket.round.losersRound"),
       winnersFinal: m("bracket.round.winnersFinal"),
       losersFinal: m("bracket.round.losersFinal"),
     },

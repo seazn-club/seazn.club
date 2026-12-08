@@ -49,8 +49,9 @@ export function storedRows(kind: StageKind, n: number, cfg: Record<string, unkno
   }));
 }
 
-export async function slideFrom(kind: StageKind, rows: StoredRow[], n: number, nameOf: (i: number) => string = pairName): Promise<BracketSlide> {
+export async function slideFrom(kind: StageKind, rows: StoredRow[], n: number, nameOf: (i: number) => string = pairName, orgLocale = "en"): Promise<BracketSlide> {
   const slides = await buildPublicDivisionSlides({
+    orgLocale,
     division: { id: "d1", name: "Open" },
     stages: [{ id: "s1", kind, name: "Cup" }],
     pools: [],

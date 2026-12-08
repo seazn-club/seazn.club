@@ -5,7 +5,7 @@
 import type { CSSProperties, ReactElement } from "react";
 import { doubleElimBracket, pagePlayoffBracket, twoSidedBracket } from "@seazn/engine/scheduling/bracket-layout";
 import { LineCells, ScoreTag, scoreTracks, type ScoreTracks } from "@/components/v2/slideshow-score";
-import { nameEm, twoLineEm } from "../designs/shared/names";
+import { nameEm, playerLines, twoLineEm } from "../designs/shared/names";
 import { SideName, widthStyle } from "../designs/shared/side-name";
 import { BRACKET_NAME_FLOOR_PX, roundColumns, type BracketTurn } from "./bracket-turns";
 import type { BracketSlideFixture, ChannelWords } from "./types";
@@ -29,6 +29,12 @@ const scoreSizeFor = (down: number): number => (down <= DENSE_OVER ? Math.min(si
 const SCORE_GAP_EM = 0.25;
 /** Between two tiles of a column, as a share of the plot's height. */
 const APART = 0.012;
+/** A winner's name is set heavy (weight 900), about this much wider than the estimate, which is of weight 700. */
+const HEAVY = 1.08;
+/** What a name's size leaves beside it, in em of the name (the sheet's `+ 0.3`). */
+const SPARE_EM = 0.3;
+/** The least a column's names keep, in `cqw`, when it hands width to a fuller one. */
+const LEAST_ROOM = 9;
 
 const round3 = (n: number): number => Math.round(n * 1000) / 1000;
 const pct = (share: number): string => `${round3(share * 100)}%`;
@@ -61,9 +67,35 @@ interface Plan {
   links: Link[];
   notes: { word: string; y: number }[];
   down: number;
+  /** Two halves facing: a column and the one across from it are always drawn alike. */
+  mirrored?: true;
 }
 
 const fill = (template: string, n: number): string => template.replace("{n}", String(n));
+
+/** A round that is not its lane's last, by how many rounds before it: the names the waiting sides call it by (the public namer's). */
+const earlier = (back: number, words: ChannelWords): string =>
+  back === 1 ? words.rounds.semi : back === 2 ? words.rounds.quarter : fill(words.rounds.roundOf, 2 ** (back + 1));
+
+type SideNo = 0 | 1;
+const SIDES: readonly SideNo[] = [0, 1];
+const shortOf = (f: BracketSlideFixture, side: SideNo): string | undefined => (side === 0 ? f.home_short : f.away_short);
+
+/** What a side reads: its name or its feeder's sentence (the short form where its column takes it), else the TBD word. */
+const sideText = (f: BracketSlideFixture, side: SideNo, short: boolean, words: ChannelWords): string =>
+  (short ? shortOf(f, side) : undefined) ?? (side === 0 ? f.home : f.away) ?? words.tbd;
+
+/** The least width, in em, at which a name takes no more than two lines: a pair's longer player; else its best break, after a
+ *  space or a hyphen as the browser's; one long word breaks anywhere. */
+function twoLines(name: string): number {
+  const breaks = [...name.matchAll(/[ -]/g)].map((m) => m.index + 1).filter((at) => at < name.length);
+  if (breaks.length === 0 || playerLines(name).length > 1) return twoLineEm(name);
+  return Math.min(...breaks.map((at) => Math.max(nameEm(name.slice(0, at).replace(/ $/, "")), nameEm(name.slice(at)))));
+}
+
+/** A side's width in em as it is drawn: on one line where its column is full, else on two; wider if it won. */
+const sideEm = (f: BracketSlideFixture, side: SideNo, words: ChannelWords, short: boolean, dense: boolean): number =>
+  (dense ? nameEm : twoLines)(sideText(f, side, short, words)) * (f.winner === side ? HEAVY : 1);
 
 /** Evenly down a column: the middle of row `row` of `rows`, between `top` and `bottom`. */
 const spread = (row: number, rows: number, top = 0, bottom = 1): { y: number; room: number } => ({
@@ -80,10 +112,7 @@ function joined(from: readonly Tile[], to: readonly Tile[]): Link[] {
 /** Two sides facing each other, the final between them; a part of the draw with no final is its two halves facing. */
 function knockout(turn: BracketTurn, words: ChannelWords): Plan {
   const rounds = roundColumns(turn.fixtures);
-  const named = (round: number): string => {
-    const back = turn.rounds.last - round;
-    return back === 0 ? words.final : back === 1 ? words.rounds.semi : back === 2 ? words.rounds.quarter : fill(words.rounds.roundOf, 2 ** (back + 1));
-  };
+  const named = (round: number): string => (round === turn.rounds.last ? words.final : earlier(turn.rounds.last - round, words));
   const hasFinal = rounds.at(-1)![0]!.round_no === turn.rounds.last;
   const sides = hasFinal ? rounds.slice(0, -1) : rounds;
   const columns = 2 * sides.length + (hasFinal ? 1 : 0);
@@ -119,7 +148,7 @@ function knockout(turn: BracketTurn, words: ChannelWords): Plan {
       for (const half of halves) for (const from of half.at(-1) ?? []) links.push({ from, to: final });
     }
   }
-  return { columns, heads, tiles, links, notes: [], down: Math.max(...halves[0]!.map((c) => c.length), 1) };
+  return { columns, heads, tiles, links, notes: [], down: Math.max(...halves[0]!.map((c) => c.length), 1), mirrored: true };
 }
 
 /** One lane of a double elimination, left to right; the winners' ends in the grand final and, while one may be owed, its reset. */
@@ -133,7 +162,7 @@ function lane(turn: BracketTurn, words: ChannelWords): Plan {
     const no = round[0]!.round_no;
     if (beyond.includes(round)) return round === beyond[0] ? words.grandFinal : words.reset;
     if (no === turn.rounds.last) return winners ? words.rounds.winnersFinal : words.rounds.losersFinal;
-    return fill(words.rounds.plain, no - turn.rounds.first + 1);
+    return winners ? earlier(turn.rounds.last - no, words) : fill(words.rounds.losersRound, no - turn.rounds.first + 1);
   });
   const columns = rounds.map((round, column) =>
     round.map((f, row): Tile => {
@@ -247,13 +276,40 @@ const figureOnly = (score: BracketSlideFixture["score"]): BracketSlideFixture["s
  *  not cut to make room for a game's points. Where eight stand in a column a pair's two players share one line, so the most. */
 function roomWorthKeeping(plan: Plan, words: ChannelWords): number {
   if (plan.down > DENSE_OVER) return KEEP_GAMES.most;
-  const widest = Math.max(0, ...plan.tiles.flatMap((t) => [t.f.home ?? words.tbd, t.f.away ?? words.tbd].map(twoLineEm)));
+  // A waiting side can always be said shorter, so the games never give way for it.
+  const widest = Math.max(0, ...plan.tiles.flatMap((t) => SIDES.map((side) => sideEm(t.f, side, words, true, false))));
   return Math.min(KEEP_GAMES.most, Math.max(KEEP_GAMES.least, widest * FLOOR));
 }
 
-/** The columns across the plot: every name gets the same room, each column as much more as its own scores take. Where the
- *  finished games would leave the names too little, the match figure stands alone. */
-function widths(plan: Plan, score: number, least: number) {
+/** What each column's names take at the floor, in `cqw`: its widest side, no less than a column keeps and no more than a name is
+ *  ever given. */
+function wantsOf(plan: Plan, words: ChannelWords, short: ReadonlySet<number>, dense: readonly boolean[]): number[] {
+  const wants = dense.map((full, column) => {
+    const ems = plan.tiles
+      .filter((t) => t.column === column && t.f.noMatch !== true)
+      .flatMap((t) => (t.f.reset === "if_needed" ? [nameEm(words.ifNeeded)] : SIDES.map((side) => sideEm(t.f, side, words, short.has(column), full))));
+    return Math.min(NAME_MOST, Math.max(LEAST_ROOM, (Math.max(0, ...ems) + SPARE_EM) * FLOOR));
+  });
+  return plan.mirrored ? wants.map((want, i) => Math.max(want, wants[wants.length - 1 - i]!)) : wants;
+}
+
+/** An even share each, unless a column needs more than that: then the width goes where the names are. The smallest needs are met
+ *  first (a waiting side's sentence on two lines asks little), and the fullest columns split what is left. */
+function byNeed(share: number, wants: readonly number[]): number[] {
+  if (wants.every((want) => want <= share)) return wants.map(() => share);
+  let left = share * wants.length;
+  const rooms = wants.map(() => 0);
+  const smallestFirst = wants.map((_, i) => i).sort((a, b) => wants[a]! - wants[b]!);
+  smallestFirst.forEach((column, met) => {
+    rooms[column] = Math.min(wants[column]!, left / (wants.length - met));
+    left -= rooms[column]!;
+  });
+  return rooms.map((room) => room + left / wants.length);
+}
+
+/** The columns across the plot: the names' room (an even share, moved by need), each column as much more as its own scores
+ *  take. Where the finished games would leave the names too little, the match figure stands alone. */
+function widths(plan: Plan, score: number, least: number, wants: readonly number[]) {
   const inColumn = Array.from({ length: plan.columns }, (_, i) => plan.tiles.filter((t) => t.column === i).map((t) => t.f));
   const measured = (games: boolean) => {
     const tracks = inColumn.map((items): ScoreTracks | null =>
@@ -266,14 +322,29 @@ function widths(plan: Plan, score: number, least: number) {
   const whole = measured(true);
   const games = whole.name >= least;
   const { tracks, taken, name } = games ? whole : measured(false);
-  const room = Math.min(NAME_MOST, name);
-  const width = taken.map((t) => room + PAD + t);
+  const rooms = byNeed(Math.min(NAME_MOST, name), wants);
+  const width = taken.map((t, i) => rooms[i]! + PAD + t);
   const total = width.reduce((a, b) => a + b, 0) + GAP * (plan.columns - 1);
   const left = width.map((_, i) => (PLOT - total) / 2 + width.slice(0, i).reduce((a, b) => a + b, 0) + GAP * i);
-  return { games, tracks, width, left };
+  return { games, tracks, width, left, rooms };
 }
 
 type Columns = ReturnType<typeof widths>;
+
+/** The columns laid out, and which of them say their waiting sides short: a sentence that cannot stand in its column would be cut
+ *  before its match number, so every waiting side of that column takes the round's code. */
+function laidOut(plan: Plan, words: ChannelWords, score: number): { columns: Columns; short: ReadonlySet<number>; dense: boolean[] } {
+  const dense = Array.from({ length: plan.columns }, (_, i) => plan.tiles.filter((t) => t.column === i).length > DENSE_OVER);
+  const least = roomWorthKeeping(plan, words);
+  const whole = widths(plan, score, least, wantsOf(plan, words, new Set(), dense));
+  const cut = (column: number) =>
+    plan.tiles.some(
+      (t) =>
+        t.column === column && SIDES.some((side) => shortOf(t.f, side) !== undefined && (sideEm(t.f, side, words, false, dense[column]!) + SPARE_EM) * FLOOR > whole.rooms[column]!),
+    );
+  const short = new Set(dense.map((_, i) => i).filter((i) => cut(i) || (plan.mirrored === true && cut(plan.columns - 1 - i))));
+  return { columns: short.size === 0 ? whole : widths(plan, score, least, wantsOf(plan, words, short, dense)), short, dense };
+}
 
 function Lines({ links, columns }: { links: readonly Link[]; columns: Columns }) {
   const x = (cqw: number) => pct(cqw / PLOT);
@@ -301,7 +372,7 @@ function Lines({ links, columns }: { links: readonly Link[]; columns: Columns })
   );
 }
 
-function Match({ tile, columns, size, scoreSize, dense, words }: { tile: Tile; columns: Columns; size: number; scoreSize: number; dense: boolean; words: ChannelWords }) {
+function Match({ tile, columns, size, scoreSize, dense, short, words }: { tile: Tile; columns: Columns; size: number; scoreSize: number; dense: boolean; short: boolean; words: ChannelWords }) {
   const { f, column, y, room, caption } = tile;
   const over = tile.over === undefined ? null : <span className="tvc-node-over">{tile.over}</span>;
   const place: CSSProperties = {
@@ -323,10 +394,8 @@ function Match({ tile, columns, size, scoreSize, dense, words }: { tile: Tile; c
   }
   const tracks = columns.tracks[column];
   const score = columns.games ? f.score : figureOnly(f.score);
-  const home = f.home ?? words.tbd;
-  const away = f.away ?? words.tbd;
-  // One size for the two sides, from the longer: whole on one line where a side has one line, else its wider line of two.
-  const em = Math.max(...[home, away].map(dense ? nameEm : twoLineEm));
+  // One size for the two sides, from the wider: whole on one line where a side has one line, else on its two.
+  const em = round3(Math.max(...SIDES.map((side) => sideEm(f, side, words, short, dense))));
   const sets = tracks && tracks.sets > 0 ? ` repeat(${tracks.sets},${round3(tracks.set * scoreSize)}cqw)` : "";
   const figure = tracks ? ` ${round3(tracks.figure * scoreSize)}cqw${sets}` : "";
   // Words where a scoreboard would stand: a result that credits nobody (its tag), or a summary with nothing structured in it.
@@ -344,7 +413,7 @@ function Match({ tile, columns, size, scoreSize, dense, words }: { tile: Tile; c
       {over}
       {cap}
       <div className="tvc-score" style={{ gridTemplateColumns: `minmax(0,1fr)${figure}` }}>
-        {([0, 1] as const).map((side) => (
+        {SIDES.map((side) => (
           <div key={side} className="contents">
             <span
               className="tvc-node-side"
@@ -352,7 +421,7 @@ function Match({ tile, columns, size, scoreSize, dense, words }: { tile: Tile; c
               data-lost={f.winner !== undefined && f.winner !== side ? "true" : undefined}
               style={{ gridColumn: 1, gridRow: side + 1 }}
             >
-              <SideName name={side === 0 ? home : away} className="tvc-name" style={widthStyle(em)} />
+              <SideName name={sideText(f, side, short, words)} className="tvc-name" style={widthStyle(em)} />
             </span>
             <LineCells score={score} side={side} winner={f.winner} first={2} />
           </div>
@@ -373,8 +442,7 @@ export function BracketScene({ turn, words }: { turn: BracketTurn; words: Channe
   const plan = planOf(turn, words);
   const size = sizeFor(plan.down);
   const scoreSize = scoreSizeFor(plan.down);
-  const columns = widths(plan, scoreSize, roomWorthKeeping(plan, words));
-  const inColumn = (column: number) => plan.tiles.filter((t) => t.column === column).length;
+  const { columns, short, dense } = laidOut(plan, words, scoreSize);
   return (
     <section className="tvc-body tvc-bracket" data-testid="tvc-bracket" data-lane={turn.lane}>
       <div className="tvc-head">
@@ -416,7 +484,7 @@ export function BracketScene({ turn, words }: { turn: BracketTurn; words: Channe
             // A void line keeps its place (the layout above counted it) and draws nothing.
             .filter((t) => t.f.noMatch !== true)
             .map((t) => (
-              <Match key={t.f.id} tile={t} columns={columns} size={size} scoreSize={scoreSize} dense={inColumn(t.column) > DENSE_OVER} words={words} />
+              <Match key={t.f.id} tile={t} columns={columns} size={size} scoreSize={scoreSize} dense={dense[t.column]!} short={short.has(t.column)} words={words} />
             ))}
         </div>
       </div>
