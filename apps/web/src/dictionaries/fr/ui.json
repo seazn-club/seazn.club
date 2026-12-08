@@ -1847,6 +1847,8 @@
   "upgrade.pro.billingCta": "Formule et facturation",
   "pass.entry.buy": "Event Pass — à partir de {price} en une fois",
   "pass.gate.buy": "Améliorez cet événement — à partir de {price} en une fois",
+  "pass.gate.note": "L’Event Pass améliore cette compétition pendant {window}, à partir de son premier match. Pro couvre toutes les compétitions de votre organisation.",
+  "pass.gate.notePlayed": "L’Event Pass améliore cette compétition pendant {window}. Des matchs ont déjà été joués ici : les {window} commencent donc à l’achat. Pro couvre toutes les compétitions de votre organisation.",
   "pass.entry.active": "{rung} actif",
   "pass.entry.ended": "Event Pass terminé",
   "pass.entry.ended.nextEdition": "Créer la prochaine édition",

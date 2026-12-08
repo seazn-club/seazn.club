@@ -6604,6 +6604,8 @@ export type DictionaryKey =
   | "pass.entry.ended.nextBody"
   | "pass.entry.ended.nextEdition"
   | "pass.gate.buy"
+  | "pass.gate.note"
+  | "pass.gate.notePlayed"
   | "pass.menu.buy"
   | "pass.span.days.one"
   | "pass.span.days.other"

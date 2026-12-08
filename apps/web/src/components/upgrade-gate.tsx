@@ -9,18 +9,19 @@ import {
   usePassGateState,
   usePassLine,
   usePassLockReason,
+  usePassPlayed,
   usePassRung,
   usePassSellableRungs,
 } from "@/components/competition-pass-provider";
 import { formatMinor, passPrice, proPrice, type Currency } from "@/lib/currency";
 import { lowestPassRung, lowestPricedRung, passActiveLabel } from "@/lib/pass-ladder";
-import { passLineText } from "@/lib/event-pass-dates";
+import { passLineText, passWindowSpan } from "@/lib/event-pass-dates";
 import { PASS_FEATURES } from "@/lib/pass-features";
 import { onSale } from "@/lib/on-sale";
 import { planAlreadyHeld, type ViewerPlan } from "@/lib/viewer-plan";
 import { routes } from "@/lib/routes";
 import { contactHref } from "@/lib/contact";
-import { useDict, useMsg } from "@/components/i18n/dict-provider";
+import { useDict, useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { t } from "@/lib/i18n-runtime";
 
 /**
@@ -260,6 +261,8 @@ export function UpgradeGate({
   const currency = usePassCurrency();
   const lockReason = usePassLockReason();
   const passLine = usePassLine();
+  const played = usePassPlayed();
+  const locale = useLocaleOrDefault();
   const sellable = usePassSellableRungs();
   const passOwned = gate === "held";
   const passEnded = gate === "ended";
@@ -539,9 +542,10 @@ export function UpgradeGate({
             Go Pro — {proLabel}
           </Link>
         </div>
-        <p className="mt-2 text-xs text-purple-700">
-          The Event Pass upgrades this competition for its lifetime. Pro covers
-          every competition in your organization.
+        {/* How long the pass lasts, from the window constants and in this language (never typed into the sentence), and when the days start:
+            at the first match, or at the purchase where matches have already been played. Replaces "for its lifetime", false since C2. */}
+        <p className="mt-2 text-xs text-purple-700" data-pass-gate-note data-pass-gate-played={played}>
+          {t(dict, played ? "pass.gate.notePlayed" : "pass.gate.note", { window: passWindowSpan(dict, locale) })}
         </p>
       </div>
     );

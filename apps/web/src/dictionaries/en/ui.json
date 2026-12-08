@@ -1847,6 +1847,8 @@
   "upgrade.pro.billingCta": "Plan and billing",
   "pass.entry.buy": "Event Pass — from {price} one-time",
   "pass.gate.buy": "Upgrade this event — from {price} one-time",
+  "pass.gate.note": "The Event Pass upgrades this competition for {window} from its first match. Pro covers every competition in your organization.",
+  "pass.gate.notePlayed": "The Event Pass upgrades this competition for {window}. Matches have already been played here, so the {window} start when you buy. Pro covers every competition in your organization.",
   "pass.entry.active": "{rung} active",
   "pass.entry.ended": "Event Pass ended",
   "pass.entry.ended.nextEdition": "Create the next edition",

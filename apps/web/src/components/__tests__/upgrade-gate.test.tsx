@@ -39,9 +39,13 @@ import { passLine, passLineText, type PassLine } from "@/lib/event-pass-dates";
 // client components. The value side of it must never reach this bundle.
 import type { PassLockReason } from "@/lib/entitlements";
 import { DictProvider } from "@/components/i18n/dict-provider";
-import { t } from "@/lib/i18n-runtime";
+import { plural, t } from "@/lib/i18n-runtime";
 import { featureReason } from "@/lib/feature-copy";
 import uiEn from "@/dictionaries/en/ui.json";
+import uiEs from "@/dictionaries/es/ui.json";
+import uiFr from "@/dictionaries/fr/ui.json";
+import uiNl from "@/dictionaries/nl/ui.json";
+import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import type { Dict } from "@/lib/i18n-constants";
 
 // usePathname is the gate's only other input; a module-level handle lets each
@@ -113,6 +117,7 @@ function render(
     currency = "usd",
     lockReason = null,
     line = null,
+    played = false,
     provider = passKey !== null || paidPlan || lockReason !== null,
   }: {
     passKey?: PassKey | null;
@@ -120,6 +125,7 @@ function render(
     currency?: Currency;
     lockReason?: PassLockReason | null;
     line?: PassLine | null;
+    played?: boolean;
     provider?: boolean;
   } = {},
 ) {
@@ -131,6 +137,7 @@ function render(
         currency={currency}
         lockReason={lockReason}
         passLine={line}
+        played={played}
       >
         {node}
       </CompetitionPassProvider>
@@ -156,7 +163,8 @@ describe("UpgradeGate — pass not held (unchanged behaviour)", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
     const html = render(<Gate feature={LIFTABLE} />);
     expect(html).not.toContain("data-pass-owned");
-    expect(html).not.toMatch(/30 days/);
+    // The credit line's own window ("bought in the last 30 days"). The offer card now says how long the pass lasts, which is a different 30.
+    expect(html).not.toMatch(/bought in the last 30 days/i);
   });
 
   it("stays Pro-only on an org-level page, with no provider above it", () => {
@@ -167,6 +175,65 @@ describe("UpgradeGate — pass not held (unchanged behaviour)", () => {
     expect(html).not.toContain("data-pass-gate");
     expect(html).not.toContain("data-pass-owned");
     expect(html).toContain("See plans &amp; upgrade");
+  });
+});
+
+// Review I1 (plan 2026-12-06 Task C2b, fix round 1). The offer card's small print said "The Event Pass upgrades this competition for its
+// lifetime", hard-coded English and false since C2; every copy guard stayed green because none reads TSX text. It is now a dictionary
+// sentence in four languages, built from the window constant, and worded by whether anything has been played where no pass is held.
+describe("UpgradeGate - how long the pass lasts, on the offer card", () => {
+  const LOCALIZED = [
+    ["en", uiEn],
+    ["es", uiEs],
+    ["fr", uiFr],
+    ["nl", uiNl],
+  ] as const;
+  const note = (lang: string, dict: unknown, played: boolean) => {
+    pathname = "/o/riverside/c/summer-league/d/new";
+    const html = renderToStaticMarkup(
+      <DictProvider dict={dict as Dict} locale={lang as "en"}>
+        <CompetitionPassProvider passKey={null} played={played}>
+          <Gate feature={LIFTABLE} />
+        </CompetitionPassProvider>
+      </DictProvider>,
+    );
+    const m = /<p[^>]*data-pass-gate-note[^>]*>([^<]*)<\/p>/.exec(html);
+    expect(m, `${lang}: the offer card carries its note`).not.toBeNull();
+    return m![1]!.replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
+  };
+
+  it("English: for the window from the first match, or from the purchase once matches have been played", () => {
+    const days = `${PASS_WINDOW_DAYS} days`;
+    expect(note("en", uiEn, false)).toBe(
+      `The Event Pass upgrades this competition for ${days} from its first match. Pro covers every competition in your organization.`,
+    );
+    expect(note("en", uiEn, true)).toBe(
+      `The Event Pass upgrades this competition for ${days}. Matches have already been played here, so the ${days} start when you buy. Pro covers every competition in your organization.`,
+    );
+  });
+
+  it("every language: the window's figure is the constant, no placeholder is left, nothing says lifetime, and played reads differently", () => {
+    let checked = 0;
+    for (const [lang, dict] of LOCALIZED) {
+      const first = note(lang, dict, false);
+      const played = note(lang, dict, true);
+      for (const [which, text] of [["from the first match", first], ["after a play", played]] as const) {
+        // The language's own words for that many days, from its own dictionary's plural forms: "30 días", "30 jours", "30 dagen".
+        expect(text, `${lang} ${which}: the figure comes from PASS_WINDOW_DAYS, in this language`).toContain(
+          plural(dict as Dict, "pass.span.days", PASS_WINDOW_DAYS, lang as "en"),
+        );
+        expect(text, `${lang} ${which}: no placeholder left`).not.toMatch(/[{}]/);
+        expect(text, `${lang} ${which}`).not.toMatch(/lifetime|vie\b|vida|levensduur/i);
+        checked += 1;
+      }
+      expect(played, `${lang}: the two cases are two sentences`).not.toBe(first);
+    }
+    expect(checked, "anti-vacuity: every language, both cases").toBe(LOCALIZED.length * 2);
+  });
+
+  it("the note leaves the card with no provider's say: outside a competition the card does not exist", () => {
+    pathname = "/o/riverside/settings/billing";
+    expect(render(<Gate feature={LIFTABLE} />)).not.toContain("data-pass-gate-note");
   });
 });
 
