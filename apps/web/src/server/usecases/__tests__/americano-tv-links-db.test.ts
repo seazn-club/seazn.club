@@ -269,10 +269,15 @@ describe("a court's screen after its match is drawn again", () => {
         for (const [leaver, status] of [[4, "scheduled"], [3, "cancelled"]] as const) {
           await settled();
           sent.length = 0;
+          const was = new Map((await fixturesOf(r.stageId)).map((f) => [f.id, [f.home, f.away, f.status].join()]));
           await withdrawEntrantCascade(r.auth, r.ids[leaver]!);
-          expect((await fixturesOf(r.stageId)).every((f) => f.status === status), `premise: ${status}`).toBe(true);
+          const now = await fixturesOf(r.stageId);
+          // A round the leaver sat out can be drawn the same again: that match did not change, and nobody need read it.
+          const changed = now.filter((f) => was.get(f.id) !== [f.home, f.away, f.status].join());
+          expect(changed.length, "premise: the redraw changed a match").toBeGreaterThan(0);
+          expect(now.every((f) => f.status === status), `premise: ${status}`).toBe(true);
           await vi.waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ topic: `division:${r.divisionId}`, event: "schedule_changed", private: true })), { timeout: 5_000 });
-          for (const f of await fixturesOf(r.stageId)) expect(sent.map((m) => m.topic), "and whoever has the match open").toContain(`fixture:${f.id}`);
+          for (const f of changed) expect(sent.map((m) => m.topic), "and whoever has the match open").toContain(`fixture:${f.id}`);
           told++;
         }
         expect(told).toBe(2);

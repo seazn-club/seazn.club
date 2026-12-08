@@ -80,7 +80,9 @@ export async function lockAmericanoSession(tx: Tx, stageId: string, divisionId: 
  *  crosses it and is refused (`AMERICANO_REDRAW_NOT_UNDOABLE`). Every redraw writes one, whichever door caused it, with the user who
  *  caused it (T15 F14, review m-18; null: an arrival nobody signed in caused, or an API key).
  *  And the push every schedule write sends (`afterScheduleWrite`), for `changed`: a court's screen that listens never polls, so without it the screen
- *  keeps the old players. After the response, so after the commit, whichever door it was; for a redraw rolled back it is one spare read. */
+ *  keeps the old players. Queued here, in the one place every redraw passes, and sent when the response closes: after the commit, which the request
+ *  awaits - unless the client hangs up first. Then it can go out early, and a screen that reads before the commit keeps the old players until the next
+ *  push. For a redraw rolled back it is one spare read. */
 async function appendRedrawBarrier(tx: Tx, divisionId: string, stageId: string, kind: string, fromRound: number | null, actorId: string | null, changed: readonly string[]): Promise<void> {
   await appendUndoBarrierRow(tx, divisionId, "americano_redraw", { stage_id: stageId, kind, from_round: fromRound }, actorId);
   const [division] = await tx<{ competition_id: string }[]>`select competition_id from divisions where id = ${divisionId}`;
