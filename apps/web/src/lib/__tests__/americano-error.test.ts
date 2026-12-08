@@ -221,7 +221,8 @@ describe("W7a T15 m10 every americano.* word is translated", () => {
     );
     for (const locale of LOCALES.filter((l): l is Exclude<Locale, "en"> => l !== "en")) {
       const d = DICTS[locale] as Record<string, string>;
-      const same = keys.filter((k) => d[k] === (en as Record<string, string>)[k]);
+      // A value made of placeholders alone ("{venue} {n}") has no word to translate; any letter outside them still counts.
+      const same = keys.filter((k) => d[k] === (en as Record<string, string>)[k] && /\p{L}/u.test(d[k]!.replace(/\{[^}]*\}/g, "")));
       expect(same.sort(), `${locale}: untranslated americano copy`).toEqual(Object.keys(SAME_AS_EN_ON_PURPOSE[locale]).sort());
     }
   });
