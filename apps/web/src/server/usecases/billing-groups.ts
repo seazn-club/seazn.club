@@ -23,7 +23,7 @@ import {
   syncPaymentMethodFlagForSubscription,
   syncSubscriptionForGroup,
 } from "@/lib/billing";
-import { auditWalletForfeitedOnDetach, mergeWalletOnAttach } from "@/lib/credits";
+import { auditWalletForfeitedOnDetach, mergeWalletOnAttach, movePassCreditsWithOrg } from "@/lib/credits";
 import {
   invalidateGroupEntitlements,
   invalidateOrgEntitlements,
@@ -1530,7 +1530,8 @@ export async function attachOrgToGroup(args: {
            where subscription_id = ${org.subscription_id}
              and id <> ${orgId} and deleted_at is null`
       : [];
-    if (Number(siblingRow?.n ?? 0) > 0)
+    if (Number(siblingRow?.n ?? 0) > 0) {
+      await movePassCreditsWithOrg(tx, orgId, oldWalletId, subscriptionId);
       await auditWalletForfeitedOnDetach(
         tx,
         actorUserId,
@@ -1539,7 +1540,7 @@ export async function attachOrgToGroup(args: {
         subscriptionId,
         "attach",
       );
-    else await mergeWalletOnAttach(tx, oldWalletId, subscriptionId);
+    } else await mergeWalletOnAttach(tx, oldWalletId, subscriptionId);
     return { from: org.subscription_id, moved: true, locked };
   };
 
@@ -1914,6 +1915,8 @@ export async function detachOrgFromGroup(args: {
     if (others.length === 0) {
       await mergeWalletOnAttach(tx, group.id, fresh.id);
     } else {
+      // What came with the organisation's own passes is not the group's pool.
+      await movePassCreditsWithOrg(tx, orgId, group.id, fresh.id);
       await auditWalletForfeitedOnDetach(tx, actorUserId, orgId, group.id, fresh.id, "detach");
     }
     // `comped` drives the seat spend below: a seat is only consumed when a comp

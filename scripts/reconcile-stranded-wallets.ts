@@ -20,6 +20,10 @@
 // data already carries the pre-fix stranding — never intended to run
 // against prod.
 //
+// It moves the `grant` and `pack` buckets. A wallet stranded by that bug holds no
+// `pass` credits: those are granted to the wallet an organisation has at the time,
+// and no organisation resolves to a stranded one.
+//
 // For each stranded wallet, the only local attribution the ledger carries is
 // `run_spend`'s `spent_by_org_id` — which org actually burned credits from
 // it while it was still that org's own solo wallet. A wallet with no spend
