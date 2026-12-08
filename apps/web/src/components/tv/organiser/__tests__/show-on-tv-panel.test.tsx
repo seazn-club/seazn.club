@@ -58,6 +58,8 @@ const live = (id: string): Row | undefined => server.links.find((l) => l.id === 
 const listing = (): TvScreens => ({
   courts: COURTS.map((c) => ({ ...c, link: ((l) => (l ? wire(l) : null))(server.links.find((x) => x.court_id === c.court_id && !x.revoked)) })),
   wall: ((l) => (l ? wire(l) : null))(server.links.find((x) => x.kind === "wall" && !x.revoked)),
+  slideshow: null,
+  divisions: [],
 });
 const COURTS = [
   { court_id: C1, court_name: "Court 1", venue_name: "Harbour Vale SC" },
@@ -131,7 +133,7 @@ function browser(nav: Record<string, unknown> = {}, doc: Record<string, unknown>
 /** Seed the server with some links, then mount the panel on what its listing says (as the page does). */
 function mount(seed: (s: typeof server) => void = () => {}, opts: { courts?: boolean } = {}): Island {
   seed(server);
-  const initial: TvScreens = opts.courts === false ? { courts: [], wall: listing().wall } : listing();
+  const initial: TvScreens = opts.courts === false ? { ...listing(), courts: [] } : listing();
   server.calls.length = 0;
   return renderIsland(ShowOnTvPanel, { competitionId: COMP, initial, scheduleHref: SCHEDULE }, undefined, { hydrate: true });
 }
