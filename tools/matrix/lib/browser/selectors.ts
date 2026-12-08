@@ -38,6 +38,11 @@ const ORG_DIVISION_PAGE = "apps/web/src/app/o/[orgSlug]/c/[compSlug]/d/[divSlug]
 /** confirm-dialog.tsx derives both buttons from its `testId` prop. */
 const CONFIRM_DIALOG: Pin = Object.freeze({ file: `${V2}/confirm-dialog.tsx`, needle: "`${testId}-confirm`" });
 
+/** person-form.tsx composes `<testIdPrefix>-<part>`; `part` is its own call. */
+function personFormPart(part: string): Pin {
+  return Object.freeze({ file: `${V2}/person-form.tsx`, needle: `data-testid={testId("${part}")}` });
+}
+
 /** A dictionary label rendered inside the product's own template literal.
  *  Its name is DERIVED on read — the en value put through `rendered` — never
  *  retyped, so a dictionary edit moves it. Read lazily, like templateLabel. */
@@ -100,6 +105,12 @@ export const TESTID = testids({
   stageGenerate: { id: "stage-generate", file: `${V2}/desk/stage-rail.tsx`, needle: 'data-testid="stage-generate"' },
   stageComplete: { id: "stage-complete", file: `${V2}/desk/stage-rail.tsx`, needle: 'data-testid="stage-complete"' },
   entrantWithdraw: { id: "entrant-row-withdraw", file: `${V2}/entrants-panel.tsx`, needle: 'data-testid="entrant-row-withdraw"' },
+  // The add form's New player panel (owner, 2026-12-08): the one way to add to an americano or mexicano. The panel's
+  // field and button take their testids from the prop it hands PersonForm.
+  newPlayerOpen: { id: "new-player-open", file: `${V2}/entrants-panel.tsx`, needle: 'data-testid="new-player-open"' },
+  newPlayerDialog: { id: "new-player-dialog", file: `${V2}/new-player-dialog.tsx`, needle: 'data-testid="new-player-dialog"' },
+  newPlayerName: { id: "new-player-name", file: `${V2}/new-player-dialog.tsx`, needle: 'testIdPrefix="new-player"', via: personFormPart("name") },
+  newPlayerAdd: { id: "new-player-add", file: `${V2}/new-player-dialog.tsx`, needle: 'testIdPrefix="new-player"', via: personFormPart("add") },
   // desk/run-sheet.tsx, not stages-panel.tsx (the brief's file; re-pinned at Step 0).
   runSheetFilter: { id: "run-sheet-filter", file: `${V2}/desk/run-sheet.tsx`, needle: 'data-testid="run-sheet-filter"' },
   // Match Day PB1: the folds openFixtureUi opens around a settled row - a completed stage's card, a finished round's bar.
@@ -184,6 +195,8 @@ export const NAME = names({
   // getByLabel finds the input.
   entrantName: dictionary("entrants.add.name", `${V2}/entrants-panel.tsx`),
   entrantSeed: dictionary("entrants.add.seed", `${V2}/entrants-panel.tsx`),
+  // The New player panel's public-name consent box (person-form.tsx), the text of its wrapping <label>.
+  consentPublicName: dictionary("persons.form.consentName", `${V2}/person-form.tsx`),
   // The organiser standings tab's no-table note (d/[divSlug]/page.tsx), and the
   // public page's champion banner label (public dictionary).
   standingsEmpty: dictionary("div.detail.standings.empty", ORG_DIVISION_PAGE),
@@ -211,6 +224,8 @@ export const DATA = data({
   // A round section of the run sheet, drawn folded or open (a folded round mounts no rows, so rows alone cannot say a stage has fixtures).
   runSheetRound: { selector: "[data-run-sheet-round]", file: `${V2}/desk/run-sheet.tsx`, needle: "data-run-sheet-round={withBars" },
   rowAction: { selector: "[data-row-action]", file: `${V2}/desk/run-sheet-row.tsx`, needle: "data-row-action={action.kind}" },
+  // The rows' scope: the stage card's own sheet (stages-panel.tsx mounts every sheet `embedded`).
+  stageRunSheet: { selector: '[data-testid="stage-run-sheet"]', file: `${V2}/desk/run-sheet.tsx`, needle: 'data-testid={embedded ? "stage-run-sheet"' },
   fixtureRow: { selector: "li[data-fixture-no]", file: `${V2}/desk/run-sheet-row.tsx`, needle: "<li data-fixture-no={" },
   // Task 5.
   templateRadio: { selector: '[name="template"]', file: `${V2}/format-picker.tsx`, needle: 'name="template"' },
@@ -219,6 +234,7 @@ export const DATA = data({
   // C9 R2: a sport's tile, the <label> around its sr-only radio.
   sportTile: { selector: "[data-sport]", file: `${V2}/division-builder.tsx`, needle: "data-sport={key}" },
   entrantKind: { selector: "[data-kind]", file: `${V2}/entrants-panel.tsx`, needle: "data-kind={k}" },
+  entrantPerson: { selector: "[data-person]", file: `${V2}/entrants-panel.tsx`, needle: "data-person={p.id}" },
   entrantStatus: { selector: "[data-entrant-status]", file: `${V2}/entrants-panel.tsx`, needle: "data-entrant-status={entrant.status}" },
   runSheetFilterOption: { selector: "[data-filter]", file: `${V2}/desk/run-sheet.tsx`, needle: "data-filter={f.value}" },
   standingsRegion: { selector: '[role="region"]', file: STANDINGS_TABLE, needle: 'role="region"' },

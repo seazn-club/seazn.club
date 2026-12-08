@@ -10,7 +10,9 @@
 //    (`run-sheet-round-toggle`, `aria-controls` = the round's list id), so a
 //    settled fixture's row is attached but hidden. openFixtureUi opens the
 //    folds around the row before it clicks (openFoldsAround).
-//  - desk/run-sheet-row.tsx: every row is `<li data-fixture-no={…}>`; its ONE
+//  - desk/run-sheet-row.tsx: every row is `<li data-fixture-no={…}>`. So is a
+//    court of the americano panel on the same tab (americano-panel.tsx), so a
+//    row is read only inside a stage's sheet (RUN_SHEET_ROWS). A row's ONE
 //    action is a Link `data-row-action={action.kind}` to `href` — except
 //    `set_time`, a <button> (:550-553) — and its identity Link (:511) goes to
 //    the same `href`. stages-panel.tsx:1417 makes that href
@@ -35,10 +37,13 @@ export const ALL_FILTER = "all";
 /** The filter the sheet USED to open on during a match day; a chip an organiser chooses now. */
 export const TODAY_FILTER = "today";
 
-/** A run-sheet row: DATA.fixtureRow (`li[data-fixture-no]`) for one fixture number. */
+/** Every row of every stage's run sheet, and nothing else on the page that carries a fixture number. */
+export const RUN_SHEET_ROWS = `${DATA.stageRunSheet.selector} ${DATA.fixtureRow.selector}`;
+
+/** A run-sheet row: RUN_SHEET_ROWS for one fixture number. */
 export function fixtureRowSelector(no: number): string {
   if (!Number.isInteger(no) || no < 1) throw new UnsafeSelectorValue("fixture number", no);
-  return attrEquals(DATA.fixtureRow.selector, "fixture number", String(no));
+  return attrEquals(RUN_SHEET_ROWS, "fixture number", String(no));
 }
 
 /** A link to fixture `no`'s console: `[href="…"]` over routes.fixture. Every
@@ -96,7 +101,7 @@ export async function readDefaultFilter(c: PageCtx): Promise<DefaultFilterSeen |
   if (n !== 1) throw new Error(`browser: the run sheet shows ${n} pressed filters; it offers one at a time`);
   const filter = await pressed.getAttribute("data-filter", { timeout: actBudget(c, 1) });
   if (filter === null) throw new Error("browser: the run sheet's pressed filter carries no data-filter value");
-  const numbers = await c.page.locator(DATA.fixtureRow.selector).evaluateAll((els) => els.map((e) => e.getAttribute("data-fixture-no")));
+  const numbers = await c.page.locator(RUN_SHEET_ROWS).evaluateAll((els) => els.map((e) => e.getAttribute("data-fixture-no")));
   const rows = numbers.map((v) => (v !== null && /^\d+$/.test(v) ? Number(v) : Number.NaN));
   if (rows.some((r) => !Number.isInteger(r) || r < 1)) throw new Error(`browser: a run-sheet row carries no readable fixture number (data-fixture-no: ${numbers.map((v) => JSON.stringify(v)).join(", ")})`);
   return { filter, rows: [...rows].sort((a, b) => a - b) };

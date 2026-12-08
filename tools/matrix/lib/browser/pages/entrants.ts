@@ -11,9 +11,14 @@
 //    </span><input>` and the same for `entrants.add.seed` (type=number): the
 //    labels are dictionary values now (selectors.ts NAME.entrantName,
 //    NAME.entrantSeed); the button `entrants.add.submit` ("Add entrant";
-//    "Saving…" while busy), disabled while the name is blank. A "New player"
-//    block (data-testid new-player…) sits below the member chips and is not
-//    used here: the harness types a display name. submit() sends `{kind,
+//    "Saving…" while busy), disabled while the name is blank — and, in a
+//    division with an americano-kind stage (americano and mexicano), until a
+//    player is picked (owner, 2026-12-08; the page's `rotatesPlayers`). There
+//    the caller names a `newPlayer`: "+ New player" (new-player-open) opens a
+//    panel drawn OUTSIDE the form (new-player-dialog.tsx, a portal), whose
+//    create POSTs /api/v1/persons, shuts the panel, picks the person's chip
+//    (data-person, aria-pressed) and fills the name. Elsewhere the panel is not
+//    used: the harness types a display name. submit() sends `{kind,
 //    display_name, seed: seed ? Number(seed) : null, members}` — THE FORM
 //    SEEDS (the brief's Step 0 question), so each entrant's seed is typed —
 //    and only after the answer clears the fields (name "", seed "").
@@ -32,12 +37,16 @@ import type { EntrantKind, EntrantRow, WithdrawOut } from "../../driver/types.ts
 import { actBudget, attrEquals, awaitScreen, entrantNameMatcher, exactPath, navBudget, shoot, visit, type DivisionWhere, type PageCtx } from "./ctx.ts";
 import { paths } from "./paths.ts";
 
-export interface EntrantIn { displayName: string; seed: number | null; kind: EntrantKind }
+export interface EntrantIn {
+  displayName: string; seed: number | null; kind: EntrantKind;
+  /** The player to create in the form's New player panel before Add: where the form keeps Add off without one. */
+  newPlayer?: string;
+}
 /** The product's Entrant row (api-v1 api-v1/schemas/ Entrant). */
 export type EntrantOut = EntrantRow & { kind: string };
 
 export class EntrantNotAsTyped extends Error {
-  constructor(field: "kind" | "display_name" | "seed", typed: unknown, stored: unknown) {
+  constructor(field: "kind" | "display_name" | "seed" | "full_name" | "consent.public_name", typed: unknown, stored: unknown) {
     super(`browser: the add form was given ${field} ${JSON.stringify(typed)}, and the product stored ${JSON.stringify(stored)} — what was typed never reached the form's state`);
     this.name = "EntrantNotAsTyped";
   }
@@ -53,6 +62,30 @@ export function assertEntrantAsTyped(sent: EntrantIn, got: Pick<EntrantOut, "kin
 /** An entrant's row in the table, by its whole display name. */
 function entrantRow(page: Page, displayName: string): Locator {
   return page.locator("tr").filter({ has: page.getByTestId(TESTID.entrantDisclosure.id).filter({ hasText: entrantNameMatcher(displayName) }) });
+}
+
+/** Creates `fullName` in the add form's New player panel and waits until the
+ *  panel has shut and the form has picked that person. The public-name consent
+ *  is ticked: the form's unticked box stores `public_name: false`, which masks
+ *  the name on the public page ("Matrix 1."), and the case compares that page
+ *  with the organiser's names. A person seeded over HTTP carries no consent
+ *  value and is never masked. */
+async function createPlayerUi(c: PageCtx, form: Locator, fullName: string): Promise<void> {
+  const { page } = c;
+  const t = actBudget(c, 1);
+  const nav = navBudget(c);
+  await form.getByTestId(TESTID.newPlayerOpen.id).click({ timeout: t });
+  const panel = page.getByTestId(TESTID.newPlayerDialog.id);
+  await awaitScreen(() => panel.waitFor({ state: "visible", timeout: t }), "the New player panel", t);
+  await panel.getByTestId(TESTID.newPlayerName.id).fill(fullName, { timeout: t });
+  await panel.getByLabel(NAME.consentPublicName.text, { exact: true }).check({ timeout: t });
+  const { data } = await actAndAwait<{ id: string; full_name: string; consent: { public_name?: boolean } }>(page, { method: "POST", path: exactPath("/api/v1/persons") },
+    () => panel.getByTestId(TESTID.newPlayerAdd.id).click({ timeout: t }), t);
+  if (data.full_name !== fullName) throw new EntrantNotAsTyped("full_name", fullName, data.full_name);
+  if (data.consent.public_name !== true) throw new EntrantNotAsTyped("consent.public_name", true, data.consent.public_name);
+  await awaitScreen(() => panel.waitFor({ state: "detached", timeout: nav }), "the New player panel, shut", nav);
+  const picked = `${attrEquals(DATA.entrantPerson.selector, "person id", data.id)}[aria-pressed="true"]`;
+  await awaitScreen(() => form.locator(picked).waitFor({ state: "attached", timeout: nav }), `${fullName}, picked`, nav);
 }
 
 /** Adds `entrants`, one request each, in the order given (the caller's seed
@@ -77,6 +110,8 @@ export async function addEntrantsUi(c: PageCtx, where: DivisionWhere, entrants: 
       await form.locator(chip).click({ timeout: t });
       await awaitScreen(() => form.locator(`${chip}[aria-pressed="true"]`).waitFor({ state: "attached", timeout: t }), `the ${e.kind} kind, picked`, t);
     }
+    // After the kind (a kind change trims the picks), before the name (the pick fills it).
+    if (e.newPlayer !== undefined) await createPlayerUi(c, form, e.newPlayer);
     await name.fill(e.displayName, { timeout: t });
     await form.getByLabel(NAME.entrantSeed.text, { exact: true }).fill(e.seed === null ? "" : String(e.seed), { timeout: t });
     const { data } = await actAndAwait<EntrantOut>(page, { method: "POST", path: exactPath(`/api/v1/divisions/${where.divisionId}/entrants`) },
