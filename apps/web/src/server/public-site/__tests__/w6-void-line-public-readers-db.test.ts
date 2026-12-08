@@ -198,11 +198,11 @@ describe.runIf(HAS_DB)("W6 every public reader leaves a stored void line out", (
     expect(boardNodes.length, "board geometry: every line is on the slide").toBe(all.length);
     expect(boardNodes.filter((n) => n.noMatch === true).map((n) => n.id).sort(), "board: exactly the void lines are marked").toEqual([...voidIds].sort());
 
-    // The screen: the slot is blank, every other node is drawn (the board's node is the one `absolute rounded-lg` card).
+    // The screen: the slot is blank, every other node is drawn (the board's node is the `slide-node` card).
     const html = renderToStaticMarkup(
       createElement(Slideshow, { competitionId: "c1", title: "Cup", slides: [bracket!], backHref: "/", liveHref: "/x", labels: slideshowLabels("en") }),
     );
-    const cards = (html.match(/class="absolute rounded-lg px-4 py-2/g) ?? []).length;
+    const cards = (html.match(/data-testid="slide-node"/g) ?? []).length;
     // W6 app PR B Task 11: this division's grand-final reset is "if needed" (reset on, GF1 unplayed), which the slide draws as its own dashed tile (`slide-reset-if-needed`), not as an
     // ordinary node card - so the lines on screen are the node cards plus that one tile. The positive pair: the tile is there (the reset is not silently dropped).
     const ifNeededTiles = (html.match(/data-testid="slide-reset-if-needed"/g) ?? []).length;

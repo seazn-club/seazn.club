@@ -15,7 +15,7 @@ import { slideshowLabels } from "@/server/slideshow-labels";
 import type { BracketSlideFixture, FixtureSlideItem, Slide } from "@/server/slideshow-data";
 
 const FX = (id: string, round: number, seq: number, home: string | null, away: string | null, extra: Partial<BracketSlideFixture> = {}): BracketSlideFixture => ({
-  id, round_no: round, seq_in_round: seq, home, away, home_slot_label: null, away_slot_label: null, line: null, status: "scheduled", ...extra,
+  id, round_no: round, seq_in_round: seq, home, away, home_slot_label: null, away_slot_label: null, score: null, status: "scheduled", ...extra,
 });
 type Reset = "if_needed" | "not_owed" | "owed" | "played" | null;
 /** A four-entrant double elimination (k=2: WB 1-2, LB 5-6, GF 9, reset 10), the reset line in the wire form the slide builders write: `reset` marks the two forms the
@@ -28,7 +28,7 @@ function slide(reset: Reset): Slide {
   if (reset === "if_needed") rows.push(FX("gfr", 10, 1, "Winner of Grand final", "Loser of Grand final", { reset: "if_needed" }));
   if (reset === "not_owed") rows.push(FX("gfr", 10, 1, null, null, { status: "abandoned", reset: "not_owed", noMatch: true }));
   if (reset === "owed") rows.push(FX("gfr", 10, 1, "Bees", "Ants"));
-  if (reset === "played") rows.push(FX("gfr", 10, 1, "Ants", "Bees", { status: "decided", line: "2 – 0" }));
+  if (reset === "played") rows.push(FX("gfr", 10, 1, "Ants", "Bees", { status: "decided", score: { kind: "board", figures: [{ main: "2" }, { main: "0" }], columns: [] }, winner: 0 }));
   return { kind: "bracket", division: "Open", title: "Double", stageKind: "double_elim", fixtures: rows };
 }
 const board = (s: Slide) =>
@@ -102,7 +102,7 @@ describe("X-DE-11 fix round 1 (M2) the /present tile shows the whole word", () =
 
 describe("X-DE-11 fix round 1 (I1) /present's \"Coming up\" list reads \"If needed\" for the reset", () => {
   const item = (home: string, away: string, over: Partial<FixtureSlideItem> = {}): FixtureSlideItem => ({
-    home, away, homeLogo: null, awayLogo: null, line: null, status: "scheduled", round: 9, roundName: "Grand final (reset)", ...over,
+    home, away, homeLogo: null, awayLogo: null, score: null, status: "scheduled", round: 9, roundName: "Grand final (reset)", ...over,
   });
   const list = (items: FixtureSlideItem[]): Slide => ({ kind: "fixtures", division: "Open", title: "Coming up", items });
   const labels = slideshowLabels("en");

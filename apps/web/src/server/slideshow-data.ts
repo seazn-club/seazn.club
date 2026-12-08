@@ -40,6 +40,8 @@ import type { TKey } from "@/lib/i18n-runtime";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { resolveModule } from "@/server/engine-db/registry";
 import { stageTableRulesDocs } from "@/server/engine-db/table-rules";
+import { slideScoreOf, type SlideScore, type SlideSide } from "@/lib/slide-score";
+import { levelWords } from "@/lib/score/levels";
 
 const TABLE_KINDS = new Set(["league", "group", "swiss"]);
 
@@ -217,9 +219,13 @@ export interface FixtureSlideItem {
    *  the one surface that may show both sides' badges at once (v3/03 §5). */
   homeLogo: string | null;
   awayLogo: string | null;
-  /** Display-ready score headline from match_states, e.g. "2 – 1" or "21-15, 21-18". */
-  line: string | null;
-  /** Design review I-1 (audit 3.1): a result that credits nobody (a double walkover) carries no `line` — its 0 / 0 would
+  /** The score as the board's TV scoreboard draws it (owner layout A, 2026-12-08; `lib/slide-score.ts`): each side's figure and
+   *  one column per set or game, from the match summary's structured fields — never its headline string. Null when there is
+   *  nothing to draw. */
+  score: SlideScore | null;
+  /** Which side the stored outcome names the winner (0 home, 1 away): drawn bold. Absent on an open or drawn match. */
+  winner?: SlideSide;
+  /** Design review I-1 (audit 3.1): a result that credits nobody (a double walkover) carries no `score` — its 0 / 0 would
    *  read as a played draw — and this, the forfeit tag in the org's locale, drawn where the score would be. Absent on
    *  every other row. */
   tag?: string | null;
@@ -264,8 +270,10 @@ export interface BracketSlideFixture {
    *  the wire. */
   home_slot_label: SlotLabel | null;
   away_slot_label: SlotLabel | null;
-  line: string | null;
-  /** As `FixtureSlideItem.tag` (review I-1): the double walkover's tag, its `line` null. */
+  /** As `FixtureSlideItem.score` and `.winner`. */
+  score: SlideScore | null;
+  winner?: SlideSide;
+  /** As `FixtureSlideItem.tag` (review I-1): the double walkover's tag, its `score` null. */
   tag?: string | null;
   status: string;
   /** W6 Task 14c fix round 1 (I1): a stored void line (`isStoredVoidLine`) is no match. It stays on the wire so the client's bracket layout, which
@@ -469,22 +477,20 @@ export async function buildDivisionSlides(
     }
   }
 
-  // ── Fixtures — score headlines come from match_states.summary ──
+  // ── Fixtures — scores come from match_states.summary ──
   const ids = fixtures.map((f) => f.id);
   const summaries =
     ids.length === 0
       ? []
       : await withTenant(auth.orgId, (tx) =>
-          tx<{ fixture_id: string; summary: { headline?: string } | null }[]>`
+          tx<{ fixture_id: string; summary: unknown }[]>`
             select fixture_id, summary from match_states
             where fixture_id = any(${ids})`,
         );
-  const lineOf = new Map(summaries.map((s) => [s.fixture_id, s.summary?.headline ?? null]));
-  // Design review I-1 (audit 3.1): a double walkover credits nobody — no 0 / 0 on the TV; its tag in the score's place.
-  const scoreOf = (f: (typeof fixtures)[number]): { line: string | null; tag?: string; statusTag?: { word: string; full: string } } =>
-    creditsNobody(f.outcome)
-      ? { line: null, tag: lookup("forfeit.tag.doubleWalkover") }
-      : { line: lineOf.get(f.id) ?? null, ...statusTagOf(lookup, f, statuses) };
+  const summaryOfFixture = new Map(summaries.map((s) => [s.fixture_id, s.summary]));
+  // The advantage point in the board's own words (`boardDict`, as its column headers).
+  const { advantage } = levelWords(boardDict);
+  const scoreOf = (f: (typeof fixtures)[number]) => scoreFields(lookup, advantage, summaryOfFixture.get(f.id), f, statuses);
 
   // Fix round 3 (Important 4): `lookup` (this org's REAL locale, resolved
   // above from `orgLocale`) — was `msg` (client-safe English, always),
@@ -619,7 +625,9 @@ export interface PublicSlideInput {
     home_slot_label?: SlotLabel | null;
     away_slot_label?: SlotLabel | null;
     status: string;
-    summary: { headline?: string } | null;
+    /** The engine's summary, which the board's scoreboard is shaped from (`slideScoreOf`): `perSide` and `detail` as well as the
+     *  headline. Both /present pages spread `getPublicDivision`'s fixtures, which carry it whole. */
+    summary: { headline?: string; perSide?: unknown; detail?: unknown } | null;
     /** N1c c3 — the round ROLE the public round namer reads to name a waiting
      *  side's feeder round (`getPublicDivision` carries all five). Optional:
      *  hand-built inputs predate them, and absent reads as a plain lane. */
@@ -697,6 +705,26 @@ function statusTagOf(
 ): { statusTag?: { word: string; full: string } } {
   const words = outcomeTagWords(lookup, f.outcome, forfeitLedgerOfReason(f.abandon_reason), f, statuses);
   return words === null ? {} : { statusTag: words };
+}
+
+/** What a row and a bracket node say about their score, for both builders. Design review I-1 (audit 3.1): a double walkover
+ *  credits nobody — no 0 / 0 on the TV; its tag in the score's place. */
+function scoreFields(
+  lookup: SlotLabelLookup,
+  advantage: string,
+  summary: unknown,
+  f: { status: string; outcome?: unknown; abandon_reason?: string | null; home_entrant_id: string | null; away_entrant_id: string | null },
+  statuses: Readonly<Record<string, string | undefined>>,
+): { score: SlideScore | null; winner?: SlideSide; tag?: string; statusTag?: { word: string; full: string } } {
+  const outcome = f.outcome ?? null;
+  if (creditsNobody(outcome)) return { score: null, tag: lookup("forfeit.tag.doubleWalkover") };
+  const won = (outcome as { winner?: unknown } | null)?.winner;
+  const winner: SlideSide | null = typeof won !== "string" ? null : won === f.home_entrant_id ? 0 : won === f.away_entrant_id ? 1 : null;
+  return {
+    score: slideScoreOf(summary, { homeId: f.home_entrant_id, awayId: f.away_entrant_id, inPlay: f.status === "in_play", advantage }),
+    ...(winner === null ? {} : { winner }),
+    ...statusTagOf(lookup, { ...f, outcome }, statuses),
+  };
 }
 
 export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise<Slide[]> {
@@ -789,11 +817,8 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
       : namer.seat(f.id, which, label);
   };
 
-  // Design review I-1 (audit 3.1): a double walkover credits nobody — no 0 / 0 on the TV; its tag in the score's place.
-  const publicScoreOf = (f: PublicSlideInput["fixtures"][number]): { line: string | null; tag?: string; statusTag?: { word: string; full: string } } =>
-    creditsNobody(f.outcome)
-      ? { line: null, tag: lookup("forfeit.tag.doubleWalkover") }
-      : { line: f.summary?.headline ?? null, ...statusTagOf(lookup, { ...f, outcome: f.outcome ?? null }, statuses) };
+  const { advantage } = levelWords(publicDict);
+  const publicScoreOf = (f: PublicSlideInput["fixtures"][number]) => scoreFields(lookup, advantage, f.summary, f, statuses);
   const item = (f: PublicSlideInput["fixtures"][number]): FixtureSlideItem => ({
     home: f.home_entrant_id
       ? (names[f.home_entrant_id] ?? resolveSlotLabel(null, lookup, "schedule.tbd"))

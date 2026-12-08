@@ -4,7 +4,7 @@
 // contract on the server render; the browser half (the measure, the tile fully inside the screen at 320 / 768 / 1280) is the screen batch and the e2e measure.
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FitToWidth, fitScale, measureScale } from "@/components/v2/fit-to-width";
+import { FitToWidth, fitScale, measureBox, measureScale } from "@/components/v2/fit-to-width";
 
 describe("fitScale: the scale at which a tree of one width fits a box of another", () => {
   it("a tree that is wider than the box shrinks to exactly fit; one that fits is left at 1", () => {
@@ -36,6 +36,30 @@ describe("measureScale: the scale a MEASURED host asks for", () => {
     host.clientWidth = 320; // the viewer taps "Show the board anyway"; the ResizeObserver reads the host again
     expect(measureScale(host, 1392), "shown").toBeLessThan(1);
     expect(measureScale({ clientWidth: 1920 }, 1392), "a roomy host does not enlarge").toBe(1);
+  });
+});
+
+// Owner layout A (2026-12-08): the set columns widen every node and a big draw is tall too, so the box's HEIGHT bounds the scale as well.
+describe("measureBox: the scale at which a tree fits the box both ways", () => {
+  it("the tighter of the two dimensions decides, and neither enlarges the tree", () => {
+    expect(measureBox({ clientWidth: 1824, clientHeight: 576 }, 1392, 1152), "too tall: half").toBe(0.5);
+    expect(measureBox({ clientWidth: 696, clientHeight: 900 }, 1392, 560), "too wide: half").toBe(0.5);
+    expect(measureBox({ clientWidth: 1824, clientHeight: 900 }, 1392, 560), "it fits").toBe(1);
+  });
+
+  it("a box the page has not laid out answers 1 in either dimension", () => {
+    expect(measureBox({ clientWidth: 0, clientHeight: 0 }, 1392, 560)).toBe(1);
+    expect(measureBox({ clientWidth: 696, clientHeight: 0 }, 1392, 560)).toBe(0.5);
+  });
+
+  it("the fitter takes its parent's height, so there is a height to fit", () => {
+    const html = renderToStaticMarkup(
+      <FitToWidth width={100} height={100}>
+        x
+      </FitToWidth>,
+    );
+    const tag = /<div [^>]*data-testid="fit-to-width"[^>]*>/.exec(html)![0];
+    expect(/class="([^"]*)"/.exec(tag)![1]!.split(" ")).toEqual(expect.arrayContaining(["h-full", "min-h-0"]));
   });
 });
 

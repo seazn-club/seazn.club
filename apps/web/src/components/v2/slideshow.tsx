@@ -23,8 +23,9 @@ import { useRouter } from "next/navigation";
 import { KioskPhoneGate } from "@/components/public-site/kiosk-phone-card";
 import { KioskControls, useIdleReveal } from "@/components/kiosk/kiosk-controls";
 import type { KioskWords } from "@/components/kiosk/kiosk-words";
-import type { BracketSlideFixture, Slide, StandingsSlideColumn } from "@/server/slideshow-data";
+import type { BracketSlideFixture, FixtureSlideItem, Slide, StandingsSlideColumn } from "@/server/slideshow-data";
 import { FitToWidth } from "@/components/v2/fit-to-width";
+import { LineCells, NodeLines, ScoreWords, SideName, nodeWidth, scoreTracks, treeColumns, type ScoreTracks, type TreeColumn } from "@/components/v2/slideshow-score";
 import { slideAt, stepFor } from "@/components/v2/slideshow-rotation";
 // Type-only: every string on the board arrives resolved in ONE locale as the
 // `labels` prop (R10e u1). The page builds it on the server
@@ -350,6 +351,10 @@ export function Slideshow({
       s.kind === "fixtures" ? n + s.items.filter((i) => i.status === "in_play").length : n,
     0,
   );
+  // Owner layout A (2026-12-08): nothing on a score slide may leave the screen — a kiosk cannot be scrolled. From `lg` (a TV; below
+  // it the board is behind the phone card, and a viewer who asks for it anyway keeps a page that scrolls) the board takes the
+  // screen's height exactly, the rows or the tree are sized into what the title leaves, and a short screen gets a smaller title.
+  const scores = slide?.kind === "fixtures" || slide?.kind === "bracket";
 
   return (
     // C1: below lg a card stands in for the board until the viewer chooses the
@@ -357,7 +362,7 @@ export function Slideshow({
     <KioskPhoneGate liveHref={liveHref} labels={labels.phoneCard} themeStyle={themeStyle}>
     <div
       style={themeStyle}
-      className="relative flex min-h-screen flex-col overflow-hidden bg-court text-court-ink"
+      className={`relative flex min-h-screen${scores ? " lg:h-screen lg:min-h-0" : ""} flex-col overflow-hidden bg-court text-court-ink`}
     >
       {/* Static backdrop — soft accent wash from the top, vignette below.
           No animation: this board is left running on a TV all day. */}
@@ -405,7 +410,7 @@ export function Slideshow({
       </header>
 
       {/* Slide — keyed on index so each rotation re-runs the entrance animation */}
-      <main className="relative z-10 flex flex-1 flex-col justify-center px-12 py-8">
+      <main className={`relative z-10 flex flex-1 flex-col justify-center px-12 py-8${scores ? " min-h-0 [@media(max-height:800px)]:py-3" : ""}`}>
         {!slide ? (
           <div className="text-center">
             <p className="font-display text-6xl font-bold uppercase tracking-tight">
@@ -417,22 +422,26 @@ export function Slideshow({
           </div>
         ) : (
           // K-2: from 2xl the slide widens past max-w-6xl, so a TV's width
-          // goes to the rows. 100rem is the smallest cap that fits the final
-          // between two unplayed semi-finals, and two 43-character names, at
-          // 1920 (measured: slideshow-tv-rows.test.tsx). Below 2xl nothing moves.
-          <div key={index} className="animate-slide-in mx-auto w-full max-w-6xl 2xl:max-w-[100rem]">
-            <div className="mb-8">
+          // goes to the rows. A bracket takes the whole width: it is scaled
+          // into what it is given.
+          <div
+            key={index}
+            className={`animate-slide-in mx-auto w-full${slide.kind === "bracket" ? "" : " max-w-6xl 2xl:max-w-[100rem]"}${scores ? " flex min-h-0 flex-1 flex-col" : ""}`}
+          >
+            <div className={scores ? "mb-8 [@media(max-height:800px)]:mb-3" : "mb-8"}>
               <p className="font-display text-xl font-semibold uppercase tracking-[0.28em] text-accent-line">
                 {slide.division}
               </p>
-              <h2 className="mt-1 font-display text-7xl font-bold uppercase leading-none tracking-tight">
+              <h2 className={`mt-1 font-display text-7xl font-bold uppercase leading-none tracking-tight${scores ? " [@media(max-height:800px)]:text-5xl" : ""}`}>
                 {slide.kind === "standings" ? slide.caption : slide.title}
               </h2>
-              <div aria-hidden className="mt-4 h-1 w-20 bg-accent" />
+              <div aria-hidden className={`mt-4 h-1 w-20 bg-accent${scores ? " [@media(max-height:800px)]:hidden" : ""}`} />
             </div>
 
             {slide.kind === "bracket" ? (
-              <BracketSlide fixtures={slide.fixtures} stageKind={slide.stageKind ?? "knockout"} labels={labels} />
+              <div className="min-h-0 flex-1">
+                <BracketSlide fixtures={slide.fixtures} stageKind={slide.stageKind ?? "knockout"} labels={labels} />
+              </div>
             ) : slide.kind === "standings" ? (
               <div>
                 <div className={`grid ${standingsCols} gap-x-5 px-6 pb-2 font-display text-base font-semibold uppercase tracking-[0.2em] text-court-muted`}>
@@ -504,112 +513,7 @@ export function Slideshow({
                 </div>
               </div>
             ) : (
-              <ul className="space-y-2.5">
-                {slide.items.map((f, i) => {
-                  const live = f.status === "in_play";
-                  // N1d d4: a public kiosk row carries its round NAME
-                  // ("Losers' round 1") and takes a wider first column that
-                  // may wrap to two lines; an organiser board row carries none
-                  // and keeps its short code in the original 4rem column.
-                  //
-                  // K-2: the name tracks are sized by their names, not equal
-                  // halves, and they are the only tracks that take free space
-                  // (the vs is max-content). A long name beside a short one
-                  // takes the room the short one leaves; a name is cut only
-                  // when the two together overflow the row. The cost: "vs" no
-                  // longer sits on one axis down the list.
-                  const named = f.roundName !== undefined;
-                  return (
-                    <li
-                      key={i}
-                      className={`relative grid ${
-                        named
-                          ? "grid-cols-[9rem_minmax(0,auto)_max-content_minmax(0,auto)_6.5rem]"
-                          : "grid-cols-[4rem_minmax(0,auto)_max-content_minmax(0,auto)_6.5rem]"
-                      } items-center gap-x-6 rounded-lg px-7 py-3.5 ring-1 ring-inset ring-white/10 ${
-                        live ? "bg-white/[0.09]" : "bg-white/[0.05]"
-                      }`}
-                    >
-                      {live && (
-                        <span
-                          aria-hidden
-                          className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-emerald-400"
-                        />
-                      )}
-                      <span
-                        className={
-                          named
-                            ? "line-clamp-2 min-w-0 break-words font-display text-lg font-semibold uppercase leading-tight text-court-muted"
-                            : "font-display text-xl font-semibold uppercase text-court-muted"
-                        }
-                      >
-                        {f.roundName ?? fill(labels.round, "round", f.round)}
-                      </span>
-                      {f.ifNeeded === true ? (
-                        // W6 app PR B Task 11 fix round 1 (I1): the grand-final reset nobody owes yet - its word where the two slot labels and the "vs" were, across their three tracks.
-                        <span data-testid="slide-row-if-needed" className="col-span-3 min-w-0 px-1 font-display text-3xl font-semibold italic text-court-muted">
-                          {labels.ifNeeded}
-                        </span>
-                      ) : (
-                        <>
-                        <span className="flex min-w-0 items-center justify-end gap-3 text-right font-display text-4xl font-semibold">
-                          {/* OWNER RULING A (2026-09-15): a name too long for its
-                              track WRAPS to a second line rather than being cut.
-                              The final between two unplayed semi-finals ("Winner
-                              of Semi-finals, match 1/2") needs ~390px against a
-                              358px track at 1280, and the room to widen the track
-                              is locked in the fixed round/status columns. Two
-                              lines cost row height, which the board has. */}
-                          <span className="line-clamp-2 min-w-0 break-words">{f.home}</span>
-                          {f.homeLogo && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={f.homeLogo} alt="" aria-hidden className="h-10 w-10 shrink-0 rounded-md bg-white/90 object-contain p-0.5" />
-                          )}
-                        </span>
-                        <span
-                          className={`shrink-0 px-2 text-center font-display tabular-nums ${
-                            f.line
-                              ? "text-5xl font-bold text-accent-line"
-                              : "text-2xl font-semibold text-court-muted"
-                          }`}
-                        >
-                          {/* Review I-1: a double walkover has no score — its tag, in the "vs" voice. */}
-                          {f.line ?? f.tag ?? labels.vs}
-                        </span>
-                        <span className="flex min-w-0 items-center gap-3 font-display text-4xl font-semibold">
-                          {f.awayLogo && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={f.awayLogo} alt="" aria-hidden className="h-10 w-10 shrink-0 rounded-md bg-white/90 object-contain p-0.5" />
-                          )}
-                          <span className="line-clamp-2 min-w-0 break-words">{f.away}</span>
-                        </span>
-                        </>
-                      )}
-                      <span className="flex items-center justify-end gap-2 font-display text-lg font-semibold uppercase tracking-wide">
-                        {live ? (
-                          <>
-                            <span className="animate-live-pulse h-2 w-2 rounded-full bg-emerald-400" />
-                            <span className="text-emerald-300">{labels.live}</span>
-                          </>
-                        ) : f.ifNeeded === true ? null : (
-                          <span className="text-court-muted">
-                            {/* Loop R M-11: a credited result's house tag in place of the status word ("Forfeit" for
-                                every reason, "Ended" for a DLS abandon), as the organiser's result line draws it — a
-                                symbol named by its expansion, its case kept on its own span (this cell uppercases). */}
-                            {f.statusTag ? (
-                              <span role="img" aria-label={f.statusTag.full} title={f.statusTag.full} className="normal-case">
-                                {f.statusTag.word}
-                              </span>
-                            ) : (
-                              (labels.status as Record<string, string | undefined>)[f.status] ?? f.status
-                            )}
-                          </span>
-                        )}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
+              <FixtureRows items={slide.items} labels={labels} />
             )}
           </div>
         )}
@@ -670,17 +574,129 @@ export function Slideshow({
   );
 }
 
+/** The most matches one column of a fixtures slide holds before it takes a second. */
+const ROWS_PER_COLUMN = 8;
+// A fixtures row's own measures, in em of the row. The name takes the track the others leave; `ROW_NAME_EM` is the least it is given:
+// where the screen is too narrow for that, the whole row gets smaller. `ROW_PAD_EM` and `ROW_GAP_EM` are the li's `px-[…]` and
+// `gap-x-[…]` classes, spelled there for Tailwind's scanner.
+const ROW_ROUND_NAMED_EM = 5.5;
+const ROW_ROUND_CODE_EM = 2.6;
+const ROW_STATUS_EM = 4.5;
+const ROW_NAME_EM = 14;
+const ROW_PAD_EM = 0.8;
+const ROW_GAP_EM = 0.45;
+
+// Owner layout A (2026-12-08): each match is two lines — a side, its match figure, its sets — in columns every row of the slide
+// shares. One size for the slide, from the room the title leaves: the rows divide its height (`cqh`), so eight matches fit a 720px
+// screen and four fill a TV, and its width (`cqw`) keeps the names a track of their own.
+function FixtureRows({ items, labels }: { items: FixtureSlideItem[]; labels: SlideshowLabels }) {
+  const tracks = scoreTracks(items, labels.vs);
+  const columns = items.length > ROWS_PER_COLUMN ? 2 : 1;
+  const rows = Math.ceil(items.length / columns);
+  // N1d d4: a public kiosk row carries its round NAME ("Losers' round 1") and takes a wider first column that may wrap to two
+  // lines; an organiser board row carries none and keeps its short code in a narrow one.
+  const named = items.some((f) => f.roundName !== undefined);
+  const setTracks = tracks.sets > 0 ? ` repeat(${tracks.sets},${tracks.set}em)` : "";
+  const roundEm = named ? ROW_ROUND_NAMED_EM : ROW_ROUND_CODE_EM;
+  const template = `${roundEm}em minmax(0,1fr) ${tracks.figure}em${setTracks} ${ROW_STATUS_EM}em`;
+  const statusColumn = 4 + tracks.sets;
+  const rowEm = roundEm + tracks.figure + tracks.sets * tracks.set + ROW_STATUS_EM + ROW_NAME_EM + 2 * ROW_PAD_EM + (3 + tracks.sets) * ROW_GAP_EM;
+  const widthEm = Math.round((columns * rowEm + (columns - 1) * 0.8) * 100) / 100;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col justify-center lg:[container-type:size]">
+      <ul
+        className={`grid gap-x-[0.8em] gap-y-[0.35em] font-display ${columns === 2 ? "grid-flow-col grid-cols-2" : "grid-cols-1"}`}
+        style={
+          {
+            "--ss-rows": rows,
+            fontSize: `clamp(0.75rem, min(calc(100cqh / (var(--ss-rows) * 3.4)), calc(100cqw / ${widthEm})), 2.25rem)`,
+            ...(columns === 2 ? { gridTemplateRows: `repeat(${rows},auto)` } : {}),
+          } as CSSProperties
+        }
+      >
+        {items.map((f, i) => {
+          const live = f.status === "in_play";
+          const side = (n: 0 | 1) => {
+            const logo = n === 0 ? f.homeLogo : f.awayLogo;
+            return (
+              <>
+                <span className="flex min-w-0 items-center gap-[0.4em] text-[1.1em] leading-[1.2]" style={{ gridColumn: 2, gridRow: n + 1 }}>
+                  {logo && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={logo} alt="" aria-hidden className="h-[1.1em] w-[1.1em] shrink-0 rounded-[0.2em] bg-white/90 object-contain p-px" />
+                  )}
+                  <SideName name={n === 0 ? f.home : f.away} winner={f.winner === n} lost={f.winner !== undefined && f.winner !== n} />
+                </span>
+                <LineCells score={f.score} side={n} winner={f.winner} first={3} />
+              </>
+            );
+          };
+          return (
+            <li
+              key={i}
+              className={`relative grid min-w-0 items-center gap-x-[0.45em] rounded-lg px-[0.8em] py-[0.2em] ring-1 ring-inset ring-white/10 ${
+                live ? "bg-white/[0.09]" : "bg-white/[0.05]"
+              }`}
+              style={{ gridTemplateColumns: template }}
+            >
+              {live && <span aria-hidden className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-emerald-400" />}
+              <span
+                className={`line-clamp-2 min-w-0 break-words font-semibold uppercase leading-tight text-court-muted ${named ? "text-[0.65em]" : "text-[0.75em]"}`}
+                style={{ gridColumn: 1, gridRow: "1 / span 2" }}
+              >
+                {f.roundName ?? fill(labels.round, "round", f.round)}
+              </span>
+              {f.ifNeeded === true ? (
+                // W6 app PR B Task 11 fix round 1 (I1): the grand-final reset nobody owes yet - its word where the two slot labels and the "vs" were, across their tracks.
+                <span
+                  data-testid="slide-row-if-needed"
+                  className="min-w-0 px-1 text-[1.1em] font-semibold italic leading-[2.4] text-court-muted"
+                  style={{ gridColumn: `2 / span ${2 + tracks.sets}`, gridRow: "1 / span 2" }}
+                >
+                  {labels.ifNeeded}
+                </span>
+              ) : (
+                <>
+                  {side(0)}
+                  {side(1)}
+                  <ScoreWords score={f.score} tag={f.tag} empty={labels.vs} place={{ gridColumn: `3 / span ${1 + tracks.sets}`, gridRow: "1 / span 2" }} />
+                </>
+              )}
+              <span
+                className="flex items-center justify-end gap-2 text-[0.65em] font-semibold uppercase tracking-wide"
+                style={{ gridColumn: statusColumn, gridRow: "1 / span 2" }}
+              >
+                {live ? (
+                  <>
+                    <span className="animate-live-pulse h-2 w-2 rounded-full bg-emerald-400" />
+                    <span className="text-emerald-300">{labels.live}</span>
+                  </>
+                ) : f.ifNeeded === true ? null : (
+                  <span className="text-court-muted">
+                    {/* Loop R M-11: a credited result's house tag in place of the status word ("Forfeit" for
+                        every reason, "Ended" for a DLS abandon), as the organiser's result line draws it — a
+                        symbol named by its expansion, its case kept on its own span (this cell uppercases). */}
+                    {f.statusTag ? (
+                      <span role="img" aria-label={f.statusTag.full} title={f.statusTag.full} className="normal-case">
+                        {f.statusTag.word}
+                      </span>
+                    ) : (
+                      (labels.status as Record<string, string | undefined>)[f.status] ?? f.status
+                    )}
+                  </span>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 // v13 (PROMPT-64) + G-audit: bracket slides for all three shapes — the
 // knockout tree, the double-elim lanes, the stepladder rungs — from the same
 // shared engine geometry as console / public / PDF.
-/** A bracket node's score — or, for a result that credits nobody (a double walkover, design review I-1), its tag in
- *  the board's muted voice (the "vs" slot's `text-court-muted`): never a 0 / 0, never a blank that reads unplayed. */
-function NodeScore({ f }: { f: Pick<BracketSlideFixture, "line" | "tag"> }) {
-  if (f.line !== null) return <span className="shrink-0 font-bold tabular-nums text-accent-line">{f.line}</span>;
-  if (f.tag) return <span className="shrink-0 font-semibold text-court-muted">{f.tag}</span>;
-  return null;
-}
-
 function BracketSlide({
   fixtures,
   stageKind,
@@ -698,17 +714,17 @@ function BracketSlide({
   const layout = result.layout;
   const byId = new Map(fixtures.map((f) => [f.id, f]));
   const rowsPerSide = Math.max(1, layout.nodes.filter((n) => n.col === 0 && n.side === "L").length);
-  const COL_W = 232;
   const SLOT_H = 96;
-  const NODE_W = COL_W - 22;
   const NODE_H = 66;
-  const totalW = (2 * layout.colsPerSide + 1) * COL_W;
+  // Left to right: the left side's rounds, the final in the centre, the right side's rounds inwards-out.
+  const at = (side: "L" | "R" | "center", col: number): number => (side === "L" ? col : side === "R" ? 2 * layout.colsPerSide - col : layout.colsPerSide);
+  const columns = treeColumns(
+    Array.from({ length: 2 * layout.colsPerSide + 1 }, (_, i) => layout.nodes.filter((n) => at(n.side, n.col) === i).flatMap((n) => byId.get(n.fixtureId) ?? [])),
+    210,
+    22,
+  );
+  const totalW = columns.at(-1)!.left + columns.at(-1)!.width;
   const totalH = Math.max(rowsPerSide * SLOT_H, SLOT_H * 2) + (layout.thirdPlaceId ? NODE_H + 18 : 0);
-  const colX = (side: "L" | "R" | "center", col: number): number => {
-    if (side === "L") return col * COL_W;
-    if (side === "R") return (2 * layout.colsPerSide - col) * COL_W + (COL_W - NODE_W);
-    return layout.colsPerSide * COL_W + (COL_W - NODE_W) / 2;
-  };
   const nodeTop = (side: "L" | "R" | "center", col: number, row: number): number => {
     if (side === "center") {
       const centre = (rowsPerSide * SLOT_H) / 2 - NODE_H / 2;
@@ -717,17 +733,18 @@ function BracketSlide({
     return rowCenter(col, row) * SLOT_H - NODE_H / 2;
   };
   return (
-    <div className="overflow-x-auto">
-      <div className="relative mx-auto" style={{ width: totalW, height: totalH }}>
+    <FitToWidth width={totalW} height={totalH}>
+      <div className="relative mx-auto" style={{ width: totalW, height: totalH }} data-testid="slide-bracket">
         <svg aria-hidden className="absolute inset-0" width={totalW} height={totalH} viewBox={`0 0 ${totalW} ${totalH}`}>
           {layout.connectors.map((c, i) => {
             const isFinal = c.col === layout.colsPerSide;
             const fromCol = c.col - 1;
-            const fx = c.side === "L" ? fromCol * COL_W + NODE_W : (2 * layout.colsPerSide - fromCol) * COL_W + (COL_W - NODE_W);
+            const source = columns[at(c.side, fromCol)]!;
+            const target = columns[at(isFinal ? "center" : c.side, c.col)]!;
+            // A line leaves its feeder's inner edge and meets its target's outer one.
+            const fx = c.side === "L" ? source.left + source.width : source.left;
             const fy = rowCenter(fromCol, c.fromRow) * SLOT_H;
-            const tx = isFinal
-              ? colX("center", layout.colsPerSide) + (c.side === "L" ? 0 : NODE_W)
-              : c.side === "L" ? c.col * COL_W : (2 * layout.colsPerSide - c.col) * COL_W + COL_W;
+            const tx = c.side === "L" ? target.left : target.left + target.width;
             const ty = isFinal ? (rowsPerSide * SLOT_H) / 2 : rowCenter(c.col, c.toRow) * SLOT_H;
             const midX = (fx + tx) / 2;
             return <path key={i} d={`M ${fx} ${fy} H ${midX} V ${ty} H ${tx}`} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="2" />;
@@ -737,59 +754,70 @@ function BracketSlide({
           const f = byId.get(node.fixtureId);
           if (!f) return null;
           const live = f.status === "in_play";
+          const column = columns[at(node.side, node.col)]!;
           return (
             <div
               key={node.fixtureId}
+              data-testid="slide-node"
               data-side={node.side}
-              className={`absolute rounded-lg px-4 py-2 ring-1 ring-inset ring-white/10 ${live ? "bg-white/[0.12]" : "bg-white/[0.05]"}`}
-              style={{ left: colX(node.side, node.col), top: nodeTop(node.side, node.col, node.row), width: NODE_W, height: NODE_H }}
+              className={`absolute rounded-lg px-4 py-1 ring-1 ring-inset ring-white/10 ${live ? "bg-white/[0.12]" : "bg-white/[0.05]"}`}
+              style={{ left: column.left, top: nodeTop(node.side, node.col, node.row), width: column.width, height: NODE_H }}
             >
-              <div className="flex h-full flex-col justify-center gap-0.5 font-display text-xl font-semibold leading-tight">
-                <span className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate">{f.home ?? labels.tbd}</span>
-                  {live && <span className="animate-live-pulse h-2 w-2 shrink-0 rounded-full bg-emerald-400" />}
-                </span>
-                <span className="flex items-center justify-between gap-2 text-white/80">
-                  <span className="min-w-0 truncate">{f.away ?? labels.tbd}</span>
-                  <NodeScore f={f} />
-                </span>
-              </div>
+              <BracketNode f={f} labels={labels} tracks={column.tracks} />
             </div>
           );
         })}
       </div>
-    </div>
+    </FitToWidth>
+  );
+}
+
+/** A node's two lines, an unseated side by its slot label. */
+function BracketNode({ f, labels, tracks }: { f: BracketSlideFixture; labels: SlideshowLabels; tracks: ScoreTracks }) {
+  return (
+    <NodeLines
+      home={f.home ?? labels.tbd}
+      away={f.away ?? labels.tbd}
+      score={f.score}
+      tag={f.tag}
+      winner={f.winner}
+      live={f.status === "in_play"}
+      tracks={tracks}
+    />
   );
 }
 
 // Stepladder on the big screen: summit at the top, climbers below.
 function LadderSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]; labels: SlideshowLabels }) {
   const rungs = [...fixtures].sort((a, b) => b.round_no - a.round_no);
+  const tracks = scoreTracks(fixtures);
+  const WIDTH = 768;
+  const LABEL_H = 24;
+  const RUNG_H = 80;
+  const GAP = 16;
+  const height = rungs.length * (LABEL_H + RUNG_H) + Math.max(rungs.length - 1, 0) * GAP;
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4">
-      {rungs.map((f, i) => {
-        const live = f.status === "in_play";
-        return (
-          <div key={f.id}>
-            <p className="mb-1 font-display text-sm font-semibold uppercase tracking-[0.18em] text-white/50">
-              {i === 0 ? labels.final : fill(labels.rung, "n", rungs.length - i)}
-            </p>
-            <div className={`rounded-lg px-5 py-3 ring-1 ring-inset ring-white/10 ${live ? "bg-white/[0.12]" : "bg-white/[0.05]"}`}>
-              <div className="flex flex-col gap-1 font-display text-2xl font-semibold leading-tight">
-                <span className="flex items-center justify-between gap-3">
-                  <span className="min-w-0 truncate">{f.home ?? labels.tbd}</span>
-                  {live && <span className="animate-live-pulse h-2 w-2 shrink-0 rounded-full bg-emerald-400" />}
-                </span>
-                <span className="flex items-center justify-between gap-3 text-white/80">
-                  <span className="min-w-0 truncate">{f.away ?? labels.tbd}</span>
-                  <NodeScore f={f} />
-                </span>
+    <FitToWidth width={WIDTH} height={height}>
+      <div className="relative mx-auto flex flex-col" style={{ width: WIDTH, height, gap: GAP }} data-testid="slide-bracket">
+        {rungs.map((f, i) => {
+          const live = f.status === "in_play";
+          return (
+            <div key={f.id}>
+              <p className="font-display text-sm font-semibold uppercase tracking-[0.18em] text-white/50" style={{ height: LABEL_H }}>
+                {i === 0 ? labels.final : fill(labels.rung, "n", rungs.length - i)}
+              </p>
+              <div
+                data-testid="slide-node"
+                className={`rounded-lg px-5 py-2 ring-1 ring-inset ring-white/10 ${live ? "bg-white/[0.12]" : "bg-white/[0.05]"}`}
+                style={{ height: RUNG_H }}
+              >
+                <BracketNode f={f} labels={labels} tracks={tracks} />
               </div>
             </div>
-          </div>
-        );
-      })}
-    </div>
+          );
+        })}
+      </div>
+    </FitToWidth>
   );
 }
 
@@ -800,9 +828,7 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
   if (!result.ok) return null;
   const layout = result.layout;
   const byId = new Map(fixtures.map((f) => [f.id, f]));
-  const COL_W = 232;
   const SLOT_H = 96;
-  const NODE_W = COL_W - 22;
   const NODE_H = 66;
   const LANE_GAP = 56;
   const LABEL_H = 28;
@@ -810,17 +836,26 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
   const lbH = Math.max(layout.lbRows, 0) * SLOT_H;
   const wbTop = LABEL_H;
   const lbTop = wbTop + wbH + LANE_GAP + (lbH > 0 ? LABEL_H : 0);
-  const gfX = Math.max(layout.k, layout.lbCols) * COL_W;
+  // The two lanes share their columns; the grand final and the reset stand after them.
+  const laneCols = Math.max(layout.k, layout.lbCols);
+  const at = (n: { lane: "WB" | "LB" | "GF"; col: number }): number => (n.lane === "GF" ? laneCols + n.col : n.col);
+  const columns = treeColumns(
+    Array.from({ length: laneCols + (layout.resetId !== undefined ? 2 : 1) }, (_, i) => layout.nodes.filter((n) => at(n) === i).flatMap((n) => byId.get(n.fixtureId) ?? [])),
+    210,
+    22,
+  );
+  const right = (i: number): number => columns[i]!.left + columns[i]!.width;
+  const gfX = columns[laneCols]!.left;
   // W6 app PR B Task 11 (R24 pick 4): a reset that is not needed is REMOVED - no tile, no "Reset" caption, no reserved column (the slide is as wide as a reset-less bracket's).
   // Before GF1 settles it is a dashed "If needed" tile. The wire says which (`BracketSlideFixture.reset`, written from the stored row by the slide builders).
   const resetOmitted = layout.resetId !== undefined && byId.get(layout.resetId)?.reset === "not_owed";
-  const totalW = gfX + COL_W * (layout.resetId !== undefined && !resetOmitted ? 2 : 1);
+  const totalW = right(layout.resetId !== undefined && !resetOmitted ? laneCols + 1 : laneCols);
   const totalH = lbTop + lbH;
   const wbY = (col: number, row: number) => wbTop + rowCenter(col, row) * SLOT_H;
   const lbY = (col: number, row: number) => lbTop + rowCenter(lbRowUnit(col), row) * SLOT_H;
   const gfY = (wbTop + (lbH > 0 ? lbTop + lbH : wbTop + wbH)) / 2;
   const label = "absolute font-display text-sm font-semibold uppercase tracking-[0.18em] text-white/50";
-  const node = (f: BracketSlideFixture, left: number, top: number) => {
+  const node = (f: BracketSlideFixture, { left, width, tracks }: TreeColumn, top: number) => {
     const live = f.status === "in_play";
     if (f.reset === "if_needed") {
       return (
@@ -828,7 +863,7 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
           key={f.id}
           data-testid="slide-reset-if-needed"
           className="absolute flex items-center justify-center rounded-lg border border-dashed border-white/25 px-4 py-2 font-display text-xl font-semibold italic leading-tight text-white/50"
-          style={{ left, top, width: NODE_W, height: NODE_H }}
+          style={{ left, top, width, height: NODE_H }}
         >
           {/* No `truncate`: its overflow clip cut the italic final "d" of "If needed" (M2). The word is short, so it wraps if a locale's is long; `pr-1` is the italic overhang's room. */}
           <span className="min-w-0 break-words pr-1 text-center">{labels.ifNeeded}</span>
@@ -838,41 +873,33 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
     return (
       <div
         key={f.id}
-        className={`absolute rounded-lg px-4 py-2 ring-1 ring-inset ring-white/10 ${live ? "bg-white/[0.12]" : "bg-white/[0.05]"}`}
-        style={{ left, top, width: NODE_W, height: NODE_H }}
+        data-testid="slide-node"
+        className={`absolute rounded-lg px-4 py-1 ring-1 ring-inset ring-white/10 ${live ? "bg-white/[0.12]" : "bg-white/[0.05]"}`}
+        style={{ left, top, width, height: NODE_H }}
       >
-        <div className="flex h-full flex-col justify-center gap-0.5 font-display text-xl font-semibold leading-tight">
-          <span className="flex items-center justify-between gap-2">
-            <span className="min-w-0 truncate">{f.home ?? labels.tbd}</span>
-            {live && <span className="animate-live-pulse h-2 w-2 shrink-0 rounded-full bg-emerald-400" />}
-          </span>
-          <span className="flex items-center justify-between gap-2 text-white/80">
-            <span className="min-w-0 truncate">{f.away ?? labels.tbd}</span>
-            <NodeScore f={f} />
-          </span>
-        </div>
+        <BracketNode f={f} labels={labels} tracks={tracks} />
       </div>
     );
   };
   return (
     // A2 (T74): a kiosk cannot be scrolled and the tree is 1392px for a bracket of eight, so the slide SCALES to the width it has (the reset column is the last, and a scroller cut it).
     <FitToWidth width={totalW} height={totalH}>
-      <div className="relative mx-auto" style={{ width: totalW, height: totalH }}>
+      <div className="relative mx-auto" style={{ width: totalW, height: totalH }} data-testid="slide-bracket">
         <span className={label} style={{ left: 0, top: 0 }}>{labels.winnersBracket}</span>
         {lbH > 0 && <span className={label} style={{ left: 0, top: wbTop + wbH + LANE_GAP }}>{labels.losersBracket}</span>}
         <svg aria-hidden className="absolute inset-0" width={totalW} height={totalH} viewBox={`0 0 ${totalW} ${totalH}`}>
           {layout.connectors.map((c, i) => {
             const y = c.lane === "WB" ? wbY : lbY;
-            const fx = (c.col - 1) * COL_W + NODE_W;
-            const tx = c.col * COL_W;
+            const fx = right(c.col - 1);
+            const tx = columns[c.col]!.left;
             const fy = y(c.col - 1, c.fromRow);
             const ty = y(c.col, c.toRow);
             const midX = (fx + tx) / 2;
             return <path key={i} d={`M ${fx} ${fy} H ${midX} V ${ty} H ${tx}`} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="2" />;
           })}
-          <path d={`M ${(layout.k - 1) * COL_W + NODE_W} ${wbY(layout.k - 1, 0)} H ${gfX - 12} V ${gfY} H ${gfX}`} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="2" />
+          <path d={`M ${right(layout.k - 1)} ${wbY(layout.k - 1, 0)} H ${gfX - 12} V ${gfY} H ${gfX}`} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="2" />
           {layout.lbCols > 0 && (
-            <path d={`M ${(layout.lbCols - 1) * COL_W + NODE_W} ${lbY(layout.lbCols - 1, 0)} H ${gfX - 12} V ${gfY} H ${gfX}`} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="2" />
+            <path d={`M ${right(layout.lbCols - 1)} ${lbY(layout.lbCols - 1, 0)} H ${gfX - 12} V ${gfY} H ${gfX}`} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="2" />
           )}
         </svg>
         {layout.nodes.map((n) => {
@@ -880,15 +907,15 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
           // A void line (`noMatch`) keeps its slot - the layout above counted it - and draws nothing: the public screen leaves it out.
           if (!f || f.noMatch === true) return null;
           const top = n.lane === "WB" ? wbY(n.col, n.row) - NODE_H / 2 : n.lane === "LB" ? lbY(n.col, n.row) - NODE_H / 2 : gfY - NODE_H / 2;
-          const left = n.lane === "GF" ? gfX + n.col * COL_W : n.col * COL_W;
+          const column = columns[at(n)]!;
           return (
             <span key={n.fixtureId} data-lane={n.lane} className="contents">
               {n.lane === "GF" && (
-                <span className={label} style={{ left, top: top - LABEL_H + 6 }}>
+                <span className={label} style={{ left: column.left, top: top - LABEL_H + 6 }}>
                   {n.col === 0 ? labels.grandFinal : labels.reset}
                 </span>
               )}
-              {node(f, left, top)}
+              {node(f, column, top)}
             </span>
           );
         })}
@@ -902,8 +929,9 @@ function PagePlayoffSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[
   const result = pagePlayoffBracket(fixtures);
   if (!result.ok) return null;
   const byId = new Map(fixtures.map((f) => [f.id, f]));
-  const COL_W = 300;
-  const NODE_W = COL_W - 28;
+  const tracks = scoreTracks(fixtures);
+  const NODE_W = nodeWidth(272, tracks);
+  const COL_W = NODE_W + 28;
   const NODE_H = 72;
   const LABEL_H = 26;
   const pos: Record<string, { x: number; y: number }> = {
@@ -923,8 +951,8 @@ function PagePlayoffSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[
   const cy = (slot: string) => pos[slot]!.y + NODE_H / 2;
   const rxx = (slot: string) => pos[slot]!.x + NODE_W;
   return (
-    <div className="overflow-x-auto">
-      <div className="relative mx-auto" style={{ width: totalW, height: totalH }}>
+    <FitToWidth width={totalW} height={totalH}>
+      <div className="relative mx-auto" style={{ width: totalW, height: totalH }} data-testid="slide-bracket">
         <svg aria-hidden className="absolute inset-0" width={totalW} height={totalH} viewBox={`0 0 ${totalW} ${totalH}`}>
           <path d={`M ${rxx("q1")} ${cy("q1")} H ${(rxx("q1") + pos.q2!.x) / 2} V ${cy("q2")} H ${pos.q2!.x}`} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="2" strokeDasharray="5 4" />
           <path d={`M ${rxx("eliminator")} ${cy("eliminator")} H ${(rxx("eliminator") + pos.q2!.x) / 2} V ${cy("q2")} H ${pos.q2!.x}`} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="2" />
@@ -941,22 +969,13 @@ function PagePlayoffSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[
               <span className="absolute font-display text-sm font-semibold uppercase tracking-[0.18em] text-white/50" style={{ left: p.x, top: p.y - LABEL_H + 4 }}>
                 {LABELS[n.slot]}
               </span>
-              <div className={`absolute rounded-lg px-4 py-2 ring-1 ring-inset ring-white/10 ${live ? "bg-white/[0.12]" : "bg-white/[0.05]"}`} style={{ left: p.x, top: p.y, width: NODE_W, height: NODE_H }}>
-                <div className="flex h-full flex-col justify-center gap-0.5 font-display text-xl font-semibold leading-tight">
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 truncate">{f.home ?? labels.tbd}</span>
-                    {live && <span className="animate-live-pulse h-2 w-2 shrink-0 rounded-full bg-emerald-400" />}
-                  </span>
-                  <span className="flex items-center justify-between gap-2 text-white/80">
-                    <span className="min-w-0 truncate">{f.away ?? labels.tbd}</span>
-                    <NodeScore f={f} />
-                  </span>
-                </div>
+              <div data-testid="slide-node" className={`absolute rounded-lg px-4 py-1 ring-1 ring-inset ring-white/10 ${live ? "bg-white/[0.12]" : "bg-white/[0.05]"}`} style={{ left: p.x, top: p.y, width: NODE_W, height: NODE_H }}>
+                <BracketNode f={f} labels={labels} tracks={tracks} />
               </div>
             </span>
           );
         })}
       </div>
-    </div>
+    </FitToWidth>
   );
 }
