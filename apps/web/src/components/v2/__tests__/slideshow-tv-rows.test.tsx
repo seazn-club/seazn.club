@@ -199,8 +199,9 @@ function rowAt(html: string, vw: number, font?: number) {
   expect(tracks.length - fixed.length, "the name's is the one track that takes free space").toBe(1);
   const around =
     2 * Number(one(tokens, /^px-\[([0-9.]+)em\]$/, "row px")[1]) + (tracks.length - 1) * Number(one(tokens, /^gap-x-\[([0-9.]+)em\]$/, "row gap")[1]);
-  const widthTerm = /calc\(100cqw \/ ([0-9.]+)\)/.exec(html);
-  const largest = Number(/font-size:clamp\([^"]*?, ?([0-9.]+)rem\)/.exec(html)![1]) * 16;
+  const widthTerm = /--ss-font:clamp\([^;"]*?calc\(100cqw \/ ([0-9.]+)\)/.exec(html);
+  // `--ss-font` is the size from `lg` (every TV); `--ss-font-narrow` is the phone's.
+  const largest = Number(/--ss-font:clamp\([^;"]*?, ?([0-9.]+)rem\)/.exec(html)![1]) * 16;
   const size = font ?? Math.min(largest, widthTerm ? slideWidth(html, vw) / Number(widthTerm[1]) : Infinity);
   return { size, nameRoom: slideWidth(html, vw) - size * (fixed.reduce((sum, tr) => sum + em(tr), 0) + around) };
 }
