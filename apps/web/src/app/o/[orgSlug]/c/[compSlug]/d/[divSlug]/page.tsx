@@ -1217,6 +1217,7 @@ export default async function DivisionPage({
                 <AmericanoPanel
                   key={st.id}
                   stageId={st.id}
+                  sportKey={division.sport_key}
                   canEdit={editable}
                   revision={fixtures.filter((f) => f.stage_id === st.id).map((f) => `${f.id}:${f.status}`).join(",")}
                 />

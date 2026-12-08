@@ -20,6 +20,7 @@ import type { AmericanoSettings, ByeCredit, MatchLength } from "@/lib/americano-
 import { ROUND_MINUTES } from "@/lib/round-minutes";
 import { americanoRoundsHint, americanoRoundsShape } from "@/lib/americano-rounds-hint";
 import { AMERICANO_ROUNDS, americanoCourtsMax } from "@/lib/americano-setup-refusals";
+import { venueNoun, venueWords } from "@/lib/venue";
 import type { MessageKey } from "@/lib/messages";
 
 /** A failure as it happened — the server's own sentence, or the KEY of the
@@ -81,7 +82,7 @@ interface View {
   field_size?: number;
 }
 
-export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string; canEdit: boolean; /** The stage's fixtures as the page last read them (id + status): a change - Draw next round on the rail, a score elsewhere - reloads the view. */ revision?: string }) {
+export function AmericanoPanel({ stageId, sportKey, canEdit, revision }: { stageId: string; /** The division's sport: the panel says that sport's word for the playing area (a table in table tennis, a board in carrom). */ sportKey: string; canEdit: boolean; /** The stage's fixtures as the page last read them (id + status): a change - Draw next round on the rail, a score elsewhere - reloads the view. */ revision?: string }) {
   const msg = useMsg();
   const router = useRouter();
   const [view, setView] = useState<View | null>(null);
@@ -139,6 +140,7 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
 
       <SettingsCard
         stageId={stageId}
+        sportKey={sportKey}
         settings={view.settings}
         locked={view.settings_locked === true}
         canEdit={canEdit}
@@ -165,6 +167,7 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
                 <MatchRow
                   key={m.fixture_id}
                   match={m}
+                  sportKey={sportKey}
                   canEdit={canEdit}
                   onRecorded={changed}
                 />
@@ -182,15 +185,16 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
  * "Score" chip - "Open" for a settled court and for a reader who cannot edit. A cancelled or expunged court is no match and has no door.
  * Both pairs sit one above the other so the row holds at 320px with a long pair name; the points are the table's own read of the court.
  */
-export function MatchRow({ match, canEdit, onRecorded }: { match: Match; canEdit: boolean; onRecorded: () => Promise<void> }) {
+export function MatchRow({ match, sportKey, canEdit, onRecorded }: { match: Match; sportKey: string; canEdit: boolean; onRecorded: () => Promise<void> }) {
   const msg = useMsg();
+  const venue = venueWords(msg, venueNoun(sportKey));
   const walkover = match.walkover === true || match.status === "forfeited";
   const decided = match.status === "decided" || match.status === "finalized";
   // A cancelled or expunged court is no match: no door. A court still to play (the no-show statuses, a walkover apart) says Score to an editor.
   const hasDoor = !match.expunged && match.status !== "cancelled";
   const chip = canEdit && NO_SHOW_STATUSES.has(match.status) && match.status !== "forfeited" ? msg("americano.score") : msg("americano.open");
   // WCAG 2.5.3: the accessible name carries the visible chip word (Score or Open) and, where the row shows a result, the result.
-  const names = { n: match.court, home: match.team1.label, away: match.team2.label };
+  const names = { venue: venue.singular, n: match.court, home: match.team1.label, away: match.team2.label };
   const toScore = chip === msg("americano.score");
   const linkName =
     match.team1.score !== null && match.team2.score !== null
@@ -227,7 +231,7 @@ export function MatchRow({ match, canEdit, onRecorded }: { match: Match; canEdit
   return (
     <li className="min-w-0 rounded-md border border-slate-100 p-2" data-fixture-no={match.fixture_no}>
       <div className="mb-1 flex items-center gap-2 text-xs text-slate-400">
-        {msg("americano.court", { n: match.court })}
+        {msg("americano.court", { venue: venue.singularCap, n: match.court })}
         {/* Fix round 1 (m2): an unreadable court is not shown as scored - its red line below says what it is. */}
         {decided && !walkover && match.unreadable == null && <span className="text-emerald-600">{msg("americano.scored")}</span>}
         {walkover && <span className="text-amber-700">{msg("americano.walkover")}</span>}
@@ -391,6 +395,7 @@ export function americanoCourtsOpening(plan: RoundsPlan): number {
  */
 export function SettingsCard({
   stageId,
+  sportKey,
   settings,
   locked,
   canEdit,
@@ -398,6 +403,7 @@ export function SettingsCard({
   plan = null,
 }: {
   stageId: string;
+  sportKey: string;
   settings: AmericanoSettings;
   locked: boolean;
   canEdit: boolean;
@@ -406,6 +412,7 @@ export function SettingsCard({
 }) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
+  const venue = venueWords(msg, venueNoun(sportKey));
   const [byeCredit, setByeCredit] = useState<ByeCredit>(settings.byeCredit);
   const [matchLength, setMatchLength] = useState<MatchLength>(settings.matchLength);
   const [minutes, setMinutes] = useState<number>(settings.roundMinutes ?? ROUND_MINUTES_OPENING);
@@ -557,13 +564,13 @@ export function SettingsCard({
         <div className="mt-3 grid min-w-0 gap-x-8 gap-y-3 md:grid-cols-2">
           <div className="min-w-0" data-testid="americano-courts" data-courts={courts} data-max={courtsMax}>
             <p className="mb-1 text-xs font-medium text-slate-600" id={`americano-courts-label-${stageId}`}>
-              {msg("americano.settings.courts")}
+              {msg("americano.settings.courts", { venues: venue.pluralCap })}
             </p>
             <div className="flex items-center gap-2" role="group" aria-labelledby={`americano-courts-label-${stageId}`}>
               <button
                 type="button"
                 className="btn btn-ghost min-h-11 min-w-11 px-3"
-                aria-label={msg("americano.settings.courts.fewer")}
+                aria-label={msg("americano.settings.courts.fewer", { venues: venue.plural })}
                 data-testid="americano-courts-minus"
                 disabled={!roundsEditable || courts <= 1}
                 onClick={() => setPickedCourts(Math.max(1, courts - 1))}
@@ -571,12 +578,12 @@ export function SettingsCard({
                 −
               </button>
               <output className="min-w-[5rem] text-center text-sm font-semibold text-slate-900" aria-live="polite" data-testid="americano-courts-value">
-                {msgPlural("americano.settings.courts.count", courts, { n: courts })}
+                {msgPlural("americano.settings.courts.count", courts, { n: courts, venue: venue.singular, venues: venue.plural })}
               </output>
               <button
                 type="button"
                 className="btn btn-ghost min-h-11 min-w-11 px-3"
-                aria-label={msg("americano.settings.courts.more")}
+                aria-label={msg("americano.settings.courts.more", { venues: venue.plural })}
                 data-testid="americano-courts-plus"
                 disabled={!roundsEditable || courts >= courtsMax}
                 onClick={() => setPickedCourts(Math.min(courtsMax, courts + 1))}
@@ -585,11 +592,11 @@ export function SettingsCard({
               </button>
             </div>
             <p className="mt-1 max-w-prose text-xs text-slate-600" data-testid="americano-courts-hint">
-              {msg("americano.settings.courts.hint", { players: plan.players, max: courtsMax })}
+              {msg("americano.settings.courts.hint", { venue: venue.singular, players: plan.players, max: courtsMax })}
             </p>
             {plan.drawn && editable && (
               <p className="mt-1 text-xs text-slate-500" data-testid="americano-courts-drawn">
-                {msg("americano.settings.courts.drawn")}
+                {msg("americano.settings.courts.drawn", { venues: venue.plural })}
               </p>
             )}
           </div>

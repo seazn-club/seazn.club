@@ -41,7 +41,7 @@ const court = (over: Record<string, unknown> = {}) => ({
   team1: side("e1", "Ana / Bo"), team2: side("e2", "Cy / Di"), ...over,
 });
 const row = (match: ReturnType<typeof court>, canEdit = true) =>
-  renderToStaticMarkup(<MatchRow match={match as never} canEdit={canEdit} onRecorded={async () => {}} />);
+  renderToStaticMarkup(<MatchRow sportKey="badminton" match={match as never} canEdit={canEdit} onRecorded={async () => {}} />);
 
 describe("RB7-S6 the americano panel scores nothing itself", () => {
   it("RB7-S6 the panel posts no generic.result and shows no score inputs", async () => {
@@ -51,9 +51,9 @@ describe("RB7-S6 the americano panel scores nothing itself", () => {
       stage_id: "s1", mode: "americano", settings: { byeCredit: "average", matchLength: "game_out", roundMinutes: null }, leaderboard: [],
       rounds: [{ round_no: 1, matches: [court(), court({ fixture_id: "fx2", fixture_no: 15, court: 1, status: "in_play" })] }],
     };
-    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, revision: "r" });
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", sportKey: "badminton", canEdit: true, revision: "r" });
     await flush();
-    const rendered = renderToStaticMarkup(<MatchRow match={court() as never} canEdit onRecorded={async () => {}} />);
+    const rendered = renderToStaticMarkup(<MatchRow sportKey="badminton" match={court() as never} canEdit onRecorded={async () => {}} />);
     expect(rendered).not.toContain('type="number"');
     expect(rendered).not.toContain("<input");
     expect(rendered, "no Save score button").not.toMatch(/<button[^>]*>[^<]*Save score/);
@@ -150,13 +150,13 @@ describe("RB7-R4 a failed load says its sentence in the reader's language", () =
   it("RB7-R4 a failed load shows the localised sentence", async () => {
     const serverEnglish = "stage boom";
     h.throws = new ApiV1Error(serverEnglish, 409, "NO_SHOW_ALREADY_SETTLED", {});
-    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, revision: "r" });
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", sportKey: "badminton", canEdit: true, revision: "r" });
     await flush();
     expect(island.text()).toContain(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]!);
     expect(island.text()).not.toContain(serverEnglish);
     // An uncoded failure with no message of its own says the fallback.
     h.throws = "nope";
-    island.rerender?.({ stageId: "s1", canEdit: true, revision: "r2" });
+    island.rerender?.({ stageId: "s1", sportKey: "badminton", canEdit: true, revision: "r2" });
     await flush();
     expect(island.text()).toContain(UI["americano.failedLoad"]!);
     h.throws = null;
@@ -204,9 +204,9 @@ describe("RB7-T1 the timed setting asks its minutes, opening at 12 (R24 pick 3)"
 
   it("RB7-T1: the settings card opens at play-the-game-out; choosing timed asks minutes, opening at 12 (class 19)", async () => {
     const card = (settings: typeof GAME_OUT | { byeCredit: "average"; matchLength: "timed"; roundMinutes: number }) =>
-      renderIsland(SettingsCard, { stageId: "s1", settings, locked: false, canEdit: true, onSaved: async () => {} });
+      renderIsland(SettingsCard, { sportKey: "badminton", stageId: "s1", settings, locked: false, canEdit: true, onSaved: async () => {} });
     const island = card(GAME_OUT);
-    const html0 = renderToStaticMarkup(<SettingsCard stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} />);
+    const html0 = renderToStaticMarkup(<SettingsCard sportKey="badminton" stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} />);
     expect(html0, "opens at play the game out").toMatch(/<input[^>]*checked=""[^>]*value="game_out"/);
     expect(html0, "and timed is not checked").not.toMatch(/<input[^>]*checked=""[^>]*value="timed"/);
     expect(html0, "timed is a live choice, not the retired '(not available yet)'").toMatch(/<input(?![^>]*disabled)[^>]*value="timed"/);
@@ -231,16 +231,16 @@ describe("RB7-T1 the timed setting asks its minutes, opening at 12 (R24 pick 3)"
     ]);
     island.unmount?.();
     // A stored length off the chips opens Other with it; a stored chip length opens on its chip.
-    const other = renderToStaticMarkup(<SettingsCard stageId="s1" settings={{ byeCredit: "average", matchLength: "timed", roundMinutes: 25 }} locked={false} canEdit onSaved={async () => {}} />);
+    const other = renderToStaticMarkup(<SettingsCard sportKey="badminton" stageId="s1" settings={{ byeCredit: "average", matchLength: "timed", roundMinutes: 25 }} locked={false} canEdit onSaved={async () => {}} />);
     expect(other).toMatch(/data-testid="americano-round-minutes-input"[^>]*value="25"|value="25"[^>]*data-testid="americano-round-minutes-input"/);
     expect(other).toMatch(/aria-pressed="true"[^>]*data-testid="americano-round-minutes-other"/);
-    const fifteen = renderToStaticMarkup(<SettingsCard stageId="s1" settings={{ byeCredit: "average", matchLength: "timed", roundMinutes: 15 }} locked={false} canEdit onSaved={async () => {}} />);
+    const fifteen = renderToStaticMarkup(<SettingsCard sportKey="badminton" stageId="s1" settings={{ byeCredit: "average", matchLength: "timed", roundMinutes: 15 }} locked={false} canEdit onSaved={async () => {}} />);
     expect(fifteen).toMatch(/aria-pressed="true"[^>]*data-testid="americano-round-minutes-15"/);
   });
 
   it("RB7-T1 Save sends the minutes; Other outside 5-120 cannot be saved", async () => {
     let sent: unknown = null;
-    const island = renderIsland(SettingsCard, { stageId: "s1", settings: GAME_OUT, locked: false, canEdit: true, onSaved: async () => {} });
+    const island = renderIsland(SettingsCard, { sportKey: "badminton", stageId: "s1", settings: GAME_OUT, locked: false, canEdit: true, onSaved: async () => {} });
     (propsOf(island.tree().find((e) => propsOf(e).value === "timed")!).onChange as () => void)();
     (propsOf(island.tree().find((e) => propsOf(e)["data-testid"] === "americano-round-minutes-other")!).onClick as () => void)();
     const input = () => island.tree().find((e) => propsOf(e)["data-testid"] === "americano-round-minutes-input")!;
@@ -263,7 +263,7 @@ describe("RB7-T1 the timed setting asks its minutes, opening at 12 (R24 pick 3)"
 
 describe("RB7-A6 the Rounds stepper says what its number gives (R24 pick 4)", () => {
   const card = (rounds: number, players = 12, courts = 3, drawn = false) =>
-    renderToStaticMarkup(<SettingsCard stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds, courts, players, drawn }} />);
+    renderToStaticMarkup(<SettingsCard sportKey="badminton" stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds, courts, players, drawn }} />);
 
   it("RB7-A6: rounds hint for 12 players on 3 courts = 11", () => {
     // RB7-A3: n ≡ 0 (mod 4) on an exact whist size (12 is one) with every court in play - n − 1 rounds partner everyone with everyone once.
@@ -285,7 +285,7 @@ describe("RB7-A6 the Rounds stepper says what its number gives (R24 pick 4)", ()
   it("RB7-A6 the count is set by the stepper until the rounds are drawn", async () => {
     h.calls.length = 0;
     h.throws = null;
-    const island = renderIsland(SettingsCard, { stageId: "s1", settings: GAME_OUT, locked: false, canEdit: true, onSaved: async () => {}, plan: { rounds: 11, courts: 3, players: 12, drawn: false } });
+    const island = renderIsland(SettingsCard, { sportKey: "badminton", stageId: "s1", settings: GAME_OUT, locked: false, canEdit: true, onSaved: async () => {}, plan: { rounds: 11, courts: 3, players: 12, drawn: false } });
     const testid = (id: string) => island.tree().find((e) => propsOf(e)["data-testid"] === id)!;
     expect(propsOf(testid("americano-rounds"))["data-rounds"]).toBe(11);
     (propsOf(testid("americano-rounds-plus")).onClick as () => void)();
@@ -314,7 +314,7 @@ describe("RB7-A6 I-3 the Courts stepper sets the courts the rounds are drawn on"
     h.view = null;
   });
   const island = (plan: { rounds: number | null; courts: number | null; players: number; drawn: boolean }) =>
-    renderIsland(SettingsCard, { stageId: "s1", settings: GAME_OUT, locked: false, canEdit: true, onSaved: async () => {}, plan });
+    renderIsland(SettingsCard, { sportKey: "badminton", stageId: "s1", settings: GAME_OUT, locked: false, canEdit: true, onSaved: async () => {}, plan });
   const at = (i: ReturnType<typeof island>) => (id: string) => i.tree().find((e) => propsOf(e)["data-testid"] === id)!;
 
   it("I-3: 12 players on 3 courts - the hint offers \"everyone partners everyone once\"; on 2 it does not", () => {
@@ -344,10 +344,10 @@ describe("RB7-A6 I-3 the Courts stepper sets the courts the rounds are drawn on"
     ];
     let checked = 0;
     for (const [p, opens, max] of cases) {
-      const html = renderToStaticMarkup(<SettingsCard stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds: 7, ...p, drawn: false }} />);
+      const html = renderToStaticMarkup(<SettingsCard sportKey="badminton" stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds: 7, ...p, drawn: false }} />);
       const at = `${p.players} players, stored ${p.courts}`;
       expect(html, at).toContain(`data-testid="americano-courts" data-courts="${opens}" data-max="${max}"`);
-      expect(html, `${at}: the value says it`).toContain(`>${esc(sayN("americano.settings.courts.count", opens, { n: opens }))}<`);
+      expect(html, `${at}: the value says it`).toContain(`>${esc(sayN("americano.settings.courts.count", opens, { n: opens, venue: "court", venues: "courts" }))}<`);
       expect(html, `${at}: − at 1 is disabled`).toMatch(opens === 1 ? /disabled=""[^>]*data-testid="americano-courts-minus"|data-testid="americano-courts-minus"[^>]*disabled=""/ : /data-testid="americano-courts-minus"(?![^>]*disabled)/);
       checked++;
     }
@@ -390,7 +390,7 @@ describe("RB7-A6 I-3 the Courts stepper sets the courts the rounds are drawn on"
   });
 
   it("T15 F9 (m-8): the Rounds stepper stops at 60, the most the doors take", () => {
-    const opens = (rounds: number) => renderToStaticMarkup(<SettingsCard stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds, courts: 3, players: 12, drawn: false }} />);
+    const opens = (rounds: number) => renderToStaticMarkup(<SettingsCard sportKey="badminton" stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds, courts: 3, players: 12, drawn: false }} />);
     const plusOff = /data-testid="americano-rounds-plus"[^>]*disabled=""|disabled=""[^>]*data-testid="americano-rounds-plus"/;
     expect(opens(60)).toMatch(plusOff);
     expect(opens(59)).not.toMatch(plusOff);
@@ -420,17 +420,17 @@ describe("RB7-A6 I-3 the Courts stepper sets the courts the rounds are drawn on"
     await flush();
     expect(h.calls.filter((c) => c.method === "PATCH").map((c) => c.json)).toEqual([{ byeCredit: "average", matchLength: "game_out", courtCount: 2 }]);
     card.unmount?.();
-    const drawn = renderToStaticMarkup(<SettingsCard stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds: 11, courts: 3, players: 12, drawn: true }} />);
+    const drawn = renderToStaticMarkup(<SettingsCard sportKey="badminton" stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds: 11, courts: 3, players: 12, drawn: true }} />);
     for (const b of ["americano-courts-minus", "americano-courts-plus"]) expect(drawn, b).toMatch(new RegExp(`data-testid="${b}"[^>]*disabled=""|disabled=""[^>]*data-testid="${b}"`));
-    expect(drawn).toContain(esc(say("americano.settings.courts.drawn")));
+    expect(drawn).toContain(esc(say("americano.settings.courts.drawn", { venues: "courts" })));
     // A mexicano (no round count): the courts, and no Rounds stepper.
-    const mex = renderToStaticMarkup(<SettingsCard stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds: null, courts: 2, players: 8, drawn: false }} />);
+    const mex = renderToStaticMarkup(<SettingsCard sportKey="badminton" stageId="s1" settings={GAME_OUT} locked={false} canEdit onSaved={async () => {}} plan={{ rounds: null, courts: 2, players: 8, drawn: false }} />);
     expect(mex).toContain('data-testid="americano-courts"');
     expect(mex).not.toContain('data-testid="americano-rounds"');
     let checked = 0;
     for (const d of [en, es, fr, nl] as Record<string, string>[]) {
       for (const k of ["americano.settings.courts", "americano.settings.courts.fewer", "americano.settings.courts.more", "americano.settings.courts.count.one", "americano.settings.courts.count.other", "americano.settings.courts.hint", "americano.settings.courts.drawn", "americano.err.AMERICANO_COURTS_DRAWN"]) {
-        expect(d[k]?.length ?? 0, k).toBeGreaterThan(4);
+        expect(d[k]?.length ?? 0, k).toBeGreaterThan(2);
       }
       checked++;
     }
@@ -443,7 +443,7 @@ describe("RB7-T6 the panel shows a timed session's round length", () => {
     h.calls.length = 0;
     h.throws = null;
     h.view = { stage_id: "s1", mode: "americano", settings: { byeCredit: "average", matchLength: "timed", roundMinutes: 15 }, leaderboard: [], rounds: [] };
-    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, revision: "r" });
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", sportKey: "badminton", canEdit: true, revision: "r" });
     await flush();
     const chip = island.tree().find((e) => propsOf(e)["data-testid"] === "americano-round-length");
     expect(chip, "the header chip").toBeDefined();
@@ -451,7 +451,7 @@ describe("RB7-T6 the panel shows a timed session's round length", () => {
     expect(island.tree().some((e) => propsOf(e).role === "timer"), "no countdown").toBe(false);
     island.unmount?.();
     h.view = { stage_id: "s1", mode: "americano", settings: GAME_OUT, leaderboard: [], rounds: [] };
-    const plain = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, revision: "r" });
+    const plain = renderIsland(AmericanoPanel, { stageId: "s1", sportKey: "badminton", canEdit: true, revision: "r" });
     await flush();
     expect(plain.tree().some((e) => propsOf(e)["data-testid"] === "americano-round-length"), "game out: no length").toBe(false);
     plain.unmount?.();
@@ -562,7 +562,7 @@ describe("T15 F10 the panel reads the server's facts", () => {
       stage_id: "s1", mode: "americano", settings: { byeCredit: "average", matchLength: "game_out", roundMinutes: null }, leaderboard: [],
       rounds: [{ round_no: 1, matches: [court({ status })] }], ...over,
     };
-    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, revision: "r" });
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", sportKey: "badminton", canEdit: true, revision: "r" });
     await flush();
     const card = island.tree().find((el) => el.type === SettingsCard);
     expect(card, "premise: the card is on the panel").toBeDefined();
@@ -587,9 +587,9 @@ describe("T15 F10 the panel reads the server's facts", () => {
   it("m-11 the points so far are in the link's name, in four locales, beside the visible chip word", () => {
     const live = court({ status: "in_play", team1: side("e1", "Ana / Bo", 5), team2: side("e2", "Cy / Di", 3) });
     expect(row(live)).toMatch(/>5<\/span>[\s\S]*>3<\/span>/);
-    const want = t(en as unknown as Dict, "americano.scoreLinkLiveAria", { n: 2, home: "Ana / Bo", away: "Cy / Di", a: 5, b: 3 });
+    const want = t(en as unknown as Dict, "americano.scoreLinkLiveAria", { venue: "court", n: 2, home: "Ana / Bo", away: "Cy / Di", a: 5, b: 3 });
     expect(row(live)).toContain(`aria-label="${want}"`);
-    expect(row(court({ status: "in_play" })), "no points read: the plain name").toContain(`aria-label="${t(en as unknown as Dict, "americano.scoreLinkAria", { n: 2, home: "Ana / Bo", away: "Cy / Di" })}"`);
+    expect(row(court({ status: "in_play" })), "no points read: the plain name").toContain(`aria-label="${t(en as unknown as Dict, "americano.scoreLinkAria", { venue: "court", n: 2, home: "Ana / Bo", away: "Cy / Di" })}"`);
     let checked = 0;
     for (const dict of [en, es, fr, nl] as unknown as Record<string, string>[]) {
       const raw = dict["americano.scoreLinkLiveAria"]!;

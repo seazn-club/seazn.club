@@ -92,7 +92,7 @@ describe("Standings - the table (owner pick 3: two-line rows)", () => {
 describe("SettingsCard - the session settings (owner pick 2)", () => {
   const card = (over: Partial<Parameters<typeof SettingsCard>[0]> = {}) =>
     renderToStaticMarkup(
-      <SettingsCard stageId="s1" settings={{ byeCredit: "average", matchLength: "game_out", roundMinutes: null }} locked={false} canEdit onSaved={async () => {}} {...over} />,
+      <SettingsCard sportKey="badminton" stageId="s1" settings={{ byeCredit: "average", matchLength: "game_out", roundMinutes: null }} locked={false} canEdit onSaved={async () => {}} {...over} />,
     );
   const input = (out: string, value: string) => new RegExp(`<input[^>]*value="${value}"[^>]*>`).exec(out)?.[0] ?? "";
 
@@ -201,7 +201,7 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
   });
 
   const court = () => {
-    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, revision: "f1:scheduled" });
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", sportKey: "badminton", canEdit: true, revision: "f1:scheduled" });
     // MatchRow is a nested component the harness does not expand: take the element the panel mounts for the court, and call what it was handed.
     const row = () => island.tree().find((e) => typeof propsOf(e).onRecorded === "function" && propsOf(e).match !== undefined)!;
     return { island, row };
@@ -221,7 +221,7 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
   });
 
   it("with no revision to wait for, the change reloads the view itself (still one read)", async () => {
-    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true });
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", sportKey: "badminton", canEdit: true });
     await flush();
     const row = island.tree().find((e) => typeof propsOf(e).onRecorded === "function" && propsOf(e).match !== undefined)!;
     await (propsOf(row).onRecorded as () => Promise<void>)();
@@ -234,7 +234,7 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
     const { island } = court();
     await flush();
     h.throws = new ApiV1Error(serverEnglish, 409, "NO_SHOW_ALREADY_SETTLED", {});
-    island.rerender?.({ stageId: "s1", canEdit: true, revision: "f1:in_play" });
+    island.rerender?.({ stageId: "s1", sportKey: "badminton", canEdit: true, revision: "f1:in_play" });
     await flush();
     const shown = island.text();
     expect(shown).toContain(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]!);
@@ -246,12 +246,12 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
     const { island } = court();
     await flush();
     h.throws = new ApiV1Error("boom", 409, "NO_SHOW_ALREADY_SETTLED", {});
-    island.rerender?.({ stageId: "s1", canEdit: true, revision: "f1:in_play" });
+    island.rerender?.({ stageId: "s1", sportKey: "badminton", canEdit: true, revision: "f1:in_play" });
     await flush();
     expect(island.text()).toContain(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]!);
     h.throws = null;
     // The page's revision moves: the panel reads again and the stale alert goes.
-    island.rerender?.({ stageId: "s1", canEdit: true, revision: "f1:decided" });
+    island.rerender?.({ stageId: "s1", sportKey: "badminton", canEdit: true, revision: "f1:decided" });
     await flush();
     expect(island.text(), "the alert is gone after a good read").not.toContain(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]!);
   });
@@ -265,7 +265,7 @@ describe("MatchRow - who is offered a no-show (RB7-O13: not yet played out, and 
     team2: { entrant_id: "e2", label: "C / D", score: null, players: [p("c"), p("d")] },
   };
   const hasControl = (status: string, canEdit: boolean) =>
-    renderIsland(MatchRow, { match: { ...base, status }, canEdit, onRecorded: async () => {} })
+    renderIsland(MatchRow, { sportKey: "badminton", match: { ...base, status }, canEdit, onRecorded: async () => {} })
       .tree().some((e) => e.type === NoShowControl);
 
   it("offered for scheduled, in_play and forfeited, and only to an editor; never for a settled court (counted)", () => {

@@ -60,7 +60,7 @@ const flush = () => new Promise((r) => setTimeout(r, 5));
 describe.each([
   {
     name: "AmericanoPanel",
-    mount: () => renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true }),
+    mount: () => renderIsland(AmericanoPanel, { stageId: "s1", sportKey: "badminton", canEdit: true }),
     again: (i: { rerender: (p: never) => void }) =>
       i.rerender({ stageId: "s1", canEdit: true } as never),
     key: "americano.failedLoad" as const,
@@ -124,7 +124,7 @@ describe("AmericanoPanel — no paywall branch (W7a T5)", () => {
     // The sentence is the server's own, read off the error the gate throws (never typed here).
     const gate = new PaymentRequiredError("formats.advanced");
     h.throws = new ApiV1Error(gate.message, 402, "PAYMENT_REQUIRED", { feature_key: gate.featureKey });
-    const panel = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true });
+    const panel = renderIsland(AmericanoPanel, { stageId: "s1", sportKey: "badminton", canEdit: true });
     await flush();
     expect(h.gets).toHaveLength(1);
     expect(panel.text().trim()).toBe(gate.message);
