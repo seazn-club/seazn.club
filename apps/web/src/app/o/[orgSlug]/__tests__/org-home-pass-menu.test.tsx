@@ -31,6 +31,9 @@ const h = vi.hoisted(() => ({
     status: string;
     ends_on: string | null;
   }>,
+  // The held-pass rows the page's one query answers with. Empty for every case that is about the OFFER (a held pass suppresses it and
+  // would make those pass for the wrong reason); the case at the foot sets one.
+  passRows: [] as Array<{ competition_id: string; pass_key: string; status: string; ends_on: string | null }>,
 }));
 
 vi.mock("@/server/page-auth", () => ({
@@ -57,14 +60,13 @@ vi.mock("@/server/usecases/match-day", () => ({
   competitionsFixturesToday: async () => ({ day: "2026-11-08", tz: "UTC", counts: new Map(), next: new Map() }),
 }));
 
-// The only query the page issues itself is the held-pass read. Nothing here
-// holds a pass — a held pass suppresses the offer on its own and would make
-// every case below pass for the wrong reason.
+// The only query the page issues itself is the held-pass read. Nothing holds a pass unless a case sets `h.passRows` — a held pass
+// suppresses the offer on its own and would make every case about the offer pass for the wrong reason.
 vi.mock("@/lib/db", () => ({
   sql: (strings: TemplateStringsArray | unknown[], ...vals: unknown[]) => {
     void vals;
     if (!Array.isArray(strings) || !("raw" in strings)) return { __fragment: strings };
-    return Promise.resolve([]);
+    return Promise.resolve(h.passRows);
   },
 }));
 
@@ -135,6 +137,7 @@ beforeEach(() => {
   h.planKey = "community";
   h.canEdit = true;
   h.competitions = [comp()];
+  h.passRows = [];
 });
 
 describe("the dashboard card menu offers the pass only while it could apply", () => {
@@ -177,5 +180,26 @@ describe("the dashboard card menu offers the pass only while it could apply", ()
     // would silently stop selling passes during every competition's final week.
     h.competitions = [comp({ ends_on: utcDay(-PASS_END_GRACE_DAYS) })];
     expect(offersPass(await render())).toBe(true);
+  });
+});
+
+// A pass row can still name the retired larger rung for a short while after the change (one the old app wrote between the migration and the
+// deploy). The card's seal answers with the rung that is sold, so no label lookup meets a key the dictionary has no name for.
+describe("the seal on a held card names a rung that is sold", () => {
+  const held = (passKey: string) => [{ competition_id: "comp-1", pass_key: passKey, status: "live", ends_on: null }];
+
+  it("stamps the held rung on the seal, and the offer is gone", async () => {
+    h.passRows = held("event_pass");
+    const html = await render();
+    expect(html).toContain('data-pass-held-rung="event_pass"');
+    expect(offersPass(html)).toBe(false);
+  });
+
+  it("reads a row that names the retired larger rung as the one pass", async () => {
+    h.passRows = held("event_pass_l");
+    const html = await render();
+    expect(html).toContain('data-pass-held-rung="event_pass"');
+    expect(html).not.toContain("event_pass_l");
+    expect(offersPass(html)).toBe(false);
   });
 });
