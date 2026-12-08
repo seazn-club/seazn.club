@@ -185,10 +185,10 @@ export const RETIRED_AI_RUN_CAP_PATTERNS = [
 ];
 
 /**
- * V328/V334 (`org_has_feature`) lock the Event Pass to the competition's own
- * lifecycle: it stops applying once the competition is archived or completed,
- * or more than 7 days past its end date. It does NOT last "for the event's
- * lifetime", or any synonym of that.
+ * Since C2 (V582) the Event Pass lasts a counted number of days: 30 from the
+ * competition's first match, and never beyond 90 after it was bought. It does
+ * NOT last "for the event's lifetime", or any synonym of that, and it does not
+ * follow the competition's status or end date either.
  *
  * Vocabulary of UNBOUNDED DURATION. Fix round 1 widened it after three measured
  * misses: "it stays yours for as long as you want", "The upgrade does not
@@ -398,6 +398,18 @@ export const BOUNDED_SCOPE_GRAMMAR_SOURCE = withFigureBound(
 
 export const BOUNDED_SCOPE_GRAMMAR = new RegExp(BOUNDED_SCOPE_GRAMMAR_SOURCE, "i");
 
+/**
+ * The bound a pass has since C2 (V582), and the only one: a counted number of days from a named start ("for 30 days from its first match",
+ * "30 days after") or "until the pass ends". NOT "while it runs", "while it's active" or "for as long as the competition is open": those
+ * said the pass followed the competition, which it no longer does, so a sentence written that way is a falsehood and approves nothing here.
+ *
+ * `BOUNDED_SCOPE_GRAMMAR` above still reads the old conjunction form: its builder is shared with the three other languages' rules, and the
+ * prose scan beside it asks only whether SOME bound is stated. The two places that decide what is TRUE of the pass's length read this one:
+ * the Stripe description's opening clause (`passDurationFaults`) and the pass-duration allowlist (`APPROVED_DURATION_FORMS`). It is a word
+ * list, as the rest of the allowlist is: it does not catch every false sentence, and it is not meant to.
+ */
+export const PASS_COUNTED_BOUND = new RegExp(`${FIGURE_BOUND_SOURCE.en}|${END_BOUND_SOURCE.en}`, "i");
+
 /** The INVERSE of the pass's one-time credit grant: the pass tops the wallet up
  *  ONCE, when it is bought (its `ai.credits.monthly` row is paid out at purchase,
  *  never monthly), so any recurring framing is a false claim, not a rewording. */
@@ -493,7 +505,8 @@ export const rungText = (r: Rung): string => (r.name ? `${r.name} | ${r.descript
  *    character took the wrong-clause fixture from red to green.
  *  - Any bare "active" satisfied it, so "active immediately" — a claim of
  *    immediate start and NO end — passed a rule meant to assert a bound. The
- *    bound's GRAMMAR is now required: a limiting conjunction governing it.
+ *    bound's GRAMMAR is now required: since C2, a counted number of days
+ *    governed by a preposition, or "until the pass ends" (`PASS_COUNTED_BOUND`).
  */
 export function passDurationFaults(rungs: Rung[]): string[] {
   const faults: string[] = [];
@@ -516,10 +529,10 @@ export function passDurationFaults(rungs: Rung[]): string[] {
       );
       continue;
     }
-    // A limiting conjunction that GOVERNS the activity word — see
-    // BOUNDED_SCOPE_GRAMMAR for why the window is 60 and not 30.
-    if (!BOUNDED_SCOPE_GRAMMAR.test(description.slice(0, colon))) {
-      faults.push(`${key}: opening clause never states the pass is bounded to an active competition`);
+    // A counted number of days from a named start, or "until the pass ends" (`PASS_COUNTED_BOUND`). "While it's active" is the bound the
+    // description had until C2, and is now a falsehood, so it satisfies nothing here.
+    if (!PASS_COUNTED_BOUND.test(description.slice(0, colon))) {
+      faults.push(`${key}: opening clause never states how long the pass lasts (a number of days from its first match)`);
     }
   }
   return faults;
@@ -4450,7 +4463,12 @@ export const DURATION_CLAIM_CLASSIFIERS = [
  * a condition that is not true.
  */
 export const APPROVED_DURATION_FORMS: Array<[form: string, pattern: RegExp]> = [
-  ["bounded to a running competition (`while it runs`)", BOUNDED_SCOPE_GRAMMAR],
+  [
+    // Since C2 (V582) a pass does NOT follow the competition: "while it runs", "while it's active" and "for as long as the competition is
+    // open" are false, so no form here approves them. The bound is a counted number of days, or the pass's own end.
+    "a counted number of days from a named start, or until the pass ends (`for 30 days from its first match`, `until the pass ends`)",
+    PASS_COUNTED_BOUND,
+  ],
   [
     // Since C2 (V582) a pass ends on a COUNT OF DAYS from a named start: the first match, or the day it was bought. It no longer stops with
     // the competition's status or its end date, so the two conditions this form used to name (`completed or archived`, `end date passed`)

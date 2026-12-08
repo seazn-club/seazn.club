@@ -268,6 +268,35 @@ describe("billing help articles say what the resolver enforces", () => {
     ).toEqual([]);
   });
 
+  // Since C2 (V582) a pass lasts a counted number of days, not "while the competition runs", and it does not stop when the competition is
+  // completed or archived. The allowlist approves the first and none of the rest: each sentence below was true of the pass before C2 and is
+  // false now, so each must be a claim in NO approved form. The count is asserted, so a classifier gone narrow cannot pass this with zero.
+  it("approves a counted bound and none of the pre-C2 ways of saying how long a pass lasts", () => {
+    const FALSE_SINCE_C2 = [
+      "An Event Pass upgrades one competition while it runs.",
+      "The pass applies while the competition is running.",
+      "A pass lasts for as long as the competition is open.",
+      "The pass stops applying once the competition is completed or archived.",
+    ];
+    // Each is classified as a duration claim AND approved. The first is approved by the counted-bound form alone (it names no first match
+    // or purchase, which is what the second form needs), so that form is proved alive and not carried by its neighbour.
+    const TRUE_SINCE_C2: Array<[sentence: string, formIndex: number]> = [
+      ["The pass stops applying 30 days after the competition's first day.", 0],
+      ["The pass stops applying 90 days after the day you bought it, at the latest.", 1],
+    ];
+    for (const sentence of FALSE_SINCE_C2) {
+      expect(unapprovedClaimFaults("x", sentence, DURATION_ALLOWLIST), sentence).toHaveLength(1);
+    }
+    for (const [sentence, formIndex] of TRUE_SINCE_C2) {
+      // Read by the classifier and approved by that form: a clean result is not a sentence nothing looked at.
+      expect(approvedFormsExercised(sentence, DURATION_ALLOWLIST), sentence).toContain(DURATION_ALLOWLIST.approved[formIndex]![0]);
+      expect(unapprovedClaimFaults("x", sentence, DURATION_ALLOWLIST), sentence).toEqual([]);
+    }
+    expect(FALSE_SINCE_C2.length + TRUE_SINCE_C2.length, "anti-vacuity: sentences judged").toBeGreaterThan(0);
+    // No form is labelled with the retired phrasing either: the label is what a failing page is told to rewrite itself into.
+    expect(DURATION_ALLOWLIST.approved.map(([form]) => form).join(" | ")).not.toMatch(/while it runs|running competition/i);
+  });
+
   it("makes every entry-fee-rate claim in an approved form", () => {
     for (const [label, text] of PASS_PAGES) {
       expect(unapprovedClaimFaults(label, text, FEE_RATE_ALLOWLIST, GATED), label).toEqual([]);
