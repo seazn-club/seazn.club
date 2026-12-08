@@ -4,7 +4,6 @@ import {
   FREE_CARD_BULLETS,
   PASS_CARD_BULLETS,
   PRO_CARD_BULLETS,
-  PASS_CREDIT_GRANT,
   capsPhrase,
   cardBullets,
   ticketTiers,
@@ -237,19 +236,6 @@ describe("pricing cards", () => {
   it("the retired AI-run-cap bullet is gone from the Event Pass card", () => {
     expect(PASS_FEATURES.join(" | ")).not.toMatch(/AI schedule runs/i);
     expect(PASS_FEATURES.join(" | ")).not.toMatch(/runs per division/i);
-  });
-
-  // The Event Pass's AI credit grant is its own `ai.credits.monthly` row in `plan_entitlements` (V577), read by the purchase
-  // (lib/pass-ai-credits.ts) and by every card and sentence that quotes it, so there is no second copy here to drift from it.
-  // What this module still declares is the one rung with no row: the retired L, which keeps granting 8 to a holder. The literal
-  // is the one pin on that figure (every other test reads the declaration), and the rung on sale must not be in the map.
-  it("declares a typed grant only for the rung with no catalogue row", () => {
-    expect(PASS_CREDIT_GRANT).toEqual({ event_pass_l: 8 });
-    for (const key of PASS_KEYS) {
-      expect(Object.keys(PASS_CREDIT_GRANT), `${key} is on sale, so its grant is its catalogue row, not a constant`).not.toContain(key);
-    }
-    expect(PASS_KEYS.length, "anti-vacuity: a rung is on sale").toBeGreaterThan(0);
-    for (const key of Object.keys(PASS_CREDIT_GRANT)) expect([...PASS_KEYS, ...RETIRED_PASS_KEYS], `${key} is a real rung`).toContain(key);
   });
 
   // v17 #294 — the pass's price point, per currency. It is resolved by `passKey` from the SAME stripe-plans.json `passes` array

@@ -4,7 +4,6 @@ import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { passGrantRecorded, recordPassGrant, walletIdFor } from "@/lib/credits";
 import type { PassKey } from "@/lib/currency";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 import { log } from "@/server/logger";
 
 /** The catalogue row whose `event_pass` cell is the grant. The key says "monthly" because it was written for subscriptions; for a pass
@@ -22,12 +21,10 @@ export class PassAiCreditsUnreadError extends HttpError {
   }
 }
 
-/** The AI credits a pass of this rung grants, read from the catalogue at the moment of purchase. The retired L rung (off sale since
- *  2026-09-05) has no row and keeps its constant; every other rung is the `plan_entitlements` cell for its own plan key, which must be
- *  a positive whole number or this refuses by name (`PassAiCreditsUnreadError`, after logging what staff need to find the row). */
+/** The AI credits a pass of this rung grants, read from the catalogue at the moment of purchase: the `plan_entitlements` cell for its own
+ *  plan key, which must be a positive whole number or this refuses by name (`PassAiCreditsUnreadError`, after logging what staff need to
+ *  find the row). */
 export async function passAiCreditsFor(passKey: PassKey, where: Record<string, unknown> = {}): Promise<number> {
-  const fixed = (PASS_CREDIT_GRANT as Partial<Record<PassKey, number>>)[passKey];
-  if (fixed !== undefined) return fixed;
   const [row] = await sql<{ int_value: number | null }[]>`
     select int_value from plan_entitlements where plan_key = ${passKey} and feature_key = ${PASS_AI_CREDITS_FEATURE}`;
   const read = row?.int_value ?? null;

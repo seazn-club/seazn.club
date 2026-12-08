@@ -1,4 +1,4 @@
-import { formatMinor, proPrice, type Currency, type PassKey, type RetiredPassKey } from "@/lib/currency";
+import { formatMinor, proPrice, type Currency } from "@/lib/currency";
 import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 // Pure, like pass-ladder: no `server-only` and no module-scope `sql`.
 import { lowestPassRung } from "@/lib/pass-ladder";
@@ -136,13 +136,7 @@ export const PASS_CARD_BULLETS: readonly CardBullet[] = [
 
 // The AI credits a pass grants, once, when it is bought (v17 SPEC-6 A1 / A7), are the pass's own `ai.credits.monthly` row in
 // `plan_entitlements` (V577: `event_pass` is 10). `grantPassAiCredits` (lib/pass-ai-credits.ts) reads it at the moment of purchase,
-// and every figure the copy quotes comes from the same row, so there is no second number here to drift from it: this map
-// deliberately has NO `event_pass` entry, and a reader that wants the Event Pass's grant fails to compile rather than read a constant.
-//
-// What it keeps is the one rung with no catalogue row. `event_pass_l` is retired (it is no longer a `PassKey`: a session for it mints
-// as `event_pass`, so no purchase reads this entry), carries no `ai.credits.monthly` row, and the entry stays only until the pass
-// credit task removes the constant. Nothing quotes it, and `recordPassRefund` claws back the amount the LEDGER row holds, never this.
-export const PASS_CREDIT_GRANT = { event_pass_l: 8 } as const satisfies Partial<Record<PassKey | RetiredPassKey, number>>;
+// and every figure the copy quotes comes from the same row, so there is no second number in code to drift from it.
 
 export const PRO_CARD_BULLETS: readonly CardBullet[] = [
   // HALF of this was true and half was not. `competitions.max_active` is still
