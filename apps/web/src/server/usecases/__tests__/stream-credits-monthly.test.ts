@@ -41,7 +41,10 @@ import { describe, expect, it, vi } from "vitest";
 import { sql, statementCount } from "@/lib/db";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { streamRig } from "@/server/relay/__tests__/_session-rig";
-import { PASS_KEYS } from "@/lib/currency";
+import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
+
+// Every key V426 declares a ONE-OFF pass amount for: the rung that is sold and the retired larger one (its row stays until the contract migration).
+const ONE_OFF_PASS_KEYS: readonly string[] = [...PASS_KEYS, ...RETIRED_PASS_KEYS];
 import { declaredPlanKeys } from "@/lib/__tests__/_plan-catalogue";
 import { CREDIT_REUSE_HOURS } from "@/server/relay/config";
 import {
@@ -134,7 +137,7 @@ describe("the monthly period and its key (pure)", () => {
 
 describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
   it("every SUBSCRIPTION plan's grant equals ITS V426 row, read from the DB (a sweep over the plans table)", async () => {
-    // Every plan has a V426 row (the catalogue half of the sweep). The two pass keys' rows are ONE-OFF amounts granted
+    // Every plan has a V426 row (the catalogue half of the sweep). The pass keys' rows (the sold rung and the retired one) are ONE-OFF amounts granted
     // when a pass is bought (addendum P, lib/__tests__/billing-pass-stream-credits.test.ts), so they are swept for the
     // row and then skipped here — the monthly path refusing to read them is "addendum P: a PASS key … (p9)" below.
     // The declared catalogue, each key proven a `plans` row - never the raw table, which the billing tests' temporary rows
@@ -146,7 +149,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
     for (const { key: plan } of plans) {
       const want = rates.get(plan);
       expect(want, `${plan} has a V426 row`).toBeGreaterThanOrEqual(1);
-      if ((PASS_KEYS as readonly string[]).includes(plan)) { passKeys++; continue; }
+      if (ONE_OFF_PASS_KEYS.includes(plan)) { passKeys++; continue; }
       const r = await rig(plan, 1);
       expect(await streamMonthlyRate(r.orgId), plan).toBe(want);
       expect(await ensureMonthlyStreamGrant(r.orgId, JAN), plan).toBe(want);
@@ -157,8 +160,8 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
       checked++;
     }
     expect(checked, "no plan was checked").toBeGreaterThan(0);
-    expect(passKeys, "the pass keys are in the plans table").toBe(PASS_KEYS.length);
-    expect(checked).toBe(plans.length - PASS_KEYS.length);
+    expect(passKeys, "the sold and the retired pass keys are in the plans table").toBe(ONE_OFF_PASS_KEYS.length);
+    expect(checked).toBe(plans.length - ONE_OFF_PASS_KEYS.length);
   });
 
   it("an org with NO subscription row (a fresh signup) is community, and grants community's row", async () => {
@@ -366,8 +369,10 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
   it("addendum P: a PASS key on the subscription is never read as a monthly rate — nothing granted, and it is REPORTED (p9)", async () => {
     // "Cannot happen" as a guard: no writer puts a pass key on subscriptions.plan_key, and V426's pass rows are one-off
     // amounts (grantPassStreamCredits). Read as a monthly rate they would be granted again every month.
+    // The retired larger rung is swept too: its row is a one-off amount like the sold rung's, and an org subscription holding it (a corrupt row, or
+    // one the old app wrote) must read the same way, never as a 5-credit monthly plan.
     let checked = 0;
-    for (const passKey of PASS_KEYS) {
+    for (const passKey of ONE_OFF_PASS_KEYS) {
       const passRate = await rateOf(passKey);
       expect(passRate, `${passKey}: premise — a rate that would be granted if read`).toBeGreaterThan(0);
       const r = await rig(passKey);
@@ -380,8 +385,8 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
       expect(reports.every(([, ctx]) => ctx?.orgId === r.orgId), passKey).toBe(true);
       checked++;
     }
-    expect(checked).toBe(PASS_KEYS.length);
-    expect(checked).toBeGreaterThan(0);
+    expect(checked).toBe(ONE_OFF_PASS_KEYS.length);
+    expect(checked).toBeGreaterThan(1);
   });
 });
 

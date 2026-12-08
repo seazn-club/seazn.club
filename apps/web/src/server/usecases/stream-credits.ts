@@ -36,7 +36,7 @@ import { sql, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { utcMonthStart } from "@/lib/credits";
 import { orgPlanKey } from "@/lib/entitlements";
-import { isPassKey, type PassKey } from "@/lib/currency";
+import { isPassKey, isRetiredPassKey, type PassKey } from "@/lib/currency";
 import { InsufficientCredits, credit, debit, neverLiveRefundCapped, restartIsFree, withinReuseWindow } from "@/server/relay/domain/credits";
 import { markReversal, netPackSpendSince, revokedForIntent } from "@/server/usecases/online-package/reversals";
 import type { FailReason } from "@/server/relay/domain/session";
@@ -872,7 +872,8 @@ export async function streamMonthlyRateByPlan(planKeys: readonly string[]): Prom
  *  month's bookkeeping (M6). */
 export async function streamMonthlyRate(orgId: string, opts: { quiet?: boolean } = {}): Promise<number> {
   const plan = await orgPlanKey(orgId);
-  if (isPassKey(plan)) {
+  // The retired larger rung is a pass key here too: its V426 row stays until the contract migration and is as one-off as the sold rung's.
+  if (isPassKey(plan) || isRetiredPassKey(plan)) {
     // `quiet`: the Settings rail's display projection asks too, on every render; the writer paths report, it must not.
     if (opts.quiet) return 0;
     log.error({ orgId, plan }, "stream credits: the org's subscription resolves to an Event Pass key; no monthly grant");
