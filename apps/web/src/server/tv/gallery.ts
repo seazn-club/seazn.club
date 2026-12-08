@@ -8,6 +8,7 @@ import { DESIGN_BY_SPORT } from "@/components/tv/designs";
 import { TV_STATES, type TvFrame, type TvLabels, type TvStandings, type TvState } from "@/components/tv/designs/types";
 import { buildTvFrame } from "@/components/tv/core/build-tv-frame";
 import { servingSide } from "@/lib/public-site";
+import { countsTimeSinceStart } from "@/lib/sport-clock";
 import { GALLERY_SIDES, gallerySnapshots } from "@/server/overlay/gallery-snapshots";
 import { levelsOf, unavailableCourtView, type CourtMatch, type CourtView } from "./court-view";
 
@@ -56,7 +57,7 @@ function liveMatch(sportKey: string, now: number): CourtMatch {
     levels: levelsOf(data.summary),
     lines: home !== null && away !== null ? [home, away] : null,
     status: "in_play",
-    elapsed: 872,
+    elapsed: countsTimeSinceStart(sportKey) ? 872 : null,
   };
 }
 
