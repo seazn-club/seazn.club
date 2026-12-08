@@ -48,7 +48,7 @@ import { rulesVersionOf, type FixtureRulesResult } from "@/components/v2/scorepa
 import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 import { entrantDisplayName } from "@/lib/entrant-name";
 import { OpenInAppRow } from "@/components/v2/open-in-app";
-import { clientOrigin, scoreAppLink } from "@/lib/open-in-app";
+import { appCanScoreStage, clientOrigin, scoreAppLink } from "@/lib/open-in-app";
 import {
   askFreshLinkKey,
   deadLinkKey,
@@ -143,6 +143,9 @@ interface Props {
   /** W7a app PR B Task 10 (RB7-T6, S1): a timed americano/mexicano round's length (`loadFixturePadCfg`'s `americanoTiming`), shown on
    *  the Call time row only. Never a gate: `timeCallOffer` decides whether the row shows. */
   roundMinutes?: number | null;
+  /** The match's stage kind as the page read it (`loadFixturePadCfg`): an americano or mexicano offers no "Open in app" (`appCanScoreStage`).
+   *  Read here and not off `scorePadV2`, which is null when the pad cannot be resolved while this button still would be drawn. */
+  stageKind?: string | null;
 }
 
 const DEAD_CODES = new Set(["LINK_EXPIRED", "LINK_REVOKED", "LINK_INVALID", "UNAUTHENTICATED"]);
@@ -178,6 +181,7 @@ export function DeviceScorePad({
   quickMatch = false,
   tvScan = false,
   roundMinutes = null,
+  stageKind = null,
 }: Props) {
   const msg = useMsg();
   // Design audit 1.5: formatting only (a refusal's list of reasons) — English outside a provider.
@@ -868,7 +872,7 @@ export function DeviceScorePad({
 
       {/* Not once the link can neither score nor correct: view-only, or a screen's scan on a decided match (it dies with the result).
           `orScan` off: the phone holding this pad is the phone that would scan. */}
-      {canAct && !(tvScan && decided) && <OpenInAppRow href={origin === null ? null : scoreAppLink(origin, token)} orScan={false} />}
+      {canAct && !(tvScan && decided) && appCanScoreStage(stageKind) && <OpenInAppRow href={origin === null ? null : scoreAppLink(origin, token)} orScan={false} />}
 
       {shownViewOnly !== null && (
         <p

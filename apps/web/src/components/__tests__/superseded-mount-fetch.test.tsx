@@ -62,7 +62,7 @@ const hasTestId = (tree: ReactElement[], id: string) =>
 describe("a superseded first read never lands on the panel that replaced it", () => {
   it("DeviceLinkPanel: fixture f1's late link does not appear on fixture f2", async () => {
     const FUTURE = new Date(Date.now() + 86_400_000).toISOString();
-    const props = { fixtureId: "f1", sportKey: "badminton", viewerPlan: "pro" as const };
+    const props = { fixtureId: "f1", sportKey: "badminton", stageKind: "league", viewerPlan: "pro" as const };
     const island = renderIsland(DeviceLinkPanel, props);
     island.rerender({ ...props, fixtureId: "f2" });
 

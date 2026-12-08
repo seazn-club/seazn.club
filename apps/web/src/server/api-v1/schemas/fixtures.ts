@@ -128,6 +128,7 @@ export const MatchDayFixture = z.object({
   fixture_no: z.number().int().positive(),
   sport_key: z.string(),
   stage_label: z.string(),
+  stage_kind: z.string(),
   round: MatchDayRound,
   home: z.string().nullable(),
   away: z.string().nullable(),

@@ -51,6 +51,7 @@ const fx = (o: Partial<MatchDayFixture> = {}): MatchDayFixture => ({
   fixture_no: 1,
   sport_key: "badminton",
   stage_label: "Round robin",
+  stage_kind: "league",
   round: { code: "R1", label: "Round 1", coded: false },
   home: "Zara Khan",
   away: "Ella Brooks",

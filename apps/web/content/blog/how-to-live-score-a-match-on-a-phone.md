@@ -38,7 +38,7 @@ A volunteer link opens that one match and nothing else. It cannot reach the rest
 3. Show the QR code, or send the link.
 4. The scorer checks both names, then presses **Start match**.
 
-On an Android phone the page also offers **Open in app**. Scoring in the browser needs nothing installed.
+On an Android phone the page also offers **Open in app**, except for an Americano or Mexicano match. Scoring in the browser needs nothing installed.
 
 For a busy day, print [scorer sheets](/help/scoring/scorer-sheets). Each match with a time gets a card with its own QR code, sorted by court.
 

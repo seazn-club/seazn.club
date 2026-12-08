@@ -21,10 +21,12 @@ import en from "@/dictionaries/en/ui.json";
 import { sql } from "@/lib/db";
 import { createCompetition } from "@/server/usecases/competitions";
 import { createDeviceLink } from "@/server/usecases/device-links";
+import { buildTemplateStages } from "@/lib/format-templates";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants } from "@/server/usecases/entrants";
 import { startDivision } from "@/server/usecases/schedule";
 import { createStages, generateStageFixtures } from "@/server/usecases/stages";
+import { fixturesOf, truthRig } from "@/server/usecases/__tests__/_americano-truth-rig";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
 import ScorePadPage from "../page";
 
@@ -47,7 +49,7 @@ const side = (id: string, name: string): SideInfo => ({ id, name, members: [], l
 const START: PadEventIn = { id: "e1", seq: 1, type: "core.start", payload: {}, recorded_at: "2026-12-07T10:00:00.000Z", voids_event_id: null, device_link_id: "me" };
 
 type Status = "scheduled" | "in_play" | "decided" | "finalized" | "cancelled";
-function padProps(over: { status?: Status; tvScan?: boolean; initialViewOnly?: "finalized" | "cancelled" | "carried_forward" | null } = {}) {
+function padProps(over: { stageKind?: string | null; status?: Status; tvScan?: boolean; initialViewOnly?: "finalized" | "cancelled" | "carried_forward" | null } = {}) {
   const status = over.status ?? "in_play";
   const decided = status === "decided" || status === "finalized";
   return {
@@ -61,6 +63,7 @@ function padProps(over: { status?: Status; tvScan?: boolean; initialViewOnly?: "
     initialEvents: status === "scheduled" ? [] : [START],
     initialViewOnly: over.initialViewOnly ?? null,
     tvScan: over.tvScan ?? false,
+    stageKind: over.stageKind ?? null,
   };
 }
 
@@ -140,6 +143,22 @@ describe("Open in app on the browser pad", () => {
     expect(checked).toBe(8);
   });
 
+  // Owner 2026-12-08: the app does not yet send `sides`, so after a redraw it could score for players it does not show. The stage kinds are the
+  // format templates' own (a mexicano is the americano kind with its own mode), never typed here.
+  it("an americano or mexicano match gets no app button; every other format keeps it - counted", () => {
+    onPhone(ANDROID);
+    const hidden = ["americano", "mexicano"];
+    const formats = [...hidden, "league", "knockout", "swiss", "double_elim", "ladder"];
+    let checked = 0;
+    for (const format of formats) {
+      const kind = buildTemplateStages(format, { qualified: 4, poolCount: 2, legs: 1, swissRounds: 5 } as never)[0]!.kind;
+      expect(drawn(padProps({ stageKind: kind })) !== null, `${format} (${kind})`).toBe(!hidden.includes(format));
+      expect(drawn(padProps({ stageKind: kind, status: "scheduled" })) !== null, `${format}, not started`).toBe(!hidden.includes(format));
+      checked += 1;
+    }
+    expect(checked).toBe(7);
+  });
+
   it("no element of the pad carries the token in an attribute a recorder reads; the row's href is the only place it is handed to markup", () => {
     onPhone(ANDROID);
     const tree = renderIsland(DeviceScorePad, padProps()).tree();
@@ -188,5 +207,19 @@ describe.skipIf(!HAS_DB)("the real page", () => {
     onPhone(ANDROID);
     const html = drawn(propsOf(pad!) as unknown as ReturnType<typeof padProps>);
     expect(html).toContain(`href="${ORIGIN}/app/score#${secret}"`);
+  });
+
+  it.each(["americano", "mexicano"] as const)("hands the pad its stage's kind, so a real %s match offers no app link", async (mode) => {
+    vi.stubEnv("DEVICE_LINK_KEK", kekBytes(32).toString("hex"));
+    const r = await truthRig({ mode, players: 8 });
+    const [fixture] = await fixturesOf(r.stageId);
+    const { secret } = await createDeviceLink(r.auth, fixture!.id, "Court phone");
+
+    const pad = findPad((await ScorePadPage({ params: Promise.resolve({ token: secret }) })) as ReactElement);
+    expect(pad, "the page mounts the pad").toBeDefined();
+    expect(propsOf(pad!).stageKind).toBe("americano");
+
+    onPhone(ANDROID);
+    expect(drawn(propsOf(pad!) as unknown as ReturnType<typeof padProps>)).toBeNull();
   });
 });

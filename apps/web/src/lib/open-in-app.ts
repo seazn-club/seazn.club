@@ -1,5 +1,6 @@
 // lib/open-in-app.ts — the three "Open in app" links (spec 2026-11-25 §5.1). Client-safe: no server imports, no `Buffer`.
 // `origin` is siteOrigin(). The credential is only ever after `#`, which a browser never sends to a server.
+import { PAIR_ROUND_KIND } from "@/lib/stage-decider-off";
 
 /** The release switch for the BUTTONS (not the links or pages, which ship everywhere): only the literal "1" shows them.
  *  `NEXT_PUBLIC_*` is baked at build time; fly.stg.toml and fly.toml both set it (production since 2026-12-05, the phone
@@ -19,6 +20,12 @@ export function streamAppLink(origin: string, qrText: string): string {
   const binary = Array.from(new TextEncoder().encode(qrText), (byte) => String.fromCharCode(byte)).join("");
   const fragment = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   return `${origin}/app/stream#${fragment}`;
+}
+
+/** Whether the SCORING button may be offered for a match of this stage kind (owner, 2026-12-08). Not an americano or mexicano: the app does not
+ *  yet send `sides`, so after a redraw it could score for players it does not show. The streaming buttons are not asked. */
+export function appCanScoreStage(stageKind: string | null | undefined): boolean {
+  return stageKind !== PAIR_ROUND_KIND;
 }
 
 /** `/app/score#dl_…`: `secret` is the device-link token. */

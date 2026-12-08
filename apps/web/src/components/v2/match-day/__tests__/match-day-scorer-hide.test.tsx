@@ -40,6 +40,7 @@ const fx = (o: Partial<MatchDayFixture> = {}): MatchDayFixture => ({
   fixture_no: 7,
   sport_key: "badminton",
   stage_label: "Swiss round 3",
+  stage_kind: "swiss",
   round: { code: "R3", label: "Round 3", coded: false },
   home: "Zara Khan",
   away: "Ella Brooks",
@@ -183,5 +184,23 @@ describe("a view-only reader has no panel, so no Hide", () => {
     expect(panelsOf(island)).toHaveLength(0);
     // The sibling case is not vacuous: the same court for an editor does mount one.
     expect(panelsOf(renderIsland(CourtFocus, courtFocus(called()), expandScorer))).toHaveLength(1);
+  });
+});
+
+// Owner 2026-12-08: the panel hides "Open in app" on an americano or mexicano match, so Match Day must hand it the match's stage kind.
+describe("the panel is told the match's stage kind", () => {
+  it("a court's match and a match with no court, each kind as the board read it - counted", () => {
+    let checked = 0;
+    for (const stage_kind of ["americano", "league"]) {
+      for (const panels of [
+        panelsOf(renderIsland(CourtFocus, courtFocus(court({ current: fx({ stage_kind }) })), expandScorer)),
+        panelsOf(renderIsland(NoCourtFocus, noCourt(fx({ stage_kind })), expandScorer)),
+      ]) {
+        expect(panels).toHaveLength(1);
+        expect(propsOf(panels[0]!).stageKind).toBe(stage_kind);
+        checked++;
+      }
+    }
+    expect(checked).toBe(4);
   });
 });

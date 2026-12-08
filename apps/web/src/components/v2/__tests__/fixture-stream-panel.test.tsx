@@ -1363,7 +1363,7 @@ describe("PhoneTabBody — every §8a state, from the projection alone", () => {
       const turns = async () => {
         for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
       };
-      const island = renderIsland(DeviceLinkPanel, { fixtureId: "f-1", sportKey: "badminton", viewerPlan: "pro" as const, embedded: true });
+      const island = renderIsland(DeviceLinkPanel, { fixtureId: "f-1", sportKey: "badminton", stageKind: "league", viewerPlan: "pro" as const, embedded: true });
       await turns();
       click(byTestId(island.tree(), "device-link-show"));
       await turns();

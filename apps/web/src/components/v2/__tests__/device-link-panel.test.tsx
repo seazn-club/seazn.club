@@ -18,6 +18,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { DeviceLinkPanel } from "@/components/v2/device-link-panel";
+import { OpenInAppRow } from "@/components/v2/open-in-app";
+import { buildTemplateStages } from "@/lib/format-templates";
 import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage } from "@/components/v2/seazn-qr-image";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { messages } from "@/lib/messages";
@@ -87,7 +89,7 @@ vi.mock("@/lib/seazn-qr", async (importOriginal) => ({
 
 const SEALED: Link = { id: "l1", label: null, expires_at: null, created_at: "2026-09-23T09:00:00.000Z" };
 const ORIGIN = "https://sheets.example";
-const PROPS = { fixtureId: "f1", sportKey: "badminton", viewerPlan: "pro" as const };
+const PROPS = { fixtureId: "f1", sportKey: "badminton", stageKind: "league", viewerPlan: "pro" as const };
 const t = (key: Parameters<typeof tRuntime>[1], vars?: Record<string, string | number>) =>
   tRuntime(messages, key, vars);
 
@@ -730,5 +732,27 @@ describe("device-link panel — compact (Match Day): the button and the QR up fr
     await flush();
     expect(byTestId(island.tree(), "device-link-more")).toBeUndefined();
     expect(byTestId(island.tree(), "device-link-show")).toBeDefined();
+  });
+});
+
+// Owner 2026-12-08: the app does not yet send `sides`, so an americano or mexicano match offers no way into it. The row's own gate (switch,
+// Android, md) is open-in-app.test.tsx's; what is asked here is whether the panel mounts it at all.
+describe("device-link panel - no app button on an americano or mexicano match", () => {
+  it("the shown QR: no app row for either format, one for every other - counted", async () => {
+    const hidden = ["americano", "mexicano"];
+    let checked = 0;
+    for (const format of [...hidden, "league", "knockout", "swiss"]) {
+      const stageKind = buildTemplateStages(format, { qualified: 4, poolCount: 2, legs: 1, swissRounds: 5 } as never)[0]!.kind;
+      for (const compact of [false, true]) {
+        const island = renderIsland(DeviceLinkPanel, { ...PROPS, stageKind, compact });
+        await flush();
+        click(byTestId(island.tree(), "device-link-show"));
+        await flush();
+        expect(dlinkQr(island.tree()), `${format}: premise, the QR is shown`).toBeDefined();
+        expect(island.tree().filter((e) => e.type === OpenInAppRow).length, `${format} compact=${compact}`).toBe(hidden.includes(format) ? 0 : 1);
+        checked++;
+      }
+    }
+    expect(checked, "5 formats x full and compact").toBe(10);
   });
 });

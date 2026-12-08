@@ -82,7 +82,7 @@ describe("device-link panel — the official is named in the viewer's locale", (
     active.locale = locale;
     const dict = DICTS[locale]!;
     const label = t(dict, officialLabelKey(key)).toLowerCase();
-    const island = renderIsland(DeviceLinkPanel, { fixtureId: "f1", sportKey: key, viewerPlan: "pro" as const });
+    const island = renderIsland(DeviceLinkPanel, { fixtureId: "f1", sportKey: key, stageKind: "league", viewerPlan: "pro" as const });
     await flush();
     const text = island.text();
     expect(text).toContain(t(dict, "dlink.desc", { scorer: label }));

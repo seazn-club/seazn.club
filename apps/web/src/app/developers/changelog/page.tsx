@@ -22,6 +22,7 @@ const ENTRIES: { date: string; title: string; lines: string[] }[] = [
       "A court whose result cannot be read is named instead of being left out: POST /stages/{id}/complete and a mexicano's next draw are 422 STAGE_NOT_READY with reason americano_court_unreadable, fixture_id and round.",
       "POST /competitions/from-template now writes a template's slot length (matchMinutes and gapMinutes) to each new division's schedule_settings. It was declared and never applied.",
       "New, for every sport and format: POST /fixtures/{id}/events takes sides: { home, away }, the two entrants your screen shows. If the match has other entrants by then, or the same two the other way round, it is 409 FIXTURE_PLAYERS_CHANGED and nothing is written. A request without sides is never checked. GET /fixtures/{id}/state now carries home_entrant_id and away_entrant_id. A device link still open on the match a redraw moved it off gets the same 409 (it was 403); any other match stays 403.",
+      "New, for every format: each match in GET /competitions/{id}/match-day has stage_kind, the kind of its stage.",
       "These land in v1 in place, with no new version.",
     ],
   },

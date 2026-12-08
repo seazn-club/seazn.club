@@ -3300,6 +3300,9 @@
                                       "stage_label": {
                                         "type": "string"
                                       },
+                                      "stage_kind": {
+                                        "type": "string"
+                                      },
                                       "round": {
                                         "type": "object",
                                         "properties": {
@@ -3529,6 +3532,7 @@
                                       "fixture_no",
                                       "sport_key",
                                       "stage_label",
+                                      "stage_kind",
                                       "round",
                                       "home",
                                       "away",
@@ -3733,6 +3737,9 @@
                                       "type": "string"
                                     },
                                     "stage_label": {
+                                      "type": "string"
+                                    },
+                                    "stage_kind": {
                                       "type": "string"
                                     },
                                     "round": {
@@ -3974,6 +3981,7 @@
                                     "fixture_no",
                                     "sport_key",
                                     "stage_label",
+                                    "stage_kind",
                                     "round",
                                     "home",
                                     "away",
@@ -4194,6 +4202,9 @@
                                 "type": "string"
                               },
                               "stage_label": {
+                                "type": "string"
+                              },
+                              "stage_kind": {
                                 "type": "string"
                               },
                               "round": {
@@ -4425,6 +4436,7 @@
                               "fixture_no",
                               "sport_key",
                               "stage_label",
+                              "stage_kind",
                               "round",
                               "home",
                               "away",
@@ -4748,6 +4760,7 @@
                           "fixture_no": 1,
                           "sport_key": "example",
                           "stage_label": "example",
+                          "stage_kind": "example",
                           "round": {
                             "code": "example",
                             "label": "example",
@@ -4811,6 +4824,7 @@
                             "fixture_no": 1,
                             "sport_key": "example",
                             "stage_label": "example",
+                            "stage_kind": "example",
                             "round": {
                               "code": "example",
                               "label": "example",
@@ -4867,6 +4881,7 @@
                         "fixture_no": 1,
                         "sport_key": "example",
                         "stage_label": "example",
+                        "stage_kind": "example",
                         "round": {
                           "code": "example",
                           "label": "example",
@@ -6353,6 +6368,9 @@
                               "stage_label": {
                                 "type": "string"
                               },
+                              "stage_kind": {
+                                "type": "string"
+                              },
                               "round": {
                                 "type": "object",
                                 "properties": {
@@ -6582,6 +6600,7 @@
                               "fixture_no",
                               "sport_key",
                               "stage_label",
+                              "stage_kind",
                               "round",
                               "home",
                               "away",
@@ -6840,6 +6859,7 @@
                         "fixture_no": 1,
                         "sport_key": "example",
                         "stage_label": "example",
+                        "stage_kind": "example",
                         "round": {
                           "code": "example",
                           "label": "example",

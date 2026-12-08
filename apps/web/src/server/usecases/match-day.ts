@@ -825,6 +825,7 @@ function fixtureView(
     fixture_no: r.fixture_no,
     sport_key: r.sport_key,
     stage_label: r.stage_name,
+    stage_kind: r.stage_kind,
     round: roundOf(rounds, r.id),
     home: r.home,
     away: r.away,

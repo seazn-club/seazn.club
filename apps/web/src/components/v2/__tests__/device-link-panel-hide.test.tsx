@@ -58,7 +58,7 @@ vi.mock("@/lib/seazn-qr", async (importOriginal) => ({
 const SEALED: Link = { id: "l1", label: null, expires_at: null, created_at: "2026-10-31T10:00:00.000Z" };
 const ORIGIN = "https://sheets.example";
 const KEY = "seazn.matchDay.scorer.c-3";
-const PROPS = { fixtureId: "f1", sportKey: "badminton", viewerPlan: "pro" as const, embedded: true, compact: true };
+const PROPS = { fixtureId: "f1", sportKey: "badminton", stageKind: "league", viewerPlan: "pro" as const, embedded: true, compact: true };
 const t = (key: Parameters<typeof tRuntime>[1], vars?: Record<string, string | number>) => tRuntime(messages, key, vars);
 const HEADING = <h3 id="md-scorer-f1">Remote scoring</h3>;
 const hide = (o: Partial<DeviceLinkHide> = {}): DeviceLinkHide => ({ storageKey: KEY, heading: HEADING, initiallyOpen: true, followLink: false, ...o });

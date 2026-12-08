@@ -1800,7 +1800,7 @@ export function FixtureConsole({
           onClose={() => clickPanel("close")}
           extraProps={idleActivityHandlers(restartIdle)}
         >
-          <DeviceLinkPanel fixtureId={fixture.id} sportKey={sport.key} embedded />
+          <DeviceLinkPanel fixtureId={fixture.id} sportKey={sport.key} stageKind={stageKind} embedded />
         </ConsolePanel>
       )}
 

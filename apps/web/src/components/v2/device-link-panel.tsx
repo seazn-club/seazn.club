@@ -19,7 +19,7 @@ import { failureKey, liveCopy } from "@/components/v2/device-link-copy";
 import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage } from "@/components/v2/seazn-qr-image";
 import { renderSeaznQr, type SeaznQr } from "@/lib/seazn-qr";
 import { officialLabelKey } from "@/lib/official-label";
-import { scoreAppLink } from "@/lib/open-in-app";
+import { appCanScoreStage, scoreAppLink } from "@/lib/open-in-app";
 import { OpenInAppRow, ScoreInBrowserLink } from "@/components/v2/open-in-app";
 import { useSessionStorageItem, writeSessionStorageItem } from "@/lib/use-client-snapshot";
 import type { ViewerPlan } from "@/lib/viewer-plan";
@@ -67,6 +67,7 @@ async function copyToClipboard(url: string): Promise<boolean> {
 export function DeviceLinkPanel({
   fixtureId,
   sportKey,
+  stageKind,
   embedded = false,
   compact = false,
   onChanged,
@@ -77,6 +78,8 @@ export function DeviceLinkPanel({
    *  'Umpire' / 'Referee' / 'Arbiter' / 'Scorer'), never the engine's English
    *  label — see `officialLabelKey`. */
   sportKey: string;
+  /** The match's stage kind, from the host's own read (null: not known). An americano or mexicano offers no "Open in app" (`appCanScoreStage`). */
+  stageKind: string | null;
   /**
    * R7/C3 (D-19) — rendered INSIDE the scoring card, opened from its heading
    * row, instead of as the last card on the page. Drops this component's own
@@ -327,7 +330,7 @@ export function DeviceLinkPanel({
   /** "Open in app" and "Score in browser" for the secret this panel is holding, above its QR (Android phones only;
    *  elsewhere it renders nothing). Built on the same origin as `padUrl`. */
   const openInApp =
-    minted && padUrl !== null ? (
+    minted && padUrl !== null && appCanScoreStage(stageKind) ? (
       <OpenInAppRow href={scoreAppLink(window.location.origin, minted.secret)}>
         <ScoreInBrowserLink href={padUrl} />
       </OpenInAppRow>

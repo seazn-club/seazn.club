@@ -329,6 +329,7 @@ export default async function ScorePadPage({
         gated(inLocale(
         <DeviceScorePad
         token={token}
+        stageKind={stageKind}
         logo={chrome.logo}
         deviceLinkId={link.id}
         fixture={{

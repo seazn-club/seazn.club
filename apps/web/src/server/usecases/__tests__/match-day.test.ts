@@ -623,6 +623,7 @@ describe.skipIf(!HAS_DB)("getMatchDay", () => {
       round: { code: `R${address!.round_no}`, label: `Round ${address!.round_no}`, coded: false },
       sport_key: "generic",
       stage_label: "League",
+      stage_kind: "league",
       home: day.comp.pairs.find((p) => p.id === f12.home)!.name,
       away: day.comp.pairs.find((p) => p.id === f12.away)!.name,
       home_entrant_id: f12.home,
