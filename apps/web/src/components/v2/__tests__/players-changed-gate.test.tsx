@@ -1,6 +1,6 @@
 // W7a app PR B, fix round 4 (item 7): what the two scoring pages do when the match under an open screen gets other players. The rules are main's:
 // the notice stays until the scorer dismisses it, the screen mounted afresh cannot clear it, and nothing the scorer entered is lost without being said.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Fragment, isValidElement, type ReactElement, type ReactNode } from "react";
 import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
@@ -40,6 +40,7 @@ function mount(props = at()) {
       island.rerender(p);
     },
     says: () => (notice() === undefined ? null : textOf(propsOf(notice()!).children as ReactNode).replace("Got it", "").trim()),
+    text: () => island.text(),
     dismiss: () => (propsOf(tree().find((e) => e.type === "button")!).onClick as () => void)(),
     key: () => screen().key,
   };
@@ -155,18 +156,60 @@ describe("one reload for a run of refused taps (M-7)", () => {
 });
 
 describe("a match that is gone (I-3)", () => {
-  it("is looked for once, and nothing is said of players until the new match is there", () => {
+  /** What the page's own address answers when the gate asks whether a match still stands there. */
+  const asked: [string, string | undefined][] = [];
+  const address = (status: number | "offline") => {
+    asked.length = 0;
+    vi.stubGlobal("window", { location: { href: "https://test.local/f/5" } });
+    vi.stubGlobal("fetch", (url: string, init?: { method?: string }) => {
+      asked.push([url, init?.method]);
+      return status === "offline" ? Promise.reject(new TypeError("offline")) : Promise.resolve(new Response(null, { status }));
+    });
+  };
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+  const GONE = "This match no longer exists";
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is looked for once, and nothing is said of players until the new match is there", async () => {
     for (const [what, says] of [[{ lost: false }, CHECK], [{ lost: false, unsaved: true }, UNSAVED], [{ lost: true }, LOST]] as const) {
       refresh.mockClear();
+      address(200);
       const g = mount();
       g.tell({ ...what, gone: true });
       g.tell({ lost: false, gone: true });
-      expect([refresh.mock.calls.length, g.says()], "asked, nothing said").toEqual([1, null]);
+      await settle();
+      expect([asked, refresh.mock.calls.length, g.says()], "asked, nothing said").toEqual([[["https://test.local/f/5", "HEAD"]], 1, null]);
       g.reload(at({ fixtureId: "m2", home: "c" }));
       expect(g.says()).toBe(says);
       g.dismiss();
       g.reload(at({ fixtureId: "m3", home: "d" }));
       expect(g.says(), "said once, not again at the next change").toBe(CHECK);
+    }
+  });
+
+  it("with nothing in its place is said in place of the screen, once, and the page is not loaded again", async () => {
+    address(404);
+    const g = mount();
+    g.tell({ lost: true, gone: true });
+    await settle();
+    expect([g.text().includes(GONE), g.text().includes("THE PAD"), g.says(), refresh.mock.calls.length]).toEqual([true, false, null, 0]);
+    g.tell({ lost: false, gone: true });
+    await settle();
+    expect([asked.length, refresh.mock.calls.length], "no loop").toEqual([1, 0]);
+    g.rerender(at({ fixtureId: "m2", home: "c" }));
+    expect([g.text().includes(GONE), g.text().includes("THE PAD"), g.says()], "a match drawn there later is shown").toEqual([false, true, LOST]);
+  });
+
+  it("when the address cannot be asked, or is failing, the page is loaded again as for any change", async () => {
+    for (const status of ["offline", 500] as const) {
+      refresh.mockClear();
+      address(status);
+      const g = mount();
+      g.tell({ lost: false, gone: true });
+      await settle();
+      expect([refresh.mock.calls.length, g.text().includes("THE PAD")], String(status)).toEqual([1, true]);
     }
   });
 });

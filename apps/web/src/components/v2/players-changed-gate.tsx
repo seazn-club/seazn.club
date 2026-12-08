@@ -56,6 +56,10 @@ const WORDS = ["pad.playersChanged", "pad.playersChangedUnsaved", "pad.playersCh
 type Word = (typeof WORDS)[number];
 const stronger = (a: Word | null, b: Word | null): Word | null => (a === null || (b !== null && WORDS.indexOf(b) > WORDS.indexOf(a)) ? b : a);
 
+/** Does this page's own address say there is no match (any more)? Asked before the page is loaded again, because a page with no match is the plain 404 it has
+ *  always been: what happened to a match somebody had open is said here, to them, and to nobody who only types the address. */
+const addressIsEmpty = async (): Promise<boolean> => (await fetch(window.location.href, { method: "HEAD" })).status === 404;
+
 export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
   fixtureId: string;
   /** The entrants the page loaded; null for a seat not filled yet. */
@@ -73,6 +77,8 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
   const [notice, setNotice] = useState<Word | null>(null);
   /** What was refused on a match that is gone: said with the new match, never of one that nothing has replaced. */
   const [held, setHeld] = useState<Word | null>(null);
+  /** The match is gone and nothing has taken its place. */
+  const [empty, setEmpty] = useState(false);
   // Adjusted during render ("adjusting state when a prop changes"), so no frame shows the new names without the notice. A seat that was empty and is now
   // filled (or emptied) is no change of players: the names simply load.
   const [drafts] = useState(draftStore);
@@ -83,6 +89,7 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
     setShown({ key, known });
     setNotice(stronger(stronger(notice, held), (shown.known && known) || names.length > 0 ? "pad.playersChanged" : null));
     setHeld(null);
+    setEmpty(false);
     setDropped([...dropped, ...names]);
   }
   useEffect(() => drafts.forgetGone(home, away), [drafts, home, away]);
@@ -109,7 +116,11 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
       (gone && !replaced ? setHeld : setNotice)((w) => stronger(w, word));
       if (replaced || asked.current) return;
       asked.current = true;
-      startLoading(() => router.refresh());
+      const load = () => startLoading(() => router.refresh());
+      if (!gone) return load();
+      void addressIsEmpty()
+        .catch(() => false)
+        .then((nothingThere) => (nothingThere ? setEmpty(true) : load()));
     },
     [router, key, home, away],
   );
@@ -138,7 +149,14 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
         </div>
       )}
       <DraftsContext.Provider value={kept}>
-        <Fragment key={key}>{children}</Fragment>
+        {empty ? (
+          <section data-testid="match-gone" role="alert" className="card border-dashed p-5 max-md:p-3">
+            <h1 className="text-lg font-semibold tracking-tight text-slate-700 max-md:text-base">{msg("pad.matchGone.title")}</h1>
+            <p className="mt-1 text-sm text-slate-600">{msg("pad.matchGone.body")}</p>
+          </section>
+        ) : (
+          <Fragment key={key}>{children}</Fragment>
+        )}
       </DraftsContext.Provider>
     </ReportContext.Provider>
   );
