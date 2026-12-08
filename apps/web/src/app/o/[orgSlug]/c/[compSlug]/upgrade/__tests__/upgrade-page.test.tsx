@@ -504,14 +504,15 @@ describe("the Event Pass tip's fees come from the matrix (F2)", () => {
   };
 
   it("hands the tip the pass rate and Community's rate as the percent numbers", async () => {
-    expect(tipVars(await render())).toEqual({ passFee: "2.5", fee: "8" });
+    // `window` is the pass's length of time (the tip says "for {window} from its first match"), from the constant in event-pass-window.ts.
+    expect(tipVars(await render())).toEqual({ passFee: "2.5", fee: "8", window: `${PASS_WINDOW_DAYS} days` });
   });
 
   it("follows the rows: change both rates and the tip's figures change with them", async () => {
     try {
       setFee("community", 500);
       setFee("event_pass", 300);
-      expect(tipVars(await render())).toEqual({ passFee: "3", fee: "5" });
+      expect(tipVars(await render())).toEqual({ passFee: "3", fee: "5", window: `${PASS_WINDOW_DAYS} days` });
     } finally {
       restore();
     }

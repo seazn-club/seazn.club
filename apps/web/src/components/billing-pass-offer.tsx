@@ -1,6 +1,7 @@
 import Link from "@/components/ui/console-link";
 import { routes } from "@/lib/routes";
-import { t, type Dict } from "@/lib/i18n";
+import { t, type Dict, type Locale } from "@/lib/i18n";
+import { passWindowSpan } from "@/lib/event-pass-dates";
 import { onSale } from "@/lib/on-sale";
 
 export interface PassCandidate {
@@ -40,12 +41,14 @@ export function BillingPassOffer({
   orgSlug,
   price,
   dict,
+  locale,
 }: {
   rows: PassCandidate[];
   orgSlug: string;
   /** Formatted one-time price, e.g. "$29" — priced in the org's currency. */
   price: string;
   dict: Dict;
+  locale: Locale;
 }) {
   // Off sale (A3) is the same empty answer as no candidates: the section, its card and its margin are not rendered. The page also
   // skips the candidate query then; this check is the one that makes the offer itself honest wherever it is mounted.
@@ -57,7 +60,7 @@ export function BillingPassOffer({
         {t(dict, "billing.passOffer.title")}
       </h2>
       <p className="mt-1 text-sm text-slate-600">
-        {t(dict, "billing.passOffer.note", { price })}
+        {t(dict, "billing.passOffer.note", { price, window: passWindowSpan(dict, locale) })}
       </p>
 
       <ul className="mt-4 divide-y divide-slate-100">

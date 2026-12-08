@@ -388,7 +388,7 @@ export default async function CompetitionUpgradePage({
   const communityFeeBps = feeBpsOf("community");
   const passTipVars =
     isFeeBps(passFeeBps) && isFeeBps(communityFeeBps)
-      ? { passFee: feeNumber(passFeeBps, locale), fee: feeNumber(communityFeeBps, locale) }
+      ? { passFee: feeNumber(passFeeBps, locale), fee: feeNumber(communityFeeBps, locale), window: passWindowSpan(dict, locale) }
       : null;
   const ladderOptions: PassRungOption[] = passLadderOptions(currency, {
     event_pass: rungCaps("event_pass"),

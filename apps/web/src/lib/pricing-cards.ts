@@ -6,6 +6,11 @@ import { onSale } from "@/lib/on-sale";
 import { t, type TKey } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import type { MatrixData } from "@/lib/pricing-matrix";
+import { PASS_SPAN, passSpanFor, type PassSpanKind } from "@/lib/event-pass-dates";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n-constants";
+
+/** The marketing dictionary's two words for a count of days (the app's own are `pass.span.days`). */
+export const MARKETING_SPAN_KEY = "pricing.pass.span.days";
 
 // Single source for plan-card bullets — shared by /pricing and the home
 // ticket stubs so the two can never drift (design/v3/12 §4.8).
@@ -51,6 +56,9 @@ export interface CardBullet {
    *  always did (a cap sentence has no number to print), and `cardBullets` enforces the restriction rather than trusting the
    *  declaration. */
   ifNull?: Readonly<Record<string, TKey>>;
+  /** Placeholders that are a LENGTH OF TIME of the pass, not a matrix cell: `window` is the 30 days from the first match and `stop` the 90 after
+   *  the purchase, both from lib/event-pass-window.ts in the language's own plural. Never typed in a dictionary (no digit in any locale). */
+  spans?: Readonly<Record<string, PassSpanKind>>;
 }
 
 /** The one cell a card may reword when it is NULL: the plan's entrants per division. */
@@ -97,7 +105,7 @@ export const PASS_CARD_BULLETS: readonly CardBullet[] = [
   // end date. This is the same bound `pricing.pass.note` and `upgrade.intro`
   // state in all four dictionaries, and now this bullet states it in the same
   // four rather than in English alone.
-  { key: "pricing.pass.f1" },
+  { key: "pricing.pass.f1", spans: { window: PASS_SPAN.window } },
   // v17 #294 made this line name BOTH rungs' ceilings, because leading with
   // M's alone read as "an Event Pass caps at 128" — the exact limit an L buyer
   // was paying to remove. Owner decision 2026-09-05 took the L rung off sale,
@@ -235,6 +243,9 @@ export function cardBullets(
     const vars: Record<string, string | number> = {};
     let key: TKey = bullet.key;
     let readable = true;
+    for (const [name, kind] of Object.entries(bullet.spans ?? {})) {
+      vars[name] = passSpanFor(d, (locale ?? DEFAULT_LOCALE) as Locale, kind, MARKETING_SPAN_KEY);
+    }
     for (const [name, [feature, plan]] of Object.entries(bullet.vars ?? {})) {
       const cell = matrix[feature]?.[plan];
       const value = cell?.int_value;

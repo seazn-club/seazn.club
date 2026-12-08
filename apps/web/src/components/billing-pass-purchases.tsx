@@ -3,6 +3,7 @@ import { routes } from "@/lib/routes";
 import { asCurrency, formatMinor } from "@/lib/currency";
 import { heldRungName, passActiveLabel } from "@/lib/pass-ladder";
 import { t, type Dict, type Locale } from "@/lib/i18n";
+import { passDayText, passPurchaseWhen } from "@/lib/event-pass-dates";
 import type { PassPurchaseRow } from "@/server/usecases/billing-manage";
 
 interface Props {
@@ -14,6 +15,20 @@ interface Props {
    *  points at it must not promise a list that isn't there (an org whose Stripe
    *  read failed still sees these rows, but no invoice list). */
   invoicesListed: boolean;
+}
+
+/** " · starts at the first match" / " · ends 11 Jan 2027" / " · ended 14 Oct 2026": nothing for a status that is not a pass. */
+function PassWhen({ row, locale, dict }: { row: PassPurchaseRow; locale: Locale; dict: Dict }) {
+  const when = passPurchaseWhen({ dict, locale, tz: row.tz, status: row.status });
+  if (!when) return null;
+  return (
+    <>
+      {" · "}
+      <span data-pass-when={when.phase} className="font-medium text-slate-700">
+        {when.text}
+      </span>
+    </>
+  );
 }
 
 /**
@@ -85,11 +100,7 @@ export function BillingPassPurchases({ rows, orgSlug, locale, dict, invoicesList
                   {heldRungName(dict, row.passKey)}
                 </span>
                 {" · "}
-                {new Date(row.purchasedIso).toLocaleDateString(locale, {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                })}
+                {passDayText(locale, row.tz, row.purchasedIso)}
                 {/* Amount only when Stripe actually told us one. A pass granted
                     by staff was never charged, and a Stripe read that failed
                     must not be reported as a price. */}
@@ -101,6 +112,9 @@ export function BillingPassPurchases({ rows, orgSlug, locale, dict, invoicesList
                     </span>
                   </>
                 )}
+                {/* When it starts, ends or ended (plan C2b): the date the competition page prints, in the same zone, read by the same
+                    function, so the two screens cannot say different days. */}
+                <PassWhen row={row} locale={locale} dict={dict} />
               </p>
             </div>
             {row.hostedInvoiceUrl && (

@@ -1074,10 +1074,10 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // 360 -> 364: F2 added `billing.pro.f2.formatMax`, the billing panel's wording for a NULL Pro entrants cell (1 key x 4 locales). The
     // five existing figure rows (`billing.community.f1/f2/f3`, `billing.pro.f1/f2`) kept their pins and changed their TEXT to placeholders.
     // 372 -> 368: plan-limits C1 removed the size-pack add-on label, `pricing.addons.sizePack` (1 key x 4 locales), with the size pack.
-    // 368 -> 388 (97 entries): plan-limits C2b pinned the pass's dates and the buy page's two intros (`pass.dates.waiting.lead/.rest`,
+    // 368 -> 396 (99 entries; the last two are `pricing.pass.span.days.one/other`, the unit words of the pass's lengths): plan-limits C2b pinned the pass's dates and the buy page's two intros (`pass.dates.waiting.lead/.rest`,
     // `.running`, `.runningSoon`, `.ended`, `upgrade.introPlayed`, `upgrade.buyError.ended`: 7 keys) and dropped the two ended-reason
     // sentences (`pass.entry.ended.reasonTerminal/.reasonPastEnds`), which nothing can reach any more.
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(388);
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(396);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -1119,7 +1119,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       // `pass\.stub\.caps\w*`, and the fee pill on `card\.feePill` — both added
       // here rather than opening a new rule, since they are the SAME claim
       // class (a live number, words around it that decide what it means).
-      match: /^pricing\.(credits\.\w+|streams\.\w+\.(one|other)|addons\.(credits|seat|org)|card\.feePill|pass\.(per|from|stub\.caps\w*)|community\.price)$/,
+      match: /^pricing\.(credits\.\w+|streams\.\w+\.(one|other)|addons\.(credits|seat|org)|card\.feePill|pass\.(per|from|stub\.caps\w*|span\.days\.(one|other))|community\.price)$/,
       pinned: true,
       why: "quotes money or an allowance — the number is interpolated live, so the words around it are the claim",
     },

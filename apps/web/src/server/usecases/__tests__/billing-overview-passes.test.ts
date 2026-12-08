@@ -31,6 +31,7 @@ vi.mock("@/lib/stripe", () => ({
 import { sql } from "@/lib/db";
 import { getPassPurchases } from "../billing-manage";
 import type { PassKey, RetiredPassKey } from "@/lib/currency";
+import { PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 12);
@@ -272,5 +273,44 @@ describe.skipIf(!HAS_DB)("getPassPurchases", () => {
     }
     expect(Object.fromEntries((await getPassPurchases(orgId)).map((r) => [r.competitionId, r.ended]))).toEqual(want);
     expect(Object.keys(want)).toHaveLength(rows.length);
+  });
+
+  // The line beside each purchase (plan C2b): where the pass stands and the day. The expected instants are built from the inputs and the
+  // declared figures (30 days from the first match, 90 from the purchase), never from the SQL function the code reads them with.
+  it("reports where each pass stands and the instant its line is written from", async () => {
+    const orgId = await seedOrg();
+    await sql`update organizations set timezone = 'Pacific/Auckland' where id = ${orgId}`;
+    const DAY = 86_400_000;
+    const at = (daysAgo: number) => new Date(Math.floor((Date.now() - daysAgo * DAY) / 1000) * 1000);
+    const cases = [
+      // slug, bought (days ago), clock started (days ago)
+      { slug: "st-waiting", bought: 10, started: null, kind: "waiting" },
+      { slug: "st-running", bought: 40, started: 5, kind: "running" },
+      { slug: "st-ended", bought: 80, started: 40, kind: "ended" },
+      { slug: "st-stopped", bought: 100, started: null, kind: "ended" },
+    ] as const;
+    const want: Record<string, { kind: string; at: number }> = {};
+    for (const c of cases) {
+      const comp = await seedComp(orgId, c.slug);
+      const bought = at(c.bought);
+      await grantPass(comp.id, orgId, null, bought.toISOString(), "event_pass");
+      let end = bought.getTime() + PASS_SAFETY_STOP_DAYS * DAY;
+      if (c.started !== null) {
+        const started = at(c.started);
+        await sql`update competition_passes set clock_started_at = ${started.toISOString()} where competition_id = ${comp.id}`;
+        end = Math.min(started.getTime() + PASS_WINDOW_DAYS * DAY, end);
+      }
+      want[comp.id] = { kind: c.kind, at: end };
+    }
+    const rows = await getPassPurchases(orgId);
+    expect(rows).toHaveLength(cases.length);
+    for (const r of rows) {
+      const expected = want[r.competitionId]!;
+      expect(r.status.kind, r.competitionName).toBe(expected.kind);
+      const instant = r.status.kind === "waiting" ? r.status.stopsAt : r.status.kind === "running" ? r.status.endsAt : r.status.kind === "ended" ? r.status.endedAt : null;
+      expect(instant?.getTime(), r.competitionName).toBe(expected.at);
+      expect(r.ended).toBe(expected.kind === "ended");
+      expect(r.tz, "the organisation's own zone").toBe("Pacific/Auckland");
+    }
   });
 });

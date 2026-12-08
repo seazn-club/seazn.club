@@ -15,7 +15,8 @@ import {
   syncSubscription,
 } from "@/lib/billing";
 import { invalidateEntitlementsForOrgGroup } from "@/lib/entitlements";
-import { passLiveSql } from "@/lib/event-pass-window";
+import { resolveVenueTz } from "@/lib/tz";
+import { passDatesSql, passLiveSql, passStatusOfRow, type PassStatus } from "@/lib/event-pass-window";
 import { isPassKey, type PassKey } from "@/lib/currency";
 import { subscriptionIdForOrg } from "@/lib/billing-group";
 import { planItem } from "@/lib/subscription-items";
@@ -430,6 +431,13 @@ export interface PassPurchaseRow {
    * beats a comment that overstates its own guarantee on a page about money.
    */
   ended: boolean;
+  /**
+   * Where the pass stands and the instant it is read from (plan C2b): not started (the latest end), running (the end) or ended (the end
+   * it had). Read in the same statement as `ended`, from the same columns, so the badge and the date beside it cannot describe two moments.
+   */
+  status: PassStatus;
+  /** The organisation's own zone, the one its competition dates print in. */
+  tz: string;
 }
 
 interface PassInvoice {
@@ -491,13 +499,17 @@ export async function getPassPurchases(orgId: string): Promise<PassPurchaseRow[]
       pass_key: string;
       purchased_at: Date | string;
       stripe_payment_intent: string | null;
-      live: boolean;
+      pass_live: boolean;
+      pass_started: boolean;
+      pass_at: Date | string;
+      org_tz: string;
     }[]
   >`
     select cp.competition_id, c.name, c.slug, cp.pass_key, cp.purchased_at,
-           cp.stripe_payment_intent, ${passLiveSql(sql)} as live
+           cp.stripe_payment_intent, ${passLiveSql(sql)} as pass_live, ${passDatesSql(sql)}, o.timezone as org_tz
     from competition_passes cp
     join competitions c on c.id = cp.competition_id
+    join organizations o on o.id = cp.org_id
     where cp.org_id = ${orgId}
     order by cp.purchased_at desc, c.name`;
 
@@ -505,17 +517,22 @@ export async function getPassPurchases(orgId: string): Promise<PassPurchaseRow[]
     rows.map((r) => (r.stripe_payment_intent ? passInvoiceFor(r.stripe_payment_intent) : null)),
   );
 
-  return rows.map((r, i) => ({
-    competitionId: r.competition_id,
-    competitionName: r.name,
-    competitionSlug: r.slug,
-    passKey: isPassKey(r.pass_key) ? r.pass_key : "event_pass",
-    purchasedIso: new Date(r.purchased_at).toISOString(),
-    amountMinor: invoices[i]?.amountMinor ?? null,
-    currency: invoices[i]?.currency ?? null,
-    hostedInvoiceUrl: invoices[i]?.hostedInvoiceUrl ?? null,
-    ended: !r.live,
-  }));
+  return rows.map((r, i) => {
+    const status = passStatusOfRow(r);
+    return {
+      competitionId: r.competition_id,
+      competitionName: r.name,
+      competitionSlug: r.slug,
+      passKey: isPassKey(r.pass_key) ? r.pass_key : "event_pass",
+      purchasedIso: new Date(r.purchased_at).toISOString(),
+      amountMinor: invoices[i]?.amountMinor ?? null,
+      currency: invoices[i]?.currency ?? null,
+      hostedInvoiceUrl: invoices[i]?.hostedInvoiceUrl ?? null,
+      ended: status.kind === "ended",
+      status,
+      tz: resolveVenueTz(null, r.org_tz),
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------

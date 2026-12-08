@@ -55,14 +55,30 @@ function segmentsOf(template: string, vars: Record<string, string>, strong: read
   return out;
 }
 
+/** `days` as that many days in the language's own plural, from the dictionary key family `key` (`pass.span.days` in the app's `ui` dictionary,
+ *  `pricing.pass.span.days` in the marketing one: two dictionaries, the same two words). */
+export function passDaysSpan(dict: Dict, locale: Locale, days: number, key: string = "pass.span.days"): string {
+  return plural(dict, key, days, locale);
+}
+
 /** "30 days", in the language's own plural: the window a pass runs from its first match. */
-export function passWindowSpan(dict: Dict, locale: Locale): string {
-  return plural(dict, "pass.span.days", PASS_WINDOW_DAYS, locale);
+export function passWindowSpan(dict: Dict, locale: Locale, key?: string): string {
+  return passDaysSpan(dict, locale, PASS_WINDOW_DAYS, key);
 }
 
 /** "90 days", in the language's own plural: how long after the purchase a pass ends at the latest. */
-export function passStopSpan(dict: Dict, locale: Locale): string {
-  return plural(dict, "pass.span.days", PASS_SAFETY_STOP_DAYS, locale);
+export function passStopSpan(dict: Dict, locale: Locale, key?: string): string {
+  return passDaysSpan(dict, locale, PASS_SAFETY_STOP_DAYS, key);
+}
+
+/** The two lengths of time a pass has, named so a caller does not type their words: `window` is PASS_WINDOW_DAYS (from the first match) and
+ *  `stop` is PASS_SAFETY_STOP_DAYS (after the purchase, at the latest). */
+export const PASS_SPAN = { window: "window", stop: "stop" } as const;
+export type PassSpanKind = (typeof PASS_SPAN)[keyof typeof PASS_SPAN];
+
+/** One of the pass's lengths of time in the language's own plural. */
+export function passSpanFor(dict: Dict, locale: Locale, kind: PassSpanKind, key?: string): string {
+  return kind === PASS_SPAN.window ? passWindowSpan(dict, locale, key) : passStopSpan(dict, locale, key);
 }
 
 export function passLine(input: { dict: Dict; locale: Locale; tz: string; status: PassStatus; now: Date }): PassLine | null {
@@ -88,4 +104,28 @@ export function passLine(input: { dict: Dict; locale: Locale; tz: string; status
         segments: segmentsOf(t(dict, "pass.dates.ended"), { date: fmtPublicDate(locale, tz, status.endedAt, DATE_ONLY) }, []),
       };
   }
+}
+
+/**
+ * The tail of a purchase's line on Plan & Billing (the owner's section 3): "starts at the first match", "ends 11 Jan 2027", "ended 14 Oct 2026".
+ * A date and no time, in the organisation's zone. Null where the competition holds no pass: a purchase list never asks that, but a status
+ * `none` has no sentence and is answered rather than invented.
+ */
+export function passPurchaseWhen(input: { dict: Dict; locale: Locale; tz: string; status: PassStatus }): { phase: PassLine["phase"]; text: string } | null {
+  const { dict, locale, tz, status } = input;
+  switch (status.kind) {
+    case "none":
+      return null;
+    case "waiting":
+      return { phase: "waiting", text: t(dict, "billing.passes.starts") };
+    case "running":
+      return { phase: "running", text: t(dict, "billing.passes.ends", { date: fmtPublicDate(locale, tz, status.endsAt, DATE_ONLY) }) };
+    case "ended":
+      return { phase: "ended", text: t(dict, "billing.passes.endedOn", { date: fmtPublicDate(locale, tz, status.endedAt, DATE_ONLY) }) };
+  }
+}
+
+/** A calendar day in the organisation's zone, the way the dates beside it are written. */
+export function passDayText(locale: Locale, tz: string, at: Date | string): string {
+  return fmtPublicDate(locale, tz, at, DATE_ONLY);
 }

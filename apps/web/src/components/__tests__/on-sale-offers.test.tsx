@@ -163,7 +163,7 @@ describe("the paywall's Event Pass card", () => {
 
 describe("the billing page's Event Pass offer", () => {
   const ROWS = [{ id: "c1", name: "Summer League", slug: "summer-league" }];
-  const offer = () => renderToStaticMarkup(<BillingPassOffer rows={ROWS} orgSlug="riverside" price="$29" dict={uiEn} />);
+  const offer = () => renderToStaticMarkup(<BillingPassOffer rows={ROWS} orgSlug="riverside" price="$29" dict={uiEn} locale="en" />);
 
   it("on sale it lists the competition; off sale it renders nothing at all", () => {
     expect(offer(), "PREMISE: on sale").toContain("data-pass-offer");

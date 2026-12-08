@@ -626,6 +626,7 @@ export default async function BillingPage({
           // floor rather than one rung's price as the price (v17 #294).
           price={formatMinor(lowestPassRung(currency).amountMinor, currency)}
           dict={dict}
+          locale={locale}
         />
 
         {/* Upgrade / plan comparison. Shown on Community, and also when a paid

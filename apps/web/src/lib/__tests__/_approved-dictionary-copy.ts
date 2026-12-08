@@ -53,23 +53,23 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.pass.note",
-    why: "the pass's DURATION, on the public pricing card. It said 'Yours for the event's lifetime' until this wave. Source of truth: V328/V334 (org_has_feature's pass arm drops out once the competition is archived/completed or 7 days past ends_on) and lib/entitlements.ts isPassLocked.",
+    why: "the pass's DURATION, on the public pricing card. Duration since plan-limits C2 (migration V580, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
     text: {
-      en: "One-time. No subscription. Yours while the competition is running.",
-      es: "Pago único. Sin suscripción. Tuyo mientras la competición está en curso.",
-      fr: "Ponctuel. Sans abonnement. À vous tant que la compétition est en cours.",
-      nl: "Eenmalig. Geen abonnement. Van jou zolang de competitie loopt.",
+      en: "One-time. No subscription. {window} from your first match.",
+      es: "Pago único. Sin suscripción. {window} desde tu primer partido.",
+      fr: "Ponctuel. Sans abonnement. {window} à compter de votre premier match.",
+      nl: "Eenmalig. Geen abonnement. {window} vanaf je eerste wedstrijd.",
     },
   },
   {
     file: "marketing",
     key: "pricing.faq.eventPass.a",
-    why: "what the pass buys, for how long, and the size of the one-time credit grant. REWRITTEN 2026-09-05 (owner decision: the L rung comes off sale): the answer described two sizes and told the reader to 'pick the size at checkout', and there is one size on sale, so both halves were describing a purchase that cannot be made. It now describes the rung a buyer can actually reach. Every figure re-read against the code before this text was pinned: caps from plan_entitlements through `capsPhrase` in lib/pricing-cards.ts (event_pass = 25 divisions and a NULL entrants cell since V577, so the answer reads the format-maximum wording from `pricing.faq.eventPass.capsFormatMax`; a numeric cap reads `pricing.faq.eventPass.caps`; the entry is hidden when the caps do not read), the grant as the `{credits}` placeholder, filled by the pricing page from the offered rung's own `ai.credits.monthly` row (the same row lib/pass-ai-credits.ts pays at purchase; the entry is hidden when that row does not read, like the caps), the fee pair, which is `{passFee}` against `{communityFee}` since A2b (filled by the pricing page from registration.fee_bps on event_pass and on community through feeNumber, so a reprice or a decimal rate cannot leave it typed; the entry is hidden when a rate does not read), the duration from V328/V334. Pinned per locale by 'the Event Pass answer quotes the live caps of every rung on sale' in dictionary-copy-truth, which reads SELLABLE_PASS_KEYS and additionally forbids the HIDDEN rung's numbers appearing here — the L rung said 'no entrant limit at all' in all four locales for a whole wave after V393 gave it a real 512-entrant cap, so no rule anywhere lets a cap go back to a word. The rung's own matrix is still checked (pricing-matrix.test.ts, entitlements-sql-parity.test.ts): dormant, not deleted.",
+    why: "what the pass buys, for how long, and the size of the one-time credit grant. REWRITTEN 2026-09-05 (owner decision: the L rung comes off sale): the answer described two sizes and told the reader to 'pick the size at checkout', and there is one size on sale, so both halves were describing a purchase that cannot be made. It now describes the rung a buyer can actually reach. Every figure re-read against the code before this text was pinned: caps from plan_entitlements through `capsPhrase` in lib/pricing-cards.ts (event_pass = 25 divisions and a NULL entrants cell since V577, so the answer reads the format-maximum wording from `pricing.faq.eventPass.capsFormatMax`; a numeric cap reads `pricing.faq.eventPass.caps`; the entry is hidden when the caps do not read), the grant as the `{credits}` placeholder, filled by the pricing page from the offered rung's own `ai.credits.monthly` row (the same row lib/pass-ai-credits.ts pays at purchase; the entry is hidden when that row does not read, like the caps), the fee pair, which is `{passFee}` against `{communityFee}` since A2b (filled by the pricing page from registration.fee_bps on event_pass and on community through feeNumber, so a reprice or a decimal rate cannot leave it typed; the entry is hidden when a rate does not read), the duration from V328/V334. Pinned per locale by 'the Event Pass answer quotes the live caps of every rung on sale' in dictionary-copy-truth, which reads SELLABLE_PASS_KEYS and additionally forbids the HIDDEN rung's numbers appearing here — the L rung said 'no entrant limit at all' in all four locales for a whole wave after V393 gave it a real 512-entrant cap, so no rule anywhere lets a cap go back to a word. The rung's own matrix is still checked (pricing-matrix.test.ts, entitlements-sql-parity.test.ts): dormant, not deleted. C2b (2026-12-08): the duration sentence is the owner-approved one (30 days from the first match, buy early if you like, ends 90 days after the purchase at the latest); the figures are the {window} and {stop} slots from lib/event-pass-window.ts, and the free slot is stated as lasting until the pass ends.",
     text: {
-      en: "One competition, for as long as it’s running. The pass ({pass}) gives that competition {caps}. You also get advanced formats, exports and realtime, a one-time AI credit top-up (+{credits} AI credits), and a {passFee}% platform fee on its entry fees instead of Community’s {communityFee}% — and it stops counting against your free active-competition slot. A competition holds one pass and keeps it. Your club logo and card entry fees work on every plan already, pass or no pass. Other competitions in your org stay on Community limits.",
-      es: "Una competición, mientras está en curso. El pase ({pass}) le da a esa competición {caps}. Además obtienes formatos avanzados, exportaciones y tiempo real, una recarga de créditos de IA de una sola vez (+{credits} créditos de IA), y una comisión de plataforma del {passFee}% sobre sus cuotas de inscripción en lugar del {communityFee}% de Community — y deja de contar en tu cupo gratuito de competiciones activas. Una competición tiene un solo pase y lo conserva. El logotipo de tu club y las cuotas con tarjeta ya funcionan en todos los planes, con pase o sin él. Otras competiciones de tu organización se mantienen con los límites de Community.",
-      fr: "Une compétition, tant qu’elle est en cours. Le pass ({pass}) donne à cette compétition {caps}. Vous bénéficiez aussi des formats avancés, des exports et du temps réel, d’une recharge ponctuelle de crédits IA (+{credits} crédits IA), ainsi que de {passFee} % de frais de plateforme sur ses frais d’inscription au lieu des {communityFee} % de Communauté — et elle cesse de compter dans votre quota gratuit de compétition active. Une compétition détient un seul pass et le conserve. Le logo de votre club et les frais d’inscription par carte fonctionnent déjà sur tous les forfaits, avec ou sans pass. Les autres compétitions de votre organisation restent soumises aux limites Communauté.",
-      nl: "Één competitie, zolang ze loopt. De pass ({pass}) geeft die competitie {caps}. Je krijgt ook geavanceerde formats, exports en realtime, een eenmalige AI-creditbijboeking (+{credits} AI-credits), plus {passFee}% platformkosten op de inschrijfgelden in plaats van de {communityFee}% van Community — en telt de competitie niet meer mee voor je gratis actieve-competitieplek. Een competitie heeft één pass en houdt die. Het logo van je club en inschrijfgelden per kaart werken al bij elk abonnement, met of zonder pass. Andere competities in je organisatie blijven op de Community-limieten.",
+      en: "One competition, for {window} from its first match. Buy it early if you like: the {window} wait for the first match, and the pass ends {stop} after you buy it at the latest. The pass ({pass}) gives that competition {caps}. You also get advanced formats, exports and realtime, a one-time AI credit top-up (+{credits} AI credits), and a {passFee}% platform fee on its entry fees instead of Community’s {communityFee}% — and it stops counting against your free active-competition slot until the pass ends. A competition holds one pass and keeps it. Your club logo and card entry fees work on every plan already, pass or no pass. Other competitions in your org stay on Community limits.",
+      es: "Una competición, durante {window} desde su primer partido. Cómpralo con antelación si quieres: los {window} esperan al primer partido, y el pase termina como muy tarde {stop} después de comprarlo. El pase ({pass}) le da a esa competición {caps}. Además obtienes formatos avanzados, exportaciones y tiempo real, una recarga de créditos de IA de una sola vez (+{credits} créditos de IA), y una comisión de plataforma del {passFee}% sobre sus cuotas de inscripción en lugar del {communityFee}% de Community — y deja de contar en tu cupo gratuito de competiciones activas hasta que termine el pase. Una competición tiene un solo pase y lo conserva. El logotipo de tu club y las cuotas con tarjeta ya funcionan en todos los planes, con pase o sin él. Otras competiciones de tu organización se mantienen con los límites de Community.",
+      fr: "Une compétition, pendant {window} à compter de son premier match. Achetez-le en avance si vous le souhaitez : les {window} attendent le premier match, et le pass se termine au plus tard {stop} après son achat. Le pass ({pass}) donne à cette compétition {caps}. Vous bénéficiez aussi des formats avancés, des exports et du temps réel, d’une recharge ponctuelle de crédits IA (+{credits} crédits IA), ainsi que de {passFee} % de frais de plateforme sur ses frais d’inscription au lieu des {communityFee} % de Communauté — et elle cesse de compter dans votre quota gratuit de compétition active jusqu’à la fin du pass. Une compétition détient un seul pass et le conserve. Le logo de votre club et les frais d’inscription par carte fonctionnent déjà sur tous les forfaits, avec ou sans pass. Les autres compétitions de votre organisation restent soumises aux limites Communauté.",
+      nl: "Één competitie, gedurende {window} vanaf de eerste wedstrijd. Koop hem gerust vroeg: de {window} wachten op de eerste wedstrijd, en de pass loopt uiterlijk {stop} na aankoop af. De pass ({pass}) geeft die competitie {caps}. Je krijgt ook geavanceerde formats, exports en realtime, een eenmalige AI-creditbijboeking (+{credits} AI-credits), plus {passFee}% platformkosten op de inschrijfgelden in plaats van de {communityFee}% van Community — en telt de competitie niet meer mee voor je gratis actieve-competitieplek tot de pass afloopt. Een competitie heeft één pass en houdt die. Het logo van je club en inschrijfgelden per kaart werken al bij elk abonnement, met of zonder pass. Andere competities in je organisatie blijven op de Community-limieten.",
     },
   },
   {
@@ -97,12 +97,12 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.faq.upgraded.a",
-    why: "what happens to a pass when the org is on Pro and when Pro is cancelled. Source of truth: V344 org_has_feature — since #327/#337 the pass arm applies under ANY plan and only ever grants, and lib/entitlements.ts overlays the two matrices as the BETTER of each axis (lib/pass-vs-plan.ts). So 'the pass sits dormant', which V338's community-only arm made true, is now false: an L holder who subscribes to Pro keeps L's 512-entrant cap against Pro's 256 (V393 capped the rung; it had been unlimited) AND gains Pro's uncapped divisions. The canceled arm still resolves 'community', and pass rows are deleted only on refund/dispute (usecases/billing-events/disputes.ts, lib/billing.ts), never on a plan change.",
+    why: "what happens to a pass when the org is on Pro and when Pro is cancelled. Source of truth: V344 org_has_feature — since #327/#337 the pass arm applies under ANY plan and only ever grants, and lib/entitlements.ts overlays the two matrices as the BETTER of each axis (lib/pass-vs-plan.ts). So 'the pass sits dormant', which V338's community-only arm made true, is now false: an L holder who subscribes to Pro keeps L's 512-entrant cap against Pro's 256 (V393 capped the rung; it had been unlimited) AND gains Pro's uncapped divisions. The canceled arm still resolves 'community', and pass rows are deleted only on refund/dispute (usecases/billing-events/disputes.ts, lib/billing.ts), never on a plan change. C2b (2026-12-08): the pass now carries the competition on its own until the pass ends (it no longer stops with the competition's own lifecycle; it ends by its clock), and stays tied to the competition it was bought for. Owner-approved sentence.",
     text: {
-      en: "While you're on Pro, Pro's limits apply across the whole organisation — and on the competition you passed, the two are read together: whichever limit is higher wins, so nothing the pass bought is taken back. If you ever cancel Pro the pass carries that competition on its own, for as long as it is still running — a pass is tied to the competition it was bought for and stops with it.",
-      es: "Mientras estés en Pro se aplican los límites de Pro en toda la organización — y en la competición con pase se leen los dos juntos: gana el límite más alto, así que no se pierde nada de lo que compraste. Si alguna vez cancelas Pro, el pase sostiene esa competición por sí solo mientras siga en curso: un pase está ligado a la competición para la que se compró y termina con ella.",
-      fr: "Tant que vous êtes en Pro, les limites de Pro s'appliquent à toute l'organisation — et sur la compétition dotée d'un pass, les deux sont lues ensemble : la limite la plus élevée l'emporte, donc rien de ce que le pass a acheté n'est repris. Si vous annulez Pro, le pass porte seul cette compétition tant qu'elle est en cours : un pass est lié à la compétition pour laquelle il a été acheté et s'arrête avec elle.",
-      nl: "Zolang je Pro hebt gelden de limieten van Pro voor de hele organisatie — en op de competitie met pass worden de twee samen gelezen: de hoogste limiet wint, dus niets van wat de pass kocht wordt teruggenomen. Zeg je Pro op, dan draagt de pass die competitie alleen, zolang ze nog loopt: een pass hoort bij de competitie waarvoor hij gekocht is en stopt daarmee.",
+      en: "While you're on Pro, Pro's limits apply across the whole organisation — and on the competition you passed, the two are read together: whichever limit is higher wins, so nothing the pass bought is taken back. If you ever cancel Pro, the pass carries that competition on its own until the pass ends. A pass is tied to the competition it was bought for.",
+      es: "Mientras estés en Pro se aplican los límites de Pro en toda la organización — y en la competición con pase se leen los dos juntos: gana el límite más alto, así que no se pierde nada de lo que compraste. Si alguna vez cancelas Pro, el pase sostiene esa competición por sí solo hasta que termine el pase. Un pase está ligado a la competición para la que se compró.",
+      fr: "Tant que vous êtes en Pro, les limites de Pro s'appliquent à toute l'organisation — et sur la compétition dotée d'un pass, les deux sont lues ensemble : la limite la plus élevée l'emporte, donc rien de ce que le pass a acheté n'est repris. Si vous annulez Pro, le pass porte seul cette compétition jusqu’à la fin du pass. Un pass est lié à la compétition pour laquelle il a été acheté.",
+      nl: "Zolang je Pro hebt gelden de limieten van Pro voor de hele organisatie — en op de competitie met pass worden de twee samen gelezen: de hoogste limiet wint, dus niets van wat de pass kocht wordt teruggenomen. Zeg je Pro op, dan draagt de pass die competitie alleen tot de pass afloopt. Een pass hoort bij de competitie waarvoor hij gekocht is.",
     },
   },
   {
@@ -185,12 +185,12 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "billing.passOffer.note",
-    why: "the Settings -> Billing offer card (components/billing-pass-offer.tsx). Two claims: the pass's duration (V328/V334) and that a passed competition stops counting against competitions.max_active — the latter is TRUE, enforced by `not exists (select 1 from competition_passes ...)` in usecases/competitions.ts and usecases/entitlement-freeze.ts.",
+    why: "the Settings -> Billing offer card (components/billing-pass-offer.tsx). Two claims: the pass's duration, and that a passed competition stops counting against competitions.max_active until the pass ends — the latter is enforced by `not exists (select 1 from competition_passes ...)` in usecases/competitions.ts and usecases/entitlement-freeze.ts (liveUnpassedCompetition; after the pass ends a competition with a division under way stays out for PASS_UNDER_WAY_DAYS more, which this one-line sentence does not describe: the help page does). Duration since plan-limits C2 (migration V580, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
     text: {
-      en: "From {price} once, upgrade a single competition while it’s running — and a competition with a pass stops counting against your active-competition limit.",
-      es: "Desde {price} una sola vez, mejora una única competición mientras está en curso: y una competición con pase deja de contar para tu límite de competiciones activas.",
-      fr: "À partir de {price} en une fois, améliorez une seule compétition tant qu’elle est en cours — et une compétition avec un pass cesse de compter dans votre limite de compétitions actives.",
-      nl: "Vanaf {price} eenmalig upgrade je één competitie zolang ze loopt — en een competitie met een pass telt niet meer mee voor je limiet van actieve competities.",
+      en: "From {price} once, upgrade a single competition for {window} from its first match — and a competition with a pass stops counting against your active-competition limit until the pass ends.",
+      es: "Desde {price} una sola vez, mejora una única competición durante {window} desde su primer partido — y una competición con pase deja de contar para tu límite de competiciones activas hasta que termine el pase.",
+      fr: "À partir de {price} en une fois, améliorez une seule compétition pendant {window} à compter de son premier match — et une compétition avec un pass cesse de compter dans votre limite de compétitions actives jusqu’à la fin du pass.",
+      nl: "Vanaf {price} eenmalig upgrade je één competitie gedurende {window} vanaf de eerste wedstrijd — en een competitie met een pass telt niet meer mee voor je limiet van actieve competities tot de pass afloopt.",
     },
   },
   {
@@ -1002,12 +1002,34 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.pass.f1",
-    why: "the pass's DURATION, on its own card. V328/V334 (org_has_feature) bind the pass arm to the competition's own lifecycle — it drops out once the competition is archived or completed, or more than 7 days past its end date — so the pass is bounded, not permanent. 'forever' was false here for a whole wave (v17 gap wave 7). The scope word is load-bearing too: ONE competition, not the organisation.",
+    why: "the pass's DURATION, on its own card, with the scope word that is load-bearing too: ONE competition, not the organisation. Duration since plan-limits C2 (migration V580, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
     text: {
-      en: "Upgrades ONE competition while it runs",
-      es: "Mejora UNA competición mientras se disputa",
-      fr: "Améliore UNE compétition tant qu’elle se déroule",
-      nl: "Upgradet ÉÉN competitie zolang die loopt",
+      en: "Upgrades ONE competition for {window} from its first match",
+      es: "Mejora UNA competición durante {window} desde su primer partido",
+      fr: "Améliore UNE compétition pendant {window} à compter de son premier match",
+      nl: "Upgradet ÉÉN competitie gedurende {window} vanaf de eerste wedstrijd",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.pass.span.days.one",
+    why: "the singular of a count of days, for the figures the pricing page prints ({window}, {stop}) in the pass copy. The words are the claim's unit; the number is lib/event-pass-window.ts's.",
+    text: {
+      en: "{count} day",
+      es: "{count} día",
+      fr: "{count} jour",
+      nl: "{count} dag",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.pass.span.days.other",
+    why: "the plural of a count of days, same use. English and the three other languages differ in plural category, so each has its own pair.",
+    text: {
+      en: "{count} days",
+      es: "{count} días",
+      fr: "{count} jours",
+      nl: "{count} dagen",
     },
   },
   {

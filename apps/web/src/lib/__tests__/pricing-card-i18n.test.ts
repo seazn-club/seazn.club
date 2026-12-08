@@ -639,7 +639,8 @@ describe("the plan-card bullet keys are real, translated, four-locale copy", () 
     expect(faults).toEqual([]);
     // Anti-vacuity: this rule is worthless unless some bullet actually has one.
     const withVars = ALL_BULLET_KEYS.filter((k) => vars(en[k]!).length > 0);
-    expect(withVars.length, "no bullet interpolates anything — the numbers went back into the copy").toBe(8);
+    // 8 -> 9: `pricing.pass.f1` carries `{window}` since plan-limits C2b (the pass's 30 days, a length of time from event-pass-window.ts).
+    expect(withVars.length, "no bullet interpolates anything — the numbers went back into the copy").toBe(9);
   });
 });
 
@@ -675,7 +676,8 @@ describe("pricing-cards.ts and the dictionaries agree", () => {
         const wanted = [...(en[bullet.key as string] ?? "").matchAll(/\{(\w+)\}/g)]
           .map((m) => m[1]!)
           .sort();
-        const supplied = Object.keys(bullet.vars ?? {}).sort();
+        // `spans` are the pass's lengths of time (`{window}`): supplied from lib/event-pass-window.ts rather than a matrix cell.
+        const supplied = [...Object.keys(bullet.vars ?? {}), ...Object.keys(bullet.spans ?? {})].sort();
         if (wanted.join(",") !== supplied.join(",")) {
           faults.push(`${bullet.key}: copy wants [${wanted}], code supplies [${supplied}]`);
         }

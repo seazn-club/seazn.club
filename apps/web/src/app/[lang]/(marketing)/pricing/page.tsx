@@ -22,7 +22,9 @@ import {
   PRO_CARD_BULLETS,
   capsPhrase,
   cardBullets,
+  MARKETING_SPAN_KEY,
 } from "@/lib/pricing-cards";
+import { PASS_SPAN, passSpanFor } from "@/lib/event-pass-dates";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import {
   formatMinor,
@@ -263,6 +265,9 @@ export default async function PricingPage({
     // below), so the empty string is unreachable in practice, never a rendered gap.
     caps: faqCaps ?? "",
     credits: faqAiCredits === null ? "" : String(faqAiCredits),
+    // Read by `pricing.faq.eventPass.a`: the pass's two lengths of time, from lib/event-pass-window.ts in the page's own plural.
+    window: passSpanFor(d, lang, PASS_SPAN.window, MARKETING_SPAN_KEY),
+    stop: passSpanFor(d, lang, PASS_SPAN.stop, MARKETING_SPAN_KEY),
   };
 
   // The streams row's note ("... up to {length}") reads the relay's own cap, with its unit and plural; every other note has no placeholder, and `t()`
@@ -358,7 +363,7 @@ export default async function PricingPage({
                       {t(d, "pricing.pass.name")}
                     </p>
                     <p className="max-w-[48ch] text-[0.9375rem] leading-snug text-[#5a4b78]">
-                      {t(d, "pricing.pass.note")}
+                      {t(d, "pricing.pass.note", { window: passSpanFor(d, lang, PASS_SPAN.window, MARKETING_SPAN_KEY) })}
                     </p>
                   </div>
 
