@@ -763,6 +763,7 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
  *  it back. Read against lib/entitlements.ts (PASS_END_GRACE_DAYS = 7) and
  *  driven on the helpview environment. */
 export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
+  // C4 (2026-12-08, owner rulings of that day): three answers about what keeps going when a pass ends. A Save points bullet (a new save point replaces only the oldest, nothing else is deleted), the Sponsors bullet (an invoice already sent can still be paid by card; sending again is refused; a cancelled or replaced one cannot be paid) and the Formats bullet (a ladder you have keeps taking challenges). Read against server/usecases/history/checkpoints.ts (createCheckpoint), server/usecases/sponsor-deals.ts (payInvoice), server/sponsors/invoice-doc.ts (clubTakesCards) and server/usecases/stages/ad-hoc.ts (issueChallenge).
   // C3 (2026-12-08): a Credits bullet under What stops, and the refund paragraph says the credits left go too. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
@@ -793,10 +794,11 @@ export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
   "ddcdaacee8ebb65a",
   "6b48de046f310100",
   "c8b251427d39c11e",
+  "fa82dac3ebe359bf",
   "88e665994759db8d",
   "621645c0524d4c64",
-  "3e19107701453793",
-  "218bf999798c36dd",
+  "712fb82fd8f93763",
+  "49b9bd54c16490e0",
   "d124ef42da8807ae",
   "79574d6c8ece3b10",
   "c79ee24a28958616",

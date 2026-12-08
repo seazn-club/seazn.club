@@ -46,10 +46,11 @@ On **Plan & Billing**, the pass stays under **Event Pass purchases**, with when 
 Nothing is deleted. Every entrant, result and page stays where it is. For that competition:
 
 - **Limits.** Divisions and entrants stay, but you cannot add more past your plan's limits.
+- **Save points.** The save points you have stay. If a division holds more than your plan keeps, a new save point replaces only the oldest one, and nothing else is deleted. See [how many you can keep](/help/scheduling/undo#how-many-you-can-keep).
 - **Realtime.** The realtime scoreboard and slideshow stop updating the moment a score is entered. Public pages and court screens refresh on a timer instead.
 - **Exports.** PDF and spreadsheet documents come out plain, without your branding.
-- **Sponsors.** Sponsors show as one flat list, and the tiers you set stay stored. You cannot add a tier, place a sponsor on the competition, start an online sponsor deal or send an online sponsor invoice.
-- **Formats.** Stages you have stay. You cannot add a new americano or ladder stage.
+- **Sponsors.** Sponsors show as one flat list, and the tiers you set stay stored. You cannot add a tier, place a sponsor on the competition, start an online sponsor deal or send an online sponsor invoice. An online invoice that was already sent can still be paid by card, and the money goes to your connected Stripe account as before. Sending it again is refused, and an invoice you cancelled or replaced cannot be paid.
+- **Formats.** Stages you have stay, and a ladder you have keeps taking challenges. You cannot add a new americano or ladder stage.
 - **Automatic tools.** Automatic officials assignment is refused, and manual assignment works. No new result posts are drafted, and the posts you have stay. The Discipline tab and its rules ask for an upgrade, and the rules and suspensions you stored stay.
 - **Public pages.** Public player profiles are no longer shown, and an embed on your own site stops working.
 - **Credits.** Any AI and Seazn credits left from the pass are taken off your balance. Packs you bought and the month's own credits stay. See [AI credits](/help/billing/credits) and [Seazn credits](/help/billing/match-credits).

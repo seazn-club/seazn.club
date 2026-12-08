@@ -69,11 +69,14 @@ describe.skipIf(!HAS_DB)(
 
     // Without this the suite is vacuous: a regex that stops matching (a summary
     // reworded to "Pro-only", say) would leave zero claims and pass silently.
+    // The floor is one under the claims the published spec makes today (5): C4 (2026-12-08) took the "(Pro `formats.advanced`)" claim off the
+    // ladder challenge summary, because a challenge on a ladder that exists no longer asks the plan, so the count fell from 6 to 5. A claim
+    // that stops being true leaves the spec; the floor follows it rather than the spec keeping a false claim to hold the number up.
     it("finds plan claims to check at all", () => {
       expect(
         claims.length,
         "no `Pro \\`key\\`` claims parsed — the regex has drifted",
-      ).toBeGreaterThan(5);
+      ).toBeGreaterThan(4);
     });
 
     // The floor above is a count of claims of EITHER shape. Pin each shape on its own too, so a regex that kept matching

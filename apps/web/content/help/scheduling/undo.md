@@ -35,7 +35,7 @@ Restore undoes each change made since the bookmark, one by one. The screen then 
 
 Community keeps {{plan:schedule.checkpoints.max:community}} save points per division. Pro keeps {{plan:schedule.checkpoints.max:pro}}.
 
-When you are at your plan's number, a new save point replaces the oldest, and the panel names the one that went: **“one” was replaced — your plan keeps 2 save points.** It adds **Undo still rewinds past it.** To remove one yourself, select the **✕** beside it and confirm **Delete this save point?**. The schedule does not change.
+When you are at your plan's number, a new save point replaces the oldest. A division can hold more than your plan keeps, for example after an Event Pass has ended or Pro has been left: a new save point then still replaces only the oldest, and nothing else is deleted, so the list does not shrink. Deleting one yourself makes room only once the division holds fewer than your plan keeps. The panel names the one that went: **“one” was replaced — your plan keeps 2 save points.** It adds **Undo still rewinds past it.** To remove one yourself, select the **✕** beside it and confirm **Delete this save point?**. The schedule does not change.
 
 AI restore points are separate. They are listed under **AI restore points**, they do not use up your save points, and the newest three per division are kept. See [reviewing and applying an AI plan](/help/scheduling/ai-review).
 

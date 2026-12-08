@@ -39,6 +39,14 @@ The freeze applies to admins. A frozen admin can still see everything, but their
 
 An invitation that would take you past the limit is refused.
 
+## What keeps going when Pro ends
+
+Three things carry on after Pro ends, so nobody is stopped in the middle of an event:
+
+- **A sent sponsor invoice can still be paid.** An online invoice you already sent can be paid by card from its page. You cannot make a new online sponsor deal, or send an online invoice again, until you are on Pro. An invoice you cancelled or replaced cannot be paid.
+- **A ladder you have keeps taking challenges.** You cannot add a new ladder or americano stage.
+- **A new save point replaces only the oldest.** If a division holds more save points than Community keeps, a new one replaces the oldest and nothing else is deleted. Deleting one yourself makes room only once the division holds fewer than Community keeps. See [undo and save points](/help/scheduling/undo#how-many-you-can-keep).
+
 ## Features that switch off
 
 Features your plan no longer includes stop working. They do not freeze anything. For example, public pages lose your brand colour and keep your logo, exports come out plain, and API keys stop working.
