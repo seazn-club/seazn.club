@@ -1,16 +1,15 @@
 // The channel's frame (design §8): the competition's bug naming the division on screen, the rail of that division's scenes with
-// the current one filling and counting down, the clock, the sponsors along the foot, and the floor behind whatever scene is
-// handed in. Draw-only and hookless: the screen owns the timer, the clock and the feed.
+// the current one filling and counting down, the clock, the sponsors along the foot (turning a page at a time when they do not
+// all fit), a paid organisation's colour along the top, and the floor behind whatever scene is handed in. Draw-only and
+// hookless: the screen owns the timer, the clock and the feed.
 import type { CSSProperties, ReactElement, ReactNode } from "react";
 import { sportThemeStyle } from "@/components/v2/scorepad/v3/sport-theme";
-import { HealthMarker } from "../core/tv-stage";
+import { HealthMarker } from "../core/health-marker";
 import { BadmintonCourt } from "../designs/badminton/court";
 import { CourtGlyph } from "../designs/generic/court-glyph";
-import type { RailItem, Turn } from "./playlist";
-import type { ChannelData, ChannelWords, TvHealth } from "./types";
-
-/** What the strip holds at a size a hall can read. */
-const SPONSORS_SHOWN = 6;
+import { SCENE_MS, type RailItem, type Turn } from "./playlist";
+import { sponsorPages } from "./sponsor-pages";
+import type { ChannelData, ChannelWords, ResolvedSponsor, TvHealth } from "./types";
 
 const initialsOf = (name: string): string =>
   name
@@ -68,6 +67,41 @@ function Rail({ turn, rail, words, reducedMotion }: { turn: Turn; rail: readonly
   );
 }
 
+/** The sponsors along the foot. The pages stand on one another and step by CSS, as the countdown does; the feed marker, when
+ *  there is one, takes its own room at the end, so it covers no name. */
+function Strip({ sponsors, label, children }: { sponsors: readonly ResolvedSponsor[]; label: string; children: ReactNode }): ReactElement {
+  const pages = sponsorPages(sponsors);
+  const turning = pages.length > 1;
+  return (
+    <footer className="tvc-strip" data-testid="tvc-strip">
+      <span className="tvc-strip-label">{label}</span>
+      <div className="tvc-strip-window">
+        <div
+          className="tvc-strip-pages"
+          data-turning={turning || undefined}
+          style={turning ? { animationDuration: `${pages.length * SCENE_MS}ms`, animationTimingFunction: `steps(${pages.length})` } : undefined}
+        >
+          {pages.map((page, i) => (
+            <div key={i} className="tvc-strip-page" data-testid="tvc-strip-page">
+              {page.map(({ sponsor, width }) => (
+                <span key={sponsor.id} className="tvc-sponsor-cell" style={{ minWidth: `${width}cqw` }}>
+                  {sponsor.logo === null ? (
+                    <span className="tvc-sponsor">{sponsor.name}</span>
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img className="tvc-sponsor-logo" src={sponsor.logo} alt={sponsor.name} />
+                  )}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+      {children}
+    </footer>
+  );
+}
+
 export function ChannelFrame({
   data,
   turn,
@@ -92,7 +126,7 @@ export function ChannelFrame({
   const live = turn.kind === "live" ? data.live.find((l) => `live:${l.match.fixtureId}` === turn.key) : undefined;
   const sportKey = live?.sportKey ?? deck?.sportKey ?? data.divisions[0]?.sportKey ?? "generic";
   const division = deck?.divisionName ?? live?.divisionName;
-  const sponsors = data.sponsors.slice(0, SPONSORS_SHOWN);
+  const marker = <HealthMarker health={health} labels={words} />;
   const Court = sportKey === "badminton" ? BadmintonCourt : CourtGlyph;
   return (
     <div
@@ -100,7 +134,8 @@ export function ChannelFrame({
       data-testid="tvc-frame"
       data-kind={turn.kind}
       data-motion={reducedMotion ? "off" : "on"}
-      data-strip={sponsors.length > 0 ? "on" : "off"}
+      data-strip={data.sponsors.length > 0 ? "on" : "off"}
+      data-brand={data.themeStyle?.["--ps-accent"] === undefined ? "off" : "on"}
       style={{ ...data.themeStyle, ...sportThemeStyle(sportKey) } as CSSProperties}
     >
       <div className="tvc-floor" aria-hidden="true" />
@@ -134,22 +169,13 @@ export function ChannelFrame({
         )}
       </header>
       <main className="tvc-scene">{children}</main>
-      {sponsors.length > 0 && (
-        <footer className="tvc-strip" data-testid="tvc-strip">
-          <span className="tvc-strip-label">{words.sponsors}</span>
-          {sponsors.map((sponsor) =>
-            sponsor.logo === null ? (
-              <span key={sponsor.id} className="tvc-sponsor">
-                {sponsor.name}
-              </span>
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img key={sponsor.id} className="tvc-sponsor-logo" src={sponsor.logo} alt={sponsor.name} />
-            ),
-          )}
-        </footer>
+      {data.sponsors.length > 0 ? (
+        <Strip sponsors={data.sponsors} label={words.sponsors}>
+          {marker}
+        </Strip>
+      ) : (
+        marker
       )}
-      <HealthMarker health={health} labels={words} />
     </div>
   );
 }

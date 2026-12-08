@@ -21,7 +21,9 @@ export function TableScene({ slide, words }: { slide: StandingsSlide; words: Cha
   const results = places ? [] : slide.columns;
   const ratio = !places && slide.rows.some((r) => r.pointRatio !== undefined);
   const tiebreaks = places ? [] : (slide.tiebreakColumns ?? []);
-  const cut = slide.cut !== undefined && slide.cut > 0 && slide.cut <= slide.rows.length ? slide.cut : null;
+  // The rows of this page above the line: 0 on a page past it, which draws no line but stands wholly back.
+  const cut = slide.cut !== undefined && slide.cut >= 0 && slide.cut <= slide.rows.length ? slide.cut : null;
+  const line = cut !== null && cut > 0 ? cut : null;
   const leader = !slide.level && (slide.page?.n ?? 1) === 1;
   const numbers: number[] = [...results.map(() => W.result), ...(places ? [] : [W.points]), ...(ratio ? [W.ratio] : [])];
   const wide = [...numbers, ...tiebreaks.map(() => W.tiebreak)];
@@ -34,7 +36,7 @@ export function TableScene({ slide, words }: { slide: StandingsSlide; words: Cha
             {slide.page.n}/{slide.page.of}
           </span>
         )}
-        {cut !== null && <span className="tvc-legend tvc-meta">{words.cut}</span>}
+        {line !== null && <span className="tvc-legend tvc-meta">{words.cut}</span>}
       </div>
       <div
         role="table"
@@ -81,7 +83,7 @@ export function TableScene({ slide, words }: { slide: StandingsSlide; words: Cha
             className="tvc-row"
             data-testid="tvc-row"
             data-leads={leader && i === 0 ? "true" : undefined}
-            data-cut={cut === i ? "above" : cut === slide.rows.length && i === cut - 1 ? "under" : undefined}
+            data-cut={line === i ? "above" : line === slide.rows.length && i === line - 1 ? "under" : undefined}
             data-out={cut !== null && i >= cut ? "true" : undefined}
           >
             <span role="cell" className="tvc-rank">

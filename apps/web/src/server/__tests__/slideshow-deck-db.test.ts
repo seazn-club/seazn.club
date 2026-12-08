@@ -385,10 +385,10 @@ describe.skipIf(!HAS_DB)("the table's cut is the public table's cut", () => {
   }, 180_000);
 
   it.each([
-    { through: 4, page1: 4, page2: null },
-    { through: 8, page1: 8, page2: null },
+    { through: 4, page1: 4, page2: 0 },
+    { through: 8, page1: 8, page2: 0 },
     { through: 9, page1: null, page2: 1 },
-  ])("a table of ten with $through through: the line is on one page only", async ({ through, page1, page2 }) => {
+  ])("a table of ten with $through through: the line is on one page, and a page past it has none of its places above", async ({ through, page1, page2 }) => {
     const r = await rig({ template: "league_ko", entrants: 10, qualified: through });
     await oneResultPerTable(r);
     const base = `table:${r.stageIds[0]}:-`;

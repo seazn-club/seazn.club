@@ -6,19 +6,31 @@ import { SideName, widthStyle } from "../designs/shared/side-name";
 import { nameEm } from "../designs/shared/names";
 import type { ChannelWords, FixtureSlideItem, FixturesSlide } from "./types";
 
-/** A numbered court ("Court 4", "Pitch 12A") is read by its number; any other court by its name. */
-const NUMBERED = /^(.*?)\s*(\d+[A-Za-z]?)$/;
+/** A numbered court is read by its number, set apart from its word ("Court 4", "Pitch 12A"). */
+const NUMBERED = /^(?:(.*\S)\s+)?(\d+[A-Za-z]?)$/;
+/** A short code with a digit in it ("A1", "T20") is the court's whole name, and is read as big as a number. */
+const CODE = /^(?=\S*\d)\S{1,4}$/;
+
+function numberedCourt(court: string): { word: string | undefined; figure: string } | null {
+  const numbered = NUMBERED.exec(court);
+  if (numbered !== null) return { word: numbered[1], figure: numbered[2]! };
+  return CODE.test(court) ? { word: undefined, figure: court } : null;
+}
+
+/** The widest word, in em: what the sheet sizes a court's words by, so none of them is cut into another word. */
+const widestWord = (words: string): number => Math.max(...words.split(/\s+/).map(nameEm));
 
 function Court({ court, tbc }: { court: string | undefined; tbc: string }): ReactElement {
-  const numbered = court === undefined ? null : NUMBERED.exec(court);
+  const numbered = court === undefined ? null : numberedCourt(court);
+  const words = (text: string) => <span style={widthStyle(widestWord(text))}>{text}</span>;
   return (
     <span className="tvc-up-court" data-testid="tvc-up-court" data-tbc={court === undefined || undefined} data-plain={(court !== undefined && numbered === null) || undefined}>
       {numbered === null ? (
-        <span>{court ?? tbc}</span>
+        words(court ?? tbc)
       ) : (
         <>
-          {numbered[1] !== "" && <span>{numbered[1]}</span>}
-          <b>{numbered[2]}</b>
+          {numbered.word !== undefined && words(numbered.word)}
+          <b>{numbered.figure}</b>
         </>
       )}
     </span>
@@ -26,19 +38,24 @@ function Court({ court, tbc }: { court: string | undefined; tbc: string }): Reac
 }
 
 /** The sides' column, in cqw, beside the time, the court and the round (the sheet's own widths). */
-const SIDES_CQW = { courts: 52, none: 64 } as const;
+const SIDES_CQW = { courts: 50, none: 64 } as const;
+/** The sheet's smallest name, in cqw, and the room "vs" and its gaps take, in em. */
+const SMALLEST_CQW = 1.7;
+const VS_EM = 2;
 
 function Sides({ item, vs, courts }: { item: FixtureSlideItem; vs: string; courts: boolean }): ReactElement {
-  // One size for both: the longer name's, with each given half the column while the two share a line.
-  const em = Math.max(nameEm(item.home), nameEm(item.away));
-  const room = `${(courts ? SIDES_CQW.courts : SIDES_CQW.none) / 2 - 2}cqw`;
+  const room = courts ? SIDES_CQW.courts : SIDES_CQW.none;
+  const [home, away] = [nameEm(item.home), nameEm(item.away)];
+  // One line while both fit it; else a line each, never more: a row is two lines tall. One size for the two.
+  const stacked = (home + away + VS_EM) * SMALLEST_CQW > room;
+  const em = stacked ? Math.max(home, away) + VS_EM : home + away + VS_EM;
   return (
-    <span className="tvc-up-sides" style={{ "--tvc-room": room } as CSSProperties}>
-      <SideName name={item.home} className="tvc-name" style={widthStyle(em)} />
+    <span className="tvc-up-sides" data-stacked={stacked || undefined} style={{ "--tvc-room": `${room}cqw`, ...widthStyle(Math.round(em * 100) / 100) } as CSSProperties}>
+      <SideName name={item.home} className="tvc-name" />
       {/* "vs" goes with the second side, so a stacked pair never leaves it hanging at the end of the first line. */}
       <span className="tvc-up-away">
         <span className="tvc-vs">{vs}</span>
-        <SideName name={item.away} className="tvc-name" style={widthStyle(em)} />
+        <SideName name={item.away} className="tvc-name" />
       </span>
     </span>
   );
@@ -62,7 +79,8 @@ export function UpNextScene({
   return (
     <section className="tvc-body tvc-up" data-testid="tvc-up" data-courts={courts ? "on" : "off"}>
       <div className="tvc-head">
-        <h2 className="tvc-title">{slide.title}</h2>
+        {/* The rail's own name for this scene: one screen, one name. */}
+        <h2 className="tvc-title">{words.scene.upnext}</h2>
       </div>
       {slide.items.map((item, i) => {
         const time = item.at === undefined ? null : formatPublicInstant(locale, timeZone, item.at, { hour: "2-digit", minute: "2-digit" });

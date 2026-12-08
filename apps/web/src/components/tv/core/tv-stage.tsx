@@ -8,19 +8,8 @@ import type { ReactElement, ReactNode } from "react";
 import "./design-sheets";
 import "./tv-stage.css";
 import { designFor } from "../designs";
-import type { TvFrame, TvHealth, TvLabels } from "../designs/types";
-
-/** The feed's health marker, in the caller's words: nothing while the feed is live, "reconnecting" while it is late, "offline" once it
- *  is gone. The stage's, never a design's, and shared by the court board and the wall (`wall-stage.tsx` draws it in its own header). */
-export function HealthMarker({ health, labels }: { health: TvHealth; labels: Pick<TvLabels, "reconnecting" | "offline"> }): ReactElement | null {
-  if (health === "live") return null;
-  return (
-    <div className="tv-health" data-testid="tv-health" data-health={health} role="status">
-      <i className="tv-health-dot" aria-hidden="true" />
-      <span>{health === "stale" ? labels.reconnecting : labels.offline}</span>
-    </div>
-  );
-}
+import type { TvFrame } from "../designs/types";
+import { HealthMarker } from "./health-marker";
 
 /** The screen-shaped box a TV draws into: black, 16:9 at any screen shape, the page's whole viewport. The court board and the wall both
  *  sit in this one frame. */

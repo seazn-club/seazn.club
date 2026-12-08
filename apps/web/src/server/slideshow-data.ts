@@ -326,7 +326,8 @@ export type Slide =
       kind: "standings";
       /** Stable across rebuilds, unique within a division's deck: `table:{stageId}:{poolId|-}:{page}`. */
       key: string;
-      /** The qualification line, as the number of rows of THIS page above it. Absent where the line is not on the page. */
+      /** The qualification line, as the number of rows of THIS page above it: 0 on a page wholly under a line drawn on an
+       *  earlier one. Absent where the table has no line, and on a page wholly above it. */
       cut?: number;
       /** A table longer than a slide (`STANDINGS_ROWS`) is split: each page says which it is. */
       page?: SlidePage;
@@ -932,13 +933,16 @@ function standingsSlides(division: string, caption: string, { rows, ...table }: 
   return pagesOf(rows, STANDINGS_ROWS).map(({ items, ...page }, i) => ({ kind: "standings", key: `${key}:${i + 1}`, division, caption, ...table, rows: items, ...page }));
 }
 
-/** Each standings slide with the qualification line it holds. `cutOf` gives a table's line (by `tableKey`) as the places above
- *  it in the whole table; a page carries it only when the line falls on that page, under its last row included. */
+/** Each standings slide with what the qualification line says about it. `cutOf` gives a table's line (by `tableKey`) as the
+ *  places above it in the whole table. The page the line falls on carries it (under its last row included); a later page
+ *  carries 0, so its places do not read as through; an earlier page carries nothing. */
 export function withCutLines(slides: readonly Slide[], cutOf: ReadonlyMap<string, number>): Slide[] {
   return slides.map((s) => {
     if (s.kind !== "standings") return s;
-    const above = (cutOf.get(s.key.slice(0, s.key.lastIndexOf(":"))) ?? 0) - ((s.page?.n ?? 1) - 1) * STANDINGS_ROWS;
-    return above >= 1 && above <= s.rows.length ? { ...s, cut: above } : s;
+    const through = cutOf.get(s.key.slice(0, s.key.lastIndexOf(":")));
+    if (through === undefined || through < 1) return s;
+    const above = through - ((s.page?.n ?? 1) - 1) * STANDINGS_ROWS;
+    return above > s.rows.length ? s : { ...s, cut: Math.max(0, above) };
   });
 }
 
