@@ -34,6 +34,7 @@ function frames(): { name: string; frame: TvFrame }[] {
               health,
               sponsor: { name: "Northfield Sports", logoUrl: null, colour: null },
               // The fields only one screen draws ride on EVERY frame: a screen that draws them where it should not shows up in the sweeps.
+              matchClock: { reading: "63:10", period: "⟦period⟧" },
               nextAt: "14:50",
               standings: STANDINGS,
             }),
@@ -195,7 +196,7 @@ describe("the TV design contract", () => {
   // is the design's declared anatomy (the owner's look rulings), not read back from the markup.
   it("a board draws only the parts of the court-as-stage anatomy: no other-court chip, no extra rail (positive pair: every listed part is seen somewhere)", () => {
     const ANATOMY = [
-      "tv-board", "tv-mark", "tv-ctx", "tv-clock", "tv-live", "tv-plate-0", "tv-plate-1", "tv-half-0", "tv-half-1", "tv-figure-0", "tv-figure-1",
+      "tv-board", "tv-mark", "tv-ctx", "tv-period", "tv-clock", "tv-live", "tv-plate-0", "tv-plate-1", "tv-half-0", "tv-half-1", "tv-figure-0", "tv-figure-1",
       "tv-dot", "tv-levels", "tv-levels-entry", "tv-qr", "tv-qr-symbol", "tv-strip", "tv-upnext", "tv-upnext-at", "tv-standings", "tv-standings-for",
       "tv-table", "tv-table-row", "tv-unavailable",
     ];

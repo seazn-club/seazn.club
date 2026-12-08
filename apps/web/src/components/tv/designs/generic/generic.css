@@ -81,6 +81,13 @@
 .tv-board .tv-clock {
   opacity: 0.75;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* The period beside a sport's own match clock ("2ND HALF"). */
+.tv-board .tv-period {
+  font-size: 1.45cqw;
+  font-weight: 800;
+  white-space: nowrap;
 }
 .tv-board .tv-live {
   display: inline-flex;
@@ -109,6 +116,10 @@
   font-size: 1.6cqw;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* A period widens the top right: the court's name ends sooner (the longest period word is French, 18 letters). */
+.tv-board .tv-ctx-period {
+  right: 43cqw;
 }
 .tv-board .tv-ctx b {
   font-weight: 800;

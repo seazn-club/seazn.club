@@ -61,6 +61,7 @@ import { log } from "@/server/logger";
 import { maskPublicEntrantNames } from "@/server/public-site/data";
 import { divisionDays } from "@/server/usecases/match-day-call";
 import { resolveTvCode, type TvLink } from "./links";
+import { tvClockOf, type TvClockFacts } from "./match-clock";
 import { presentingSponsorOf } from "./sponsor";
 import { tvStandingsOf, TV_TABLE_KINDS, type TvStandings } from "./standings";
 
@@ -86,6 +87,9 @@ export type CourtMatch = {
   /** Whole seconds since kick-off, counting UP; null when the match is not in play, has no recorded kick-off, or is in a sport
    *  whose screen shows no time since the start (`countsTimeSinceStart`). */
   elapsed: number | null;
+  /** The sport's OWN match clock, for a sport that has one (`./match-clock.ts`): null before it is started, for a match not in
+   *  play, for every other sport, and on a wall cell. */
+  clock: TvClockFacts | null;
 };
 /** The lockup of a screen's bottom strip: who the competition is presented by (`./sponsor.ts` says who, and what each field has been
  *  checked for). `colour` is the org's brand colour as a hex colour, or null; `logoUrl` an http(s) address or a site path, or null. */
@@ -330,7 +334,7 @@ function choose(rows: readonly Row[], kickoffs: ReadonlyMap<string, Kickoff>, to
 
 type EntrantRead = { id: string; kind: string; display_name: string; colour: string | null };
 /** What the second read adds to a chosen row: the division's name policy and the engine's summary (content, never state). */
-type Detail = { fixtureId: string; youth: boolean; player_name_display: string | null; summary: unknown };
+type Detail = { fixtureId: string; youth: boolean; player_name_display: string | null; summary: unknown; last_seq: number | null };
 
 /** The stored team colour (`team_display_v.colors.home_primary`, never `.primary`: nothing writes that), or null. Only a team
  *  entrant has a `team_id`, so only a team reads one: an individual or a pair joins no `team_display_v` row. */
@@ -368,13 +372,14 @@ async function describeMatches(
   chosen: readonly Row[],
   now: Date,
   kickoffs: ReadonlyMap<string, Kickoff>,
+  withClock: boolean,
 ): Promise<Map<string, { match: CourtMatch; seated: boolean }>> {
   const out = new Map<string, { match: CourtMatch; seated: boolean }>();
   if (chosen.length === 0) return out;
   const details = new Map(
     (
       await sql<Detail[]>`
-        select f.id as "fixtureId", d.youth, d.player_name_display, ms.summary
+        select f.id as "fixtureId", d.youth, d.player_name_display, ms.summary, ms.last_seq
           from fixtures f
           join divisions d on d.id = f.division_id
           left join match_states ms on ms.fixture_id = f.id
@@ -431,6 +436,7 @@ async function describeMatches(
         lines: homeLine !== null && awayLine !== null ? [homeLine, awayLine] : null,
         status: inPlay ? "in_play" : "scheduled",
         elapsed: inPlay && kick !== undefined && countsTimeSinceStart(row.sport_key) ? Math.max(0, Math.floor((now.getTime() - kick.at.getTime()) / 1000)) : null,
+        clock: inPlay && withClock ? await tvClockOf(row.id, row.sport_key, d.last_seq) : null,
       },
       // Both seats held by an entrant: a bracket's TBD seat is a match nobody can score yet.
       seated: row.home !== null && row.away !== null,
@@ -477,8 +483,8 @@ function lastTableMatch(rows: readonly Row[]): Row | null {
 type CourtRef = { id: string | null; name: string };
 
 /** One view per court of `courts`, from `rows` (the matches of those courts). `scoringQr` is the link's own flag; `day` the day
- *  (null for a quick match: no gate, no instant to re-read at); `withStandings` whether a finished court carries its table (a
- *  court screen does, a wall cell does not). */
+ *  (null for a quick match: no gate, no instant to re-read at); `courtBoard` whether these are a court screen's views or a wall's
+ *  cells: only a board carries a finished court's table and a match's own clock. */
 async function viewsOf(
   scoringQr: boolean,
   competitionId: string,
@@ -487,7 +493,7 @@ async function viewsOf(
   rows: readonly Row[],
   now: Date,
   day: DayRead | null,
-  withStandings: boolean,
+  courtBoard: boolean,
 ): Promise<CourtView[]> {
   const kickoffs = await kickoffsOf(
     sql,
@@ -501,10 +507,11 @@ async function viewsOf(
     picks.flatMap((p) => (p.pick.row === null ? [] : [p.pick.row])),
     now,
     kickoffs,
+    courtBoard,
   );
   // The table of a court whose day is over: its own read, only for a court in the standings state that was asked for one.
   const tables = await Promise.all(
-    picks.map(({ mine, pick: p }) => (withStandings && p.state === "standings" ? tableOf(lastTableMatch(todaysOf(mine, day))) : Promise.resolve(null))),
+    picks.map(({ mine, pick: p }) => (courtBoard && p.state === "standings" ? tableOf(lastTableMatch(todaysOf(mine, day))) : Promise.resolve(null))),
   );
   return picks.map(({ court, mine, pick: p }, index) => {
     const found = p.row === null ? undefined : matches.get(p.row.id);

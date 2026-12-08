@@ -100,6 +100,9 @@ export interface TvLive<V> {
   /** The device's time when `view` arrived (the first paint's: when the screen mounted). New with every answer, an unchanged one too:
    *  what a match clock counts from (`use-match-clock.ts`). */
   receivedAt: number;
+  /** The server's clock when it made that answer (ISO), or null for a first paint handed none: with `receivedAt`, how far the
+   *  server's clock is from the TV's (`use-court-clock.ts`). */
+  serverTime: string | null;
 }
 
 export interface TvLiveOptions<V> {
@@ -130,7 +133,7 @@ function slot() {
   };
 }
 
-type Snap<V> = { view: V; scoring: TvScoring | null; everShown: boolean; receivedAt: number };
+type Snap<V> = { view: V; scoring: TvScoring | null; everShown: boolean; receivedAt: number; serverTime: string | null };
 type Latest = MidnightBasis & { state: string; live: boolean };
 
 const NO_OVERRIDES = {};
@@ -142,6 +145,7 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
     scoring: init.scoring ?? null,
     everShown: init.view.state !== "unavailable",
     receivedAt: (overrides.now ?? Date.now)(),
+    serverTime: init.serverTime ?? null,
   }));
   const [health, setHealth] = useState<TvHealth>("live");
   // Kept across an effect re-run (a new fixture on the court): when the last proof of life was, and the newest answer's clock.
@@ -254,7 +258,7 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
         syncPoll();
         armMidnight();
       }
-      setSnap((prev) => ({ view: a.view, scoring: a.scoring, everShown: prev.everShown || a.view.state !== "unavailable", receivedAt }));
+      setSnap((prev) => ({ view: a.view, scoring: a.scoring, everShown: prev.everShown || a.view.state !== "unavailable", receivedAt, serverTime: a.serverTime }));
     };
     const scheduleRetry = () => {
       if (poll !== null || paused || cancelled) return; // a poll reads again by itself
@@ -423,5 +427,5 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, realtime, targetKey]);
 
-  return { view: snap.view, scoring: snap.scoring, health, replaced: snap.everShown && snap.view.state === "unavailable", receivedAt: snap.receivedAt };
+  return { view: snap.view, scoring: snap.scoring, health, replaced: snap.everShown && snap.view.state === "unavailable", receivedAt: snap.receivedAt, serverTime: snap.serverTime };
 }

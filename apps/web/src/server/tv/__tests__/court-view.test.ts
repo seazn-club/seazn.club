@@ -95,7 +95,7 @@ const UNAVAILABLE_WALL = { state: "unavailable", courts: [], competitionId: "", 
 /** Every key of the types, from the brief (plus the three the wall and the transport need, named in the report). A new key is a
  *  decision, not an accident: this list fails until it is made. */
 const COURT_VIEW_KEYS = ["competitionId", "courtName", "divisionIds", "match", "nextAt", "nextRefreshAt", "palette", "realtime", "scoringQr", "sponsor", "sportKey", "standings", "state", "timeZone"];
-const COURT_MATCH_KEYS = ["divisionId", "elapsed", "fixtureId", "levels", "lines", "serving", "sides", "status"];
+const COURT_MATCH_KEYS = ["clock", "divisionId", "elapsed", "fixtureId", "levels", "lines", "serving", "sides", "status"];
 const SIDE_KEYS = ["colour", "name"];
 const WALL_VIEW_KEYS = ["competitionId", "competitionName", "courts", "divisionIds", "nextRefreshAt", "realtime", "sponsor", "state"];
 /** What the owner ruled OUT of the board: a countdown (5.5), another court's match or a ticker (6b, review focus 1), a follow QR (5.4). */

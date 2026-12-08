@@ -14,7 +14,7 @@
 //    ("reconnecting", a hiccup) keeps it: the match is still on, and a QR that flickers off and on is worse than one that stays.
 import { formatPublicInstant } from "@/lib/public-date-locale";
 import type { CourtView } from "@/server/tv/court-view";
-import type { TvFrame, TvLabels, TvSponsor } from "../designs/types";
+import type { TvFrame, TvLabels, TvMatchClock, TvSponsor } from "../designs/types";
 import type { CourtLive } from "./types";
 
 export interface TvFrameExtras {
@@ -25,6 +25,8 @@ export interface TvFrameExtras {
   reducedMotion?: boolean;
   /** The presenting sponsor, if the competition has one. Never carried on an unavailable screen. */
   sponsor?: TvSponsor;
+  /** The live match's own clock, ticked by the caller (`use-court-clock.ts`). Carried on a live screen only. */
+  matchClock?: TvMatchClock | null;
 }
 
 /** A link a QR can be drawn for at all: a non-blank string. (Whether the encoder can hold it is the design's own check; the frame never
@@ -63,6 +65,7 @@ export function buildTvFrame(view: CourtView, live: CourtLive, urls: { scoringQr
     state: view.state,
     courtName: view.courtName,
     match,
+    matchClock: view.state === "live" && match !== null ? (extras.matchClock ?? null) : null,
     // The view is JSON off the wire, possibly from a server a deploy behind this script: a field it predates reads as absent (`?? null`).
     nextAt: view.state === "upnext" && match !== null ? clockAt(extras.locale, view.nextAt ?? null, view.timeZone ?? null) : null,
     standings: view.state === "standings" ? (view.standings ?? null) : null,

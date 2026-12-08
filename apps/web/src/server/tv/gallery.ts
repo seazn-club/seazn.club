@@ -58,6 +58,7 @@ function liveMatch(sportKey: string, now: number): CourtMatch {
     lines: home !== null && away !== null ? [home, away] : null,
     status: "in_play",
     elapsed: countsTimeSinceStart(sportKey) ? 872 : null,
+    clock: null,
   };
 }
 
@@ -70,6 +71,7 @@ const nextMatch = (): CourtMatch => ({
   lines: null,
   status: "scheduled",
   elapsed: null,
+  clock: null,
 });
 
 /** The court view of one sample screen: the neutral view, filled in as the state needs. */

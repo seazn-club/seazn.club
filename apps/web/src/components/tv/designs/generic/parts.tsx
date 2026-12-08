@@ -167,12 +167,20 @@ export function Lockup({ sponsor, presentedBy }: { sponsor: TvSponsor; presented
 
 /** The watermark, the top clock/chip and the context line: the chrome of a screen that holds a court. */
 export function Chrome({ frame, drawn }: { frame: TvFrame; drawn: TvState }): ReactElement {
-  const clock = drawn === "live" && frame.match?.elapsed != null ? formatClock(frame.match.elapsed) : null;
+  // The sport's own match clock (with its period, or a break's word) where it has one; else the time since the start.
+  const own = drawn === "live" ? (frame.matchClock ?? null) : null;
+  const clock = own?.reading ?? (drawn === "live" && frame.match?.elapsed != null ? formatClock(frame.match.elapsed) : null);
+  const period = own?.period ?? null;
   return (
     <>
       <SeaznMark className="tv-mark" alt={frame.labels.brand} />
       <div className="tv-topr">
         {drawn === "live" ? <LiveChip frame={frame} className="tv-live" /> : null}
+        {period !== null ? (
+          <span className="tv-period" data-testid="tv-period">
+            {period}
+          </span>
+        ) : null}
         {clock !== null ? (
           <span className="tv-clock" data-testid="tv-clock">
             {clock}
@@ -180,7 +188,7 @@ export function Chrome({ frame, drawn }: { frame: TvFrame; drawn: TvState }): Re
         ) : null}
       </div>
       {frame.courtName !== "" ? (
-        <div className="tv-ctx" data-testid="tv-ctx">
+        <div className={period === null ? "tv-ctx" : "tv-ctx tv-ctx-period"} data-testid="tv-ctx">
           <b>{frame.courtName}</b>
         </div>
       ) : null}
