@@ -15,6 +15,7 @@ import { createRequire } from "node:module";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { HELP_ROOT } from "@/server/help-content";
+import { resolvePassTokens } from "@/server/help-switches";
 
 /**
  * `typescript` is loaded through `createRequire`, NOT a static import.
@@ -58,7 +59,10 @@ export function helpArticleBySlug(slug: string): string {
 export function helpArticle(slug: string): string {
   const text = readFileSync(join(HELP_BILLING_DIR, `${slug}.md`), "utf8");
   if (text.trim().length === 0) throw new Error(`content/help/billing/${slug}.md is empty`);
-  return text;
+  // The pass's lengths of time (`{{pass:window}}`...) are resolved here, so every scan and every digest reads "30 days" as the reader does:
+  // the page types no figure, and a change to lib/event-pass-window.ts is a change of CLAIM that the approved-copy gate asks someone to re-read.
+  // Plan and price tokens stay raw, as they always were: those figures move without a copy change.
+  return resolvePassTokens(text, { where: slug });
 }
 
 /**

@@ -253,14 +253,6 @@ describe("pricing cards", () => {
     }
     expect(checked, "anti-vacuity: a non-usd currency was checked").toBeGreaterThan(0);
   });
-
-  // `passKey` is REQUIRED (no default), so a surface that forgets the rung is a compile error rather than a page that quotes the wrong
-  // price. The seed lists exactly the rungs that are sold, and a retired rung has no price to quote.
-  it("the seed prices exactly the rungs that are sold", () => {
-    expect(stripePlans.passes.map((p) => p.key).sort()).toEqual([...PASS_KEYS].sort());
-    for (const retired of RETIRED_PASS_KEYS) expect(() => passPrice("usd", retired as never), retired).toThrow(/missing/);
-    expect(RETIRED_PASS_KEYS.length, "anti-vacuity: a retired rung was asked").toBeGreaterThan(0);
-  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

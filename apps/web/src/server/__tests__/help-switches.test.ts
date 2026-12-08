@@ -11,8 +11,9 @@ import onSaleJson from "@/config/on-sale.json";
 import { STREAM_CREDIT_PACKS } from "@/lib/stream-credit-packs";
 import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
 import { MAX_DURATION_MINUTES } from "@/server/relay/config";
+import { PASS_ENDING_SOON_DAYS, PASS_SAFETY_STOP_DAYS, PASS_UNDER_WAY_DAYS, PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import type { MatrixData } from "@/lib/pricing-matrix";
-import { resolveHelpSwitches } from "@/server/help-switches";
+import { hasHelpSwitches, resolveHelpSwitches } from "@/server/help-switches";
 import { resolveHelpTokens, stripHelpTokens } from "@/server/help-tokens";
 
 type Registry = Record<SellableId, boolean>;
@@ -192,6 +193,37 @@ describe("{{stream:length}} is the match length one credit covers, from MAX_DURA
   });
 });
 
+describe("{{pass:...}} are the Event Pass's lengths of time, from lib/event-pass-window.ts", () => {
+  // The expected words are built from the four constants, never typed: the day the window moves, the page and this test move with it.
+  const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
+  it("each name prints its own constant, in English's plural", () => {
+    const cases: Array<[string, number]> = [
+      ["window", PASS_WINDOW_DAYS],
+      ["stop", PASS_SAFETY_STOP_DAYS],
+      ["underway", PASS_UNDER_WAY_DAYS],
+      ["soon", PASS_ENDING_SOON_DAYS],
+    ];
+    for (const [name, n] of cases) expect(resolveHelpSwitches(`for {{pass:${name}}}.`, undefined), name).toBe(`for ${days(n)}.`);
+    expect(cases.length, "anti-vacuity: the four names").toBe(4);
+    // The two 90s are two constants: telling them apart is what the names are for.
+    expect(new Set(cases.map(([name]) => name)).size).toBe(4);
+  });
+  it("a token inside a hidden block is not evaluated, and one inside a visible block is", () => {
+    const md = "{{#onsale event_pass}}{{pass:window}}{{/onsale}}";
+    expect(resolveHelpSwitches(md, undefined, { registry: allOn() })).toBe(days(PASS_WINDOW_DAYS));
+    expect(resolveHelpSwitches(md, undefined, { registry: off("event_pass") })).toBe("");
+  });
+  it("an unknown name, a bare {{pass}}, a space inside the braces and another letter case each throw, naming the page", () => {
+    const bad = ["{{pass:month}}", "{{pass}}", "{{pass:}}", "{{ pass:window}}", "{{Pass:window}}", "{{PASS:window}}"];
+    for (const md of bad) expect(() => resolveHelpSwitches(md, undefined, { where: "x/y" }), md).toThrow(/x\/y/);
+    expect(bad.length, "anti-vacuity: near misses tried").toBe(6);
+  });
+  it("hasHelpSwitches sees it, so a page that carries only these is still resolved", () => {
+    expect(hasHelpSwitches("for {{pass:window}}")).toBe(true);
+    expect(hasHelpSwitches("for thirty days")).toBe(false);
+  });
+});
+
 describe("the resolver runs the switch layer before the plan tokens", () => {
   it("resolveHelpTokens hides an off-sale block whose plan token has no cell, and prints the rest", () => {
     const md = "{{#onsale event_pass}}{{plan:no.such:event_pass}}{{/onsale}}Fee {{plan:divisions.per_competition.max:pro}}.";
@@ -202,7 +234,7 @@ describe("the resolver runs the switch layer before the plan tokens", () => {
 
 describe("stripHelpTokens (the search index, no plan table) drops every new token as well", () => {
   it("leaves no brace pair of a price, stream or block marker", () => {
-    const out = stripHelpTokens("Pass {{price:event_pass}} up to {{stream:length}} {{#onsale event_pass}}{{/onsale}}{{#feature a b}}{{/feature}} end");
+    const out = stripHelpTokens("Pass {{price:event_pass}} up to {{stream:length}} for {{pass:window}} {{#onsale event_pass}}{{/onsale}}{{#feature a b}}{{/feature}} end");
     expect(out).not.toMatch(/\{\{/);
     expect(out).toContain("Pass");
     expect(out).toContain("end");

@@ -735,6 +735,11 @@ const KNOWN_POSITIVES: string[] = [
   // from content/help/billing/event-pass.md. A form that matches nothing is a
   // form no copy can satisfy, which would make the allowlist unusable rather
   // than merely inert — the same failure, from the other side.
+  // Since plan-limits C2b the help copy states the pass's duration in three more shapes, each a real sentence of
+  // content/help/billing/event-pass-ends.md or buy-an-event-pass.md (the old "end date passed" and "completed or archived" stops are gone).
+  "A pass also ends 90 days after the day it was bought, played or not, so it ends on the earlier of the two dates.",
+  "The competition's status and end date play no part.",
+  "A competition can take a pass until you mark it completed or archive it.",
   "Its end date passed more than 7 days ago, so the pass has stopped applying",
   "It does not carry to next season's edition — a new edition is a new competition",
   "the pass is bought outright for that event and survives a downgrade",

@@ -51,7 +51,7 @@ export type AdminPlanKey = (typeof ADMIN_PLAN_KEYS)[number];
  *  but they are a `Record`, so a plan with no heading is a compile error. */
 export const ADMIN_PLAN_LABEL: Record<AdminPlanKey, string> = {
   community: "Community",
-  event_pass: "Event Pass M",
+  event_pass: "Event Pass",
   event_pass_l: "Event Pass L",
   pro: "Pro",
   enterprise: "Enterprise",

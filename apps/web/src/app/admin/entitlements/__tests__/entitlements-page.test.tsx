@@ -89,10 +89,10 @@ describe("/admin/entitlements renders a column per plan", () => {
     // if ADMIN_PLAN_KEYS itself ever loses the rung, and that regression is
     // exactly as bad as the page dropping the column.
     expect(html).toContain(">Event Pass L<");
-    // The two pass rungs must be told apart. "Event Pass" alone, sitting beside
-    // "Event Pass L", reads as the family name and leaves an operator guessing
-    // which column the $29 product is.
-    expect(html).toContain(">Event Pass M<");
+    // The rung on sale is called "Event Pass", as everywhere a customer reads it (the "M" went when the larger rung came off sale). The
+    // withdrawn rung keeps its "L", so the two columns stay distinct for an operator.
+    expect(html).toContain(">Event Pass<");
+    expect(new Set(ADMIN_PLAN_KEYS.map((p) => ADMIN_PLAN_LABEL[p])).size, "every plan has its own heading").toBe(ADMIN_PLAN_KEYS.length);
   });
 
   it("gives every plan an editable cell, not just a heading", async () => {

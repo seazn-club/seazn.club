@@ -23,7 +23,7 @@ In a read-only competition:
 - **You cannot change it.** Everything else waits for room: the schedule, entrants, registrations, match formats, calling matches on Match Day, opening a round of online chess, re-sending a player's invite, adding time to a check-in with **+5 min**, and starting any new stream, whether from the stream panel, a camera phone or an automatic start. A stream already running keeps going, and you can still stop it.
 - **Everything stays visible.** Its pages, standings and history are still there, for you and for the public.
 
-A competition with an Event Pass is not counted, so it is never frozen while its pass applies.
+A competition with an Event Pass is not counted, so it is not frozen while its pass applies. After the pass ends it counts again, except that a competition with a division still under way stays out of the count for up to {{pass:underway}} longer.
 
 ## Divisions, entrants and public pages
 

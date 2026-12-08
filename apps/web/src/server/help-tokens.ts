@@ -107,7 +107,7 @@ export function resolveHelpTokens(markdown: string, matrix: MatrixData, opts: He
  */
 export function stripHelpTokens(text: string): string {
   return text
-    .replace(/\{\{(?:plan|price|stream):[^}]*\}\}/g, "")
+    .replace(/\{\{(?:plan|price|stream|pass):[^}]*\}\}/g, "")
     .replace(/\{\{[#/][^}]*\}\}/g, "")
     .replace(/ {2,}/g, " ")
     .trim();

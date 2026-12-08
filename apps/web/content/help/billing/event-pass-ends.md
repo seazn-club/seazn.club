@@ -1,45 +1,76 @@
 ---
 title: When an Event Pass ends
-description: A pass stops applying when its competition is completed or archived, or a week after its end date. Nothing is deleted.
+description: What starts an Event Pass's clock, what ends it and what stops when it does. Nothing is deleted.
 order: 10
 related: billing/event-pass, billing/buy-an-event-pass, billing/downgrade
 ---
 
-An Event Pass lifts its competition while the competition is running. It stops applying when:
+An Event Pass lifts its competition for {{pass:window}}, counted from the competition's first match. A pass also ends {{pass:stop}} after the day it was bought, played or not, so it ends on the earlier of the two dates.
 
-- you mark the competition **completed** or archive it, or
-- the competition's end date passed more than 7 days ago.
+The competition's status and end date play no part. Marking a competition **completed** or archiving it leaves the pass as it is, and a competition that runs past its planned finish keeps its pass.
 
-The 7 days are a grace week, so a competition that runs over its planned end keeps its pass through the finals.
+## What starts the clock
+
+The {{pass:window}} start with the first match in the competition that is started or scored:
+
+- a match started or scored on the scoring pad or from a scoring device, or a result you enter by hand
+- a walkover where one side did not turn up, so the other side wins
+- an online chess game that has moves when it is closed, even if it is closed with **No result** or abandoned
+
+If matches had already been played when the pass was bought, the {{pass:window}} started on the day it was bought.
+
+These do not start the clock:
+
+- a withdrawal, the matches it settles, and a result it takes back
+- a walkover where neither side turned up
+- a match you abandon before it started
+- a bye
+- an online chess game closed with **No result** when nobody made a move
 
 ## What you see
 
-The competition's overview and its upgrade page show **Event Pass ended**, with the day it ended.
+Before the first match, the competition's overview says **Event Pass active**, that the {{pass:window}} start at the first match, and the latest date the pass can end on.
 
-On **Plan & Billing**, the pass stays under **Event Pass purchases**, marked **Event Pass ended**, with its invoice.
+Once the clock runs, it shows the date and time the pass ends, in your organisation's time zone. In the last {{pass:soon}} the date turns amber and the line adds that nothing is deleted when it ends.
 
-The overview offers **Create the next edition** and **Go Pro — 14-day free trial**. If your organisation has used its trial, the second button reads **Go Pro**.
+When the pass has ended, the overview and the upgrade page show **Event Pass ended**, with the day it ended.
 
-![The upgrade page of a finished competition: the Event Pass ended heading with the line saying nothing is deleted and the competition is finished or archived, and the pass panel marked Event Pass ended.](/help/billing/pass-ended.webp "A pass on a competition that has been marked completed.")
+The overview then shows **Create the next edition** and **Go Pro — 14-day free trial**. If your organisation has used its trial, the second button reads **Go Pro**.
 
-## What changes
+On **Plan & Billing**, the pass stays under **Event Pass purchases**, with when it starts, ends or ended, and its invoice.
 
-- **Nothing is deleted.** Every entrant, result and page stays where it is.
-- **The limits fall back to your plan's.** The extra divisions and entrants stay, but you cannot add more past your plan's limits. Branded exports, the realtime scoreboard and the sponsor tools stop for that competition.
-- **The competition counts again.** If it is still active, it counts against your active-competition limit again. If that takes you over the limit, a competition becomes read-only. See [downgrading to Community](/help/billing/downgrade).
-- **The entry-fee rate does not change** once the competition has taken a paid entry. See [the entry-fee rate locks when sales start](/help/billing/groups#the-entry-fee-rate-locks-when-sales-start).
+![The upgrade page of a competition whose pass has ended: the Event Pass ended heading with the line saying nothing is deleted and the day the pass ended, and the pass panel marked Event Pass ended.](/help/billing/pass-ended.webp "A pass that has ended.")
 
-## Getting it back
+## What stops
 
-The reason is read from the competition each time, so correcting it brings the pass back:
+Nothing is deleted. Every entrant, result and page stays where it is. For that competition:
 
-- If the end date has passed but the event is still being played, move the end date forward. The overview's notice **This competition's end date has passed** has a **Change the end date** button. The pass applies again.
-- Marked it completed or archived by mistake? Open the competition's settings, set **Status** back to **live** and choose **Save changes**. The pass applies again as long as its end date passed no more than 7 days ago. If the end date passed longer ago, move it forward too.
-- For a truly finished event, choose **Create the next edition** for the next one. A new competition needs its own pass.
+- **Limits.** Divisions and entrants stay, but you cannot add more past your plan's limits.
+- **Realtime.** The realtime scoreboard and slideshow stop updating the moment a score is entered. Public pages and court screens refresh on a timer instead.
+- **Exports.** PDF and spreadsheet documents come out plain, without your branding.
+- **Sponsors.** Sponsors show as one flat list, and the tiers you set stay stored. You cannot add a tier, place a sponsor on the competition, start an online sponsor deal or send an online sponsor invoice.
+- **Formats.** Stages you have stay. You cannot add a new americano or ladder stage.
+- **Automatic tools.** Automatic officials assignment is refused, and manual assignment works. No new result posts are drafted, and the posts you have stay. The Discipline tab and its rules ask for an upgrade, and the rules and suspensions you stored stay.
+- **Public pages.** Public player profiles are no longer shown, and an embed on your own site stops working.
+- **Statistics and audit.** Career numbers leave this competition out, and the signed scoring audit download is refused.
+
+## The entry-fee rate
+
+The entry-fee rate does not change once the competition has taken a paid entry. See [the entry-fee rate locks when sales start](/help/billing/groups#the-entry-fee-rate-locks-when-sales-start). A competition with no paid card entry yet follows your plan's rate.
+
+## The active-competition count
+
+The competition counts against your active-competition limit again, with one exception. While a division of it is started and not finished, it stays out of the count for up to {{pass:underway}} after the pass ended. After that it counts, finished or not.
+
+If counting it takes you over the limit, the competitions that become read-only are the least recently active ones, which can be another competition than the one whose pass ended. See [downgrading to Community](/help/billing/downgrade).
+
+## After it ends
+
+A pass cannot be renewed, extended or bought again for the same competition. For the next event, choose **Create the next edition**: a new competition needs its own pass. To lift every competition in your organisation, see [Pro](/help/billing/plans#pro-for-every-competition).
 
 ## When a pass is refunded
 
 If a pass is refunded, or a card payment for it is disputed and lost, the pass is removed from the competition. The competition falls back to your plan's limits in the same way, and the owner gets an email. Nothing is deleted.
 
 > **Example**
-> Autumn Open holds an Event Pass. Its end date passed on Saturday 14 November, but the finals overran. The pass ends 7 days after the end date, so it applies through Saturday 21 November. On Sunday 22 November the overview shows **Event Pass ended** with the end-date reason. The end date has passed but the final is next weekend, so the owner chooses **Change the end date** and sets 29 November. The overview shows **Event Pass active** again.
+> Autumn Open holds an Event Pass that Riverside Racquets bought on 8 December. Until the first match, the overview says that the {{pass:window}} start at the first match and that the pass ends 8 March at the latest. The first match is scored on 12 December, so the pass ends on 11 January. In its last {{pass:soon}} the overview adds that nothing is deleted when it ends. Had no match been played by 8 March, the pass would have ended that day.

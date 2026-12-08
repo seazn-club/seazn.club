@@ -9,6 +9,10 @@
 //   {{#onsale <SellableId>}} … {{/onsale}}   the body renders only while config/on-sale.json says the id is on sale
 //   {{#feature <key> <plan>}} … {{/feature}} the body renders only while that BOOLEAN plan cell is true (needs the plan table)
 //   {{stream:length}}                    the match length one credit covers ("3 hours"), from MAX_DURATION_MINUTES
+//   {{pass:window}} / {{pass:stop}} / {{pass:underway}} / {{pass:soon}}
+//                                        the Event Pass's four lengths of time ("30 days", "90 days", "90 days", "7 days"), from
+//                                        lib/event-pass-window.ts: the window from the first match, the stop after the purchase, the time
+//                                        a division still under way stays out of the active count, and the last days the screens warn in
 //
 // RULES
 //  - A bare {{price:<id>}} for an id that is OFF sale throws, naming the token, the id and the page: a price for a thing nobody can
@@ -25,6 +29,9 @@
 // `{{stream}}` need no database and a page that carries only these is prerendered at build (a flip is a reviewed change to the
 // JSON, hence a redeploy). `{{#feature}}` reads the plan table, so `hasHelpTokens` counts it and the page renders on demand.
 import enMarketing from "@/dictionaries/en/marketing.json";
+import enUi from "@/dictionaries/en/ui.json";
+import { passDaysSpan } from "@/lib/event-pass-dates";
+import { PASS_ENDING_SOON_DAYS, PASS_SAFETY_STOP_DAYS, PASS_UNDER_WAY_DAYS, PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import { SUPPORTED_CURRENCIES, creditPackOptions, formatMinor, passPrice, type Currency } from "@/lib/currency";
 import type { Dict } from "@/lib/i18n-constants";
 import { isSellableId, onSale, type SellableId } from "@/lib/on-sale";
@@ -47,6 +54,15 @@ const OPEN_FEATURE = /^\{\{#feature ([A-Za-z0-9_.-]+) ([A-Za-z0-9_]+)\}\}$/;
 const CLOSE = /^\{\{\/(onsale|feature)\}\}$/;
 const PRICE_TOKEN = /\{\{price:([A-Za-z0-9_]+)\}\}/g;
 const STREAM_TOKEN = /\{\{stream:([A-Za-z0-9_]+)\}\}/g;
+const PASS_TOKEN = /\{\{pass:([A-Za-z0-9_]+)\}\}/g;
+
+/** The Event Pass's lengths of time a help page may name, each from its own constant in lib/event-pass-window.ts. */
+const PASS_FIGURES: Readonly<Record<string, number>> = {
+  window: PASS_WINDOW_DAYS,
+  stop: PASS_SAFETY_STOP_DAYS,
+  underway: PASS_UNDER_WAY_DAYS,
+  soon: PASS_ENDING_SOON_DAYS,
+};
 
 interface Open {
   kind: "onsale" | "feature";
@@ -111,6 +127,17 @@ function resolveBlocks(markdown: string, matrix: MatrixData | undefined, opts: H
   return out + markdown.slice(last);
 }
 
+/** Every `{{pass:<name>}}` in the Markdown as the pass's length of time in English ("30 days"); an unknown name throws, naming the token. */
+export function resolvePassTokens(markdown: string, opts: HelpSwitchOptions = {}): string {
+  return markdown.replace(PASS_TOKEN, (token, name: string) => {
+    const days = PASS_FIGURES[name];
+    if (days === undefined) {
+      throw new Error(`help token ${token}${at(opts)}: only ${Object.keys(PASS_FIGURES).map((k) => `{{pass:${k}}}`).join(", ")} exist`);
+    }
+    return passDaysSpan(enUi as unknown as Dict, "en", days);
+  });
+}
+
 /** The minor-unit amount a sellable charges in a currency, or undefined when its catalogue has no point for it. */
 function amountFor(id: SellableId, currency: Currency): number | undefined {
   if (id === "event_pass") return passPrice(currency, "event_pass");
@@ -151,15 +178,16 @@ export function resolveHelpSwitches(markdown: string, matrix: MatrixData | undef
     if (name !== "length") throw new Error(`help token ${token}${at(opts)}: only {{stream:length}} exists`);
     return streamLength(enMarketing as unknown as Dict, "en");
   });
-  // A near miss ({{ #onsale x}}, {{price}}, {{price:}}, {{stream}}, any letter case) must not ship as raw text.
-  const stray = /\{\{\s*(?:[#/]|price\b|stream\b)/i.exec(out);
-  if (stray) throw new Error(`help token malformed${at(opts)} near '${out.slice(stray.index, stray.index + 60)}'`);
-  return out;
+  const passed = resolvePassTokens(out, opts);
+  // A near miss ({{ #onsale x}}, {{price}}, {{price:}}, {{stream}}, {{pass}}, any letter case) must not ship as raw text.
+  const stray = /\{\{\s*(?:[#/]|price\b|stream\b|pass\b)/i.exec(passed);
+  if (stray) throw new Error(`help token malformed${at(opts)} near '${passed.slice(stray.index, stray.index + 60)}'`);
+  return passed;
 }
 
 /** True when the Markdown carries a config-sourced token (the switch layer has something to do). */
 export function hasHelpSwitches(markdown: string): boolean {
-  return /\{\{(?:#|\/|price:|stream:)/.test(markdown);
+  return /\{\{(?:#|\/|price:|stream:|pass:)/.test(markdown);
 }
 
 /** True when the Markdown has a `{{#feature}}` block: the plan table is needed, so the page renders on demand. */

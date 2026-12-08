@@ -471,11 +471,9 @@ describe("the guards survive a rewording, not just a revert", () => {
     expect(faultsFor([{ key: M, description: "…realtime scoreboard." }])).toEqual([
       `${M}: does not state the +${mGrant} AI credit grant`,
     ]);
-    // THE OTHER RUNG'S NUMBER. This case used to read "the rung-keyed grant
-    // PASS_CREDIT_GRANT must never become" — W2 T5 made it exactly that, so the
-    // same fixture now proves the opposite rule: M's copy quoting L's figure is
-    // the likeliest real defect, because L's description was written by copying
-    // M's.
+    // THE OTHER RUNG'S NUMBER. The grant is keyed by rung, so a description that quotes another rung's figure states a number nobody is
+    // paid. The larger rung is off sale but its row still exists, and the fixture keeps the two grants different (7 and 9) so a quoted
+    // figure can only come from the wrong key.
     expect(
       faultsFor([
         { key: M, description: `…and a one-time +${lGrant} AI credits.` },

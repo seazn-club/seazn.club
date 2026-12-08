@@ -146,7 +146,7 @@ describe.skipIf(!HAS_DB)("every plan token in the help content has an integer ce
           const { html } = await renderHelpArticle(a, async () => matrix, { registry: registry(on) });
           // Any token this layer owns left standing would print as text. (A literal `{{reference}}` the offline-payment page documents
           // as inline code is not one of them: help-no-typed-plan-figures.test.ts allows exactly that.)
-          expect(html, `${a.slug} (${on ? "on" : "off"} sale)`).not.toMatch(/\{\{\s*(?:plan|online|price|stream|[#/])/i);
+          expect(html, `${a.slug} (${on ? "on" : "off"} sale)`).not.toMatch(/\{\{\s*(?:plan|online|price|stream|pass|[#/])/i);
           rendered++;
         }
         expect(rendered, "anti-vacuity: articles rendered").toBe(allHelpArticles().size);

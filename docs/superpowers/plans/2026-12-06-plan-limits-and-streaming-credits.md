@@ -973,7 +973,7 @@ create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at time
 -- re-issue org_has_feature (V537 body, same signature; the pass arm reads pass_ends_at(...) > now())
 ```
 - **Stamp statement:** `update competition_passes … set clock_started_at = coalesce(clock_started_at, now()) where competition_id = <fixture's> and clock_started_at is null and starts_pass_clock($fixture, $type, $payload)`. It is one primary-key read per append and a no-op once stamped.
-- **I2 bound (pending):** a competition is excluded from the active count while `pass_ends_at(...) > now()`, OR while it has a division with `status = 'active'` (`entrants.ts:452`).
+- **I2 bound (owner, 2026-12-08):** a competition is excluded from the active count while `pass_ends_at(...) > now()`, and after that only while a division of it is started and unfinished, until 90 days after the pass ended (`PASS_UNDER_WAY_DAYS`, `lib/event-pass-window.ts`; the clause is in `liveUnpassedCompetition`, `entitlement-freeze.ts`). Then it counts, finished or not. (Built in C2 fix round 1; this replaces the earlier "or while it has a division with `status = 'active'`", which had no end.)
 
 **Interfaces:** `passStatus(competitionId)` → `none | waiting{stopsAt} | running{endsAt} | ended{endedAt}`, read from `pass_ends_at`.
 

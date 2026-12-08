@@ -1,11 +1,11 @@
 ---
 title: The Event Pass
-description: What an Event Pass changes for one competition while it runs: bigger limits, Pro features and a lower entry-fee rate. It is not a subscription.
+description: What an Event Pass changes for one competition for a limited time: bigger limits, Pro features and a lower entry-fee rate. It is not a subscription.
 order: 8
 related: billing/buy-an-event-pass, billing/event-pass-ends, billing/plans, billing/change-plan
 ---
 
-An **Event Pass** upgrades one competition while it is running. It is not a subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day.
+An **Event Pass** upgrades one competition for {{pass:window}}, counted from its first match. It is not a subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day. A pass always ends within {{pass:stop}} of the day it was bought. See [when an Event Pass ends](/help/billing/event-pass-ends).
 
 {{#onsale event_pass}}
 A pass costs {{price:event_pass}} in dollars, euros, pounds and rupees, and you pay in your billing currency. The price is also on the [pricing page](/pricing) and on the competition's upgrade page.
@@ -38,7 +38,7 @@ The pass's lower platform fee applies to entries paid by card while the pass app
 
 ## What else you get
 
-- **A free slot.** A competition with a pass does not count against your active-competition limit while the pass applies.
+- **A free slot.** A competition with a pass does not count against your active-competition limit until the pass ends. If one of its divisions is still under way then, it stays out of the count for up to {{pass:underway}} longer.
 - **One-time credits.** An Event Pass adds a one-time top-up of AI credits to your organisation, and a one-time batch of Seazn credits.{{#onsale event_pass}} The amounts are on the [pricing page](/pricing).{{/onsale}}
 
 ## What it does not include
@@ -57,7 +57,7 @@ On Community, the pass is offered:
 - on **Plan & Billing**, under **Event Pass**, with a button for each competition that can take one
 
 {{/onsale}}
-Once a competition holds a pass, its overview shows **Event Pass active**, and the pass is listed on **Plan & Billing** under **Event Pass purchases**.
+Once a competition holds a pass, its overview shows **Event Pass active** with the date the pass ends, and the pass is listed on **Plan & Billing** under **Event Pass purchases**.
 
 On Pro, a competition with a pass gets whichever number is higher, the pass's or your plan's, on each limit. A pass never lowers a limit your plan already gives you.
 

@@ -5,7 +5,7 @@ order: 9
 related: billing/event-pass, billing/event-pass-ends, billing/change-plan
 ---
 
-An Event Pass lifts one competition while it runs. For what a pass changes, see [the Event Pass](/help/billing/event-pass), and for when one stops, [when an Event Pass ends](/help/billing/event-pass-ends). A pass you already hold is not affected by anything here.
+An Event Pass lifts one competition for {{pass:window}}, counted from its first match. For what a pass changes, see [the Event Pass](/help/billing/event-pass), and for when one stops, [when an Event Pass ends](/help/billing/event-pass-ends). A pass you already hold is not affected by anything here.
 
 {{#onsale event_pass}}
 Only an **owner** of the organisation can buy a pass. An admin sees the offer, but the upgrade page tells them **Only the organization owner can purchase upgrades.**
@@ -16,9 +16,11 @@ Only an **owner** of the organisation can buy a pass. An admin sees the offer, b
 2. The upgrade page shows the pass for this competition, its limits and the comparison with your plan. Choose **Buy the pass**.
 3. Pay at the checkout.
 
-![The top of a competition's upgrade page: the competition and organisation names, a line saying one payment upgrades this competition while it's running, the One-time panel with the price and the pass's division and entrant limits, and the Buy the pass button.](/help/billing/pass-buy.webp "The upgrade page for a competition on Community.")
+![The top of a competition's upgrade page: the competition and organisation names, a line saying one payment upgrades this competition for {{pass:window}}, starting at its first match, the One-time panel with the price and the pass's division and entrant limits, and the Buy the pass button.](/help/billing/pass-buy.webp "The upgrade page for a competition on Community.")
 
-When the payment goes through, the competition's overview shows **Event Pass active**, and the pass appears on **Plan & Billing** under **Event Pass purchases**. Its invoice is named after the competition, so several passes are easy to tell apart.
+Before any match is played, the upgrade page says that the {{pass:window}} start at the first match and that the pass ends {{pass:stop}} after you buy it at the latest. If matches have already been played, it says the {{pass:window}} start when you buy.
+
+When the payment goes through, the competition's overview shows **Event Pass active** with the date the pass ends, and the pass appears on **Plan & Billing** under **Event Pass purchases**. Its invoice is named after the competition, so several passes are easy to tell apart.
 
 ## Paying
 
@@ -36,12 +38,9 @@ If something changed after the page loaded, for example someone else bought the 
 
 ## When a competition closes to passes
 
-A competition can take a pass while it is running. It closes to new passes when:
+A competition can take a pass until you mark it **completed** or archive it. The upgrade page then says **This competition is closed to Event Passes**, and the offer disappears from the overview and from **Plan & Billing**.
 
-- you mark it **completed** or archive it, or
-- its end date passed more than 7 days ago.
-
-The upgrade page then says **This competition is closed to Event Passes**, and the offer disappears from the overview and from **Plan & Billing**.
+The competition's end date plays no part: a competition whose end date has passed, and that is still being played, can take a pass.
 
 {{/onsale}}
 ## Starting Pro after a pass
@@ -52,5 +51,5 @@ A competition with a pass cannot be deleted, because the pass is a payment recor
 
 {{#onsale event_pass}}
 > **Example**
-> Spring Ladder's end date passed on 14 November, but the last round is still to play. On 22 November, 8 days later, the owner opens its upgrade page and sees **This competition is closed to Event Passes**. The owner follows the link, sets 6 December as the last day and saves. The upgrade page now shows **Buy the pass** again.
+> Spring Ladder's first rounds were played in October. It was due to finish on 14 November, but the last round is still to play. On 22 November the owner opens its upgrade page. It says matches have already been played, so the {{pass:window}} start when the owner buys, and **Buy the pass** is there.
 {{/onsale}}

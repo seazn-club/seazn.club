@@ -4439,10 +4439,10 @@ export const DURATION_CLAIM_CLASSIFIERS = [
 ];
 
 /**
- * The ways this product's duration may truthfully be stated. Four, because the
- * behaviour has four parts: it is bounded to a running competition; it stops on
- * a named condition; it does not transfer to the next edition; and it outlives a
- * subscription lapse because it was bought outright.
+ * The ways this product's duration may truthfully be stated: it is bounded (a counted window from the first match, or the running
+ * competition); it ends a counted number of days after a named start; the competition's status and end date play no part; buying closes on
+ * a status; it does not transfer to the next edition; it outlives a subscription lapse because it was bought outright; it is bound to its
+ * competition.
  *
  * Each is anchored on the CONDITION, not on adjectives — that is what stops a
  * new falsehood slipping in as a variant. "Once bought, the upgrade is yours
@@ -4452,8 +4452,21 @@ export const DURATION_CLAIM_CLASSIFIERS = [
 export const APPROVED_DURATION_FORMS: Array<[form: string, pattern: RegExp]> = [
   ["bounded to a running competition (`while it runs`)", BOUNDED_SCOPE_GRAMMAR],
   [
-    "stops on a named condition (`stops once the competition is completed or archived`)",
-    /\bend\s*date\b[^.;:!?]*\bpassed\b|\bcompleted\s+or\s+archived\b|\b(stops?|ends?|switch(?:es)?\s+off|no\s+longer\s+applies|lifts?\s+off|drops?\s+back)\b[^.;:!?]*\b(once|when|after)\b[^.;:!?]*\b(completed?|archived?|over|finished?|end\s*date|\d+\s+days?)\b|\b(once|when|after)\b[^.;:!?]*\b(completed?|archived?|over|finished?|end\s*date|\d+\s+days?)\b[^.;:!?]*\b(stops?|ends?|switch(?:es)?\s+off|no\s+longer|drops?\s+back)\b/i,
+    // Since C2 (V580) a pass ends on a COUNT OF DAYS from a named start: the first match, or the day it was bought. It no longer stops with
+    // the competition's status or its end date, so the two conditions this form used to name (`completed or archived`, `end date passed`)
+    // are GONE from it: a sentence saying the pass stops on either is now a falsehood, and the form must not approve it.
+    "ends a counted number of days after a named start (`ends 90 days after the day it was bought`, `the earlier of the two dates`)",
+    /\b(?:stops?|ends?|lasts?|applies)\b[^.;:!?]*\b\d+\s+days?\b[^.;:!?]*\b(?:after|from|of)\b[^.;:!?]*\b(?:first\s+match|bought|buys?|purchase)\b|\bearlier\s+of\s+the\s+two\s+dates\b/i,
+  ],
+  [
+    // The status and the end date are named only to say they play no part, which is the true thing to say of both.
+    "the competition's status and end date play no part (`the end date plays no part`)",
+    /\b(?:status|end\s*date)\b[^.;:!?]*\bplays?\s+no\s+part\b/i,
+  ],
+  [
+    // Buying closes on a status, which is a different thing from the pass ending: the pass already held runs to its own date.
+    "buying closes on completed or archived, not on the end date (`can take a pass until you mark it completed`)",
+    /\bcan\s+take\s+a\s+pass\b[^.;:!?]*\b(?:until|once|when)\b[^.;:!?]*\b(?:completed|archiv\w+)\b/i,
   ],
   [
     "does not transfer to a new competition (`a new edition needs its own pass`)",
