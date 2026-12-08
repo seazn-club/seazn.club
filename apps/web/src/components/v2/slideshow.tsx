@@ -426,7 +426,7 @@ export function Slideshow({
           // into what it is given.
           <div
             key={index}
-            className={`animate-slide-in mx-auto w-full${slide.kind === "bracket" ? "" : " max-w-6xl 2xl:max-w-[100rem]"}${scores ? " flex min-h-0 flex-1 flex-col" : ""}`}
+            className={`animate-slide-in mx-auto w-full${slide.kind === "bracket" ? "" : " max-w-6xl 2xl:max-w-[100rem]"}${scores ? " lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" : ""}`}
           >
             <div className={scores ? "mb-8 [@media(max-height:800px)]:mb-3" : "mb-8"}>
               <p className="font-display text-xl font-semibold uppercase tracking-[0.28em] text-accent-line">
@@ -442,7 +442,7 @@ export function Slideshow({
             </div>
 
             {slide.kind === "bracket" ? (
-              <div className="min-h-0 flex-1">
+              <div className="lg:min-h-0 lg:flex-1">
                 <BracketSlide fixtures={slide.fixtures} stageKind={slide.stageKind ?? "knockout"} labels={labels} />
               </div>
             ) : slide.kind === "standings" ? (
@@ -604,15 +604,19 @@ function FixtureRows({ items, labels }: { items: FixtureSlideItem[]; labels: Sli
   const template = `${roundEm}em minmax(0,1fr) ${tracks.figure}em${setTracks} ${ROW_STATUS_EM}em`;
   const statusColumn = 4 + tracks.sets;
   const rowEm = roundEm + tracks.figure + tracks.sets * tracks.set + ROW_STATUS_EM + ROW_NAME_EM + 2 * ROW_PAD_EM + (3 + tracks.sets) * ROW_GAP_EM;
-  const widthEm = Math.round((columns * rowEm + (columns - 1) * 0.8) * 100) / 100;
+  const em = (n: number) => Math.round(n * 100) / 100;
+  const widthEm = em(columns * rowEm + (columns - 1) * 0.8);
   return (
-    <div className="flex min-h-0 flex-1 flex-col justify-center lg:[container-type:size]">
+    // The second column, and the sizing into the screen's height, are a TV's (`lg`); below it the list is one column that scrolls
+    // with the page, sized from the width alone.
+    <div className="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:justify-center lg:[container-type:size]">
       <ul
-        className={`grid gap-x-[0.8em] gap-y-[0.35em] font-display ${columns === 2 ? "grid-flow-col grid-cols-2" : "grid-cols-1"}`}
+        className={`grid grid-cols-1 gap-x-[0.8em] gap-y-[0.35em] font-display text-[length:var(--ss-font-narrow)] lg:text-[length:var(--ss-font)]${columns === 2 ? " lg:grid-flow-col lg:grid-cols-2" : ""}`}
         style={
           {
             "--ss-rows": rows,
-            fontSize: `clamp(0.75rem, min(calc(100cqh / (var(--ss-rows) * 3.4)), calc(100cqw / ${widthEm})), 2.25rem)`,
+            "--ss-font": `clamp(0.75rem, min(calc(100cqh / (var(--ss-rows) * 3.4)), calc(100cqw / ${widthEm})), 2.25rem)`,
+            "--ss-font-narrow": `clamp(0.75rem, calc(100cqw / ${em(rowEm)}), 1.5rem)`,
             ...(columns === 2 ? { gridTemplateRows: `repeat(${rows},auto)` } : {}),
           } as CSSProperties
         }
@@ -739,7 +743,7 @@ function BracketSlide({
     return rowCenter(col, row) * SLOT_H - NODE_H / 2;
   };
   return (
-    <FitToWidth width={totalW} height={totalH}>
+    <FitToWidth width={totalW} height={totalH} narrow="scroll">
       <div className="relative mx-auto" style={{ width: totalW, height: totalH }} data-testid="slide-bracket">
         <svg aria-hidden className="absolute inset-0" width={totalW} height={totalH} viewBox={`0 0 ${totalW} ${totalH}`}>
           {layout.connectors.map((c, i) => {
@@ -803,8 +807,8 @@ function LadderSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]; la
   const GAP = 16;
   const height = rungs.length * (LABEL_H + RUNG_H) + Math.max(rungs.length - 1, 0) * GAP;
   return (
-    <FitToWidth width={WIDTH} height={height}>
-      <div className="relative mx-auto flex flex-col" style={{ width: WIDTH, height, gap: GAP }} data-testid="slide-bracket">
+    <FitToWidth width={WIDTH} height={height} narrow="fluid">
+      <div className="relative mx-auto flex w-full max-w-3xl flex-col" style={{ gap: GAP }} data-testid="slide-bracket">
         {rungs.map((f, i) => {
           const live = f.status === "in_play";
           return (
@@ -889,7 +893,7 @@ function DoubleElimSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]
   };
   return (
     // A2 (T74): a kiosk cannot be scrolled and the tree is 1392px for a bracket of eight, so the slide SCALES to the width it has (the reset column is the last, and a scroller cut it).
-    <FitToWidth width={totalW} height={totalH}>
+    <FitToWidth width={totalW} height={totalH} narrow="width">
       <div className="relative mx-auto" style={{ width: totalW, height: totalH }} data-testid="slide-bracket">
         <span className={label} style={{ left: 0, top: 0 }}>{labels.winnersBracket}</span>
         {lbH > 0 && <span className={label} style={{ left: 0, top: wbTop + wbH + LANE_GAP }}>{labels.losersBracket}</span>}
@@ -957,7 +961,7 @@ function PagePlayoffSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[
   const cy = (slot: string) => pos[slot]!.y + NODE_H / 2;
   const rxx = (slot: string) => pos[slot]!.x + NODE_W;
   return (
-    <FitToWidth width={totalW} height={totalH}>
+    <FitToWidth width={totalW} height={totalH} narrow="scroll">
       <div className="relative mx-auto" style={{ width: totalW, height: totalH }} data-testid="slide-bracket">
         <svg aria-hidden className="absolute inset-0" width={totalW} height={totalH} viewBox={`0 0 ${totalW} ${totalH}`}>
           <path d={`M ${rxx("q1")} ${cy("q1")} H ${(rxx("q1") + pos.q2!.x) / 2} V ${cy("q2")} H ${pos.q2!.x}`} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="2" strokeDasharray="5 4" />

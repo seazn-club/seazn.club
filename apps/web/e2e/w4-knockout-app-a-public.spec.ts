@@ -232,17 +232,13 @@ test.describe("ST-G7 the embed shows a finished bracket as a bracket", () => {
       await presentBracketSlide(page, "Cup", `stg7-present-${w}`, async () => {
         // The page check, on the settled bracket slide itself — unweakened.
         await expectNoHorizontalScroll(page);
-        // A kiosk cannot be scrolled (owner layout A, 2026-12-08): the tree is scaled into the slide, so nothing on it is
-        // wider than its box (an ellipsis by design aside) — and nothing scrolls either.
+        // AGENTS.md class 23: the tree scrolls inside the slide's own `overflow-x-auto` rail — a REACHABLE overflow,
+        // which is a feature; anything wider than its box that is not reachable (and not an ellipsis by design) is a clip.
         const boxes = await overflowingIn(page, ".animate-slide-in", "div,span,a,p,h2", "the bracket slide is not in the DOM");
         expect(boxes.clipped, `${w}: nothing on the bracket slide is clipped`).toEqual([]);
-        expect(boxes.scrollable, `${w}: nothing on the bracket slide scrolls`).toEqual([]);
-        // Exercised, not assumed: a three-match tree is wider than a 320 phone, so there it must be the fitter that shrank it.
-        if (w === 320) {
-          await expect
-            .poll(async () => Number(await page.getByTestId("fit-to-width").getAttribute("data-scale")), { message: `${w}: the tree is scaled down` })
-            .toBeLessThan(1);
-        }
+        // The exemption is exercised, not assumed: a three-match tree is wider than a 320 phone, so there it must be
+        // the rail that scrolls (overflowingIn's `scrollable` is, by its split, only the auto/scroll kind).
+        if (w === 320) expect(boxes.scrollable.length, `${w}: the tree scrolls in its own rail (${boxes.scrollable.join("; ")})`).toBeGreaterThan(0);
       });
     }
 

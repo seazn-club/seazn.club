@@ -264,7 +264,7 @@ describe("nothing runs off the screen", () => {
     expect(html).toMatch(/\[container-type:size\]/);
     const list = /<ul[^>]*style="([^"]*)"/.exec(html)![1]!;
     expect(list).toMatch(/--ss-rows:8/);
-    expect(list).toMatch(/font-size:clamp\([^)]*calc\(100cqh \/ \(var\(--ss-rows\) \* [\d.]+\)\)/);
+    expect(list).toMatch(/--ss-font:clamp\([^;]*calc\(100cqh \/ \(var\(--ss-rows\) \* [\d.]+\)\)/);
     // The standings slide keeps its own height rule (it is not a score surface).
     const table = board({ kind: "standings", division: "Open", caption: "Table", columns: [{ key: "played", compact: true }, { key: "won", compact: true }, { key: "drawn", compact: true }, { key: "lost", compact: true }], rows: [], level: true });
     expect(rootClass(table)).toContain("min-h-screen");
@@ -281,11 +281,45 @@ describe("nothing runs off the screen", () => {
       expect(texts(line(cells, 1)), stageKind).toEqual(["2", "3", "6", "6^5", "6", "6^9"]);
       expect(line(cells, 0).map((c) => c.column), `${stageKind}: aligned`).toEqual(line(cells, 1).map((c) => c.column));
       expect(html, `${stageKind}: scaled to fit`).toContain('data-testid="fit-to-width"');
-      expect(html, `${stageKind}: no scroller on a kiosk`).not.toContain("overflow-x-auto");
+      expect(html, `${stageKind}: no scroller on a kiosk`).not.toMatch(/[\s"]overflow-x-auto/);
       expect(html, `${stageKind}: held to the screen`).toMatch(/[\s"]lg:h-screen[\s"]/);
       checked++;
     }
     expect(checked).toBe(4);
+  });
+
+  // Below lg the board is a page a viewer asked for on a phone or tablet: each shape behaves as it did before the scoreboard.
+  it("below lg a knockout and a page playoff scroll in a rail, a double elimination fits the width, a ladder lays itself out (4 shapes)", () => {
+    const WANT: Record<string, "scroll" | "width" | "fluid"> = { knockout: "scroll", page_playoff: "scroll", double_elim: "width", stepladder: "fluid" };
+    let checked = 0;
+    for (const [stageKind, list] of SHAPES) {
+      const html = board({ kind: "bracket", division: "Open", title: "Cup", stageKind: stageKind as "knockout", fixtures: list });
+      const host = /class="([^"]*)"/.exec(/<div [^>]*data-testid="fit-to-width"[^>]*>/.exec(html)![0])![1]!.split(" ");
+      expect(host.includes("max-lg:overflow-x-auto"), `${stageKind}: rail`).toBe(WANT[stageKind] === "scroll");
+      expect(host.includes("max-lg:overflow-hidden"), `${stageKind}: width fit`).toBe(WANT[stageKind] === "width");
+      const canvas = /<div [^>]*data-testid="slide-bracket"[^>]*>/.exec(html)![0];
+      expect(/style="[^"]*width:\d/.test(canvas), `${stageKind}: a fixed canvas`).toBe(WANT[stageKind] !== "fluid");
+      if (WANT[stageKind] === "fluid") expect(/class="([^"]*)"/.exec(canvas)![1]!.split(" ")).toEqual(expect.arrayContaining(["w-full", "max-w-3xl"]));
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("more than eight matches take a second column from lg only; below it the list is one column at its own size", () => {
+    const list = (n: number) => {
+      const html = board(fixtures(...Array.from({ length: n }, (_, i) => item(`H${i}`, `A${i}`, FIVE))));
+      const tag = /<ul [^>]*>/.exec(html)![0];
+      return { cls: /class="([^"]*)"/.exec(tag)![1]!.split(" "), style: /style="([^"]*)"/.exec(tag)![1]! };
+    };
+    const long = list(12);
+    expect(long.cls).toEqual(expect.arrayContaining(["grid-cols-1", "lg:grid-cols-2", "lg:grid-flow-col"]));
+    expect(long.cls).not.toContain("grid-cols-2");
+    expect(long.cls).not.toContain("grid-flow-col");
+    expect(list(8).cls).not.toContain("lg:grid-cols-2");
+    // The size below lg is measured on one column's width: it does not halve for a column that is not there.
+    const narrow = (s: string) => /--ss-font-narrow:([^;]*)/.exec(s)![1]!;
+    expect(narrow(long.style)).toBe(narrow(list(8).style));
+    expect(long.cls).toEqual(expect.arrayContaining(["text-[length:var(--ss-font-narrow)]", "lg:text-[length:var(--ss-font)]"]));
   });
 
   it("a node widens for its set columns, so the names keep their room; a bracket with none keeps its width", () => {
