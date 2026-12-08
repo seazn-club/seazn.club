@@ -39,6 +39,8 @@ Seazn's new-division screen asks for entrants, courts and hours. It then lists s
 
 When the field does not fill the bracket, some players get a bye. Find out who gets it, and whether top seeds are kept apart. [Seeds and byes in a knockout](/blog/knockout-seeds-and-byes) shows how Seazn does it.
 
+![A knockout bracket for six players, where Fay and Ana each have a bye into the second round.](/help/blog/free-tournament-bracket-and-fixture-maker-1.webp "Six players, so two get a bye.")
+
 A random draw should also be repeatable, so nobody thinks it was fiddled. Seazn shows the draw's number on the stage card. The same players with the same number give the same draw.
 
 ## Think about the finish
@@ -63,8 +65,6 @@ In Seazn, a newcomer can take a free bye with **Update draw** before the start. 
 ## Check the day itself
 
 A bracket is only half the job. You also need to know where and when each match happens.
-
-![A schedule board on a phone, listing a league's matches by time with the scheduling buttons above them.](/help/blog/free-tournament-bracket-and-fixture-maker-1.webp "Matches listed by time on the schedule board.")
 
 In Seazn you can place matches by hand or press **Auto-schedule**. The board will not put two matches on one court slot.
 
