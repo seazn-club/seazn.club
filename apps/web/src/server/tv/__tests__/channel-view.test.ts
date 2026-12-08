@@ -20,6 +20,13 @@ const probe = vi.hoisted(() => ({
   cached: [] as { keyParts: string[]; tags: string[] | undefined; revalidate: unknown }[],
   /** The division of every organiser deck BUILT (a cache hit builds none). */
   built: [] as string[],
+  /** Organiser builds running now, the most at once, and how many have ended. */
+  running: 0,
+  peak: 0,
+  finished: 0,
+  /** Run inside a build, before it reads and after it has read. A throw is the build's own. */
+  before: null as null | ((divisionId: string) => Promise<void>),
+  after: null as null | ((divisionId: string) => Promise<void>),
   expire: null as null | ((tag: string, profile: unknown) => void),
 }));
 vi.mock("next/cache", async (importOriginal) => {
@@ -39,10 +46,23 @@ vi.mock("../channel/deck", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../channel/deck")>();
   return {
     ...actual,
-    organiserDeck: ((scope, division, opts) => {
+    organiserDeck: (async (scope, division, opts) => {
       probe.built.push(division.id);
-      return actual.organiserDeck(scope, division, opts);
+      probe.peak = Math.max(probe.peak, ++probe.running);
+      try {
+        await probe.before?.(division.id);
+        const deck = await actual.organiserDeck(scope, division, opts);
+        await probe.after?.(division.id);
+        return deck;
+      } finally {
+        probe.running--;
+        probe.finished++;
+      }
     }) as typeof actual.organiserDeck,
+    publicDeck: (async (data, opts) => {
+      await probe.before?.(data.division.id);
+      return actual.publicDeck(data, opts);
+    }) as typeof actual.publicDeck,
   };
 });
 vi.mock("@/server/logger", () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
@@ -58,8 +78,10 @@ import { defaultConfig } from "next/dist/server/config-shared";
 import { IncrementalCache } from "next/dist/server/lib/incremental-cache";
 import FileSystemCache from "next/dist/server/lib/incremental-cache/file-system-cache";
 import { nodeFs } from "next/dist/server/lib/node-fs-methods";
+import { revalidateTag } from "next/cache";
 import { sql, statementCount } from "@/lib/db";
 import type { Locale } from "@/lib/i18n-constants";
+import { log } from "@/server/logger";
 import { msgFor } from "@/lib/messages-i18n";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { declaredVariant } from "@/server/engine-db/__tests__/helpers/seed-bracket";
@@ -868,4 +890,172 @@ describe.skipIf(!HAS_DB)("the three addresses", () => {
       expect(bytes, label).toBeLessThan(300 * 1024);
     }
   }, 600_000);
+});
+
+// ── building the decks: one at a time, and one division's fault is its own ───────────────────────────────────────────────
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+function gate() {
+  let open!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
+}
+const until = async (what: string, ready: () => boolean) => {
+  for (let i = 0; i < 400 && !ready(); i++) await pause(10);
+  expect(ready(), what).toBe(true);
+};
+/** Start counting afresh, with every build slowed enough that two at once would be seen. */
+function watchBuilds(): void {
+  Object.assign(probe, { built: [], running: 0, peak: 0, finished: 0, before: () => pause(20), after: null });
+}
+function stopWatching(): void {
+  Object.assign(probe, { before: null, after: null });
+}
+/** Stale as `revalidateTag(tag, "max")` leaves it: answered, and rebuilt behind the answer. A tag marked in the same millisecond
+ *  an entry was stored does not count against it, hence the pause. */
+const markStale = async (divisions: readonly Div[]) => {
+  await pause(5);
+  for (const d of divisions) revalidateTag(divisionTag(d.id), "max");
+  await pause(5);
+};
+
+describe.skipIf(!HAS_DB)("the channel's deck builds", () => {
+  async function fourDivisions() {
+    const { auth, orgSlug } = await org();
+    const comp = await competition(auth, "public");
+    const made: Div[] = [];
+    for (const name of ["Alpha", "Bravo", "Cobalt", "Delta"]) made.push(await division(auth, comp.id, name));
+    return { auth, orgSlug, comp, made, link: await slideshowLink(auth, comp.id) };
+  }
+
+  it("stale decks are answered at once and rebuilt one at a time", async () => {
+    const { made, link } = await fourDivisions();
+    await tv(link, { now: NOW });
+    await markStale(made);
+    watchBuilds();
+    let builtByTheAnswer = -1;
+    const ch = await request(async () => {
+      const out = await tvChannel(link, { locale: "en" }, NOW);
+      builtByTheAnswer = probe.finished;
+      return out;
+    });
+    stopWatching();
+    expect(ids(ch)).toEqual(made.map((d) => d.id));
+    expect(builtByTheAnswer, "premise: the answer did not wait for the rebuilds").toBeLessThan(made.length);
+    expect([...probe.built].sort()).toEqual(made.map((d) => d.id).sort());
+    expect(probe.peak, "builds at once").toBe(1);
+  }, 120_000);
+
+  it("two screens at once build each division once, cold or stale", async () => {
+    const { made, link } = await fourDivisions();
+    const once = made.map((d) => d.id).sort();
+    let checked = 0;
+    for (const state of ["cold", "stale"] as const) {
+      if (state === "stale") await markStale(made);
+      watchBuilds();
+      const both = await Promise.all([tv(link, { now: NOW }), tv(link, { now: NOW })]);
+      stopWatching();
+      for (const ch of both) expect(ids(ch), state).toEqual(made.map((d) => d.id));
+      expect([...probe.built].sort(), state).toEqual(once);
+      expect(probe.peak, `${state}: builds at once`).toBe(1);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  }, 120_000);
+
+  it("a read made after a result does not take the build that started before it", async () => {
+    const { auth } = await org();
+    const comp = await competition(auth);
+    const alpha = await division(auth, comp.id, "Alpha");
+    const link = await slideshowLink(auth, comp.id);
+    const held = gate();
+    watchBuilds();
+    // The first build has READ the division and not yet handed it over.
+    probe.after = async () => {
+      if (probe.built.length === 1) await held.promise;
+    };
+    const first = tv(link, { now: NOW });
+    await until("the first build has read", () => probe.built.length === 1 && probe.running === 1);
+    await pause(200);
+    await playBadminton(auth, alpha.lines[0]!.id, true);
+    const second = tv(link, { now: NOW });
+    await pause(200);
+    held.open();
+    const [before, afterwards] = await Promise.all([first, second]);
+    stopWatching();
+    expect(itemsOf(deckOf(before, alpha), "results"), "premise: the first build read before the result").toEqual([]);
+    expect(matchups(itemsOf(deckOf(afterwards, alpha), "results"))).toEqual(matchups([alpha.lines[0]!]));
+    expect(probe.built).toHaveLength(2);
+    // And what is stored is the newer one.
+    expect(matchups(itemsOf(deckOf(await tv(link, { now: NOW }), alpha), "results"))).toHaveLength(1);
+    expect(probe.built).toHaveLength(2);
+  }, 120_000);
+
+  it("a build that waited its turn reads the division as it is then", async () => {
+    const { auth } = await org();
+    const comp = await competition(auth);
+    const alpha = await division(auth, comp.id, "Alpha");
+    const bravo = await division(auth, comp.id, "Bravo");
+    const link = await slideshowLink(auth, comp.id);
+    await tv(link, { now: NOW });
+    await markStale([alpha, bravo]);
+    const held = gate();
+    watchBuilds();
+    probe.before = async () => {
+      if (probe.built.length === 1) await held.promise;
+    };
+    // Alpha's rebuild is held; Bravo's waits behind it, asked for while Bravo was still called Bravo.
+    const first = tv(link, { now: NOW });
+    await until("alpha's rebuild is running", () => probe.built.length === 1);
+    await pause(200);
+    await patchDivision(auth, bravo.id, { name: "Premier" });
+    const second = tv(link, { now: NOW });
+    await pause(200);
+    held.open();
+    const [, afterwards] = await Promise.all([first, second]);
+    stopWatching();
+    expect(deckOf(afterwards, bravo).divisionName).toBe("Premier");
+  }, 120_000);
+
+  it("one division's failed build drops that division alone, is not stored, and is logged", async () => {
+    const { orgSlug, comp, made, link } = await fourDivisions();
+    const [alpha, bravo] = made as [Div, Div];
+    const others = made.filter((d) => d.id !== bravo.id).map((d) => d.id);
+    watchBuilds();
+    probe.before = async (id) => {
+      if (id === bravo.id) throw new Error("standings recompute failed");
+    };
+    vi.mocked(log.warn).mockClear();
+    const ch = await tv(link, { now: NOW });
+    expect(ch.state).toBe("on_air");
+    expect(ids(ch)).toEqual(others);
+    expect(vi.mocked(log.warn).mock.calls.map(([context]) => (context as unknown as { divisionId?: string }).divisionId)).toEqual([bravo.id]);
+    const open = (await present(orgSlug, comp.slug, undefined, NOW))!;
+    expect(ids(open), "public Present too").toEqual(others);
+
+    stopWatching();
+    probe.built = [];
+    const mended = await tv(link, { now: NOW });
+    expect(ids(mended)).toEqual(made.map((d) => d.id));
+    expect(probe.built, "only the failed one is built again").toEqual([bravo.id]);
+    expect(alpha.id).not.toBe(bravo.id);
+  }, 120_000);
+
+  it("a division deleted between the list and its build is left off, and the rest air", async () => {
+    const { auth, made, link } = await fourDivisions();
+    const [alpha, bravo, cobalt, delta] = made as [Div, Div, Div, Div];
+    watchBuilds();
+    probe.before = async (id) => {
+      if (id !== alpha.id) return;
+      await archiveDivision(auth, cobalt.id);
+      await sql`update divisions set archived_at = now() - interval '31 days' where id = ${cobalt.id}`;
+      await deleteDivision(auth, cobalt.id);
+    };
+    const ch = await signedIn(auth, link.competitionId!, undefined, NOW);
+    stopWatching();
+    expect(await sql`select 1 from divisions where id = ${cobalt.id}`, "premise: it is gone").toHaveLength(0);
+    expect(ids(ch)).toEqual([alpha.id, bravo.id, delta.id]);
+  }, 120_000);
 });
