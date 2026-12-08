@@ -466,10 +466,25 @@ describe.skipIf(!HAS_DB)("what the tenant role may do to a pass", () => {
     for (const [label, write] of [
       ["the purchase date", () => withTenant(orgId, async (tx) => void (await tx`update competition_passes set purchased_at = now() where competition_id = ${waiting}`))],
       ["the stop", () => withTenant(orgId, async (tx) => void (await tx`update competition_passes set safety_stop_at = now() where competition_id = ${waiting}`))],
+      // Each write alone is refused by the policy as well; beside a legal start only the column grant stands in the way.
+      ["the stop, beside a start", () => withTenant(orgId, async (tx) => void (await tx`update competition_passes set clock_started_at = now(), safety_stop_at = now() where competition_id = ${waiting}`))],
+      ["a start that is no start", () => withTenant(orgId, async (tx) => void (await tx`update competition_passes set clock_started_at = null where competition_id = ${waiting}`))],
       ["a delete", () => withTenant(orgId, async (tx) => void (await tx`delete from competition_passes where competition_id = ${waiting}`))],
     ] as const) {
       expect(await refused(write()), label).toBe("42501");
     }
+    expect((await passRow(waiting)).clock_started_at, "and none of them left a trace").toBeNull();
+  });
+
+  // Naming a row makes Postgres ask the read policy too, which hides another organisation's pass by itself. A write that names none does not.
+  it("a write that names no pass reaches its own organisation's waiting ones only", async () => {
+    const [own, other] = [await communityOrg(), await communityOrg()];
+    const [mine, foreign] = [await competition(own), await competition(other)];
+    await forgePass(mine, own, { boughtDaysAgo: 1, firstMatchDay: null });
+    await forgePass(foreign, other, { boughtDaysAgo: 1, firstMatchDay: null });
+    expect(await withTenant(own, async (tx) => (await tx`update competition_passes set clock_started_at = now()`).count)).toBe(1);
+    expect((await passRow(mine)).clock_started_at).not.toBeNull();
+    expect((await passRow(foreign)).clock_started_at).toBeNull();
   });
 });
 
