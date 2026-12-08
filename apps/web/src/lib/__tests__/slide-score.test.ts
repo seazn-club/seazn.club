@@ -7,17 +7,21 @@ import { registry, resolvePositions, type AnySportModule } from "@seazn/engine/s
 import { defaultLineupPair, makeEnvelope } from "@seazn/engine/testkit";
 import { describe, expect, it } from "vitest";
 import type { MatchDaySummary } from "@/lib/match-day/types";
-import { slideScoreOf, type SlideColumn, type SlideScore } from "@/lib/slide-score";
+import { slideScoreOf, type SlideColumn, type SlideScore, type SlideWords } from "@/lib/slide-score";
 import { CORPORA, SPORTS, goldenMoments, liveSidesOf, type GoldenMoment } from "@/lib/score/__tests__/_golden";
 
 type Raw = { home: number; away: number; closed: boolean; tb?: { home: number; away: number } };
 type Game = { score: { home: number; away: number }; winner: string | null };
-type Detail = { sets?: Raw[]; games?: Game[] | { home: number; away: number }; game?: string; gameKind?: string };
+type Detail = { sets?: Raw[]; games?: Game[] | { home: number; away: number }; game?: string; gameKind?: string; superOver?: unknown; tiebreak?: { rung?: string; score?: string } };
+
+/** The words a board is given, spelled out so a tag in an expectation says which word it asked for. */
+const WORDS: SlideWords = { advantage: "Ad", superOver: "SO", phase: (token) => (token === "SHOOTOUT" ? "SO" : token), tiebreak: (rung) => rung ?? "tie-break" };
+const outcomeIn = (state: unknown) => (state as { outcome?: unknown } | null)?.outcome ?? null;
 
 const idsOf = (m: GoldenMoment): [string, string] => [m.summary.perSide![0]!.entrantId, m.summary.perSide![1]!.entrantId];
 const shape = (m: GoldenMoment, inPlay = !m.decided): SlideScore | null => {
   const [homeId, awayId] = idsOf(m);
-  return slideScoreOf(m.summary, { homeId, awayId, inPlay, advantage: "Ad" });
+  return slideScoreOf(m.summary, { homeId, awayId, inPlay, words: WORDS, outcome: outcomeIn(m.state) });
 };
 const boardOf = (s: SlideScore | null) => {
   if (s === null || s.kind !== "board") throw new Error(`not a scoreboard: ${JSON.stringify(s)}`);
@@ -38,11 +42,27 @@ function engineTable(m: GoldenMoment, ids: [string, string]): { home: number; aw
   return null;
 }
 
+/** What the engine says decides (or is deciding) a match outside the per-side figures and the set table, read from the engine's own
+ *  HEADLINE (which the shaping never reads) and, for chess, from its tie-break record:
+ *  cricket " · SO 9–8" / " · SO3 32–36"; the period sports " (OT)", " (GWS 2–1)" / " (SO 3–2)" and " · P2" / " · Q2". */
+function outsideTheFigures(m: GoldenMoment, inPlay: boolean): { superOver: [string, string] | null; tag: string | undefined } {
+  const headline = m.summary.headline;
+  const over = / · SO\d* (\d+)–(\d+)$/.exec(headline);
+  const shootout = / \((?:GWS|SO) \d+–\d+\)/.test(headline);
+  const phase = / · ((?:[PQ]\d+|OT\d*))$/.exec(headline)?.[1];
+  const tiebreak = (m.summary.detail as Detail | undefined)?.tiebreak;
+  const rung = tiebreak === undefined ? undefined : (tiebreak.rung ?? (inPlay ? "tie-break" : undefined));
+  return {
+    superOver: over === null ? null : [over[1]!, over[2]!],
+    tag: rung ?? (shootout ? "SO" : (phase ?? (headline.includes(" (OT)") ? "OT" : undefined))),
+  };
+}
+
 describe("slideScoreOf — every registered sport's real engine output", () => {
   it("shapes every moment of every sport's recorded streams from the engine's structured fields (counted per sport, zero fails)", () => {
-    const report: Record<string, { moments: number; columns: number; points: number; tiebreaks: number; notes: number; blank: number }> = {};
+    const report: Record<string, { moments: number; columns: number; points: number; tiebreaks: number; notes: number; blank: number; deciders: number; tags: number }> = {};
     for (const key of SPORTS) {
-      const r = (report[key] = { moments: 0, columns: 0, points: 0, tiebreaks: 0, notes: 0, blank: 0 });
+      const r = (report[key] = { moments: 0, columns: 0, points: 0, tiebreaks: 0, notes: 0, blank: 0, deciders: 0, tags: 0 });
       for (const m of goldenMoments(key)) {
         const at = `${key} stream ${m.stream} @${m.events}`;
         const ids = idsOf(m);
@@ -71,8 +91,20 @@ describe("slideScoreOf — every registered sport's real engine output", () => {
             if (figure.note !== undefined) r.notes++;
           }
         }
+        const outside = outsideTheFigures(m, inPlay);
+        expect(board.tag, `${at}: the tag beside "${m.summary.headline}"`).toBe(outside.tag);
+        if (outside.tag !== undefined) r.tags++;
         if (table === null) {
-          expect(board.columns, `${at}: no set or game table, so no columns`).toEqual([]);
+          // No set or game table: the only column such a match draws is a decider that is not in its figures.
+          const deciders = board.columns.filter((c) => c.kind === "decider");
+          expect(deciders, `${at}: no set or game table, so no other column`).toEqual(board.columns);
+          if (outside.superOver !== null) {
+            expect(deciders.map((c) => [c.label, values(c)]), `${at}: the super over of "${m.summary.headline}"`).toEqual([["SO", outside.superOver]]);
+          }
+          const score = (m.summary.detail as Detail | undefined)?.tiebreak?.score;
+          if (score !== undefined && m.decided) expect(deciders.map((c) => values(c).sort()), `${at}: the tie-break score`).toEqual([score.split("–").sort()]);
+          if (outside.superOver === null && score === undefined) expect(deciders, `${at}: nothing decides it outside the figures`).toEqual([]);
+          r.deciders += deciders.length;
           continue;
         }
         // The columns: one per set or game of the engine's table (an untouched 0-0 open entry of a match that is over is nothing).
@@ -132,7 +164,11 @@ describe("slideScoreOf — every registered sport's real engine output", () => {
       expect(report[key]!.points, `${key}: live levels checked`).toBeGreaterThan(5);
     }
     expect(report["tennis"]!.tiebreaks, "a tennis tie-break was checked").toBeGreaterThan(0);
-    for (const key of ["football", "cricket", "boardgame", "generic", "hockey", "icehockey"]) expect(report[key]!.columns, `${key}: no columns`).toBe(0);
+    for (const key of ["football", "cricket", "boardgame", "generic", "hockey", "icehockey"]) expect(report[key]!.columns, `${key}: no set columns`).toBe(0);
+    // The deciders and tags that live outside the figures were all reached.
+    for (const key of ["cricket", "boardgame"]) expect(report[key]!.deciders, `${key}: decider columns checked`).toBeGreaterThan(0);
+    for (const key of ["hockey", "icehockey", "boardgame"]) expect(report[key]!.tags, `${key}: tags checked`).toBeGreaterThan(0);
+    for (const key of ["football", "generic", "carrom", "badminton", "tabletennis", "volleyball", "tennis", "cricket"]) expect(report[key]!.tags, `${key}: no tag`).toBe(0);
   });
 });
 
@@ -166,7 +202,7 @@ describe("slideScoreOf — the owner's matches, folded by the engine", () => {
   it("a five-set match with two tie-breaks: 3 | 6 4 7 2 7 over 2 | 3 6 6^5 6 6^9, each set to its winner", () => {
     const m = tennis([start, set(6, 3), set(4, 6), set(7, 6, [7, 5]), set(2, 6), set(7, 6, [11, 9])], "grand-slam");
     expect(m.decided, "premise: the match is over").toBe(true);
-    const score = slideScoreOf(m.summary, { ...m.ids, inPlay: false, advantage: "Ad" });
+    const score = slideScoreOf(m.summary, { ...m.ids, inPlay: false, words: WORDS });
     expect(rows(score)).toEqual(["3 6 4 7 2 7", "2 3 6 6^5 6 6^9"]);
     expect(boardOf(score).columns.map((c) => [c.kind, c.won])).toEqual([["set", 0], ["set", 1], ["set", 0], ["set", 1], ["set", 0]]);
   });
@@ -175,24 +211,136 @@ describe("slideScoreOf — the owner's matches, folded by the engine", () => {
     const game = (by: "H" | "A") => times(4, by);
     const m = tennis([start, ...game("H"), ...game("H"), ...game("A"), ...game("H"), ...game("A"), ...game("H"), ...game("H"), point("H")], "tour");
     expect(m.decided).toBe(false);
-    const score = slideScoreOf(m.summary, { ...m.ids, inPlay: true, advantage: "Ad" });
+    const score = slideScoreOf(m.summary, { ...m.ids, inPlay: true, words: WORDS });
     expect(rows(score)).toEqual(["0 5 15", "0 2 0"]);
     expect(boardOf(score).columns.map((c) => c.kind)).toEqual(["current", "points"]);
   });
 
   it("advantage is the reader's word, not the engine's", () => {
     const m = tennis([start, ...times(3, "H"), ...times(3, "A"), point("H")], "tour");
-    const score = slideScoreOf(m.summary, { ...m.ids, inPlay: true, advantage: "Av." });
+    const score = slideScoreOf(m.summary, { ...m.ids, inPlay: true, words: { ...WORDS, advantage: "Av." } });
     expect(values(boardOf(score).columns.at(-1)!)).toEqual(["Av.", "40"]);
   });
 
   it("a fixture whose home entrant is the engine's AWAY side is drawn the other way round, figures, sets and tie-break alike", () => {
     const m = tennis([start, set(7, 6, [7, 5])], "tour");
-    const straight = slideScoreOf(m.summary, { ...m.ids, inPlay: true, advantage: "Ad" });
-    const swapped = slideScoreOf(m.summary, { homeId: m.ids.awayId, awayId: m.ids.homeId, inPlay: true, advantage: "Ad" });
+    const straight = slideScoreOf(m.summary, { ...m.ids, inPlay: true, words: WORDS });
+    const swapped = slideScoreOf(m.summary, { homeId: m.ids.awayId, awayId: m.ids.homeId, inPlay: true, words: WORDS });
     expect(rows(straight)).toEqual(["1 7", "0 6^5"]);
     expect(rows(swapped)).toEqual(["0 6^5", "1 7"]);
     expect(boardOf(swapped).columns[0]!.won).toBe(1);
+  });
+});
+
+// ---- Deciders that live outside the figures, folded by the engine ------------------------------------------------------------
+
+/** `events` folded under `sport`'s own variant with `overrides`, and the two entrant ids the engine used. */
+function folded(sport: string, variant: string, overrides: object, events: (ids: { homeId: string; awayId: string }) => { type: string; payload: unknown }[]) {
+  const mod = registry.latest(sport) as AnySportModule;
+  const cfg = mod.configSchema.parse({ ...(mod.variants[variant] as object), ...overrides });
+  const lineups = defaultLineupPair(resolvePositions(mod, cfg));
+  const ids = { homeId: lineups.home.entrantId, awayId: lineups.away.entrantId };
+  const out = foldMatchWithStoppage(mod, cfg, lineups, events(ids).map((e, i): EventEnvelope => makeEnvelope(i + 1, e)));
+  const summary = summaryOf(mod, out) as MatchDaySummary;
+  const outcome = outcomeOf(mod, out);
+  return { summary, outcome, ids, shape: (inPlay = outcome === null, flipped = false) => slideScoreOf(summary, { homeId: flipped ? ids.awayId : ids.homeId, awayId: flipped ? ids.homeId : ids.awayId, inPlay, words: WORDS, outcome }) };
+}
+
+/** A tied T20 (49/3 and 49/4 in five overs each) taken to a super over: the side batting second bats first in it. */
+function superOver(chase: number[]) {
+  const ball = (by: "A" | "H", n: number, bat: number) => ({
+    type: "cricket.superover.ball",
+    payload: { over: 0, ballInOver: n, striker: `${by}-p1`, nonStriker: `${by}-p2`, bowler: by === "A" ? "H-p9" : "A-p9", runs: { bat } },
+  });
+  return folded("cricket", "t20", { superOver: true }, ({ homeId }) => [
+    { type: "cricket.toss", payload: { wonBy: homeId, elected: "bat" } },
+    start,
+    { type: "cricket.innings.summary", payload: { runs: 49, wickets: 3, legalBalls: 30 } },
+    { type: "cricket.innings.summary", payload: { runs: 49, wickets: 4, legalBalls: 30 } },
+    // Even runs only, so the strike never changes. The away side scores 4 off its six balls.
+    ...[4, 0, 0, 0, 0, 0].map((bat, i) => ball("A", i + 1, bat)),
+    ...chase.map((bat, i) => ball("H", i + 1, bat)),
+  ]);
+}
+
+describe("slideScoreOf — a super over is drawn as its own labelled column", () => {
+  it("finished: 49/3 and 49/4 level, the super over 6 to 4, the winner's cell marked — flipped with the sides", () => {
+    const m = superOver([6]);
+    expect(m.outcome, "premise: the super over decided it").toMatchObject({ winner: m.ids.homeId, method: "super_over" });
+    const straight = boardOf(m.shape());
+    expect(straight.figures.map((f) => f.main)).toEqual(["49/3", "49/4"]);
+    expect(straight.columns.map((c) => [c.kind, c.label, values(c), c.won])).toEqual([["decider", "SO", ["6", "4"], 0]]);
+    const flipped = boardOf(m.shape(false, true));
+    expect(flipped.columns.map((c) => [c.label, values(c), c.won])).toEqual([["SO", ["4", "6"], 1]]);
+    expect(flipped.figures.map((f) => f.main)).toEqual(["49/4", "49/3"]);
+  });
+
+  it("live: the super over under way shows both sides' runs in it, nobody marked", () => {
+    const m = superOver([2]);
+    expect(m.outcome, "premise: still being played").toBeNull();
+    expect(boardOf(m.shape()).columns.map((c) => [c.label, values(c), c.won])).toEqual([["SO", ["2", "4"], null]]);
+  });
+});
+
+const drawnGame = { type: "boardgame.result", payload: { winner: null, method: "agreement" } };
+
+describe("slideScoreOf — a chess tie-break is not two equal halves", () => {
+  it("rapid with a score: the winner's part beside the winner, the rung named", () => {
+    const m = folded("boardgame", "classical", { tiebreak: true }, ({ awayId }) => [
+      start,
+      drawnGame,
+      { type: "boardgame.tiebreak", payload: { rung: "rapid", winner: awayId, score: "1½–½" } },
+    ]);
+    const board = boardOf(m.shape());
+    expect(board.figures.map((f) => f.main), "premise: level on the board").toEqual(["½", "½"]);
+    expect([board.tag, board.columns.map((c) => [c.kind, values(c), c.won])]).toEqual(["rapid", [["decider", ["½", "1½"], 1]]]);
+    expect(boardOf(m.shape(false, true)).columns.map(values)).toEqual([["1½", "½"]]);
+  });
+
+  it("armageddon has no score: the rung alone, and no invented column", () => {
+    const m = folded("boardgame", "classical", { tiebreak: true, tiebreakRungs: ["armageddon"] }, ({ homeId }) => [
+      start,
+      drawnGame,
+      { type: "boardgame.tiebreak", payload: { rung: "armageddon", black: homeId, result: "draw" } },
+    ]);
+    expect(m.outcome, "premise: a drawn Armageddon is Black's").toMatchObject({ winner: m.ids.homeId });
+    expect([boardOf(m.shape()).tag, boardOf(m.shape()).columns]).toEqual(["armageddon", []]);
+  });
+
+  it("while the tie-break is being played, the tag says so", () => {
+    const m = folded("boardgame", "classical", { tiebreak: true }, () => [start, drawnGame]);
+    expect([m.outcome, boardOf(m.shape()).tag]).toEqual([null, "tie-break"]);
+  });
+});
+
+const advance = (sport: string, to: string) => ({ type: `${sport}.period.advance`, payload: { to } });
+const goal = (sport: string, by: string) => ({ type: `${sport}.goal`, payload: { by } });
+
+describe("slideScoreOf — hockey and ice hockey keep their overtime and live period", () => {
+  it("live: the period or quarter in play is the tag", () => {
+    let checked = 0;
+    for (const [sport, to] of [["icehockey", "P2"], ["hockey", "Q2"], ["hockey", "Q3"]] as const) {
+      const events = to === "Q3" ? [start, advance(sport, "Q2"), advance(sport, "Q3")] : [start, advance(sport, to)];
+      const mod = registry.latest(sport) as AnySportModule;
+      const m = folded(sport, Object.keys(mod.variants)[0]!, {}, () => events);
+      expect(boardOf(m.shape()).tag, sport).toBe(to);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("an ice hockey overtime goal: OT once it is over, and not before overtime", () => {
+    const mod = registry.latest("icehockey") as AnySportModule;
+    const variant = Object.keys(mod.variants)[0]!;
+    const level = ({ homeId, awayId }: { homeId: string; awayId: string }) => [start, goal("icehockey", homeId), goal("icehockey", awayId), advance("icehockey", "P2"), advance("icehockey", "P3"), advance("icehockey", "OT")];
+    const live = folded("icehockey", variant, {}, level);
+    expect(boardOf(live.shape()).tag, "overtime under way").toBe("OT");
+    const won = folded("icehockey", variant, {}, (ids) => [...level(ids), goal("icehockey", ids.homeId)]);
+    expect(won.outcome, "premise: an overtime win").toMatchObject({ method: "extra_time" });
+    expect([boardOf(won.shape()).tag, boardOf(won.shape()).figures.map((f) => f.main)]).toEqual(["OT", ["2", "1"]]);
+    const regulation = folded("icehockey", variant, {}, ({ homeId }) => [start, goal("icehockey", homeId), advance("icehockey", "P2"), advance("icehockey", "P3"), advance("icehockey", "FT")]);
+    expect(regulation.outcome, "premise: won in regulation").toMatchObject({ method: "regulation" });
+    expect(boardOf(regulation.shape()).tag).toBeUndefined();
   });
 });
 
@@ -208,7 +356,7 @@ describe("slideScoreOf — a match stopped part way", () => {
       const m = tennis([...events], "tour");
       const open = (m.summary.detail as Detail).sets!.at(-1)!;
       expect([open.home, open.away, open.closed], "premise: the engine keeps the untouched set open").toEqual([0, 0, false]);
-      expect(rows(slideScoreOf(m.summary, { ...m.ids, inPlay: false, advantage: "Ad" }))).toEqual(want);
+      expect(rows(slideScoreOf(m.summary, { ...m.ids, inPlay: false, words: WORDS }))).toEqual(want);
       checked++;
     }
     expect(checked).toBe(2);
@@ -216,7 +364,7 @@ describe("slideScoreOf — a match stopped part way", () => {
 });
 
 describe("slideScoreOf — no structured data, or none to show", () => {
-  const ctx = { homeId: "a", awayId: "b", inPlay: false, advantage: "Ad" };
+  const ctx = { homeId: "a", awayId: "b", inPlay: false, words: WORDS };
 
   it("empty case first: no summary, an empty object and an unplayed board game draw nothing", () => {
     let checked = 0;

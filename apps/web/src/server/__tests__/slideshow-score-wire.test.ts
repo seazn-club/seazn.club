@@ -5,7 +5,9 @@
 import { describe, expect, it } from "vitest";
 import { foldMatchWithStoppage, outcomeOf, summaryOf, type EventEnvelope } from "@seazn/engine/core";
 import { builtinModules } from "@seazn/engine/sports";
+import { resolvePositions } from "@seazn/engine/sport";
 import { defaultLineupPair, makeEnvelope } from "@seazn/engine/testkit";
+import { msgFor } from "@/lib/messages-i18n";
 import { buildPublicDivisionSlides, type FixtureSlideItem, type PublicSlideInput, type Slide } from "@/server/slideshow-data";
 import { getDictionary } from "@/lib/i18n";
 import { t } from "@/lib/i18n-runtime";
@@ -106,5 +108,80 @@ describe("a slide row's score is the scoreboard's parts, never the headline stri
     const word = t(fr, "matchCentre.level.advantage");
     expect(word, "premise: the key resolves").not.toContain("matchCentre.");
     expect(columnsOf(rowsOf(slides)[0]!.score).at(-1)).toEqual([word, "40"]);
+  });
+});
+
+// ---- what decides a match outside its figures, on the wire in the org's words ---------------------------------------------
+
+/** One decided or live match of `sport`, folded by the engine under `variant`, as the public builder's only fixture. */
+async function oneRow(locale: string, key: string, variant: string, overrides: object, events: (ids: { home: string; away: string }) => { type: string; payload: unknown }[]) {
+  const mod = builtinModules.find((m) => m.key === key)!;
+  const cfg = mod.configSchema.parse({ ...(mod.variants[variant] as object), ...overrides });
+  const lineups = defaultLineupPair(resolvePositions(mod as never, cfg as never));
+  const ids = { home: lineups.home.entrantId, away: lineups.away.entrantId };
+  const folded = foldMatchWithStoppage(mod as never, cfg as never, lineups, events(ids).map((e, i): EventEnvelope => makeEnvelope(i + 1, e)));
+  const outcome = outcomeOf(mod as never, folded);
+  const slides = await buildPublicDivisionSlides({
+    division: { id: "d1", name: "Open", sport_key: key, module_version: mod.version },
+    stages: [{ id: "sk", kind: "league", name: "League" }],
+    pools: [],
+    standings: [],
+    entrants: [
+      { id: ids.home, display_name: "Home Side", kind: "team" },
+      { id: ids.away, display_name: "Away Side", kind: "team" },
+    ],
+    fixtures: [
+      { id: "m1", stage_id: "sk", round_no: 0, seq_in_round: 1, home_entrant_id: ids.home, away_entrant_id: ids.away, status: outcome === null ? "in_play" : "decided", summary: summaryOf(mod as never, folded), outcome },
+    ],
+    orgLocale: locale,
+  });
+  const score = rowsOf(slides)[0]!.score;
+  if (score === null || score.kind !== "board") throw new Error(`not a scoreboard: ${JSON.stringify(score)}`);
+  return score;
+}
+
+describe("what decides a match outside its figures reaches the board in the org's words", () => {
+  it("a super over is a column labelled from the dictionary (4 locales)", async () => {
+    const ball = (by: "A" | "H", n: number, bat: number) => ({
+      type: "cricket.superover.ball",
+      payload: { over: 0, ballInOver: n, striker: `${by}-p1`, nonStriker: `${by}-p2`, bowler: by === "A" ? "H-p9" : "A-p9", runs: { bat } },
+    });
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const score = await oneRow(locale, "cricket", "t20", { superOver: true }, ({ home }) => [
+        { type: "cricket.toss", payload: { wonBy: home, elected: "bat" } },
+        start,
+        { type: "cricket.innings.summary", payload: { runs: 49, wickets: 3, legalBalls: 30 } },
+        { type: "cricket.innings.summary", payload: { runs: 49, wickets: 4, legalBalls: 30 } },
+        ...[4, 0, 0, 0, 0, 0].map((bat, i) => ball("A", i + 1, bat)),
+        ball("H", 1, 6),
+      ]);
+      expect(score.columns.map((c) => [c.label, c.cells[0].value, c.cells[1].value, c.won]), locale).toEqual([[msgFor(locale as "en", "slideshow.col.superOver"), "6", "4", 0]]);
+      expect(msgFor(locale as "en", "slideshow.col.superOver"), "premise: the key resolves").not.toContain("slideshow.");
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("an ice hockey overtime win says OT, and a hockey quarter in play says which", async () => {
+    const advance = (sport: string, to: string) => ({ type: `${sport}.period.advance`, payload: { to } });
+    const goal = (by: string) => ({ type: "icehockey.goal", payload: { by } });
+    const variantOf = (key: string) => Object.keys(builtinModules.find((m) => m.key === key)!.variants)[0]!;
+    const overtime = await oneRow("fr", "icehockey", variantOf("icehockey"), {}, ({ home, away }) => [
+      start, goal(home), goal(away), advance("icehockey", "P2"), advance("icehockey", "P3"), advance("icehockey", "OT"), goal(home),
+    ]);
+    const fr = await getDictionary("fr", "public");
+    expect(overtime.tag).toBe(t(fr, "term.short.OT"));
+    const quarter = await oneRow("en", "hockey", variantOf("hockey"), {}, () => [start, advance("hockey", "Q2")]);
+    expect(quarter.tag).toBe("Q2");
+  });
+
+  it("a chess Armageddon is named in the org's words", async () => {
+    const score = await oneRow("es", "boardgame", "classical", { tiebreak: true, tiebreakRungs: ["armageddon"] }, ({ home }) => [
+      start,
+      { type: "boardgame.result", payload: { winner: null, method: "agreement" } },
+      { type: "boardgame.tiebreak", payload: { rung: "armageddon", black: home, result: "draw" } },
+    ]);
+    expect(score.tag).toBe(msgFor("es", "rules.field.tiebreakRungs.option.armageddon"));
   });
 });

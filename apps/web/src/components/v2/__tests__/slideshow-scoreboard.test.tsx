@@ -159,6 +159,61 @@ describe("the fixtures slide draws a TV scoreboard", () => {
   });
 });
 
+const bf = (id: string, round_no: number, seq_in_round: number, over: Partial<BracketSlideFixture> = {}): BracketSlideFixture => ({
+  id,
+  round_no,
+  seq_in_round,
+  home: "Kai Brandt",
+  away: "Noor Haddad",
+  home_slot_label: null,
+  away_slot_label: null,
+  score: null,
+  status: "scheduled",
+  ...over,
+});
+const done = { status: "decided", score: FIVE, winner: 0 as const };
+const SHAPES: [string, BracketSlideFixture[]][] = [
+  ["knockout", [bf("s1", 0, 1, done), bf("s2", 0, 2), bf("f", 1, 1), bf("tp", 1, 2)]],
+  ["double_elim", [bf("w1", 0, 1, done), bf("w2", 0, 2), bf("wf", 1, 1), bf("l1", 4, 1), bf("l2", 5, 1), bf("gf", 8, 1), bf("gr", 9, 1)]],
+  ["page_playoff", [bf("q1", 0, 1, done), bf("el", 0, 2), bf("q2", 1, 1), bf("fin", 2, 1)]],
+  ["stepladder", [bf("r1", 0, 1, done), bf("r2", 1, 1), bf("r3", 2, 1)]],
+];
+
+// ---- what decides a match outside its figures -------------------------------
+
+const SUPER_OVER: SlideScore = { kind: "board", figures: [{ main: "49/3", note: "(5)" }, { main: "49/4", note: "(5)" }], columns: [{ ...col("6", "4", 0, "decider"), label: "SO" }] };
+const OVERTIME: SlideScore = { kind: "board", figures: [{ main: "3" }, { main: "2" }], columns: [], tag: "OT" };
+
+describe("what decides a match outside its figures is drawn beside them", () => {
+  it("a super over is a column of its own, labelled in each side's cell", () => {
+    const html = board(fixtures(item("A", "B", SUPER_OVER, { winner: 0 })));
+    const cells = cellsOf(html).filter((c) => c.testid === "slide-set");
+    expect(cells.map((c) => [c.side, c.kind, c.text])).toEqual([[0, "decider", "SO 6"], [1, "decider", "SO 4"]]);
+    const template = /<li[^>]*style="[^"]*grid-template-columns:([^;"]*)/.exec(html)![1]!;
+    const width = Number(/repeat\(1,([\d.]+)em\)/.exec(template)![1]);
+    // The label takes room of its own: wider than the same figure without one.
+    const bare = /repeat\(1,([\d.]+)em\)/.exec(board(fixtures(item("A", "B", { ...SUPER_OVER, columns: [col("6", "4", 0, "decider")] }))))![1];
+    expect(width).toBeGreaterThan(Number(bare));
+  });
+
+  it("a row's tag stands with its status, once; a row with none draws none", () => {
+    const html = board(fixtures(item("A", "B", OVERTIME, { winner: 0 }), item("C", "D", FOOTBALL)));
+    expect([...html.matchAll(/data-testid="slide-tag"[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(["OT"]);
+  });
+
+  it("every bracket shape draws the tag on its node (4 shapes), and none without one", () => {
+    let checked = 0;
+    for (const [stageKind, list] of SHAPES) {
+      const tagged = list.map((f) => (f.score === null ? f : { ...f, score: OVERTIME }));
+      const html = board({ kind: "bracket", division: "Open", title: "Cup", stageKind: stageKind as "knockout", fixtures: tagged });
+      expect([...html.matchAll(/data-testid="slide-tag"[^>]*>([^<]*)</g)].map((m) => m[1]), stageKind).toEqual(["OT"]);
+      expect(board({ kind: "bracket", division: "Open", title: "Cup", stageKind: stageKind as "knockout", fixtures: list }), stageKind).not.toContain("slide-tag");
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+});
+
 describe("a long name shrinks to fit before it is cut", () => {
   const NAMES = [
     "Kai Brandt",
@@ -208,26 +263,6 @@ describe("nothing runs off the screen", () => {
     expect(rootClass(table)).toContain("min-h-screen");
     expect(rootClass(table)).not.toContain("lg:h-screen");
   });
-
-  const bf = (id: string, round_no: number, seq_in_round: number, over: Partial<BracketSlideFixture> = {}): BracketSlideFixture => ({
-    id,
-    round_no,
-    seq_in_round,
-    home: "Kai Brandt",
-    away: "Noor Haddad",
-    home_slot_label: null,
-    away_slot_label: null,
-    score: null,
-    status: "scheduled",
-    ...over,
-  });
-  const done = { status: "decided", score: FIVE, winner: 0 as const };
-  const SHAPES: [string, BracketSlideFixture[]][] = [
-    ["knockout", [bf("s1", 0, 1, done), bf("s2", 0, 2), bf("f", 1, 1), bf("tp", 1, 2)]],
-    ["double_elim", [bf("w1", 0, 1, done), bf("w2", 0, 2), bf("wf", 1, 1), bf("l1", 4, 1), bf("l2", 5, 1), bf("gf", 8, 1), bf("gr", 9, 1)]],
-    ["page_playoff", [bf("q1", 0, 1, done), bf("el", 0, 2), bf("q2", 1, 1), bf("fin", 2, 1)]],
-    ["stepladder", [bf("r1", 0, 1, done), bf("r2", 1, 1), bf("r3", 2, 1)]],
-  ];
 
   it("every bracket shape draws the node as two scoreboard lines and is scaled into the screen, never scrolled (4 shapes)", () => {
     let checked = 0;

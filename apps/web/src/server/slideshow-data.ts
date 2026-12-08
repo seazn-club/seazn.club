@@ -40,8 +40,7 @@ import type { TKey } from "@/lib/i18n-runtime";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { resolveModule } from "@/server/engine-db/registry";
 import { stageTableRulesDocs } from "@/server/engine-db/table-rules";
-import { slideScoreOf, type SlideScore, type SlideSide } from "@/lib/slide-score";
-import { levelWords } from "@/lib/score/levels";
+import { slideScoreOf, slideWords, type SlideScore, type SlideSide, type SlideWords } from "@/lib/slide-score";
 
 const TABLE_KINDS = new Set(["league", "group", "swiss"]);
 
@@ -488,9 +487,9 @@ export async function buildDivisionSlides(
             where fixture_id = any(${ids})`,
         );
   const summaryOfFixture = new Map(summaries.map((s) => [s.fixture_id, s.summary]));
-  // The advantage point in the board's own words (`boardDict`, as its column headers).
-  const { advantage } = levelWords(boardDict);
-  const scoreOf = (f: (typeof fixtures)[number]) => scoreFields(lookup, advantage, summaryOfFixture.get(f.id), f, statuses);
+  // The board's own words (`boardDict` and English `ui`, as its column headers).
+  const words = slideWords(boardDict, (key, vars) => msgFor(DEFAULT_LOCALE, key, vars));
+  const scoreOf = (f: (typeof fixtures)[number]) => scoreFields(lookup, words, summaryOfFixture.get(f.id), f, statuses);
 
   // Fix round 3 (Important 4): `lookup` (this org's REAL locale, resolved
   // above from `orgLocale`) — was `msg` (client-safe English, always),
@@ -711,7 +710,7 @@ function statusTagOf(
  *  credits nobody — no 0 / 0 on the TV; its tag in the score's place. */
 function scoreFields(
   lookup: SlotLabelLookup,
-  advantage: string,
+  words: SlideWords,
   summary: unknown,
   f: { status: string; outcome?: unknown; abandon_reason?: string | null; home_entrant_id: string | null; away_entrant_id: string | null },
   statuses: Readonly<Record<string, string | undefined>>,
@@ -721,7 +720,7 @@ function scoreFields(
   const won = (outcome as { winner?: unknown } | null)?.winner;
   const winner: SlideSide | null = typeof won !== "string" ? null : won === f.home_entrant_id ? 0 : won === f.away_entrant_id ? 1 : null;
   return {
-    score: slideScoreOf(summary, { homeId: f.home_entrant_id, awayId: f.away_entrant_id, inPlay: f.status === "in_play", advantage }),
+    score: slideScoreOf(summary, { homeId: f.home_entrant_id, awayId: f.away_entrant_id, inPlay: f.status === "in_play", words, outcome }),
     ...(winner === null ? {} : { winner }),
     ...statusTagOf(lookup, { ...f, outcome }, statuses),
   };
@@ -817,8 +816,8 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
       : namer.seat(f.id, which, label);
   };
 
-  const { advantage } = levelWords(publicDict);
-  const publicScoreOf = (f: PublicSlideInput["fixtures"][number]) => scoreFields(lookup, advantage, f.summary, f, statuses);
+  const words = slideWords(publicDict, lookup);
+  const publicScoreOf = (f: PublicSlideInput["fixtures"][number]) => scoreFields(lookup, words, f.summary, f, statuses);
   const item = (f: PublicSlideInput["fixtures"][number]): FixtureSlideItem => ({
     home: f.home_entrant_id
       ? (names[f.home_entrant_id] ?? resolveSlotLabel(null, lookup, "schedule.tbd"))

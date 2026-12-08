@@ -25,7 +25,7 @@ import { KioskControls, useIdleReveal } from "@/components/kiosk/kiosk-controls"
 import type { KioskWords } from "@/components/kiosk/kiosk-words";
 import type { BracketSlideFixture, FixtureSlideItem, Slide, StandingsSlideColumn } from "@/server/slideshow-data";
 import { FitToWidth } from "@/components/v2/fit-to-width";
-import { LineCells, NodeLines, ScoreWords, SideName, nodeWidth, scoreTracks, treeColumns, type ScoreTracks, type TreeColumn } from "@/components/v2/slideshow-score";
+import { LineCells, NodeLines, ScoreTag, ScoreWords, SideName, nodeWidth, scoreTracks, treeColumns, type ScoreTracks, type TreeColumn } from "@/components/v2/slideshow-score";
 import { slideAt, stepFor } from "@/components/v2/slideshow-rotation";
 // Type-only: every string on the board arrives resolved in ONE locale as the
 // `labels` prop (R10e u1). The page builds it on the server
@@ -663,9 +663,11 @@ function FixtureRows({ items, labels }: { items: FixtureSlideItem[]; labels: Sli
                 </>
               )}
               <span
-                className="flex items-center justify-end gap-2 text-[0.65em] font-semibold uppercase tracking-wide"
+                className="flex flex-col items-end justify-center text-[0.65em] font-semibold uppercase leading-snug tracking-wide"
                 style={{ gridColumn: statusColumn, gridRow: "1 / span 2" }}
               >
+                <ScoreTag score={f.score} className="font-bold text-accent-line" />
+                <span className="flex items-center justify-end gap-2">
                 {live ? (
                   <>
                     <span className="animate-live-pulse h-2 w-2 rounded-full bg-emerald-400" />
@@ -685,6 +687,7 @@ function FixtureRows({ items, labels }: { items: FixtureSlideItem[]; labels: Sli
                     )}
                   </span>
                 )}
+                </span>
               </span>
             </li>
           );
@@ -808,7 +811,7 @@ function LadderSlide({ fixtures, labels }: { fixtures: BracketSlideFixture[]; la
               </p>
               <div
                 data-testid="slide-node"
-                className={`rounded-lg px-5 py-2 ring-1 ring-inset ring-white/10 ${live ? "bg-white/[0.12]" : "bg-white/[0.05]"}`}
+                className={`relative rounded-lg px-5 py-2 ring-1 ring-inset ring-white/10 ${live ? "bg-white/[0.12]" : "bg-white/[0.05]"}`}
                 style={{ height: RUNG_H }}
               >
                 <BracketNode f={f} labels={labels} tracks={tracks} />

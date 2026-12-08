@@ -15,13 +15,16 @@ const NAME_FLOOR = 0.6;
 const CHAR_EM = 0.52;
 /** The figure's size, in em of its line. */
 const FIGURE_SIZE = 1.2;
+/** A column's own label ("SO"), in em of the line, drawn before the value in each cell. */
+const LABEL_SIZE = 0.55;
 /** The most an unstructured summary may take; past it, its words wrap. */
 const TEXT_MAX_EM = 9;
 
 const hundredths = (n: number): number => Math.round(n * 100) / 100;
 
 const figureEm = (f: SlideFigure): number => f.main.length * CHAR_EM + (f.note === undefined ? 0 : f.note.length * CHAR_EM * 0.55 + 0.2);
-const cellEm = (c: SlideCell): number => c.value.length * CHAR_EM + (c.tiebreak === undefined ? 0 : c.tiebreak.length * CHAR_EM * 0.6);
+const cellEm = (c: SlideCell, label = ""): number =>
+  c.value.length * CHAR_EM + (c.tiebreak === undefined ? 0 : c.tiebreak.length * CHAR_EM * 0.6) + (label === "" ? 0 : label.length * CHAR_EM * LABEL_SIZE + 0.2);
 
 /** The score columns every line of a slide shares, in em of the line. */
 export interface ScoreTracks {
@@ -34,7 +37,7 @@ export interface ScoreTracks {
 export function scoreTracks(items: readonly { score: SlideScore | null; tag?: string | null }[], vs = ""): ScoreTracks {
   const boards = items.flatMap((i) => (i.score?.kind === "board" ? [i.score] : []));
   const sets = Math.max(0, ...boards.map((b) => b.columns.length));
-  const set = Math.max(1.3, ...boards.flatMap((b) => b.columns.flatMap((c) => c.cells.map((cell) => cellEm(cell) + 0.4))));
+  const set = Math.max(1.3, ...boards.flatMap((b) => b.columns.flatMap((c) => c.cells.map((cell) => cellEm(cell, c.label) + 0.4))));
   const figures = boards.flatMap((b) => b.figures.map((f) => figureEm(f) * FIGURE_SIZE + 0.5));
   // Words standing where a score would (vs, a tag, an unstructured summary) may run on into the set columns.
   const words = items.map((i) => {
@@ -72,7 +75,8 @@ function SetCell({ column, side, place }: { column: SlideColumn; side: SlideSide
             ? "font-semibold text-court-ink"
             : "font-medium text-court-muted";
   return (
-    <span data-testid="slide-set" data-line={side} data-kind={column.kind} className={`text-center leading-[1.32] tabular-nums ${tone}`} style={place}>
+    <span data-testid="slide-set" data-line={side} data-kind={column.kind} className={`whitespace-nowrap text-center leading-[1.32] tabular-nums ${tone}`} style={place}>
+      {column.label !== undefined && <span className="mr-[0.25em] text-[0.55em] font-semibold uppercase text-court-muted">{column.label} </span>}
       {cell.value}
       {cell.tiebreak !== undefined && <sup className="ml-[0.08em] text-[0.55em] font-semibold">{cell.tiebreak}</sup>}
     </span>
@@ -101,6 +105,16 @@ export function LineCells({ score, side, winner, first }: { score: SlideScore | 
         <SetCell key={j} column={column} side={side} place={{ gridColumn: first + 1 + j, gridRow: side + 1 }} />
       ))}
     </>
+  );
+}
+
+/** The match's own word beside its score: the period in play, "OT", a tie-break's rung. */
+export function ScoreTag({ score, className, style }: { score: SlideScore | null; className: string; style?: CSSProperties }) {
+  if (score?.kind !== "board" || score.tag === undefined) return null;
+  return (
+    <span data-testid="slide-tag" className={`whitespace-nowrap uppercase ${className}`} style={style}>
+      {score.tag}
+    </span>
   );
 }
 
@@ -216,6 +230,8 @@ export function NodeLines({
         </div>
       ))}
       <ScoreWords score={score} tag={tag} place={{ gridColumn: 2, gridRow: "1 / span 2", maxWidth: TEXT_MAX_EM * NODE_FONT_PX * 0.6 }} />
+      {/* A node has no status cell: its tag sits on the node's own top edge, taking no room from the two lines. */}
+      <ScoreTag score={score} className="absolute right-3 top-0 -translate-y-1/2 rounded bg-court px-1.5 text-xs font-bold tracking-wider text-accent-line ring-1 ring-white/20" />
     </div>
   );
 }

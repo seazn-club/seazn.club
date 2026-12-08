@@ -8,10 +8,18 @@
 //     bracket ("2 (4p)" penalties, "2 (3)" a shoot-out, "142/4 (18.3)" overs, carrom's "1 (14)" game in play).
 //   - `detail.sets` — `{home, away, closed, tb?, mtb?}[]` (badminton, table tennis, volleyball, tennis): the set columns.
 //   - `detail.games` — `{score, winner}[]` (carrom): the game columns.
-// A sport with neither table draws its figures alone. A summary with no per-side figures keeps its headline as text, so a row is
-// never blank where there is something to read.
+// A sport with neither table draws its figures alone — except what decides a match OUTSIDE its figures, which would otherwise
+// leave two equal-looking lines under a bold winner:
+//   - `detail.superOver` — `{home, away}` (cricket): its own labelled column.
+//   - `detail.tiebreak` — `{rung?, score?}` (chess: rapid, blitz, Armageddon): the rung as the tag, its score as a column.
+//   - the period kernel (`detail.phase`, hockey and ice hockey): the live period, a shoot-out, or overtime, as the tag.
+// A summary with no per-side figures keeps its headline as text, so a row is never blank where there is something to read.
+import type { Dict } from "@/lib/i18n-constants";
+import type { MessageKey } from "@/lib/i18n-keys";
+import { lookup } from "@/lib/i18n-runtime";
 import { setBreakdown } from "@/lib/public-site";
-import { scoreLevels } from "@/lib/score/levels";
+import { levelWords, scoreLevels } from "@/lib/score/levels";
+import type { SlotLabelLookup } from "@/lib/slot-label";
 
 /** Home, away. */
 export type SlideSide = 0 | 1;
@@ -30,25 +38,55 @@ export interface SlideCell {
 }
 
 export interface SlideColumn {
-  /** `set`: a finished (or stopped) set or game. `current`: tennis's games in the set in play. `points`: the live points. */
-  kind: "set" | "current" | "points";
+  /** `set`: a finished (or stopped) set or game. `current`: tennis's games in the set in play. `points`: the live points.
+   *  `decider`: a super over, or a chess tie-break's score. */
+  kind: "set" | "current" | "points" | "decider";
   cells: [SlideCell, SlideCell];
   /** Who took it; null while it is open, and for a drawn game. */
   won: SlideSide | null;
+  /** Drawn small in each cell: what the column is, where it is not the next set. */
+  label?: string;
 }
 
 export type SlideScore =
-  | { kind: "board"; figures: [SlideFigure, SlideFigure]; columns: SlideColumn[] }
+  | { kind: "board"; figures: [SlideFigure, SlideFigure]; columns: SlideColumn[]; /** The match's own word beside it. */ tag?: string }
   /** Nothing structured to draw: the engine's own words, which the board wraps inside its box. */
   | { kind: "text"; text: string };
+
+/** The reader's words for what the engine states as a token. */
+export interface SlideWords {
+  /** A tennis advantage point (`matchCentre.level.advantage`). */
+  advantage: string;
+  /** The super over column's label. */
+  superOver: string;
+  /** A period-sport phase in notation ("P2", "Q2", "OT", "SHOOTOUT"). */
+  phase: (token: string) => string;
+  /** A chess tie-break rung; null while one is being played. */
+  tiebreak: (rung: string | null) => string;
+}
+
+/** The words in one locale: `dict` is the public catalog (the advantage point, the period notation), `ui` the organiser
+ *  catalog's lookup (the super over's label and the tie-break rungs' names). */
+export function slideWords(dict: Dict, ui: SlotLabelLookup): SlideWords {
+  return {
+    advantage: levelWords(dict).advantage,
+    superOver: ui("slideshow.col.superOver"),
+    phase: (token) => {
+      const word = lookup(dict, `term.short.${token}`);
+      return typeof word === "string" ? word : token;
+    },
+    tiebreak: (rung) => ui(rung === null ? "event.boardgame.tiebreak" : (`rules.field.tiebreakRungs.option.${rung}` as MessageKey)),
+  };
+}
 
 export interface SlideScoreContext {
   homeId: string | null;
   awayId: string | null;
   /** The match is being played: its open set is live, not a stopped one. */
   inPlay: boolean;
-  /** The reader's word for a tennis advantage point (`matchCentre.level.advantage`). */
-  advantage: string;
+  words: SlideWords;
+  /** The fixture's stored outcome: `method` says an overtime win, `winner` which side a tie-break score belongs to. */
+  outcome?: unknown;
 }
 
 /** A side whose figure the engine has not published, beside one that has. */
@@ -128,10 +166,44 @@ function columnsOf(summary: object, table: Entry[], ctx: SlideScoreContext): Sli
     else if (e.home + e.away > 0) out.push(columnOf("set", e));
   }
   if (gamePoints && table.some((e) => !e.closed)) {
-    const side = (i: SlideSide): SlideCell => ({ value: live.kind === "game" && live.sides[i] === "Ad" ? ctx.advantage : live.sides[i] });
+    const side = (i: SlideSide): SlideCell => ({ value: live.kind === "game" && live.sides[i] === "Ad" ? ctx.words.advantage : live.sides[i] });
     out.push({ kind: "points", cells: [side(0), side(1)], won: null });
   }
   return out;
+}
+
+/** The phases of the period kernel in which play is running (its own `periodLabels` and `otLabels`; halves are football's). */
+const PLAY_PHASE = /^(?:[PQH]\d+|OT\d*)$/;
+
+/** What stands outside the per-side figures: the deciding column, in the ENGINE's orientation, and the match's tag. */
+function outsideTheFigures(detail: unknown, per: [PerSide, PerSide], ctx: SlideScoreContext): { column?: SlideColumn; tag?: string } {
+  if (typeof detail !== "object" || detail === null) return {};
+  const { superOver, tiebreak, phase, shootout } = detail as { superOver?: unknown; tiebreak?: unknown; phase?: unknown; shootout?: unknown };
+  const outcome = (ctx.outcome ?? {}) as { method?: unknown; winner?: unknown };
+
+  const over = superOver as { home?: unknown; away?: unknown } | null | undefined;
+  if (num(over?.home) && num(over?.away)) {
+    const won = ctx.inPlay ? null : winnerByScore(over.home, over.away);
+    return { column: { kind: "decider", label: ctx.words.superOver, cells: [{ value: String(over.home) }, { value: String(over.away) }], won } };
+  }
+
+  if (typeof tiebreak === "object" && tiebreak !== null) {
+    const { rung, score } = tiebreak as { rung?: unknown; score?: unknown };
+    if (typeof rung !== "string") return ctx.inPlay ? { tag: ctx.words.tiebreak(null) } : {};
+    const tag = ctx.words.tiebreak(rung);
+    // The engine writes a tie-break's score winner first ("1½–½").
+    const parts = typeof score === "string" ? score.split("–") : [];
+    const winner = per.findIndex((p) => p.entrantId === outcome.winner);
+    if (parts.length !== 2 || winner < 0) return { tag };
+    const cells: [SlideCell, SlideCell] = [{ value: parts[winner === 0 ? 0 : 1]! }, { value: parts[winner === 0 ? 1 : 0]! }];
+    return { tag, column: { kind: "decider", cells, won: winner as SlideSide } };
+  }
+
+  // The period kernel states its phase; no other sport does.
+  if (typeof phase !== "string") return {};
+  if (shootout !== undefined) return { tag: ctx.words.phase("SHOOTOUT") };
+  if (ctx.inPlay) return PLAY_PHASE.test(phase) ? { tag: ctx.words.phase(phase) } : {};
+  return outcome.method === "extra_time" ? { tag: ctx.words.phase("OT") } : {};
 }
 
 const flip = <T>([a, b]: [T, T]): [T, T] => [b, a];
@@ -146,12 +218,14 @@ export function slideScoreOf(summary: unknown, ctx: SlideScoreContext): SlideSco
   if (per === null || (table.length === 0 && per.every((p) => p.line === ""))) {
     return typeof headline === "string" && headline !== "" && headline !== UNPLAYED_HEADLINE ? { kind: "text", text: headline } : null;
   }
-  const columns = columnsOf(summary, table, ctx);
+  const { column, tag } = outsideTheFigures((summary as { detail?: unknown }).detail, per, ctx);
+  const columns = [...columnsOf(summary, table, ctx), ...(column === undefined ? [] : [column])];
   const figures: [SlideFigure, SlideFigure] = [figureOf(per[0].line, table.length > 0), figureOf(per[1].line, table.length > 0)];
   // The engine's home may not be the fixture's: the ids say which way round to draw it.
   const swapped =
     (ctx.awayId !== null && per[0].entrantId === ctx.awayId) || (ctx.homeId !== null && per[1].entrantId === ctx.homeId);
+  const marked = tag === undefined ? {} : { tag };
   return swapped
-    ? { kind: "board", figures: flip(figures), columns: columns.map(flipColumn) }
-    : { kind: "board", figures, columns };
+    ? { kind: "board", figures: flip(figures), columns: columns.map(flipColumn), ...marked }
+    : { kind: "board", figures, columns, ...marked };
 }
