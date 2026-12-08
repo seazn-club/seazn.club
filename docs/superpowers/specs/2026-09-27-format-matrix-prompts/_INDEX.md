@@ -6339,10 +6339,11 @@ line (ruling 331) removed in engine #72.
 - **Undo of a person merge after the merged player was seated** is wrong (courts can name more people than the field holds). Older, reproduced; owner
   2026-12-08: rare, its own PR.
 - Staging competition "W7a revoke check" is left for the owner.
-- **Matrix truth run on `main` `4412c73bf9` is RED** (run 48079492480, 2026-12-08, scope full). L3: 0 red (americano and mexicano all pass). L1 10 and L2 6
-  americano / mexicano reds are one harness fault: the browser driver adds an entry by name only, and #1384 keeps Add entrant off there until a player is
-  picked or created. The other 3 L1 reds are the known boardgame Swiss ones. Owed: teach the driver the New player panel, then dispatch again. No re-baseline
-  is needed on this evidence (the committed baseline is L3).
+- **Matrix truth run on `main` `4412c73bf9` was RED** (run 48079492480, 2026-12-08, scope full): L1 10 and L2 6 americano / mexicano harness faults, plus
+  the 3 known boardgame Swiss L1 reds; L3 0. **Fixed in the harness, PR #1387** (two faults, the second hidden by the first): the browser driver added an entry
+  by name only, which #1384 keeps off there, so it now creates the player in the New player panel (public-name consent ticked); and #1377's court panel carries
+  the same `li[data-fixture-no]` as the run sheet, so rows are now read inside a stage's sheet only. Run 48090750573 on the PR branch: L1 3 red (boardgame
+  Swiss), L2 0, L3 0, no faults. No re-baseline was needed.
 
 **For W7b (ladder, app-only; may start now: design §4, §10 call 17).** Rules: design §5.9 (rulings 315–318, 320; RB7-D1–D30). PR 1 and PR 2 contents:
 §6.4, §6.5. Verify at the re-pin: §11 (timers, notification channel, final-score entry per sport, team roles, prod census). Ladder settings and player screens
