@@ -20,7 +20,7 @@ import type { CompleteOut, FixtureRow, GenerateOut } from "../../driver/types.ts
 import { isUnseatedSwissByeShell } from "../../../../../apps/web/src/lib/swiss-shell.ts";
 import { actBudget, awaitScreen, exactPath, navBudget, selectorValue, shoot, visit, type DivisionWhere, type PageCtx } from "./ctx.ts";
 import { paths } from "./paths.ts";
-import { RUN_SHEET_FILTER_OPTIONS, fixtureRowSelector, readThenShowAll, type DefaultFilterSeen } from "./run-sheet.ts";
+import { RUN_SHEET_FILTER_OPTIONS, RUN_SHEET_ROWS, fixtureRowSelector, readThenShowAll, type DefaultFilterSeen } from "./run-sheet.ts";
 
 const SHEET_ID_PREFIX = "stage-rail-sheet-";
 
@@ -146,12 +146,12 @@ export async function generateUi(c: PageCtx, where: DivisionWhere, stageId: stri
     stageId,
     generateOffered: (await sheet.getByTestId(TESTID.stageGenerate.id).count()) > 0,
     completeOffered: (await sheet.getByTestId(TESTID.stageComplete.id).count()) > 0,
-    fixtureRows: await page.locator(DATA.fixtureRow.selector).count(),
+    fixtureRows: await page.locator(RUN_SHEET_ROWS).count(),
     roundSections: await page.locator(DATA.runSheetRound.selector).count(),
   });
   if (path === "generated-by-start") {
     hooks.onGenerate?.(path);
-    const rows = await page.locator(DATA.fixtureRow.selector).count();
+    const rows = await page.locator(RUN_SHEET_ROWS).count();
     // Nothing happens on screen here (Start drew the stage), so the picture owes no difference from the one before it.
     await shoot(c, "05-generated");
     return { created: 0, existing: rows, fixtures: [] };

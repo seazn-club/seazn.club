@@ -224,6 +224,8 @@ export const DATA = data({
   // A round section of the run sheet, drawn folded or open (a folded round mounts no rows, so rows alone cannot say a stage has fixtures).
   runSheetRound: { selector: "[data-run-sheet-round]", file: `${V2}/desk/run-sheet.tsx`, needle: "data-run-sheet-round={withBars" },
   rowAction: { selector: "[data-row-action]", file: `${V2}/desk/run-sheet-row.tsx`, needle: "data-row-action={action.kind}" },
+  // The rows' scope: the stage card's own sheet (stages-panel.tsx mounts every sheet `embedded`).
+  stageRunSheet: { selector: '[data-testid="stage-run-sheet"]', file: `${V2}/desk/run-sheet.tsx`, needle: 'data-testid={embedded ? "stage-run-sheet"' },
   fixtureRow: { selector: "li[data-fixture-no]", file: `${V2}/desk/run-sheet-row.tsx`, needle: "<li data-fixture-no={" },
   // Task 5.
   templateRadio: { selector: '[name="template"]', file: `${V2}/format-picker.tsx`, needle: 'name="template"' },

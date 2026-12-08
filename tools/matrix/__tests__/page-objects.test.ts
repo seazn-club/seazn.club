@@ -27,7 +27,7 @@ import { ConsoleChoiceNotOffered, FORFEIT_DIALOG_TESTID, FORFEIT_GUIDANCE_NO_NEX
 import { START_UNACKNOWLEDGED, isUnacknowledgedStart } from "../lib/browser/pages/launch.ts";
 import { ORGANISER_TABS, PUBLIC_TABS, paths } from "../lib/browser/pages/paths.ts";
 import { PUBLIC_STANDINGS_TAB, championFrom, publicPanelSelector, publicTabSelector } from "../lib/browser/pages/public-division.ts";
-import { ALL_FILTER, CONSOLE_MOUNTED_TESTIDS, RUN_SHEET_FILTER_OPTIONS, type DefaultFilterSeen, fixtureLinkSelector, fixtureRowSelector, showAllFixtures } from "../lib/browser/pages/run-sheet.ts";
+import { ALL_FILTER, CONSOLE_MOUNTED_TESTIDS, RUN_SHEET_FILTER_OPTIONS, RUN_SHEET_ROWS, type DefaultFilterSeen, fixtureLinkSelector, fixtureRowSelector, showAllFixtures } from "../lib/browser/pages/run-sheet.ts";
 import { StageNotGeneratable } from "../lib/generate-path.ts";
 import { GeneratedWithoutFixtureNumbers, MD_BREAKPOINT_PX, completeStageUi, completionShots, expectedFoldBranch, generateUi, judgeFoldBranch, newestCreatedFixtureNo, openFold, openFoldIfFolded, railSheetSelector, railTriggerSelector } from "../lib/browser/pages/stage-rail.ts";
 import { NEEDS_DECISION } from "../lib/browser/pages/needs-decision.ts";
@@ -506,9 +506,22 @@ describe("the shared steps", () => {
     for (const v of bad) expect(() => selectorValue("stage id", v), v).toThrow(UnsafeSelectorValue);
     expect(bad.length).toBe(5);
     expect(() => railSheetSelector('x"]')).toThrow(UnsafeSelectorValue);
-    // A run-sheet row is its fixture number, a positive integer, in the product's own li[data-fixture-no].
-    expect(fixtureRowSelector(7)).toBe(DATA.fixtureRow.selector.replace("]", '="7"]'));
+    // A run-sheet row is its fixture number, a positive integer, in the product's own li[data-fixture-no], inside a stage's sheet.
+    expect(fixtureRowSelector(7)).toBe(`${DATA.stageRunSheet.selector} li[data-fixture-no="7"]`);
     for (const n of [0, -1, 1.5, Number.NaN]) expect(() => fixtureRowSelector(n), String(n)).toThrow(UnsafeSelectorValue);
+  });
+
+  // Truth run 48085856781: on an americano the fixtures tab carries a fixture number twice, the court panel's row and the
+  // run sheet's, and a page-wide row selector was a strict-mode clash on all 16 cells that got past Add entrant.
+  it("a row is read only inside a stage's run sheet: the americano panel numbers its courts the same way, outside every sheet", () => {
+    expect(src(`${V2}/americano-panel.tsx`)).toContain("data-fixture-no={match.fixture_no}");
+    expect(src(ORG_DIV_PAGE)).toContain("<AmericanoPanel");
+    expect(src(`${V2}/stages-panel.tsx`)).not.toContain("<AmericanoPanel");
+    // Every sheet the stage cards mount is embedded, so each row sits under the scope's testid.
+    const mounts = [...src(`${V2}/stages-panel.tsx`).matchAll(/<RunSheet\s[\s\S]*?\/>/g)].map((m) => m[0]);
+    expect(mounts.length).toBeGreaterThan(0);
+    for (const m of mounts) expect(m).toMatch(/\sembedded\s/);
+    for (const selector of [RUN_SHEET_ROWS, fixtureRowSelector(1)]) expect(selector.startsWith('[data-testid="stage-run-sheet"] li['), selector).toBe(true);
   });
 
   it("a fixture's console link is an href selector over routes.fixture, each slug refused by name when it could break out of its quotes", () => {
@@ -2263,7 +2276,7 @@ describe("completeStageUi: the completion shot names the stage's place in its di
       count: async () => {
         if (d.endsWith(`>> testid:${TESTID.stageGenerate.id}`)) return rail.generate ? 1 : 0;
         if (d.endsWith(`>> testid:${TESTID.stageComplete.id}`)) return rail.complete ? 1 : 0;
-        if (d === DATA.fixtureRow.selector) return rail.rows;
+        if (d === RUN_SHEET_ROWS) return rail.rows;
         if (d === DATA.runSheetRound.selector) return rail.rounds ?? 0;
         return o.defaultFilter !== undefined && d === `${RUN_SHEET_FILTER_OPTIONS}[aria-pressed="true"]` ? 1 : 0;
       },
