@@ -14,7 +14,7 @@
 //
 // Real Postgres required; skipped without DATABASE_URL.
 import { randomBytes as kekBytes, randomUUID } from "node:crypto";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { isValidElement, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql } from "@/lib/db";
@@ -22,6 +22,7 @@ import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
 import { DeviceScorePad } from "@/components/v2/device-score-pad";
 import { QuickMatchBackLink } from "@/components/v2/quick-match-back-link";
 import { ScanWaiting } from "@/components/v2/scan-waiting";
+import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import type { CreateQuickMatch } from "@/server/api-v1/schemas";
 import { deviceLinkCopyFacts, ensureDeviceLink, ensureGuestDeviceLink, resolveDeviceLinkToken } from "@/server/usecases/device-links";
 import { createQuickMatch, type CreatedQuickMatch } from "@/server/usecases/quick-match-create";
@@ -157,6 +158,15 @@ function parentOf(node: ReactNode, type: unknown): ReactElement | null {
   const direct = Array.isArray(children) ? children : [children];
   if (direct.some((c) => isValidElement(c) && c.type === type)) return node;
   return parentOf(children, type);
+}
+/** The block the waiting screen sits in. The players-changed gate is around it (pad gate review M-5) and must draw nothing of its own there: an element
+ *  between the two would take the waiting screen out of the column whose order the back link uses. */
+function waitingBlock(tree: ReactNode): ReactElement | null {
+  const gate = parentOf(tree, ScanWaiting);
+  expect(gate?.type, "the gate is around the waiting screen").toBe(PlayersChangedGate);
+  const props = gate!.props as ComponentProps<typeof PlayersChangedGate>;
+  expect(renderToStaticMarkup(<PlayersChangedGate {...props}><i /></PlayersChangedGate>), "and adds no element").toBe("<i></i>");
+  return parentOf(tree, PlayersChangedGate);
 }
 const classNameOf = (el: ReactElement | null) => ((el?.props as { className?: string } | undefined)?.className ?? "");
 
@@ -379,7 +389,7 @@ describe.skipIf(!HAS_DB)("the pad's way back to the quick match (C12)", () => {
     expect(classesOf(a!.tag)).toEqual(expect.arrayContaining(["ph-no-capture", "max-md:order-last"]));
     expect(a!.text).toContain(EN_LABEL);
     const wrapper = parentOf(tree, QuickMatchBackLink);
-    expect(wrapper, "the link and the waiting screen share one wrapper").toBe(parentOf(tree, ScanWaiting));
+    expect(wrapper, "the link and the waiting screen share one wrapper").toBe(waitingBlock(tree));
     expect(classNameOf(wrapper).split(/\s+/)).toEqual(expect.arrayContaining(["flex", "flex-col"]));
     expect(lookup()).toHaveBeenCalledTimes(1);
     expect(backLinkWarnings()).toHaveLength(0);
@@ -419,7 +429,7 @@ describe.skipIf(!HAS_DB)("the pad's way back to the quick match (C12)", () => {
     expect(find(tree, ScanWaiting), "precondition: a final with no sides waits").not.toBeNull();
     expect(find(tree, QuickMatchBackLink)).toBeNull();
     expect(lookup(), "the org guard holds on the waiting screen too").not.toHaveBeenCalled();
-    expect(classNameOf(parentOf(tree, ScanWaiting))).toBe("mx-auto max-w-2xl");
+    expect(classNameOf(waitingBlock(tree))).toBe("mx-auto max-w-2xl");
   });
 
   it("a French viewer gets the French label, from the French dictionary", async () => {
