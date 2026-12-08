@@ -30,7 +30,7 @@ import { isSettleRefusalReason } from "../../../lib/settle-refusal-reason";
 import { isDivisionGateReason } from "../../../lib/division-phase";
 import { timeCalledRefusalReasonOf } from "../../../lib/time-called-reason";
 import type { WithdrawalPreview } from "@/lib/withdrawal-consequence";
-import { FIXTURE_PLAYERS_CHANGED } from "@/lib/players-changed";
+import { FIXTURE_PLAYERS_CHANGED } from "../../../lib/players-changed";
 
 // Review finding 1: listEventsSince previously cast the ledger JSON straight
 // to LedgerSlotEvent[] with no runtime validation, so an OMITTED
