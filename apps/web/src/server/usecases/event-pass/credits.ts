@@ -117,6 +117,9 @@ const GRANT = {
   seazn: { feature: "streaming.credits.monthly", word: "Seazn", code: "pass_seazn_credits_unread" },
 } as const;
 
+/** The rows above by name: what a pass gives once and a plan gives every month, so the two figures are not the same kind of thing. */
+export const PASS_GRANT_FEATURES: ReadonlySet<string> = new Set(Object.values(GRANT).map((g) => g.feature));
+
 /** A pass was bought and the row that says how many credits it grants cannot be read: no row, a NULL (unlimited), or a figure that is not a
  *  positive whole number. Thrown by NAME so a paid pass is never fulfilled with zero credits and nobody told: on the checkout webhook it is a
  *  5xx, so Stripe retries and the same payment heals once the row is fixed; the pass row is already written by then, so the buyer's entitlement

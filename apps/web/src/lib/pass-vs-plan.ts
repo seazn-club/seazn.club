@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "@/lib/db";
+import { PASS_GRANT_FEATURES } from "@/server/usecases/event-pass/credits";
 
 /**
  * Does an Event Pass rung lift anything the org's PLAN does not already give it?
@@ -81,13 +82,14 @@ export interface EntitlementRow {
  * A key the PLAN does not carry at all is not evidence of anything: the plan
  * matrix is sparse, and a missing row already falls through to `false`/0 in the
  * resolver rather than meaning "unlimited". Only keys present on both sides are
- * compared — the axes the two offers actually both speak about.
+ * compared — the axes the two offers actually both speak about. Credits are not
+ * one of them: the pass's figure is given once, the plan's every month.
  */
 export function passBeatsPlan(passRows: EntitlementRow[], planRows: EntitlementRow[]): boolean {
   const plan = new Map(planRows.map((r) => [r.feature_key, r]));
   for (const pass of passRows) {
     const row = plan.get(pass.feature_key);
-    if (!row) continue;
+    if (!row || PASS_GRANT_FEATURES.has(pass.feature_key)) continue;
     // A pass GRANTS, it never revokes: only `pass true, plan not true` counts.
     if (pass.bool_value === true && row.bool_value !== true) return true;
     // Bool keys carry null ints on both sides, which `intIsBetter` reports as

@@ -226,7 +226,7 @@ const giveOtherPlanPrice = async (priceId: string) => {
 describe.skipIf(!HAS_DB)("pass-checkout eligibility uses the resolver, not raw plan_key", () => {
 
   /** A temporary `plans` row that COVERS the rung: it carries a copy of the rung's rows for exactly the keys where the rung beats Pro
-   *  (the keys the one-rung pass added over Pro: divisions, courts at once, own-channel streaming, AI credits, and since V577 §3 the
+   *  (the keys the one-rung pass added over Pro: divisions, courts at once, own-channel streaming, and since V577 §3 the
    *  card fee in basis points, the pass's 2.5% under Pro's 3%; `registration.fee_bps` is lower-is-better). `passBeatsPlan`
    *  compares only keys present on both sides, so a plan holding those keys at the rung's own values leaves nothing for the rung to
    *  add. Deliberately NOT a copy of every row: the streaming suites scan `streaming.overlay`, `.relay` and `.credits.monthly` raw
@@ -242,9 +242,8 @@ describe.skipIf(!HAS_DB)("pass-checkout eligibility uses the resolver, not raw p
       const beating = (await rowsOf(passKey)).filter((r) => passBeatsPlan([r], proRows)).map((r) => r.feature_key);
       expect(
         beating.sort(),
-        "premise: the keys where the pass beats Pro are the five the one-rung pass added",
+        "premise: the keys where the pass beats Pro are these four; its credits are given once, so they are not compared with a month's",
       ).toEqual([
-        "ai.credits.monthly",
         "divisions.per_competition.max",
         "registration.fee_bps",
         "streaming.courts_at_once.max",
