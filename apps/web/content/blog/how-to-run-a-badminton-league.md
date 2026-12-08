@@ -25,12 +25,12 @@ In a doubles league the pair is the entrant. Agree early what happens if one par
 
 In a single round robin, everyone meets everyone once. The match count climbs quickly.
 
-| Entrants | Matches, one leg | Matches, two legs |
+| League size | Matches, one leg | Matches, two legs |
 | --- | --- | --- |
-| 4 | 6 | 12 |
-| 6 | 15 | 30 |
-| 8 | 28 | 56 |
-| 10 | 45 | 90 |
+| 4 entrants | 6 | 12 |
+| 6 entrants | 15 | 30 |
+| 8 entrants | 28 | 56 |
+| 10 entrants | 45 | 90 |
 
 Compare the total with the court time you really have. Time a few club matches and use your own figure. Keep some spare evenings for postponed matches.
 

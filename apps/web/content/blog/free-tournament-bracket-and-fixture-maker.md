@@ -24,6 +24,8 @@ examples:
 | Printable sheets | A phone can run out of battery |
 | Clear free limits | So nothing stops you halfway through |
 
+![A public draw page on a phone, with two semi-finals, one of them live, and a final waiting for the two winners.](/help/blog/free-tournament-bracket-and-fixture-maker-1.webp "A knockout as players see it on their phones.")
+
 ## Start with your numbers
 
 Count your entrants, courts and hours before you pick a format. Then choose by what players should get from the day.
@@ -38,8 +40,6 @@ Seazn's new-division screen asks for entrants, courts and hours. It then lists s
 ## Check byes and seeding
 
 When the field does not fill the bracket, some players get a bye. Find out who gets it, and whether top seeds are kept apart. [Seeds and byes in a knockout](/blog/knockout-seeds-and-byes) shows how Seazn does it.
-
-![A knockout bracket for six players, where Fay and Ana each have a bye into the second round.](/help/blog/free-tournament-bracket-and-fixture-maker-1.webp "Six players, so two get a bye.")
 
 A random draw should also be repeatable, so nobody thinks it was fiddled. Seazn shows the draw's number on the stage card. The same players with the same number give the same draw.
 
