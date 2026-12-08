@@ -12,9 +12,9 @@ import "server-only";
 // Names are masked by each division's own policy at all three. Nothing here carries a QR code or a scoring link.
 //
 // COST. A warm read is a fixed handful of queries (the link and its ticks, the competition, the divisions, their days, the frame
-// and its sponsors) plus the matches in play. A deck build costs its own reads, per division. Every build, a cold one or the
-// rebuild behind a stale answer, waits its turn in ONE queue for the whole process and is shared between screens
-// (`./deck-queue.ts`), so a cold channel takes its divisions in turn, behind whatever is already waiting.
+// and its sponsors) plus the matches in play. A deck build costs its own reads, per division. A read asks for all its divisions at
+// once; every organiser build, a cold one or the rebuild behind a stale answer, waits in ONE queue for the whole process, two at
+// a time, and is shared between screens (`./deck-queue.ts`). So a cold channel also waits behind whatever is already queued.
 //
 // ONE DIVISION'S FAULT IS ITS OWN. A deck that cannot be built is left off that read, logged, and not stored; the rest air, and
 // its matches in play are still listed.
@@ -116,24 +116,28 @@ async function organiserDecks(
   today: TvToday,
   source: DeckSource,
   locale: Locale,
-  askedAt: number,
 ): Promise<DivisionDeck[]> {
-  const decks: DivisionDeck[] = [];
-  for (const { id } of divisions) {
-    const opts = deckOptions(source, locale, today, id);
-    const dayKey = today.dayKey(id);
-    const cached = unstable_cache(
-      () => queuedBuild(`${id}|${source}|${locale}|${dayKey}`, askedAt, () => buildDeck(org.id, id, opts)),
-      ["tv-channel-deck-v1", id, source, locale, dayKey],
-      { tags: [divisionTag(id), orgTag(org.slug)], revalidate: DECK_SECONDS },
-    );
-    try {
-      decks.push(await cached());
-    } catch (err) {
-      leftOff(err, id);
-    }
-  }
-  return decks;
+  // All asked for at once: the queue sets how many are built at a time.
+  const decks = await Promise.all(
+    divisions.map(async ({ id }) => {
+      const opts = deckOptions(source, locale, today, id);
+      const dayKey = today.dayKey(id);
+      // Taken here, as late as it can be: a build already running by now may predate a write this read must see.
+      const askedAt = deckTicket();
+      const cached = unstable_cache(
+        () => queuedBuild(`${id}|${source}|${locale}|${dayKey}`, askedAt, () => buildDeck(org.id, id, opts)),
+        ["tv-channel-deck-v1", id, source, locale, dayKey],
+        { tags: [divisionTag(id), orgTag(org.slug)], revalidate: DECK_SECONDS },
+      );
+      try {
+        return await cached();
+      } catch (err) {
+        leftOff(err, id);
+        return null;
+      }
+    }),
+  );
+  return decks.filter((deck): deck is DivisionDeck => deck !== null);
 }
 
 export async function signedInChannel(
@@ -141,7 +145,6 @@ export async function signedInChannel(
   target: { competitionId: string; divisionId?: string },
   now: Date = new Date(),
 ): Promise<ChannelData> {
-  const askedAt = deckTicket(); // before anything is read
   const competition = await getCompetition(auth, target.competitionId);
   const listed = await listDivisions(auth, competition.id, { includeArchived: target.divisionId !== undefined });
   const shown = target.divisionId === undefined ? listed : listed.filter((d) => d.id === target.divisionId);
@@ -156,7 +159,7 @@ export async function signedInChannel(
     competitionId: competition.id,
     competitionName: competition.name,
     ...(await organiserFrame(auth.orgId, competition.id, competition.branding)),
-    divisions: await organiserDecks({ id: auth.orgId, slug: org!.slug }, shown, today, "signed-in", DEFAULT_LOCALE, askedAt),
+    divisions: await organiserDecks({ id: auth.orgId, slug: org!.slug }, shown, today, "signed-in", DEFAULT_LOCALE),
     live: await liveCourtMatches({ orgId: auth.orgId, competitionId: competition.id, divisionIds: shown.map((d) => d.id) }, now),
     generatedAt: now.toISOString(),
     nextRefreshAt: null,
@@ -214,7 +217,6 @@ export async function publicChannel(
 }
 
 export async function tvChannel(link: TvLink, opts: { locale: Locale }, now: Date = new Date()): Promise<ChannelData> {
-  const askedAt = deckTicket(); // before anything is read
   const { locale } = opts;
   // A fresh object each time, as the court's door answers: nothing of the organisation, whatever was wrong.
   const unavailable = (): ChannelData => ({
@@ -260,7 +262,7 @@ export async function tvChannel(link: TvLink, opts: { locale: Locale }, now: Dat
     competitionId: competition.id,
     competitionName: competition.name,
     ...(await organiserFrame(current.orgId, competition.id, competition.branding)),
-    divisions: await organiserDecks({ id: current.orgId, slug: competition.org_slug }, shown, today, "tv", locale, askedAt),
+    divisions: await organiserDecks({ id: current.orgId, slug: competition.org_slug }, shown, today, "tv", locale),
     live: await liveCourtMatches({ orgId: current.orgId, competitionId: competition.id, divisionIds }, now),
     generatedAt: now.toISOString(),
     nextRefreshAt: today.rollsAt(divisionIds),
