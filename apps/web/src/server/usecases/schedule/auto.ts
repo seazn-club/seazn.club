@@ -416,7 +416,8 @@ export async function autoSchedule(
       // is, for the same reason (round is now a HARD constraint elsewhere,
       // not merely an ordering hint, so a bracket/stepladder stage's own
       // display-numbering round_no must not ride along as if it meant
-      // round order; the set is league, group and swiss — W3 T3b).
+      // round order; the set is league, group and swiss — W3 T3b — and
+      // americano, W7a app PR B ruling "round order").
       ...roundFieldsOf(roundRobin, f),
       ...(f.pool_id !== null ? { poolId: f.pool_id } : {}),
       divisionId: f.division_id,

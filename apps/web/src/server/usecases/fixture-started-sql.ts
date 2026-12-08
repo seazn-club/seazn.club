@@ -175,6 +175,17 @@ export function expungedBeforePlaySql(tx: Tx, on = "f") {
   )`;
 }
 
+/** Whether an americano or mexicano session's settings are locked: any fixture of the stage has started, less a match a withdrawal
+ *  expunged before it was played. THE one read (T15 F10, review m-6): `patchAmericanoStage` refuses on it (under its locks) and the panel's
+ *  view carries it, so the card is locked exactly when a Save would be refused. */
+export async function americanoSettingsLocked(tx: Tx, stageId: string): Promise<boolean> {
+  const [hit] = await tx`
+    select 1 from fixtures f
+     where f.stage_id = ${stageId} and ${fixtureStartedSql(tx, "f")} and not ${expungedBeforePlaySql(tx, "f")}
+     limit 1`;
+  return hit !== undefined;
+}
+
 /** Whether any fixture of the stage has started (`fixtureStartedSql`). A caller deciding a write on it holds the boards'
  *  append locks first (the Swiss callers' `lockSwissBoardAppends`). */
 export async function stageHasStarted(tx: Tx, stageId: string): Promise<boolean> {

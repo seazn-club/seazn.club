@@ -49,6 +49,8 @@ import {
   type SwissFinishAnswer,
   type SwissFinishPlan,
 } from "@/lib/swiss-finish-plan";
+import { americanoLateJoinNotice, type AmericanoLateJoin } from "@/lib/americano-late-join-notice";
+import { americanoErrorText } from "@/lib/americano-error";
 import { lateEntryNotice, lateEntryNoticeText, luckyLoserNotice, reinstateReplyNotice, type LateEntryNoticeLine } from "@/lib/swiss-late-entry-notice";
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
 import { knockoutLateNoteKey } from "@/lib/open-entry-stages";
@@ -215,6 +217,11 @@ interface Props {
    *  running with its fixtures drawn (`readTableLatePools`): an entrant added here joins it late and plays catch-up matches, so the
    *  form says so; a group of several pools adds the Group field (default the smallest), sent as `late_entry_pool`. */
   tableLateEntry?: Pick<TableLatePools, "kind" | "pools" | "defaultKey"> | null;
+  /** W7a app PR B Task 10 (R24 pick 6 "A"; RB7-O5, O6): set when the division's americano or mexicano session is drawn (`readAmericanoLateJoin`):
+   *  an add redraws an americano's unstarted rounds, or a mexicano's round 1 before Start, to seat the player, so the form says which rounds
+   *  before saving and the button reads "Add and redraw". "mexicano": started, so its next draw takes the joiner and nothing is redrawn (the
+   *  form only asks for one person). Absent: an ordinary add. */
+  americanoLateJoin?: AmericanoLateJoin | null;
 }
 
 /** The late-entry answers on a create's response: the POST answers one row for an object body, an array for a batch. */
@@ -270,6 +277,7 @@ export function EntrantsPanel({
   knockoutLateEntry = false,
   knockoutLateKind,
   tableLateEntry = null,
+  americanoLateJoin = null,
 }: Props) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
@@ -430,6 +438,13 @@ export function EntrantsPanel({
       // add past the format's max says it in the late add's own sentence (`lateEntryRefusalText`).
       if (err instanceof ApiV1Error && isRoundRobinRefusalCode(err.code)) {
         setError(lateEntryRefusalText(err.code, err.extra, msg, locale));
+        return;
+      }
+      // W7a app PR B Task 10 fix round 2 (m5): an americano/mexicano late add refused by name (AMERICANO_LATE_ENTRY_NEEDS_PERSON, the
+      // 32-player AMERICANO_FIELD_CAP) is said from its code in the organiser's language, never the server's English.
+      const americano = err instanceof ApiV1Error ? americanoErrorText(err, msg) : null;
+      if (americano !== null) {
+        setError(americano);
         return;
       }
       // An online chess division is full (256 entrants, on every plan): said by its code in the organiser's language. A capacity
@@ -656,6 +671,7 @@ export function EntrantsPanel({
             heldBy={heldBy}
             entrantModel={entrantModel}
             busy={busy}
+            americanoLateJoin={americanoLateJoin}
             poolField={
               pooledLateEntry ? (
                 <div data-testid="entrants-late-pool-field" className="space-y-1">
@@ -1112,6 +1128,7 @@ function AddEntrantForm({
   onSubmit,
   importControls,
   poolField,
+  americanoLateJoin = null,
 }: {
   persons: Person[];
   /** Players has finished loading, so New player's duplicate check sees the whole directory. */
@@ -1134,6 +1151,8 @@ function AddEntrantForm({
   importControls?: React.ReactNode;
   /** W5 T23 (X-CU-11): the late add's Group field, under the form's title, above whichever mode's fields. */
   poolField?: React.ReactNode;
+  /** W7a app PR B Task 10: the drawn americano's redraw plan, said above the add (`americanoLateJoinNotice`). */
+  americanoLateJoin?: AmericanoLateJoin | null;
 }) {
   // "Existing team" mode enrolls a whole team, so it only makes sense when this
   // division actually accepts a team kind AND the org has teams (created by
@@ -1191,6 +1210,7 @@ function AddEntrantForm({
           entrantModel={entrantModel}
           busy={busy}
           onSubmit={onSubmit}
+          americanoLateJoin={americanoLateJoin}
         />
       )}
 
@@ -1420,6 +1440,7 @@ export function NewEntrantFields({
   entrantModel,
   busy,
   onSubmit,
+  americanoLateJoin = null,
 }: {
   persons: Person[];
   /** UI5 item 3: the entrants of this division already holding a person. A held person is left out of the suggestions;
@@ -1434,6 +1455,8 @@ export function NewEntrantFields({
   entrantModel: EffectiveEntrantModel;
   busy: boolean;
   onSubmit: (payload: Record<string, unknown>) => Promise<unknown>;
+  /** W7a app PR B Task 10 (R24 pick 6 "A"): the drawn americano's redraw plan; the notice names the typed player. */
+  americanoLateJoin?: AmericanoLateJoin | null;
 }) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
@@ -1499,6 +1522,15 @@ export function NewEntrantFields({
   // record (board-game one-nighters) — the person pick is optional sugar.
   const nameValue = isTeam || nameTouched ? name : derivedName;
   const submitName = nameValue;
+  // W7a app PR B Task 10 (R24 pick 6 "A"): a drawn americano says which rounds the add redraws, naming the player being added.
+  // Fix round 2 (m5, ruling "Task 10 m5"): the redraw is promised only for an add the session will seat - exactly one person picked, on a
+  // kind that is not a pair (`americanoFieldEntrantSql`, which `admitAmericanoLateEntrant` reads). Anything else - a name typed with no
+  // person, a pair, a team - gets a one-line hint to pick a person instead (after Start the server refuses it by name,
+  // AMERICANO_LATE_ENTRY_NEEDS_PERSON), and the button says the plain Add.
+  const seatsOnePerson = kind !== "pair" && memberIds.length === 1;
+  const lateJoinNotice =
+    americanoLateJoin === null || americanoLateJoin === "mexicano" || !seatsOnePerson ? null : americanoLateJoinNotice(americanoLateJoin, submitName, msg as never);
+  const lateJoinPickHint = americanoLateJoin !== null && !seatsOnePerson;
 
   function pickKind(next: string) {
     setKind(next);
@@ -1750,13 +1782,28 @@ export function NewEntrantFields({
         </div>
       </div>
 
+      {lateJoinNotice !== null && (
+        <p
+          data-testid="entrants-americano-late-note"
+          data-redraws={lateJoinNotice.redraws ? "true" : "false"}
+          className="min-w-0 break-words rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm text-purple-800"
+        >
+          {lateJoinNotice.text}
+        </p>
+      )}
+      {lateJoinPickHint && (
+        <p data-testid="entrants-americano-late-pick" className="min-w-0 break-words text-xs text-slate-600">
+          {msg("entrants.americanoLate.pickPerson")}
+        </p>
+      )}
       <button
         type="button"
         onClick={submit}
         disabled={busy || !submitName.trim()}
+        data-testid="entrants-add-submit"
         className="btn btn-primary w-full sm:w-auto"
       >
-        {busy ? msg("entrants.add.saving") : msg("entrants.add.submit")}
+        {busy ? msg("entrants.add.saving") : lateJoinNotice?.redraws ? msg("entrants.americanoLate.submit") : msg("entrants.add.submit")}
       </button>
     </div>
   );

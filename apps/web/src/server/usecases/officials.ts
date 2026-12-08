@@ -361,7 +361,7 @@ export async function importOfficials(
 // Engine input assembly + auto / apply (Jul3/02 §4)
 // ---------------------------------------------------------------------------
 
-const DEFAULT_MATCH_MINUTES = 30;
+export const DEFAULT_MATCH_MINUTES = 30;
 
 export interface OfficialWithEntrants extends OfficialRow {
   /** entrant_members join (null when the official has no linked person). */

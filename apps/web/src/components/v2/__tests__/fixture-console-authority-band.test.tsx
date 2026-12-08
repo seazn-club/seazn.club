@@ -237,6 +237,20 @@ function finalizeBannerHtml(html: string): string {
   return html.slice(start, end);
 }
 
+// The real panel, with the stage kind it was handed written beside it: static markup shows no props, and the panel's app button appears only after
+// a link is minted (device-link-panel.test.tsx owns that half).
+vi.mock("@/components/v2/device-link-panel", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/v2/device-link-panel")>();
+  return {
+    DeviceLinkPanel: (props: Parameters<typeof actual.DeviceLinkPanel>[0]) => (
+      <>
+        <i data-probe-stage-kind={String(props.stageKind)} />
+        <actual.DeviceLinkPanel {...props} />
+      </>
+    ),
+  };
+});
+
 describe("the authority band (D-12)", () => {
   it("gathers the match-ending controls into one named, explained container", () => {
     const html = consoleHtml();
@@ -826,5 +840,16 @@ describe("the console root is stable across the stream mount (B5 review m-1)", (
       expect(r.root.type, `${r.name}: the root is the session provider`).toBe(StreamSessionProvider);
       expect((r.root.props as { enabled?: boolean }).enabled, `${r.name}: polls only with a stream mounted`).toBe(r.polls);
     }
+  });
+});
+
+describe("Remote scoring is told the match's stage kind", () => {
+  it("each kind the page read reaches the panel", () => {
+    let checked = 0;
+    for (const stageKind of ["americano", "league"]) {
+      expect(consoleHtml({ panel: "handover", stageKind })).toContain(`data-probe-stage-kind="${stageKind}"`);
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 });

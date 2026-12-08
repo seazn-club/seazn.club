@@ -64,7 +64,7 @@ import type { DivisionCategoryValue } from "@/components/registration-hub-row-de
 import { divisionEndBounds, divisionStartBounds, endDateIsBackwards, type CompetitionWindow } from "@/lib/date-order";
 // FMT5: the format picker (cards, Show more, plan locks, knobs) is shared with the Division rules card's Format dialog.
 import { formatPickerFields, TILE_ICON_LIVE, TILE_ICON_MOTION, TILE_ICON_PICKED, paywallReasonForStages, useFormatKnobs } from "@/components/v2/format-picker";
-import { formatBoundIssue, formatBoundText, formatKnobsShown, formatPickerView, formatStagesFor, type EntrantCap } from "@/lib/division-builder/format-choice";
+import { formatBoundIssue, formatBoundText, formatKnobsShown, formatMaxGateText, formatPickerView, formatStagesFor, type EntrantCap } from "@/lib/division-builder/format-choice";
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
 import { SportIcon } from "@/components/v2/division-builder/sport-icon";
 import {
@@ -543,13 +543,17 @@ export function DivisionBuilder({
    *  sentence, or null. The card says so too; Next, Create and the example refuse on this. */
   function formatSizeProblem(): string | null {
     const gate = formatView.sizeGate(template);
-    return gate === null ? null : knockoutRefusalText(gate.code, { min: gate.min }, msg);
+    if (gate !== null) return knockoutRefusalText(gate.code, { min: gate.min }, msg);
+    // App PR B Task 7 (RB7-A11, E14): a plan past the picked format's max (Americano and Mexicano: 32 players), in the card's own words.
+    const over = formatView.maxGate(template);
+    return over === null ? null : formatMaxGateText(buildStages()[0]?.kind, over, msg, locale);
   }
 
   /** The picked format's drafts (format-choice.ts `formatStagesFor`: B, round-4 review — one clampKnob over one set of
    *  bounds; the Top N read only where it is on screen). */
   function buildStages(): StageDraft[] {
-    return formatStagesFor(template, { qualified, swissRounds, poolCount, legs, standingsCarry, thirdPlace, bracketReset }, planEntrantCount);
+    // App PR B Task 10 fix round 1 (I-3): the plan's courts ride into an americano's draft (`courtCount`), so Generate draws on them.
+    return formatStagesFor(template, { qualified, swissRounds, poolCount, legs, standingsCarry, thirdPlace, bracketReset }, planEntrantCount, planNumber(planVenues, PLAN_BOUNDS.venues));
   }
 
   // What the division will be created with (the variant's preset under the rules typed on Division rules): the points

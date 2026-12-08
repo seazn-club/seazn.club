@@ -2164,10 +2164,11 @@ const D6: Readonly<Record<string, string>> = {
   league_ko: "W5", groups_ko: "W5", group_stepladder: "W5", group_playoffs: "W5", group_group_ko: "W5",
   ko_plate: "W10", qualifying_main: "W10",
   swiss_playoff: "W3", swiss_knockout: "W3",
-  ladder: "W7", americano: "W7", mexicano: "W7",
+  ladder: "W7",
 };
-/** Design §8's W7 row: americano, mexicano and ladder — the stage kinds they build. */
-const W7_STAGE_KINDS: readonly string[] = ["ladder", "americano"];
+/** W7a app PR B Task 12: americano and mexicano moved out of D6 into the driven set (design §6.7), so 12 refused rows became 10: 9 multi-stage + ladder.
+ *  Design §8's W7 row now refuses the ladder alone — the one stage kind left of the open-window family. */
+const W7_STAGE_KINDS: readonly string[] = ["ladder"];
 
 describe("Task 14: family-routed refusals (D6, ruling 52)", () => {
   it("empty case first: a single-stage row outside the ladder family is refused by nothing (counted)", () => {
@@ -2479,7 +2480,7 @@ describe("Task 14 fix round 1: the model's sinks on the shared lineup planner", 
     expect(postedTeamSides("a", "x9", isEntrant)).toEqual(["a"]); // a pair side dropped, the entrant kept
     expect(postedTeamSides("b", "a", isEntrant)).toEqual(["b", "a"]); // home first, as the PUT order
   });
-  it("assumptions are guards: a product-minted pair side, which the harness skips on an americano stage, is a named refusal in the model — D6 keeps americano out of it", async () => {
+  it("assumptions are guards: a product-minted pair side, which the harness skips on an americano stage, is a named refusal in the model (it PUTs no lineup for such a side)", async () => {
     // single-sport: the guard is sport-blind (the planner reads the stage kind, not the sport).
     const { m, d } = await teamFresh();
     await play(m, d, [["Start", 0]]);
@@ -2488,7 +2489,7 @@ describe("Task 14 fix round 1: the model's sinks on the shared lineup planner", 
     // The positive pair: on its own league stage the same side is the T45-R3 refusal.
     await expect(ensureModelLineups(m, d, { ...f, away: "x9" })).rejects.toThrow("on a league stage — only an americano stage mints its own (pair) entrants");
     (m as { stageKind: string }).stageKind = "americano";
-    await expect(ensureModelLineups(m, d, { ...f, away: "x9" })).rejects.toThrow(`model: stage ${m.stageId} seats a side that is not a division entrant (a product-minted pair entrant) — no lineup PUT for such a side — the model drives no americano stage`);
+    await expect(ensureModelLineups(m, d, { ...f, away: "x9" })).rejects.toThrow(`model: stage ${m.stageId} seats a side that is not a division entrant (a product-minted pair entrant) — no lineup PUT for such a side — the model PUTs no lineup for a product-minted pair side`);
   });
   it("m-8: a fixture the product moved past scheduled under the model is a finding with no PUT — and, posted to through a Score, the same step reds model-lineups-put", async () => {
     // single-sport: the lock is the product's, sport-blind; football is a team sport at its builder default.

@@ -13,6 +13,7 @@ import {
 } from "./helpers";
 import { openFormatDialog } from "./helpers/rules-strip";
 import { uiEn } from "./entrant-rename-kit";
+import { scoreGenericCourt } from "./support/w7-americano-kit";
 
 // PROMPT-28 formats: the new stage presets are reachable from the division
 // builder, and a ladder division renders its challenge panel.
@@ -526,11 +527,12 @@ test("americano renders the rotation grid", async ({ page, request }) => {
   await expect(grid.getByRole("heading", { name: "Round 1" })).toBeVisible();
   await expect(grid.getByText(/Court 1/).first()).toBeVisible();
 
-  // in-grid scoring: fill the first match's two score boxes and save
-  const scoreInputs = grid.getByRole("spinbutton");
-  await scoreInputs.nth(0).fill("24");
-  await scoreInputs.nth(1).fill("18");
-  await grid.getByRole("button", { name: /save score/i }).first().click();
+  // W7a app PR B Task 5 (RB7-S1): the panel has no score boxes; a court row is a link to the sport's own scorer. Score the first court through
+  // the scorer's own events (generic's result card posts `generic.result`), then reload so the panel reads it.
+  const firstCourt = grid.locator('li:has([data-testid^="americano-score-"])').first();
+  await expect(firstCourt.locator('[data-testid^="americano-score-"]')).toHaveAttribute("href", /\/f\/\d+$/);
+  await expect(grid.getByRole("spinbutton"), "no score boxes in the panel").toHaveCount(0);
+  await scoreGenericCourt(page, request, firstCourt, 24, 18);
 
   // the match flips to scored and the personal-points leaderboard populates
   await expect(grid.getByText(/✓ scored/).first()).toBeVisible({ timeout: 20_000 });

@@ -8,7 +8,8 @@
 // `gallery-snapshots.test.ts` runs every snapshot back through the overlay's model and `slateStateOf` (the card
 // layer's own authority), so a snapshot that does not show the state its kind names fails there.
 import "server-only";
-import { foldMatch, foldMatchWithStoppage, mulberry32, summaryOf, type EventEnvelope, type Lineup, type LineupPair } from "@seazn/engine/core";
+import { foldMatchWithStoppage, mulberry32, summaryOf, type EventEnvelope, type Lineup, type LineupPair } from "@seazn/engine/core";
+import { foldedFactsOf } from "@/lib/folded-facts";
 import { resolvePositions, type AnySportModule, type PositionCatalog } from "@seazn/engine/sport";
 import type { OverlayLiveData } from "@/components/public-site/live-score-data";
 import type { RecentPerson } from "@/lib/overlay-recent-types";
@@ -524,7 +525,8 @@ interface Rig {
 function rigOf(sample: Sample): Rig {
   const events: Rig["events"] = [];
   const envelopes = () => events.map((e, i) => envelope(i + 1, e.type, e.payload));
-  const fold = () => foldMatch(sample.module as never, sample.cfg as never, sample.lineups, envelopes());
+  // The one read fold of the ledger so far (W7a, engine 12.0.0: the whole fold, so the summary reads its Time too).
+  const fold = () => foldMatchWithStoppage(sample.module as never, sample.cfg as never, sample.lineups, envelopes());
   return {
     sample,
     events,
@@ -540,9 +542,9 @@ function rigOf(sample: Sample): Rig {
         throw err;
       }
     },
-    state: () => fold() as unknown as Record<string, unknown>,
-    detail: () =>
-      (summaryOf(sample.module as never, { state: fold() as never, settlement: null, levelWithdrawal: null }) as unknown as { detail: Record<string, unknown> }).detail,
+    state: () => fold().state as unknown as Record<string, unknown>,
+    // W7a (engine 12.0.0): the summary over the WHOLE fold's facts (`foldedFactsOf`), its Time included.
+    detail: () => (summaryOf(sample.module as never, foldedFactsOf(fold())) as unknown as { detail: Record<string, unknown> }).detail,
   };
 }
 

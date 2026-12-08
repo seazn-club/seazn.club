@@ -18,8 +18,7 @@
           "kind": "league",
           "scheduleDefaults": {
             "matchMinutes": 210,
-            "gapMinutes": 30,
-            "suggestedCourtTags": ["grass"]
+            "gapMinutes": 30
           }
         },
         {
@@ -33,8 +32,7 @@
           },
           "scheduleDefaults": {
             "matchMinutes": 210,
-            "gapMinutes": 30,
-            "suggestedCourtTags": ["grass"]
+            "gapMinutes": 30
           }
         }
       ]

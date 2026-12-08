@@ -90,6 +90,8 @@ export interface MatchDayFixture {
   sport_key: string;
   /** The stage's name. */
   stage_label: string;
+  /** The match's stage kind: the court's Remote scoring panel offers no "Open in app" on an americano or mexicano. */
+  stage_kind: string;
   /** The match's round, as the schedule board names it (`MatchDayRound`). */
   round: MatchDayRound;
   /** Entrant display names; null for a side still to be decided. */

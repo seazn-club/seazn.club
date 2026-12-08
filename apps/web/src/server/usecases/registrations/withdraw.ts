@@ -12,7 +12,7 @@ import { fireDivisionRevalidate } from "@/server/public-site/revalidate";
 // The entrant status flip inside `withdrawCore` is raw SQL, so `patchEntrant`'s
 // own hook cannot fire — this is what refreshes a seeding draft that still
 // names the registrant (review finding F3).
-import { divisionHasStarted, markFieldChangeSeedProposalsStale } from "../stages";
+import { divisionHasStarted, markFieldChangeSeedProposalsStale, refoldStageTable } from "../stages";
 import { audit } from "../audit";
 import type { Tx, RegistrationWithGroupRow } from "./types";
 import { regGroupCols, loadSettings, divisionCtx, fallbackOrigin } from "./lookups";
@@ -21,6 +21,20 @@ import { queueRegistrationWithdrawnMails } from "./lifecycle-mail";
 import { freesTeamSlot, promoteOldestWaitlisted, openPromotionSeatGate, notifyPromoted } from "./waitlist";
 import { capHoldsPromotion, lockForPromotionCap, openPromotionCapGuard } from "@/server/external-play/online-entrant-cap";
 import { refundEntryUnderLock, resolveRefundPolicy } from "./refunds";
+
+/** A drawn americano or mexicano session a release changed, as `afterAmericanoLateEntry` reads it. */
+export type ReleasedSession = { format: string; stage_id?: string };
+
+/** An entry the release leaves without a player it needs withdraws after the caller's commit (`pairLosses`); without that list it is refused. */
+async function owePairDissolve(tx: Tx, divisionId: string, entrantId: string, registrationId: string, pairLosses: string[] | undefined): Promise<void> {
+  if (pairLosses === undefined) throw roundRobinRefusal("RR_SUBSTITUTE_PARTNER_REFUSED");
+  if (pairLosses.includes(entrantId)) return;
+  pairLosses.push(entrantId);
+  // I-1 (fix round 2): the dissolve runs after the commit and may fail; this row, written with the release, is what the
+  // desk and the retries find the pair by once the placement row is gone.
+  const { recordPairDissolveOwed } = await import("../withdrawal");
+  await recordPairDissolveOwed(tx, divisionId, entrantId, registrationId);
+}
 
 /**
  * Release a solo sign-up's placement on someone else's team, if they have
@@ -74,6 +88,9 @@ export async function releaseSoloSignUpPlacement(
    *  the caller to dissolve through the withdrawal cascade AFTER its transaction commits (the cascade is many transactions).
    *  A caller that passes none cannot run the cascade, so such a release is refused instead (`RR_SUBSTITUTE_PARTNER_REFUSED`). */
   pairLosses?: string[],
+  /** T15 fix round 2: the drawn americano or mexicano sessions the release changed (an arrival; fix round 3: a leave), for the caller to refold
+   *  after its commit (`afterAmericanoLateEntry`). */
+  changed?: ReleasedSession[],
 ): Promise<string | null> {
   // BOTH directions, because a registration can be either end of a
   // placement:
@@ -108,19 +125,33 @@ export async function releaseSoloSignUpPlacement(
       // A dynamic import, as this file's other reads of entrants.ts: that module reaches the stages graph this one is imported from.
       const { pairRosterVerdictTx } = await import("../entrants");
       const verdict = await pairRosterVerdictTx(tx, target.entrant_id, members);
-      if (verdict === "none") {
-        await tx`
-          delete from entrant_members
-          where entrant_id = ${target.entrant_id} and person_id = ${placement.person_id}`;
-      } else if (verdict === "dissolve") {
-        if (pairLosses === undefined) throw roundRobinRefusal("RR_SUBSTITUTE_PARTNER_REFUSED");
-        if (!pairLosses.includes(target.entrant_id)) {
-          pairLosses.push(target.entrant_id);
-          // I-1 (fix round 2): the dissolve runs after the commit and may fail; this row, written with the release, is what the
-          // desk and the retries find the pair by once the placement row below is gone.
-          const { recordPairDissolveOwed } = await import("../withdrawal");
-          await recordPairDissolveOwed(tx, target.division_id, target.entrant_id, registrationId);
+      // T15 fix round 3 (E-1; RB7-O8): the placed person is the entry's only player, so in a drawn americano or mexicano this is a player leaving.
+      const { admitAmericanoArrival, americanoRosterLocked, markAmericanoLeave } = await import("../americano-roster");
+      const inField = async () =>
+        (await tx`select 1 from entrants where id = ${target.entrant_id} and status in ('registered', 'confirmed')`).length > 0;
+      const onlyPlayer = verdict === "none" && members.length === 0;
+      if (onlyPlayer && (await americanoRosterLocked(tx, target.division_id, target.entrant_id))) {
+        // After Start the entry keeps its player: the table names their points through it. It withdraws through the cascade after the commit, as a
+        // pair a partner short does - but not for the entry's OWN withdrawal, whose caller runs that cascade itself.
+        if (placement.registration_id !== registrationId && (await inField())) await owePairDissolve(tx, target.division_id, target.entrant_id, registrationId, pairLosses);
+      } else if (verdict === "none") {
+        // Before Start: the leave is recorded and the rounds drawn again while the entry still names its player.
+        if (onlyPlayer && (await inField())) {
+          for (const leave of await markAmericanoLeave(tx, null, target.division_id, target.entrant_id)) changed?.push({ format: "americano", stage_id: leave.stageId });
         }
+        const gone = await tx`
+          delete from entrant_members
+          where entrant_id = ${target.entrant_id} and person_id = ${placement.person_id} returning person_id`;
+        // T15 fix round 2 (RB7-O5): placing them took the entry's own player out of a drawn americano or mexicano (an entry of two seats nobody,
+        // `changeAmericanoPlayer`). One person again, that player arrives - the automatic door, so nothing here refuses the release. Only when
+        // the PLACED person is the one leaving (a team withdrawing releases its borrowed players through here too, and must not be seated), and
+        // only for an entry still in the field.
+        if (gone.length > 0 && placement.registration_id !== registrationId) {
+          const late = (await inField()) ? await admitAmericanoArrival(tx, target.division_id, target.entrant_id) : null;
+          if (late !== null) changed?.push(late);
+        }
+      } else if (verdict === "dissolve") {
+        await owePairDissolve(tx, target.division_id, target.entrant_id, registrationId, pairLosses);
       }
     }
     await tx`delete from registration_players where id = ${placement.id}`;
@@ -275,16 +306,24 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
       where id = ${reg.id}`;
     // W5 T8b (X-WDT-9, ruling 111 joins the withdrawal door, ruling 288): once the division has started, the entrant leaves
     // through the table withdrawal — the cascade, after this commits (below), which writes her status LAST. Before Start it is
-    // the bare flip it always was (the field regenerates). "Started" is the cascade's own predicate (`divisionHasStarted`, T9's
+    // the bare flip it always was (the field regenerates) - but for a drawn americano or mexicano, which is drawn again only by the leave
+    // itself (T15 fix round 2, O-1; fix round 4: `holdAmericanoLeave`), before the flip. "Started" is the cascade's own predicate (`divisionHasStarted`, T9's
     // one reading, C17), read here under the registration's lock: were the two to disagree, a bare flip after Start would leave
     // her lines seated against a departed entrant.
     const cascadeOwed = locked.entrant_id !== null && (await divisionHasStarted(tx, reg.division_id));
+    let americanoLeaves: { stageId: string }[] = [];
+    let settleLeave: ((promotedEntrantId: string | null) => Promise<void>) | null = null;
     if (locked.entrant_id && !cascadeOwed) {
       // W5 T6 review m2: a player waiting for a table place (`table_waiting_stage_id`) stops waiting as they leave — this write
       // never reaches `writeEntrantPatch`, which clears it on every other departure.
       // B3 fix wave (I-2): never over a departure already written - a disqualified entrant stays disqualified (the first
       // departure governs, RB3-17); the registration itself still withdraws by its own rules above and below.
       const { DEPARTED_STATUSES } = await import("../entrants");
+      const [entrant] = await tx<{ status: string }[]>`select status from entrants where id = ${locked.entrant_id}`;
+      if (entrant !== undefined && !DEPARTED_STATUSES.has(entrant.status)) {
+        const { holdAmericanoLeave } = await import("../americano-roster");
+        ({ leaves: americanoLeaves, settle: settleLeave } = await holdAmericanoLeave(tx, actorId, reg.division_id, locked.entrant_id));
+      }
       await tx`update entrants set status = 'withdrawn', table_waiting_stage_id = null
                 where id = ${locked.entrant_id} and status not in ${tx([...DEPARTED_STATUSES])}`;
     }
@@ -292,7 +331,8 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
     // withdrawing must take them OFF that roster. Marking their own entrant
     // withdrawn (above) does not touch it — that is a different entrant.
     const pairLosses: string[] = [];
-    const releasedFrom = await releaseSoloSignUpPlacement(tx, reg.id, pairLosses);
+    const arrivals: ReleasedSession[] = [];
+    const releasedFrom = await releaseSoloSignUpPlacement(tx, reg.id, pairLosses, arrivals);
     // RS002 W5 whole-branch review MAJOR: withdrawing the cart's LAST
     // `pending` entry used to leave `registration_groups.expires_at` stale
     // forever — only `materialise`'s confirm path ever cleared it. Safe to
@@ -304,10 +344,14 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
     // (and filled the place). An online division at its cap serves nobody from the waitlist (`capHoldsPromotion`) - except for
     // the place THIS withdrawal frees: after Start the entrant is still live until the table withdrawal below runs, so it is passed as
     // the one leaving (`cascadeOwed`), and counted out while it is live.
+    // Fix round 5 (n-1): the promoted player replaces the leaver only where the table withdrawal below still has a leave to record.
+    const replaces = cascadeOwed && (await (await import("../americano-roster")).americanoLeaveToCome(tx, reg.division_id, locked.entrant_id!));
     const promoted =
       freedSpot && !(await capHoldsPromotion(tx, reg.division_id, capGuard, cascadeOwed ? locked.entrant_id : null))
-        ? await promoteOldestWaitlisted(tx, reg.division_id, settings, undefined, seatGate)
+        ? await promoteOldestWaitlisted(tx, reg.division_id, settings, undefined, seatGate, undefined, undefined, replaces ? "replacement" : "automatic")
         : null;
+    // Fix round 4: one redraw for the leave and the promotion - the promoted player's arrival drew it, or the leave's own runs now.
+    await settleLeave?.(promoted?.entrant_id ?? null);
     await audit(tx, ctx.competition_id, ctx.org_id, "registration.withdrawn", {
       registration_id: reg.id,
       by,
@@ -323,9 +367,9 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
     // Polish wave P2 (W11): the ORGANISER's withdrawal is news to the registrant; their own is not (the status page and the reference page,
     // which refund and receipt on their own). Queued with the fact, so the two commit together.
     const mailIds = by === "organiser" ? await queueRegistrationWithdrawnMails(tx, { reg: locked }) : [];
-    return { locked, promoted, mailIds, cascadeOwed, pairLosses };
+    return { locked, promoted, mailIds, cascadeOwed, pairLosses, americanoLeaves, arrivals };
   })) as unknown as
-    | { locked: RegistrationWithGroupRow; promoted: RegistrationWithGroupRow | null; mailIds: string[]; cascadeOwed: boolean; pairLosses: string[] }
+    | { locked: RegistrationWithGroupRow; promoted: RegistrationWithGroupRow | null; mailIds: string[]; cascadeOwed: boolean; pairLosses: string[]; americanoLeaves: { stageId: string }[]; arrivals: ReleasedSession[] }
     | null;
   // Idempotent: only the call whose transaction moved the row to `withdrawn` (under its `for update`) gets here, so a double
   // POST or a retry runs no second cascade.
@@ -338,6 +382,9 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
   if (outcome.cascadeOwed && outcome.locked.entrant_id) {
     await settleStartedWithdrawal(ctx.org_id, reg.id, outcome.locked.entrant_id, by, actorId);
   }
+  // The session's stored table, off the rounds as they stand now (the cascade refolds its own).
+  if (outcome.arrivals.length > 0) await (await import("../americano-roster")).afterAmericanoLateEntry(ctx.org_id, outcome.arrivals);
+  for (const stageId of new Set(outcome.americanoLeaves.map((l) => l.stageId))) await refoldStageTable(ctx.org_id, { id: stageId, kind: "americano" }, "skip");
   // W5 T10 fix round 1 (R12): the pairs this placed solo's leaving left a partner short withdraw too (the entrant's own pair, when
   // she was a team's target, was settled just above).
   await dissolvePairsAfterRelease(ctx.org_id, reg.id, outcome.pairLosses.filter((e) => e !== outcome.locked.entrant_id), by, actorId);

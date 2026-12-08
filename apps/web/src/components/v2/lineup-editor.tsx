@@ -22,6 +22,7 @@ import type {
   PersonAvailability,
 } from "@/components/v2/fixture-console";
 import { useMsg } from "@/components/i18n/dict-provider";
+import { useKeptDrafts } from "@/components/v2/players-changed-gate";
 // RS011 review round 3, finding 1: `putLineup` (server/usecases/fixtures.ts)
 // runs `gateRosterEligibility` and can 422 ELIGIBILITY_VIOLATION, but this
 // editor had no recovery path for it — the SAME override dialog
@@ -563,7 +564,10 @@ export function LineupEditor({
   const msg = useMsg();
   // Unsaved edits: any row action or add sets it, a successful Save clears it. The auto-populated first draft is NOT an
   // edit (nothing the scorer did). Reported up through a ref'd callback so a fresh inline function never re-fires it.
-  const [dirty, setDirty] = useState(false);
+  // Edits made before the match got other players come back with this side (players-changed-gate.tsx), still unsaved.
+  const drafts = useKeptDrafts();
+  const [kept] = useState(() => drafts.read<SlotDraft[]>(`lineup:${side.id}`));
+  const [dirty, setDirty] = useState(kept !== null);
   const onDirtyRef = useRef(onDirtyChange);
   useEffect(() => {
     onDirtyRef.current = onDirtyChange;
@@ -587,6 +591,7 @@ export function LineupEditor({
   // starting" and the badge never turns emerald (defect register D-3).
   const expectedStarting = pairShaped ? lineupSize * 2 : lineupSize;
   const [slots, setSlots] = useState<SlotDraft[]>(() => {
+    if (kept !== null) return kept;
     if (side.lineup.length > 0) {
       return draftFromSavedLineup(side.lineup);
     }
@@ -606,6 +611,9 @@ export function LineupEditor({
       pair_order: null,
     }));
   });
+  useEffect(() => {
+    drafts.keep(`lineup:${side.id}`, dirty ? slots : null, { id: side.id, name: side.name });
+  }, [drafts, side.id, side.name, dirty, slots]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);

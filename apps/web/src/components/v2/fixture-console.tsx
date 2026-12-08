@@ -82,7 +82,7 @@ import { resolveModuleClient } from "@/components/v2/scorepad/module-client";
 // letting this one OUTLIVE the pad — it unmounts the moment a fixture is
 // decided, and a finalized fixture must still show what happened.
 import { ActivityPanel, type ActivityDetailResolver, type ActivityEvent } from "@/components/v2/scorepad/v3/activity";
-import { disqualifiedForfeiters } from "@/components/v2/scorepad/v3/ribbon";
+import { activeTimeCallEventId, disqualifiedForfeiters, timeCallDetailResolver } from "@/components/v2/scorepad/v3/ribbon";
 import { resolvePad } from "@/components/v2/scorepad/v3/registry";
 import { cricketHasNoInnings } from "@/components/v2/scorepad/v3/skins/cricket";
 import { genericHasNoResult } from "@/components/v2/scorepad/v3/skins/generic";
@@ -90,10 +90,16 @@ import { JointWinnersDeclared, JointWinnersOffer } from "@/components/v2/joint-w
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
 import { jointWinnersOffered } from "@/lib/joint-winners";
 import { HeldNote, NeedsDecisionBlock, finalizeVisible, heldCause, inTableStage, needsDecision, type SettleResult } from "@/components/v2/needs-decision";
-import { ForfeitDialog, forfeitBaseState, forfeitDialogModel, forfeitPlayRecorded, type ForfeitDialogModel, type ForfeitResult } from "@/components/v2/forfeit-dialog";
+import { storedTimeCall } from "@/lib/folded-facts";
+import { TimeCallControl } from "@/components/v2/time-call-control";
+import { timeCallOffer } from "@/lib/time-call-offer";
+import { TIME_CALLED_EVENT } from "@/lib/time-called-policy";
+import { ForfeitDialog, forfeitBaseState, forfeitDialogModel, forfeitPlayRecorded, forfeitTimeCalled, type ForfeitDialogModel, type ForfeitResult } from "@/components/v2/forfeit-dialog";
 import { lineupPairFrom } from "@/components/v2/scorepad/registry";
 import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
 import { runTossThenStart } from "@/lib/start-with-toss";
+import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
+import { useKeptDrafts, useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import type { AnySportModule } from "@seazn/engine/sport";
 import type { WriterForfeitReason } from "@/lib/forfeit-phase-refusal";
 
@@ -363,6 +369,9 @@ export interface LiveState {
   summary: unknown;
   state: unknown;
   outcome: unknown;
+  /** Fix round 4 (item 7): who plays the match now. On a re-read only: the page's own load hands the sides themselves. */
+  home_entrant_id?: string | null;
+  away_entrant_id?: string | null;
 }
 
 export interface EventIn {
@@ -492,6 +501,9 @@ interface Props {
    *  `matchRules` is present (the organiser's block says it). */
   matchFormatLine?: string;
   viewerPlan: ViewerPlan;
+  /** W7a app PR B Task 10 (RB7-T6): a timed americano/mexicano round's length (`loadFixturePadCfg`'s `americanoTiming`), shown on the
+   *  Call time row only - it never gates the control (`timeCallOffer` does). Absent/null: nothing to show. */
+  roundMinutes?: number | null;
 }
 
 /** Payload keys that carry a person id across the sport modules (card, goal,
@@ -616,6 +628,9 @@ const STATUS_STYLE: Record<string, string> = {
  */
 export const OPPORTUNISTIC_RESYNC_MS = 10_000;
 
+/** The server has no match with this screen's id any more. */
+const matchGone = (err: unknown): boolean => err instanceof ApiV1Error && err.status === 404;
+
 export function FixtureConsole({
   fixture,
   sport,
@@ -639,11 +654,16 @@ export function FixtureConsole({
   matchRules,
   matchFormatLine,
   viewerPlan,
+  roundMinutes = null,
 }: Props) {
   const msg = useMsg();
   // Design audit 1.5: formatting only (a refusal's list of reasons) — English outside a provider, as stages-panel.
   const locale = useLocaleOrDefault();
   const router = useRouter();
+  const reportPlayersChanged = useReportPlayersChanged();
+  // Fix round 4 (item 7): the two entrants this screen shows, by id, so a refreshed page that names the same two changes no callback below.
+  const homeId = home?.id ?? null;
+  const awayId = away?.id ?? null;
   const [live, setLive] = useState<LiveState>(initialState);
   const [events, setEvents] = useState<EventIn[]>(initialEvents);
   // The seqs of the pair on screen, for `resync`'s order guard (#1336 round 2, n3). A ref, not derived from `live` /
@@ -676,7 +696,14 @@ export function FixtureConsole({
   // Owner 2026-11-11: ONE of the five header panels open at a time — Stream, Remote scoring, Lineup, Match rules, Match
   // actions (`requestPanel`/`nextOpenPanel`). `detailsOpen` and the PhoneDisclosures stay independent. `?stream=open`
   // (streamReturn) opens Stream on the first render only.
-  const [openPanel, setOpenPanel] = useState<OpenPanel>(() => initialPanel ?? (stream && streamReturn ? "stream" : null));
+  // The two panels that hold a draft open again when the match got other players, as their drafts do (players-changed-gate.tsx).
+  const drafts = useKeptDrafts();
+  const [openPanel, setOpenPanel] = useState<OpenPanel>(
+    () => drafts.read<PanelKey>("panel") ?? initialPanel ?? (stream && streamReturn ? "stream" : null),
+  );
+  useEffect(() => {
+    drafts.keep("panel", openPanel === "lineup" || openPanel === "rules" ? openPanel : null);
+  }, [drafts, openPanel]);
   const handoverOpen = openPanel === "handover";
   const streamOpen = openPanel === "stream";
   // Lineup drafts that hold unsaved edits (by side id), and the in-page "discard?" prompt that guards leaving the panel
@@ -766,11 +793,17 @@ export function FixtureConsole({
         shownSeqs.current = { state: state.last_seq, ledger: ledgerTip(all) };
         setLive(state);
         setEvents(all);
+        // Fix round 4 (item 7): the match has other players than this screen shows. The page loads them.
+        if (rereadMoved({ home: homeId, away: awayId }, state)) reportPlayersChanged({ lost: false });
+      } catch (err) {
+        // A mexicano round drawn again has new matches under the same numbers, and an undone one has none: the page finds out which.
+        if (matchGone(err)) reportPlayersChanged({ lost: false, gone: true });
+        throw err;
       } finally {
         if (timer !== null) clearTimeout(timer);
       }
     },
-    [fixture.id],
+    [fixture.id, homeId, awayId, reportPlayersChanged],
   );
 
   /** Fired whenever `<ScorePad/>`'s own pipeline reports its reconciled
@@ -827,6 +860,7 @@ export function FixtureConsole({
             type,
             payload,
             idempotency_key: crypto.randomUUID(),
+            ...(homeId !== null && awayId !== null ? { sides: { home: homeId, away: awayId } } : {}),
           },
         });
         if (sequence) return { ok: true };
@@ -839,6 +873,13 @@ export function FixtureConsole({
           await resync().catch(() => undefined);
           return { ok: false, message: msg("score.seqConflict") };
         }
+        if (err instanceof ApiV1Error && err.code === FIXTURE_PLAYERS_CHANGED) {
+          // Fix round 4 (item 7): nothing was written. The page loads the new names; what was refused decides what it says (`refusedEntry`).
+          reportPlayersChanged(refusedEntry(type));
+          return { ok: false, message: msg("scorepad.refusal.playersChanged") };
+        }
+        // The match is gone: the page loads what has replaced it. The line below says it until then.
+        if (matchGone(err)) reportPlayersChanged({ ...refusedEntry(type), gone: true });
         if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
           setPaywallFeature(String(err.extra.feature_key ?? ""));
           return { ok: false, message: null };
@@ -860,7 +901,7 @@ export function FixtureConsole({
         setBusy(false);
       }
     },
-    [fixture.id, live.last_seq, resync, router, msg, locale, setForfeitRefusal],
+    [fixture.id, live.last_seq, resync, router, msg, locale, setForfeitRefusal, homeId, awayId, reportPlayersChanged],
   );
 
   const send: SendEvent = useCallback(
@@ -1117,16 +1158,18 @@ export function FixtureConsole({
   // full ledger this console holds (`listEvents` since 0, re-read on every resync beside the state), for this
   // fixture's module (ruling 118: chess's Start is play). No module, no dialog (below), so nothing to read.
   const playRecorded = useMemo(() => (sportModule === null ? false : forfeitPlayRecorded(events, sportModule)), [events, sportModule]);
+  // Engine 12.0.0 (X-AM-11): Time is final - with one active, the guard admits no forfeit (`forfeitTimeCalled`, the same ledger).
+  const timeCalled = useMemo(() => forfeitTimeCalled(events), [events]);
   const forfeitModel = useMemo((): ForfeitDialogModel | null => {
     if (sportModule === null || home === null || away === null) return null;
     try {
       const state = forfeitBaseState(sportModule, forfeitCfg, live.state, lineupPairFrom(home, away));
-      return forfeitDialogModel(sportModule, forfeitCfg, state, { noNextMatch, playRecorded, ...(forfeitAward === undefined ? {} : { forfeitAward }) });
+      return forfeitDialogModel(sportModule, forfeitCfg, state, { noNextMatch, playRecorded, timeCalled, ...(forfeitAward === undefined ? {} : { forfeitAward }) });
     } catch {
       // A state the module cannot read here is not a dialog to guess at; the console stays up without the Forfeit.
       return null;
     }
-  }, [sportModule, forfeitCfg, live.state, home, away, noNextMatch, playRecorded, forfeitAward]);
+  }, [sportModule, forfeitCfg, live.state, home, away, noNextMatch, playRecorded, timeCalled, forfeitAward]);
   // The match-actions band's two halves, each decided ONCE and read both by the band's own gate and by the control it
   // renders (two gates for one fact would each cover for the other, and neither would be tested).
   //  - Finding 27: a held fixture's Finalize is refused (LEVEL_RESULT_IN_BRACKET), so it is not offered.
@@ -1164,15 +1207,43 @@ export function FixtureConsole({
   // action in the Match actions panel (it folds on phones, below the pad), never a card above the pad. Held: beside Settle.
   const offerJointInPanel = jointOffer && scoring && !!home && !!away && !held;
   const offerOrganiserActions = offerForfeit || offerAbandon || offerJointInPanel;
+  // W7a app PR B Task 10 (RB7-T2, T5; R24 pick 2 "A"): "Call time", the top row of Match actions, above Forfeit and Abandon. Offered by
+  // the one predicate the server asks (`timeCallOffer`: an americano/mexicano stage, a cfg the engine reads as timed, the match in play,
+  // not decided) - to any scorer, not only the organiser: a Time is a `score`-scope event. The round length only labels it.
+  const timeOffer = useMemo(
+    () =>
+      timeCallOffer({
+        module: sportModule,
+        cfg: scorePadV2?.resolvedConfig ?? sport.config,
+        stageKind,
+        status: live.status,
+        decided,
+        state: live.state,
+      }),
+    [sportModule, scorePadV2?.resolvedConfig, sport.config, stageKind, live.status, decided, live.state],
+  );
+  const offerTimeCall = timeOffer !== null && !held;
   // The Match actions panel (R7/C2, D-12). Since 2026-11-11 it is one of the five header panels: absent until its button
   // opens it, at every width, and titled by the panel chrome (`ConsolePanel`).
   const matchActionsPanel =
-    scoring && home && away && offerOrganiserActions ? (
+    scoring && home && away && (offerOrganiserActions || offerTimeCall) ? (
         <section
           data-role="match-actions"
           id="match-actions-panel"
-          className="rounded-2xl border border-purple-100 bg-purple-50/40 p-4"
+          className="flex min-w-0 flex-col gap-3"
         >
+          {offerTimeCall && timeOffer !== null && (
+            <TimeCallControl
+              offer={timeOffer}
+              homeName={homeName!}
+              awayName={awayName!}
+              roundMinutes={roundMinutes}
+              busy={busy || padSyncing}
+              onCall={() => send(TIME_CALLED_EVENT, {})}
+            />
+          )}
+          {offerOrganiserActions && (
+          <div className="rounded-2xl border border-purple-100 bg-purple-50/40 p-4">
           <p className="text-xs text-slate-600">{msg("score.matchActionsNote")}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {offerForfeit && (
@@ -1210,6 +1281,8 @@ export function FixtureConsole({
               />
             )}
           </div>
+          </div>
+          )}
           {abandonPrompt && (
             <TextPromptDialog
               title={msg("score.abandonPrompt")}
@@ -1453,6 +1526,16 @@ export function FixtureConsole({
   } catch {
     activityDetail = undefined;
   }
+  // W7a app PR B Task 10: the console's ledger names the score its Time stands at, as the pad's own panel does ("Time called at 15–12"):
+  // the server's state read as a Time (`storedTimeCall`, the reader the pad's server override uses), on the ONE Time row that stands
+  // (`activeTimeCallEventId`) - a voided earlier Time stays bare.
+  const consoleTimeCall =
+    sportModule !== null && home && away ? storedTimeCall(sportModule, live.state, live.outcome, { home: home.id, away: away.id }) : null;
+  activityDetail = timeCallDetailResolver(
+    activityDetail,
+    consoleTimeCall,
+    activeTimeCallEventId(events.map((e) => ({ id: e.id, type: e.type, voids: e.voids_event_id }))),
+  );
 
   // Soft discipline warning (SPEC-1 / D8): a suspended player has been recorded
   // in this fixture's ledger. Never blocks — it just flags.
@@ -1717,7 +1800,7 @@ export function FixtureConsole({
           onClose={() => clickPanel("close")}
           extraProps={idleActivityHandlers(restartIdle)}
         >
-          <DeviceLinkPanel fixtureId={fixture.id} sportKey={sport.key} embedded />
+          <DeviceLinkPanel fixtureId={fixture.id} sportKey={sport.key} stageKind={stageKind} embedded />
         </ConsolePanel>
       )}
 

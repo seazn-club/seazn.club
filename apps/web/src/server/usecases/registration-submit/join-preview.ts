@@ -17,6 +17,13 @@ import type { JoinPreviewResult } from "./types";
 // previewJoinEntry
 // ---------------------------------------------------------------------------
 
+async function seatedInStartedAmericano(reg: { division_id: string; entrant_id: string | null }): Promise<boolean> {
+  const entrantId = reg.entrant_id;
+  if (entrantId === null) return false;
+  const { americanoRosterLocked } = await import("../americano-roster");
+  return sql.begin((tx) => americanoRosterLocked(tx, reg.division_id, entrantId)) as Promise<boolean>;
+}
+
 /**
  * Join-link preview — the join page's first read, before it asks anyone to
  * type anything (design §4 "Join flow"). Resolves the SAME way
@@ -34,10 +41,11 @@ export async function previewJoinEntry(joinCode: string): Promise<JoinPreviewRes
       display_name: string;
       status: string;
       free_agent: boolean;
+      entrant_id: string | null;
       entrant_kind: "team" | "individual" | "pair";
     }[]
   >`
-    select r.id, r.division_id, r.display_name, r.status, r.free_agent, rs.entrant_kind
+    select r.id, r.division_id, r.display_name, r.status, r.free_agent, r.entrant_id, rs.entrant_kind
     from registrations r
     join registration_settings rs on rs.division_id = r.division_id
     where r.join_code = ${joinCode}`;
@@ -99,7 +107,8 @@ export async function previewJoinEntry(joinCode: string): Promise<JoinPreviewRes
   // Never for a `pair` (fixed at two — claim only), and never once the
   // sport's cap is already met. Short-circuited so a pair never even issues
   // the cap query.
-  const allowNewPlayer = reg.entrant_kind !== "pair" && !(await rosterAtCap(sql, reg.division_id, reg.id));
+  // T15 fix round 2: nor onto the entry of a player a started americano or mexicano seats (the join would be refused, AMERICANO_ROSTER_LOCKED).
+  const allowNewPlayer = reg.entrant_kind !== "pair" && !(await rosterAtCap(sql, reg.division_id, reg.id)) && !(await seatedInStartedAmericano(reg));
 
   // Deliberately a SEPARATE count query from rosterAtCap's own (registered_
   // players where registration_id = ...) rather than threading its result

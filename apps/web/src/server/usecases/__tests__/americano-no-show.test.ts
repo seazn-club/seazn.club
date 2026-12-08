@@ -285,13 +285,15 @@ describe("RB7-O13 the americano no-show writer (W7a app PR A Task 7)", () => {
     expect(await ledgerOf(fx.id)).toEqual(before);
   });
 
-  it.skipIf(!HAS_DB)("RB7-O13 after a withdrawal the leaver's expunged match is refused NO_SHOW_ALREADY_SETTLED", async () => {
-    // R27: after a withdrawal the leaver's unplayed matches are expunged first (abandoned), so a no-show on one is a settled match.
+  it.skipIf(!HAS_DB)("RB7-O13 after a withdrawal the leaver's abandoned match is refused NO_SHOW_ALREADY_SETTLED", async () => {
+    // R27, as app PR B Task 8 left it (RB7-O8): a withdrawal no longer expunges the leaver's unplayed matches (the rounds with no started
+    // match are redrawn without them); their court IN PLAY is abandoned (game-out), and a no-show on it is a settled match.
     const r = await truthRig({ rounds: 1 });
     const { fx, home } = await firstMatch(r);
     const leaver = r.ids[r.persons.indexOf(home[0]!)]!;
+    await scoreEvent(r.auth, fx.id, { expected_seq: 0, type: "core.start", payload: {} });
     await withdrawEntrantCascade(r.auth, leaver);
-    expect(await statusOf(fx.id), "premise: the withdrawal expunged the leaver's match").toBe("abandoned");
+    expect(await statusOf(fx.id), "premise: the withdrawal abandoned the leaver's match in play").toBe("abandoned");
     const before = await ledgerOf(fx.id);
     const err = await expectRefused(recordAmericanoNoShow(r.auth, fx.id, [home[1]!]));
     expect([(err as HttpError).status, (err as HttpError).code]).toEqual([409, "NO_SHOW_ALREADY_SETTLED"]);

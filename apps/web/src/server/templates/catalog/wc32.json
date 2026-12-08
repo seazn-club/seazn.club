@@ -19,8 +19,7 @@
           "groups": 8,
           "scheduleDefaults": {
             "matchMinutes": 90,
-            "gapMinutes": 30,
-            "suggestedCourtTags": ["grass"]
+            "gapMinutes": 30
           }
         },
         {
@@ -29,8 +28,7 @@
           "size": 16,
           "scheduleDefaults": {
             "matchMinutes": 90,
-            "gapMinutes": 30,
-            "suggestedCourtTags": ["grass"]
+            "gapMinutes": 30
           }
         }
       ]

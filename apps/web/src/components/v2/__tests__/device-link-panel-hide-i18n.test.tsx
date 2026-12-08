@@ -40,7 +40,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
 const DICTS = { en, es, fr, nl } as unknown as Record<string, Parameters<typeof t>[0]>;
 const LOCALES = Object.keys(DICTS);
 const NEW_KEYS = ["dlink.hide", "dlink.hideLabel", "dlink.linkReady", "dlink.noLink", "dlink.copied"] as const;
-const PROPS = { fixtureId: "f1", sportKey: "badminton", viewerPlan: "pro" as const, embedded: true, compact: true };
+const PROPS = { fixtureId: "f1", sportKey: "badminton", stageKind: "league", viewerPlan: "pro" as const, embedded: true, compact: true };
 const byTestId = (tree: ReactElement[], id: string) => tree.find((el) => propsOf(el)["data-testid"] === id);
 async function flush() {
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0));

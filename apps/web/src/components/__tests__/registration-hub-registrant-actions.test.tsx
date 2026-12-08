@@ -1128,3 +1128,27 @@ describe("RegistrationHubRegistrantActions — send payment reminder", () => {
     expect(checked, "anti-vacuity: every locale was read").toBe(4);
   });
 });
+
+describe("T15 F3 (review I12): an approval into a full americano session says the refusal in the organiser's words", () => {
+  it("RB7-E14 Approve and Mark paid refused AMERICANO_FIELD_CAP show the dictionary's sentence with the cap, never the server's English", async () => {
+    // The organiser's approval doors refuse a 33rd player by name (usecases/registrations/materialise.ts, door "organiser"); the screen says
+    // it off the code (lib/americano-error.ts), as the entrants panel does. differential: today the server's English is shown.
+    const doors = [
+      { action: "approve", route: "approve", props: { status: "pending", approval: "manual" } },
+      { action: "mark-paid", route: "mark-paid", props: { status: "pending", approval: "auto", amountCents: 1000, divisionFeeCents: 1000 } },
+    ] as const;
+    let checked = 0;
+    for (const door of doors) {
+      net.next.set(door.route, Promise.reject(new ApiV1Error("SERVER ENGLISH", 422, "AMERICANO_FIELD_CAP", { players: 33, max: 32 })));
+      const island = mount({ ...door.props });
+      const button = findAction(island, door.action);
+      expect(button, `premise: ${door.action} is offered`).toBeTruthy();
+      await (propsOf(button!).onClick as () => Promise<void>)();
+      expect(net.calls.some((c) => c.url.endsWith(`/${door.route}`)), `premise: ${door.action} was sent`).toBe(true);
+      expect(island.text(), door.action).toContain(t(uiEn, "americano.err.AMERICANO_FIELD_CAP", { max: 32 }));
+      expect(island.text(), `${door.action}: never the server's English`).not.toContain("SERVER ENGLISH");
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(2);
+  });
+});

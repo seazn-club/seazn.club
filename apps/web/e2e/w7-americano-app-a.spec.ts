@@ -5,7 +5,7 @@ import { CHESS_SPORT_KEY } from "../src/lib/chess-individual-only-rule";
 import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../src/lib/pair-format-rule";
 import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, pickBuilderSport, showAllFormats } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
-import { fixturesOf, say, shot, startedSession } from "./support/w7-americano-kit";
+import { fixturesOf, say, scoreGenericCourt, shot, startedSession } from "./support/w7-americano-kit";
 
 // W7a americano and mexicano, app PR A (spec 2026-12-03-format-matrix-w7-americano-mexicano-ladder-design.md; rulebook-W7-americano-mexicano-ladder.md).
 // One describe per task that owes a browser-session proof (global constraints, "E2E"), each driven over the real routes with the organiser's own
@@ -173,8 +173,9 @@ test.describe("W7a T6 settings", () => {
     const changed = await apiJson<{ stage_id: string; settings: Record<string, unknown> }>(request, `/api/v1/stages/${stageId}`, "PATCH", { byeCredit: "none" });
     expect(changed.status, JSON.stringify(changed.error)).toBe(200);
     expect(changed.data!.settings).toEqual({ byeCredit: "none", matchLength: "game_out", roundMinutes: null });
-    const timed = await apiJson(request, `/api/v1/stages/${stageId}`, "PATCH", { matchLength: "timed", roundMinutes: 12 });
-    expect([timed.status, timed.error?.code]).toEqual([422, "AMERICANO_TIMED_NOT_YET"]);
+    // App PR B Task 9 (RB7-T1): timed rounds need their minutes - refused by name without them (and nothing moves).
+    const timed = await apiJson(request, `/api/v1/stages/${stageId}`, "PATCH", { matchLength: "timed" });
+    expect([timed.status, timed.error?.code]).toEqual([422, "AMERICANO_ROUND_MINUTES_REQUIRED"]);
 
     // Round 1 starts: the scorer's first event on a round-1 match.
     const first = gen.data!.fixtures.find((f) => f.round_no === 1)!;
@@ -187,7 +188,7 @@ test.describe("W7a T6 settings", () => {
   });
 });
 
-// T6b (owner ruling 2026-12-04): a withdrawal BEFORE round 1 expunges the leaver's unplayed matches through the scoring ledger, and that
+// T6b (owner ruling 2026-12-04): a withdrawal BEFORE round 1 (since app PR B Task 8: redraws the rounds without the leaver), and that
 // must not lock the stage's rules, the division's format or the session settings - only a start does. Over the real routes: the
 // organiser's withdrawal (`POST /entrants/{id}/withdraw`, the cascade's route), then each door; then a real start through the scorer's events route,
 // and each door is locked as before. The open answers are the no-withdrawal ones: the rules save lands, and the Format change asks for its
@@ -223,7 +224,14 @@ test.describe("W7a T6b withdrawal before round 1", () => {
     expect(withdrawn.status, JSON.stringify(withdrawn.error)).toBeLessThan(300);
     type Fx = { id: string; round_no: number; status: string };
     const fixtures = async () => (await apiJson<Fx[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data!;
-    expect((await fixtures()).filter((f) => f.status === "abandoned").length, "premise: the withdrawal expunged the leaver's matches").toBeGreaterThan(0);
+    // App PR B Task 8 (RB7-O8; americano-withdrawal-format-locks.test.ts `withdrawBeforeRoundOne`): nothing was played, so the withdrawal
+    // REDRAWS the rounds without her - nothing is expunged, and she is seated nowhere. (App PR A's cascade expunged her matches instead.)
+    expect((await fixtures()).filter((f) => f.status === "abandoned").length, "premise: the withdrawal redrew instead of expunging").toBe(0);
+    type Seats = { rounds: { matches: { team1: { players: { person_id: string }[] }; team2: { players: { person_id: string }[] } }[] }[] };
+    const seats = (await apiJson<Seats>(request, `/api/v1/stages/${stageId}/americano`)).data!;
+    const seated = seats.rounds.flatMap((r) => r.matches.flatMap((m) => [...m.team1.players, ...m.team2.players].map((p) => p.person_id)));
+    expect(seated.length, "premise: the redraw seats the others").toBeGreaterThan(0);
+    expect(seated, "premise: she is redrawn out").not.toContain(players[0]!.members[0]!.person_id);
 
     const rules = () => apiJson(request, `/api/v1/stages/${stageId}/rules`, "PUT", { rules: {} });
     const format = () => apiJson(request, `/api/v1/divisions/${divisionId}/stages`, "PUT", [americano()]);
@@ -408,17 +416,16 @@ test.describe("W7a T11 screens", () => {
     await expect(settings.locator('input[value="average"]')).toBeChecked();
     await expect(settings.locator('input[value="game_out"]')).toBeChecked();
     await expect(settings.locator('input[value="none"]')).toBeEnabled();
-    await expect(settings.locator('input[value="timed"]')).toBeDisabled();
+    // App PR B Task 9/10 (RB7-T1): timed rounds are offered, and the settings lock at the first event, not at Start - so before any score
+    // the timed choice is open (app PR A held it disabled while TIMED_ROUNDS_OPEN was false).
+    await expect(settings.locator('input[value="timed"]')).toBeEnabled();
 
     // Score round 1 in the panel.
     const panel = page.getByLabel(say("americano.rotationAria"), { exact: true });
     const round1 = panel.locator("section", { has: page.getByRole("heading", { name: say("schedule.round", { n: 1 }), exact: true }) });
     for (let i = 0; i < 2; i++) {
       const li = round1.locator("li").nth(i);
-      const boxes = li.locator('input[type="number"]');
-      await boxes.nth(0).fill("21");
-      await boxes.nth(1).fill("15");
-      await li.getByRole("button", { name: say("americano.saveScore") }).click();
+      await scoreGenericCourt(page, request, li, 21, 15);
       await expect(li.getByText(say("americano.scored"))).toBeVisible({ timeout: 20_000 });
     }
     // M5: every court terminal - the door is open, one tap draws round 2.

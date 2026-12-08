@@ -168,10 +168,11 @@ type Db = postgres.Sql | Tx;
 /** The ONE online-cap count, as a SQL scalar: places held in `divisionId` (a SQL fragment - a column reference in a list query, or a
  *  bound id). Live entrants (not departed: `DEPARTED_STATUS_KEYS`) + sign-ups that hold a place (`SPOT_HOLDERS`: pending, paid, confirmed)
  *  and are not entrants yet (`entrant_id` null; never a solo free agent). A confirmed sign-up WITH an entrant is that entrant, counted
- *  once, in the first term; waitlisted / expired / rejected / withdrawn sign-ups hold nothing. */
+ *  once, in the first term; waitlisted / expired / rejected / withdrawn sign-ups hold nothing. Nor does a pair an americano or mexicano
+ *  draw made to seat its players (`session_pair`, V580): the players hold the places. */
 export function onlineHeldSql(db: Db, divisionId: postgres.PendingQuery<postgres.Row[]>): postgres.PendingQuery<postgres.Row[]> {
   return db`(
-    (select count(*)::int from entrants e where e.division_id = ${divisionId} and e.status not in ${db([...DEPARTED_STATUS_KEYS])})
+    (select count(*)::int from entrants e where e.division_id = ${divisionId} and not e.session_pair and e.status not in ${db([...DEPARTED_STATUS_KEYS])})
     + (select count(*)::int from registrations r where r.division_id = ${divisionId}
          and r.status in ${db([...SPOT_HOLDERS])} and r.entrant_id is null and r.free_agent = false)
   )`;

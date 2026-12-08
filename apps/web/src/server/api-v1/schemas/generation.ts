@@ -5,6 +5,8 @@ import { z } from "zod";
 import { SWISS_REQUESTED_BYES_DEFERRED_MESSAGE } from "../../../lib/swiss-refusals.ts";
 // T19 (D12): the Open round vocabulary — one list, shared with the organiser control.
 import { OPEN_ROUND_REFUSALS, OPEN_ROUND_SKIP_REASONS } from "../../../lib/open-round.ts";
+import { AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES } from "../../../lib/round-minutes.ts";
+import { AMERICANO_COURTS_INVALID_EN, AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS, AMERICANO_ROUNDS_INVALID_EN } from "../../../lib/americano-setup-refusals.ts";
 import { Uuid } from "./common.ts";
 import { Fixture } from "./scoring.ts";
 import { Stage } from "./stages.ts";
@@ -141,16 +143,34 @@ export const PatchDoubleElimStage = z.object({ bracketReset: z.boolean() }).stri
 export type PatchDoubleElimStage = z.infer<typeof PatchDoubleElimStage>;
 
 /** PATCH /stages/{id} (W7a app PR A Task 6; RB7-B4, RB7-T1, owner rulings 309, 312) - an americano or mexicano session's settings: the bye
- *  credit, the round format (`matchLength`; `timed` is refused 422 AMERICANO_TIMED_NOT_YET until app PR B) and a timed round's minutes. Any
+ *  credit, the round format (`matchLength`; `timed` needs its minutes, app PR B Task 9: 422 AMERICANO_ROUND_MINUTES_REQUIRED) and a timed
+ *  round's minutes (`ROUND_MINUTES`, 5-120). Any
  *  of the three; an unknown key is refused (strict). No `.refine` for "at least one key" (pre-flight F16(b)): the route's dispatcher refuses
  *  an empty body itself, 400, before any arm is asked — this arm alone would otherwise take `{}`. Editable until a fixture of the stage starts. */
 export const PatchAmericanoStage = z
   .object({
     byeCredit: z.enum(["average", "none"]).optional(),
     matchLength: z.enum(["game_out", "timed"]).optional(),
-    roundMinutes: z.number().int().min(5).max(120).optional(),
+    roundMinutes: z.number().int().min(ROUND_MINUTES.min, { error: AMERICANO_ROUND_MINUTES_REQUIRED_EN }).max(ROUND_MINUTES.max, { error: AMERICANO_ROUND_MINUTES_REQUIRED_EN }).optional()
+      .meta({ description: "Americano / mexicano: a timed round's length in minutes, a whole number from 5 to 120. Out of that range is refused 422 AMERICANO_ROUND_MINUTES_REQUIRED `{min, max}`." }),
+    // W7a app PR B Task 10 (RB7-A6, E8; R24 pick 4 "A"): an americano's round count, until its rounds are drawn. Sent beside at least one
+    // session key (a lone `{ rounds }` is the Swiss arm's body). Fix round 1 (m9): a count under one beside a session key is refused BY NAME,
+    // 422 AMERICANO_ROUNDS_INVALID as at the create door - in the refinement below, so a lone `{ rounds: 0 }` (the Swiss arm's) stays 400.
+    rounds: z.number().int().optional().meta({ description: "Americano: the rotation's rounds, a whole number from 1 to 60 - any other is refused 422 AMERICANO_ROUNDS_INVALID `{min, max}`." }),
+    // Fix round 1 (I-3): the courts in play, 1 to AMERICANO_MAX_COURTS, until the draw is made. Under one is refused by name (422
+    // AMERICANO_NEEDS_COURT, as at the create door). It is a session key: alone it picks this arm.
+    courtCount: z.number().int().min(1, { error: AMERICANO_NEEDS_COURT_EN }).max(AMERICANO_MAX_COURTS, { error: AMERICANO_COURTS_INVALID_EN }).optional()
+      .meta({ description: `Americano / mexicano: the courts in play, a whole number from 1 to ${AMERICANO_MAX_COURTS}. Fewer than one is refused 422 AMERICANO_NEEDS_COURT, more than ${AMERICANO_MAX_COURTS} 422 AMERICANO_COURTS_INVALID; once anything is drawn the change is refused 409 AMERICANO_COURTS_DRAWN.` }),
   })
   .strict()
+  .superRefine((body, ctx) => {
+    if (body.rounds === undefined || (body.rounds >= AMERICANO_ROUNDS.min && body.rounds <= AMERICANO_ROUNDS.max)) return;
+    const sessionKey = body.byeCredit !== undefined || body.matchLength !== undefined || body.roundMinutes !== undefined || body.courtCount !== undefined;
+    // With a session key this is an americano's count: refused by name, under one and (T15 F9) past the cap. Alone it is no americano body at
+    // all (the Swiss arm's floor speaks, and a Swiss has no such cap).
+    if (!sessionKey && body.rounds > AMERICANO_ROUNDS.max) return;
+    ctx.addIssue({ code: "custom", path: ["rounds"], message: sessionKey ? AMERICANO_ROUNDS_INVALID_EN : "rounds must be at least 1" });
+  })
   // Documentation only (a `.refine` would change the arm's parse, pre-flight F16(b)): the contract says at least one key, as the dispatcher enforces.
   .meta({ minProperties: 1 });
 export type PatchAmericanoStage = z.infer<typeof PatchAmericanoStage>;
@@ -173,6 +193,73 @@ export const PatchAmericanoStageResult = z.object({
   }),
 });
 export type PatchAmericanoStageResult = z.infer<typeof PatchAmericanoStageResult>;
+
+/** T15 F12 (review I10): `GET /stages/{id}/americano`, typed. It documents `AmericanoView` (usecases/americano.ts), whose comments say what each
+ *  field means; a test parses real views with every object strict, so a field added there and not here is a red. */
+const AmericanoSideReply = z.object({
+  entrant_id: z.string(),
+  label: z.string(),
+  score: z.number().int().nullable(),
+  players: z.array(z.object({ person_id: z.string(), name: z.string() })),
+});
+export const AmericanoViewReply = z.object({
+  stage_id: z.string(),
+  mode: z.enum(["americano", "mexicano"]),
+  settings: PatchAmericanoStageResult.shape.settings,
+  settings_locked: z.boolean(),
+  rounds: z.array(
+    z.object({
+      round_no: z.number().int(),
+      matches: z.array(
+        z.object({
+          fixture_id: z.string(),
+          fixture_no: z.number().int(),
+          href: z.string(),
+          expunged: z.boolean(),
+          unreadable: z.literal("AMERICANO_COURT_UNREADABLE").nullable(),
+          walkover: z.boolean(),
+          court: z.number().int(),
+          status: z.string(),
+          team1: AmericanoSideReply,
+          team2: AmericanoSideReply,
+        }),
+      ),
+    }),
+  ),
+  leaderboard: z.array(
+    z.object({
+      person_id: z.string(),
+      name: z.string(),
+      place: z.number().int(),
+      shared: z.boolean(),
+      points: z.number(),
+      credit: z.number(),
+      total: z.number(),
+      pointsTenths: z.number().int(),
+      creditTenths: z.number().int(),
+      split: z.boolean(),
+      diff: z.number().int(),
+      won: z.number().int(),
+      drawn: z.number().int(),
+      games: z.number().int(),
+      byes: z.number().int(),
+      credits: z.number().int(),
+    }),
+  ),
+  late_join_round: z.number().int(),
+  field_changes: z.array(
+    z.object({
+      person_id: z.string(),
+      joined_before_round: z.number().int(),
+      left_after_round: z.number().int().nullable(),
+      returned_before_round: z.number().int().nullable(),
+    }),
+  ),
+  planned_rounds: z.number().int().nullable(),
+  court_count: z.number().int().nullable(),
+  field_size: z.number().int(),
+});
+export type AmericanoViewReply = z.infer<typeof AmericanoViewReply>;
 
 export const PatchKnockoutStageResult = z.object({
   stage_id: z.string(),

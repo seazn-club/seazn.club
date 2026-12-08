@@ -145,7 +145,17 @@ export interface ChallengeOut { readonly fixture_id: string; readonly ladder_ord
  *  of the stage's config.mode (anything but "mexicano" reads "americano");
  *  each match's team1/team2 are the fixture's home/away pair entrants. Only
  *  the fields the harness reads are typed. */
-export interface AmericanoViewOut { readonly mode: "americano" | "mexicano"; readonly rounds: readonly { round_no: number; matches: readonly { fixture_id: string; status: string; team1: { entrant_id: string }; team2: { entrant_id: string } }[] }[]; readonly leaderboard: readonly { person_id: string; points: number; games: number }[] }
+export interface AmericanoViewOut {
+  readonly mode: "americano" | "mexicano";
+  readonly rounds: readonly { round_no: number; matches: readonly { fixture_id: string; status: string; team1: { entrant_id: string }; team2: { entrant_id: string } }[] }[];
+  /** `place`, `byes`, `credits`: the table's own columns (usecases/americano.ts americanoView, lib/americano-standings.ts StandingsRow), served by the product and by the model's fake; optional so every other fake reads as before. */
+  readonly leaderboard: readonly { person_id: string; points: number; games: number; place?: number; byes?: number; credits?: number }[];
+  /** W7a app PR B Task 12: the round a player added now joins before (`lateJoinRound`), the courts in play and the session's players - the plan block of the product's view. Optional, as `place`. */
+  readonly late_join_round?: number;
+  readonly court_count?: number | null;
+  readonly field_size?: number;
+  readonly field_changes?: readonly { person_id: string; joined_before_round: number; left_after_round: number | null }[];
+}
 /** `won`/`drawn`/`lost`/`metrics` (W2b, X-WO-1): the row as the product's standings answer carries it (engine
  *  StandingsRow) — what the forfeit-credit scenarios isolate a match's credit from. Optional: a fake may omit them.
  *  `rank` (W2e Task 27, D11 b): null on every row of a LEVEL table (`level: true`, no counted result) — the API serves

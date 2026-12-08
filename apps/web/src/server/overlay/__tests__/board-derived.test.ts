@@ -33,7 +33,7 @@ const replayOf = (rig: LedgerRig) =>
 function engineHeadlineAfter(rig: LedgerRig, seq: number): string {
   const through = rig.fold().active.filter((e) => e.seq <= seq) as EventEnvelope[];
   const state = foldMatch(rig.module as never, rig.cfg as never, rig.lineups, through);
-  return summaryOf(rig.module, { state: state as never, settlement: null, levelWithdrawal: null }).headline;
+  return summaryOf(rig.module, { state: state as never, settlement: null, levelWithdrawal: null, timeCall: null }).headline;
 }
 
 describe("DERIVED_BY_SPORT — the table, and the empty case first", () => {

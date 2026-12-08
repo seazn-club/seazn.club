@@ -11,6 +11,7 @@ import {
   type LineupPair,
   type MatchOutcome,
   type StageCtx,
+  type TimeCall,
 } from "@seazn/engine/core";
 import { decidedInFor, isUnplayedForfeit, payout, resolveTableRules, setsToWinOf, type FixtureResult } from "@seazn/engine/competition";
 import type { AnySportModule, TableStageKind } from "@seazn/engine/sport";
@@ -71,6 +72,8 @@ export function lineupsFor(home: string, away: string, lineups?: StreamLineups):
 export interface FoldedStream {
   readonly outcome: MatchOutcome | null;
   readonly state: unknown;
+  /** Engine 12.0.0: the fold's active Time (`core.time_called`), or null - kept beside the state, as the fold keeps it. */
+  readonly timeCall: TimeCall | null;
 }
 
 export function foldStream(
@@ -83,7 +86,7 @@ export function foldStream(
 ): FoldedStream {
   // W2a finding 1: a settle lives beside module state (outcomeOf).
   const folded = foldMatchWithStoppage(module, cfg as never, lineupsFor(home, away, lineups), envelopes("matrix", events), FOLD_OPTIONS);
-  return { outcome: outcomeOf(module, folded), state: folded.state as unknown };
+  return { outcome: outcomeOf(module, folded), state: folded.state as unknown, timeCall: folded.timeCall };
 }
 
 export interface DeclaredPoints {

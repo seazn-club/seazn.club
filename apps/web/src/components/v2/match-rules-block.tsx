@@ -13,9 +13,10 @@
 // One DOM at every width (AGENTS.md "The phone composition"): the console wraps this block in a PhoneDisclosure, so a phone
 // folds it and >= 768 is a plain card.
 import { useRouter } from "next/navigation";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { apiV1 } from "@/lib/client-v1";
 import { useMsg } from "@/components/i18n/dict-provider";
+import { useKeptDrafts } from "@/components/v2/players-changed-gate";
 import { rulesWriteErrorText } from "@/lib/config-issue-copy";
 import type { MessageKey } from "@/lib/messages";
 import { FIXTURE_LOCK_KEYS } from "@/lib/rule-errors";
@@ -68,17 +69,29 @@ function MatchRulesBlockBody({ fixtureId, sportKey, stageKind, variant, stageLin
   const stageValues = useMemo(() => (ctx === null ? {} : hydrateMatchValues(ctx, stageResolved, stageResolved, labels)), [ctx, stageResolved, labels]);
   const seed = useMemo(() => (ctx === null ? {} : hydrateMatchValues(ctx, stageResolved, effective, labels)), [ctx, stageResolved, effective, labels]);
 
-  const [values, setValues] = useState<Record<string, string>>(seed);
+  // What was typed before the match got other players comes back (players-changed-gate.tsx), still unsaved. Only over the format and in the state it was
+  // typed for: the fields and what each offers follow from those.
+  const drafts = useKeptDrafts();
+  const typedFor = JSON.stringify([stageResolved, state]);
+  const [kept] = useState(() => {
+    const draft = drafts.read<{ typedFor: string; values: Record<string, string> }>("rules");
+    return draft?.typedFor === typedFor ? draft.values : null;
+  });
+  const [values, setValues] = useState<Record<string, string>>(kept ?? seed);
   const [opened, setOpened] = useState<Record<string, string>>(seed);
   const [overridden, setOverridden] = useState(override !== null);
   // A live match keeps its form closed until "Correct format" (X-SR-5): a correction is a deliberate act.
-  const [correcting, setCorrecting] = useState(false);
+  const [correcting, setCorrecting] = useState(kept !== null && state === "live");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const dirty = matchFormDirty(opened, values);
+  useEffect(() => {
+    drafts.keep("rules", dirty ? { typedFor, values } : null);
+  }, [drafts, dirty, typedFor, values]);
+
   if (ctx === null) return null;
   const fields = matchFormFields(ctx, stageResolved, values, labels);
-  const dirty = matchFormDirty(opened, values);
   // Finished, or decided without play with no award to refit (a bye): either way the writer refuses every change.
   const locked = state === "locked" || state === "decided";
   // Why it is locked: a bye (decided without play), a cancelled match, or a finished one - each in its own words.

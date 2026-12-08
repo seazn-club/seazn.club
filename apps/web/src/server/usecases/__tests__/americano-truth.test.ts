@@ -50,7 +50,7 @@ describe("RB7 pins that hold on main (W7a truth run, Task 1)", () => {
 
   it.skipIf(!HAS_DB)("RB7-O10 a withdrawn player is never re-seated (americano drawn after the withdrawal, americano re-Generate, mexicano round two)", async () => {
     // Americano, withdrawn BEFORE the draw: the generator's own active-entrant filter is what keeps the leaver out. (The later
-    // arms cannot carry this claim: after a draw the cascade voids the leaver's matches and a re-Generate is idempotent.)
+    // arms cannot carry this claim: after a draw the cascade redraws the leaver out and a re-Generate draws nothing.)
     const pre = await truthRig({ mode: "americano", players: 8, rounds: 3, generate: false, start: false });
     const preLeaver = pre.persons[0]!;
     await withdrawEntrantCascade(pre.auth, pre.ids[0]!);
@@ -62,12 +62,13 @@ describe("RB7 pins that hold on main (W7a truth run, Task 1)", () => {
     expect(preFx.filter((f) => f.people.includes(preLeaver)), "no fixture of the draw names the leaver").toEqual([]);
     expect(preFx.flatMap((f) => f.people).every((p) => pre.persons.includes(p)), "every seat is one of the eight individuals").toBe(true);
 
-    // Americano, withdrawn AFTER the draw: a second Generate is idempotent and the cascade has voided their matches.
+    // Americano, withdrawn AFTER the draw: the cascade redraws the unplayed rounds without them (app PR B Task 8, RB7-O8) and a second
+    // Generate draws nothing.
     const a = await truthRig({ mode: "americano", players: 8, rounds: 3 });
     await playRoundGeneric(a, 1);
     const leaver = a.persons[0]!;
-    const out = await withdrawEntrantCascade(a.auth, a.ids[0]!);
-    expect(out.voided, "premise: the leaver had unplayed matches to lose").toBeGreaterThan(0);
+    expect((await fixturesOf(a.stageId)).some((f) => f.status === "scheduled" && f.people.includes(leaver)), "premise: the leaver had unplayed matches").toBe(true);
+    await withdrawEntrantCascade(a.auth, a.ids[0]!);
     const again = await generateStageFixtures(a.auth, a.stageId);
     expect(again.created, "a second Generate plans nothing new").toBe(0);
     const open = (await fixturesOf(a.stageId)).filter((f) => f.status === "scheduled" && f.people.includes(leaver));
@@ -78,10 +79,11 @@ describe("RB7 pins that hold on main (W7a truth run, Task 1)", () => {
     // behaviour; Task 9/10 may legitimately change what a round draws (credits, door) and flip this assertion.
     const m = await truthRig({ mode: "mexicano", players: 8, rounds: 3 });
     const mLeaver = m.persons[0]!;
-    const round1 = (await fixturesOf(m.stageId)).filter((f) => f.round_no === 1);
-    const theirs = round1.find((f) => f.people.includes(mLeaver))!;
+    // Fix round 1 (I2/I3): her open round 1 is drawn again without her (never expunged), so round 1 is read AFTER the withdrawal.
     await withdrawEntrantCascade(m.auth, m.ids[0]!);
-    for (const f of round1.filter((x) => x.id !== theirs.id)) {
+    const round1 = (await fixturesOf(m.stageId)).filter((f) => f.round_no === 1);
+    expect(round1.flatMap((f) => f.people), "the leaver is not seated in round 1").not.toContain(mLeaver);
+    for (const f of round1) {
       await playGeneric(m.auth, f.id, 24, 18);
     }
     await generateStageFixtures(m.auth, m.stageId);

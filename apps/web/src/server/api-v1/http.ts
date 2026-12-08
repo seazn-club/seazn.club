@@ -22,6 +22,16 @@ import { AuthError, HttpError, PaymentRequiredError } from "@/lib/errors";
 import { featureReason } from "@/lib/feature-copy";
 import { SWISS_REFUSALS, SWISS_REQUESTED_BYES_DEFERRED_MESSAGE } from "@/lib/swiss-refusals";
 import { COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE, KNOCKOUT_REFUSALS } from "@/lib/knockout-refusals";
+import {
+  AMERICANO_COURTS_INVALID,
+  AMERICANO_COURTS_INVALID_EN,
+  AMERICANO_NEEDS_COURT,
+  AMERICANO_NEEDS_COURT_EN,
+  AMERICANO_ROUNDS,
+  AMERICANO_ROUNDS_INVALID,
+  AMERICANO_ROUNDS_INVALID_EN,
+} from "@/lib/americano-setup-refusals";
+import { AMERICANO_ROUND_MINUTES_REQUIRED, AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES } from "@/lib/round-minutes";
 import { STAGE_DECIDER_MOVED } from "@/server/api-v1/schemas";
 import { log } from "@/server/logger";
 import { runRequestContext } from "@/server/request-context";
@@ -199,6 +209,13 @@ async function v1Inner<T>(
     }
     return NextResponse.json({ ok: true, data: result, requestId }, { headers: rate });
   } catch (err: unknown) {
+    // W7a app PR B Task 7 (RB7-E3, E8): an americano's court count or rounds under one is refused by NAME at create - the 422 the
+    // draw answers for the same input (lib/americano-engine-refusal.ts), so the organiser reads one sentence in their language.
+    // Task 8 fix (I6): decided HERE, before the ZodError branch, so that branch keeps the house invariant "every answer is 400".
+    const americano = americanoSetupRefusalOf(err);
+    if (americano !== null) {
+      return errorResponse(requestId, 422, americano.code, americano.message, { ...americano.range, field: americano.field, issues: americano.issues });
+    }
     if (err instanceof ZodError) {
       // W2c Task 13 (Task 12 re-review M-6): a top-level stage decider is refused by name, saying where it goes — zod's
       // own "Invalid input" left the useful sentence in `issues[].message` (behind a union, for POST /stages).
@@ -339,6 +356,12 @@ async function v1Inner<T>(
         const reason = (err.data as { reason?: unknown } | undefined)?.reason;
         if (isSettleRefusalReason(reason)) extra = { reason };
       }
+      // App PR B Task 2 (engine 12.0.0, X-AM-11; RB7-T3, R4): anything after a Time is ALREADY_DECIDED `time_called_final` - its own
+      // sentence (lib/scoring-vocab.ts ENGINE_ERROR_REASON_KEY). The scoring funnel translates it (TIME_CALLED_NOT_OFFERED); any other
+      // door that folds a ledger still names the reason, so no surface reads "already decided, void the last entry" for a Time.
+      if (err.code === "ALREADY_DECIDED" && (err.data as { reason?: unknown } | undefined)?.reason === "time_called_final") {
+        extra = { reason: "time_called_final" };
+      }
       // W2b D11 (PF-9): STAGE_SEAT_DEPARTED names the departed entrant and the match to record — her display name
       // and the board's own ref, never an id in the copy (lib/scoring-vocab.ts renders it in the reader's language).
       if (err.code === "STAGE_SEAT_DEPARTED") {
@@ -443,6 +466,34 @@ export function swissRequestedByesOf(issues: readonly IssueLike[]): { field: str
 export function countrySeparationOf(issues: readonly IssueLike[]): { field: string } | null {
   const path = pathOfIssueMessage(issues, COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE, []);
   return path === null ? null : { field: pathText(path) };
+}
+
+/** W7a app PR B Task 7 (RB7-E3, E8): the first americano setup refusal in a refusal - no court (`config.courtCount` under one) before no
+ *  round (`config.rounds` out of `AMERICANO_ROUNDS` on an americano stage), too many courts, and a round length out of `ROUND_MINUTES`
+ *  (T15 F9; the last and the rounds carry their `{ min, max }`) - by the schema's own sentences (lib/americano-setup-refusals.ts), walked
+ *  through union arms as the readers above are. Null for any other refusal. */
+type AmericanoSetup = { code: string; message: string; field: string; range?: { min: number; max: number } };
+export function americanoSetupOf(issues: readonly IssueLike[]): AmericanoSetup | null {
+  const named: readonly (readonly [code: string, message: string, range?: { min: number; max: number }])[] = [
+    [AMERICANO_NEEDS_COURT, AMERICANO_NEEDS_COURT_EN],
+    [AMERICANO_ROUNDS_INVALID, AMERICANO_ROUNDS_INVALID_EN, AMERICANO_ROUNDS],
+    // Fix round 2 (N2): more courts than AMERICANO_MAX_COURTS, by name as under one is.
+    [AMERICANO_COURTS_INVALID, AMERICANO_COURTS_INVALID_EN],
+    [AMERICANO_ROUND_MINUTES_REQUIRED, AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES],
+  ];
+  for (const [code, message, range] of named) {
+    const path = pathOfIssueMessage(issues, message, []);
+    if (path !== null) return { code, message, field: pathText(path), ...(range === undefined ? {} : { range }) };
+  }
+  return null;
+}
+
+/** I6: the americano setup refusal carried by a thrown value - a ZodError whose issues name one (`americanoSetupOf`) - with
+ *  those issues; null for anything else. Read ahead of the ZodError branch, which answers only 400. */
+function americanoSetupRefusalOf(err: unknown): (AmericanoSetup & { issues: ZodError["issues"] }) | null {
+  if (!(err instanceof ZodError)) return null;
+  const found = americanoSetupOf(err.issues);
+  return found === null ? null : { ...found, issues: err.issues };
 }
 
 /** The full body path of the first issue (union arms walked) whose message is exactly `message`; null when none is. A

@@ -17,7 +17,8 @@ import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { engineEntrantChoice } from "@/lib/__tests__/_engine-entrant-kinds";
-import { capLine, capLineText, formatPickerView, type CapLine } from "@/lib/division-builder/format-choice";
+import { capLine, capLineText, formatMaxGateText, formatPickerView, type CapLine } from "@/lib/division-builder/format-choice";
+import { AMERICANO_MAX_PLAYERS } from "@seazn/engine/scheduling";
 import { OPENING_PLAN, openingKnobs, type PlanInput } from "@/lib/division-builder/model";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { buildTemplateStages, STAGE_TEMPLATES, templatesForSport, type TemplateKnobs } from "@/lib/format-templates";
@@ -67,9 +68,11 @@ describe("the builder's view carries the picked format's max entrants (W5 B4, F8
     expect(formatPickerView({ ...viewInput("league", 16), stages: [] }).pickedMax).toBeNull();
   });
 
-  it("GUARD: no field the plan box takes is past any offered format's max, so the builder owes no Next gate", () => {
+  it("GUARD: no field the plan box takes is past any offered format's max but Americano's and Mexicano's, which the builder gates", () => {
     // The plan box's ceiling, read off the rendered input (the builder's own bound). The day it, the budget or a template
     // moves so a planned field can pass its format's max, this reds: give Next a FORMAT_TOO_MANY_ENTRANTS gate then.
+    // App PR B Task 7 (RB7-A11, E14): Americano and Mexicano answer the engine's 32 players, under the box's ceiling - so they are the
+    // one pair a plan can pass, and the builder gates them (`maxGate`, Next and Create refuse; RB7-E14 below).
     const box = /<input[^>]*max="(\d+)"[^>]*data-testid="division-builder-plan-entrants"/.exec(builderHtml());
     expect(box, "the plan box renders, with a max").not.toBeNull();
     const ceiling = Number(box![1]);
@@ -83,17 +86,49 @@ describe("the builder's view carries the picked format's max entrants (W5 B4, F8
         for (const poolCount of [FORMAT_BOUNDS.pools.min, FORMAT_BOUNDS.pools.max])
           for (const qualified of [FORMAT_BOUNDS.qualify.min, FORMAT_BOUNDS.qualify.max]) corners.push({ legs, swissRounds, poolCount, qualified });
     let checked = 0;
+    let past = 0;
     for (const key of OFFER) {
       for (let entrants = 2; entrants <= ceiling; entrants++) {
         for (const knobs of [openingKnobs(entrants), ...corners]) {
           const max = formatMaxEntrants(buildTemplateStages(key, knobs)[0]!);
-          if (max !== null) expect(entrants, `${key} at ${JSON.stringify(knobs)}: a plan of ${entrants} against its max ${max}`).toBeLessThanOrEqual(max);
+          if (max !== null && entrants > max) {
+            expect(PAIR_ROTATION, `${key} at ${JSON.stringify(knobs)}: a plan of ${entrants} past its max ${max}`).toContain(key);
+            past++;
+          }
           checked++;
         }
       }
     }
     expect(corners.length, "every corner of the four knobs").toBe(16);
     expect(checked, "anti-vacuity").toBe(OFFER.length * (ceiling - 1) * (1 + corners.length));
+    // Exactly the two rotation cards, at every field past the engine's 32, at every knob: the gated set, counted.
+    expect(OFFER.filter((k) => PAIR_ROTATION.includes(k)), "premise: badminton offers both").toEqual(PAIR_ROTATION);
+    expect(past).toBe(PAIR_ROTATION.length * (ceiling - AMERICANO_MAX_PLAYERS) * (1 + corners.length));
+  });
+});
+
+const PAIR_ROTATION = ["americano", "mexicano"];
+
+describe("RB7-A11 RB7-E14 the builder stops Americano and Mexicano at 32 players, with the guidance", () => {
+  it("RB7-E14 the picked max shows 32; at 33 the card is gated and says the field cap, at 32 it is not", () => {
+    let checked = 0;
+    for (const key of PAIR_ROTATION) {
+      expect(viewOf(key, 16).pickedMax, `${key}: the builder max`).toBe(AMERICANO_MAX_PLAYERS);
+      expect(viewOf(key, AMERICANO_MAX_PLAYERS).maxGate(key), `${key} at the max`).toBeNull();
+      const over = viewOf(key, AMERICANO_MAX_PLAYERS + 1).maxGate(key);
+      expect(over, `${key} one past`).toEqual({ max: AMERICANO_MAX_PLAYERS, entrants: AMERICANO_MAX_PLAYERS + 1 });
+      // And from another card's view (the unpicked card reads its opening knobs).
+      expect(viewOf("league", AMERICANO_MAX_PLAYERS + 1).maxGate(key), `${key} unpicked`).toEqual(over);
+      const msg = (k: string, vars?: Record<string, string | number>) => en[k]!.replace(/\{(\w+)\}/g, (_, v: string) => String(vars?.[v]));
+      expect(formatMaxGateText("americano", over!, msg as never, "en"), "the field cap's guidance, from the en dictionary").toBe(
+        en["americano.err.AMERICANO_FIELD_CAP"]!.replace("{max}", String(AMERICANO_MAX_PLAYERS)),
+      );
+      expect(en["americano.err.AMERICANO_FIELD_CAP"], "premise: the guidance says what to do").toMatch(/split/i);
+      checked++;
+    }
+    expect(checked).toBe(2);
+    // No other offered card is gated by its max at the plan box's ceiling (the guard above sweeps every field).
+    expect(OFFER.filter((k) => viewOf(k, 64).maxGate(k) !== null).sort()).toEqual([...PAIR_ROTATION].sort());
   });
 });
 
@@ -248,7 +283,7 @@ describe.skipIf(!HAS_DB)("the builder states the plan and format entrant limits 
     }
     expect(checked, "anti-vacuity: template x field pairs read").toBe(OFFER.length * 3);
     expect(seen.plan, "Community: formats with a maximum above the plan's figure are in the sweep").toBeGreaterThan(0);
-    expect(seen.planNoMax, "Community: formats with no maximum (a ladder, a partner rotation) are in the sweep").toBeGreaterThan(0);
+    expect(seen.planNoMax, "Community: formats with no maximum (a ladder) are in the sweep").toBeGreaterThan(0);
     expect(seen.none, "no plan cap: formats with no maximum show no line").toBeGreaterThan(0);
     expect(seen.noMaxTemplates, "the no-maximum templates are the ones the engine declares so").toBeGreaterThan(0);
   });

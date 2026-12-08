@@ -392,8 +392,8 @@ describe("walkToDecision — the sample walk only ever applies play", () => {
     // The structural premise: nothing the kernel claims is the start, and nothing outside `core.*` is claimed.
     expect(claimable.filter((t) => t === "core.start" || !t.startsWith("core."))).toEqual([]);
     const probe = { outcome: () => null };
-    expect(kernelOwnsEvent(probe, { type: "probe.point", payload: {} }, { state: {}, settled: true }), "a sport event").toBe(false);
-    expect(kernelOwnsEvent(probe, { type: "core.start", payload: {} }, { state: {}, settled: true }), "the start").toBe(false);
+    expect(kernelOwnsEvent(probe, { type: "probe.point", payload: {} }, { state: {}, settled: true, timeCalled: true }), "a sport event").toBe(false);
+    expect(kernelOwnsEvent(probe, { type: "core.start", payload: {} }, { state: {}, settled: true, timeCalled: true }), "the start").toBe(false);
   });
 
   it("the positive pair: a kernel-owned draw is REDRAWN, and only the play event that follows is applied", () => {

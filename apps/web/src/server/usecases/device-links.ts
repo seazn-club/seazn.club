@@ -236,17 +236,29 @@ async function mintInTx(
  * — a lost sheet, a phone that walked off — and mint a fresh sealed one. The
  * ONLY path that changes a fixture's QR. Secret returned; re-showable later
  * through ensureDeviceLink.
+ *
+ * Fix round 5: `linkId`, the link the caller's screen shows, finds the match when a mexicano redraw has deleted the one named: the match that link is
+ * on now (`redrawnAway`, Revoke's own rule). A match that stands is reissued itself.
  */
 export async function createDeviceLink(
   auth: AuthCtx,
   fixtureId: string,
   label: string | null,
+  linkId?: string,
 ): Promise<DeviceLinkRow & { secret: string }> {
   requireSessionEditor(auth);
   return withTenant(auth.orgId, async (tx) => {
-    await lockFixtureLinks(tx, fixtureId);
-    await loadLinkableFixture(tx, fixtureId);
-    return mintInTx(tx, auth, fixtureId, label, "every");
+    let on = fixtureId;
+    await lockFixtureLinks(tx, on);
+    // A redraw holds the link lock until it commits, so each lock won is followed by a fresh look: the link may have moved on while this waited.
+    for (let attempt = 0; linkId !== undefined && attempt < 3; attempt++) {
+      const [link] = await tx<{ fixture_id: string }[]>`select fixture_id from device_links where id = ${linkId} and ${redrawnAway(tx, fixtureId)}`;
+      if (!link || link.fixture_id === on) break;
+      on = link.fixture_id;
+      await lockFixtureLinks(tx, on);
+    }
+    await loadLinkableFixture(tx, on);
+    return mintInTx(tx, auth, on, label, "every");
   });
 }
 
@@ -542,7 +554,99 @@ export async function revokeTvScoringLinks(tx: Tx, tvLinkId: string): Promise<nu
   return rows.length;
 }
 
-/** Revoke one link (immediate 401 for the holder). */
+/** A live link taken off a match that is about to be deleted: the court it was on, and its whole row as JSON text (microseconds and all). */
+export interface LiftedDeviceLink {
+  seq_in_round: number;
+  row: string;
+}
+
+/**
+ * T15 fix round 3 (E-2): a mexicano's open round is drawn again by deleting its matches, and a match takes its links with it, so a sheet already
+ * printed for that court would open nothing. The live links are lifted here, before the delete, and put on the new match of the same court
+ * (`placeDeviceLinks`) with the same secret. Only LIVE ones, read by the delete itself: a link revoked or run out, even a moment ago, is never
+ * among them. Under each match's link lock, in sorted order (`ensureDeviceLinks`' order), so no link is minted on a match as it goes.
+ *
+ * The locks are `lockDeviceLinksOf`'s. A screen's link is lifted only with its screen held; one minted by a screen made since is left to go with the
+ * match, and that screen mints its next.
+ */
+export async function liftLiveDeviceLinks(tx: Tx, fixtureIds: readonly string[]): Promise<LiftedDeviceLink[]> {
+  const screens = await lockDeviceLinksOf(tx, fixtureIds);
+  return tx<LiftedDeviceLink[]>`
+    with lifted as (
+      delete from device_links
+       where fixture_id in ${tx([...fixtureIds])} and revoked_at is null and (expires_at is null or expires_at > now())
+         and (tv_link_id is null or tv_link_id = any(${screens}::uuid[]))
+      returning *
+    )
+    select f.seq_in_round, to_jsonb(l)::text as row from lifted l join fixtures f on f.id = l.fixture_id`;
+}
+
+/**
+ * What a redraw holds before it deletes matches, whether their links move (a mexicano) or go with them (an americano's dropped courts). Answers the
+ * screens it holds.
+ *
+ * The matches' ROWS are locked before the link locks, NO KEY UPDATE: a phone opening a match holds its row FOR SHARE and then asks for the link lock
+ * (`openMatchForCode`), so the row comes first; and a mint that holds the link lock writes a row whose foreign key asks KEY SHARE, which NO KEY
+ * UPDATE lets through. Any other order or strength deadlocks with one of the two.
+ *
+ * Before both, the court screens that can hold a link on these matches (`tv_links`, in id order), held to the end: a screen's mint, its switch, Revoke and
+ * Regenerate take the screen's row first and then want the link lock or the link's own row, and putting a screen's link back asks for that row by its
+ * foreign key. FOR SHARE, which waits for the switch's plain update too: it stamps the rows it finds, and would find none while the link is in hand.
+ */
+export async function lockDeviceLinksOf(tx: Tx, fixtureIds: readonly string[]): Promise<string[]> {
+  const screens = await tx<{ id: string }[]>`
+    select l.id from tv_links l
+     where l.revoked_at is null
+       and (l.competition_id, l.court_id) in (select d.competition_id, f.court_id from fixtures f join divisions d on d.id = f.division_id
+                                               where f.id in ${tx([...fixtureIds])})
+     order by l.id
+       for share of l`;
+  await tx`select id from fixtures where id in ${tx([...fixtureIds])} order by id for no key update`;
+  for (const id of [...fixtureIds].sort()) await lockFixtureLinks(tx, id);
+  return screens.map((l) => l.id);
+}
+
+/** The lifted links on the matches that took their courts (`courts`: seq_in_round -> the new match). A court with no new match loses its link. */
+export async function placeDeviceLinks(tx: Tx, links: readonly LiftedDeviceLink[], courts: ReadonlyMap<number, string>): Promise<void> {
+  for (const link of links) {
+    const fixtureId = courts.get(link.seq_in_round);
+    if (fixtureId === undefined) continue;
+    await tx`
+      insert into device_links
+      select (jsonb_populate_record(null::device_links, ${link.row}::text::jsonb || jsonb_build_object('fixture_id', ${fixtureId}::text))).*`;
+  }
+}
+
+/** Fix round 4 (M-3): the named match is gone, and what took it away is a redraw that put the link (`device_links`) on the match it is on now: the same
+ *  stage, round and court. A redraw moves a link nowhere else (`placeDeviceLinks`). */
+const redrawnAway = (tx: Tx, fixtureId: string) => tx`(
+  not exists (select 1 from fixtures gone where gone.id = ${fixtureId})
+  and exists (select 1 from fixtures held join division_events ev on ev.division_id = held.division_id and ev.type = 'fixtures_cleared'
+               where held.id = device_links.fixture_id
+                 and ev.payload->'fixtures' @> jsonb_build_array(jsonb_build_object(
+                       'id', ${fixtureId}::text, 'stage_id', held.stage_id, 'round_no', held.round_no, 'seq_in_round', held.seq_in_round))))`;
+
+/** Fix round 4 (item 7): is `fixtureId` the match a redraw moved this link off? The caller has resolved the link, so it is live. */
+export async function deviceLinkMovedFrom(linkId: string, fixtureId: string): Promise<boolean> {
+  const rows = await sql`select 1 from device_links where id = ${linkId} and ${redrawnAway(sql as unknown as Tx, fixtureId)}`;
+  return rows.length > 0;
+}
+
+/**
+ * Whose link a Revoke names, so the route can judge the caller: the match's org, as ever, for a match that stands. A match a redraw deleted has no row to
+ * ask, and its link went to the new match of that court (`placeDeviceLinks`): then the link's own org. Neither: 404, as for any match nobody has.
+ */
+export async function deviceLinkOrg(fixtureId: string, linkId: string): Promise<string> {
+  const [row] = await sql<{ org_id: string }[]>`
+    select org_id from fixtures where id = ${fixtureId}
+    union all
+    select org_id from device_links where id = ${linkId} and ${redrawnAway(sql as unknown as Tx, fixtureId)}
+    limit 1`;
+  if (!row) throw new HttpError(404, "fixture not found");
+  return row.org_id;
+}
+
+/** Revoke one link (immediate 401 for the holder), on the match named or, when a redraw deleted that match, wherever the link is now. */
 export async function revokeDeviceLink(
   auth: AuthCtx,
   fixtureId: string,
@@ -550,12 +654,15 @@ export async function revokeDeviceLink(
 ): Promise<DeviceLinkRow> {
   requireSessionEditor(auth);
   return withTenant(auth.orgId, async (tx) => {
-    const [row] = await tx<DeviceLinkRow[]>`
-      update device_links set revoked_at = coalesce(revoked_at, now())
-      where id = ${linkId} and fixture_id = ${fixtureId}
-      returning ${tx(COLS)}`;
-    if (!row) throw new HttpError(404, "device link not found");
-    return row;
+    // Asked again when it finds nothing: a redraw moving the link deletes the row this waits for and writes it anew, which only a new statement sees.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const [row] = await tx<DeviceLinkRow[]>`
+        update device_links set revoked_at = coalesce(revoked_at, now())
+        where id = ${linkId} and (fixture_id = ${fixtureId} or ${redrawnAway(tx, fixtureId)})
+        returning ${tx(COLS)}`;
+      if (row) return row;
+    }
+    throw new HttpError(404, "device link not found");
   });
 }
 

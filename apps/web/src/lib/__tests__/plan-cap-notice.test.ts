@@ -230,7 +230,7 @@ describe("no plan limit (Pro, an Event Pass): the format's maximum, with no upgr
   it("over says how many are held and the maximum (Start refuses)", () => {
     expect(planCapNotice(pro({ held: 101 })).limit).toEqual({ kind: "formatOver", held: 101, max: FORMAT });
   });
-  it("americano and ladder have no maximum: no line however many are held", () => {
+  it("a ladder has no maximum: no line however many are held", () => {
     expect(planCapNotice(pro({ formatMax: null, held: 5_000 })).limit.kind).toBe("none");
   });
   it("a started division is past Start: no limit line (its field is run by the format now)", () => {

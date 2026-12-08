@@ -1,7 +1,7 @@
 // W7a app PR A Task 9 (RB7-L3 both halves, O1, O3, O4, O13 reader, E7, E11, E15, L1 carry-over, M5 no cap; FX-G11): ONE standings predicate,
 // wired. The loader (`loadAmericanoStandings`, usecases/americano.ts) reads the fixtures, the ledger's walkover side, the standing absences
 // and the roster in one statement and hands them to `americanoStandings` (lib/americano-standings.ts, Task 8). The panel's view, the carry-over's
-// seeding (`americanoPlacementTables`) and the mexicano draw's input (`mexicanoSeatedDrawInput`, the draw's real path) all read its rows; the mexicano door waits on
+// seeding (`americanoPlacementTables`) and the mexicano draw's input (`mexicanoDrawInput`, the draw's real path) all read its rows; the mexicano door waits on
 // `roundIsTerminal` over the highest round and has no round cap; `unsettledCount` (Finish, auto-advance) reads an americano abandon as
 // terminal (G1, through `rowAwaitsSettle`'s one settle predicate).
 //
@@ -9,12 +9,12 @@
 // counted = decided or finalized; a walkover's absentees get nothing and the other seated persons one credit; an ordinary game-out abandon one
 // credit to each of the four; a cancelled court nobody; credit = sit-outs × own average, half-up to one decimal. Who sits where is read from
 // the stored fixture rows (`entrant_members` of the two pair entrants), never from the code under test. The draw's seating is checked against
-// the engine's own `pairMexicanoRound` fed the HAND-WORKED totals.
+// the engine's own `drawMexicanoRound` (12.0.0) fed the HAND-WORKED rows, with the stage's stored draw seed.
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
 import { EngineError } from "@seazn/engine/core";
-import { pairMexicanoRound } from "@seazn/engine/scheduling";
+import { creditedPoints, drawMexicanoRound, type AmericanoRow } from "@seazn/engine/scheduling";
 import { builtinModules } from "@seazn/engine/sports";
 import { forEachSportAsync } from "@seazn/engine/testkit";
 import { sql, withTenant } from "@/lib/db";
@@ -25,12 +25,14 @@ import { SETTLE_REFUSAL_REASON } from "@/lib/settle-refusal-reason";
 import { stageOpenCount } from "@/server/engine-db/stage-open-count";
 import { POST as noShowRoute } from "@/app/api/v1/fixtures/[id]/no-show/route";
 import { createApiKey } from "../api-keys";
-import { americanoView, loadAmericanoStandings, mexicanoSeatedDrawInput } from "../americano";
+import { americanoView, loadAmericanoStandings, mexicanoDrawInput } from "../americano";
 import { recordAmericanoNoShow, standingAbsences } from "../americano-off-script";
 import { createEntrants } from "../entrants";
 import { mergePersons } from "../person-merge";
 import { finalizeFixture, scoreEvent } from "../scoring";
-import { americanoPlacementTables, completeStage, createStages, generateStageFixtures } from "../stages";
+import { americanoDrawSeed, americanoPlacementTables, completeStage, createStages, drawNextMexicanoRound, generateStageFixtures, refoldStageTable } from "../stages";
+import { recomputeStandings } from "@/server/engine-db/competition/standings";
+import { AMERICANO_COURT_UNREADABLE_REASON } from "@/lib/americano-door";
 import { putStageRules } from "../stage-rules";
 import { startDivision } from "../schedule";
 import { withdrawEntrantCascade } from "../withdrawal";
@@ -85,11 +87,15 @@ async function tableOf(r: TruthRig) {
 async function loaded(r: TruthRig) {
   return withTenant(r.auth.orgId, (tx) => loadAmericanoStandings(tx, r.stageId));
 }
-/** The draw's input as production builds it (stages/generators.ts americanoGen -> `mexicanoSeatedDrawInput`, T15 fix wave m3: the
- *  dead `mexicanoDrawInput` is gone). The rig's stage has two courts; eight players fill them, so every player is seated, in field order. */
+/** The draw's input as production builds it (stages/generators.ts americanoGen -> `mexicanoDrawInput`, engine 12.0.0: the table's rows
+ *  of the present players, in field order, and the History rule's partnerships) - for the round after the highest drawn (app PR B Task 6:
+ *  the input is the whole round's; only its rows are read here). */
 async function drawInput(r: TruthRig, players: readonly string[]) {
-  return withTenant(r.auth.orgId, (tx) => mexicanoSeatedDrawInput(tx, r.stageId, players, 2));
+  const roundNo = Math.max(0, ...(await fixturesOf(r.stageId)).map((f) => f.round_no)) + 1;
+  return withTenant(r.auth.orgId, (tx) => mexicanoDrawInput(tx, r.stageId, { players, roundNo, courtCount: 2, drawSeed: 1, seeds: new Map() }));
 }
+/** A row's credited total as the ENGINE counts it (`creditedPoints`, the one rounding, ruling 328), in tenths. */
+const tenthsOf = (row: AmericanoRow) => creditedPoints(row, "average").pointsTenths;
 async function roundCount(r: TruthRig, round: number): Promise<number> {
   return (await fixturesOf(r.stageId)).filter((f) => f.round_no === round).length;
 }
@@ -233,10 +239,20 @@ describe("W7a Task 9: the table and the draw count the same results (L3)", () =>
     const rows = await loaded(r);
     for (const p of r.persons) expect(rows.find((x) => x.person_id === p)!.total, `table total ${p}`).toBe(hand.get(p));
     const input = await drawInput(r, r.persons);
-    expect(input.map((x) => [x.playerId, x.points]), "draw input = the table's total").toEqual(r.persons.map((p) => [p, hand.get(p)]));
+    expect(input.rows.map((x) => [x.playerId, tenthsOf(x)]), "draw input = the table's total").toEqual(r.persons.map((p) => [p, 10 * hand.get(p)!]));
 
     await generateStageFixtures(r.auth, r.stageId);
-    const want = pairMexicanoRound(r.persons.map((p) => ({ playerId: p, points: hand.get(p)! })), { courtCount: 2 }, 2);
+    // The hand-worked rows: one counted game each, its points won and conceded, a match won by each home pair (24-18, 30-10), no sit-out;
+    // the History rule's partnerships are round 1's four pairs. The seed is the stage's stored one (RB7-A8: Generate recorded it).
+    const handRow = (p: string): AmericanoRow => {
+      const c = [c1!, c2!].find((x) => [...x.homeP, ...x.awayP].includes(p))!;
+      const home = c.homeP.includes(p);
+      const [h, a] = c === c1 ? [24, 18] : [30, 10];
+      return { playerId: p, pointsWon: home ? h : a, pointsConceded: home ? a : h, matchesWon: home ? 1 : 0, gamesPlayed: 1, byes: 0, rotation: 0 };
+    };
+    const drawSeed = await withTenant(r.auth.orgId, (tx) => americanoDrawSeed(tx, r.stageId));
+    const partnerHistory = [c1!, c2!].flatMap((c) => [c.homeP, c.awayP]).map((ps) => [ps[0]!, ps[1]!] as [string, string]);
+    const want = drawMexicanoRound({ roundNo: 2, courtCount: 2, rows: r.persons.map(handRow), credit: "average", partnerHistory, drawSeed });
     const got = await courts(r, 2);
     const asPairs = (cs: { team1: string[]; team2: string[] }[]) => cs.map((m) => [[...m.team1].sort(), [...m.team2].sort()]);
     expect(asPairs(got.map((c) => ({ team1: c.homeP, team2: c.awayP }))), "seated as the engine pairs the hand-worked totals").toEqual(
@@ -287,7 +303,7 @@ describe("W7a Task 9: the table and the draw count the same results (L3)", () =>
     for (const p of b1!.awayP) expect(by.get(p)!.credits, "the opponents: one credit each").toBe(1);
     for (const p of r.persons) expect(by.get(p)!.total, `total ${p}`).toBe(want.get(p));
     const input = await drawInput(r, r.persons);
-    expect(input.map((x) => [x.playerId, x.points]), "the draw reads the same totals").toEqual(r.persons.map((p) => [p, want.get(p)]));
+    expect(input.rows.map((x) => [x.playerId, tenthsOf(x)]), "the draw reads the same totals").toEqual(r.persons.map((p) => [p, 10 * want.get(p)!]));
   });
 
   it.skipIf(!HAS_DB)("RB7-O3 the organiser's Abandon (game-out) credits all four on the table", async () => {
@@ -419,7 +435,7 @@ describe("W7a Task 9: the carry-over seeds in the table's order (L1)", () => {
     expect(order[0], "premise: the table's first differs from the by-name first of the 24s").not.toBe(byName([...better.homeP, ...worse.homeP].filter((p) => p !== leaver))[0]);
   });
 
-  it.skipIf(!HAS_DB)("RB7-E11 a leaver keeps a bye drawn before a seat they played and loses one after their last seat (derived leave time)", async () => {
+  it.skipIf(!HAS_DB)("RB7-E11 a leaver keeps a bye drawn before a seat they played, and (B4 I-1) a bye sat while present after their last seat", async () => {
     // No withdrawal time is stored (controller ruling 2026-12-04): the leave is derived as a lower bound - the draw of the first round
     // drawn after the last round that seats them on a court not expunged. Rulebook (Task 8): a bye counts when drawn before the leave.
     // Kept: an americano draws every round at once, so a sit-out drawn with (or before) a seat they then played is provably theirs.
@@ -434,8 +450,9 @@ describe("W7a Task 9: the carry-over seeds in the table's order (L1)", () => {
     const k = (await tableOf(am)).by.get(kept)!;
     expect([k.byes, k.games], "the round-1 bye, drawn with the round-2 seat they played: kept").toEqual([1, 1]);
 
-    // Dropped: a mexicano draws round by round; a sit-out after the last seat cannot be told from having already left (a bye then an
-    // exit reads as an exit), so the derived leave is that round's draw and the bye is not counted.
+    // B4 batch-fix (ruling B4 I-1; RB7-B7): a mexicano draws round by round, and PR A's derived leave read a sit-out after the last seat
+    // as having already left. The leave is now RECORDED (left after round 2: round 3 was not drawn), and it is authoritative - round 2 was
+    // theirs, so the bye they sat in it stands.
     const mx = await truthRig({ mode: "mexicano", rounds: 7, players: 9 });
     const m1 = await seatedIn(mx, 1);
     for (const c of await courts(mx, 1)) await playGeneric(mx.auth, c.id, 21, 15);
@@ -448,8 +465,11 @@ describe("W7a Task 9: the carry-over seeds in the table's order (L1)", () => {
     await generateStageFixtures(mx.auth, mx.stageId);
     expect(await roundCount(mx, 3), "premise: round 3 drawn without them").toBe(2);
     const d = (await tableOf(mx)).by.get(dropped)!;
-    // Every sit-out of theirs comes after their last seat (round 1 if they played it, else none): none is counted.
-    expect([d.byes, d.games], "no bye after their last seat").toEqual([0, m1.has(dropped) ? 1 : 0]);
+    const [rec] = await sql<{ left_after_round: number | null }[]>`
+      select left_after_round from americano_presence where stage_id = ${mx.stageId} and person_id = ${dropped}`;
+    expect(rec?.left_after_round, "premise: the leave is recorded after round 2").toBe(2);
+    // Byes: rounds 1-2 (in the field) not seated in - round 2, and round 1 if they sat it too. Games: round 1 if they played it.
+    expect([d.byes, d.games], "the bye sat while present stands").toEqual([m1.has(dropped) ? 1 : 2, m1.has(dropped) ? 1 : 0]);
     // I1 (Task 9 review): an americano draws every round at once, so the time cannot tell a round before the leave from one after
     // it - the leave is read by round. Nine players, five rounds: one who played round 1 and sits out a LATER round withdraws after
     // round 1; that later sit-out is not a bye (they had left). By hand: 0 byes, 1 game.
@@ -637,11 +657,62 @@ describe("W7a Task 9 fix round 1: one field rule, and a merge that waits for the
   });
 });
 
+describe("W7a PR B Task 4: the loader reads each counted court's folded state (X-AM-9, RB7-S2)", () => {
+  it.skipIf(!HAS_DB)("X-AM-9 RB7-S2 B4 I-2 a counted court with no folded state is named on its court and counts nothing - never read as 0-0, never the whole table refused", async () => {
+    // Assumption made a guard: a decided or finalized fixture was folded, so its state is stored. One without is a broken read. B4 batch-fix
+    // (ruling B4 I-2): it degrades ALONE - named on its court (AMERICANO_COURT_UNREADABLE), no points and no game for its four, and no bye
+    // either (they were seated) - while the table, the panel and every other court stay readable.
+    const r = await truthRig({ mode: "americano", rounds: 1 });
+    const [c1, c2] = await courts(r, 1);
+    await playGeneric(r.auth, c1!.id, 24, 18);
+    await playGeneric(r.auth, c2!.id, 21, 15);
+    expect((await loaded(r)).filter((x) => x.points === 24).length, "premise: the court counts").toBe(2);
+    await sql`delete from match_states where fixture_id = ${c1!.id}`;
+    expect(await statusOf(c1!.id), "premise: still decided").toBe("decided");
+    const rows = await loaded(r);
+    const four = [...c1!.homeP, ...c1!.awayP];
+    expect(rows.filter((x) => four.includes(x.person_id)).map((x) => [x.points, x.games, x.byes]), "the unreadable court counts nothing, not 0-0").toEqual(four.map(() => [0, 0, 0]));
+    expect(rows.filter((x) => x.points === 21).length, "the other court still counts").toBe(2);
+    const view = await americanoView(r.auth, r.stageId);
+    const named = view.rounds.flatMap((x) => x.matches).map((m) => [m.fixture_id, m.unreadable]);
+    expect(named.sort(), "named on its court only").toEqual([[c1!.id, "AMERICANO_COURT_UNREADABLE"], [c2!.id, null]].sort());
+  });
+
+  it.skipIf(!HAS_DB)("B4 D-5 an unreadable court refuses the mexicano draw by name and leaves the stored table as last written", async () => {
+    // T15 F1 (review I1): the panel degrades one unreadable court alone (above), but the STORED table (the public Standings tab, GET
+    // /standings), the completion's places and the next mexicano round must never be computed without that court's points. Each refuses
+    // by name, STAGE_NOT_READY `americano_court_unreadable` naming the fixture, and the best-effort refold keeps the last good snapshot.
+    // differential: today the refold stores the short table (c1's four at 0) and Draw next round seats round 2 on it.
+    const r = await truthRig({ mode: "mexicano", rounds: 7 });
+    const [c1, c2] = await courts(r, 1);
+    await playGeneric(r.auth, c1!.id, 24, 18);
+    await playGeneric(r.auth, c2!.id, 21, 15);
+    const stored = async () => {
+      const rows = await sql<{ rows: { entrantId: string; points: number }[] }[]>`select rows from standings_snapshots where stage_id = ${r.stageId}`;
+      return rows.map((x) => x.rows.map((row) => [row.entrantId, row.points] as const).sort());
+    };
+    const before = await stored();
+    // The hand-worked totals: each player banks their pair's score (24, 18, 21, 15 twice each).
+    expect(before.length, "premise: one stored table").toBe(1);
+    expect(before[0]!.map(([, p]) => p).sort((a, b) => a - b), "premise: the refold stored every court").toEqual([15, 15, 18, 18, 21, 21, 24, 24]);
+    await sql`delete from match_states where fixture_id = ${c1!.id}`;
+    const named = { code: "STAGE_NOT_READY", extra: { reason: AMERICANO_COURT_UNREADABLE_REASON, fixture_id: c1!.id, round: 1 } };
+    await expect(recomputeStandings(r.auth.orgId, r.stageId), "the refold refuses by name").rejects.toMatchObject(named);
+    await refoldStageTable(r.auth.orgId, { id: r.stageId, kind: "americano" }, "skip");
+    expect(await stored(), "the stored table is as last written").toEqual(before);
+    await expect(drawNextMexicanoRound(r.auth, r.stageId), "Draw next round refuses by name").rejects.toMatchObject(named);
+    expect(await roundCount(r, 2), "nothing drawn").toBe(0);
+    await expect(completeStage(r.auth, r.stageId), "Finish refuses by name: no places from a short table").rejects.toMatchObject(named);
+    const [{ status }] = await sql<{ status: string }[]>`select status from stages where id = ${r.stageId}`;
+    expect(status, "not completed").not.toBe("complete");
+  });
+});
+
 describe("W7a Task 9: the counted predicate is sport-independent (L3, E12)", () => {
   it.skipIf(!HAS_DB)("RB7-L3 the counted predicate is sport-independent: a walkover moves the table and its finalize keeps it, in every sport offered americano", async () => {
     // Per sport: a no-show's walkover credits the present (O1) and a finalize of it is still read (finalized is in the one set). The counted
-    // half (points) is proved on generic above: PR A reads points off `state.score`, which only generic's score mode exposes, so every other
-    // sport's points stay 0 until app PR B swaps in the per-sport points table - asserted here, not assumed.
+    // half (points) is swept per sport in americano-points-sports.test.ts (app PR B Task 4: the engine's per-sport points table); here a
+    // walkover banks nobody points in any sport (X-AM-9 RB7-S2) - asserted, not assumed.
     const swept: string[] = [];
     const refused: string[] = [];
     const checked = await forEachSportAsync(async ({ key, module: m }) => {
@@ -661,7 +732,7 @@ describe("W7a Task 9: the counted predicate is sport-independent (L3, E12)", () 
       await finalizeFixture(r.auth, c1!.id, await seqOf(c1!.id));
       expect(await statusOf(c1!.id), key).toBe("finalized");
       expect(await credits(), `${key}: the finalized walkover is still read`).toEqual(after);
-      if (key !== "generic") expect((await loaded(r)).every((x) => x.points === 0), `${key}: points stay 0 until app PR B`).toBe(true);
+      expect((await loaded(r)).every((x) => x.points === 0), `${key}: a walkover banks no points`).toBe(true);
       swept.push(key);
     });
     expect(checked, "the registry holds sports").toBeGreaterThan(0);

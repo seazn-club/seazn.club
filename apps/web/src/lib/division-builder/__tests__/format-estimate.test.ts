@@ -246,14 +246,33 @@ describe("estimateTemplate against the real draw (previewDivisionFixtures, engin
         const [draft] = buildTemplateStages(key, knobs);
         const cfg = draft!.config as { courtCount: number; rounds: number };
         const players = Array.from({ length: n }, (_, i) => `p${i}`);
-        const rounds = generateAmericano(players, { mode: "americano", courtCount: cfg.courtCount, rounds: cfg.rounds });
+        // Engine 12.0.0: any seed - it relabels who sits where, never how many matches a round seats.
+        const rounds = generateAmericano(players, { courtCount: cfg.courtCount, rounds: cfg.rounds, drawSeed: 1 });
         const est = estimateTemplate(key, n, knobs);
         expect(est.matches, `${key} n=${n}`).toBe(rounds.reduce((s, r) => s + r.matches.length, 0));
         expect(est.rounds, `${key} n=${n}`).toBe(rounds.length);
+        // RB7-B2 (X-AM-5): sit-outs are even, so the fewest games is the engine draw's own minimum, not a bound.
+        const games = new Map(players.map((p) => [p, 0]));
+        for (const r of rounds) for (const m of r.matches) for (const p of [...m.team1, ...m.team2]) games.set(p, games.get(p)! + 1);
+        expect(est.minGames, `${key} n=${n} minGames`).toBe(Math.min(...games.values()));
         checked++;
       }
     }
     expect(checked).toBe(26);
+  });
+
+  it("RB7-E1 below four players the engine draws nothing (americano_needs_four) and the estimate holds no match and no round", () => {
+    let checked = 0;
+    for (const key of ["americano", "mexicano"]) {
+      for (let n = 0; n <= 3; n++) {
+        const players = Array.from({ length: n }, (_, i) => `p${i}`);
+        expect(() => generateAmericano(players, { courtCount: 1, rounds: 3, drawSeed: 1 }), `premise n=${n}`).toThrow(/at least|4|four/i);
+        const est = estimateTemplate(key, n, { qualified: 4, poolCount: 2, legs: 1, swissRounds: 3 });
+        expect([est.matches, est.rounds, est.minGames], `${key} n=${n}`).toEqual([0, 0, 0]);
+        checked++;
+      }
+    }
+    expect(checked).toBe(8);
   });
 });
 

@@ -807,6 +807,38 @@ describe.skipIf(!HAS_DB)("scoreEvent — the engine-epoch gate (D31)", () => {
     expect(atFloor.seq, "and a phone AT the floor writes too").toBe(2);
     expect(await rows(s.fixtureId)).toBe(2);
   });
+
+  // W7a app PR B Task 2 (engine 12.0.0; RB7-T8, ruling 323): 12.0.0 raised the fold epoch of every sport that can hold a Time (an americano
+  // points entry: `americano` declared), because an older phone folds a ledger with a `core.time_called` differently. The offered set is
+  // DERIVED from the engine's declarations (R26), and each floor is `foldEpochOf` (no bump: the real table), never a typed number.
+  it("RB7-T8 each offered sport's scoring writes refuse engine_epoch below the raised floor with 426 ENGINE_OUTDATED; the web pad (no engine_epoch) writes", async () => {
+    const offered = builtinModules.filter((m) => m.americano !== undefined).map((m) => m.key);
+    expect(offered.length, "anti-vacuity: the sports 12.0.0 lets hold a Time").toBe(5);
+    let checked = 0;
+    for (const sport of offered) {
+      const s = await seed(sport);
+      const floor = foldEpochOf(sport);
+      expect(bump.get(sport), `${sport}: premise: the real table's value, no bump`).toBeUndefined();
+      expect(floor, `${sport}: premise: the floor moved off 1, so a phone one behind is a valid epoch`).toBeGreaterThan(1);
+      const err = await refusal(start(s, { engine_epoch: floor - 1 }));
+      expect([err.status, err.code], sport).toEqual([426, "ENGINE_OUTDATED"]);
+      expect(err.extra, sport).toEqual({ sport, required: floor, got: floor - 1 });
+      expect(await rows(s.fixtureId), `${sport}: the refused write left nothing`).toBe(0);
+      expect((await start(s)).seq, `${sport}: the web pad sends no engine_epoch and writes`).toBe(1);
+      checked++;
+    }
+    expect(checked).toBe(5);
+  });
+
+  it("RB7-T8 a sport with no Time is unmoved by the bump: football's phone at its own floor writes", async () => {
+    const SPORT = "football";
+    const football = builtinModules.find((m) => m.key === SPORT)!;
+    expect(football.americano, "premise: football declares no americano points entry, so 12.0.0 did not move it").toBeUndefined();
+    const s = await seed(SPORT);
+    const out = await start(s, { engine_epoch: foldEpochOf(SPORT) });
+    expect(out.seq).toBe(1);
+    expect(await rows(s.fixtureId)).toBe(1);
+  });
 });
 
 // ENGINE_EPOCH_FLOOR_OVERRIDE (engine-split spec §5.6; owner ruling 2026-10-15): the default-off emergency lever. The parser, the

@@ -245,6 +245,7 @@
   "timeline.core.suspend": "Juego suspendido",
   "timeline.core.resume": "Juego reanudado",
   "timeline.core.settle": "Resuelto — {side} avanza",
+  "timeline.core.time_called": "Final por tiempo",
   "timeline.core.settle.lot": "Resuelto por sorteo — {side} avanza",
   "timeline.core.settle.higher_seed": "Resuelto por mejor cabeza de serie — {side} avanza",
   "timeline.core.settle.organiser": "Resuelto por decisión del organizador — {side} avanza",

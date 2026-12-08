@@ -47,7 +47,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
   });
 }
 
-/** The americano arm: ANY of its keys in the body picks it (each is optional, so `in` alone would leave the arm in the Swiss branch's type). */
+/** The americano arm: ANY of its session keys in the body picks it (each is optional, so `in` alone would leave the arm in the Swiss
+ *  branch's type). An americano's `rounds` (app PR B Task 10) rides beside one of them: alone, `{ rounds }` is the Swiss arm's body. */
 function isAmericanoPatch(body: PatchStage): body is PatchAmericanoStage {
-  return "byeCredit" in body || "matchLength" in body || "roundMinutes" in body;
+  // Fix round 1 (I-3): `courtCount` is a session key too (no other arm takes it).
+  return "byeCredit" in body || "matchLength" in body || "roundMinutes" in body || "courtCount" in body;
 }

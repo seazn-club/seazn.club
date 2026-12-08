@@ -34,6 +34,7 @@ import { fixtureHasResultSql } from "../fixture-results-sql";
 import { createCourt, createVenue } from "../venues";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { rigTarget } from "@/server/relay/__tests__/_session-rig";
+import { truthRig } from "./_americano-truth-rig";
 import { makeUser } from "./_seed";
 import { attachTvScreenScoringLink } from "./_stage-setup-rig";
 
@@ -785,11 +786,31 @@ describe.skipIf(!HAS_DB)("FMT5 — a first score racing the change", () => {
   });
 });
 
+describe("FMT5 W7a: an americano's presence rows go with its stage (T15 F13b)", () => {
+  it.skipIf(!HAS_DB)("a Format change deletes the drawn session's presence rows, and the next Generate writes the new stage's own", async () => {
+    const r = await truthRig({ players: 8, rounds: 3, start: false });
+    const presence = async (stageId: string) =>
+      (await sql<{ person_id: string }[]>`select person_id from americano_presence where stage_id = ${stageId}`).map((x) => x.person_id).sort();
+    expect(await presence(r.stageId), "premise: Generate wrote round 1's field").toEqual([...r.persons].sort());
+    const body = [{ seq: 1, kind: "americano" as const, name: "Mexicano", config: { mode: "mexicano", courtCount: 2, rounds: 3 }, progression: null }] as unknown as Body;
+    const token = (await previewReplaceStages(r.auth, r.divisionId, body)).token!;
+    await replaceStages(r.auth, r.divisionId, body, { clear: token });
+    expect(await presence(r.stageId), "the old stage's rows are gone").toEqual([]);
+    const [next] = await sql<{ id: string }[]>`select id from stages where division_id = ${r.divisionId}`;
+    expect(next!.id).not.toBe(r.stageId);
+    await generateStageFixtures(r.auth, next!.id);
+    expect(await presence(next!.id), "the new stage's first Generate writes its own field").toEqual([...r.persons].sort());
+  });
+});
+
 describe.skipIf(!HAS_DB)("FMT5 — every table that points at a fixture, a stage or a pool is handled on purpose", () => {
   // The decision per foreign key (the report's FK table). `refused` names the guard that refuses the change while such a
   // row holds a result or a live thing; every other row goes with the clear. A NEW foreign key reds here until it is
   // given a decision.
   const DECLARED: Record<string, { action: "c" | "n"; handling: string }> = {
+    // W7a app PR B V580 (an americano's field by round): plan state of its stage, never a result. A Format change deletes the stages, and the
+    // rows go with them; the new stage's first Generate writes round 1's field afresh.
+    "americano_presence(stage_id)->stages": { action: "c", handling: "cascade with its stage (a Format change deletes the stages; round 1's field is rewritten by the next first Generate)" },
     "capture_records(fixture_id)->fixtures": { action: "c", handling: "cascade (a capture that reached the ledger is evidence: FORMAT_LOCKED)" },
     "device_links(fixture_id)->fixtures": { action: "c", handling: "cascade, the LIVE ones counted (preview.device_links; ruling I1: never refused)" },
     "entrants(swiss_first_round_stage_id)->stages": { action: "n", handling: "set null: the entrant stays" },

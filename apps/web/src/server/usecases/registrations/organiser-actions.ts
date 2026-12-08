@@ -90,7 +90,7 @@ export async function confirmRegistration(auth: AuthCtx, regId: string, opts: Ro
       select competition_id from divisions where id = ${reg.division_id}`;
     assertNotFrozen(frozen, div.competition_id);
     await assertRoomForSeating(tx, reg, room);
-    await materialise(tx, reg, settings?.entrant_kind ?? "individual", seatGate);
+    await materialise(tx, reg, settings?.entrant_kind ?? "individual", seatGate, "registration", { organiser: auth.userId });
     await audit(tx, div.competition_id, auth.orgId, "registration.confirmed", {
       registration_id: regId,
       paid: reg.status === "paid",
@@ -165,7 +165,7 @@ export async function markRegistrationPaidOffline(
     // stays `paid` (awaiting approval) - Approve then confirms it - as a card payment does (`confirmPaidRegistration`, ruling B); one
     // already approved (`approved_at`, V513) is confirmed by its payment.
     const awaitingApproval = settings?.approval === "manual" && reg.approved_at === null;
-    if (!awaitingApproval) await materialise(tx, { ...reg, status: "paid" }, settings?.entrant_kind ?? "individual", seatGate);
+    if (!awaitingApproval) await materialise(tx, { ...reg, status: "paid" }, settings?.entrant_kind ?? "individual", seatGate, "registration", { organiser: auth.userId });
     await audit(tx, div.competition_id, auth.orgId, "registration.offline_paid", {
       registration_id: regId,
       amount_cents: reg.amount_cents,
@@ -225,7 +225,7 @@ export async function confirmRegistrationWaived(
       select competition_id from divisions where id = ${reg.division_id}`;
     assertNotFrozen(frozen, div.competition_id);
     await assertRoomForSeating(tx, reg, room);
-    await materialise(tx, reg, settings?.entrant_kind ?? "individual", seatGate);
+    await materialise(tx, reg, settings?.entrant_kind ?? "individual", seatGate, "registration", { organiser: auth.userId });
     await audit(tx, div.competition_id, auth.orgId, "registration.fee_waived", {
       registration_id: regId,
       fee_cents: entryPriceCents(settings, reg.free_agent),

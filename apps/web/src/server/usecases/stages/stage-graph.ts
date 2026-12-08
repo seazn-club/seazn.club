@@ -7,7 +7,8 @@ import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { isChessSport } from "@/lib/chess-individual-only";
 import { refusePairFormatOf, type PairFormatDivision } from "@/lib/pair-format-refusal";
-import { refuseTimedUntilPrB } from "@/lib/americano-settings";
+import { refuseTimedWithoutMinutes } from "@/lib/americano-settings";
+import { AMERICANO_ROUNDS, AMERICANO_ROUNDS_INVALID, AMERICANO_ROUNDS_INVALID_EN } from "@/lib/americano-setup-refusals";
 import { assertWithinLimit, getLimit, requireFeature } from "@/lib/entitlements";
 import { assertNotFrozen, frozenCompetitionIds } from "../entitlement-freeze";
 import { stageNeedsAdvancedFormatsGate, stageNeedsDoubleElimGate } from "../format-gates";
@@ -16,6 +17,8 @@ import { refuseNewStageTable } from "../table-rule-guards";
 import { knockoutRefusal } from "../knockout-refusal";
 import { doubleElimRefusal } from "../double-elim-refusal";
 import { roundRobinRefusal } from "../roundrobin-refusal";
+import { americanoFieldSize } from "../americano";
+import { deleteUnseatedSessionPairs } from "../americano-session-pairs";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { POOL_COUNT_MAX } from "@/lib/format-bounds";
 import { standaloneStageRefusal } from "@/lib/stage-standalone";
@@ -258,8 +261,9 @@ export async function assertStageBatchGates(
   auth: AuthCtx,
   divComp: ({ competition_id: string } & PairFormatDivision) | undefined,
   inputs: readonly StageInput[],
-  /** `replaceStages`' slots as they stand (`seq:kind` -> stored rules): what a body that names no rules will carry. */
-  carriedRules?: ReadonlyMap<string, { rules: Record<string, unknown> }>,
+  /** `replaceStages`' slots as they stand (`seq:kind` -> stored rules, and an americano slot's stored round format and minutes): what a
+   *  body that names none of them will carry. */
+  carriedRules?: ReadonlyMap<string, { rules: Record<string, unknown>; matchLength?: unknown; roundMinutes?: unknown }>,
 ): Promise<number | null> {
   // A division's sport never changes after create (PatchDivision carries no sport_key), so the caller's read decides it.
   // The read is not an org check: `createStages` reads through the pooled `sql`, which bypasses RLS, so another org's
@@ -270,10 +274,19 @@ export async function assertStageBatchGates(
   // result mode each stage will record under. Asked again under the division lock (`insertStageBatch`), where a division save
   // that committed after this unlocked read is seen.
   if (divComp !== undefined) refusePairFormatOf(divComp, pairFormatStagesOf(inputs, carriedRules));
-  // W7a app PR A Task 6 (RB7-T1): timed rounds are stored vocabulary app PR A cannot play (no Time call, no timed draw), so a stage that asks
-  // for them is refused by name, the whole batch, at both writers - after the pair-format refusal (a format the division cannot play at all
-  // answers first) and before any plan gate. The template door and `PATCH /stages/{id}` ask the same function.
-  for (const s of inputs) refuseTimedUntilPrB((s.config ?? {}) as Record<string, unknown>);
+  // W7a app PR B Task 9 (RB7-T1): a stage asking for timed rounds with no playable round length (5-120 minutes) is refused by name, the
+  // whole batch, at both writers - after the pair-format refusal (a format the division cannot play at all answers first) and before any
+  // plan gate. Asked of the settings the stage WILL store: the body's keys over its replaced slot's (`stageConfigsAtCreate` carries each
+  // key the body does not send), so a re-Apply naming `timed` keeps the slot's minutes. The template door and `PATCH /stages/{id}` ask the
+  // same function.
+  for (const s of inputs) {
+    const sent = (s.config ?? {}) as Record<string, unknown>;
+    const slot = carriedRules?.get(`${s.seq}:${s.kind}`);
+    refuseTimedWithoutMinutes({
+      matchLength: sent.matchLength !== undefined ? sent.matchLength : slot?.matchLength,
+      roundMinutes: sent.roundMinutes !== undefined ? sent.roundMinutes : slot?.roundMinutes,
+    });
+  }
   // W4 T16 (X-SP-6 / RB4-S6, ruling 269): a stepladder or page playoff that names no progression has no table to seed
   // from — refused by name, the whole batch, before any plan gate (a format the product refuses is never an upgrade
   // prompt). Both writers ask it here: the create, and the Format dialog's replace, the one write that can take a stage's
@@ -484,9 +497,14 @@ async function insertStageBatch(
     select seq, kind, config from stages where division_id = ${divisionId} order by seq limit 1`;
   const max = first !== undefined && rows.some((r) => r.seq === first.seq) ? formatMaxEntrants(first) : null;
   if (max !== null) {
-    const [{ field }] = await tx<{ field: number }[]>`
-      select count(*)::int as field from entrants where division_id = ${divisionId} and status in ('registered', 'confirmed')`;
-    if (field > max) throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max, entrants: field });
+    // App PR B Task 7 (RB7-E14): an americano's field is its players, never the pairs an earlier draw minted (`americanoFieldSize`).
+    const field =
+      first!.kind === "americano"
+        ? await americanoFieldSize(tx, divisionId)
+        : (await tx<{ field: number }[]>`
+            select count(*)::int as field from entrants where division_id = ${divisionId} and status in ('registered', 'confirmed')`)[0]!.field;
+    // App PR B Task 10 (Task 7 m-6; RB7-E14): `kind` names an americano/mexicano, so the screen says the cap's guidance.
+    if (field > max) throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max, entrants: field, ...(first!.kind === "americano" ? { kind: "americano" } : {}) });
   }
   // Adding a stage to a completed division (e.g. finals after the league
   // wrapped the graph) reopens it — 'completed' must mean "nothing left".
@@ -652,12 +670,29 @@ async function runReplaceStages(
     if (!head) throw new HttpError(404, "division not found");
     await assertFormatUnlocked(tx, divisionId);
     // The slots' stored rules, for the pair-format question (what a body that names none will carry; asked again under the lock).
-    const standing = await tx<{ seq: number; kind: string; rules: unknown }[]>`
-      select seq, kind, config -> 'rules' as rules from stages where division_id = ${divisionId}`;
+    // W7a app PR B Task 9: and an americano slot's round format and minutes, for the timed-minutes question (what the slot carries).
+    const standing = await tx<{ seq: number; kind: string; rules: unknown; match_length: unknown; round_minutes: unknown; rounds: unknown }[]>`
+      select seq, kind, config -> 'rules' as rules, config -> 'matchLength' as match_length, config -> 'roundMinutes' as round_minutes, config -> 'rounds' as rounds
+        from stages where division_id = ${divisionId}`;
     return { head, standing };
   });
-  const standingRules = new Map<string, { rules: Record<string, unknown> }>(
-    standing.map((r) => [`${r.seq}:${r.kind}`, { rules: r.rules !== null && typeof r.rules === "object" && !Array.isArray(r.rules) ? (r.rules as Record<string, unknown>) : {} }]),
+  // T15 fix round 2 (B-5): an americano's rounds past the cap are taken only as the same slot stores them already (`ReplaceStages`).
+  for (const s of inputs) {
+    const rounds = s.config?.rounds;
+    if (s.kind !== "americano" || typeof rounds !== "number" || rounds <= AMERICANO_ROUNDS.max) continue;
+    if (!standing.some((r) => r.seq === s.seq && r.kind === s.kind && r.rounds === rounds)) {
+      throw new HttpError(422, AMERICANO_ROUNDS_INVALID_EN, AMERICANO_ROUNDS_INVALID, { ...AMERICANO_ROUNDS });
+    }
+  }
+  const standingRules = new Map<string, { rules: Record<string, unknown>; matchLength?: unknown; roundMinutes?: unknown }>(
+    standing.map((r) => [
+      `${r.seq}:${r.kind}`,
+      {
+        rules: r.rules !== null && typeof r.rules === "object" && !Array.isArray(r.rules) ? (r.rules as Record<string, unknown>) : {},
+        ...(r.kind === "americano" && r.match_length !== null ? { matchLength: r.match_length } : {}),
+        ...(r.kind === "americano" && r.round_minutes !== null ? { roundMinutes: r.round_minutes } : {}),
+      },
+    ]),
   );
   // R-T13-2: every gate `createStages` asks of the batch. Pooled reads, so between the two transactions, never in one.
   const stageCap = await assertStageBatchGates(auth, divComp, inputs, standingRules);
@@ -795,6 +830,8 @@ async function runReplaceStages(
         });
       }
       await tx`delete from stages where division_id = ${divisionId}`;
+      // W7a fix round 4: before the batch, whose size check counts every registered entrant.
+      await deleteUnseatedSessionPairs(tx, divisionId);
       // R-T13-3: the recreate runs in THIS transaction, so every refusal it raises — the body's and the carry's rules and
       // points, the 404, the frozen 402, the cap, a CHECK, SEEDING_RULES_MISSING — rolls the delete above back with it.
       const created = await insertStageBatch(tx, divisionId, inputs, stageCap, frozen, keep);
@@ -896,6 +933,7 @@ export async function deleteStage(auth: AuthCtx, stageId: string): Promise<{ del
     // returned, in the same transaction.
     await cancelBoardInvites(tx, removed.map((row) => row.id), FIXTURE_DELETED_REASON);
     await tx`delete from stages where id = ${stageId}`;
+    await deleteUnseatedSessionPairs(tx, stage.division_id);
 
     // Structural ledger + division watermark (same pattern as stage_seeded).
     const [{ seq: last }] = await tx<{ seq: number }[]>`

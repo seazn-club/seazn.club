@@ -134,6 +134,29 @@ export type {
 export { NoDoubleElimBracket, doubleElimDeadLines } from "./draw-dead-seats.ts";
 export type { DeadLine } from "./draw-dead-seats.ts";
 
+// W7a app PR B (Task 3) adds the americano / mexicano family, models 1–4 of design §6.6 (rulebook-W7-americano-mexicano-ladder.md
+// §4, §5, §7, §8; rulings 325, 326, 328): rotation coverage, bye fairness, the credit and the one order, mexicano seating. Exported
+// here, not held in FAMILIES: each judges a schedule, a table or a round it is handed, not a stage kind x sport pair's finish.
+export {
+  BRUTE_FORCE_MAX_PLAYERS,
+  EXACT_WHIST_SIZES_RB7,
+  MAX_PLAYERS_RB7,
+  RotationRefused,
+  courtsUsed,
+  fullLength,
+  isExact,
+  minPartnerRepeats,
+  noRepeatBar,
+  rotationVerdict,
+} from "./families/americano-rotation.ts";
+export type { BruteForceInput, Pair, RefRound, RotationRefusal, RotationVerdict } from "./families/americano-rotation.ts";
+export { ByeRefused, byeVerdict, expectedByes, joinerBaseline } from "./families/americano-byes.ts";
+export type { ByeRefusal, ByeVerdict } from "./families/americano-byes.ts";
+export { OrderRefused, referenceCredit, referenceOrder } from "./families/americano-order.ts";
+export type { ByeCredit, RefRow } from "./families/americano-order.ts";
+export { MexicanoRefused, referenceMexicanoSeating } from "./families/mexicano-seating.ts";
+export type { MexicanoRefusal, MexicanoSeating, MexicanoSeatingInput } from "./families/mexicano-seating.ts";
+
 export type StageKindName = StageKind;
 
 /** What every family declares: where it answers from, and which stage kind × sport pairs it answers. */

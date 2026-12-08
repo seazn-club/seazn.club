@@ -704,6 +704,10 @@ export async function readPublicCompetitionShell(
            -- grows every time someone withdraws.
            (select count(*)::int from public_entrants_v e
              where e.division_id = d.id
+               -- W7a fix round 4: nor the pairs an americano or mexicano draw
+               -- made to seat its players. The base table holds the marker;
+               -- the view keeps the rows, which the fixtures name.
+               and not exists (select 1 from entrants sp where sp.id = e.id and sp.session_pair)
                and e.status in ('registered','confirmed')) as entrant_count,
            -- RS008 review fix #5: public_divisions_v does not expose
            -- these (see PublicDivision's own doc comment) — a cheap

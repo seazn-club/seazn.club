@@ -7,9 +7,11 @@ vi.mock("@/lib/rate-limit", () => ({ rateLimit }));
 
 const resolveDeviceLinkToken = vi.fn();
 const deviceLinkCoversFixture = vi.fn();
+const deviceLinkMovedFrom = vi.fn(async () => false);
 vi.mock("@/server/usecases/device-links", () => ({
   resolveDeviceLinkToken,
   deviceLinkCoversFixture,
+  deviceLinkMovedFrom,
 }));
 
 const LINK = {
@@ -48,6 +50,18 @@ describe("device-link refusals are metered", () => {
       expect(rateLimit.mock.calls[0]?.[0]).toBe(`dlv1-refuse:${LINK.id}`);
     },
   );
+
+  // Fix round 4 (item 7): the answer for a link a redraw moved costs a read of its own, so it is metered as the plain refusal is, and first.
+  it.each(["read", "score"] as const)("meters the moved-link answer at %s intent, before it is looked up", async (intent) => {
+    deviceLinkCoversFixture.mockReturnValue(false);
+    deviceLinkMovedFrom.mockClear().mockResolvedValueOnce(true);
+    const { requireFixtureActor } = await import("@/server/api-v1/auth");
+
+    await expect(requireFixtureActor(req(), FIXTURE, intent)).rejects.toMatchObject({ status: 409, code: "FIXTURE_PLAYERS_CHANGED" });
+
+    expect([rateLimit.mock.calls.length, deviceLinkMovedFrom.mock.calls.length]).toEqual([1, 1]);
+    expect(rateLimit.mock.invocationCallOrder[0]!).toBeLessThan(deviceLinkMovedFrom.mock.invocationCallOrder[0]!);
+  });
 
   // The pre-existing grant meter must be untouched: same key, same budget,
   // still score-only. Without this row, moving or widening the original call

@@ -42,7 +42,8 @@ import { stagesForRow, type RowKey } from "../catalogue.ts";
 import { RefusedCall, RequestTimedOut, productMessageOf, type OrganiserDriver } from "../driver/types.ts";
 import { STEP_INVARIANTS } from "../invariants.ts";
 import { MATCH_REQUIRED_CHECKS, type RegressionCase } from "../scenario-catalogue.ts";
-import { COMMAND_KINDS, DOUBLE_ELIM_KINDS, ModelViolation, OPT_IN_KINDS, SWISS_BIAS, modelCommands } from "./commands.ts";
+import { AMERICANO_BIAS, AMERICANO_FIELDS, AMERICANO_KINDS, COMMAND_KINDS, DOUBLE_ELIM_KINDS, ModelViolation, OPT_IN_KINDS, SWISS_BIAS, modelCommands, type AmericanoKind } from "./commands.ts";
+import { AMERICANO_ACTIONS, AMERICANO_CHECKS, B1_ABSTAINED, B1_CHECK, MEXICANO_CHECKS } from "./americano.ts";
 import { GF1_STATES, type Gf1State } from "@seazn/reference";
 import { DOUBLE_ELIM_ACTIONS, DOUBLE_ELIM_BIAS, DOUBLE_ELIM_CHECKS, DOUBLE_ELIM_RARE_STATES, DOUBLE_ELIM_UNREACHABLE_STATES } from "./double-elim.ts";
 import { triggersOf, type RosterTrigger } from "./fences.ts";
@@ -65,7 +66,9 @@ export interface RunCellInput {
   row: RowKey;
   sport: string;
   variant: string;
-  newDriverState: (n: number) => Promise<{ model: ModelState; real: OrganiserDriver }>;
+  /** `n` counts executions (shrink attempts too); `field` is the americano cell's GENERATED field code (0 off an americano cell): the shape and clock a case runs on are
+   *  part of the case, so a shrink or a replay keeps them. */
+  newDriverState: (n: number, field: number) => Promise<{ model: ModelState; real: OrganiserDriver }>;
   runs: number;
   maxCommands: number;
   seed: number;
@@ -87,6 +90,8 @@ export interface RunCellInput {
 
 export interface CellFailure {
   check: string;
+  /** An americano cell's field code the case ran on (shape and clock, commands.ts americanoRun), recorded with the case. */
+  field?: number;
   seed: number;
   path: string;
   replayPath: string | null;
@@ -121,7 +126,7 @@ export interface CellReport {
   interrupted: boolean;
   counts: Record<CommandKind, CommandCounts>;
   /** Present on a double-elimination cell only (RunCellInput.doubleElim): the counts of the kinds outside the default ten that ran, and what the sequences reached. */
-  optInCounts?: Partial<Record<OptInKind | DoubleElimKind, CommandCounts>>;
+  optInCounts?: Partial<Record<OptInKind | DoubleElimKind | AmericanoKind, CommandCounts>>;
   doubleElim?: DoubleElimReach;
   stepChecks: Record<string, number>;
   foldParity: number;
@@ -255,7 +260,9 @@ export interface VacuityInput {
   entrantKind: string | null;
   /** A double-elimination cell's extra counts (T6-i): every one of its twelve actions ran, each of its checks judged something, and the sequences
    *  reached the grand final and an owed reset. Absent on every other cell, which owes none of it. */
-  doubleElim?: { optIn: Partial<Record<OptInKind | DoubleElimKind, CommandCounts>>; reach: DoubleElimReach };
+  doubleElim?: { optIn: Partial<Record<OptInKind | DoubleElimKind | AmericanoKind, CommandCounts>>; reach: DoubleElimReach };
+  /** An americano or mexicano cell (americano.ts): its own actions, checks and kinds are owed instead of the default ten's. `mexicano` adds the mexicano-only checks. */
+  americano?: { optIn: Partial<Record<AmericanoKind, CommandCounts>>; mexicano: boolean };
 }
 
 /** R25 for one cell, summed across its runs: every line is a zero count the
@@ -266,6 +273,20 @@ export interface VacuityInput {
  *  (LINEUPS_CHECK, T45-R1) on any stage kind. */
 export function vacuityOf(v: VacuityInput): string[] {
   const out: string[] = [];
+  if (v.americano !== undefined) {
+    // W7a app PR B Task 12 (design §6.7): the nine actions the cell is asserted to drive, each check judged something, and the rotation had a bye to judge (R25).
+    const ran = (kind: string) => (v.counts as Partial<Record<string, CommandCounts>>)[kind]?.ran ?? (v.americano!.optIn as Partial<Record<string, CommandCounts>>)[kind]?.ran ?? 0;
+    for (const a of AMERICANO_ACTIONS) if (ran(a.kind) === 0) out.push(`americano action '${a.action}' (${a.kind}) never ran`);
+    if (v.counts.Score.accepted === 0) out.push("no Score was accepted");
+    for (const id of [...AMERICANO_CHECKS, ...(v.americano.mexicano ? MEXICANO_CHECKS : [])]) if ((v.stepChecks[id] ?? 0) === 0) out.push(`step check ${id} checked zero items`);
+    // I2: B1 stands aside from the first credited court, and may not become the whole judgement: it judged rounds, and stood aside from no more than it judged.
+    const judged = v.stepChecks[B1_CHECK] ?? 0;
+    const abstained = v.stepChecks[B1_ABSTAINED] ?? 0;
+    if (abstained > judged) out.push(`${B1_CHECK} stood aside from ${abstained} round(s) and judged only ${judged}: the abstention outweighs the judgement`);
+    if (v.foldParity === 0) out.push("fold parity compared zero fixtures");
+    if (v.informative === 0) out.push(`no informative step (${VACUITY_CHECK})`);
+    return out;
+  }
   for (const k of COMMAND_KINDS) if (v.counts[k].ran === 0) out.push(`command ${k} never ran`);
   if (v.counts.Score.accepted === 0) out.push("no Score was accepted");
   const kind = v.stageKind;
@@ -318,9 +339,10 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
   // never a model-error failure on every run.
   const refused = modelRowRefusal(input.row);
   if (refused !== null) throw refused;
-  const bias: Bias | null = input.bias === undefined ? (input.doubleElim === true ? DOUBLE_ELIM_BIAS : (biasFor(input.row) ?? null)) : input.bias;
+  const americano = stagesForRow(input.row)[0]?.kind === "americano";
+  const bias: Bias | null = input.bias === undefined ? (input.doubleElim === true ? DOUBLE_ELIM_BIAS : (biasFor(input.row) ?? (americano ? AMERICANO_BIAS : null))) : input.bias;
   const counts = Object.fromEntries(COMMAND_KINDS.map((k) => [k, zeroCounts()])) as Record<CommandKind, CommandCounts>;
-  const optInCounts: Partial<Record<OptInKind | DoubleElimKind, CommandCounts>> = {};
+  const optInCounts: Partial<Record<OptInKind | DoubleElimKind | AmericanoKind, CommandCounts>> = {};
   const reach = zeroReach();
   const stepChecks: Record<string, number> = {};
   const fenced: Record<string, number> = {};
@@ -339,6 +361,14 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
       const into = counts[k];
       const from = m.counts[k];
       for (const f of Object.keys(into) as (keyof CommandCounts)[]) into[f] += from[f];
+    }
+    if (americano) {
+      for (const k of AMERICANO_KINDS) {
+        const from = m.counts[k];
+        if (from === undefined) continue;
+        const into = (optInCounts[k] ??= zeroCounts());
+        for (const f of Object.keys(into) as (keyof CommandCounts)[]) into[f] += from[f];
+      }
     }
     if (input.doubleElim === true) {
       for (const k of [...OPT_IN_KINDS, ...DOUBLE_ELIM_KINDS]) {
@@ -396,7 +426,8 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
     if (k.known === null && maskedNew[k.check] === undefined) maskedNew[k.check] = commands;
   };
   const constraints = { maxCommands: input.maxCommands, size: "max" as const, ...(input.replayPath === undefined ? {} : { replayPath: input.replayPath }) };
-  const prop = fc.asyncProperty(fc.commands(modelCommands({ fences: input.fences, ...(bias === null ? {} : { bias }), ...(input.doubleElim === true ? { doubleElim: true } : {}) }), constraints), async (cmds) => {
+  const cmdsArb = fc.commands(modelCommands({ fences: input.fences, ...(bias === null ? {} : { bias }), ...(input.doubleElim === true ? { doubleElim: true } : {}), ...(americano ? { americano: true } : {}) }), constraints);
+  const body = async (field: number, cmds: Iterable<fc.AsyncCommand<ModelState, OrganiserDriver, boolean>>): Promise<void> => {
     if (now() >= deadline) {
       seen.timeBoxed = true;
       fc.pre(false);
@@ -404,7 +435,7 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
     if (seen.timeout !== null) fc.pre(false);
     let model: ModelState | null = null;
     try {
-      const setup = await input.newDriverState(++seen.executions);
+      const setup = await input.newDriverState(++seen.executions, field);
       model = setup.model;
       seen.stageKind = setup.model.stageKind;
       seen.entrantKind = setup.model.kind;
@@ -433,14 +464,20 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
     } finally {
       if (model !== null) absorb(model);
     }
-  });
-  const details = await fc.check(prop, {
+  };
+  // An americano cell draws its field (a code below AMERICANO_FIELDS) as part of the case: noShrink keeps the shape through every shrink attempt, and the case's seed and
+  // path regenerate it on a replay - the execution counter is never read for it.
+  const prop = americano
+    ? fc.asyncProperty(fc.noShrink(fc.integer({ min: 0, max: AMERICANO_FIELDS - 1 })), cmdsArb, body)
+    : fc.asyncProperty(cmdsArb, (cmds) => body(0, cmds));
+  const details = await fc.check(prop as fc.IAsyncProperty<unknown[]>, {
     seed: input.seed, numRuns: input.runs,
     ...(input.path === undefined ? {} : { path: input.path }),
   });
 
   let failure: CellFailure | null = null;
-  const shrunk = details.failed ? (details.counterexample?.[0] as RanCommands | undefined) : undefined;
+  const shrunk = details.failed ? (details.counterexample?.[americano ? 1 : 0] as RanCommands | undefined) : undefined;
+  const failedField = details.failed && americano ? (details.counterexample?.[0] as number | undefined) : undefined;
   // A failed check with no counterexample is fast-check giving up on skips.
   // The time box is the one skip that is not a failure; any other (a future
   // fc.pre in a command) would otherwise read as a clean cell (fix round 1, M-7).
@@ -460,7 +497,7 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
     failure = {
       check, seed: details.seed, path: details.counterexamplePath ?? "", replayPath: replayPathOf(shrunk),
       commands,
-      evidence, said, ...naming(check, said, commands),
+      evidence, said, ...naming(check, said, commands), ...(failedField === undefined ? {} : { field: failedField }),
     };
   }
   // Backstop (T14 amendment): an unexpected refusal is a NEW failure, not a
@@ -485,12 +522,12 @@ export async function runCell(input: RunCellInput): Promise<CellReport> {
   // after a run or two. Only a NEW failure (already failing) and a timeout
   // (no verdict at all) go unjudged.
   const vacuous = (failure === null || failure.known !== null) && seen.timeout === null
-    ? vacuityOf({ counts, stepChecks, foldParity: seen.foldParity, informative: seen.informative, stageKind: seen.stageKind, entrantKind: seen.entrantKind, ...(input.doubleElim === true ? { doubleElim: { optIn: optInCounts, reach } } : {}) })
+    ? vacuityOf({ counts, stepChecks, foldParity: seen.foldParity, informative: seen.informative, stageKind: seen.stageKind, entrantKind: seen.entrantKind, ...(input.doubleElim === true ? { doubleElim: { optIn: optInCounts, reach } } : {}), ...(americano ? { americano: { optIn: optInCounts, mexicano: input.row === "mexicano" } } : {}) })
     : [];
   return {
     cell: input.cell, variant: input.variant, seed: input.seed, runs: input.runs, maxCommands: input.maxCommands, fences: input.fences, bias,
     numRuns: details.numRuns, executions: seen.executions, interrupted: seen.timeBoxed,
-    counts, ...(input.doubleElim === true ? { optInCounts, doubleElim: reach } : {}),
+    counts, ...(input.doubleElim === true ? { optInCounts, doubleElim: reach } : americano ? { optInCounts } : {}),
     stepChecks, foldParity: seen.foldParity, fenced, unknowns, findings, informativeSteps: seen.informative, masked, maskedNew, vacuous, failure, timeout: seen.timeout,
   };
 }

@@ -207,22 +207,22 @@ describe("rules reference (ruling 75, spec §6)", () => {
   // had no stale-entry check, so an entry left behind after the engine proved its row failed nothing and silently skipped every
   // proof pair on that row. The expected set is the engine's own declaration — a signed row awaits proof exactly while its
   // `proved by` is empty — never this map; the size and the W5 ids are the controller's pins at engine 10.0.3 (W5 Task 10 close-out).
-  it("AWAITING_PROOF names exactly the signed rows that still name no proving test: 49 at engine 11.2.0 (37 W4 app PR A + 12 W6 app PR B), none of them W5", () => {
+  it("AWAITING_PROOF names exactly the signed rows that still name no proving test: 37 at engine 12.0.0 (37 W4 app PR A), none of them W5 or W6", () => {
     const unproved = allRows().filter((r) => !r.status.startsWith("⬜") && r.provedBy.length === 0).map((r) => r.id);
     expect(unproved.length, "signed rows with no proving test in the installed table (zero checked is a failure)").toBeGreaterThan(0);
     expect([...AWAITING_PROOF.keys()].sort(), "the map is the installed table's unproved signed rows").toEqual([...unproved].sort());
-    // W6 app PR B Task 0: the 12 W6 rows are COUNTED from the installed rules/cross-sport.md (every row signed 294-306 whose `proved by` is
-    // empty: X-DE-7, 8, 9, 13, 14, 15, X-RB-2, X-LE-15, 16, 17, X-TP-8, X-CH-10) - the FULL path (12 app rows), not the held path (10): ruling 306(a)
-    // signed the REC rows, and X-DE-14 and X-DE-15 (ruling 294, 302) shipped signed too. The pin moves to 49, never to a range.
-    expect(AWAITING_PROOF.size, "the full path: 37 W4 app PR A rows + 12 W6 app PR B rows (the held path would be 47)").toBe(49);
+    // W7a app PR B Task 2 (the ^12.0.0 bump): RECOUNTED from the installed table - 12.0.0 fills `proved by` on all 12 W6 app PR B rows
+    // (X-DE-7, 8, 9, 13, 14, 15, X-RB-2, X-LE-15, 16, 17, X-TP-8, X-CH-10), so their entries are gone and the pin moves 49 -> 37, never to a range.
+    expect(AWAITING_PROOF.size, "the 37 W4 app PR A rows").toBe(37);
     const byPr = (pr: string) => [...AWAITING_PROOF].filter(([, by]) => by.startsWith(pr)).map(([id]) => id);
     expect(byPr("W4 app PR A").length, "the W4 app PR A rows").toBe(37);
-    expect(byPr("W6 app PR B").sort(), "the W6 app PR B rows awaiting proof, the installed table's own").toEqual(
-      ["X-CH-10", "X-DE-13", "X-DE-14", "X-DE-15", "X-DE-7", "X-DE-8", "X-DE-9", "X-LE-15", "X-LE-16", "X-LE-17", "X-RB-2", "X-TP-8"].sort(),
-    );
+    const w6 = ["X-CH-10", "X-DE-13", "X-DE-14", "X-DE-15", "X-DE-7", "X-DE-8", "X-DE-9", "X-LE-15", "X-LE-16", "X-LE-17", "X-RB-2", "X-TP-8"];
+    const rows = new Map(allRows().map((r) => [r.id, r]));
+    expect(w6.filter((id) => (rows.get(id)?.provedBy.length ?? 0) > 0), "the 12 W6 rows the installed table now proves (anti-vacuity)").toEqual(w6);
+    expect(byPr("W6 app PR B"), "no W6 app PR B row still awaits proof").toEqual([]);
     const w5 = [...AWAITING_PROOF].filter(([, by]) => by.startsWith("W5 ")).map(([id]) => id);
     expect(w5.sort(), "the W5 ids still awaiting proof").toEqual([]);
-    expect(new Set([...AWAITING_PROOF.values()].map((by) => by.replace(/ \(.*$/, ""))), "the PRs the map still waits on").toEqual(new Set(["W4 app PR A", "W6 app PR B"]));
+    expect(new Set([...AWAITING_PROOF.values()].map((by) => by.replace(/ \(.*$/, ""))), "the PRs the map still waits on").toEqual(new Set(["W4 app PR A"]));
   });
 });
 

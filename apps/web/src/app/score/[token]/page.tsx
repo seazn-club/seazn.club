@@ -32,6 +32,7 @@ import { hasFeature } from "@/lib/entitlements";
 import { resolveScorePadBootstrap } from "@/server/usecases/fidelity";
 import { eventOutToEnvelope } from "@/components/v2/scorepad/wire";
 import { ScanWaiting } from "@/components/v2/scan-waiting";
+import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { askFreshLinkKey, deadLinkKey, fixtureTimeLabel, scanScreen } from "@/lib/scan-screen";
 import { resultCarriedForward } from "@/server/usecases/carried-forward";
 import { scanMatchNames } from "@/server/usecases/scan-match-names";
@@ -158,6 +159,24 @@ export default async function ScorePadPage({
   ]);
   const backLabel = t("quickMatch.backToMatch");
   const ref = names.ref;
+  // The gate stands at the same place around the waiting screen and around the pad, so what it says outlives the step between them: a tap refused because a
+  // finalist was taken out again is said over "waiting for", which is what this page shows next (pad gate review M-5). So it is OUTSIDE the pad's dictionary
+  // provider, with its four lines as props: the waiting screen polls, and a provider there would send the whole dictionary each time.
+  const gated = (node: ReactNode) => (
+    <PlayersChangedGate
+      fixtureId={fixture.id}
+      home={fixture.home_entrant_id}
+      away={fixture.away_entrant_id}
+      words={{
+        "pad.playersChanged": t("pad.playersChanged"),
+        "pad.playersChangedUnsaved": t("pad.playersChangedUnsaved"),
+        "pad.playersChangedLost": t("pad.playersChangedLost"),
+        "pad.rulesChangedDismiss": t("pad.rulesChangedDismiss"),
+      }}
+    >
+      {node}
+    </PlayersChangedGate>
+  );
   if (screen.screen === "waiting" || screen.screen === "division_not_started") {
     // No pad and no stream yet: Waiting re-renders THIS page (router.refresh)
     // until both sides exist, when it renders the pad fresh — the Waiting →
@@ -187,7 +206,7 @@ export default async function ScorePadPage({
         {scanColumn(
           quickMatchHref,
           backLabel,
-          <ScanWaiting
+          gated(<ScanWaiting
             home={seated(fixture.home_name, fixture.home_kind, fixture.home_members, fixture.home_lineup) ?? names.home}
             away={seated(fixture.away_name, fixture.away_kind, fixture.away_members, fixture.away_lineup) ?? names.away}
             matchRef={ref}
@@ -206,7 +225,7 @@ export default async function ScorePadPage({
                     hint: t("device.scan.waitingHint"),
                   }
             }
-          />,
+          />),
         )}
       </main>
     );
@@ -224,7 +243,8 @@ export default async function ScorePadPage({
   // W2a: `{ cfg, stageKind }` — the cfg drives the pad; the stage kind rides the bootstrap to it (Task 12: a bracket
   // offers no level result). Never discarded: a kind read and dropped is the inert seam (addendum 4).
   // W2c Task 15 (X-SR-7): the rules version, read in the SAME select as the cfg — the version this pad's taps send.
-  const { cfg: padCfg, stageKind, rulesVersion } = await loadFixturePadCfg(read, fixture.id);
+  // W7a app PR B Task 10 (RB7-S1, T6): and a timed americano/mexicano round's length, for the Call time row (shown, never timed).
+  const { cfg: padCfg, stageKind, rulesVersion, americanoTiming } = await loadFixturePadCfg(read, fixture.id);
   // R7 B2 — per-config catalog (see the fixture console page). Still the raw
   // DIVISION config, deliberately: the catalog's inputs are teamSize /
   // playersPerSide / goalkeeper, which no sport in scope can override per
@@ -301,12 +321,15 @@ export default async function ScorePadPage({
 
   return (
     <main style={themeStyle} className="min-h-screen bg-court px-4 py-6">
+      {/* The waiting screen's `HtmlLang` slot, empty here: with it the column is the second child of both (`gated`). */}
+      {null}
       {scanColumn(
         quickMatchHref,
         backLabel,
-        inLocale(
+        gated(inLocale(
         <DeviceScorePad
         token={token}
+        stageKind={stageKind}
         logo={chrome.logo}
         deviceLinkId={link.id}
         fixture={{
@@ -359,8 +382,9 @@ export default async function ScorePadPage({
         // Task 10 re-review: a link scanned off a court screen. Its copy (a dead link, the decided line) and the pad's sanction
         // sheet (no level that ends the match, which the server refuses it) say so.
         tvScan={link.tv_link_id !== null}
+        roundMinutes={americanoTiming?.roundMinutes ?? null}
         />,
-        ),
+        )),
       )}
     </main>
   );

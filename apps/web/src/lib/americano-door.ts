@@ -99,6 +99,19 @@ export function mexicanoNotDrawnRefusal(stageId: string): HttpError {
   });
 }
 
+/** T15 F1 (review I1, B4 D-5): a court the table cannot read (a counted court with no folded state) may degrade alone on the panel, but
+ *  the stored table, the completion's places and the next mexicano draw are never computed without its points: each refuses by name,
+ *  STAGE_NOT_READY `americano_court_unreadable` naming the fixture and its round (re-sendable once the court reads again). */
+export const AMERICANO_COURT_UNREADABLE_REASON = "americano_court_unreadable";
+export function americanoCourtUnreadableRefusal(stageId: string, fixtureId: string, round: number): HttpError {
+  return new HttpError(
+    422,
+    "A court of this session could not be read, so the table would be missing its points. Open that court's scorer to check its result, then try again.",
+    "STAGE_NOT_READY",
+    { stage_id: stageId, reason: AMERICANO_COURT_UNREADABLE_REASON, fixture_id: fixtureId, round },
+  );
+}
+
 /** RB7-M8: Add match on an americano or mexicano names the door that exists. One code, the session's mode in `extra.mode`. */
 export const AMERICANO_ADHOC_REFUSED = "AMERICANO_ADHOC_REFUSED";
 export const AMERICANO_ADHOC_REFUSED_EN: Readonly<Record<"americano" | "mexicano", string>> = {

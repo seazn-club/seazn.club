@@ -68,9 +68,11 @@ import {
   type LineupPair,
   type ScoreSummary,
   type SquadState,
+  type TimeCall,
 } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { admittedLevelWithdrawal } from "@/lib/level-withdrawal";
+import { foldedFactsOf, kernelFactsOf, timeCallOf } from "@/lib/folded-facts";
 import { matchPhase, periodBreakdown, servingSide, setBreakdown, type PeriodScoreRow, type SetScore } from "@/lib/public-site";
 import { log } from "@/server/logger";
 import {
@@ -210,6 +212,7 @@ const STRONG_EMPHASIS = new Set([
   "core.forfeit",
   "core.abandon",
   "core.settle",
+  "core.time_called",
   "football.card",
   "football.period",
   "tennis.game.award",
@@ -289,6 +292,8 @@ const PARAMS_FOR: Record<string, (ctx: ParamCtx) => Params> = {
   // W2a (X-ST-1): `CoreSettle` is `{ winner, method, note? }`; the winner is an
   // entrant (SIDE_FIELDS reads `winner`), so the line names the side that advances.
   "core.settle": (c) => ({ side: sideNameOf(c) }),
+  // Engine 12.0.0 (X-AM-11): `{}` - the score Time was called at is the line's derived score.
+  "core.time_called": () => ({}),
 
   // A penalty or an own goal is named by its SENTENCE (KEY_OVERRIDE below),
   // not by an English "(pen)" / "(og)" on `detail`: this builder has no
@@ -759,7 +764,10 @@ export function buildTimeline(args: TimelineArgs): TimelineResult {
     if (module.onLineup !== undefined) state = module.onLineup(state, squads);
     let settled = false;
     let levelWithdrawal: LevelWithdrawal | null = null;
-    const summarise = () => summaryOf(module, { state, settlement: null, levelWithdrawal });
+    // W7a (engine 12.0.0, RB7-T2): an active Time, tracked the way the fold tracks it (`timeCallOf`): it decides the match, so the
+    // summary after it reads the score played, and the `core.finalize` after it is the kernel's, never the module's.
+    let timeCall: TimeCall | null = null;
+    const summarise = () => summaryOf(module, foldedFactsOf({ state, settlement: null, levelWithdrawal, timeCall }));
     let previous: ScoreSummary | null = summarise();
 
     for (let i = 0; i < active.length; i++) {
@@ -769,8 +777,15 @@ export function buildTimeline(args: TimelineArgs): TimelineResult {
       // engine's own predicate (W2a I-1), never a list restated here: suspend,
       // resume, settle, the lineup family, and a settled fixture's finalize.
       // Of those only a lineup change moves anything this pass reads.
-      if (kernelOwnsEvent(module, event, { state, settled })) {
+      if (kernelOwnsEvent(module, event, kernelFactsOf({ state, settled, timeCall }))) {
         if (event.type === "core.settle") settled = true;
+        if (event.type === "core.time_called") {
+          timeCall = timeCallOf(module, event, state, lineups);
+          const summary = summarise();
+          const extra = derivedLines(previous, summary, event, sportKey, sides);
+          if (extra.length > 0) derivedAfter.set(i, extra);
+          previous = summary;
+        }
         if (isLineupEventType(event.type)) {
           // Judged the way the fold judges it (W2e T32 fix round 2): on the module's own squads, a replay refusal there
           // falling back to these. One authority (`reduceLineupEventFor`), never the reducer restated on these squads.

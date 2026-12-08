@@ -25,6 +25,7 @@ import { fixtureCalledSql, stageHasStarted } from "../fixture-started-sql";
 import { insertFixtureRows } from "../fixture-insert";
 import { formatMaxEntrants, formatMaxGate, START_LINE_BUDGET } from "@/lib/format-max-entrants";
 import { roundRobinRefusal } from "../roundrobin-refusal";
+import { americanoFieldSize } from "../americano";
 // W4 T8 (FX-G2): a root knockout's Generate over existing lines reconciles them (bracket-reconcile.ts).
 import { reconcileRootBracket } from "../bracket-reconcile";
 import { carriedSlotCounts, carrySlots, carrySlotsByPair } from "@/lib/rebuild-slots";
@@ -46,6 +47,7 @@ import {
 import { appendFixturesGenerated, divisionHasStarted, recordFixturesCleared } from "./helpers";
 import {
   americanoGen,
+  americanoDrawSeed,
   BRACKET_WALKOVER_KINDS,
   drawDeadSeatsOfGen,
   EMPTY_ID_SET,
@@ -320,10 +322,16 @@ async function reconcileRoundRobinGenerate(
 export async function refuseFormatTooManyAtStart(tx: Tx, divisionId: string): Promise<void> {
   const stages = await tx<{ kind: string; config: Record<string, unknown> }[]>`
     select kind, config from stages where division_id = ${divisionId} order by seq`;
-  const [{ n }] = await tx<{ n: number }[]>`
-    select count(*)::int as n from entrants where division_id = ${divisionId} and status in ('registered', 'confirmed')`;
+  // App PR B Task 7 (RB7-E14): an americano's field is its players, never the pairs its rounds minted (`americanoFieldSize`).
+  const n =
+    stages[0]?.kind === "americano"
+      ? await americanoFieldSize(tx, divisionId)
+      : (await tx<{ n: number }[]>`
+          select count(*)::int as n from entrants where division_id = ${divisionId} and status in ('registered', 'confirmed')`)[0]!.n;
   const gate = formatMaxGate(stages, n);
-  if (gate !== null) throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max: gate.max, entrants: gate.entrants });
+  // App PR B Task 10 (Task 7 m-6; RB7-E14): `kind` names an americano/mexicano so the screen says the cap's guidance (split the field).
+  if (gate !== null)
+    throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max: gate.max, entrants: gate.entrants, ...(stages[0]?.kind === "americano" ? { kind: "americano" } : {}) });
 }
 
 /**
@@ -482,7 +490,11 @@ export async function generateStageFixturesTx(
   // division's passes are exempt (division status, under the `division:` lock taken above).
   if (existing.length === 0 || !(await divisionHasStarted(tx, stage.division_id))) {
     const max = formatMaxEntrants(stage);
-    if (max !== null && entrants.length > max) throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max, entrants: entrants.length, stageId });
+    // App PR B Task 7 (RB7-E14): an americano's or mexicano's max is the engine's 32 players, judged on its players - never the pairs its
+    // rounds minted (`americanoFieldSize`) - so a 33rd is refused here by name, before the draw reaches the engine.
+    const field = max !== null && stage.kind === "americano" ? await americanoFieldSize(tx, stage.division_id) : entrants.length;
+    if (max !== null && field > max)
+      throw roundRobinRefusal("FORMAT_TOO_MANY_ENTRANTS", { max, entrants: field, stageId, ...(stage.kind === "americano" ? { kind: "americano" } : {}) });
   }
 
   // W4 T8 (FX-G2, MB-004/005; spec §6.5): a ROOT knockout that already has its lines is reconciled, never inserted into
@@ -527,6 +539,9 @@ export async function generateStageFixturesTx(
   let gen: GenFixture[];
   // FX-G21 (RB5-G3): the byes the engine's schedule names, kept beside the lines it drew them for (written below).
   let roundByes: RoundBye[] | null = null;
+  // App PR B Task 2 (RB7-A8): an americano/mexicano pass's draw seed, recorded on its ledger row.
+  let americanoSeed: number | null = null;
+  let americanoSplit: string[][] | null = null;
   if (stage.kind === "swiss") {
     const swiss = await swissGen(tx, stageId, stage.division_id, stage.config, entrants, existing, opts.pairing);
     gen = swiss.gen;
@@ -557,7 +572,12 @@ export async function generateStageFixturesTx(
         : undefined;
   } else if (stage.kind === "americano") {
     // W7a Task 10: the mexicano door's option rides through to the generator, which reads the round under the `division:` lock taken above.
-    gen = await americanoGen(tx, stage.division_id, stageId, stage.config, entrants, opts.requireNextRound ? { requireNextRound: true } : {});
+    // App PR B Task 2 (RB7-A8): the stage's draw seed, recorded on this pass's `fixtures_generated` row below.
+    americanoSeed = await americanoDrawSeed(tx, stageId);
+    const drawn = await americanoGen(tx, stage.division_id, stageId, stage.config, entrants, americanoSeed, opts.requireNextRound ? { requireNextRound: true } : {});
+    gen = drawn.gen;
+    // App PR B Task 6 (RB7-L6): a mexicano round's seed-split runs, recorded on this pass's ledger row below for the table's label.
+    americanoSplit = drawn.splitByDrawSeed;
   } else if (stage.kind === "ladder") {
     gen = []; // Jul3/08 §6: ladder fixtures come from challenges, on demand
   } else if (stage.kind === "league" || stage.kind === "group") {
@@ -955,6 +975,8 @@ export async function generateStageFixturesTx(
       fixture_ids: createdIds,
       ...(swissAudit ?? {}),
       ...(knockoutDrawSeed !== null ? { draw_seed: knockoutDrawSeed } : {}),
+      ...(americanoSeed !== null ? { draw_seed: americanoSeed } : {}),
+      ...(americanoSplit !== null ? { split_by_draw_seed: americanoSplit } : {}),
     });
   }
   const [division] = await tx<{ competition_id: string }[]>`

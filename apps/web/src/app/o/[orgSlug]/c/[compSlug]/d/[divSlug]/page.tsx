@@ -30,6 +30,8 @@ import { listSwissRoundControls } from "@/server/usecases/swiss-rounds-admin";
 import { getSwissCutDrift } from "@/server/usecases/swiss-cut-drift";
 import { listCrossPoolDraws, listKnockoutWaiting, listResetLockedStageIds, listStageDrawSeeds, listStartedKnockoutStageIds, listThirdPlaceDropped } from "@/server/usecases/knockout-desk";
 import { listTableWaiting, readTableLatePools } from "@/server/usecases/table-desk";
+import { readAmericanoFieldSize } from "@/server/usecases/americano";
+import { readAmericanoLateJoin } from "@/server/usecases/americano-roster";
 import { swissCutDriftStageIds } from "@/lib/swiss-cut-drift";
 import { listNamedPools } from "@/server/usecases/stage-table-snapshot";
 import { getKnockoutCutDrift } from "@/server/usecases/knockout-cut-drift";
@@ -50,6 +52,7 @@ import { consoleFinalPlacesCopy, finalPlacesView, type FinalPlacesView } from "@
 import { finalPlacesOfDivision } from "@/server/usecases/final-places";
 import { msgFor } from "@/lib/messages-i18n";
 import { bracketPlacement } from "@/lib/bracket-view";
+import { readMintedPairIds, readSessionPairIds } from "@/server/usecases/americano-session-pairs";
 import { listEntrants, listLichessLinkGaps, DEPARTED_STATUSES } from "@/server/usecases/entrants";
 import { summariseLinkGaps } from "@/lib/online-link-gaps";
 import { log } from "@/server/logger";
@@ -343,6 +346,10 @@ export default async function DivisionPage({
   // else. Ids, not a count: a swiss stage carrying `config.qualified`
   // pairs only the qualifiers still in the field, which is an intersection.
   const activeEntrantIds = entrants.filter((e) => !DEPARTED_STATUSES.has(e.status)).map((e) => e.id);
+  // T15 F8 (RB7-E14): an americano's or mexicano's field is its PERSONS, which an entrant row does not carry (a name-only entrant seats
+  // nobody, one person may stand behind two), so Start's button reads the count its refusal reads. Only while Start is offered.
+  const firstStageKind = [...stages].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))[0]?.kind;
+  const americanoField = firstStageKind === "americano" && divisionScoringClosed(division.status) ? await readAmericanoFieldSize(auth, id) : null;
   // W5 B4 (stress S4): fixture id -> its number, once, for the results grid's links (a per-cell `fixtures.find` was O(n² x lines)).
   const fixtureNoById = new Map(fixtures.map((f) => [f.id, f.fixture_no]));
   // Swiss round-1 pairing, review ruling R1: the menu's hint prints seed
@@ -770,6 +777,13 @@ export default async function DivisionPage({
           })
         ).get(id) ?? null
       : null;
+  // W7a app PR B Task 10 (R24 pick 6 "A"; RB7-O5, O6): and on a division whose americano session is drawn, an add redraws the unstarted
+  // rounds to seat the player - the form says which before saving ("Rounds 5–7 will be redrawn to seat Ivy. Rounds 1–4 stay as they are.").
+  const americanoLateJoin =
+    tab === "entrants" && editable && stages.some((s) => s.kind === "americano") ? await readAmericanoLateJoin(auth, id) : null;
+  // T15 fix round 3 (D-1): the pairs the draw made to seat its players are not entries, so this tab (and only this tab) leaves them out.
+  const sessionPairs: ReadonlySet<string> =
+    tab === "entrants" && stages.some((s) => s.kind === "americano") ? await readSessionPairIds(auth, id) : new Set<string>();
   // T20: the controls that START online chess (turning it on, the camera policy) render only while the club is
   // offered it (the PostHog flag `online-chess`). Asked only where one of them can render: a chess division's settings
   // here, and (above) the fixtures tab's entry into the panel of a division that plays online.
@@ -847,10 +861,11 @@ export default async function DivisionPage({
     }));
     const current = savedStages.length === 0 ? null : detectTemplate(savedStages);
     const sportKinds = effectiveEntrantModel(sportModule.entrantModel ?? null, null).kinds;
-    const [locked, templateLocks, carryAllowed] = await Promise.all([
+    const [locked, templateLocks, carryAllowed, mintedPairs] = await Promise.all([
       divisionFormatLocked(auth, id),
       templateLocksForOrg(auth.orgId, competition.id),
       hasFeature(auth.orgId, "standings.carry_over"),
+      readMintedPairIds(auth, id),
     ]);
     const clubCourts = venues
       .filter((v) => v.archived_at === null)
@@ -868,7 +883,8 @@ export default async function DivisionPage({
       templateLocks,
       carryAllowed,
       viewerPlan,
-      entrants: activeEntrantIds.length,
+      // W7a fix round 4: the pairs an americano or mexicano draw made are not entries, and a format change removes them.
+      entrants: activeEntrantIds.filter((e) => !mintedPairs.has(e)).length,
       places: scheduleSettings.config.courts.length || clubCourts || OPENING_PLAN.venues,
       matchMinutes,
       locked,
@@ -1034,7 +1050,8 @@ export default async function DivisionPage({
               competitionVisibility={competition.visibility}
               viewerPlan={viewerPlan}
               // W5 B4 (F8): the field, so Start can say before the click that the format cannot start it. Already derived above.
-              activeEntrants={activeEntrantIds.length}
+              // App PR B Task 7 (RB7-E14), T15 F8: an americano's field is its players, counted by the server (`americanoField`).
+              activeEntrants={americanoField ?? activeEntrantIds.length}
             />
           </div>
         </div>
@@ -1125,7 +1142,7 @@ export default async function DivisionPage({
             <EntrantsPanel
               divisionId={id}
               changeSizeHref={editable ? routes.division(orgSlug, compSlug, divSlug, "fixtures") : null}
-              entrants={entrants}
+              entrants={entrants.filter((e) => !sessionPairs.has(e.id))}
               logoUrls={entrantLogos}
               canEdit={editable}
               positionGroups={lineupCatalog.groups}
@@ -1157,6 +1174,7 @@ export default async function DivisionPage({
                   />
                 ) : null
               }
+              americanoLateJoin={americanoLateJoin}
             />
           </div>
         )}
@@ -1199,6 +1217,7 @@ export default async function DivisionPage({
                 <AmericanoPanel
                   key={st.id}
                   stageId={st.id}
+                  sportKey={division.sport_key}
                   canEdit={editable}
                   revision={fixtures.filter((f) => f.stage_id === st.id).map((f) => `${f.id}:${f.status}`).join(",")}
                 />

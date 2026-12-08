@@ -30,6 +30,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1 } from "@/lib/client-v1";
+import { americanoErrorText } from "@/lib/americano-error";
 import { useMsg } from "@/components/i18n/dict-provider";
 
 /** Above this many places the slots stop being countable at a glance and
@@ -259,7 +260,8 @@ export function RegistrationHubAssignPicker({
       // the organiser a second, vaguer account of the same refusal. Also
       // re-load: a refusal usually means the roster moved under us, so the
       // fill numbers on screen are already stale.
-      setActionError(err instanceof Error ? err.message : String(err));
+      // T15 fix round 2: an americano's own refusal (AMERICANO_ROSTER_LOCKED) is said from its code, in the organiser's language.
+      setActionError(americanoErrorText(err, msg) ?? (err instanceof Error ? err.message : String(err)));
       void load();
     } finally {
       setBusyId(null);

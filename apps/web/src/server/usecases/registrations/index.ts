@@ -134,7 +134,7 @@ export {
 } from "./refunds";
 export type { ResolvedRefundPolicy } from "./refunds";
 export { handleRegistrationDispute, buildDisputeEvidence, disputeOutcomeSql } from "./disputes";
-export { releaseSoloSignUpPlacement, dissolvePairsAfterRelease, retryOwedPairDissolves } from "./withdraw";
+export { releaseSoloSignUpPlacement, dissolvePairsAfterRelease, retryOwedPairDissolves, type ReleasedSession } from "./withdraw";
 export { queueRegistrationApprovedMails, queueRegistrationJoinedMail, queueRegistrationRejectedMails } from "./lifecycle-mail";
 export {
   publicRegistrationStatus,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import {
   NewEntrantFields,
   RosterEditor,
@@ -376,5 +377,73 @@ describe("NewEntrantFields — kind/model-aware add form", () => {
     expect(html).toContain(">Kind<");
     // team default keeps the manual name field
     expect(html).toContain(">Name<");
+  });
+});
+
+// W7a app PR B Task 10 (R24 pick 6 "A"; Task 8 m3): a drawn americano's add form says which rounds the add redraws, before saving, and its
+// button reads "Add and redraw"; with every round started it says none are left and the button stays the plain add.
+describe("NewEntrantFields — the americano late-join notice", () => {
+  const em: EffectiveEntrantModel = { kinds: ["individual"], defaultKind: "individual", squadNumbers: false, captain: false, maxTeamMembers: null };
+  // Fix round 2 (m5): the notice speaks only once one person is picked (Alice), so these drive the form as the organiser does.
+  const form = (plan: { firstRound: number; lastRound: number } | "mexicano" | null, pick: readonly string[] = ["p1"]) => {
+    const island = renderIsland(NewEntrantFields, { persons: PERSONS, busy: false, onSubmit: async () => undefined, entrantModel: em, americanoLateJoin: plan } as never);
+    for (const id of pick) (propsOf(island.tree().find((el) => el.type === "button" && propsOf(el)["data-person"] === id)!).onClick as () => void)();
+    const byId = (id: string) => island.tree().find((el) => propsOf(el)["data-testid"] === id);
+    const note = byId("entrants-americano-late-note");
+    const out = { note: note === undefined ? null : textOf(note), hint: byId("entrants-americano-late-pick") !== undefined, submit: textOf(byId("entrants-add-submit")!) };
+    island.unmount?.();
+    return out;
+  };
+
+  it("R24 pick 6: rounds X–Y redrawn, rounds 1–W stay, and the button reads Add and redraw", () => {
+    const f = form({ firstRound: 5, lastRound: 7 });
+    expect(f.note).toContain(testMsg("entrants.americanoLate.redrawMany", { from: 5, to: 7, name: "Alice" }));
+    expect(f.note).toContain(testMsg("entrants.americanoLate.stayMany", { to: 4 }));
+    expect(f.submit).toBe(testMsg("entrants.americanoLate.submit"));
+  });
+
+  it("Task 8 m3: every round started - no rounds to redraw, the plain add button", () => {
+    const f = form({ firstRound: 8, lastRound: 7 });
+    expect(f.note).toContain(testMsg("entrants.americanoLate.noneLeft", { name: "Alice" }));
+    expect(f.note).not.toContain("8–7");
+    expect(f.submit).toBe(testMsg("entrants.add.submit"));
+  });
+
+  it("T15 F10 m-13 a drawn mexicano: the pick hint until one person is picked, never a redraw notice, always the plain add", () => {
+    const [bare, picked] = [form("mexicano", []), form("mexicano", ["p1"])];
+    expect([bare.note, bare.hint], "a name alone").toEqual([null, true]);
+    expect([picked.note, picked.hint], "one person picked").toEqual([null, false]);
+    expect([bare.submit, picked.submit]).toEqual([testMsg("entrants.add.submit"), testMsg("entrants.add.submit")]);
+  });
+
+  it("no drawn americano: no notice, no hint, the plain add", () => {
+    const f = form(null);
+    expect([f.note, f.hint]).toEqual([null, false]);
+    expect(f.submit).toBe(testMsg("entrants.add.submit"));
+  });
+
+  it("fix round 2 (m5): the notice only with ONE person picked; a name alone, a pair or a team gets the pick hint and the plain add", () => {
+    const plan = { firstRound: 5, lastRound: 7 };
+    const cases: [label: string, model: EffectiveEntrantModel, pick: string[], notice: boolean][] = [
+      ["individual, Alice picked (positive control)", em, ["p1"], true],
+      ["individual, a name typed with no person", em, [], false],
+      ["pair, two picked", { ...em, kinds: ["pair"], defaultKind: "pair" }, ["p1", "p2"], false],
+      ["team, one picked", { ...em, kinds: ["team"], defaultKind: "team", maxTeamMembers: 4 }, ["p1"], true],
+      ["team, two picked", { ...em, kinds: ["team"], defaultKind: "team", maxTeamMembers: 4 }, ["p1", "p2"], false],
+    ];
+    let checked = 0;
+    for (const [label, model, pick, notice] of cases) {
+      const island = renderIsland(NewEntrantFields, { persons: PERSONS, busy: false, onSubmit: async () => undefined, entrantModel: model, americanoLateJoin: plan } as never);
+      for (const id of pick) (propsOf(island.tree().find((el) => el.type === "button" && propsOf(el)["data-person"] === id)!).onClick as () => void)();
+      const byId = (id: string) => island.tree().find((el) => propsOf(el)["data-testid"] === id);
+      expect(byId("entrants-americano-late-note") !== undefined, `${label}: the notice`).toBe(notice);
+      expect(byId("entrants-americano-late-pick") !== undefined, `${label}: the hint`).toBe(!notice);
+      if (!notice) expect(textOf(byId("entrants-americano-late-pick")!), label).toBe(testMsg("entrants.americanoLate.pickPerson"));
+      const submit = textOf(byId("entrants-add-submit")!);
+      expect(submit, `${label}: the button`).toBe(notice ? testMsg("entrants.americanoLate.submit") : testMsg("entrants.add.submit"));
+      checked++;
+      island.unmount?.();
+    }
+    expect(checked).toBe(cases.length);
   });
 });

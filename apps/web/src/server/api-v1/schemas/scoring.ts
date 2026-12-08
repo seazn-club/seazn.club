@@ -186,6 +186,13 @@ export const AppendEventRequest = z.object({
    *  or the last accepted answer's). Sent, it must be the match's: a correction since refuses the tap, 409
    *  FIXTURE_RULES_CHANGED, before anything is written. Omitted, it is never checked (a console, an integration). */
   rules_version: z.number().int().min(0).optional(),
+  /** Fix round 4 (item 7): the two entrants the sender's screen shows. Omitted, they are never checked. */
+  sides: z
+    .object({ home: Uuid, away: Uuid })
+    .optional()
+    .describe(
+      "The two entrants the sender shows for this match. When sent, they must be the match's home and away entrants, in that order: a match that has been given other players since is 409 FIXTURE_PLAYERS_CHANGED and nothing is written. Omitted, never checked.",
+    ),
   /** R55/R56 — a Correct: the event this one replaces. One request, one transaction: the server voids that event and
    *  records this one in its place (`usecases/scoring.ts`, `engine-db/append-event.ts`). */
   replaces_event_id: Uuid.optional().describe(
@@ -304,6 +311,8 @@ export const FixtureState = z.object({
   summary: z.unknown(),
   state: z.unknown(),
   outcome: z.unknown().nullable(),
+  home_entrant_id: Uuid.nullable().describe("The match's home entrant now; null while the seat is not filled."),
+  away_entrant_id: Uuid.nullable().describe("The match's away entrant now; null while the seat is not filled."),
   /** Quick match plan 4, FR4 m2 (`withQuickMatchFinished`): on a quick match's Not played match only, whether its league
    *  has finished (then no Put back can come, and the guest's pad stops waiting for one). Absent on every other match. */
   quick_match_finished: z
@@ -353,6 +362,11 @@ export const CreateDeviceLink = z.object({
   label: z.string().min(1).max(100).nullish(),
 });
 export type CreateDeviceLink = z.infer<typeof CreateDeviceLink>;
+
+export const ReissueDeviceLink = CreateDeviceLink.extend({
+  /** The live link the caller is replacing. Only read when the match named is gone: a mexicano redraw may have moved the link to a new match. */
+  link_id: Uuid.optional(),
+});
 
 export const DeviceLink = z.object({
   id: Uuid,

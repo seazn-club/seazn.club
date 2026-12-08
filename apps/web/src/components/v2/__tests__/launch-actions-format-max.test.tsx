@@ -105,3 +105,22 @@ describe("Start is disabled, with the server's reason, when the field is past it
     expect(viewer.reason).toBeUndefined();
   });
 });
+
+// W7a app PR B Task 10 (Task 7 m-6; RB7-E14, OWNER 321): an americano or mexicano past its 32 players says the cap's guidance at Start -
+// split the field into two sessions - as the builder's card does, never the generic "up to N entrants" line.
+describe("RB7-E14 Start on an americano past 32 players says to split the field", () => {
+  const AMERICANO = { kind: "americano", progression: null, config: { mode: "americano", courtCount: 8, rounds: 7 } };
+  const guidance = (max: number) => (en as Record<string, string>)["americano.err.AMERICANO_FIELD_CAP"]!.replace("{max}", String(max));
+
+  it("RB7-E14 33 players: Start disabled, and the reason is the split-the-field guidance", () => {
+    const max = formatMaxEntrants(AMERICANO)!;
+    expect(max, "premise: the engine's 32").toBe(32);
+    for (const mode of ["americano", "mexicano"]) {
+      const over = render({ stages: [{ ...AMERICANO, config: { ...AMERICANO.config, mode } }], activeEntrants: max + 1 });
+      expect(propsOf(over.start!).disabled, mode).toBe(true);
+      expect(textOf(over.reason!), mode).toBe(guidance(max));
+      expect(textOf(over.reason!), `${mode}: names the split`).toContain("two sessions");
+    }
+    expect(render({ stages: [AMERICANO], activeEntrants: max }).reason, "at 32 nothing is said").toBeUndefined();
+  });
+});

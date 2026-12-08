@@ -378,9 +378,10 @@ describe("swiss late-entry copy in all four locales", () => {
     // TABLE_LATE_ENTRY_MESSAGE_KEYS / TABLE_LATE_ENTRY_PLURAL_KEYS, whose locale coverage that module's test pins). A hand copy of
     // that module's count here went stale when B5 G1 added `rebuiltMany` and the `pinsCleared` base (168 checked vs 156 typed).
     // The Swiss and knockout shares stay typed: this module owns them. Dropping either table spread still reds this count.
+    // W7a T15 F10 (m-13): + 1 americano key, the Reinstate a started session cannot seat.
     expect(TABLE_LATE_ENTRY_MESSAGE_KEYS.length).toBeGreaterThan(0);
     expect(TABLE_LATE_ENTRY_PLURAL_KEYS.length).toBeGreaterThan(0);
-    expect(checked).toBe((7 + 9 + TABLE_LATE_ENTRY_MESSAGE_KEYS.length + (3 + 1 + TABLE_LATE_ENTRY_PLURAL_KEYS.length) * 2) * 4);
+    expect(checked).toBe((7 + 9 + 1 + TABLE_LATE_ENTRY_MESSAGE_KEYS.length + (3 + 1 + TABLE_LATE_ENTRY_PLURAL_KEYS.length) * 2) * 4);
   });
 });
 
@@ -416,5 +417,24 @@ describe("swiss late-entry notice: a knockout result is not a Swiss one", () => 
       checked++;
     }
     expect(checked).toBe(KNOCKOUT_RESULTS.length);
+  });
+});
+
+// B4 batch-fix: W7a Task 8 added an americano arm to `LateEntryResult` (no `case`). It is never read as a Swiss case: alone it says
+// nothing here (its notice is the americano panel's, Task 10), and beside a Swiss (c) the Swiss line is said exactly once.
+describe("swiss late-entry notice: an americano result is not a Swiss one", () => {
+  const AMERICANO_RESULTS: Extract<LateEntryResult, { format: "americano" }>[] = [
+    { format: "americano", entrant_id: BEN, stage_id: STAGE, mode: "americano", joined_before_round: 2, sit_out_baseline: 0, redrawn: { from_round: 2, to_round: 5 } },
+    { format: "americano", entrant_id: BEN, stage_id: STAGE, mode: "mexicano", joined_before_round: 3, sit_out_baseline: 1, redrawn: null },
+  ];
+  it("says nothing of its own and never a Swiss sentence, alone or beside a Swiss (c)", () => {
+    let checked = 0;
+    for (const am of AMERICANO_RESULTS) {
+      expect(lateEntryNotice([am], NAMES, { locale: "en" }), am.mode).toEqual([]);
+      const batch = render(lateEntryNotice([am, result({ case: "c", round: 2 })], NAMES, { locale: "en" }));
+      expect(batch, am.mode).toEqual([{ text: "Elif joins from round 2.", tone: "done" }]);
+      checked++;
+    }
+    expect(checked).toBe(AMERICANO_RESULTS.length);
   });
 });

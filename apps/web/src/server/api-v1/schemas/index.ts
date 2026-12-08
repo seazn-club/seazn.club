@@ -91,7 +91,7 @@ export {
 export {
   PersonLane, EntrantMemberInput, NewPersonMemberInput, CreateEntrantMemberInput, CreateEntrant, CreateEntrants,
   CreateTeam, SetTeamSquad, SyncEntrantRoster, PatchEntrant, Entrant, WithdrawCascadeReport, SwissLateEntryResult,
-  KnockoutLateEntryResult, TableLateEntryResult, LateEntryResult, PlaceLateEntrantInput, PlacedLateEntrantResult, PatchedEntrant,
+  KnockoutLateEntryResult, TableLateEntryResult, AmericanoLateEntryResult, LateEntryResult, PlaceLateEntrantInput, PlacedLateEntrantResult, PatchedEntrant,
   CreatedEntrant,
 } from "./entrants.ts";
 export {
@@ -118,7 +118,7 @@ export type {
   ProgressionInput,
 } from "./stages.ts";
 export {
-  STAGE_DECIDER_MOVED, StageConfig, CreateStage, CreateStages, StageRoundCourtTags, PutStageCourtTags, StageCourtTags,
+  STAGE_DECIDER_MOVED, StageConfig, CreateStage, CreateStages, ReplaceStages, StageRoundCourtTags, PutStageCourtTags, StageCourtTags,
   PutStageRules, StageRules, PutFixtureRules, FixtureRulesResult, FixtureCurrentRules, DeviceLinkBootstrap,
   RealtimeTokenOut, AddFixture, Stage, TableRulesSourceS, OutcomeKeyS, StageTableRules, StageWithTableRules,
   FormatChangePreview, TieBreakKeyS, TieBreakNoteS, StandingsRow, StandingsSnapshot, PublicDivisionStandings, StagePool, StagePools,
@@ -145,12 +145,12 @@ export {
 export {
   SlotLabelRef, Fixture, DeskInPlayFixture, DeskNextFixture, CompetitionDesk, LineupSlotInput, PutLineup,
   AppendEventRequest, EventImportRequest, EventImportReport, ScoreEvent, AppendEventResponse, FixtureState,
-  CreateApiKey, ApiKey, CreatedApiKey, CreateDeviceLink, DeviceLink, CreatedDeviceLink,
+  CreateApiKey, ApiKey, CreatedApiKey, CreateDeviceLink, ReissueDeviceLink, DeviceLink, CreatedDeviceLink,
   ScorerSheetsRequest, MatchDayCodeScope, CreateMatchDayCode, MatchDayCode,
 } from "./scoring.ts";
 export {
   SwissReshapeResult, SwissRoundsJudgementResult, GenerateResult, GenerateStageInput, RebuildResult, UnpairResult,
-  PatchSwissStage, PatchSwissStageResult, PatchKnockoutStage, PatchKnockoutStageResult, PatchDoubleElimStage, PatchDoubleElimStageResult, PatchAmericanoStage, PatchAmericanoStageResult, PatchStage, AddSwissRoundResult, FinishSwissResult, SwissCutDriftResult, OpenRoundInput,
+  PatchSwissStage, PatchSwissStageResult, PatchKnockoutStage, PatchKnockoutStageResult, PatchDoubleElimStage, PatchDoubleElimStageResult, PatchAmericanoStage, PatchAmericanoStageResult, AmericanoViewReply, PatchStage, AddSwissRoundResult, FinishSwissResult, SwissCutDriftResult, OpenRoundInput,
   OpenRoundSkip, OpenRoundResult, CheckinExtendBoardOut, ExtendRoundCheckinInput, CheckinExtendRoundOut,
   CompleteResult,
 } from "./generation.ts";

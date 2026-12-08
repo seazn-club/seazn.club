@@ -19,6 +19,8 @@ const PLAN: Record<string, { status: 409 | 422; en: string }> = {
   RR_LATE_ENTRY_STAGE_COMPLETE: { status: 422, en: "This table has finished. Late players can't join it." },
   RR_LATE_ENTRY_NOTHING_TO_ADD: { status: 422, en: "This player already has a fixture against everyone in the pool." },
   RR_LATE_ENTRY_NOT_UNDOABLE: { status: 409, en: "Adding a late player can't be undone. Withdraw the player instead." },
+  // W7a app PR B Task 8 fix round 1 (I1): the americano/mexicano redraw's undo barrier. Typed here from the fix round's copy.
+  AMERICANO_REDRAW_NOT_UNDOABLE: { status: 409, en: "The remaining rounds were drawn again when a player joined or left, so this can't be undone. Withdraw or reinstate the player instead." },
   RR_LATE_ENTRY_NOT_WAITING: { status: 409, en: "This player isn't waiting for a place." },
   RR_LATE_ENTRY_ALREADY_PLACED: { status: 409, en: "This player already has their fixtures." },
   RR_LATE_ENTRY_UNKNOWN_POOL: { status: 422, en: "There's no pool with that name in this stage." },
@@ -66,16 +68,16 @@ const LOCALES = { en, es, fr, nl } as Record<string, Record<string, string>>;
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 describe("ROUND_ROBIN_REFUSALS (W5 app PR A, Task 2)", () => {
-  it("holds exactly the plan's twelve codes plus the reviews' four, the stress fix's one, Task 7's eight, B3's one and B4's two, each with the plan's status and sentence", () => {
+  it("holds exactly the plan's twelve codes plus the reviews' four, the stress fix's one, Task 7's eight, B3's one, B4's two and W7a T8's one, each with the plan's status and sentence", () => {
     expect(Object.keys(ROUND_ROBIN_REFUSALS).sort()).toEqual(Object.keys(PLAN).sort());
-    expect(Object.keys(PLAN).length).toBe(28);
+    expect(Object.keys(PLAN).length).toBe(29);
     let checked = 0;
     for (const [code, want] of Object.entries(PLAN)) {
       const row = ROUND_ROBIN_REFUSALS[code as RoundRobinRefusalCode];
       expect({ status: row.status, en: row.en }, code).toEqual(want);
       checked++;
     }
-    expect(checked).toBe(28);
+    expect(checked).toBe(29);
   });
 
   it("every code has a key present, translated, in all 4 dictionaries, and en says what the server says", () => {
@@ -94,7 +96,7 @@ describe("ROUND_ROBIN_REFUSALS (W5 app PR A, Task 2)", () => {
       expect(en[row.key as keyof typeof en], `${code}: en/ui.json says what the server says`).toBe(row.en);
     }
     // Anti-vacuity: every (code, locale) pair. Zero checked is a failure, not a pass.
-    expect(checked, "(code, locale) pairs checked").toBe(28 * 4);
+    expect(checked, "(code, locale) pairs checked").toBe(29 * 4);
   });
 
   it("isRoundRobinRefusalCode: true for every code, false for any other wire code or a prototype name", () => {
@@ -103,7 +105,7 @@ describe("ROUND_ROBIN_REFUSALS (W5 app PR A, Task 2)", () => {
       expect(isRoundRobinRefusalCode(code), code).toBe(true);
       yes++;
     }
-    expect(yes).toBe(28);
+    expect(yes).toBe(29);
     const others = ["KO_GENERATE_AFTER_START", "SWISS_BYE_NOT_PLACEABLE", "rr_generate_after_start", "", "toString", "__proto__", "constructor", undefined, null, 409];
     for (const other of others) expect(isRoundRobinRefusalCode(other), String(other)).toBe(false);
     expect(others.length).toBe(10);
@@ -147,6 +149,24 @@ describe("ROUND_ROBIN_REFUSALS (W5 app PR A, Task 2)", () => {
       );
       expect(roundRobinRefusalText("FORMAT_TOO_MANY_ENTRANTS", extra, msgIn(dict) as never, undefined), `${locale} bare`).toBe(
         t(dict, "roundrobin.refusal.FORMAT_TOO_MANY_ENTRANTS", { max: "4096", entrants: "12000" }),
+      );
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+});
+
+// W7a app PR B Task 10 (Task 7 m-6; RB7-E14): the Generate door's FORMAT_TOO_MANY_ENTRANTS on an americano names `kind: "americano"`, and
+// the screen then says the cap's guidance (split the field into two sessions) in the reader's language - any other format keeps its line.
+describe("RB7-E14 an americano past its cap is told to split the field", () => {
+  it("RB7-E14 kind americano reads the field-cap guidance in every locale; no kind reads the generic line", () => {
+    let checked = 0;
+    for (const dict of [en, es, fr, nl] as Record<string, string>[]) {
+      const m = (key: never, vars?: Record<string, string | number>) => t(dict as never, key, vars);
+      const said = roundRobinRefusalText("FORMAT_TOO_MANY_ENTRANTS", { max: 32, entrants: 33, kind: "americano" }, m as never, "en");
+      expect(said).toBe(t(dict as never, "americano.err.AMERICANO_FIELD_CAP" as never, { max: 32 }));
+      expect(roundRobinRefusalText("FORMAT_TOO_MANY_ENTRANTS", { max: 32, entrants: 33 }, m as never, "en")).toBe(
+        t(dict as never, "roundrobin.refusal.FORMAT_TOO_MANY_ENTRANTS" as never, { max: "32", entrants: "33" }),
       );
       checked++;
     }

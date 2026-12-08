@@ -33,10 +33,12 @@ import { isCascadeOnlyForfeitReason } from "@/lib/forfeit-phase-refusal";
 import { captureServer } from "@/lib/posthog-server";
 import { EVENTS } from "@/lib/analytics-events";
 import { HttpError } from "@/lib/errors";
+import { TIME_CALLED_EVENT, timeCalledNotOffered, timeCalledRefusal, timeCallRefusalReason } from "@/lib/time-called-policy";
 import { getDictionary } from "@/lib/i18n";
 import { RULE_ERROR_STATUS, ruleErrorMessage } from "@/lib/rule-errors";
 import { formatLineOf } from "./rules-version";
 import { log } from "@/server/logger";
+import { FIXTURE_PLAYERS_CHANGED, FIXTURE_PLAYERS_CHANGED_EN, sidesMoved, type ShownSides } from "@/lib/players-changed";
 
 // What a caller supplies; persistence stamps id/seq/recordedAt (spec 03 §2 —
 // ids/time are injected). `id`/`recordedAt` are accepted for test determinism.
@@ -68,6 +70,9 @@ export interface AppendInput {
    *  `rules_version` is refused FIXTURE_RULES_CHANGED before anything is written. Absent is never checked: the console
    *  chrome, the americano panel, the withdrawal cascade, finalize, the settle and the importer never send it. */
   rulesVersion?: number;
+  /** Fix round 4 (item 7) — the two entrants the SENDER shows (the scoring pads and the console). A match that no longer has them, home and away in
+   *  order, is refused FIXTURE_PLAYERS_CHANGED before anything is written. Absent is never checked, as `rulesVersion`. */
+  sides?: ShownSides;
   /** W2b PF-2 — which server writer is appending. Set ONLY by the withdrawal cascade (`withdrawal.ts`) and the organiser's
    *  online No result (`external-play/resolve.ts`), through `scoreEvent`'s internal options, never a request field:
    *  `reason: "withdrew"` and `core.abandon{expunge:true}` are the cascade's alone, `core.abandon{noResult:true}` the No
@@ -422,6 +427,14 @@ export async function appendEventInTx(
       status: fixture.status,
     });
   }
+
+  // Fix round 4 (item 7): a tap made for players who no longer play this match is never recorded for the ones who do. Under this fixture's lock, which a
+  // redraw holds for every match of its stage (`lockAmericanoSession`), and BEFORE the seq check: a SEQ_CONFLICT is renegotiated and sent again.
+  // Before the empty-seat refusal too: a finalist taken out again is a change of players to the screen that still shows them.
+  if (input.sides !== undefined && sidesMoved(input.sides, { home: fixture.home_entrant_id, away: fixture.away_entrant_id })) {
+    throw new HttpError(409, FIXTURE_PLAYERS_CHANGED_EN, FIXTURE_PLAYERS_CHANGED);
+  }
+
   if (!fixture.home_entrant_id || !fixture.away_entrant_id) {
     throw new EngineError("WRONG_PHASE", "fixture has an unassigned entrant (bye/TBD)", {
       fixtureId,
@@ -611,6 +624,14 @@ export async function appendEventInTx(
   const stageKind = stage?.kind ?? null;
   // W2b — the append guards that need what only the server knows: who is writing, the stored status, the feed graph.
   assertW2bWriteGuards(fixture, stageKind, candidate, input.writer);
+  // App PR B Task 2 (engine 12.0.0, X-AM-11; RB7-T5): the app's own Time guard, BEFORE the fold - the engine admits a Time on any timed
+  // match of a sport with an americano points entry, and the app offers one only on a fixture of an americano/mexicano stage whose cfg
+  // is timed, once it is under way (`timeCallRefusalReason`, app PR B Task 9: the engine's `timeCallAdmitted` over THIS cfg, the one the
+  // fold reads and the pad asks).
+  if (candidate.type === TIME_CALLED_EVENT) {
+    const reason = timeCallRefusalReason({ stageKind, module: sportModule, cfg, fixtureStatus: fixture.status });
+    if (reason !== null) throw timeCalledNotOffered(fixtureId, reason);
+  }
   // W2a (spec §5.4.3). The settle and finalize guards read the ledger BEFORE the candidate, so they run ahead of
   // the fold: a sport module refuses a finalize of an undecided fixture itself (WRONG_PHASE) inside the fold, which
   // would otherwise answer first for an abandon with no outcome and for a pending chess tie-break.
@@ -626,6 +647,9 @@ export async function appendEventInTx(
     // (shared points, a leader's win) does not.
     if (!forbidsLevelResult(stageKind)) {
       const before = foldMatchWithStoppage(sportModule, cfg, lineups, prior, { strictFromSeq: candidate.seq });
+      // App PR B Task 9 (X-AM-11, RB7-T2; design §10 call 26): Time is final - a settle after it is the engine's `time_called_final`,
+      // said as the app's `time_called`, never this guard's "a draw here is a result" (the settle never reaches the fold to be refused).
+      if (before.timeCall !== null) throw timeCalledNotOffered(fixtureId, "time_called");
       const activeAbandons = resolveVoids(prior).filter((e) => e.type === "core.abandon");
       const facts = {
         outcome: outcomeOf(sportModule, before),
@@ -725,6 +749,9 @@ export async function appendEventInTx(
           { fixtureId, eventType: input.type, code: error.code },
           "scoring event refused",
         );
+        // App PR B Task 2 (RB7-T5, R4): a refusal of a Time, or of anything after one, in the app's words (`timeCalledRefusal`).
+        const translated = timeCalledRefusal(error, fixtureId, candidate.type);
+        if (translated !== null) throw translated;
       } else {
         // F10 (R3.5 review) — this catch only instrumented the EngineError
         // (422) case above. A TypeError/RangeError thrown from inside a
@@ -783,7 +810,10 @@ export async function appendEventInTx(
           reason: LEVEL_RESULT_REASON.genericDraw,
         });
       }
-    } else if (stage !== undefined && !sportModule.supportsDraws(cfg as never, stage.kind as StageKind)) {
+    } else if (stage !== undefined && folded.timeCall === null && !sportModule.supportsDraws(cfg as never, stage.kind as StageKind)) {
+      // App PR B Task 9 (X-AM-11, X-DR-1; RB7-T3): a level score at Time is a draw in every sport that can hold a Time, never
+      // DRAW_NOT_ALLOWED - exempted by the FOLD's active Time (`timeCall`), never by the event type: a note, the finalize or any later
+      // write over a time-called draw is the same draw. A level result without a Time is still the sport's `supportsDraws` to refuse.
       throw new EngineError(
         "DRAW_NOT_ALLOWED",
         "this stage cannot end level — decide it by extra time or a shootout",

@@ -2794,10 +2794,11 @@ describe("page_playoff_only: the field is the FORMAT's, not a fixed 8 (W1-drivin
     expect(kinds).toContain("knockout"); // the positive pair: the literal was read
     expect(kinds).not.toContain("page_playoff");
     const withdrawal = readFileSync(resolve(REPO, "apps/web/src/server/usecases/withdrawal.ts"), "utf8");
-    // The open-format branch as rewritten for americano (2026-11-18): the pending-only void is counted, and the policy it
-    // reports is "expunge" once anything was voided (it read "walkover" over plan.length before).
-    expect(withdrawal).toContain('if (PENDING.has(f.status)) {\n            plan.push({ update: { fixtureId: f.id, status: "void" }, fixture: f });\n            voids++;');
-    expect(withdrawal).toContain('if (out.policy === "none" && voids > 0) out.policy = "expunge";');
+    // The open-format branch, rewritten for americano by app PR B Task 8 (RB7-O8; it voided the pending lines from 2026-11-18): it plans
+    // no line - the leave is recorded by round, the unstarted rounds are redrawn, and the courts she stayed for are settled by the
+    // no-show and abandon writers. Every other kind is a table or a walkover kind, so only an americano or mexicano reaches it.
+    expect(withdrawal).toContain("const leave = americanoLeaves.find((l) => l.stageId === stage.id);");
+    expect(withdrawal).toContain("await recordAmericanoNoShow(auth, f.id, [leave.personId], { byCascade: true });");
   });
   it("empty case first: the old fixed 8 is refused by the engine's page playoff at Start — the harness red this task removes", async () => {
     const driver = new FakeKnockoutDriver({ pagePlayoff: true });

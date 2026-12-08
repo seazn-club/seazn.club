@@ -33,7 +33,7 @@ export interface PlanCapNoticeInput {
   planCap: number | null;
   /** Whose figure `planCap` is. Read only when `planCap` is not null. */
   capOwner: CapOwner;
-  /** The format's largest field (`divisionFormatMaxes`); null for none (americano, ladder, no stage yet). */
+  /** The format's largest field (`divisionFormatMaxes`); null for none (ladder, no stage yet). */
   formatMax: number | null;
   /** The cap every door judges a join against: `effectiveEntrantCap(online, planCap, size)`. null = none. */
   doorCap: number | null;

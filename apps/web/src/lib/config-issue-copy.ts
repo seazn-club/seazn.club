@@ -16,7 +16,7 @@ import { isUnreachable } from "@/lib/is-server-answer";
 import { ruleRefusalSentence } from "@/lib/rule-errors";
 import { divisionKindRefusalText } from "@/lib/entrant-kind-refusal";
 import { onlinePackageRefusalText } from "@/lib/online-package-refusal";
-import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, pairFormatRefusalKey } from "@/lib/pair-format-rule";
+import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, PAIR_FORMAT_NO_POINTS_UNIT, pairFormatRefusalKey } from "@/lib/pair-format-rule";
 import { PAIR_ROUND_SHARE_REFUSED, americanoErrorText } from "@/lib/americano-error";
 
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -98,8 +98,9 @@ export function settingsSaveErrorText(err: unknown, msg: Msg, fallback: string):
   const pairFormat = pairFormatRefusalText(err, msg);
   if (pairFormat !== null) return pairFormat;
   // W7a Task 10 (RB7-R4; Task 3 m-deferral, F5): every other americano/mexicano refusal a save can meet - chess's individual-only rule
-  // (CHESS_INDIVIDUAL_ONLY, now said at every save surface, not only the strip's own branch), the session settings' lock and the timed
-  // round format not yet offered (AMERICANO_SETTINGS_LOCKED, AMERICANO_TIMED_NOT_YET, STAGE_NOT_AMERICANO) - off its code, by the one map.
+  // (CHESS_INDIVIDUAL_ONLY, now said at every save surface, not only the strip's own branch), the session settings' lock and a timed
+  // round format with no round length (AMERICANO_SETTINGS_LOCKED, AMERICANO_ROUND_MINUTES_REQUIRED, STAGE_NOT_AMERICANO) - off its code,
+  // by the one map.
   const americano = americanoErrorText(err, msg);
   if (americano !== null) return americano;
   // W2c Task 19: a rule-lock refusal (a walkover that no longer fits the format, a locked stage or match...) is said in the
@@ -139,12 +140,12 @@ export function rulesWriteErrorText(err: unknown, msg: Msg): string {
   return settingsSaveErrorText(err, msg, msg("schedule.error.failed"));
 }
 
-/** A pair-format refusal (PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE) in the reader's language, or null for any
- *  other error. Chess's own code keeps the readers it already has. */
+/** A pair-format refusal (PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, PAIR_FORMAT_NO_POINTS_UNIT) in the reader's language,
+ *  or null for any other error. Chess's own code keeps the readers it already has. */
 export function pairFormatRefusalText(err: unknown, msg: Msg): string | null {
   if (typeof err !== "object" || err === null) return null;
   const { code, extra } = err as { code?: unknown; extra?: unknown };
-  if (code !== PAIR_FORMAT_NEEDS_INDIVIDUALS && code !== PAIR_FORMAT_NEEDS_SCORE) return null;
+  if (code !== PAIR_FORMAT_NEEDS_INDIVIDUALS && code !== PAIR_FORMAT_NEEDS_SCORE && code !== PAIR_FORMAT_NO_POINTS_UNIT) return null;
   const key = pairFormatRefusalKey(code, extra);
   return key === null ? null : msg(key as MessageKey);
 }

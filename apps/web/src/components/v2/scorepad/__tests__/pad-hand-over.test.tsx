@@ -1,0 +1,445 @@
+// W7a app PR B, pad gate review I-1: a page that loads a match's new players puts a NEW pad on it while the old pad may still be sending. Both work on
+// one queue, so the old one hands it over: one drain at a time, and once it settles the pad shows what the server has plus what is still queued.
+// The real queue store runs here, over a small in-memory IndexedDB (node has none): two pads on a page share it as they do in a browser.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { EventEnvelope } from "@seazn/engine/core";
+import { builtinModules } from "@seazn/engine/sports";
+import { renderIsland } from "@/components/__tests__/_hook-harness";
+import type { SideInfo } from "@/components/v2/fixture-console";
+import { resolveModuleClient } from "../module-client";
+import type { AppendEventBody } from "../pipeline";
+import { releaseHeld } from "../queue";
+import { indexedDbQueueStore } from "../queue-store";
+import { lineupPairFrom } from "../registry";
+import { deviceLinkTransport } from "../transport";
+import type { OwnIdentity, PendingEvent } from "../types";
+import { elapsedOf, latestClockAnchor, reconcileClock } from "../v3/clock";
+import { usePadPipeline, type UsePadPipelineParams, type UsePadPipelineResult } from "../use-pad-pipeline";
+
+// --- an in-memory IndexedDB: what queue-store.ts asks of one, transactions strictly one after another as IndexedDB runs overlapping writes ---
+type Row = { idempotencyKey: string; _seqNo: number };
+function installIndexedDb() {
+  const opened: string[] = [];
+  const dbs = new Map<string, { rows: Map<string, Row>; tail: Promise<void> }>();
+  const open = (name: string) => {
+    opened.push(name);
+    if (!dbs.has(name)) dbs.set(name, { rows: new Map(), tail: Promise.resolve() });
+    const data = dbs.get(name)!;
+    const transaction = () => {
+      const before = data.tail;
+      let finish!: () => void;
+      data.tail = new Promise<void>((r) => (finish = r));
+      const tx = { error: null, oncomplete: null as (() => void) | null, objectStore: () => store };
+      let asked = 0;
+      const request = <T,>(run: () => T) => {
+        const req = { result: undefined as T | undefined, error: null, onsuccess: null as (() => void) | null };
+        const mine = ++asked;
+        void before.then(() => {
+          req.result = structuredClone(run());
+          req.onsuccess?.();
+          // Complete once a whole turn has passed with nothing more asked of it.
+          setTimeout(() => {
+            if (mine !== asked) return;
+            finish();
+            tx.oncomplete?.();
+          }, 0);
+        });
+        return req;
+      };
+      const sorted = () => [...data.rows.values()].sort((a, b) => a._seqNo - b._seqNo);
+      const store = {
+        index: () => ({
+          getAll: () => request(sorted),
+          openCursor: () => request(() => (data.rows.size === 0 ? null : { value: sorted().at(-1) })),
+        }),
+        get: (key: string) => request(() => data.rows.get(key)),
+        put: (row: Row) => request(() => void data.rows.set(row.idempotencyKey, structuredClone(row))),
+        delete: (key: string) => request(() => void data.rows.delete(key)),
+        clear: () => request(() => data.rows.clear()),
+      };
+      return tx;
+    };
+    const req = { result: { transaction, close() {}, onversionchange: null }, error: null, onsuccess: null as (() => void) | null };
+    queueMicrotask(() => req.onsuccess?.());
+    return req;
+  };
+  Object.defineProperty(globalThis, "indexedDB", { value: { open }, configurable: true });
+  return { opened };
+}
+
+let idb: ReturnType<typeof installIndexedDb>;
+let n = 0;
+let dbName = "";
+const mounted: { unmount: () => void }[] = [];
+beforeEach(() => {
+  idb = installIndexedDb();
+  dbName = `hand-over-${++n}`;
+});
+afterEach(() => {
+  for (const m of mounted.splice(0)) m.unmount();
+  Object.defineProperty(globalThis, "indexedDB", { value: undefined, configurable: true });
+});
+
+const turn = () => new Promise<void>((r) => setTimeout(r, 0));
+const settle = async (turns = 120) => {
+  for (let i = 0; i < turns; i++) await turn();
+};
+const queue = () => indexedDbQueueStore(dbName).list();
+
+const ME: OwnIdentity = { recordedBy: null, deviceLinkId: "dl-1" };
+const OLD = { home: "11111111-1111-4111-8111-111111111111", away: "22222222-2222-4222-8222-222222222222" };
+const NEW = { home: "33333333-3333-4333-8333-333333333333", away: OLD.away };
+type Sides = typeof OLD;
+const side = (id: string): SideInfo => ({ id, name: id, members: [], lineup: [] });
+// single-sport: generic - its notes name no entrant, so only `sides` tells a stale one and every fold below is valid.
+const GENERIC = builtinModules.find((m) => m.key === "generic")!;
+const generic = resolveModuleClient("generic", GENERIC.version);
+const CFG = generic.configSchema.parse({ resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false });
+const START: EventEnvelope = { id: "e-1", fixtureId: "fx-1", seq: 1, type: "core.start", payload: {}, recordedAt: "2026-12-07T10:00:00.000Z", recordedBy: null };
+
+interface LedgerRow { id: string; seq: number; type: string; payload: unknown; recorded_at: string; recorded_by: null; voids_event_id: string | null; device_link_id: string | null }
+
+/** The door, as the server's: one seq at a time, a key answered twice written once, other players refused. A POST waits on `gate` when one is set. */
+function door(sides: Sides) {
+  const ledger: LedgerRow[] = [{ id: "e-1", seq: 1, type: "core.start", payload: {}, recorded_at: START.recordedAt, recorded_by: null, voids_event_id: null, device_link_id: null }];
+  const posts: AppendEventBody[] = [];
+  /** `aheadMs`: the server's clock minus this device's, as its rows and its `Date` header say it. Null: neither says anything of it. */
+  const state = { sides, down: false, gates: [] as Promise<void>[], open: 0, most: 0, aheadMs: null as number | null };
+  const serverNow = () => (state.aheadMs === null ? null : new Date(Date.now() + state.aheadMs));
+  const byKey = new Map<string, LedgerRow>();
+  const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: state.aheadMs === null ? {} : { date: serverNow()!.toUTCString() } });
+  const refuse = (status: number, code: string, extra = {}) => answer(status, { ok: false, error: { code, message: "SERVER ENGLISH", ...extra } });
+  const append = (type: string, payload: unknown, device: string | null): LedgerRow => {
+    const seq = ledger.length + 1;
+    const voids = type === "core.void" ? (payload as { event_id: string }).event_id : null;
+    const row = { id: `r-${seq}`, seq, type, payload: voids === null ? payload : {}, recorded_at: serverNow()?.toISOString() ?? START.recordedAt, recorded_by: null, voids_event_id: voids, device_link_id: device };
+    ledger.push(row);
+    return row;
+  };
+  const post = async (body: AppendEventBody): Promise<Response> => {
+    posts.push(body);
+    state.most = Math.max(state.most, ++state.open);
+    try {
+      await (state.gates.shift() ?? turn());
+      if (state.down) throw new TypeError("offline");
+      const again = byKey.get(body.idempotency_key);
+      const ok = (row: LedgerRow) => answer(201, { ok: true, data: { seq: row.seq, state_summary: null, outcome: null, status: "in_play", event_id: row.id } });
+      if (again !== undefined) return ok(again);
+      if (body.expected_seq < 0) return refuse(422, "VALIDATION");
+      if (JSON.stringify(body.sides) !== JSON.stringify(state.sides)) return refuse(409, "FIXTURE_PLAYERS_CHANGED");
+      if (body.expected_seq !== ledger.length) return refuse(409, "SEQ_CONFLICT", { current_seq: ledger.length });
+      if (body.type === "core.void" && !ledger.some((r) => r.id === (body.payload as { event_id: string }).event_id)) return refuse(422, "INVALID_EVENT");
+      const row = append(body.type, body.payload, "dl-1");
+      byKey.set(body.idempotency_key, row);
+      return ok(row);
+    } finally {
+      state.open -= 1;
+    }
+  };
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return post(JSON.parse(String(init.body)) as AppendEventBody);
+    await turn();
+    if (state.down) throw new TypeError("offline");
+    if (String(input).endsWith("/state")) return answer(200, { ok: true, data: { status: "in_play", last_seq: ledger.length, state: null, summary: null, outcome: null } });
+    const since = Number(new URL(String(input), "http://x").searchParams.get("since_seq") ?? 0);
+    return answer(200, { ok: true, data: ledger.filter((e) => e.seq > since) });
+  }) as typeof fetch;
+  const transport = deviceLinkTransport("dl_secret", { fetchFn });
+  return { ledger, posts, state, transport, foreign: (text: string) => append("core.note", { text }, null), notes: () => ledger.filter((r) => r.type === "core.note").map((r) => (r.payload as { text: string }).text) };
+}
+type Door = ReturnType<typeof door>;
+/** The next POST waits for the returned call. */
+function hold(d: Door): () => void {
+  let go!: () => void;
+  d.state.gates.push(new Promise<void>((r) => (go = r)));
+  return go;
+}
+
+function mount(d: Door, sides: Sides, initialEvents: EventEnvelope[] = [START], sport: Pick<UsePadPipelineParams, "module" | "cfg"> = { module: generic, cfg: CFG }) {
+  let latest!: UsePadPipelineResult;
+  const params: UsePadPipelineParams = {
+    fixtureId: "fx-1", ...sport, lineups: lineupPairFrom(side(sides.home), side(sides.away)), identity: ME, transport: d.transport, initialEvents, sides,
+    auth: { kind: "device_link", token: "dl_secret" },
+    streamFetchFn: (async () => new Response(JSON.stringify({ ok: true, data: { token: "t", channel: "c" } }), { status: 200 })) as unknown as typeof fetch,
+    streamConnector: { connect: (p) => (p.onStatus(true), { unsubscribe() {} }) },
+    queueDbName: dbName,
+  };
+  const island = renderIsland((p: { p: UsePadPipelineParams }) => ((latest = usePadPipeline(p.p)), null), { p: params });
+  let gone = false;
+  const pad = {
+    get current() { return latest; },
+    note: (text: string) => latest.submit("core.note", { text }),
+    shown: () => latest.events.map((e) => (e.type === "core.note" ? (e.payload as { text: string }).text : e.type)),
+    unmount: () => { if (!gone) island.unmount(); gone = true; },
+  };
+  mounted.push(pad);
+  return pad;
+}
+
+/** An old pad with its taps queued, the first on the wire; then the page puts a new pad in its place. */
+async function remountMidSend(d: Door, next: Sides, taps = ["a", "b", "c"]) {
+  const answerFirst = hold(d);
+  const old = mount(d, OLD);
+  await settle(20);
+  for (const t of taps) void old.note(t);
+  await settle(40);
+  expect([d.posts.length, (await queue()).length], "premise: the first tap is on the wire, all are queued").toEqual([1, taps.length]);
+  old.unmount();
+  const pad = mount(d, next);
+  return { pad, answerFirst };
+}
+
+describe("a pad that replaces one still sending", () => {
+  it("sends each leftover once, one at a time, and shows none of the ones refused", async () => {
+    const d = door(NEW);
+    const { pad, answerFirst } = await remountMidSend(d, NEW);
+    await settle(40);
+    expect(pad.shown(), "the leftovers show while they wait").toEqual(["core.start", "a", "b", "c"]);
+    answerFirst();
+    await settle();
+    expect(d.posts.map((p) => (p.payload as { text: string }).text)).toEqual(["a", "b", "c"]);
+    expect(d.state.most, "never two on the wire").toBe(1);
+    expect([pad.shown(), pad.current.queueDepth, await queue()]).toEqual([["core.start"], 0, []]);
+    expect(pad.current.lastRejection?.code).toBe("FIXTURE_PLAYERS_CHANGED");
+  });
+
+  it("says a tap refused after the change even when it was the old pad that sent it", async () => {
+    const d = door(NEW);
+    const answerFirst = hold(d);
+    const old = mount(d, OLD);
+    await settle(20);
+    void old.note("a");
+    await settle(40);
+    old.unmount();
+    const pad = mount(d, NEW);
+    await settle(20);
+    answerFirst();
+    await settle();
+    expect([pad.shown(), pad.current.lastRejection?.code, d.posts.length]).toEqual([["core.start"], "FIXTURE_PLAYERS_CHANGED", 1]);
+  });
+
+  it("shows what the old pad's tap became, in the server's order and under the server's id", async () => {
+    const d = door(OLD);
+    const { pad, answerFirst } = await remountMidSend(d, OLD);
+    await settle(20);
+    answerFirst();
+    await settle();
+    expect(d.notes()).toEqual(["a", "b", "c"]);
+    expect([pad.shown(), pad.current.queueDepth, d.state.most]).toEqual([["core.start", "a", "b", "c"], 0, 1]);
+    expect(pad.current.events.map((e) => [e.id, e.seq])).toEqual(d.ledger.map((r) => [r.id, r.seq]));
+  });
+
+  it("also when another scorer's entry landed in between", async () => {
+    const d = door(OLD);
+    const { pad, answerFirst } = await remountMidSend(d, OLD);
+    await settle(20);
+    d.foreign("theirs");
+    answerFirst();
+    await settle();
+    expect(d.notes()).toEqual(["theirs", "a", "b", "c"]);
+    expect([pad.shown(), pad.current.queueDepth]).toEqual([["core.start", "theirs", "a", "b", "c"], 0]);
+  });
+
+  it("a tap made on the new pad while the old one's is still out is saved once, for the new players", async () => {
+    for (const when of ["before the answer", "as it lands"] as const) {
+      dbName = `hand-over-${++n}`;
+      const d = door(NEW);
+      const { pad, answerFirst } = await remountMidSend(d, NEW);
+      if (when === "before the answer") await settle(20);
+      else answerFirst();
+      void pad.note("new");
+      await settle(20);
+      if (when === "before the answer") answerFirst();
+      await settle();
+      expect([when, d.notes(), pad.shown(), pad.current.queueDepth, await queue()]).toEqual([when, ["new"], ["core.start", "new"], 0, []]);
+      expect(d.posts.filter((p) => JSON.stringify(p.sides) === JSON.stringify(NEW)).length, when).toBe(1);
+      pad.unmount();
+    }
+  });
+
+  it("at every moment of the hand-over a new tap is neither lost, stuck nor doubled", async () => {
+    const left: unknown[] = [];
+    let checked = 0;
+    for (const taps of [["a"], ["a", "b", "c"]]) {
+      for (let at = 0; at < 40; at++) {
+        dbName = `hand-over-${++n}`;
+        const d = door(NEW);
+        const { pad, answerFirst } = await remountMidSend(d, NEW, taps);
+        // The tap is made up to 10 turns before the old pad's answer and up to 30 after it.
+        if (at >= 10) answerFirst();
+        await settle(at >= 10 ? at - 10 : 20);
+        void pad.note("new");
+        if (at < 10) {
+          await settle(10 - at);
+          answerFirst();
+        }
+        await settle(100);
+        checked += 1;
+        const got = [d.notes(), pad.shown(), (await queue()).length];
+        if (JSON.stringify(got) !== JSON.stringify([["new"], ["core.start", "new"], 0])) left.push([taps.length, at, ...got]);
+        pad.unmount();
+      }
+    }
+    expect([checked, left]).toEqual([80, []]);
+  });
+
+  it("an undo queued before its tap landed goes out for that tap", async () => {
+    const d = door(OLD);
+    const answerFirst = hold(d);
+    const old = mount(d, OLD);
+    await settle(20);
+    void old.note("a");
+    await settle(40);
+    void old.current.submit("core.void", { event_id: old.current.events.at(-1)!.id });
+    await settle(20);
+    old.unmount();
+    const pad = mount(d, OLD);
+    await settle(20);
+    answerFirst();
+    await settle();
+    expect(d.ledger.map((r) => [r.type, r.voids_event_id])).toEqual([["core.start", null], ["core.note", null], ["core.void", "r-2"]]);
+    expect([pad.current.lastRejection, pad.current.queueDepth]).toEqual([null, 0]);
+  });
+
+  it("also when the tap had landed and the undo had not, before the change", async () => {
+    const d = door(OLD);
+    const answerFirst = hold(d);
+    const old = mount(d, OLD);
+    await settle(20);
+    void old.note("a");
+    await settle(40);
+    void old.current.submit("core.void", { event_id: old.current.events.at(-1)!.id });
+    await settle(20);
+    answerFirst();
+    while (d.posts.length < 2) await turn();
+    d.state.down = true; // the undo's own send fails
+    await settle(40);
+    expect([d.ledger.length, old.current.queueDepth], "premise: the tap is in, the undo waits").toEqual([2, 1]);
+    old.unmount();
+    d.state.down = false;
+    const pad = mount(d, OLD);
+    await settle();
+    expect([d.ledger.map((r) => r.voids_event_id), pad.current.lastRejection, pad.current.queueDepth]).toEqual([[null, null, "r-2"], null, 0]);
+  });
+
+  it("two equal taps stay two: the first one's entry is never taken for the second's", async () => {
+    const d = door(OLD);
+    const answerFirst = hold(d);
+    const old = mount(d, OLD);
+    await settle(20);
+    void old.note("same");
+    await new Promise((r) => setTimeout(r, 400)); // past the double-tap guard
+    void old.note("same");
+    await settle(40);
+    d.foreign("theirs"); // the first one lands a slot later than both were stamped for
+    answerFirst();
+    while (d.notes().length < 2 || d.state.open === 0) await turn();
+    d.state.down = true; // the second one's own send fails
+    await settle(40);
+    expect([d.notes(), old.current.queueDepth], "premise").toEqual([["theirs", "same"], 1]);
+    old.unmount();
+    d.state.down = false;
+    const pad = mount(d, OLD);
+    await settle();
+    expect([d.notes(), pad.current.queueDepth]).toEqual([["theirs", "same", "same"], 0]);
+  });
+
+  it("a send that fails on the old pad after the change is tried again by the new one", async () => {
+    const d = door(OLD);
+    const { pad, answerFirst } = await remountMidSend(d, OLD);
+    await settle(20);
+    // Only the old pad's own request fails: the new pad's pass, right behind it, goes through.
+    d.state.down = true;
+    answerFirst();
+    while (d.state.open > 0) await turn();
+    d.state.down = false;
+    await settle();
+    expect([d.notes(), pad.shown(), pad.current.queueDepth]).toEqual([["a", "b", "c"], ["core.start", "a", "b", "c"], 0]);
+  });
+
+  it("a tap the old pad still held is sent when its hold ends, once", async () => {
+    const d = door(OLD);
+    const old = mount(d, OLD);
+    await settle(20);
+    const held = await old.current.submitHeld("core.note", { text: "held" }, 60_000, () => void old.current.retryDrain());
+    old.unmount();
+    const pad = mount(d, OLD);
+    await settle(20);
+    expect([d.posts.length, pad.shown()]).toEqual([0, ["core.start", "held"]]);
+    await releaseHeld(pad.current.queueStore, held!.heldId);
+    await settle();
+    expect([d.notes(), d.posts.length, pad.shown(), pad.current.queueDepth]).toEqual([["held"], 1, ["core.start", "held"], 0]);
+  });
+});
+
+describe("re-review 8: a pad that takes over", () => {
+  // single-sport: football - the shared clock reads a row's time as this device's or as the server's, by whose row it is.
+  const FOOTBALL = builtinModules.find((m) => m.key === "football")!;
+  const football = { module: resolveModuleClient("football", FOOTBALL.version), cfg: FOOTBALL.configSchema.parse(Object.values(FOOTBALL.variants)[0]) };
+
+  it("N-1: shows the match clock as the pad before it did, on a device whose own clock is wrong", async () => {
+    for (const aheadMs of [-40_000, 40_000]) {
+      for (const page of ["rendered before the clock was started", "rendered after"] as const) {
+        dbName = `hand-over-${++n}`;
+        const d = door(OLD);
+        d.state.aheadMs = aheadMs;
+        const clock = (pad: ReturnType<typeof mount>) => {
+          const anchor = latestClockAnchor(pad.current.events, "football.clock", pad.current.ownEventIds);
+          expect(anchor, "premise: the started clock is in the pad's ledger").not.toBeNull();
+          return elapsedOf(reconcileClock(null, { period: "H1", shared: true }, anchor, d.transport.serverOffsetMs?.() ?? null)!, Date.now() + 60_000); // a minute on: a run that seems to begin in the future reads as none at first
+        };
+        const old = mount(d, OLD, [START], football);
+        await settle(20);
+        await old.current.submit("football.clock", { running: true, at: { period: "H1", elapsed: 600 } });
+        await settle(40);
+        expect([d.ledger.length, old.current.queueDepth, old.current.lastRejection], "premise: it landed").toEqual([2, 0, null]);
+        const offset = d.transport.serverOffsetMs?.() ?? 0;
+        expect(Math.abs(offset - aheadMs), "premise: the device's error is measured").toBeLessThan(2_000);
+        const before = clock(old);
+        old.unmount();
+        const landed = d.ledger[1]!;
+        const served: EventEnvelope = { id: landed.id, fixtureId: "fx-1", seq: 2, type: landed.type, payload: landed.payload, recordedAt: landed.recorded_at, recordedBy: null };
+        const pad = mount(d, OLD, page === "rendered after" ? [START, served] : [START], football);
+        await settle(40);
+        expect([before, Math.abs(clock(pad) - before) <= 2], `${aheadMs} ms, page ${page}: ${clock(pad)} against ${before}`).toEqual([before, true]);
+        expect(Math.abs(before - 660), "premise: eleven minutes in").toBeLessThanOrEqual(2);
+        pad.unmount();
+      }
+    }
+  });
+});
+
+describe("a pad with nobody after it", () => {
+  it("sends the rest of its queue after the scorer has left", async () => {
+    const d = door(OLD);
+    const answerFirst = hold(d);
+    const old = mount(d, OLD);
+    await settle(20);
+    for (const t of ["a", "b"]) void old.note(t);
+    await settle(40);
+    old.unmount();
+    answerFirst();
+    await settle();
+    expect([d.notes(), (await queue()) as PendingEvent[]]).toEqual([["a", "b"], []]);
+  });
+
+  it("and the next pad, mounted on a page older than that, shows it once", async () => {
+    const d = door(OLD);
+    const old = mount(d, OLD);
+    await settle(20);
+    await old.note("a");
+    await settle(40);
+    old.unmount();
+    // The page was rendered before "a" landed, and the new pad's first own tap follows at once.
+    const pad = mount(d, OLD);
+    void pad.note("b");
+    await settle();
+    expect([d.notes(), pad.shown()]).toEqual([["a", "b"], ["core.start", "a", "b"]]);
+  });
+});
+
+it("one page opens one queue per match", () => {
+  const before = idb.opened.length;
+  const first = indexedDbQueueStore("same");
+  expect([indexedDbQueueStore("same") === first, indexedDbQueueStore("other") === first, idb.opened.length - before]).toEqual([true, false, 2]);
+});

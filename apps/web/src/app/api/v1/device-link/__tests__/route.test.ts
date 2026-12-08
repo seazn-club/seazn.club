@@ -209,7 +209,7 @@ describe.skipIf(!HAS_DB)("GET /api/v1/device-link", () => {
     expect(d.sport_key).toBe("badminton");
     expect(typeof d.module_version).toBe("string");
     expect(d.rules_version).toBe(0);
-    expect(d.engine_epoch_required).toBe(2);
+    expect(d.engine_epoch_required).toBe(3); // badminton: engine 12.0.0 (W7a app PR B) raised its fold epoch 2 -> 3
     expect(d.screen).toBe("confirm");
     expect(d.view_only_reason).toBeNull();
     expect(d.names.competition).toMatch(/^Spring Open /);

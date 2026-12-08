@@ -30,7 +30,7 @@ import { expect, test } from "@playwright/test";
 import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, pickBuilderSport, seedVenueWithCourts, showAllFormats } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { builtinModules } from "@seazn/engine/sports";
-import { fixturesOf, say } from "../support/w7-americano-kit";
+import { fixturesOf, say, scoreGenericCourt } from "../support/w7-americano-kit";
 
 // ---- The budget, derived from the steps (AGENTS.md class 20) ----------------------------------------------------------------
 const STEP_MS = 20_000;
@@ -171,10 +171,7 @@ test("W7 an organiser builds a generic mexicano of nine, plays three rounds with
   const score = async (n: number, courts: number[], home = "21", away = "15") => {
     for (const c of courts) {
       const li = round(n).locator("li").nth(c);
-      const boxes = li.locator('input[type="number"]');
-      await boxes.nth(0).fill(home);
-      await boxes.nth(1).fill(away);
-      await li.getByRole("button", { name: say("americano.saveScore") }).click();
+      await scoreGenericCourt(page, request, li, Number(home), Number(away));
       await expect(li.getByText(say("americano.scored"))).toBeVisible({ timeout: STEP_MS });
     }
   };

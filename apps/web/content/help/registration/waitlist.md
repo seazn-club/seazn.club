@@ -55,4 +55,4 @@ A promoted entry on a card division that has not paid when its 48 hours end goes
 
 **Can a solo sign-up join the waiting list?** No. A solo sign-up is refused when the solo pool is full. See [allow solo sign-ups](/help/registration/open-registration#allow-solo-sign-ups).
 
-**Can I promote someone into a full division?** Yes. **Promote from waitlist** does not check the capacity, so the division can end up with more entries than its capacity. The row then reads, for example, "3 of 2 registered".
+**Can I promote someone into a full division?** Yes. **Promote from waitlist** does not check the capacity, so the division can end up with more entries than its capacity. The row then reads, for example, "3 of 2 registered". An Americano or Mexicano whose rounds are drawn is the exception: it takes at most 32 players, so a promotion that would confirm a 33rd is refused, and the entry keeps its place in line.

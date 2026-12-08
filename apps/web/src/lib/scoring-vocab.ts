@@ -40,6 +40,7 @@ import { LEVEL_RESULT_REASON } from "@/lib/level-result-reason";
 import { SETTLE_REFUSAL_REASON } from "@/lib/settle-refusal-reason";
 import { NEXT_MATCH_STARTED_CODE, ROUND_CODE_KEYS, nextMatchLabel, nextMatchRefOf } from "@/lib/next-match-started";
 import { DOUBLE_ELIM_REFUSALS, doubleElimRefusalText } from "@/lib/double-elim-refusals";
+import { americanoErrorText } from "@/lib/americano-error";
 
 export type WicketKind =
   | "bowled" | "caught" | "lbw" | "runout" | "stumped"
@@ -92,6 +93,8 @@ export const EVENT_KEY: Record<string, MessageKey> = {
   "core.resume": "event.core.resume",
   // W2a (X-ST-1): the organiser's settle of a level bracket result.
   "core.settle": "event.core.settle",
+  // Engine 12.0.0 (X-AM-11; RB7-T2): the scorer's Time at the end of a timed americano round.
+  "core.time_called": "event.core.time_called",
   // S3/W4b (#426) — the lineup family. `replacement` is the exemptible one
   // (concussion / injury / COVID), which is why fr distinguishes it from a
   // plain `substitution`: both are "remplacement" in football French and a
@@ -1365,6 +1368,11 @@ export const ENGINE_ERROR_REASON_KEY: Partial<Record<EngineErrorCode, Readonly<R
     // W7a Task 10 (RB7-R4; Task 9 G1): an americano/mexicano abandon is terminal with four credits - its settle is refused by name.
     [SETTLE_REFUSAL_REASON.pairRoundAbandon]: "engineErrorReason.SETTLE_NOT_APPLICABLE.pair_round_abandon",
   },
+  // Engine 12.0.0 (X-AM-11; RB7-T3, R4): anything after a Time but its void, a finalize or a note - the pad's own fold refuses it before
+  // any request, and the server's refusal carries the same reason. Every other ALREADY_DECIDED reads the surface's own sentence.
+  ALREADY_DECIDED: {
+    time_called_final: "engineErrorReason.ALREADY_DECIDED.time_called_final",
+  },
   // S2-4 Task 2: the scoring door's division gate — every other WRONG_PHASE keeps the code's own copy.
   WRONG_PHASE: {
     [DIVISION_GATE_REASON.notStarted]: "engineErrorReason.WRONG_PHASE.division_not_started",
@@ -1421,9 +1429,9 @@ export const alreadyDecidedText = (m: MsgFn, surface: RefusalSurface): string =>
 /** Localized copy for an engine refusal; null when the code isn't an engine one. */
 export const engineErrorLabel = (code: string, m: MsgFn, reason?: unknown, surface: RefusalSurface = "console"): string | null => {
   if (!(code in ENGINE_ERROR_KEY)) return null;
-  if (code === "ALREADY_DECIDED") return alreadyDecidedText(m, surface);
   const byReason = ENGINE_ERROR_REASON_KEY[code as EngineErrorCode];
   if (byReason && typeof reason === "string" && Object.hasOwn(byReason, reason)) return m(byReason[reason]!);
+  if (code === "ALREADY_DECIDED") return alreadyDecidedText(m, surface);
   return m(ENGINE_ERROR_KEY[code as EngineErrorCode]);
 };
 
@@ -1698,6 +1706,9 @@ export function tiebreakScoreFromDetail(detail: unknown): string | null {
  * language's own list (design audit 1.5 — `Intl.ListFormat`, as stages-panel's roster-drift sentence), never English
  * ", " punctuation. Absent ⇒ English, the same default `useLocaleOrDefault` gives a bare island.
  */
+/** The americano codes a scoring or Generate surface can meet (said by `americanoErrorText`). */
+const SCORING_AMERICANO_CODES: ReadonlySet<string> = new Set(["TIME_CALLED_NOT_OFFERED", "AMERICANO_FIELD_CAP", "AMERICANO_NEEDS_COURT", "AMERICANO_ROUNDS_INVALID"]);
+
 export function scoringErrorText(
   code: string | null | undefined,
   rawMessage: string | null | undefined,
@@ -1730,6 +1741,12 @@ export function scoringErrorText(
   }
   const engine = code ? engineErrorLabel(code, m, extra?.reason, surface) : null;
   if (engine !== null) return engine;
+  // App PR B Task 2 (engine 12.0.0; RB7-R4, E14, T5): a Time the fixture does not offer, and the americano draw's own refusals, in the
+  // reader's language off their code (`americanoErrorText`) - never the server's English.
+  if (code !== null && code !== undefined && SCORING_AMERICANO_CODES.has(code)) {
+    const said = americanoErrorText({ code, extra: extra ?? {} }, m);
+    if (said !== null) return said;
+  }
   if (code === "UNDO_WICKET_NOT_LATEST") return m("scorepad.refusal.undoWicketNotLatest");
   if (code === "UNDO_DQ_USE_REINSTATE") return m("scorepad.refusal.undoDqUseReinstate");
   // App PR B Task 7 (X-DE-12): an abandon of an owed reset, a GF1 change once the reset has started - the double-elimination family's own words.

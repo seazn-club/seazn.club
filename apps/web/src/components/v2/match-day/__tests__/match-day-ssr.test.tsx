@@ -137,6 +137,7 @@ const fx = (o: Partial<MatchDayFixture> = {}): MatchDayFixture => ({
   fixture_no: 7,
   sport_key: "badminton",
   stage_label: "Swiss round 3",
+  stage_kind: "swiss",
   round: { code: "R3", label: "Round 3", coded: false },
   home: "Zara Khan",
   away: "Ella Brooks",
@@ -1430,6 +1431,7 @@ describe("A4 — Needs you, behind the header's attention button", () => {
 const OPEN_PANEL = () =>
   renderToStaticMarkup(
     <DeviceLinkPanel
+      stageKind="league"
       fixtureId="f-1"
       sportKey="badminton"
       embedded

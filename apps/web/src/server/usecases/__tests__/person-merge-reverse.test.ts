@@ -36,6 +36,7 @@ const DEPENDENT = [
   "team_members",
   "fixture_availability",
   "fixture_absences",
+  "americano_presence",
   "person_claims",
   "suspensions",
   "officials",
@@ -208,7 +209,25 @@ describe.skipIf(!HAS_DB)("#404 reverseMerge", () => {
       values (${auth.orgId}, ${survivor}, 'Alex Morgan'),
              (${auth.orgId}, ${absorbed}, 'A. Morgan')`;
 
+    // americano_presence: both were in one session (the two rows become one), and the absorbed person alone in another. W7a T15 F13b: with
+    // no row here the round trip compared two empty sets for this table.
+    const [{ stage_id: stageA }] = await sql<{ stage_id: string }[]>`select stage_id from fixtures where id = ${fixture.id}`;
+    const [{ stage_id: stageB }] = await sql<{ stage_id: string }[]>`select stage_id from fixtures where id = ${(await seedDivision(auth, 2)).fixture.id}`;
+    await sql`
+      insert into americano_presence (stage_id, person_id, org_id, joined_before_round, sit_out_baseline, left_after_round)
+      values (${stageA}, ${survivor}, ${auth.orgId}, 1, 0, 2),
+             (${stageA}, ${absorbed}, ${auth.orgId}, 4, 1, null),
+             (${stageB}, ${absorbed}, ${auth.orgId}, 2, 0, null)`;
+    // fixture_absences: the absorbed person's no-show (its forfeit event is the one it was recorded under).
+    const [forfeit] = await sql<{ id: string }[]>`
+      insert into score_events (fixture_id, org_id, seq, type, payload)
+      values (${fixture.id}, ${auth.orgId}, 1, 'core.forfeit', ${sql.json({ by: e1, reason: "walkover" } as never)}) returning id`;
+    await sql`
+      insert into fixture_absences (fixture_id, person_id, org_id, forfeit_event_id)
+      values (${fixture.id}, ${absorbed}, ${auth.orgId}, ${forfeit!.id})`;
+
     const before = await capture([survivor, absorbed]);
+    for (const table of DEPENDENT) expect(before[table]!.length, `anti-vacuity: ${table} holds a row to bring back`).toBeGreaterThan(0);
     const { merge_id } = await mergePersons(auth, survivor, absorbed, {
       confirmedBy: auth.userId!,
     });
@@ -217,6 +236,7 @@ describe.skipIf(!HAS_DB)("#404 reverseMerge", () => {
     // reversal proves nothing either.
     const merged = await capture([survivor, absorbed]);
     expect(merged, "the merge moved nothing — the round trip would be vacuous").not.toEqual(before);
+    for (const table of ["americano_presence", "fixture_absences"]) expect(merged[table], `the merge moved ${table}`).not.toEqual(before[table]);
 
     await reverseMerge(auth, merge_id, { confirmedBy: auth.userId! });
 

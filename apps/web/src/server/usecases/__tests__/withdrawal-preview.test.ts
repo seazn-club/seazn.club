@@ -188,7 +188,9 @@ describe.skipIf(!HAS_DB)("X-WDT-10 the Disqualify confirmation's numbers are the
     const first = (await linesOf(r.stageId))[0]!;
     await post(r.auth, first.id, "core.start", {});
     const back = await patchEntrant(r.auth, gone, { status: "registered" });
-    expect(back.late_entry?.case, "rig: she waits, with no line").toBe("waiting");
+    // The late-entry answer is a union since W7a (an americano arrival has no `case`): narrowed by the key, as the type asks.
+    const lateCase = back.late_entry != null && "case" in back.late_entry ? back.late_entry.case : undefined;
+    expect(lateCase, "rig: she waits, with no line").toBe("waiting");
     const pv = await previewWithdrawal(r.auth, gone, "disqualified");
     expect([pv.cascade, pv.started, pv.stages]).toEqual([true, true, []]);
     await patchEntrant(r.auth, gone, { status: "disqualified" });

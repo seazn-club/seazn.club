@@ -32,6 +32,7 @@ const stagesSpies = vi.hoisted(() => ({
   divisionFormatLocked: vi.fn(),
   getStageRosterDrift: vi.fn(async () => ({ ghosts: [], unplaced: [] })),
 }));
+const pairs = vi.hoisted(() => ({ readSessionPairIds: vi.fn(), readMintedPairIds: vi.fn() }));
 const lockSpy = vi.hoisted(() => ({ divisionLockedFields: vi.fn() }));
 const featureSpy = vi.hoisted(() => ({ hasFeature: vi.fn() }));
 
@@ -42,9 +43,18 @@ vi.mock("@/server/usecases/stages", async (importOriginal) => ({
   BRACKET_WALKOVER_KINDS: (await importOriginal<typeof import("@/server/usecases/stages")>()).BRACKET_WALKOVER_KINDS,
   ...stagesSpies,
 }));
+vi.mock("@/server/usecases/americano-session-pairs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/usecases/americano-session-pairs")>()),
+  ...pairs,
+}));
 vi.mock("@/server/usecases/rule-locks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/usecases/rule-locks")>()),
   ...lockSpy,
+}));
+// T15 F8: Start's americano field is a count(*) (always one row), which this harness's empty db cannot answer.
+vi.mock("@/server/usecases/americano", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/usecases/americano")>()),
+  readAmericanoFieldSize: vi.fn(async () => 8),
 }));
 vi.mock("@/server/usecases/competitions", () => ({
   getCompetition: vi.fn(async () => ({ id: "comp-1", frozen: comp.frozen, visibility: "public", slug: "comp-one" })),
@@ -134,6 +144,7 @@ vi.mock("@/server/usecases/match-day", () => ({
 import DivisionPage from "../page";
 import { StagesPanel } from "@/components/v2/stages-panel";
 import { DivisionSettings } from "@/components/v2/division-settings";
+import { EntrantsPanel } from "@/components/v2/entrants-panel";
 import type { DivisionFormatProps } from "@/components/v2/rules/division-format";
 import { resolveModule } from "@/server/engine-db";
 import { builtinModules } from "@seazn/engine/sports";
@@ -224,6 +235,8 @@ beforeEach(() => {
   court.schedule = [];
   court.venues = [];
   pageAuth.requireDivisionPage.mockReset().mockResolvedValue(PAGE);
+  pairs.readSessionPairIds.mockReset().mockResolvedValue(new Set());
+  pairs.readMintedPairIds.mockReset().mockResolvedValue(new Set());
   stagesSpies.listStages.mockReset().mockResolvedValue([]);
   stagesSpies.divisionFormatLocked.mockReset().mockResolvedValue(false);
   lockSpy.divisionLockedFields.mockReset().mockResolvedValue([]);
@@ -420,5 +433,33 @@ describe("the old Settings › Format addresses land on the card with the dialog
     for (const gone of ["stages", "structureLocked", "lockedFields", "swissField", "entrantKinds"]) {
       expect(keys, `Settings is no longer handed ${gone}`).not.toContain(gone);
     }
+  });
+});
+
+describe("W7a fix round 4: the pairs an americano or mexicano draw made are not entries", () => {
+  // Eight players on two courts over seven rounds: 28 pairs, so 36 rows for 8 people (RB7-E14 takes 32).
+  const PLAYERS = Array.from({ length: 8 }, (_, i) => `p${i}`);
+  const PAIRS = Array.from({ length: 28 }, (_, i) => `pair${i}`);
+  const drawn = () => {
+    roster.rows = [...PLAYERS, ...PAIRS].map((id) => ({ id, display_name: id, status: "registered", seed: null }));
+    stagesSpies.listStages.mockResolvedValue([{ id: "s1", seq: 1, name: "Americano", kind: "americano", config: { mode: "americano", courtCount: 2, rounds: 7 }, progression: null }]);
+  };
+
+  it("the Format card counts the eight players", async () => {
+    // differential: it was handed every active row, 36, so the Americano and Mexicano cards were greyed as past 32.
+    drawn();
+    pairs.readMintedPairIds.mockResolvedValue(new Set(PAIRS));
+    expect((await formatProp())!.entrants).toBe(8);
+    expect(pairs.readMintedPairIds).toHaveBeenCalledWith(PAGE.auth, "div-1");
+  });
+
+  it("M-5 the Entrants tab lists the eight players and no pair on a court", async () => {
+    // differential: without the tab's filter all 36 rows are handed to the panel.
+    drawn();
+    pairs.readSessionPairIds.mockResolvedValue(new Set(PAIRS));
+    const panels = findAll(await render({ tab: "entrants" }), EntrantsPanel);
+    expect(panels, "the tab mounts the panel once").toHaveLength(1);
+    expect((panels[0]!.props as { entrants: { id: string }[] }).entrants.map((e) => e.id)).toEqual(PLAYERS);
+    expect(pairs.readSessionPairIds).toHaveBeenCalledWith(PAGE.auth, "div-1");
   });
 });

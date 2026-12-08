@@ -28,7 +28,7 @@ import { AmericanoPanel, MatchRow, NoShowControl, SettingsCard, Standings } from
 
 const UI = en as Record<string, string>;
 const row = (over: Partial<StandingsRow> & Pick<StandingsRow, "person_id" | "name">): StandingsRow => ({
-  place: 1, shared: false, points: 0, credit: 0, total: 0, diff: 0, won: 0, drawn: 0, games: 0, byes: 0, credits: 0, ...over,
+  place: 1, shared: false, points: 0, credit: 0, total: 0, pointsTenths: 0, creditTenths: 0, split: false, diff: 0, won: 0, drawn: 0, games: 0, byes: 0, credits: 0, ...over,
 });
 const html = (rows: StandingsRow[]) => renderToStaticMarkup(<Standings rows={rows} />);
 const flush = () => new Promise((r) => setTimeout(r, 5));
@@ -92,7 +92,7 @@ describe("Standings - the table (owner pick 3: two-line rows)", () => {
 describe("SettingsCard - the session settings (owner pick 2)", () => {
   const card = (over: Partial<Parameters<typeof SettingsCard>[0]> = {}) =>
     renderToStaticMarkup(
-      <SettingsCard stageId="s1" settings={{ byeCredit: "average", matchLength: "game_out", roundMinutes: null }} locked={false} canEdit onSaved={async () => {}} {...over} />,
+      <SettingsCard sportKey="badminton" stageId="s1" settings={{ byeCredit: "average", matchLength: "game_out", roundMinutes: null }} locked={false} canEdit onSaved={async () => {}} {...over} />,
     );
   const input = (out: string, value: string) => new RegExp(`<input[^>]*value="${value}"[^>]*>`).exec(out)?.[0] ?? "";
 
@@ -101,10 +101,10 @@ describe("SettingsCard - the session settings (owner pick 2)", () => {
     expect(input(open, "average")).toContain('checked=""');
     expect(input(open, "game_out")).toContain('checked=""');
     expect(input(open, "none")).not.toContain('checked=""');
-    // Editable: the choices are not disabled; timed is offered disabled until app PR B (the server refuses it).
+    // Editable: the choices are not disabled - timed included since app PR B Task 10 brought its minutes (R24 pick 3).
     expect(input(open, "average")).not.toContain('disabled=""');
     expect(input(open, "none")).not.toContain('disabled=""');
-    expect(input(open, "timed")).toContain('disabled=""');
+    expect(input(open, "timed")).not.toContain('disabled=""');
     expect(open).toContain('data-testid="americano-settings-save"');
     expect(open).not.toContain('data-testid="americano-settings-locked"');
 
@@ -128,7 +128,7 @@ describe("SettingsCard - the session settings (owner pick 2)", () => {
 
 describe("NoShowControl - the court row's checklist (owner pick 4)", () => {
   const match = {
-    fixture_id: "f1", court: 2, status: "scheduled",
+    fixture_id: "f1", fixture_no: 3, href: "/o/o/c/c/d/d/f/3", expunged: false, court: 2, status: "scheduled",
     team1: { entrant_id: "e1", label: "Ana / Bo", score: null, players: [{ person_id: "pa", name: "Ana" }, { person_id: "pb", name: "Bo" }] },
     team2: { entrant_id: "e2", label: "Cy / Di", score: null, players: [{ person_id: "pc", name: "Cy" }, { person_id: "pd", name: "Di" }] },
   };
@@ -196,12 +196,12 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
     h.refreshes = 0;
     h.view = {
       stage_id: "s1", mode: "mexicano", settings: { byeCredit: "average", matchLength: "game_out", roundMinutes: null }, leaderboard: [],
-      rounds: [{ round_no: 1, matches: [{ fixture_id: "f1", court: 1, status: "scheduled", team1: side("e1", "Ana / Bo", [{ person_id: "pa", name: "Ana" }, { person_id: "pb", name: "Bo" }]), team2: side("e2", "Cy / Di", [{ person_id: "pc", name: "Cy" }, { person_id: "pd", name: "Di" }]) }] }],
+      rounds: [{ round_no: 1, matches: [{ fixture_id: "f1", fixture_no: 1, href: "/o/o/c/c/d/d/f/1", expunged: false, court: 1, status: "scheduled", team1: side("e1", "Ana / Bo", [{ person_id: "pa", name: "Ana" }, { person_id: "pb", name: "Bo" }]), team2: side("e2", "Cy / Di", [{ person_id: "pc", name: "Cy" }, { person_id: "pd", name: "Di" }]) }] }],
     };
   });
 
   const court = () => {
-    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true, revision: "f1:scheduled" });
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", sportKey: "badminton", canEdit: true, revision: "f1:scheduled" });
     // MatchRow is a nested component the harness does not expand: take the element the panel mounts for the court, and call what it was handed.
     const row = () => island.tree().find((e) => typeof propsOf(e).onRecorded === "function" && propsOf(e).match !== undefined)!;
     return { island, row };
@@ -221,7 +221,7 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
   });
 
   it("with no revision to wait for, the change reloads the view itself (still one read)", async () => {
-    const island = renderIsland(AmericanoPanel, { stageId: "s1", canEdit: true });
+    const island = renderIsland(AmericanoPanel, { stageId: "s1", sportKey: "badminton", canEdit: true });
     await flush();
     const row = island.tree().find((e) => typeof propsOf(e).onRecorded === "function" && propsOf(e).match !== undefined)!;
     await (propsOf(row).onRecorded as () => Promise<void>)();
@@ -229,12 +229,12 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
     expect(h.calls.filter((c) => c.url.endsWith("/americano")).length, "mount + the change's own reload").toBe(2);
   });
 
-  it("RB7-R4 (panel) a coded refusal on a score POST shows the localised sentence, not the server's English", async () => {
+  it("RB7-R4 (panel) a coded refusal on the view's read shows the localised sentence, not the server's English", async () => {
     const serverEnglish = "This match is already settled, so a no-show cannot be recorded on it.";
-    const { island, row } = court();
+    const { island } = court();
     await flush();
     h.throws = new ApiV1Error(serverEnglish, 409, "NO_SHOW_ALREADY_SETTLED", {});
-    await (propsOf(row()).onSave as (a: number, b: number) => Promise<void>)(21, 15);
+    island.rerender?.({ stageId: "s1", sportKey: "badminton", canEdit: true, revision: "f1:in_play" });
     await flush();
     const shown = island.text();
     expect(shown).toContain(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]!);
@@ -243,15 +243,15 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
   });
 
   it("a good read after a failure clears the alert", async () => {
-    const { island, row } = court();
+    const { island } = court();
     await flush();
     h.throws = new ApiV1Error("boom", 409, "NO_SHOW_ALREADY_SETTLED", {});
-    await (propsOf(row()).onSave as (a: number, b: number) => Promise<void>)(21, 15);
+    island.rerender?.({ stageId: "s1", sportKey: "badminton", canEdit: true, revision: "f1:in_play" });
     await flush();
     expect(island.text()).toContain(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]!);
     h.throws = null;
     // The page's revision moves: the panel reads again and the stale alert goes.
-    island.rerender?.({ stageId: "s1", canEdit: true, revision: "f1:decided" });
+    island.rerender?.({ stageId: "s1", sportKey: "badminton", canEdit: true, revision: "f1:decided" });
     await flush();
     expect(island.text(), "the alert is gone after a good read").not.toContain(UI["americano.err.NO_SHOW_ALREADY_SETTLED"]!);
   });
@@ -260,12 +260,12 @@ describe("AmericanoPanel - a change on a court refreshes the page", () => {
 describe("MatchRow - who is offered a no-show (RB7-O13: not yet played out, and an editor)", () => {
   const p = (id: string) => ({ person_id: id, name: id });
   const base = {
-    fixture_id: "fx", court: 1, status: "scheduled",
+    fixture_id: "fx", fixture_no: 7, href: "/o/o/c/c/d/d/f/7", expunged: false, court: 1, status: "scheduled",
     team1: { entrant_id: "e1", label: "A / B", score: null, players: [p("a"), p("b")] },
     team2: { entrant_id: "e2", label: "C / D", score: null, players: [p("c"), p("d")] },
   };
   const hasControl = (status: string, canEdit: boolean) =>
-    renderIsland(MatchRow, { match: { ...base, status }, canEdit, saving: false, onSave: () => {}, onRecorded: async () => {} })
+    renderIsland(MatchRow, { sportKey: "badminton", match: { ...base, status }, canEdit, onRecorded: async () => {} })
       .tree().some((e) => e.type === NoShowControl);
 
   it("offered for scheduled, in_play and forfeited, and only to an editor; never for a settled court (counted)", () => {

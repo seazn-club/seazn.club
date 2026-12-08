@@ -10,7 +10,7 @@
 // Mexicano is `{ kind: "americano", config.mode: "mexicano" }`
 // (format-templates.ts:261, usecases/stages/), never a kind of its own: every
 // mexicano branch here keys on BOTH (review 3 I-1).
-import { generateAmericano, pairMexicanoRound } from "@seazn/engine/scheduling";
+import { drawMexicanoRound, generateAmericano } from "@seazn/engine/scheduling";
 import { DriverMisuse, RefusedCall, type FixtureRow, type StageRef } from "../driver/types.ts";
 import { isTerminal, type GenerateObs } from "../observed.ts";
 import { routeTo } from "../routing.ts";
@@ -27,22 +27,30 @@ export const STALL_ROUTE = routeTo("W7", "mexicano-stalled-on-non-decided: the m
 export const PAIR_PLAYERS_ROUTE = routeTo("W7", "mexicano-pair-entrants-counted-as-players: the active read has no kind filter (stages.ts:2290-2293), so round 1's pair entrants are players from round 2 (false premise 17)");
 export const TEAM_MEMBER_ROUTE = routeTo("W7", "americano on team entrants plays one arbitrary roster member per team (stages.ts:744-747, false premise 10)");
 
-/** n placeholder players — the engine's planners read only their count and order. */
+/** n placeholder players — the engine's planners read only their count (engine 12.0.0 relabels by a seeded shuffle, so their order
+ *  and the seed move WHO sits where, never how many matches a round seats). */
 const placeholders = (n: number): string[] => Array.from({ length: n }, (_, i) => `player-${i + 1}`);
+/** Engine 12.0.0 refuses a field under 4 (`americano_needs_four`, `mexicano_needs_four`; before, it returned rounds with no match), so
+ *  a sizing caller answers 0 for it BEFORE asking the planner: the product refuses that Generate by name (STAGE_NOT_READY). */
+const ENGINE_MIN_PLAYERS = 4;
+/** Any integer: a seed moves who sits where, never a round's size. */
+const SIZING_SEED = 0;
 
 /** T7-R1 carry: the fixtures one americano/mexicano round seats over a field
  *  of n, as the ENGINE declares it — its own planner run over n placeholder
  *  players on the stage's courtCount (generateAmericano; mexicano's round
- *  planner, pairMexicanoRound, quartets the same way). null when the stage
+ *  planner, drawMexicanoRound, quartets the same way). null when the stage
  *  declares no courtCount: the product's default then hangs on the live
  *  player count (usecases/stages/), and F1 abstains by name. */
 export function americanoRoundSize(config: Readonly<Record<string, unknown>>, n: number): number | null {
   const courtCount = config.courtCount;
   if (typeof courtCount !== "number") return null;
+  if (n < ENGINE_MIN_PLAYERS) return 0;
   const players = placeholders(n);
+  const zero = (playerId: string) => ({ playerId, pointsWon: 0, pointsConceded: 0, matchesWon: 0, gamesPlayed: 0, byes: 0, rotation: 0 });
   return config.mode === "mexicano"
-    ? pairMexicanoRound(players.map((playerId) => ({ playerId, points: 0 })), { courtCount }, 1).matches.length
-    : generateAmericano(players, { mode: "americano", courtCount, rounds: 1 })[0].matches.length;
+    ? drawMexicanoRound({ roundNo: 1, courtCount, rows: players.map(zero), credit: "average", partnerHistory: [], drawSeed: SIZING_SEED }).matches.length
+    : generateAmericano(players, { courtCount, rounds: 1, drawSeed: SIZING_SEED })[0].matches.length;
 }
 
 /** T8-R2: the rounds Start must plan for an americano over a field of n — the
@@ -54,8 +62,9 @@ export function americanoRoundSize(config: Readonly<Record<string, unknown>>, n:
  *  (usecases/stages/) — so under 4 this answers 0 for a Start the product
  *  would not accept. Never config.rounds alone. */
 export function americanoPlannedRounds(config: Readonly<Record<string, unknown>>, rounds: number, n: number): number {
+  if (n < ENGINE_MIN_PLAYERS) return 0;
   const courtCount = typeof config.courtCount === "number" ? config.courtCount : Math.max(1, Math.floor(n / 4));
-  return generateAmericano(placeholders(n), { mode: "americano", courtCount, rounds }).filter((r) => r.matches.length > 0).length;
+  return generateAmericano(placeholders(n), { courtCount, rounds, drawSeed: SIZING_SEED }).filter((r) => r.matches.length > 0).length;
 }
 
 /** The mode the stage is played in, read as the product reads it (usecases/stages/). */

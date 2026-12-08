@@ -15,7 +15,7 @@ A **device link** turns a phone or tablet into the scorer for exactly one match.
 
 The phone opens a card headed **Check the match before you start**, with both names. When they are the right players, the holder presses **Start match** and scores on the same pad you use.
 
-On an Android phone the page also offers **Open in app**, which opens the same match in the Seazn Club Mobile App. Nothing has to be installed to score in the browser.
+On an Android phone the page also offers **Open in app**, which opens the same match in the Seazn Club Mobile App. Nothing has to be installed to score in the browser. An Americano or Mexicano match has no **Open in app** button: score it in the browser.
 
 Come back to the panel later and it reads "A scoring link is live for this match until it is over", with **Show QR**, **Revoke** and **Revoke & reissue**. **Show QR** shows the same code every time, so a QR you printed on a [scorer sheet](/help/scoring/scorer-sheets) keeps working.
 
@@ -30,12 +30,18 @@ What the holder cannot do:
 - **Open another match.** A link only opens its own match. Used for another match, it is refused (the API answers that the link is for a different fixture).
 - **See or change anything else** in the competition.
 
+## If the players change while the link is open
+
+An americano or mexicano round can be drawn again while a phone is already open on it, and a knockout match gets another player when an earlier result is corrected. The scoring page that the link opens never records a score for players it did not show. When you come back to the page, or press **Start match** or score, it loads the new names without a reload and says "The players in this match have changed. Check the names before you score." If something you did could not be saved for that reason, the message says so. If it was a score, you enter it again. The message stays until you press **Got it**.
+
+The organiser's console does the same. A lineup or a match format you had not saved is still there, unless that side no longer plays the match, and then the message says whose lineup is gone. If the match itself has gone, because its round was undone, the console you have open says that it no longer exists.
+
 ## When a link stops working
 
 A link works until the match is finalized or cancelled, or its result moves the competition on. There is no daily cut-off. It stops when:
 
 - **The match is over.** Once it is finalized or cancelled, the phone shows the result with no controls.
-- **The result moves the competition on.** In a knockout that is the moment the result is entered, because the winner goes straight into the next match. After that the link is refused with "This result has already moved the competition on", and corrections are the organiser's, from the console. In Swiss the same happens when the next round is paired, and in any format when the stage is completed.
+- **The result moves the competition on.** In a knockout that is the moment the result is entered, because the winner goes straight into the next match. After that the link is refused with "This result has already moved the competition on", and corrections are the organiser's, from the console. In Swiss the same happens when the next round is paired, in a mexicano when the next round is drawn, and in any format when the stage is completed.
 - **You revoke it.** If a sheet is lost or the link reached the wrong person, choose **Revoke & reissue**: it switches the old link off and makes a new one. **Revoke** switches it off with no replacement. The old QR answers "This scoring link was revoked. Ask the organiser for a fresh link." on its next tap.
 - **The match is deleted.** **Rebuild fixtures** deletes every match in the stage and makes new ones, so every link and printed QR for that stage stops working. The rebuild dialog warns you first. Deleting the stage, undoing the step that generated its matches, or a Swiss round losing a board when the number of players changes does the same to those matches' links.
 

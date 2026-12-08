@@ -35,6 +35,7 @@ import ScorePadPage from "../page";
 
 vi.stubEnv("DEVICE_LINK_KEK", kekBytes(32).toString("hex"));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" as const }));
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("@/lib/posthog-server", async (orig) => ({ ...(await orig<typeof import("@/lib/posthog-server")>()), captureServer: vi.fn() }));
 
 const HAS_DB = !!process.env.DATABASE_URL;

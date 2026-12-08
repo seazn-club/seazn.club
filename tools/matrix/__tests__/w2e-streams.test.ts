@@ -37,6 +37,8 @@ import { engineRefuses, foldTennis, tbIsClosestFinish, tennisSetsWonBy, withLast
 // is the product's function, not a copy (Task 20 M1).
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stage-decider-off", async () => await import("../../../apps/web/src/lib/stage-decider-off.ts"));
+// W7a app PR B Task 9: the stage layer's `timed` flag reads the session settings off this import-free reader.
+vi.mock("@/lib/americano-settings-of", async () => await import("../../../apps/web/src/lib/americano-settings-of.ts"));
 // A synthetic sport key whose module declares one level twice (below, G12 M-2): every real key passes through to the real registry.
 const TWICE_DECLARED = "twice-declared-sanction";
 vi.mock("../lib/sport-cfg.ts", async (importOriginal) => {

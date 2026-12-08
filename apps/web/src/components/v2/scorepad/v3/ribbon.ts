@@ -118,6 +118,9 @@ export const CORE_RIBBON_KEY: Readonly<Record<string, MessageKey>> = {
   "core.resume": "pad.ribbon.core.resume",
   // W2a (X-ST-1). Like core.forfeit's line, no name: this path takes no params.
   "core.settle": "pad.ribbon.core.settle",
+  // Engine 12.0.0 (X-AM-11; RB7-T2). The payload is empty (the kernel derives the score from the state), so the bare line names no score;
+  // with the fold's Time at hand (`timeCallDetailResolver`, Task 2 fix round 1 I-2) `buildRibbon` reads "Time called at {score}".
+  "core.time_called": "pad.ribbon.core.time_called",
   "core.lineup.substitution": "pad.ribbon.core.lineup.substitution",
   "core.lineup.replacement": "pad.ribbon.core.lineup.replacement",
   "core.lineup.position": "pad.ribbon.core.lineup.position",
@@ -229,8 +232,53 @@ export function buildRibbon(
       ? padLabel(perSportKey, t, eventType)
       : t("pad.ribbon.fallback", { event: eventType });
   }
+  // W7a Task 2 fix round 1 (review I-2): a Time's detail is the score it was called at, woven into its own sentence
+  // ("Time called at 15–12"), not appended after a dash.
+  if (detail && eventType === TIME_CALLED_EVENT_TYPE) return { text: t("pad.ribbon.core.timeCalledAt", { score: detail }), undoable: true };
   return {
     text: detail ? t("pad.ribbon.withDetail", { base, detail }) : base,
     undoable: true,
   };
+}
+
+const TIME_CALLED_EVENT_TYPE = "core.time_called";
+
+/** The per-row detail resolver (`ActivityDetailResolver`'s shape, activity.tsx), named here to keep this module free of a cycle. */
+type DetailResolver = (
+  eventType: string,
+  payload: Record<string, unknown>,
+  history?: readonly { type: string; payload: Record<string, unknown> }[],
+  eventId?: string,
+) => string | undefined;
+
+/**
+ * W7a app PR B Task 10 (Task 2 leftover): the id of the Time that stands - the NEWEST `core.time_called` no `core.void` cancels - or
+ * null. After Time -> void -> Time the ledger holds two Time rows; only this one is the fold's `timeCall`, so only this one names its
+ * score (the voided first Time read the second Time's score before).
+ */
+export function activeTimeCallEventId(events: readonly { readonly id: string; readonly type: string; readonly voids?: string | null }[]): string | null {
+  const voided = new Set(events.flatMap((e) => (e.type === "core.void" && typeof e.voids === "string" ? [e.voids] : [])));
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.type === TIME_CALLED_EVENT_TYPE && !voided.has(e.id)) return e.id;
+  }
+  return null;
+}
+
+/**
+ * W7a Task 2 fix round 1 (review I-2): the detail resolver the pad hands its ribbon and Activity panel, with the active Time's score
+ * (the fold's `timeCall`, `pipeline.facts`) as the detail of THE `core.time_called` row that stands (`activeEventId`,
+ * `activeTimeCallEventId`): "{home}–{away}", home first as the board reads. No Time standing (none called, or the Time voided) leaves
+ * the row bare, and so does a voided earlier Time beside a later one (app PR B Task 10). Every other row goes to the skin's own
+ * resolver, unchanged; with neither, the answer is `undefined`, as before.
+ */
+export function timeCallDetailResolver(
+  resolve: DetailResolver | undefined,
+  timeCall: { readonly home: number; readonly away: number } | null,
+  activeEventId: string | null,
+): DetailResolver | undefined {
+  if (timeCall === null || activeEventId === null) return resolve;
+  const score = `${timeCall.home}–${timeCall.away}`;
+  return (eventType, payload, history, eventId) =>
+    eventType === TIME_CALLED_EVENT_TYPE && eventId === activeEventId ? score : resolve?.(eventType, payload, history, eventId);
 }

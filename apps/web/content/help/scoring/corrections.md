@@ -29,7 +29,7 @@ A [device link](/help/scoring/device-links) shows **Void my last entry** on its 
 
 - **You, as the organiser:** any entry on a match that is not finalized, including after the result has moved the competition on.
 - **An official** with an accepted assignment to the match: any entry on that match until it is finalized. See [officials](/help/scoring/scorer-role).
-- **A device link** can void only entries made through that same link, never an official's entry or one made through a different link, and only until the result moves the competition on. In a knockout that is the moment the result is entered, because the winner goes straight into the next match. After that the pad says "Not recorded — this result has already moved the competition on. Ask the organiser to correct it.", and corrections are the organiser's, from the console. Two phones that scanned the same QR share one link, so either can void the other's entries.
+- **A device link** can void only entries made through that same link, never an official's entry or one made through a different link, and only until the result moves the competition on. In a knockout that is the moment the result is entered, because the winner goes straight into the next match. In Swiss it is when the next round is paired, and in a mexicano when the next round is drawn. After that the pad says "Not recorded — this result has already moved the competition on. Ask the organiser to correct it.", and corrections are the organiser's, from the console. Two phones that scanned the same QR share one link, so either can void the other's entries.
 
 ## After the match is finalized
 

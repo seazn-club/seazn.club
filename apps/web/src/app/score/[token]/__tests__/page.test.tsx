@@ -26,6 +26,7 @@ import { buildScorerSheet } from "@/server/usecases/scorer-sheets";
 import { entrantDisplayName } from "@/lib/entrant-name";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import { ScanWaiting } from "@/components/v2/scan-waiting";
+import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import { HtmlLang } from "@/components/i18n/html-lang";
 import {
@@ -41,6 +42,11 @@ import { composeMatchRef } from "@/lib/match-ref";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import en from "@/dictionaries/en/ui.json";
 import fr from "@/dictionaries/fr/ui.json";
+import { renderToStaticMarkup } from "react-dom/server";
+import { timeCallAdmitted } from "@seazn/engine/core";
+import { builtinModules } from "@seazn/engine/sports";
+import { scoreEvent } from "@/server/usecases/scoring";
+import { fixturesOf as americanoFixturesOf, truthRig } from "@/server/usecases/__tests__/_americano-truth-rig";
 import ScorePadPage from "../page";
 
 /** The viewer's dictionary as a lookup, the way the page renders with it. */
@@ -90,6 +96,8 @@ type WaitingProps = {
 // header); there is no request here. Hoisted so one test can switch it.
 const locale = vi.hoisted(() => ({ value: "en" as "en" | "fr" }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => locale.value }));
+// The gate around the pad reads the router (players-changed-gate.tsx); a bare server render has none mounted.
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined }) }));
 
 // The pad's own loads, passed through to the real ones and recorded, so a test
 // can say which of them a screen paid for (review 2026-09-25: a waiting screen
@@ -946,5 +954,75 @@ describe.skipIf(!HAS_DB)("the scan agrees with its printed card: names (final re
     const label = (pad!.props as { fixture: { scheduled_label: string | null } }).fixture.scheduled_label;
     expect(label, "the card's time").toContain(card.time);
     expect(label, "never the division's own zone").not.toContain(clock(DIVISION_TZ));
+  });
+});
+
+// W7a app PR B Task 10 (RB7-S1, T5, T6; R24 pick 2 "A"): the device link scores a timed americano court too, so the page threads what its
+// door needs - the cfg the fixture folds under (timed) and the session's round length (`loadFixturePadCfg`'s `americanoTiming`) - and the
+// pad it renders offers "Call time" with the length shown. The minutes are the stage's stored setting (typed here, never read back from
+// the code under test); the offer is the engine's predicate over the cfg the page handed the pad.
+describe.skipIf(!HAS_DB)("ScorePadPage: a timed americano court (W7a app PR B Task 10)", () => {
+  it("RB7-S1 RB7-T6 the device link page threads the cfg and the round length: the pad offers Call time and shows 15-minute rounds", async () => {
+    const r = await truthRig({ players: 8, rounds: 3, stageConfig: { matchLength: "timed", roundMinutes: 15 } });
+    const [first] = await americanoFixturesOf(r.stageId);
+    await scoreEvent(r.auth, first!.id, { expected_seq: 0, type: "core.start", payload: {} });
+    const { secret } = await ensureDeviceLink(r.auth, first!.id);
+    const tree = await ScorePadPage({ params: Promise.resolve({ token: secret }) });
+    // Fix round 4 (item 7): inside the gate that loads new players, which is told the match and the two entrants the page loaded.
+    const gate = find(tree, PlayersChangedGate);
+    expect(gate?.props, "the gate").toMatchObject({ fixtureId: first!.id, home: first!.home, away: first!.away });
+    const pad = find(gate, DeviceScorePad);
+    expect(pad, "the pad renders").not.toBeNull();
+    const props = pad!.props as { roundMinutes?: number | null; scorePadV2: { resolvedConfig: unknown; stageKind: string | null } };
+    expect(props.roundMinutes, "the stored round length").toBe(15);
+    expect(props.scorePadV2.stageKind).toBe("americano");
+    const generic = builtinModules.find((m) => m.key === "generic")!;
+    expect(timeCallAdmitted(generic as never, props.scorePadV2.resolvedConfig as never), "the cfg handed the pad is the timed one").toBe(true);
+    const html = renderToStaticMarkup(tree as never);
+    expect(html).toContain('data-testid="pad-time-call"');
+    expect(html).toMatch(new RegExp(`data-testid="pad-round-length"[^>]*>${lookupFor(en)("pad.timeCall.roundLength", { minutes: 15 })}<`));
+  });
+});
+
+// W7a app PR B, pad gate review M-5: a finalist taken out again sends an open pad back to the waiting screen, and what could not be saved is still said there.
+describe.skipIf(!HAS_DB)("ScorePadPage: the notice outlives the step between the waiting screen and the pad", () => {
+  /** Where `type` stands in the tree, as React tells one mounted component from another: the child indexes, types and keys on the way down to it. */
+  function placeOf(node: ReactNode, type: unknown, at = ""): string | null {
+    if (Array.isArray(node)) {
+      for (const [i, child] of node.entries()) {
+        const found = placeOf(child as ReactNode, type, `${at}[${i}]`);
+        if (found !== null) return found;
+      }
+      return null;
+    }
+    if (!isValidElement(node)) return null;
+    if (node.type === type) return `${at}${String(node.key)}`;
+    const name = typeof node.type === "string" ? node.type : "component";
+    return placeOf((node.props as { children?: ReactNode }).children, type, `${at}/${name}:${String(node.key)}`);
+  }
+
+  it.each([["en", en], ["fr", fr]] as const)("%s: the gate stands at one place around both, told the same match and players, with its words in the viewer's language and no dictionary", async (lang, dict) => {
+    locale.value = lang;
+    try {
+      const r = await truthRig({ players: 8, rounds: 3, start: false });
+      const [first] = await americanoFixturesOf(r.stageId);
+      const { secret } = await ensureDeviceLink(r.auth, first!.id);
+      const open = () => ScorePadPage({ params: Promise.resolve({ token: secret }) });
+      const waiting = await open();
+      await startDivision(r.auth, r.divisionId);
+      const pad = await open();
+      expect([find(waiting, ScanWaiting) !== null, find(pad, DeviceScorePad) !== null], "premise: the two screens").toEqual([true, true]);
+      expect(placeOf(waiting, PlayersChangedGate)).not.toBeNull();
+      expect(placeOf(waiting, PlayersChangedGate)).toBe(placeOf(pad, PlayersChangedGate));
+      const keys = ["pad.playersChanged", "pad.playersChangedUnsaved", "pad.playersChangedLost", "pad.rulesChangedDismiss"] as const;
+      for (const [tree, inside] of [[waiting, ScanWaiting], [pad, DeviceScorePad]] as const) {
+        const gate = find(tree, PlayersChangedGate);
+        expect(gate?.props).toMatchObject({ fixtureId: first!.id, home: first!.home, away: first!.away, words: Object.fromEntries(keys.map((k) => [k, (dict as Record<string, string>)[k]])) });
+        expect(find(gate, inside), "the screen is inside it").not.toBeNull();
+      }
+      expect(find(waiting, DictProvider), "the waiting screen polls: no dictionary").toBeNull();
+    } finally {
+      locale.value = "en";
+    }
   });
 });

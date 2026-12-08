@@ -17,7 +17,7 @@
 // product's own rule — expected; none has — unexpected; the model cannot
 // see — an unknown.
 import fc from "fast-check";
-import { SETTLE_METHODS, forbidsLevelResult, foldMatchWithStoppage, type StageKind } from "@seazn/engine/core";
+import { SETTLE_METHODS, forbidsLevelResult, foldMatchWithStoppage, timeCallAdmitted, type StageKind } from "@seazn/engine/core";
 import { isReconcilingBracketKind } from "../../../../apps/web/src/lib/reconciling-bracket-kinds.ts";
 import { RefusedCall, type OrganiserDriver, type PostedEvent } from "../driver/types.ts";
 import { isNamedRefusal, isTerminal, placesAndTitle } from "../observed.ts";
@@ -26,19 +26,22 @@ import { KNOCKOUT_REFUSALS } from "../../../../apps/web/src/lib/knockout-refusal
 import { DOUBLE_ELIM_REFUSALS } from "../../../../apps/web/src/lib/double-elim-refusals.ts";
 import { FOLD_OPTIONS, lineupsFor } from "../fold.ts";
 import { sportModule, stageCfg } from "../sport-cfg.ts";
-import { generateStream, levelReachable } from "../streams/index.ts";
+import { generateStream, levelReachable, partialPlay } from "../streams/index.ts";
 import { FORFEIT_REASONS, type ForfeitReason, type StreamEvent } from "../streams/types.ts";
 import { postedTeamSides } from "../scenarios/lineup-plan.ts";
 import { BRACKET_OF } from "../scenarios/terminal-finals.ts";
 import { DOUBLE_ELIM_KINDS, GRAND_FINAL_EXT_KEY, RESET_EXT_KEY, RESET_LOCK, declaredDivergences, grandFinalSettled, unexplainedDivergences, type DoubleElimKind } from "./double-elim.ts";
 import { fenceBlocking } from "./fences.ts";
+import { AMERICANO_GENERIC_KINDS, AMERICANO_KINDS, JOIN_CHECK, L3_CHECK, LEAVE_CHECK, NEEDS_PERSON_CHECK, NEVER_IN_FIELD, NO_5XX_CHECK, O4_CHECK, TIME_CHECK, americanoRows, baselineOf, joinRoundOf, l3Check, matchStarted, roundIsOver, rotationThrough, type AmericanoKind } from "./americano.ts";
 import { ledgerEnvelopes, liveEntries, type LedgerEntry } from "./ledger-fold.ts";
 import {
   COMMAND_KINDS, FORFEIT_REFUSAL_CHECK, OPT_IN_KINDS, SETTLE_REFUSAL_CHECK, ModelViolation, NEXT_MATCH_CHECK, NEXT_MATCH_LOCK, REFUSAL_NAMED, ROSTER_LOCK, ROSTER_LOCK_CHECK, ROSTER_LOCK_FINDING, UNEXPECTED_REFUSAL,
-  absorbFixtures, checkStep, ensureModelLineups, entrantInput, fedCandidates, fedMatchStarted, inLastRound, lastRoundReadDiverges, markUnknown, modelHoldsRootKnockout, modelHoldsRootTable, nextMatchLockOf, readRoster, recordFinding, rosterLocked,
+  absorbFixtures, checkStep, ensureModelLineups, entrantInput, modelFoldCfg, recordPlayer, fedCandidates, fedMatchStarted, inLastRound, lastRoundReadDiverges, markUnknown, modelHoldsRootKnockout, modelHoldsRootTable, nextMatchLockOf, readRoster, recordFinding, rosterLocked,
   type AnyCommandKind, type CommandCounts, type CommandKind, type FixtureModel, type ModelState, type OptInKind, type StepVerdict,
+  creditedOf,
 } from "./state.ts";
 
+export { AMERICANO_KINDS, AMERICANO_GENERIC_KINDS, type AmericanoKind } from "./americano.ts";
 export { COMMAND_KINDS, OPT_IN_KINDS, DOUBLE_ELIM_KINDS, ModelViolation, checkStep, newModelState, type AnyCommandKind, type CommandKind, type DoubleElimKind, type FixtureModel, type ModelState, type OptInKind } from "./state.ts";
 
 /** The field a model run opens with (model.ts); AddEntrant grows it before Start. */
@@ -140,7 +143,7 @@ function countsOf(m: ModelState, kind: AnyCommandKind): CommandCounts {
   const had = m.counts[kind];
   if (had !== undefined) return had;
   const fresh: CommandCounts = { ran: 0, accepted: 0, refused: 0, expected: 0, unexpected: 0 };
-  m.counts[kind as OptInKind | DoubleElimKind] = fresh;
+  m.counts[kind as OptInKind | DoubleElimKind | AmericanoKind] = fresh;
   return fresh;
 }
 
@@ -194,8 +197,14 @@ abstract class Cmd implements fc.AsyncCommand<ModelState, OrganiserDriver> {
       await this.act(m, d);
       if (expected) throw new ModelViolation(this.expectedCheck(), [`${this.toString()}: the product accepted a command the model expected it to refuse`]);
       c.accepted++;
+      if (m.americano !== undefined) m.stepChecks.set(NO_5XX_CHECK, (m.stepChecks.get(NO_5XX_CHECK) ?? 0) + 1);
     } catch (e) {
       if (!(e instanceof RefusedCall)) throw e;
+      if (m.americano !== undefined) {
+        // "No 5xx" covers every command: one item per answer, judged on its status (a refusal the model expected is still no server fault).
+        m.stepChecks.set(NO_5XX_CHECK, (m.stepChecks.get(NO_5XX_CHECK) ?? 0) + 1);
+        if (e.status >= 500) throw new ModelViolation(NO_5XX_CHECK, [`${this.toString()}: ${e.method} ${e.path} answered ${e.status} ${e.code ?? "(no code)"}`], e.message);
+      }
       const line = `${this.toString()}: ${e.method} ${e.path} → ${e.status} ${e.code ?? "(no code)"}`;
       // The product's own words (redacted, RefusedCall): a committed case's
       // `match` names its failure by them, and by nothing else (T15 fix
@@ -283,7 +292,7 @@ async function post(m: ModelState, d: OrganiserDriver, f: FixtureModel, events: 
 function winStream(m: ModelState, f: FixtureModel, winner: "home" | "away"): StreamEvent[] {
   const [home, away] = seatsOf(f);
   // W2a: the cfg the product folds this stage's fixtures under (a bracket's decider overlay on the division's).
-  return generateStream({ sportKey: m.sport, cfg: stageCfg(m.sport, m.cfg, m.stageKind as StageKind, m.variant, m.stageRules), stageKind: m.stageKind as never, home, away, outcome: { kind: "win", winner } });
+  return generateStream({ sportKey: m.sport, cfg: modelFoldCfg(m), stageKind: m.stageKind as never, home, away, outcome: { kind: "win", winner } });
 }
 
 /** W4 B2 fix round 2 (item 2): would a knockout's Start have to draw its bracket again? Start reconciles a root knockout
@@ -827,6 +836,270 @@ class SetReset extends Cmd {
   }
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// W7a app PR B, Task 12 (design §6.7): the americano and mexicano cell's own commands - abandon, Time, draw next round, late join, withdraw -
+// beside the generic Start, Score, Walkover (the no-show forfeit) and Complete (Finish) it reuses. The rules each judges are americano.ts's.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+/** The refusal the model reads off a command it expected refused (status, code, the product's `reason`). */
+interface Refused { status: number; code: string | null; reason: string | null }
+const refusedOf = (e: RefusedCall): Refused => ({ status: e.status, code: e.code, reason: typeof e.extra?.reason === "string" ? e.extra.reason : null });
+const amOf = (m: ModelState) => {
+  if (m.americano === undefined) throw new Error("model: an americano command on a cell with no americano model");
+  return m.americano;
+};
+/** A fixture as the product's started predicate reads it, through the model's own ledger. */
+const activeEntrants = (m: ModelState): string[] => m.entrants.filter((e) => !m.withdrawn.has(e));
+const drawnRows = (m: ModelState) => [...m.fixtures.values()].filter((f) => f.round !== null).map((f) => ({ id: f.id, round: f.round!, status: f.status }));
+const timeCalledOn = (f: FixtureModel): boolean => f.ledger !== null && liveEntries(f.ledger).some((e) => e.type === "core.time_called");
+const TIME_EVENT: StreamEvent = { type: "core.time_called", payload: {} };
+const abandonEvent = (): StreamEvent => ({ type: "core.abandon", payload: { reason: "matrix: abandoned" } });
+
+/** After an expected refusal that wrote nothing: the fixture's ledger is the model's again when the product's tip agrees, else unknown. */
+async function restoreLedger(m: ModelState, d: OrganiserDriver, f: FixtureModel, before: LedgerEntry[]): Promise<void> {
+  const tip = await d.fixtureState(f.id);
+  if (tip.last_seq === before.length) f.ledger = before;
+  else markUnknown(m, f, "tip-moved", `a refused post moved the tip from ${before.length} to ${tip.last_seq}`);
+}
+
+/** RB7-O3 / O2: an organiser's abandon of a court. `w` bit 0: 0 an UNPLAYED abandon (no Start), 1 one after Start (0-0, [START, abandon]). Either is the organiser's to make. */
+class AmAbandon extends Cmd {
+  readonly kind = "AmAbandon" as const;
+  protected ready(m: ModelState) { return m.started && m.americano !== undefined && open(m).length > 0; }
+  protected override mustAccept() { return true; }
+  protected async act(m: ModelState, d: OrganiserDriver) {
+    const f = pick(open(m), this.k, "open fixture");
+    const [home, away] = seatsOf(f);
+    if (this.w % 2 === 0) await post(m, d, f, [abandonEvent()]);
+    else await post(m, d, f, generateStream({ sportKey: m.sport, cfg: modelFoldCfg(m), stageKind: m.stageKind as never, home, away, outcome: { kind: "abandon" } }));
+  }
+}
+
+/** RB7-T1 to T5: Time. Offered only in a TIMED session, on a match in play, on a sport the engine admits a Time on (`timeCallAdmitted`, its own declaration);
+ *  refused by name elsewhere (TIME_CALLED_NOT_OFFERED, reason `game_out` in a session that plays each game out, `not_in_play` before Start) - and after one,
+ *  scoring and a second Time are refused by exactly that code with reason `time_called` (append-event.ts translates the engine's ALREADY_DECIDED; R4). */
+class AmTime extends Cmd {
+  readonly kind = "AmTime" as const;
+  private pool(m: ModelState): FixtureModel[] {
+    if (!m.started || m.americano === undefined) return [];
+    return [...m.fixtures.values()].filter((f) => seated(f) && f.ledger !== null && ((f.ledger.length === 0 && !isTerminal(f.status)) || timeCalledOn(f)));
+  }
+  private target(m: ModelState) { return pick(this.pool(m), this.k, "fixture for a Time"); }
+  /** What the model expects: accepted (Time called on play), or refused with this reason. */
+  private plan(m: ModelState): { accept: true } | { accept: false; reason: "game_out" | "not_in_play" | "time_called" } {
+    const f = this.target(m);
+    if (timeCalledOn(f)) return { accept: false, reason: "time_called" };
+    if (!timeCallAdmitted(sportModule(m.sport) as never, modelFoldCfg(m))) return { accept: false, reason: "game_out" };
+    return this.w % 2 === 0 ? { accept: true } : { accept: false, reason: "not_in_play" };
+  }
+  #refused: Refused | null = null;
+  #before: LedgerEntry[] = [];
+  /** The fixture the act chose: a refused post drops its ledger (post()), so the pool no longer holds it - the verdict is read off this. */
+  #chosen: FixtureModel | null = null;
+  #plan: ReturnType<AmTime["plan"]> | null = null;
+  protected ready(m: ModelState) { return this.pool(m).length > 0; }
+  protected override mustAccept(m: ModelState) { return this.plan(m).accept; }
+  protected override expectsRefusal(m: ModelState) { return !this.plan(m).accept; }
+  protected override expectedCheck() { return TIME_CHECK; }
+  protected override async afterExpectedRefusal(m: ModelState, d: OrganiserDriver): Promise<void> {
+    const plan = this.#plan ?? this.plan(m);
+    const got = this.#refused;
+    if (plan.accept || got === null) return;
+    // R4: the answer is the coded 422 and nothing else - the engine's own ALREADY_DECIDED reaches the organiser only if the translation (timeCalledRefusal) is lost.
+    const named = got.status === 422 && got.code === "TIME_CALLED_NOT_OFFERED" && got.reason === plan.reason;
+    if (!named) throw new ModelViolation(TIME_CHECK, [`${this.toString()}: a Time expected refused with TIME_CALLED_NOT_OFFERED '${plan.reason}' was answered ${got.status} ${got.code ?? "(no code)"} ('${got.reason ?? "no reason"}')`]);
+    await restoreLedger(m, d, this.#chosen!, this.#before);
+  }
+  protected async act(m: ModelState, d: OrganiserDriver) {
+    const f = this.target(m);
+    const plan = this.plan(m);
+    this.#chosen = f;
+    this.#plan = plan;
+    this.#before = [...knownLedger(f)];
+    const [home, away] = seatsOf(f);
+    try {
+      if (plan.accept) {
+        let play: StreamEvent[];
+        try {
+          play = partialPlay({ sportKey: m.sport, cfg: modelFoldCfg(m), stageKind: m.stageKind as never, home, away, outcome: { kind: "win", winner: "home" } });
+        } catch {
+          play = [{ type: "core.start", payload: {} }];
+        }
+        await post(m, d, f, [...play, TIME_EVENT]);
+        if (f.status !== "decided") throw new ModelViolation(TIME_CHECK, [`${this.toString()}: Time was accepted on a match in play, yet ${f.id} reads ${f.status}, not decided (RB7-T2)`]);
+      } else if (timeCalledOn(f) && this.w % 2 === 1) {
+        await post(m, d, f, winStream(m, f, "away"));
+      } else {
+        await post(m, d, f, [TIME_EVENT]);
+      }
+    } catch (e) {
+      if (e instanceof RefusedCall) this.#refused = refusedOf(e);
+      throw e;
+    }
+    m.stepChecks.set(TIME_CHECK, (m.stepChecks.get(TIME_CHECK) ?? 0) + 1);
+  }
+  protected override onRefused(): void {}
+  override async run(m: ModelState, d: OrganiserDriver): Promise<void> {
+    const expectsRefusal = this.pool(m).length > 0 && !this.plan(m).accept;
+    await super.run(m, d);
+    if (expectsRefusal) m.stepChecks.set(TIME_CHECK, (m.stepChecks.get(TIME_CHECK) ?? 0) + 1);
+  }
+}
+
+/** RB7-M5, M6, O4 (mexicano): the door after a round. A terminal round offers it - NO terminal status (decided, forfeited, abandoned, cancelled) blocks it; a round with a
+ *  court still playing refuses it by name (409 MEXICANO_ROUND_OPEN); an americano has no such door (422 STAGE_NOT_MEXICANO). With nothing drawn yet the door is Generate. */
+class AmDrawNext extends Cmd {
+  readonly kind = "AmDrawNext" as const;
+  private mexicano(m: ModelState): boolean { return amOf(m).mode === "mexicano"; }
+  protected ready(m: ModelState) { return m.started && !m.completed && m.americano !== undefined; }
+  private phase(m: ModelState): "none" | "open" | "over" | "americano" {
+    if (!this.mexicano(m)) return "americano";
+    const rows = drawnRows(m);
+    if (rows.length === 0) return "none";
+    return roundIsOver(rows) ? "over" : "open";
+  }
+  protected override mustAccept(m: ModelState) {
+    const phase = this.phase(m);
+    return (phase === "over" || phase === "none") && activeEntrants(m).length >= 4;
+  }
+  protected override expectsRefusal(m: ModelState) { return this.phase(m) === "open" || this.phase(m) === "americano"; }
+  protected override expectedCheck() { return O4_CHECK; }
+  #refused: Refused | null = null;
+  protected override afterExpectedRefusal(m: ModelState): Promise<void> {
+    const want = this.phase(m) === "open" ? { status: 409, code: "MEXICANO_ROUND_OPEN" } : { status: 422, code: "STAGE_NOT_MEXICANO" };
+    const got = this.#refused;
+    if (got === null || got.status !== want.status || got.code !== want.code) return Promise.reject(new ModelViolation(O4_CHECK, [`${this.toString()}: the door in the '${this.phase(m)}' state was answered ${got?.status ?? "no status"} ${got?.code ?? "(no code)"}, not ${want.status} ${want.code}`]));
+    return Promise.resolve();
+  }
+  protected async act(m: ModelState, d: OrganiserDriver) {
+    const am = amOf(m);
+    const phase = this.phase(m);
+    const before = Math.max(0, ...drawnRows(m).map((r) => r.round));
+    // L3: the table the draw READS, taken before it draws.
+    let place: Map<string, number> | null = null;
+    if (phase === "over") {
+      const view = await d.americanoView(m.stageId);
+      if (view.leaderboard.length > 0 && view.leaderboard.every((r) => typeof r.place === "number")) place = new Map(view.leaderboard.map((r) => [r.person_id, r.place!]));
+    }
+    if (phase === "over" || phase === "open" || phase === "americano") m.stepChecks.set(O4_CHECK, (m.stepChecks.get(O4_CHECK) ?? 0) + 1);
+    try {
+      const g = phase === "none" ? await d.generate(m.stageId) : await (d.nextRound ?? ((): never => { throw new Error("model: the driver has no nextRound door - a mexicano's later rounds cannot be drawn"); })).call(d, m.stageId);
+      m.generates.push({ status: 200, code: null, total: g.fixtures.length, created: g.created });
+    } catch (e) {
+      if (e instanceof RefusedCall) { this.#refused = refusedOf(e); m.generates.push({ status: e.status, code: e.code, total: 0, created: 0 }); }
+      throw e;
+    }
+    absorbFixtures(m, await d.listFixtures(m.divisionId));
+    if (place !== null) {
+      const fresh = [...m.fixtures.values()].filter((f) => f.round === before + 1);
+      if (fresh.length > 0) {
+        const mine = (await d.listFixtures(m.divisionId)).filter((r) => r.stage_id === m.stageId && r.round_no === before + 1);
+        const seats = await americanoRows(am, d, mine, (id, status) => matchStarted(am, id, status, m.fixtures.get(id)?.ledger?.length ?? null), (r, home, away) => creditedOf(m, am, r, home, away));
+        const c = l3Check(seats, place);
+        m.stepChecks.set(L3_CHECK, (m.stepChecks.get(L3_CHECK) ?? 0) + c.checked);
+        if (c.fails.length > 0) throw new ModelViolation(L3_CHECK, c.fails);
+      }
+    }
+  }
+}
+
+/** RB7-O5/O7, B9, E13, Task 10 m5: a late arrival. `w` bit 0 picks a PERSON (the add is whole) or - after Start only - a NAME alone (refused 422
+ *  AMERICANO_LATE_ENTRY_NEEDS_PERSON by name, nothing written). The round they join before is the rule's (joinRoundOf), read against the product's. */
+class AmLateJoin extends Cmd {
+  readonly kind = "AmLateJoin" as const;
+  private nameOnly(m: ModelState): boolean { return m.started && this.w % 2 === 1; }
+  protected ready(m: ModelState) { return m.americano !== undefined && m.entrants.length < AMERICANO_MAX && !m.completed; }
+  protected override mustAccept(m: ModelState) { return !this.nameOnly(m); }
+  protected override expectsRefusal(m: ModelState) { return this.nameOnly(m); }
+  protected override expectedCheck() { return NEEDS_PERSON_CHECK; }
+  #refused: Refused | null = null;
+  protected override async afterExpectedRefusal(m: ModelState, d: OrganiserDriver): Promise<void> {
+    const got = this.#refused;
+    if (got === null || got.status !== 422 || got.code !== "AMERICANO_LATE_ENTRY_NEEDS_PERSON") {
+      throw new ModelViolation(NEEDS_PERSON_CHECK, [`${this.toString()}: a name-only add after Start was answered ${got?.status ?? "no status"} ${got?.code ?? "(no code)"}, not 422 AMERICANO_LATE_ENTRY_NEEDS_PERSON`]);
+    }
+    // The pair entrants a session mints are no player of the roster (a seat, not a player).
+    const now = (await d.listEntrants(m.divisionId)).filter((e) => e.kind !== "pair").map((e) => e.id);
+    if (now.length !== m.entrants.length || now.some((id) => !m.entrants.includes(id))) throw new ModelViolation(NEEDS_PERSON_CHECK, [`${this.toString()}: refused, yet the roster went from ${m.entrants.length} to ${now.length} entrants`]);
+    m.stepChecks.set(NEEDS_PERSON_CHECK, (m.stepChecks.get(NEEDS_PERSON_CHECK) ?? 0) + 1);
+  }
+  protected async act(m: ModelState, d: OrganiserDriver) {
+    const am = amOf(m);
+    const rows = (await d.listFixtures(m.divisionId)).filter((r) => r.stage_id === m.stageId);
+    absorbFixtures(m, rows);
+    const seats = await americanoRows(am, d, rows, (id, status) => matchStarted(am, id, status, m.fixtures.get(id)?.ledger?.length ?? null), (r, home, away) => creditedOf(m, am, r, home, away));
+    const joinBefore = joinRoundOf(am.mode, seats);
+    const baseline = baselineOf(rotationThrough(am, seats, joinBefore - 1));
+    // O5 against the product's own read, taken BEFORE the add (the notice the organiser sees).
+    let served: number | undefined;
+    if (m.started && rows.length > 0) served = (await d.americanoView(m.stageId)).late_join_round;
+    const n = m.entrants.length + 1;
+    const input = this.nameOnly(m) ? { displayName: entrantInput(m, n).displayName, seed: n, kind: m.kind } : entrantInput(m, n);
+    try {
+      const [e] = await d.addEntrants(m.divisionId, [input]);
+      if (e === undefined) throw new Error("model: addEntrants answered no entrant");
+      m.entrants.push(e.id);
+      await recordPlayer(am, d, e.id, joinBefore, baseline);
+    } catch (err) {
+      if (err instanceof RefusedCall) this.#refused = refusedOf(err);
+      throw err;
+    }
+    if (served !== undefined) {
+      m.stepChecks.set(JOIN_CHECK, (m.stepChecks.get(JOIN_CHECK) ?? 0) + 1);
+      if (served !== joinBefore) throw new ModelViolation(JOIN_CHECK, [`${this.toString()}: the product's late-join round was ${served}, the rule's (O5/O7) is ${joinBefore}`]);
+    }
+    absorbFixtures(m, await d.listFixtures(m.divisionId));
+  }
+}
+
+/** RB7-O8, B4 I-1: a withdrawal is the leave. The leaver's rows after their last round are drawn again without them (O9, judged by the step check), and a recorded
+ *  leave keeps its byes: the leaver's served byes never fall. Offered while five or more are present (below four the session cancels its rest, E13: Task 8's). */
+class AmWithdraw extends Cmd {
+  readonly kind = "AmWithdraw" as const;
+  protected ready(m: ModelState) { return m.started && m.americano !== undefined && !m.completed && activeEntrants(m).length >= 5; }
+  protected override mustAccept() { return true; }
+  protected override subject(m: ModelState): string { return pick(activeEntrants(m), this.k, "entrant"); }
+  protected async act(m: ModelState, d: OrganiserDriver) {
+    const am = amOf(m);
+    const id = this.subject(m);
+    const person = am.persons.get(id);
+    if (person === undefined) throw new Error(`model: entrant ${id} has no recorded person`);
+    const rowsBefore = (await d.listFixtures(m.divisionId)).filter((r) => r.stage_id === m.stageId);
+    absorbFixtures(m, rowsBefore);
+    const seatsBefore = await americanoRows(am, d, rowsBefore, (fid, status) => matchStarted(am, fid, status, m.fixtures.get(fid)?.ledger?.length ?? null), (r, home, away) => creditedOf(m, am, r, home, away));
+    // Their last round: an americano's last started round (the rest is drawn again); a mexicano's open round (the next draw is without them).
+    // (americano-roster.ts markAmericanoLeave): a mexicano's newest round with no started match is OPEN - she leaves after the round before it and it is drawn again without her.
+    const highest = Math.max(0, ...seatsBefore.map((r) => r.round));
+    const openRound = am.mode === "mexicano" && highest > 0 && !seatsBefore.some((r) => r.round === highest && r.started) ? highest : null;
+    const lastRound = openRound !== null ? openRound - 1 : am.mode === "mexicano" ? highest : joinRoundOf("americano", seatsBefore) - 1;
+    const unplayed = seatsBefore.filter((r) => r.persons.includes(person) && !r.started).map((r) => r.id);
+    const viewBefore = await d.americanoView(m.stageId);
+    const byesBefore = viewBefore.leaderboard.find((r) => r.person_id === person)?.byes;
+    // The cascade writes events the model does not (the leaver's court becomes a no-show, a redraw moves rows): those ledgers are unknown from here.
+    for (const f of m.fixtures.values()) if (seatsBefore.some((r) => r.id === f.id && r.persons.includes(person) && !r.started)) f.ledger = null; // a court already under way keeps the ledger the model wrote
+    await d.withdraw(id);
+    m.withdrawn.add(id);
+    am.leftAfter.set(person, lastRound);
+    // A joiner gone before the round they joined before was drawn (never in the field): counted - the sequence a plain Error once made a 500 (americano-presence.ts writeLeave).
+    if ((am.joinedBefore.get(person) ?? 1) > lastRound + 1) m.stepChecks.set(NEVER_IN_FIELD, (m.stepChecks.get(NEVER_IN_FIELD) ?? 0) + 1);
+    const rowsAfter = (await d.listFixtures(m.divisionId)).filter((r) => r.stage_id === m.stageId);
+    for (const r of rowsAfter) if (unplayed.includes(r.id) && r.status === "abandoned") am.expunged.add(r.id);
+    absorbFixtures(m, rowsAfter);
+    // A court still scheduled wrote no event: its ledger is empty, not lost (a lost one would read as played and hide a stale seat, O9).
+    for (const r of rowsAfter) { const f = m.fixtures.get(r.id); if (f !== undefined && r.status === "scheduled") f.ledger = []; }
+    const byesAfter = (await d.americanoView(m.stageId)).leaderboard.find((r) => r.person_id === person)?.byes;
+    if (byesBefore !== undefined && byesAfter !== undefined) {
+      m.stepChecks.set(LEAVE_CHECK, (m.stepChecks.get(LEAVE_CHECK) ?? 0) + 1);
+      if (byesAfter < byesBefore) throw new ModelViolation(LEAVE_CHECK, [`${this.toString()}: ${person} had ${byesBefore} bye(s) before leaving and ${byesAfter} after - a recorded leave keeps its byes (B4 I-1)`]);
+    }
+  }
+}
+
+/** The americano cell's command classes by kind (the generic four are the default set's). */
+const AMERICANO_CTORS: Readonly<Record<AmericanoKind, new (k: number, w: number, fences: boolean) => Cmd>> = { AmAbandon, AmTime, AmDrawNext, AmLateJoin, AmWithdraw };
+const isAmericanoKind = (kind: AnyCommandKind): kind is AmericanoKind => (AMERICANO_KINDS as readonly string[]).includes(kind);
+
 const CTORS: Readonly<Record<CommandKind, new (k: number, w: number, fences: boolean) => Cmd>> = {
   Start, AddEntrant, Withdraw, Score, Walkover, Void, Correct, Generate, Rebuild, Complete,
 };
@@ -838,6 +1111,7 @@ const isDoubleElimKind = (kind: AnyCommandKind): kind is DoubleElimKind => (DOUB
 
 export function commandOf(kind: AnyCommandKind, k: number, w: number, fences: boolean): fc.AsyncCommand<ModelState, OrganiserDriver> {
   if (kind === "Settle" || kind === "Forfeit") return new OPT_IN_CTORS[kind](k, w, fences);
+  if (isAmericanoKind(kind)) return new AMERICANO_CTORS[kind](k, w, fences);
   return isDoubleElimKind(kind) ? new DOUBLE_ELIM_CTORS[kind](k, w, fences) : new CTORS[kind](k, w, fences);
 }
 
@@ -847,14 +1121,40 @@ export function commandOf(kind: AnyCommandKind, k: number, w: number, fences: bo
  *  Start, Generate and Score drawn three times as often get it there. */
 export const SWISS_BIAS: Readonly<Partial<Record<CommandKind, number>>> = Object.freeze({ Start: 3, Generate: 3, Score: 3 });
 
+/** The americano cell's command set: the generic Start, Score, Walkover and Complete, then its own five (americano.ts). */
+export const AMERICANO_SET: readonly AnyCommandKind[] = Object.freeze([...AMERICANO_GENERIC_KINDS, ...AMERICANO_KINDS]);
+/** The default field of an americano or mexicano division: ten players on two courts (c* = 2, two byes a round), so a rotation is judged from the first round. Late joins grow it
+ *  to AMERICANO_MAX, withdrawals shrink it to four. A cell does not run only this: `americanoRun` rotates the shapes. */
+export const AMERICANO_ENTRANTS = 10;
+
+/** How many field codes an americano cell draws from (4 shapes x 2 clocks). */
+export const AMERICANO_FIELDS = 8;
+
+/** The division an americano or mexicano case is built on, from its GENERATED field code (a value of the case, drawn by runCell as a no-shrink arbitrary, never the run
+ *  counter): code % 4 is the shape, code >= 4 the timed clock. The shapes are each hit and COUNTED (americano.ts SHAPE_*, owed by vacuity). Shape 0: ten players, two courts,
+ *  two byes. 1: an EXACT eight, two courts, nobody sits. 2: six players with courtCount 2 POSTED - a SPARE court (ruling 334: c* = min(c, floor(n/4)) = 1). 3: six players,
+ *  one court (the one-court mexicano). */
+export function americanoRun(code: number): { entrants: number; courts?: number; timed: boolean } {
+  const shape = ((code % 4) + 4) % 4;
+  const timed = code >= 4;
+  if (shape === 0) return { entrants: AMERICANO_ENTRANTS, timed };
+  if (shape === 1) return { entrants: 8, timed };
+  if (shape === 2) return { entrants: 6, courts: 2, timed };
+  return { entrants: 6, timed };
+}
+/** The most players a cell seats (a late join stops here): room for two courts with byes, and a withdrawal still leaves a full court. */
+export const AMERICANO_MAX = 14;
+/** Generator weights for an americano cell: the round-moving commands drawn a little more often so a run reaches a draw, a Time and a leave. */
+export const AMERICANO_BIAS: Readonly<Partial<Record<AnyCommandKind, number>>> = Object.freeze({ Start: 3, Score: 3, AmTime: 2, AmDrawNext: 2 });
+
 /** One arbitrary per command kind — `bias[kind]` of them when a bias weights
  *  it (never fewer than one, so no kind is dropped). No bias is the uniform
  *  set every cell drew before Task 14, so a non-swiss cell, and every case
  *  found on one, generates exactly what it did. */
-export function modelCommands(opts: { fences: boolean; bias?: Readonly<Partial<Record<AnyCommandKind, number>>>; settle?: boolean; forfeit?: boolean; doubleElim?: boolean }): fc.Arbitrary<fc.AsyncCommand<ModelState, OrganiserDriver>>[] {
+export function modelCommands(opts: { fences: boolean; bias?: Readonly<Partial<Record<AnyCommandKind, number>>>; settle?: boolean; forfeit?: boolean; doubleElim?: boolean; americano?: boolean }): fc.Arbitrary<fc.AsyncCommand<ModelState, OrganiserDriver>>[] {
   // Each opt-in kind on its own flag, appended in OPT_IN_KINDS order after the default ten (D10); a double-elimination cell's four (T6-i) follow them.
   const optIn = OPT_IN_KINDS.filter((k) => (k === "Settle" ? opts.settle : opts.forfeit) === true);
-  const kinds: readonly AnyCommandKind[] = [...COMMAND_KINDS, ...optIn, ...(opts.doubleElim === true ? DOUBLE_ELIM_KINDS : [])];
-  const wMax = (kind: AnyCommandKind) => (kind === "Settle" ? 3 : kind === "Forfeit" ? FORFEIT_W_MAX : kind === "SetReset" ? 2 : 1);
+  const kinds: readonly AnyCommandKind[] = opts.americano === true ? AMERICANO_SET : [...COMMAND_KINDS, ...optIn, ...(opts.doubleElim === true ? DOUBLE_ELIM_KINDS : [])];
+  const wMax = (kind: AnyCommandKind) => (isAmericanoKind(kind) ? 3 : kind === "Settle" ? 3 : kind === "Forfeit" ? FORFEIT_W_MAX : kind === "SetReset" ? 2 : 1);
   return kinds.flatMap((kind) => Array.from({ length: Math.max(1, kind === "Settle" || kind === "Forfeit" ? 1 : (opts.bias?.[kind] ?? 1)) }, () => fc.tuple(fc.nat({ max: 63 }), fc.nat({ max: wMax(kind) })).map(([k, w]) => commandOf(kind, k, w, opts.fences))));
 }

@@ -1657,7 +1657,8 @@ const PLAYED10 = new Set(["decided", "forfeited", "finalized"]);
 const boardgameModule = builtinModules.find((m) => m.key === "boardgame")!;
 async function tiebreakPending(fixtureId: string): Promise<boolean> {
   const [m] = await sql<{ state: unknown }[]>`select state from match_states where fixture_id = ${fixtureId}`;
-  return deciderPending(boardgameModule as never, { state: (m?.state ?? null) as never, settlement: null });
+  // Engine 12.0.0: boardgame declares no americano points entry, so its fold holds no Time.
+  return deciderPending(boardgameModule as never, { state: (m?.state ?? null) as never, settlement: null, timeCall: null });
 }
 const hasActiveAbandon = async (fixtureId: string) => active(await ledgerOf(fixtureId)).some((e) => e.type === "core.abandon");
 

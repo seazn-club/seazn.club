@@ -41,6 +41,7 @@ import {
   openRegistrationSeatGateFor,
   releaseSoloSignUpPlacement,
   dissolvePairsAfterRelease,
+  type ReleasedSession,
   retryOwedPairDissolves,
   withdrawRegistrationOrganiser,
   clearExpiresIfNoLongerNeeded,
@@ -169,7 +170,7 @@ export async function approveRegistration(
       const approved = await orgRegAfter(tx, regId);
       return { row: approved, mailIds: await queueRegistrationApprovedMails(tx, { reg: approved }) };
     }
-    await materialise(tx, reg, settings.entrant_kind, seatGate);
+    await materialise(tx, reg, settings.entrant_kind, seatGate, "registration", { organiser: auth.userId });
     await audit(tx, competitionId, auth.orgId, "registration.approved", {
       registration_id: regId,
       paid: reg.status === "paid",
@@ -235,6 +236,7 @@ export async function rejectRegistration(
   // entitlement read, so out here too. The division is read plainly (the tenant read below is what answers a stranger's id).
   const [preReg] = await sql<{ division_id: string }[]>`select division_id from registrations where id = ${regId}`;
   const capGuard = preReg ? await openPromotionCapGuard(preReg.division_id) : undefined;
+  const arrivals: ReleasedSession[] = [];
   const result = await withTenant(auth.orgId, async (tx) => {
     const reg = await orgReg(tx, regId);
     if (reg.status === "rejected") {
@@ -267,7 +269,7 @@ export async function rejectRegistration(
     // placement would outlive the entry that created it.
     // W5 T10 fix round 1 (R12): a pair of a started league or group that loses its placed solo withdraws, after this commits.
     const pairLosses: string[] = [];
-    await releaseSoloSignUpPlacement(tx, regId, pairLosses);
+    await releaseSoloSignUpPlacement(tx, regId, pairLosses, arrivals);
     await clearExpiresIfNoLongerNeeded(tx, reg.group_id, reg.id);
     // RS012 `/code-review high` finding 1 (Site B) — `reg` is read once
     // before the lock above and never mutates its own `free_agent` (that
@@ -315,6 +317,7 @@ export async function rejectRegistration(
     };
   });
   await dissolvePairsAfterRelease(auth.orgId, regId, result.pairLosses, "organiser", auth.userId);
+  if (arrivals.length > 0) await (await import("./americano-roster")).afterAmericanoLateEntry(auth.orgId, arrivals);
   // I-1 (fix round 2): a rejection POSTed again (already `rejected`: no transition, so nothing above ran) retries a dissolve its
   // first run left owed.
   if (result.competitionId === null) await retryOwedPairDissolves(regId, "organiser", auth.userId);
@@ -456,14 +459,14 @@ export async function promoteFromWaitlist(
       } else {
         // A solo sign-up never takes a TEAM place (RS012), so there is no place to check for it.
         if (!target.free_agent) await assertOrganiserPromotionHasRoom(tx, divisionId, room);
-        promoted = await promoteWaitlistedRow(tx, target.id, target.group_id, settings, seatGate);
+        promoted = await promoteWaitlistedRow(tx, target.id, target.group_id, settings, seatGate, { organiser: auth.userId });
       }
     } else {
       // The room is judged for the entry that would actually be promoted (`beforePromote`): an empty queue on a full division is
       // "nobody to promote" (null), not a refusal, and a solo at the head takes no team place, as on the explicit-id path.
       promoted = await promoteOldestWaitlisted(tx, divisionId, settings, undefined, seatGate, async (picked) => {
         if (!picked.free_agent) await assertOrganiserPromotionHasRoom(tx, divisionId, room);
-      });
+      }, undefined, { organiser: auth.userId });
     }
 
     if (promoted && !alreadySettled) {

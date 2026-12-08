@@ -31,8 +31,20 @@ const CODED: Readonly<Record<AmericanoErrorCode, Case>> = {
   STAGE_NOT_MEXICANO: { code: "STAGE_NOT_MEXICANO", extra: { stage_id: "s", kind: "americano" }, key: "americano.err.STAGE_NOT_MEXICANO" },
   AMERICANO_ADHOC_REFUSED: { code: "AMERICANO_ADHOC_REFUSED", extra: { mode: "mexicano" }, key: "americano.err.AMERICANO_ADHOC_REFUSED.mexicano" },
   AMERICANO_SETTINGS_LOCKED: { code: "AMERICANO_SETTINGS_LOCKED", extra: { stageId: "s" }, key: "americano.err.AMERICANO_SETTINGS_LOCKED" },
-  AMERICANO_TIMED_NOT_YET: { code: "AMERICANO_TIMED_NOT_YET", extra: {}, key: "americano.err.AMERICANO_TIMED_NOT_YET" },
+  // App PR B Task 10 (RB7-A6, E8): the round count's two refusals.
+  AMERICANO_ROUNDS_DRAWN: { code: "AMERICANO_ROUNDS_DRAWN", extra: { stageId: "s", rounds: 7 }, key: "americano.err.AMERICANO_ROUNDS_DRAWN" },
+  MEXICANO_NO_ROUND_COUNT: { code: "MEXICANO_NO_ROUND_COUNT", extra: { stageId: "s" }, key: "americano.err.MEXICANO_NO_ROUND_COUNT" },
+  // Fix round 1 (I-3): the courts, once anything is drawn.
+  AMERICANO_COURTS_DRAWN: { code: "AMERICANO_COURTS_DRAWN", extra: { stageId: "s", courtCount: 2 }, key: "americano.err.AMERICANO_COURTS_DRAWN" },
+  // Fix round 2: more courts than a session fills (N2), and a late add the started session cannot seat (m5).
+  AMERICANO_COURTS_INVALID: { code: "AMERICANO_COURTS_INVALID", extra: { field: "config.courtCount" }, key: "americano.err.AMERICANO_COURTS_INVALID" },
+  AMERICANO_LATE_ENTRY_NEEDS_PERSON: { code: "AMERICANO_LATE_ENTRY_NEEDS_PERSON", extra: { entrant_id: "e" }, key: "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON" },
+  // T15 fix round 2: an edit that would make a started session's entry another player.
+  AMERICANO_SESSION_PAIR: { code: "AMERICANO_SESSION_PAIR", extra: { entrant_id: "e" }, key: "americano.err.AMERICANO_SESSION_PAIR" },
+  AMERICANO_ROSTER_LOCKED: { code: "AMERICANO_ROSTER_LOCKED", extra: { entrant_id: "e" }, key: "americano.err.AMERICANO_ROSTER_LOCKED" },
   STAGE_NOT_AMERICANO: { code: "STAGE_NOT_AMERICANO", extra: { stageId: "s", kind: "league" }, key: "americano.err.STAGE_NOT_AMERICANO" },
+  // App PR B Task 9 (RB7-T1, R24 pick 3): timed rounds with no round length; the door sends the range (Other: 5-120).
+  AMERICANO_ROUND_MINUTES_REQUIRED: { code: "AMERICANO_ROUND_MINUTES_REQUIRED", extra: { min: 5, max: 120 }, key: "americano.err.AMERICANO_ROUND_MINUTES_REQUIRED", vars: { min: 5, max: 120 } },
   NO_SHOW_NOT_AMERICANO: { code: "NO_SHOW_NOT_AMERICANO", extra: { fixtureId: "f", kind: "league" }, key: "americano.err.NO_SHOW_NOT_AMERICANO" },
   NO_SHOW_ALREADY_SETTLED: { code: "NO_SHOW_ALREADY_SETTLED", extra: { fixtureId: "f", status: "decided" }, key: "americano.err.NO_SHOW_ALREADY_SETTLED" },
   NO_SHOW_PERSON_NOT_SEATED: { code: "NO_SHOW_PERSON_NOT_SEATED", extra: { fixtureId: "f", notSeated: ["p"] }, key: "americano.err.NO_SHOW_PERSON_NOT_SEATED" },
@@ -43,16 +55,29 @@ const CODED: Readonly<Record<AmericanoErrorCode, Case>> = {
   CHESS_INDIVIDUAL_ONLY: { code: "CHESS_INDIVIDUAL_ONLY", extra: {}, key: "divset.err.chessIndividualOnly" },
   AMERICANO_TEAM_ENTRANT: { code: "AMERICANO_TEAM_ENTRANT", extra: { entrant_ids: ["e"] }, key: "americano.err.AMERICANO_TEAM_ENTRANT" },
   MERGE_SEATED_TOGETHER: { code: "MERGE_SEATED_TOGETHER", extra: { stage_id: "s", round: 2 }, key: "americano.err.MERGE_SEATED_TOGETHER.named", vars: { round: 2 } },
+  // App PR B Task 2 (engine 12.0.0): the draw's own refusals (lib/americano-engine-refusal.ts) and a Time not offered (lib/time-called-policy.ts).
+  AMERICANO_FIELD_CAP: { code: "AMERICANO_FIELD_CAP", extra: { players: 33, max: 32 }, key: "americano.err.AMERICANO_FIELD_CAP", vars: { max: 32 } },
+  AMERICANO_NEEDS_COURT: { code: "AMERICANO_NEEDS_COURT", extra: {}, key: "americano.err.AMERICANO_NEEDS_COURT" },
+  AMERICANO_ROUNDS_INVALID: { code: "AMERICANO_ROUNDS_INVALID", extra: { min: 1, max: 60 }, key: "americano.err.AMERICANO_ROUNDS_INVALID", vars: { min: 1, max: 60 } },
+  TIME_CALLED_NOT_OFFERED: { code: "TIME_CALLED_NOT_OFFERED", extra: { fixtureId: "f", reason: "game_out" }, key: "americano.err.TIME_CALLED_NOT_OFFERED.game_out" },
+  // App PR B Task 4 (RB7-S3): the engine's points table has no entry for the sport.
+  PAIR_FORMAT_NO_POINTS_UNIT: { code: "PAIR_FORMAT_NO_POINTS_UNIT", extra: {}, key: "divset.err.pairFormatNoPointsUnit" },
 };
 
 /** The other shapes each sentence takes: the STAGE_NOT_READY reasons, the facts the copy branches on, and a payload with nothing to name. */
 const SHAPES: readonly Case[] = [
+  // Fix round 3 (N-7): at a mexicano's next round the session is running, so the sentence says to withdraw; with no count it is the plain cap.
+  { code: "AMERICANO_FIELD_CAP", extra: { players: 33, max: 32, round: 2 }, key: "americano.err.AMERICANO_FIELD_CAP.nextRound", vars: { players: 33, max: 32 } },
+  { code: "AMERICANO_FIELD_CAP", extra: { players: null, max: 32, round: 2 }, key: "americano.err.AMERICANO_FIELD_CAP", vars: { max: 32 } },
   { code: "STAGE_NOT_READY", extra: { reason: "americano_too_few_players", players: 3 }, key: "americano.err.tooFewPlayers", vars: { players: 3 } },
   { code: "STAGE_NOT_READY", extra: { reason: "americano_too_few_players", players: 0 }, key: "americano.err.noPlayers" },
   { code: "STAGE_NOT_READY", extra: { reason: "americano_too_few_players" }, key: "americano.err.tooFewPlayersUnnamed" },
   { code: "STAGE_NOT_READY", extra: { reason: "americano_no_courts" }, key: "americano.err.noCourts" },
   // Fix round 1 (m1): the door pressed before round 1 is drawn.
   { code: "STAGE_NOT_READY", extra: { stage_id: "s", reason: "mexicano_not_drawn" }, key: "americano.err.notDrawn" },
+  // T15 F1 (review I1): an unreadable court refuses the stored table, Finish and the mexicano draw (lib/americano-door.ts sends the round).
+  { code: "STAGE_NOT_READY", extra: { stage_id: "s", reason: "americano_court_unreadable", fixture_id: "f", round: 3 }, key: "americano.err.courtUnreadable", vars: { round: 3 } },
+  { code: "STAGE_NOT_READY", extra: { reason: "americano_court_unreadable" }, key: "americano.err.courtUnreadableUnnamed" },
   // Fix round 1 (m5): an open court with no number - the refusal leaves the courts out.
   { code: "MEXICANO_ROUND_OPEN", extra: { stage_id: "s", round: 2 }, key: "americano.err.MEXICANO_ROUND_OPEN.unnamed" },
   { code: "MEXICANO_ROUND_OPEN", extra: { round: 4, courts: [1, 3] }, key: "americano.err.MEXICANO_ROUND_OPEN.many", vars: { round: 4, courts: "1, 3" } },
@@ -61,6 +86,11 @@ const SHAPES: readonly Case[] = [
   { code: "AMERICANO_ADHOC_REFUSED", extra: { mode: "americano" }, key: "americano.err.AMERICANO_ADHOC_REFUSED.americano" },
   { code: "MERGE_SEATED_TOGETHER", extra: {}, key: "americano.err.MERGE_SEATED_TOGETHER.unnamed" },
   { code: "PAIR_FORMAT_NEEDS_INDIVIDUALS", extra: { takes: "pairs" }, key: "divset.err.pairFormatNeedsIndividuals.pairs" },
+  // App PR B Task 2: a Time refused with a reason the reader does not know names nothing it cannot say.
+  { code: "TIME_CALLED_NOT_OFFERED", extra: { fixtureId: "f", reason: "a_future_reason" }, key: "americano.err.TIME_CALLED_NOT_OFFERED.unnamed" },
+  // App PR B Task 9: a minutes refusal whose payload names no range still says R24 pick 3's 5-120 (typed from the pick).
+  { code: "AMERICANO_ROUNDS_INVALID", extra: {}, key: "americano.err.AMERICANO_ROUNDS_INVALID", vars: { min: 1, max: 60 } },
+  { code: "AMERICANO_ROUND_MINUTES_REQUIRED", extra: {}, key: "americano.err.AMERICANO_ROUND_MINUTES_REQUIRED", vars: { min: 5, max: 120 } },
 ];
 
 /** A refusal as the client holds it (`ApiV1Error`'s shape: an Error carrying `code` and `extra`). */
@@ -85,9 +115,12 @@ describe("RB7-R4 americanoErrorMessage localises every code in four locales and 
         checked++;
       }
     }
-    // 16 codes (T15 m2 adds MEXICANO_WITHDRAWAL_RUNNING) + 12 shapes, × 4 locales.
+    // 21 codes (T15 m2 adds MEXICANO_WITHDRAWAL_RUNNING; app PR B Task 2 the draw's three and TIME_CALLED_NOT_OFFERED; Task 4
+    // PAIR_FORMAT_NO_POINTS_UNIT; Task 9 swaps AMERICANO_TIMED_NOT_YET for AMERICANO_ROUND_MINUTES_REQUIRED; Task 10 the round count's
+    // AMERICANO_ROUNDS_DRAWN and MEXICANO_NO_ROUND_COUNT; fix round 1 AMERICANO_COURTS_DRAWN; fix round 2 AMERICANO_COURTS_INVALID and
+    // AMERICANO_LATE_ENTRY_NEEDS_PERSON; T15 fix round 2 AMERICANO_ROSTER_LOCKED; fix round 3 AMERICANO_SESSION_PAIR) = 28 codes + 19 shapes (Task 9 +1; T15 F1 +2, the unreadable court named and unnamed; T15 F9 +1; fix round 3 +2, the cap at the next round), × 4 locales.
     expect(checked).toBe((AMERICANO_ERROR_CODES.length + SHAPES.length) * LOCALES.length);
-    expect(checked).toBe(112);
+    expect(checked).toBe(188);
   });
 
   it("RB7-R4 a fact the copy names changes the sentence (the courts, the round, the player count)", () => {
@@ -137,7 +170,7 @@ describe("RB7-R4 each screen's reader says its americano refusal in the reader's
       { name: "stage card: team entrant", key: "americano.err.AMERICANO_TEAM_ENTRANT", say: (m, l) => classifyActError(api("AMERICANO_TEAM_ENTRANT", { entrant_ids: ["e"] }), m, l).text },
       // The settings forms (the session settings' PATCH, the builder and the Format dialog's saves).
       { name: "settings: locked", key: "americano.err.AMERICANO_SETTINGS_LOCKED", say: (m) => settingsSaveErrorText(api("AMERICANO_SETTINGS_LOCKED", { stageId: "s" }, 409), m, "fallback") },
-      { name: "settings: timed", key: "americano.err.AMERICANO_TIMED_NOT_YET", say: (m) => settingsSaveErrorText(api("AMERICANO_TIMED_NOT_YET", {}), m, "fallback") },
+      { name: "settings: timed without minutes", key: "americano.err.AMERICANO_ROUND_MINUTES_REQUIRED", vars: { min: 5, max: 120 }, say: (m) => settingsSaveErrorText(api("AMERICANO_ROUND_MINUTES_REQUIRED", { min: 5, max: 120 }), m, "fallback") },
       { name: "settings: chess (F5, Task 3 deferral)", key: "divset.err.chessIndividualOnly", say: (m) => settingsSaveErrorText(api("CHESS_INDIVIDUAL_ONLY", {}), m, "fallback") },
       // The stage rules editor: a stage's own share, refused at save (CONFIG_INVALID on the field).
       { name: "rules editor: share", key: "rules.err.pairRoundShare", say: (m) => rulesWriteErrorText(api("CONFIG_INVALID", { issues: [{ path: ["abandonPolicy"], message: PAIR_ROUND_SHARE_REFUSED }] }), m) },
@@ -176,7 +209,7 @@ describe("RB7-R4 each screen's reader says its americano refusal in the reader's
 const SAME_AS_EN_ON_PURPOSE: Readonly<Record<Exclude<Locale, "en">, Readonly<Record<string, string>>>> = {
   es: { "americano.pts": "Pts - the es points abbreviation (puntos)" },
   fr: { "americano.pts": "Pts - the fr points abbreviation (points)", "americano.rotation": "Rotation - the fr word" },
-  nl: { "americano.games": "Games - the nl padel word for games", "americano.scoreAria": "{label} score - score is the nl word" },
+  nl: { "americano.games": "Games - the nl padel word for games", "americano.score": "Score - the nl word" },
 };
 
 describe("W7a T15 m10 every americano.* word is translated", () => {
@@ -188,7 +221,8 @@ describe("W7a T15 m10 every americano.* word is translated", () => {
     );
     for (const locale of LOCALES.filter((l): l is Exclude<Locale, "en"> => l !== "en")) {
       const d = DICTS[locale] as Record<string, string>;
-      const same = keys.filter((k) => d[k] === (en as Record<string, string>)[k]);
+      // A value made of placeholders alone ("{venue} {n}") has no word to translate; any letter outside them still counts.
+      const same = keys.filter((k) => d[k] === (en as Record<string, string>)[k] && /\p{L}/u.test(d[k]!.replace(/\{[^}]*\}/g, "")));
       expect(same.sort(), `${locale}: untranslated americano copy`).toEqual(Object.keys(SAME_AS_EN_ON_PURPOSE[locale]).sort());
     }
   });

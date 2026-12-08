@@ -35,11 +35,12 @@ import { builtAsPosted } from "../lib/scenarios/assertions.ts";
 import { Recorder, TEMPLATE_ENDS_ON, playStage, setUpDivision } from "../lib/scenarios/common.ts";
 import { resolveSportCfg, sportModule } from "../lib/sport-cfg.ts";
 import { storedStageRules } from "../../../apps/web/src/lib/stage-decider-off.ts";
-// The app module imports "@/lib/errors", which the harness's runner cannot resolve: the product's defaults are read off its own source.
+// The product's defaults are read off its own source (since app PR B Task 9 the reader's own import-free module,
+// `americano-settings-of.ts`, which `americano-settings.ts` re-exports).
 const AMERICANO_SETTINGS_DEFAULT = ((): { byeCredit: string; matchLength: string } => {
-  const src = readFileSync(resolve(import.meta.dirname, "../../../apps/web/src/lib/americano-settings.ts"), "utf8");
+  const src = readFileSync(resolve(import.meta.dirname, "../../../apps/web/src/lib/americano-settings-of.ts"), "utf8");
   const m = /export const AMERICANO_SETTINGS_DEFAULT: AmericanoSettings = \{ byeCredit: "(\w+)", matchLength: "(\w+)"/.exec(src);
-  if (m === null) throw new Error("AMERICANO_SETTINGS_DEFAULT not found in americano-settings.ts");
+  if (m === null) throw new Error("AMERICANO_SETTINGS_DEFAULT not found in americano-settings-of.ts");
   return { byeCredit: m[1]!, matchLength: m[2]! };
 })();
 import { noPadReason } from "../lib/pad-sports.ts";

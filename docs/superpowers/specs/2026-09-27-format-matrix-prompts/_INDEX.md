@@ -2456,6 +2456,27 @@ Elsewhere the text is the controller's record.
      sites on 2026-12-04). Any other error in that step, or any other step of the job, stops the merge. App PR B fixes
      the 22 sites when it moves to 12.0.0, and owes deleting the line in the first engine PR after PR B merges.
 
+332. **W7a app PR B R24 picks: the recommended option on all six items** (2026-12-06, owner "apply rec"; options page
+     built on real stg markup, `~/seazn-artifacts/w7a-app-b/r24-stg/index.html`). (1) **Court row → scorer:** the court
+     row links straight to the sport's own scorer with a "Score" chip ("Open" on decided rows); no sheet. (2) **Calling
+     time:** a "Call time" row in the scorer's Match actions panel, above Forfeit/Abandon, with an inline confirm
+     "Call time at {home}–{away}?" / "{side} win. This ends the match." / [Keep playing] [Call time]. (3) **Round
+     minutes:** chips 10 · 12 · 15 · 20 · Other (5–120), opening at 12. (4) **Rounds:** a stepper with the plain-words
+     line ("11 rounds: everyone partners everyone once"). (5) **Table labels:** chips on the row — "split by draw
+     seed", "left after round N", "joined round N". (6) **Late join:** before saving, "Rounds X–Y will be redrawn to
+     seat {name}. Rounds 1–W stay as they are." with the button "Add and redraw".
+
+333. **Mexicano "fewest repeats" counts occurrences** (2026-12-06, owner "apply rec", from W7a app PR B Task 3, finding
+     F2; RB7-M4). A shape's repeat count is the sum, over its two partnerships, of how many earlier rounds each pair
+     partnered in, so a pair that has partnered twice counts 2. M4 exists to stop people re-partnering, and counting
+     distinct partnerships would seat the same two a third time ahead of two once-before pairs. This is engine
+     12.0.0's reading; the reference model (`packages/reference` `mexicano-seating.ts`) follows it.
+
+334. **Ruling 325's bar is n − 1 off the exact case** (2026-12-06, owner "apply rec", from W7a app PR B Task 3 review
+     m1; clarifies 325, RB7-A5a). In 325, c is the courts in use, c* = min(c, ⌊n/4⌋). Under c*, ⌊n(n−1)/(4c*)⌋ ≥ n − 1
+     whenever the field is not exact, so the first term never binds. Stated plainly: a non-exact night owes zero
+     repeat partners for every R ≤ n − 1, then fewest repeats. Spare courts never lower the bar.
+
 ## Recommendations (mine — not rulings)
 
 - A guard-only W0 before the real fixes — **declined** by ruling 3.

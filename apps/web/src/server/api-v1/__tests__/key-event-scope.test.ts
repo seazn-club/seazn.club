@@ -34,6 +34,9 @@ const DECISIONS: Readonly<Record<string, { scope: KeyScope; why: string }>> = {
   "core.lineup.position": { scope: "score", why: "an in-match change, recorded by the scorer" },
   "core.lineup.retirement": { scope: "score", why: "an in-match change, recorded by the scorer" },
   "core.lineup.entry": { scope: "score", why: "an in-match change, recorded by the scorer" },
+  // Engine 12.0.0 (X-AM-11): the scorer taps Time at the end of a timed americano round (the app's Time guard refuses it until timed
+  // rounds open - append-event.ts).
+  "core.time_called": { scope: "score", why: "the scorer calls Time at the end of a timed americano round" },
 };
 
 const CORE_TYPES = Object.keys(CORE_EVENT_SCHEMAS);
@@ -120,6 +123,21 @@ describe("SEC1: the scope a key needs to SEND an event", () => {
     }
     expect(builtinModules.length).toBeGreaterThan(0);
     expect(checked).toBeGreaterThan(builtinModules.length);
+  });
+
+  it("RB7-T2 core.time_called is scored by a score-scoped key, labelled on the timeline and ribbon, and is not organiser-only", async () => {
+    expect(CORE_TYPES, "premise: engine 12.0.0 declares the Time").toContain("core.time_called");
+    expect(keyScopeForEvent("core.time_called", {}), "a score key sends it").toBe("score");
+    expect(scopeSatisfies(["score"], keyScopeForEvent("core.time_called", {})), "the score-scoped key satisfies it").toBe(true);
+    expect(ORGANISER_ONLY_EVENT_TYPES, "not organiser-only").not.toContain("core.time_called");
+    const { TIMELINE_KEY_FOR } = await import("@/lib/timeline-keys");
+    const { CORE_RIBBON_KEY } = await import("@/components/v2/scorepad/v3/ribbon");
+    const { EVENT_KEY } = await import("@/lib/scoring-vocab");
+    expect([TIMELINE_KEY_FOR["core.time_called"], CORE_RIBBON_KEY["core.time_called"], EVENT_KEY["core.time_called"]]).toEqual([
+      "timeline.core.time_called",
+      "pad.ribbon.core.time_called",
+      "event.core.time_called",
+    ]);
   });
 
   it("the refusal has the route refusal's shape: the key's scopes, the scope needed, the event, and where to fix it", () => {

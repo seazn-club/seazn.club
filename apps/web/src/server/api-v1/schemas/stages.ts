@@ -19,10 +19,13 @@ import { COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE } from "../../../lib/knockout-re
 import { FORMAT_BOUNDS, POOL_COUNT_MAX } from "../../../lib/format-bounds.ts";
 import { ADJUST_DELTA_MAX } from "../../../lib/points-adjustment-offer.ts";
 import { DEPARTED_STATUS_KEYS } from "../../../lib/departed-status-keys.ts";
+// W7a app PR B Task 7 (RB7-E3, E8): an americano's court count and rounds refused by name at create - import-free, so it loads bare.
+import { AMERICANO_COURTS_INVALID_EN, AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COURT_EN, AMERICANO_ROUNDS, AMERICANO_ROUNDS_INVALID_EN } from "../../../lib/americano-setup-refusals.ts";
 // W2c Task 13b finish-up (R-13b-1) — the deciders a stage config refuses at its top level, the engine's own set (shared
 // with the create door). RELATIVE with `.ts`; the module's only imports are the bare engine packages, which load under
 // strip-types as the engine imports above do.
 import { TOP_LEVEL_STAGE_DECIDERS } from "../../../lib/top-level-stage-deciders.ts";
+import { AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES } from "../../../lib/round-minutes.ts";
 import { Uuid, StageKind, RequiredCourtTags, VenueId, CourtId, Visibility, Slug } from "./common.ts";
 import { checkDateOrder, PublicQuotaDegraded } from "./competitions.ts";
 import { TiebreakerKeyS } from "./divisions.ts";
@@ -273,16 +276,22 @@ export const StageConfig = z
     countrySeparation: z.never({ error: COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE }).optional(),
     // Americano / Mexicano.
     mode: z.enum(["americano", "mexicano"]).optional(),
-    courtCount: z.number().int().min(1).optional(),
+    // W7a app PR B Task 7 (RB7-E3): fewer than one court is refused by NAME (`http.ts` reads this sentence as 422 AMERICANO_NEEDS_COURT).
+    // App PR B Task 10 fix round 1 (I-3): at most AMERICANO_MAX_COURTS (⌊32 players ÷ 4⌋) - the PATCH door's bound too.
+    courtCount: z.number().int().min(1, { error: AMERICANO_NEEDS_COURT_EN }).max(AMERICANO_MAX_COURTS, { error: AMERICANO_COURTS_INVALID_EN }).optional()
+      .meta({ description: `Americano / mexicano: the courts in play, a whole number from 1 to ${AMERICANO_MAX_COURTS}. Fewer is refused 422 AMERICANO_NEEDS_COURT, more 422 AMERICANO_COURTS_INVALID.` }),
     // W7a Task 6 (RB7-B4, RB7-T1): the session settings. A new americano or mexicano stage created with none is stored `byeCredit: "average"`,
     // `matchLength: "game_out"` (`usecases/stage-defaults.ts`); a stage stored before that reads the same defaults (`lib/americano-settings.ts`).
-    // `timed` is refused by name at every door until app PR B (422 AMERICANO_TIMED_NOT_YET). Changed later with `PATCH /stages/{id}`.
+    // App PR B Task 9: `timed` needs its round length (`roundMinutes`, here or already stored on the slot), else 422
+    // AMERICANO_ROUND_MINUTES_REQUIRED at every door. Changed later with `PATCH /stages/{id}`.
     byeCredit: z.enum(["average", "none"]).optional().meta({ description: "Americano / mexicano: what a player who sits a round out is credited — `average` (their own average points per game, the default) or `none`. Locked once a fixture of the stage starts." }),
-    matchLength: z.enum(["game_out", "timed"]).optional().meta({ description: "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (not available yet: refused 422 AMERICANO_TIMED_NOT_YET). Locked once a fixture of the stage starts." }),
-    roundMinutes: z.number().int().min(5).max(120).optional().meta({ description: "Americano / mexicano: a timed round's length in minutes (5-120). Read only with `matchLength: \"timed\"`." }),
+    matchLength: z.enum(["game_out", "timed"]).optional().meta({ description: "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (each match ends at its target or when the scorer calls Time, whichever comes first; needs `roundMinutes`, else 422 AMERICANO_ROUND_MINUTES_REQUIRED). Locked once a fixture of the stage starts (its first event)." }),
+    roundMinutes: z.number().int().min(ROUND_MINUTES.min, { error: AMERICANO_ROUND_MINUTES_REQUIRED_EN }).max(ROUND_MINUTES.max, { error: AMERICANO_ROUND_MINUTES_REQUIRED_EN }).optional().meta({ description: "Americano / mexicano: a timed round's length in minutes (5-120), shown to the scorer (no clock ends a match). Required with `matchLength: \"timed\"`; read only then. Out of 5-120 is refused 422 AMERICANO_ROUND_MINUTES_REQUIRED `{min, max}`." }),
     // Swiss (also `rounds`). Floor from FORMAT_BOUNDS (Match Day D1); no ceiling here, because Americano's `rounds`
-    // is this same key and is not bounded by the Swiss rounds field.
-    rounds: z.number().int().min(FORMAT_BOUNDS.swissRounds.min).optional(),
+    // is this same key and is not bounded by the Swiss rounds field. W7a app PR B Task 7 (RB7-E8): on an americano stage a count under one
+    // is refused by NAME too (`CreateStage`'s check below, 422 AMERICANO_ROUNDS_INVALID); a Swiss keeps the plain floor.
+    rounds: z.number().int().min(FORMAT_BOUNDS.swissRounds.min).optional()
+      .meta({ description: "Swiss: the rounds (at least 1). Americano: the rotation's rounds, a whole number from 1 to 60 - any other is refused 422 AMERICANO_ROUNDS_INVALID `{min, max}`." }),
     chess: z.boolean().optional(),
     // W3 T18 (RB3-7(c), signed 252; X-SW-18): a requested half-point or zero-point bye is DEFERRED — no path, and the one
     // key a client would reach for refuses by name (`http.ts` answers 400 SWISS_REQUESTED_BYES_DEFERRED with the guidance).
@@ -343,7 +352,7 @@ export const StageConfig = z
 // whole class of bug from silent to loud: the same POST now 400s, naming the
 // offending key (zod's unrecognized_keys issue). `config` carries the same
 // guarantee one level down since 2026-09-10 — see StageConfig above.
-export const CreateStage = z
+const StageBody = z
   .object({
     seq: z.number().int().min(1),
     kind: StageKind,
@@ -353,8 +362,28 @@ export const CreateStage = z
   })
   .strict();
 
+export const CreateStage = StageBody
+  // W7a app PR B Task 7 (RB7-E8), T15 F9: an americano's rounds under one or past `AMERICANO_ROUNDS.max`, refused by name (`http.ts`: 422 AMERICANO_ROUNDS_INVALID) - asked even when
+  // the config's own floor already failed (`when`), so the named issue sits beside zod's and the reader finds it. `rounds` is the Swiss's key
+  // too, so only the stage's kind can say which sentence is owed.
+  .refine((v) => !(v.kind === "americano" && typeof v.config?.rounds === "number" && (v.config.rounds < AMERICANO_ROUNDS.min || v.config.rounds > AMERICANO_ROUNDS.max)), {
+    error: AMERICANO_ROUNDS_INVALID_EN,
+    path: ["config", "rounds"],
+    when: () => true,
+  });
+
 /** POST /divisions/{id}/stages — the stage graph, one or many (doc 08 §3). */
 export const CreateStages = z.union([CreateStage, z.array(CreateStage).min(1).max(20)]);
+
+/** PUT /divisions/{id}/stages: the same graph, but for an americano's rounds past the cap (T15 fix round 2, B-5). A stage stored past it before
+ *  the cap existed may be sent back as it stands, and only the stored stage can say so: `replaceStages` asks, and refuses any other with the
+ *  same 422 AMERICANO_ROUNDS_INVALID. Under one is refused here, as at the create. */
+const ReplaceStage = StageBody.refine((v) => !(v.kind === "americano" && typeof v.config?.rounds === "number" && v.config.rounds < AMERICANO_ROUNDS.min), {
+  error: AMERICANO_ROUNDS_INVALID_EN,
+  path: ["config", "rounds"],
+  when: () => true,
+});
+export const ReplaceStages = z.union([ReplaceStage, z.array(ReplaceStage).min(1).max(20)]);
 
 /** POST /stages/{id}/fixtures — ad-hoc single fixture (PROMPT-66).
  *

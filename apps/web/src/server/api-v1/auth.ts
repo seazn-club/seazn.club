@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { sql } from "@/lib/db";
 import { getOrgRole, requireUser, resolveActiveOrg } from "@/lib/auth";
 import { AuthError, HttpError } from "@/lib/errors";
+import { FIXTURE_PLAYERS_CHANGED, FIXTURE_PLAYERS_CHANGED_EN } from "@/lib/players-changed";
 import { requireFeature } from "@/lib/entitlements";
 import { cacheEnabled, incrWindow } from "@/lib/cache";
 import { rateLimit } from "@/lib/rate-limit";
@@ -296,7 +297,7 @@ export async function requireFixtureActor(
   // the scoring use-case; per-link rate limiting at the door.
   const dlToken = deviceLinkToken(req);
   if (dlToken) {
-    const { resolveDeviceLinkToken, deviceLinkCoversFixture } = await import(
+    const { resolveDeviceLinkToken, deviceLinkCoversFixture, deviceLinkMovedFrom } = await import(
       "@/server/usecases/device-links"
     );
     const link = await resolveDeviceLinkToken(dlToken);
@@ -314,6 +315,9 @@ export async function requireFixtureActor(
       await rateLimit(`dlv1-refuse:${link.id}`, { max: 10, windowSeconds: 1 });
     }
     if (!covers) {
+      // Fix round 4 (item 7): a mexicano's redraw gives the court a new match and the link goes with it, so the phone still open on the old one is told
+      // why, and moves to the new. Every other match is refused as ever.
+      if (await deviceLinkMovedFrom(link.id, fixtureId)) throw new HttpError(409, FIXTURE_PLAYERS_CHANGED_EN, FIXTURE_PLAYERS_CHANGED);
       throw new HttpError(403, "This device link is for a different fixture");
     }
     // Scoring cadence per link (doc 08 §6): same 10/s budget as a scorer.

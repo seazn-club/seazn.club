@@ -48,6 +48,9 @@ import type { LateEntryResult } from "@/server/api-v1/schemas";
 import { admitSwissLateEntrant, afterSwissLateEntry, hasRootSwissStage } from "./swiss-late-entry";
 // W4 T9: and while its root knockout is drawn (X-LE-1).
 import { admitKnockoutLateEntrant, afterKnockoutLateEntry, hasRootKnockoutStage } from "./knockout-late-entry";
+import { AMERICANO_LATE_ENTRY_NEEDS_PERSON } from "@/lib/americano-setup-refusals";
+import { admitAmericanoLateEntrant, afterAmericanoLateEntry, americanoReinstateUnseated, changeAmericanoPlayer, holdsAmericano, markAmericanoLeave, refoldAmericanoStages } from "./americano-roster"; // W7a app PR B T8
+import { refuseSessionPair } from "./americano-session-pairs";
 import { knockoutRefusal } from "./knockout-refusal";
 // A running ladder takes a late player at the bottom of its order (ladder-late-entry.ts, one owner of the rule).
 import { appendToLadderOrder } from "./ladder-late-entry";
@@ -566,17 +569,17 @@ export async function createEntrants(
         actorId: auth.userId,
         context: "roster_add",
       });
-      // W3 T9 (ruling 250): an organiser's "Add late player", one entrant at a time in creation order and each before
-      // the next is inserted — a re-pair (case (a)) reads the active field, and a batch-mate not yet admitted must not
-      // be seated in it as if from round 1. Null before Start or with no running Swiss; a refusal rolls the batch back.
-      // W4 T10: or its drawn root knockout — the bye, a withdrawn slot, or no slot (X-LE-3…X-LE-6): unstarted, the entrant is
-      // kept waiting and the answer is `rebuild_offered` (RB4-L6); started, KO_LATE_ENTRY_NO_SLOT refuses. A division's
-      // entry stage is one or the other, so at most one of the two answers.
-      // W5 T5: or its running root league or group — catch-up fixtures, Rebuild offered (or done, `prefer_rebuild`), or a named
-      // refusal that rolls the batch back (the entrant row with it). Its answer also carries what the after-commit publishes.
+      // W3 T9 (ruling 250): an organiser's "Add late player", one entrant at a time in creation order and each before the next is inserted — a
+      // re-pair (case (a)) reads the active field, and a batch-mate not yet admitted must not be seated in it as if from round 1. Null before
+      // Start or with no running Swiss; a refusal rolls the batch back. W4 T10: or its drawn root knockout — the bye, a withdrawn slot, or no
+      // slot (X-LE-3…X-LE-6): unstarted, the entrant is kept waiting and the answer is `rebuild_offered` (RB4-L6); started, KO_LATE_ENTRY_NO_SLOT
+      // refuses. W7a app PR B T8: or its drawn americano/mexicano (RB7-O5..O7, E14). A division's entry stage is one of them, so at most one
+      // answers. W5 T5: or its running root league or group — catch-up fixtures, Rebuild offered (or done, `prefer_rebuild`), or a named refusal
+      // that rolls the batch back (the entrant row with it). Its answer also carries what the after-commit publishes.
       let late: LateEntryResult | null =
         (await admitSwissLateEntrant(tx, auth, divisionId, row.id, "organiser")) ??
-        (await admitKnockoutLateEntrant(tx, auth, divisionId, row.id, "organiser"));
+        (await admitKnockoutLateEntrant(tx, auth, divisionId, row.id, "organiser")) ??
+        (await admitAmericanoLateEntrant(tx, auth.userId, divisionId, row.id, { unseatable: "refuse" })); // T10 fix round 2 (m5): an add it cannot seat is refused
       if (late === null) {
         const table = await admitTableLateEntrant(tx, auth, divisionId, row.id, "organiser", {
           poolKey: input.late_entry_pool,
@@ -601,16 +604,14 @@ export async function createEntrants(
     return { rows, competitionId: division.competition_id, tableAdmissions };
   }, onlineChessOn === false ? {} : { privilegedPrelude: readLinkStates });
   // A new entrant sits in no fixture yet; its name joins the division's lists.
-  refreshEntrantPublicPages(
-    { divisionId, competitionId, fixtureIds: [] },
-    { division: divisionId, created: rows.length },
-  );
+  refreshEntrantPublicPages({ divisionId, competitionId, fixtureIds: [] }, { division: divisionId, created: rows.length });
   // A late player who re-paired a round or took its bye moved seats: the push and the table refold run after commit.
   await afterSwissLateEntry(auth.orgId, divisionId, competitionId, rows.map((r) => r.late_entry));
   // W4 T10: a late player seated in the knockout moved a line (and the next line's seat): told as a schedule write.
   await afterKnockoutLateEntry(auth.orgId, divisionId, competitionId, rows.map((r) => r.late_entry));
   // W5 T5: a late player's catch-up lines are told as a schedule write and the table refolds; a rebuild publishes as Rebuild does.
   await afterTableLateEntry(auth, divisionId, competitionId, tableAdmissions);
+  await afterAmericanoLateEntry(auth.orgId, rows.map((r) => r.late_entry)); // W7a app PR B T8: a seated late americano player's row
   return rows;
 }
 
@@ -681,6 +682,8 @@ export async function deleteEntrant(auth: AuthCtx, id: string): Promise<void> {
     // and the same acquire-then-write order as the sibling paths, so there is
     // no lock-ordering inversion to deadlock on.
     await tx`select pg_advisory_xact_lock(hashtext(${"division:" + row.division_id}))`;
+    // T15 fix round 3 (D-1): the session's own pair. Under the lock, and before the started answer, which would offer its Withdraw.
+    await refuseSessionPair(tx, id);
     const [division] = await tx<{ status: string }[]>`
       select status from divisions where id = ${row.division_id}`;
     if (!division) throw new HttpError(404, "division not found");
@@ -700,6 +703,9 @@ export async function deleteEntrant(auth: AuthCtx, id: string): Promise<void> {
     // #837 / ruling 288 (G7): a league's or group's lines the entrant sat in go with it, and its recorded byes - the FK alone left
     // a half-filled line no button could repair. Same lock, same transaction, read while the seats are still filled.
     await dropEntrantFromRoundRobins(tx, row.division_id, id);
+    // T15 fix round 2 (O-1's sibling door): a drawn americano or mexicano seats PERSONS in pair entrants of its own, which this delete never
+    // reaches, and it is not drawn again at Start: the player leaves it here, and its rounds are drawn without them.
+    if (inTheField(row)) await markAmericanoLeave(tx, auth.userId, row.division_id, id);
     // The division's stages that have a table to refresh (W2d concern 2, review
     // I1): any with fixtures (the generate stored a table) or a stored table
     // (one an undo left behind).
@@ -1054,7 +1060,8 @@ async function pairRosterVerdict(auth: AuthCtx, id: string, patch: PatchEntrant)
  * `disqualified`, or a withdrawn entrant later disqualified — and takes the plain write (controller ruling C6: the cascade
  * writes through `writeEntrantPatch`, which never routes back). Any other field of the same patch is written BEFORE the
  * cascade (T15 review m4), so a refused field leaves the status, the boards and the ledger untouched. A
- * `status: "withdrawn"` patch stays the bare flip it has always been; the Withdraw button is
+ * `status: "withdrawn"` patch stays the bare flip it has always been - but on a division with a drawn americano or mexicano it records
+ * the leave first (T15 F4, review I5: `markAmericanoLeave`, as the cascade does - her unplayed rounds are redrawn without her); the Withdraw button is
  * `POST /entrants/{id}/withdraw`, and a registrant's own withdrawal after Start runs the same cascade (W5 T8b, ruling 288:
  * `registrations/withdraw.ts`).
  */
@@ -1063,6 +1070,8 @@ export async function patchEntrant(
   id: string,
   patch: PatchEntrant,
 ): Promise<EntrantWithMembers & { cascade?: WithdrawCascadeOut; late_entry?: LateEntryResult; reinstate?: ReinstateTableOut }> {
+  // T15 fix round 3 (D-1): the session's own pair keeps its roster and status (a name or a seed is still written).
+  if (patch.members !== undefined || patch.status !== undefined) await withTenant(auth.orgId, (tx) => refuseSessionPair(tx, id));
   // W5 T10 (X-RP-2, X-RP-3; RB5-R2, RB5-R3, R12): judged FIRST, before any write and before the disqualification door below —
   // a roster smuggled in beside `status: "disqualified"` would otherwise be written by that door's own "rest of the patch".
   const pair = await pairRosterVerdict(auth, id, patch);
@@ -1096,6 +1105,29 @@ export async function patchEntrant(
       // T15 review m3: the cascade's report rides with the entrant — `left_to_organiser` names an abandoned board that
       // holds the Swiss round until the organiser settles it (X-AB-5), which an API client otherwise never learns.
       return { ...(await getEntrant(auth, id)), cascade };
+    }
+  }
+  // T15 F4 (review I5): a bare `withdrawn` of a player still in the field of a drawn americano/mexicano records her leave by round - the
+  // cascade's own first step (`markAmericanoLeave`: the leave, an americano's unplayed rounds redrawn without her, a mexicano's open round)
+  // - before the flip, so she is never left seated in a round she will not play. A division with no drawn session records nothing.
+  // Fix round 2 (B-3): the rest of the patch lands FIRST, as the disqualification's above does (a refusal there changes nothing), and the
+  // whole runs under the cascade lock, so no cascade or Reinstate of hers runs between the leave and the flip.
+  if (patch.status === "withdrawn") {
+    const [found] = await withTenant(auth.orgId, (tx) => tx<{ division_id: string; status: string }[]>`select division_id, status from entrants where id = ${id}`);
+    if (found !== undefined && !DEPARTED_STATUSES.has(found.status)) {
+      const { withCascadeLock } = await import("./withdrawal");
+      return withCascadeLock(auth.orgId, found.division_id, id, async () => {
+        const rest: PatchEntrant = { ...patch };
+        delete rest.status;
+        if (Object.keys(rest).length > 0) await writeEntrantPatch(auth, id, rest);
+        // Read again under the lock: a withdrawal that held it has recorded her leave already.
+        const [current] = await withTenant(auth.orgId, (tx) => tx<{ status: string }[]>`select status from entrants where id = ${id}`);
+        const stays = current !== undefined && !DEPARTED_STATUSES.has(current.status);
+        const leaves = stays ? await withTenant(auth.orgId, (tx) => markAmericanoLeave(tx, auth.userId, found.division_id, id)) : [];
+        const out = await writeEntrantPatch(auth, id, { status: "withdrawn" });
+        for (const stageId of new Set(leaves.map((l) => l.stageId))) await refoldStageTable(auth.orgId, { id: stageId, kind: "americano" }, "skip");
+        return out;
+      });
     }
   }
   // W5 T8 (RB5-W6, X-WDT-8): a Reinstate — a departed entrant back in the field — reverses her league or group withdrawal
@@ -1167,7 +1199,7 @@ export async function writeEntrantPatch(
       : undefined;
   // undefined when nothing is reinstated, or the entrant has no division to ask about (it is then not found, below).
   const capGuard = mayReinstate && home && DEPARTED_STATUSES.has(home.status) ? await openPlanCapGuard(home.division_id) : undefined;
-  const { out, fieldChanged, departed, pinsDroppedIn, refresh } = await withTenant(auth.orgId, async (tx) => {
+  const { out, fieldChanged, departed, pinsDroppedIn, refresh, americanoStages } = await withTenant(auth.orgId, async (tx) => {
     // RS011: `eligibility_override` is request metadata for the gate below,
     // never an `entrants` column — destructured out alongside `members` so
     // it never reaches the `update entrants set ...` below.
@@ -1186,7 +1218,10 @@ export async function writeEntrantPatch(
     // row's update for the same order (`division:` -> rows).
     const departing =
       prior !== undefined && !DEPARTED_STATUSES.has(prior.status) && fields.status !== undefined && DEPARTED_STATUSES.has(fields.status);
-    if (reinstating || departing) await lockDivisionForCap(tx, prior!.division_id);
+    // T15 fix round 3 (N-3): a new roster in a drawn americano or mexicano takes the division lock too (`changeAmericanoPlayer`, below), so a name or
+    // a seed sent with it must not hold the row first: same order.
+    const rosterEdit = prior !== undefined && members !== undefined && (await holdsAmericano(tx, prior.division_id));
+    if (reinstating || departing || rosterEdit) await lockDivisionForCap(tx, prior!.division_id);
     // Owner ruling 2026-11-21 (review I1): bringing a withdrawn / disqualified entrant back is a door that takes a place again, judged by
     // the same held count as every other door, under the lock just taken. A division that filled while they were away (a waitlisted
     // sign-up was promoted into their place) refuses them: the plan's 402 before Start, and for an online chess division the online cap
@@ -1236,26 +1271,29 @@ export async function writeEntrantPatch(
     // W4 T19 (K13): how a reinstated player rejoins the division's running entry stage — the reply carries it, so the
     // desk can say "waiting to join the bracket" or "their place has been played on" instead of a silent flip.
     let late: LateEntryResult | null = null;
+    let americanoUnseated = false;
+    let americanoStages: string[] = [];
     // An automatic arrival (case (c) only, never a refusal): the rounds they were away for are missed and score 0
     // (ruling 251), and they rejoin at the next round's Pair. Null before Start or with no running Swiss.
     if (reinstating && !DEPARTED_STATUSES.has(row.status)) {
-      // W4 T11 (K13): into a started root knockout the reinstated entrant WAITS — their walked-over seat is not given back
-      // by the flip; the organiser's tap reverses their own walkover (`placeWaitingKnockoutEntrant`).
+      // W4 T11 (K13): into a started root knockout the reinstated entrant WAITS — their walked-over seat is not given back by the flip; the
+      // organiser's tap reverses their own walkover (`placeWaitingKnockoutEntrant`).
       //
-      // W4 B5a T11 (X-CH-3, plan Decision 3): the ONE exception - a finalist of a final the departures left VACANT. Their
-      // seat was never taken, so the reinstate reverses the departure write itself (`reviveVacantFinal`) and nobody waits.
-      // A running ladder: a reinstated entrant who held no rung (out of the field at its first challenge) joins the bottom;
-      // one who held a rung finds it kept and nothing is written.
+      // W4 B5a T11 (X-CH-3, plan Decision 3): the ONE exception - a finalist of a final the departures left VACANT. Their seat was never taken,
+      // so the reinstate reverses the departure write itself (`reviveVacantFinal`) and nobody waits. A running ladder: a reinstated entrant who
+      // held no rung (out of the field at its first challenge) joins the bottom; one who held a rung finds it kept and nothing is written.
       await appendToLadderOrder(tx, row.division_id);
       const revived = await reviveVacantFinal(tx, id);
       late = revived
         ? null
         : (await admitSwissLateEntrant(tx, auth, row.division_id, id, "reinstate")) ??
           (await admitKnockoutLateEntrant(tx, auth, row.division_id, id, "reinstate")) ??
-          // W5 T6 (X-CU-8): a running root league or group — a reinstated entrant whose lines still exist keeps them and
-          // never waits; one with no fixture in the stage waits for the organiser's tap. Never refused.
+          (await admitAmericanoLateEntrant(tx, auth.userId, row.division_id, id)) ?? // W7a app PR B T8: a re-join returns (RB7-O5; fix round 1 I5)
+          // W5 T6 (X-CU-8): a running root league or group — a reinstated entrant whose lines still exist keeps them and never
+          // waits; one with no fixture in the stage waits for the organiser's tap. Never refused.
           ((await admitTableLateEntrant(tx, auth, row.division_id, id, "reinstate"))?.result ?? null);
       if (late) [row] = await tx<EntrantRow[]>`select ${tx(COLS)} from entrants where id = ${id}`;
+      else americanoUnseated = await americanoReinstateUnseated(tx, row.division_id, id); // T15 F10 (m-13)
     }
     if (members) {
       // Full roster replacement — recheck the count against THIS entrant's kind
@@ -1277,13 +1315,18 @@ export async function writeEntrantPatch(
             from entrant_members em join persons p on p.id = em.person_id
             where em.entrant_id = ${id}`
         : [];
-      await tx`delete from entrant_members where entrant_id = ${id}`;
-      await insertMembers(tx, id, members, {
-        divisionId: row.division_id,
-        override: eligibility_override,
-        actorId: auth.userId,
-        context: "patch_entrant",
+      // T15 fix round 2: a drawn americano or mexicano follows the entry's player, or refuses the change once it has started.
+      const changed = await changeAmericanoPlayer(tx, auth.userId, row.division_id, id, (p) => members.length === 1 && members[0]!.person_id === p, async () => {
+        await tx`delete from entrant_members where entrant_id = ${id}`;
+        await insertMembers(tx, id, members, {
+          divisionId: row!.division_id,
+          override: eligibility_override,
+          actorId: auth.userId,
+          context: "patch_entrant",
+        });
       });
+      americanoStages = changed.stageIds;
+      late = changed.late ?? late;
       if (followName) {
         // `insertMembers` has already proved every id visible and distinct. An
         // emptied roster reads no one, and `followRosterEdit` then keeps the
@@ -1315,11 +1358,16 @@ export async function writeEntrantPatch(
       }
     }
     return {
-      out: { ...(await withMembers(tx, row)), ...(late ? { late_entry: late } : {}) },
+      out: {
+        ...(await withMembers(tx, row)),
+        ...(late ? { late_entry: late } : {}),
+        ...(americanoUnseated ? { americano_unseated: AMERICANO_LATE_ENTRY_NEEDS_PERSON } : {}),
+      },
       fieldChanged,
       // W5 T11: this write took her OUT of the field (the other direction of `fieldChanged` is a Reinstate).
       departed: fieldChanged && DEPARTED_STATUSES.has(row.status),
       pinsDroppedIn,
+      americanoStages,
       refresh: await entrantPublicScope(tx, row),
     };
   }, seatGate?.tenant);
@@ -1327,6 +1375,8 @@ export async function writeEntrantPatch(
   // seed, status or badge edit) reached the public pages only when their 30s
   // cache ran out.
   refreshEntrantPublicPages(refresh, { entrantId: id });
+  await afterAmericanoLateEntry(auth.orgId, [out.late_entry]);
+  await refoldAmericanoStages(auth.orgId, americanoStages);
   // W5 T13 fix round 1: a table whose pin went with her reads its pins again (the stored snapshot still holds her pinned place).
   // Best-effort: the status write has committed, and the next result recomputes it anyway.
   for (const stageId of pinsDroppedIn) {
@@ -1392,7 +1442,7 @@ export async function syncEntrantRosterFromSquad(
   const [home] = await sql<{ division_id: string; team_id: string | null }[]>`
     select division_id, team_id from entrants where id = ${id}`;
   const seatGate = home?.team_id ? await openRosterSeatGate(auth, { divisionId: home.division_id }) : undefined;
-  const { out, refresh } = await withTenant(auth.orgId, async (tx) => {
+  const { out, refresh, stageIds } = await withTenant(auth.orgId, async (tx) => {
     const [row] = await tx<EntrantRow[]>`select ${tx(COLS)} from entrants where id = ${id}`;
     if (!row) throw new HttpError(404, "entrant not found");
     if (!row.team_id) {
@@ -1416,12 +1466,15 @@ export async function syncEntrantRosterFromSquad(
       throw roundRobinRefusal("RR_SUBSTITUTE_PARTNER_REFUSED");
     }
     await seatGate?.assertRoster(tx, row.division_id, members.map((m) => m.person_id));
-    await tx`delete from entrant_members where entrant_id = ${id}`;
-    const warnings = await insertMembers(tx, id, members, {
-      divisionId: row.division_id,
-      override,
-      actorId: auth.userId,
-      context: "roster_sync",
+    // T15 fix round 2: as the PATCH above - the session follows the entry's player, or refuses once it has started.
+    const { value: warnings, stageIds } = await changeAmericanoPlayer(tx, auth.userId, row.division_id, id, (p) => members.length === 1 && members[0]!.person_id === p, async () => {
+      await tx`delete from entrant_members where entrant_id = ${id}`;
+      return insertMembers(tx, id, members, {
+        divisionId: row.division_id,
+        override,
+        actorId: auth.userId,
+        context: "roster_sync",
+      });
     });
     const synced = await withMembers(tx, row);
     return {
@@ -1431,9 +1484,11 @@ export async function syncEntrantRosterFromSquad(
         ...(warnings.length > 0 ? { eligibility_warnings: warnings } : {}),
       },
       refresh: await entrantPublicScope(tx, row),
+      stageIds,
     };
   }, seatGate?.tenant);
   refreshEntrantPublicPages(refresh, { entrantId: id, synced: true });
+  await refoldAmericanoStages(auth.orgId, stageIds);
   return out;
 }
 

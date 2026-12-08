@@ -31,6 +31,7 @@ import {
   type SideInfo,
   type LineupSlotIn,
 } from "@/components/v2/fixture-console";
+import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
 import { matchRulesBlockProps, offersMatchRules } from "@/components/v2/match-rules-block-model";
@@ -116,7 +117,8 @@ export default async function FixturePage({
       fixtureFeedsNextMatch(auth, id),
     ]);
   // W2c Task 15 (X-SR-7): the rules version rides the bootstrap to the console's pad, read with the cfg.
-  const { cfg: padCfg, stageKind, rulesVersion, forfeitAward } = padLoad;
+  // W7a app PR B Task 10 (RB7-T6): a timed americano/mexicano round's length rides to the console's Call time row (shown, never timed).
+  const { cfg: padCfg, stageKind, rulesVersion, forfeitAward, americanoTiming } = padLoad;
   const [competition, planKey] = await Promise.all([
     getCompetition(auth, division.competition_id),
     orgPlanKey(auth.orgId),
@@ -344,6 +346,7 @@ export default async function FixturePage({
           <FixtureOfficialsStrip officials={fixture.officials as never} />
         )}
 
+        <PlayersChangedGate fixtureId={fixture.id} home={home?.id ?? null} away={away?.id ?? null}>
         <FixtureConsole
           fixture={{
             id: fixture.id,
@@ -406,6 +409,7 @@ export default async function FixturePage({
           // (owner/admin), never `canScore`, which an accepted official scorer also holds.
           canOrganise={canEdit}
           stageKind={stageKind}
+          roundMinutes={americanoTiming?.roundMinutes ?? null}
           recorderNames={recorderNames}
           availability={availability}
           activeSuspensions={activeSuspensions}
@@ -435,6 +439,7 @@ export default async function FixturePage({
           matchFormatLine={formatLine ?? undefined}
           viewerPlan={viewerPlan}
         />
+        </PlayersChangedGate>
         {replaysAlone.length > 0 && <FixtureReplaysSection fixtureId={id} replays={replaysAlone} memberFrozen={memberFrozen} />}
       </main>
     </>

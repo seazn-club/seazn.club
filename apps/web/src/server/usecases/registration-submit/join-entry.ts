@@ -184,6 +184,7 @@ export async function joinTeamEntry(
   // to sweep yet — materialise() itself will trigger the sweep whenever it
   // eventually runs).
   let materialisedEntrantId: string | null = null;
+  let americanoStages: string[] = [];
   // Polish wave P2 (W13): the joiner's own "you're on the team" mail, queued in this transaction; its first attempt follows the response.
   let joinedMailId: string | null = null;
   // Polish wave P3: the locked row's status and fee, captured for `entry_state` (below). Initialised to values that name nothing: the
@@ -299,6 +300,10 @@ export async function joinTeamEntry(
           // auto-merging.
           try {
             await tx.savepoint(async (sp) => {
+              // T15 fix round 2: the same human under the directory's record. A drawn americano or mexicano seats them in pairs of its own, so
+              // their seats and their place in the field follow; when that record already plays in this division the slot keeps its own.
+              const { repointAmericanoPlayer } = await import("../americano-roster");
+              if (!(await repointAmericanoPlayer(sp, reg.division_id, claimed.person_id!, resolved))) return;
               await sp`
                 update entrant_members set person_id = ${resolved}
                 where entrant_id = ${locked.entrant_id} and person_id = ${claimed.person_id}`;
@@ -348,14 +353,20 @@ export async function joinTeamEntry(
     // never runs again for this registration. Without this, the row above
     // exists but the person is never actually rostered.
     if (locked.entrant_id) {
-      await joinExistingEntrant(tx, reg.org_id, locked.entrant_id, {
-        id: player!.id,
-        full_name: input.player.full_name,
-        dob: input.player.dob ?? null,
-        gender: input.player.gender ?? null,
-        email: claimedEmail,
-        user_id: linkUserId,
-      });
+      // T15 fix round 2: a second person on an entry a drawn americano or mexicano seats as one player (`changeAmericanoPlayer`).
+      const entrantId = locked.entrant_id;
+      const { changeAmericanoPlayer } = await import("../americano-roster");
+      const { stageIds } = await changeAmericanoPlayer(tx, linkUserId, reg.division_id, entrantId, () => false, () =>
+        joinExistingEntrant(tx, reg.org_id, entrantId, {
+          id: player!.id,
+          full_name: input.player.full_name,
+          dob: input.player.dob ?? null,
+          gender: input.player.gender ?? null,
+          email: claimedEmail,
+          user_id: linkUserId,
+        }),
+      );
+      americanoStages = stageIds;
     }
     joinedMailId = await queueRegistrationJoinedMail(tx, { registrationId: reg.id, playerId: player!.id, playerName: input.player.full_name, to: claimedEmail, userId: linkUserId });
     return player!.id;
@@ -370,6 +381,10 @@ export async function joinTeamEntry(
   // this joiner (and any other already-granted, unclaimed member of the
   // SAME entrant) is swept in one call.
   if (materialisedEntrantId) void inviteUnclaimedMembers(reg.org_id, materialisedEntrantId);
+  if (americanoStages.length > 0) {
+    const { refoldAmericanoStages } = await import("../americano-roster");
+    await refoldAmericanoStages(reg.org_id, americanoStages);
+  }
   const sendJoinedId: string | null = joinedMailId;
   if (sendJoinedId !== null) deferred(() => dispatchNow([sendJoinedId]));
 

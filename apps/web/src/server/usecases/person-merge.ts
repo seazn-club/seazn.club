@@ -14,6 +14,7 @@ import { validateAssignments, type Conflict } from "@seazn/engine/scheduling";
 import { withLegacyDetail } from "@/server/api-v1/conflict-detail-legacy";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { mergePresenceFields, type PresenceField } from "@/lib/americano-presence-rules";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
 import { retireOrgPlayerMatches } from "@/server/public-site/player-matches-cache-keys";
@@ -77,6 +78,8 @@ const DEPENDENT_TABLES = [
   "fixture_availability",
   // W7a T7 (V576): an americano no-show's absent persons.
   "fixture_absences",
+  // W7a app PR B T7 (V580): who is in an americano or mexicano session's field, by round.
+  "americano_presence",
   "person_claims",
   "suspensions",
   "officials",
@@ -364,6 +367,7 @@ export async function mergePersons(
     await repointTeamMembers(tx, survivorId, absorbedId);
     await repointFixtureAvailability(tx, survivorId, absorbedId);
     await repointFixtureAbsences(tx, survivorId, absorbedId);
+    await repointAmericanoPresence(tx, survivorId, absorbedId);
     await repointPersonClaims(tx, survivorId, absorbedId);
     await repointSuspensions(tx, survivorId, absorbedId);
     // The lanes are proven equal by the refusal above, so this is unconditional:
@@ -690,7 +694,8 @@ export async function reverseMerge(
     //    SLOTS the snapshot occupies (the row's key minus person_id), never to
     //    "everything these two people own" — that is what leaves post-merge rows
     //    alone.
-    await restoreSlots(tx, "entrant_members", ids, rowsOf("entrant_members"), "entrant_id");
+    // T15 fix round 3 (D-2): a seat whose entrant is gone (a pair an americano redraw left on no court) is not put back, as an absence is not.
+    await restoreSlots(tx, "entrant_members", ids, await stillPlaced(tx, rowsOf("entrant_members"), "entrant_id", "entrants"), "entrant_id");
     // The names the merge moved with those seats (review item 13) go back, but
     // only where the name is still the one the merge wrote. A name the
     // organiser gave after the merge is theirs. A merge recorded before this
@@ -702,15 +707,17 @@ export async function reverseMerge(
     }
     await restoreSlots(tx, "player_profiles", ids, rowsOf("player_profiles"), "sport_key");
     await restoreSlots(tx, "team_members", ids, rowsOf("team_members"), "team_id");
-    await restoreSlots(tx, "fixture_availability", ids, rowsOf("fixture_availability"), "fixture_id");
+    await restoreSlots(tx, "fixture_availability", ids, await stillPlaced(tx, rowsOf("fixture_availability"), "fixture_id", "fixtures"), "fixture_id");
     // An absence rides a fixture and the forfeit event that recorded it (both CASCADE away with a deleted stage): the snapshot's rows for a
     // match or an event that no longer exists are not put back - they would break the foreign keys and refuse an undo that has no expiry.
     await restoreSlots(tx, "fixture_absences", ids, await absencesStillPlaced(tx, rowsOf("fixture_absences")), "fixture_id");
+    // A presence row rides its stage (CASCADE away with a deleted stage): one whose stage is gone is not put back, as an absence is not.
+    await restoreSlots(tx, "americano_presence", ids, await stillPlaced(tx, rowsOf("americano_presence"), "stage_id", "stages"), "stage_id");
     await restoreSlots(tx, "suspensions", ids, rowsOf("suspensions"), "id");
     // lineups is the one two-column slot: (fixture_id, entrant_id). The keys are
     // compared as one concatenated text value rather than a row constructor —
     // these sets are a handful of rows, and it keeps the statement literal.
-    const lineups = rowsOf("lineups");
+    const lineups = await stillPlaced(tx, await stillPlaced(tx, rowsOf("lineups"), "fixture_id", "fixtures"), "entrant_id", "entrants");
     if (lineups.length > 0) {
       const slots = [...new Set(lineups.map((r) => `${r.fixture_id as string}:${r.entrant_id as string}`))];
       await tx`
@@ -876,6 +883,14 @@ async function absencesStillPlaced(tx: Tx, rows: Record<string, unknown>[]): Pro
   return rows.filter((r) => stands.has(`${r.fixture_id as string}:${r.forfeit_event_id as string}`));
 }
 
+/** The snapshot's rows whose `column` still names a row of `parent` (W7a app PR B T7: a presence row's stage; T15 fix round 3: the rest). */
+async function stillPlaced(tx: Tx, rows: Record<string, unknown>[], column: string, parent: "stages" | "entrants" | "fixtures"): Promise<Record<string, unknown>[]> {
+  if (rows.length === 0) return rows;
+  const live = await tx<{ id: string }[]>`select id from ${tx(parent)} where id in ${tx([...new Set(rows.map((r) => r[column] as string))])}`;
+  const stands = new Set(live.map((l) => l.id));
+  return rows.filter((r) => stands.has(r[column] as string));
+}
+
 /** Snapshot rows go back through `jsonb_populate_recordset`, which rebuilds them
  *  by the table's OWN column types — jsonb columns stay structural, `uuid[]`
  *  stays an array and a timestamptz parses back out of its ISO text. Hand-listing
@@ -964,6 +979,36 @@ async function repointFixtureAbsences(tx: Tx, survivorId: string, absorbedId: st
     insert into fixture_absences (fixture_id, person_id, org_id, forfeit_event_id, recorded_by, created_at)
     select fixture_id, ${survivorId}, org_id, forfeit_event_id, recorded_by, created_at from moved
     on conflict (fixture_id, person_id) do nothing`;
+}
+
+/** W7a app PR B T7 (V580): one human is in a session's field once. Where both records hold a row in one stage, the survivor's row takes
+ *  the UNION of the two fields (T15 F4, review I7: `mergePresenceFields` - a round either record was in the field for is hers, a gap only
+ *  where both missed it, every stint kept; the smaller baseline; a wait only while she is out of the field, from the earlier of the two) and the absorbed row goes; the absorbed one lives on in the snapshot. Both
+ *  seated in one round of that stage is refused first (MERGE_SEATED_TOGETHER), so this is the case of two records in one field never
+ *  seated together. The rest move to the survivor in place. */
+async function repointAmericanoPresence(tx: Tx, survivorId: string, absorbedId: string): Promise<void> {
+  const pairs = await tx<{ stage_id: string; waiting_since: string | null; s: PresenceField; a: PresenceField }[]>`
+    select s.stage_id, least(s.waiting_since, a.waiting_since)::text as waiting_since,
+           json_build_object('joined_before_round', s.joined_before_round, 'sit_out_baseline', s.sit_out_baseline, 'left_after_round', s.left_after_round,
+                             'returned_before_round', s.returned_before_round, 'earlier_gaps', s.earlier_gaps) as s,
+           json_build_object('joined_before_round', a.joined_before_round, 'sit_out_baseline', a.sit_out_baseline, 'left_after_round', a.left_after_round,
+                             'returned_before_round', a.returned_before_round, 'earlier_gaps', a.earlier_gaps) as a
+      from americano_presence s join americano_presence a on a.stage_id = s.stage_id
+     where s.person_id = ${survivorId} and a.person_id = ${absorbedId}`;
+  for (const pair of pairs) {
+    const m = mergePresenceFields(pair.s, pair.a);
+    await tx`
+      update americano_presence
+         set joined_before_round = ${m.joined_before_round}, sit_out_baseline = ${m.sit_out_baseline}, left_after_round = ${m.left_after_round},
+             returned_before_round = ${m.returned_before_round}, earlier_gaps = ${tx.json(m.earlier_gaps as never)}, baseline_before_return = null,
+             waiting_since = ${m.left_after_round !== null && m.returned_before_round === null ? pair.waiting_since : null}, updated_at = now()
+       where stage_id = ${pair.stage_id} and person_id = ${survivorId}`;
+  }
+  await tx`
+    delete from americano_presence a
+     using americano_presence s
+     where a.person_id = ${absorbedId} and s.person_id = ${survivorId} and s.stage_id = a.stage_id`;
+  await tx`update americano_presence set person_id = ${survivorId}, updated_at = now() where person_id = ${absorbedId}`;
 }
 
 /** The survivor's open claim is kept and the absorbed one yields to it. Claims

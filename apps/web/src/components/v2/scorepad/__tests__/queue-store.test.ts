@@ -194,6 +194,29 @@ describe("indexedDbQueueStore — onversionchange/onblocked wiring (review findi
       uninstallFakeIndexedDB();
     }
   });
+
+  // Pad gate review I-1: the page's one store per database (pad-hand-over.test.tsx) is never a dead one.
+  it("a store is kept for the page until its connection closes or its open fails, whichever way; the next pad then opens a new one", async () => {
+    const ends = {
+      "a version change": (db: FakeDb) => db.onversionchange?.(),
+      "a close by the browser": (db: FakeDb) => (db as FakeDb & { onclose?: () => void }).onclose?.(),
+      "a failed open": (_: FakeDb, req: FakeOpenRequest) => req.onerror?.(),
+    };
+    for (const [why, end] of Object.entries(ends)) {
+      const { db, req } = installFakeIndexedDB();
+      try {
+        const first = indexedDbQueueStore(`reopen ${why}`);
+        first.list().catch(() => undefined); // a failed open rejects its readers
+        await settle();
+        expect(indexedDbQueueStore(`reopen ${why}`) === first, why).toBe(true);
+        end(db, req);
+        expect(indexedDbQueueStore(`reopen ${why}`) === first, why).toBe(false);
+      } finally {
+        uninstallFakeIndexedDB();
+      }
+    }
+    expect(Object.keys(ends).length).toBe(3);
+  });
 });
 
 // Real IndexedDB-only mechanics: skipped here because Node has no

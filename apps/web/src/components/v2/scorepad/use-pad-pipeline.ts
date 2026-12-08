@@ -320,7 +320,9 @@
 // the new id in the same commit that retires the target from
 // `pendingEnvelopes` — see `runDrain`'s ack branch.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EngineError, summaryOf, type EventEnvelope, type LevelWithdrawal, type LineupPair } from "@seazn/engine/core";
+import { EngineError, summaryOf, type EventEnvelope, type FoldedOutcomeFacts, type LineupPair } from "@seazn/engine/core";
+// Relative, not `@/`: tools/bench imports this module outside the app's alias (scorer-driver.test.ts).
+import { foldedFactsOf, storedTimeCall } from "../../../lib/folded-facts";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { foldClient, foldClientFacts } from "./module-client";
 import { indexedDbQueueStore } from "./queue-store";
@@ -338,12 +340,15 @@ import {
   settleCorrectionsOf,
   stillHeld,
   takeBackHeld,
+  takeOverQueue,
 } from "./queue";
+import { queueShareOf, successorOf } from "./hand-over";
 import type { QueueStore } from "./queue-store";
 import { deepEqual, nextOfflineRetryMs, reconcile, sendOne } from "./pipeline";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "./types";
 import { rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport";
 import type { NextMatchRef } from "@/lib/next-match-started";
+import type { ShownSides } from "@/lib/players-changed";
 import { useFixtureStream, type RealtimeConnector } from "./use-fixture-stream";
 import { drainForNavigation, registerPadFlush } from "./pad-flush";
 
@@ -466,6 +471,10 @@ export interface UsePadPipelineParams {
    * (`cfg` in the result). Absent: the pad sends no version (never checked) and never reloads.
    */
   rulesVersion?: number;
+  /** Fix round 4 (item 7) — the two entrants this pad shows. Every tap captures them and sends them (`PendingEvent.sides`). Absent: never checked. */
+  sides?: ShownSides;
+  /** An entry the server refused for good, as it was queued. Called from the drain, also once this pad has left the page: what hears it outlives the pad. */
+  onRefused?: (refused: { code: string; event: PendingEvent }) => void;
 }
 
 /** W2c Task 15 — the rules a pad reloaded after a correction, until its own page hands down newer ones. */
@@ -491,6 +500,9 @@ export interface UsePadPipelineResult {
   /** The module's own fold over every known event (confirmed + still-queued
    *  local ones), reconciled against the server's fold on every ack. */
   state: unknown;
+  /** W7a (engine 12.0.0): `state`'s fold with the kernel facts it keeps beside it (`foldedFactsOf`): an active Time, a withdrawal's
+   *  award. A server override carries none (a bare state). */
+  facts: FoldedOutcomeFacts<unknown>;
   /** `module.summary(state)` — display-ready, recomputed alongside `state`. */
   summary: unknown;
   /** How many events are still queued (not yet acked/dropped). */
@@ -1180,6 +1192,13 @@ function pendingWithLocalVoidTarget(
 export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResult {
   const { fixtureId, module: sportModule, cfg: loadedCfg, lineups, identity, transport } = params;
   const loadedRulesVersion = params.rulesVersion;
+  const shownHome = params.sides?.home;
+  const shownAway = params.sides?.away;
+  // One object for as long as the pair is the same, whatever object the caller hands: it is a dependency of every submit below.
+  const sides = useMemo(
+    (): ShownSides | undefined => (shownHome === undefined || shownAway === undefined ? undefined : { home: shownHome, away: shownAway }),
+    [shownHome, shownAway],
+  );
   const dbName = params.queueDbName ?? `scorepad-queue-${fixtureId}`;
 
   const store = useMemo(() => indexedDbQueueStore(dbName), [dbName]);
@@ -1287,6 +1306,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // divergence; cleared as soon as the next ack's reconciliation matches
   // again (a fresh optimistic fold from `ledgerEvents` is then correct).
   const [serverOverride, setServerOverride] = useState<unknown>(undefined);
+  // W7a Task 2 fix round 1 (review I-3c): the outcome the server stored beside that state (`GET /state`'s `outcome`), from which the
+  // override's Time is read (`storedTimeCall`): the server sends no Time beside its state, but its outcome says whether a Time decided it.
+  const [serverOverrideOutcome, setServerOverrideOutcome] = useState<unknown>(null);
 
   // W2c Task 15 — the newest rules version this pad KNOWS of (loaded or reloaded), for `runDrain`, a stable callback
   // that must judge an ack against the latest one. Raised synchronously by a reload (so a second refusal arriving
@@ -1333,6 +1355,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             });
             // A server-wins override was a fold under the OLD rules: the next reconciliation decides afresh.
             setServerOverride(undefined);
+            setServerOverrideOutcome(null);
           } catch {
             // Best-effort, like `reconcileAfterAck`'s read: never crashes the pad over one flaky read.
           }
@@ -1358,7 +1381,11 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // resolve BEFORE its own event was actually sent, showing a stale fold.
   // Resolves `true` when the drain stopped on a queue read that came back
   // empty — see `runDrain`'s first lines for why a waiter needs to know.
-  const drainInFlight = useRef<Promise<boolean> | null>(null);
+  // Per QUEUE, not per pad (pad gate review I-1, `hand-over.ts`): a pad that replaces another on the page shares its queue with it.
+  const share = queueShareOf(store);
+  const [pad] = useState(() => ({}));
+  /** Set while this pad takes the queue over from one that still has an entry on the wire: its own drain waits for it. */
+  const takingOver = useRef<Promise<void> | null>(null);
 
   // Scoring-defects item 2 — the retry of a stalled queue (pipeline.ts `nextOfflineRetryMs`). One timer at most: armed
   // when a drain stops on an entry that did not go (network, throttle, an unreadable 409, an unreadable void target),
@@ -1409,15 +1436,25 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // into render. `undefined` only until the very first fold ever succeeds
   // (or forever, if even THAT throws — see the `??` fallback below).
   const lastGoodStateRef = useRef<unknown>(undefined);
+  // W7a (engine 12.0.0, RB7-T2): the last good fold's kernel FACTS beside its state, so a degraded guess keeps an active Time (and a
+  // withdrawal's award) instead of reading a time-called match as live again.
+  const lastGoodFactsRef = useRef<FoldedOutcomeFacts<unknown> | undefined>(undefined);
 
-  // W2b PF-1: the fold's `levelWithdrawal` rides beside the state, for the headline only (`summary` below). A server
-  // override is a bare state (no kernel facts), and a degraded fold is the last good STATE — both read none.
-  const folded = useMemo((): { state: unknown; levelWithdrawal: LevelWithdrawal | null } => {
-    if (serverOverride !== undefined) return { state: serverOverride, levelWithdrawal: null };
+  // W2b PF-1, W7a (engine 12.0.0): the fold's kernel facts ride beside the state (`foldedFactsOf`: the withdrawal's award, an active
+  // Time), for the headline (`summary` below). A server override is a bare state with its stored outcome: its Time is the stored one
+  // (`storedTimeCall`, Task 2 fix round 1 I-3c); no other kernel fact rides beside it. A degraded fold is the last good fold's facts
+  // (`lastGoodFactsRef`).
+  const folded = useMemo((): FoldedOutcomeFacts<unknown> => {
+    if (serverOverride !== undefined) {
+      const entrants = { home: lineups.home.entrantId, away: lineups.away.entrantId };
+      const timeCall = storedTimeCall(sportModule, serverOverride, serverOverrideOutcome, entrants);
+      return foldedFactsOf({ state: serverOverride, settlement: null, timeCall });
+    }
     const events = [...ledgerEvents, ...pendingEnvelopes.values()];
     try {
       const facts = foldClientFacts(sportModule, cfg, lineups, events);
       lastGoodStateRef.current = facts.state;
+      lastGoodFactsRef.current = facts;
       return facts;
     } catch (err) {
       // A violating OPTIMISTIC guess — e.g. this hook's own local knowledge
@@ -1441,17 +1478,21 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       // equal-content object every render forever and never converge.
       const code = err instanceof EngineError ? err.code : "UNKNOWN";
       const message = err instanceof Error ? err.message : "optimistic fold failed";
-      if (lastRejection === null || lastRejection.code !== code || lastRejection.message !== message) {
-        setLastRejection({ code, message });
+      // W7a (RB7-R4): the reason the engine named picks the copy (`refusalText` -> `engineErrorLabel`): ALREADY_DECIDED
+      // `time_called_final` is the pad's own fold refusing a tap after a Time, before any request is sent.
+      const reasonOf = err instanceof EngineError ? (err.data as { reason?: unknown } | undefined)?.reason : undefined;
+      const reason = typeof reasonOf === "string" ? reasonOf : undefined;
+      if (lastRejection === null || lastRejection.code !== code || lastRejection.message !== message || lastRejection.reason !== reason) {
+        setLastRejection({ code, message, ...(reason === undefined ? {} : { reason }) });
       }
-      return { state: lastGoodStateRef.current ?? sportModule.init(cfg, lineups), levelWithdrawal: null };
+      return lastGoodFactsRef.current ?? foldedFactsOf({ state: lastGoodStateRef.current ?? sportModule.init(cfg, lineups), settlement: null, timeCall: null });
     }
-  }, [sportModule, cfg, lineups, ledgerEvents, pendingEnvelopes, serverOverride, lastRejection]);
+  }, [sportModule, cfg, lineups, ledgerEvents, pendingEnvelopes, serverOverride, serverOverrideOutcome, lastRejection]);
   const foldedState = folded.state;
 
   // `summaryOf`, never `module.summary`: on PF-1's path the headline shows the withdrawal's award (X-WO-1).
   const summary = useMemo(
-    () => summaryOf(sportModule, { state: folded.state, settlement: null, levelWithdrawal: folded.levelWithdrawal }),
+    () => summaryOf(sportModule, folded),
     [sportModule, folded],
   );
 
@@ -1472,6 +1513,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         const localFold = foldClient(sportModule, cfg, lineups, nextLedgerEvents);
         const verdict = reconcile<unknown>(localFold, server.state);
         setServerOverride(verdict.kind === "diverged" ? verdict.server : undefined);
+        setServerOverrideOutcome(verdict.kind === "diverged" ? server.outcome : null);
       } catch {
         // A failed reconciliation read leaves the optimistic fold on screen
         // — best-effort, never crashes the pad over one flaky read.
@@ -1591,7 +1633,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     },
     [fixtureId, transport, commitLedgerEvents, reconcileAfterAck, clearHealedRefusal],
   );
-  const drainNow = useCallback(() => drainInFlight.current, []);
+  const drainNow = useCallback(() => share.running, [share]);
   useFixtureStream({
     fixtureId,
     auth: params.auth ?? SESSION_AUTH,
@@ -1758,6 +1800,19 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     [store, releaseRows, reaimBehind, refreshDepth],
   );
 
+  const onRefusedRef = useRef(params.onRefused);
+  useEffect(() => {
+    onRefusedRef.current = params.onRefused;
+  }, [params.onRefused]);
+  /** A refusal is said on this pad - or, once it has left, kept for the one in its place. */
+  const sayRefused = useCallback(
+    (rejection: RejectionInfo) => {
+      setLastRejection(rejection);
+      if (!share.pads.has(pad)) share.refused = rejection;
+    },
+    [share, pad],
+  );
+
   const runDrain = useCallback(async () => {
     // Wait out an already-running drain — never two loops on the store at
     // once — and, if it stopped on an EMPTY read, make a pass of our own.
@@ -1767,8 +1822,14 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     // and nothing left to send it. A drain that stopped at an entry that
     // cannot go yet (held, or the network) is not re-run: everything behind
     // that entry waits for it, as before.
-    for (let running = drainInFlight.current; running !== null; running = drainInFlight.current) {
-      if (!(await running)) return;
+    //
+    // Pad gate review I-1: a pad that has left hands this to the one in its place; a pad that is taking over finishes that first.
+    for (;;) {
+      const successor = successorOf(share, pad);
+      if (successor !== null) return successor();
+      if (takingOver.current !== null) await takingOver.current;
+      else if (share.running === null) break;
+      else if (!(await share.running)) return;
     }
     const run = (async (): Promise<boolean> => {
       // True when this pass stopped on an entry that did not go FOR A REASON A RETRY CAN CURE (the network, a
@@ -1780,6 +1841,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       let throttledStall = false;
       const epoch = retryEpochRef.current;
       for (;;) {
+        if (successorOf(share, pad) !== null) return false; // the pad in this one's place drains the rest (`takeOver`)
         const queued = await peekInOrder(store);
         if (queued.length === 0) {
           if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
@@ -1892,7 +1954,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
               // (scoring-vocab.ts) fall back to its own already-localized
               // `scorepad.rejection.fallback` copy rather than showing raw,
               // untranslated English.
-              setLastRejection({ code: "VOID_TARGET_UNKNOWN", message: "" });
+              sayRefused({ code: "VOID_TARGET_UNKNOWN", message: "" });
               continue;
             }
             if (resolution.kind === "unresolvable-transient") {
@@ -2054,6 +2116,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             if (voidSurvivor !== undefined) markOwn(voidSurvivor.id);
           }
           commitLedgerEvents(withAck);
+          if (survivor !== undefined) share.landed.push({ key: next.idempotencyKey, row: survivor });
+          if (ackedVoid !== null && boundVoid !== undefined) share.landed.push({ key: boundVoid.idempotencyKey, row: ackedVoid });
           // device-void-mine, review round 1 — when the ledger now holds this
           // event under an id other than the key it was queued under (Fix A's
           // `event_id`, or R5's already-applied adopting the server's copy),
@@ -2097,18 +2161,21 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // Cleared on every resolved outcome, exactly like `offline` — a
           // chip that latches "Catching up" forever lies the other way.
           setThrottled(false);
-          setLastRejection({
-            code: outcome.code,
-            message: outcome.message,
-            ...(outcome.nextMatch ? { nextMatch: outcome.nextMatch } : {}),
-            ...(outcome.reason ? { reason: outcome.reason } : {}),
-          });
+          // Told from the drain, not from `lastRejection`: the pad's own fold of the same entry can put its error there first (pad gate review I-2).
+          onRefusedRef.current?.({ code: outcome.code, event: next });
           const queuedAfter = await store.list();
           const followers = boundTo(queuedAfter, next.idempotencyKey);
           // Review I-2: the refused entry and its followers never land, so the entries behind them move down into the
           // slots they freed — left where they were stamped they claim a seq the ledger never reaches. A Correct of the
           // refused entry is settled in the same step (R55 follow-up m1): recorded plain, its void unsent.
           await dropUnlanded([next, ...queuedAfter], [next.idempotencyKey], followers);
+          // After its row is gone, so the last word is the server's and not an error of the fold that still held it.
+          sayRefused({
+            code: outcome.code,
+            message: outcome.message,
+            ...(outcome.nextMatch ? { nextMatch: outcome.nextMatch } : {}),
+            ...(outcome.reason ? { reason: outcome.reason } : {}),
+          });
           // W2c Task 15 (X-SR-7): the tap was made under rules the organiser has since corrected. Dropped above, never
           // resent; said out loud (`lastRejection`); and the pad moves to the corrected rules so the scorer retakes it
           // under them.
@@ -2140,17 +2207,76 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       }
       return false;
     })().finally(() => {
-      drainInFlight.current = null;
+      share.running = null;
     });
-    drainInFlight.current = run;
+    share.running = run;
     await run;
-  }, [store, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, reloadRules, releaseRows, reaimBehind, dropUnlanded]);
+  }, [store, share, pad, sayRefused, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, reloadRules, releaseRows, reaimBehind, dropUnlanded]);
 
   // The timer above calls the CURRENT `runDrain`, and stops with the pad. Kept out of the mount effect below on purpose:
   // that one returns before its cleanup in a window-less environment, and this one has no such exit.
   useEffect(() => {
     runDrainRef.current = runDrain;
   }, [runDrain]);
+  // Pad gate review I-1: this pad is on the page (`hand-over.ts`). Before the mount effect below, which drains.
+  useEffect(() => {
+    share.pads.set(pad, () => runDrainRef.current());
+    return () => void share.pads.delete(pad);
+  }, [share, pad]);
+
+  /** What the pads before this one sent and the server took, into the ledger - the page may have been rendered before it. Only in an unbroken run from
+   *  the tip: a row past a gap would put the gap's first row out of the stream's reach (`sinceSeq` above), so then the ledger is read instead. */
+  const adoptLanded = useCallback(async () => {
+    const take = () => {
+      const tip = ledgerTipSeq(ledgerEventsRef.current);
+      const ahead = share.landed.filter((l) => l.row.seq > tip).sort((a, b) => a.row.seq - b.row.seq);
+      const run = ahead.filter((l, i) => l.row.seq === tip + 1 + i);
+      for (const { key, row } of share.landed) {
+        // As this pad's own ack would have (`runDrain`): a queued undo names the tap by its key, and a landed seq is no other entry's.
+        markOwn(key);
+        if (row.id !== key) voidTargetServerIdRef.current.set(key, row.id);
+        ackedSeqsRef.current.add(row.seq);
+      }
+      // Re-review 8, N-1: these rows carry this device's time, and the shared clock reads that only in a row it knows as own. A row the page already
+      // holds carries the server's, so it is not marked.
+      for (const { row } of run) markOwn(row.id);
+      if (run.length > 0) commitLedgerEvents(mergeEnvelopesIntoLedger(ledgerEventsRef.current, run.map((l) => l.row)));
+      return ahead.length > run.length;
+    };
+    if (!take()) return;
+    try {
+      const rows = await transport.listEventsSince(fixtureId, ledgerEventsRef.current.length);
+      commitLedgerEvents(mergeLedgerEvents(fixtureId, ledgerEventsRef.current, rows));
+    } catch {
+      // Best-effort, like every read here: the server's own state still corrects the board.
+    }
+  }, [share, transport, fixtureId, markOwn, commitLedgerEvents]);
+
+  /** Show the queue as the pad before this one left it: its rows, in its order, and no others. */
+  const takeOver = useCallback(
+    async (before: Promise<boolean>) => {
+      await before.catch(() => false);
+      await adoptLanded();
+      for (;;) {
+        const rowsBefore = new Set(pendingEnvelopesRef.current.keys());
+        const queued = await takeOverQueue(store, ledgerTipSeq(ledgerEventsRef.current));
+        // A tap made during these reads was stamped by the rows they replace: read again, with it.
+        if ([...pendingEnvelopesRef.current.keys()].some((key) => !rowsBefore.has(key))) continue;
+        commitPendingEnvelopes(
+          new Map(
+            queued.map((p) => [
+              p.idempotencyKey,
+              pendingToEnvelope(fixtureId, identity, pendingWithLocalVoidTarget(p, ledgerEventsRef.current, voidTargetServerIdRef.current)),
+            ]),
+          ),
+        );
+        break;
+      }
+      await refreshDepth();
+    },
+    [store, fixtureId, identity, adoptLanded, commitPendingEnvelopes, refreshDepth],
+  );
+
   // Keyed on the pad's queue + fixture: a new one is a different queue, so a timer (and a doubled delay) armed for the old
   // one must not drain it. Today a changed key means a remount anyway; this keeps that true without relying on it.
   useEffect(() => {
@@ -2182,7 +2308,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     // below for a leftover HELD entry, so unmounting before one fires can
     // clear it rather than leave it referencing a stale closure.
     const rearmedHoldTimers: ReturnType<typeof setTimeout>[] = [];
-    void (async () => {
+    const before = share.running;
+    const handedDown = before !== null || share.landed.length > 0;
+    const seeded = (async () => {
+      if (handedDown) await adoptLanded();
       const leftover = await peekInOrder(store);
       if (cancelled) return;
       if (leftover.length > 0) {
@@ -2229,9 +2358,21 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         commitPendingEnvelopes(seeded);
       }
       await refreshDepth();
-      if (cancelled) return;
-      await runDrain();
+      if (before !== null && !cancelled) await takeOver(before);
+      if (share.refused !== null && !cancelled) {
+        setLastRejection(share.refused);
+        share.refused = null;
+      }
     })();
+    // A first pad on its queue waits for nothing, as ever.
+    if (handedDown) {
+      takingOver.current = seeded
+        .catch(() => undefined)
+        .finally(() => {
+          takingOver.current = null;
+        });
+    }
+    void seeded.then(() => (cancelled ? undefined : runDrain()));
     if (typeof window === "undefined") return;
     const onOnline = () => void runDrain();
     window.addEventListener("online", onOnline);
@@ -2302,6 +2443,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         ...(opts?.dropWith === undefined ? {} : { dropWith: opts.dropWith }),
         // W2c Task 15 (X-SR-7): the version this tap is made under, captured NOW and never re-stamped.
         ...(rulesVersion === undefined ? {} : { rulesVersion }),
+        ...(sides === undefined ? {} : { sides }),
       };
       // Review Q8 (S12/#421 pass J): deliberately NOT wrapped in
       // `pendingWithLocalVoidTarget`, unlike every OTHER place a
@@ -2344,7 +2486,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await refreshDepth();
       await runDrain();
     },
-    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, runDrain, rulesVersion],
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, runDrain, rulesVersion, sides],
   );
 
   // R2 (spec §2.3) — see UsePadPipelineResult.submitHeld's own doc. Mirrors
@@ -2396,6 +2538,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         ...(voidTargetSeq === undefined ? {} : { voidTargetSeq }),
         // W2c Task 15 (X-SR-7): as `submit` — the version this tap is made under, captured NOW.
         ...(rulesVersion === undefined ? {} : { rulesVersion }),
+        ...(sides === undefined ? {} : { sides }),
       };
       const withPending = new Map(pendingEnvelopesRef.current);
       withPending.set(pending.idempotencyKey, pendingToEnvelope(fixtureId, identity, pending));
@@ -2414,7 +2557,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await refreshDepth();
       return { heldId: pending.idempotencyKey, heldUntil };
     },
-    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion],
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides],
   );
 
   // R55/R56 — see UsePadPipelineResult.submitCorrection's own doc. `submitHeld`'s replacement and `submit`'s bound void,
@@ -2447,6 +2590,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         attempts: 0,
         replaces,
         ...(rulesVersion === undefined ? {} : { rulesVersion }),
+        ...(sides === undefined ? {} : { sides }),
       };
       const voidPayload = { event_id: replaces };
       // Durable, so a Correct resumed after a reload (which empties `ownEventIds`) still finds its target's server id.
@@ -2462,6 +2606,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         dropWith: replacement.idempotencyKey,
         ...(voidTargetSeq === undefined ? {} : { voidTargetSeq }),
         ...(rulesVersion === undefined ? {} : { rulesVersion }),
+        ...(sides === undefined ? {} : { sides }),
       };
       const withPending = new Map(pendingEnvelopesRef.current);
       withPending.set(replacement.idempotencyKey, pendingToEnvelope(fixtureId, identity, replacement));
@@ -2478,7 +2623,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       await refreshDepth();
       return { heldId: replacement.idempotencyKey, heldUntil };
     },
-    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion],
+    [store, fixtureId, identity, commitPendingEnvelopes, markOwn, refreshDepth, rulesVersion, sides],
   );
 
   // R2 (spec §2.3) — see UsePadPipelineResult.dropHeldSubmission's own doc.
@@ -2554,6 +2699,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
 
   return {
     state: foldedState,
+    facts: folded,
     summary,
     queueDepth,
     offline,

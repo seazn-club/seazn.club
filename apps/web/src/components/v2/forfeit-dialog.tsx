@@ -14,7 +14,7 @@
 // The visual pattern is the settle dialog's (needs-decision.tsx `SettleDialog`): a bottom sheet on phones, buttons for
 // the side, radios for the reason, Cancel + Confirm, focus trapped, Escape closes unless sending.
 import { useEffect, useRef, useState } from "react";
-import { forfeitAdmission, playRecorded, unplayedForfeitEvent, type ForfeitAward, type ForfeitReason, type LineupPair } from "@seazn/engine/core";
+import { forfeitAdmission, playRecorded, resolveVoids, unplayedForfeitEvent, type EventEnvelope, type ForfeitAward, type ForfeitReason, type LineupPair } from "@seazn/engine/core";
 import type { AnySportModule } from "@seazn/engine/sport";
 import { isCascadeOnlyForfeitReason, type WriterForfeitReason } from "@/lib/forfeit-phase-refusal";
 import type { MessageKey } from "@/lib/messages";
@@ -89,6 +89,16 @@ export function forfeitPlayRecorded(rows: readonly ForfeitLedgerRow[], module: P
   );
 }
 
+/** Engine 12.0.0 (X-AM-11, design §10 call 26): an active `core.time_called` in the ledger - Time is final, so the phase guard admits
+ *  no forfeit after it (`forfeitAdmission`'s `timeCalled`). Read off the same rows as `forfeitPlayRecorded`, voids resolved by the
+ *  engine's own rule. */
+export function forfeitTimeCalled(rows: readonly ForfeitLedgerRow[]): boolean {
+  const envelopes = [...rows]
+    .sort((a, b) => a.seq - b.seq)
+    .map((r) => ({ id: r.id, seq: r.seq, type: r.type, payload: {}, ...(r.voids_event_id ? { voids: r.voids_event_id } : {}) }) as unknown as EventEnvelope);
+  return resolveVoids(envelopes).some((e) => e.type === "core.time_called");
+}
+
 /**
  * The dialog's model (spec §5.5). `state` is the module's folded state for this fixture (`forfeitBaseState` for a
  * scheduled one). `noNextMatch` is the page's server-side D19 reading: a feeding bracket kind on a line that feeds no
@@ -108,9 +118,11 @@ export function forfeitDialogModel(
      *  number the table will carry for a forfeit with nothing played - the same reading the server's fold makes
      *  (`unplayedForfeitEvent`) - and the sport's own credit for one after play (P-3 "A"). */
     forfeitAward?: ForfeitAward;
+    /** Engine 12.0.0: an active Time is in the ledger (`forfeitTimeCalled`) - the guard then admits nothing. */
+    timeCalled?: boolean;
   },
 ): ForfeitDialogModel {
-  const admission = forfeitAdmission(module, state, { playRecorded: f.playRecorded });
+  const admission = forfeitAdmission(module, state, { playRecorded: f.playRecorded, timeCalled: f.timeCalled === true });
   // PF-2: the engine admits withdrew in every phase; the server refuses it from every writer but the cascade.
   const sideReasons = admission.reasons.filter((r): r is WriterForfeitReason => !isCascadeOnlyForfeitReason(r));
   const sides: ForfeitWho[] = sideReasons.length > 0 ? [...SIDES] : [];

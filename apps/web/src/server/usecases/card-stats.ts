@@ -151,6 +151,8 @@ export async function listCompetitionCardStats(
         (select count(*)::int from entrants e
           join divisions d on d.id = e.division_id
           where d.competition_id = c.id and d.archived_at is null
+            -- W7a fix round 4: the pairs an americano or mexicano draw made to seat its players are not entrants.
+            and not e.session_pair
             and e.status in ('registered','confirmed')) as entrants,
         (select count(*)::int from fixtures f
           join divisions d on d.id = f.division_id
@@ -225,6 +227,7 @@ export async function listDivisionCardStats(
       select d.id as division_id,
         (select count(*)::int from entrants e
           where e.division_id = d.id
+            and not e.session_pair
             and e.status in ('registered','confirmed')) as entrants,
         (select count(*)::int from registrations r
           where r.division_id = d.id

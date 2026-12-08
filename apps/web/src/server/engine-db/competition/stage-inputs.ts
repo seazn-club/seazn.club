@@ -230,6 +230,10 @@ export async function loadStageInputs(tx: Tx, stageId: string): Promise<StageInp
       ...(f.pool_id ? { poolId: f.pool_id } : {}),
       roundNo: f.round_no,
     };
+    // T15 F7 (W7a review I4): an americano or mexicano is never priced. Its table is the one americano table (`rankWithStoredLots` ->
+    // `americanoStoredTable`) and its completion reads statuses only, while a set sport's `standingsDelta` THROWS on a Time called at a set
+    // score the division's `pointsMap` does not price (a lead inside set 1: a win at 0-0 sets) - which failed the refold and Complete.
+    if (kind === "americano") return base;
     // Only decided fixtures with a folded state contribute a delta pair.
     if (f.outcome && f.state && f.home_entrant_id && f.away_entrant_id) {
       const ctx: StageCtx = { ...ctxBase, roundNo: f.round_no, ...(f.pool_id ? { poolId: f.pool_id } : {}) };

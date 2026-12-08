@@ -343,6 +343,7 @@ describe("B4 — a match on no court, opened, ended; Needs you's Find a court; a
     fixture_no: 3,
     sport_key: "generic",
     stage_label: "Knockout",
+    stage_kind: "knockout",
     round: { code: "QF", label: "Quarter-finals", coded: true },
     home,
     away,

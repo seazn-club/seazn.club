@@ -16,9 +16,10 @@ import "server-only";
 //     (X-WD-3, plan D17); both sides gone is a double walkover (X-WD-4).
 //   - americano (and mexicano): an americano's fixtures name per-round PAIR entrants minted from the individuals
 //     (`pairEntrantsFor`, stages/generators.ts), so the withdrawn player is on a fixture only through the pairs that
-//     hold their person (`americanoPairsHolding`). Their UNPLAYED matches void (expunged); their played results stand
-//     and the personal points they earned stay on the leaderboard. The engine declares no americano policy of its
-//     own; this is the controller's PO call of 2026-11-18, reported as `policy: "expunge"` (the writer is the same).
+//     hold their person (`americanoPairsHolding`). W7a app PR B Task 8 (RB7-O8, designer's call 314) replaced the
+//     2026-11-18 expunge: the leave is recorded by round and an americano's unstarted rounds (a mexicano's open round) are redrawn
+//     without them (`markAmericanoLeave`, americano-roster.ts); in the rounds they stayed for, an unstarted court is a no-show
+//     (`policy: "walkover"`), a court in play is abandoned (game-out), a settled one stands. Played results stand.
 // The surgery itself rides the scoring ledger — core.forfeit{reason:
 // "withdrew"} for walkovers, core.void + core.abandon{expunge: true} for
 // expunges (D5) — so standings recompute, undo works and the public cache
@@ -33,6 +34,7 @@ import "server-only";
 // reported. A league or group settled here leaves one `table_withdrawal` row in the division ledger (the footnote's count,
 // RB5-W7), and Reinstate reverses the cascade's own events there (`reinstateTableEntrant`, RB5-W6).
 import { EngineError, deciderPending, playRecorded } from "@seazn/engine/core";
+import { foldedFactsOf, storedTimeCall } from "@/lib/folded-facts";
 import type { AnySportModule } from "@seazn/engine/sport";
 import {
   withdrawBracketEntrant,
@@ -85,6 +87,9 @@ import { voidLineEvents, type LineVoid } from "./void-lines";
 import { replaceDepartedQualifier } from "./lucky-loser";
 import { dropPinsOfEntrant } from "./rank-override";
 import { afterScheduleWrite } from "./schedule";
+import { markAmericanoLeave } from "./americano-roster";
+import { refuseSessionPair } from "./americano-session-pairs";
+import { recordAmericanoNoShow } from "./americano-off-script";
 
 const TABLE_KINDS = new Set(["league", "group", "swiss"]);
 
@@ -180,9 +185,17 @@ const REVERSE = CASCADE;
 /** Was this line HELD when its entrant withdrew — `walked_over_held` counts what used to wait for a settle: a held
  *  level result, a tie-break still owed (the engine's own `deciderPending` over the stored fold; an `in_play` row
  *  carries no active settle, which folds to `decided`), or a scorer's abandon. */
-async function deciderOwed(auth: AuthCtx, sportModule: AnySportModule, fixtureId: string): Promise<boolean> {
-  const { state } = await getFixtureState(auth, fixtureId);
-  return deciderPending(sportModule as never, { state: state as never, settlement: null });
+async function deciderOwed(
+  auth: AuthCtx,
+  sportModule: AnySportModule,
+  fixture: { id: string; home_entrant_id: string | null; away_entrant_id: string | null },
+): Promise<boolean> {
+  const { state, outcome } = await getFixtureState(auth, fixture.id);
+  // W7a (engine 12.0.0): the stored fold's Time, if one decided it (`storedTimeCall`) - an active Time owes no decider. A line with an
+  // unseated side never played, so it holds no Time.
+  const { home_entrant_id: home, away_entrant_id: away } = fixture;
+  const timeCall = home === null || away === null ? null : storedTimeCall(sportModule, state, outcome, { home, away });
+  return deciderPending(sportModule as never, foldedFactsOf({ state: state as never, settlement: null, timeCall }));
 }
 
 /** Loop R M-5 — a both-gone line's ledger, read twice over:
@@ -552,6 +565,8 @@ export async function withdrawEntrantCascade(
   opts: { as?: "withdrawn" | "disqualified"; actor?: CascadeActor } = {},
 ): Promise<WithdrawCascadeOut> {
   const { division_id: divisionId } = await getEntrant(auth, entrantId);
+  // T15 fix round 3 (D-1): the session's own pair is never withdrawn by itself; its players are.
+  await withTenant(auth.orgId, (tx) => refuseSessionPair(tx, entrantId));
   return withCascadeLock(auth.orgId, divisionId, entrantId, () => runWithdrawEntrantCascade(auth, entrantId, opts));
 }
 
@@ -632,6 +647,12 @@ async function runWithdrawEntrantCascade(
   const writtenStages: string[] = [];
   // W5 T11: the destinations whose confirmed proposal this departure staled, to re-propose once she is out of the field.
   let seedRecompute: string[] = [];
+
+  // W7a app PR B Task 8 (RB7-O8, O9, E13): a drawn americano or mexicano records her leave by round, and an americano redraws its
+  // unstarted rounds without her, a mexicano its open round (fix round 1, I2/I3) - below four present: cancels them - before Start too.
+  // One transaction under `division:` (americano-roster.ts); her courts in the rounds she stayed for are settled below, once started.
+  const americanoLeaves = await withTenant(auth.orgId, (tx) => markAmericanoLeave(tx, auth.userId, division.id, entrantId));
+  const americanoWritten = new Set(americanoLeaves.map((l) => l.stageId));
 
   // Before the tournament starts there is nothing to settle: fixtures (if
   // generated) are regenerated from the field anyway — plain status flip.
@@ -738,7 +759,7 @@ async function runWithdrawEntrantCascade(
         const held = new Set<string>();
         for (const f of mine) {
           const abandoned = f.status === "abandoned" && activeAbandons(await listEvents(auth, f.id, 0)).length > 0;
-          const owed = f.status === "in_play" && (await deciderOwed(auth, sportModule, f.id));
+          const owed = f.status === "in_play" && (await deciderOwed(auth, sportModule, f));
           if (f.status === "needs_decision" || owed || abandoned) held.add(f.id);
           bracketFixtures.push({
             id: f.id,
@@ -805,23 +826,33 @@ async function runWithdrawEntrantCascade(
           }
         }
       } else {
-        // americano: their matches not yet finished (scheduled or in play - the same PENDING set every format's withdrawal
-        // reads) void (expunged, D5); played results and the standings they earned stand.
-        let voids = 0;
-        for (const f of mine) {
-          if (PENDING.has(f.status)) {
-            plan.push({ update: { fixtureId: f.id, status: "void" }, fixture: f });
-            voids++;
+        // americano / mexicano (W7a app PR B Task 8, RB7-O8; designer's call 314): the rounds after she left were redrawn without her
+        // above (`markAmericanoLeave`); in the rounds she stayed for, her court not started is a NO-SHOW (walkover: partner and opponents
+        // credited, O1), her court in play is ABANDONED (game out: a credit for each of the four, O3; timed rounds, app PR B Task 9: the
+        // score as recorded stands, O2 - the side ahead wins, level is no win; never refused), a settled one stands (a Time's result
+        // included); a mexicano's open round was drawn again without her (fix round 1, I2). Her played results stand. The split is the
+        // table's own "play began" (Task 9 fix round 1, I2): `in_play` IS an active `core.start` (`fixtureStatusFromFold`), so a court
+        // after a bare Start is abandoned and, timed, counts its 0-0 for all four, her row included; a Start voided reads `scheduled` again
+        // and is a no-show.
+        const leave = americanoLeaves.find((l) => l.stageId === stage.id);
+        if (leave !== undefined) for (const f of mine) {
+          if (f.round_no === null || f.round_no > leave.leftAfterRound) continue;
+          else if (f.status === "scheduled") {
+            await recordAmericanoNoShow(auth, f.id, [leave.personId], { byCascade: true });
+            [out.walkovers, out.policy] = [out.walkovers + 1, "walkover" as const];
+          } else if (f.status === "in_play") {
+            const state = await getFixtureState(auth, f.id);
+            await scoreEvent(auth, f.id, { expected_seq: state.last_seq, type: "core.abandon", payload: { reason: REASON } }, CASCADE);
+            out.voided++;
           }
         }
-        if (out.policy === "none" && voids > 0) out.policy = "expunge";
       }
     }
 
     // C1: the stages this run settles a line in (its plan) or settles as a table, in stage order - asked once each at the end.
     const planned = new Set(plan.map((step) => step.fixture.stage_id));
     for (const stage of stages) {
-      if (planned.has(stage.id) || settledTables.some((t) => t.id === stage.id)) writtenStages.push(stage.id);
+      if (planned.has(stage.id) || settledTables.some((t) => t.id === stage.id) || americanoWritten.has(stage.id)) writtenStages.push(stage.id);
     }
     // X-WD-4: who has already left (`DEPARTED_STATUSES`: withdrawn or disqualified) — an opponent on this list gets no
     // walkover (it would seat a departed entrant).

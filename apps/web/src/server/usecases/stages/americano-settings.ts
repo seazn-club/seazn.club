@@ -16,10 +16,10 @@ import "server-only";
 // `division:` → stage seats → `fixture:` → `division-config:`; this holder takes no seat or fixture lock after it.
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { americanoSettingsOf, americanoSettingsRefusal, refuseTimedUntilPrB, type AmericanoSettings } from "@/lib/americano-settings";
+import { americanoSettingsOf, americanoSettingsRefusal, refuseTimedWithoutMinutes, type AmericanoSettings } from "@/lib/americano-settings";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { PatchAmericanoStage } from "@/server/api-v1/schemas";
-import { expungedBeforePlaySql, fixtureStartedSql } from "../fixture-started-sql";
+import { americanoSettingsLocked } from "../fixture-started-sql";
 import { fireStageRevalidate } from "./helpers";
 
 export interface PatchAmericanoStageResult {
@@ -30,7 +30,7 @@ export interface PatchAmericanoStageResult {
 export async function patchAmericanoStage(auth: AuthCtx, stageId: string, body: PatchAmericanoStage): Promise<PatchAmericanoStageResult> {
   // Only the keys sent: an absent key keeps what is stored (or its default).
   const patch: Record<string, unknown> = {};
-  for (const key of ["byeCredit", "matchLength", "roundMinutes"] as const) if (body[key] !== undefined) patch[key] = body[key];
+  for (const key of ["byeCredit", "matchLength", "roundMinutes", "rounds", "courtCount"] as const) if (body[key] !== undefined) patch[key] = body[key];
 
   const out = await withTenant(auth.orgId, async (tx) => {
     // FIRST read: only what cannot move under us (a stage never changes division). Another org's stage is a missing one (RLS): 404.
@@ -43,20 +43,36 @@ export async function patchAmericanoStage(auth: AuthCtx, stageId: string, body: 
     const [stage] = await tx<{ kind: string; config: Record<string, unknown> | null }[]>`select kind, config from stages where id = ${stageId}`;
     if (!stage) throw new HttpError(404, "stage not found");
     if (stage.kind !== "americano") throw americanoSettingsRefusal("STAGE_NOT_AMERICANO", { stageId, kind: stage.kind });
-    refuseTimedUntilPrB(patch);
-    const [started] = await tx`
-      select 1 from fixtures f
-       where f.stage_id = ${stageId} and ${fixtureStartedSql(tx, "f")} and not ${expungedBeforePlaySql(tx, "f")}
-       limit 1`;
-    if (started !== undefined) throw americanoSettingsRefusal("AMERICANO_SETTINGS_LOCKED", { stageId });
-
     const before = stage.config ?? {};
     const after = { ...before, ...patch };
+    // App PR B Task 9 (RB7-T1): timed rounds need a round length - asked of the settings as they WILL stand (a `{ matchLength: "timed" }`
+    // on a stage that already holds its minutes is whole).
+    refuseTimedWithoutMinutes(after);
+    // "Round 1 starts" includes a match's FIRST EVENT of any kind (a note, a lineup): it freezes the match's cfg (`config_snapshot`, the
+    // started predicate's evidence arm), and since app PR B Task 9 that cfg carries the round format (`timed`, fixture-cfg.ts), so a
+    // setting that moved after it would leave a frozen match and its session disagreeing.
+    if (await americanoSettingsLocked(tx, stageId)) throw americanoSettingsRefusal("AMERICANO_SETTINGS_LOCKED", { stageId });
+    // App PR B Task 10 (RB7-A6, E8; R24 pick 4 "A"): an americano's round count is the length of the draw Generate makes, so it moves only
+    // while nothing is drawn (any fixture row of the stage, started or not - a redraw of drawn rounds is the late-join path, not this one).
+    // A mexicano has no round count (RB7-E8: it draws one round at a time).
+    if (patch.rounds !== undefined) {
+      if (before.mode === "mexicano") throw americanoSettingsRefusal("MEXICANO_NO_ROUND_COUNT", { stageId });
+      const [drawn] = await tx`select 1 from fixtures where stage_id = ${stageId} limit 1`;
+      if (drawn !== undefined) throw americanoSettingsRefusal("AMERICANO_ROUNDS_DRAWN", { stageId, rounds: before.rounds ?? null });
+    }
+
+    // Fix round 1 (I-3): the courts are the draw's width - an americano's every round, a mexicano's each round - so they move only while
+    // nothing is drawn. An unchanged value is no change (a Save that sends the stored courts after the draw is not refused).
+    if (patch.courtCount !== undefined && patch.courtCount !== before.courtCount) {
+      const [drawn] = await tx`select 1 from fixtures where stage_id = ${stageId} limit 1`;
+      if (drawn !== undefined) throw americanoSettingsRefusal("AMERICANO_COURTS_DRAWN", { stageId, courtCount: before.courtCount ?? null });
+    }
+
     const changed = Object.keys(patch).some((k) => before[k] !== patch[k]);
-    // A visible literal of the three setting keys (an absent one is undefined, which JSON drops): the tie-break writers' source scan
+    // A visible literal of the four setting keys (an absent one is undefined, which JSON drops): the tie-break writers' source scan
     // (table-writers-source.test.ts) can prove this write carries no tie-break order, as it does for patchSwissStage.
     if (changed) {
-      await tx`update stages set config = config || ${tx.json({ byeCredit: patch.byeCredit, matchLength: patch.matchLength, roundMinutes: patch.roundMinutes } as never)} where id = ${stageId}`;
+      await tx`update stages set config = config || ${tx.json({ byeCredit: patch.byeCredit, matchLength: patch.matchLength, roundMinutes: patch.roundMinutes, rounds: patch.rounds, courtCount: patch.courtCount } as never)} where id = ${stageId}`;
     }
     return { result: { stage_id: stageId, settings: americanoSettingsOf(after) }, changed };
   });

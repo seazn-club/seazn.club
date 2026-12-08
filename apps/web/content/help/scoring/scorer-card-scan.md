@@ -29,7 +29,7 @@ The names on a card can be out of date. Trust the phone, which shows who is in t
 A card works until its match is over. There is no daily cut-off, so cards printed the night before are fine. It stops when:
 
 - **The match is over.** Once it is finalized or cancelled, scanning shows the result with no controls.
-- **The result moves the competition on:** the card then shows the result with no controls too. In a knockout that is the moment the winner goes into the next match, in Swiss it is when the next round is paired, and in any format it is when the stage is completed. After that the corrections are the organiser's, from the console.
+- **The result moves the competition on:** the card then shows the result with no controls too. In a knockout that is the moment the winner goes into the next match, in Swiss it is when the next round is paired, in a mexicano when the next round is drawn, and in any format it is when the stage is completed. After that the corrections are the organiser's, from the console.
 - **The organiser chooses Revoke & reissue.** The old QR stops working at once. Print the day again, or use **Show QR** on the match, for the new one. **Revoke** on its own switches the link off and makes no new one.
 - **The match is deleted.** **Rebuild fixtures** deletes every match in the stage and makes new ones, so every card for that stage stops working. Deleting the stage does the same, and so does undoing the step that generated its matches. A Swiss round that loses a board because the number of players changed before it was paired does it for that board. Print again after any of these.
 

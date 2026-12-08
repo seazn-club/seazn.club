@@ -227,10 +227,11 @@ interface LedgerSet {
   readonly closed: boolean;
 }
 
-/** A state built by `module.apply` alone (the generator's own walk) carries no kernel facts: no settle and no
- *  admitted withdrawal, so `summaryOf` reads it exactly as the module does. */
+/** A state built by `module.apply` alone (the generator's own walk) carries no kernel facts: no settle, no
+ *  admitted withdrawal and no Time (engine 12.0.0: `timeCall` is required; the walk never records a `core.time_called`,
+ *  which the kernel owns and the module never sees), so `summaryOf` reads it exactly as the module does. */
 function applied(state: unknown): FoldedOutcomeFacts<unknown> {
-  return { state, settlement: null };
+  return { state, settlement: null, timeCall: null };
 }
 
 /** Read through the engine's one summary (`summaryOf`, W2b PF-1), the function apps/web reads, never

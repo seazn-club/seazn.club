@@ -41,6 +41,7 @@ import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
 import { SPOT_HOLDERS } from "@/lib/registration-status";
 import { assertImportEntrantRoom, ENTRANT_CAP_KEY, isRunningDivision, planCapIn } from "../entrant-plan-cap";
 import { holdingDivisionLock } from "./_hold-division-lock";
+import { truthRig } from "./_americano-truth-rig";
 import { seedOwner } from "./_external-play-seed";
 import { SETTINGS_BASE, seedRegistration } from "./_registration-fixtures";
 
@@ -608,14 +609,14 @@ describe("a plan cap of NULL: the format's maximum is the bound, and the doors t
       expect(formatMaxGate(o.stages, o.max! + 1), `${o.sport}/${o.template}: one past the maximum`).toEqual({ max: o.max, entrants: o.max! + 1 });
     }
     // The formats with no declared maximum are the ones whose Start draw does not grow with the field (lib/format-max-entrants.ts header:
-    // americano / mexicano, ladder, a page playoff); they are reported, never given an invented number.
+    // ladder, a page playoff); they are reported, never given an invented number.
     const noMaxKinds = [...new Set(noMax.map((o) => o.stages[0]!.kind))].sort();
     console.info(`[plan cap sweep] ${pairs} sport x format pairs: ${withMax.length} declare a maximum, ${noMax.length} declare none (first-stage kinds: ${noMaxKinds.join(", ")})`);
     expect(withMax.length + noMax.length, "every pair is in exactly one group").toBe(pairs);
     expect(noMax.length, "anti-vacuity: the formats with no declared maximum are present in the sweep").toBeGreaterThan(0);
     // A first stage with no declared maximum must be one the header names (its Start draw does not grow with the field); a NEW kind
     // without a maximum fails here, so it gets a decision instead of an unbounded field on a plan with no cap.
-    const NAMED_BY_THE_HEADER = ["americano", "mexicano", "ladder", "page_playoff"];
+    const NAMED_BY_THE_HEADER = ["ladder", "page_playoff"];
     expect(noMaxKinds.filter((k) => !NAMED_BY_THE_HEADER.includes(k)), "a format with no declared maximum that the declaration does not name").toEqual([]);
   });
 
@@ -641,6 +642,18 @@ describe("a plan cap of NULL: the format's maximum is the bound, and the doors t
     expect(shapes.size, "anti-vacuity: distinct shapes driven").toBeGreaterThan(3);
     let checked = 0;
     for (const o of shapes.values()) {
+      if (o.stages[0]!.kind === "americano") {
+        // W7a: a session seats players (one person each), never teams, so its field is people in a division that takes individuals.
+        const r = await truthRig({ players: 0, generate: false, start: false, mode: o.stages[0]!.config!.mode as "americano" | "mexicano", stageConfig: o.stages[0]!.config });
+        await sql`
+          with people as (insert into persons (org_id, full_name) select ${r.auth.orgId}, 'Seed ' || g from generate_series(1, ${o.max! + 1}) g returning id, full_name),
+               players as (insert into entrants (division_id, kind, display_name, status) select ${r.divisionId}, 'individual', full_name, 'registered' from people returning id, display_name)
+          insert into entrant_members (entrant_id, person_id) select e.id, p.id from players e join people p on p.full_name = e.display_name`;
+        await expect(startDivision(r.auth, r.divisionId), `${o.template}: ${o.max! + 1} players`).rejects.toMatchObject({ code: "FORMAT_TOO_MANY_ENTRANTS" });
+        expect(await statusOf(r.divisionId), `${o.template}: still not started`).not.toBe("active");
+        checked += 1;
+        continue;
+      }
       const s = await scene("football", "pro");
       // Stage first (a stage over an already-too-large field is refused when it is created), then the field one past the maximum.
       await createStages(s.auth, s.divisionId, { seq: 1, kind: o.stages[0]!.kind, name: "First", config: o.stages[0]!.config, progression: null } as never);

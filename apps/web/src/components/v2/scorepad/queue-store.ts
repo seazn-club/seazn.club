@@ -65,6 +65,11 @@ interface StoredRecord extends PendingEvent {
   _seqNo: number;
 }
 
+/** The stores this page has open, by database. ONE instance per database: `queue.ts`'s write order and release ticks, and the running drain
+ *  (`hand-over.ts`), are kept per instance, so a pad that replaces another on the same match must get the same one. Browser only: never the memory
+ *  fallback, which on the server would be shared between requests. */
+const openStores = new Map<string, QueueStore>();
+
 function openDb(dbName: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(dbName, 1);
@@ -89,10 +94,18 @@ function openDb(dbName: string): Promise<IDBDatabase> {
       console.warn(`indexedDB.open(${dbName}) blocked by another connection on an older version`);
     };
     req.onsuccess = () => {
-      req.result.onversionchange = () => req.result.close();
+      // A closed connection serves nobody: the next pad opens its own.
+      req.result.onversionchange = () => {
+        openStores.delete(dbName);
+        req.result.close();
+      };
+      req.result.onclose = () => void openStores.delete(dbName);
       resolve(req.result);
     };
-    req.onerror = () => reject(req.error ?? new Error(`indexedDB.open(${dbName}) failed`));
+    req.onerror = () => {
+      openStores.delete(dbName);
+      reject(req.error ?? new Error(`indexedDB.open(${dbName}) failed`));
+    };
   });
 }
 
@@ -133,10 +146,12 @@ export function indexedDbQueueStore(dbName: string): QueueStore {
   if (typeof indexedDB === "undefined") {
     return memoryQueueStore();
   }
+  const open = openStores.get(dbName);
+  if (open !== undefined) return open;
 
   const dbPromise = openDb(dbName);
 
-  return {
+  const opened: QueueStore = {
     async list() {
       const db = await dbPromise;
       const tx = db.transaction(STORE_NAME, "readonly");
@@ -176,4 +191,6 @@ export function indexedDbQueueStore(dbName: string): QueueStore {
       await txDone(tx);
     },
   };
+  openStores.set(dbName, opened);
+  return opened;
 }

@@ -61,7 +61,8 @@ const moduleOf = (sport: string): AnySportModule => builtinModules.find((m) => m
  *  `decided`), so the settlement is null — asserted by the caller's status check, not assumed. */
 const pendingDecider = async (sport: string, fixtureId: string): Promise<boolean> => {
   const [m] = await sql<{ state: unknown }[]>`select state from match_states where fixture_id = ${fixtureId}`;
-  return deciderPending(moduleOf(sport) as never, { state: (m?.state ?? null) as never, settlement: null });
+  // Engine 12.0.0: no Time either - a Time decides the match (`decided`), and the decider sports declare no americano points entry.
+  return deciderPending(moduleOf(sport) as never, { state: (m?.state ?? null) as never, settlement: null, timeCall: null });
 };
 
 /** How each sport that DECLARES a decider (`awaitingDecider`) is driven into it. Derived set check below: a new

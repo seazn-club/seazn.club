@@ -11,7 +11,7 @@ import type { ViewerPlan } from "@/lib/viewer-plan";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 import { lichessImportRefusalText } from "@/components/v2/entrants-lichess-refusal";
-import { importPersonOnOtherTeamText } from "@/components/v2/import-refusal-text";
+import { importAmericanoRefusalText, importPersonOnOtherTeamText } from "@/components/v2/import-refusal-text";
 // RS011 review round 3, finding 2: `commitImport` (server/usecases/
 // imports.ts) runs the SAME eligibility gate `putLineup`/roster-write
 // endpoints do and can 422 ELIGIBILITY_VIOLATION, but `commit()` had no
@@ -58,6 +58,19 @@ const ISSUE_I18N: Record<string, { messageKey: MessageKey; badgeKey: MessageKey 
   CHESS_INDIVIDUAL_ONLY: {
     messageKey: "import.error.chessIndividualOnly",
     badgeKey: "import.issueCode.chessIndividualOnly",
+  },
+  // T15 F11: a row a running americano or mexicano cannot take (usecases/imports.ts americanoArrivalIssues).
+  AMERICANO_LATE_ENTRY_NEEDS_PERSON: {
+    messageKey: "import.error.americanoLateEntryNeedsPerson",
+    badgeKey: "import.issueCode.americanoLateEntryNeedsPerson",
+  },
+  AMERICANO_ROSTER_LOCKED: {
+    messageKey: "import.error.americanoRosterLocked",
+    badgeKey: "import.issueCode.americanoRosterLocked",
+  },
+  AMERICANO_FIELD_CAP: {
+    messageKey: "import.error.americanoFieldCap",
+    badgeKey: "import.issueCode.americanoFieldCap",
   },
 };
 /** A plan target: either an existing row's id or a forward reference to
@@ -243,8 +256,10 @@ export function ImportWizard({ viewerPlan }: { viewerPlan: ViewerPlan }) {
           message?: string;
           feature_key?: string;
           violations?: EligibilityIssue[];
-          /** LICHESS_*_REQUIRED and PERSON_ON_OTHER_TEAM: the file rows (the preview's "Row n") the refusal names. */
+          /** LICHESS_*_REQUIRED, PERSON_ON_OTHER_TEAM and the americano late-entry refusals: the file rows (the preview's "Row n") the
+           *  refusal names. */
           rows?: number[];
+          [k: string]: unknown;
         };
       };
       if (!res.ok || payload.ok === false) {
@@ -260,14 +275,18 @@ export function ImportWizard({ viewerPlan }: { viewerPlan: ViewerPlan }) {
         // was written). The server's words are English only: say it in the organiser's language, naming the file rows. The
         // preview stays, so the same file imports again once those players have linked or reconnected.
         if (payload.error) {
-          const { code, rows } = payload.error;
+          const { code, ...extra } = payload.error;
           const deps = {
             list: (labels: string[]) => new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(labels),
             plural: msgPlural,
             text: (key: string) => msg(key as MessageKey),
           };
           // UI5 fix round 1 (ruling Q3): a player the division already holds (one person, one entrant per division), by row.
-          const refusal = lichessImportRefusalText({ code, extra: { rows } }, deps) ?? importPersonOnOtherTeamText({ code, extra: { rows } }, deps);
+          const refusal =
+            lichessImportRefusalText({ code, extra }, deps) ??
+            importPersonOnOtherTeamText({ code, extra }, deps) ??
+            // T15 F11: a late arrival a running americano or mexicano cannot take, by row.
+            importAmericanoRefusalText({ code, extra }, { ...deps, msg });
           if (refusal) {
             setError(refusal);
             return;

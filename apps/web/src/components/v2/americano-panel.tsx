@@ -1,21 +1,26 @@
 "use client";
 
-// Americano / Mexicano console (Jul3/08 §3): rotation grid with inline score
-// entry + a live personal-points leaderboard. Padel scoring is per-point, not
-// win/loss — you enter each pair's points; the running total is who's winning
-// the night. Courtside entry is the whole workflow, so scores go in-grid
-// rather than through the separate fixture console.
+// Americano / Mexicano console (Jul3/08 §3): the rotation grid, each court a door to its scorer, and a live personal-points leaderboard.
 //
 // W7a app PR A Task 11 (RB7-L4a, L7, B4, B8, O1 action, R4; OWNER 330 picks 2-4): the session settings card above the round grid (pick 2),
 // the standings as two-line rows at every width with the tie line under them (pick 3), and the court row's no-show checklist (pick 4).
-// Every refusal is said off its code through `americanoErrorText` (RB7-R4), never the server's English. `scoreMatch` is untouched.
+// Every refusal is said off its code through `americanoErrorText` (RB7-R4), never the server's English.
+//
+// W7a app PR B Task 5 (RB7-S1, S6; R24 pick 1 "A", owner 332): the panel scores NOTHING itself. A court row is a link to the sport's own scorer
+// (the fixture's page, by its number) with a "Score" chip - "Open" once the court is settled - so every point goes through the sport's own
+// events and the one table reads them (RB7-S2). The old in-grid score boxes, which posted the catch-all sport's result card to every sport,
+// are gone.
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { apiV1 } from "@/lib/client-v1";
-import { useMsg } from "@/components/i18n/dict-provider";
+import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { americanoErrorMessage, americanoErrorText } from "@/lib/americano-error";
 import { TIE_LINE_KEY, type StandingsRow } from "@/lib/americano-standings";
 import type { AmericanoSettings, ByeCredit, MatchLength } from "@/lib/americano-settings";
+import { ROUND_MINUTES } from "@/lib/round-minutes";
+import { americanoRoundsHint, americanoRoundsShape } from "@/lib/americano-rounds-hint";
+import { AMERICANO_ROUNDS, americanoCourtsMax } from "@/lib/americano-setup-refusals";
+import { venueNoun, venueWords } from "@/lib/venue";
 import type { MessageKey } from "@/lib/messages";
 
 /** A failure as it happened — the server's own sentence, or the KEY of the
@@ -36,6 +41,15 @@ interface Team {
 }
 interface Match {
   fixture_id: string;
+  /** The fixture's number in its division, and the address of the sport's own scorer for it (the view builds it). */
+  fixture_no: number;
+  href: string;
+  /** Voided with a withdrawal's expunge: the court is no match any more, so it has no door. */
+  expunged: boolean;
+  /** B4 batch-fix (I-2): the table could not read this court - it counts nothing, and the row says so (the door stays, to check it). */
+  unreadable?: string | null;
+  /** T15 F10 (m-10): a walkover stands here, forfeited or finalized since. */
+  walkover?: boolean;
   court: number;
   status: string;
   team1: Team;
@@ -45,20 +59,34 @@ interface Round {
   round_no: number;
   matches: Match[];
 }
+/** App PR B Task 8 (RB7-O5, O8): a player whose field is not the whole session (the view's `field_changes`). */
+export interface FieldChange {
+  person_id: string;
+  joined_before_round: number;
+  left_after_round: number | null;
+  returned_before_round: number | null;
+}
 interface View {
   stage_id: string;
   mode: "americano" | "mexicano";
   settings: AmericanoSettings;
+  /** T15 F10 (m-6): the server's own answer to "would a settings Save be refused now". */
+  settings_locked?: boolean;
   rounds: Round[];
   leaderboard: StandingsRow[];
+  /** App PR B Task 8/10 (RB7-O5, O8; R24 pick 5): the "joined round N" / "left after round N" chips. Absent from an older reply. */
+  field_changes?: FieldChange[];
+  /** App PR B Task 10 (RB7-A6; R24 pick 4): the Rounds stepper's inputs. Null `planned_rounds`: a mexicano (no round count). */
+  planned_rounds?: number | null;
+  court_count?: number | null;
+  field_size?: number;
 }
 
-export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string; canEdit: boolean; /** The stage's fixtures as the page last read them (id + status): a change - Draw next round on the rail, a score elsewhere - reloads the view. */ revision?: string }) {
+export function AmericanoPanel({ stageId, sportKey, canEdit, revision }: { stageId: string; /** The division's sport: the panel says that sport's word for the playing area (a table in table tennis, a board in carrom). */ sportKey: string; canEdit: boolean; /** The stage's fixtures as the page last read them (id + status): a change - Draw next round on the rail, a score elsewhere - reloads the view. */ revision?: string }) {
   const msg = useMsg();
   const router = useRouter();
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<Failure | null>(null);
-  const [savingId, setSavingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -90,14 +118,17 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
     return <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{failureText}</p>;
   if (!view) return <p className="text-sm text-slate-500">{msg("americano.loading")}</p>;
 
-  // The settings lock once a fixture of round 1 has started (the server's `fixtureStartedSql` is the arbiter; a refusal is said below).
-  const started = view.rounds.some((r) => r.matches.some((m) => m.status !== "scheduled"));
-
   return (
     <div className="mb-6 space-y-4" aria-label={msg("americano.rotationAria")}>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-lg font-semibold text-slate-900">{msg("americano.rotation")}</h2>
         <span className="chip capitalize">{view.mode}</span>
+        {/* RB7-T6 (app PR B Task 10): a timed session shows its round length - shown, never timed (no product clock). */}
+        {view.settings.matchLength === "timed" && view.settings.roundMinutes !== null && (
+          <span className="chip" data-testid="americano-round-length">
+            {msg("americano.roundLength", { minutes: view.settings.roundMinutes })}
+          </span>
+        )}
         <span className="text-xs text-slate-400">{msg("americano.subtitle")}</span>
       </div>
 
@@ -107,9 +138,25 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
         </p>
       )}
 
-      <SettingsCard stageId={stageId} settings={view.settings} locked={started} canEdit={canEdit} onSaved={load} />
+      <SettingsCard
+        stageId={stageId}
+        sportKey={sportKey}
+        settings={view.settings}
+        locked={view.settings_locked === true}
+        canEdit={canEdit}
+        onSaved={load}
+        plan={{
+          // A mexicano has no round count (RB7-E8): its plan carries courts only.
+          rounds: view.mode === "americano" ? (view.planned_rounds ?? null) : null,
+          courts: view.court_count ?? null,
+          players: view.field_size ?? 0,
+          drawn: view.rounds.length > 0,
+        }}
+      />
 
-      {view.leaderboard.length > 0 && <Standings rows={view.leaderboard} />}
+      {view.leaderboard.length > 0 && (
+        <Standings rows={view.leaderboard} fieldChanges={view.field_changes ?? []} lastRound={view.mode === "americano" ? (view.planned_rounds ?? null) : null} />
+      )}
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2 xl:grid-cols-3">
         {view.rounds.map((round) => (
@@ -120,21 +167,9 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
                 <MatchRow
                   key={m.fixture_id}
                   match={m}
+                  sportKey={sportKey}
                   canEdit={canEdit}
                   onRecorded={changed}
-                  saving={savingId === m.fixture_id}
-                  onSave={async (s1, s2) => {
-                    setError(null);
-                    setSavingId(m.fixture_id);
-                    try {
-                      await scoreMatch(m.fixture_id, s1, s2);
-                      await changed();
-                    } catch (err) {
-                      setError(failureOf(err, "americano.saveFailed"));
-                    } finally {
-                      setSavingId(null);
-                    }
-                  }}
                 />
               ))}
             </ul>
@@ -145,95 +180,80 @@ export function AmericanoPanel({ stageId, canEdit, revision }: { stageId: string
   );
 }
 
-// Post the score: start the fixture (idempotent-ish — skip if already past
-// scheduled) then the generic.result. Uses the live seq so re-runs are safe.
-async function scoreMatch(fixtureId: string, s1: number, s2: number): Promise<void> {
-  const state = await apiV1<{ status: string; last_seq: number | null }>(
-    `/api/v1/fixtures/${fixtureId}/state`,
-  );
-  let seq = state.last_seq ?? 0;
-  if (state.status === "scheduled") {
-    await apiV1(`/api/v1/fixtures/${fixtureId}/events`, {
-      method: "POST",
-      json: { expected_seq: seq, type: "core.start", payload: {} },
-    });
-    seq += 1;
-  }
-  await apiV1(`/api/v1/fixtures/${fixtureId}/events`, {
-    method: "POST",
-    json: { expected_seq: seq, type: "generic.result", payload: { p1Score: s1, p2Score: s2 } },
-  });
-}
-
-export function MatchRow({
-  match,
-  canEdit,
-  saving,
-  onSave,
-  onRecorded,
-}: {
-  match: Match;
-  canEdit: boolean;
-  saving: boolean;
-  onSave: (s1: number, s2: number) => void;
-  onRecorded: () => Promise<void>;
-}) {
+/**
+ * One court of a round (RB7-S1; R24 pick 1 "A"): the whole score area is a link to the sport's own scorer at this fixture's number, with a
+ * "Score" chip - "Open" for a settled court and for a reader who cannot edit. A cancelled or expunged court is no match and has no door.
+ * Both pairs sit one above the other so the row holds at 320px with a long pair name; the points are the table's own read of the court.
+ */
+export function MatchRow({ match, sportKey, canEdit, onRecorded }: { match: Match; sportKey: string; canEdit: boolean; onRecorded: () => Promise<void> }) {
   const msg = useMsg();
+  const venue = venueWords(msg, venueNoun(sportKey));
+  const walkover = match.walkover === true || match.status === "forfeited";
   const decided = match.status === "decided" || match.status === "finalized";
-  const [s1, setS1] = useState(match.team1.score?.toString() ?? "");
-  const [s2, setS2] = useState(match.team2.score?.toString() ?? "");
+  // A cancelled or expunged court is no match: no door. A court still to play (the no-show statuses, a walkover apart) says Score to an editor.
+  const hasDoor = !match.expunged && match.status !== "cancelled";
+  const chip = canEdit && NO_SHOW_STATUSES.has(match.status) && match.status !== "forfeited" ? msg("americano.score") : msg("americano.open");
+  // WCAG 2.5.3: the accessible name carries the visible chip word (Score or Open) and, where the row shows a result, the result.
+  const names = { venue: venue.singular, n: match.court, home: match.team1.label, away: match.team2.label };
+  const toScore = chip === msg("americano.score");
+  const linkName =
+    match.team1.score !== null && match.team2.score !== null
+      ? msg(toScore ? "americano.scoreLinkLiveAria" : "americano.openLinkResultAria", { ...names, a: match.team1.score, b: match.team2.score })
+      : msg(toScore ? "americano.scoreLinkAria" : "americano.openLinkAria", names);
+  const pair = (team: Team) => (
+    <span className="flex min-w-0 items-baseline justify-between gap-3">
+      {/* Fix round 1 (m8): a pair's label is "A / B"; each name is a unit that wraps whole to the next line and, when one name is
+          wider than the row (a 30-letter surname at 320px), ends in an ellipsis with the full name as its title - never a mid-word
+          break ("Featherstonehaug / h"). */}
+      <span className="min-w-0 font-medium text-slate-800" data-role="americano-pair-label">
+        {team.label.split(" / ").map((name, i) => (
+          <span key={i}>
+            {i > 0 && " / "}
+            <span className="inline-block max-w-full truncate align-bottom" title={name}>
+              {name}
+            </span>
+          </span>
+        ))}
+      </span>
+      <span className="w-8 shrink-0 text-right font-semibold tabular-nums text-slate-700">{team.score ?? "–"}</span>
+    </span>
+  );
+  const body = (
+    <>
+      <span className="min-w-0 flex-1 space-y-1 text-sm">
+        {pair(match.team1)}
+        {pair(match.team2)}
+      </span>
+      {hasDoor && <span className="chip shrink-0 self-center">{chip}</span>}
+    </>
+  );
 
   return (
-    <li className="min-w-0 rounded-md border border-slate-100 p-2">
+    <li className="min-w-0 rounded-md border border-slate-100 p-2" data-fixture-no={match.fixture_no}>
       <div className="mb-1 flex items-center gap-2 text-xs text-slate-400">
-        {msg("americano.court", { n: match.court })}
-        {decided && <span className="text-emerald-600">{msg("americano.scored")}</span>}
-        {match.status === "forfeited" && <span className="text-amber-700">{msg("americano.walkover")}</span>}
+        {msg("americano.court", { venue: venue.singularCap, n: match.court })}
+        {/* Fix round 1 (m2): an unreadable court is not shown as scored - its red line below says what it is. */}
+        {decided && !walkover && match.unreadable == null && <span className="text-emerald-600">{msg("americano.scored")}</span>}
+        {walkover && <span className="text-amber-700">{msg("americano.walkover")}</span>}
       </div>
-      <div className="flex items-center gap-2 text-sm">
-        <span className="min-w-0 flex-1 break-words font-medium text-slate-800">{match.team1.label}</span>
-        {canEdit && !decided ? (
-          <input
-            aria-label={msg("americano.scoreAria", { label: match.team1.label })}
-            type="number"
-            min={0}
-            // `.input`'s own padding loses to `px-2 py-1 text-xs` under
-            // Tailwind's utilities layer (S13/#422 W11). `min-h-11` survives it.
-            className="input min-h-11 w-14 px-2 py-1 text-right text-xs"
-            value={s1}
-            onChange={(e) => setS1(e.target.value)}
-          />
-        ) : (
-          <span className="w-14 text-right font-semibold text-slate-700">{match.team1.score ?? "–"}</span>
-        )}
-        <span className="text-slate-300">·</span>
-        {canEdit && !decided ? (
-          <input
-            aria-label={msg("americano.scoreAria", { label: match.team2.label })}
-            type="number"
-            min={0}
-            className="input min-h-11 w-14 px-2 py-1 text-xs"
-            value={s2}
-            onChange={(e) => setS2(e.target.value)}
-          />
-        ) : (
-          <span className="w-14 font-semibold text-slate-700">{match.team2.score ?? "–"}</span>
-        )}
-        <span className="min-w-0 flex-1 break-words font-medium text-slate-800">{match.team2.label}</span>
-      </div>
-      {canEdit && !decided && (
-        <div className="mt-2 text-right">
-          <button
-            type="button"
-            className="btn btn-primary px-3 py-1 text-xs"
-            disabled={saving || s1 === "" || s2 === ""}
-            onClick={() => onSave(Number(s1), Number(s2))}
-          >
-            {saving ? msg("americano.saving") : msg("americano.saveScore")}
-          </button>
-        </div>
+      {match.unreadable != null && (
+        <p data-testid={`americano-unreadable-${match.fixture_id}`} className="mb-1 break-words text-xs text-red-600">
+          {msg("americano.courtUnreadable")}
+        </p>
       )}
-      {canEdit && NO_SHOW_STATUSES.has(match.status) && <NoShowControl match={match} onRecorded={onRecorded} />}
+      {hasDoor ? (
+        <a
+          href={match.href}
+          data-testid={`americano-score-${match.fixture_id}`}
+          aria-label={linkName}
+          className="flex min-h-11 min-w-0 items-stretch gap-3 rounded-md px-1 py-1 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-600"
+        >
+          {body}
+        </a>
+      ) : (
+        <div className="flex min-w-0 items-stretch gap-3 px-1 py-1">{body}</div>
+      )}
+      {canEdit && NO_SHOW_STATUSES.has(match.status) && !match.expunged && <NoShowControl match={match} onRecorded={onRecorded} />}
     </li>
   );
 }
@@ -249,8 +269,19 @@ const oneDecimal = (n: number) => n.toFixed(1);
  * Won, Games and Byes - with the tie line printed under them. A shared place reads "2=". The total shows one decimal only when a credit
  * sits in it (L4a), with the credit named beside it ("incl. 10.5 avg", B8); Byes shows byes only (credits are never shown as byes).
  */
-export function Standings({ rows }: { rows: readonly StandingsRow[] }) {
+export function Standings({
+  rows,
+  fieldChanges = [],
+  lastRound = null,
+}: {
+  rows: readonly StandingsRow[];
+  fieldChanges?: readonly FieldChange[];
+  /** An americano's night of rounds (`planned_rounds`): a "joined round N" past it names no round (fix round 1, I-2). Null: no bound (a
+   *  mexicano's next round is still to be drawn). */
+  lastRound?: number | null;
+}) {
   const msg = useMsg();
+  const changeOf = new Map(fieldChanges.map((c) => [c.person_id, c]));
   return (
     <section className="card p-4" aria-label={msg("americano.leaderAria")} data-testid="americano-standings">
       <h3 className="mb-2 text-sm font-semibold text-slate-700">{msg("americano.personalPoints")}</h3>
@@ -261,7 +292,12 @@ export function Standings({ rows }: { rows: readonly StandingsRow[] }) {
               <span data-testid={`americano-place-${l.person_id}`} className="w-8 shrink-0 text-sm tabular-nums text-slate-400">
                 {l.shared ? `${l.place}=` : l.place}
               </span>
-              <span title={l.name} className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">{l.name}</span>
+              {/* R24 pick 5 "A" (app PR B Task 10; RB7-L6, O5, O8): the reason sits on the row it explains - a chip beside the name,
+                  wrapping under it on a phone. The leaver's row stays, ranked by its points (O8). */}
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                <span title={l.name} className="min-w-0 max-w-full truncate text-sm font-medium text-slate-900">{l.name}</span>
+                <RowChips row={l} change={changeOf.get(l.person_id)} lastRound={lastRound} />
+              </span>
               <span className="shrink-0 text-right">
                 <span data-testid={`americano-total-${l.person_id}`} className="text-sm font-semibold tabular-nums text-purple-700">
                   {l.credit > 0 ? oneDecimal(l.total) : l.total}
@@ -293,6 +329,32 @@ export function Standings({ rows }: { rows: readonly StandingsRow[] }) {
   );
 }
 
+/** The row's chips (R24 pick 5 "A"): "split by draw seed" (RB7-L6: the mexicano draw split this still-shared place by the stored seed),
+ *  "left after round N" (RB7-O8, a recorded leave), "joined round N" (RB7-O5: a late joiner, round N its first). */
+function RowChips({ row, change, lastRound }: { row: StandingsRow; change: FieldChange | undefined; lastRound: number | null }) {
+  const msg = useMsg();
+  const chip = "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4";
+  return (
+    <>
+      {row.split && (
+        <span data-testid={`americano-row-split-${row.person_id}`} className={`${chip} border-purple-200 bg-purple-50 text-purple-800`}>
+          {msg("americano.row.split")}
+        </span>
+      )}
+      {change !== undefined && change.left_after_round != null && (
+        <span data-testid={`americano-row-left-${row.person_id}`} className={`${chip} border-slate-200 bg-slate-50 text-slate-700`}>
+          {msg("americano.row.left", { round: change.left_after_round })}
+        </span>
+      )}
+      {change !== undefined && change.joined_before_round > 1 && (lastRound === null || change.joined_before_round <= lastRound) && (
+        <span data-testid={`americano-row-joined-${row.person_id}`} className={`${chip} border-emerald-200 bg-emerald-50 text-emerald-800`}>
+          {msg("americano.row.joined", { round: change.joined_before_round })}
+        </span>
+      )}
+    </>
+  );
+}
+
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex gap-1">
@@ -302,37 +364,97 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** R24 pick 3 "B": the round-minutes chips. A timed session opens at 12 (class 19: what the control OPENS AT is pinned). */
+export const ROUND_MINUTE_CHIPS = [10, 12, 15, 20] as const;
+export const ROUND_MINUTES_OPENING = 12;
+
+/** The Courts and Rounds steppers' inputs (app PR B Task 10, R24 pick 4 "A"; fix round 1, I-3): the stored round count (null: a mexicano,
+ *  which has none), the stored courts (`config.courtCount`; null: none stored) and the players. */
+export interface RoundsPlan {
+  rounds: number | null;
+  courts: number | null;
+  players: number;
+  /** True once Generate has drawn the rounds: the count and the courts are then read-only (AMERICANO_ROUNDS_DRAWN, AMERICANO_COURTS_DRAWN). */
+  drawn: boolean;
+}
+
+/** What the Courts stepper OPENS AT (class 19): the stored courts; none stored, what Generate would draw on (`generators.ts`: one court
+ *  per four players, at least one). Fix round 2 (N1): never above the stepper's own top - courts stored for a bigger field (the builder
+ *  plans 32 on 8; 12 sign up) open at the courts 12 fill, which is what the engine draws on (it caps at ⌊n/4⌋ too). */
+export function americanoCourtsOpening(plan: RoundsPlan): number {
+  const max = americanoCourtsMax(plan.players);
+  return Math.min(plan.courts ?? max, max);
+}
+
 /**
  * The session settings (RB7-B4; owner pick 2 "A"): a card above the round grid - the bye credit and the round format. A new stage reads its
  * defaults (own average, play the game out). Editable until round 1 starts; then read-only with the reason (class 19: pin what it opens at).
- * Timed rounds are not offered until app PR B (the server refuses them: AMERICANO_TIMED_NOT_YET), so that option shows disabled.
+ * App PR B Task 10 (RB7-T1; R24 picks 3, 4): Timed rounds is live - picking it asks the round's minutes on chips 10 · 12 · 15 · 20 · Other
+ * (5-120), opening at 12 (or the stored length); an americano also sets its number of rounds on a stepper whose plain-words line says what
+ * that number gives ("11 rounds: everyone partners everyone once"), read off the engine's own draw (`americanoRoundsShape`).
  */
 export function SettingsCard({
   stageId,
+  sportKey,
   settings,
   locked,
   canEdit,
   onSaved,
+  plan = null,
 }: {
   stageId: string;
+  sportKey: string;
   settings: AmericanoSettings;
   locked: boolean;
   canEdit: boolean;
   onSaved: () => Promise<void>;
+  plan?: RoundsPlan | null;
 }) {
   const msg = useMsg();
+  const msgPlural = useMsgPlural();
+  const venue = venueWords(msg, venueNoun(sportKey));
   const [byeCredit, setByeCredit] = useState<ByeCredit>(settings.byeCredit);
   const [matchLength, setMatchLength] = useState<MatchLength>(settings.matchLength);
+  const [minutes, setMinutes] = useState<number>(settings.roundMinutes ?? ROUND_MINUTES_OPENING);
+  const [otherOpen, setOtherOpen] = useState<boolean>(
+    settings.roundMinutes !== null && !(ROUND_MINUTE_CHIPS as readonly number[]).includes(settings.roundMinutes),
+  );
+  const [otherText, setOtherText] = useState<string>(otherOpen ? String(settings.roundMinutes) : "");
+  const [rounds, setRounds] = useState<number>(plan?.rounds ?? 1);
+  const courtsOpening = plan === null ? null : americanoCourtsOpening(plan);
+  // T15 F9 (review m-9): what the organiser pressed, null until they do. The shown count is fitted to the players, the stored choice is not:
+  // courts chosen for a bigger field are still there when it arrives (Generate fits them to the field itself).
+  const [pickedCourts, setPickedCourts] = useState<number | null>(null);
+  const courtsMax = plan === null ? 1 : americanoCourtsMax(plan.players);
+  const courts = Math.min(pickedCourts ?? courtsOpening ?? 1, courtsMax);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const editable = canEdit && !locked;
-  const dirty = byeCredit !== settings.byeCredit || matchLength !== settings.matchLength;
+  const roundsEditable = editable && plan !== null && !plan.drawn;
+  const roundsShown = plan !== null && plan.rounds !== null;
+  // The courts to save: only what the stepper moved, and only while nothing is drawn (then the courts are the draw's, AMERICANO_COURTS_DRAWN).
+  const courtsMoved = roundsEditable && pickedCourts !== null && courts !== courtsOpening;
+  const timed = matchLength === "timed";
+  const otherValue = Number(otherText);
+  const otherValid = Number.isInteger(otherValue) && otherValue >= ROUND_MINUTES.min && otherValue <= ROUND_MINUTES.max;
+  const minutesValid = !timed || !otherOpen || otherValid;
+  const chosenMinutes = timed ? (otherOpen ? (otherValid ? otherValue : null) : minutes) : null;
+  const dirty =
+    byeCredit !== settings.byeCredit ||
+    matchLength !== settings.matchLength ||
+    (timed && chosenMinutes !== settings.roundMinutes) ||
+    (roundsShown && rounds !== plan.rounds) ||
+    courtsMoved;
 
   async function save() {
     setBusy(true);
     setResult(null);
     try {
-      await apiV1(`/api/v1/stages/${stageId}`, { method: "PATCH", json: { byeCredit, matchLength } });
+      const json: Record<string, unknown> = { byeCredit, matchLength };
+      if (timed && chosenMinutes !== null) json.roundMinutes = chosenMinutes;
+      if (roundsShown && rounds !== plan.rounds) json.rounds = rounds;
+      if (courtsMoved) json.courtCount = courts;
+      await apiV1(`/api/v1/stages/${stageId}`, { method: "PATCH", json });
       setResult({ ok: true, text: msg("americano.settings.saved") });
       await onSaved();
     } catch (err) {
@@ -342,20 +464,29 @@ export function SettingsCard({
     }
   }
 
-  const option = (name: string, value: string, checked: boolean, label: string, onChange: () => void, disabled = false) => (
-    <label key={value} className={`flex min-h-11 items-center gap-2 text-sm ${editable && !disabled ? "cursor-pointer text-slate-800" : "text-slate-500"}`}>
+  const option = (name: string, value: string, checked: boolean, label: string, onChange: () => void) => (
+    <label key={value} className={`flex min-h-11 items-center gap-2 text-sm ${editable ? "cursor-pointer text-slate-800" : "text-slate-500"}`}>
       <input
         type="radio"
         name={`${name}-${stageId}`}
         value={value}
         checked={checked}
-        disabled={!editable || disabled}
+        disabled={!editable}
         onChange={onChange}
         className="h-4 w-4 accent-purple-600"
       />
       <span className="min-w-0">{label}</span>
     </label>
   );
+
+  const chip = (on: boolean) =>
+    `inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border px-3 text-sm font-medium ${
+      on ? "border-purple-600 bg-purple-600 text-white" : "border-slate-300 bg-white text-slate-700 hover:border-purple-400"
+    } disabled:opacity-60`;
+
+  // The Rounds hint reads the courts the stepper shows now (fix round 1, I-3): the engine's own draw on that many courts.
+  const shape = roundsShown ? americanoRoundsShape(plan.players, courts) : null;
+  const hint = shape === null ? null : americanoRoundsHint(shape, rounds);
 
   return (
     <section className="card p-4" data-testid="americano-settings" data-locked={locked ? "" : undefined} aria-label={msg("americano.settings.title")}>
@@ -369,9 +500,156 @@ export function SettingsCard({
         <fieldset className="min-w-0" disabled={!editable}>
           <legend className="mb-1 text-xs font-medium text-slate-600">{msg("americano.settings.matchLength")}</legend>
           {option("len", "game_out", matchLength === "game_out", msg("americano.settings.matchLength.game_out"), () => setMatchLength("game_out"))}
-          {option("len", "timed", matchLength === "timed", msg("americano.settings.matchLength.timed"), () => setMatchLength("timed"), true)}
+          {option("len", "timed", matchLength === "timed", msg("americano.settings.matchLength.timed"), () => setMatchLength("timed"))}
         </fieldset>
       </div>
+      {timed && (
+        <fieldset className="mt-3 min-w-0" disabled={!editable} data-testid="americano-round-minutes" data-minutes={chosenMinutes ?? ""}>
+          <legend className="mb-1 text-xs font-medium text-slate-600">{msg("americano.settings.roundMinutes")}</legend>
+          <div className="flex flex-wrap gap-2">
+            {ROUND_MINUTE_CHIPS.map((m) => {
+              const on = !otherOpen && minutes === m;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={on}
+                  data-testid={`americano-round-minutes-${m}`}
+                  className={chip(on)}
+                  onClick={() => {
+                    setOtherOpen(false);
+                    setMinutes(m);
+                  }}
+                >
+                  {m}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              aria-pressed={otherOpen}
+              data-testid="americano-round-minutes-other"
+              className={chip(otherOpen)}
+              onClick={() => {
+                setOtherOpen(true);
+                if (otherText === "") setOtherText(String(minutes));
+              }}
+            >
+              {msg("americano.settings.roundMinutes.other")}
+            </button>
+          </div>
+          {otherOpen && (
+            <label className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-sm text-slate-700">
+              <span>{msg("americano.settings.roundMinutes.otherLabel")}</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={ROUND_MINUTES.min}
+                max={ROUND_MINUTES.max}
+                step={1}
+                value={otherText}
+                onChange={(e) => setOtherText(e.target.value)}
+                aria-invalid={!otherValid}
+                data-testid="americano-round-minutes-input"
+                className="input min-h-11 w-24"
+              />
+            </label>
+          )}
+          <p className={`mt-1 text-xs ${minutesValid ? "text-slate-500" : "text-red-600"}`} data-testid="americano-round-minutes-hint">
+            {msg("americano.settings.roundMinutes.hint", { min: ROUND_MINUTES.min, max: ROUND_MINUTES.max })}
+          </p>
+        </fieldset>
+      )}
+      {plan !== null && (
+        <div className="mt-3 grid min-w-0 gap-x-8 gap-y-3 md:grid-cols-2">
+          <div className="min-w-0" data-testid="americano-courts" data-courts={courts} data-max={courtsMax}>
+            <p className="mb-1 text-xs font-medium text-slate-600" id={`americano-courts-label-${stageId}`}>
+              {msg("americano.settings.courts", { venues: venue.pluralCap })}
+            </p>
+            <div className="flex items-center gap-2" role="group" aria-labelledby={`americano-courts-label-${stageId}`}>
+              <button
+                type="button"
+                className="btn btn-ghost min-h-11 min-w-11 px-3"
+                aria-label={msg("americano.settings.courts.fewer", { venues: venue.plural })}
+                data-testid="americano-courts-minus"
+                disabled={!roundsEditable || courts <= 1}
+                onClick={() => setPickedCourts(Math.max(1, courts - 1))}
+              >
+                −
+              </button>
+              <output className="min-w-[5rem] text-center text-sm font-semibold text-slate-900" aria-live="polite" data-testid="americano-courts-value">
+                {msgPlural("americano.settings.courts.count", courts, { n: courts, venue: venue.singular, venues: venue.plural })}
+              </output>
+              <button
+                type="button"
+                className="btn btn-ghost min-h-11 min-w-11 px-3"
+                aria-label={msg("americano.settings.courts.more", { venues: venue.plural })}
+                data-testid="americano-courts-plus"
+                disabled={!roundsEditable || courts >= courtsMax}
+                onClick={() => setPickedCourts(Math.min(courtsMax, courts + 1))}
+              >
+                +
+              </button>
+            </div>
+            <p className="mt-1 max-w-prose text-xs text-slate-600" data-testid="americano-courts-hint">
+              {msg("americano.settings.courts.hint", { venue: venue.singular, players: plan.players, max: courtsMax })}
+            </p>
+            {plan.drawn && editable && (
+              <p className="mt-1 text-xs text-slate-500" data-testid="americano-courts-drawn">
+                {msg("americano.settings.courts.drawn", { venues: venue.plural })}
+              </p>
+            )}
+          </div>
+          {roundsShown && (
+            <div className="min-w-0" data-testid="americano-rounds" data-rounds={rounds}>
+              <p className="mb-1 text-xs font-medium text-slate-600" id={`americano-rounds-label-${stageId}`}>
+                {msg("americano.settings.rounds")}
+              </p>
+              <div className="flex items-center gap-2" role="group" aria-labelledby={`americano-rounds-label-${stageId}`}>
+                <button
+                  type="button"
+                  className="btn btn-ghost min-h-11 min-w-11 px-3"
+                  aria-label={msg("americano.settings.rounds.fewer")}
+                  data-testid="americano-rounds-minus"
+                  disabled={!roundsEditable || rounds <= 1}
+                  onClick={() => setRounds((r) => Math.max(1, Math.min(AMERICANO_ROUNDS.max, r - 1)))}
+                >
+                  −
+                </button>
+                <output className="min-w-[5rem] text-center text-sm font-semibold text-slate-900" aria-live="polite" data-testid="americano-rounds-value">
+                  {msgPlural("americano.settings.rounds.count", rounds, { n: rounds })}
+                </output>
+                <button
+                  type="button"
+                  className="btn btn-ghost min-h-11 min-w-11 px-3"
+                  aria-label={msg("americano.settings.rounds.more")}
+                  data-testid="americano-rounds-plus"
+                  disabled={!roundsEditable || rounds >= AMERICANO_ROUNDS.max}
+                  onClick={() => setRounds((r) => Math.min(AMERICANO_ROUNDS.max, r + 1))}
+                >
+                  +
+                </button>
+              </div>
+              {hint !== null && (
+                <p className="mt-1 max-w-prose text-xs text-slate-600" data-testid="americano-rounds-hint" data-hint={hint}>
+                  {msgPlural(`americano.settings.rounds.hint.${hint}`, rounds, { n: rounds })}{" "}
+                  {hint === "full" && msg("americano.settings.rounds.hint.fullOthers")}
+                  {hint !== "full" && shape !== null && shape.fullLength !== null && (
+                    <span data-testid="americano-rounds-full-at" data-full={shape.fullLength}>
+                      {msgPlural("americano.settings.rounds.hint.fullAt", shape.fullLength, { n: shape.fullLength })}
+                    </span>
+                  )}
+                </p>
+          )}
+          {plan.drawn && editable && (
+            <p className="mt-1 text-xs text-slate-500" data-testid="americano-rounds-drawn">
+              {msg("americano.settings.rounds.drawn")}
+            </p>
+          )}
+        </div>
+          )}
+        </div>
+      )}
       {locked && (
         <p data-testid="americano-settings-locked" className="mt-2 text-xs text-slate-500">
           {msg("americano.settings.locked")}
@@ -379,7 +657,13 @@ export function SettingsCard({
       )}
       {editable && (
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <button type="button" className="btn btn-primary min-h-11 px-3 py-1 text-xs" disabled={busy || !dirty} onClick={() => void save()} data-testid="americano-settings-save">
+          <button
+            type="button"
+            className="btn btn-primary min-h-11 px-3 py-1 text-xs"
+            disabled={busy || !dirty || !minutesValid}
+            onClick={() => void save()}
+            data-testid="americano-settings-save"
+          >
             {busy ? msg("americano.saving") : msg("americano.settings.save")}
           </button>
           {result !== null && (

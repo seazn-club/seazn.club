@@ -460,7 +460,8 @@ describe("catalogue — builder parity (text pins; a builder change reds here)",
   // Match Day D1: the builder clamps against FORMAT_BOUNDS (apps/web/src/lib/format-bounds.ts), the one set of bounds it
   // shares with Settings and the validator, so the pin reads the builder's calls by NAME and the mirror by VALUE.
   it("clamp bounds match the builder's drafts' clampKnob calls (format-choice.ts formatStagesFor, FMT5)", () => {
-    expect(BUILDER).toContain("return formatStagesFor(template, { qualified, swissRounds, poolCount, legs, standingsCarry, thirdPlace, bracketReset }, planEntrantCount);");
+    // App PR B Task 10 fix round 1 (I-3): the plan's courts ride as the fourth argument (an americano's courtCount).
+    expect(BUILDER).toContain("return formatStagesFor(template, { qualified, swissRounds, poolCount, legs, standingsCarry, thirdPlace, bracketReset }, planEntrantCount, planNumber(planVenues, PLAN_BOUNDS.venues));");
     expect(CHOICE).toContain("clampKnob(knobs.qualified, FORMAT_BOUNDS.qualify.min, FORMAT_BOUNDS.qualify.max)");
     expect(CHOICE).toContain("clampKnob(knobs.poolCount, FORMAT_BOUNDS.pools.min, FORMAT_BOUNDS.pools.max)");
     expect(BUILDER_KNOB_BOUNDS).toEqual({ qualified: FORMAT_BOUNDS.qualify, poolCount: FORMAT_BOUNDS.pools });

@@ -57,6 +57,8 @@ describe("fixtureStateEtag — derived from the body, not a hand list", () => {
     summary: { headline: "2–1" },
     state: { phase: "live", score: [2, 1] },
     outcome: null,
+    home_entrant_id: "e-home",
+    away_entrant_id: "e-away",
   };
 
   it("is a quoted strong validator, and equal bodies share it", () => {

@@ -238,8 +238,8 @@ export interface AbandonOptionState {
 export function abandonOptionStates(module: AnySportModule, values: Record<string, unknown>, kind?: string): readonly AbandonOptionState[] {
   const base = Object.values(module.variants)[0] ?? {};
   return (module.abandonOptions ?? []).map((value) => {
-    // W7a Task 11 (RB7-G2; Task 9's carry): an americano or mexicano abandon credits each of the four players, so the server refuses
-    // `share` on the stage's own rules (CONFIG_INVALID, `PAIR_ROUND_SHARE_REFUSED`) - never offered here, with the reason beside it.
+    // W7a Task 11 (RB7-G2; Task 9's carry): an americano or mexicano abandon cannot be shared (the court credits its four players, or in a timed session after
+    // Start keeps its score), so the server refuses `share` on the stage's own rules (CONFIG_INVALID, `PAIR_ROUND_SHARE_REFUSED`) - never offered here, with the reason beside it.
     if (kind === "americano" && value === "share") return { value, disabled: true, reasonKey: "rules.err.pairRoundShare" as MessageKey };
     const parsed = module.configSchema.safeParse({ ...base, ...values, abandonPolicy: value });
     // The two share refusals are raised only on `abandonPolicy` (generic.ts, carrom.ts), and the lookup is keyed on their

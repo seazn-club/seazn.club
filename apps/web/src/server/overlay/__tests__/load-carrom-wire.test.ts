@@ -58,7 +58,7 @@ async function engineAtTip(r: Rig): Promise<{ state: CarromState; games: { score
   const inputs = await sql.begin((tx) => loadFoldInputs(tx, r.fixtureId));
   if (inputs === null) throw new Error("premise: the fixture folds");
   const state = foldMatch(inputs.module, inputs.cfg, inputs.lineups, inputs.envelopes) as unknown as CarromState;
-  const summary = summaryOf(inputs.module, { state: state as never, settlement: null, levelWithdrawal: null });
+  const summary = summaryOf(inputs.module, { state: state as never, settlement: null, levelWithdrawal: null, timeCall: null });
   return { state, games: (summary.detail as { games: never[] }).games };
 }
 

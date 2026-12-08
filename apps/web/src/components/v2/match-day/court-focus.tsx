@@ -554,6 +554,7 @@ function ScorerPanel({
         key={fixture.id}
         fixtureId={fixture.id}
         sportKey={fixture.sport_key}
+        stageKind={fixture.stage_kind}
         embedded
         compact
         onChanged={onChanged}

@@ -44,7 +44,7 @@ async function progressRow(auth: AuthCtx, competitionId: string): Promise<Progre
     const [found] = await tx<ProgressRow[]>`
       select c.name, o.name as org_name,
              (select count(*)::int from entrants e join divisions d on d.id = e.division_id
-               where d.competition_id = c.id and d.archived_at is null and e.status in ('registered', 'confirmed')) as entrants,
+               where d.competition_id = c.id and d.archived_at is null and not e.session_pair and e.status in ('registered', 'confirmed')) as entrants,
              exists (select 1 from fixtures f join divisions d on d.id = f.division_id
                       where d.competition_id = c.id and d.archived_at is null) as generated,
              exists (select 1 from fixtures f join divisions d on d.id = f.division_id

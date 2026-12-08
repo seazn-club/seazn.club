@@ -57,12 +57,13 @@ import { stageNeedsAdvancedFormatsGate, stageNeedsDoubleElimGate } from "./forma
 import { PAIR_MINTING_STAGE_KINDS } from "@/lib/chess-individual-only-rule";
 import { refusePairFormatOf, type PairFormatDivision, type PairFormatStage } from "@/lib/pair-format-refusal";
 import { validatedStageConfig } from "./stage-defaults";
-import { refuseTimedUntilPrB } from "@/lib/americano-settings";
+import { refuseTimedWithoutMinutes } from "@/lib/americano-settings";
 import { refuseConfigWriteIssues } from "./stage-rules-merge";
 import { refuseCascadeForSport, refuseNewStageTable, refuseStrayPointsMapKeys } from "./table-rule-guards";
 import { validateStageProgression } from "./stage-seeding";
 import { getTemplate } from "@/server/templates/catalog";
-import type { CompetitionTemplate, TemplateStage } from "@/server/templates/schema";
+import { divisionScheduleDefaults, type CompetitionTemplate, type TemplateStage } from "@/server/templates/schema";
+import { ScheduleConfig } from "@/server/api-v1/schemas";
 import { isAnyDivision, resolveTemplate } from "@/server/templates/resolve";
 
 export const TEMPLATE_UNKNOWN_KEY_CODE = "TEMPLATE_UNKNOWN_KEY";
@@ -149,12 +150,12 @@ export async function instantiateTemplate(
   // kinds it narrows to). One short tenant read (sport_variants is RLS-scoped: a system preset or this org's own), before
   // the pooled gate reads, never inside them.
   await refuseTemplatePairFormats(auth, template);
-  // W7a app PR A Task 6 (RB7-T1): a template stage asking for timed rounds - a round format app PR A cannot play - is refused by name, after
-  // the pair-format refusal and before the plan gates below, as `createStages` refuses it (stages/stage-graph.ts assertStageBatchGates). Asked of
-  // the config each stage WILL store (`effectiveStageConfig`). The defaults a template stage opens at are written by the shared create door
-  // (`validatedStageConfig`, stage-defaults.ts).
+  // W7a app PR B Task 9 (RB7-T1): a template stage asking for timed rounds with no playable round length (5-120 minutes) is refused by
+  // name, after the pair-format refusal and before the plan gates below, as `createStages` refuses it (stages/stage-graph.ts
+  // assertStageBatchGates). Asked of the config each stage WILL store (`effectiveStageConfig`). The defaults a template stage opens at are
+  // written by the shared create door (`validatedStageConfig`, stage-defaults.ts).
   for (const division of template.divisions) {
-    for (const stage of division.stages) refuseTimedUntilPrB(effectiveStageConfig(stage));
+    for (const stage of division.stages) refuseTimedWithoutMinutes(effectiveStageConfig(stage));
   }
 
   // Entitlement gates BEFORE any insert (doc 10 §1 pattern createStages
@@ -349,6 +350,17 @@ export async function instantiateTemplate(
           },
         );
         const divisionId = division.id;
+        // The slot the template's stages declare (`scheduleDefaults`, one per division: schema.ts `checkDivision`) becomes
+        // the new division's schedule settings, the row GET/PUT /divisions/{id}/schedule-settings reads and writes, parsed
+        // through the same `ScheduleConfig` that PUT stores so every other field opens at its default. A default, never a
+        // lock: the organiser's next save replaces it. A division whose template declares none gets no row, as before.
+        // `sessionWindows` is not applied (no reader; see ScheduleDefaults).
+        const slot = divisionScheduleDefaults(templateDivision);
+        if (slot !== null) {
+          await tx`
+            insert into schedule_settings (division_id, config, tz, updated_at)
+            values (${divisionId}, ${tx.json(ScheduleConfig.parse(slot) as never)}, null, now())`;
+        }
 
         const stageResults: FromTemplateResult["divisions"][number]["stages"] = [];
         for (let si = 0; si < templateDivision.stages.length; si++) {

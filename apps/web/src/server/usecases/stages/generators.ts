@@ -6,7 +6,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { refusePairFormat } from "@/lib/pair-format-refusal";
 import { EngineError } from "@seazn/engine/core";
-import { generateRoundRobin, generateSingleElim, generateDoubleElim, generatePagePlayoff, generateStepladder, type BracketFixtureGen, type GeneratedBracket, generateAmericano, pairMexicanoRound, type AmericanoRound } from "@seazn/engine/scheduling";
+import { generateRoundRobin, generateSingleElim, generateDoubleElim, generatePagePlayoff, generateStepladder, type BracketFixtureGen, type GeneratedBracket, generateAmericano, drawMexicanoRound, type AmericanoRound } from "@seazn/engine/scheduling";
 import { withdrawBracketEntrant, type BracketFixture } from "@seazn/engine/competition";
 import { byeAward } from "@/lib/fixture-bye";
 import { drawDeadSeats, type DrawDeadSeats, type DrawLine } from "@/lib/draw-dead-seats";
@@ -26,7 +26,11 @@ import {
   mexicanoDoorVerdict,
   type DoorFixture,
 } from "@/lib/americano-door";
-import { americanoFieldEntrantSql, americanoTeamEntrantError, mexicanoSeatedDrawInput } from "../americano";
+import { americanoFieldEntrantSql, americanoTeamEntrantError, mexicanoDrawInput } from "../americano";
+import { admitDrawnArrivals } from "../americano-draw-field";
+import { writeRoundOneField } from "../americano-presence";
+import { americanoEngineRefusal } from "@/lib/americano-engine-refusal";
+import { swissDrawSeed } from "@/lib/swiss-draw";
 import { withdrawalCascadeRunning } from "../withdrawal-cascade-lock";
 export { drawsRootField, knockoutDraws, knockoutDrawOrder };
 
@@ -48,8 +52,9 @@ export { drawsRootField, knockoutDraws, knockoutDrawOrder };
  * batch — an americano stage references dozens of pairs per generate, so a
  * per-pair lookup/insert is a round-trip storm over a pooled connection.
  * Returns a map keyed by the sorted person ids joined with "," → entrant id.
+ * W7a app PR B Task 8: exported for the americano redraw (`americano-redraw.ts`), which seats its redrawn rounds through the same pairs.
  */
-async function pairEntrantsFor(
+export async function pairEntrantsFor(
   tx: Tx,
   divisionId: string,
   pairs: [string, string][],
@@ -66,7 +71,7 @@ async function pairEntrantsFor(
     select e.id, array_agg(em.person_id order by em.person_id) as members
     from entrants e
     join entrant_members em on em.entrant_id = e.id
-    where e.division_id = ${divisionId} and e.kind = 'pair'
+    where e.division_id = ${divisionId} and e.session_pair
     group by e.id`;
   for (const row of existing) {
     const key = row.members.join(",");
@@ -87,6 +92,7 @@ async function pairEntrantsFor(
     id: randomUUID(),
     division_id: divisionId,
     kind: "pair",
+    session_pair: true,
     display_name: sorted.map((id) => nameOf.get(id) ?? id).join(" / "),
   }));
   await tx`insert into entrants ${tx(entrantRows)}`;
@@ -102,21 +108,37 @@ async function pairEntrantsFor(
   return byPair;
 }
 
+/** An americano/mexicano Generate's fixtures and, for a mexicano round, the runs its draw seed split (RB7-L6; `null` for an americano draw
+ *  and for a pass that drew nothing) - recorded as `split_by_draw_seed` on the pass's `fixtures_generated` row (generate-tx.ts). */
+export interface AmericanoGen {
+  gen: GenFixture[];
+  splitByDrawSeed: string[][] | null;
+}
+
 export async function americanoGen(
   tx: Tx,
   divisionId: string,
   stageId: string,
   cfg: Record<string, unknown>,
   entrants: ActiveEntrant[],
+  /** W7a app PR B Task 2 (RB7-A8, M1, L6): the stage's draw seed (`americanoDrawSeed`), which both draws are relabelled and split by. */
+  drawSeed: number,
   /** W7a Task 10: `requireNextRound` is the mexicano door's (`drawNextMexicanoRound`): an open highest round is refused by name instead
    *  of answering no fixture. */
   opts: { requireNextRound?: true } = {},
-): Promise<GenFixture[]> {
+): Promise<AmericanoGen> {
   // This stage mints `pair` entrants of INDIVIDUAL players for every rotation (pairEntrantsFor below) and ranks them by
   // points. Every stage writer refuses it where it cannot be played (W7a RB7-R1/R2/S5, lib/pair-format-refusal.ts: chess,
   // a division with no individual kind, a generic division recording only a winner); this backstop refuses a stage stored
   // before those refusals, before a single pair is written. `cfg` is the stage's own config (a stage-scoped result mode).
   await refusePairFormat(tx, divisionId, ["americano"], cfg);
+  // App PR B Task 8 (RB7-O9; FX-G12): an americano draws its rounds ONCE, at the Generate over a stage holding no round. After that its
+  // rounds change only through the redraw (`redrawAmericanoRemaining`: a late join, an early leave), so a later Generate draws nothing -
+  // never the fresh draw of today's field, whose keys a redraw left unstored (a court the joiners filled) would land in rounds already
+  // played and seat a player twice. Asked before the field's own refusals: nothing is refused retroactively (E13).
+  const drawnAmericano =
+    cfg.mode !== "mexicano" && (await tx<{ drawn: boolean }[]>`select exists (select 1 from fixtures where stage_id = ${stageId}) as drawn`)[0]!.drawn;
+  if (drawnAmericano) return { gen: [], splitByDrawSeed: null };
   // players = the PERSONS behind the individual entrants
   const entrantIds = entrants.map((e) => e.id);
   // NOT the `pair` entrants: the division's active field also holds the pairs an earlier round minted
@@ -159,14 +181,20 @@ export async function americanoGen(
   const rounds = typeof cfg.rounds === "number" ? cfg.rounds : Math.max(3, players.length - 1);
 
   let planned: AmericanoRound[];
+  let splitByDrawSeed: string[][] | null = null;
   if (mode === "americano") {
-    planned = generateAmericano(players, { mode, courtCount, rounds });
+    // Engine 12.0.0: every refusal of the draw (a field past the cap, no court, no round) is said in the app's words, never the
+    // engine's CONFIG_INVALID English (`americanoEngineRefusal`).
+    planned = drawOrRefuse(() => generateAmericano(players, { courtCount, rounds, drawSeed }));
+    // App PR B Task 7 (RB7-B7, V580): this draw seats round 1 - the stage holds no round yet (a drawn americano returned above; Rebuild
+    // refuses an americano): its field is written as round 1's.
+    await writeRoundOneField(tx, stageId, players);
   } else {
     // W7a Task 9 (RB7-O4, E7, E15, M5; FX-G11): the next round is drawn once every court of the HIGHEST round is terminal - the one set
     // (`roundIsTerminal` over `PAIR_ROUND_TERMINAL_STATUSES`: decided, finalized, forfeited, abandoned, cancelled), the same the open count
     // (Finish, auto-advance) reads - and never otherwise. A walkover, an abandon, a finalize or a cancelled court never holds the session
     // back. NO round cap: a mexicano is open-ended (M5), `config.rounds` is the americano's rotation length only; the organiser's Finish ends
-    // it. The draw ranks by the table's own totals (`mexicanoSeatedDrawInput`: F11's input, each seated player at the table's `total`), so the
+    // it. The draw ranks by the table's own rows (`mexicanoDrawInput`: F11's input, the engine crediting each row as the table does), so the
     // draw and the table count the same results (L3).
     // W7a Task 10 (RB7-M6, M7): the door's ONE reading (`mexicanoDoor`, lib/americano-door.ts - the stage card reads the same). Read under
     // the `division:` lock this Generate holds (generate-tx.ts), so the check and the insert are one atomic step: of two presses for the
@@ -176,7 +204,7 @@ export async function americanoGen(
     const highest = doorRound(existing);
     // Fix round 1 (m1, m5): the verdict (`mexicanoDoorVerdict`): the door on a session with no round drawn is refused by name (the first
     // round is Generate's); an open round waits quietly for every other caller (Start, the Generate route) and is refused by name for the door.
-    if (mexicanoDoorVerdict(existing, stageId, opts.requireNextRound === true) === "wait") return [];
+    if (mexicanoDoorVerdict(existing, stageId, opts.requireNextRound === true) === "wait") return { gen: [], splitByDrawSeed: null };
     // T15 fix wave (review m2): a later round is never drawn while a withdrawal cascade runs in the division - it writes the leaver's
     // entrant status LAST, after expunging her open court (the expunge is what made the round terminal), so a draw in that window would
     // seat her in a round the cascade never planned. Read under the `division:` lock this Generate holds: the cascade TAKES its row under
@@ -184,11 +212,22 @@ export async function americanoGen(
     // the Format change are); every other caller (Start, the Generate route) waits quietly, as it does on an open round.
     if (highest >= 1 && (await withdrawalCascadeRunning(tx, divisionId))) {
       if (opts.requireNextRound === true) throw mexicanoDoorRefusal("MEXICANO_WITHDRAWAL_RUNNING", { division_id: divisionId, stage_id: stageId });
-      return [];
+      return { gen: [], splitByDrawSeed: null };
     }
-    // Fix round 1 (Q5) - INTERIM, PR B deletes for engine 12's rotation: the app picks the 4·courts who play (fewest sit-outs sit, the
-    // lowest placed among them), so the engine's tail-bench never sits one player every round.
-    planned = [pairMexicanoRound(await mexicanoSeatedDrawInput(tx, stageId, players, courtCount), { courtCount }, highest + 1)];
+    // App PR B Task 2 / Task 6 (engine 12.0.0, X-MX-1 ... X-MX-5): the engine's mexicano draw picks the sitters (the fewest sit-outs, ties
+    // the lowest placed) and seats places 1-4 on court 1, splitting a still-shared place by the draw seed; its whole input is the table's
+    // (`mexicanoDrawInput`: the present players' rows, the stage's bye credit, the History rule, round 1's seeds).
+    // X-MX-1 (RB7-M1): the entrants' seeds, by person; the input reads them in round 1 only.
+    const seeds = new Map(entrants.flatMap((e) => (e.seed === null || !personOf.has(e.id) ? [] : [[personOf.get(e.id)!, e.seed] as const])));
+    // Fix round 3 (N-1): a player this draw seats whom the field does not hold (left, or never admitted past 32) is in it from this round.
+    if (highest >= 1) await admitDrawnArrivals(tx, stageId, players, highest + 1);
+    const input = await mexicanoDrawInput(tx, stageId, { players, roundNo: highest + 1, courtCount, drawSeed, seeds });
+    const round = drawOrRefuse(() => drawMexicanoRound(input), highest >= 1 ? highest + 1 : undefined);
+    planned = [round];
+    // App PR B Task 7 (RB7-B7, V580): round 1's draw writes its field as round 1's (the Generate over a stage holding no round).
+    if (highest === 0) await writeRoundOneField(tx, stageId, players);
+    // RB7-L6: the runs the seed split, recorded on this Generate's ledger row (generate-tx.ts) for the table's label.
+    splitByDrawSeed = round.splitByDrawSeed.map((run) => [...run]);
   }
 
   const pairIds = await pairEntrantsFor(
@@ -209,7 +248,24 @@ export async function americanoGen(
       });
     }
   }
-  return gen;
+  return { gen, splitByDrawSeed };
+}
+
+/** An americano/mexicano draw, its engine refusal translated (`americanoEngineRefusal`); any other throw stands. `nextRound`: the later
+ *  mexicano round being drawn, which the cap's refusal names. */
+function drawOrRefuse<T>(draw: () => T, nextRound?: number): T {
+  try {
+    return draw();
+  } catch (err) {
+    throw americanoEngineRefusal(err, nextRound) ?? err;
+  }
+}
+
+/** W7a app PR B Task 2 (RB7-A8, M1, L6; design: the stored seed as `S/cross-pool-draw.ts` reads it): the stage's americano draw seed -
+ *  the one its newest Generate recorded (`fixtures_generated.payload.draw_seed`), else minted from the stage id (`swissDrawSeed`).
+ *  Generate records it on its ledger row, so a second read answers the same seed. */
+export async function americanoDrawSeed(tx: Tx, stageId: string): Promise<number> {
+  return (await readStageDrawSeed(tx, stageId)) ?? swissDrawSeed(stageId);
 }
 
 function bracketToGen(bracket: GeneratedBracket, laneDepth: number): GenFixture[] {

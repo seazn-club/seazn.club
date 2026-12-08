@@ -251,12 +251,30 @@ export const TableLateEntryResult = z.object({
 });
 export type TableLateEntryResult = z.infer<typeof TableLateEntryResult>;
 
-/** A late add's answer, by the entry stage's FORMAT: a running root Swiss (W3), a drawn root knockout (W4) or a running
- *  root league or group (W5). Every reader narrows on `format` before it reads a case. */
+/** W7a app PR B Task 8 (RB7-O5, O6, O7; R24 pick 6): what a late add (or a Reinstate) did in a drawn americano or mexicano session. The
+ *  player is in the field from round `joined_before_round` (rounds before it are missed: neither a bye nor a credit, RB7-B7), sitting out
+ *  in turn from the present field's fewest sit-outs (`sit_out_baseline`, RB7-B9). An americano redraws its rounds with no started match
+ *  to seat them (`redrawn`: rounds `from_round` to `to_round`; rounds before `from_round` stay as they are); null when nothing was
+ *  redrawn (a mexicano draws them in at its next round, RB7-O7; an americano with every round started). Before Start a mexicano's round 1
+ *  is drawn again with them (T15 F6): `redrawn` is rounds 1 to 1. */
+export const AmericanoLateEntryResult = z.object({
+  format: z.literal("americano"),
+  entrant_id: Uuid,
+  stage_id: Uuid,
+  mode: z.enum(["americano", "mexicano"]),
+  joined_before_round: z.number().int().min(1),
+  sit_out_baseline: z.number().int().min(0),
+  redrawn: z.object({ from_round: z.number().int().min(1), to_round: z.number().int().min(1) }).nullable(),
+});
+export type AmericanoLateEntryResult = z.infer<typeof AmericanoLateEntryResult>;
+
+/** A late add's answer, by the entry stage's FORMAT: a running root Swiss (W3), a drawn root knockout (W4), a running
+ *  root league or group (W5) or a drawn americano or mexicano session (W7a). Every reader narrows on `format` before it reads a case. */
 export const LateEntryResult = z.discriminatedUnion("format", [
   SwissLateEntryResult,
   KnockoutLateEntryResult,
   TableLateEntryResult,
+  AmericanoLateEntryResult,
 ]);
 export type LateEntryResult = z.infer<typeof LateEntryResult>;
 
@@ -294,6 +312,9 @@ export const PatchedEntrant = Entrant.extend({
       not_restored: z.array(z.string().uuid()),
     })
     .optional(),
+  /** T15 F10 (W7a): a REINSTATE, after Start, of an entrant a drawn americano or mexicano session cannot seat (it seats one person per
+   *  entry: a name with no person, a pair, a team of several). The entrant is back on the list and plays no round. Absent otherwise. */
+  americano_unseated: z.literal("AMERICANO_LATE_ENTRY_NEEDS_PERSON").optional(),
 });
 
 /** POST /divisions/{id}/entrants response row: the entrant, plus `late_entry` when it joined a running Swiss or a

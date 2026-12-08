@@ -5,8 +5,9 @@
 //
 // Pure: the picker's state lives in the screen (`useFormatKnobs`), the derivations here.
 import { FORMAT_BOUNDS, type FormatBoundKey, withinFormatBounds } from "@/lib/format-bounds";
+import { AMERICANO_MAX_COURTS, americanoCourtsFor } from "@/lib/americano-setup-refusals";
 import { stageGraphSizeGate, type SizeRefusal } from "@/lib/format-size-gates";
-import { formatMaxEntrants } from "@/lib/format-max-entrants";
+import { formatMaxEntrants, formatMaxGate, type FormatMaxGate } from "@/lib/format-max-entrants";
 import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess-cap";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { cutIssue, type CutReason } from "@/lib/field-cut-gate";
@@ -39,6 +40,14 @@ export interface FormatKnobValues {
    *  format builds. Sent explicitly, always: `replaceStages` keeps a STORED setting only when the key is absent, so a draft that carried the template's
    *  own `true` would overwrite an organiser's Single match on a re-Apply. */
   bracketReset: boolean;
+  /** T15 F10 (review m-7): the americano or mexicano stage the division already has, as its settings card stores it. Re-applying the SAME mode
+   *  sends its courts and rounds back; absent (the builder), or another mode picked, the plan and the template decide. */
+  americano?: StoredAmericano | null;
+}
+export interface StoredAmericano {
+  mode: "americano" | "mexicano";
+  courtCount: number | null;
+  rounds: number | null;
 }
 
 /** Which knobs a format shows. The picker renders exactly these, and `formatBoundIssue` / `formatStagesFor` read the same
@@ -175,8 +184,10 @@ export function formatBoundText(issue: FormatBoundIssue, msg: (key: MessageKey, 
 
 /** The stage drafts a format sends. A cleared knob reads as Number("") === 0, so every number knob goes through the one
  *  clampKnob over FORMAT_BOUNDS; the Top N is read only where it is on screen, and a template that does not show it gets
- *  the templates' default 4. */
-export function formatStagesFor(template: string, knobs: FormatKnobValues, entrants?: number): StageDraft[] {
+ *  the templates' default 4.
+ *  `field` says what `entrants` is to an americano's courts: the builder's plan ("planned", the number the organiser typed), or the sign-ups
+ *  so far ("so_far", the Format dialog on a live division), which never hold the courts down - Generate fits them to who is there. */
+export function formatStagesFor(template: string, knobs: FormatKnobValues, entrants?: number, courts?: number, field: "planned" | "so_far" = "planned"): StageDraft[] {
   const shown = formatKnobsShown(template);
   const drafts = applyStandingsCarry(
     buildTemplateStages(template, {
@@ -195,6 +206,18 @@ export function formatStagesFor(template: string, knobs: FormatKnobValues, entra
   return drafts.map((d) => {
     if (d.kind === "knockout") return { ...d, config: { ...d.config, thirdPlace: thirdPlaceFlagOf(mode) } };
     if (d.kind === "double_elim") return { ...d, config: { ...d.config, bracketReset: knobs.bracketReset } };
+    // App PR B Task 10 fix round 1 (I-3; T7's C1): an americano or mexicano is drawn on the courts the plan picked (as many as its players
+    // fill), never the template's fixed 2 - so 32 players on 8 picked courts draw 8 courts a round. With no plan (no courts or fewer than
+    // four players counted) the template's own count stands; the settings card's Courts stepper changes it until the draw.
+    // T15 F10 (m-7): what the card stores for this same mode stands over both.
+    if (d.kind === "americano") {
+      const kept = knobs.americano?.mode === d.config?.mode ? knobs.americano : null;
+      // T15 fix round 2: the Format dialog stores the division's own courts, at most the eight a session takes.
+      const all = field === "so_far" && courts !== undefined ? Math.max(1, Math.min(Math.floor(courts), AMERICANO_MAX_COURTS)) : null;
+      const planned = all ?? (courts !== undefined && entrants !== undefined && entrants >= 4 ? americanoCourtsFor(entrants, courts) : null);
+      const courtCount = kept?.courtCount ?? planned;
+      return { ...d, config: { ...d.config, ...(courtCount != null ? { courtCount } : {}), ...(kept?.rounds != null ? { rounds: kept.rounds } : {}) } };
+    }
     return d;
   });
 }
@@ -216,7 +239,7 @@ export function entrantCapFor(cap: number | null, viewerPlan: ViewerPlan, commun
 }
 
 /** The line on the picked card about how many entrants the division can hold (plan limits PR 2, B3), stated before the wall:
- *  - `none`: no plan limit and the format has no maximum (a ladder, a partner rotation) - nothing to say;
+ *  - `none`: no plan limit and the format has no maximum (a ladder) - nothing to say;
  *  - `format`: the most the division can have, no plan named - the format's maximum where the plan's limit is not lower;
  *  - `plan`: Community's limit beside what the format allows on Pro (`max`; null: the format's own maximum, whatever it is). */
 export type CapLine = { kind: "none" } | { kind: "format"; max: number } | { kind: "plan"; cap: number; max: number | null };
@@ -291,6 +314,23 @@ export interface FormatPickerView {
   /** B3: what the picked card says about the entrants the division can hold, from the plan's limit and `pickedMax` (`capLine`). `none`
    *  when no format is picked. */
   capLine: CapLine;
+  /** App PR B Task 7 (RB7-A11, E14): the plan's field past a card's format max (`formatMaxGate` over its first stage), or null. Only
+   *  Americano and Mexicano can be today (32 players, the engine's `AMERICANO_MAX_PLAYERS`, under the plan box's 64; every other format's
+   *  max is past it - division-builder-format-max.test.tsx). The card is shown disabled saying so (`formatMaxGateText`), and Next and
+   *  Create refuse on it, as the server's create and Start doors refuse the same field (FORMAT_TOO_MANY_ENTRANTS). */
+  maxGate: (key: string) => FormatMaxGate | null;
+}
+
+type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
+
+/** App PR B Task 7 (RB7-E14): what a card past its format's max says, in the reader's language - for an americano or mexicano the field
+ *  cap's guidance (split the field into two sessions, `americano.err.AMERICANO_FIELD_CAP`), for any other format the server's own
+ *  FORMAT_TOO_MANY_ENTRANTS sentence, its numbers grouped the reader's way. */
+export function formatMaxGateText(firstKind: string | undefined, gate: FormatMaxGate, msg: Msg, locale: string): string {
+  const n = new Intl.NumberFormat(locale);
+  return firstKind === "americano"
+    ? msg("americano.err.AMERICANO_FIELD_CAP", { max: gate.max })
+    : msg("roundrobin.refusal.FORMAT_TOO_MANY_ENTRANTS", { max: n.format(gate.max), entrants: n.format(gate.entrants) });
 }
 
 export function formatPickerView(input: {
@@ -344,6 +384,9 @@ export function formatPickerView(input: {
             // The very test that draws the card's Pro badge (`templateLocks[key] !== undefined`), asked of the picked card.
             input.templateLocks[input.template] !== undefined,
           ),
+    // The picked card at its knobs as they stand, every other at its opening knobs (as `sizeGate` reads them).
+    maxGate: (key) =>
+      formatMaxGate(key === input.template ? input.stages : buildTemplateStages(key, openingKnobs(input.plan.entrants)), input.plan.entrants),
   };
 }
 
@@ -422,12 +465,14 @@ export function formatChoiceFromStages(stages: SavedStage[]): {
   standingsCarry: StandingsCarry;
   thirdPlace: ThirdPlaceMode;
   bracketReset: boolean;
+  americano: StoredAmericano | null;
 } {
   const configOf = (kinds: readonly string[]) => stages.find((st) => kinds.includes(st.kind))?.config ?? null;
   const rounds = (configOf(["swiss"]) as { rounds?: unknown } | null)?.rounds;
   const legs = (configOf(["league", "group"]) as { legs?: unknown } | null)?.legs;
   const pools = (configOf(["group"]) as { pools?: { count?: unknown } } | null)?.pools?.count;
   const doubleElim = stages.find((st) => st.kind === "double_elim");
+  const session = configOf(["americano"]) as { mode?: unknown; courtCount?: unknown; rounds?: unknown } | null;
   return {
     template: stages.length === 0 ? null : detectTemplate(stages.map((st) => ({ ...st, config: st.config ?? null }))),
     qualified: currentQualifiedFromStages(stages),
@@ -440,5 +485,13 @@ export function formatChoiceFromStages(stages: SavedStage[]): {
     // X-DE-9: the stored setting as it is (a double elimination stored with no key is a Single match - never defaulted on read). A division with no
     // double elimination yet opens at the default a NEW one is created with, so switching its format to one starts at "Reset if needed".
     bracketReset: doubleElim === undefined ? true : bracketResetOf(doubleElim.config),
+    americano:
+      session === null
+        ? null
+        : {
+            mode: session.mode === "mexicano" ? "mexicano" : "americano",
+            courtCount: typeof session.courtCount === "number" ? session.courtCount : null,
+            rounds: typeof session.rounds === "number" ? session.rounds : null,
+          },
   };
 }

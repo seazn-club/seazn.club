@@ -38,7 +38,8 @@
 // header). The React shell is covered by e2e in a later task; this file's
 // own suite proves every DECISION, not the DOM.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { EventEnvelope, LineupPair, PendingEndingSanction, SanctionEndingDecl, SquadState } from "@seazn/engine/core";
+import type { EventEnvelope, FoldedOutcomeFacts, LineupPair, PendingEndingSanction, SanctionEndingDecl, SquadState } from "@seazn/engine/core";
+import { foldedFactsOf } from "@/lib/folded-facts";
 import {
   CORE_EVENT_SCHEMAS,
   initSquads,
@@ -52,12 +53,14 @@ import type { AnySportModule, FidelityBand, PadSpec } from "@seazn/engine/sport"
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { WithdrawalConsequence, type ConsequenceState } from "@/components/v2/withdrawal-consequence";
 import type { MessageKey } from "@/lib/messages";
+import { FIXTURE_PLAYERS_CHANGED, refusedEntry } from "@/lib/players-changed";
+import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import { useLocalStorageItem, writeLocalStorageItem } from "@/lib/use-client-snapshot";
 import { type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
 import { deepEqual } from "../pipeline";
 import { refusalText } from "../refusal-copy";
 import { terminalRefusalOf, type PadAuthMode, type PadTransport } from "../transport";
-import type { OwnIdentity } from "../types";
+import type { OwnIdentity, PendingEvent } from "../types";
 import { usePadPipeline } from "../use-pad-pipeline";
 import type { RejectionInfo, UsePadPipelineResult } from "../use-pad-pipeline";
 import { HOLD_MS } from "../queue";
@@ -81,7 +84,7 @@ import { BANDS, RecordingChip } from "./recording-chip";
 import { RulesChangedBanner } from "./rules-changed-banner";
 import { EndingPrompt } from "./ending-prompt";
 import { SANCTION_LEVEL_STEP_ID, SANCTION_PROMPT_STEP_ID, sideNameOf } from "./skins/sanction-ending";
-import { buildRibbon, type Ribbon } from "./ribbon";
+import { activeTimeCallEventId, buildRibbon, timeCallDetailResolver, type Ribbon } from "./ribbon";
 import {
   CLOCK_NUDGE_SECONDS,
   CLOCK_NUDGE_FINE_SECONDS,
@@ -1871,8 +1874,8 @@ export interface EndingPromptInput {
   readonly screenScan?: boolean;
   /** The ledger the viewer sees: the server's rows plus this pad's queued writes. */
   readonly rows: readonly ActivityEvent[];
-  /** The fold of those rows (`pipeline.state`). */
-  readonly state: unknown;
+  /** The fold of those rows with its kernel facts (`pipeline.facts`; W7a: its active Time, so a time-called match is decided). */
+  readonly facts: FoldedOutcomeFacts<unknown>;
   readonly canOrganise: boolean;
   readonly ownEventIds: ReadonlySet<string>;
   readonly deviceLinkId: string | null;
@@ -1884,9 +1887,8 @@ export interface EndingPromptInput {
  * (`pendingEndingSanction` over `matchEndFacts`): the same reading the write path refuses scoring on, so the pad is open on
  * the prompt exactly when the server would refuse a tap with `ENDING_SANCTION_PENDING`.
  *
- * `settlement` is read as null, as `summaryOf` does on this surface. A settle is a ledger event (`core.settle`) and the
- * engine's fold derives a `settlement` from it, but the pad pipeline keeps only the fold's `state` and `levelWithdrawal`
- * and does not expose it. A match whose ONLY decision is a settle therefore still reads as pending here; the server's own
+ * `settlement` is read as null, as before engine 12.0.0 (the pipeline's facts now carry it, but this reading is unchanged by the
+ * bump): a match whose ONLY decision is a settle therefore still reads as pending here; the server's own
  * reading counts the settle as the decision, so it takes the next write, and the organiser resolves the prompt from the
  * console.
  *
@@ -1899,7 +1901,8 @@ export function endingPromptOf(input: EndingPromptInput): EndingPromptModel | nu
   // A sport that declares no ending never has one: not an assumption, the declaration's own absence.
   const decl = module.sanctionEnding;
   if (decl === undefined) return null;
-  const facts = matchEndFacts(module, { state: input.state as never, settlement: null }, rows);
+  // W7a (engine 12.0.0): the fold's `timeCall` rides through, so a time-called match is decided and owes no ending.
+  const facts = matchEndFacts(module, foldedFactsOf({ ...input.facts, state: input.facts.state as never, settlement: null }), rows);
   const pending = pendingEndingSanction(module, rows, facts);
   if (pending === null) return null;
   // Two assumptions the engine's reading hands us, each a GUARD (W2e T30 fix round 1, M-2 and M-3): a pending ending is
@@ -2147,6 +2150,17 @@ export function PadHostV3(props: PadHostV3Props) {
   // reaches for a locale itself.
   const pluralMsg = useMsgPlural();
 
+  // Fix round 4 (item 7): a tap refused because the match has other players now - the page loads them and says the tap was lost.
+  const reportPlayersChanged = useReportPlayersChanged();
+  const onRefused = useCallback(
+    ({ code, event }: { code: string; event: PendingEvent }) => {
+      // NOT_FOUND: the match itself is gone (a mexicano round drawn again, or undone).
+      if (code !== FIXTURE_PLAYERS_CHANGED && code !== "NOT_FOUND") return;
+      reportPlayersChanged({ ...refusedEntry(event.type), gone: code === "NOT_FOUND", madeFor: event.sides });
+    },
+    [reportPlayersChanged],
+  );
+
   const pipeline = usePadPipeline({
     fixtureId: props.fixtureId,
     module: props.module,
@@ -2158,6 +2172,8 @@ export function PadHostV3(props: PadHostV3Props) {
     initialEvents: props.initialEvents,
     queueDbName: props.queueDbName,
     rulesVersion: props.rulesVersion,
+    sides: { home: props.lineups.home.entrantId, away: props.lineups.away.entrantId },
+    onRefused,
   });
   // W2c Task 15 (X-SR-7): the format this pad scores under NOW — the loaded one, or the rules the pipeline reloaded
   // after a correction. Read below in place of `props.cfg`, so the board, the actions and the fold never disagree.
@@ -2586,7 +2602,7 @@ export function PadHostV3(props: PadHostV3Props) {
       endingPromptOf({
         module: props.module,
         rows: activityEvents,
-        state: pipeline.state,
+        facts: pipeline.facts,
         canOrganise: props.canOrganise,
         screenScan: props.screenScan === true,
         ownEventIds: voidableIds,
@@ -2596,7 +2612,7 @@ export function PadHostV3(props: PadHostV3Props) {
     [
       props.module,
       activityEvents,
-      pipeline.state,
+      pipeline.facts,
       props.canOrganise,
       props.screenScan,
       voidableIds,
@@ -2951,7 +2967,7 @@ export function PadHostV3(props: PadHostV3Props) {
   // map this component already resolves above for the ribbon and for
   // `<ActivityPanel personNames={personNames}>` (R2b owner ruling, live-tile
   // audit wave — "name the bowler").
-  const resolveDetail = useMemo<ActivityDetailResolver | undefined>(
+  const skinResolveDetail = useMemo<ActivityDetailResolver | undefined>(
     () =>
       props.skin.activityDetail
         ? (eventType, payload, history) =>
@@ -2972,6 +2988,15 @@ export function PadHostV3(props: PadHostV3Props) {
             })
         : undefined,
     [props.skin, t, pluralMsg, view.cfg, view.state, personNames],
+  );
+  // W7a Task 2 fix round 1 (review I-2): a `core.time_called` row's detail is the active Time's score, "Time called at 15–12"
+  // (`timeCallDetailResolver`, ribbon.ts); every other row keeps the skin's detail.
+  const activeTimeCall = pipeline.facts.timeCall;
+  // App PR B Task 10: only the Time that stands names the score; a voided earlier Time stays bare.
+  const activeTimeId = useMemo(() => activeTimeCallEventId(pipeline.events), [pipeline.events]);
+  const resolveDetail = useMemo<ActivityDetailResolver | undefined>(
+    () => timeCallDetailResolver(skinResolveDetail, activeTimeCall, activeTimeId),
+    [skinResolveDetail, activeTimeCall, activeTimeId],
   );
 
   // R7-42/F — the SAME shape `resolveDetail` above takes, for the SAME

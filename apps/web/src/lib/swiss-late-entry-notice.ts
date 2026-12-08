@@ -54,6 +54,8 @@ export const LATE_ENTRY_MESSAGE_KEYS = [
   "knockout.lateEntry.unfreezeFirst",
   // T26c fix round 1 (I2): placed, but left unscheduled because the schedule is frozen.
   "knockout.lateEntry.unscheduledFrozen",
+  // T15 F10 (W7a, m-13) — a Reinstate a drawn americano or mexicano session cannot seat (`PatchedEntrant.americano_unseated`).
+  "entrants.americanoLate.reinstatedUnseated",
   // W5 T23 — a league / group late entry (`lib/roundrobin-late-entry-notice.ts`).
   ...TABLE_LATE_ENTRY_MESSAGE_KEYS,
 ] as const satisfies readonly MessageKey[];
@@ -149,6 +151,9 @@ export function lateEntryNotice(
       for (const line of knockoutLines(r, nameOf)) push(line);
       continue;
     }
+    // W7a (B4 batch-fix): an americano or mexicano answer (`joined_before_round`, `redrawn`) has no `case` and is never read as a Swiss
+    // one. It says nothing here: its late-join notice is said by the americano panel (app PR B Task 10), not this Swiss/bracket/table one.
+    if (r.format === "americano") continue;
     const name = nameOf(r.entrant_id);
     switch (r.case) {
       case "a": {
@@ -245,7 +250,7 @@ export function reinstateNotice(
  * W4 T19 (K13) + final fix wave (m3): everything a Reinstate's PATCH reply says, in one block - the ONE function the entrants
  * panel calls (a pure builder, so a test reads the block the panel renders). Of `late_entry` only a KNOCKOUT answer is read; any
  * other reply (an ordinary reinstate, a Swiss one) says nothing for it, as it always did. `reinstate.not_restored` (a league or
- * group Reinstate) says how many removed results could not be put back. Throws what `lateEntryNotice` throws: a notice that
+ * group Reinstate) says how many removed results could not be put back; `americano_unseated` (T15 F10) that the session does not seat them. Throws what `lateEntryNotice` throws: a notice that
  * cannot be said truthfully is an error.
  */
 export function reinstateReplyNotice(
@@ -254,12 +259,15 @@ export function reinstateReplyNotice(
   names: Readonly<Record<string, string>>,
   opts: LateEntryNoticeOptions,
 ): LateEntryNoticeLine[] {
-  const body = reply as { late_entry?: LateEntryResult; reinstate?: { not_restored: readonly string[] } } | null | undefined;
+  const body = reply as { late_entry?: LateEntryResult; reinstate?: { not_restored: readonly string[] }; americano_unseated?: string } | null | undefined;
   const late = body?.late_entry;
   const all = { ...names, [entrantId]: names[entrantId] ?? "?" };
   return [
     ...(late !== undefined && late.format === "knockout" ? lateEntryNotice([late], all, opts) : []),
     ...reinstateNotice(body, all[entrantId]!),
+    ...(body?.americano_unseated !== undefined
+      ? [{ key: "entrants.americanoLate.reinstatedUnseated" as const, params: { name: all[entrantId]! }, tone: "todo" as const }]
+      : []),
   ];
 }
 

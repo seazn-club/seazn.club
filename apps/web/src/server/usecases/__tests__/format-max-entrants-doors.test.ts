@@ -10,13 +10,15 @@
 // active roster, before any sport work), so badminton, as the W5 suites use.
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { generateAmericano, roundRobinFixtureCount } from "@seazn/engine/scheduling";
+import { AMERICANO_MAX_PLAYERS, generateAmericano, roundRobinFixtureCount } from "@seazn/engine/scheduling";
 import { sql } from "@/lib/db";
 import { formatMaxEntrants, START_LINE_BUDGET } from "@/lib/format-max-entrants";
 import { v1 } from "@/server/api-v1/http";
+import { readAmericanoFieldSize } from "../americano";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants, deleteEntrant, patchEntrant } from "../entrants";
+import { mergePersons } from "../person-merge";
 import { createPerson } from "../persons";
 import { startDivision } from "../schedule";
 import { createStages, generateStageFixtures, rebuildStageFixtures } from "../stages";
@@ -155,7 +157,7 @@ describe.skipIf(!HAS_DB)("F8: the create door refuses a format the division's fi
 describe.skipIf(!HAS_DB)("F8: a draw no field bounds is held to the budget by its exact count", () => {
   // Eight players on two courts: the engine's own americano rotation for `rounds`, counted, never courts x rounds typed here.
   const PLAYERS = Array.from({ length: 8 }, (_, i) => `p${i}`);
-  const engineLines = (rounds: number) => generateAmericano(PLAYERS, { mode: "americano", courtCount: 2, rounds }).reduce((sum, r) => sum + r.matches.length, 0);
+  const engineLines = (rounds: number) => generateAmericano(PLAYERS, { courtCount: 2, rounds, drawSeed: 1 }).reduce((sum, r) => sum + r.matches.length, 0);
   /** The most rounds whose rotation fits the budget ("at"), or one more ("past"): doubled, then halved, on the engine's count. */
   const roundsTo = (target: "at" | "past") => {
     let lo = 1;
@@ -170,7 +172,10 @@ describe.skipIf(!HAS_DB)("F8: a draw no field bounds is held to the budget by it
   };
 
   it("past the budget: 422 DRAW_TOO_LARGE with the lines and the budget, nothing written; at it: drawn", async () => {
-    expect(formatMaxEntrants({ kind: "americano", config: {} }), "premise: no field max bounds an americano").toBeNull();
+    // App PR B Task 7 (RB7-A11, E14): an americano's max is the engine's supported FIELD (32 players), never its lines - its rounds are
+    // unbounded, so 8 players can still draw past the budget, which this exact count holds.
+    expect(formatMaxEntrants({ kind: "americano", config: {} }), "premise: the americano's max bounds its players, not its lines").toBe(AMERICANO_MAX_PLAYERS);
+    expect(8, "premise: the field here is inside that max").toBeLessThanOrEqual(AMERICANO_MAX_PLAYERS);
     const past = roundsTo("past");
     const over = await rig(8, { kind: "americano", config: { mode: "americano", courtCount: 2, rounds: past } }, true);
     const out = await routed(() => generateStageFixtures(over.auth, over.stageId!));
@@ -390,5 +395,42 @@ describe.skipIf(!HAS_DB)("F8: every door that draws a stage in one request holds
       checked++;
     }
     expect(checked, "anti-vacuity: one past the budget, one under").toBe(2);
+  });
+});
+
+// T15 F8 (W7a review m-5; RB7-A11, E14): an americano's max is 32 PLAYERS, so it is judged on the persons the draw seats - one-person field
+// entrants, each person once - never on entrant rows. An entrant with no person, and a second entrant of the same person, seat nobody.
+describe("T15 F8: an americano's field is its persons", () => {
+  const AMERICANO = { kind: "americano", config: { mode: "americano", courtCount: 1, rounds: 1 } };
+
+  it.skipIf(!HAS_DB)("RB7-E14 32 players and one name-only entrant: Generate and Start go through, and the page's count is the server's", async () => {
+    // differential: today 33 entrant rows are refused FORMAT_TOO_MANY_ENTRANTS at every door, though the draw seats 32.
+    const r = await rig(AMERICANO_MAX_PLAYERS, AMERICANO, true);
+    await createEntrants(r.auth, r.divisionId, [{ kind: "individual", display_name: "Name only", seed: null, members: [] }] as never);
+    expect((await sql`select 1 from entrants where division_id = ${r.divisionId}`).length, "premise: 33 entrant rows").toBe(AMERICANO_MAX_PLAYERS + 1);
+    expect(await readAmericanoFieldSize(r.auth, r.divisionId)).toBe(AMERICANO_MAX_PLAYERS);
+    expect((await routed(() => generateStageFixtures(r.auth, r.stageId!))).status, "Generate").toBe(200);
+    expect(await readAmericanoFieldSize(r.auth, r.divisionId), "the pairs the draw minted are not players").toBe(AMERICANO_MAX_PLAYERS);
+    expect((await routed(() => startDivision(r.auth, r.divisionId))).status, "Start").toBe(200);
+    // A leaver is out though the pair her round minted is still an active entrant holding her: a pair is never a player.
+    const [pair] = await sql<{ id: string; person_id: string }[]>`
+      select e.id, em.person_id from entrants e join entrant_members em on em.entrant_id = e.id
+       where e.division_id = ${r.divisionId} and e.kind = 'pair' and e.status in ('registered', 'confirmed') limit 1`;
+    expect(pair, "premise: the draw minted an active pair").toBeDefined();
+    await sql`update entrants e set status = 'withdrawn' from entrant_members em
+       where em.entrant_id = e.id and em.person_id = ${pair!.person_id} and e.division_id = ${r.divisionId} and e.kind <> 'pair'`;
+    expect(await readAmericanoFieldSize(r.auth, r.divisionId), "31 once she left").toBe(AMERICANO_MAX_PLAYERS - 1);
+  });
+
+  it.skipIf(!HAS_DB)("RB7-E14 RB7-E11 one person behind two entrants (a person merge) counts once; a 33rd person is still refused by name", async () => {
+    const r = await rig(AMERICANO_MAX_PLAYERS + 1, AMERICANO, true);
+    const over = await routed(() => startDivision(r.auth, r.divisionId));
+    expect([over.status, over.error?.code, over.error?.max, over.error?.entrants], "premise: 33 people").toEqual([422, "FORMAT_TOO_MANY_ENTRANTS", AMERICANO_MAX_PLAYERS, AMERICANO_MAX_PLAYERS + 1]);
+    const people = await sql<{ person_id: string }[]>`
+      select em.person_id from entrant_members em join entrants e on e.id = em.entrant_id where e.division_id = ${r.divisionId} order by e.seed limit 2`;
+    await mergePersons(r.auth, people[0]!.person_id, people[1]!.person_id, { confirmedBy: r.auth.userId! });
+    expect((await sql`select 1 from entrants where division_id = ${r.divisionId} and status in ('registered', 'confirmed')`).length, "premise: the merge kept both entrants").toBe(AMERICANO_MAX_PLAYERS + 1);
+    expect(await readAmericanoFieldSize(r.auth, r.divisionId)).toBe(AMERICANO_MAX_PLAYERS);
+    expect((await routed(() => startDivision(r.auth, r.divisionId))).status).toBe(200);
   });
 });

@@ -53,6 +53,9 @@ import "server-only";
 import type postgres from "postgres";
 import { unstable_cache } from "next/cache";
 import { isLevelOutcome, summaryOf, type LevelWithdrawal } from "@seazn/engine/core";
+import { abandonedCourtWinner } from "@/lib/americano-standings";
+import { americanoSettingsOf } from "@/lib/americano-settings";
+import { foldedFactsOf, storedTimeCall } from "@/lib/folded-facts";
 import type { AnySportModule } from "@seazn/engine/sport";
 import type { CricketScorecard } from "@seazn/engine/sports/cricket";
 import type { Dict, Locale } from "@/lib/i18n-constants";
@@ -73,6 +76,8 @@ import {
   type FixtureFigures,
   type PersonFigures,
 } from "@/server/appearances";
+import { pairPointsOf } from "@/server/engine-db/americano-points";
+import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { resolveModule } from "@/server/engine-db/registry";
 import { log } from "@/server/logger";
 import { fixturesStatsReading, STATS_MATCH_STATUSES } from "@/server/usecases/player-stats";
@@ -183,13 +188,16 @@ export function scoreLineFor(
   stored: { summary: MatchRow["summary"]; state: unknown; outcome?: unknown },
   myEntrantId: string,
   homeEntrantId: string | null,
-  module: Pick<AnySportModule, "summary" | "outcome">,
+  module: Pick<AnySportModule, "summary" | "outcome" | "americano" | "key">,
 ): string | null {
   const headline = typeof stored.summary?.headline === "string" ? stored.summary.headline : null;
   if (myEntrantId === homeEntrantId) return headline;
   if (stored.state === null || stored.state === undefined) return null;
   const exchanged = sidesExchanged(stored.state);
-  return (summaryOf(module, { state: exchanged as never, settlement: null, levelWithdrawal: storedLevelWithdrawal(module, exchanged, stored.outcome) }) as {
+  // W7a (engine 12.0.0, RB7-T2): a time-called match's away line overlays the same Time the home headline does - from the
+  // exchanged state, whose home side is this person's (an unseated home side never played, so it holds no Time).
+  const timeCall = homeEntrantId === null ? null : storedTimeCall(module, exchanged, stored.outcome, { home: myEntrantId, away: homeEntrantId });
+  return (summaryOf(module, foldedFactsOf({ state: exchanged as never, settlement: null, levelWithdrawal: storedLevelWithdrawal(module, exchanged, stored.outcome), timeCall })) as {
     headline: string;
   }).headline;
 }
@@ -245,6 +253,27 @@ function ownSideScoreLine(r: MatchRow): string | null {
   }
 }
 
+/** T15 F10 (review m-14; RB7-O2): a timed americano court abandoned after play began is a game on its table at the score recorded, though the
+ *  fixture itself settled nobody - so the line says what the table counts. Null for every other fixture; a court that cannot be read costs
+ *  that line its badge, and nothing else. */
+function abandonedCourtResult(r: MatchRow): PlayerMatchResult | null {
+  const court = r.abandoned_court;
+  if (court === null || r.home_entrant_id === null || r.away_entrant_id === null) return null;
+  try {
+    const winner = abandonedCourtWinner(
+      { id: r.id, home: r.home_entrant_id, away: r.away_entrant_id, expunged: court.expunged, began: court.began },
+      americanoSettingsOf(court.config ?? {}),
+      () => pairPointsOf(r.sport_key, r.module_version, court.state),
+    );
+    if (winner === null) return null;
+    if (winner === "level") return "drawn";
+    return (winner === "home") === (r.my_entrant_id === r.home_entrant_id) ? "won" : "lost";
+  } catch (err) {
+    log.warn({ fixtureId: r.id, err: err instanceof Error ? err.message : String(err) }, "player matches: could not read this abandoned court, the line shows no result");
+    return null;
+  }
+}
+
 /** One person's line straight off a scorecard. */
 export function cricketLineFor(card: CricketScorecard, personId: string, dict: Dict): string {
   const figures = figuresByPerson(card);
@@ -262,6 +291,8 @@ interface MatchRow {
   /** The stored folded state — selected for the AWAY side only (`ownSideScoreLine`). */
   away_state: unknown;
   module_version: string;
+  /** T15 F10 (m-14): an ABANDONED court of an americano or mexicano, as its table reads it; null on every other fixture. */
+  abandoned_court: { config: Record<string, unknown> | null; state: unknown; began: boolean; expunged: boolean } | null;
   last_seq: number | null;
   snapshot_at: string | null;
   division_id: string;
@@ -308,11 +339,16 @@ export async function readPlayerMatchSeeds(sql: Sql, args: MatchArgs): Promise<P
            dv.youth, dv.player_name_display,
            ss.tz as division_tz, o.timezone as org_tz,
            mine.entrant_id as my_entrant_id, mine.slot as my_slot,
-           case when mine.entrant_id is distinct from f.home_entrant_id then ms.state end as away_state
+           case when mine.entrant_id is distinct from f.home_entrant_id then ms.state end as away_state,
+           case when f.status = 'abandoned' and st.kind = 'americano' then json_build_object(
+             'config', st.config, 'state', ms.state, 'expunged', ${hasActiveAbandonSql(sql as never, "f", { expunge: true })},
+             'began', exists (select 1 from score_events e where e.fixture_id = f.id and e.type = 'core.start'
+                                and not exists (select 1 from score_events v where v.fixture_id = e.fixture_id and v.voids_event_id = e.id))) end as abandoned_court
     from public_fixtures_v f
     join public_divisions_v d on d.id = f.division_id
     join divisions dv on dv.id = d.id
     join fixtures fx on fx.id = f.id
+    join stages st on st.id = fx.stage_id
     left join match_states ms on ms.fixture_id = f.id
     left join schedule_settings ss on ss.division_id = d.id
     left join organizations o on o.id = dv.org_id
@@ -338,7 +374,7 @@ export async function readPlayerMatchSeeds(sql: Sql, args: MatchArgs): Promise<P
       scheduledAt: isoDateTime(r.scheduled_at),
       tz: resolveVenueTz(r.division_tz, r.org_tz),
       opponentName: (opponentId !== null ? opponentNames.get(opponentId) : undefined) ?? NO_FIGURES,
-      result: r.status === "in_play" || reading.get(r.id)?.result === true ? playerMatchResult(r.status, r.outcome, r.my_entrant_id) : null,
+      result: abandonedCourtResult(r) ?? (r.status === "in_play" || reading.get(r.id)?.result === true ? playerMatchResult(r.status, r.outcome, r.my_entrant_id) : null),
       sportKey: r.sport_key,
       status: r.status,
       lastSeq: r.last_seq,

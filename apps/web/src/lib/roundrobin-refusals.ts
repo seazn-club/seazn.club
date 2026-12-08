@@ -22,6 +22,9 @@ export type RoundRobinRefusalCode =
   | "RR_LATE_ENTRY_STAGE_COMPLETE"
   | "RR_LATE_ENTRY_NOTHING_TO_ADD"
   | "RR_LATE_ENTRY_NOT_UNDOABLE"
+  // W7a app PR B Task 8 fix round 1 (I1): an americano or mexicano whose unplayed rounds were drawn again for a player who joined or
+  // left. Kept without the RR_ prefix: a pair-rotation session is not a round robin, but it is a table stage's roster barrier.
+  | "AMERICANO_REDRAW_NOT_UNDOABLE"
   | "RR_LATE_ENTRY_NOT_WAITING"
   | "RR_LATE_ENTRY_ALREADY_PLACED"
   | "RR_LATE_ENTRY_UNKNOWN_POOL"
@@ -94,6 +97,11 @@ export const ROUND_ROBIN_REFUSALS: Record<RoundRobinRefusalCode, RoundRobinRefus
     status: 409,
     en: "Adding a late player can't be undone. Withdraw the player instead.",
     key: "roundrobin.refusal.RR_LATE_ENTRY_NOT_UNDOABLE",
+  },
+  AMERICANO_REDRAW_NOT_UNDOABLE: {
+    status: 409,
+    en: "The remaining rounds were drawn again when a player joined or left, so this can't be undone. Withdraw or reinstate the player instead.",
+    key: "roundrobin.refusal.AMERICANO_REDRAW_NOT_UNDOABLE",
   },
   RR_LATE_ENTRY_NOT_WAITING: {
     status: 409,
@@ -242,6 +250,11 @@ export function roundRobinRefusalText(
   msg: (key: MessageKey, vars?: Record<string, string | number>) => string,
   locale: string | undefined,
 ): string {
+  // App PR B Task 10 (Task 7 m-6; RB7-E14): an americano or mexicano past its 32 players (the draw doors name `kind: "americano"`) says the
+  // cap's guidance - split the field into two sessions - as the builder's card and the Start line do (`formatMaxGateText`).
+  if (code === "FORMAT_TOO_MANY_ENTRANTS" && extra?.kind === "americano" && typeof extra.max === "number") {
+    return msg("americano.err.AMERICANO_FIELD_CAP" as MessageKey, { max: extra.max });
+  }
   const grouping = locale === undefined ? null : new Intl.NumberFormat(locale);
   const vars: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(extra ?? {})) {

@@ -224,7 +224,7 @@ export interface SchedulePack {
    *  to stamp `Assignment.roundNo`. */
   roundNos: Record<string, number>;
   /** X-SW-31 (rulings 255-256). Movable fixture id -> the round rules of its stage (`roundBarrier`, `roundGapMinutes`,
-   *  `roundsPerDayCap`; `roundRobinStageIds`' value), ONLY for a fixture of a stage that has any: a Swiss stage today.
+   *  `roundsPerDayCap`; `roundRobinStageIds`' value), ONLY for a fixture of a stage that has any: a Swiss or an americano stage today.
    *  The engine needs these on EVERY row of a sequence and refuses a sequence whose rows disagree (CONFIG_INVALID), so
    *  `toEngineAssignments` and `toSchedulableFixtures` stamp them from here beside `roundNos`. Absent (not `{}`) on a
    *  pack with no such fixture, so the pack of a league or a bracket division is byte-identical to before. A pack
