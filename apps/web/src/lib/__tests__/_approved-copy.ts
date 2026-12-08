@@ -299,7 +299,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V580), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "bc2337dbe88e419f",
-  "004916ba31943d5e",
+  "d1f7dbec95cf89a8",
   "c6896e734d6f2567",
   "06c3d80394b3a06f",
   "a1330a9ad92e694e",

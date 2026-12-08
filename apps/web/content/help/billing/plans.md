@@ -1,6 +1,6 @@
 ---
 title: Plans at a glance
-description: Community is free. An Event Pass lifts one competition for a limited time. Pro lifts every competition in your organisation. Enterprise is for federations and platforms.
+description: Community is free. An Event Pass lifts one competition for a set time. Pro lifts every competition in your organisation. Enterprise is for federations and platforms.
 order: 1
 related: billing/change-plan, billing/event-pass, billing/downgrade, billing/groups
 ---
