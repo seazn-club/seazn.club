@@ -942,6 +942,30 @@ describe("returning from checkout", () => {
   });
 });
 
+// Review M6. "Bought 14 Oct" and "Granted 14 Oct" were written with `toLocaleDateString(locale)`: the SERVER's zone, where every other date
+// on this page is the organisation's. A purchase late in the evening in Auckland read as the day before. The fixed instant below is
+// 11:00 UTC on 14 Oct 2026, which is already 15 Oct (01:00) in Kiritimati (+14) and still 14 Oct (04:00) in Los Angeles (-7): a server in
+// either zone would get one of them wrong.
+describe("the day it was bought or granted is the organisation's day", () => {
+  const BOUGHT_AT = "2026-10-14T11:00:00.000Z";
+  const dayOf = (html: string, key: "upgrade.owned.bought" | "upgrade.owned.granted") =>
+    plain(html).includes(t(uiEn, key, { date: "15 Oct 2026" })) ? "15 Oct" : plain(html).includes(t(uiEn, key, { date: "14 Oct 2026" })) ? "14 Oct" : "none";
+
+  it("bought and granted both name the day in the organisation's zone, in either direction from UTC", async () => {
+    let checked = 0;
+    for (const [intent, key] of [["pi_live_1", "upgrade.owned.bought"], [null, "upgrade.owned.granted"]] as const) {
+      for (const [tz, expected] of [["Pacific/Kiritimati", "15 Oct"], ["America/Los_Angeles", "14 Oct"], ["UTC", "14 Oct"]] as const) {
+        heldPass({ intent });
+        h.passRow = { ...h.passRow!, purchased_at: BOUGHT_AT };
+        h.orgTz = tz;
+        expect(dayOf(await render(), key), `${key} in ${tz}`).toBe(expected);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: both kinds in all three zones").toBe(6);
+  });
+});
+
 describe("ended — the pass is on the record but has stopped applying", () => {
   // v17 gap #301. The resolver stops honouring a pass when its window is over,
   // and the page must say so rather than keep the floodlit "active" stub on a

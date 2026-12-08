@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic";
 // The Event Pass page (v3/07 §3, spec D10). One-time embedded checkout that
-// upgrades THIS competition for its lifetime, reconciled on return like the
-// billing page (webhook optional).
+// upgrades THIS competition for PASS_WINDOW_DAYS from its first match (and never
+// past PASS_SAFETY_STOP_DAYS after the purchase, lib/event-pass-window.ts),
+// reconciled on return like the billing page (webhook optional).
 //
 // It was built for one visitor — a community owner who had not bought yet — and
 // served four others badly. A non-owner got a price they cannot pay. A buyer who
@@ -20,9 +21,11 @@ export const dynamic = "force-dynamic";
 //                     receipt link, and the Pro step the dead end never offered
 //   ceiling           a pass is held and something still blocked them; Pro only,
 //                     with the credit line and the blocked limit picked out
-//   ended             the pass is on the record but has stopped applying — the
-//                     competition reached a terminal status, or ran past its
-//                     end date plus the grace week (v17 gap #301). The stub
+//   ended             the pass is on the record but has stopped applying — its
+//                     days are over: PASS_WINDOW_DAYS after the first match, or
+//                     PASS_SAFETY_STOP_DAYS after the purchase, whichever came
+//                     first. The competition's status and end date play no part
+//                     (v17 gap #301, rewritten by C2). The stub
 //                     keeps the rung, the date and the receipt (nothing bought
 //                     is deleted) but loses the floodlight, and the page stops
 //                     claiming the pass is active. It is never re-offered, so
@@ -78,7 +81,7 @@ import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t, type Dict, type Locale } from "@/lib/i18n";
 import { isPaidPlan, orgPlanKey, passLockReason } from "@/lib/entitlements";
 import { passDatesSql, passLiveSql, passStatusOfRow } from "@/lib/event-pass-window";
-import { passLine, passStopSpan, passWindowSpan, type PassLine } from "@/lib/event-pass-dates";
+import { passDayText, passLine, passStopSpan, passWindowSpan, type PassLine } from "@/lib/event-pass-dates";
 import { PassLineView } from "@/components/pass-line";
 import { resolveVenueTz } from "@/lib/tz";
 import { competitionHasPlay } from "@/server/usecases/event-pass";
@@ -296,10 +299,9 @@ export default async function CompetitionUpgradePage({
 
   // The pass's dates (plan C2b), finished HERE, in this page's language and the organisation's zone: the same line, from the same row, as
   // the competition page prints. Only where a pass exists: an unsold competition has no dates, and `none` yields null.
+  const venueTz = resolveVenueTz(null, compRow?.org_tz);
   const line: PassLine | null =
-    pass && compRow
-      ? passLine({ dict, locale, tz: resolveVenueTz(null, compRow.org_tz), status: passStatusOfRow(compRow), now: new Date() })
-      : null;
+    pass && compRow ? passLine({ dict, locale, tz: venueTz, status: passStatusOfRow(compRow), now: new Date() }) : null;
   // What the offer says about when the 30 days start. It asks the PURCHASE's own question (`competition_has_play`, through
   // `competitionHasPlay`), not a copy of it, so "start when you buy" is said exactly when the purchase will start the clock then. Only the
   // unsold offer is worded by it.
@@ -502,7 +504,9 @@ export default async function CompetitionUpgradePage({
           competitionName={page.competition.name}
           orgName={page.org.name}
           receipt={receipt}
-          purchasedAt={purchasedAt}
+          // The day it was bought or granted, in the organisation's zone like every other date on this page: the server's or the
+          // browser's zone would print the day before or after it for an organisation far from UTC.
+          purchasedOn={purchasedAt ? passDayText(locale, venueTz, purchasedAt) : null}
           granted={!!pass && !pass.stripe_payment_intent}
           heldRung={heldRung}
           ladderOptions={ladderOptions}
@@ -589,7 +593,7 @@ function Ticket({
   competitionName,
   orgName,
   receipt,
-  purchasedAt,
+  purchasedOn,
   granted,
   heldRung,
   ladderOptions,
@@ -612,7 +616,8 @@ function Ticket({
   competitionName: string;
   orgName: string;
   receipt: PassPurchaseRow | null;
-  purchasedAt: Date | null;
+  /** The day the pass was bought (or granted), already written in the organisation's zone; null where there is no pass. */
+  purchasedOn: string | null;
   granted: boolean;
   /** The rung on the pass this competition holds; ignored unless one is held. */
   heldRung: PassKey;
@@ -713,15 +718,9 @@ function Ticket({
             >
               {heldRungName(dict, heldRung)}
             </p>
-            {purchasedAt && (
+            {purchasedOn && (
               <p className="mt-3 text-xs text-white/70">
-                {t(dict, granted ? "upgrade.owned.granted" : "upgrade.owned.bought", {
-                  date: purchasedAt.toLocaleDateString(locale, {
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric",
-                  }),
-                })}
+                {t(dict, granted ? "upgrade.owned.granted" : "upgrade.owned.bought", { date: purchasedOn })}
               </p>
             )}
             {/* The amount is deliberately NOT reprinted here. It is on the
