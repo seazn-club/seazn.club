@@ -95,12 +95,15 @@ describe.skipIf(!HAS_DB)("a gated format's card line names no plan, for every te
     expect(checked).toBe(ALL.length);
   });
 
-  it("through the builder: the Community card for a gated format shows no plan line (and the Pro badge is on it); an ungated one still does", async () => {
+  it("through the builder: the Community card for a gated format shows no plan line (and the Pro badge is on it), only the format's own maximum where it has one; an ungated one still does", async () => {
     const cap = await planFiniteInt(sql, "community", KEY);
     const locks = await locksFor("community");
-    const lockedKey = ALL.find((k) => locks[k] !== undefined)!;
-    const openKey = ALL.find((k) => locks[k] === undefined && (formatMaxEntrants(buildTemplateStages(k, openingKnobs(OPENING_PLAN.entrants))[0]!) ?? Infinity) > cap)!;
-    expect(lockedKey, "premise: a gated format exists").toBeTruthy();
+    const maxOf = (k: (typeof ALL)[number]) => formatMaxEntrants(buildTemplateStages(k, openingKnobs(OPENING_PLAN.entrants))[0]!);
+    const lockedKey = ALL.find((k) => locks[k] !== undefined && maxOf(k) === null)!;
+    const lockedWithMax = ALL.find((k) => locks[k] !== undefined && maxOf(k) !== null)!;
+    const openKey = ALL.find((k) => locks[k] === undefined && (maxOf(k) ?? Infinity) > cap)!;
+    expect(lockedKey, "premise: a gated format without a maximum exists").toBeTruthy();
+    expect(lockedWithMax, "premise: and one with a maximum").toBeTruthy();
     expect(openKey, "premise: an ungated format above the plan's figure exists").toBeTruthy();
     const mount = () => {
       const h = renderIsland(DivisionBuilder, {
@@ -114,6 +117,12 @@ describe.skipIf(!HAS_DB)("a gated format's card line names no plan, for every te
     const h1 = mount();
     pickTemplate(h1, lockedKey);
     expect(byTestId(h1, "division-builder-max-entrants"), `${lockedKey}: no line on a gated card without a maximum`).toBeUndefined();
+    const h3 = mount();
+    pickTemplate(h3, lockedWithMax);
+    const own = byTestId(h3, "division-builder-max-entrants");
+    expect(own && String(propsOf(own)["data-cap-line"]), `${lockedWithMax}: the format's own line`).toBe("format");
+    expect(textOf(own!)).toContain(String(maxOf(lockedWithMax)));
+    expect(textOf(own!), "and no plan is named").not.toMatch(/Community|Pro/);
     const h2 = mount();
     pickTemplate(h2, openKey);
     const line = byTestId(h2, "division-builder-max-entrants");
