@@ -18,7 +18,7 @@ import {
   passStatusOfRow,
   type PassStatus,
 } from "@/lib/event-pass-window";
-import { passLine, passLineText } from "@/lib/event-pass-dates";
+import { passLine, passLineText, passPurchaseWhen } from "@/lib/event-pass-dates";
 
 const EN = enUi as unknown as Dict;
 const dictOf = (loc: Locale): Dict =>
@@ -99,12 +99,50 @@ describe("the last days begin exactly PASS_ENDING_SOON_DAYS before the end", () 
 });
 
 describe("the zone is the organisation's, and the text is the same wherever it is rendered", () => {
-  it("an instant a few minutes past midnight UTC reads as the next day in Auckland and the day before in Los Angeles", () => {
+  it("an instant a few minutes past midnight UTC reads 13 hours later, the same day, in Auckland and on the day before in Los Angeles", () => {
     const status: PassStatus = { kind: "running", endsAt: new Date("2027-01-11T00:05:00.000Z") };
     expect(passLineText(line(status, { tz: "UTC" })!)).toBe("Ends 11 Jan 2027, 00:05");
     expect(passLineText(line(status, { tz: "Pacific/Auckland" })!)).toBe("Ends 11 Jan 2027, 13:05");
     expect(passLineText(line(status, { tz: "America/Los_Angeles" })!)).toBe("Ends 10 Jan 2027, 16:05");
   });
+  // Review M1. Swapping the zone of the latest date (`stopsAt`) or of the day an ended pass ended for UTC survived the whole suite: the date
+  // here is a calendar day, so it takes an instant whose day DIFFERS between UTC and the organisation's zone, in both directions, to tell the
+  // zones apart. Each case names the day in three zones and the swap to UTC cannot give all three.
+  it("every date a line prints is in the organisation's zone: the latest date of a waiting pass and the day an ended pass ended", () => {
+    // 23:30 UTC on 5 Mar 2027: already 6 Mar in Auckland (NZDT, +13), still 5 Mar in Los Angeles (PST, -8) and in UTC.
+    const lateEvening = new Date("2027-03-05T23:30:00.000Z");
+    // 02:00 UTC on 12 Jan 2027: already 12 Jan in Auckland, still 11 Jan in Los Angeles (PST, -8).
+    const smallHours = new Date("2027-01-12T02:00:00.000Z");
+    let checked = 0;
+    for (const [status, tz, expected] of [
+      [{ kind: "waiting", stopsAt: lateEvening }, "Pacific/Auckland", "The pass ends 6 Mar 2027 at the latest."],
+      [{ kind: "waiting", stopsAt: lateEvening }, "America/Los_Angeles", "The pass ends 5 Mar 2027 at the latest."],
+      [{ kind: "waiting", stopsAt: lateEvening }, "UTC", "The pass ends 5 Mar 2027 at the latest."],
+      [{ kind: "ended", endedAt: smallHours }, "Pacific/Auckland", "The pass ended on 12 Jan 2027,"],
+      [{ kind: "ended", endedAt: smallHours }, "America/Los_Angeles", "The pass ended on 11 Jan 2027,"],
+      [{ kind: "ended", endedAt: smallHours }, "UTC", "The pass ended on 12 Jan 2027,"],
+    ] as Array<[PassStatus, string, string]>) {
+      expect(passLineText(line(status, { tz })!), `${status.kind} in ${tz}`).toContain(expected);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both states in all three zones").toBe(6);
+  });
+
+  it("the purchase list's dates are in the organisation's zone too (running end and ended day)", () => {
+    const smallHours = new Date("2027-01-12T02:00:00.000Z");
+    let checked = 0;
+    for (const [status, tz, expected] of [
+      [{ kind: "running", endsAt: smallHours }, "Pacific/Auckland", "12 Jan 2027"],
+      [{ kind: "running", endsAt: smallHours }, "America/Los_Angeles", "11 Jan 2027"],
+      [{ kind: "ended", endedAt: smallHours }, "Pacific/Auckland", "12 Jan 2027"],
+      [{ kind: "ended", endedAt: smallHours }, "America/Los_Angeles", "11 Jan 2027"],
+    ] as Array<[PassStatus, string, string]>) {
+      expect(passPurchaseWhen({ dict: EN, locale: "en", tz, status })!.text, `${status.kind} in ${tz}`).toContain(expected);
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
   it("an unknown zone falls back to UTC instead of throwing into a render", () => {
     expect(passLineText(line(running, { tz: "Not/AZone" })!)).toBe("Ends 11 Jan 2027, 10:05");
   });
