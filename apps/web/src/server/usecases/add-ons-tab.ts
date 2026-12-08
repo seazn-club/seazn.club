@@ -9,13 +9,11 @@ import { ORG_ADDON_FEATURE_KEY, planHasOrgAddon } from "@/lib/org-addons";
  * The Add-ons tab's view model (v17 gap #293, SPEC-6 §A5).
  *
  * SCOPE, STATED PLAINLY SO NOBODY READS THIS AS A PARTIAL MOCK: today this
- * covers the extra-ORGANISATION rider and nothing else. SPEC-6 §A5 also draws a
- * seat picker and a size-pack list, but neither has ever had a UI — grepping
- * `apps/web/src/components` and `apps/web/src/app` for `setExtraSeats` /
- * `size-pack-checkout` finds zero call sites; both have been API-only since they
- * shipped, and building them is not #293's job. The route and nav are named
- * "Add-ons" (plural) so those rows land here later without a rename; there are
- * deliberately no "coming soon" placeholders for them.
+ * covers the extra-ORGANISATION rider and nothing else. SPEC-6 §A5 also drew a
+ * seat picker and a size-pack list, but neither ever had a UI, and the size
+ * pack is no longer sold at all. The route and nav are named "Add-ons" (plural)
+ * so other rows can land here without a rename; there are deliberately no
+ * "coming soon" placeholders for them.
  *
  * READ-ONLY: extra
  * organisation places are arranged by our team, so the tab states how many the

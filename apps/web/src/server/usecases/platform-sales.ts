@@ -21,7 +21,7 @@ export const SALES_PRODUCTS = [
   "event_pass",
   "ai_credits",
   "seazn_credits",
-  "chess_sizes",
+  "size_packs",
   "organiser_fee",
 ] as const;
 export type SalesProduct = (typeof SALES_PRODUCTS)[number];

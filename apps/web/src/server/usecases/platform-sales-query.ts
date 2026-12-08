@@ -44,7 +44,7 @@ export async function stripeSyncBehind(sql: postgres.Sql): Promise<boolean> {
  * What was really paid per product and currency for sales made in
  * [gte, lt) (unix seconds). One-off products are paid Checkout Sessions, told
  * apart by the metadata lib/credit-packs.ts, lib/relay-checkout.ts,
- * lib/size-packs.ts and lib/billing.ts write (Event Pass: pass_key +
+ * the size-pack checkout that used to sit in lib/size-packs.ts, and lib/billing.ts write (Event Pass: pass_key +
  * competition_id, no kind). Pro is every paid subscription invoice. A sale's
  * refunds count against it whenever they happened, and hand its tax back in
  * proportion. Objects tagged for another deployment are skipped; untagged
@@ -61,7 +61,7 @@ export async function salesQuery(
       select case s.metadata->>'kind'
                when 'credit_pack' then 'ai_credits'
                when 'stream_credits' then 'seazn_credits'
-               when 'size_pack' then 'chess_sizes'
+               when 'size_pack' then 'size_packs'
                else 'event_pass'
              end as product,
              s.currency,

@@ -42,7 +42,7 @@ const SALES_LABELS: Record<string, string> = {
   event_pass: "Event Pass",
   ai_credits: "AI credits",
   seazn_credits: "Seazn credits",
-  chess_sizes: "Online chess sizes",
+  size_packs: "Size packs",
   organiser_fee: "Our fee on organisers' payments",
 };
 
