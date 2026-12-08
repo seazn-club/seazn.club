@@ -163,15 +163,19 @@ test.describe("Nothing stops in the middle of an event when a pass ends (C4)", (
     // The console: the ladder panel takes the challenge from its two pickers and its button.
     const url = await divisionPath(request, rig.divisionId, "?tab=fixtures");
     await page.goto(url);
-    const selects = page.locator("select");
-    await expect(selects.first()).toBeVisible({ timeout: 30_000 });
+    // The two pickers by their labels, as formats.spec.ts finds them, never by their position among the page's selects.
+    const challenger = page.getByLabel("Challenger");
+    const opponent = page.getByLabel(/challenges \(must be above\)/i);
+    await expect(challenger).toBeVisible({ timeout: 30_000 });
+    await expect(opponent).toBeVisible();
     await expect(page.locator('[data-feature="formats.advanced"]'), "no paywall on an existing ladder").toHaveCount(0);
 
     // Rung 4 challenges Rung 3: upward, inside the stage's reach of 3, and not the pair that played.
-    await selects.nth(0).selectOption({ label: "Rung 4" });
-    await selects.nth(1).selectOption({ label: "Rung 3" });
+    await challenger.selectOption({ label: "Rung 4" });
+    await opponent.selectOption({ label: "Rung 3" });
     await page.getByRole("button", { name: /issue challenge/i }).click();
     await expect.poll(fixtureCount, { message: "the challenge wrote a fixture", timeout: 20_000 }).toBe(2);
+    await expect(challenger, "the form cleared: the console took the challenge").toHaveValue("", { timeout: 20_000 });
     await expect(page.locator("p.text-red-600"), "…and no refusal banner").toHaveCount(0);
     await expectNoHorizontalScroll(page);
   });
