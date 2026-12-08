@@ -37,7 +37,7 @@ export interface PassRowColumns {
   pass_at: Date | string | null;
 }
 
-/** Where the pass stands, from those three columns: the one reading of them, shared by `passStatus` and every screen that shows the dates. */
+/** Where the pass stands, from those three columns: the one reading of them, shared by every screen that shows the dates (`readPassRow` reads the row, this reads the columns). */
 export function passStatusOfRow(row: PassRowColumns): PassStatus {
   if (row.pass_live === null) return { kind: "none" };
   if (row.pass_at === null) throw new Error("a pass row with no end: pass_ends_at answers null only where there is no pass");

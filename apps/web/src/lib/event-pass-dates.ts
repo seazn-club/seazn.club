@@ -15,7 +15,15 @@
 import { fmtPublicDate, fmtPublicDateTime } from "@/lib/format";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { plural, t } from "@/lib/i18n-runtime";
-import { PASS_ENDING_SOON_DAYS, PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS, type PassStatus } from "@/lib/event-pass-window";
+import {
+  PASS_ENDING_SOON_DAYS,
+  PASS_SAFETY_STOP_DAYS,
+  PASS_WINDOW_DAYS,
+  passStatusOfRow,
+  type PassRowColumns,
+  type PassStatus,
+} from "@/lib/event-pass-window";
+import { resolveVenueTz } from "@/lib/tz";
 
 const DAY_MS = 24 * 3_600_000;
 
@@ -104,6 +112,16 @@ export function passLine(input: { dict: Dict; locale: Locale; tz: string; status
         segments: segmentsOf(t(dict, "pass.dates.ended"), { date: fmtPublicDate(locale, tz, status.endedAt, DATE_ONLY) }, []),
       };
   }
+}
+
+/**
+ * The line for a competition's pass row, as a screen that has read it (`readPassRow`) prints it: the status from the three pass columns, in
+ * the organisation's venue zone. The one place a row becomes a line, shared by the competition layout (the paywall's ended card) and the
+ * competition page (the entry beside the title), so the two cannot read the same row two ways.
+ */
+export function passLineOfRow(input: { dict: Dict; locale: Locale; row: PassRowColumns & { org_tz: string | null }; now: Date }): PassLine | null {
+  const { dict, locale, row, now } = input;
+  return passLine({ dict, locale, tz: resolveVenueTz(null, row.org_tz), status: passStatusOfRow(row), now });
 }
 
 /**

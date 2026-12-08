@@ -70,6 +70,12 @@ interface PassContext {
    * viewer's language and the organisation's zone, so a client island draws it and never formats a date itself.
    */
   passLine: PassLine | null;
+  /**
+   * Has anything that stands been played in this competition, where it holds no pass? The paywall's sentence reads it: the 30 days start at
+   * the first match, or (when matches have already been played) when the pass is bought. False where a pass is held or none was asked for.
+   * Carries the database's own answer (`competition_has_play`) and never works it out here.
+   */
+  played: boolean;
 }
 
 const CompetitionPassContext = createContext<PassContext>({
@@ -79,6 +85,8 @@ const CompetitionPassContext = createContext<PassContext>({
   lockReason: null,
   sellableRungs: PASS_KEYS,
   passLine: null,
+  // The sentence that is true of a competition where nothing has been played: its days start at the first match.
+  played: false,
 });
 
 /**
@@ -137,6 +145,9 @@ export function CompetitionPassProvider({
   sellableRungs = PASS_KEYS,
   // Null for the same reason `lockReason` defaults to null: an omission says nothing about dates rather than the wrong thing.
   passLine = null,
+  // False for the same reason `passLine` is null: an omission says the days start at the first match, which is the rule, rather than
+  // claiming a play that nobody asked about.
+  played = false,
   children,
 }: {
   passKey: PassKey | null;
@@ -145,11 +156,12 @@ export function CompetitionPassProvider({
   lockReason?: PassLockReason | null;
   sellableRungs?: readonly PassKey[];
   passLine?: PassLine | null;
+  played?: boolean;
   children: ReactNode;
 }) {
   const value = useMemo(
-    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine }),
-    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine],
+    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine, played }),
+    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine, played],
   );
   return (
     <CompetitionPassContext.Provider value={value}>{children}</CompetitionPassContext.Provider>
@@ -217,6 +229,11 @@ export function usePassLockReason(): PassLockReason | null {
  */
 export function usePassLine(): PassLine | null {
   return useContext(CompetitionPassContext).passLine;
+}
+
+/** Has anything been played in this competition, where it holds no pass: which of the paywall's two sentences about when the days start is true. */
+export function usePassPlayed(): boolean {
+  return useContext(CompetitionPassContext).played;
 }
 
 /**

@@ -3,7 +3,9 @@ import Stripe from "stripe";
 import { randomBytes } from "node:crypto";
 import {
   TAG,
+  addEntrantsViaApi,
   apiJson,
+  createStageAndGenerate,
   expectNoHorizontalScroll,
   mintLoginPathBySql,
   orgGroupIdSql,
@@ -1508,6 +1510,65 @@ test.describe("the pass's dates on the competition page, the buy page and Plan &
 
     await page.goto(`/o/${rig.orgSlug}/settings/billing`);
     await expect(page.locator('[data-pass-purchases] [data-pass-when="ended"]')).toHaveText(`ended ${dateText(pass.at)}`, { timeout: 30_000 });
+  });
+
+  // Review I3, driven on 2026-12-08 against a real server. The competition layout is built once and kept while a visitor moves between the pages
+  // below it, so a line finished THERE outlived the first match: back by links with no reload, a pass that was running still read "Your 30
+  // days start at the first match". The competition page now reads the pass's row itself on every visit. This is the drive, as a test: open the
+  // page (waiting), go by links to a match, have the first match started from somewhere else (the same call another device or tab makes, with
+  // no refresh in THIS tab), come back by the link, and read the line. A reload is the control: it always said running.
+  test("the first match is started elsewhere while this tab stays open: back by links, with no reload, the page says running", async ({ page }) => {
+    test.setTimeout(180_000);
+    const rig = await seedRig("dlive");
+    await seedPassRow(rig, 3, null);
+    await signIn(page, rig.ownerEmail);
+    const api = page.request;
+    const compPath = `/o/${rig.orgSlug}/c/${rig.compSlug}`;
+
+    // One division, two entrants and one generated match, not started. The org's zone is UTC (seedPassRow).
+    const div = await apiJson<{ id: string; slug: string }>(api, `/api/v1/competitions/${rig.compId}/divisions`, "POST", { name: "Friday", ...GENERIC });
+    expect(div.status, "the division is created").toBe(201);
+    const entrants = await addEntrantsViaApi(api, div.data!.id, ["Reds", "Blues"], "team");
+    expect(entrants.ids, "anti-vacuity: two entrants to play each other").toHaveLength(2);
+    const { fixtureIds } = await createStageAndGenerate(api, div.data!.id);
+    expect(fixtureIds, "anti-vacuity: there is a match to start").toHaveLength(1);
+    expect((await apiJson(api, `/api/v1/divisions/${div.data!.id}/start`, "POST")).status, "the division is started").toBe(200);
+    const fixtureId = fixtureIds[0]!;
+
+    // 1. The page, before any match: waiting. Mark the document so a full reload would be seen.
+    await page.goto(compPath);
+    await expect(page.locator('[data-pass-line][data-pass-line-phase="waiting"]').first()).toBeVisible({ timeout: 30_000 });
+    await page.evaluate(() => {
+      (window as unknown as { __noReload: number }).__noReload = 1;
+    });
+
+    // 2. By links, to the match's page: the division, its fixtures tab, the match.
+    await page.locator(`a[href="${compPath}/d/${div.data!.slug}"]:visible`).first().click();
+    await page.waitForURL(new RegExp(`/d/${div.data!.slug}(\\?.*)?$`), { timeout: 30_000 });
+    await page.locator('a[href*="tab=fixtures"]:visible').first().click();
+    await page.locator('a[href*="/f/"]:visible').first().click();
+    await page.waitForURL(/\/f\/[^/?]+/, { timeout: 30_000 });
+
+    // 3. The first match is started from somewhere else: the API call a scorer's own device makes, not a click in this tab, so nothing here
+    //    refreshes the page.
+    const started = await apiJson(api, `/api/v1/fixtures/${fixtureId}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} });
+    expect(started.status, "the first match is started").toBe(201);
+
+    // 4. Back by the link to the competition. No reload happened: the marker survives.
+    await page.locator(`a[href="${compPath}"]:visible`).first().click();
+    await page.waitForURL(new RegExp(`${compPath}$`), { timeout: 30_000 });
+    const running = page.locator('[data-pass-line][data-pass-line-phase="running"]').first();
+    await expect(running, "the page drew its own, fresh line").toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-pass-line][data-pass-line-phase="waiting"]')).toHaveCount(0);
+    // The first match began now, so the pass ends WINDOW days from now: the day is that day (the time is the database's clock, so only the
+    // shape of it is asserted here).
+    await expect(running).toHaveText(/^Ends \d{1,2} [A-Za-z]{3} \d{4}, \d{2}:\d{2}$/);
+    await expect(running).toContainText(dateText(new Date(Date.now() + PASS_WINDOW_DAYS * DAY_MS)));
+    expect(await page.evaluate(() => (window as unknown as { __noReload?: number }).__noReload), "no reload happened on the way").toBe(1);
+
+    // 5. The control: a reload says the same.
+    await page.reload();
+    await expect(page.locator('[data-pass-line][data-pass-line-phase="running"]').first()).toBeVisible({ timeout: 30_000 });
   });
 
   test("a competition with no pass says what the pass would give, before any match", async ({ page }) => {

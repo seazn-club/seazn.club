@@ -14,13 +14,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { recordPassPurchase } from "@/lib/billing";
 import { sql, withTenant } from "@/lib/db";
 import { hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
-import { PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS, passEndsAtSql, passLiveSql } from "@/lib/event-pass-window";
+import { PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS, passEndsAtSql, passLiveSql, passStatusOfRow } from "@/lib/event-pass-window";
 import { CASCADE_ONLY_FORFEIT_REASONS } from "@/lib/forfeit-phase-refusal";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { declaredVariant, seedBracket, type SeededBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { patchEntrant } from "../entrants";
-import { competitionHasPlay, passStatus } from "../event-pass";
+import { competitionHasPlay, readPassRow } from "../event-pass";
 import { resolveExternalPlay } from "../external-play/resolve";
 import { holdForOrganiser, holdRefusedNoShow } from "../external-play/result";
 import { scoreEvent } from "../scoring";
@@ -68,6 +68,13 @@ async function forgePass(
             ${at.firstMatchDay === null ? null : ago(at.boughtDaysAgo - at.firstMatchDay)},
             ${at.stop === "unset" ? null : ago(at.boughtDaysAgo - DESIGN.stopDays)})`;
   await invalidateOrgEntitlements(org);
+}
+
+/** Where the competition's pass stands, read the way the layout and the competition page read it: `readPassRow`, then `passStatusOfRow`. */
+async function passStatus(competitionId: string) {
+  const row = await readPassRow(competitionId);
+  if (!row) throw new Error(`no competition ${competitionId}`);
+  return passStatusOfRow(row);
 }
 
 async function sqlHasFeature(org: string, competitionId: string): Promise<boolean> {
@@ -231,7 +238,7 @@ describe.skipIf(!HAS_DB)("when an Event Pass applies", () => {
     expect(await hasFeature(orgId, FEATURE, comp)).toBe(true);
   });
 
-  it("passStatus carries the instant its state ends at", async () => {
+  it("the status carries the instant its state ends at", async () => {
     const t = new Date("2031-03-01T09:30:00.000Z"); // far ahead, so each state below is fixed by the row alone
     const past = new Date("2021-03-01T09:30:00.000Z");
     const at = async (purchased: Date, clock: Date | null) => {

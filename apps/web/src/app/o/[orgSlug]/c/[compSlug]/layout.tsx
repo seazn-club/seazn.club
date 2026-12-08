@@ -37,13 +37,12 @@ export const dynamic = "force-dynamic";
 // exists in slug_history) yields `false` and renders children untouched: the
 // child page owns the 404 / permanent-redirect, and a pass state is never worth
 // pre-empting it.
-import { sql } from "@/lib/db";
+import { getCurrentUser, getOrgRole } from "@/lib/auth";
 import { isPaidPlan, orgPlanKey, passLockReason, type PassLockReason } from "@/lib/entitlements";
-import { passLine, type PassLine } from "@/lib/event-pass-dates";
-import { passDatesSql, passLiveSql, passStatusOfRow } from "@/lib/event-pass-window";
+import { passLineOfRow, type PassLine } from "@/lib/event-pass-dates";
 import { getDictionary } from "@/lib/i18n";
 import { resolveLocale } from "@/lib/resolve-locale";
-import { resolveVenueTz } from "@/lib/tz";
+import { readPassRow } from "@/server/usecases/event-pass";
 import { isPassKey, PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
 import { sellablePassRungs } from "@/lib/pass-vs-plan";
 import { preferredCurrency } from "@/lib/currency-server";
@@ -69,7 +68,7 @@ export default async function CompetitionLayout({
   params: Promise<{ orgSlug: string; compSlug: string }>;
 }) {
   const { orgSlug, compSlug } = await params;
-  const { passKey, paidPlan, sellableRungs, currency, lockReason, line } = await passState(
+  const { passKey, paidPlan, sellableRungs, currency, lockReason, line, played } = await passState(
     orgSlug,
     compSlug,
   );
@@ -81,6 +80,7 @@ export default async function CompetitionLayout({
       currency={currency}
       lockReason={lockReason}
       passLine={line}
+      played={played}
     >
       {children}
     </CompetitionPassProvider>
@@ -117,10 +117,15 @@ export default async function CompetitionLayout({
  * `org_has_feature` call. A status list or a date comparison written here would
  * be a second copy.
  *
- * The pass's DATES (plan C2b) ride the same read: `pass_at` is `pass_ends_at(...)` and `pass_started` says whether the clock has begun, so one
- * row answers waiting, running or ended, and `passStatusOfRow` is the one place that reads the three columns. The line is finished HERE, on
- * the server, in the viewer's language and the organisation's venue zone, and crosses to the client as plain strings: a browser that
+ * The pass's DATES (plan C2b) ride the same read (`readPassRow`, which the competition page calls again on each visit): `pass_at` is
+ * `pass_ends_at(...)` and `pass_started` says whether the clock has begun, so one row answers waiting, running or ended. The line is finished
+ * HERE, on the server, in the viewer's language and the organisation's venue zone, and crosses to the client as plain strings: a browser that
  * formatted a date itself could print a different text from the server's and fail to hydrate.
+ *
+ * Two things follow from where the line lives. First, only for a MEMBER of the organisation: this layout is not membership-gated (see the
+ * top of the file), so a visitor who is not one would otherwise be sent the pass's dates in the page payload before the page below answers
+ * them with a 404. Second, it is built when the layout renders and kept while a visitor moves between pages below it, so it is the PAYWALL's
+ * line (the ended card), not the one beside the competition's title: that page reads its own on every visit.
  *
  * `stripe_payment_intent` is NOT consulted: it is nullable by design (V271),
  * and a staff-granted pass with a null intent is fully active.
@@ -144,6 +149,7 @@ async function passState(
   currency: Currency;
   lockReason: PassLockReason | null;
   line: PassLine | null;
+  played: boolean;
 }> {
   const none = {
     passKey: null,
@@ -154,34 +160,19 @@ async function passState(
     currency: "usd" as Currency,
     lockReason: null,
     line: null,
+    played: false,
   };
   const org = await orgBySlug(orgSlug);
   if (!org || "renamedTo" in org) return none;
   const comp = await compBySlug(org.id, compSlug);
   if (!comp || "renamedTo" in comp) return none;
-  const [[row], planKey, currency] = await Promise.all([
-    // LEFT JOIN, and FROM the competition (#376). The old INNER join through
-    // `competition_passes` meant a competition with no pass returned no row at
-    // all — so `status` was never read, and the sale could not be judged even in
-    // principle. Same single round trip.
-    sql<
-      {
-        pass_key: string | null;
-        status: string;
-        pass_live: boolean | null;
-        pass_started: boolean | null;
-        pass_at: Date | null;
-        org_tz: string | null;
-      }[]
-    >`
-      select cp.pass_key, c.status, ${passLiveSql(sql)} as pass_live, ${passDatesSql(sql)}, o.timezone as org_tz
-      from competitions c
-      join organizations o on o.id = c.org_id
-      left join competition_passes cp on cp.competition_id = c.id
-      where c.id = ${comp.id}
-      limit 1`,
+  const [row, planKey, currency, member] = await Promise.all([
+    // FROM the competition, and the pass LEFT-joined (#376): a competition with no pass still returns its status, so the sale can be
+    // judged in the very case it has to be. One round trip, and the same read the competition page makes for its own line.
+    readPassRow(comp.id, { played: true }),
     orgPlanKey(org.id),
     preferredCurrency(org.id),
+    viewerIsMember(org.id),
   ]);
   const hasPass = row?.pass_key != null;
   // Judged for every competition now, pass or no pass.
@@ -205,17 +196,12 @@ async function passState(
       ? []
       : ((await sellablePassRungs(PASS_KEYS, planKey, paid)) as PassKey[]);
   const covered = paid && sellableRungs.length === 0;
-  // Only a competition that holds a pass has dates, and only then is the dictionary read: every other page under /c pays nothing for it.
+  // Only a competition that holds a pass has dates, and only a member of its organisation is sent them. The dictionary is read only then:
+  // every other page under /c pays nothing for it.
   let line: PassLine | null = null;
-  if (hasPass) {
+  if (hasPass && member) {
     const locale = await resolveLocale();
-    line = passLine({
-      dict: await getDictionary(locale, "ui"),
-      locale,
-      tz: resolveVenueTz(null, row.org_tz),
-      status: passStatusOfRow(row),
-      now: new Date(),
-    });
+    line = passLineOfRow({ dict: await getDictionary(locale, "ui"), locale, row, now: new Date() });
   }
   return {
     passKey: hasPass && isPassKey(row.pass_key) ? (row.pass_key as PassKey) : hasPass ? "event_pass" : null,
@@ -224,5 +210,15 @@ async function passState(
     currency,
     lockReason,
     line,
+    // Where the sale is still open: the paywall's sentence says when the days start, which depends on whether anything has been played.
+    played: row?.played === true,
   };
+}
+
+/** Is the viewer a member of this organisation? The membership lists the org layout above already reads, through the same Redis cache-aside
+ *  (`getCurrentUser`, `getOrgRole` over `getUserOrgs`), so a member costs no query of its own. Signed out, or a scorer who is not a member:
+ *  no. */
+async function viewerIsMember(orgId: string): Promise<boolean> {
+  const user = await getCurrentUser();
+  return user !== null && (await getOrgRole(orgId, user.id)) !== null;
 }

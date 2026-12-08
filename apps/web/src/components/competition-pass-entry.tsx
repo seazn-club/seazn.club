@@ -56,7 +56,7 @@ import {
 import type { PassKey } from "@/lib/currency";
 import { onSale } from "@/lib/on-sale";
 import { PassLineView } from "@/components/pass-line";
-import { passLineText } from "@/lib/event-pass-dates";
+import { passLineText, type PassLine } from "@/lib/event-pass-dates";
 
 /** The entry, or null when it has nothing to say. A hook (it reads the layout's pass context), called unconditionally by the exported
  *  wrapper below, which is what lets the wrapper decide whether it has anything to wrap. */
@@ -70,6 +70,7 @@ function usePassEntryNode({
   goProHref,
   goProLabel,
   canBuy,
+  passLine,
 }: {
   /** routes.competitionUpgrade(orgSlug, compSlug). */
   href: string;
@@ -109,11 +110,18 @@ function usePassEntryNode({
    * links inside the ended card lead to pages that gate themselves.)
    */
   canBuy: boolean;
+  /**
+   * The pass's dates as the PAGE read them on this visit. Omitted, the entry draws the layout's line; given (null for no pass), it
+   * wins. The layout is built once and kept while a visitor moves between pages below it, so its line can still say "start at the first
+   * match" after the match has begun: the competition page reads its own, and the entry draws that.
+   */
+  passLine?: PassLine | null;
 }) {
   const gate = usePassGateState();
   const rung = usePassRung();
   const lockReason = usePassLockReason();
-  const line = usePassLine();
+  const layoutLine = usePassLine();
+  const line = passLine === undefined ? layoutLine : passLine;
 
   if (gate === "paid_plan") return null;
 

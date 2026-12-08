@@ -1,5 +1,6 @@
-// Where an Event Pass stands, read the way every screen reads it (plan 2026-12-06 Task C2b): `passStatus` and the three columns a screen's
-// own query adds (`pass_live`, `pass_started`, `pass_at`) must agree, at the boundaries, against the database's clock.
+// Where an Event Pass stands, read the way every screen reads it (plan 2026-12-06 Task C2b): `readPassRow` (what the layout and the competition
+// page call) read through `passStatusOfRow`, and a bare query over the three columns a screen adds (`pass_live`, `pass_started`, `pass_at`),
+// must agree, at the boundaries, against the database's clock.
 //
 // Where the expected values come from: the owner's rule as C2 built it and C2b prints it - 30 days from the first match, 90 days after the
 // purchase at the latest, the earlier of the two; a pass ends AT its end, not after it. The figures are read from lib/event-pass-window.ts
@@ -13,7 +14,7 @@ import type postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
 import { PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS, passDatesSql, passLiveSql, passStatusOfRow } from "@/lib/event-pass-window";
-import { passStatus } from "../event-pass";
+import { readPassRow } from "../event-pass";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 /** A SQL fragment: an instant written as an expression of the transaction's own `now()`. */
@@ -53,7 +54,14 @@ async function forge(tx: typeof sql, rig: Rig, bought: Frag, clock: Frag | null)
     values (${rig.competitionId}, ${rig.orgId}, ${bought}, ${clock}, ${bought}::timestamptz + make_interval(hours => ${PASS_SAFETY_STOP_DAYS * 24}))`;
 }
 
-/** What a screen reads: the same three columns, from the same fragments, in one query beside the competition. */
+/** What every production screen reads: the pass row through `readPassRow` and `passStatusOfRow`. `tx` makes `now()` the transaction's own. */
+async function statusOf(tx: typeof sql, competitionId: string) {
+  const row = await readPassRow(competitionId, {}, tx);
+  expect(row, "the competition exists, so its row does").toBeDefined();
+  return passStatusOfRow(row!);
+}
+
+/** The bare query: the same three columns, from the same fragments, written out here beside the competition. */
 async function screenRead(tx: typeof sql, competitionId: string) {
   const [row] = await tx<{ pass_live: boolean | null; pass_started: boolean | null; pass_at: Date | null }[]>`
     select ${passLiveSql(tx)} as pass_live, ${passDatesSql(tx)}
@@ -65,7 +73,7 @@ async function screenRead(tx: typeof sql, competitionId: string) {
 const ago = (tx: typeof sql, hours: number, plusMicros = 0) =>
   tx`(now() - make_interval(hours => ${hours}) + make_interval(secs => ${plusMicros / 1_000_000}))`;
 
-describe.skipIf(!HAS_DB)("passStatus and a screen's own read agree, at the boundaries of the pass", () => {
+describe.skipIf(!HAS_DB)("readPassRow and a bare read of the three columns agree, at the boundaries of the pass", () => {
   afterAll(async () => {
     const g = globalThis as { _sql?: { end(): Promise<void> } };
     const c = g._sql;
@@ -76,7 +84,7 @@ describe.skipIf(!HAS_DB)("passStatus and a screen's own read agree, at the bound
   it("a competition that holds no pass is `none`, both ways", async () => {
     await inRolledBackTx(async (tx) => {
       const rig = await seed(tx);
-      expect(await passStatus(rig.competitionId, tx)).toEqual({ kind: "none" });
+      expect(await statusOf(tx, rig.competitionId)).toEqual({ kind: "none" });
       expect(await screenRead(tx, rig.competitionId)).toEqual({ kind: "none" });
     });
   });
@@ -89,7 +97,7 @@ describe.skipIf(!HAS_DB)("passStatus and a screen's own read agree, at the bound
       await inRolledBackTx(async (tx) => {
         const rig = await seed(tx);
         await forge(tx, rig, ago(tx, 24), ago(tx, hours, micros));
-        const a = await passStatus(rig.competitionId, tx);
+        const a = await statusOf(tx, rig.competitionId);
         const b = await screenRead(tx, rig.competitionId);
         expect(a, name).toEqual(b);
         seen[name] = a.kind;
@@ -105,7 +113,7 @@ describe.skipIf(!HAS_DB)("passStatus and a screen's own read agree, at the bound
       await inRolledBackTx(async (tx) => {
         const rig = await seed(tx);
         await forge(tx, rig, ago(tx, hours, micros), null);
-        const a = await passStatus(rig.competitionId, tx);
+        const a = await statusOf(tx, rig.competitionId);
         expect(a, name).toEqual(await screenRead(tx, rig.competitionId));
         seen[name] = a.kind;
       });
@@ -119,7 +127,7 @@ describe.skipIf(!HAS_DB)("passStatus and a screen's own read agree, at the bound
       // Bought so that the stop is 2 days away, first match yesterday: the window would end 29 days from now, 27 days after the stop.
       const hours = PASS_SAFETY_STOP_DAYS * 24 - 48;
       await forge(tx, rig, ago(tx, hours), ago(tx, 24));
-      const status = await passStatus(rig.competitionId, tx);
+      const status = await statusOf(tx, rig.competitionId);
       expect(status.kind).toBe("running");
       const [{ stop, now }] = await tx<{ stop: Date; now: Date }[]>`
         select safety_stop_at as stop, now() as now from competition_passes where competition_id = ${rig.competitionId}`;
@@ -133,7 +141,7 @@ describe.skipIf(!HAS_DB)("passStatus and a screen's own read agree, at the bound
       const rig = await seed(tx);
       const first = PASS_WINDOW_DAYS * 24 + 5 * 24;
       await forge(tx, rig, ago(tx, first + 24), ago(tx, first));
-      const status = await passStatus(rig.competitionId, tx);
+      const status = await statusOf(tx, rig.competitionId);
       const [{ now }] = await tx<{ now: Date }[]>`select now() as now`;
       expect(status).toEqual({ kind: "ended", endedAt: new Date(now.getTime() - 5 * 24 * 3_600_000) });
     });
@@ -150,7 +158,7 @@ describe.skipIf(!HAS_DB)("passStatus and a screen's own read agree, at the bound
       await inRolledBackTx(async (tx) => {
         const rig = await seed(tx);
         await forge(tx, rig, ago(tx, bought), clock === null ? null : ago(tx, clock));
-        kinds.add((await passStatus(rig.competitionId, tx)).kind);
+        kinds.add((await statusOf(tx, rig.competitionId)).kind);
       });
     }
     console.log(`event pass status: states reached=${[...kinds].sort().join(",")}`);

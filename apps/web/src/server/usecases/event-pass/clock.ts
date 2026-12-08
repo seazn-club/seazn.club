@@ -1,29 +1,11 @@
 import "server-only";
-// The Event Pass's clock (design 2026-12-06 §4): the purchase opens it, the first match played starts it, and `passStatus` reads it.
+// The Event Pass's clock (design 2026-12-06 §4): the purchase opens it and the first match played starts it. Where a pass stands is read by
+// `readPassRow` (read.ts) and `passStatusOfRow`, never here.
 // What counts as play (`starts_pass_clock`, `competition_has_play`) and when a pass ends (`pass_ends_at`) are the database's answers; this
 // module writes the two columns they read and never works either out itself.
 import type { PassKey } from "@/lib/currency";
 import { sql, type Tx } from "@/lib/db";
-import { PASS_SAFETY_STOP_DAYS, passDatesSql, passLiveSql, passStatusOfRow, type PassStatus } from "@/lib/event-pass-window";
-
-export type { PassStatus };
-
-/**
- * Where a competition's pass stands now. It answers from the pass row alone: the competition's status and dates have no part in it.
- *
- * It does NOT check who is asking: a caller holds the competition id from a lookup that was already scoped to its organisation (the
- * competition layout, the upgrade page), and an id taken from a request without that lookup would read another organisation's pass. The
- * screens that print the dates read the same three columns in the query they already run, through `passStatusOfRow`, so the verdict and the
- * row cannot be read a moment apart; this is the standalone read for a caller with no such query. `q` is for a test that forges a row and
- * reads it inside one transaction, so `now()` is the same instant for both.
- */
-export async function passStatus(competitionId: string, q: typeof sql = sql): Promise<PassStatus> {
-  const [row] = await q<{ pass_live: boolean; pass_started: boolean; pass_at: Date }[]>`
-    select ${passLiveSql(q)} as pass_live, ${passDatesSql(q)}
-      from competition_passes cp
-     where cp.competition_id = ${competitionId}`;
-  return row ? passStatusOfRow(row) : { kind: "none" };
-}
+import { PASS_SAFETY_STOP_DAYS } from "@/lib/event-pass-window";
 
 /**
  * Has anything that still stands been played in this competition? The database's own `competition_has_play`, the one function the purchase

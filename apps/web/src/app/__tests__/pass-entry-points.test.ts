@@ -282,17 +282,23 @@ describe("the competition layout resolves what its islands cannot", () => {
     // `select 1` was enough while one rung existed. The held signals under this
     // layout have nothing else on screen naming the size, so an L holder read
     // "Event Pass active" — M's product.
+    //
+    // The one query now lives in `server/usecases/event-pass/read.ts` (C2b fix round 1: the layout and the competition page both read the
+    // row through it), so the query's shape is asserted THERE and the layout is asserted to go through it and to read nothing itself.
     const src = code(...LAYOUT);
-    expect(src).toMatch(/select\s+cp\.pass_key\b/);
+    const query = code("server", "usecases", "event-pass", "read.ts");
+    expect(src, "the layout reads the row through the shared reader").toMatch(/readPassRow\(/);
+    expect(query).toMatch(/select\s+cp\.pass_key\b/);
     // `from|join`, not `from`: #376 turned the query round to LEFT JOIN the
     // pass onto the COMPETITION, so the lock is judged even when no pass row
     // exists. Which table the FROM names is an implementation detail; that the
     // one query reads `competition_passes` at all is the claim.
-    expect(src).toMatch(/(?:from|join)\s+competition_passes\b/);
+    expect(query).toMatch(/(?:from|join)\s+competition_passes\b/);
     // The literal that made it wrong, pinned negatively: `select 1` is the
     // shape a future edit falls back to, and the assertions above would still
     // pass beside it if the query grew a second statement.
-    expect(src).not.toMatch(/select\s+1\b/);
+    expect(query).not.toMatch(/select\s+1\b/);
+    expect(src, "the layout holds no query of its own for the pass row").not.toMatch(/competition_passes/);
     // Guarded, never cast: the column is `not null default 'event_pass'`, so a
     // row written by a rung this build predates must degrade to a real label.
     expect(src).toContain("isPassKey(");
@@ -305,13 +311,16 @@ describe("the competition layout resolves what its islands cannot", () => {
   // marked "use client" drags postgres and ioredis into the browser graph.
   it("resolves the pass's lock reason on the server and hands it down as a prop", () => {
     const src = code(...LAYOUT);
+    const query = code("server", "usecases", "event-pass", "read.ts");
     // Joined, not a second query: the status and the pass's own answer come
     // back in one row. `from|join` since #376 turned the join round —
     // `competitions` is now the driving table so a competition with no pass
     // still gets a verdict — which is a stronger form of the same claim.
-    expect(src).toMatch(/(?:from|join)\s+competitions\b/);
-    expect(src).toMatch(/c\.status/);
-    expect(src).toMatch(/\$\{passLiveSql\(sql\)\} as pass_live/);
+    // (The query moved into read.ts in C2b fix round 1; the fragment is passed `q`, the reader's own client, so a test can read inside
+    // a transaction.)
+    expect(query).toMatch(/(?:from|join)\s+competitions\b/);
+    expect(query).toMatch(/c\.status/);
+    expect(query).toMatch(/\$\{passLiveSql\(q\)\} as pass_live/);
     expect(src).toContain("passLockReason(");
     expect(src).toMatch(/lockReason=\{lockReason\}/);
   });

@@ -28,11 +28,23 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
+// Who is looking. The layout sends the pass's DATES only to a member of the organisation (the layout itself is not membership-gated), so the
+// viewer is a switch: a member by default, which is what every case below that reads the line means, and `viewer.member = false` for the one
+// that proves a stranger gets none. Only the two membership reads are replaced; everything else in `@/lib/auth` is the real module.
+const viewer = vi.hoisted(() => ({ member: true as boolean, signedIn: true as boolean }));
+vi.mock("@/lib/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/auth")>()),
+  getCurrentUser: async () => (viewer.signedIn ? { id: "00000000-0000-4000-8000-000000000001" } : null),
+  getOrgRole: async () => (viewer.member ? "owner" : null),
+}));
+
 import { sql } from "@/lib/db";
 import { PASS_ENDING_SOON_DAYS, PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import { passLineText } from "@/lib/event-pass-dates";
 import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { passBeatsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
+import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
+import { scoreEvent } from "@/server/usecases/scoring";
 
 /** The rungs the probe reported as sellable, as a LIST. The probe joins them
  *  with "+", so every substring assertion over that field is ambiguous in both
@@ -49,6 +61,7 @@ import {
   usePassGateState,
   usePassLine,
   usePassLockReason,
+  usePassPlayed,
   usePassRung,
   usePassSellableRungs,
 } from "@/components/competition-pass-provider";
@@ -595,5 +608,108 @@ describe.skipIf(!HAS_DB)("competition layout provides the pass's dates", () => {
     // theirs.compSlug exists only under theirs.orgSlug: asked through mine, the competition does not resolve and nothing is read.
     const element = await CompetitionLayout({ children: <LineProbe />, params: Promise.resolve({ orgSlug: mine.orgSlug, compSlug: theirs.compSlug }) });
     expect(renderToStaticMarkup(element)).toContain("line:null");
+  });
+});
+
+// Review I3. The layout is not membership-gated (it lets an accepted official's deep link through), so whatever it provides rides the page
+// payload to somebody the page below will 404. The pass's DATES are finished text about a competition's money, and go to members only. The
+// pass's own presence, its rung and the paywall's facts are what the layout always carried, and are untouched.
+describe.skipIf(!HAS_DB)("competition layout sends the pass's dates to members only", () => {
+  const DAY = 24 * 3_600_000;
+  function Both() {
+    const line = usePassLine();
+    return <span id="b">{`pass:${usePassActive()} state:${usePassGateState()} line:${line === null ? "null" : line.phase}`}</span>;
+  }
+  async function viewAs(rig: Rig, who: { member: boolean; signedIn?: boolean }): Promise<string> {
+    viewer.member = who.member;
+    viewer.signedIn = who.signedIn ?? true;
+    try {
+      const element = await CompetitionLayout({ children: <Both />, params: Promise.resolve({ orgSlug: rig.orgSlug, compSlug: rig.compSlug }) });
+      return /pass:[^<]*/.exec(renderToStaticMarkup(element))![0];
+    } finally {
+      viewer.member = true;
+      viewer.signedIn = true;
+    }
+  }
+  const held = (rig: Rig) =>
+    sql`insert into competition_passes (competition_id, org_id, purchased_at, clock_started_at, safety_stop_at)
+        values (${rig.compId}, ${rig.orgId}, now() - interval '3 days', null, now() + ${PASS_SAFETY_STOP_DAYS - 3} * interval '1 day')`;
+
+  it("a member of the organisation gets the line", async () => {
+    const rig = await seed();
+    await held(rig);
+    expect(await viewAs(rig, { member: true })).toBe("pass:true state:held line:waiting");
+  });
+
+  it("someone who is not a member gets NO line, though the pass facts the layout always carried are all there", async () => {
+    const rig = await seed();
+    await held(rig);
+    expect(await viewAs(rig, { member: false })).toBe("pass:true state:held line:null");
+  });
+
+  it("nobody signed in gets no line either", async () => {
+    const rig = await seed();
+    await held(rig);
+    expect(await viewAs(rig, { member: true, signedIn: false })).toBe("pass:true state:held line:null");
+  });
+
+  it("anti-vacuity: the three viewers are told apart by the one thing that differs between them", async () => {
+    const rig = await seed();
+    await held(rig);
+    const seen = new Set([
+      await viewAs(rig, { member: true }),
+      await viewAs(rig, { member: false }),
+      await viewAs(rig, { member: true, signedIn: false }),
+    ]);
+    expect([...seen].sort()).toEqual(["pass:true state:held line:null", "pass:true state:held line:waiting"]);
+    expect(DAY).toBeGreaterThan(0);
+  });
+});
+
+// The paywall's sentence says when the days start, and that depends on whether anything has been played where no pass is held. The layout
+// carries the database's own answer (`competition_has_play`), asked only for a competition still on offer.
+describe.skipIf(!HAS_DB)("competition layout says whether anything has been played, where no pass is held", () => {
+  function PlayedProbe() {
+    return <span id="p">{`played:${usePassPlayed()}`}</span>;
+  }
+  const playedOf = async (rig: Rig): Promise<string> => {
+    const element = await CompetitionLayout({ children: <PlayedProbe />, params: Promise.resolve({ orgSlug: rig.orgSlug, compSlug: rig.compSlug }) });
+    return /played:[a-z]+/.exec(renderToStaticMarkup(element))![0];
+  };
+  /** A competition with one generated league match, through the real seeds, and the slugs the layout resolves it by. */
+  async function bracketRig(): Promise<Rig & { fixtureId: string; startIt: () => Promise<void> }> {
+    const b = await seedBracket({ sport: "badminton", variant: declaredVariant("badminton", "bwf"), stageKind: "league", entrants: 2 });
+    const [r] = await sql<{ org_slug: string; comp_slug: string }[]>`
+      select o.slug as org_slug, c.slug as comp_slug from competitions c join organizations o on o.id = c.org_id where c.id = ${b.competitionId}`;
+    await invalidateSlugCache("org", null, r!.org_slug);
+    await invalidateSlugCache("competition", b.auth.orgId, r!.comp_slug);
+    const fixtureId = b.fixtureIds[0]!;
+    return {
+      orgId: b.auth.orgId,
+      orgSlug: r!.org_slug,
+      compId: b.competitionId,
+      compSlug: r!.comp_slug,
+      fixtureId,
+      // The real door: the clock and the purchase's stamp both read the append, so a hand-written event row would prove nothing.
+      startIt: async () => {
+        await scoreEvent(b.auth, fixtureId, { expected_seq: 0, type: "core.start", payload: {} });
+      },
+    };
+  }
+
+  it("is false for a competition where nothing has been played, and true once a match has been started", async () => {
+    const rig = await bracketRig();
+    expect(await playedOf(rig)).toBe("played:false");
+    await rig.startIt();
+    const [{ played }] = await sql<{ played: boolean }[]>`select competition_has_play(${rig.compId}) as played`;
+    expect(played, "premise: the database itself reads this competition as played").toBe(true);
+    expect(await playedOf(rig)).toBe("played:true");
+  });
+
+  it("is not asked once a pass is held: a held pass has no offer to word", async () => {
+    const rig = await bracketRig();
+    await rig.startIt();
+    await sql`insert into competition_passes (competition_id, org_id) values (${rig.compId}, ${rig.orgId})`;
+    expect(await playedOf(rig)).toBe("played:false");
   });
 });

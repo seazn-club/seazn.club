@@ -11,6 +11,8 @@ import { CardMenu } from "@/components/ui/card-menu";
 import { resolveLogoUrl } from "@/server/public-site/data";
 import { RegistrationHubNavEntry } from "@/components/registration-hub-nav-entry";
 import { CompetitionPassEntry } from "@/components/competition-pass-entry";
+import { passLineOfRow } from "@/lib/event-pass-dates";
+import { readPassRow } from "@/server/usecases/event-pass";
 import { CompetitionWrapUpPrompt } from "@/components/competition-wrap-up-prompt";
 import { needsWrapUp } from "@/lib/competition-wrapup";
 import { fmtDate, UTC } from "@/lib/format";
@@ -62,7 +64,7 @@ export default async function CompetitionPage({
   const id = page.competition.id;
   const locale = await resolveLocale();
   const dict = await getDictionary(locale, "ui");
-  const [competition, divisions, stats, desk, currency, [subRow]] = await Promise.all([
+  const [competition, divisions, stats, desk, currency, [subRow], passRow] = await Promise.all([
     getCompetition(auth, id),
     listDivisions(auth, id),
     listDivisionCardStats(auth, id),
@@ -81,7 +83,12 @@ export default async function CompetitionPage({
       select s.trial_used_at from organizations o
       join subscriptions s on s.id = o.subscription_id
       where o.id = ${page.org.id}`,
+    // The pass's dates beside the title, read on EVERY visit and after the membership check above, not taken from the layout: the layout is
+    // built once and kept while a visitor moves between pages, so its line outlives the first match (review I3, driven on 2026-12-08: a
+    // waiting line still on screen after the match was started, back by links with no reload). The same read the layout makes.
+    readPassRow(id),
   ]);
+  const passLine = passRow?.pass_key != null ? passLineOfRow({ dict, locale, row: passRow, now: new Date() }) : null;
   const trialAvailable = checkoutTrialDays(subRow) > 0;
   // W4 T21 review I1 (ruling 273): the wrap-up prompt's "Mark completed" is a second door to `completed`, for the
   // organisers who never open settings — so it lists the open stages exactly as the settings select does. Read only
@@ -517,6 +524,7 @@ export default async function CompetitionPage({
               goProHref={routes.billing(orgSlug)}
               goProLabel={t(dict, trialAvailable ? "upgrade.proCard.cta" : "upgrade.proCard.ctaNoTrial")}
               canBuy={canEdit}
+              passLine={passLine}
             />
           </div>
         </div>
