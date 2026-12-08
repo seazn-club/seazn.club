@@ -189,3 +189,33 @@ describe("division page, Entrants tab of a running root Swiss: the opened online
     expect(roundOpen.roundOpensOfDivisions).not.toHaveBeenCalled();
   });
 });
+
+// Owner 2026-12-08: the add form keeps Add off until a player is picked in an americano or mexicano (one stage kind,
+// `config.mode` telling them apart). The format is only known from the stages.
+describe("division page, Entrants tab: the add form is told when the format seats people (rotatesPlayers)", () => {
+  const stage = (kind: string, config: Record<string, unknown> = {}) => ({ id: "st-1", seq: 1, kind, name: kind, progression: null, config, status: "pending" });
+
+  it("true for an americano and a mexicano; false for another format and for a division with no stage", async () => {
+    state.sport_key = "badminton";
+    state.divisionStatus = "active";
+    const cases: [label: string, stages: Record<string, unknown>[], expected: boolean][] = [
+      ["americano", [stage("americano", { mode: "americano" })], true],
+      ["mexicano", [stage("americano", { mode: "mexicano" })], true],
+      ["swiss", [stage("swiss", { rounds: 3 })], false],
+      ["league", [stage("league")], false],
+      ["no stage yet", [], false],
+    ];
+    let checked = 0;
+    for (const [label, stages, expected] of cases) {
+      state.stages = stages;
+      const tree = await DivisionPage({
+        params: Promise.resolve({ orgSlug: "org", compSlug: "comp", divSlug: "div" }),
+        searchParams: Promise.resolve({ tab: "entrants" }),
+      });
+      const panel = findAll(tree, (el) => el.type === EntrantsPanel)[0]!;
+      expect((panel.props as { rotatesPlayers?: boolean }).rotatesPlayers, label).toBe(expected);
+      checked++;
+    }
+    expect(checked).toBe(cases.length);
+  });
+});

@@ -1,13 +1,15 @@
-// Owner ruling 2026-11-01: the add-entrant form gets an inline "New player". A late arrival is often not in Players
-// yet, so the organiser types a name, the person is created through the EXISTING `POST /api/v1/persons`, selected
-// through the form's own pick path, and the organiser stays in the form. Every entrant kind, every format.
+// Owner ruling 2026-11-01: the add-entrant form gets "New player". A late arrival is often not in Players yet, so the
+// organiser creates the person through the EXISTING `POST /api/v1/persons`, they are selected through the form's own pick
+// path, and the organiser stays in the form. Every entrant kind, every format. Owner 2026-12-08: a "+ New player" button
+// opens a panel holding the Players page's own form (`PersonForm`, pinned in person-form.test.tsx).
 //
-// Driven through the form's real handlers (typing is the input's onChange, a tap is the button's onClick) with the API
+// Driven through the form's real handlers (the button's onClick, the panel's `onCreate` / `onClose`) with the API
 // mocked at `apiV1`. Expected copy is read from the en dictionary; expected names come from the test's own inputs.
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { NewEntrantFields } from "@/components/v2/entrants-panel";
+import { NewPlayerDialog } from "@/components/v2/new-player-dialog";
 import type { EffectiveEntrantModel, EntrantKind } from "@seazn/engine/sport";
 import en from "@/dictionaries/en/ui.json";
 
@@ -18,12 +20,12 @@ vi.mock("@/components/ui/confirm-provider", () => ({ useConfirm: () => vi.fn(asy
 vi.mock("@/lib/entrant-badge", () => ({ resolveEntrantBadge: () => null }));
 
 type Answer = () => unknown;
-const api = vi.hoisted(() => ({ posts: [] as { full_name: string }[], answers: [] as (() => unknown)[] }));
+const api = vi.hoisted(() => ({ posts: [] as Record<string, unknown>[], answers: [] as (() => unknown)[] }));
 vi.mock("@/lib/client-v1", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client-v1")>();
   return {
     ...actual,
-    apiV1: vi.fn(async (url: string, options?: { method?: string; json?: { full_name: string } }) => {
+    apiV1: vi.fn(async (url: string, options?: { method?: string; json?: Record<string, unknown> }) => {
       if (url === "/api/v1/persons" && options?.method === "POST") {
         api.posts.push(options.json!);
         const answer = api.answers.shift();
@@ -48,110 +50,238 @@ const modelOf = (kind: EntrantKind, maxTeamMembers: number | null = null): Effec
   maxTeamMembers,
 });
 
-function mount(kind: EntrantKind, directory = [person("p1", "Ana López"), person("p2", "Ben Okafor")], maxTeamMembers: number | null = null) {
-  api.posts = [];
-  api.answers = [];
-  const onPersonCreated = vi.fn();
-  const island = renderIsland(NewEntrantFields, {
-    persons: directory,
-    entrantModel: modelOf(kind, maxTeamMembers),
-    busy: false,
-    onSubmit: async () => undefined,
-    onPersonCreated,
-  } as never);
+/** What the panel's form hands back for a name typed and nothing else touched: the Players form's own defaults. */
+const bare = (full_name: string) => ({ full_name, dob: null, gender: null, consent: { public_name: false, public_photo: false } });
+
+type Island = Pick<ReturnType<typeof renderIsland>, "tree" | "text">;
+function drive<I extends Island>(island: I) {
   const byTestId = (id: string): ReactElement | undefined => island.tree().find((el) => propsOf(el)["data-testid"] === id);
   const must = (id: string) => {
     const el = byTestId(id);
     if (!el) throw new Error(`no ${id}`);
     return el;
   };
-  const type = (value: string) => (propsOf(must("new-player-name")).onChange as (e: unknown) => void)({ target: { value } });
-  const tap = () => (propsOf(must("new-player-add")).onClick as () => Promise<void>)();
-  const enter = () =>
-    (propsOf(must("new-player-name")).onKeyDown as (e: unknown) => Promise<void> | void)({ key: "Enter", preventDefault: () => undefined });
+  const panel = () => island.tree().find((el) => el.type === NewPlayerDialog);
+  const panelProps = () => {
+    const el = panel();
+    if (!el) throw new Error("the New player panel is not open");
+    return propsOf(el) as unknown as Parameters<typeof NewPlayerDialog>[0];
+  };
+  const open = () => (propsOf(must("new-player-open")).onClick as () => void)();
+  /** Open the panel if shut, then submit its form. */
+  const create = (name: string, over: Record<string, unknown> = {}, photo: File | null = null) => {
+    if (!panel()) open();
+    return panelProps().onCreate({ ...bare(name), ...over }, photo);
+  };
+  const close = () => panelProps().onClose();
   const selected = () =>
     island
       .tree()
       .filter((el) => el.type === "button" && propsOf(el)["aria-pressed"] === true)
       .map((el) => textOf([el]));
+  /** The one note: inside the panel while it is open, under the button once it is shut. */
   const note = () => {
+    const p = panel();
+    if (p) return panelProps().note;
     const el = byTestId("new-player-note");
-    return el ? { tone: propsOf(el)["data-tone"], text: textOf([el]) } : null;
+    return el && textOf([el]) !== "" ? { tone: propsOf(el)["data-tone"], text: textOf([el]) } : null;
   };
   const entrantName = () => {
     const el = island.tree().find((e) => e.type === "input" && propsOf(e).placeholder === EN["entrants.add.namePlaceholder.individual"]);
     return el ? propsOf(el).value : undefined;
   };
-  return { island, must, byTestId, type, tap, enter, selected, note, entrantName, onPersonCreated };
+  const tapChip = (text: string) => (propsOf(island.tree().find((el) => el.type === "button" && textOf([el]) === text)!).onClick as () => void)();
+  return { island, byTestId, must, panel, panelProps, open, create, close, selected, note, entrantName, tapChip };
 }
 
-describe("New player on the add-entrant form (owner ruling 2026-11-01)", () => {
-  it("creates the typed person through POST /api/v1/persons, selects them, and stays in the form, for every kind", async () => {
+function mount(
+  kind: EntrantKind,
+  directory = [person("p1", "Ana López"), person("p2", "Ben Okafor")],
+  maxTeamMembers: number | null = null,
+  extra: Record<string, unknown> = {},
+) {
+  api.posts = [];
+  api.answers = [];
+  const onPersonCreated = vi.fn();
+  const props = {
+    persons: directory,
+    entrantModel: modelOf(kind, maxTeamMembers),
+    busy: false,
+    onSubmit: async () => undefined,
+    onPersonCreated,
+    ...extra,
+  };
+  const island = renderIsland(NewEntrantFields, props as never);
+  return { ...drive(island), props, onPersonCreated };
+}
+const openButton = (f: { must: (id: string) => ReactElement }) => propsOf(f.must("new-player-open"));
+const done = (key: string, vars: Record<string, string> = {}) => ({
+  tone: "done",
+  text: Object.entries(vars).reduce((s, [k, v]) => s.replace(`{${k}}`, v), EN[key]!),
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("New player on the add-entrant form: the button and its panel (owner 2026-12-08)", () => {
+  it("one '+ New player' button, no inline name box or Create; the panel is shut until it is pressed", () => {
+    const f = mount("individual");
+    expect(textOf([f.must("new-player-open")])).toBe(`+ ${EN["entrants.add.newPlayer.label"]}`);
+    expect(openButton(f).type, "never submits the entry form").toBe("button");
+    expect(openButton(f)["aria-haspopup"]).toBe("dialog");
+    expect(f.byTestId("new-player-name")).toBeUndefined();
+    expect(f.byTestId("new-player-add")).toBeUndefined();
+    expect(f.panel()).toBeUndefined();
+    f.open();
+    expect(f.panel()).toBeDefined();
+  });
+
+  it("the button sits at the far right of its row, with its note under it (owner 2026-12-08)", () => {
+    const f = mount("individual");
+    const row = String(propsOf(f.must("new-player")).className).split(" ");
+    expect(row).toEqual(expect.arrayContaining(["flex", "flex-col", "items-end", "text-right"]));
+  });
+
+  it("Cancel / Escape (the panel's onClose) leaves the entry form exactly as it was", () => {
+    const f = mount("individual");
+    f.tapChip("Ana López");
+    const seed = f.island.tree().find((el) => el.type === "input" && propsOf(el).type === "number")!;
+    (propsOf(seed).onChange as (e: unknown) => void)({ target: { value: "3" } });
+    const snapshot = () => [f.selected(), f.entrantName(), propsOf(f.island.tree().find((el) => el.type === "input" && propsOf(el).type === "number")!).value];
+    const before = snapshot();
+    expect(before, "premise").toEqual([["Ana López"], "Ana López", "3"]);
+    f.open();
+    f.close();
+    expect(f.panel()).toBeUndefined();
+    expect(snapshot()).toEqual(before);
+    expect(f.note()).toBeNull();
+    expect(api.posts).toEqual([]);
+  });
+
+  it("focus returns to the button when the panel shuts", () => {
+    const f = mount("individual");
+    const focus = vi.fn();
+    (openButton(f).ref as { current: unknown }).current = { focus, disabled: false };
+    expect(focus, "never on first render").not.toHaveBeenCalled();
+    f.open();
+    expect(focus, "not while the panel is open").not.toHaveBeenCalled();
+    f.close();
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("when the create filled the last seat the button is off, so focus goes to the note instead", async () => {
+    const f = mount("pair", [person("p1", "Ana López")]);
+    f.tapChip("Ana López");
+    const button = { focus: vi.fn(), disabled: true };
+    const noteBox = { focus: vi.fn() };
+    (openButton(f).ref as { current: unknown }).current = button;
+    (propsOf(f.must("new-player-note")).ref as { current: unknown }).current = noteBox;
+    f.open();
+    api.answers.push(created("p9", "Zoe Ng"));
+    await f.create("Zoe Ng");
+    expect(openButton(f).disabled, "premise: seats full").toBe(true);
+    expect(noteBox.focus).toHaveBeenCalledTimes(1);
+    expect(button.focus).not.toHaveBeenCalled();
+  });
+});
+
+describe("New player on the add-entrant form: Create", () => {
+  it("creates through POST /api/v1/persons, selects them, shuts the panel, for every kind", async () => {
     let checked = 0;
     for (const kind of ["individual", "pair", "team"] as const) {
       const f = mount(kind);
-      f.type("  Zoe Ng  ");
       api.answers.push(created("p9", "Zoe Ng"));
-      await f.tap();
-      expect(api.posts, kind).toEqual([{ full_name: "Zoe Ng" }]);
+      await f.create("  Zoe Ng  ");
+      expect(api.posts, kind).toEqual([bare("Zoe Ng")]);
       expect(f.selected(), `${kind}: the new person is picked`).toEqual(["Zoe Ng"]);
+      expect(f.panel(), `${kind}: the panel shuts`).toBeUndefined();
       expect(f.onPersonCreated, `${kind}: the panel's Players list learns the person`).toHaveBeenCalledWith(person("p9", "Zoe Ng"));
-      expect(f.note(), kind).toEqual({ tone: "done", text: EN["entrants.add.newPlayer.created"]!.replace("{name}", "Zoe Ng") });
-      expect(propsOf(f.must("new-player-name")).value, `${kind}: the field clears for the next one`).toBe("");
+      expect(f.note(), kind).toEqual(done("entrants.add.newPlayer.created", { name: "Zoe Ng" }));
       checked++;
     }
     expect(checked).toBe(3);
   });
 
+  it("sends the date of birth, gender and consent the panel collected, untouched", async () => {
+    const f = mount("individual");
+    const details = { dob: "2001-02-03", gender: "f", consent: { public_name: true, public_photo: true } };
+    api.answers.push(created("p9", "Zoe Ng"));
+    await f.create("Zoe Ng", details);
+    expect(api.posts).toEqual([{ full_name: "Zoe Ng", ...details }]);
+  });
+
+  it("a photo is uploaded to the new person, as the Players page does", async () => {
+    const fetch = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    const f = mount("individual");
+    api.answers.push(created("p9", "Zoe Ng"));
+    await f.create("Zoe Ng", {}, new File(["x"], "z.png", { type: "image/png" }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect((fetch.mock.calls[0] as unknown[])[0]).toBe("/api/v1/persons/p9/photo");
+    expect(f.selected()).toEqual(["Zoe Ng"]);
+    expect(f.note()).toEqual(done("entrants.add.newPlayer.created", { name: "Zoe Ng" }));
+  });
+
+  it("a photo that fails to upload still leaves the person selected, and says so (no second person on a retry)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+    const f = mount("individual");
+    api.answers.push(created("p9", "Zoe Ng"));
+    await f.create("Zoe Ng", {}, new File(["x"], "z.png", { type: "image/png" }));
+    expect(f.selected()).toEqual(["Zoe Ng"]);
+    expect(f.panel()).toBeUndefined();
+    expect(f.onPersonCreated).toHaveBeenCalledTimes(1);
+    expect(f.note()).toEqual({ tone: "error", text: EN["entrants.add.newPlayer.photoFailed"]!.replace("{name}", "Zoe Ng") });
+  });
+
   it("an individual's new person REPLACES an earlier pick, through the same pick path", async () => {
     const f = mount("individual");
-    const ana = f.island.tree().find((el) => el.type === "button" && textOf([el]) === "Ana López")!;
-    (propsOf(ana).onClick as () => void)();
+    f.tapChip("Ana López");
     expect(f.selected(), "premise").toEqual(["Ana López"]);
-    f.type("Zoe Ng");
     api.answers.push(created("p9", "Zoe Ng"));
-    await f.tap();
+    await f.create("Zoe Ng");
     expect(f.selected()).toEqual(["Zoe Ng"]);
   });
 
-  it("two New players back to back fill a pair; the third is refused with the seats full", async () => {
+  it("two New players back to back fill a pair; the button is then off with the seats full", async () => {
     const f = mount("pair");
-    f.type("Zoe Ng");
     api.answers.push(created("p9", "Zoe Ng"));
-    await f.tap();
-    f.type("Yuki Sato");
+    await f.create("Zoe Ng");
+    expect(openButton(f).disabled, "one seat left").toBe(false);
     api.answers.push(created("p10", "Yuki Sato"));
-    await f.tap();
+    await f.create("Yuki Sato");
     expect(api.posts.map((p) => p.full_name)).toEqual(["Zoe Ng", "Yuki Sato"]);
     expect(f.selected()).toEqual(["Zoe Ng", "Yuki Sato"]);
-    f.type("Xia Wu");
-    expect(propsOf(f.must("new-player-add")).disabled, "seats full").toBe(true);
-    expect(propsOf(f.must("new-player-name")).disabled, "seats full").toBe(true);
-    await f.tap(); // a stale tap from before the re-render still reaches the handler
-    expect(api.posts, "no third person minted into a full pair").toHaveLength(2);
-    expect(f.selected()).toEqual(["Zoe Ng", "Yuki Sato"]);
+    expect(openButton(f).disabled, "seats full").toBe(true);
+  });
+
+  it("a stale submit from a panel opened before the seats filled mints no third person", async () => {
+    const f = mount("pair");
+    f.open();
+    const stale = () => f.panelProps().onCreate(bare("Xia Wu"), null);
+    f.tapChip("Ana López");
+    f.tapChip("Ben Okafor");
+    await stale();
+    expect(api.posts).toEqual([]);
+    expect(f.selected()).toEqual(["Ana López", "Ben Okafor"]);
   });
 
   it("a team takes a free seat up to its cap, and no further", async () => {
     const f = mount("team", [person("p1", "Ana López")], 2);
-    const ana = f.island.tree().find((el) => el.type === "button" && textOf([el]) === "Ana López")!;
-    (propsOf(ana).onClick as () => void)();
-    f.type("Zoe Ng");
+    f.tapChip("Ana López");
     api.answers.push(created("p9", "Zoe Ng"));
-    await f.tap();
+    await f.create("Zoe Ng");
     expect(f.selected()).toEqual(["Ana López", "Zoe Ng"]);
-    expect(propsOf(f.must("new-player-add")).disabled).toBe(true);
+    expect(openButton(f).disabled).toBe(true);
   });
 
   it("a name Players already holds (any case, any spacing at the ends) selects that person and creates nothing", async () => {
     let checked = 0;
     for (const typed of ["ana lópez", "  ANA LÓPEZ  ", "Ana López"]) {
       const f = mount("individual");
-      f.type(typed);
-      await f.tap();
+      await f.create(typed);
       expect(api.posts, typed).toEqual([]);
       expect(f.selected(), typed).toEqual(["Ana López"]);
-      expect(f.note(), typed).toEqual({ tone: "done", text: EN["entrants.add.newPlayer.existing"] });
+      expect(f.panel(), typed).toBeUndefined();
+      expect(f.note(), typed).toEqual(done("entrants.add.newPlayer.existing"));
       expect(f.onPersonCreated).not.toHaveBeenCalled();
       checked++;
     }
@@ -160,157 +290,122 @@ describe("New player on the add-entrant form (owner ruling 2026-11-01)", () => {
 
   it("a duplicate of someone already picked keeps them picked (never toggles them off)", async () => {
     const f = mount("pair");
-    const ana = f.island.tree().find((el) => el.type === "button" && textOf([el]) === "Ana López")!;
-    (propsOf(ana).onClick as () => void)();
-    f.type("ana lópez");
-    await f.tap();
+    f.tapChip("Ana López");
+    await f.create("ana lópez");
     expect(f.selected()).toEqual(["Ana López"]);
     expect(api.posts).toEqual([]);
   });
 
   it("a person created moments ago is a duplicate too: the same name twice mints ONE person", async () => {
     const f = mount("pair");
-    f.type("Zoe Ng");
     api.answers.push(created("p9", "Zoe Ng"));
-    await f.tap();
-    f.type("zoe ng");
-    await f.tap();
+    await f.create("Zoe Ng");
+    await f.create("zoe ng");
     expect(api.posts).toHaveLength(1);
     expect(f.selected()).toEqual(["Zoe Ng"]);
     expect(f.note()?.text).toBe(EN["entrants.add.newPlayer.existing"]);
   });
 
-  it("an empty or whitespace name is refused before any request: the button is off, and Enter says why", async () => {
+  it("a whitespace name is refused before any request, inside the open panel", async () => {
     let checked = 0;
     for (const typed of ["", "   ", "\t"]) {
       const f = mount("individual");
-      f.type(typed);
-      expect(propsOf(f.must("new-player-add")).disabled, JSON.stringify(typed)).toBe(true);
-      await f.enter();
-      await f.tap();
+      await f.create(typed);
       expect(api.posts, JSON.stringify(typed)).toEqual([]);
       expect(f.selected()).toEqual([]);
+      expect(f.panel(), "stays open").toBeDefined();
       expect(f.note(), JSON.stringify(typed)).toEqual({ tone: "error", text: EN["entrants.add.newPlayer.empty"] });
       checked++;
     }
     expect(checked).toBe(3);
   });
 
-  it("Enter in the field creates, the same as the button", async () => {
+  it("a double submit creates ONE person, and the panel cannot be shut while it is in flight", async () => {
     const f = mount("individual");
-    f.type("Zoe Ng");
-    api.answers.push(created("p9", "Zoe Ng"));
-    await f.enter();
-    expect(api.posts).toEqual([{ full_name: "Zoe Ng" }]);
-    expect(f.selected()).toEqual(["Zoe Ng"]);
-  });
-
-  it("a double tap creates ONE person: the second tap lands while the first is in flight", async () => {
-    const f = mount("individual");
-    f.type("Zoe Ng");
+    f.open();
     let release!: (v: unknown) => void;
     api.answers.push(() => new Promise((r) => (release = r)));
-    const add = propsOf(f.must("new-player-add")).onClick as () => Promise<void>;
-    const first = add();
-    const second = add(); // the SAME stale handler, as a fast second tap is
-    expect(propsOf(f.must("new-player-add")).disabled, "busy while in flight").toBe(true);
-    expect(textOf([f.must("new-player-add")])).toBe(EN["entrants.add.newPlayer.creating"]);
+    const submit = f.panelProps().onCreate;
+    const first = submit(bare("Zoe Ng"), null);
+    const second = submit(bare("Zoe Ng"), null); // the SAME stale handler, as a fast second tap is
+    expect(f.panelProps().busy, "busy while in flight").toBe(true);
+    f.close();
+    expect(f.panel(), "Escape mid-create would pick someone after a Cancel").toBeDefined();
     release(person("p9", "Zoe Ng"));
     await Promise.all([first, second]);
     expect(api.posts).toHaveLength(1);
     expect(f.selected()).toEqual(["Zoe Ng"]);
   });
 
-  it("a failed create says so inline, picks nobody, keeps the typed name, and lets the organiser retry", async () => {
+  it("a failed create says so in the panel, picks nobody, and lets the organiser retry", async () => {
     const f = mount("individual");
-    f.type("Zoe Ng");
     api.answers.push(() => {
       throw new ApiV1Error("English from the server", 500, "INTERNAL", undefined);
     });
-    await f.tap();
+    await f.create("Zoe Ng");
+    expect(f.panel(), "stays open, with what was typed").toBeDefined();
     expect(f.note()).toEqual({ tone: "error", text: EN["entrants.add.newPlayer.failed"] });
+    expect(f.panelProps().busy).toBe(false);
     expect(f.selected()).toEqual([]);
-    expect(propsOf(f.must("new-player-name")).value).toBe("Zoe Ng");
-    expect(propsOf(f.must("new-player-add")).disabled).toBe(false);
     expect(f.onPersonCreated).not.toHaveBeenCalled();
     api.answers.push(created("p9", "Zoe Ng"));
-    await f.tap();
+    await f.create("Zoe Ng");
     expect(f.selected()).toEqual(["Zoe Ng"]);
+  });
+
+  it("an error left in a panel that was shut is gone when it opens again", async () => {
+    const f = mount("individual");
+    await f.create("  ");
+    f.close();
+    expect(f.note()).toBeNull();
+    f.open();
+    expect(f.note()).toBeNull();
   });
 
   it("the new person's chip shows even when Players is longer than the picker's first eight", async () => {
     const many = Array.from({ length: 12 }, (_, i) => person(`p${i}`, `Player ${String(i).padStart(2, "0")}`));
     const f = mount("individual", many);
-    f.type("Zoe Ng");
     api.answers.push(created("p99", "Zoe Ng"));
-    await f.tap();
+    await f.create("Zoe Ng");
     expect(f.selected()).toEqual(["Zoe Ng"]);
   });
 
   it("before Players has loaded, New player waits: a duplicate check against a half-loaded list would mint a twin", async () => {
     // Seen on the label server (2026-11-01): a tap that beat the directory's load created a second "Oluwaseun …".
-    api.posts = [];
-    api.answers = [];
-    const props = {
-      persons: [] as ReturnType<typeof person>[],
-      personsReady: false,
-      entrantModel: modelOf("individual"),
-      busy: false,
-      onSubmit: async () => undefined,
-      onPersonCreated: vi.fn(),
-    };
-    const island = renderIsland(NewEntrantFields, props as never);
-    const el = (id: string) => island.tree().find((e) => propsOf(e)["data-testid"] === id)!;
-    (propsOf(el("new-player-name")).onChange as (e: unknown) => void)({ target: { value: "ana lópez" } });
-    expect(propsOf(el("new-player-add")).disabled, "off until Players has loaded").toBe(true);
-    await (propsOf(el("new-player-add")).onClick as () => Promise<void>)();
-    expect(api.posts, "no request against an unloaded directory").toEqual([]);
-
-    island.rerender({ ...props, persons: [person("p1", "Ana López")], personsReady: true } as never);
-    expect(propsOf(el("new-player-add")).disabled).toBe(false);
-    await (propsOf(el("new-player-add")).onClick as () => Promise<void>)();
+    const f = mount("individual", [], null, { personsReady: false });
+    expect(openButton(f).disabled, "off until Players has loaded").toBe(true);
+    f.island.rerender({ ...f.props, persons: [person("p1", "Ana López")], personsReady: true } as never);
+    expect(openButton(f).disabled).toBe(false);
+    await f.create("ana lópez");
     expect(api.posts, "the loaded directory had them").toEqual([]);
-    expect(
-      island
-        .tree()
-        .filter((e) => e.type === "button" && propsOf(e)["aria-pressed"] === true)
-        .map((e) => textOf([e])),
-    ).toEqual(["Ana López"]);
+    expect(f.selected()).toEqual(["Ana López"]);
+  });
+
+  it("a submit that reaches the handler while Players is unknown creates nothing", async () => {
+    const f = mount("individual");
+    f.open();
+    f.island.rerender({ ...f.props, personsReady: false } as never);
+    await f.panelProps().onCreate(bare("Zoe Ng"), null);
+    expect(api.posts).toEqual([]);
   });
 
   it("adding the entrant clears New player's note with the rest of the form (it never outlives its pick)", async () => {
     const f = mount("individual");
-    f.type("Zoe Ng");
     api.answers.push(created("p9", "Zoe Ng"));
-    await f.tap();
+    await f.create("Zoe Ng");
     expect(f.note()?.text, "premise").toBe(EN["entrants.add.newPlayer.created"]!.replace("{name}", "Zoe Ng"));
-    const add = f.island.tree().find((el) => el.type === "button" && textOf([el]) === EN["entrants.add.submit"])!;
-    await (propsOf(add).onClick as () => Promise<void>)();
+    await (propsOf(f.must("entrants-add-submit")).onClick as () => Promise<void>)();
     expect(f.selected(), "premise: the form reset").toEqual([]);
-    expect(f.note()?.text ?? "").toBe("");
+    expect(f.note()).toBeNull();
   });
 
-  it("when Players failed to load: says so with a Retry, keeps New player off, and never claims Players is empty", async () => {
-    api.posts = [];
-    api.answers = [];
+  it("when Players failed to load: says so with a Retry, keeps New player off, and never claims Players is empty", () => {
     const onRetryPersons = vi.fn();
-    const island = renderIsland(NewEntrantFields, {
-      persons: [],
-      personsReady: false,
-      personsFailed: true,
-      onRetryPersons,
-      entrantModel: modelOf("individual"),
-      busy: false,
-      onSubmit: async () => undefined,
-    } as never);
-    const el = (id: string) => island.tree().find((e) => propsOf(e)["data-testid"] === id);
-    expect(textOf([el("new-player-load-failed")!])).toContain(EN["entrants.add.newPlayer.loadFailed"]);
-    (propsOf(el("new-player-name")!).onChange as (e: unknown) => void)({ target: { value: "Zoe Ng" } });
-    expect(propsOf(el("new-player-add")!).disabled, "off while Players is unknown").toBe(true);
-    await (propsOf(el("new-player-add")!).onClick as () => Promise<void>)();
-    expect(api.posts, "no person minted blind").toEqual([]);
-    expect(island.text(), "the picker does not say Players is empty").not.toContain(EN["entrants.add.noPlayers"]);
-    const retry = el("new-player-retry")!;
+    const f = mount("individual", [], null, { personsReady: false, personsFailed: true, onRetryPersons });
+    expect(textOf([f.must("new-player-load-failed")])).toContain(EN["entrants.add.newPlayer.loadFailed"]);
+    expect(openButton(f).disabled, "off while Players is unknown").toBe(true);
+    expect(f.island.text(), "the picker does not say Players is empty").not.toContain(EN["entrants.add.noPlayers"]);
+    const retry = f.must("new-player-retry");
     expect(textOf([retry])).toBe(EN["entrants.add.newPlayer.retry"]);
     (propsOf(retry).onClick as () => void)();
     expect(onRetryPersons).toHaveBeenCalledTimes(1);
@@ -319,18 +414,13 @@ describe("New player on the add-entrant form (owner ruling 2026-11-01)", () => {
   it("no load-failed line when Players loaded (the positive pair)", () => {
     const f = mount("individual");
     expect(f.byTestId("new-player-load-failed")).toBeUndefined();
-  });
-
-  it("the field caps at the API's own name bound", () => {
-    const f = mount("individual");
-    expect(propsOf(f.must("new-player-name")).maxLength).toBe(200);
+    expect(openButton(f).disabled).toBe(false);
   });
 
   it("an untouched entrant Name fills from the new person (the form's derived name)", async () => {
     const f = mount("individual");
-    f.type("Zoe Ng");
     api.answers.push(created("p9", "Zoe Ng"));
-    await f.tap();
+    await f.create("Zoe Ng");
     expect(f.entrantName()).toBe("Zoe Ng");
   });
 });

@@ -7,11 +7,11 @@ related: getting-started/generate-fixtures, entrants/kinds, entrants/withdrawals
 
 Entrants are who competes: the players, pairs or teams in a division. Open the division and choose its **Entrants** tab. A new division says **No entrants registered yet.**
 
-![The Add entrant card on the Entrants tab: Name and Seed boxes, a Player search, New player with Create player, the Add entrant button, Import CSV and Sample CSV.](/help/getting-started/entrants-tab.webp "The Add entrant card of a division for individuals")
+![The Add entrant card on the Entrants tab: Name and Seed boxes, a Player search, the + New player button, the Add entrant button, Import CSV and Sample CSV.](/help/getting-started/entrants-tab.webp "The Add entrant card of a division for individuals")
 
 ## Type them in
 
-The **Add entrant** form shows the entrant kind at the top, for example **Individual**. Type the **Name**, give a **Seed** if you want one, and press **Add entrant**. The entrant joins the table below with the status **Registered**. Add the next one the same way.
+The **Add entrant** form shows the entrant kind at the top, for example **Individual**. Type the **Name**, give a **Seed** if you want one, and press **Add entrant** (an Americano or Mexicano also needs a player picked). The entrant joins the table below with the status **Registered**. Add the next one the same way.
 
 The **Seed** is a number, and it is optional. Each row also has a seed box you can fill in later. In a knockout or a double elimination, seeded players take their places first, and the rest are drawn. The stage card shows the draw's number as **Random draw**, and the same players with the same number always give the same draw. If players join or leave, building the bracket again draws the new field with the same number. Signing up early gives no better place.
 
@@ -19,7 +19,7 @@ There is no field for several names at once: add one name per press. The form do
 
 ## Pick a player or a team you already have
 
-- **Players.** Under **Player**, type in **Search players…** to find someone already in your organisation's players, pick them and press **Add entrant**. A player who is already in the division shows **Already entered**. To add someone new, type a **Full name** under **New player** and press **Create player**. The page says "added to Players and selected", and they are now in your organisation's players for later competitions. Press **Add entrant** to put them in the division.
+- **Players.** Under **Player**, type in **Search players…** to find someone already in your organisation's players, pick them and press **Add entrant**. A player who is already in the division shows **Already entered**. To add someone new, press **+ New player**. A panel opens with the same fields as the **Players** page: **Full name**, date of birth, gender, photo, and the two consent boxes, which start unticked. Fill in at least the name and press **Create player**, or press **Cancel** to leave the form as it was. The page says "added to Players and selected", and they are now in your organisation's players for later competitions. If Players already holds that name, that player is selected instead and no second one is made. Press **Add entrant** to put them in the division. In an [Americano or Mexicano](/help/divisions/americano-and-mexicano), **Add entrant** stays off until a player is picked or created.
 - **Teams.** In a team division, the **Existing team** tab searches your clubs and teams. Pick one and press **Enroll team**. A note first says how many players the team's squad copies to the entry. The team then shows **Already entered**. See [clubs and teams](/help/directory/clubs-and-teams).
 
 ## Load a spreadsheet

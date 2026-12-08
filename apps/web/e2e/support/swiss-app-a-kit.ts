@@ -5,6 +5,7 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { TAG, apiJson, divisionPath } from "../helpers";
 import { fill, uiEn } from "../match-room-kit";
+import { createNewPlayer } from "./new-player";
 
 export type Fx = {
   id: string;
@@ -194,8 +195,7 @@ export async function addLatePlayer(
     await picked.click();
     await expect(picked).toHaveAttribute("aria-pressed", "true");
     const createdPerson = page.waitForResponse((r) => r.url().endsWith("/api/v1/persons") && r.request().method() === "POST");
-    await form.getByTestId("new-player-name").fill(created);
-    await form.getByTestId("new-player-add").click();
+    await createNewPlayer(form, created);
     expect((await createdPerson).status(), "New player creates the partner").toBe(201);
     await expect(form.getByTestId("new-player-note")).toHaveText(fill("entrants.add.newPlayer.created", { name: created }));
     await expect(form.getByRole("button", { name: created, exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -208,8 +208,7 @@ export async function addLatePlayer(
       .toBe(true);
   } else if (opts.viaNewPlayer) {
     const createdPerson = page.waitForResponse((r) => r.url().endsWith("/api/v1/persons") && r.request().method() === "POST");
-    await form.getByTestId("new-player-name").fill(name);
-    await form.getByTestId("new-player-add").click();
+    await createNewPlayer(form, name);
     expect((await createdPerson).status(), "New player creates the person").toBe(201);
     await expect(form.getByTestId("new-player-note")).toHaveText(fill("entrants.add.newPlayer.created", { name }));
     // Picked through the form's own pick path: the chip is pressed and the entrant's Name follows the person.

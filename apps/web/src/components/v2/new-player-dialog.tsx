@@ -1,0 +1,52 @@
+"use client";
+
+// The add-entrant form's New player panel (owner, 2026-12-08): the app's Modal (a bottom sheet on a phone) round the
+// Players page's own form. State and the create itself belong to the entry form; this only draws.
+import { createPortal } from "react-dom";
+import { Modal } from "@/components/modal";
+import { useMsg } from "@/components/i18n/dict-provider";
+import { PersonForm, type PersonDraft } from "@/components/v2/person-form";
+
+export interface NewPlayerNote {
+  tone: "done" | "error";
+  text: string;
+}
+
+export function NewPlayerDialog({
+  busy,
+  note,
+  onCreate,
+  onClose,
+}: {
+  busy: boolean;
+  note: NewPlayerNote | null;
+  onCreate: (payload: PersonDraft, photo: File | null) => unknown;
+  /** Cancel, the close button, Escape and a tap outside. */
+  onClose: () => void;
+}) {
+  const msg = useMsg();
+  const panel = (
+    <Modal title={msg("entrants.add.newPlayer.label")} closeLabel={msg("entrants.add.newPlayer.close")} closeSize="lg" onClose={onClose}>
+      <div data-testid="new-player-dialog" className="min-w-0 space-y-3">
+        {note && (
+          <p role="alert" data-testid="new-player-note" data-tone={note.tone} className="text-sm text-red-600">
+            {note.text}
+          </p>
+        )}
+        <PersonForm
+          layout="dialog"
+          busy={busy}
+          onSubmit={onCreate}
+          onCancel={onClose}
+          autoFocusName
+          testIdPrefix="new-player"
+          submitLabel={msg("entrants.add.newPlayer.create")}
+          busyLabel={msg("entrants.add.newPlayer.creating")}
+          cancelLabel={msg("entrants.add.newPlayer.cancel")}
+        />
+      </div>
+    </Modal>
+  );
+  // Out of the entry form's DOM: a form may not sit inside a form, and Enter in here must reach only this one.
+  return typeof document === "undefined" ? panel : createPortal(panel, document.body);
+}

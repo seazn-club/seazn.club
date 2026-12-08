@@ -34,6 +34,7 @@ import {
 } from "./support/swiss-app-a-kit";
 import { builtinModules } from "@seazn/engine/sports";
 import { openMatchActions } from "./helpers/match-actions";
+import { createNewPlayer } from "./support/new-player";
 
 // W3 Swiss app-A (spec 2026-10-31-format-matrix-w3-swiss-design.md). One
 // describe per rule, each driven through the real desk.
@@ -983,9 +984,8 @@ for (const sport of LATE_SPORTS) {
       // and - UI5 item 3, one person one entry per division - says she is already entered here instead of picking her.
       await page.goto(await divisionPath(request, r.divisionId, "?tab=entrants"));
       const form = page.locator("#add-entrant");
-      await form.getByTestId("new-player-name").fill(`  ${late.toUpperCase()}  `);
-      await form.getByTestId("new-player-add").click();
-      await expect(form.getByTestId("new-player-note")).toHaveText(uiEn["entrants.err.personAlreadyEntered"]!.replace("{name}", late));
+      const panel = await createNewPlayer(form, `  ${late.toUpperCase()}  `);
+      await expect(panel.getByTestId("new-player-note")).toHaveText(uiEn["entrants.err.personAlreadyEntered"]!.replace("{name}", late));
       expect(await personIdsNamed(late), "no duplicate person").toHaveLength(1);
     });
 
