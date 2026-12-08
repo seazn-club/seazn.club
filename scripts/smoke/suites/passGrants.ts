@@ -777,7 +777,7 @@ export async function passGrantsSuite(): Promise<void> {
   const canSignWebhooks = !!process.env.STRIPE_WEBHOOK_SECRET && !!process.env.STRIPE_SECRET_KEY;
   if (canSignWebhooks) {
     const catalogueCredits = await planCap("event_pass", "ai.credits.monthly");
-    let purchases = 0;
+    const paid: string[] = [];
     for (const [label, claim] of [["the pass that is sold", "event_pass"], ["a session opened for the retired larger rung", "event_pass_l"]] as const) {
       const comp = await mkComp(`Grants Paid ${claim}`);
       const intent = `pi_smoke_${tag}_${claim}`;
@@ -803,14 +803,72 @@ export async function passGrantsSuite(): Promise<void> {
         `pass grants/paid: ${label} credits the wallet the pass's own catalogue row (ai.credits.monthly = ${catalogueCredits}), got ${credited}`,
         credited === catalogueCredits,
       );
-      purchases++;
+      paid.push(comp.id);
     }
-    check(`pass grants/paid: both sessions were driven through the webhook (${purchases} of 2)`, purchases === 2);
+    check(`pass grants/paid: both sessions were driven through the webhook (${paid.length} of 2)`, paid.length === 2);
+
+    // A pass's credits are its own bucket on both ledgers, and they last as long as it does. The two credits pages say so, and an ended pass is out of
+    // what they say with no row written: nothing runs on the day a pass ends, so only its end is forged here.
+    const seaznCredits = await planCap("event_pass", "streaming.credits.monthly");
+    const aiCredits = catalogueCredits;
+    const inPassBucket = await passBucket(paid);
+    check(
+      `pass grants/credits: both passes' credits are in the pass bucket of both ledgers (AI ${inPassBucket.ai}, Seazn ${inPassBucket.seazn})`,
+      aiCredits > 0 && seaznCredits > 0 && inPassBucket.ai === 2 * aiCredits && inPassBucket.seazn === 2 * seaznCredits,
+    );
+    const creditsPage = async (kind: "ai" | "stream") => {
+      const page = await html(s, `/o/${org.slug}/settings/credits${kind === "stream" ? "?kind=stream" : ""}`);
+      const said = /Event Pass credits: (\d+)/.exec(page.body.replace(/<script[\s\S]*?<\/script>/g, ""));
+      return { status: page.status, pass: said ? Number(said[1]) : null };
+    };
+    const held = { ai: await creditsPage("ai"), seazn: await creditsPage("stream"), wallet: await walletBalance(orgId) };
+    check(
+      `pass grants/credits: the two credits pages name them (AI ${held.ai.status}: ${held.ai.pass}, Seazn ${held.seazn.status}: ${held.seazn.pass})`,
+      held.ai.pass === 2 * aiCredits && held.seazn.pass === 2 * seaznCredits,
+    );
+    await endPasses(paid.slice(0, 1));
+    const one = { ai: await creditsPage("ai"), seazn: await creditsPage("stream"), wallet: await walletBalance(orgId) };
+    check(
+      `pass grants/credits: one pass ended, the other's credits are what is left (AI ${one.ai.pass}, Seazn ${one.seazn.pass}, wallet ${held.wallet} -> ${one.wallet})`,
+      one.ai.pass === aiCredits && one.seazn.pass === seaznCredits && one.wallet === held.wallet - aiCredits,
+    );
+    await endPasses(paid);
+    const none = { ai: await creditsPage("ai"), seazn: await creditsPage("stream"), wallet: await walletBalance(orgId) };
+    check(
+      `pass grants/credits: both ended, the pages answer and name no pass credits (AI ${none.ai.status}: ${none.ai.pass}, Seazn ${none.seazn.status}: ${none.seazn.pass})`,
+      none.ai.status === 200 && none.seazn.status === 200 && none.ai.pass === null && none.seazn.pass === null && none.wallet === held.wallet - 2 * aiCredits,
+    );
   } else {
     check(
       "pass grants/paid: skipped (no STRIPE_WEBHOOK_SECRET + STRIPE_SECRET_KEY — cannot sign a webhook this server will accept)",
       true,
     );
+  }
+}
+
+/** The credits in the pass bucket of each ledger that came with these competitions' passes, as the rows say it. */
+async function passBucket(competitionIds: string[]): Promise<{ ai: number; seazn: number }> {
+  const sql = smokeDb();
+  try {
+    const [row] = await sql<{ ai: number; seazn: number }[]>`
+      select (select coalesce(sum(delta), 0)::int from ai_credit_ledger where bucket = 'pass' and pass_competition_id in ${sql(competitionIds)}) as ai,
+             (select coalesce(sum(delta), 0)::int from org_stream_credits where bucket = 'pass' and pass_competition_id in ${sql(competitionIds)}) as seazn`;
+    return row;
+  } finally {
+    await sql.end();
+  }
+}
+
+/** These passes moved past their safety stop: the passing of time is the one thing smoke cannot drive. */
+async function endPasses(competitionIds: string[]): Promise<void> {
+  const sql = smokeDb();
+  try {
+    await sql`
+      update competition_passes
+         set purchased_at = now() - interval '91 days', clock_started_at = null, safety_stop_at = now() - interval '1 hour'
+       where competition_id in ${sql(competitionIds)}`;
+  } finally {
+    await sql.end();
   }
 }
 

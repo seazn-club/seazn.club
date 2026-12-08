@@ -13,7 +13,9 @@
 //   * The monthly grant is LAZY: the page's read grants it (no cron, no create hook). One grant per org per UTC month,
 //     keyed `stream-monthly:{org}:{YYYY-MM}`. Last month's leftover EXPIRES before this month's grant; bought (pack)
 //     credits never expire. A mid-month upgrade tops the month up by the DIFFERENCE only.
-//   * An Event Pass grants its credits ONCE, into the pack bucket, keyed `stream-pass:{paymentIntent ?? competitionId}`.
+//   * An Event Pass grants its credits ONCE, into a bucket of their own that names its competition, keyed
+//     `stream-pass:{paymentIntent ?? competitionId}`. They expire when that pass ends, and a pass that has ended is out of every number on the page
+//     before anything is written.
 //   * A pack bought through the embedded checkout is credited by the signed `checkout.session.completed` webhook,
 //     once per Checkout Session.
 //
@@ -194,7 +196,8 @@ test.afterEach(async () => {
 interface LedgerRow {
   reason: string;
   delta: number;
-  bucket: "monthly" | "pack";
+  bucket: "monthly" | "pass" | "pack";
+  pass_competition_id: string | null;
   idempotency_key: string | null;
   stripe_event_id: string | null;
   pack_key: string | null;
@@ -204,17 +207,17 @@ interface LedgerRow {
 async function ledger(orgId: string): Promise<LedgerRow[]> {
   return withDb(async (sql) => [
     ...(await sql<LedgerRow[]>`
-      select reason, delta, bucket, idempotency_key, stripe_event_id, pack_key, balance_after
+      select reason, delta, bucket, pass_competition_id, idempotency_key, stripe_event_id, pack_key, balance_after
         from org_stream_credits where org_id = ${orgId} order by created_at, reason`),
   ]);
 }
 
 /** The balance by bucket, summed here — the test's own arithmetic over the rows, not the product's. */
-async function buckets(orgId: string): Promise<{ monthly: number; pack: number; total: number }> {
+async function buckets(orgId: string): Promise<{ monthly: number; pass: number; pack: number; total: number }> {
   const rows = await ledger(orgId);
-  const monthly = rows.filter((r) => r.bucket === "monthly").reduce((s, r) => s + r.delta, 0);
-  const pack = rows.filter((r) => r.bucket === "pack").reduce((s, r) => s + r.delta, 0);
-  return { monthly, pack, total: monthly + pack };
+  const of = (bucket: LedgerRow["bucket"]) => rows.filter((r) => r.bucket === bucket).reduce((s, r) => s + r.delta, 0);
+  const [monthly, pass, pack] = [of("monthly"), of("pass"), of("pack")];
+  return { monthly, pass, pack, total: monthly + pass + pack };
 }
 
 /** The UTC calendar month a date falls in, `YYYY-MM` — V426's period. */
@@ -325,14 +328,24 @@ async function expectBalance(page: Page, n: number): Promise<void> {
   }
 }
 
-/** The "{m} free this month · {p} bought" footnote: shown only while BOTH buckets hold credits. */
-async function expectSplit(page: Page, split: { monthly: number; pack: number }): Promise<void> {
+/** The "{m} free this month · {p} bought" footnote, an Event Pass's credits between them: shown only while more than one bucket holds credits, naming
+ *  those that do and no other. */
+async function expectSplit(page: Page, split: { monthly: number; pass?: number; pack: number }): Promise<void> {
   const line = page.locator('[data-testid="stream-credits-split"]');
-  if (split.monthly > 0 && split.pack > 0) {
-    await expect(line).toHaveText(en("stream.credits.split", { m: split.monthly, p: split.pack }));
-  } else {
+  const { monthly: m, pass: e = 0, pack: p } = split;
+  if ([m, e, p].filter((n) => n > 0).length < 2) {
     await expect(line).toHaveCount(0);
+    return;
   }
+  const words =
+    e === 0
+      ? en("stream.credits.split", { m, p })
+      : m === 0
+        ? en("stream.credits.splitPassBought", { e, p })
+        : p === 0
+          ? en("stream.credits.splitMonthPass", { m, e })
+          : en("stream.credits.splitAll", { m, e, p });
+  await expect(line).toHaveText(words);
 }
 
 /** A control a thumb can actually hit: its centre is ITS OWN (elementFromPoint, not the painted box — AGENTS.md
@@ -517,6 +530,7 @@ for (const { plan, width } of B1_PLANS) {
       reason: "grant",
       delta: rate,
       bucket: "monthly",
+      pass_competition_id: null,
       idempotency_key: monthlyKey(rig.orgId, period),
       stripe_event_id: null,
       pack_key: null,
@@ -615,6 +629,7 @@ test("B2 · a new month at 320px: last month's UNSPENT free credits expire and t
       reason: "expire",
       delta: -leftover,
       bucket: "monthly",
+      pass_competition_id: null,
       idempotency_key: null,
       stripe_event_id: null,
       pack_key: null,
@@ -624,6 +639,7 @@ test("B2 · a new month at 320px: last month's UNSPENT free credits expire and t
       reason: "grant",
       delta: rate,
       bucket: "monthly",
+      pass_competition_id: null,
       idempotency_key: monthlyKey(rig.orgId, period),
       stripe_event_id: null,
       pack_key: null,
@@ -632,6 +648,7 @@ test("B2 · a new month at 320px: last month's UNSPENT free credits expire and t
   ]);
   expect(await buckets(rig.orgId), "monthly is this month's rate; the pack is exactly what was bought").toEqual({
     monthly: rate,
+    pass: 0,
     pack: bought,
     total: rate + bought,
   });
@@ -680,7 +697,7 @@ test("B3 · an upgrade mid-month at 1280px tops the month up by the DIFFERENCE, 
   expect(topUp.idempotency_key, "the top-up is keyed within this month's grant key").toMatch(
     new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:.+`),
   );
-  expect(await buckets(rig.orgId)).toEqual({ monthly: higher, pack: 0, total: higher });
+  expect(await buckets(rig.orgId)).toEqual({ monthly: higher, pass: 0, pack: 0, total: higher });
 
   // The second load on the same plan: nothing more.
   await openPhoneTab(page, rig);
@@ -823,7 +840,7 @@ test("B4 · a pack bought from the forced chooser: no Stripe request until the t
   // id is the ledger's key, so still one row.
   expect(await deliver(page, signedEvent("checkout.session.completed", completed))).toBe(200);
   expect((await purchases()).length, "a redelivered session credited the pack twice").toBe(1);
-  expect(await buckets(rig.orgId)).toEqual({ monthly: 0, pack: pack.credits, total: pack.credits });
+  expect(await buckets(rig.orgId)).toEqual({ monthly: 0, pass: 0, pack: pack.credits, total: pack.credits });
 
   // The positive pair for the return below, witnessed rather than assumed: an ORDINARY visit to the fixture page opens
   // NOTHING — Stream is offered and closed. Without this, the return's open panel could be the page's default.
@@ -882,10 +899,10 @@ test("B4 · a pack bought from the forced chooser: no Stripe request until the t
 // B5 — the Event Pass grant
 // =====================================================================================================================
 
-test("B5 · an Event Pass grants its declared credits into the bought bucket ONCE per pass — the same event replayed and the same payment redelivered grant nothing more; a no-intent (promotion-code) pass is keyed on its competition; the tab shows the sum", async ({
+test("B5 · an Event Pass grants its declared credits into its own bucket ONCE per pass — the same event replayed and the same payment redelivered grant nothing more; a no-intent (promotion-code) pass is keyed on its competition; the tab shows the sum, and a pass that ended is out of it", async ({
   page,
 }) => {
-  test.setTimeout(budget({ seeds: 1, navs: 2, acts: 14, hooks: 7 }));
+  test.setTimeout(budget({ seeds: 1, navs: 6, acts: 24, hooks: 7 }));
   const rig = await seedOverlayFixture(page);
   // A SECOND competition in the same org, for the promotion-code pass — a competition holds one pass. Created on the
   // seed's plan, before the move below.
@@ -961,9 +978,9 @@ test("B5 · an Event Pass grants its declared credits into the bought bucket ONC
         }
       : {}),
   });
-  // EVERY bought-bucket grant the org holds — not only rows carrying the pass key's shape, so a grant written under
-  // the wrong key (or none) is still counted, and a double shows as two rows whatever it is keyed on.
-  const passRows = async () => (await ledger(rig.orgId)).filter((r) => r.reason === "grant" && r.bucket === "pack");
+  // EVERY grant the org holds outside its month — not only rows carrying the pass key's shape, so a grant written under
+  // the wrong key (or none), or into the wrong bucket, is still counted, and a double shows as two rows whatever it is keyed on.
+  const passRows = async () => (await ledger(rig.orgId)).filter((r) => r.reason === "grant" && r.bucket !== "monthly");
 
   // The check is LIVE (priced databases only — see above): the pass's metadata on a session built on a price that is not the
   // pass's — a charge filed under the pass that was not for it — is REFUSED: no pass, no credit, one refusal row naming the price
@@ -990,8 +1007,8 @@ test("B5 · an Event Pass grants its declared credits into the bought bucket ONC
   const mSession = passSession(rig.competitionId, "event_pass", intent);
   const mEvent = signedEvent("checkout.session.completed", mSession);
   expect(await deliver(page, mEvent), "the pass webhook was accepted").toBe(200);
-  const mRow = { reason: "grant", delta: m, bucket: "pack", idempotency_key: passKeyOf(intent) };
-  expect(await passRows(), "the pass's credits, once, in the pack bucket").toMatchObject([mRow]);
+  const mRow = { reason: "grant", delta: m, bucket: "pass", pass_competition_id: rig.competitionId, idempotency_key: passKeyOf(intent) };
+  expect(await passRows(), "the pass's credits, once, in its own bucket").toMatchObject([mRow]);
   // The same event again — runEvent's claim.
   expect(await deliver(page, mEvent)).toBe(200);
   expect(await passRows(), "a replayed pass event granted twice").toMatchObject([mRow]);
@@ -1003,7 +1020,7 @@ test("B5 · an Event Pass grants its declared credits into the bought bucket ONC
   // A second pass, on a promotion code covering the price: no payment intent, so the key falls back to the competition.
   const lSession = passSession(secondCompetitionId, "event_pass", null);
   expect(await deliver(page, signedEvent("checkout.session.completed", lSession))).toBe(200);
-  const lRow = { reason: "grant", delta: m, bucket: "pack", idempotency_key: passKeyOf(secondCompetitionId) };
+  const lRow = { reason: "grant", delta: m, bucket: "pass", pass_competition_id: secondCompetitionId, idempotency_key: passKeyOf(secondCompetitionId) };
   expect(await passRows()).toMatchObject([mRow, lRow]);
   expect(await deliver(page, signedEvent("checkout.session.completed", lSession))).toBe(200);
   expect(await passRows(), "a redelivered no-intent pass granted twice").toMatchObject([mRow, lRow]);
@@ -1017,15 +1034,41 @@ test("B5 · an Event Pass grants its declared credits into the bought bucket ONC
     [rig.competitionId, "event_pass"],
     [secondCompetitionId, "event_pass"],
   ]);
-  // The month is untouched; the passes are bought credits.
-  expect(await buckets(rig.orgId)).toEqual({ monthly: rate, pack: m + m, total: rate + m + m });
+  // The month is untouched, and nothing was bought.
+  expect(await buckets(rig.orgId)).toEqual({ monthly: rate, pass: m + m, pack: 0, total: rate + m + m });
 
   // THE TAB shows the sum, and the split names which are which.
   await openPhoneTab(page, rig);
   await expectBalance(page, rate + m + m);
-  await expectSplit(page, { monthly: rate, pack: m + m });
+  await expectSplit(page, { monthly: rate, pass: m + m, pack: 0 });
   await expectNoPageScroll(page);
   await shot(page, "b5-passes-768.png");
+
+  // A pack beside them: the three kinds are named, each with its own number.
+  const bought = STREAM_CREDIT_PACKS[0]!.credits;
+  await grantRigPackCredits(rig.orgId, bought);
+  await openPhoneTab(page, rig);
+  await expectBalance(page, rate + m + m + bought);
+  await expectSplit(page, { monthly: rate, pass: m + m, pack: bought });
+
+  // Settings > Credits says until when they last.
+  const held = page.locator('[data-testid="credits-stream-pass"]');
+  await page.goto(`/o/${rig.orgSlug}/settings/credits?kind=stream`);
+  await expect(held).toHaveText(`${en("credits.pass.held", { count: m + m })} (${en("credits.pass.expires")})`, { timeout: NAV_MS });
+
+  // The FIRST pass ends (a clock cannot be moved under a production server): its credits are out of every number at once. Nothing runs on that day,
+  // so the ledger still holds them - and the other pass and the pack are untouched.
+  await withDb(
+    (sql) => sql`
+      update competition_passes set purchased_at = now() - interval '91 days', clock_started_at = null, safety_stop_at = now() - interval '1 hour'
+       where competition_id = ${rig.competitionId}`,
+  );
+  await page.reload();
+  await expect(held).toHaveText(`${en("credits.pass.held", { count: m })} (${en("credits.pass.expires")})`, { timeout: NAV_MS });
+  await openPhoneTab(page, rig);
+  await expectBalance(page, rate + m + bought);
+  await expectSplit(page, { monthly: rate, pass: m, pack: bought });
+  expect((await buckets(rig.orgId)).pass, "premise: no expiry was written by a page that only read").toBe(m + m);
 });
 
 // =====================================================================================================================

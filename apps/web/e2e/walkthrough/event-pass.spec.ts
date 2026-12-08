@@ -228,6 +228,29 @@ async function passRows(orgId: string): Promise<{ competition_id: string; stripe
     from competition_passes where org_id = ${orgId}`);
 }
 
+/** What the two ledgers hold of the credits that came with this competition's pass. */
+async function passCreditsHeld(competitionId: string): Promise<{ ai: number; seazn: number }> {
+  const [row] = await withDb(
+    (sql) => sql<{ ai: number; seazn: number }[]>`
+      select (select coalesce(sum(delta), 0)::int from ai_credit_ledger where bucket = 'pass' and pass_competition_id = ${competitionId}) as ai,
+             (select coalesce(sum(delta), 0)::int from org_stream_credits where bucket = 'pass' and pass_competition_id = ${competitionId}) as seazn`,
+  );
+  return row!;
+}
+
+/** Settings > Credits, both sides: each names the pass's credits and until when they last, or (0) says nothing of a pass. The page answered either way. */
+async function expectPassCreditsOnPage(page: Page, orgSlug: string, count: { ai: number; seazn: number }): Promise<void> {
+  for (const [side, query, line] of [
+    [count.ai, "", "[data-pass-credits]"],
+    [count.seazn, "?kind=stream", '[data-testid="credits-stream-pass"]'],
+  ] as const) {
+    await page.goto(`/o/${orgSlug}/settings/credits${query}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Credits" })).toBeVisible({ timeout: 30_000 });
+    if (side === 0) await expect(page.locator(line)).toHaveCount(0);
+    else await expect(page.locator(line)).toHaveText(`Event Pass credits: ${side} (expire when the pass ends)`);
+  }
+}
+
 /** The product's own record of the pass's subscription credit
  *  (`pass_credit_redemptions`), or null while there is none. Both money writes
  *  land in it only AFTER Stripe has confirmed them — the grant inserts the row
@@ -704,6 +727,15 @@ for (const vp of VIEWPORTS) {
       );
       expect(firstPastCommunity.status).toBe(201);
       divisionIds.push(firstPastCommunity.data!.id);
+
+      // The credits that came with it, from the catalogue's own rows, on the organisation's two credits pages.
+      const granted = {
+        ai: (await planCapSql("ai.credits.monthly", "event_pass"))!,
+        seazn: (await planCapSql("streaming.credits.monthly", "event_pass"))!,
+      };
+      expect(Math.min(granted.ai, granted.seazn), "premise: the catalogue grants both kinds").toBeGreaterThan(0);
+      expect(await passCreditsHeld(rig.compId)).toEqual(granted);
+      await expectPassCreditsOnPage(page, rig.orgSlug, granted);
     });
 
     test(`U6 · the division past the pass's cap is refused and the pass is never re-sold (${vp.name})`, async ({
@@ -1035,6 +1067,9 @@ for (const vp of VIEWPORTS) {
 
       // Money back means the competition rejoins the quota.
       expect(await passRows(rig.orgId)).toHaveLength(0);
+      // ...and what was left of the credits that came with it goes too.
+      expect(await passCreditsHeld(rig.compId)).toEqual({ ai: 0, seazn: 0 });
+      await expectPassCreditsOnPage(page, rig.orgSlug, { ai: 0, seazn: 0 });
 
       // Task 3's other half of the refund (design §5,
       // `reversePassCreditOnRefund`): the £/$ subscription credit U14 granted
@@ -1606,6 +1641,7 @@ test.describe("the pass's dates on the competition page, the buy page and Plan &
     const ticket = page.locator("[data-pass-ticket]");
     await expect(ticket).toContainText(`One payment upgrades this competition for ${PASS_WINDOW_DAYS} days, starting at its first match.`, { timeout: 30_000 });
     await expect(ticket).toContainText(`The pass ends ${PASS_SAFETY_STOP_DAYS} days after you buy it at the latest.`);
+    await expect(page.locator("main")).toContainText("The pass comes with AI credits and Seazn credits, given once. They expire when the pass ends.");
     // No line of dates: there is no pass.
     await expect(page.locator("[data-pass-line]")).toHaveCount(0);
   });

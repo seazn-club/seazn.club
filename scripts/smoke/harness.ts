@@ -893,32 +893,26 @@ export async function walletIdForOrg(orgId: string): Promise<string> {
   }
 }
 
-/** Credits currently in an org's AI wallet: `sum(delta)` over the ledger
- *  (mirrors `lib/credits.ts`'s `balance()`). */
+/** Credits an org's AI wallet can spend (mirrors `lib/credits.ts`'s `balance()`). */
 export async function walletBalance(orgId: string): Promise<number> {
-  const walletId = await walletIdForOrg(orgId);
-  const sql = smokeDb();
-  try {
-    const [row] = await sql<{ bal: string | null }[]>`
-      select coalesce(sum(delta), 0)::text as bal
-        from ai_credit_ledger where wallet_id = ${walletId}`;
-    return Number(row?.bal ?? 0);
-  } finally {
-    await sql.end();
-  }
+  return walletBalanceByWalletId(await walletIdForOrg(orgId));
 }
 
 /** Same as `walletBalance` but takes the wallet id directly — used to prove
  *  a wallet a billing-group move stepped AWAY from (its old subscription/
  *  group id, before the attach) is left holding nothing, rather than
  *  resolving through an org's CURRENT (post-move) wallet like
- *  `walletBalance` does. */
+ *  `walletBalance` does. `sum(delta)` over the ledger, without what is left of an
+ *  Event Pass that has ended: the app leaves that out before its expiry is written. */
 export async function walletBalanceByWalletId(walletId: string): Promise<number> {
   const sql = smokeDb();
   try {
     const [row] = await sql<{ bal: string | null }[]>`
-      select coalesce(sum(delta), 0)::text as bal
-        from ai_credit_ledger where wallet_id = ${walletId}`;
+      select coalesce(sum(l.delta), 0)::text as bal
+        from ai_credit_ledger l
+        left join competition_passes cp on cp.competition_id = l.pass_competition_id
+       where l.wallet_id = ${walletId}
+         and (l.bucket <> 'pass' or coalesce(pass_ends_at(cp.purchased_at, cp.clock_started_at, cp.safety_stop_at) > now(), false))`;
     return Number(row?.bal ?? 0);
   } finally {
     await sql.end();
