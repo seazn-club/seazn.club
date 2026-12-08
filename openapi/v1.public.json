@@ -8658,7 +8658,7 @@
         ]
       },
       "delete": {
-        "summary": "Delete a setup division (204) or purge a 30-day archive; started/resulted → 409 DIVISION_HAS_RESULTS {archive: true}. Its Online Chess package goes with it: paid is refunded in full (bought credits, and included credits of the current month), unpaid is deleted, frozen (a round has opened) is left; archiving keeps it",
+        "summary": "Delete a setup division (204) or purge a 30-day archive; started/resulted → 409 DIVISION_HAS_RESULTS {archive: true}. Its Online Chess package goes with it: paid is refunded in full (bought credits, credits of an Event Pass that has not ended, and included credits of the current month), unpaid is deleted, frozen (a round has opened) is left; archiving keeps it",
         "tags": [
           "divisions"
         ],

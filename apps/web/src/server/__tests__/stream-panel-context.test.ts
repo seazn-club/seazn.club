@@ -19,7 +19,7 @@ const relay = vi.hoisted(() => ({
   balance: vi.fn<(auth: unknown, orgId: string) => Promise<number>>(async () => 0),
   // `relayCredits` answers the balance split by bucket + the plan's monthly allowance. Its double is COMPOSED over
   // `balance` above, so every G1/M4 case keeps witnessing the same read; `split` shapes the rest.
-  split: vi.fn<(total: number) => { monthly: number; pack: number; monthlyAllowance: number }>((total) => ({ monthly: 0, pack: total, monthlyAllowance: 1 })),
+  split: vi.fn<(total: number) => { monthly: number; pass: number; pack: number; monthlyAllowance: number }>((total) => ({ monthly: 0, pass: 0, pack: total, monthlyAllowance: 1 })),
 }));
 vi.mock("@/server/usecases/stream-credits-checkout", () => ({
   reconcileStreamCreditsCheckout: (orgId: string, sessionId: string) => relay.reconcile(orgId, sessionId),
@@ -100,7 +100,7 @@ const load = (checkout?: Checkout, over: Partial<typeof args> = {}) => loadStrea
 beforeEach(() => {
   relay.reconcile.mockReset().mockResolvedValue(true);
   relay.balance.mockReset().mockResolvedValue(0);
-  relay.split.mockReset().mockImplementation((total) => ({ monthly: 0, pack: total, monthlyAllowance: 1 }));
+  relay.split.mockReset().mockImplementation((total) => ({ monthly: 0, pass: 0, pack: total, monthlyAllowance: 1 }));
   money.preferredCurrency.mockReset().mockResolvedValue("gbp");
   vi.mocked(hasFeature).mockReset().mockImplementation(async () => true);
   vi.mocked(getDictionary).mockClear();
@@ -194,7 +194,7 @@ describe("Task 14b: the Phone tab is handed the split and the monthly allowance 
 
   it("I2: a deployment with NO relay (R5's disabled drivers) tells the tab so, and reads no credits — that read GRANTS; the relay back on reads them again", async () => {
     relay.balance.mockResolvedValue(3);
-    relay.split.mockReturnValue({ monthly: 1, pack: 2, monthlyAllowance: 1 });
+    relay.split.mockReturnValue({ monthly: 1, pass: 0, pack: 2, monthlyAllowance: 1 });
     setRelayDriversForTest(disabledRelayDrivers());
     try {
       const off = await load();

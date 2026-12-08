@@ -429,7 +429,7 @@ async function holdMoneyLock(orgId: string): Promise<{ pid: number; release: () 
 
 describe.skipIf(!HAS_DB)("debitForPackage: package consumes on the ledger", () => {
   it("debitForPackage spanning both buckets writes two rows whose balance_after end at total − credits", async () => {
-    const r = await rig({ monthly: 3, pass: 0, pack: 5 });
+    const r = await rig({ monthly: 3, pack: 5 });
     // One bucket: 2 of the 3 included credits, ONE row (no zero-delta pack row). This month is granted already, so the
     // rollover the debit runs first writes nothing.
     let before = await rowIds(r.orgId);
@@ -472,8 +472,8 @@ describe.skipIf(!HAS_DB)("debitForPackage: package consumes on the ledger", () =
   });
 
   it("a short balance answers 402 ONLINE_CHESS_NO_CREDITS and writes nothing — on a short org and on an org with an empty ledger", async () => {
-    const short = await rig({ monthly: 1, pass: 0, pack: 1 });
-    const empty = await rig({ monthly: 0, pass: 0, pack: 0 });
+    const short = await rig({ monthly: 1, pack: 1 });
+    const empty = await rig({ monthly: 0, pack: 0 });
     const cases: [Rig, number, number][] = [
       [short, 3, 2],
       [empty, 1, 0],
@@ -489,8 +489,8 @@ describe.skipIf(!HAS_DB)("debitForPackage: package consumes on the ledger", () =
   });
 
   it("a package of another org — or no package at all — is refused by debit and refund alike, and nothing is written", async () => {
-    const a = await rig({ monthly: 2, pass: 0, pack: 2 });
-    const b = await rig({ monthly: 0, pass: 0, pack: 0 });
+    const a = await rig({ monthly: 2, pack: 2 });
+    const b = await rig({ monthly: 0, pack: 0 });
     // A credit of A's on its own package, so a refund naming B's package would have something to return if it were let through.
     await pay(a, 1);
     const foreign = [b.packageId, randomUUID()];
@@ -513,7 +513,7 @@ describe.skipIf(!HAS_DB)("a package's state: refunded and frozen", () => {
   /** A package paid 2 bought credits and then marked refunded WITHOUT its refund rows — the "cannot happen" state the
    *  writers refuse — so its own ledger would still let both a debit and a return through. */
   async function refundedRig(): Promise<Rig> {
-    const r = await rig({ monthly: 0, pass: 0, pack: 5 });
+    const r = await rig({ monthly: 0, pack: 5 });
     await pay(r, PRICE_32);
     await settlePackage(r.packageId, { size: 32, paid: PRICE_32, refunded: PRICE_32, forfeited: 0, refundedAt: new Date() });
     expect(await returnable(r), "premise: the package's rows alone would return 2").toEqual({ pack: 2, monthlyThisMonth: 0, monthlyExpired: 0, passes: [] });
@@ -539,7 +539,7 @@ describe.skipIf(!HAS_DB)("a package's state: refunded and frozen", () => {
    *  SAME package, BEFORE the freeze, a debit (pay 64) and then a return (move down to 32) both go through. Then the round
    *  opens, and the org still holds enough for another debit and the package's rows enough for another return. */
   async function frozenRig(): Promise<Rig> {
-    const r = await rig({ monthly: 0, pass: 0, pack: 5 });
+    const r = await rig({ monthly: 0, pack: 5 });
     let before = await rowIds(r.orgId);
     expect(await pay(r, PRICE_64), "before the freeze: the debit pays").toEqual({ monthly: 0, pass: 0, pack: 4 });
     expect(await rowsSince(r.orgId, before)).toEqual([["consume", "pack", -4, 1]]);
@@ -573,7 +573,7 @@ describe.skipIf(!HAS_DB)("a package's state: refunded and frozen", () => {
 
 describe.skipIf(!HAS_DB)("returnableFor and refundForPackage", () => {
   it("returnableFor: pack consumes minus pack refunds; monthly split by UTC month of the consume", async () => {
-    const r = await rig({ monthly: 3, pass: 0, pack: 5 });
+    const r = await rig({ monthly: 3, pack: 5 });
     // The empty case first: a package with no rows can give back nothing.
     expect(await returnable(r)).toEqual({ pack: 0, monthlyThisMonth: 0, monthlyExpired: 0, passes: [] });
     await pay(r, 5); // {3, 2}
@@ -591,7 +591,7 @@ describe.skipIf(!HAS_DB)("returnableFor and refundForPackage", () => {
   });
 
   it("ONE clock, the transaction's: a consume backdated to last month is not refunded to monthly, and a clock handed in is ignored", async () => {
-    const r = await rig({ monthly: 3, pass: 0, pack: 2 });
+    const r = await rig({ monthly: 3, pack: 2 });
     expect(await pay(r, 4)).toEqual({ monthly: 3, pass: 0, pack: 1 });
     // The positive pair: in its own month, the included credits would come back.
     expect(await returnable(r)).toEqual({ pack: 1, monthlyThisMonth: 3, monthlyExpired: 0, passes: [] });
@@ -634,7 +634,7 @@ describe.skipIf(!HAS_DB)("returnableFor and refundForPackage", () => {
   });
 
   it("refundForPackage returns each credit to its own bucket", async () => {
-    const r = await rig({ monthly: 2, pass: 0, pack: 3 });
+    const r = await rig({ monthly: 2, pack: 3 });
     await pay(r, 4); // {2, 2} → total 1
     expect(await creditBreakdown(sql, r.orgId)).toEqual(split(0, 1));
     const before = await rowIds(r.orgId);
@@ -655,7 +655,7 @@ describe.skipIf(!HAS_DB)("returnableFor and refundForPackage", () => {
   });
 
   it("refundForPackage refuses more than a bucket can give back, each bucket on its own", async () => {
-    const r = await rig({ monthly: 2, pass: 0, pack: 3 });
+    const r = await rig({ monthly: 2, pack: 3 });
     await pay(r, 4); // {2, 2}
     const over: [string, { pack: number; monthly: number }][] = [
       ["pack limb", { pack: 3, monthly: 0 }],
@@ -676,7 +676,7 @@ describe.skipIf(!HAS_DB)("returnableFor and refundForPackage", () => {
   });
 
   it("refundForPackage checks both counts before anything: a bad part refuses by name, before the lock and the package read, and a caller that swallows the refusal commits nothing", async () => {
-    const r = await rig({ monthly: 2, pass: 0, pack: 3 });
+    const r = await rig({ monthly: 2, pack: 3 });
     await pay(r, 4); // {2, 2}: 2 bought and 2 included are returnable
     const bad: [{ pack: number; monthly: number }, RegExp][] = [
       [{ pack: 2, monthly: -1 }, /the included credits to return/], // the brief's case: a good pack part before a bad monthly one
@@ -710,7 +710,7 @@ describe.skipIf(!HAS_DB)("returnableFor and refundForPackage", () => {
 
 describe.skipIf(!HAS_DB)("sequences", () => {
   it("creditBalance equals the breakdown total after every step of debit → debit → refund → debit", async () => {
-    const r = await rig({ monthly: 2, pass: 0, pack: 6 }); // 8
+    const r = await rig({ monthly: 2, pack: 6 }); // 8
     const steps: [string, () => Promise<unknown>, (string | number)[][], number][] = [
       ["first debit (3)", () => pay(r, 3), [["consume", "monthly", -2, 6], ["consume", "pack", -1, 5]], 5],
       ["second debit (2): the included credits are gone, so the pack pays", () => pay(r, 2), [["consume", "pack", -2, 3]], 3],
@@ -738,7 +738,7 @@ describe.skipIf(!HAS_DB)("sequences", () => {
   it("across the UTC month boundary: bought and this month's included credits return, last month's are forfeited, and the writer refuses to return one", async () => {
     // "Last month": 3 included + 5 bought; pay for 64 (4 credits) → 3 included + 1 bought. Then the whole ledger is moved
     // back a month.
-    const r = await rig({ monthly: 3, pass: 0, pack: 5 }); // 8
+    const r = await rig({ monthly: 3, pack: 5 }); // 8
     let checked = 0;
     let before = await rowIds(r.orgId);
     expect(await pay(r, PRICE_64)).toEqual({ monthly: 3, pass: 0, pack: 1 });
@@ -809,7 +809,7 @@ describe.skipIf(!HAS_DB)("locks and the rollover", () => {
     ];
     let checked = 0;
     for (const [name, write] of writers) {
-      const r = await rig({ monthly: 0, pass: 0, pack: 3 });
+      const r = await rig({ monthly: 0, pack: 3 });
       if (name === "refundForPackage") await pay(r, 1);
       const hold = await holdMoneyLock(r.orgId);
       // The racer does NOT take the lock first: the writer must take it on its own.
@@ -824,7 +824,7 @@ describe.skipIf(!HAS_DB)("locks and the rollover", () => {
   });
 
   it("two debits racing for one org's last credits: exactly one is paid, the other answers 402, and the balance never goes below zero", async () => {
-    const r = await rig({ monthly: 2, pass: 0, pack: 3 }); // 5, and two packages owing 3 each: 6 > 5
+    const r = await rig({ monthly: 2, pack: 3 }); // 5, and two packages owing 3 each: 6 > 5
     const second = await seedPackage(r.orgId, await seedDivision(r.orgId), 64);
     const before = await rowIds(r.orgId);
     // Both debits start while another transaction holds the money lock, so both are in flight at once when it opens.
@@ -907,7 +907,7 @@ describe.skipIf(!HAS_DB)("livePackage", () => {
   });
 
   it("livePackage forUpdate locks the row for the caller's transaction; a plain read does not", async () => {
-    const r = await rig({ monthly: 0, pass: 0, pack: 0 });
+    const r = await rig({ monthly: 0, pack: 0 });
     const probe = () => sql`select id from division_online_packages where id = ${r.packageId} for update nowait`;
     const cases: [string, boolean][] = [["forUpdate", true], ["plain read", false]];
     let checked = 0;
