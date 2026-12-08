@@ -332,8 +332,9 @@ describe("slideScoreOf — hockey and ice hockey keep their overtime and live pe
   it("an ice hockey overtime goal: OT once it is over, and not before overtime", () => {
     const mod = registry.latest("icehockey") as AnySportModule;
     const variant = Object.keys(mod.variants)[0]!;
-    const level = ({ homeId, awayId }: { homeId: string; awayId: string }) => [start, goal("icehockey", homeId), goal("icehockey", awayId), advance("icehockey", "P2"), advance("icehockey", "P3"), advance("icehockey", "OT")];
+    const level = ({ homeId, awayId }: { homeId: string; awayId: string }) => [start, goal("icehockey", homeId), goal("icehockey", awayId), advance("icehockey", "P2"), advance("icehockey", "P3"), advance("icehockey", "FT")];
     const live = folded("icehockey", variant, {}, level);
+    expect((live.summary.detail as { phase: string }).phase, "premise: a level match goes to overtime at the end of P3").toBe("OT");
     expect(boardOf(live.shape()).tag, "overtime under way").toBe("OT");
     const won = folded("icehockey", variant, {}, (ids) => [...level(ids), goal("icehockey", ids.homeId)]);
     expect(won.outcome, "premise: an overtime win").toMatchObject({ method: "extra_time" });

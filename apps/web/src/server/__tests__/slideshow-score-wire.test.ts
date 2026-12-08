@@ -168,7 +168,7 @@ describe("what decides a match outside its figures reaches the board in the org'
     const goal = (by: string) => ({ type: "icehockey.goal", payload: { by } });
     const variantOf = (key: string) => Object.keys(builtinModules.find((m) => m.key === key)!.variants)[0]!;
     const overtime = await oneRow("fr", "icehockey", variantOf("icehockey"), {}, ({ home, away }) => [
-      start, goal(home), goal(away), advance("icehockey", "P2"), advance("icehockey", "P3"), advance("icehockey", "OT"), goal(home),
+      start, goal(home), goal(away), advance("icehockey", "P2"), advance("icehockey", "P3"), advance("icehockey", "FT"), goal(home),
     ]);
     const fr = await getDictionary("fr", "public");
     expect(overtime.tag).toBe(t(fr, "term.short.OT"));
