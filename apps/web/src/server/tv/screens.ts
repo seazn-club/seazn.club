@@ -8,7 +8,8 @@ import "server-only";
 //    link, so a screen is never stranded without a row to revoke it from. Not a day view: it lists a court whatever day its matches
 //    are on, and it does not wait for a division to be published (the organiser sets screens up before the day; the screen itself
 //    acts idle until then, `court-view.ts`'s publish gate). Each court's link is read back from the table, so the panel shows the
-//    true switch state after a reload.
+//    true switch state after a reload. It also answers the competition's one SLIDESHOW screen with its division ticks (null: all), and
+//    the divisions those ticks choose from: every one that is not archived, oldest first (created, then id).
 //  - `tvLinkOfCompetition` is the IDOR check the link routes run before they act on `[linkId]`: the link must be THIS competition's.
 //    The link service takes a link id alone (RLS keeps it to the organisation), and the route's `[id]` is what the caller was
 //    authorised against, so without this a manager could drive another competition's link through a competition they never opened.
@@ -17,10 +18,15 @@ import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { assertUuid, type AuthCtx } from "@/server/api-v1/auth";
 import { byeLineSql, storedVoidLineSql } from "@/server/engine-db/system-bye-sql";
-import { liveTvLinksOfCompetition, requireManager, tvLinkInCompetition, type TvLink } from "./links";
+import { liveTvLinksOfCompetition, requireManager, slideshowDivisionIds, tvLinkInCompetition, type TvLink } from "./links";
 
 export type TvScreenCourt = { courtId: string; courtName: string; venueName: string; link: TvLink | null };
-export type TvScreens = { courts: TvScreenCourt[]; wall: TvLink | null };
+export type TvScreens = {
+  courts: TvScreenCourt[];
+  wall: TvLink | null;
+  slideshow: { link: TvLink; divisionIds: string[] | null } | null;
+  divisions: { id: string; name: string }[]; // not archived, created_at then id
+};
 
 export async function listTvScreens(auth: AuthCtx, competitionId: string): Promise<TvScreens> {
   requireManager(auth);
@@ -45,9 +51,14 @@ export async function listTvScreens(auth: AuthCtx, competitionId: string): Promi
        order by v.sort, v.name, ct.sort, ct.name, ct.id`;
     const linkOf = new Map<string, TvLink>();
     for (const l of links) if (l.kind === "court" && l.courtId !== null) linkOf.set(l.courtId, l);
+    const show = links.find((l) => l.kind === "slideshow");
+    const divisions = await tx<{ id: string; name: string }[]>`
+      select id, name from divisions where competition_id = ${competitionId} and archived_at is null order by created_at, id`;
     return {
       courts: courts.map((c) => ({ courtId: c.id, courtName: c.name, venueName: c.venue_name, link: linkOf.get(c.id) ?? null })),
       wall: links.find((l) => l.kind === "wall") ?? null,
+      slideshow: show === undefined ? null : { link: show, divisionIds: await slideshowDivisionIds(tx, show.id) },
+      divisions: divisions.map((d) => ({ id: d.id, name: d.name })),
     };
   });
 }

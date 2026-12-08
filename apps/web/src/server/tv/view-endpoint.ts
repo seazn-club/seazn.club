@@ -67,7 +67,8 @@ export type TvViewAnswer = {
 const neutral = (): TvUnavailableView => ({ ...unavailableCourtView(), ...unavailableWallView(), state: "unavailable" });
 
 /** What a code opens, after the limits: the answer a screen is given and the link behind it (null when the code opens nothing: unknown,
- *  malformed, revoked, regenerated, or a link whose competition or court is gone). The ONE reader of "what does this code show", so the
+ *  malformed, revoked, regenerated, a link whose competition or court is gone, or, until it is drawn, a slideshow's).
+ *  The ONE reader of "what does this code show", so the
  *  poll (`tvViewAnswer`) and the page's first paint (`tv-page.ts`) cannot disagree. A code that is not shaped like one opens nothing
  *  without a query. */
 export async function readTvAnswer(code: string, now: Date = new Date()): Promise<{ answer: TvViewAnswer; link: TvLink | null }> {
@@ -76,6 +77,8 @@ export async function readTvAnswer(code: string, now: Date = new Date()): Promis
   if (!isTvCodeShape(code)) return nothing;
   const link = await resolveTvCode(code);
   if (link === null) return nothing;
+  // A slideshow screen has no view yet (slideshow plan 2026-12-08, Task 7): it opens nothing, and is never read as a court's.
+  if (link.kind === "slideshow") return nothing;
   if (link.kind === "wall") {
     const wall = await getWallView(code, now);
     return wall.state === "unavailable" ? nothing : { answer: { view: wall, scoring: null, serverTime }, link };

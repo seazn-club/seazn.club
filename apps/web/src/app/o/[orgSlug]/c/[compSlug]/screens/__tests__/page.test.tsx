@@ -31,7 +31,14 @@ const AUTH = { orgId: "o1", via: "session", userId: "u1", role: "owner" };
 const COMP = { id: "c1c1c1c1-0000-4000-8000-000000000001", slug: "spring-open", name: "Spring Open" };
 const COURT = "c0000001-0000-4000-8000-000000000001";
 const LINK = { id: "a0000001-0000-4000-8000-000000000001", kind: "court" as const, code: "K7M2QX4P", courtId: COURT, scoringQr: true };
-const LISTING = { courts: [{ courtId: COURT, courtName: "Court 3", venueName: "Harbour Vale SC", link: LINK }], wall: null };
+const DIVISION = "d0000001-0000-4000-8000-000000000001";
+const SHOW = { id: "a0000002-0000-4000-8000-000000000002", kind: "slideshow" as const, code: "M3NP7QRS", courtId: null, scoringQr: false };
+const LISTING = {
+  courts: [{ courtId: COURT, courtName: "Court 3", venueName: "Harbour Vale SC", link: LINK }],
+  wall: null,
+  slideshow: { link: SHOW, divisionIds: [DIVISION] },
+  divisions: [{ id: DIVISION, name: "Under 15" }],
+};
 
 beforeEach(() => {
   state.list.mockReset();
@@ -54,6 +61,8 @@ describe("the Screens page", () => {
       initial: {
         courts: [{ court_id: COURT, court_name: "Court 3", venue_name: "Harbour Vale SC", link: { id: LINK.id, kind: "court", code: "K7M2QX4P", court_id: COURT, scoring_qr: true } }],
         wall: null,
+        slideshow: { link: { id: SHOW.id, kind: "slideshow", code: "M3NP7QRS", court_id: null, scoring_qr: false }, division_ids: [DIVISION] },
+        divisions: [{ id: DIVISION, name: "Under 15" }],
       },
     });
     expect(state.require).toHaveBeenCalledWith("club", "spring-open", { tail: "/screens" });

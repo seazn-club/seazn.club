@@ -10,8 +10,9 @@ type Ctx = { params: Promise<{ id: string }> };
 // A screen's code is its address: every answer is private, no-store (as the court stream's QR).
 const NO_STORE = { "Cache-Control": "private, no-store", Pragma: "no-cache" };
 
-/** The Screens panel's read model (hall TV court screens, Task 9): the competition's courts with their live screen links, and its wall.
- *  Owner or admin session only; the switch is read back from each link. */
+/** The Screens panel's read model (hall TV court screens, Task 9): the competition's courts with their live screen links, its wall, its
+ *  slideshow with its division ticks, and the divisions they choose from. Owner or admin session only; the switch is read back from each
+ *  link. */
 export async function GET(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;
@@ -20,8 +21,8 @@ export async function GET(req: Request, { params }: Ctx) {
   });
 }
 
-/** Create a court's screen link or the competition's wall link. Idempotent: a live link is re-shown unchanged (200), a new one is minted
- *  (201); the switch starts OFF. An archived court is a 404. */
+/** Create a court's screen link, the competition's wall link or its slideshow link. Idempotent: a live link is re-shown unchanged (200), a
+ *  new one is minted (201); the switch starts OFF. An archived court is a 404. */
 export async function POST(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;

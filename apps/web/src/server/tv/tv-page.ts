@@ -78,6 +78,9 @@ export async function tvPage(headers: Headers, code: string, opts: { lang?: stri
 
   const { answer, link } = await readTvAnswer(code, now);
   if (link === null) return { kind: "unavailable" };
+  // This page draws no slideshow yet (slideshow plan 2026-12-08, Task 7): such a link opens nothing here, rather than falling to the
+  // court's checks below.
+  if (link.kind === "slideshow") return { kind: "unavailable" };
   if (link.kind === "wall") {
     // A wall link answers a ready wall's view (`readTvAnswer`: a wall that is gone answers `link: null`). Anything else is a broken
     // invariant, and a stranger's screen must never be drawn as this wall: refuse loudly, naming the row and never the code.
