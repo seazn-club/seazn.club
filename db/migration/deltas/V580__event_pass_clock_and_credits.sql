@@ -30,6 +30,6 @@ declare
 begin
   update competition_passes set pass_key = 'event_pass' where pass_key = 'event_pass_l';
   get diagnostics n = row_count;
-  raise notice 'V580 §1: repointed % event_pass_l pass(es) to event_pass', n;
+  raise notice 'event pass migration §1: repointed % event_pass_l pass(es) to event_pass', n;
 end
 $$;

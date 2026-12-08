@@ -1,5 +1,6 @@
-// V580 §1, one Event Pass rung (plan 2026-12-06 Task C1), through the shared migration harness: a scratch schema migrated by the
-// real Flyway to the migration before V580, seeded the way a database that holds larger passes looks, then taken through V580.
+// Section 1 of the Event Pass migration, one rung (plan 2026-12-06 Task C1), through the shared migration harness: a scratch schema
+// migrated by the real Flyway to the migration before it, seeded the way a database that holds larger passes looks, then taken through it.
+// The file is found by its NAME SUFFIX, never by its number: a second branch to merge renumbers it and no test, constant or comment here moves.
 //
 // What is held: every pass that names the retired larger rung names `event_pass` after the file, with everything else about the
 // row untouched; the count the migration prints is the count that was repointed; a database with no such pass repoints none and
@@ -14,8 +15,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrationLocation, openMigrationScratch, type MigrationScratch } from "./_v577-harness";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-/** The suffix that names V580 whatever its number becomes (the plan's rule: a second branch to merge renumbers, no test moves). */
-const V580_SUFFIX = "__event_pass_clock_and_credits.sql";
+/** The suffix that names the migration whatever its number becomes (the plan's rule: a second branch to merge renumbers, no test moves). */
+const MIGRATION_SUFFIX = "__event_pass_clock_and_credits.sql";
 const RETIRED = "event_pass_l";
 const LIVE = "event_pass";
 
@@ -23,7 +24,7 @@ let seeded: MigrationScratch;
 let empty: MigrationScratch;
 let seededNotices: string[] = [];
 let emptyNotices: string[] = [];
-/** The passes the seeded scratch held before V580: id -> what the row said. */
+/** The passes the seeded scratch held before the migration: id -> what the row said. */
 const before = new Map<string, { pass_key: string; org_id: string; stripe_payment_intent: string | null; purchased_at: string }>();
 let retiredSeeded = 0;
 let liveSeeded = 0;
@@ -32,8 +33,8 @@ let entitlementRowsBefore = 0;
 
 beforeAll(async () => {
   if (!HAS_DB) return;
-  seeded = await openMigrationScratch(V580_SUFFIX);
-  empty = await openMigrationScratch(V580_SUFFIX);
+  seeded = await openMigrationScratch(MIGRATION_SUFFIX);
+  empty = await openMigrationScratch(MIGRATION_SUFFIX);
   const db = seeded.db;
   const owner = await user(db);
   const orgA = await org(db, owner);
@@ -79,9 +80,9 @@ afterAll(async () => {
   await empty?.close();
 });
 
-describe.skipIf(!HAS_DB)("V580 §1: one Event Pass rung", () => {
-  it("the harness found V580 by its suffix and started both scratch schemas one migration before it", async () => {
-    const loc = migrationLocation(V580_SUFFIX);
+describe.skipIf(!HAS_DB)("Event Pass migration §1: one rung", () => {
+  it("the harness found the migration by its suffix and started both scratch schemas one migration before it", async () => {
+    const loc = migrationLocation(MIGRATION_SUFFIX);
     expect(loc.previous).toBeLessThan(loc.version);
     expect(loc.migrations, "anti-vacuity: the tree's migrations were read").toBeGreaterThan(300);
     expect(retiredSeeded, "anti-vacuity: larger passes were seeded").toBe(3);
@@ -91,13 +92,13 @@ describe.skipIf(!HAS_DB)("V580 §1: one Event Pass rung", () => {
     expect(await empty.version()).toBe(loc.version);
   });
 
-  it("every larger pass names event_pass after V580, and nothing else about any pass row changed", async () => {
+  it("every larger pass names event_pass after the migration, and nothing else about any pass row changed", async () => {
     const rows = await seeded.db<{ competition_id: string; pass_key: string; org_id: string; stripe_payment_intent: string | null; purchased_at: Date }[]>`
       select competition_id, pass_key, org_id, stripe_payment_intent, purchased_at from competition_passes`;
     let checked = 0;
     for (const r of rows) {
       const was = before.get(r.competition_id);
-      expect(was, "the row existed before V580").toBeDefined();
+      expect(was, "the row existed before the migration").toBeDefined();
       expect(
         { pass_key: r.pass_key, org_id: r.org_id, stripe_payment_intent: r.stripe_payment_intent, purchased_at: r.purchased_at.toISOString() },
         r.competition_id,
@@ -110,20 +111,20 @@ describe.skipIf(!HAS_DB)("V580 §1: one Event Pass rung", () => {
       });
       checked++;
     }
-    console.log(`v580 §1 pass rows checked=${checked} (repointed ${retiredSeeded})`);
+    console.log(`event-pass migration §1 pass rows checked=${checked} (repointed ${retiredSeeded})`);
     expect(checked).toBe(before.size);
     expect(rows.filter((r) => r.pass_key === RETIRED), "no pass still names the larger rung").toHaveLength(0);
     expect(rows.filter((r) => r.pass_key === LIVE)).toHaveLength(retiredSeeded + liveSeeded);
   });
 
   it("prints the number of passes it repointed", () => {
-    const line = seededNotices.find((l) => l.includes("V580") && l.includes(RETIRED));
+    const line = seededNotices.find((l) => l.includes("§1") && l.includes(RETIRED));
     expect(line, `a count notice naming the retired rung among ${JSON.stringify(seededNotices)}`).toBeDefined();
     expect(line).toContain(String(retiredSeeded));
   });
 
   it("empty case: a database with no larger pass repoints none, says so, and still applies", () => {
-    const line = emptyNotices.find((l) => l.includes("V580") && l.includes(RETIRED));
+    const line = emptyNotices.find((l) => l.includes("§1") && l.includes(RETIRED));
     expect(line, `a count notice among ${JSON.stringify(emptyNotices)}`).toBeDefined();
     expect(line).toMatch(/\b0\b/);
   });
@@ -145,14 +146,14 @@ describe.skipIf(!HAS_DB)("V580 §1: one Event Pass rung", () => {
 async function user(db: postgres.Sql): Promise<string> {
   const [u] = await db<{ id: string }[]>`
     insert into users (email, display_name, email_verified)
-    values (${`v580-${randomUUID().slice(0, 8)}@test.local`}, 'V580 Owner', true) returning id`;
+    values (${`onerung-${randomUUID().slice(0, 8)}@test.local`}, 'One Rung Owner', true) returning id`;
   return u!.id;
 }
 
 async function org(db: postgres.Sql, owner: string): Promise<string> {
   const s = randomUUID().slice(0, 8);
   const [o] = await db<{ id: string }[]>`
-    insert into organizations (name, slug, created_by) values (${"V580 " + s}, ${"v580-" + s}, ${owner}) returning id`;
+    insert into organizations (name, slug, created_by) values (${"One rung " + s}, ${"one-rung-" + s}, ${owner}) returning id`;
   return o!.id;
 }
 

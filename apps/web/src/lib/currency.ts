@@ -146,7 +146,7 @@ export function isPassKey(value: unknown): value is PassKey {
 /**
  * A rung that is no longer sold but still exists in the database: the larger Event Pass. Its `plans` and `plan_entitlements` rows
  * stay until the contract migration (G1), because the app version running before a deploy still reads them and a pass that app
- * writes in the deploy window still resolves from them. Nothing sells it, no new row names it (V580 repoints the held ones), and
+ * writes in the deploy window still resolves from them. Nothing sells it, no new row names it (the one-rung migration repoints the held ones), and
  * a checkout opened for it before the deploy is fulfilled as the one rung (lib/billing.ts `passSessionRungMatchesPrice`).
  *
  * Kept as its own list rather than as a member of `PASS_KEYS`, so a `Record<PassKey, ...>` is a map of what is sold and a stored

@@ -2,7 +2,7 @@
 //
 // One rung is sold. The larger rung stopped being sold: its `plans` and `plan_entitlements` rows stay until the contract migration,
 // because the app version running before a deploy still reads them and a larger pass the old app writes in the window between the
-// migration and the deploy still has to resolve. V580 repoints the passes that exist; the second describe below is the requirement
+// migration and the deploy still has to resolve. the one-rung migration repoints the passes that exist; the second describe below is the requirement
 // most likely to break silently, because nothing a customer can reach exercises it any more.
 //
 // The authority is ONE list: `PASS_KEYS` is what is sold, `RETIRED_PASS_KEYS` is what is not, both in lib/currency.ts. Selling
@@ -73,7 +73,7 @@ describe("PASS_KEYS and RETIRED_PASS_KEYS — the rungs that are sold and the on
 // ── Dormancy ────────────────────────────────────────────────────────────────
 //
 // Everything below is about an org that holds a pass stored under the retired larger rung: one the old app wrote in the window
-// between the migration and the deploy (V580 repoints the ones that exist when it runs). Nothing a customer can reach sells one
+// between the migration and the deploy (the one-rung migration repoints the ones that exist when it runs). Nothing a customer can reach sells one
 // any more, so nothing a customer can reach exercises these paths either — which is exactly why they are the ones that rot.
 describe.skipIf(!HAS_DB)("an org holding a pass stored under the retired larger rung keeps everything it bought", () => {
   let orgId = "";
@@ -147,7 +147,7 @@ describe.skipIf(!HAS_DB)("an org holding a pass stored under the retired larger 
 
 // ── The repoint is safe ─────────────────────────────────────────────────────
 //
-// V580 repoints every pass that names the retired larger rung to the one rung that is sold. That is only safe if the pass that
+// The one-rung migration repoints every pass that names the retired larger rung to the one rung that is sold. That is only safe if the pass that
 // is sold lifts a competition at least as far as the retired one did on EVERY key the retired one speaks about, so nobody holds
 // less after the migration than they bought. The sweep reads the retired rung's own rows (the keys it speaks about) and asks the
 // REAL resolver the same question of two competitions in one org: one holding the retired rung, one holding the rung that is sold.

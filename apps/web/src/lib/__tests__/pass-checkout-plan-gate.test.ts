@@ -172,6 +172,11 @@ let captured = false;
 // discipline.
 let priorOnetimeL: string | null = null;
 let capturedL = false;
+// A THIRD global row, for the one test that needs a price some OTHER plan holds (a plan that is not a pass rung at all): the mint guard
+// must accept the retired rung's stored price and no other plan's.
+const OTHER_PLAN = "enterprise";
+let priorOnetimeOther: string | null = null;
+let capturedOther = false;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -183,6 +188,10 @@ afterAll(async () => {
   if (capturedL) {
     await sql`update plans set stripe_price_id_onetime = ${priorOnetimeL}
               where key = 'event_pass_l'`;
+  }
+  if (capturedOther) {
+    await sql`update plans set stripe_price_id_onetime = ${priorOnetimeOther}
+              where key = ${OTHER_PLAN}`;
   }
 });
 
@@ -222,6 +231,18 @@ const giveLPrice = async (priceId: string | null) => {
   }
   await sql`update plans set stripe_price_id_onetime = ${priceId}
             where key = 'event_pass_l'`;
+};
+
+/** Stub a one-time price id onto a plan that is NOT a pass rung, capturing the real one first (see OTHER_PLAN). */
+const giveOtherPlanPrice = async (priceId: string | null) => {
+  if (!capturedOther) {
+    const [prior] = await sql<{ id: string | null }[]>`
+      select stripe_price_id_onetime as id from plans where key = ${OTHER_PLAN}`;
+    priorOnetimeOther = prior?.id ?? null;
+    capturedOther = true;
+  }
+  const rows = await sql`update plans set stripe_price_id_onetime = ${priceId} where key = ${OTHER_PLAN} returning key`;
+  expect(rows.length, `premise: the ${OTHER_PLAN} plans row exists`).toBe(1);
 };
 
 describe.skipIf(!HAS_DB)("pass-checkout eligibility uses the resolver, not raw plan_key", () => {
@@ -755,6 +776,41 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
       } finally {
         errors.mockRestore();
         restoreAlertAddress();
+      }
+    });
+
+    it("accepts the retired RUNG's stored price and no other plan's: a claim that is not the retired rung, on a price some other plan holds, is refused", async () => {
+      // The acceptance is keyed on the retired pass key the session NAMES. A looser guard, one that looked up whatever the claim says
+      // (or accepted any claim on the retired price), would let a session through that names no rung we ever sold. The claim here is
+      // a plan key that is no pass at all, and the price is the one that plan holds in `plans`, so only the claim's kind can refuse it.
+      const { orgId, compId } = await seedMintBuyer();
+      await priceBothRungs();
+      await giveOtherPlanPrice("price_test_other_plan");
+      withAlertAddress();
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const session = paidSession(orgId, compId, OTHER_PLAN, { lineItems: [lineItem("price_test_other_plan")] });
+        stripeMock.retrieve.mockResolvedValue(session);
+
+        expect(await reconcilePassCheckout(orgId, session.id)).toBe(false);
+        expect(await passKeyHeld(compId)).toBeNull();
+        expect(await balance(await walletIdFor(orgId))).toBe(0);
+        expect(await refusalFor(compId)).toMatchObject({
+          reason: "price_mismatch",
+          expected_price_id: "price_test_pass",
+          actual_price_id: "price_test_other_plan",
+        });
+
+        // The positive pair, on the same price table: the retired rung's own claim on its own price still mints.
+        const legacy = await seedMintBuyer();
+        const ok = paidSession(legacy.orgId, legacy.compId, "event_pass_l", { lineItems: [lineItem("price_test_pass_l")] });
+        stripeMock.retrieve.mockResolvedValue(ok);
+        expect(await reconcilePassCheckout(legacy.orgId, ok.id)).toBe(true);
+        expect(await passKeyHeld(legacy.compId)).toBe("event_pass");
+      } finally {
+        errors.mockRestore();
+        restoreAlertAddress();
+        await giveOtherPlanPrice(priorOnetimeOther);
       }
     });
 
