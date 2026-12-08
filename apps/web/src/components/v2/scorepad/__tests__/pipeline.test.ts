@@ -91,6 +91,15 @@ describe("resolveConflict — pure 409 ledger-slot decision", () => {
     expect(resolveConflict(event("a"), null, ME, null)).toEqual({ kind: "indeterminate" });
   });
 
+  it("no slot and the ledger ENDS BELOW the stamp → renegotiate to the ledger's end: that stamp can never be accepted", () => {
+    // `event()` is stamped 10. A retry (attempts > 0) too: its key stops a second write, and nothing else frees it.
+    for (const attempts of [0, 3]) {
+      expect(resolveConflict(event("a", { attempts }), null, ME, 9)).toEqual({ kind: "renegotiate", expectedSeq: 9 });
+    }
+    // A ledger that ends AT the stamp: the 409 was not about the stamp, so nothing is proven.
+    expect(resolveConflict(event("a"), null, ME, 10)).toEqual({ kind: "indeterminate" });
+  });
+
   it("slot matches type + deep-equal payload + our own recorded_by/device_link_id, AND this is a RETRY (attempts > 0) → already-applied", () => {
     expect(resolveConflict(event("a", { attempts: 1 }), ours, ME, 41)).toEqual({ kind: "already-applied" });
   });
@@ -406,6 +415,27 @@ describe("sendOne — the mutation-checked replay contract", () => {
     expect(remaining[0]?.expectedSeq).toBe(10); // NOT renegotiated — nothing proven yet
     expect(remaining[0]?.attempts).toBe(1);
     expect(remaining[0]?.lastError).toBeTruthy();
+  });
+
+  it("409 for a stamp past the ledger's end → resent at the end, under the same key, and acked", async () => {
+    const store = memoryQueueStore();
+    const pending = event("a", { expectedSeq: 10, attempts: 2 });
+    await store.put(pending);
+    const { transport, calls } = fakeTransport({
+      appendScript: {
+        a: [
+          { kind: "conflict", currentSeq: 9, message: "seq conflict" },
+          { kind: "ok", data: { seq: 10, state_summary: null, outcome: null, status: "in_play", event_id: "srv-a" } },
+        ],
+      },
+      slotsBySinceSeq: { 10: [] },
+    });
+
+    const outcome = await sendOne(transport, store, "fx-1", pending, ME);
+
+    expect(outcome.kind).toBe("acked");
+    expect(calls.map((c) => [c.body.idempotency_key, c.body.expected_seq])).toEqual([["a", 10], ["a", 9]]);
+    expect(await peekInOrder(store)).toHaveLength(0);
   });
 
   it("409 with an ABSENT slot (ledger hasn't reached expectedSeq+1 yet) → stays queued, never resends", async () => {

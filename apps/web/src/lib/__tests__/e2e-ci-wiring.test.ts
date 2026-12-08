@@ -529,6 +529,7 @@ const WALKTHROUGH_SPECS: string[] = [
   // cases beside it (`e2e/scoring-idempotency.spec.ts`) mint their own keys and
   // so cannot witness that seam at all.
   "scoring-idempotency-retry.spec.ts",
+  "scoring-lost-answer.spec.ts",
   // Device-link write path W3 — the console's own refresh floor. Drives the
   // console with its pad's realtime door aborted AND its 15s poll fallback
   // aborted, so the chrome is proven to refresh WITHOUT the pad's pipeline

@@ -6700,6 +6700,7 @@
   "scorepad.refusal.resetOwedNeedsAResult": "Niet vastgelegd — de grote finale (beslisser) is verdiend, dus er moet een uitslag komen. Leg de uitslag of een walk-over vast.",
   "scorepad.refusal.grandFinalWinnerLocked": "Niet vastgelegd — de beslisser is al begonnen, dus de winnaar van de eerste grote finale kan niet meer veranderen. Vernietig eerst de beslisser.",
   "scorepad.refusal.grandFinalWinnerLockedJoint": "Niet vastgelegd — er zijn gedeelde winnaars aangewezen bij de beslisser, dus de winnaar van de eerste grote finale kan niet meer veranderen. Gebruik eerst “Gedeelde winnaars ongedaan maken”.",
+  "scorepad.refusal.jointWinnersDeclared": "Niet vastgelegd — er zijn gedeelde winnaars aangewezen voor deze finale. De organisator moet dat eerst ongedaan maken.",
   "scorepad.refusal.queueStalled": "Niet vastgelegd — deze invoer kon na meerdere pogingen niet worden opgeslagen. Controleer het logboek en leg hem opnieuw vast.",
   "scorepad.refusal.alreadyDecidedDevice": "Deze wedstrijd heeft al een uitslag. Als jouw laatste invoer hem besliste, vernietig je die met “{control}” om opnieuw te scoren; was het die van iemand anders, vraag het de organisator. Een definitieve uitslag kan niet worden gewijzigd.",
   "scorepad.refusal.alreadyDecidedGuest": "Deze wedstrijd heeft al een uitslag. Als jouw laatste invoer hem besliste, vernietig je die met “{control}” om opnieuw te scoren. Een definitieve uitslag kan niet worden gewijzigd.",

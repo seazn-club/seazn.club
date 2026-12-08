@@ -29,6 +29,7 @@ import { loadBracketFixtures } from "../stages/carry-over";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants, patchEntrant, writeEntrantPatch } from "../entrants";
+import { scoreEvent } from "../scoring";
 import { declareJointWinners, undoJointWinners } from "../joint-winners";
 import { startDivision } from "../schedule";
 import { completeStage, createStages, generateStageFixtures, getSeedProposal, getStandings } from "../stages";
@@ -253,6 +254,21 @@ describe.skipIf(!HAS_DB)("W4 B5a T12: declare joint winners (X-CH-4, X-CH-6)", (
     expect(CompetitionHubDoc.safeParse(hub).success).toBe(true);
     expect(hub!.knockouts.every((k) => k.championFixtureId === null && k.title === null)).toBe(true);
     expect(hub!.knockouts.length, "anti-vacuity: the hub carries the bracket").toBeGreaterThan(0);
+  });
+
+  // A tap whose answer was lost and is resent after the ruling: the pad drops a FINAL_JOINT_WINNERS_DECLARED as "Not recorded", so one the
+  // ledger holds must get its first answer, with or without the answer cache.
+  it("a keyed resend of a tap recorded before the ruling gets its original answer, not the refusal", async () => {
+    const r = await finalSeated();
+    await post(r.auth, r.final.id, "core.start");
+    const send = { expected_seq: 1, type: "badminton.game.summary", payload: { home: 21, away: 10 }, idempotency_key: randomUUID() };
+    const first = await scoreEvent(r.auth, r.final.id, send);
+    await declareJointWinners(r.auth, r.final.id);
+    const again = await scoreEvent(r.auth, r.final.id, send);
+    expect([again.seq, again.event_id]).toEqual([first.seq, first.event_id]);
+    await expect(scoreEvent(r.auth, r.final.id, { ...send, idempotency_key: randomUUID() }), "a new write is still refused").rejects.toMatchObject({
+      code: "FINAL_JOINT_WINNERS_DECLARED",
+    });
   });
 
   // I-3: after a declaration NO event may land on the final; the refusal is NAMED (409), never a bare 23514 / 500.

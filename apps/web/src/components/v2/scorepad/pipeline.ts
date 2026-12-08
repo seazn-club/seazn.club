@@ -83,7 +83,9 @@ const NO_ACKED_SEQS: ReadonlySet<number> = new Set();
  *
  * Three outcomes, matching the S10 acceptance criteria exactly:
  *  - no slot at all → indeterminate. NEVER renegotiate on a guess — that is
- *    the duplicate bug this ruling exists to prevent.
+ *    the duplicate bug this ruling exists to prevent. The one case that is
+ *    not a guess: `currentSeq` is BELOW the event's stamp, so the ledger ends
+ *    before it and that stamp can never be accepted → renegotiate.
  *  - slot's type/payload/recorded_by/device_link_id all match ours, AND
  *    `event.attempts > 0` → already-applied. Our own RETRIED request
  *    landed; drop it.
@@ -138,13 +140,19 @@ const NO_ACKED_SEQS: ReadonlySet<number> = new Set();
  * caller that knows of no acks gets exactly the verdicts above.
  */
 export function resolveConflict(
-  event: Pick<PendingEvent, "type" | "payload" | "attempts">,
+  event: Pick<PendingEvent, "type" | "payload" | "attempts" | "expectedSeq">,
   slot: LedgerSlotEvent | null,
   identity: OwnIdentity,
   currentSeq: number | null,
   ackedSeqs: ReadonlySet<number> = NO_ACKED_SEQS,
 ): ConflictResolution {
-  if (slot === null) return { kind: "indeterminate" };
+  if (slot === null) {
+    // A stamp past the ledger's end can never be accepted: there is no row to inspect now or later, and an entry that
+    // has been sent is never re-aimed (queue.ts), so it would hold the queue for good, reloads included. Sending it
+    // again at the end cannot write it twice (the server answers a key the ledger already holds from the ledger).
+    if (currentSeq !== null && currentSeq < event.expectedSeq) return { kind: "renegotiate", expectedSeq: currentSeq };
+    return { kind: "indeterminate" };
+  }
   const isOurs =
     event.attempts > 0 &&
     !ackedSeqs.has(slot.seq) &&

@@ -1586,6 +1586,47 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         : prev,
     );
   }, []);
+  // A tap whose answer was lost can come home on a live read while it is still queued. Its row is the server's now, so
+  // its optimistic twin leaves the screen in the same step (shown twice otherwise, and counted into the next tap's
+  // stamp). The QUEUE keeps the entry: only the resend's answer retires it. The row is this pad's own, so it is marked
+  // as such, and a void already queued against the key moves onto the server's id, as an ack does.
+  const retireLanded = useCallback(
+    (batch: readonly LedgerSlotEvent[]) => {
+      const remaining = new Map(pendingEnvelopesRef.current);
+      // The server's row keeps this device's time, as an ack's does: the shared clock reads an own row's time as
+      // device time (v3/clock.ts).
+      const tappedAt = new Map<string, string>();
+      for (const row of batch) {
+        const key = row.idempotency_key;
+        // The same two fields `ledgerSlotToEnvelope` needs: without them the row never joined the ledger.
+        if (!key || row.id === undefined || row.recorded_at === undefined) continue;
+        const twin = remaining.get(key);
+        if (twin === undefined) continue;
+        remaining.delete(key);
+        tappedAt.set(row.id, twin.recordedAt);
+        markOwn(row.id);
+        voidTargetServerIdRef.current.set(key, row.id);
+        for (const [other, env] of remaining) {
+          if (env.type === "core.void" && env.voids === key) remaining.set(other, { ...env, voids: row.id });
+        }
+      }
+      if (remaining.size === pendingEnvelopesRef.current.size) return;
+      // A Correct is one write that makes two rows, and only the replacement's carries the key: its queued void is on
+      // the ledger too when a row of this read voids the same event.
+      const voided = new Set(batch.map((row) => row.voids_event_id));
+      for (const [key, env] of remaining) {
+        if (env.type === "core.void" && env.voids !== undefined && voided.has(env.voids)) remaining.delete(key);
+      }
+      commitLedgerEvents(
+        ledgerEventsRef.current.map((e) => {
+          const at = tappedAt.get(e.id);
+          return at === undefined ? e : { ...e, recordedAt: at };
+        }),
+      );
+      commitPendingEnvelopes(remaining);
+    },
+    [markOwn, commitLedgerEvents, commitPendingEnvelopes],
+  );
   const onStreamEvents = useCallback(
     (events: LedgerSlotEvent[]) => {
       const apply = (batch: LedgerSlotEvent[]): void => {
@@ -1600,6 +1641,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // An empty tick with nothing to heal is still a no-op.
           if (batch.length === 0) return;
           commitLedgerEvents(merged);
+          retireLanded(batch);
           void reconcileAfterAck(merged);
           return;
         }
@@ -1623,6 +1665,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             targets,
           );
           commitLedgerEvents(healed);
+          retireLanded(batch);
           if (targets.length > 0) clearHealedRefusal(targets.map((row) => row.id as string));
           void reconcileAfterAck(healed);
         })().finally(() => {
@@ -1631,7 +1674,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       };
       apply(events);
     },
-    [fixtureId, transport, commitLedgerEvents, reconcileAfterAck, clearHealedRefusal],
+    [fixtureId, transport, commitLedgerEvents, retireLanded, reconcileAfterAck, clearHealedRefusal],
   );
   const drainNow = useCallback(() => share.running, [share]);
   useFixtureStream({
@@ -2405,9 +2448,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       // (the one ahead landed late, or a foreign write took the slot) 409s
       // against an occupied slot and renegotiates; a stamp left too HIGH (the
       // one ahead never landed) 409s against a slot the ledger never reaches
-      // — no row to inspect, indeterminate, queued forever. Nothing heals
-      // that on the wire, so never-sent entries are re-aimed whenever one
-      // ahead of them leaves without landing: `runDrain` for a refusal or a
+      // — no row to inspect. `resolveConflict` frees that one (the ledger ends
+      // below the stamp: resent at the end), at the price of a refused request,
+      // so never-sent entries are still re-aimed whenever one ahead of them
+      // leaves without landing: `runDrain` for a refusal or a
       // dead-lettered undo (review I-2), `dropHeldSubmission` for a take-back
       // (review I-B).
       if (!admitAction(lastAccepted, type, payload, Date.now())) {

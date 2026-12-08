@@ -6700,6 +6700,7 @@
   "scorepad.refusal.resetOwedNeedsAResult": "Not recorded — the grand final reset was earned, so it has to be decided. Record its result or a walkover instead.",
   "scorepad.refusal.grandFinalWinnerLocked": "Not recorded — the reset has started, so the winner of the first grand final can't change. Void the reset first.",
   "scorepad.refusal.grandFinalWinnerLockedJoint": "Not recorded — joint winners were declared on the reset, so the winner of the first grand final can't change. Use Undo joint winners first.",
+  "scorepad.refusal.jointWinnersDeclared": "Not recorded — joint winners were declared on this final. The organiser has to undo them first.",
   "scorepad.refusal.queueStalled": "Not recorded — this entry could not be saved after several tries. Check the ledger, then retake it.",
   "scorepad.refusal.alreadyDecidedDevice": "This match already has a result. If your last entry decided it, void it with “{control}” to score again; if someone else's did, ask the organiser. A finalised result can't be changed.",
   "scorepad.refusal.alreadyDecidedGuest": "This match already has a result. If your last entry decided it, void it with “{control}” to score again. A finalised result can't be changed.",

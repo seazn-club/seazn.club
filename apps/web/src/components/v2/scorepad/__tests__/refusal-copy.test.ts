@@ -286,7 +286,9 @@ describe("the wire-code list tracks the server's own statusCode() map", () => {
                     ? "double-elim-refusals.ts row thrown by name (reset-row.ts / fed-seats.ts)"
                     : players.includes(`export const ${code} = "${code}"`) && new RegExp(`new HttpError\\(409, [^;]*, ${code}\\)`).test(appendEvent)
                       ? "append-event.ts refusal by a players-changed.ts constant"
-                      : null;
+                      : appendEvent.includes(`knockoutRefusal("${code}"`)
+                        ? "append-event.ts knockout refusal"
+                        : null;
       expect(producer, `${code} is minted by nothing: no status map, no usecase throw, no client path`).not.toBeNull();
     }
   });

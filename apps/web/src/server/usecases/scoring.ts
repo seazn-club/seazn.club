@@ -349,8 +349,9 @@ export async function scoreEvent(
       ((err instanceof EngineError && (err.code === "SEQ_CONFLICT" || err.code === "ALREADY_DECIDED")) ||
         // W2c Task 15: the rules check runs BEFORE the seq check, so a keyed retry of a tap the ledger recorded
         // before a correction meets FIXTURE_RULES_CHANGED, not SEQ_CONFLICT. It already landed: the original answer.
-        // Fix round 4: the players check too.
-        (err instanceof HttpError && (err.code === "FIXTURE_RULES_CHANGED" || err.code === FIXTURE_PLAYERS_CHANGED)) ||
+        // Fix round 4: the players check too. A final ruled joint likewise: its check runs before the seq check.
+        (err instanceof HttpError &&
+          (err.code === "FIXTURE_RULES_CHANGED" || err.code === FIXTURE_PLAYERS_CHANGED || err.code === "FINAL_JOINT_WINNERS_DECLARED")) ||
         isIdemKeyViolation(err))
     ) {
       const replayed = await replayOutcomeFor(auth.orgId, fixtureId, input.idempotency_key);
