@@ -96,8 +96,8 @@ describe("the tree", () => {
       }
     expect(related, "related links checked").toBeGreaterThan(0);
     // The programme is 33 posts: those written plus those planned (Task 14 deletes the planned list when the last lands).
-    // Streaming guides are outside that list (2026-11-25), so they are not counted into its 33.
-    expect(posts.filter((p) => p.topic !== "streaming").length + BLOG_PLANNED_SLUGS.size, "posts + planned slugs").toBe(33);
+    // The how-to guides are outside that list (streaming 2026-11-25, organiser guides 2026-12-08), so they are not counted into its 33.
+    expect(posts.filter((p) => p.topic !== "streaming" && p.topic !== "organising").length + BLOG_PLANNED_SLUGS.size, "posts + planned slugs").toBe(33);
     expect(pending, "of which still to be written").toBeLessThanOrEqual(related);
     const stale = [...BLOG_PLANNED_SLUGS].filter((s) => slugs.has(s));
     expect(stale, "a planned slug that is now a post must come off the planned list").toEqual([]);
@@ -138,11 +138,16 @@ describe("the tree", () => {
     expect(withExample, "posts with a generated example").toBeGreaterThan(0);
   });
 
-  it("only a streaming guide may stand on art alone: every other post lists a worked example", () => {
+  it("only a how-to may stand without a worked example: a streaming guide on art, an organiser guide on a screenshot", () => {
     const bare = posts.filter((p) => p.examples.length === 0);
-    console.log(`blog-tree: posts with no worked example=${bare.length} of ${posts.length}`);
-    expect(bare.length, "anti-vacuity: art-only posts seen").toBeGreaterThan(0);
-    for (const p of bare) expect(p.topic, p.slug).toBe("streaming");
+    const art = bare.filter((p) => p.topic === "streaming");
+    const shots = bare.filter((p) => p.topic === "organising");
+    console.log(`blog-tree: posts with no worked example=${bare.length} of ${posts.length} (art ${art.length}, screenshot ${shots.length})`);
+    expect(art.length, "anti-vacuity: art-only posts seen").toBeGreaterThan(0);
+    expect(shots.length, "anti-vacuity: screenshot-only posts seen").toBeGreaterThan(0);
+    expect(bare.filter((p) => !art.includes(p) && !shots.includes(p)).map((p) => p.slug)).toEqual([]);
+    for (const p of art) expect(artAlts(p).length, `${p.slug}: art`).toBeGreaterThan(0);
+    for (const p of shots) expect(p.markdown, `${p.slug}: screenshot`).toMatch(/^!\[[^\]]*\]\(\/help\/blog\//m);
   });
 
   // Brief gate 4: every post owes one diagram OR screenshot, and a table does not count as one. A picture is a generated

@@ -35,6 +35,14 @@ export const BLOG_ART: Readonly<Record<string, BlogArt>> = {
 /** The one topic whose post may carry art and no worked example: a how-to guide has nothing to generate. */
 export const ART_ONLY_TOPIC: BlogTopic = "streaming";
 
+/** Guides for the person running a competition. They explain no engine rule, so a screenshot stands where the worked example would. */
+export const SCREENSHOT_ONLY_TOPIC: BlogTopic = "organising";
+
+/** A picture from the blog's own screenshot folder, alone on its line, with or without a caption. A link to one draws nothing. */
+const SCREENSHOT_LINE = /^!\[[^\]]*\]\(\/help\/blog\/[^\s)]+(?:\s+"[^"]*")?\)$/;
+
+export const placesScreenshot = (markdown: string): boolean => markdown.split("\n").some((line) => SCREENSHOT_LINE.test(line.trim()));
+
 /** `{{art:<id>}}` alone on a line (trim the line first). */
 export const ART_LINE = /^\{\{art:([a-z0-9-]+)\}\}$/;
 

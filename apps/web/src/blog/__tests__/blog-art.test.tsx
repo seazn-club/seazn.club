@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { BLOG_ART } from "@/blog/art";
-import { BLOG_TOPICS } from "@/lib/blog";
+import { BLOG_TOPICS, type BlogTopic } from "@/lib/blog";
 import { BLOG_GOLDENS } from "@/blog/examples/goldens";
 import { blogLeakText, findBlogLeaks } from "@/blog/leaks";
 import { BlogArtFigure } from "@/components/blog/blog-art";
@@ -115,6 +115,44 @@ describe("a post may carry art in place of an example", () => {
 
   it("the leak scan reads past the art token (its id is not prose)", () => {
     expect(blogLeakText(`a\n${ART}\nb`)).not.toContain("art:");
+  });
+});
+
+// An organiser guide explains no engine rule, so it has nothing to generate and draws no artwork: a screenshot of the
+// product stands where the worked example would.
+describe("an organiser guide may carry a screenshot in place of an example", () => {
+  // A real file: the renderer reads each picture's size and refuses one that is not there.
+  const SHOT = '![A bracket](/help/blog/knockout-seeds-and-byes-1.webp "A caption (with a bracket)")';
+  const body = (middle: string) => `Intro.\n\n${middle}\n\n## One\n\nText.`;
+  const render = (markdown: string, topic: BlogTopic = "organising") =>
+    renderBlogPost({ slug: "test-post", topic, markdown, examples: [] }, BLOG_GOLDENS);
+
+  it("a screenshot and an empty `examples:` is a valid post, to the parser and the renderer", async () => {
+    expect(problems(raw(body(SHOT), "", "organising"))).toEqual([]);
+    expect((await render(body(SHOT))).parts.map((p) => p.kind)).toEqual(["html"]);
+  });
+
+  it.each([
+    ["no picture at all", "Words only."],
+    ["a picture from outside the blog's own folder", "![Another page's](/help/scoring/some-picture.webp)"],
+    ["a link to a picture, which draws nothing", "[the picture](/help/blog/some-post-1.webp)"],
+    ["art, which is the streaming guide's picture", ART],
+  ])("refuses %s", async (_name, middle) => {
+    expect(problems(raw(body(middle), "", "organising")).join("\n")).toMatch(/examples: is empty/);
+    await expect(render(body(middle))).rejects.toThrow(/no example/);
+  });
+
+  it("a screenshot buys no other topic out of its worked example", async () => {
+    const others = BLOG_TOPICS.filter((t) => t !== "organising");
+    let checked = 0;
+    for (const topic of others) {
+      expect(problems(raw(body(SHOT), "", topic)).join("\n"), topic).toMatch(/examples: is empty/);
+      await expect(render(body(SHOT), topic), topic).rejects.toThrow(/no example/);
+      checked++;
+    }
+    console.log(`topics refused screenshot-only: ${checked}`);
+    expect(checked, "anti-vacuity: topics checked").toBeGreaterThan(0);
+    expect(checked).toBe(others.length);
   });
 });
 

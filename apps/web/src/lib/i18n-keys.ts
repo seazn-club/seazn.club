@@ -746,6 +746,7 @@ export type DictionaryKey =
   | "blog.topic.groups"
   | "blog.topic.knockout"
   | "blog.topic.ladder"
+  | "blog.topic.organising"
   | "blog.topic.points"
   | "blog.topic.round-robin"
   | "blog.topic.seeding"
