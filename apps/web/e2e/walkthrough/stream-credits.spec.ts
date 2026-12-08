@@ -36,6 +36,9 @@ import Stripe from "stripe";
 import { apiJson, invalidateOrgEntitlements } from "../helpers";
 import { grantRigPackCredits, seedOverlayFixture, setRigPlan, type OverlayRig } from "../overlay-kit";
 import { STREAM_CREDIT_PACKS } from "../../src/lib/stream-credit-packs";
+// The sold and the retired pass rungs, from the e2e price kit: it restates both lists for the import-attribute reason below and
+// `e2e-price-kit-parity.test.ts` pins each, member for member, against `lib/currency.ts`.
+import { PASS_RUNGS as PASS_KEYS, RETIRED_PASS_RUNGS } from "../price-kit";
 import {
   CREDITS_SLOT_KEY,
   FAKE_CONNECT_MS,
@@ -46,10 +49,6 @@ import {
 } from "../helpers/stream-slot-pool";
 import { disposeFakePhones, pairPhoneOnFixture } from "../helpers/fake-capture-phone";
 
-/** lib/currency.ts `PASS_KEYS`, restated: that module cannot be imported here — it pulls `@/config/stripe-plans.json`
- *  without an import attribute, and the spec then collects ZERO tests. The B1 registry test pins this list against the
- *  catalogue, so a rung added there and not here reds that test rather than going unswept. */
-const PASS_KEYS = ["event_pass"] as const;
 /** Each pass rung's durable Stripe identity, read from the seed `stripe:sync` pushes (src/config/stripe-plans.json,
  *  read as data for the same import-attribute reason) — the lookup key a real pass session's price carries. */
 const PASS_LOOKUP_KEYS: Record<string, string | undefined> = Object.fromEntries(
@@ -479,14 +478,25 @@ test("B1 · the sweep's plan table is EVERY subscription plan V426 declares a mo
       select plan_key from plan_entitlements where feature_key = 'streaming.credits.monthly' order by plan_key`,
   );
   const declared = rows.map((r) => r.plan_key);
-  const passes = declared.filter((k) => (PASS_KEYS as readonly string[]).includes(k));
-  const subscription = declared.filter((k) => !(PASS_KEYS as readonly string[]).includes(k));
+  const sold = PASS_KEYS as readonly string[];
+  const retiredRungs = RETIRED_PASS_RUNGS as readonly string[];
+  const passes = declared.filter((k) => sold.includes(k));
+  // The retired larger rung keeps its V426 row until the contract migration: a one-off pass row, never a subscription plan.
+  const retired = declared.filter((k) => retiredRungs.includes(k));
+  const subscription = declared.filter((k) => !sold.includes(k) && !retiredRungs.includes(k));
   // Anti-vacuity: an empty catalogue answers "equal" to an empty table.
   expect(subscription.length, "V426 declares no subscription plan rate at all").toBeGreaterThan(0);
   expect(subscription.sort(), "B1_PLANS must name every subscription plan with a monthly rate").toEqual(
     B1_PLANS.map((p) => p.plan).sort(),
   );
   expect(passes.sort(), "B5 reads a declared amount for EVERY pass rung").toEqual([...PASS_KEYS].sort());
+  // The split is exhaustive: every declared key that is pass-shaped is a sold rung or a retired one, so a pass rung added to the catalogue
+  // and to neither list reds here instead of being swept as a subscription plan (or dropped).
+  expect(
+    declared.filter((k) => k.startsWith("event_pass")).sort(),
+    `every event_pass* row is a sold rung (${passes.length}) or a retired one (${retired.length}); ${subscription.length} subscription plans remain`,
+  ).toEqual([...passes, ...retired].sort());
+  expect(PASS_KEYS.length, "premise: at least one pass rung is sold").toBeGreaterThan(0);
 });
 
 for (const { plan, width } of B1_PLANS) {
