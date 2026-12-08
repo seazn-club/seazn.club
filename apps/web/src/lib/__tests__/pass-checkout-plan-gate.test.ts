@@ -10,7 +10,7 @@
 // there is one answer to "is this org on a paid plan".
 //
 // Real Postgres required; skipped without DATABASE_URL.
-import { afterAll, beforeAll, beforeEach, describe, it, expect, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it, expect, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 
@@ -39,6 +39,32 @@ const stripeMock = vi.hoisted(() => {
   };
 });
 vi.mock("@/lib/stripe", () => ({ getStripe: () => stripeMock.stripe }));
+
+// "The pass has no stored price" is modelled in THIS file's process, never in the database. The pass has one price row, shared by every
+// suite that opens a pass checkout and run in parallel workers against the same database: writing NULL to it for the length of a test
+// turned a neighbouring suite's checkout into a 503 (the larger rung's row, which these two tests used to null, is no longer sold and
+// cannot stand in). So the one query that reads the sold pass's price answers "no price" while `noPassPrice.hidden` is set, and every
+// other statement goes to the real client untouched. The 503 test shows the interposer is live: the same buyer 503s with it on and
+// checks out with it off.
+const noPassPrice = vi.hoisted(() => ({ hidden: false }));
+vi.mock("@/lib/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db")>();
+  const sql = new Proxy(actual.sql, {
+    apply(target, thisArg, args: unknown[]) {
+      const [strings, ...values] = args as [TemplateStringsArray, ...unknown[]];
+      const isPassPriceRead =
+        noPassPrice.hidden &&
+        Array.isArray(strings) &&
+        values[0] === "event_pass" &&
+        /select stripe_price_id_onetime as price_id from plans where key = \?/.test(strings.join("?").replace(/\s+/g, " "));
+      return isPassPriceRead ? Promise.resolve([{ price_id: null }]) : Reflect.apply(target, thisArg, args);
+    },
+  });
+  return { ...actual, sql };
+});
+afterEach(() => {
+  noPassPrice.hidden = false;
+});
 
 // PARTIAL mock: lib/billing.ts and usecases/billing-events/ import a dozen other
 // exports from this module and a full replacement breaks them. The rung
@@ -208,9 +234,9 @@ beforeEach(() => {
 
 /** Stub the pass's one-time price id, capturing the real one first. `price_test_pass`
  *  is the literal the sibling pass-checkout suites use too, so a concurrent
- *  worker writing the same global row writes the same value. `null` models an
- *  environment where `stripe:sync` has not written the pass's price yet. */
-const givePrice = async (priceId: string | null = "price_test_pass") => {
+ *  worker writing the same global row writes the same value. (An environment where
+ *  `stripe:sync` has not written the price is modelled by `noPassPrice`, never by a write.) */
+const givePrice = async (priceId = "price_test_pass") => {
   if (!captured) {
     const [prior] = await sql<{ id: string | null }[]>`
       select stripe_price_id_onetime as id from plans where key = 'event_pass'`;
@@ -489,7 +515,7 @@ describe.skipIf(!HAS_DB)("pass-checkout buys the rung it was asked for, and refu
     const { compId } = await seedBuyer();
     // stripe:sync has not been run here, so the pass has no one-time price id. Falling back to another row's would charge the
     // wrong price.
-    await sql`update plans set stripe_price_id_onetime = null where key = 'event_pass'`;
+    noPassPrice.hidden = true;
 
     expect((await passCheckoutPOST(req(compId, { pass_key: "event_pass" }))).status).toBe(503);
     expect(stripeMock.checkoutCreate).not.toHaveBeenCalled();
@@ -499,6 +525,7 @@ describe.skipIf(!HAS_DB)("pass-checkout buys the rung it was asked for, and refu
 
     // The positive pair, and the sequence: once the sync has run, the same buyer reaches the guard, which reads the price exactly once.
     // Without it the "never asked" line above would pass for a spy that cannot see a read.
+    noPassPrice.hidden = false;
     await givePrice();
     const afterSync = await passCheckoutPOST(req(compId, { pass_key: "event_pass" }));
     expect(afterSync.status, "control: with a price id the checkout proceeds").toBe(200);
@@ -1186,7 +1213,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // purchase to close an internal-only desync. Checked BEFORE any Stripe call,
     // so the common unconfigured case costs one indexed read.
     const { orgId, compId } = await seedMintBuyer();
-    await givePrice(null);
+    noPassPrice.hidden = true;
     withAlertAddress();
     try {
       // Stubbed to a price that MISMATCHES on purpose: had the guard compared at
