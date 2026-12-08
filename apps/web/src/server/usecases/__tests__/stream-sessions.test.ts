@@ -3264,7 +3264,7 @@ describe.skipIf(!HAS_DB)("the admission snapshot, the cost estimate, and every t
     const rate = await monthlyRate("community");
     const count = async () => (await sql<{ n: number }[]>`select count(*)::int as n from org_stream_credits where org_id = ${r.auth.orgId}`)[0]!.n;
     const first = await relayCredits(r.auth, r.auth.orgId);
-    expect(first).toEqual({ monthly: rate, pack: 2, total: rate + 2, monthlyAllowance: rate });
+    expect(first).toEqual({ monthly: rate, pass: 0, pack: 2, total: rate + 2, monthlyAllowance: rate });
     expect(first.total, "the chip's number is creditBalance's").toBe(await creditBalance(sql, r.auth.orgId));
     const n = await count();
     expect(await relayCredits(r.auth, r.auth.orgId)).toEqual(first);
@@ -3277,7 +3277,7 @@ describe.skipIf(!HAS_DB)("the admission snapshot, the cost estimate, and every t
     await setOrgPlan(pro.auth.orgId, "pro");
     const proRate = await monthlyRate("pro");
     expect(proRate, "premise: the two rows differ").not.toBe(rate);
-    expect(await relayCredits(pro.auth, pro.auth.orgId)).toEqual({ monthly: proRate, pack: 0, total: proRate, monthlyAllowance: proRate });
+    expect(await relayCredits(pro.auth, pro.auth.orgId)).toEqual({ monthly: proRate, pass: 0, pack: 0, total: proRate, monthlyAllowance: proRate });
   });
 
   it("I1: a grant that FAILS never fails the page's read — relayCredits logs and reports it, then answers the ungranted balance; the healthy org beside it still grants", async () => {
@@ -3294,7 +3294,7 @@ describe.skipIf(!HAS_DB)("the admission snapshot, the cost estimate, and every t
     try {
       let checked = 0;
       for (let i = 0; i < 2; i++) {   // every render, not just the first: a failed grant writes no key
-        expect(await relayCredits(r.auth, r.auth.orgId)).toEqual({ monthly: -1, pack: 2, total: 1, monthlyAllowance: rate });
+        expect(await relayCredits(r.auth, r.auth.orgId)).toEqual({ monthly: -1, pass: 0, pack: 2, total: 1, monthlyAllowance: rate });
         checked++;
       }
       expect(checked).toBe(2);
@@ -3362,11 +3362,11 @@ describe.skipIf(!HAS_DB)("the admission snapshot, the cost estimate, and every t
     const community = await monthlyRate("community");
     const pro = await monthlyRate("pro");
     expect(pro, "premise: the upgrade raises the allowance").toBeGreaterThan(community);
-    expect(await relayCredits(r.auth, r.auth.orgId)).toEqual({ monthly: community, pack: 2, total: community + 2, monthlyAllowance: community });
+    expect(await relayCredits(r.auth, r.auth.orgId)).toEqual({ monthly: community, pass: 0, pack: 2, total: community + 2, monthlyAllowance: community });
     await setOrgPlan(r.auth.orgId, "pro");
     const after = await relayCredits(r.auth, r.auth.orgId);
     expect(after.monthly, "\"Your plan includes N free\" above \"N free this month\" — the same N").toBe(after.monthlyAllowance);
-    expect(after).toEqual({ monthly: pro, pack: 2, total: pro + 2, monthlyAllowance: pro });
+    expect(after).toEqual({ monthly: pro, pass: 0, pack: 2, total: pro + 2, monthlyAllowance: pro });
   });
 
   /** SETUP: a session row in `state` on `fixtureId`, created `ageSec` seconds ago (so a case controls which is newest). Two

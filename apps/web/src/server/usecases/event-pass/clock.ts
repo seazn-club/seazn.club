@@ -6,6 +6,7 @@ import "server-only";
 import type { PassKey } from "@/lib/currency";
 import { sql, type Tx } from "@/lib/db";
 import { PASS_SAFETY_STOP_DAYS } from "@/lib/event-pass-window";
+import { paymentReversed } from "./payment";
 
 /**
  * Has anything that still stands been played in this competition? The database's own `competition_has_play`, the one function the purchase
@@ -18,9 +19,9 @@ export async function competitionHasPlay(competitionId: string): Promise<boolean
 }
 
 /**
- * Write a bought pass: the stop counts from now, and the clock starts now too when the competition has already been played. False when the
- * competition holds a pass (one per competition, for ever): nothing about that row moves. Throws the foreign-key error of a competition this
- * database does not hold.
+ * Write a bought pass: the stop counts from now, and the clock starts now too when the competition has already been played. `held` when the
+ * competition holds a pass (one per competition, for ever): nothing about that row moves. `reversed` when this payment's money has gone back:
+ * nothing was bought. Throws the foreign-key error of a competition this database does not hold.
  *
  * A match whose first event commits at the same moment is seen by neither side, and the clock waits for the next one: that costs the buyer
  * nothing, and the alternative is a lock on every scoring write.
@@ -30,15 +31,18 @@ export async function insertEventPass(pass: {
   orgId: string;
   passKey: PassKey;
   paymentIntent?: string | null;
-}): Promise<boolean> {
-  const rows = await sql`
-    insert into competition_passes (competition_id, org_id, stripe_payment_intent, pass_key, clock_started_at, safety_stop_at)
-    values (${pass.competitionId}, ${pass.orgId}, ${pass.paymentIntent ?? null}, ${pass.passKey},
-            case when competition_has_play(${pass.competitionId}) then now() end,
-            now() + make_interval(hours => ${PASS_SAFETY_STOP_DAYS * 24}))
-    on conflict (competition_id) do nothing
-    returning competition_id`;
-  return rows.length > 0;
+}): Promise<"recorded" | "held" | "reversed"> {
+  return sql.begin(async (tx) => {
+    if (pass.paymentIntent && (await paymentReversed(tx, pass.paymentIntent))) return "reversed";
+    const rows = await tx`
+      insert into competition_passes (competition_id, org_id, stripe_payment_intent, pass_key, clock_started_at, safety_stop_at)
+      values (${pass.competitionId}, ${pass.orgId}, ${pass.paymentIntent ?? null}, ${pass.passKey},
+              case when competition_has_play(${pass.competitionId}) then now() end,
+              now() + make_interval(hours => ${PASS_SAFETY_STOP_DAYS * 24}))
+      on conflict (competition_id) do nothing
+      returning competition_id`;
+    return rows.length > 0 ? "recorded" : "held";
+  });
 }
 
 /**

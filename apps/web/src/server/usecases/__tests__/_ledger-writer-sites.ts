@@ -1,6 +1,6 @@
 // The match-credit ledger's WRITERS, declared once (Settings -> Credits -> Streaming review I2).
 //
-// `org_stream_credits` is written from twelve places: nine in stream-credits.ts, and three in the Online Chess package writer
+// `org_stream_credits` is written from thirteen places: ten in stream-credits.ts, and three in the Online Chess package writer
 // (online-package/ledger.ts, spec 2026-11-23-online-chess-credits-design.md §7.1, §7.5). The organiser-facing history
 // (stream-credit-history.ts) names every row by what wrote it — and one of its names, "Refund: camera never connected",
 // is read off a row's SHAPE (a refund, no author, a session) rather than off anything the writer stamps. That is only
@@ -9,7 +9,7 @@
 //   * `LEDGER_WRITER_SITES` is the ORACLE — typed from the writers' contract (the key formats and the reasons in the V410 /
 //     V426 migrations and the stream-credits.ts header), never read back from the code under test. Two tests hold it:
 //       - stream-credit-ledger-writers.test.ts scans EACH writer file (`file`) with the TypeScript parser and requires the
-//         insert sites it finds to be exactly the ones this table lists for it (so a tenth, or a renamed one, fails by name);
+//         insert sites it finds to be exactly the ones this table lists for it (so an eleventh, or a renamed one, fails by name);
 //       - stream-credit-history.test.ts drives EVERY site through its real writer, reads each row back and requires it to
 //         wear the shape this table declares for the site that wrote it.
 //   * The scanners below take SOURCE TEXT, not a path, so the test can run them on synthetic files and prove they see an
@@ -39,7 +39,7 @@ export interface LedgerWriterSite {
   /** The ledger `reason`s the site writes. */
   reasons: readonly string[];
   /** The buckets the site writes. */
-  buckets: readonly ("monthly" | "pack")[];
+  buckets: readonly ("monthly" | "pass" | "pack")[];
   /** `created_by` is set (a Seazn staff member wrote the row). */
   byStaff: boolean;
   /** The row's `session_id`: always set, never set, or either. */
@@ -60,20 +60,21 @@ export const STREAM_WRITER_FILE = "server/usecases/stream-credits.ts";
 export const PACKAGE_WRITER_FILE = "server/usecases/online-package/ledger.ts";
 
 export const LEDGER_WRITER_SITES: readonly LedgerWriterSite[] = [
-  { key: "consume", file: STREAM_WRITER_FILE, fn: "consumeForSession", needle: "'consume'", reasons: ["consume"], buckets: ["monthly", "pack"], byStaff: false, session: "always", package: "never", key_shape: null, kinds: ["streamUsed"] },
+  { key: "consume", file: STREAM_WRITER_FILE, fn: "consumeForSession", needle: "'consume'", reasons: ["consume"], buckets: ["monthly", "pass", "pack"], byStaff: false, session: "always", package: "never", key_shape: null, kinds: ["streamUsed"] },
   { key: "purchase", file: STREAM_WRITER_FILE, fn: "recordPurchase", needle: "'purchase'", reasons: ["purchase"], buckets: ["pack"], byStaff: false, session: "never", package: "never", key_shape: null, kinds: ["packPurchase"] },
   { key: "pack-clawback", file: STREAM_WRITER_FILE, fn: "recordStreamPackRefund", needle: "'revoke'", reasons: ["revoke"], buckets: ["pack"], byStaff: false, session: "never", package: "never", key_shape: /^stream_pack_refund:.+$/, kinds: ["packRefund"] },
-  { key: "staff", file: STREAM_WRITER_FILE, fn: "staffRow", needle: "created_by", reasons: ["grant", "revoke", "refund"], buckets: ["monthly", "pack"], byStaff: true, session: "either", package: "never", key_shape: /^.+$/, kinds: ["staffAdjust", "refundStaff"] },
-  { key: "never-live-refund", file: STREAM_WRITER_FILE, fn: "refundConsumeForSession", needle: "'refund'", reasons: ["refund"], buckets: ["monthly", "pack"], byStaff: false, session: "always", package: "never", key_shape: null, kinds: ["refundNoCamera"] },
+  { key: "staff", file: STREAM_WRITER_FILE, fn: "staffRow", needle: "created_by", reasons: ["grant", "revoke", "refund"], buckets: ["monthly", "pass", "pack"], byStaff: true, session: "either", package: "never", key_shape: /^.+$/, kinds: ["staffAdjust", "refundStaff"] },
+  { key: "never-live-refund", file: STREAM_WRITER_FILE, fn: "refundConsumeForSession", needle: "'refund'", reasons: ["refund"], buckets: ["monthly", "pass", "pack"], byStaff: false, session: "always", package: "never", key_shape: null, kinds: ["refundNoCamera"] },
   { key: "monthly-topup", file: STREAM_WRITER_FILE, fn: "rollMonthlyLocked", needle: "streamMonthlyDeltaKey", reasons: ["grant"], buckets: ["monthly"], byStaff: false, session: "never", package: "never", key_shape: new RegExp(`^stream-monthly:${ORG}:\\d{4}-\\d{2}:to-\\d+$`), kinds: ["monthlyGrant"] },
   { key: "monthly-expire", file: STREAM_WRITER_FILE, fn: "rollMonthlyLocked", needle: "'expire'", reasons: ["expire"], buckets: ["monthly"], byStaff: false, session: "never", package: "never", key_shape: null, kinds: ["expired"] },
   { key: "monthly-grant", file: STREAM_WRITER_FILE, fn: "rollMonthlyLocked", needle: "streamMonthlyGrantKey", reasons: ["grant"], buckets: ["monthly"], byStaff: false, session: "never", package: "never", key_shape: new RegExp(`^stream-monthly:${ORG}:\\d{4}-\\d{2}$`), kinds: ["monthlyGrant"] },
-  { key: "event-pass", file: STREAM_WRITER_FILE, fn: "grantPassStreamCredits", needle: "'grant', 'pack'", reasons: ["grant"], buckets: ["pack"], byStaff: false, session: "never", package: "never", key_shape: /^stream-pass:.+$/, kinds: ["passGrant"] },
+  { key: "event-pass", file: STREAM_WRITER_FILE, fn: "grantPassStreamCredits", needle: "'grant', 'pass'", reasons: ["grant"], buckets: ["pass"], byStaff: false, session: "never", package: "never", key_shape: /^stream-pass:.+$/, kinds: ["passGrant"] },
+  { key: "pass-expire", file: STREAM_WRITER_FILE, fn: "writePassExpiry", needle: "'expire'", reasons: ["expire"], buckets: ["pass"], byStaff: false, session: "never", package: "never", key_shape: null, kinds: ["passExpired"] },
   // Online Chess (§7.1, §7.5): the package writer. A debit is a consume and a return a refund, each naming the package and no
   // session or staff author, with no key (V561's org_stream_credits_package_row_check); the settle step's claw-back is a keyless pack
   // revoke carrying the payment intent, no package and no session (stream_pack_reversals attributes it, not a key).
-  { key: "package-debit", file: PACKAGE_WRITER_FILE, fn: "debitForPackage", needle: "'consume'", reasons: ["consume"], buckets: ["monthly", "pack"], byStaff: false, session: "never", package: "always", key_shape: null, kinds: ["onlinePackagePaid", "onlinePackageResized"] },
-  { key: "package-return", file: PACKAGE_WRITER_FILE, fn: "refundForPackage", needle: "'refund'", reasons: ["refund"], buckets: ["monthly", "pack"], byStaff: false, session: "never", package: "always", key_shape: null, kinds: ["onlinePackageResized", "onlinePackageRefunded"] },
+  { key: "package-debit", file: PACKAGE_WRITER_FILE, fn: "debitForPackage", needle: "'consume'", reasons: ["consume"], buckets: ["monthly", "pass", "pack"], byStaff: false, session: "never", package: "always", key_shape: null, kinds: ["onlinePackagePaid", "onlinePackageResized"] },
+  { key: "package-return", file: PACKAGE_WRITER_FILE, fn: "refundForPackage", needle: "'refund'", reasons: ["refund"], buckets: ["monthly", "pass", "pack"], byStaff: false, session: "never", package: "always", key_shape: null, kinds: ["onlinePackageResized", "onlinePackageRefunded"] },
   { key: "package-settle", file: PACKAGE_WRITER_FILE, fn: "revokeForReversal", needle: "'revoke'", reasons: ["revoke"], buckets: ["pack"], byStaff: false, session: "never", package: "never", key_shape: null, kinds: ["packRefund"] },
 ];
 

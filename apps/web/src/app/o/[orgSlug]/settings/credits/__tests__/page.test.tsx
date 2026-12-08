@@ -44,13 +44,13 @@ const {
 }));
 
 // The real `creditBreakdown` (server/usecases/stream-credits.ts, the Streaming side's own authority for the balance) runs
-// over this: a statement on `org_stream_credits` answers the ledger above, anything else answers nothing.
+// over this: the one read of the ledger by bucket answers the ledger above, anything else answers nothing.
 vi.mock("@/lib/db", () => ({
   sql: vi.fn(async (strings: unknown) => {
     const text = Array.isArray(strings) ? strings.join("?") : "";
-    if (!text.includes("org_stream_credits")) return [];
+    if (!text.includes("group by l.bucket, l.pass_competition_id")) return [];
     if (ledger.fail) throw new Error("ledger unavailable");
-    return [{ monthly: String(ledger.monthly), pack: String(ledger.pack) }];
+    return (["monthly", "pack"] as const).map((bucket) => ({ bucket, pass_competition_id: null, credits: ledger[bucket], ends_at: null, live: false }));
   }),
 }));
 vi.mock("@/server/page-auth", () => ({ requireBillingPage, requireOrgPage: vi.fn() }));

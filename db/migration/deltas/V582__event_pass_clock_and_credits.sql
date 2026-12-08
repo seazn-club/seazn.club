@@ -14,7 +14,7 @@
 --
 -- §1  One rung: a pass that names the larger rung names `event_pass` (task C1)
 -- §2  The pass clock: when a pass starts and stops applying (task C2)
--- §3  Pass credits: what a pass grants and when it expires (task C3; added by that task)
+-- §3  Pass credits: a bucket of their own on both ledgers, and the payments that were given back (task C3)
 -- =============================================================================
 
 -- §1  One rung.
@@ -224,3 +224,45 @@ begin
   );
 end
 $$;
+
+-- §3  Pass credits.
+--
+-- A pass brings AI credits and Seazn credits once. They were written to the `pack` bucket, beside the credits an organiser bought, and never
+-- expired. From here on they have a bucket of their own, `pass`, on both ledgers, and each row in it names the competition whose pass it
+-- belongs to. The credits of a pass that has ended are nobody's to spend. WHEN that is stays with `pass_ends_at` and the pass row: no date is
+-- copied to the ledger, so a pass whose clock starts, or that is refunded, needs no write here. A pass row that is gone reads as ended.
+--
+-- No foreign key on the competition: the ledger is append-only and outlives what it names.
+-- The rows that exist stay as they are: a pass granted before this file has its credits in `pack`, and those still never expire.
+-- The CHECK is re-issued under the same name with one more value, which every row already satisfies.
+alter table org_stream_credits
+  add column pass_competition_id uuid,
+  drop constraint org_stream_credits_bucket_check,
+  add constraint org_stream_credits_bucket_check check (bucket in ('monthly', 'pack', 'pass')),
+  add constraint org_stream_credits_pass_row_check check ((bucket = 'pass') = (pass_competition_id is not null));
+
+alter table ai_credit_ledger
+  add column pass_competition_id uuid,
+  drop constraint ai_credit_ledger_bucket_check,
+  add constraint ai_credit_ledger_bucket_check check (bucket in ('grant', 'pack', 'pass')),
+  add constraint ai_credit_ledger_pass_row_check check ((bucket = 'pass') = (pass_competition_id is not null));
+
+comment on column org_stream_credits.pass_competition_id is
+  'The competition whose Event Pass these credits came with: set on every row of the `pass` bucket and on no other.';
+comment on column ai_credit_ledger.pass_competition_id is
+  'The competition whose Event Pass these credits came with: set on every row of the `pass` bucket and on no other.';
+
+-- A refund asks which wallet holds a pass's credits now: an organisation that joined or left a shared bill took them along.
+create index ai_credit_ledger_pass_competition
+  on ai_credit_ledger (pass_competition_id) where pass_competition_id is not null;
+
+-- The card payment of an Event Pass that was given back in full, or lost in a dispute. Fulfilling a pass asks this first, so a purchase event that
+-- arrives or is replayed later, or the return page opened again, cannot bring back a pass whose money went back (the pass row itself is
+-- deleted). Passes only, and only for that question: it is not a list of refunds. Money state, sealed as the ledgers are: RLS forced, no policy,
+-- no grant to the tenant role.
+create table reversed_payments (
+  stripe_payment_intent text primary key,
+  created_at timestamptz not null default now()
+);
+alter table reversed_payments enable row level security;
+alter table reversed_payments force  row level security;

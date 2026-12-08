@@ -33,6 +33,7 @@ import { orgPlanKey } from "@/lib/entitlements";
 // at compile and cannot cycle. Keep it type-only.
 import type { AdjustmentAction } from "@/server/usecases/admin-adjustments-log";
 import { queueStaffAlert, staffAlertsOn } from "@/server/usecases/staff-alert";
+import { creditHoldings, passHoldsUntil, planSpend, type BucketSlice, type CreditBucket, type CreditHoldings } from "@/server/usecases/event-pass/credits";
 
 type Tx = postgres.TransactionSql;
 /** Anything the ledger's tagged-template queries can run against: the shared
@@ -42,10 +43,12 @@ type Tx = postgres.TransactionSql;
 type Executor = Tx | ReturnType<typeof postgres>;
 
 /** Which independently-resettable pool a ledger row affects (SPEC-2 §5.4,
- *  V321): `grant` for monthly/trial/earn grants (use-or-lose, resets each
- *  cycle), `pack` for purchased packs (never expire). `run_spend`/`refund`/
- *  `expiry` rows carry whichever bucket they debit, credit back, or expire. */
-type Bucket = "grant" | "pack";
+ *  V321): `grant` for monthly/trial grants (use-or-lose, resets each cycle),
+ *  `pass` for the credits of an Event Pass (lost when that pass ends; the row
+ *  names its competition), `pack` for bought and earned credits (never expire).
+ *  `run_spend`/`refund`/`expiry` rows carry whichever bucket they debit, credit
+ *  back, or expire. What ends when is server/usecases/event-pass/credits.ts's. */
+type Bucket = CreditBucket<"ai">;
 
 /** The `ai_credit_ledger_balance_after_check` CHECK-constraint violation
  *  (Postgres `23514`) — the only failure mode that means "this insert would
@@ -85,55 +88,29 @@ export async function walletIdFor(orgId: string): Promise<string> {
   return row.wallet_id;
 }
 
-/**
- * Credits currently in the wallet: `sum(delta)` over the ledger (SPEC-2 §5.1).
- *
- * The signed deltas are the truth (grants +, spends −, refunds +, expiries −);
- * `balance_after` is only a per-row snapshot + the oversell guard. A wallet with
- * no rows is 0.
- */
+/** The one read of a wallet, bucket by bucket: what can be spent, so without the
+ *  credits of an ended pass (`creditHoldings`). The signed deltas are the truth;
+ *  `balance_after` is only a per-row snapshot + the oversell guard. */
+export async function walletHoldings(exec: Executor, walletId: string): Promise<CreditHoldings<"ai">> {
+  return creditHoldings(exec, "ai", walletId);
+}
+
+/** Credits currently in the wallet (SPEC-2 §5.1). A wallet with no rows is 0. */
 export async function balance(walletId: string): Promise<number> {
-  return walletBalance(sql, walletId);
+  return (await walletHoldings(sql, walletId)).total;
 }
 
-/** `sum(delta)` over the whole wallet, against any executor — the shared read
- *  behind `balance()` (plain client) and the in-transaction balance readbacks
- *  `adminAdjust` returns after a locked grant/deduct. */
-async function walletBalance(exec: Executor, walletId: string): Promise<number> {
-  const [row] = await exec<{ bal: string | null }[]>`
-    select coalesce(sum(delta), 0)::text as bal
-      from ai_credit_ledger where wallet_id = ${walletId}`;
-  return Number(row?.bal ?? 0);
-}
-
-/**
- * `sum(delta)` scoped to one bucket (SPEC-2 §5.4, V321) — the primitive
- * `grantBalance`/`packBalance` share, and `reserve()` uses (under its own
- * transaction/lock) to compute the grant-first split.
- */
-async function bucketBalance(exec: Executor, walletId: string, bucket: Bucket): Promise<number> {
-  const [row] = await exec<{ bal: string | null }[]>`
-    select coalesce(sum(delta), 0)::text as bal
-      from ai_credit_ledger where wallet_id = ${walletId} and bucket = ${bucket}`;
-  return Number(row?.bal ?? 0);
-}
-
-/**
- * Credits left in the resetting **grant** bucket (monthly/trial/earn grants —
- * SPEC-2 §5.4 D1, use-or-lose). `reserve()` always burns this bucket first;
- * `grantMonthly`'s reset is a single `expiry` row against this bucket only,
- * leaving `packBalance` untouched.
- */
+/** Credits left in the resetting **grant** bucket (monthly/trial grants —
+ *  SPEC-2 §5.4 D1, use-or-lose). `grantMonthly`'s reset is a single `expiry` row
+ *  against this bucket only. */
 export async function grantBalance(walletId: string): Promise<number> {
-  return bucketBalance(sql, walletId, "grant");
+  return (await walletHoldings(sql, walletId)).plan;
 }
 
-/**
- * Credits left in the **pack** bucket (purchased packs — SPEC-2 §5.4 D2,
- * never expire). `reserve()` only dips into this once `grantBalance` is 0.
- */
+/** Credits left in the **pack** bucket (bought and earned — SPEC-2 §5.4 D2, never
+ *  expire). A run only dips into it once everything that expires is spent. */
 export async function packBalance(walletId: string): Promise<number> {
-  return bucketBalance(sql, walletId, "pack");
+  return (await walletHoldings(sql, walletId)).pack;
 }
 
 /** The current UTC calendar-month boundary (00:00 UTC on the 1st) — the ONE
@@ -217,6 +194,8 @@ async function appendLedgerRow(
     delta: number;
     source: string;
     bucket: Bucket;
+    /** Set exactly where the bucket is `pass` (a CHECK holds the pair together). */
+    passCompetitionId?: string | null;
     ref?: string | null;
     spentByOrgId?: string | null;
     idempotencyKey: string | null;
@@ -224,6 +203,8 @@ async function appendLedgerRow(
     // why. Null on every machine-written row (grant/spend/refund/expiry).
     createdBy?: string | null;
     reason?: string | null;
+    /** The row follows another row of this transaction in the history a person reads. */
+    last?: boolean;
   },
 ): Promise<{ id: string } | null> {
   const [prior] = await tx<{ bal: string | null }[]>`
@@ -232,14 +213,39 @@ async function appendLedgerRow(
   const balanceAfter = Number(prior?.bal ?? 0) + row.delta;
   const [inserted] = await tx<{ id: string }[]>`
     insert into ai_credit_ledger
-      (wallet_id, delta, source, bucket, ref, spent_by_org_id, balance_after,
-       idempotency_key, created_by, reason)
-    values (${row.walletId}, ${row.delta}, ${row.source}, ${row.bucket}, ${row.ref ?? null},
+      (wallet_id, delta, source, bucket, pass_competition_id, ref, spent_by_org_id, balance_after,
+       idempotency_key, created_by, reason, created_at)
+    values (${row.walletId}, ${row.delta}, ${row.source}, ${row.bucket}, ${row.passCompetitionId ?? null}, ${row.ref ?? null},
             ${row.spentByOrgId ?? null}, ${balanceAfter}, ${row.idempotencyKey},
-            ${row.createdBy ?? null}, ${row.reason ?? null})
+            ${row.createdBy ?? null}, ${row.reason ?? null}, ${row.last ? tx`clock_timestamp()` : tx`now()`})
     on conflict (idempotency_key) do nothing
     returning id`;
   return inserted ?? null;
+}
+
+/** Serialise every write to one wallet until the transaction ends, and bring its
+ *  rows up to date first: what is left of a pass that has ended expires here, so
+ *  nothing below the lock ever counts credits nobody can spend. Re-entrant. */
+export async function lockWallet(tx: Tx, walletId: string): Promise<void> {
+  await tx`select pg_advisory_xact_lock(hashtext(${"ai-credit-wallet:" + walletId}))`;
+  await expirePassAiCredits(tx, walletId);
+}
+
+/** Expire what is left of each pass that is over. The caller holds the wallet's lock;
+ *  a second call finds nothing left. */
+export async function expirePassAiCredits(tx: Tx, walletId: string): Promise<void> {
+  for (const p of (await walletHoldings(tx, walletId)).ended) await expireFromPass(tx, walletId, p);
+}
+
+/** One expiry from a pass's bucket: never more than the whole wallet still holds. Another
+ *  bucket can be below zero (an app version that did not know this one charged a run to
+ *  it), and an expiry the balance CHECK refuses would refuse every later write with it, a
+ *  pack the organiser has just paid for included. */
+async function expireFromPass(tx: Tx, walletId: string, p: { competitionId: string; credits: number }): Promise<void> {
+  const { total, ended } = await walletHoldings(tx, walletId);
+  const credits = Math.min(p.credits, total + ended.reduce((n, e) => n + e.credits, 0));
+  if (credits <= 0) return;
+  await appendLedgerRow(tx, { walletId, delta: -credits, source: "expiry", bucket: "pass", passCompetitionId: p.competitionId, idempotencyKey: null });
 }
 
 /**
@@ -265,8 +271,7 @@ async function appendLedgerRow(
  * whose `delta` is the negative of the current grant-bucket balance. Net
  * effect: after this call the `grant` bucket holds exactly this period's
  * amount, never a carried-forward bank. The `pack` bucket (purchased packs,
- * D2) is never touched here — `bucketBalance`/`appendLedgerRow` are scoped to
- * `bucket = 'grant'` throughout.
+ * D2) and a live pass's are never touched here.
  *
  * **Atomic + idempotent per `(wallet_id, period)`:** the whole
  * expire-then-grant sequence runs inside one transaction, serialized per
@@ -298,7 +303,7 @@ export async function grantMonthly(
  * The sweep resolves a plan per wallet and would otherwise re-read this row
  * per wallet too — but there are only ever a handful of DISTINCT plan keys in
  * the whole matrix, so the per-row read was pure waste. A plan with no row
- * (Event Pass carries none, deliberately) is absent from the map and reads as
+ * is absent from the map and reads as
  * 0 via the callers' `?? 0`, which is the same answer the per-row read gave.
  *
  * This is the ONLY place the monthly entitlement is read, so the single-wallet
@@ -330,13 +335,13 @@ async function grantMonthlyDelta(walletId: string, delta: number): Promise<numbe
   const key = `monthly:${walletId}:${period}`;
 
   return sql.begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(hashtext(${"ai-credit-wallet:" + walletId}))`;
+    await lockWallet(tx, walletId);
 
     const [already] = await tx<{ id: string }[]>`
       select id from ai_credit_ledger where idempotency_key = ${key}`;
     if (already) return 0; // this period already granted — no re-expiry, no double grant.
 
-    const leftover = await bucketBalance(tx, walletId, "grant");
+    const leftover = (await walletHoldings(tx, walletId)).plan;
     if (leftover > 0) {
       await appendLedgerRow(tx, {
         walletId,
@@ -734,7 +739,7 @@ export async function recordPackPurchase(
     throw new Error(`recordPackPurchase: credits must be a positive integer, got ${credits}`);
   }
   return sql.begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(hashtext(${"ai-credit-wallet:" + walletId}))`;
+    await lockWallet(tx, walletId);
     const inserted = await appendLedgerRow(tx, {
       walletId,
       delta: credits,
@@ -749,33 +754,21 @@ export async function recordPackPurchase(
 
 /**
  * The one-time Event Pass credit grant (SPEC-1 fn3 / SPEC-2 §5, SPEC-6 §A7): a
- * paid Event Pass tops the buyer's wallet up by a one-off grant. The amount is the
- * caller's (`grantPassAiCredits`, lib/pass-ai-credits.ts, reads the plan's catalogue
- * row). Unlike `grantMonthly`, this is NOT a resetting allowance — `grantMonthly`
- * walks subscription plans only and never sees a pass; the pass is a single
- * purchase-time top-up, so it lands in the never-expiring **`pack`**
- * bucket (SPEC-2 §5.4 D2) exactly like a bought credit pack, not the use-or-lose
- * `grant` bucket.
+ * paid Event Pass tops the buyer's wallet up once. The amount is the caller's
+ * (`grantPassAiCredits`, lib/pass-ai-credits.ts, reads the plan's catalogue row).
+ * The credits go to the **`pass`** bucket with the pass's competition, and are lost
+ * when that pass ends.
  *
  * **Idempotent on the payment intent, falling back to the competition:** the
- * anchor is `paymentIntent ?? competitionId`. A real paid pass carries a Stripe
- * payment intent (unique per purchase); keying `pass_grant:${paymentIntent}`
- * makes a webhook/reconcile replay of that SAME payment conflict on the unique
- * idempotency key and no-op rather than double-granting — while a genuine
- * RE-purchase of the same competition (after a refund revoked the first pass)
- * carries a NEW intent, so it re-grants fresh (review MINOR-2; keying on the
- * competition alone would wrongly suppress the re-grant, since the deleted
- * pass's grant row still occupies `pass_grant:${competitionId}`). A staff-
- * granted / legacy pass carries no intent and falls back to the competition id
- * (always present, and unique per V271's ON CONFLICT (competition_id) — so two
- * intent-less passes for one competition still can't double-grant). The anchor
- * is also stamped as `ref` so the claw-back (`recordPassRefund`) can find this
- * grant by the same value, and for the money trace.
+ * anchor is `paymentIntent ?? competitionId`. A replay of the SAME payment finds
+ * `pass_grant:${paymentIntent}` taken; a genuine RE-purchase of the same competition
+ * (after a refund revoked the first pass) carries a NEW intent and grants again. A
+ * pass with no intent (a promotion code) falls back to the competition id, unique per
+ * pass (V271). The anchor is also stamped as `ref`, for the money trace.
  *
- * Same advisory-lock idiom as `recordPackPurchase` — a pure credit can't trip
- * the `balance_after >= 0` CHECK, but the lock keeps the `balance_after`
- * snapshot accurate under a concurrent credit to the same wallet (the reconcile
- * job asserts against it).
+ * The bucket is the competition's, not the purchase's, so a new pass starts it empty:
+ * credits of an earlier pass that are still there expire first. Only after the replay
+ * check, or the second delivery of one payment would expire the first one's grant.
  *
  * Returns the credits actually granted (0 if this purchase's grant was already
  * recorded — a replay).
@@ -791,12 +784,16 @@ export async function recordPassGrant(
   }
   const anchor = paymentIntent ?? competitionId;
   return sql.begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(hashtext(${"ai-credit-wallet:" + walletId}))`;
+    await lockWallet(tx, walletId);
+    if (await passGrantRecorded(anchor, tx)) return 0;
+    const earlier = (await walletHoldings(tx, walletId)).passes.find((p) => p.competitionId === competitionId);
+    if (earlier) await expireFromPass(tx, walletId, earlier);
     const inserted = await appendLedgerRow(tx, {
       walletId,
       delta: credits,
       source: "pass_grant",
-      bucket: "pack",
+      bucket: "pass",
+      passCompetitionId: competitionId,
       ref: anchor,
       idempotencyKey: `pass_grant:${anchor}`,
     });
@@ -806,8 +803,8 @@ export async function recordPassGrant(
 
 /** Whether this purchase's grant is already on the ledger: the same key `recordPassGrant` writes, so a replay can answer before it
  *  reads any figure. */
-export async function passGrantRecorded(anchor: string): Promise<boolean> {
-  const [row] = await sql`select 1 from ai_credit_ledger where idempotency_key = ${`pass_grant:${anchor}`}`;
+export async function passGrantRecorded(anchor: string, exec: Executor = sql): Promise<boolean> {
+  const [row] = await exec`select 1 from ai_credit_ledger where idempotency_key = ${`pass_grant:${anchor}`}`;
   return !!row;
 }
 
@@ -864,7 +861,7 @@ export async function recordEarnGrant(
   }
   const key = `earn:${reason}:${ref}`;
   return sql.begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(hashtext(${"ai-credit-wallet:" + walletId}))`;
+    await lockWallet(tx, walletId);
 
     // Idempotency pre-check under the lock (same shape as grantMonthly): a
     // milestone already granted (or a cap-floored partial grant already
@@ -924,73 +921,46 @@ export async function tryEarnGrant(
 }
 
 /**
- * Claw back a refunded / disputed Event Pass grant (SPEC-2 §5, money-safety):
- * a `charge.refunded` or a lost dispute on a pass charge revokes the pass, so
- * the one-time grant it added must be pulled back — mirror of
- * `recordPackRefund` for the pass's `pass_grant` row. The amount is the ledger
- * row's own `delta`, what THAT purchase was granted, never today's catalogue
- * figure. Without this the pass entitlement is revoked but the credits stay
- * (farmable by cycling buy→refund).
+ * Take back the AI credits of a refunded / disputed pass that was granted BEFORE a
+ * pass's credits had their own bucket: they sit in `pack`, beside what the buyer paid
+ * for separately, and the end of the pass does not reach them. (A grant in `pass`
+ * needs nothing here: the pass is gone, so what is left of it expires.) Runs in the
+ * transaction that deletes the pass (event-pass/revoke.ts).
  *
- * `anchor` is the same value `recordPassGrant` stamped as `ref` and keyed on:
- * the Stripe payment intent for a real paid pass (the revoke paths carry it on
- * the charge / dispute), or the competition id for an intent-less pass. The buy
- * and refund paths MUST agree on it or nothing matches.
+ * At most what that grant still EXPLAINS: the pack credits spent since the grant are
+ * taken to have been the pass's, so only `granted − spent since` can still be its own
+ * — and never more than `pack` holds. That reading errs towards the buyer: credits
+ * bought beside the pass are never what goes back. A run counts as spent net of its
+ * release; the boundary is the grant row's own instant, read inside Postgres.
  *
- * **Never over-claws, never goes negative, never touches `grant`:** the debit
- * is `min(originalGrant, packBalance)` — capped so it can neither exceed what
- * the pass granted NOR drive the `pack` bucket below zero (credits the buyer
- * already spent are gone; we don't retro-charge them). Only the never-expire
- * `pack` bucket the grant landed in is read/written; the resetting `grant`
- * bucket (monthly/trial) is a separate pool a pass refund must never expire.
- *
- * **Under the SAME wallet advisory lock the spend path takes** (`reserve`): the
- * `packBalance` read and the debit insert sit inside one `pg_advisory_xact_lock`'d
- * transaction on the wallet, so a spend racing this claw-back can't lost-update
- * the balance. The immutable `pass_grant` row (its `wallet_id` never changes) is
- * read first to LEARN which wallet to lock; the balance-sensitive read+write
- * then all sit under the lock.
- *
- * **Idempotent on `pass_refund:${anchor}`:** a replayed refund, a
- * refund-then-dispute, or a double webhook conflict on the unique idempotency
- * key and no-op (`ON CONFLICT DO NOTHING`) — the pass is clawed back exactly
- * once. Uses the existing `refund` source (already enumerated by the ledger's
- * source CHECK — no new migration); a pass refund's `ref` is the anchor, never
- * a `run_spend` hold id, so it can't match a hold in `spentThisPeriodByOrg`
- * (identical to how `recordPackRefund`'s refund rows stay out of that derive).
- *
- * Returns `{matched:false}` when no `pass_grant` row exists for this anchor
- * (a non-pass charge, or an intent-less pass never granted). Otherwise
- * `{matched:true, clawedBack}` where `clawedBack` is the credits debited THIS
- * call (0 if all were already spent, or on a replay the earlier call clawed).
+ * Idempotent on `pass_refund:${anchor}` (the payment intent the grant was keyed on): a
+ * replayed refund, or a dispute lost after it, takes nothing more. Returns the credits
+ * taken by this call.
  */
-export async function recordPassRefund(
-  anchor: string,
-): Promise<{ clawedBack: number; matched: boolean }> {
-  return sql.begin(async (tx) => {
-    const [grant] = await tx<{ wallet_id: string; delta: number }[]>`
-      select wallet_id, delta from ai_credit_ledger
-       where source = 'pass_grant' and ref = ${anchor}`;
-    if (!grant) return { clawedBack: 0, matched: false };
-
-    const walletId = grant.wallet_id;
-    await tx`select pg_advisory_xact_lock(hashtext(${"ai-credit-wallet:" + walletId}))`;
-
-    const originalGrant = grant.delta;
-    const pb = await bucketBalance(tx, walletId, "pack");
-    const clawback = Math.min(originalGrant, Math.max(0, pb));
-    if (clawback <= 0) return { clawedBack: 0, matched: true };
-
-    const inserted = await appendLedgerRow(tx, {
-      walletId,
-      delta: -clawback,
-      source: "refund",
-      bucket: "pack",
-      ref: anchor,
-      idempotencyKey: `pass_refund:${anchor}`,
-    });
-    return { clawedBack: inserted ? clawback : 0, matched: true };
+export async function takeBackPackPassGrant(tx: Tx, anchor: string): Promise<number> {
+  const [grant] = await tx<{ id: string; wallet_id: string; delta: number }[]>`
+    select id, wallet_id, delta from ai_credit_ledger
+     where source = 'pass_grant' and bucket = 'pack' and ref = ${anchor}`;
+  if (!grant) return 0;
+  await lockWallet(tx, grant.wallet_id);
+  const [since] = await tx<{ spent: number }[]>`
+    select coalesce(sum(-h.delta - coalesce((
+             select sum(r.delta) from ai_credit_ledger r where r.source = 'refund' and r.ref = h.id::text), 0)), 0)::int as spent
+      from ai_credit_ledger h
+     where h.wallet_id = ${grant.wallet_id} and h.bucket = 'pack' and h.source = 'run_spend'
+       and h.created_at >= (select g.created_at from ai_credit_ledger g where g.id = ${grant.id})`;
+  const { pack } = await walletHoldings(tx, grant.wallet_id);
+  const clawback = Math.min(grant.delta - since!.spent, pack);
+  if (clawback <= 0) return 0;
+  const inserted = await appendLedgerRow(tx, {
+    walletId: grant.wallet_id,
+    delta: -clawback,
+    source: "refund",
+    bucket: "pack",
+    ref: anchor,
+    idempotencyKey: `pass_refund:${anchor}`,
   });
+  return inserted ? clawback : 0;
 }
 
 /**
@@ -1040,11 +1010,9 @@ export async function recordPackRefund(
     if (!purchase) return { clawedBack: 0, matched: false };
 
     const walletId = purchase.wallet_id;
-    await tx`select pg_advisory_xact_lock(hashtext(${"ai-credit-wallet:" + walletId}))`;
+    await lockWallet(tx, walletId);
 
-    const originalGrant = purchase.delta;
-    const pb = await bucketBalance(tx, walletId, "pack");
-    const clawback = Math.min(originalGrant, Math.max(0, pb));
+    const clawback = Math.min(purchase.delta, (await walletHoldings(tx, walletId)).pack);
     if (clawback <= 0) return { clawedBack: 0, matched: true };
 
     const inserted = await appendLedgerRow(tx, {
@@ -1069,8 +1037,8 @@ export async function recordPackRefund(
  *
  * Bucket-preserving (SPEC-2 §5.4 / V321): each non-zero bucket gets its OWN
  * pair of compensating rows — a debit on `oldWalletId`, a credit on
- * `newWalletId` — so a grant-bucket balance lands back in `grant` and a
- * pack-bucket balance lands back in `pack`, never pooled into one row.
+ * `newWalletId` — so a grant-bucket balance lands back in `grant`, a
+ * pack-bucket balance in `pack`, and each pass's in `pass` with its competition.
  * `recordEarnGrant`'s `LIFETIME_EARN_CAP` sums `source = 'earn_grant'` rows
  * only (credits.ts:592-596) — a `group_merge` row never carries that source,
  * so merged earn credits do NOT retroactively count against the new wallet's
@@ -1099,33 +1067,49 @@ export async function mergeWalletOnAttach(
   newWalletId: string,
 ): Promise<{ grant: number; pack: number }> {
   if (oldWalletId === newWalletId) return { grant: 0, pack: 0 };
-  const [lo, hi] = [oldWalletId, newWalletId].sort();
-  await tx`select pg_advisory_xact_lock(hashtext(${"ai-credit-wallet:" + lo}))`;
-  await tx`select pg_advisory_xact_lock(hashtext(${"ai-credit-wallet:" + hi}))`;
-
-  const moved = { grant: 0, pack: 0 };
-  for (const bucket of ["grant", "pack"] as const) {
-    const amount = Math.max(0, await bucketBalance(tx, oldWalletId, bucket));
-    if (amount <= 0) continue;
-    await appendLedgerRow(tx, {
-      walletId: oldWalletId,
-      delta: -amount,
-      source: "group_merge",
-      bucket,
-      ref: newWalletId,
-      idempotencyKey: null,
-    });
-    await appendLedgerRow(tx, {
-      walletId: newWalletId,
-      delta: amount,
-      source: "group_merge",
-      bucket,
-      ref: oldWalletId,
-      idempotencyKey: null,
-    });
-    moved[bucket] = amount;
-  }
+  await lockBothWallets(tx, oldWalletId, newWalletId);
+  const { plan, pack, passes } = await walletHoldings(tx, oldWalletId);
+  const moved = { grant: Math.max(0, plan), pack: Math.max(0, pack) };
+  await moveBuckets(tx, oldWalletId, newWalletId, [
+    { bucket: "grant", passCompetitionId: null, credits: moved.grant },
+    ...passes.map((p) => ({ bucket: "pass" as const, passCompetitionId: p.competitionId, credits: p.credits })),
+    { bucket: "pack", passCompetitionId: null, credits: moved.pack },
+  ]);
   return moved;
+}
+
+/**
+ * The credits of `orgId`'s OWN passes go with it when it leaves a wallet that other
+ * organisations go on using (both directions: a detach, and an attach elsewhere).
+ * Everything else there is a shared pool it takes no share of, but a pass is bought by
+ * an owner of the organisation whose competition it is for, so its credits were never
+ * the group's: leaving them behind would take them from whoever paid. The siblings'
+ * passes stay with the siblings, for the same reason.
+ */
+export async function movePassCreditsWithOrg(tx: Tx, orgId: string, oldWalletId: string, newWalletId: string): Promise<void> {
+  await lockBothWallets(tx, oldWalletId, newWalletId);
+  const { passes } = await walletHoldings(tx, oldWalletId);
+  if (passes.length === 0) return;
+  const own = await tx<{ id: string }[]>`
+    select id from competitions where org_id = ${orgId} and id in ${tx(passes.map((p) => p.competitionId))}`;
+  const ids = new Set(own.map((c) => c.id));
+  await moveBuckets(
+    tx, oldWalletId, newWalletId,
+    passes.filter((p) => ids.has(p.competitionId)).map((p) => ({ bucket: "pass", passCompetitionId: p.competitionId, credits: p.credits })),
+  );
+}
+
+async function lockBothWallets(tx: Tx, a: string, b: string): Promise<void> {
+  for (const id of [a, b].sort()) await lockWallet(tx, id);
+}
+
+async function moveBuckets(tx: Tx, from: string, to: string, slices: readonly BucketSlice<"ai">[]): Promise<void> {
+  for (const { credits, ...bucket } of slices) {
+    if (credits === 0) continue;
+    const row = { ...bucket, source: "group_merge", idempotencyKey: null };
+    await appendLedgerRow(tx, { ...row, walletId: from, delta: -credits, ref: to });
+    await appendLedgerRow(tx, { ...row, walletId: to, delta: credits, ref: from });
+  }
 }
 
 /**
@@ -1133,8 +1117,9 @@ export async function mergeWalletOnAttach(
  * `oldWalletId`'s balance behind (#285, "leaver takes no wallet share" —
  * a decided default, not a bug: a shared group wallet has no notion of a
  * per-org share to carry out, so `detachOrgFromGroup` mints the departing
- * org a brand-new, empty wallet at `newWalletId` rather than attempting to
- * split anything off `oldWalletId`).
+ * org a brand-new wallet at `newWalletId` rather than attempting to split
+ * anything off `oldWalletId`; only its own passes' credits go along,
+ * `movePassCreditsWithOrg`).
  *
  * Writes to `staff_audit_log` (V103), not the money ledger: no credits
  * actually move, so there is nothing for `ai_credit_ledger` — append-only
@@ -1163,8 +1148,8 @@ export async function auditWalletForfeitedOnDetach(
   newWalletId: string,
   via: "attach" | "detach",
 ): Promise<void> {
-  const grant = Math.max(0, await bucketBalance(tx, oldWalletId, "grant"));
-  const pack = Math.max(0, await bucketBalance(tx, oldWalletId, "pack"));
+  const left = await walletHoldings(tx, oldWalletId);
+  const [grant, pack] = [Math.max(0, left.plan), Math.max(0, left.pack)];
   // Nothing was left behind, so there is nothing to be accountable for (#308).
   // This row exists to answer "what did that organisation forfeit"; written when
   // the answer is "nothing" it is pure volume, and it is the common case — most
@@ -1243,15 +1228,13 @@ export async function spentThisPeriodByOrg(
  * written — one or two `run_spend` rows (see below) with `ref` left `null`
  * until `settle()` links the eventual `ai_run_id`.
  *
- * **Grant-first spend order (§5.4):** the debit draws from `grantBalance`
- * before touching `packBalance` — `g = min(cost, grantBalance)`,
- * `p = cost - g` — so a run never wastes a paid pack credit while free/trial
- * grant balance remains. This writes **one ledger row per non-zero bucket**
- * (never a mixed-bucket row, so a future grant reset stays a single `expiry`
- * row against the grant bucket alone, untouched packs and all). Returns the
- * row id(s) as a comma-joined "hold id" — a single id when the whole cost
- * came from one bucket (the common case), two comma-joined ids when the
- * spend straddled both. `settle`/`release` below both accept either shape.
+ * **Spend order (§5.4, and design 2026-12-06 §4 for a pass):** what would be
+ * lost first goes first (`planSpend`): the month's grant and the live passes by
+ * when they end, then `pack`, so a run never wastes a paid pack credit while
+ * credits that expire remain. This writes **one ledger row per bucket it
+ * takes from** (never a mixed-bucket row). Returns the row id(s) as a
+ * comma-joined "hold id" — a single id when the whole cost came from one
+ * bucket (the common case). `settle`/`release` below both accept either shape.
  *
  * **Oversell guard:** the ledger has no counter row to `select ... for
  * update`, so two concurrent reserves against the same wallet are
@@ -1261,11 +1244,11 @@ export async function spentThisPeriodByOrg(
  * insert a `balance_after` that individually satisfies `>= 0` while the
  * true post-insert total goes negative (classic lost-update; the CHECK
  * alone can't see other rows). With the lock, the second reserve computes
- * its balance from the first's committed result and its insert either
- * succeeds or trips the CHECK — translated here to `PaymentRequiredError`
- * (402) rather than a raw Postgres error. Both the grant-bucket and
- * pack-bucket debit for one reserve happen inside this same locked section,
- * so a split spend is atomic too.
+ * its balance from the first's committed result and is refused when the
+ * wallet cannot cover it; the CHECK is the backstop, translated here to the same
+ * `PaymentRequiredError` (402) rather than a raw Postgres error. Every bucket's
+ * debit for one reserve happens inside this same locked section, so a split spend
+ * is atomic too.
  */
 export async function reserve(walletId: string, orgId: string, cost: number): Promise<string> {
   if (!Number.isInteger(cost) || cost <= 0) {
@@ -1273,7 +1256,7 @@ export async function reserve(walletId: string, orgId: string, cost: number): Pr
   }
   try {
     return await sql.begin(async (tx) => {
-      await tx`select pg_advisory_xact_lock(hashtext(${"ai-credit-wallet:" + walletId}))`;
+      await lockWallet(tx, walletId);
 
       // Operator allocation cap (SPEC-5 §1): a member org on a shared group
       // wallet can be capped to a per-month credit share. NO row = free-for-all
@@ -1293,21 +1276,15 @@ export async function reserve(walletId: string, orgId: string, cost: number): Pr
         }
       }
 
-      const grantAvailable = Math.max(0, await bucketBalance(tx, walletId, "grant"));
-      const grantCut = Math.min(cost, grantAvailable);
-      const packCut = cost - grantCut;
-
+      const slices = planSpend(await walletHoldings(tx, walletId), cost, new Date());
+      if (!slices) throw new PaymentRequiredError("ai.credits");
       const ids: string[] = [];
-      for (const [bucket, cut] of [
-        ["grant", grantCut],
-        ["pack", packCut],
-      ] as const) {
-        if (cut <= 0) continue;
+      for (const { credits, ...bucket } of slices) {
         const inserted = await appendLedgerRow(tx, {
           walletId,
-          delta: -cut,
+          delta: -credits,
           source: "run_spend",
-          bucket,
+          ...bucket,
           spentByOrgId: orgId,
           idempotencyKey: null,
         });
@@ -1328,9 +1305,9 @@ export async function reserve(walletId: string, orgId: string, cost: number): Pr
 
 /**
  * Settle a hold (SPEC-2 §5.2 step 4a): the AI run succeeded, so link every
- * row of the hold to the `ai_run_id` it paid for (a hold is one row, or two
- * comma-joined ids when `reserve()` split the spend across both buckets —
- * see `reserve`). No new row — the hold already moved the balance when
+ * row of the hold to the `ai_run_id` it paid for (a hold is one row, or several
+ * comma-joined ids when `reserve()` split the spend across buckets — see
+ * `reserve`). No new row — the hold already moved the balance when
  * `reserve()` wrote it; this only backfills `ref`.
  *
  * **Idempotent:** the `where ref is null` guard means a second `settle()`
@@ -1356,8 +1333,9 @@ export async function settle(holdId: string, aiRunId: string): Promise<boolean> 
  * cost via a compensating credit row per original row (net zero — the user
  * isn't charged for our error) rather than deleting or editing the original
  * hold (the ledger is append-only, it's money). Each refund lands back in
- * the same bucket its debit came from, so a split grant+pack spend refunds
- * to grant and pack independently.
+ * the same bucket its debit came from, so a split spend refunds to each
+ * independently. A credit whose pass is over by now comes back and expires at
+ * once, both rows on the ledger.
  *
  * **Not-yet-settled guard:** only holds with `ref is null` are refunded — a
  * hold with `ref` already set means the AI run genuinely happened and
@@ -1376,10 +1354,11 @@ export async function settle(holdId: string, aiRunId: string): Promise<boolean> 
 export async function release(holdId: string): Promise<number> {
   return sql.begin(async (tx) => {
     const ids = holdId.split(",");
-    const holds = await tx<{ id: string; wallet_id: string; delta: number; bucket: Bucket; ref: string | null }[]>`
-      select id, wallet_id, delta, bucket, ref from ai_credit_ledger
+    const holds = await tx<{ id: string; wallet_id: string; delta: number; bucket: Bucket; pass_competition_id: string | null; ref: string | null; spent_at: string }[]>`
+      select id, wallet_id, delta, bucket, pass_competition_id, ref, created_at::text as spent_at from ai_credit_ledger
        where id in ${tx(ids)} and source = 'run_spend'`;
     if (holds.length === 0) throw new Error(`release: no hold ${holdId}`);
+    await lockWallet(tx, holds[0]!.wallet_id); // one hold, one wallet
 
     let total = 0;
     for (const hold of holds) {
@@ -1387,15 +1366,19 @@ export async function release(holdId: string): Promise<number> {
       // happened and incurred real COGS; refunding it would hand back a
       // credit for consumed work, not for our error.
       const cost = -hold.delta;
+      const back = { walletId: hold.wallet_id, bucket: hold.bucket, passCompetitionId: hold.pass_competition_id };
       const inserted = await appendLedgerRow(tx, {
-        walletId: hold.wallet_id,
+        ...back,
         delta: cost,
         source: "refund",
-        bucket: hold.bucket,
         ref: hold.id,
         idempotencyKey: `release:${hold.id}`,
       });
-      if (inserted) total += cost;
+      if (!inserted) continue;
+      total += cost;
+      if (hold.pass_competition_id !== null && !(await passHoldsUntil(tx, hold.pass_competition_id, hold.spent_at))) {
+        await appendLedgerRow(tx, { ...back, delta: -cost, source: "expiry", last: true, idempotencyKey: null });
+      }
     }
     return total;
   });
@@ -1486,9 +1469,9 @@ export class InsufficientBalanceError extends Error {
  * **Bucket (SPEC-2 §5.4 / V321):** a POSITIVE grant lands in the resetting
  * `grant` bucket — the bucket `admin_adjust` writes per V321's own column
  * comment — unless `opts.bucket` pins it (e.g. a comped pack into `pack`). A
- * DEDUCT burns grant-first then pack (the same spend order `reserve()` uses),
- * so a clawback never wastes a paid pack credit while free grant remains, and
- * writes one row per bucket it touches.
+ * DEDUCT takes credits in the order `reserve()` spends them, so a clawback never
+ * wastes a paid pack credit while credits that expire remain, and writes one row
+ * per bucket it touches.
  *
  * **Never below zero (§2):** the whole read→compute→insert runs inside one
  * transaction serialized per wallet by the same
@@ -1501,8 +1484,8 @@ export class InsufficientBalanceError extends Error {
  * **Idempotent (§2 "no double-grant on double-click"):** a replay of the same
  * `idempotencyKey` finds the prior row (checked under the lock) and no-ops,
  * returning `{ applied: false, balanceAfter: <current> }`. A straddling deduct
- * writes its second (pack) row under a derived key so both rows satisfy the
- * unique constraint while a replay still conflicts on the base key.
+ * writes its further rows under derived keys so all satisfy the unique
+ * constraint while a replay still conflicts on the base key.
  *
  * **Self-audits atomically (PR-B follow-up):** when `opts.audit` is given, the
  * `staff_audit_log` row for this adjustment is written INSIDE this same
@@ -1520,7 +1503,7 @@ export async function adminAdjust(
     createdBy: string;
     reason: string;
     idempotencyKey: string;
-    bucket?: Bucket;
+    bucket?: "grant" | "pack";
     /** Staff-audit target for this adjustment. Omit only for a caller that
      *  audits itself some other way; every current caller (the admin credits
      *  route) passes this. `target_type` is always `"org"` here.
@@ -1538,12 +1521,12 @@ export async function adminAdjust(
   }
   const { createdBy, reason, idempotencyKey, audit } = opts;
   return sql.begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(hashtext(${"ai-credit-wallet:" + walletId}))`;
+    await lockWallet(tx, walletId);
 
     const [already] = await tx<{ id: string }[]>`
       select id from ai_credit_ledger where idempotency_key = ${idempotencyKey}`;
     if (already) {
-      return { applied: false, balanceAfter: await walletBalance(tx, walletId) };
+      return { applied: false, balanceAfter: (await walletHoldings(tx, walletId)).total };
     }
 
     async function auditApplied(balanceAfter: number): Promise<void> {
@@ -1564,39 +1547,30 @@ export async function adminAdjust(
         reason,
         idempotencyKey,
       });
-      const balanceAfter = await walletBalance(tx, walletId);
+      const balanceAfter = (await walletHoldings(tx, walletId)).total;
       await auditApplied(balanceAfter);
       return { applied: true, balanceAfter };
     }
 
-    const need = -delta;
-    const grantAvail = Math.max(0, await bucketBalance(tx, walletId, "grant"));
-    const packAvail = Math.max(0, await bucketBalance(tx, walletId, "pack"));
-    if (grantAvail + packAvail < need) {
+    const held = await walletHoldings(tx, walletId);
+    const slices = planSpend(held, -delta, new Date());
+    if (!slices) {
       throw new InsufficientBalanceError(
-        `adminAdjust: deduct of ${need} exceeds wallet ${walletId} balance ${grantAvail + packAvail}`,
+        `adminAdjust: deduct of ${-delta} exceeds wallet ${walletId} balance ${held.total}`,
       );
     }
-    const grantCut = Math.min(need, grantAvail);
-    const packCut = need - grantCut;
-    let usedKey = false;
-    for (const [bucket, cut] of [
-      ["grant", grantCut],
-      ["pack", packCut],
-    ] as const) {
-      if (cut <= 0) continue;
+    for (const [i, { credits, ...bucket }] of slices.entries()) {
       await appendLedgerRow(tx, {
         walletId,
-        delta: -cut,
+        delta: -credits,
         source: "admin_adjust",
-        bucket,
+        ...bucket,
         createdBy,
         reason,
-        idempotencyKey: usedKey ? `${idempotencyKey}#${bucket}` : idempotencyKey,
+        idempotencyKey: i === 0 ? idempotencyKey : `${idempotencyKey}#${bucket.passCompetitionId ?? bucket.bucket}`,
       });
-      usedKey = true;
     }
-    const balanceAfter = await walletBalance(tx, walletId);
+    const balanceAfter = (await walletHoldings(tx, walletId)).total;
     await auditApplied(balanceAfter);
     return { applied: true, balanceAfter };
   });

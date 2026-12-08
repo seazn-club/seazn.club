@@ -39,11 +39,13 @@ import { routes } from "@/lib/routes";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { rigTarget, rigUser, streamRig } from "@/server/relay/__tests__/_session-rig";
 import {
-  consumeForSession, ensureMonthlyStreamGrant, grantCredits, grantMonthlyStreamCredits, grantPassStreamCredits, recordPurchase,
-  recordStreamPackRefund, refundConsumeForSession, refundCredits, revokeCredits, streamPassCredits,
+  consumeForSession, ensureMonthlyStreamGrant, grantCredits, grantMonthlyStreamCredits, recordPurchase,
+  recordStreamPackRefund, refundConsumeForSession, refundCredits, revokeCredits,
 } from "@/server/usecases/stream-credits";
 import { deleteDivision } from "@/server/usecases/divisions";
+import { revokePassForPayment } from "@/server/usecases/event-pass/revoke";
 import { buy, cardRefund, ocCompetition, ocDivision, ocOrg, pay, spendTheMonth } from "@/server/usecases/online-package/__tests__/_oc-rig";
+import { buyPass, passRowFigure } from "./_event-pass-credits-rig";
 import { LEDGER_WRITER_SITES, PACKAGE_WRITER_FILE, STREAM_WRITER_FILE } from "./_ledger-writer-sites";
 
 const { captureErrorMock } = vi.hoisted(() => ({ captureErrorMock: vi.fn() }));
@@ -116,7 +118,8 @@ describe("streamHistoryKind — the pure map (no DB)", () => {
     ["a consume from the pack bucket", { ...base, reason: "consume", sessionId: "s" }, "streamUsed"],
     ["the month's free grant", { ...base, bucket: "monthly", idempotencyKey: "stream-monthly:o:2026-10" }, "monthlyGrant"],
     ["a mid-month top-up", { ...base, bucket: "monthly", idempotencyKey: "stream-monthly:o:2026-10:to-5" }, "monthlyGrant"],
-    ["an Event Pass grant", { ...base, idempotencyKey: "stream-pass:pi_1" }, "passGrant"],
+    ["an Event Pass grant", { ...base, bucket: "pass", idempotencyKey: "stream-pass:pi_1" }, "passGrant"],
+    ["an Event Pass grant of before the pass bucket", { ...base, idempotencyKey: "stream-pass:pi_1" }, "passGrant"],
     ["a staff grant", { ...base, byStaff: true, idempotencyKey: "k" }, "staffAdjust"],
     ["a staff revoke", { ...base, reason: "revoke", byStaff: true, idempotencyKey: "k" }, "staffAdjust"],
     ["a Stripe claw-back", { ...base, reason: "revoke", idempotencyKey: "stream_pack_refund:pi_1" }, "packRefund"],
@@ -124,6 +127,7 @@ describe("streamHistoryKind — the pure map (no DB)", () => {
     ["a staff refund linked to a session", { ...base, reason: "refund", byStaff: true, sessionId: "s" }, "refundStaff"],
     ["a staff goodwill refund", { ...base, reason: "refund", byStaff: true }, "refundStaff"],
     ["the month's expiry", { ...base, reason: "expire", bucket: "monthly" }, "expired"],
+    ["what was left of an Event Pass when it ended", { ...base, reason: "expire", bucket: "pass" }, "passExpired"],
     // Online Chess (§8.8): one row per branch of the package writer and of the settle step, from the writers' own contract
     ["a package's first payment", { ...base, ...pkg, reason: "consume", bucket: "monthly", packageFirstPayment: true }, "onlinePackagePaid"],
     ["a package's first payment from the pack bucket", { ...base, ...pkg, reason: "consume", packageFirstPayment: true }, "onlinePackagePaid"],
@@ -208,9 +212,9 @@ describe.skipIf(!HAS_DB)("listStreamCreditHistory — every writer's row, throug
     const s1 = await r.session(fx1);
     const intent = `pi_${randomUUID()}`;
     const expected = new Map<string, { kind: StreamHistoryKind; sign: 1 | -1; reason: string }>();
-    // Every row is noted AGAINST the writer site that wrote it (_ledger-writer-sites.ts — the nine of stream-credits.ts, scanned out
+    // Every row is noted AGAINST the writer site that wrote it (_ledger-writer-sites.ts — the ten of stream-credits.ts, scanned out
     // of it by stream-credit-ledger-writers.test.ts; the package writer's three are driven by the next test). The matrix is not a
-    // hand-kept list of "the writers I remembered": it must drive all nine, and every row must wear the shape its own site declares.
+    // hand-kept list of "the writers I remembered": it must drive all ten, and every row must wear the shape its own site declares.
     const drove = new Map<string, string[]>();
     const note = (site: string, id: string, kind: StreamHistoryKind, sign: 1 | -1, reason: string) => {
       const declared = LEDGER_WRITER_SITES.find((x) => x.key === site);
@@ -258,18 +262,22 @@ describe.skipIf(!HAS_DB)("listStreamCreditHistory — every writer's row, throug
     const sr = await revokeCredits({ orgId: r.orgId, delta: 1, createdBy: staff, note: "oops", idempotencyKey: `k-${randomUUID()}` });
     note("staff", sr.id, "staffAdjust", -1, "revoke");
     // 10. an Event Pass's one-off credits
-    expect(await streamPassCredits("event_pass"), "the Event Pass rung grants match credits").toBeGreaterThan(0);
-    const anchor = `pi_pass_${randomUUID()}`;
-    expect(await grantPassStreamCredits({ orgId: r.orgId, passKey: "event_pass", anchor })).toBeGreaterThan(0);
-    note("event-pass", await byKey(`stream-pass:${anchor}`), "passGrant", 1, "grant");
+    const [comp] = await sql<{ id: string }[]>`select competition_id as id from fixture_stream_sessions where id = ${s0}`;
+    const passIntent = await buyPass(r.orgId, comp!.id);
+    note("event-pass", await byKey(`stream-pass:${passIntent}`), "passGrant", 1, "grant");
     // 11. the Stripe claw-back of the bought pack
     const claw = await recordStreamPackRefund({ paymentIntentId: intent, via: "refund", reference: "ch_test" });
     expect(claw.applied, "the claw-back wrote its row").toBe(true);
     note("pack-clawback", await byKey(`stream_pack_refund:${intent}`), "packRefund", -1, "revoke");
+    // 11b. the pass's money goes back: what is left of its credits expires, all of them here
+    await revokePassForPayment(passIntent);
+    const [passExpiry] = await sql<{ id: string; delta: number }[]>`select id, delta from org_stream_credits where org_id = ${r.orgId} and reason = 'expire'`;
+    expect(passExpiry!.delta).toBe(-(await passRowFigure("streaming.credits.monthly")));
+    note("pass-expire", passExpiry!.id, "passExpired", -1, "expire");
     // 12. next month: the unspent free credit expires, and the new month's arrives
     const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 15));
     await ensureMonthlyStreamGrant(r.orgId, nextMonth);
-    const [expireRow] = await sql<{ id: string }[]>`select id from org_stream_credits where org_id = ${r.orgId} and reason = 'expire'`;
+    const [expireRow] = await sql<{ id: string }[]>`select id from org_stream_credits where org_id = ${r.orgId} and reason = 'expire' and bucket = 'monthly'`;
     note("monthly-expire", expireRow!.id, "expired", -1, "expire");
     const [newGrant] = await sql<{ id: string }[]>`
       select id from org_stream_credits where org_id = ${r.orgId} and reason = 'grant' and bucket = 'monthly' and id <> ${monthlyRow!.id} and idempotency_key not like '%:to-%'`;
@@ -287,11 +295,11 @@ describe.skipIf(!HAS_DB)("listStreamCreditHistory — every writer's row, throug
       expect(row.kind, `${want!.reason} row ${row.id}`).toBe(want!.kind);
       expect(Math.sign(row.delta)).toBe(want!.sign);
     }
-    // All nine writer sites were driven, and every row wears the shape the site that wrote it declares — reason, bucket, author,
+    // All ten writer sites were driven, and every row wears the shape the site that wrote it declares — reason, bucket, author,
     // session link and idempotency-key format. A row attributed to the wrong site, or a site the matrix forgot, fails here.
-    const nine = LEDGER_WRITER_SITES.filter((x) => x.file === STREAM_WRITER_FILE);
-    expect([...drove.keys()].sort(), "the matrix drives every writer site of stream-credits.ts").toEqual(nine.map((x) => x.key).sort());
-    expect(nine).toHaveLength(9);
+    const ten = LEDGER_WRITER_SITES.filter((x) => x.file === STREAM_WRITER_FILE);
+    expect([...drove.keys()].sort(), "the matrix drives every writer site of stream-credits.ts").toEqual(ten.map((x) => x.key).sort());
+    expect(ten).toHaveLength(10);
     const shapes = await sql<{ id: string; reason: string; bucket: string; by_staff: boolean; session_id: string | null; idempotency_key: string | null; online_package_id: string | null }[]>`
       select id, reason, bucket, (created_by is not null) as by_staff, session_id, idempotency_key, online_package_id from org_stream_credits where org_id = ${r.orgId}`;
     let shaped = 0;

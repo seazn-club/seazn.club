@@ -18,7 +18,7 @@
 //   m2 the grant ignores the rung (always `event_pass`)      -> "a rung with its own row grants ITS row"
 //   m3 the unread-row guard deleted (missing row)            -> "a pass whose row cannot be read is refused by name ..."
 //   m4 the replay pre-check deleted                          -> "a replay after the row became unreadable"
-//   m5 the claw-back reads the catalogue, not the ledger     -> "a refund after the figure changed takes back what that purchase granted"
+//   m5 the refund reads the catalogue, not the ledger        -> "a refund after the figure changed takes back what that purchase granted"
 //   m6 the L rung reads the catalogue                        -> "the retired L rung keeps its constant"
 //
 // Real Postgres required; skipped without DATABASE_URL.
@@ -75,11 +75,13 @@ async function rowInt(planKey: string): Promise<number> {
   return cell.int;
 }
 
-/** A temporary pass rung: its own `plans` row, and (optionally) its own AI-credit row. `cell` is `"none"` for no row at all. Torn
- *  down in `finally`, the pass rows first (`competition_passes.pass_key` references `plans`). */
+/** A temporary pass rung: its own `plans` row, (optionally) its own AI-credit row, and its Seazn-credit row (`seazn`), which a purchase needs to
+ *  be able to read too. `cell` is `"none"` for no row at all. Torn down in `finally`, the pass rows first (`competition_passes.pass_key`
+ *  references `plans`). */
 async function withTempRung(
   cell: number | null | "none",
   run: (rung: { key: PassKey; setCell: (v: number | null) => Promise<void> }) => Promise<void>,
+  seazn = 3,
 ): Promise<void> {
   const key = `tmp_pass_${uniq()}`;
   await sql`insert into plans (key, name) values (${key}, ${"Temp " + key})`;
@@ -90,6 +92,7 @@ async function withTempRung(
   };
   try {
     if (cell !== "none") await setCell(cell);
+    await sql`insert into plan_entitlements (plan_key, feature_key, int_value) values (${key}, 'streaming.credits.monthly', ${seazn})`;
     await run({ key: key as PassKey, setCell });
   } finally {
     await sql`delete from competition_passes where pass_key = ${key}`;
@@ -139,12 +142,12 @@ const disputeClosed = (intent: string, status: Stripe.Dispute["status"]) =>
   }) as unknown as Stripe.Event;
 
 interface LedgerRow { source: string; bucket: string; delta: number; ref: string | null; idempotency_key: string | null }
-/** The pass's rows in the org's AI wallet (the grant and the claw-back), oldest first. */
+/** The pass's rows in the org's AI wallet (the grant, and the expiry when the pass is over), oldest first. */
 async function passRows(orgId: string): Promise<LedgerRow[]> {
   const walletId = await walletIdFor(orgId);
   return sql<LedgerRow[]>`
     select source, bucket, delta, ref, idempotency_key from ai_credit_ledger
-     where wallet_id = ${walletId} and source in ('pass_grant', 'refund') order by created_at, balance_after desc`;
+     where wallet_id = ${walletId} and source in ('pass_grant', 'refund', 'expiry') order by created_at, balance_after desc`;
 }
 const walletTotal = async (orgId: string): Promise<number> => {
   const [row] = await sql<{ n: string }[]>`
@@ -174,7 +177,7 @@ describe.skipIf(!HAS_DB)("an Event Pass grants the AI credits its catalogue row 
     expect(await cellOf("event_pass")).toEqual({ int: 10 });
   });
 
-  it("the webhook grants exactly the catalogue row: one pass_grant row in the never-expiring pack bucket, keyed on the payment", async () => {
+  it("the webhook grants exactly the catalogue row: one pass_grant row in the pass bucket, keyed on the payment", async () => {
     const want = await rowInt("event_pass");
     const { orgId, compId } = await seedPassBuyer();
     const session = await passSession(orgId, compId, "event_pass");
@@ -182,7 +185,7 @@ describe.skipIf(!HAS_DB)("an Event Pass grants the AI credits its catalogue row 
 
     const intent = session.payment_intent as string;
     expect(await passRows(orgId)).toEqual([
-      { source: "pass_grant", bucket: "pack", delta: want, ref: intent, idempotency_key: `pass_grant:${intent}` },
+      { source: "pass_grant", bucket: "pass", delta: want, ref: intent, idempotency_key: `pass_grant:${intent}` },
     ]);
     expect(await walletTotal(orgId)).toBe(want);
   });
@@ -210,7 +213,7 @@ describe.skipIf(!HAS_DB)("an Event Pass grants the AI credits its catalogue row 
     await processStripeEvent(completed(session));
     await processStripeEvent(completed(session));
     expect(await passRows(orgId)).toEqual([
-      { source: "pass_grant", bucket: "pack", delta: want, ref: compId, idempotency_key: `pass_grant:${compId}` },
+      { source: "pass_grant", bucket: "pass", delta: want, ref: compId, idempotency_key: `pass_grant:${compId}` },
     ]);
   });
 
@@ -245,10 +248,9 @@ describe.skipIf(!HAS_DB)("an Event Pass grants the AI credits its catalogue row 
     });
   });
 
-  // The claw-back is `min(what the purchase granted, the pack balance)`, so a wallet holding only the pass's credits cannot tell a
-  // claw-back that reads the LEDGER from one that reads today's catalogue figure: either way the balance caps it. These cases give the
-  // wallet 40 other pack credits first, and move the figure both ways (up and down) after the purchase, so only the granted amount
-  // takes exactly the right credits out.
+  // A refund expires what is left of the pass's own credits. A wallet that holds nothing else cannot tell that from a refund that takes
+  // today's catalogue figure: either way the balance is the limit. These cases give the wallet 40 bought credits first, and move the figure
+  // both ways (up and down) after the purchase, so only the granted amount takes exactly the right credits out.
   const OTHER_PACK = 40;
 
   it("a refund after the figure changed takes back what THAT purchase granted, up or down, and a second refund event takes nothing more", async () => {
@@ -271,8 +273,8 @@ describe.skipIf(!HAS_DB)("an Event Pass grants the AI credits its catalogue row 
 
         for (let i = 0; i < 2; i++) await processStripeEvent(refunded(intent));
         expect(await passRowFor(compId), `${why}: the pass itself is revoked`).toBeUndefined();
-        expect((await passRows(orgId)).filter((r) => r.source === "refund"), `${why}: one claw-back row, the granted figure`).toEqual([
-          { source: "refund", bucket: "pack", delta: -(live + 3), ref: intent, idempotency_key: `pass_refund:${intent}` },
+        expect((await passRows(orgId)).filter((r) => r.source !== "pass_grant"), `${why}: one expiry, the granted figure`).toEqual([
+          { source: "expiry", bucket: "pass", delta: -(live + 3), ref: null, idempotency_key: null },
         ]);
         expect(await walletTotal(orgId), `${why}: exactly the granted credits left, the other pack untouched`).toBe(OTHER_PACK);
       });
@@ -307,7 +309,7 @@ describe.skipIf(!HAS_DB)("an Event Pass grants the AI credits its catalogue row 
     const row = await rowInt("event_pass");
     expect(row, "premise: the pass has an AI-credit row to read").toBeGreaterThan(0);
     expect(await passRows(orgId)).toEqual([
-      { source: "pass_grant", bucket: "pack", delta: row, ref: intent, idempotency_key: `pass_grant:${intent}` },
+      { source: "pass_grant", bucket: "pass", delta: row, ref: intent, idempotency_key: `pass_grant:${intent}` },
     ]);
     expect((await sql<{ pass_key: string }[]>`select pass_key from competition_passes where competition_id = ${compId}`)[0]?.pass_key).toBe(
       "event_pass",
@@ -354,7 +356,7 @@ describe.skipIf(!HAS_DB)("a pass whose AI-credit row cannot be read is refused b
         await setCell(11);
         await buy();
         expect(await passRows(orgId)).toEqual([
-          { source: "pass_grant", bucket: "pack", delta: 11, ref: intent, idempotency_key: `pass_grant:${intent}` },
+          { source: "pass_grant", bucket: "pass", delta: 11, ref: intent, idempotency_key: `pass_grant:${intent}` },
         ]);
         await buy();
         expect(await walletTotal(orgId), "a further replay adds nothing").toBe(11);
@@ -365,9 +367,8 @@ describe.skipIf(!HAS_DB)("a pass whose AI-credit row cannot be read is refused b
   // The two one-time grants of a pass are independent: a refusal of the AI grant (its row is broken) must never withhold the Seazn
   // (match) credits the same payment also owes, and the retry that heals the AI grant must not grant the Seazn credits a second time.
   it("an unreadable AI row does not withhold the readable Seazn credits, and the healing retry grants the Seazn credits once only", async () => {
+    const STREAM = 4;
     await withTempRung("none", async ({ key, setCell }) => {
-      const STREAM = 3;
-      await sql`insert into plan_entitlements (plan_key, feature_key, int_value) values (${key}, 'streaming.credits.monthly', ${STREAM})`;
       const { orgId, compId } = await seedPassBuyer();
       const intent = "pi_tmp_both_" + uniq();
       const buy = () => recordPassPurchase({ orgId, competitionId: compId, passKey: key, paymentIntent: intent });
@@ -389,7 +390,7 @@ describe.skipIf(!HAS_DB)("a pass whose AI-credit row cannot be read is refused b
       await setCell(11);
       await buy();
       expect(await passRows(orgId), "the AI credits arrive on the retry").toEqual([
-        { source: "pass_grant", bucket: "pack", delta: 11, ref: intent, idempotency_key: `pass_grant:${intent}` },
+        { source: "pass_grant", bucket: "pass", delta: 11, ref: intent, idempotency_key: `pass_grant:${intent}` },
       ]);
       expect(await streamRows(), "the Seazn credits are unchanged: granted once, not twice").toEqual([STREAM]);
       expect(await creditBalance(sql, orgId)).toBe(STREAM);
@@ -397,12 +398,11 @@ describe.skipIf(!HAS_DB)("a pass whose AI-credit row cannot be read is refused b
       await buy();
       expect(await walletTotal(orgId), "a further replay adds no AI credits").toBe(11);
       expect(await streamRows(), "and no Seazn credits").toEqual([STREAM]);
-    });
+    }, STREAM);
   });
 
   it("the other way round: a refused Seazn grant (a negative streaming figure) does not withhold the readable AI credits, and the error still reaches the caller", async () => {
     await withTempRung(11, async ({ key }) => {
-      await sql`insert into plan_entitlements (plan_key, feature_key, int_value) values (${key}, 'streaming.credits.monthly', ${-2})`;
       const { orgId, compId } = await seedPassBuyer();
       const intent = "pi_tmp_stream_refused_" + uniq();
       const err = await recordPassPurchase({ orgId, competitionId: compId, passKey: key, paymentIntent: intent }).then(
@@ -412,10 +412,10 @@ describe.skipIf(!HAS_DB)("a pass whose AI-credit row cannot be read is refused b
       expect(err, "the Seazn refusal reaches the caller, so the webhook answers 5xx and Stripe retries").not.toBeNull();
       expect(await passRowFor(compId), "the pass is live").toMatchObject({ stripe_payment_intent: intent });
       expect(await passRows(orgId), "the AI credits were granted despite the Seazn refusal").toEqual([
-        { source: "pass_grant", bucket: "pack", delta: 11, ref: intent, idempotency_key: `pass_grant:${intent}` },
+        { source: "pass_grant", bucket: "pass", delta: 11, ref: intent, idempotency_key: `pass_grant:${intent}` },
       ]);
       expect(await creditBalance(sql, orgId), "no Seazn credits for a refused figure").toBe(0);
-    });
+    }, -2);
   });
 
   // F5 m1 (plan-limits PR 1 gate fix): both grants refusing used to raise the first error and DROP the second without a trace, so a
@@ -426,7 +426,6 @@ describe.skipIf(!HAS_DB)("a pass whose AI-credit row cannot be read is refused b
     const alsoFailed = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter((c) => typeof c[1] === "string" && c[1].includes(ALSO));
     await withTempRung("none", async ({ key }) => {
       // The AI row is missing (refused by name) AND the streaming figure is negative (refused by the Seazn grant).
-      await sql`insert into plan_entitlements (plan_key, feature_key, int_value) values (${key}, 'streaming.credits.monthly', ${-2})`;
       const { orgId, compId } = await seedPassBuyer();
       const intent = "pi_tmp_both_refused_" + uniq();
       const errorLog = vi.spyOn(log, "error");
@@ -447,10 +446,9 @@ describe.skipIf(!HAS_DB)("a pass whose AI-credit row cannot be read is refused b
       } finally {
         errorLog.mockRestore();
       }
-    });
+    }, -2);
     // One failure only: the AI row is missing, the Seazn credits are fine. Nothing "also failed".
     await withTempRung("none", async ({ key }) => {
-      await sql`insert into plan_entitlements (plan_key, feature_key, int_value) values (${key}, 'streaming.credits.monthly', ${3})`;
       const { orgId, compId } = await seedPassBuyer();
       const errorLog = vi.spyOn(log, "error");
       try {

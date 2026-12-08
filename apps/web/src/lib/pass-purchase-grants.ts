@@ -5,8 +5,8 @@ import type { PassKey } from "@/lib/currency";
 import { log } from "@/server/logger";
 import { grantPassStreamCredits } from "@/server/usecases/stream-credits";
 
-/** The AI credits and the Seazn (match) credits of one purchase. The two are independent: one refusing (an unreadable AI row, a
- *  negative streaming figure) must not withhold the other. Both run, and the FIRST failure is raised after, so the webhook still
+/** The AI credits and the Seazn (match) credits of one purchase. The two are independent: one refusing (its catalogue row cannot
+ *  be read) must not withhold the other. Both run, and the FIRST failure is raised after, so the webhook still
  *  answers 5xx and Stripe retries; each grant is keyed on the purchase's anchor (its payment intent, else its competition), so the
  *  retry grants only what is still owed and never a credit twice. When BOTH refuse, the second is logged (the first is the one
  *  raised), so a second broken row is seen now and not after the first is fixed and the retry fails again. */
@@ -16,10 +16,7 @@ export async function grantPassPurchaseCredits(args: {
   passKey: PassKey;
   paymentIntent?: string | null;
 }): Promise<void> {
-  const grants = [
-    () => grantPassAiCredits(args),
-    () => grantPassStreamCredits({ orgId: args.orgId, passKey: args.passKey, anchor: args.paymentIntent ?? args.competitionId }),
-  ];
+  const grants = [() => grantPassAiCredits(args), () => grantPassStreamCredits(args)];
   let failed = false;
   let refused: unknown;
   for (const grant of grants) {

@@ -67,7 +67,7 @@ describe("BillingStreamCredits — the history's words", () => {
     for (const loc of LOCALES) {
       const d = dictFile(loc);
       for (const kind of STREAM_HISTORY_KINDS) {
-        const delta = kind === "packPurchase" ? 5 : kind === "streamUsed" || kind === "expired" ? -1 : 1;
+        const delta = kind === "packPurchase" ? 5 : kind === "streamUsed" || kind === "expired" || kind === "passExpired" ? -1 : 1;
         const isPackage = (PACKAGE_KINDS as readonly string[]).includes(kind);
         const out = await markup(view({ history: { rows: [row({ kind, delta, fixture: null, onlinePackage: isPackage ? PKG : null })], nextCursor: null } }), loc);
         const want =
