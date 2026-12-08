@@ -508,7 +508,7 @@ describe("switching Online play off a PAID package: asked first, and the refund 
       cancelLabel: UI["confirm.cancel"],
       tone: "danger",
     });
-    expect(confirmOpts().body, "what may not come back is said").toMatch(/earlier month may not come back/);
+    expect(confirmOpts().body, "what may not come back is said").toMatch(/expired since you paid do not come back/);
     expect(confirmOpts().body, "the amount and the size are in the sentence").toContain("4 credits for up to 64 players");
     expect((lastPatch().config as Record<string, unknown>).onlinePlay, "the switch-off is NAMED: the server keeps a stored value a save does not name").toBe("off");
   });
@@ -620,42 +620,42 @@ describe("switching Online play off a PAID package: asked first, and the refund 
   });
 
   it("the save's refund is one line: switched off, what came back, what did not (singular and plural)", async () => {
-    apiV1Mock.mockResolvedValue({ id: "d1", online: { capacityLoweredTo: null, refunded: { pack: 3, monthly: 1, forfeited: 2 } } });
+    apiV1Mock.mockResolvedValue({ id: "d1", online: { capacityLoweredTo: null, refunded: { pack: 2, pass: 1, monthly: 1, forfeited: 2, passEnded: 1 } } });
     const island = mount(ON, paid(64));
     pickOnlinePlay(island, "off");
     save(island);
     await vi.waitFor(() => expect(byTestId(island, "division-online-refunded")).toBeDefined());
     expect(textOf(byTestId(island, "division-online-refunded")!)).toBe(
-      "Online Chess switched off. 4 credits returned to your balance. 2 included credits from an earlier month were not returned.",
+      "Online Chess switched off. 4 credits returned to your balance. 2 credits had expired and were not returned.",
     );
     expect(byTestId(island, "division-capacity-lowered"), "no capacity line beside it").toBeUndefined();
 
-    apiV1Mock.mockResolvedValue({ online: { refunded: { pack: 1, monthly: 0, forfeited: 1 } } });
+    apiV1Mock.mockResolvedValue({ online: { refunded: { pack: 1, pass: 0, monthly: 0, forfeited: 1, passEnded: 0 } } });
     const one = mount(ON, paid(16));
     pickOnlinePlay(one, "off");
     save(one);
     await vi.waitFor(() => expect(byTestId(one, "division-online-refunded")).toBeDefined());
     expect(textOf(byTestId(one, "division-online-refunded")!)).toBe(
-      "Online Chess switched off. 1 credit returned to your balance. 1 included credit from an earlier month was not returned.",
+      "Online Chess switched off. 1 credit returned to your balance. 1 credit had expired and was not returned.",
     );
   });
 
   it("nothing forfeited says nothing about it; nothing returned says nothing about that; nothing moved (unpaid, frozen) draws no line", async () => {
-    apiV1Mock.mockResolvedValue({ online: { refunded: { pack: 0, monthly: 2, forfeited: 0 } } });
+    apiV1Mock.mockResolvedValue({ online: { refunded: { pack: 0, pass: 0, monthly: 2, forfeited: 0, passEnded: 0 } } });
     const island = mount(ON, paid(32));
     pickOnlinePlay(island, "off");
     save(island);
     await vi.waitFor(() => expect(byTestId(island, "division-online-refunded")).toBeDefined());
     expect(textOf(byTestId(island, "division-online-refunded")!)).toBe("Online Chess switched off. 2 credits returned to your balance.");
 
-    apiV1Mock.mockResolvedValue({ online: { refunded: { pack: 0, monthly: 0, forfeited: 3 } } });
+    apiV1Mock.mockResolvedValue({ online: { refunded: { pack: 0, pass: 0, monthly: 0, forfeited: 3, passEnded: 0 } } });
     const lost = mount(ON, paid(32));
     pickOnlinePlay(lost, "off");
     save(lost);
     await vi.waitFor(() => expect(byTestId(lost, "division-online-refunded")).toBeDefined());
-    expect(textOf(byTestId(lost, "division-online-refunded")!)).toBe("Online Chess switched off. 3 included credits from an earlier month were not returned.");
+    expect(textOf(byTestId(lost, "division-online-refunded")!)).toBe("Online Chess switched off. 3 credits had expired and were not returned.");
 
-    for (const refunded of [null, { pack: 0, monthly: 0, forfeited: 0 }]) {
+    for (const refunded of [null, { pack: 0, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 }]) {
       apiV1Mock.mockClear().mockResolvedValue({ online: { refunded } });
       const quiet = mount(ON, unpaid());
       pickOnlinePlay(quiet, "off");
@@ -666,7 +666,7 @@ describe("switching Online play off a PAID package: asked first, and the refund 
   });
 
   it("the refund line goes with the next save that refunds nothing (the sequence)", async () => {
-    apiV1Mock.mockResolvedValueOnce({ online: { refunded: { pack: 2, monthly: 0, forfeited: 0 } } }).mockResolvedValue({ online: { refunded: null } });
+    apiV1Mock.mockResolvedValueOnce({ online: { refunded: { pack: 2, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } }).mockResolvedValue({ online: { refunded: null } });
     const island = mount(ON, paid(32));
     pickOnlinePlay(island, "off");
     save(island);

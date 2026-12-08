@@ -120,7 +120,7 @@ describe("pay mode: the receipt of the stored size (spec 8.4)", () => {
 
   it("never sends a figure the server did not give: a quote whose parts do not add up is not payable", async () => {
     const good = spec({ size: 32, monthly: 5, pack: 5 });
-    const m = make({ size: 32, readQuote: vi.fn(async () => ({ ...good, take: { monthly: 1, pack: 0 } })) });
+    const m = make({ size: 32, readQuote: vi.fn(async () => ({ ...good, take: { monthly: 1, pass: 0, pack: 0 } })) });
     await flush();
     expect(m.has("online-receipt-unclear")).toBe(true);
     expect(propsOf(m.by("online-receipt-confirm")!).disabled).toBe(true);
@@ -229,19 +229,32 @@ describe("change mode: a paid size moved up or down (spec 8.6)", () => {
   });
 
   it("a move down shows the quote's back split and sends the credits the receipt said would not come back", async () => {
-    // 64 with camera paid (8) moved to 32 with camera (4): 4 return; 1 of them is an earlier month's included credit, forfeited.
-    const down = spec({ size: 32, cameras: true, paid: { size: 64, camerasPaid: true }, forfeited: 1, backMonthly: 1 });
+    // 64 with camera paid (8) moved to 32 with camera (4): 4 return; 1 of them has expired since.
+    const down = spec({ size: 32, cameras: true, paid: { size: 64, camerasPaid: true }, forfeited: 1, backMonthly: 1, backPass: 1 });
     const m = make({ mode: "change", size: 32, facts: { paid: { size: 64, camerasPaid: true }, storedSize: 64, cameras: true }, readQuote: vi.fn(async () => down) });
     await flush();
-    expect(textOfAll([m.by("online-receipt-row-back-bought")!])).toBe("Back to bought credits 2");
+    expect(textOfAll([m.by("online-receipt-row-back-bought")!])).toBe("Back to bought credits 1");
     expect(textOfAll([m.by("online-receipt-row-back-monthly")!])).toBe("Back to this month's credits expire 30 Nov 1");
+    expect(textOfAll([m.by("online-receipt-row-back-pass")!])).toBe("Back to Event Pass credits expire when the pass ends 1");
     expect(textOfAll([m.by("online-receipt-row-not-returned")!])).toBe("Not returned 1");
-    expect(textOfAll([m.by("online-receipt-not-returned-why")!])).toBe("1 included credit from an earlier month has expired.");
-    // RULING 2: the button says what comes BACK (bought + this month's = 3), never the quote's owed (4) - the forfeited one does not return.
+    expect(textOfAll([m.by("online-receipt-not-returned-why")!])).toBe("1 credit has expired since you paid.");
+    // RULING 2: the button says what comes BACK (3), never the quote's owed (4) - the forfeited one does not return.
     expect(confirmLabel(m)).toBe("Move down · 3 credits back");
     expect(confirmLabel(m)).not.toContain("4");
     await m.press("online-receipt-confirm");
     expect(m.onConfirm).toHaveBeenCalledWith({ size: 32, expectedOwed: -4, cameras: true, expectedForfeited: 1 });
+  });
+
+  it("a payment shows what the Event Pass pays, between the month's credits and the bought ones; with no pass there is no such row", async () => {
+    const m = make({ size: 64, readQuote: vi.fn(async () => spec({ size: 64, monthly: 1, pass: 2, pack: 9 })) }); // 4 = 1 + 2 + 1
+    await flush();
+    expect(textOfAll([m.by("online-receipt-row-pass")!])).toBe("From Event Pass credits expire when the pass ends 2");
+    expect(textOfAll([m.by("online-receipt-row-bought")!])).toBe("From bought credits 1");
+    expect(confirmLabel(m)).toContain("4 credits");
+    const without = make({ size: 64, readQuote: vi.fn(async () => spec({ size: 64, monthly: 1, pack: 9 })) });
+    await flush();
+    expect(without.has("online-receipt-row-total"), "premise: the receipt is drawn").toBe(true);
+    expect(without.has("online-receipt-row-pass")).toBe(false);
   });
 
   it("the Not returned row is shown at 0 on a move down and carries no reason (the spec's own mock)", async () => {

@@ -24,7 +24,8 @@ import "server-only";
 //         move down returns without changing `owed` (controller ruling, Task 4 review M3).
 //      3. owed > 0: one debit (`debitForPackage`, which rolls the month on the DB clock under the money lock first; 402
 //         ONLINE_CHESS_NO_CREDITS when short, AFTER the compare). owed < 0: a move down, returned in P21's order by the quote's
-//         `back` (`refundForPackage`; an earlier month's included credits are forfeited — counted, never written). owed 0 with the
+//         `back` (`refundForPackage`; an earlier month's included credits are forfeited — counted, never written — and those of an
+//         ended Event Pass come back on the ledger and expire there at once). owed 0 with the
 //         row not at the target (a smaller size bought with cameras for what a larger one cost without): the row moves, the
 //         ledger does not.
 //  * A charge (owed > 0) also passes `beforeCharge`: the door's flag, billing-freeze and format gates. A move down never does:
@@ -196,8 +197,7 @@ export async function payOnlinePackageInTx(
     if (back === null) {
       throw new HttpError(500, `Online Chess package ${row.id}: the quote returns ${-quote.owed} credits without a split`, "online_package_return_unplanned");
     }
-    await refundForPackage(tx, { orgId: a.orgId, packageId: row.id, pack: back.pack, monthly: back.monthly, size: a.size });
-    returned = back.pack + back.monthly;
+    returned = await refundForPackage(tx, { orgId: a.orgId, packageId: row.id, ...back, size: a.size });
   }
   // The row in ONE statement (V560's CHECKs hold per statement). `cameras_paid` is the quote's camera figure: the organiser's answer,
   // or (no answer) the division's camera setting as it stands. paid_at and paid_by keep the FIRST payment. Written only while
@@ -209,7 +209,7 @@ export async function payOnlinePackageInTx(
            cameras_paid = ${quote.cameras},
            credits_paid = credits_paid + ${paid},
            credits_refunded = credits_refunded + ${returned},
-           credits_forfeited = credits_forfeited + ${forfeited},
+           credits_forfeited = credits_forfeited + ${forfeited - (quote.back?.passEnded ?? 0)},
            paid_at = coalesce(paid_at, now()),
            paid_by = coalesce(paid_by, ${a.userId}::uuid)
      where id = ${row.id} and frozen_at is null and refunded_at is null

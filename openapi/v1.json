@@ -9455,6 +9455,11 @@
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
                                     },
+                                    "pass": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
                                     "monthly": {
                                       "type": "integer",
                                       "minimum": -9007199254740991,
@@ -9464,12 +9469,19 @@
                                       "type": "integer",
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
+                                    },
+                                    "passEnded": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": [
                                     "pack",
+                                    "pass",
                                     "monthly",
-                                    "forfeited"
+                                    "forfeited",
+                                    "passEnded"
                                   ],
                                   "additionalProperties": false
                                 },
@@ -9576,8 +9588,10 @@
                       "capacityLoweredTo": -9007199254740991,
                       "refunded": {
                         "pack": -9007199254740991,
+                        "pass": -9007199254740991,
                         "monthly": -9007199254740991,
-                        "forfeited": -9007199254740991
+                        "forfeited": -9007199254740991,
+                        "passEnded": -9007199254740991
                       }
                     }
                   },
@@ -10622,6 +10636,11 @@
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
                                 },
+                                "pass": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
                                 "pack": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
@@ -10630,6 +10649,7 @@
                               },
                               "required": [
                                 "monthly",
+                                "pass",
                                 "pack"
                               ],
                               "additionalProperties": false
@@ -10661,6 +10681,11 @@
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
                                 },
+                                "pass": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
                                 "monthly": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
@@ -10670,12 +10695,19 @@
                                   "type": "integer",
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
+                                },
+                                "passEnded": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
                                 }
                               },
                               "required": [
                                 "pack",
+                                "pass",
                                 "monthly",
-                                "forfeited"
+                                "forfeited",
+                                "passEnded"
                               ],
                               "additionalProperties": false
                             },
@@ -10755,13 +10787,16 @@
                     "owed": -9007199254740991,
                     "take": {
                       "monthly": -9007199254740991,
+                      "pass": -9007199254740991,
                       "pack": -9007199254740991
                     },
                     "shortBy": -9007199254740991,
                     "back": {
                       "pack": -9007199254740991,
+                      "pass": -9007199254740991,
                       "monthly": -9007199254740991,
-                      "forfeited": -9007199254740991
+                      "forfeited": -9007199254740991,
+                      "passEnded": -9007199254740991
                     },
                     "monthlyExpiresOn": "example",
                     "balance": -9007199254740991,
@@ -11138,6 +11173,11 @@
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
                                     },
+                                    "pass": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
                                     "pack": {
                                       "type": "integer",
                                       "minimum": -9007199254740991,
@@ -11146,6 +11186,7 @@
                                   },
                                   "required": [
                                     "monthly",
+                                    "pass",
                                     "pack"
                                   ],
                                   "additionalProperties": false
@@ -11177,6 +11218,11 @@
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
                                     },
+                                    "pass": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
                                     "monthly": {
                                       "type": "integer",
                                       "minimum": -9007199254740991,
@@ -11186,12 +11232,19 @@
                                       "type": "integer",
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
+                                    },
+                                    "passEnded": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": [
                                     "pack",
+                                    "pass",
                                     "monthly",
-                                    "forfeited"
+                                    "forfeited",
+                                    "passEnded"
                                   ],
                                   "additionalProperties": false
                                 },
@@ -11462,13 +11515,16 @@
                       "owed": -9007199254740991,
                       "take": {
                         "monthly": -9007199254740991,
+                        "pass": -9007199254740991,
                         "pack": -9007199254740991
                       },
                       "shortBy": -9007199254740991,
                       "back": {
                         "pack": -9007199254740991,
+                        "pass": -9007199254740991,
                         "monthly": -9007199254740991,
-                        "forfeited": -9007199254740991
+                        "forfeited": -9007199254740991,
+                        "passEnded": -9007199254740991
                       },
                       "monthlyExpiresOn": "example",
                       "balance": -9007199254740991,

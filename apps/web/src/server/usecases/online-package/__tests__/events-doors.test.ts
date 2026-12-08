@@ -108,20 +108,20 @@ describe.skipIf(!HAS_DB)("the pay door sends its events after the commit", () =>
     const bought = eventsOf(o.orgId)[0]!;
     expect(bought.event).toBe("online_chess_package_bought");
     expect(bought.distinctId, "the organiser who paid").toBe(o.auth.userId);
-    expect(bought.properties).toEqual({ size: 64, cameras: false, credits: gcPrice(64), monthly: 0, pack: gcPrice(64), forfeited: 0, plan: "pro", at_round_one: false });
+    expect(bought.properties).toEqual({ size: 64, cameras: false, credits: gcPrice(64), monthly: 0, pass: 0, pack: gcPrice(64), forfeited: 0, plan: "pro", at_round_one: false });
 
     await pay(o, d.id, 128);
     const up = eventsOf(o.orgId)[1]!;
     expect(up.event, "a later payment is `resized`").toBe("online_chess_package_resized");
     expect(up.properties).toEqual({
-      size: 128, cameras: false, credits: gcPrice(128) - gcPrice(64), monthly: 0, pack: gcPrice(128) - gcPrice(64), forfeited: 0, plan: "pro", at_round_one: false,
+      size: 128, cameras: false, credits: gcPrice(128) - gcPrice(64), monthly: 0, pass: 0, pack: gcPrice(128) - gcPrice(64), forfeited: 0, plan: "pro", at_round_one: false,
     });
 
     await pay(o, d.id, 32);
     const down = eventsOf(o.orgId)[2]!;
     expect(down.event).toBe("online_chess_package_resized");
     expect(down.properties, "a move down returns bought credits: negative, all of them").toEqual({
-      size: 32, cameras: false, credits: -(gcPrice(128) - gcPrice(32)), monthly: 0, pack: gcPrice(128) - gcPrice(32), forfeited: 0, plan: "pro", at_round_one: false,
+      size: 32, cameras: false, credits: -(gcPrice(128) - gcPrice(32)), monthly: 0, pass: 0, pack: gcPrice(128) - gcPrice(32), forfeited: 0, plan: "pro", at_round_one: false,
     });
 
     const before = await liveOf(d.id);
@@ -138,7 +138,7 @@ describe.skipIf(!HAS_DB)("the pay door sends its events after the commit", () =>
     const camsOff = eventsOf(o.orgId)[4]!;
     expect(camsOff.event).toBe("online_chess_package_resized");
     expect(camsOff.properties).toEqual({
-      size: 32, cameras: false, credits: -(gcPrice(32, true) - gcPrice(32)), monthly: 0, pack: gcPrice(32, true) - gcPrice(32), forfeited: 0, plan: "pro", at_round_one: false,
+      size: 32, cameras: false, credits: -(gcPrice(32, true) - gcPrice(32)), monthly: 0, pass: 0, pack: gcPrice(32, true) - gcPrice(32), forfeited: 0, plan: "pro", at_round_one: false,
     });
     expect(eventsOf(o.orgId), "one event per action: five actions, five events").toHaveLength(5);
   }, 120_000);
@@ -212,7 +212,7 @@ describe.skipIf(!HAS_DB)("the refund doors send `refunded` after the commit", ()
     const e = eventsOf(o.orgId)[0]!;
     expect(e.event).toBe("online_chess_package_refunded");
     expect(e.distinctId).toBe(o.auth.userId);
-    expect(e.properties).toEqual({ size: 64, cameras: false, credits: -gcPrice(64), monthly: 0, pack: gcPrice(64), forfeited: 0, plan: "pro", at_round_one: false });
+    expect(e.properties).toEqual({ size: 64, cameras: false, credits: -gcPrice(64), monthly: 0, pass: 0, pack: gcPrice(64), forfeited: 0, plan: "pro", at_round_one: false });
     // After the commit: another connection no longer sees a live paid package for the org when the event is sent (before it, the
     // refund is uncommitted and that row is still live: true).
     expect(e.committedAtCapture, "delete division: sent after the refund committed (no paid, unrefunded, unfrozen package is left)").toBe(false);
@@ -249,7 +249,7 @@ describe.skipIf(!HAS_DB)("the refund doors send `refunded` after the commit", ()
     expect(eventsOf(o.orgId)).toHaveLength(1);
     expect(eventsOf(o.orgId)[0]!.event).toBe("online_chess_package_refunded");
     expect(eventsOf(o.orgId)[0]!.properties).toEqual({
-      size: 32, cameras: false, credits: -gcPrice(32), monthly: 0, pack: gcPrice(32), forfeited: 0, plan: "pro", at_round_one: false,
+      size: 32, cameras: false, credits: -gcPrice(32), monthly: 0, pass: 0, pack: gcPrice(32), forfeited: 0, plan: "pro", at_round_one: false,
     });
     expect(eventsOf(o.orgId)[0]!.committedAtCapture, "online play off: sent after the refund committed").toBe(false);
     await patchDivision(o.auth, d.id, { config: OFF }); // already off: a second save is a no-op
@@ -308,7 +308,7 @@ describe.skipIf(!HAS_DB)("the refund collector", () => {
     await sql.begin(async (etx) => {
       await applyPackageDelete(etx, o.orgId, { refund: [row], drop: [] }, first);
     });
-    expect(first, "the live paid row: one package, what came back").toEqual([{ size: 16, cameras: false, back: { pack: gcPrice(16), monthly: 0, forfeited: 0 } }]);
+    expect(first, "the live paid row: one package, what came back").toEqual([{ size: 16, cameras: false, back: { pack: gcPrice(16), pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } }]);
 
     const second: RefundedPackage[] = [];
     await sql.begin(async (etx) => {

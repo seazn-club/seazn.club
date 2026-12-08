@@ -88,7 +88,7 @@ describe("the purge dialog says what a paid Online Chess package gives back", ()
     expect(paras.at(-1), "and the can't-undo line still closes it").toBe(en["danger.cannotUndo"]);
   });
 
-  it("the singular is its own sentence; an earlier month's included credits are said as not coming back", () => {
+  it("the singular is its own sentence; credits that have expired are said as not coming back", () => {
     const one = mountWith([row("d1", "Club Rapid", { back: 1, forfeited: 0 })]);
     pressPurge(one, 0);
     expect(paragraphs(one).join(" ")).toContain(plural("danger.onlineRefund", 1));

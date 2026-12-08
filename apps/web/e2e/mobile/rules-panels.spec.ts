@@ -589,7 +589,7 @@ test("Online Chess: choosing Lichess draws the size select; switching a PAID pac
   await expect(dialog, "switching a paid package off asks first").toBeVisible();
   await expect(dialog).toContainText("Switch off Online Chess?");
   await expect(dialog).toContainText(/\d+ credits? for up to 32 players/);
-  await expect(dialog, "what may not come back is said").toContainText("Included credits from an earlier month may not come back");
+  await expect(dialog, "what may not come back is said").toContainText("Credits that have expired since you paid do not come back");
   // The house confirm's `size: "touch"` is the 44px floor BELOW md (confirm-provider: `max-md:min-h-11`); from md up its buttons are the
   // dialog's own size, so the floor is owed on the phone widths only.
   if (page.viewportSize()!.width < 768) {
@@ -625,7 +625,7 @@ test("Online Chess: choosing Lichess draws the size select; switching a PAID pac
     "Online Chess switched off.",
     row.credits_refunded > 0 ? `${plural(row.credits_refunded, "credit", "credits")} returned to your balance.` : null,
     row.credits_forfeited > 0
-      ? `${plural(row.credits_forfeited, "included credit from an earlier month was", "included credits from an earlier month were")} not returned.`
+      ? `${plural(row.credits_forfeited, "credit had expired and was", "credits had expired and were")} not returned.`
       : null,
   ].filter((x) => x !== null).join(" ");
   await expect(line).toHaveText(want);

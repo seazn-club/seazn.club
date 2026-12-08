@@ -83,11 +83,11 @@ describe("confirmOf: the button the quote on screen arms", () => {
     for (const bad of [0, -1, 0.5, Number.NaN, Infinity]) expect(() => smallestCoveringPack(bad), String(bad)).toThrow(RangeError);
   });
 
-  it("a move down arms Move down with what comes back and what is forfeited (bought + this month's, never the earlier month's)", () => {
-    // 64 with cameras (8 paid) moved to 32 with cameras (4): 4 come back; 1 of them is an earlier month's included credit, forfeited.
-    const q = quoteOf({ size: 32, cameras: true, paid: { size: 64, camerasPaid: true }, forfeited: 1, backMonthly: 1 });
+  it("a move down arms Move down with what comes back and what is forfeited (every bucket's, never what has expired)", () => {
+    // 64 with cameras (8 paid) moved to 32 with cameras (4): 4 come back; 1 of them has expired since.
+    const q = quoteOf({ size: 32, cameras: true, paid: { size: 64, camerasPaid: true }, forfeited: 1, backMonthly: 1, backPass: 1 });
     expect(q.owed).toBe(-4);
-    expect(q.back).toEqual({ pack: 2, monthly: 1, forfeited: 1 });
+    expect(q.back).toEqual({ pack: 1, pass: 1, monthly: 1, forfeited: 1, passEnded: 0 });
     expect(confirmOf(q)).toEqual({ kind: "moveDown", back: 3, forfeited: 1 });
   });
 
@@ -101,9 +101,11 @@ describe("confirmOf: the button the quote on screen arms", () => {
   it("figures that do not add up arm nothing (inconsistent): a take that is not the total, a shortfall that is not owed less balance", () => {
     const pay = quoteOf({ size: 32, monthly: 1, pack: 5 }); // owed 2 = 1 + 1
     const cases: [string, ReceiptQuote][] = [
-      ["take under the total", { ...pay, take: { monthly: 1, pack: 0 } }],
-      ["take over the total", { ...pay, take: { monthly: 1, pack: 2 } }],
-      ["a negative part", { ...pay, take: { monthly: 3, pack: -1 } }],
+      ["take under the total", { ...pay, take: { monthly: 1, pass: 0, pack: 0 } }],
+      ["take over the total", { ...pay, take: { monthly: 1, pass: 0, pack: 2 } }],
+      ["a negative part", { ...pay, take: { monthly: 3, pass: 0, pack: -1 } }],
+      ["a pass part over the total", { ...pay, take: { monthly: 1, pass: 1, pack: 1 } }],
+      ["a negative pass part", { ...pay, take: { monthly: 3, pass: -1, pack: 0 } }],
       ["take AND shortBy", { ...pay, shortBy: 1 }],
       ["owed with neither take nor shortBy", { ...pay, take: null }],
       ["shortBy that is not owed less balance", { ...quoteOf({ size: 32, monthly: 1 }), shortBy: 2 }],
@@ -111,14 +113,16 @@ describe("confirmOf: the button the quote on screen arms", () => {
     ];
     const down = quoteOf({ size: 32, cameras: true, paid: { size: 64, camerasPaid: true }, forfeited: 1, backMonthly: 1 });
     cases.push(
-      ["back under the return", { ...down, back: { pack: 2, monthly: 0, forfeited: 1 } }],
-      ["back over the return", { ...down, back: { pack: 3, monthly: 1, forfeited: 1 } }],
+      ["back under the return", { ...down, back: { pack: 2, pass: 0, monthly: 0, forfeited: 1, passEnded: 0 } }],
+      ["back over the return", { ...down, back: { pack: 3, pass: 0, monthly: 1, forfeited: 1, passEnded: 0 } }],
+      ["a pass part over the return", { ...down, back: { pack: 2, pass: 1, monthly: 1, forfeited: 1, passEnded: 0 } }],
+      ["a negative pass part on a return", { ...down, back: { pack: 3, pass: -1, monthly: 1, forfeited: 1, passEnded: 0 } }],
       ["a move down with no split", { ...down, back: null }],
-      ["a move down that also takes", { ...down, take: { monthly: 1, pack: 0 } }],
-      ["owed 0 with a split", { ...quoteOf({ size: 16, cameras: true, paid: { size: 32, camerasPaid: false } }), back: { pack: 0, monthly: 0, forfeited: 0 } }],
+      ["a move down that also takes", { ...down, take: { monthly: 1, pass: 0, pack: 0 } }],
+      ["owed 0 with a split", { ...quoteOf({ size: 16, cameras: true, paid: { size: 32, camerasPaid: false } }), back: { pack: 0, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } }],
     );
     for (const [name, q] of cases) expect(confirmOf(q), name).toEqual({ kind: "none", why: "inconsistent" });
-    expect(cases.length).toBe(12);
+    expect(cases.length).toBe(16);
   });
 });
 
@@ -148,7 +152,7 @@ describe("payBodyOf: what the confirm sends is what the receipt showed", () => {
     expect(payBodyOf(quoteOf({ size: 32, monthly: 20, refusal: "plan" }))).toBeNull();
     expect(payBodyOf(quoteOf({ size: 32, monthly: 20, refusal: "frozen" }))).toBeNull(); // from round 1 the answer is fixed, like the size
     expect(payBodyOf(quoteOf({ size: 32, monthly: 1 }))).toBeNull(); // short: that is Buy credits
-    expect(payBodyOf({ ...quoteOf({ size: 32, monthly: 20 }), take: { monthly: 0, pack: 0 } })).toBeNull();
+    expect(payBodyOf({ ...quoteOf({ size: 32, monthly: 20 }), take: { monthly: 0, pass: 0, pack: 0 } })).toBeNull();
   });
 
   it("every body it builds is one the pay door's own strict schema accepts (sweep over sizes, cameras and the three kinds)", () => {

@@ -1,7 +1,7 @@
 import "server-only";
 // server/usecases/online-package/quote.ts — the Online Chess quote (spec 2026-11-23-online-chess-credits-design.md §7.4 item 1; P9,
 // P10, P13, P15, P17, P19 (amended 2026-11-25, Task 15), P21). One answer for the size select's price line, the amber line and the receipt: what a size costs,
-// what is owed (positive to pay, negative to return), how it would split over the org's two buckets, and whether the size is
+// what is owed (positive to pay, negative to return), how it would split over the org's buckets, and whether the size is
 // refused at all. The payment and refund usecases (Tasks 5, 6) and the open-round gate (Task 9) ask it under their locks and
 // compare its `owed` with what the organiser confirmed; the read doors ask it with no lock.
 //
@@ -31,11 +31,10 @@ import {
 } from "@/lib/online-chess-package";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { countOnlineHeld } from "@/server/external-play/online-entrant-cap";
-import {
-  creditBreakdown, projectMonthlyRollDelta, streamMonthlyRate, type StreamCreditBreakdown,
-} from "@/server/usecases/stream-credits";
+import type { CreditHoldings } from "@/server/usecases/event-pass/credits";
+import { projectMonthlyRollDelta, streamHoldings, streamMonthlyRate } from "@/server/usecases/stream-credits";
 import { CAMERA_CHOICE_ON } from "@/server/usecases/division-camera-policy";
-import { planDebit, planReturn, returnableFor, transactionNow } from "./ledger";
+import { planDebit, planReturn, returnableFor, splitOf, transactionNow } from "./ledger";
 import { countedRounds, derivedCameras, livePackage } from "./read";
 import type { BucketSplit, PackageFacts, PackageRow, ReturnPlan } from "./types";
 
@@ -50,18 +49,18 @@ export type PackageQuote = {
   /** price − the price already paid for the row's own size and cameras (a paid row), else the full price. > 0 to pay, < 0 to
    *  return, 0 nothing. */
   owed: number;
-  /** When `owed` > 0, no refusal, and the balance covers it: how the debit splits (the included credits first, P4). Null otherwise
+  /** When `owed` > 0, no refusal, and the balance covers it: how the debit splits (what would be lost first, P4). Null otherwise
    *  — including a SHORT balance (`owed` > 0, `take` null, no refusal: the receipt offers Buy credits, and `shortBy` says how many). */
   take: BucketSplit | null;
   /** The credits the balance is missing: `owed` − `balance` when `owed` > 0, there is no refusal and the balance is short; null
    *  otherwise. Exactly one of `take` and `shortBy` is set for a payable quote, and neither for anything else. */
   shortBy: number | null;
-  /** When `owed` < 0 and no refusal: how the return splits (P21): bought credits, included credits of this month, and included
-   *  credits of an earlier month, which are forfeited (counted on the row, never written). Null otherwise. */
+  /** When `owed` < 0 and no refusal: how the return splits (P21): what comes back to each bucket, and what does not (`forfeited`:
+   *  included credits of an earlier month, and the credits of an Event Pass that is over). Null otherwise. */
   back: ReturnPlan | null;
   /** The last day of the database's UTC month, ISO `YYYY-MM-DD`: when this month's included credits expire. */
   monthlyExpiresOn: string;
-  /** What the org holds once the month's rollover has run (the sum of the two buckets). */
+  /** What the org can spend once the month's rollover has run (the sum of the buckets). */
   balance: number;
   /** Places held, and Swiss rounds counted, as the quote judged them. */
   held: number;
@@ -116,18 +115,17 @@ function assertWhole(n: number, what: string): void {
   if (!Number.isInteger(n) || n < 0) throw new RangeError(`${what} must be a whole number of at least 0, got ${String(n)}`);
 }
 
-/** The org's two buckets as they will stand once the month's rollover has run, read without writing it. Whatever the roll does
+/** The org's buckets as they will stand once the month's rollover has run, read without writing it. Whatever the roll does
  *  (a new month expires the included leftover and grants the plan's rate; a plan upgraded mid-month tops the month up; a rolled
- *  month does nothing) the bought bucket is untouched and the included bucket moves by exactly the change in the TOTAL, which
+ *  month does nothing) the other buckets are untouched and the included one moves by exactly the change in the TOTAL, which
  *  is what `projectMonthlyRollDelta` answers. */
-async function projectedSplit(tx: Tx, orgId: string, rate: number, now: Date): Promise<StreamCreditBreakdown> {
-  const split = await creditBreakdown(tx, orgId);
-  const monthly = split.monthly + (await projectMonthlyRollDelta(tx, orgId, rate, split, now));
-  return { monthly, pack: split.pack, total: monthly + split.pack };
+async function projectedHoldings(tx: Tx, orgId: string, rate: number, now: Date): Promise<CreditHoldings<"seazn">> {
+  const held = await streamHoldings(tx, orgId);
+  const delta = await projectMonthlyRollDelta(tx, orgId, rate, { monthly: held.plan, pass: held.pass, pack: held.pack, total: held.total }, now);
+  return { ...held, plan: held.plan + delta, total: held.total + delta };
 }
 
-/** What a move down returns, from the package's OWN ledger rows (spec §7.4): bought credits, then included credits debited in
- *  this month, then an earlier month's, which are forfeited. The row's `credits_forfeited` is netted out of the earlier months
+/** What a move down returns, from the package's OWN ledger rows (spec §7.4), in `planReturn`'s order. The row's `credits_forfeited` is netted out of the earlier months
  *  first: the ledger keeps the consume rows of credits a previous move down already forfeited, and they are not forfeited twice.
  *  A row that has forfeited more than the ledger shows expired is refused by name (no forfeit can come from this month's credits). */
 export async function backFor(tx: Tx, row: PackageRow, credits: number): Promise<ReturnPlan> {
@@ -139,7 +137,7 @@ export async function backFor(tx: Tx, row: PackageRow, credits: number): Promise
       "online_package_forfeited_exceeds_expired",
     );
   }
-  return planReturn({ ...can, monthlyExpired: can.monthlyExpired - row.creditsForfeited }, credits);
+  return planReturn({ ...can, monthlyExpired: can.monthlyExpired - row.creditsForfeited }, credits, await transactionNow(tx));
 }
 
 /** The quote for `size`, under the caller's transaction (and, for a writer, its locks: the `division:` lock, the org money lock
@@ -188,14 +186,14 @@ export async function quoteLocked(
     refusalFor(paid.size, { ...facts, planCap: null }, frozen) === null &&
     packagePrice(paid.size, facts.cameras || paid.camerasPaid === true) - packagePrice(paid.size, paid.camerasPaid === true) <= 0;
 
-  const balance = await projectedSplit(tx, a.orgId, a.rate, now);
+  const held = await projectedHoldings(tx, a.orgId, a.rate, now);
   let take: BucketSplit | null = null;
   let back: ReturnPlan | null = null;
   let shortBy: number | null = null;
   if (refusal === null) {
     if (owed > 0) {
-      if (balance.total >= owed) take = planDebit(balance, owed);
-      else shortBy = owed - balance.total;
+      if (held.total >= owed) take = splitOf(planDebit(held, owed, now));
+      else shortBy = owed - held.total;
     } else if (owed < 0 && paid !== null) back = await backFor(tx, paid, -owed);
   }
 
@@ -208,7 +206,7 @@ export async function quoteLocked(
     shortBy,
     back,
     monthlyExpiresOn: lastDayOfUtcMonth(now),
-    balance: balance.total,
+    balance: held.total,
     held: facts.held,
     rounds: facts.rounds,
     refusal,

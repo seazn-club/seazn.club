@@ -8002,6 +8002,11 @@
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
                                     },
+                                    "pass": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
                                     "monthly": {
                                       "type": "integer",
                                       "minimum": -9007199254740991,
@@ -8011,12 +8016,19 @@
                                       "type": "integer",
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
+                                    },
+                                    "passEnded": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": [
                                     "pack",
+                                    "pass",
                                     "monthly",
-                                    "forfeited"
+                                    "forfeited",
+                                    "passEnded"
                                   ],
                                   "additionalProperties": false
                                 },
@@ -8123,8 +8135,10 @@
                       "capacityLoweredTo": -9007199254740991,
                       "refunded": {
                         "pack": -9007199254740991,
+                        "pass": -9007199254740991,
                         "monthly": -9007199254740991,
-                        "forfeited": -9007199254740991
+                        "forfeited": -9007199254740991,
+                        "passEnded": -9007199254740991
                       }
                     }
                   },

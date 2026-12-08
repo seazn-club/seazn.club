@@ -6,8 +6,8 @@
 //
 // THE GUARDS, because a wrong figure here charges or tells the organiser the wrong amount:
 //  * a quote from the wire is PARSED by the server's own schema (`OnlinePackageQuote`), never trusted as a type;
-//  * the split a receipt prints must ADD UP to the total it asks them to confirm (take.monthly + take.pack = owed; back.pack +
-//    back.monthly + back.forfeited = -owed). A quote that does not is "inconsistent": no confirm, and the receipt says it could not
+//  * the split a receipt prints must ADD UP to the total it asks them to confirm (take.monthly + take.pass + take.pack = owed;
+//    back.pack + back.pass + back.monthly + back.forfeited = -owed). A quote that does not is "inconsistent": no confirm, and the receipt says it could not
 //    check the price, rather than print figures that disagree with the button;
 //  * the confirm button reads the quote that is ON SCREEN (`confirmOf`), and a quote read for another size or camera choice is not it.
 import { OnlinePackageQuote } from "@/server/api-v1/schemas/online-package";
@@ -43,7 +43,7 @@ export type Confirm =
   | { kind: "pay"; credits: number }
   /** The balance is short: `shortBy` credits, `pack` the smallest bought pack that covers it. The button reads Buy credits. */
   | { kind: "buy"; shortBy: number; owed: number; balance: number; pack: StreamPackSize }
-  /** A move down: `back` credits come back (bought + this month's; the earlier month's are `forfeited`, never returned). */
+  /** A move down: `back` credits come back; `forfeited` ones have expired since and do not. */
   | { kind: "moveDown"; back: number; forfeited: number }
   /** The size or camera state changes and no credit moves (a smaller size with cameras for what a larger one cost without). */
   | { kind: "change" }
@@ -66,7 +66,8 @@ export function confirmOf(quote: ReceiptQuote | null): Confirm {
   if (quote.refusal !== null) return { kind: "none", why: "refused" };
   if (quote.owed > 0) {
     if (quote.take !== null && quote.shortBy === null) {
-      return quote.take.monthly >= 0 && quote.take.pack >= 0 && quote.take.monthly + quote.take.pack === quote.owed
+      const t = quote.take;
+      return t.monthly >= 0 && t.pass >= 0 && t.pack >= 0 && t.monthly + t.pass + t.pack === quote.owed
         ? { kind: "pay", credits: quote.owed }
         : { kind: "none", why: "inconsistent" };
     }
@@ -83,8 +84,9 @@ export function confirmOf(quote: ReceiptQuote | null): Confirm {
   if (quote.owed < 0) {
     const b = quote.back;
     if (b === null || quote.take !== null || quote.shortBy !== null) return { kind: "none", why: "inconsistent" };
-    return b.pack >= 0 && b.monthly >= 0 && b.forfeited >= 0 && b.pack + b.monthly + b.forfeited === -quote.owed
-      ? { kind: "moveDown", back: b.pack + b.monthly, forfeited: b.forfeited }
+    const back = b.pack + b.pass + b.monthly;
+    return b.pack >= 0 && b.pass >= 0 && b.monthly >= 0 && b.forfeited >= 0 && back + b.forfeited === -quote.owed
+      ? { kind: "moveDown", back, forfeited: b.forfeited }
       : { kind: "none", why: "inconsistent" };
   }
   return quote.take === null && quote.shortBy === null && quote.back === null ? { kind: "change" } : { kind: "none", why: "inconsistent" };

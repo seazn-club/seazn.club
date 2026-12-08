@@ -477,14 +477,14 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: exactly once, by state, and the 409"
     await confirm(r, 64);
     expect(await packageLedger(r.packageId), "premise: paid from this month's included credits").toEqual([{ delta: -4, reason: "consume", bucket: "monthly" }]);
     const shown = await quote(r, 16);
-    expect(shown, "the receipt: 3 included credits of this month come back").toMatchObject({ owed: -3, back: { pack: 0, monthly: 3, forfeited: 0 } });
+    expect(shown, "the receipt: 3 included credits of this month come back").toMatchObject({ owed: -3, back: { pack: 0, pass: 0, monthly: 3, forfeited: 0, passEnded: 0 } });
     await backdateOrgLedger(r.orgId);
     const before = await orgLedgerCount(r.orgId);
     const err = await refusal(payOnlinePackage(r.auth, r.divisionId, { size: 16, expectedOwed: shown.owed, expectedForfeited: shown.back!.forfeited }));
     expect(err.status).toBe(409);
     expect(err.code).toBe("ONLINE_QUOTE_CHANGED");
     expect((err.extra as { quote: PackageQuote }).quote, "the owed figure did not move; the split did").toMatchObject({
-      owed: -3, back: { pack: 0, monthly: 0, forfeited: 3 },
+      owed: -3, back: { pack: 0, pass: 0, monthly: 0, forfeited: 3, passEnded: 0 },
     });
     expect(err.message, "not refused: the confirmed figures moved").toBe(TOTAL_CHANGED);
     expect(await orgLedgerCount(r.orgId), "nothing written").toBe(before);
@@ -504,7 +504,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the receipt went stale in the other 
   it("the receipt was payable, then a staff revoke drained the balance: the confirm is 402 with the TRUE balance and writes nothing", async () => {
     const r = await rig({ size: 32, pack: 3, monthly: 0 });
     const shown = await quote(r, 32);
-    expect(shown, "premise: payable from the bought credits").toMatchObject({ owed: 2, take: { monthly: 0, pack: 2 }, shortBy: null, balance: 3 });
+    expect(shown, "premise: payable from the bought credits").toMatchObject({ owed: 2, take: { monthly: 0, pass: 0, pack: 2 }, shortBy: null, balance: 3 });
     // The real staff writer, between the receipt and the confirm.
     await revokeCredits({ orgId: r.orgId, delta: 2, createdBy: r.userId, note: "online chess pay test", idempotencyKey: `idem-${suffix()}` });
     expect((await creditBreakdown(sql, r.orgId)).total, "premise: the revoke left 1").toBe(1);
@@ -537,7 +537,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the receipt went stale in the other 
       update entrants set status = 'withdrawn'
        where id = (select id from entrants where division_id = ${r.divisionId} order by id limit 1)`;
     const allowed = await quote(r, 16);
-    expect(allowed).toMatchObject({ held: 16, refusal: null, owed: 1 - 2, back: { pack: 1, monthly: 0, forfeited: 0 } });
+    expect(allowed).toMatchObject({ held: 16, refusal: null, owed: 1 - 2, back: { pack: 1, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } });
     const down = await payOnlinePackage(r.auth, r.divisionId, { size: 16, expectedOwed: allowed.owed });
     expect(down.applied).toBe(true);
     expect(await packageRow(r.packageId)).toMatchObject({ size: 16, credits_paid: 2, credits_refunded: 1 });
@@ -579,7 +579,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: upgrade, add cameras, move down", ()
       const r = await rig({ size: 64, pack: 10, monthly: 0 });
       await confirm(r, 64);
       const down = await confirm(r, 32);
-      expect(down.shown).toMatchObject({ owed: -2, back: { pack: 2, monthly: 0, forfeited: 0 } });
+      expect(down.shown).toMatchObject({ owed: -2, back: { pack: 2, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } });
       expect(await packageLedger(r.packageId)).toEqual([
         { delta: -4, reason: "consume", bucket: "pack" },
         { delta: 2, reason: "refund", bucket: "pack" },
@@ -613,7 +613,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: upgrade, add cameras, move down", ()
         { delta: -4, reason: "consume", bucket: "pack" },
       ]);
       const down = await confirm(r, 32);
-      expect(down.shown.back).toEqual({ pack: 4, monthly: 2, forfeited: 0 });
+      expect(down.shown.back).toEqual({ pack: 4, pass: 0, monthly: 2, forfeited: 0, passEnded: 0 });
       expect((await packageLedger(r.packageId)).filter((x) => x.reason === "refund")).toEqual([
         { delta: 2, reason: "refund", bucket: "monthly" },
         { delta: 4, reason: "refund", bucket: "pack" },
@@ -630,7 +630,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: upgrade, add cameras, move down", ()
       await backdateOrgLedger(r.orgId);
       const before = await orgLedgerCount(r.orgId);
       const down = await confirm(r, 16);
-      expect(down.shown.back).toEqual({ pack: 0, monthly: 0, forfeited: 3 });
+      expect(down.shown.back).toEqual({ pack: 0, pass: 0, monthly: 0, forfeited: 3, passEnded: 0 });
       expect(down.result.applied).toBe(true);
       expect(await orgLedgerCount(r.orgId), "a forfeit writes nothing").toBe(before);
       expect(await packageRow(r.packageId)).toMatchObject({ size: 16, credits_paid: 4, credits_refunded: 0, credits_forfeited: 3 });
@@ -1000,7 +1000,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the Fair-play camera answer (Task 15
     expect(await packageRow(r.packageId), "premise: paid with the camera").toMatchObject({ cameras_paid: true, credits_paid: price(32, true) });
     const off = await confirm(r, 32, { cameras: false, forfeited: true });
     const back = price(32, true) - price(32, false);
-    expect(off.shown).toMatchObject({ size: 32, cameras: false, owed: -back, back: { pack: 0, monthly: back, forfeited: 0 } });
+    expect(off.shown).toMatchObject({ size: 32, cameras: false, owed: -back, back: { pack: 0, pass: 0, monthly: back, forfeited: 0, passEnded: 0 } });
     expect(off.result).toMatchObject({ applied: true, cameraPolicy: { from: "required", to: "off" } });
     expect(await packageLedger(r.packageId)).toEqual([
       { delta: -price(32, true), reason: "consume", bucket: "monthly" },
@@ -1019,7 +1019,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the Fair-play camera answer (Task 15
     const before = await orgLedgerCount(r.orgId);
     const back = price(32, true) - price(32, false);
     const off = await confirm(r, 32, { cameras: false, forfeited: true });
-    expect(off.shown.back).toEqual({ pack: 0, monthly: 0, forfeited: back });
+    expect(off.shown.back).toEqual({ pack: 0, pass: 0, monthly: 0, forfeited: back, passEnded: 0 });
     expect(off.result.applied).toBe(true);
     expect(await orgLedgerCount(r.orgId), "a forfeit writes nothing").toBe(before);
     expect(await packageRow(r.packageId)).toMatchObject({ size: 32, cameras_paid: false, credits_refunded: 0, credits_forfeited: back });

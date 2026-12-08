@@ -429,7 +429,7 @@ export function DivisionRulesStrip({
     return settingsSaveErrorText(err, msg, msg("divset.failed"));
   }
 
-  /** Switching Online play OFF on a PAID, unfrozen package refunds it, and the refund can forfeit included credits of an earlier month
+  /** Switching Online play OFF on a PAID, unfrozen package refunds it, and credits that have expired since do not come back
    *  (P6), so the organiser is asked first, with what comes back and what may not. Anything else saves with no question. Without the
    *  dialog mounted a refund is never taken silently: the save is refused in the organiser's language. */
   async function confirmSwitchOff(): Promise<boolean> {
@@ -531,7 +531,7 @@ export function DivisionRulesStrip({
       ))}
     </ul>
   );
-  /** The switch-off refund as one line: that Online Chess is off, what came back, and what (an earlier month's included credits) did not. */
+  /** The switch-off refund as one line: that Online Chess is off, what came back, and what had expired and did not. */
   const refundedLine = (r: { returned: number; forfeited: number }): string =>
     [
       msg("onlineChess.refund.off"),

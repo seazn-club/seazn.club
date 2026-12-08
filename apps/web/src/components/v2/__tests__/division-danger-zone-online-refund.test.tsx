@@ -98,7 +98,7 @@ async function refusedDelete(h: ReturnType<typeof mount>): Promise<void> {
 }
 
 describe("the delete dialog says what a paid Online Chess package gives back", () => {
-  it("the delete dialog says how many credits come back, and no earlier-month sentence when none are lost", () => {
+  it("the delete dialog says how many credits come back, and no sentence about expired ones when none are lost", () => {
     const body = deleteBody(mount({ back: 8, forfeited: 0, onDelete: true }));
     expect(body).toContain(en["danger.refundedLabel"]);
     expect(body).toContain(plural("danger.onlineRefund", 8));
@@ -107,11 +107,11 @@ describe("the delete dialog says what a paid Online Chess package gives back", (
     expect(deleteBody(mount({ back: 1, forfeited: 0, onDelete: true }))).toContain(plural("danger.onlineRefund", 1));
   });
 
-  it("an earlier month's included credits are counted as not coming back", () => {
+  it("credits that have expired since are counted as not coming back", () => {
     const body = deleteBody(mount({ back: 3, forfeited: 2, onDelete: true }));
     expect(body).toContain(plural("danger.onlineRefund", 3));
     expect(body).toContain(plural("danger.onlineForfeit", 2));
-    // Nothing comes back but the loss is still said (every included credit was an earlier month's).
+    // Nothing comes back but the loss is still said (every credit has expired).
     const lost = deleteBody(mount({ back: 0, forfeited: 5, onDelete: true }));
     expect(lost).toContain(plural("danger.onlineRefund", 0));
     expect(lost).toContain(plural("danger.onlineForfeit", 5));

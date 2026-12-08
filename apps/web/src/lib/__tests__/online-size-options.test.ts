@@ -316,23 +316,24 @@ describe("switchOffFrozenOf: switching Online play off a package whose round 1 h
 });
 
 describe("refundedOf: what a save says its switch-off refund gave back and gave up (PATCH /divisions `online.refunded`)", () => {
-  it("returned is the bought credits plus this month's included ones; forfeited is the earlier months' (never added into returned)", () => {
-    expect(refundedOf({ online: { capacityLoweredTo: null, refunded: { pack: 3, monthly: 1, forfeited: 2 } } })).toEqual({ returned: 4, forfeited: 2 });
-    expect(refundedOf({ online: { refunded: { pack: 0, monthly: 5, forfeited: 0 } } })).toEqual({ returned: 5, forfeited: 0 });
-    expect(refundedOf({ online: { refunded: { pack: 2, monthly: 0, forfeited: 0 } } })).toEqual({ returned: 2, forfeited: 0 });
-    expect(refundedOf({ online: { refunded: { pack: 0, monthly: 0, forfeited: 3 } } }), "only forfeited: still worth saying").toEqual({ returned: 0, forfeited: 3 });
+  it("returned is every bucket that got credits back; forfeited is what had expired (never added into returned)", () => {
+    expect(refundedOf({ online: { capacityLoweredTo: null, refunded: { pack: 3, pass: 2, monthly: 1, forfeited: 2, passEnded: 1 } } })).toEqual({ returned: 6, forfeited: 2 });
+    expect(refundedOf({ online: { refunded: { pack: 0, pass: 0, monthly: 5, forfeited: 0, passEnded: 0 } } })).toEqual({ returned: 5, forfeited: 0 });
+    expect(refundedOf({ online: { refunded: { pack: 2, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } })).toEqual({ returned: 2, forfeited: 0 });
+    expect(refundedOf({ online: { refunded: { pack: 0, pass: 0, monthly: 0, forfeited: 3, passEnded: 0 } } }), "only forfeited: still worth saying").toEqual({ returned: 0, forfeited: 3 });
   });
 
   it("nothing to say: no field, null, all zeros (an unpaid or frozen switch-off), or a malformed answer", () => {
     const quiet: unknown[] = [
       undefined, null, {}, { online: null }, { online: {} }, { online: { refunded: null } },
-      { online: { refunded: { pack: 0, monthly: 0, forfeited: 0 } } },
-      { online: { refunded: { pack: -1, monthly: 0, forfeited: 0 } } },
-      { online: { refunded: { pack: 1.5, monthly: 0, forfeited: 0 } } },
-      { online: { refunded: { pack: "3", monthly: 0, forfeited: 0 } } },
+      { online: { refunded: { pack: 0, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } },
+      { online: { refunded: { pack: -1, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } },
+      { online: { refunded: { pack: 1.5, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } },
+      { online: { refunded: { pack: "3", pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } },
       { online: { refunded: { pack: 1 } } },
+      { online: { refunded: { pack: 1, pass: -1, monthly: 0, forfeited: 0 } } },
     ];
     for (const saved of quiet) expect(refundedOf(saved), JSON.stringify(saved)).toBeNull();
-    expect(quiet.length, "anti-vacuity").toBe(11);
+    expect(quiet.length, "anti-vacuity").toBe(12);
   });
 });

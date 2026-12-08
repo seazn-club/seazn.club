@@ -15,7 +15,7 @@ import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import {
   creditBreakdown, grantMonthlyStreamCredits, recordPurchase, recordStreamPackRefund, streamMonthlyGrantKey, streamMonthlyPeriod,
-  streamMonthlyRate,
+  streamMonthlyRate, type StreamCreditBreakdown,
 } from "@/server/usecases/stream-credits";
 import { onlinePackageQuote, payOnlinePackage, type PayResult } from "@/server/usecases/online-package";
 
@@ -190,7 +190,7 @@ export async function pay(o: Org, divisionId: string, size: OnlineSize): Promise
 /** A card refund of the pack bought with `intent`, as the webhook's refund arm calls the writer. */
 export const cardRefund = (intent: string) => recordStreamPackRefund({ paymentIntentId: intent, via: "refund", reference: `ch_${suffix()}` });
 
-export async function balance(orgId: string): Promise<{ monthly: number; pack: number; total: number }> {
+export async function balance(orgId: string): Promise<StreamCreditBreakdown> {
   return creditBreakdown(sql, orgId);
 }
 
