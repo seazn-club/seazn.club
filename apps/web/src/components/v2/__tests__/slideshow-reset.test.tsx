@@ -29,7 +29,7 @@ function slide(reset: Reset): Slide {
   if (reset === "not_owed") rows.push(FX("gfr", 10, 1, null, null, { status: "abandoned", reset: "not_owed", noMatch: true }));
   if (reset === "owed") rows.push(FX("gfr", 10, 1, "Bees", "Ants"));
   if (reset === "played") rows.push(FX("gfr", 10, 1, "Ants", "Bees", { status: "decided", score: { kind: "board", figures: [{ main: "2" }, { main: "0" }], columns: [] }, winner: 0 }));
-  return { kind: "bracket", division: "Open", title: "Double", stageKind: "double_elim", fixtures: rows };
+  return { kind: "bracket", key: "bracket:s1", division: "Open", title: "Double", stageKind: "double_elim", fixtures: rows };
 }
 const board = (s: Slide) =>
   renderToStaticMarkup(createElement(Slideshow, { competitionId: "c1", title: "Cup", slides: [s], backHref: "/", liveHref: "/live/o/c", labels: slideshowLabels("en") }));
@@ -104,7 +104,7 @@ describe("X-DE-11 fix round 1 (I1) /present's \"Coming up\" list reads \"If need
   const item = (home: string, away: string, over: Partial<FixtureSlideItem> = {}): FixtureSlideItem => ({
     home, away, homeLogo: null, awayLogo: null, score: null, status: "scheduled", round: 9, roundName: "Grand final (reset)", ...over,
   });
-  const list = (items: FixtureSlideItem[]): Slide => ({ kind: "fixtures", division: "Open", title: "Coming up", items });
+  const list = (items: FixtureSlideItem[]): Slide => ({ kind: "fixtures", key: "upnext", scene: "upnext", division: "Open", title: "Coming up", items });
   const labels = slideshowLabels("en");
   const rows = (h: string) => h.split("<li ").slice(1);
 

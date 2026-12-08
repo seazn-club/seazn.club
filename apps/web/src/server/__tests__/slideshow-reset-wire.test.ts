@@ -70,8 +70,9 @@ describe("X-DE-11 the slide wire marks the reset by its form", () => {
 });
 
 describe("X-DE-11 fix round 1 (I1) the \"Coming up\" row carries the reset's marker", () => {
+  // "Coming up" holds six rows and an untimed reset is the last of the draw, so this rig leaves one earlier line out.
   const comingUp = async (i: PublicSlideInput) => {
-    const slides = await buildPublicDivisionSlides(i);
+    const slides = await buildPublicDivisionSlides({ ...i, fixtures: i.fixtures.filter((f) => f.id !== "w2") });
     const s = slides.find((x) => x.kind === "fixtures" && x.title === "Coming up");
     return s?.kind === "fixtures" ? s.items : [];
   };

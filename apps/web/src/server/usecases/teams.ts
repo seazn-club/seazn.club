@@ -169,7 +169,7 @@ export async function removeTeamLogo(auth: AuthCtx, teamId: string): Promise<voi
 /** entrant_id → resolved badge URL for a division (team → club via
  *  team_display_v; null = fall through to monogram/initials in EntityLogo). */
 export async function listEntrantLogoUrls(
-  auth: AuthCtx,
+  auth: Pick<AuthCtx, "orgId">,
   divisionId: string,
 ): Promise<Record<string, string | null>> {
   const rows = await withTenant(auth.orgId, (tx) =>

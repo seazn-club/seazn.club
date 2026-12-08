@@ -43,7 +43,7 @@ afterEach(() => {
 
 const TITLES = ["Zqx Alpha", "Zqx Bravo", "Zqx Charlie"] as const;
 const slide = (title: string, pinned = false): Slide => ({
-  kind: "fixtures",
+  kind: "fixtures", key: "results", scene: "results",
   division: "Open",
   title,
   items: [],

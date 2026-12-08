@@ -32,7 +32,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const SLIDE: Slide = { kind: "fixtures", division: "Open", title: "Round 1", items: [] };
+const SLIDE: Slide = { kind: "fixtures", key: "results", scene: "results", division: "Open", title: "Round 1", items: [] };
 const board = (slides: Slide[]) =>
   renderIsland(Slideshow, { title: "Board", slides, backHref: "/back", liveHref: "/live", labels: slideshowLabels("nl"), competitionId: "c1" });
 

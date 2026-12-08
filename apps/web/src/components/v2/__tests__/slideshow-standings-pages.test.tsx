@@ -22,7 +22,7 @@ type Standings = Extract<Slide, { kind: "standings" }>;
 
 const COLUMNS: StandingsSlideColumn[] = (["played", "won", "drawn", "lost"] as const).map((key) => ({ key, compact: true }));
 const table = (from: number, count: number, over: Partial<Standings> = {}): Standings => ({
-  kind: "standings",
+  kind: "standings", key: "table:s1:-:1",
   division: "Cup",
   caption: "League",
   columns: COLUMNS,

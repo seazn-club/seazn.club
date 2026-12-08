@@ -177,8 +177,11 @@ describe.runIf(HAS_DB)("W6 T11 fix round 1 (I1) - every public surface labels an
 
   it("the sequence: owed -> an ordinary match everywhere; not needed -> no card at all; back to if needed -> the marker returns on every surface", async () => {
     const r = await rig();
+    // "Coming up" holds six of this draw's seven lines, earliest first: the reset's time puts it among them, in every form.
+    await sql`update fixtures set scheduled_at = ${new Date(Date.UTC(2030, 5, 1, 15, 30)).toISOString()} where id = ${r.resetId}`;
     await FORMS.owed(r.resetId, r);
     const owed = await read(r);
+    expect([owed.publicItems, owed.boardItems].map((l) => l.filter((x) => x.round === 10).length), "premise: both lists hold the reset's row").toEqual([1, 1]);
     expect(owed.card, "premise: an owed reset is a card").not.toBeNull();
     expect(owed.card!.header.ifNeeded, "owed: no marker").toBeUndefined();
     expect(has(owed.cardHtml, "mh-match-if-needed"), "owed: the card is ordinary").toBe(false);

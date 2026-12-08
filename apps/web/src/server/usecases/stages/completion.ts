@@ -434,7 +434,7 @@ export interface StandingsOut {
 }
 
 /** Standings snapshot for a stage (recomputed on demand when absent). */
-export async function getStandings(auth: AuthCtx, stageId: string, requestedPoolId?: string): Promise<StandingsOut> {
+export async function getStandings(auth: Pick<AuthCtx, "orgId">, stageId: string, requestedPoolId?: string): Promise<StandingsOut> {
   let poolId = requestedPoolId;
   const snapshot = await withTenant(auth.orgId, async (tx) => {
     const [stage] = await tx`select 1 from stages where id = ${stageId}`;

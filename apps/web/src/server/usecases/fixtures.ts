@@ -397,7 +397,7 @@ export async function loadFixtureMatchRules(auth: AuthCtx, fixtureId: string, di
  *  They are NOT part of the published v1 `Fixture` contract — GET
  *  /divisions/{id}/fixtures strips them alongside `venue`/`court_label`, the
  *  same projection that route already documents. */
-export async function listDivisionFixtures(auth: AuthCtx, divisionId: string): Promise<FixtureRow[]> {
+export async function listDivisionFixtures(auth: Pick<AuthCtx, "orgId">, divisionId: string): Promise<FixtureRow[]> {
   return withTenant(auth.orgId, async (tx) => {
     const [division] = await tx`select 1 from divisions where id = ${divisionId}`;
     if (!division) throw new HttpError(404, "division not found");

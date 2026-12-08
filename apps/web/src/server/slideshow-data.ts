@@ -22,7 +22,7 @@ import { publicRoundNamer } from "@/server/public-site/feeder-slot-label";
 import { getDictionary, t } from "@/lib/i18n";
 import { poolNaming, poolCaption } from "@/lib/pool-label";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
-import { DEFAULT_LOCALE, toLocale } from "@/lib/i18n-constants";
+import { DEFAULT_LOCALE, toLocale, type Dict, type Locale } from "@/lib/i18n-constants";
 import { msgFor } from "@/lib/messages-i18n";
 import {
   derivedMetricText,
@@ -43,6 +43,26 @@ import { stageTableRulesDocs } from "@/server/engine-db/table-rules";
 import { slideScoreOf, slideWords, type SlideScore, type SlideSide, type SlideWords } from "@/lib/slide-score";
 
 const TABLE_KINDS = new Set(["league", "group", "swiss"]);
+
+/** All a board read asks of its caller: the organisation. A signed-in `AuthCtx` is one; so is a TV link's bare org id. */
+export type BoardScope = Pick<AuthCtx, "orgId">;
+
+/** The most rows the Results turn and the Up next turn hold. */
+export const RESULT_ROWS = 5;
+export const UP_NEXT_ROWS = 6;
+
+/** The statuses that are a result: what the Results turn lists. */
+export const RESULT_STATUSES: ReadonlySet<string> = new Set(["decided", "finalized", "forfeited"]);
+
+export interface DivisionSlideOptions {
+  /** The language of every word the builder writes. Absent: today's organiser words (English titles and headers, the org's
+   *  own language for captions, seats and result tags). */
+  locale?: Locale;
+  /** Name each match's round and feeder ("Semi-finals") instead of the board's `R{n}` codes. */
+  roundNames?: boolean;
+  /** Which scheduled matches Up next may list, asked before the cap. */
+  upNextOnly?: (f: { id: string; scheduled_at: string | null }) => boolean;
+}
 
 /** The result columns a standings slide prints between the entrant and Pts (W2d follow-up, final review m8; export review
  *  I2, round 2): the public table's own (`resultColumnsOf(tableColumns(…))` over the slide's rows) — P · W · L, D when a
@@ -123,7 +143,7 @@ interface StandingsShapeInput {
  *  (`(public)/live/.../[divisionSlug]/page.tsx`): a module this build no
  *  longer carries degrades to structural columns only — it never throws. The
  *  cascade is each stage's own (`stageShape`). */
-function divisionModule(division: StandingsShapeInput): AnySportModule | null {
+export function divisionModule(division: StandingsShapeInput): AnySportModule | null {
   if (division.sport_key === undefined || division.module_version === undefined) return null;
   try {
     return resolveModule(division.sport_key, division.module_version);
@@ -224,6 +244,9 @@ export interface FixtureSlideItem {
   score: SlideScore | null;
   /** Which side the stored outcome names the winner (0 home, 1 away): drawn bold. Absent on an open or drawn match. */
   winner?: SlideSide;
+  /** The scheduled start (ISO) and the court's name, where the match has them. */
+  at?: string;
+  court?: string;
   /** Design review I-1 (audit 3.1): a result that credits nobody (a double walkover) carries no `score` — its 0 / 0 would
    *  read as a played draw — and this, the forfeit tag in the org's locale, drawn where the score would be. Absent on
    *  every other row. */
@@ -240,9 +263,10 @@ export interface FixtureSlideItem {
   round: number;
   /** N1d d4 — the fixture's round NAME in the org's locale ("Losers' round 1"),
    *  from the one public round namer (`publicRoundNamer`). Set by the PUBLIC
-   *  builder only: the organiser board leaves it out and keeps its short code
-   *  (`slideshow.round`, "R5"). Empty for a fixture whose stage the namer does
-   *  not know, so a public row never falls back to the code. */
+   *  builder, and by the organiser's when asked (`roundNames`): otherwise the
+   *  organiser board leaves it out and keeps its short code (`slideshow.round`,
+   *  "R5"). Empty for a fixture whose stage the namer does not know, so a public
+   *  row never falls back to the code. */
   roundName?: string;
 }
 
@@ -293,6 +317,10 @@ export interface SlidePage {
 export type Slide =
   | {
       kind: "standings";
+      /** Stable across rebuilds, unique within a division's deck: `table:{stageId}:{poolId|-}:{page}`. */
+      key: string;
+      /** The qualification line, as the number of rows of THIS page above it. Absent where the line is not on the page. */
+      cut?: number;
       /** A table longer than a slide (`STANDINGS_ROWS`) is split: each page says which it is. */
       page?: SlidePage;
       division: string;
@@ -309,6 +337,9 @@ export type Slide =
     }
   | {
       kind: "fixtures";
+      /** `results`, `upnext` or `live:{page}`. */
+      key: string;
+      scene: "results" | "upnext" | "live";
       division: string;
       title: string;
       items: FixtureSlideItem[];
@@ -321,6 +352,8 @@ export type Slide =
     }
   | {
       kind: "bracket";
+      /** `bracket:{stageId}`. */
+      key: string;
       division: string;
       title: string;
       /** Which geometry the client draws — absent means knockout (old payloads). */
@@ -341,7 +374,7 @@ export type Slide =
  * smoke check red. `entitlements-v18-theme.test.ts` drives this function.
  */
 export async function orgBoardChrome(
-  auth: AuthCtx,
+  auth: BoardScope,
 ): Promise<{ branding: unknown; logo: string | null; themed: boolean }> {
   const [themed, logoBranded, [org]] = await Promise.all([
     hasFeature(auth.orgId, "dashboard.theme"),
@@ -357,11 +390,42 @@ export async function orgBoardChrome(
   };
 }
 
+/** The organiser's one read of a division for a screen: its slides, and the rows they were built from, for a caller that asks
+ *  more of the same division (`server/tv/channel/deck.ts`: the champion and the cut). */
+export interface DivisionBoard {
+  slides: Slide[];
+  stages: Awaited<ReturnType<typeof listStages>>;
+  fixtures: Awaited<ReturnType<typeof listDivisionFixtures>>;
+  /** The table stages' pools. */
+  pools: { id: string; stage_id: string; key: string }[];
+  /** Each table the board draws, with the rows it was drawn from. */
+  tables: { stageId: string; poolId: string | null; rows: StandingsRow[] }[];
+  /** Entrant id to the name as the board prints it (masked), and to its status. */
+  names: Record<string, string>;
+  statuses: Record<string, string>;
+  module_: AnySportModule | null;
+  /** The division's own `config`, which a qualification cut reads. */
+  config: unknown;
+  /** The language of the board's copy, and its public dictionary. */
+  locale: Locale;
+  dict: Dict;
+}
+
 export async function buildDivisionSlides(
-  auth: AuthCtx,
+  auth: BoardScope,
   divisionId: string,
   divisionName: string,
+  opts: DivisionSlideOptions = {},
 ): Promise<Slide[]> {
+  return (await readDivisionBoard(auth, divisionId, divisionName, opts)).slides;
+}
+
+export async function readDivisionBoard(
+  auth: BoardScope,
+  divisionId: string,
+  divisionName: string,
+  opts: DivisionSlideOptions = {},
+): Promise<DivisionBoard> {
   const [stages, fixtures, entrants, logos, priv, org, consentRows] = await Promise.all([
     listStages(auth, divisionId),
     listDivisionFixtures(auth, divisionId),
@@ -374,9 +438,10 @@ export async function buildDivisionSlides(
           player_name_display: string | null;
           sport_key: string;
           module_version: string;
+          config: unknown;
         }[]
       >`
-        select youth, player_name_display, sport_key, module_version
+        select youth, player_name_display, sport_key, module_version, config
         from divisions where id = ${divisionId}`,
     ),
     // P6 fix round 3, Important 4 — mirrors PublicSlideInput.orgLocale: the
@@ -410,7 +475,7 @@ export async function buildDivisionSlides(
         where e.division_id = ${divisionId}`,
     ),
   ]);
-  const locale = toLocale(org[0]?.default_locale);
+  const locale = opts.locale ?? toLocale(org[0]?.default_locale);
   const lookup: SlotLabelLookup = (k, v) => msgFor(locale, k, v);
   // The pool labels' words (`table.poolLabel`), same org locale as `lookup`.
   const publicDict = await getDictionary(locale, "public");
@@ -418,7 +483,9 @@ export async function buildDivisionSlides(
   // it always showed (`app/slideshow/divisions/[id]/page.tsx`) - so the tie-break headers, one more cell of the same row, are
   // spelled in that locale too: a Spanish org's header row reads "PTS ... BUCHHOLZ ... OPP DIFF", never half and half. The pool
   // captions above keep the org's locale (they are slide copy, not the header row). Public `/present` stays the org's on both sides.
-  const boardDict = locale === DEFAULT_LOCALE ? publicDict : await getDictionary(DEFAULT_LOCALE, "public");
+  // A caller that names a language (`opts.locale`, the TV link) gets it on both: header, titles, score words and copy alike.
+  const headerLocale = opts.locale ?? DEFAULT_LOCALE;
+  const boardDict = locale === headerLocale ? publicDict : await getDictionary(headerLocale, "public");
   // RS008: "stricter wins" per entrant — ANY roster member's explicit
   // opt-out masks that entrant's own display_name (a solo "individual"
   // entrant has exactly one member; a "pair"/"team" can have several).
@@ -434,7 +501,7 @@ export async function buildDivisionSlides(
   // whichever is stricter — resolvePersonDisplayName is the single
   // canonical resolver for both axes at once.
   // W3 T15 review I4: a DISQUALIFIED entrant's cascade walkover expands as a plain one on the screen, never "withdrew".
-  const statuses: Record<string, string | undefined> = Object.fromEntries(entrants.map((e) => [e.id, e.status]));
+  const statuses: Record<string, string> = Object.fromEntries(entrants.map((e) => [e.id, e.status]));
   const names = Object.fromEntries(
     entrants.map((e) => [
       e.id,
@@ -454,6 +521,8 @@ export async function buildDivisionSlides(
   // the one loader, `stageTableRulesDocs`).
   const sportModule = divisionModule(priv[0] ?? {});
   const tableRules = await withTenant(auth.orgId, (tx) => stageTableRulesDocs(tx, stages.map((s) => s.id)));
+  const allPools: DivisionBoard["pools"] = [];
+  const drawn: DivisionBoard["tables"] = [];
 
   // ── Standings — one slide per table stage (per pool when pooled) ──
   for (const stage of stages.filter((s) => TABLE_KINDS.has(s.kind))) {
@@ -461,6 +530,7 @@ export async function buildDivisionSlides(
       tx<{ id: string; key: string }[]>`
         select id, key from pools where stage_id = ${stage.id} order by key`,
     );
+    allPools.push(...pools.map((p) => ({ id: p.id, stage_id: stage.id, key: p.key })));
     // A stage of ONE pool is headed by its name alone (`poolNaming`, X-BD-7).
     const named = poolNaming(pools);
     const tables =
@@ -470,34 +540,44 @@ export async function buildDivisionSlides(
               // From the pool's KEY in the org's locale, never its stored
               // English name (`lib/pool-label.ts`).
               caption: poolCaption(publicDict, stage.name, p.id, named),
+              poolId: p.id as string | null,
               snap: await getStandings(auth, stage.id, p.id),
             })),
           )
-        : [{ caption: stage.name, snap: await getStandings(auth, stage.id) }];
-    for (const { caption, snap } of tables) {
+        : [{ caption: stage.name, poolId: null, snap: await getStandings(auth, stage.id) }];
+    for (const { caption, poolId, snap } of tables) {
       const table = standingsSlideRows(
         snap.rows as StandingsSlideSnapshotRow[],
         stageShape(sportModule, tableRules[stage.id], stage.kind),
         names,
         (key) => t(boardDict, key),
       );
-      slides.push(...standingsSlides(divisionName, caption, table));
+      slides.push(...standingsSlides(divisionName, caption, table, tableKey(stage.id, poolId)));
+      drawn.push({ stageId: stage.id, poolId, rows: snap.rows as StandingsRow[] });
     }
   }
 
-  // ── Fixtures — scores come from match_states.summary ──
+  // ── Fixtures — scores come from match_states.summary, the Results order from the finish time ──
   const ids = fixtures.map((f) => f.id);
-  const summaries =
+  const states =
     ids.length === 0
       ? []
       : await withTenant(auth.orgId, (tx) =>
-          tx<{ fixture_id: string; summary: unknown }[]>`
-            select fixture_id, summary from match_states
-            where fixture_id = any(${ids})`,
+          tx<{ fixture_id: string; summary: unknown; finished_at: Date | null }[]>`
+            select f.id as fixture_id, m.summary, f.finished_at
+              from fixtures f
+              left join match_states m on m.fixture_id = f.id
+             where f.id = any(${ids})`,
         );
-  const summaryOfFixture = new Map(summaries.map((s) => [s.fixture_id, s.summary]));
-  // The board's own words (`boardDict` and English `ui`, as its column headers).
-  const words = slideWords(boardDict, (key, vars) => msgFor(DEFAULT_LOCALE, key, vars));
+  const summaryOfFixture = new Map(states.map((s) => [s.fixture_id, s.summary]));
+  const finishedAt = new Map(states.flatMap((s) => (s.finished_at === null ? [] : [[s.fixture_id, s.finished_at] as const])));
+  // The board's own words (`boardDict` and the header locale's `ui`, as its column headers).
+  const ui: SlotLabelLookup = (key, vars) => msgFor(headerLocale, key, vars);
+  const words = slideWords(boardDict, ui);
+  // Round and feeder NAMES, when asked for: the one public round namer, in the copy's locale.
+  const namer = opts.roundNames
+    ? publicRoundNamer({ ui: lookup, dict: publicDict, fixtures, stageKind: (stageId) => stages.find((s) => s.id === stageId)?.kind })
+    : null;
   const scoreOf = (f: (typeof fixtures)[number]) => scoreFields(lookup, words, summaryOfFixture.get(f.id), f, statuses);
 
   // Fix round 3 (Important 4): `lookup` (this org's REAL locale, resolved
@@ -510,8 +590,18 @@ export async function buildDivisionSlides(
     const id = unseatedForfeitLoser(f, which);
     return id === null ? null : (names[id] ?? resolveSlotLabel(null, lookup, "schedule.tbd"));
   };
-  const seatText = (f: (typeof fixtures)[number], which: "home" | "away"): string =>
-    unseatedName(f, which) ?? resolveSlotLabel(which === "home" ? f.home_slot_label : f.away_slot_label, lookup, "schedule.tbd");
+  const seatText = (f: (typeof fixtures)[number], which: "home" | "away"): string => {
+    const stored = which === "home" ? f.home_slot_label : f.away_slot_label;
+    return unseatedName(f, which) ?? (namer ? namer.seat(f.id, which, stored) : resolveSlotLabel(stored, lookup, "schedule.tbd"));
+  };
+  // N-1 (rulings 116/117): a settled bye's unlabelled empty seat reads the bye's word, never "to be decided".
+  const bracketSeat = (f: (typeof fixtures)[number], which: "home" | "away"): string => {
+    const stood = unseatedName(f, which);
+    if (stood !== null) return stood;
+    const stored = (which === "home" ? f.home_slot_label : f.away_slot_label) ?? null;
+    const label = namer ? namer.seatLabelOf(f.id, which, stored) : stored;
+    return namer && label !== null ? namer.seat(f.id, which, label) : resolveSlotLabel(label, lookup, bracketSeatFallbackKey(f, which));
+  };
   const item = (f: (typeof fixtures)[number]): FixtureSlideItem => ({
     home: f.home_entrant_id
       ? (names[f.home_entrant_id] ?? resolveSlotLabel(null, lookup, "schedule.tbd"))
@@ -522,23 +612,21 @@ export async function buildDivisionSlides(
     homeLogo: logos[f.home_entrant_id ?? ""] ?? null,
     awayLogo: logos[f.away_entrant_id ?? ""] ?? null,
     ...scoreOf(f),
+    ...whenAndWhere(f),
     ...(isIfNeededReset(f) ? { ifNeeded: true as const } : {}),
     status: f.status,
     round: f.round_no,
+    ...(namer ? { roundName: namer.roundLabel(f.id) ?? "" } : {}),
   });
 
+  const ordered = inDrawOrder(stages, fixtures);
   const live = fixtures.filter((f) => f.status === "in_play").map(item);
-  const results = fixtures
-    .filter((f) => ["decided", "finalized", "forfeited"].includes(f.status))
-    .slice(-8)
-    .map(item);
-  const upcoming = fixtures.filter((f) => f.status === "scheduled").slice(0, 8).map(item);
+  const results = latestResults(ordered, finishedAt).map(item);
+  const upcoming = upNext(ordered, opts.upNextOnly).map(item);
 
-  slides.push(...inPlaySlides(divisionId, divisionName, "In play", live));
-  if (results.length > 0)
-    slides.push({ kind: "fixtures", division: divisionName, title: "Latest results", items: results });
-  if (upcoming.length > 0)
-    slides.push({ kind: "fixtures", division: divisionName, title: "Coming up", items: upcoming });
+  slides.push(...inPlaySlides(divisionId, divisionName, ui("slideshow.slide.inPlay"), live));
+  slides.push(...listSlides(divisionName, "results", ui("slideshow.slide.latestResults"), results));
+  slides.push(...listSlides(divisionName, "upnext", ui("slideshow.slide.comingUp"), upcoming));
 
   // ── Bracket — the knockout tree (v13/PROMPT-62 geometry), when it lays out ──
   for (const stage of stages.filter((s) => BRACKET_SLIDE_KINDS.has(s.kind))) {
@@ -549,6 +637,7 @@ export async function buildDivisionSlides(
     if (stageFixtures.length > 0 && bracketSlideLaysOut(stage.kind, refs)) {
       slides.push({
         kind: "bracket",
+        key: `bracket:${stage.id}`,
         division: divisionName,
         title: stage.name,
         stageKind: stage.kind as "knockout" | "double_elim" | "stepladder" | "page_playoff",
@@ -562,13 +651,8 @@ export async function buildDivisionSlides(
           id: f.id,
           round_no: f.round_no,
           seq_in_round: f.seq_in_round,
-          // N-1 (rulings 116/117): a settled bye's unlabelled empty seat reads the bye's word, never "to be decided".
-          home: f.home_entrant_id
-            ? (names[f.home_entrant_id] ?? null)
-            : (unseatedName(f, "home") ?? resolveSlotLabel(f.home_slot_label ?? null, lookup, bracketSeatFallbackKey(f, "home"))),
-          away: f.away_entrant_id
-            ? (names[f.away_entrant_id] ?? null)
-            : (unseatedName(f, "away") ?? resolveSlotLabel(f.away_slot_label ?? null, lookup, bracketSeatFallbackKey(f, "away"))),
+          home: f.home_entrant_id ? (names[f.home_entrant_id] ?? null) : bracketSeat(f, "home"),
+          away: f.away_entrant_id ? (names[f.away_entrant_id] ?? null) : bracketSeat(f, "away"),
           home_slot_label: f.home_slot_label,
           away_slot_label: f.away_slot_label,
           ...scoreOf(f),
@@ -580,7 +664,19 @@ export async function buildDivisionSlides(
     }
   }
 
-  return slides;
+  return {
+    slides,
+    stages,
+    fixtures,
+    pools: allPools,
+    tables: drawn,
+    names,
+    statuses,
+    module_: sportModule,
+    config: priv[0]?.config ?? null,
+    locale,
+    dict: publicDict,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -630,6 +726,10 @@ export interface PublicSlideInput {
     home_slot_label?: SlotLabel | null;
     away_slot_label?: SlotLabel | null;
     status: string;
+    /** The scheduled start and the court, which order Up next and ride each row (`getPublicDivision` carries both, redacted for
+     *  a division in setup). Optional: hand-built inputs predate them, and absent reads as untimed and courtless. */
+    scheduled_at?: string | null;
+    court_name?: string | null;
     /** The engine's summary, which the board's scoreboard is shaped from (`slideScoreOf`): `perSide` and `detail` as well as the
      *  headline. Both /present pages spread `getPublicDivision`'s fixtures, which carry it whole. */
     summary: { headline?: string; perSide?: unknown; detail?: unknown } | null;
@@ -696,6 +796,9 @@ export interface PublicSlideInput {
    *  existing caller/test that predates this keeps its current behaviour;
    *  every real /present page has an `org` in scope and should pass it. */
   orgLocale?: string;
+  /** Fixture id to finish time (`finishTimesOf`), which orders the Results turn newest first: the public view has no finish
+   *  time. Absent: the later stage and round first. */
+  finishedAt?: ReadonlyMap<string, Date>;
 }
 
 /** Loop R M-11 — a fixtures-slide row's status tag (`FixtureSlideItem.statusTag`), or nothing: `outcomeTagWords`, the
@@ -713,7 +816,7 @@ function statusTagOf(
 }
 
 /** The most matches one fixtures slide holds: two columns of eight, which a 720px screen still reads. The other score lists are
- *  already shorter (the latest eight results, the next eight matches). */
+ *  already shorter (`RESULT_ROWS`, `UP_NEXT_ROWS`). */
 const SLIDE_ROWS = 16;
 
 /** The most rows one standings slide holds: what a 720px screen shows at the board's own sizes. */
@@ -727,13 +830,65 @@ function pagesOf<T>(list: readonly T[], size: number): { items: T[]; page?: Slid
 
 /** The "In play" slides: none, one, or as many pages as the live matches need — nothing runs off a kiosk, which cannot scroll. */
 function inPlaySlides(divisionId: string, division: string, title: string, live: FixtureSlideItem[]): Slide[] {
-  return pagesOf(live, SLIDE_ROWS).map((page) => ({ kind: "fixtures", division, title, ...page, pinned: true, pinGroup: `live:${divisionId}` }));
+  return pagesOf(live, SLIDE_ROWS).map((page, i) => ({ kind: "fixtures", key: `live:${i + 1}`, scene: "live", division, title, ...page, pinned: true, pinGroup: `live:${divisionId}` }));
 }
+
+/** The Results or Up next slide: none for an empty list. */
+function listSlides(division: string, scene: "results" | "upnext", title: string, items: FixtureSlideItem[]): Slide[] {
+  return items.length === 0 ? [] : [{ kind: "fixtures", key: scene, scene, division, title, items }];
+}
+
+/** The division's matches as drawn: by stage (the caller's stages are in `seq` order), then round, then place in the round. Both
+ *  reads order differently, so the two builders settle their ties on this. */
+function inDrawOrder<F extends { stage_id: string; round_no: number; seq_in_round: number }>(stages: readonly { id: string }[], fixtures: readonly F[]): F[] {
+  const rank = new Map(stages.map((s, i) => [s.id, i]));
+  return [...fixtures].sort(
+    (a, b) => (rank.get(a.stage_id) ?? 0) - (rank.get(b.stage_id) ?? 0) || a.round_no - b.round_no || a.seq_in_round - b.seq_in_round,
+  );
+}
+
+/** The Results turn: newest first by finish time, at most `RESULT_ROWS`. A result with no known finish time follows the dated
+ *  ones; ties and undated ones read the later match of the draw first. */
+function latestResults<F extends { id: string; status: string }>(drawn: readonly F[], finishedAt: ReadonlyMap<string, Date>): F[] {
+  const when = (f: F) => finishedAt.get(f.id)?.getTime() ?? 0;
+  return drawn.filter((f) => RESULT_STATUSES.has(f.status)).reverse().sort((a, b) => when(b) - when(a)).slice(0, RESULT_ROWS);
+}
+
+/** A scheduled start as ISO, whichever way the read typed it. */
+const isoStart = (at: string | null | undefined): string | null => (at ? new Date(at).toISOString() : null);
+
+/** The Up next turn: earliest scheduled first, untimed last (in draw order), at most `UP_NEXT_ROWS`; `only` picks first. */
+function upNext<F extends { id: string; status: string; scheduled_at?: string | null }>(drawn: readonly F[], only?: DivisionSlideOptions["upNextOnly"]): F[] {
+  const when = (f: F) => (f.scheduled_at ? new Date(f.scheduled_at).getTime() : Number.MAX_SAFE_INTEGER);
+  return drawn
+    .filter((f) => f.status === "scheduled" && (only === undefined || only({ id: f.id, scheduled_at: isoStart(f.scheduled_at) })))
+    .sort((a, b) => when(a) - when(b))
+    .slice(0, UP_NEXT_ROWS);
+}
+
+/** A row's scheduled start and court, where it has them. */
+function whenAndWhere(f: { scheduled_at?: string | null; court_name?: string | null }): { at?: string; court?: string } {
+  const at = isoStart(f.scheduled_at);
+  return { ...(at === null ? {} : { at }), ...(f.court_name ? { court: f.court_name } : {}) };
+}
+
+/** One table's slide keys, before the page number. */
+export const tableKey = (stageId: string, poolId: string | null) => `table:${stageId}:${poolId ?? "-"}`;
 
 /** One table's standings slides. The columns, tie-breaks and levelness are the whole table's, so every page repeats the header;
  *  the ranks were taken over the whole table, so they run on. */
-function standingsSlides(division: string, caption: string, { rows, ...table }: ReturnType<typeof standingsSlideRows>): Slide[] {
-  return pagesOf(rows, STANDINGS_ROWS).map(({ items, ...page }) => ({ kind: "standings", division, caption, ...table, rows: items, ...page }));
+function standingsSlides(division: string, caption: string, { rows, ...table }: ReturnType<typeof standingsSlideRows>, key: string): Slide[] {
+  return pagesOf(rows, STANDINGS_ROWS).map(({ items, ...page }, i) => ({ kind: "standings", key: `${key}:${i + 1}`, division, caption, ...table, rows: items, ...page }));
+}
+
+/** Each standings slide with the qualification line it holds. `cutOf` gives a table's line (by `tableKey`) as the places above
+ *  it in the whole table; a page carries it only when the line falls on that page, under its last row included. */
+export function withCutLines(slides: readonly Slide[], cutOf: ReadonlyMap<string, number>): Slide[] {
+  return slides.map((s) => {
+    if (s.kind !== "standings") return s;
+    const above = (cutOf.get(s.key.slice(0, s.key.lastIndexOf(":"))) ?? 0) - ((s.page?.n ?? 1) - 1) * STANDINGS_ROWS;
+    return above >= 1 && above <= s.rows.length ? { ...s, cut: above } : s;
+  });
 }
 
 /** What a row and a bracket node say about their score, for both builders. Design review I-1 (audit 3.1): a double walkover
@@ -754,6 +909,23 @@ function scoreFields(
     ...(winner === null ? {} : { winner }),
     ...statusTagOf(lookup, { ...f, outcome }, statuses),
   };
+}
+
+/** Entrant id to the name a public screen prints: a team's own, a person's masked by the division's policy or their opt-out. */
+export function publicEntrantNames(data: Pick<PublicSlideInput, "division" | "entrants">): Record<string, string> {
+  return Object.fromEntries(
+    data.entrants.map((e) => [
+      e.id,
+      e.kind === "team"
+        ? e.display_name
+        : resolvePersonDisplayName(
+            e.display_name,
+            e.opted_out ? { public_name: false } : null,
+            data.division.player_name_display ?? null,
+            data.division.youth ?? false,
+          ),
+    ]),
+  );
 }
 
 export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise<Slide[]> {
@@ -782,19 +954,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
   // and passes none of them (every field defaults to "never mask").
   // W3 T15 review I4: a DISQUALIFIED entrant's cascade walkover expands as a plain one on the screen, never "withdrew".
   const statuses: Record<string, string | undefined> = Object.fromEntries(data.entrants.map((e) => [e.id, e.status]));
-  const names = Object.fromEntries(
-    data.entrants.map((e) => [
-      e.id,
-      e.kind === "team"
-        ? e.display_name
-        : resolvePersonDisplayName(
-            e.display_name,
-            e.opted_out ? { public_name: false } : null,
-            data.division.player_name_display ?? null,
-            data.division.youth ?? false,
-          ),
-    ]),
-  );
+  const names = publicEntrantNames(data);
   const stageById = new Map(data.stages.map((s) => [s.id, s]));
   const poolNamed = poolNaming(data.pools);
   const slides: Slide[] = [];
@@ -810,7 +970,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     const table = standingsSlideRows(snap.rows, stageShape(sportModule, stage.table_rules, stage.kind), names, (key) => t(publicDict, key));
     // From the pool's KEY in the org's locale, never its stored English
     // name (`lib/pool-label.ts`).
-    slides.push(...standingsSlides(data.division.name, poolCaption(publicDict, stage.name, snap.pool_id, poolNamed), table));
+    slides.push(...standingsSlides(data.division.name, poolCaption(publicDict, stage.name, snap.pool_id, poolNamed), table, tableKey(snap.stage_id, snap.pool_id)));
   }
 
   // The BRACKET slide owns its own "to be decided" word (`bracket.tbd`, a
@@ -852,6 +1012,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     homeLogo: null,
     awayLogo: null,
     ...publicScoreOf(f),
+    ...whenAndWhere(f),
     ...(isIfNeededReset(f) ? { ifNeeded: true as const } : {}),
     status: f.status,
     round: f.round_no,
@@ -859,16 +1020,13 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     // "R{round}" code over the raw round_no (a losers' round 1 read "R3").
     roundName: namer.roundLabel(f.id) ?? "",
   });
+  const ordered = inDrawOrder(data.stages, data.fixtures);
   const live = data.fixtures.filter((f) => f.status === "in_play").map(item);
-  const results = data.fixtures
-    .filter((f) => ["decided", "finalized", "forfeited"].includes(f.status))
-    .slice(-8).map(item);
-  const upcoming = data.fixtures.filter((f) => f.status === "scheduled").slice(0, 8).map(item);
+  const results = latestResults(ordered, data.finishedAt ?? new Map()).map(item);
+  const upcoming = upNext(ordered).map(item);
   slides.push(...inPlaySlides(data.division.id, data.division.name, lookup("slideshow.slide.inPlay"), live));
-  if (results.length > 0)
-    slides.push({ kind: "fixtures", division: data.division.name, title: lookup("slideshow.slide.latestResults"), items: results });
-  if (upcoming.length > 0)
-    slides.push({ kind: "fixtures", division: data.division.name, title: lookup("slideshow.slide.comingUp"), items: upcoming });
+  slides.push(...listSlides(data.division.name, "results", lookup("slideshow.slide.latestResults"), results));
+  slides.push(...listSlides(data.division.name, "upnext", lookup("slideshow.slide.comingUp"), upcoming));
 
   for (const stage of data.stages.filter((s) => BRACKET_SLIDE_KINDS.has(s.kind))) {
     const stageFixtures = data.fixtures.filter((f) => f.stage_id === stage.id);
@@ -876,6 +1034,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     if (stageFixtures.length > 0 && bracketSlideLaysOut(stage.kind, refs)) {
       slides.push({
         kind: "bracket",
+        key: `bracket:${stage.id}`,
         division: data.division.name,
         title: stage.name,
         stageKind: stage.kind as "knockout" | "double_elim" | "stepladder" | "page_playoff",

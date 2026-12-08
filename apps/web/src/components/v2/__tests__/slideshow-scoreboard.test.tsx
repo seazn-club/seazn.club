@@ -46,7 +46,7 @@ const item = (home: string, away: string, score: SlideScore | null, over: Partia
   round: 1,
   ...over,
 });
-const fixtures = (...items: FixtureSlideItem[]): Slide => ({ kind: "fixtures", division: "Open", title: "Latest results", items });
+const fixtures = (...items: FixtureSlideItem[]): Slide => ({ kind: "fixtures", key: "results", scene: "results", division: "Open", title: "Latest results", items });
 
 // ---- reading the markup -----------------------------------------------------
 
@@ -205,9 +205,9 @@ describe("what decides a match outside its figures is drawn beside them", () => 
     let checked = 0;
     for (const [stageKind, list] of SHAPES) {
       const tagged = list.map((f) => (f.score === null ? f : { ...f, score: OVERTIME }));
-      const html = board({ kind: "bracket", division: "Open", title: "Cup", stageKind: stageKind as "knockout", fixtures: tagged });
+      const html = board({ kind: "bracket", key: "bracket:s1", division: "Open", title: "Cup", stageKind: stageKind as "knockout", fixtures: tagged });
       expect([...html.matchAll(/data-testid="slide-tag"[^>]*>([^<]*)</g)].map((m) => m[1]), stageKind).toEqual(["OT"]);
-      expect(board({ kind: "bracket", division: "Open", title: "Cup", stageKind: stageKind as "knockout", fixtures: list }), stageKind).not.toContain("slide-tag");
+      expect(board({ kind: "bracket", key: "bracket:s1", division: "Open", title: "Cup", stageKind: stageKind as "knockout", fixtures: list }), stageKind).not.toContain("slide-tag");
       checked++;
     }
     expect(checked).toBe(4);
@@ -251,7 +251,7 @@ describe("a long name shrinks to fit before it is cut", () => {
 describe("nothing runs off the screen", () => {
   it("a page of a split list says which page it is; a list on one slide says nothing", () => {
     const items = [item("A", "B", FIVE)];
-    const paged = board({ kind: "fixtures", division: "Open", title: "In play", items, pinned: true, page: { n: 2, of: 3 } });
+    const paged = board({ kind: "fixtures", key: "live:1", scene: "live", division: "Open", title: "In play", items, pinned: true, page: { n: 2, of: 3 } });
     expect(/data-testid="slide-page"[^>]*>([^<]*)</.exec(paged)?.[1]).toBe("2/3");
     expect(board(fixtures(...items))).not.toContain("slide-page");
   });
@@ -270,7 +270,7 @@ describe("nothing runs off the screen", () => {
   it("every bracket shape draws the node as two scoreboard lines and is scaled into the screen, never scrolled (4 shapes)", () => {
     let checked = 0;
     for (const [stageKind, list] of SHAPES) {
-      const html = board({ kind: "bracket", division: "Open", title: "Cup", stageKind: stageKind as "knockout", fixtures: list });
+      const html = board({ kind: "bracket", key: "bracket:s1", division: "Open", title: "Cup", stageKind: stageKind as "knockout", fixtures: list });
       const cells = cellsOf(html);
       expect(cells.length, `${stageKind}: the played node's figures and sets`).toBe(12);
       expect(texts(line(cells, 0)), stageKind).toEqual(["3", "6", "4", "7", "2", "7"]);
@@ -289,7 +289,7 @@ describe("nothing runs off the screen", () => {
     const WANT: Record<string, "scroll" | "width" | "fluid"> = { knockout: "scroll", page_playoff: "scroll", double_elim: "width", stepladder: "fluid" };
     let checked = 0;
     for (const [stageKind, list] of SHAPES) {
-      const html = board({ kind: "bracket", division: "Open", title: "Cup", stageKind: stageKind as "knockout", fixtures: list });
+      const html = board({ kind: "bracket", key: "bracket:s1", division: "Open", title: "Cup", stageKind: stageKind as "knockout", fixtures: list });
       const host = /class="([^"]*)"/.exec(/<div [^>]*data-testid="fit-to-width"[^>]*>/.exec(html)![0])![1]!.split(" ");
       expect(host.includes("max-lg:overflow-x-auto"), `${stageKind}: rail`).toBe(WANT[stageKind] === "scroll");
       expect(host.includes("max-lg:overflow-hidden"), `${stageKind}: width fit`).toBe(WANT[stageKind] === "width");
@@ -320,9 +320,9 @@ describe("nothing runs off the screen", () => {
 
   it("a node widens for its set columns, so the names keep their room; a bracket with none keeps its width", () => {
     const widthOf = (html: string) => Number(/data-testid="slide-node"[^>]*style="[^"]*width:(\d+)px/.exec(html)![1]);
-    const sets = board({ kind: "bracket", division: "Open", title: "Cup", stageKind: "knockout", fixtures: SHAPES[0]![1] });
+    const sets = board({ kind: "bracket", key: "bracket:s1", division: "Open", title: "Cup", stageKind: "knockout", fixtures: SHAPES[0]![1] });
     const goals = board({
-      kind: "bracket",
+      kind: "bracket", key: "bracket:s1",
       division: "Open",
       title: "Cup",
       stageKind: "knockout",
@@ -337,7 +337,7 @@ describe("nothing runs off the screen", () => {
     const px = (v: string) => Number(v.replace("px", ""));
     let checked = 0;
     for (const [stageKind, list] of SHAPES.slice(0, 2)) {
-      const html = board({ kind: "bracket", division: "Open", title: "Cup", stageKind: stageKind as "knockout", fixtures: list });
+      const html = board({ kind: "bracket", key: "bracket:s1", division: "Open", title: "Cup", stageKind: stageKind as "knockout", fixtures: list });
       const nodes = [...html.matchAll(/data-testid="slide-(?:node|reset-if-needed)"[^>]*style="left:([\d.]+(?:px)?);top:[\d.]+(?:px)?;width:([\d.]+px)/g)].map((m) => ({
         left: px(m[1]!),
         right: px(m[1]!) + px(m[2]!),
@@ -366,7 +366,7 @@ describe("nothing runs off the screen", () => {
   it("a column with a long name gains the room to draw it whole at its smallest size, up to a limit, and no other column does", () => {
     const widths = (home: string) => {
       const list = [bf("s1", 0, 1, { ...done, status: "in_play", winner: undefined, home }), bf("s2", 0, 2), bf("f", 1, 1)];
-      const html = board({ kind: "bracket", division: "Open", title: "Cup", stageKind: "knockout", fixtures: list });
+      const html = board({ kind: "bracket", key: "bracket:s1", division: "Open", title: "Cup", stageKind: "knockout", fixtures: list });
       const nodes = [...html.matchAll(/data-testid="slide-node"[^>]*style="left:([\d.]+)(?:px)?;top:[\d.]+(?:px)?;width:([\d.]+)px/g)];
       return nodes.map((m) => ({ left: Number(m[1]), width: Number(m[2]) })).sort((a, b) => a.left - b.left).map((n) => n.width);
     };

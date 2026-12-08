@@ -364,7 +364,7 @@ const bf = (id: string, round_no: number, seq_in_round: number, home: string | n
 });
 
 const bracket = (stageKind: "knockout" | "double_elim" | "stepladder" | "page_playoff", fixtures: BracketSlideFixture[]): Slide => ({
-  kind: "bracket",
+  kind: "bracket", key: "bracket:s1",
   division: "Open",
   title: "Finals",
   stageKind,
@@ -373,7 +373,7 @@ const bracket = (stageKind: "knockout" | "double_elim" | "stepladder" | "page_pl
 
 const EVERY_BRANCH: Slide[] = [
   {
-    kind: "standings",
+    kind: "standings", key: "table:s1:-:1",
     division: "Open",
     caption: "Groups — Pool A",
     columns: (["played", "won", "drawn", "lost"] as const).map((key) => ({ key, compact: true })),
@@ -382,7 +382,7 @@ const EVERY_BRANCH: Slide[] = [
   },
   {
     // An IIHF table: its split columns, as the builder marks them (P stays below lg; slideshow-point-ratio.test.ts).
-    kind: "standings",
+    kind: "standings", key: "table:s1:-:1",
     division: "Open",
     caption: "League",
     columns: (["played", "won", "otw", "otl", "drawn", "lost"] as const).map((key) => ({ key, compact: key === "played" })),
@@ -390,7 +390,7 @@ const EVERY_BRANCH: Slide[] = [
     level: false,
   },
   {
-    kind: "fixtures",
+    kind: "fixtures", key: "results", scene: "results",
     division: "Open",
     title: "Board",
     items: [
@@ -463,7 +463,7 @@ describe("<Slideshow> renders every string from its labels (R10e u1)", () => {
         createElement(Slideshow, {
           competitionId: "c1",
           title: "Copa",
-          slides: [{ kind: "fixtures", division: "Open", title: "Board", items: [item(status, 1)] }],
+          slides: [{ kind: "fixtures", key: "results", scene: "results", division: "Open", title: "Board", items: [item(status, 1)] }],
           backHref: "/",
           liveHref: "/live/o/c",
           labels: slideshowLabels("es"),
@@ -598,7 +598,7 @@ describe("public /present kiosk: fixtures rows name the round, not the organiser
       createElement(Slideshow, {
         competitionId: "c1",
         title: "Copa",
-        slides: [{ kind: "fixtures", division: "Open", title: "Board", items: [item("scheduled", 3)] }],
+        slides: [{ kind: "fixtures", key: "results", scene: "results", division: "Open", title: "Board", items: [item("scheduled", 3)] }],
         backHref: "/",
         liveHref: "/live/o/c",
         labels: slideshowLabels("en"),
@@ -746,7 +746,7 @@ describe("<Slideshow> draws a double walkover's tag where the score would be (re
   it("the fixtures slide and every bracket kind: the tag, muted, once; the credited pair keeps its accent score", () => {
     const sites: string[] = [];
     const fixtures = render({
-      kind: "fixtures", division: "Open", title: "Latest results",
+      kind: "fixtures", key: "results", scene: "results", division: "Open", title: "Latest results",
       items: [{ ...item("forfeited", 1), tag: TAG }, { ...item("forfeited", 1, scored("3", "0")), home: "Japan", away: "Ghana" }],
     });
     expect(fixtures, "fixtures slide: the tag in the score's slot").toMatch(muted);
@@ -778,7 +778,7 @@ describe("<Slideshow> names a credited result's reason in the status cell (Loop 
       createElement(Slideshow, {
         competitionId: "c1",
         title: "Copa",
-        slides: [{ kind: "fixtures", division: "Open", title: "Latest results", items }],
+        slides: [{ kind: "fixtures", key: "results", scene: "results", division: "Open", title: "Latest results", items }],
         backHref: "/",
         liveHref: "/live/o/c",
         labels: slideshowLabels(locale),

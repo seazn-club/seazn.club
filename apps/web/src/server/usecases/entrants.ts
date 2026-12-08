@@ -330,7 +330,7 @@ async function withMembers(tx: Tx, entrant: EntrantRow): Promise<EntrantWithMemb
 }
 
 export async function listEntrants(
-  auth: AuthCtx,
+  auth: Pick<AuthCtx, "orgId">,
   divisionId: string,
   filter: { clubId?: string; teamId?: string } = {},
 ): Promise<EntrantRow[]> {

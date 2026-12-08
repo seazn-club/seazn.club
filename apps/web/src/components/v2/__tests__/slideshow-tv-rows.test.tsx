@@ -157,7 +157,7 @@ const item = (home: string, away: string, score: FixtureSlideItem["score"], roun
   ...(roundName === undefined ? {} : { roundName }),
 });
 const fixtures = (home: string, away: string, named: boolean, score: FixtureSlideItem["score"] = FIVE_SETS): Slide => ({
-  kind: "fixtures",
+  kind: "fixtures", key: "results", scene: "results",
   division: "Cup",
   title: "Latest results",
   items: [item(home, away, score, named ? "Semi-finals" : undefined)],
@@ -269,7 +269,7 @@ const PLAIN_COLUMNS: StandingsSlideColumn[] = (["played", "won", "drawn", "lost"
 
 describe("K-2: the standings slide already gives its free space to the team name", () => {
   const standings: Slide = {
-    kind: "standings",
+    kind: "standings", key: "table:s1:-:1",
     division: "Cup",
     caption: "Table",
     columns: PLAIN_COLUMNS,
@@ -315,7 +315,7 @@ describe("the standings slide's Pts ratio column (layout half)", () => {
   const TEMPLATE_BEFORE = "4rem_minmax(0,1fr)_repeat(4,4rem)_7rem";
   const played = { results: ["3", "3", "0", "0"], points: "9" };
   const slide = (ratios: (string | undefined)[]): Slide => ({
-    kind: "standings",
+    kind: "standings", key: "table:s1:-:1",
     division: "Cup",
     caption: "Table",
     columns: PLAIN_COLUMNS,
@@ -474,7 +474,7 @@ describe("the standings slide's Pts ratio column (layout half)", () => {
     return slideWidth(html, vw) - 2 * pad - fixed - (tracks.length - 1) * gap;
   }
   const oneName = (name: string, pointRatio?: string): Slide => ({
-    kind: "standings",
+    kind: "standings", key: "table:s1:-:1",
     division: "Cup",
     caption: "Table",
     columns: PLAIN_COLUMNS,
@@ -532,7 +532,7 @@ describe("W2d follow-up m8: an IIHF slide prints W · OTW · OTL · L, and folds
     return slide;
   }
   const plainSlide: Slide = {
-    kind: "standings",
+    kind: "standings", key: "table:s1:-:1",
     division: "Cup",
     caption: "Table",
     columns: PLAIN_COLUMNS,
@@ -798,7 +798,7 @@ describe("ST-G21 the standings slide's tie-break columns (layout half)", () => {
       ...(opts.tb > 0 ? { tiebreaks: TB_CELLS.slice(0, opts.tb) as unknown as string[] } : {}),
     }));
     return {
-      kind: "standings",
+      kind: "standings", key: "table:s1:-:1",
       division: "Cup",
       caption: "Swiss",
       columns: shape.columns,
