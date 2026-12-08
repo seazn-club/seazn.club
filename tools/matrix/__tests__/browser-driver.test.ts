@@ -460,7 +460,10 @@ describe("BrowserDriver — creation, from the product's answers (ruling B)", ()
       const posted = Object.fromEntries(Object.entries(b.config).filter(([k]) => k !== "rules"));
       // W7a Task 6 (RB7-B4): the door stores an americano stage's session settings at the product's own defaults (`withAmericanoSettingsDefault`), read here from AMERICANO_SETTINGS_DEFAULT, never typed.
       const settings = b.kind === "americano" ? { byeCredit: AMERICANO_SETTINGS_DEFAULT.byeCredit, matchLength: AMERICANO_SETTINGS_DEFAULT.matchLength } : {};
-      const config = { ...settings, ...posted, rngSeed: 1_234_567 + b.seq, ...(stored !== null && Object.keys(stored).length > 0 ? { rules: stored } : {}) };
+      // W3 Task 8 (rulebook-W3-swiss.md RB3-10): a new boardgame Swiss is stored with chess colours on. The value is the rulebook's, typed
+      // from it, never read off the harness; the door's own source is pinned below.
+      const colours = b.kind === "swiss" && sport === "boardgame" ? { chess: true } : {};
+      const config = { ...settings, ...colours, ...posted, rngSeed: 1_234_567 + b.seq, ...(stored !== null && Object.keys(stored).length > 0 ? { rules: stored } : {}) };
       return { id: `s${b.seq}`, division_id: "d1", seq: b.seq, kind: b.kind, name: b.name, config: edit(config, b.seq), progression: b.progression, status: "pending" };
     });
   }
@@ -503,6 +506,27 @@ describe("BrowserDriver — creation, from the product's answers (ruling B)", ()
     expect(checked, "cells swept").toBeGreaterThan(SPORT_KEYS.length * 10);
     expect(withPreset, "cells whose door stored a preset").toBeGreaterThan(0);
   }, 60_000);
+
+  it("RB3-10: a boardgame Swiss the door stored with chess colours on is no difference, in every row that opens on a Swiss; colours off, colours missing, or colours on another sport still fail, named", async () => {
+    const rows = TEMPLATE_ROW_KEYS.filter((r) => stagesForRow(r).some((b) => b.kind === "swiss"));
+    expect(rows).toEqual(["swiss", "swiss_playoff", "swiss_knockout"]);
+    for (const row of rows) {
+      const stages = builtByDoor(row, "boardgame");
+      expect(stages[0]!.config.chess, row).toBe(true);
+      expect(await checkOf(row, "boardgame", stages), row).toMatchObject({ verdict: "pass", checked: stages.length });
+    }
+    const evidenceOf = async (sport: string, edit: (c: Record<string, unknown>) => Record<string, unknown>): Promise<unknown> =>
+      (await checkOf("swiss", sport, builtByDoor("swiss", sport, edit))).evidence;
+    expect(await evidenceOf("boardgame", (c) => ({ ...c, chess: false }))).toEqual(["stage[1].config.chess: built false, harness true"]);
+    expect(await evidenceOf("boardgame", ({ chess: _off, ...rest }) => rest)).toEqual(["stage[1].config.chess: built (absent), harness true"]);
+    expect(await evidenceOf("generic", (c) => ({ ...c, chess: true }))).toEqual(["stage[1].config.chess: built true, harness (absent)"]);
+  });
+
+  it("RB3-10: the create door applies that default to a Swiss stage only, by the product's own defaultSwissChess", () => {
+    const door = src("apps/web/src/server/usecases/stage-defaults.ts");
+    expect(door).toMatch(/if \(kind !== "swiss" \|\| !defaultSwissChess\(sportKey\)\) return config;[^}]*config\.chess === undefined \? \{ \.\.\.config, chess: true \}/s);
+    expect(door).toMatch(/return withAmericanoSettingsDefault\([^;]*withSwissChessDefault\(sportKey, kind,/);
+  });
 
   it("T35: a door-owned key is still judged — a preset rule the door would not store, a rule it stores differently, an rngSeed that is no seed, and any other extra key all fail, each named", async () => {
     const preset = (builtByDoor("knockout", "football")[0]!.config.rules ?? {}) as Record<string, unknown>;

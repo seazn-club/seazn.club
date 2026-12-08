@@ -6061,7 +6061,8 @@ Owed on main, not W3's. PR #1129 (`fix/matrix-driver-first-division`, `tools/mat
   a programme wave for it), or the first generate of a case is accepted as http-only.
 - **Further drift behind F1, undiagnosed or unfixed** (run 41836918019): 11 L1 + 3 L2 `triple_rr` cases never find the "Triple round
   robin" label in the Format step (the picker was extracted in `171dc648c7`, 2026-11-04); 3 L1 `swiss*|boardgame|blitz` cases red on
-  `builder-posted-as-harness` (`stage[1].config.chess` built true, harness absent); 2 L2 `group_group_ko` cases on
+  `builder-posted-as-harness` (`stage[1].config.chess` built true, harness absent; **fixed 2026-12-08, a harness gap**: the create
+  door stores `chess: true` on a new chess Swiss (RB3-10) and `builderVsHarness` now expects it); 2 L2 `group_group_ko` cases on
   `organiser-ui-path` (a W5 route); 1 L2 case (`swiss|badminton|bwf-3x15|F1@360`) `ScreenNeverShowed` on another screen ("run-sheet
   row #16 after generate"); 2 L2 reds that read as product (`ko_plate|hockey|fih-outdoor|F1@768`, a stage-2 seeding 409;
   `group_group_ko|football|11-a-side|F1@768`). L3 is unchanged: 835 works, 95 red.
@@ -6260,7 +6261,7 @@ the unneeded reset is PR A's stored void row (no seats, so no names), muted, lab
 
 **Truth run (Task 16 Step 1).** `matrix-truth.yml` scope full on `38652d68b6`: run 46908597459, SUCCESS (all shards, merge and judge). `pnpm matrix:judge regression` against the committed baseline
 (`ci-44420793924-1-l3`, the W5 app A L3 results): **806 cases compared, 0 regressions**, 0 good-to-red, 31 red-to-works. Every cell still red is non-double-elimination and was red in the baseline: the mexicano M1 / F1
-cells and the L1 boardgame Swiss `builder-posted-as-harness` cells. The `W1d truth-run backlog` table below is regenerated from it (`pnpm matrix:backlog`).
+cells and the L1 boardgame Swiss `builder-posted-as-harness` cells (fixed 2026-12-08, see "Browser-driver drift found by Task 12"). The `W1d truth-run backlog` table below is regenerated from it (`pnpm matrix:backlog`).
 
 **Live model run (Task 16, triage T93).** On a prod server (`seazn-env` label `w6b-t16`), `double_elim` against all 11 sports: generic 300 asked / 291 run (5-minute time box), ok; football, carrom, volleyball, badminton,
 tabletennis, icehockey, hockey 60 each, ok; cricket and tennis 60 each VACUOUS (an action never ran) then 250 each, ok; **boardgame 60 asked, NEW red** `model-de-seats-agree-with-ranks` at run 20. Classified, not fixed: the

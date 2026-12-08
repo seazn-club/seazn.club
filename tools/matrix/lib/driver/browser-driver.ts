@@ -51,6 +51,9 @@ import { FORFEIT_REASONS, SETTLE_METHODS, type StageKind } from "@seazn/engine/c
 // dialog and the server's refusal read it too), never a hand copy. It imports only @seazn/engine/core (boundary.test.ts).
 import { CASCADE_ONLY_FORFEIT_REASONS } from "../../../../apps/web/src/lib/forfeit-phase-refusal.ts";
 import { ORGANISER_ONLY_SPORT_EVENTS, isOrganiserOnlyEvent } from "../../../../apps/web/src/lib/organiser-only-events.ts";
+// The PRODUCT's "is a new Swiss on this sport stored with chess colours" (RB3-10), the create door's own question. Its one import is
+// the chess rule by a relative `.ts` path (boundary.test.ts), so plain node loads it.
+import { defaultSwissChess } from "../../../../apps/web/src/lib/swiss-draw.ts";
 import { noPadReason } from "../pad-sports.ts";
 import { storedRulesFor } from "../sport-cfg.ts";
 import { replayEvents, type ReplayResult } from "../pads/replay.ts";
@@ -387,9 +390,13 @@ function doorStoredConfig(body: StagePostBody, door: DoorDivision): Record<strin
   // of (`withAmericanoSettingsDefault`, stage-defaults.ts), the harness posts none, so the expectation holds the product's own defaults.
   // The values are typed here because the app module imports "@/lib/errors", which the harness's node cannot resolve; the test
   // `americano-door-defaults.test.ts` pins them against `AMERICANO_SETTINGS_DEFAULT`'s own source.
+  // W3 Task 8 (RB3-10): the door likewise stores `chess: true` on a new chess Swiss the create sent no `chess` for
+  // (`withSwissChessDefault`, stage-defaults.ts).
   const rest = body.kind === "americano"
     ? { ...AMERICANO_DOOR_DEFAULTS, ...postedRest }
-    : postedRest;
+    : body.kind === "swiss" && defaultSwissChess(door.sportKey)
+      ? { chess: true, ...postedRest }
+      : postedRest;
   const stored = storedRulesFor(door.sportKey, body.kind as StageKind, door.variantKey, posted);
   return stored !== null && Object.keys(stored).length > 0 ? { ...rest, rules: stored } : rest;
 }
@@ -398,11 +405,12 @@ function doorStoredConfig(body: StagePostBody, door: DoorDivision): Record<strin
  *  kind, config and progression by seq, keys sorted; ids, names and statuses
  *  are the product's and are not judged.
  *
- *  W2e Task 35: the create door owns two config keys the harness never posts, and the comparison is made against what
+ *  W2e Task 35: the create door owns config keys the harness never posts, and the comparison is made against what
  *  the door STORES for the harness's body, not against the body: (1) `rngSeed`, a random integer in [0, 2^31) on every
  *  stage unless the body posted one (then it is a posted key and must be equal); (2) the sport's preset `rules`
  *  (`doorStoredConfig`). Both were absent from the comparison until a real builder run reddened 164 of 176 L1 cells on
- *  them. Every other key, and any value of these two that the door would not store, is still a difference. */
+ *  them. `doorStoredConfig` also holds the door's per-kind defaults (an americano stage's session settings, a chess
+ *  Swiss's colours). Every other key, and any value of these that the door would not store, is still a difference. */
 export function builderVsHarness(built: readonly StageOut[], bodies: readonly StagePostBody[], door: DoorDivision): CheckResult {
   const evidence: string[] = [];
   const postedSeed = new Map(bodies.map((x) => [x.seq, (x.config ?? {}).rngSeed] as const));

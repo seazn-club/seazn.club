@@ -88,7 +88,11 @@ const FIXTURE_BYE = "apps/web/src/lib/fixture-bye.ts";
 const DOUBLE_ELIM_REFUSALS_FILE = "apps/web/src/lib/double-elim-refusals.ts";
 const KNOCKOUT_REFUSALS_FILE = "apps/web/src/lib/knockout-refusals.ts";
 const JOINT_WINNERS_FILE = "apps/web/src/lib/joint-winners.ts";
-const ALLOWED_WEB = new Set(["apps/web/src/lib/format-templates.ts", `${MATCH_RULES_DIR}/index.ts`, ORGANISER_ONLY_EVENTS, BRACKET_NEXT_MATCH, FORFEIT_PHASE_REFUSAL, STAGE_DECIDER_OFF, CHESS_INDIVIDUAL_ONLY_RULE, PAIR_FORMAT_RULE, OPEN_ENTRY_STAGES, SWISS_REFUSALS, STAGE_STANDALONE, SWISS_SHELL, RECONCILING_BRACKET_KINDS_FILE, DOUBLE_ELIM_REFUSALS_FILE, KNOCKOUT_REFUSALS_FILE, JOINT_WINNERS_FILE]);
+// 2026-12-08 (L1 boardgame Swiss cells): swiss-draw.ts holds the PRODUCT's `defaultSwissChess` (RB3-10), which the create door stores a
+// new Swiss's `chess` by; browser-driver.ts expects the door's value from it. Its one import is the chess rule above, by a relative `.ts`
+// path, so plain node loads it (pinned below).
+const SWISS_DRAW = "apps/web/src/lib/swiss-draw.ts";
+const ALLOWED_WEB = new Set([SWISS_DRAW, "apps/web/src/lib/format-templates.ts", `${MATCH_RULES_DIR}/index.ts`, ORGANISER_ONLY_EVENTS, BRACKET_NEXT_MATCH, FORFEIT_PHASE_REFUSAL, STAGE_DECIDER_OFF, CHESS_INDIVIDUAL_ONLY_RULE, PAIR_FORMAT_RULE, OPEN_ENTRY_STAGES, SWISS_REFUSALS, STAGE_STANDALONE, SWISS_SHELL, RECONCILING_BRACKET_KINDS_FILE, DOUBLE_ELIM_REFUSALS_FILE, KNOCKOUT_REFUSALS_FILE, JOINT_WINNERS_FILE]);
 const FORBIDDEN = ["run-suite", "pack-schema", "seed.ts", "seed-plan", "validate-pack", "scripts/smoke"];
 const TYPE_ONLY = new Set(["lib/invariants.ts", "lib/observed.ts"]);
 // The bench is also the @seazn/bench workspace (2026-10-04). A bare
@@ -182,6 +186,14 @@ describe("tools/matrix import boundary", () => {
     expect(existsSync(file), ORGANISER_ONLY_EVENTS).toBe(true);
     expect(importsOf(file), `${ORGANISER_ONLY_EVENTS} must stay import-free`).toEqual([]);
     const naming = MODULES.filter((m) => importsOf(m).some((i) => i.spec.startsWith(".") && relative(REPO, resolve(dirname(m), i.spec)) === ORGANISER_ONLY_EVENTS)).map((m) => relative(MATRIX, m));
+    expect(naming).toEqual(["lib/driver/browser-driver.ts"]);
+  });
+
+  it("the product's Swiss draw is a file plain node can load: its one import is the chess rule by a relative .ts path, and only the browser driver names it", () => {
+    const file = join(REPO, SWISS_DRAW);
+    expect(existsSync(file), SWISS_DRAW).toBe(true);
+    expect(importsOf(file).map((i) => i.spec)).toEqual(["./chess-individual-only-rule.ts"]);
+    const naming = MODULES.filter((m) => importsOf(m).some((i) => i.spec.startsWith(".") && relative(REPO, resolve(dirname(m), i.spec)) === SWISS_DRAW)).map((m) => relative(MATRIX, m));
     expect(naming).toEqual(["lib/driver/browser-driver.ts"]);
   });
 
