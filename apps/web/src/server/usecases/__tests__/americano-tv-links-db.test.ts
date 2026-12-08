@@ -10,7 +10,7 @@ import { mayBeScreenScan, requireFixtureActor } from "@/server/api-v1/auth";
 import { getCourtView } from "@/server/tv/court-view";
 import { createTvLink, regenerateTvLink, revokeTvLink, setScoringQr, type TvLink } from "@/server/tv/links";
 import { getScoringQrUrl } from "@/server/tv/scoring-qr";
-import { provideTvScoringLink, resolveDeviceLinkToken, revokeTvScoringLinks } from "../device-links";
+import { createDeviceLink, ensureDeviceLink, provideTvScoringLink, resolveDeviceLinkToken, revokeTvScoringLinks } from "../device-links";
 import { generateStageFixtures } from "../stages";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { fixturesOf, playRoundGeneric, truthRig, type TruthFx, type TruthRig } from "./_americano-truth-rig";
@@ -120,6 +120,28 @@ describe("a court's screen after its match is drawn again", () => {
       await expect(resolveDeviceLinkToken(secret)).rejects.toMatchObject({ status: 401, code: "LINK_REVOKED" });
     }, 60_000);
   }
+
+  it.skipIf(!HAS_DB)("Revoke & reissue from a panel that still shows the old match: the sheet's link and the screen's are both dead on the new one", async () => {
+    // differential: the reissue ends the links of the match it names, which is gone; or it leaves the screen's link alone, as a plain print does.
+    const s = await screened("mexicano");
+    const scanned = await scan(s);
+    const sheet = await ensureDeviceLink(s.r.auth, s.match.id, null);
+    expect(sheet.secret, "premise: two links on one court").not.toBe(scanned);
+    await leave(s);
+    const now = await courtNow(s);
+    expect(now.id, "premise: drawn again").not.toBe(s.match.id);
+    for (const secret of [scanned, sheet.secret]) expect((await resolveDeviceLinkToken(secret)).fixture_id, "premise: it moved").toBe(now.id);
+    const fresh = await createDeviceLink(s.r.auth, s.match.id, null, sheet.row.id);
+    expect(fresh.fixture_id).toBe(now.id);
+    for (const [whose, secret] of [["the sheet's", sheet.secret], ["the screen's", scanned]] as const) {
+      await expect(resolveDeviceLinkToken(secret), whose).rejects.toMatchObject({ status: 401, code: "LINK_REVOKED" });
+    }
+    expect((await resolveDeviceLinkToken(fresh.secret)).id, "the new one lives").toBe(fresh.id);
+    const next = await scan(s);
+    expect(next, "the screen makes its next link itself").not.toBe(scanned);
+    expect(await resolveDeviceLinkToken(next)).toMatchObject({ fixture_id: now.id, tv_link_id: s.screen.id });
+    expect((await resolveDeviceLinkToken(fresh.secret)).id, "and leaves the sheet's alone").toBe(fresh.id);
+  }, 60_000);
 
   for (const door of ["the screen's own poll", "Revoke"] as const) {
     it.skipIf(!HAS_DB)(`RB7-O8 a redraw and ${door} at once: neither is killed`, async () => {
