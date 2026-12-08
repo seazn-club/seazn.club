@@ -13,9 +13,13 @@ const PER_PAGE = 8;
 const SIZES = [4, 8, 9, 16, 17, 33, 64];
 /** The column sets the board can be asked to draw: plain, a points ratio, a Swiss's tie-breaks beside it, IIHF's split. */
 const SHAPES = [
+  // single-sport: one of the four table shapes the slide draws (the engine's result columns differ by sport); football is the three-result one
   { name: "football league", sport: "football", variant: "11-a-side", kind: "league" },
+  // single-sport: one of the four table shapes: volleyball is the one with a ratio column
   { name: "volleyball league", sport: "volleyball", variant: null, kind: "league" },
+  // single-sport: one of the four table shapes: a Swiss table, with its tie-break columns
   { name: "badminton swiss", sport: "badminton", variant: "bwf", kind: "swiss" },
+  // single-sport: one of the four table shapes: ice hockey has the most result columns (overtime)
   { name: "IIHF ice hockey", sport: "icehockey", variant: "iihf", kind: "league" },
 ] as const;
 
