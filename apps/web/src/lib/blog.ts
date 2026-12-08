@@ -16,6 +16,7 @@ export const BLOG_TOPICS = [
   "withdrawal",
   "forfeits",
   "streaming",
+  "organising",
 ] as const;
 export type BlogTopic = (typeof BLOG_TOPICS)[number];
 
@@ -61,7 +62,7 @@ export interface BlogPostMeta {
   help: string;
   /** 2 to 4 other post slugs. */
   related: string[];
-  /** Example ids the body uses, each exactly once. Empty only in a post that places art (blog/art.ts). */
+  /** Example ids the body uses, each exactly once. Empty only in a how-to guide that carries its own picture (blog/art.ts). */
   examples: string[];
 }
 
