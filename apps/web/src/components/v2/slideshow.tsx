@@ -434,6 +434,9 @@ export function Slideshow({
               </p>
               <h2 className={`mt-1 font-display text-7xl font-bold uppercase leading-none tracking-tight${scores ? " [@media(max-height:800px)]:text-5xl" : ""}`}>
                 {slide.kind === "standings" ? slide.caption : slide.title}
+                {slide.kind === "fixtures" && slide.page !== undefined && (
+                  <span data-testid="slide-page" className="ml-4 align-baseline text-[0.5em] font-semibold tabular-nums text-court-muted">{`${slide.page.n}/${slide.page.of}`}</span>
+                )}
               </h2>
               <div aria-hidden className={`mt-4 h-1 w-20 bg-accent${scores ? " [@media(max-height:800px)]:hidden" : ""}`} />
             </div>

@@ -74,6 +74,36 @@ describe("buildPublicDivisionSlides", () => {
   });
 });
 
+// Review 2026-12-08: "In play" was the one uncapped score list — 24 live matches ran into the sponsor strip on a 720px screen.
+describe("buildPublicDivisionSlides — more live matches than a slide holds are split over pages", () => {
+  const liveSlides = async (count: number) => {
+    const slides = await buildPublicDivisionSlides({
+      ...input,
+      fixtures: Array.from({ length: count }, (_, i) => ({
+        id: `m${i}`, stage_id: "sg", round_no: 0, seq_in_round: i + 1,
+        home_entrant_id: "e1", away_entrant_id: "e2", status: "in_play", summary: null,
+      })),
+    });
+    return slides.filter((s) => s.kind === "fixtures");
+  };
+
+  it("empty case, one match, a full slide and one over: pages of at most sixteen, none lost (6 counts)", async () => {
+    const want: [number, number[]][] = [[0, []], [1, [1]], [16, [16]], [17, [16, 1]], [24, [16, 8]], [40, [16, 16, 8]]];
+    let checked = 0;
+    for (const [count, sizes] of want) {
+      const pages = await liveSlides(count);
+      expect(pages.map((p) => p.items.length), `${count} live`).toEqual(sizes);
+      expect(pages.every((p) => p.pinned === true), `${count} live: every page pins`).toBe(true);
+      expect(pages.map((p) => p.page), `${count} live: page of pages`).toEqual(
+        sizes.length > 1 ? sizes.map((_, i) => ({ n: i + 1, of: sizes.length })) : sizes.map(() => undefined),
+      );
+      expect(new Set(pages.map((p) => p.pinGroup)).size, `${count} live: one group`).toBe(sizes.length === 0 ? 0 : 1);
+      checked++;
+    }
+    expect(checked).toBe(6);
+  });
+});
+
 // P6 fix round 1, finding #2 (CRITICAL): this is the public /present
 // slideshow — the ONLY thing standing between a visitor and English slot
 // labels regardless of the org's own default_locale. Both slide KINDS that

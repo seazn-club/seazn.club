@@ -34,6 +34,39 @@ describe("slideshow rotation", () => {
   });
 });
 
+// One In play list too long for a slide is split over pages (`pinGroup`): the pages take turns in the pinned slot, so each comes
+// back as often as the one slide did.
+describe("slideshow rotation — a pinned list split over pages", () => {
+  const page = { pinned: true, pinGroup: "live:d1" };
+  const paged = [{}, page, page, {}, {}]; // pages at 1 and 2
+
+  it("every other step shows a page, the pages in turn, the rest in order", () => {
+    expect(rotationLength(paged)).toBe(12);
+    expect(Array.from({ length: 12 }, (_, s) => slideAt(s, paged))).toEqual([1, 0, 2, 3, 1, 4, 2, 0, 1, 3, 2, 4]);
+  });
+
+  it("stepFor round-trips for every slide, pages included", () => {
+    let checked = 0;
+    for (let i = 0; i < paged.length; i++) {
+      expect(slideAt(stepFor(i, paged), paged), `slide ${i}`).toBe(i);
+      checked++;
+    }
+    expect(checked).toBe(5);
+  });
+
+  it("pages with nothing else to show cycle among themselves", () => {
+    const only = [page, page, page];
+    expect(rotationLength(only)).toBe(3);
+    expect([0, 1, 2, 3].map((s) => slideAt(s, only))).toEqual([0, 1, 2, 0]);
+    expect(only.map((_, i) => slideAt(stepFor(i, only), only))).toEqual([0, 1, 2]);
+  });
+
+  it("another division's In play does not join the pinned slot: it rotates with the rest, as before", () => {
+    const two = [page, page, { pinned: true, pinGroup: "live:d2" }, {}];
+    expect(Array.from({ length: 4 }, (_, s) => slideAt(s, two))).toEqual([0, 2, 1, 3]);
+  });
+});
+
 describe("bracketSlideLaysOut (G-audit)", () => {
   const se = [
     { id: "a", round_no: 1, seq_in_round: 1 }, { id: "b", round_no: 1, seq_in_round: 2 },

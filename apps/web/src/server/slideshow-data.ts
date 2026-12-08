@@ -307,6 +307,9 @@ export type Slide =
       /** v13: the live slide pins — the rotation returns to it every other
        *  step while matches are in play (slideshow-rotation.ts). */
       pinned?: boolean;
+      /** A live list longer than a slide (`SLIDE_ROWS`) is split: the pages share a group, and each says which it is. */
+      pinGroup?: string;
+      page?: { n: number; of: number };
     }
   | {
       kind: "bracket";
@@ -525,10 +528,7 @@ export async function buildDivisionSlides(
     .map(item);
   const upcoming = fixtures.filter((f) => f.status === "scheduled").slice(0, 8).map(item);
 
-  if (live.length > 0)
-    slides.push({
-      kind: "fixtures", division: divisionName, title: "In play", items: live, pinned: true,
-    });
+  slides.push(...inPlaySlides(divisionId, divisionName, "In play", live));
   if (results.length > 0)
     slides.push({ kind: "fixtures", division: divisionName, title: "Latest results", items: results });
   if (upcoming.length > 0)
@@ -706,6 +706,24 @@ function statusTagOf(
   return words === null ? {} : { statusTag: words };
 }
 
+/** The most matches one fixtures slide holds: two columns of eight, which a 720px screen still reads. The other score lists are
+ *  already shorter (the latest eight results, the next eight matches). */
+const SLIDE_ROWS = 16;
+
+/** The "In play" slides: none, one, or as many pages as the live matches need — nothing runs off a kiosk, which cannot scroll. */
+function inPlaySlides(divisionId: string, division: string, title: string, live: FixtureSlideItem[]): Slide[] {
+  const of = Math.ceil(live.length / SLIDE_ROWS);
+  return Array.from({ length: of }, (_, i) => ({
+    kind: "fixtures" as const,
+    division,
+    title,
+    items: live.slice(i * SLIDE_ROWS, (i + 1) * SLIDE_ROWS),
+    pinned: true,
+    pinGroup: `live:${divisionId}`,
+    ...(of > 1 ? { page: { n: i + 1, of } } : {}),
+  }));
+}
+
 /** What a row and a bracket node say about their score, for both builders. Design review I-1 (audit 3.1): a double walkover
  *  credits nobody — no 0 / 0 on the TV; its tag in the score's place. */
 function scoreFields(
@@ -842,8 +860,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     .filter((f) => ["decided", "finalized", "forfeited"].includes(f.status))
     .slice(-8).map(item);
   const upcoming = data.fixtures.filter((f) => f.status === "scheduled").slice(0, 8).map(item);
-  if (live.length > 0)
-    slides.push({ kind: "fixtures", division: data.division.name, title: lookup("slideshow.slide.inPlay"), items: live, pinned: true });
+  slides.push(...inPlaySlides(data.division.id, data.division.name, lookup("slideshow.slide.inPlay"), live));
   if (results.length > 0)
     slides.push({ kind: "fixtures", division: data.division.name, title: lookup("slideshow.slide.latestResults"), items: results });
   if (upcoming.length > 0)

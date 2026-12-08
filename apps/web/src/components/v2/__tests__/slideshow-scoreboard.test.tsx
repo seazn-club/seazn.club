@@ -249,6 +249,13 @@ describe("a long name shrinks to fit before it is cut", () => {
 });
 
 describe("nothing runs off the screen", () => {
+  it("a page of a split list says which page it is; a list on one slide says nothing", () => {
+    const items = [item("A", "B", FIVE)];
+    const paged = board({ kind: "fixtures", division: "Open", title: "In play", items, pinned: true, page: { n: 2, of: 3 } });
+    expect(/data-testid="slide-page"[^>]*>([^<]*)</.exec(paged)?.[1]).toBe("2/3");
+    expect(board(fixtures(...items))).not.toContain("slide-page");
+  });
+
   it("a fixtures slide is held to the screen's height and its rows are sized to share it", () => {
     const html = board(fixtures(...Array.from({ length: 8 }, (_, i) => item(`H${i}`, `A${i}`, FIVE))));
     const rootClass = (h: string) => /<div class="(relative flex [^"]*bg-court[^"]*)"/.exec(h)![1]!.split(" ");
