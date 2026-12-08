@@ -46,7 +46,7 @@ function engineTable(m: GoldenMoment, ids: [string, string]): { home: number; aw
  *  HEADLINE (which the shaping never reads) and, for chess, from its tie-break record:
  *  cricket " · SO 9–8" / " · SO3 32–36"; the period sports " (OT)", " (GWS 2–1)" / " (SO 3–2)" and " · P2" / " · Q2". */
 function outsideTheFigures(m: GoldenMoment, inPlay: boolean): { superOver: [string, string] | null; tag: string | undefined } {
-  const headline = m.summary.headline;
+  const headline = m.summary.headline ?? "";
   const over = / · SO\d* (\d+)–(\d+)$/.exec(headline);
   const shootout = / \((?:GWS|SO) \d+–\d+\)/.test(headline);
   const phase = / · ((?:[PQ]\d+|OT\d*))$/.exec(headline)?.[1];

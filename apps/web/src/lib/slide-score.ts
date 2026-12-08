@@ -15,8 +15,8 @@
 //   - the period kernel (`detail.phase`, hockey and ice hockey): the live period, a shoot-out, or overtime, as the tag.
 // A summary with no per-side figures keeps its headline as text, so a row is never blank where there is something to read.
 import type { Dict } from "@/lib/i18n-constants";
-import type { MessageKey } from "@/lib/i18n-keys";
 import { lookup } from "@/lib/i18n-runtime";
+import type { MessageKey } from "@/lib/messages";
 import { setBreakdown } from "@/lib/public-site";
 import { levelWords, scoreLevels } from "@/lib/score/levels";
 import type { SlotLabelLookup } from "@/lib/slot-label";
