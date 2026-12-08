@@ -91,6 +91,14 @@ async function ledger(fixtureId: string): Promise<string[]> {
   return (await sql<{ type: string }[]>`select type from score_events where fixture_id = ${fixtureId} order by seq`).map((r) => r.type);
 }
 
+/** The match's events that still stand, an expunge named as one. */
+async function expunges(fixtureId: string): Promise<string[]> {
+  const rows = await sql<{ type: string; expunge: boolean }[]>`
+    select e.type, (e.payload -> 'expunge' = 'true'::jsonb) is true as expunge from score_events e
+     where e.fixture_id = ${fixtureId} and e.type <> 'core.void' and not exists (select 1 from score_events v where v.voids_event_id = e.id) order by e.seq`;
+  return rows.map((r) => (r.expunge ? `${r.type} expunge` : r.type));
+}
+
 /** Start the division's first match that still has both sides and no result. */
 async function startNextMatch(auth: AuthCtx, divisionId: string): Promise<void> {
   const [next] = await sql<{ id: string }[]>`
@@ -99,6 +107,21 @@ async function startNextMatch(auth: AuthCtx, divisionId: string): Promise<void> 
   if (!next) throw new Error("startNextMatch: no match left to play");
   await scoreEvent(auth, next.id, { expected_seq: 0, type: "core.start", payload: {} });
 }
+
+/** An online chess round of two boards; the first has `moves` on file, as a running game leaves them: on its own row, with nothing on the
+ *  match's ledger until the game ends. No pass. */
+async function onlineBoard(moves: string[]) {
+  const r = await seedOnlineChessRound({ fixtures: 2, scheduledAt: new Date(Date.now() - 5 * 60_000) });
+  const f = r.boards[0]!.fixtureId;
+  await sql`insert into stage_round_opens (stage_id, org_id, round_no, opened_by, opened_at) values (${r.stageId}, ${r.orgId}, 1, ${r.ownerUserId}, now() - interval '5 minutes')`;
+  await sql`
+    insert into fixture_external_play (fixture_id, org_id, status, scheduled_at_basis, moves_uci, move_count, started_at)
+    values (${f}, ${r.orgId}, 'pending', now() - interval '5 minutes', ${sql.json(moves)}, ${moves.length}, case when ${moves.length}::int > 0 then now() end)`;
+  return { auth: r.owner, orgId: r.orgId, competitionId: r.competitionId, divisionId: r.divisionId, stageId: r.stageId, fixtureId: f, boards: r.boards };
+}
+/** The organiser settles the board. */
+const settleOnline = async (at: { auth: AuthCtx; fixtureId: string }, kind: "no_result" | "double_walkover" | "home_wins") =>
+  expect(await resolveExternalPlay(at.auth, at.fixtureId, kind, { defer: () => {}, room: { defer: () => {} } })).toEqual({ status: "finished" });
 
 /** A running badminton stage whose competition holds a pass with no clock yet. One sport: the stamp never reads the sport (the sweep at the
  *  bottom holds every sport's event types). */
@@ -316,19 +339,11 @@ describe.skipIf(!HAS_DB)("what starts the clock", () => {
   // A match nobody played, by every door that records one. Each door writes the event itself; the premise names the event it wrote.
   const DOUBLE_WALKOVER = { type: "core.forfeit", payload: { by: "both", reason: "walkover" } };
   const online = async (hold: (fixtureId: string) => Promise<unknown>, kind: "no_result" | "double_walkover", moves: string[] = []) => {
-    const r = await seedOnlineChessRound({ fixtures: 2, scheduledAt: new Date(Date.now() - 5 * 60_000) });
-    await forgePass(r.competitionId, r.orgId, { boughtDaysAgo: 0, firstMatchDay: null });
-    const f = r.boards[0]!.fixtureId;
-    await sql`insert into stage_round_opens (stage_id, org_id, round_no, opened_by, opened_at) values (${r.stageId}, ${r.orgId}, 1, ${r.ownerUserId}, now() - interval '5 minutes')`;
-    await sql`insert into fixture_external_play (fixture_id, org_id, status, scheduled_at_basis) values (${f}, ${r.orgId}, 'pending', now() - interval '5 minutes')`;
-    // The moves as a running game leaves them: on its own row, with nothing on the match's ledger until the game ends.
-    await sql`
-      update fixture_external_play set moves_uci = ${sql.json(moves)}, move_count = ${moves.length},
-             started_at = case when ${moves.length}::int > 0 then now() end
-       where fixture_id = ${f}`;
-    await hold(f);
-    expect(await resolveExternalPlay(r.owner, f, kind, { defer: () => {}, room: { defer: () => {} } })).toEqual({ status: "finished" });
-    return { auth: r.owner, competitionId: r.competitionId, divisionId: r.divisionId, fixtureId: f };
+    const at = await onlineBoard(moves);
+    await forgePass(at.competitionId, at.orgId, { boughtDaysAgo: 0, firstMatchDay: null });
+    await hold(at.fixtureId);
+    await settleOnline(at, kind);
+    return at;
   };
   const unplayed: { name: string; wrote: { type: string; payload: Record<string, unknown> }; act: () => Promise<{ auth: AuthCtx; competitionId: string; divisionId: string; fixtureId: string }> }[] = [
     {
@@ -401,6 +416,16 @@ describe.skipIf(!HAS_DB)("what starts the clock", () => {
     expect(await ledger(at.fixtureId), "premise: nothing but the abandon").toEqual(["core.abandon"]);
     expect((await passRow(at.competitionId)).clock_started_at).not.toBeNull();
     expect(await hasPlay(at.competitionId)).toBe(true);
+  }, 60_000);
+
+  it("an online game with moves, taken out by a withdrawal before it ended: nothing of it stands, so the clock waits for the next match", async () => {
+    const at = await onlineBoard(["e2e4", "e7e5"]);
+    await forgePass(at.competitionId, at.orgId, { boughtDaysAgo: 0, firstMatchDay: null });
+    await withdrawEntrantCascade(at.auth, at.boards[0]!.home.entrantId);
+    expect(await expunges(at.fixtureId), "premise: the cascade's expunge, and nothing else").toEqual(["core.abandon expunge"]);
+    expect((await passRow(at.competitionId)).clock_started_at).toBeNull();
+    await startNextMatch(at.auth, at.divisionId);
+    expect((await passRow(at.competitionId)).clock_started_at).not.toBeNull();
   }, 60_000);
 
   it("a note first, then the start: the clock starts at the start, the match's second event", async () => {
@@ -494,7 +519,7 @@ describe.skipIf(!HAS_DB)("what starts the clock", () => {
 });
 
 describe.skipIf(!HAS_DB)("buying a pass", () => {
-  const buy = (s: SeededBracket) =>
+  const buy = (s: { auth: AuthCtx; competitionId: string }) =>
     recordPassPurchase({ orgId: s.auth.orgId, competitionId: s.competitionId, paymentIntent: `pi_clock_${randomUUID()}`, passKey: "event_pass" });
   const unpassed = (stageKind: "knockout" | "league" = "knockout") =>
     seedBracket({ sport: "badminton", variant: declaredVariant("badminton", "bwf"), stageKind, entrants: 4 });
@@ -532,6 +557,59 @@ describe.skipIf(!HAS_DB)("buying a pass", () => {
     await scoreEvent(s.auth, s.fixtureIds[0]!, { expected_seq: 2, type: "core.abandon", payload: { reason: "rain" } });
     await buy(s);
     const row = await passRow(s.competitionId);
+    expect(row.clock_started_at).toEqual(row.purchased_at);
+  });
+
+  // A match a withdrawal took out of the table: nothing of it stands, on the court or online, finished or not. The cascade is the real one; it
+  // takes back a result and leaves the start, so `stands` names what is still on the match's ledger beside the expunge.
+  const onCourt = async (finish: boolean) => {
+    const s = await unpassed("league");
+    const f = s.fixtureIds[0]!;
+    const [row] = await sql<{ home: string; away: string }[]>`select home_entrant_id as home, away_entrant_id as away from fixtures where id = ${f}`;
+    await scoreEvent(s.auth, f, { expected_seq: 0, type: "core.start", payload: {} });
+    await scoreEvent(s.auth, f, { expected_seq: 1, type: "badminton.rally", payload: { wonBy: row!.home } });
+    if (finish) await scoreEvent(s.auth, f, { expected_seq: 2, type: "core.forfeit", payload: { by: row!.away, reason: "retired" } });
+    return { ...s, fixtureId: f, leaver: row!.home };
+  };
+  const online = async (finish: boolean) => {
+    const at = await onlineBoard(["e2e4", "e7e5"]);
+    const leaver = at.boards[0]!.home.entrantId;
+    if (finish) {
+      // Two more matches of hers, so that one played of three is under half and the cascade removes the result.
+      const others = [at.boards[1]!.home.entrantId, at.boards[1]!.away.entrantId];
+      for (const [i, other] of others.entries()) {
+        await sql`
+          insert into fixtures (stage_id, division_id, org_id, round_no, seq_in_round, ext_key, status, home_entrant_id, away_entrant_id)
+          values (${at.stageId}, ${at.divisionId}, ${at.orgId}, ${i + 2}, 1, ${`clock-${randomUUID().slice(0, 8)}`}, 'scheduled', ${leaver}, ${other})`;
+      }
+      await holdForOrganiser({ fixtureId: at.fixtureId, reason: "provider_error" });
+      await settleOnline(at, "home_wins");
+    }
+    return { ...at, leaver };
+  };
+  const taken: { name: string; stands: string[]; act: () => Promise<{ auth: AuthCtx; competitionId: string; divisionId: string; fixtureId: string; leaver: string }> }[] = [
+    { name: "on the court, with a result", stands: ["core.start", "core.abandon expunge"], act: () => onCourt(true) },
+    { name: "on the court, still in play", stands: ["core.start", "badminton.rally", "core.abandon expunge"], act: () => onCourt(false) },
+    { name: "online, with a result", stands: ["core.start", "core.abandon expunge"], act: () => online(true) },
+    { name: "online, with moves and no result", stands: ["core.abandon expunge"], act: () => online(false) },
+  ];
+  it.each(taken)("after a match played ($name) and then taken out by a withdrawal: nothing stands, so the clock waits for the next match", async (c) => {
+    const at = await c.act();
+    await withdrawEntrantCascade(at.auth, at.leaver);
+    expect(await expunges(at.fixtureId), "premise: what the cascade left").toEqual(c.stands);
+    await buy(at);
+    expect((await passRow(at.competitionId)).clock_started_at).toBeNull();
+    await startNextMatch(at.auth, at.divisionId);
+    expect((await passRow(at.competitionId)).clock_started_at).not.toBeNull();
+  }, 60_000);
+
+  it("after such a match came back with a Reinstate: it stands again, so the clock starts", async () => {
+    const at = await onCourt(true);
+    await withdrawEntrantCascade(at.auth, at.leaver);
+    await patchEntrant(at.auth, at.leaver, { status: "confirmed" });
+    expect(await expunges(at.fixtureId), "premise: the expunge is taken back").not.toContain("core.abandon expunge");
+    await buy(at);
+    const row = await passRow(at.competitionId);
     expect(row.clock_started_at).toEqual(row.purchased_at);
   });
 
@@ -661,20 +739,20 @@ describe.skipIf(!HAS_DB)("starts_pass_clock", () => {
   });
 
   /** The events that close a match without saying it was played. */
-  const CLOSINGS: [string, string, Record<string, unknown>][] = [
-    ["a withdrawal's forfeit", "core.forfeit", { by: "x", reason: "withdrew" }],
-    ["a forfeit by both sides", "core.forfeit", { by: "both", reason: "walkover" }],
-    ["an abandon", "core.abandon", { reason: "rain" }],
-    ["a withdrawal's expunge", "core.abandon", { reason: "withdrawn", expunge: true }],
-    ["the organiser's No result", "core.abandon", { reason: "x", noResult: true }],
+  const CLOSINGS: [string, string, Record<string, unknown>, { withMoves: boolean }][] = [
+    ["a withdrawal's forfeit", "core.forfeit", { by: "x", reason: "withdrew" }, { withMoves: true }],
+    ["a forfeit by both sides", "core.forfeit", { by: "both", reason: "walkover" }, { withMoves: true }],
+    ["an abandon", "core.abandon", { reason: "rain" }, { withMoves: true }],
+    ["the organiser's No result", "core.abandon", { reason: "x", noResult: true }, { withMoves: true }],
+    ["a withdrawal's expunge, which takes the match out of the table", "core.abandon", { reason: "withdrawn", expunge: true }, { withMoves: false }],
   ];
-  it("an event that closes a match is play only if that match has online moves on file", async () => {
+  it("an event that closes a match is play only if that match has online moves on file, and an expunge never is", async () => {
     let checked = 0;
-    for (const [name, type, payload] of CLOSINGS) {
+    for (const [name, type, payload, { withMoves }] of CLOSINGS) {
       expect(
         { none: await starts(type, payload), unmoved: await starts(type, payload, unmoved), moved: await starts(type, payload, moved) },
         name,
-      ).toEqual({ none: false, unmoved: false, moved: true });
+      ).toEqual({ none: false, unmoved: false, moved: withMoves });
       checked++;
     }
     console.log(`event pass clock: closing events checked=${checked}`);

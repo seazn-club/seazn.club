@@ -57,11 +57,11 @@ comment on column competition_passes.safety_stop_at is
 
 -- Play is a match started, scored, or awarded to one side. Not play: taking back, annotating, confirming, pausing and resuming, and naming who
 -- is on the court (the engine kernel's other event types).
--- Nor is closing a match nobody played: an abandon (the organiser's, a withdrawal's expunge, an online board's No result), a forfeit by both
--- sides, and a withdrawal's forfeit, whose reason only the cascade may record (CASCADE_ONLY_FORFEIT_REASONS,
--- apps/web/src/lib/forfeit-phase-refusal.ts). A match that was played has its own start or score on the ledger and counts through that. The
--- one exception is an online game, whose moves stay on its own row until it ends: closed before that, its closing event is the only one the
--- ledger gets, so it is play if a move was made.
+-- Nor is closing a match nobody played: an abandon (the organiser's, or an online board's No result), a forfeit by both sides, and a
+-- withdrawal's forfeit, whose reason only the cascade may record (CASCADE_ONLY_FORFEIT_REASONS, apps/web/src/lib/forfeit-phase-refusal.ts).
+-- A match that was played has its own start or score on the ledger and counts through that. The one exception is an online game, whose moves
+-- stay on its own row until it ends: closed before that, its closing event is the only one the ledger gets, so it is play if a move was made.
+-- A withdrawal's expunge is never play, moves or not: it takes the match out of the table.
 -- A sport's own event is always play. The app suite event-pass-clock.test.ts classes every type the engine declares, so a new one fails there
 -- first.
 create function starts_pass_clock(p_fixture_id uuid, p_type text, p_payload jsonb) returns boolean
@@ -69,6 +69,7 @@ create function starts_pass_clock(p_fixture_id uuid, p_type text, p_payload json
     select case
       when p_type in ('core.void', 'core.finalize', 'core.note', 'core.award', 'core.suspend', 'core.resume')
         or starts_with(p_type, 'core.lineup.')
+        or (p_type = 'core.abandon' and p_payload -> 'expunge' = 'true'::jsonb)
         then false
       when p_type = 'core.abandon'
         or (p_type = 'core.forfeit' and (p_payload ->> 'reason' in ('withdrew') or p_payload ->> 'by' = 'both'))
@@ -77,7 +78,8 @@ create function starts_pass_clock(p_fixture_id uuid, p_type text, p_payload json
     end
   $$;
 
--- A match that was started by mistake and taken back leaves both events on the ledger: nothing of it stands, so it is not play.
+-- Only what stands is play. A match started by mistake and taken back leaves both events on the ledger. A match a withdrawal expunged keeps its
+-- start there (the cascade takes back the result alone), so the expunge speaks for the whole match until a Reinstate takes it back.
 create function competition_has_play(p_competition_id uuid) returns boolean
   language sql stable as $$
     select exists (
@@ -87,7 +89,11 @@ create function competition_has_play(p_competition_id uuid) returns boolean
         join score_events e on e.fixture_id = f.id
        where d.competition_id = p_competition_id
          and starts_pass_clock(e.fixture_id, e.type, e.payload)
-         and not exists (select 1 from score_events v where v.voids_event_id = e.id))
+         and not exists (select 1 from score_events v where v.voids_event_id = e.id)
+         and not exists (
+           select 1 from score_events x
+            where x.fixture_id = f.id and x.type = 'core.abandon' and x.payload -> 'expunge' = 'true'::jsonb
+              and not exists (select 1 from score_events v where v.voids_event_id = x.id)))
   $$;
 
 -- Hours, not days: an interval of days follows the session's time zone across a clock change, and 30 days here are 720 hours everywhere.
