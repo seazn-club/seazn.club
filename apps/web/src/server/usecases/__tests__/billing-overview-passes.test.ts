@@ -123,33 +123,30 @@ describe.skipIf(!HAS_DB)("getPassPurchases", () => {
     expect(rows[1].purchasedIso).toBe("2026-03-01T10:00:00.000Z");
   });
 
-  it("carries the RUNG that was bought, on every row", async () => {
-    // v17 #294. Without it the billing list renders a $29 M purchase and a $59
-    // L purchase identically. `amountMinor` cannot stand in: it is null for a
-    // staff grant and null again whenever the Stripe read fails — precisely
-    // the rows where nothing else identifies the purchase.
+  it("carries the RUNG that was bought on every row, and reads a row naming the retired larger rung as the one rung", async () => {
+    // v17 #294. The billing list carries the rung on each row. `amountMinor` cannot stand in: it is null for a staff grant and null
+    // again whenever the Stripe read fails — precisely the rows where nothing else identifies the purchase.
+    //
+    // The larger rung's `plans` row stays until the contract migration (the foreign key on `competition_passes.pass_key` allows
+    // it), so a row that names it CAN exist: one the old app wrote between the migration and the deploy. The reader answers with
+    // the rung that is sold (`isPassKey`) rather than hand the page a key the dictionary no longer has a name for.
     const orgId = await seedOrg();
-    const small = await seedComp(orgId, "small-open");
-    const big = await seedComp(orgId, "big-open");
-    await grantPass(small.id, orgId, `pi_${uniq()}`, "2026-03-01T10:00:00Z", "event_pass");
-    await grantPass(big.id, orgId, `pi_${uniq()}`, "2026-09-01T10:00:00Z", "event_pass_l");
+    const current = await seedComp(orgId, "small-open");
+    const legacy = await seedComp(orgId, "big-open");
+    await grantPass(current.id, orgId, `pi_${uniq()}`, "2026-03-01T10:00:00Z", "event_pass");
+    await grantPass(legacy.id, orgId, `pi_${uniq()}`, "2026-09-01T10:00:00Z", "event_pass_l");
     stripeMock.list.mockResolvedValue(invoiceFor(2900));
 
-    const byId = Object.fromEntries(
-      (await getPassPurchases(orgId)).map((r) => [r.competitionId, r.passKey]),
-    );
+    const rows = await getPassPurchases(orgId);
+    const byId = Object.fromEntries(rows.map((r) => [r.competitionId, r.passKey]));
 
-    // Both arms: "L reads L" alone would pass against a reader hardcoded to L.
-    expect(byId[big.id]).toBe("event_pass_l");
-    expect(byId[small.id]).toBe("event_pass");
+    // Anti-vacuity: both rows came back, and the stored key really is the retired one.
+    expect(rows).toHaveLength(2);
+    const [stored] = await sql<{ pass_key: string }[]>`select pass_key from competition_passes where competition_id = ${legacy.id}`;
+    expect(stored?.pass_key).toBe("event_pass_l");
+    expect(byId[legacy.id], "the retired rung reads as the one that is sold").toBe("event_pass");
+    expect(byId[current.id]).toBe("event_pass");
   });
-
-  // Deliberately NOT tested from the database: `competition_passes.pass_key`
-  // carries an FK to `plans` (V341's own RED was that violation), so a row with
-  // an unrecognised rung cannot exist. The `isPassKey` guard in
-  // `getPassPurchases` is defence against a build predating a rung someone
-  // else's migration added, and the only way to exercise it would be to insert
-  // a bogus `plans` row — a GLOBAL table other suites read from.
 
   it("takes the amount and the hosted invoice link from the pass's own invoice", async () => {
     const orgId = await seedOrg();

@@ -1144,7 +1144,7 @@ export type PassMintRefusalReason = "price_mismatch" | "line_items";
  * rung (or the reverse) with no error, no failing test, and nothing in the data
  * to find it by afterwards. The W5 review reproduced exactly that by making the
  * checkout route resolve M's price for every rung. The two pre-sale witnesses
- * that catch it (`e2e/event-pass.spec.ts`, `pass-checkout-l.live.test.ts`) are
+ * that catch it (`e2e/event-pass.spec.ts`, `pass-checkout.live.test.ts`) are
  * both opt-in and neither runs in CI, and after a sale completes nothing looked
  * again.
  *

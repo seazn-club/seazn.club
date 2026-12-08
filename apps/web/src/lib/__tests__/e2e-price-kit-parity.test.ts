@@ -1,9 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   ALL_PLAN_KEYS,
-  HIDDEN_PASS_KEYS,
   PASS_KEYS,
-  SELLABLE_PASS_KEYS,
+  RETIRED_PASS_KEYS,
   SUPPORTED_CURRENCIES,
   creditPackOptions,
   formatMinor,
@@ -15,9 +14,9 @@ import { ORG_ADDONS, orgAddonPriceMinor } from "@/lib/org-addons";
 import { ORG_ADDON_PLAN_KEYS } from "@/lib/org-addon-plans";
 import {
   CREDIT_PACK_KEYS,
-  HIDDEN_PASS_RUNGS,
   ORG_ADDON_RIDER_PLANS,
-  SELLABLE_PASS_RUNGS,
+  PASS_RUNGS,
+  RETIRED_PASS_RUNGS,
   creditPackLabel,
   creditPackMinor,
   money,
@@ -107,32 +106,26 @@ describe("e2e/price-kit mirrors lib/currency", () => {
   it("is not blind to a rung the seed grows", () => {
     // Anti-vacuity for the loops above: PASS_KEYS is the union the kit is typed
     // against, and every member has to be a seed row it can price.
-    expect(PASS_KEYS.length).toBeGreaterThanOrEqual(2);
+    expect(PASS_KEYS.length).toBeGreaterThanOrEqual(1);
     expect(ALL_PLAN_KEYS).toContain("pro");
     for (const key of PASS_KEYS) expect(passMinor(key, "usd")).toBeGreaterThan(0);
   });
 
-  // WHICH RUNGS ARE ON SALE, restated in the kit for the same reason every
-  // price is: a VALUE import of `SELLABLE_PASS_KEYS` from a spec drags the
-  // app's bare `stripe-plans.json` import into Playwright's ESM loader, the
-  // loader refuses the JSON, and the importing spec collects ZERO TESTS. That
-  // is a whole file silently leaving the run, which is worse than a stale
-  // literal — so the lists are mirrored, and mirrored means guarded here.
+  // WHICH RUNGS ARE SOLD, restated in the kit for the same reason every price is: a VALUE import of `PASS_KEYS` from a spec drags
+  // the app's bare `stripe-plans.json` import into Playwright's ESM loader, the loader refuses the JSON, and the importing spec
+  // collects ZERO TESTS. That is a whole file silently leaving the run, which is worse than a stale literal — so the lists are
+  // mirrored, and mirrored means guarded here.
   //
-  // ORDER matters as well as membership: the e2e ladder assertion compares the
-  // rendered control set to `SELLABLE_PASS_RUNGS` element for element, and a
-  // reordered mirror would make that comparison fail against a correct page.
-  it("mirrors the sellable and hidden rung lists exactly, in order", () => {
-    expect([...SELLABLE_PASS_RUNGS]).toEqual([...SELLABLE_PASS_KEYS]);
-    expect([...HIDDEN_PASS_RUNGS]).toEqual([...HIDDEN_PASS_KEYS]);
-    // …and together they are still the whole ladder, so a rung added to
-    // `PASS_KEYS` cannot land in neither list and vanish from the e2e suite's
-    // view of the shop.
-    expect([...SELLABLE_PASS_RUNGS, ...HIDDEN_PASS_RUNGS].sort()).toEqual([...PASS_KEYS].sort());
-    // Anti-vacuity: something really is on sale, and something really is
-    // hidden, or both assertions above are about empty arrays.
-    expect(SELLABLE_PASS_RUNGS.length).toBeGreaterThan(0);
-    expect(HIDDEN_PASS_RUNGS.length).toBeGreaterThan(0);
+  // ORDER matters as well as membership: the e2e ladder assertion compares the rendered control set to `PASS_RUNGS` element for
+  // element, and a reordered mirror would make that comparison fail against a correct page.
+  it("mirrors the sold and retired rung lists exactly, in order", () => {
+    expect([...PASS_RUNGS]).toEqual([...PASS_KEYS]);
+    expect([...RETIRED_PASS_RUNGS]).toEqual([...RETIRED_PASS_KEYS]);
+    // Anti-vacuity: something really is sold, and something really is retired, or both assertions above are about empty arrays.
+    expect(PASS_RUNGS.length).toBeGreaterThan(0);
+    expect(RETIRED_PASS_RUNGS.length).toBeGreaterThan(0);
+    // A rung cannot be both: a retired key that is also sold would be refused at the API and offered on the page.
+    for (const retired of RETIRED_PASS_RUNGS) expect(PASS_RUNGS as readonly string[]).not.toContain(retired);
   });
 
   // The extra-organisation rider (v17 gap #293). Mirrored here for TWO reasons

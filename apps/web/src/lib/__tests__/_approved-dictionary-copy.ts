@@ -382,17 +382,6 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
       nl: "Extra organisatie",
     },
   },
-  {
-    file: "marketing",
-    key: "pricing.addons.sizePack",
-    why: "the size-pack add-on label. Raises the entrant limit by a fixed delta (config/stripe-plans.json, +32 each) and is a ONE-OFF, not a subscription — the seed price carries no interval, which task 7’s guard asserts.",
-    text: {
-      en: "Size pack",
-      es: "Paquete de tamaño",
-      fr: "Pack de taille",
-      nl: "Size-pack",
-    },
-  },
   // `pricing.pass.ladder.caps` / `.capsUnlimited` (the M/L ladder's caps line)
   // retired here R14 (entitlements v18 W3): the ladder UI they described is
   // gone from /pricing, replaced by the ticket's stub (below).

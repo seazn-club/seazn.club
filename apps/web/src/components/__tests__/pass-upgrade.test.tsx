@@ -1,11 +1,9 @@
-// The Event Pass M/L picker (v17 #294, spec A7) — the wave's one buyer-facing
-// money surface.
+// The Event Pass picker (v17 #294, spec A7) — a buyer-facing money surface. One rung is sold, so the ladder renders one option; the
+// component still carries a selection from the picker to the checkout call, and that join is what this file protects.
 //
-// The failure this file exists to catch, in one sentence: **the buyer picks L
-// and the POST body says M.** Nothing else in the stack can see that. The route
-// happily sells whatever rung it is handed, `recordPassPurchase` records it,
-// Stripe charges for it, and every assertion downstream agrees with itself —
-// the only witness that the buyer asked for something else is the click.
+// The failure this file exists to catch, in one sentence: **the buyer picks a rung and the POST body names another.** Nothing else
+// in the stack can see that. The route happily sells whatever rung it is handed, `recordPassPurchase` records it, Stripe charges for
+// it, and every assertion downstream agrees with itself — the only witness that the buyer asked for something else is the click.
 //
 // ── How this is tested without a DOM ────────────────────────────────────────
 // vitest runs `environment: "node"` here and the workspace has no jsdom, so a
@@ -60,10 +58,7 @@ vi.mock("@/lib/billing-checkout-client", () => ({
 
 const dict = ui as Dict;
 
-const OPTIONS: PassRungOption[] = [
-  { key: "event_pass", amountMinor: 2900, entrants: 128, divisions: 10 },
-  { key: "event_pass_l", amountMinor: 5900, entrants: null, divisions: 20 },
-];
+const OPTIONS: PassRungOption[] = [{ key: "event_pass", amountMinor: 2900, entrants: 128, divisions: 10 }];
 
 function ladder(overrides: Partial<Parameters<typeof PassRungLadder>[0]> = {}) {
   const props = {
@@ -106,21 +101,20 @@ describe("beginPassCheckout", () => {
 
   it("buys the rung it is given, not a default", async () => {
     const d = deps();
-    await beginPassCheckout("comp-1", "event_pass_l", d);
+    await beginPassCheckout("comp-1", "event_pass", d);
     expect(d.fetchSecret).toHaveBeenCalledTimes(1);
     // Asserted as a scalar first: `toHaveBeenCalledWith(…)` on the whole arg
     // list elides the rung in the reporter's message, which is the one value
     // this test exists to protect.
-    expect(d.fetchSecret.mock.calls[0]![1]).toBe("event_pass_l");
-    expect(d.fetchSecret).toHaveBeenCalledWith("comp-1", "event_pass_l");
+    expect(d.fetchSecret.mock.calls[0]![1]).toBe("event_pass");
+    expect(d.fetchSecret).toHaveBeenCalledWith("comp-1", "event_pass");
   });
 
   it("reports the rung actually bought to analytics", async () => {
-    // Pre-#294 this was the literal "event_pass". Left alone, every L sale
-    // would land in the funnel as an M sale and the rung would look dead.
+    // Pre-#294 this was a literal. Left alone, a second rung would land in the funnel as the first and look dead.
     const d = deps();
-    await beginPassCheckout("comp-1", "event_pass_l", d);
-    expect((d.trackEvent.mock.calls[0]![1] as { plan_key: string }).plan_key).toBe("event_pass_l");
+    await beginPassCheckout("comp-1", "event_pass", d);
+    expect((d.trackEvent.mock.calls[0]![1] as { plan_key: string }).plan_key).toBe("event_pass");
   });
 
   it("hands the caller the checkout result untouched", async () => {
@@ -134,10 +128,11 @@ describe("beginPassCheckout", () => {
 
 describe("PassRungLadder — the rung the button means", () => {
   it("BUYS THE SELECTED RUNG", () => {
-    // The regression test for this whole surface. A picker that shows L as
-    // chosen and posts M is a silent mis-sale: right price on screen, wrong
-    // product bought, no error anywhere.
-    for (const selected of ["event_pass", "event_pass_l"] as const) {
+    // The regression test for this whole surface. A picker that shows one rung as chosen and posts another is a silent mis-sale:
+    // right price on screen, wrong product bought, no error anywhere.
+    const selections = OPTIONS.map((o) => o.key);
+    expect(selections.length, "anti-vacuity: a rung to select").toBeGreaterThan(0);
+    for (const selected of selections) {
       const onBuy = vi.fn();
       const { tree } = ladder({ selected, onBuy });
       (propsOf(buyButton(tree)!).onClick as () => void)();
@@ -147,13 +142,13 @@ describe("PassRungLadder — the rung the button means", () => {
   });
 
   it("checks exactly the selected rung's radio", () => {
-    const { tree } = ladder({ selected: "event_pass_l" });
+    const { tree } = ladder({ selected: "event_pass" });
     const state = radios(tree).map((r) => `${propsOf(r).value}:${propsOf(r).checked}`);
-    expect(state.join(" ")).toBe("event_pass:false event_pass_l:true");
+    expect(state.join(" ")).toBe("event_pass:true");
   });
 
   it("pre-selects nothing of its own — the caller's first option is the default", () => {
-    // M being the default is what lets the money-path e2e suite keep clicking
+    // The first rung being the default is what lets the money-path e2e suite keep clicking
     // [data-pass-buy] straight through to Stripe without knowing this exists.
     const { tree } = ladder();
     const checked = radios(tree).filter((r) => propsOf(r).checked === true);
@@ -163,72 +158,59 @@ describe("PassRungLadder — the rung the button means", () => {
   it("asks for a new selection when a rung is chosen", () => {
     const onSelect = vi.fn();
     const { tree } = ladder({ onSelect });
-    const l = radios(tree).find((r) => propsOf(r).value === "event_pass_l")!;
-    (propsOf(l).onChange as () => void)();
-    expect(onSelect.mock.calls[0]![0]).toBe("event_pass_l");
+    const radio = radios(tree).find((r) => propsOf(r).value === "event_pass")!;
+    (propsOf(radio).onChange as () => void)();
+    expect(onSelect.mock.calls[0]![0]).toBe("event_pass");
   });
 
-  it("names NO rung on the button while one rung is on sale, whichever is selected", () => {
-    // This test used to assert "Buy the pass — L" / "Buy the pass — M". It was
-    // right while both rungs sold, and the owner's 2026-09-05 decision took the
-    // L rung off sale: `rungNamingRequired(SELLABLE_PASS_KEYS.length)` is now
-    // false, so the button names no size on any surface that SELLS one.
-    //
-    // The fixture still hands the ladder two options — the component supports
-    // them and `passLadderOptions` will produce them again the day L returns —
-    // so this is deliberately asserted against BOTH selections. The rule reads
-    // the CATALOGUE, not the option list it was handed, which is exactly the
-    // distinction a two-option fixture can hide.
-    for (const selected of ["event_pass", "event_pass_l"] as const) {
-      const { html } = ladder({ selected });
-      expect(html, selected).toContain("Buy the pass");
-      expect(html, selected).not.toContain("Buy the pass —");
-    }
+  it("names NO rung on the button while one rung is on sale", () => {
+    // The rule reads the CATALOGUE (`rungNamingRequired(PASS_KEYS.length)`), not the option list it was handed: with one rung sold
+    // the button names no size on any surface.
+    const { html } = ladder({ selected: "event_pass" });
+    expect(html).toContain("Buy the pass");
+    expect(html).not.toContain("Buy the pass —");
   });
 
-  it("…and the named form is still intact for the day a second rung returns", () => {
-    // Asserted on the STRING rather than through the component, because no
-    // fixture can give the component a two-rung catalogue — `SELLABLE_PASS_KEYS`
-    // is a module constant. Without this, taking the letter out of the button
-    // would also quietly retire the interpolation that puts it back, and
-    // nothing would notice until a rung went back on sale.
+  it("…and the named form is still intact for the day a second rung is sold", () => {
+    // Asserted on the STRING rather than through the component, because no fixture can give the component a two-rung catalogue —
+    // `PASS_KEYS` is a module constant. Without this, taking the letter out of the button would also quietly retire the
+    // interpolation that puts it back, and nothing would notice until a second rung went on sale.
     expect(rungNamingRequired(2)).toBe(true);
-    expect(t(ui as Dict, "upgrade.buyCta", { rung: t(ui as Dict, PASS_RUNG_SIZE_KEY.event_pass_l) })).toBe(
-      "Buy the pass — L",
+    expect(rungNamingRequired(1)).toBe(false);
+    expect(t(ui as Dict, "upgrade.buyCta", { rung: t(ui as Dict, PASS_RUNG_SIZE_KEY.event_pass) })).toBe(
+      "Buy the pass — M",
     );
   });
 });
 
 describe("PassRungLadder — what the buyer is shown", () => {
-  it("prices BOTH rungs, so neither has to be discovered by clicking", () => {
+  it("prices the rung, formatted in the buyer's currency", () => {
     const { html } = ladder();
     expect(html).toContain("$29");
-    expect(html).toContain("$59");
   });
 
   it("leads each rung with the entrant and division difference", () => {
     const { html } = ladder();
     expect(html).toContain("Up to 10 divisions");
     expect(html).toContain("128 entrants each");
-    expect(html).toContain("Up to 20 divisions");
   });
 
   it("says Format maximum, never Unlimited, for a pass whose entrants cap is NULL (the same words as the table below it)", () => {
     // F2-2: one meaning per state. A stored NULL on the entrants row is "no plan cap, the format's own maximum applies"; the comparison
     // table prints it as `upgrade.compare.formatMax`, so the radio must not call the same cell "Unlimited entrants".
-    const { html } = ladder();
+    const { html } = ladder({ options: [{ ...OPTIONS[0]!, entrants: null }] });
     const formatMax = t(dict, "upgrade.ladder.entrantsFormatMax");
     expect(formatMax, "the key resolves (t() returns the key on a miss)").not.toBe("upgrade.ladder.entrantsFormatMax");
     expect(html).toContain(formatMax.replace(/'/g, "&#x27;"));
     expect(html).not.toMatch(/Unlimited entrants/i);
     // The positive pair: a finite cap still prints its number, and a NULL DIVISIONS cell is still "Unlimited divisions".
-    expect(html).toContain("128 entrants each");
-    const nullDivisions = ladder({ options: [{ ...OPTIONS[1], divisions: null }] }).html;
+    expect(ladder().html).toContain("128 entrants each");
+    const nullDivisions = ladder({ options: [{ ...OPTIONS[0]!, divisions: null }] }).html;
     expect(nullDivisions).toContain("Unlimited divisions");
   });
 
   it("prints a dash line for a rung whose caps row is MISSING, apart from both a number and a stored NULL (F2-2)", () => {
-    const missing = ladder({ options: [{ ...OPTIONS[1], entrants: undefined, divisions: undefined }] }).html;
+    const missing = ladder({ options: [{ ...OPTIONS[0]!, entrants: undefined, divisions: undefined }] }).html;
     const entrantsMissing = t(dict, "upgrade.ladder.entrantsMissing");
     const divisionsMissing = t(dict, "upgrade.ladder.divisionsMissing");
     expect(entrantsMissing).toContain("—");
@@ -242,34 +224,28 @@ describe("PassRungLadder — what the buyer is shown", () => {
   });
 
   it("carries no best-value marker", () => {
-    // #294, owner's decision: unlike the credit-pack ladder, this one ships
-    // without one. The two rungs are different sizes, not better and worse.
-    const words = text(ladder({ selected: "event_pass_l" }).html);
+    // #294, owner's decision: unlike the credit-pack ladder, this one ships without one.
+    const words = text(ladder({ selected: "event_pass" }).html);
     expect(words).not.toContain("best value");
     expect(words).not.toContain("recommended");
     expect(words).not.toContain("popular");
   });
 
-  it("makes no multiplier claim about L", () => {
-    // L's per-currency ratios are not uniform (2.03x usd, 1.96x gbp, 2.25x
-    // inr), so "double the size for double the price" is false in some
-    // currency. Copy may never say it.
-    // Asserted on the rendered TEXT, not the markup: Tailwind ships `text-2xl`
-    // and `py-2.5` in every class list, so a naive substring search over HTML
-    // reds on the stylesheet rather than on the copy.
-    const words = text(ladder({ selected: "event_pass_l" }).html);
+  it("makes no multiplier claim", () => {
+    // Per-currency price ratios are not uniform, so "double the size for double the price" is false in some currency. Copy may
+    // never say it. Asserted on the rendered TEXT, not the markup: Tailwind ships `text-2xl` and `py-2.5` in every class list, so
+    // a naive substring search over HTML reds on the stylesheet rather than on the copy.
+    const words = text(ladder({ selected: "event_pass" }).html);
     for (const claim of ["double", "twice", "2×", "2x", "half"]) {
       expect(words).not.toContain(claim);
     }
   });
 
-  it("shows a non-owner both prices and no way to spend", () => {
-    // The page's own rule: a non-owner's job here is to take a number to
-    // whoever can spend it — with two rungs that means BOTH numbers.
+  it("shows a non-owner the price and no way to spend", () => {
+    // The page's own rule: a non-owner's job here is to take a number to whoever can spend it.
     const { tree, html } = ladder({ canBuy: false });
     expect(buyButton(tree)).toBeUndefined();
     expect(html).toContain("$29");
-    expect(html).toContain("$59");
     expect(html).toContain("disabled");
   });
 
@@ -294,9 +270,9 @@ describe("PassRungLadder — what the buyer is shown", () => {
 describe("PassRungLadder — failed checkouts", () => {
   const rendered = (status: number | null) => ladder({ failure: { status } }).html;
 
-  it("tells an unsynced rung's buyer to try the other size", () => {
+  it("tells the buyer of an unsynced pass it cannot be bought right now", () => {
     const html = rendered(503);
-    expect(html).toContain("This pass size isn’t on sale right now.");
+    expect(html).toContain("The Event Pass can’t be bought right now.");
     expect(html).toContain('role="alert"');
   });
 
@@ -401,39 +377,27 @@ describe("PassUpgradeButton — the buyer's selection reaches checkout", () => {
   };
 
   it("CHARGES FOR THE RUNG THE BUYER PICKED", async () => {
-    // The mis-sale, end to end through the real shell: choose L, press the one
-    // button, and see which rung crossed into checkout. Every leg of this is
-    // production code — the picker's onChange, `useState`, `start`'s parameter
-    // forwarding, `beginPassCheckout` — with only the network mocked.
+    // The mis-sale, end to end through the real shell: choose the rung, press the one button, and see which rung crossed into
+    // checkout. Every leg of this is production code — the picker's onChange, `useState`, `start`'s parameter forwarding,
+    // `beginPassCheckout` — with only the network mocked.
     const island = mount();
-    pick(island, "event_pass_l");
+    pick(island, "event_pass");
     await press(island);
 
     expect(secret).toHaveBeenCalledTimes(1);
-    // Scalar first: `toHaveBeenCalledWith` elides the rung in the JSON
-    // reporter's message, and the rung is the entire point of this test.
-    expect(secret.mock.calls[0]![1]).toBe("event_pass_l");
-    expect(secret).toHaveBeenCalledWith("comp-1", "event_pass_l");
+    // Scalar first: `toHaveBeenCalledWith` elides the rung in the JSON reporter's message, and the rung is the entire point.
+    expect(secret.mock.calls[0]![1]).toBe("event_pass");
+    expect(secret).toHaveBeenCalledWith("comp-1", "event_pass");
   });
 
-  it("still sells M when M is what is left selected", async () => {
-    // Keeps the test above honest: a shell hardcoded to L would pass it. This
-    // is also the exact path apps/web/e2e/event-pass.spec.ts drives — it never
-    // touches the picker, so M must survive an untouched ladder.
+  it("sells the first rung when the picker is left untouched", async () => {
+    // This is the exact path apps/web/e2e/event-pass.spec.ts drives — it never touches the picker, so the default must survive an
+    // untouched ladder.
     const island = mount();
     await press(island);
 
     expect(secret.mock.calls[0]![1]).toBe("event_pass");
     expect(secret).toHaveBeenCalledWith("comp-1", "event_pass");
-  });
-
-  it("lets the buyer change their mind before paying", async () => {
-    const island = mount();
-    pick(island, "event_pass_l");
-    pick(island, "event_pass");
-    await press(island);
-
-    expect(secret.mock.calls[0]![1]).toBe("event_pass");
   });
 
   it("opens Stripe on the first press, with nothing in between", async () => {
@@ -442,7 +406,6 @@ describe("PassUpgradeButton — the buyer's selection reaches checkout", () => {
     // next render is the checkout sheet carrying the secret.
     secret.mockResolvedValue({ ok: true, clientSecret: "cs_test_l" });
     const island = mount();
-    pick(island, "event_pass_l");
     await press(island);
 
     // Asserted on the ELEMENT, not on rendered markup: the sheet mounts
@@ -454,7 +417,7 @@ describe("PassUpgradeButton — the buyer's selection reaches checkout", () => {
   });
 
   it("does not take the whole island down when handed no rungs", () => {
-    // Unreachable today — `passLadderOptions()` always returns both — but this
+    // Unreachable today — `passLadderOptions()` always returns the rung — but this
     // is a "use client" component, and a throw during its render does not
     // degrade to a blank stub: it takes the island's interactivity with it,
     // buy button included. A non-null assertion on a PROP is a crash waiting
@@ -499,7 +462,6 @@ describe("PassUpgradeButton — the buyer's selection reaches checkout", () => {
   it("surfaces the refusal's status, so the buyer gets localised copy", async () => {
     secret.mockResolvedValue({ ok: false, error: "Billing is not yet configured", status: 503 });
     const island = mount();
-    pick(island, "event_pass_l");
     await press(island);
 
     const alert = island.tree().find((el) => "data-pass-buy-error" in propsOf(el));

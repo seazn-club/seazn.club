@@ -108,7 +108,7 @@ const transportCallsFor = (rowId: string) =>
 const passOf = async (intent: string) => (await sql`select 1 from competition_passes where stripe_payment_intent = ${intent}`)[0];
 
 /** The pass notice's subject in a locale, for a rung: both read from that locale's `emails` dictionary on disk. */
-const subjectFor = (locale: "en" | "es" | "fr" | "nl", rung: "m" | "l") =>
+const subjectFor = (locale: "en" | "es" | "fr" | "nl", rung: "m") =>
   dictionarySubject(locale, "passRevoked.subject", { rung: dictionarySubject(locale, `passRevoked.rung.${rung}`, {}) });
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -209,7 +209,7 @@ describe.skipIf(!HAS_DB)("a refunded Event Pass tells the org owner through the 
     expect(enqueueCalls(chargeId)).toHaveLength(0);
   });
 
-  it("an L pass names its rung (and an owner with no language is told in the org's default)", async () => {
+  it("a pass the old app recorded under the retired larger rung names the one rung (and an owner with no language is told in the org's default)", async () => {
     const { intent, chargeId } = newIds();
     // D4: the owner's account has no language, so the org default's (es).
     const o = await passOrg({ intent, passKey: "event_pass_l", ownerLocale: null, defaultLocale: "es" });
@@ -219,8 +219,8 @@ describe.skipIf(!HAS_DB)("a refunded Event Pass tells the org owner through the 
     const rows = await rowsOf([chargeId]);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.recipient_user_id).toBe(o.ownerId);
-    expect(subjectFor("es", "l"), "premise: the rungs read differently").not.toBe(subjectFor("es", "m"));
-    expect(subjectFor("es", "l"), "premise: es differs from en").not.toBe(subjectFor("en", "l"));
-    expect(rows[0]!.subject).toBe(subjectFor("es", "l"));
+    expect(subjectFor("es", "m"), "premise: es differs from en").not.toBe(subjectFor("en", "m"));
+    // The key the row stores is retired and has no wording of its own: the notice names the rung that is sold, in the owner's language.
+    expect(rows[0]!.subject).toBe(subjectFor("es", "m"));
   });
 });

@@ -70,12 +70,12 @@ describe("pass credit reversal alert — undetermined", () => {
   });
 });
 
-// v17 #294 — the same defect class as the buyer's refund email, one file over.
-// Every sentence in this alert said "An Event Pass credit for …", so a staff
-// member triaging a $59 Event Pass L reversal went looking for a $29 charge.
-// Ops-only copy, so English is the only version to assert.
+// v17 #294 — the same defect class as the buyer's refund email, one file over. Every sentence in this alert said "An Event Pass
+// credit for …", so a staff member triaging a reversal went looking at the wrong product. It names the rung it was given. Ops-only
+// copy, so English is the only version to assert. One rung is sold now; a pass the old app recorded under the retired larger rung is
+// read as the one rung by the caller (`isPassKey`), so the alert never names a rung that is not sold.
 describe("pass credit reversal alert — the rung it names", () => {
-  const render = (passKey: "event_pass" | "event_pass_l", reason: "consumed" | "undetermined") =>
+  const render = (passKey: "event_pass", reason: "consumed" | "undetermined") =>
     passCreditReversalIncompleteAlertEmail({
       ...base,
       passKey,
@@ -83,13 +83,11 @@ describe("pass credit reversal alert — the rung it names", () => {
       reason,
     });
 
-  it("names the rung on BOTH reasons, and never the other rung", () => {
+  it("names the rung on BOTH reasons, and never a rung that is not sold", () => {
     // Both branches build their own sentence, so a fix applied to one of them
     // leaves the other lying.
     let checked = 0;
     for (const reason of ["consumed", "undetermined"] as const) {
-      expect(render("event_pass_l", reason).text, reason).toContain("Event Pass L");
-
       const m = render("event_pass", reason).text;
       expect(m, reason).toContain("Event Pass M");
       expect(m, reason).not.toContain("Event Pass L");
@@ -99,6 +97,6 @@ describe("pass credit reversal alert — the rung it names", () => {
   });
 
   it("carries the rung into the eyebrow the reader sees first", () => {
-    expect(render("event_pass_l", "undetermined").html).toContain("Event Pass L");
+    expect(render("event_pass", "undetermined").html).toContain("Event Pass M");
   });
 });

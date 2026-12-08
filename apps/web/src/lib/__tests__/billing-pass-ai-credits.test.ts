@@ -5,7 +5,7 @@
 // the webhook event, a promotion-code pass with no payment intent, a pass bought by an organisation in a billing group). A pass is
 // not a subscription, so "monthly" in the key's name is wrong for it: the credits are granted once, when the pass is bought.
 //
-// Expected amounts come from a direct SQL read of the row, never from `PASS_CREDIT_GRANT` and never from the code under test; the
+// Expected amounts come from a direct SQL read of the row, never from a constant in the code under test; the
 // one literal in this file is the design's own number, labelled as such. The cases that need a figure other than the live one use a
 // TEMPORARY pass rung (its own `plans` row and its own entitlement row), so no shared catalogue row is ever edited under a parallel
 // suite and the amounts can be set to anything.
@@ -52,8 +52,7 @@ vi.mock("@/lib/stripe", () => ({ getStripe: () => stripeMock.stripe }));
 import { sql } from "@/lib/db";
 import { reconcilePassCheckout, recordPassPurchase } from "@/lib/billing";
 import { recordPackPurchase, walletIdFor } from "@/lib/credits";
-import type { PassKey } from "@/lib/currency";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
+import type { PassKey, RetiredPassKey } from "@/lib/currency";
 import { processStripeEvent } from "@/server/usecases/billing-events";
 import { creditBalance } from "@/server/usecases/stream-credits";
 import { seedPassBuyer } from "./_pass-buyer";
@@ -108,7 +107,8 @@ async function withTempRung(
 async function passSession(
   orgId: string,
   compId: string,
-  passKey: PassKey,
+  // A key the old app wrote is a legitimate claim in a session opened before the change, so the retired rung is allowed here.
+  passKey: PassKey | RetiredPassKey,
   over?: { payment_intent?: string | null; payment_status?: string },
 ): Promise<Stripe.Checkout.Session> {
   return {
@@ -298,17 +298,20 @@ describe.skipIf(!HAS_DB)("an Event Pass grants the AI credits its catalogue row 
     });
   });
 
-  it("the retired L rung keeps its constant: it has no row, and a purchase and a refund both use it", async () => {
-    expect(await cellOf("event_pass_l"), "premise: the L rung has no AI-credit row").toBeUndefined();
+  it("a session opened for the retired larger rung is fulfilled as the one pass: it credits that pass's catalogue row, and a refund takes it back", async () => {
     const { orgId, compId } = await seedPassBuyer();
     const session = await passSession(orgId, compId, "event_pass_l");
     await processStripeEvent(completed(session));
     const intent = session.payment_intent as string;
+    // The figure is the one pass's row, read from the table: the buyer is given what the pass they now hold grants.
+    const row = await rowInt("event_pass");
+    expect(row, "premise: the pass has an AI-credit row to read").toBeGreaterThan(0);
     expect(await passRows(orgId)).toEqual([
-      { source: "pass_grant", bucket: "pack", delta: PASS_CREDIT_GRANT.event_pass_l, ref: intent, idempotency_key: `pass_grant:${intent}` },
+      { source: "pass_grant", bucket: "pack", delta: row, ref: intent, idempotency_key: `pass_grant:${intent}` },
     ]);
-    // Per rung, not flat: the two rungs' purchases do not read one figure.
-    expect(PASS_CREDIT_GRANT.event_pass_l).not.toBe(await rowInt("event_pass"));
+    expect((await sql<{ pass_key: string }[]>`select pass_key from competition_passes where competition_id = ${compId}`)[0]?.pass_key).toBe(
+      "event_pass",
+    );
 
     await processStripeEvent(refunded(intent));
     expect(await walletTotal(orgId)).toBe(0);

@@ -3,7 +3,7 @@
 // pin its shape. No DB, no Stripe — pure structural validation.
 import { describe, expect, it } from "vitest";
 import seed from "../stripe-plans.json";
-import { SUPPORTED_CURRENCIES } from "@/lib/currency";
+import { PASS_KEYS, SUPPORTED_CURRENCIES } from "@/lib/currency";
 
 interface PriceSpec {
   lookup_key: string;
@@ -17,8 +17,7 @@ interface PlanSpec {
   product: { name: string; description?: string };
   prices: { monthly: PriceSpec; annual: PriceSpec };
 }
-/** One product + one flat price: the Event Pass rungs, credit packs, seat and
- *  size-pack add-ons all share this shape. */
+/** One product + one flat price: the Event Pass, credit packs and seat add-on all share this shape. */
 interface PassSpec {
   key: string;
   product: { name: string; description?: string };
@@ -159,14 +158,12 @@ describe("stripe-plans seed", () => {
     expect(duplicateLookupKeys()).toEqual([]);
   });
 
-  // v17 #294 added a SECOND Event Pass rung, so `passes` stopped being a
-  // one-element array. Two hazards become live the moment a section holds more
-  // than one entry, and both are silent:
+  // Two hazards become live the moment a section holds more than one entry, and both are silent:
   //  - a duplicated lookup_key makes stripe:sync mint a replacement price for
   //    one entry and archive the other's on every run, flapping the price ids;
   //  - a missing currency_options entry does NOT fail — lib/currency's
-  //    `amountFor` falls back to `unit_amount`, so the L rung would advertise
-  //    and charge 3900 *gbp* minor units (£39) instead of its £29 price point.
+  //    `amountFor` falls back to `unit_amount`, so a price would advertise
+  //    and charge its usd figure in *gbp* minor units instead of its own point.
   it("gives every price a SET amount in every supported currency", () => {
     expect(missingCurrencyPoints()).toEqual([]);
     for (const price of allPrices()) {
@@ -219,16 +216,14 @@ describe("stripe-plans seed", () => {
     expect(duplicateLookupKeys(dupe)).toEqual(["seazn_pro_monthly"]);
   });
 
-  it("keys both Event Pass rungs to their plans rows, at M < L", () => {
+  it("seeds the Event Pass rungs that are sold, keyed to PASS_KEYS and each with a usd amount", () => {
     const passes = seed.passes as PassSpec[];
-    expect(passes.map((p) => p.key)).toEqual(["event_pass", "event_pass_l"]);
-    const [m, l] = passes;
-    expect(l!.price.unit_amount).toBeGreaterThan(m!.price.unit_amount);
-    for (const currency of CURRENCIES) {
-      expect(
-        l!.price.currency_options?.[currency] ?? 0,
-        `${currency}: L must cost more than M`,
-      ).toBeGreaterThan(m!.price.currency_options?.[currency] ?? 0);
+    // The seed and the declared ladder are two lists of one fact; each rung is a plans row of the same name, and a price point in
+    // every currency is already checked above for every price in the file.
+    expect(passes.map((p) => p.key)).toEqual([...PASS_KEYS]);
+    expect(passes.length, "anti-vacuity: a pass is seeded").toBeGreaterThan(0);
+    for (const pass of passes) {
+      expect(pass.price.unit_amount, `${pass.key} usd amount`).toBeGreaterThan(0);
     }
   });
 });

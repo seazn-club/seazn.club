@@ -435,14 +435,10 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
  *    with the self-serve control, which
  *    deliberately did not say "now").
  *
- *  - "raises ONE competition's limit by 32", permanent, stacking, owner-gated,
- *    "never lifts an organisation-wide limit".
- *    `server/usecases/size-pack-checkout.ts` (owner-of-the-competition's-org
- *    gate; the group card only when that owner IS the payer; a 30s idempotency
- *    bucket that does NOT block a genuine second pack) and
- *    `stripe-plans.json` `size_packs[0]`. The scope claim is
- *    `addonBonusForWallet`'s `target_competition_id` predicate: a comp-scoped
- *    row cannot match an org-level cap read.
+ *  - (Withdrawn: the size pack stopped being sold, so no help sentence says "raises ONE competition's
+ *    limit by 32" any more. A pack bought before then still lifts its competition, through
+ *    `addonBonusForWallet`'s `target_competition_id` predicate: a comp-scoped row cannot match an
+ *    org-level cap read.)
  *
  *  - "Pro covers 5 and Pro Plus covers 10" — `plan_entitlements.orgs.max_owned`,
  *    set by V314. Asserted against the LIVE matrix, not restated here.

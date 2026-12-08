@@ -35,9 +35,8 @@ import { sql } from "@/lib/db";
 import { passGrantsByRung } from "./_plan-catalogue";
 import { FEATURE_REASONS } from "@/lib/feature-copy";
 import {
-  HIDDEN_PASS_KEYS,
+  RETIRED_PASS_KEYS,
   PASS_KEYS,
-  SELLABLE_PASS_KEYS,
   passPrice,
   proPrice,
 } from "@/lib/currency";
@@ -1074,7 +1073,8 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // figure when the other cell is in a different state.
     // 360 -> 364: F2 added `billing.pro.f2.formatMax`, the billing panel's wording for a NULL Pro entrants cell (1 key x 4 locales). The
     // five existing figure rows (`billing.community.f1/f2/f3`, `billing.pro.f1/f2`) kept their pins and changed their TEXT to placeholders.
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(372);
+    // 372 -> 368: plan-limits C1 removed the size-pack add-on label, `pricing.addons.sizePack` (1 key x 4 locales), with the size pack.
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(368);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -1116,7 +1116,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       // `pass\.stub\.caps\w*`, and the fee pill on `card\.feePill` — both added
       // here rather than opening a new rule, since they are the SAME claim
       // class (a live number, words around it that decide what it means).
-      match: /^pricing\.(credits\.\w+|streams\.\w+\.(one|other)|addons\.(credits|seat|org|sizePack)|card\.feePill|pass\.(per|from|stub\.caps\w*)|community\.price)$/,
+      match: /^pricing\.(credits\.\w+|streams\.\w+\.(one|other)|addons\.(credits|seat|org)|card\.feePill|pass\.(per|from|stub\.caps\w*)|community\.price)$/,
       pinned: true,
       why: "quotes money or an allowance — the number is interpolated live, so the words around it are the claim",
     },
@@ -2261,11 +2261,11 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // row (pricing-page.test.tsx drives that fill, in four locales, and moves the row). So the copy is judged twice here: raw, it has the
     // placeholder and no typed `+N`; filled with the catalogue's own figure, it reads as the one-time grant and as nothing recurring.
     const grants = await passGrantsByRung(sql);
-    const declared = SELLABLE_PASS_KEYS.map((k) => grants[k]);
-    // The answer describes what a reader can buy, so the sellable set only: a set that had silently grown back to every rung would
-    // make this assert the old claim under a new name, and an empty one makes `localeCreditGrantFaults` fault by design.
+    const declared = PASS_KEYS.map((k) => grants[k]);
+    // The answer describes what a reader can buy, so the sold rungs only (`PASS_KEYS`): an empty set makes `localeCreditGrantFaults`
+    // fault by design, and the count is pinned so a set that silently grew or shrank is seen here.
     expect(declared.length).toBeGreaterThan(0);
-    expect(declared.length).toBeLessThan(Object.keys(grants).length);
+    expect(declared.length).toBe(Object.keys(grants).length);
     expect(PASS_CREDIT_VALUES, "anti-vacuity: the answer in four locales").toHaveLength(DICTIONARY_LOCALES.length);
     for (const { locale, value } of PASS_CREDIT_VALUES) {
       expect(value, `${locale}: the figure is the placeholder`).toContain("+{credits} ");
@@ -2550,7 +2550,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
     },
   };
 
-  /** Both rungs' live caps, from the table the resolver enforces. */
+  /** The sold rung's and the retired rung's live caps, from the table the resolver enforces. */
   const rungCaps = async (): Promise<
     Record<string, { entrants: number | null; divisions: number | null }>
   > => {
@@ -2571,14 +2571,19 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
     const caps = await rungCaps();
     // The premise, read from the seed rather than asserted from memory. DIVISIONS are a number on every rung (a division count
     // has no words). ENTRANTS are either a number or NULL, and NULL is the format's own maximum, never 'unlimited': V577 made
-    // the pass's cell NULL and left the dormant L rung's at 512. If a division cap ever goes NULL, the sentence has to say so
+    // the pass's cell NULL and left the retired rung's at 512. If a division cap ever goes NULL, the sentence has to say so
     // in words and this test must be rewritten rather than relaxed.
     for (const plan of PASS_KEYS) {
       expect(caps[plan], `${plan} has caps rows`).toBeDefined();
       expect(typeof caps[plan]?.divisions, `${plan} division cap`).toBe("number");
       expect(["number", "object"], `${plan} entrant cap is a number or NULL`).toContain(typeof caps[plan]?.entrants);
     }
-    expect(caps.event_pass!.divisions).not.toBe(caps.event_pass_l!.divisions);
+    // The retired rung keeps its rows until the contract migration, and the negative half below reads them: it needs caps to read, and
+    // a division cap that differs from the sold rung's, or the negative half could not tell the two apart.
+    for (const plan of RETIRED_PASS_KEYS) {
+      expect(caps[plan], `${plan} has caps rows (kept until the contract migration)`).toBeDefined();
+      expect(caps[plan]!.divisions, `${plan} division cap differs from the sold rung's`).not.toBe(caps.event_pass!.divisions);
+    }
     let fragments = 0;
 
     for (const locale of DICTIONARY_LOCALES) {
@@ -2617,7 +2622,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
 
       // The NEGATIVE half, which stops narrowing the loop from being a way to stop looking: a withdrawn rung's caps left in the
       // answer or in either fragment would advertise, in figures, a size the checkout will not sell.
-      for (const plan of HIDDEN_PASS_KEYS) {
+      for (const plan of RETIRED_PASS_KEYS) {
         for (const [n, noun] of [
           [caps[plan]!.entrants, words.entrants],
           [caps[plan]!.divisions, words.divisions],
@@ -2636,11 +2641,11 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
       }
       fragments += 3;
     }
-    // Anti-vacuity: four locales x three strings, something genuinely hidden, and the sellable rung's entrants cell is the NULL
+    // Anti-vacuity: four locales x three strings, something genuinely withdrawn, and the sold rung's entrants cell is the NULL
     // the format-maximum fragment exists for (so that fragment is the one a visitor reads today).
     expect(fragments, "four locales x answer, caps, capsFormatMax").toBe(DICTIONARY_LOCALES.length * 3);
-    expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
-    for (const plan of SELLABLE_PASS_KEYS) expect(caps[plan]!.entrants, `${plan} entrants (V577)`).toBeNull();
+    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
+    for (const plan of PASS_KEYS) expect(caps[plan]!.entrants, `${plan} entrants (V577)`).toBeNull();
   });
 
   // ── #382 review, finding 1: the Pro card on the UPGRADE page ──────────────

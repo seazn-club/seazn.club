@@ -55,8 +55,8 @@ vi.mock("next/navigation", () => ({
 
 import PricingPage from "../page";
 import {
-  HIDDEN_PASS_KEYS,
-  SELLABLE_PASS_KEYS,
+  PASS_KEYS,
+  RETIRED_PASS_KEYS,
   SUPPORTED_CURRENCIES,
   formatMinor,
   passPrice,
@@ -76,11 +76,10 @@ import {
 import type { MatrixData } from "@/lib/pricing-matrix";
 import type { Dict } from "@/lib/i18n-constants";
 
-/** Each rung's usd price AS THE PAGE RENDERS IT — derived, never typed. W3
- *  repriced both rungs onto charm points ("$15" became "$11.99"), and a typed
+/** The pass's usd price AS THE PAGE RENDERS IT — derived, never typed. W3
+ *  repriced onto charm points ("$15" became "$11.99"), and a typed
  *  string would have turned a legitimate reprice into a page regression. */
 const M_PRICE = formatMinor(passPrice("usd", "event_pass"), "usd");
-const L_PRICE = formatMinor(passPrice("usd", "event_pass_l"), "usd");
 
 /**
  * The keys this page's Event Pass ticket renders from: the two V341 makes the
@@ -88,8 +87,8 @@ const L_PRICE = formatMinor(passPrice("usd", "event_pass_l"), "usd");
  * pass/Pro comparator.
  *
  * NOT a mirror of the live matrix. The figures are V577's SHAPE: the pass and Pro have a NULL entrants cell (each format's own
- * maximum, never "unlimited"), the pass beats Pro on divisions, and `event_pass_l`'s hidden cells differ from M's on purpose so a
- * stub that quoted the wrong rung would show. The live figures are pinned against `plan_entitlements` by
+ * maximum, never "unlimited"), the pass beats Pro on divisions, and `event_pass_l`'s rows (still in the database until the contract migration) differ from the pass's on purpose so a
+ * stub that quoted the retired rung would show. The live figures are pinned against `plan_entitlements` by
  * lib/__tests__/pricing-cards.test.ts and lib/__tests__/pricing-crossover.test.ts, which is where that job belongs. Every
  * assertion in this file that quotes a figure reads it back out of THIS table (`cellOf`), so a number lives in one place.
  */
@@ -205,7 +204,7 @@ describe("/pricing's box office board (R14)", () => {
 });
 
 describe("/pricing's Event Pass ticket sells only the rung that is on sale", () => {
-  it("the stub quotes the M rung's price, caps and one-time credits — never L's", async () => {
+  it("the stub quotes the pass's price, caps and one-time credits — never the retired rung's", async () => {
     const { markup, text, plain } = await render();
     const stub = textOfMarkup(elementOf(markup, 'data-pass-stub="true"'));
     expect(markup, "the stub itself").toContain("data-pass-stub");
@@ -234,18 +233,15 @@ describe("/pricing's Event Pass ticket sells only the rung that is on sale", () 
     expect(text).toContain(`${proCredits} Seazn credits / month`);
     expect(text).not.toContain(`+${hiddenCredits} Seazn credits`);
 
-    // The negative half, about the CAPS and the PRICE, not just the ladder
-    // markup — L's price alone could plausibly appear in unrelated FAQ prose.
-    for (const hidden of HIDDEN_PASS_KEYS) expect(markup, hidden).not.toContain(`"${hidden}"`);
-    expect(text, "L's caps are its whole sales pitch").not.toContain(
+    // The negative half, about the CAPS, not just the ladder markup: the
+    // retired rung's rows are still in the table above and must not reach the page.
+    for (const hidden of RETIRED_PASS_KEYS) expect(markup, hidden).not.toContain(`"${hidden}"`);
+    expect(text, "the retired rung's caps are not quoted").not.toContain(
       `${cellOf("event_pass_l", "divisions.per_competition.max")} divisions × ${cellOf("event_pass_l", "entrants.per_division.max")}`,
     );
-    expect(text, "the L price point").not.toContain(L_PRICE);
-    // Anti-vacuity: L's price is a real, DIFFERENT number, and something
-    // really is hidden.
-    expect(M_PRICE).not.toBe(L_PRICE);
-    expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
-    expect(passCredits, "the differential: M's one-off credits are not L's").not.toBe(hiddenCredits);
+    // Anti-vacuity: a retired rung exists to be kept out, and its figures really DIFFER from the pass's.
+    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
+    expect(passCredits, "the differential: the pass's one-off credits are not the retired rung's").not.toBe(hiddenCredits);
   });
 
   it("says 'the format's maximum' for a NULL entrants cell, and prints the number once the cell has one", async () => {
@@ -376,9 +372,9 @@ describe("/pricing's comparison table has no column for a rung nobody can buy", 
     expect(markup).toContain("data-pricing-matrix");
     expect(rendered).toContain("community");
     expect(rendered).toContain("pro");
-    for (const sellable of SELLABLE_PASS_KEYS) expect(rendered).toContain(sellable);
+    for (const sellable of PASS_KEYS) expect(rendered).toContain(sellable);
     // …and the negative.
-    for (const hidden of HIDDEN_PASS_KEYS) {
+    for (const hidden of RETIRED_PASS_KEYS) {
       expect(rendered, `${hidden} has no column`).not.toContain(hidden);
       const label = (enMarketing as Record<string, string>)["pricing.table.pass"]!;
       expect(text, "no heading names the hidden rung").not.toContain(

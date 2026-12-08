@@ -5,7 +5,7 @@
 // a page that formats the seed). A figure TYPED into prose is a second copy, and a second copy is what drifts: the pricing meta description still
 // said "$11.99" after the pass moved, and two articles kept a typed "3 hours" after the cap became a constant.
 //
-// The money needles are built from today's config, never typed here: every amount any Stripe price in the seed carries (passes, AI packs, size packs,
+// The money needles are built from today's config, never typed here: every amount any Stripe price in the seed carries (passes, AI packs,
 // the Pro plan monthly and annual with their tiers, the seat add-on, the organisation add-ons) and every match-credit pack, in each currency it is sold
 // in. An amount is matched the way PEOPLE type a price, not the way one locale's `Intl` prints it: the digits with a decimal point or comma (a whole
 // amount may carry `.00`/`,00`), next to a marker of THAT currency on either side — a symbol (`$`, `£`, `€`, `₹`), an ISO code (`USD`), a regional form
@@ -318,14 +318,13 @@ describe("no money figure or match length is typed into copy, help, blog, emails
     for (const family of FAMILIES) {
       expect(units.filter((u) => u.family === family).length, `anti-vacuity: ${family} units scanned`).toBeGreaterThan(0);
     }
-    // The money needles span every currency the seed sells in, and every kind of price the seed carries is among them: a pass, an AI pack, a size pack, the Pro
+    // The money needles span every currency the seed sells in, and every kind of price the seed carries is among them: a pass, an AI pack, the Pro
     // plan's monthly and annual, the seat, an organisation add-on, a match-credit pack. Each is named from the seed itself.
     const money = needles.filter((n) => n.currency);
     expect(new Set(money.map((n) => n.currency)).size, "currencies covered").toBeGreaterThanOrEqual(4);
     const lookups = [
       stripePlans.passes[0]!.price.lookup_key,
       stripePlans.packs[0]!.price.lookup_key,
-      stripePlans.size_packs[0]!.price.lookup_key,
       stripePlans.plans[0]!.prices.monthly.lookup_key,
       stripePlans.plans[0]!.prices.annual.lookup_key,
       stripePlans.seats[0]!.price.lookup_key,

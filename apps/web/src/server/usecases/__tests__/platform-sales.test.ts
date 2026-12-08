@@ -32,6 +32,8 @@ describe("platformSales", () => {
       // Refunded in full: the query has already handed its tax back.
       { product: "event_pass", currency: "gbp", full: 2000, discount: 0, tax: 0, paid: 2400, refunded: 2400, count: 1 },
       { product: "pro", currency: "gbp", full: 1500, discount: 300, tax: 240, paid: 1440, refunded: 0, count: 2 },
+      // A size pack bought before it stopped being sold: its own row, not folded into another product.
+      { product: "size_packs", currency: "gbp", full: 900, discount: 0, tax: 0, paid: 900, refunded: 0, count: 1 },
     ];
 
     const { sales: rows, syncBehind } = await platformSales(range, {
@@ -52,6 +54,7 @@ describe("platformSales", () => {
       "event_pass:gbp",
       "ai_credits:gbp",
       "seazn_credits:usd",
+      "size_packs:gbp",
       "organiser_fee:gbp",
     ]);
     const row = (product: string) => rows.find((r) => r.product === product);
@@ -61,6 +64,7 @@ describe("platformSales", () => {
     });
     expect(row("pro")).toMatchObject({ paid: 1440, tax: 240, keep: 1200, count: 2 });
     expect(row("event_pass")).toMatchObject({ paid: 2400, refunded: 2400, keep: 0 });
+    expect(row("size_packs")).toMatchObject({ paid: 900, keep: 900, count: 1 });
     // Both months of our fee: 400 taken, 50 refunded.
     expect(row("organiser_fee")).toMatchObject({ full: 400, paid: 400, refunded: 50, keep: 350, count: 3 });
   });

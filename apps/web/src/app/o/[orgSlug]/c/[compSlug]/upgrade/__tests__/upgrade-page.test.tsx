@@ -23,19 +23,17 @@ import stripePlans from "@/config/stripe-plans.json";
 import { formatMinor } from "@/lib/currency";
 
 /**
- * The two rung prices the picker actually renders, READ from the same seed it
+ * The rung price the page actually renders, READ from the same seed it
  * reads rather than typed here.
  *
- * They used to be the literals `$29` and `$59`, and W2's reprice (M 29 -> 15
- * -> 11.99, L 59 -> 39 -> 44.99) broke them TWICE in ways worth remembering: the four POSITIVE
- * assertions failed loudly, but the two NEGATIVE ones — "must not price
+ * It used to be the literal `$29`, and W2's reprice (29 -> 15 -> 11.99) broke it TWICE in ways worth remembering: the POSITIVE
+ * assertions failed loudly, but the NEGATIVE ones — "must not price
  * anything once a pass is held" — went silently VACUOUS. `not.toContain("$29")`
- * passes trivially on a page that has never heard of $29, so the guard against
- * advertising an uncompletable M->L upgrade stopped guarding anything while
- * still reporting green. A derived value cannot fail that way in either
- * direction.
+ * passes trivially on a page that has never heard of $29, so the guard stopped
+ * guarding anything while still reporting green. A derived value cannot fail
+ * that way in either direction.
  */
-const rungPrice = (key: "event_pass" | "event_pass_l"): string => {
+const rungPrice = (key: "event_pass"): string => {
   const rung = stripePlans.passes.find((r) => r.key === key);
   if (!rung) throw new Error(`stripe-plans.json has no ${key} rung to price`);
   // Formatted the way the PAGE formats it, not by dividing by 100 here. The
@@ -50,7 +48,6 @@ const rungPrice = (key: "event_pass" | "event_pass_l"): string => {
   return formatMinor(rung.price.unit_amount, "usd");
 };
 const M_PRICE = rungPrice("event_pass");
-const L_PRICE = rungPrice("event_pass_l");
 
 const h = vi.hoisted(() => ({
   role: "owner" as string,
@@ -95,7 +92,8 @@ const h = vi.hoisted(() => ({
     { plan_key: "pro", feature_key: "divisions.per_competition.max", bool_value: null, int_value: null },
     { plan_key: "community", feature_key: "entrants.per_division.max", bool_value: null, int_value: 32 },
     { plan_key: "event_pass", feature_key: "entrants.per_division.max", bool_value: null, int_value: 64 },
-    // null = unlimited, which is exactly what L grants (V341).
+    // null = unlimited. The retired larger rung's rows stay in the table (they stay in the database until the contract migration) so a page
+    // that read the wrong rung would show.
     { plan_key: "event_pass_l", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
     { plan_key: "pro", feature_key: "entrants.per_division.max", bool_value: null, int_value: 256 },
     // Pro's competitions cap: NULL (no cap) is the one state in which "no limit on how many competitions" is true (F2).
@@ -246,7 +244,7 @@ vi.mock("@/components/ui/tip", () => ({
 import Page from "../page";
 // Pure module (no db, no server-only) — the real rung list, so the paid-plan
 // guard below covers every rung that exists rather than a copy of the list.
-import { HIDDEN_PASS_KEYS, PASS_KEYS, SELLABLE_PASS_KEYS } from "@/lib/currency";
+import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { rungsExceedingPlan } from "@/lib/pass-vs-plan";
 import {
   heldRungName,
@@ -327,32 +325,30 @@ describe("not owned — the owner", () => {
   });
 
   it("offers exactly the rungs on sale, priced, with the entry rung pre-selected", async () => {
-    // v17 #294, narrowed by the 2026-09-05 decision to hide the L rung. The
-    // default matters beyond taste: event-pass.spec.ts clicks [data-pass-buy]
+    // v17 #294, narrowed to one rung. The default matters beyond taste: event-pass.spec.ts clicks [data-pass-buy]
     // straight through to Stripe without touching the picker, so whatever is
     // pre-selected here is what that real-money suite buys.
     //
     // ENUMERATED from the radio inputs the picker actually rendered, not
-    // asserted absent: `not.toContain(L_PRICE)` on its own passes just as well
-    // on a page that rendered no ladder at all.
+    // asserted absent: a page that rendered no ladder at all passes an absence check just as well.
     const html = await render();
     const offered = [...html.matchAll(/<input[^>]*name="pass-rung"[^>]*value="([^"]+)"/g)].map(
       (m) => m[1]!,
     );
-    expect(offered).toEqual([...SELLABLE_PASS_KEYS]);
+    expect(offered).toEqual([...PASS_KEYS]);
     expect(html).toContain(M_PRICE);
     expect(html).toContain('checked="" value="event_pass"');
     // The buy button names a size only while more than one is on sale
     // (`rungNamingRequired`, the same rule /pricing's stub and this page's
-    // comparison header follow). DERIVED from SELLABLE_PASS_KEYS, never typed:
-    // the day L goes back on sale this asserts the letter is BACK rather than
+    // comparison header follow). DERIVED from PASS_KEYS, never typed:
+    // a second rung coming back asserts the letter is BACK rather than
     // needing to be remembered as one more place that ruling touches.
     //
     // Both directions, because the one-rung arm's positive is weak on its own:
     // "Buy the pass — M" also contains "Buy the pass", so the plain assertion
     // passes in the very state this exists to forbid.
     const SIZE_M = t(uiEn, PASS_RUNG_SIZE_KEY.event_pass);
-    if (rungNamingRequired(SELLABLE_PASS_KEYS.length)) {
+    if (rungNamingRequired(PASS_KEYS.length)) {
       expect(html).toContain(`Buy the pass — ${SIZE_M}`);
       expect(html).toContain(`data-pass-rung-stamp="event_pass"`);
     } else {
@@ -365,13 +361,10 @@ describe("not owned — the owner", () => {
       // prints — "M" is one character and matches half the page.
       expect(html).not.toContain("data-pass-rung-stamp=");
     }
-    // …and the hidden rung is nowhere in the picker, by key AND by price. The
-    // two prices must differ, or the price half of that claim is satisfied by
-    // one number appearing twice.
-    expect(M_PRICE).not.toBe(L_PRICE);
-    expect(html).not.toContain(L_PRICE);
-    for (const hidden of HIDDEN_PASS_KEYS) expect(offered).not.toContain(hidden);
-    expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
+    // …and the retired rung is nowhere in the picker.
+    for (const retired of RETIRED_PASS_KEYS) expect(offered).not.toContain(retired);
+    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
+    expect(offered.length, "anti-vacuity: the picker rendered a rung").toBeGreaterThan(0);
   });
 
   it("compares the rung on sale against free and Pro, from the live matrix", async () => {
@@ -380,20 +373,20 @@ describe("not owned — the owner", () => {
     // The positive: free, the rung on sale, and Pro.
     expect(columns).toContain("community");
     expect(columns).toContain("pro");
-    for (const sellable of SELLABLE_PASS_KEYS) expect(columns).toContain(sellable);
+    for (const sellable of PASS_KEYS) expect(columns).toContain(sellable);
     // The column header follows the buy button's rule: plain "Event Pass"
     // while one rung sells, "Event Pass M" while two do. The negative is the
     // load-bearing half — `toContain("Event Pass")` is satisfied by
     // "Event Pass M", so on its own it cannot witness the letter returning.
-    expect(html).toContain(offeredRungName(uiEn, "event_pass", SELLABLE_PASS_KEYS.length));
-    if (!rungNamingRequired(SELLABLE_PASS_KEYS.length)) {
+    expect(html).toContain(offeredRungName(uiEn, "event_pass", PASS_KEYS.length));
+    if (!rungNamingRequired(PASS_KEYS.length)) {
       expect(html).not.toContain(`Event Pass ${t(uiEn, PASS_RUNG_SIZE_KEY.event_pass)}`);
     }
     // M's own figures from the fixture matrix: 10 divisions, 64 entrants.
     expect(html).toContain(">10<");
     // …and no column for a rung nobody can buy. A comparison column IS an
     // offer: it is where a reader checks the case for spending the money.
-    for (const hidden of HIDDEN_PASS_KEYS) expect(columns).not.toContain(hidden);
+    for (const retired of RETIRED_PASS_KEYS) expect(columns).not.toContain(retired);
     expect(html).not.toContain("Event Pass L");
   });
 
@@ -553,48 +546,55 @@ describe("owned", () => {
     expect(html).toContain("Event Pass active");
   });
 
-  it("names the rung that was actually bought", async () => {
-    // An L buyer must not be shown the M product's name (v17 #294).
-    heldPass({ passKey: "event_pass_l" });
+  it("names the pass that was bought, plainly", async () => {
+    heldPass({ passKey: "event_pass" });
     const html = await render();
-    expect(html).toContain("Event Pass L");
+    expect(html).toContain(heldRungName(uiEn, "event_pass"));
+    expect(html).not.toContain("Event Pass L");
     expect(html).not.toContain("Event Pass M");
   });
 
-  it.each(["event_pass", "event_pass_l"] as const)(
-    "stamps the held rung's KEY on the seal for %s",
-    async (passKey) => {
-      // `data-pass-held-rung` was a VALUELESS flag here while the dashboard seal
-      // and <CompetitionPassEntry> both carry the key as a value — so
-      // `[data-pass-held-rung="event_pass_l"]`, the selector those two teach, hit
-      // nothing on this page. A selector that cannot match is worse than a
-      // missing one: it reads as a passing check.
-      heldPass({ passKey });
-      expect(await render()).toContain(`data-pass-held-rung="${passKey}"`);
-    },
-  );
+  it("shows a row the old app wrote for the retired larger rung as the one pass, never as a rung that is not sold", async () => {
+    // A pass row can still name the retired rung for a short while after the change (a purchase the old app recorded in the window
+    // between the migration and the deploy, before the migration repoints it). The page reads the name and the key of what is sold.
+    heldPass({ passKey: "event_pass_l" });
+    const html = await render();
+    expect(html).toContain("data-pass-active");
+    expect(html).toContain('data-pass-held-rung="event_pass"');
+    expect(html).not.toContain('data-pass-held-rung="event_pass_l"');
+    expect(html).toContain(heldRungName(uiEn, "event_pass"));
+    expect(html).not.toContain("Event Pass L");
+  });
+
+  it.each([...PASS_KEYS])("stamps the held rung's KEY on the seal for %s", async (passKey) => {
+    // `data-pass-held-rung` was a VALUELESS flag here while the dashboard seal
+    // and <CompetitionPassEntry> both carry the key as a value — so
+    // `[data-pass-held-rung="event_pass"]`, the selector those two teach, hit
+    // nothing on this page. A selector that cannot match is worse than a
+    // missing one: it reads as a passing check.
+    heldPass({ passKey });
+    expect(await render()).toContain(`data-pass-held-rung="${passKey}"`);
+  });
 
   it("drops the other rung's column once a pass is held", async () => {
     // There is no M->L upgrade path (#294 Q3, deferred), so a second pass
     // column here would advertise a purchase the product cannot complete —
     // and it must never price anything on a page where a pass is already held.
     //
-    // Still asserted even though the L rung is off sale: this rule is about the
-    // HELD state, and the day a second rung is on sale again it is the only
-    // thing standing between an owner and a second sale for one competition.
+    // Still asserted with one rung: this rule is about the HELD state, and the
+    // day a second rung is on sale again it is the only thing standing between
+    // an owner and a second sale for one competition.
     heldPass();
     const html = await render();
     // The HELD column, named by the hold-side rule: M is the only rung on
     // sale, so it reads plain "Event Pass" — the letter would appear only
-    // after purchase, naming a size the buy button never showed. An L holder
-    // still gets "Event Pass L" (the case below), which is what #294 is for.
+    // after purchase, naming a size the buy button never showed.
     expect(html).toContain(heldRungName(uiEn, "event_pass"));
     expect(html).not.toContain("Event Pass L");
     // The load-bearing negative: "Event Pass" is a prefix of "Event Pass M",
     // so the positive above passes in both states on its own.
     expect(html).not.toContain(`Event Pass ${t(uiEn, PASS_RUNG_SIZE_KEY.event_pass)}`);
     expect(html).not.toContain(M_PRICE);
-    expect(html).not.toContain(L_PRICE);
   });
 
   it("links the receipt for the money that was taken", async () => {
@@ -698,14 +698,13 @@ describe("owned, at the pass's ceiling", () => {
 describe("already on a paid plan", () => {
   it("offers no pass, at no price, in any form, to a plan that covers them all", async () => {
     // THE regression this state exists to prevent (f70b8e52): every boolean the
-    // pass lifts is already true on a paid plan, and the M rung's entrants and
-    // divisions sit UNDER Pro's — so an offer here sells a customer strictly
+    // pass lifts is already true on a paid plan, and the pass's entrants and
+    // divisions can sit UNDER Pro's — so an offer here sells a customer strictly
     // less than they hold.
     //
-    // Asserted on PRO PLUS since #327. Pro is no longer a plan that covers every
-    // rung (L lifts its 256-entrant ceiling), and pinning this on Pro would have
-    // meant pinning the dead end #327 removed. Pro Plus caps nothing L lifts, so
-    // it is the case this guard was always about.
+    // Asserted on PRO PLUS since #327: a plan that covers the pass whatever the
+    // pass's figures are. Pro is a plan the pass can exceed, and pinning this on
+    // Pro would have meant pinning the dead end #327 removed.
     h.planKey = "pro_plus";
     const html = await render();
     expect(html).not.toContain("data-pass-buy");
@@ -726,7 +725,7 @@ describe("already on a paid plan", () => {
     // ("Event Pass" → "Event Pass M") made vacuous without touching this line —
     // `event_pass` could be put back into `columns` and the whole suite stayed
     // green. Matching the key instead makes a renamed heading irrelevant, and
-    // sweeping PASS_KEYS means a third rung is covered the day it is added.
+    // sweeping PASS_KEYS means a second rung is covered the day it is added.
     for (const rung of PASS_KEYS) {
       expect(html).not.toContain(`data-compare-col="${rung}"`);
     }
@@ -756,30 +755,24 @@ describe("already on a paid plan", () => {
     const html = await render();
     expect(html).toContain("already includes every Event Pass feature");
     // …and says it about FEATURES only. Pro is not a superset of the pass any
-    // more (v17 #294): Pro caps a division at 256 entrants, the L rung caps it
+    // more (v17 #294): Pro caps a division at 256 entrants, a pass can cap it
     // at nothing at all, so "covers everything an Event Pass adds" — what this
-    // panel said until this fix — is false to a reader who was about to buy L.
+    // panel said until this fix — is false to a reader who was about to buy one.
     expect(html).not.toMatch(/covers everything/i);
   });
 
   // v17 gap #327 — a Pro organiser with one division over 256 entrants had no
   // self-serve path: refused at the checkout, and told here that their plan
-  // already covered it. #327 opened the gate for the ONE rung that genuinely
-  // exceeds Pro, and that rung is L.
-  //
-  // THE 2026-09-05 DECISION CLOSES THAT GATE AGAIN, and the closure is a
-  // product consequence rather than a bug: the only rung that beats Pro is the
-  // one taken off sale, so a Pro org is now offered nothing here. Recorded
-  // rather than deleted, with the #327 MECHANISM asserted intact beside it, so
-  // that putting L back on sale restores the path without anyone having to
-  // rediscover why it existed.
-  it("offers a Pro org nothing, because the only rung that beats Pro is off sale", async () => {
+  // already covered it. #327 opened the gate for a pass that genuinely exceeds
+  // Pro. In THIS fixture the pass (64 entrants, 10 divisions) sits under Pro's
+  // (256 entrants, no division cap) and its fee is higher, so a Pro org is
+  // offered nothing; the case after it moves one figure and the offer returns.
+  it("offers a Pro org nothing while the pass lifts nothing Pro lacks", async () => {
     h.planKey = "pro";
     const html = await render();
     expect(html).not.toContain("data-pass-buy");
     expect(html).not.toContain("data-pass-ticket");
     expect(html).not.toContain(M_PRICE);
-    expect(html).not.toContain(L_PRICE);
     // No pass column either — a column is where a reader checks the case for
     // spending, so it is the quiet half of the same offer.
     for (const rung of PASS_KEYS) {
@@ -787,20 +780,23 @@ describe("already on a paid plan", () => {
     }
   });
 
-  it("keeps the #327 rule itself alive — a hidden rung still BEATS Pro in the matrix", async () => {
-    // The rule is a fact about `plan_entitlements`, and it is still true: L's
-    // 512-entrant cap exceeds Pro's 256. Only the SALE was withdrawn. Asked of
-    // the full rung set on purpose, because that is what makes this a witness
-    // for the dormant rung rather than a restatement of the test above.
-    const beats = await rungsExceedingPlan(PASS_KEYS, "pro");
-    expect(beats).toEqual([...HIDDEN_PASS_KEYS]);
-    // …and the entry rung genuinely does NOT beat Pro, which is why offering
-    // it to a Pro org would be the downgrade sale f70b8e52 removed: M grants
-    // 64 entrants and 10 divisions in this fixture, both under Pro's 256 and
-    // its uncapped division count.
-    for (const sellable of SELLABLE_PASS_KEYS) expect(beats).not.toContain(sellable);
-    // The gate the page consults reads the SELLABLE list, so it finds nothing.
-    expect(await rungsExceedingPlan(SELLABLE_PASS_KEYS, "pro")).toEqual([]);
+  it("keeps the #327 rule itself alive: the same Pro org IS offered the pass once the pass lifts something Pro lacks", async () => {
+    // The rule is a fact about `plan_entitlements`, read live. Moving the pass's entrants cap to none (above Pro's 256) is the only
+    // change; the org, the plan and the page are the same as the case above, so the offer returning is the rule and nothing else.
+    const row = h.matrix.find((r) => r.plan_key === "event_pass" && r.feature_key === "entrants.per_division.max")!;
+    expect(row.int_value, "premise: the fixture's pass cap sits under Pro's").toBe(64);
+    const beatsBefore = await rungsExceedingPlan(PASS_KEYS, "pro");
+    expect(beatsBefore, "premise: nothing sold beats Pro in the fixture").toEqual([]);
+    row.int_value = null;
+    try {
+      h.planKey = "pro";
+      expect(await rungsExceedingPlan(PASS_KEYS, "pro")).toEqual([...PASS_KEYS]);
+      const html = await render();
+      expect(html).toContain("data-pass-buy");
+      expect(html).toContain(M_PRICE);
+    } finally {
+      row.int_value = 64;
+    }
   });
 
   it("does not push a Pro org toward Pro", async () => {
@@ -1116,7 +1112,6 @@ describe("closed — past the pass line, and nothing was ever bought (#376)", ()
     expect(html).not.toContain("data-pass-buy");
     expect(html).not.toContain("data-pass-ticket");
     expect(html).not.toContain(M_PRICE);
-    expect(html).not.toContain(L_PRICE);
   });
 
   it("invents no purchase — no rung, no bought-on date, no receipt", async () => {

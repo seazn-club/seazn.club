@@ -172,9 +172,8 @@ describe("UpgradeGate — pass not held (unchanged behaviour)", () => {
 });
 
 // v17 #294. This card is the paywall AND the main inbound link to the upgrade
-// page, where the buyer is asked to choose between a $29 M and a $59 L. It
-// quoted M's price flat, as though that were the price of the product — and it
-// quoted it in hardcoded usd to every reader on earth.
+// page. It once quoted one rung's price flat, as though that were the price of the product — and it quoted it in hardcoded usd to
+// every reader on earth.
 describe("UpgradeGate — the pass price it quotes", () => {
   it("quotes the ladder's floor as a 'from' price, not one rung as the price", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
@@ -238,28 +237,15 @@ describe("UpgradeGate — pass held (D1: never re-sell a pass the org holds)", (
     expect(html).toContain("/settings/billing");
   });
 
-  it("names the RUNG that is held, on the card that explains its ceiling", () => {
-    // v17 #294. This card's whole argument is "you've used everything the
-    // Event Pass includes here" — and WHICH ceiling that is depends entirely
-    // on which rung was bought (10 divisions/128 entrants, or 20/unlimited).
-    // Both arms, so a card hardcoded the other way fails too.
+  it("names the rung that is held, on the card that explains its ceiling", () => {
+    // v17 #294. This card's whole argument is "you've used everything the Event Pass includes here"; the label it shows is the
+    // dictionary's own for the held rung (`passActiveLabel`), and carries no un-substituted placeholder.
     pathname = "/o/riverside/c/summer-league/d/new";
     const dict = uiEn as unknown as Dict;
 
-    const l = render(<Gate feature={LIFTABLE} />, { passKey: "event_pass_l" });
-    expect(l).toContain(passActiveLabel(dict, "event_pass_l"));
-    expect(l).not.toContain(passActiveLabel(dict, "event_pass"));
-
-    const m = render(<Gate feature={LIFTABLE} />, { passKey: "event_pass" });
-    expect(m).toContain(passActiveLabel(dict, "event_pass"));
-    expect(m).not.toContain(passActiveLabel(dict, "event_pass_l"));
-  });
-
-  it("leaves no un-substituted placeholder in that signal", () => {
-    pathname = "/o/riverside/c/summer-league/d/new";
-    expect(render(<Gate feature={LIFTABLE} />, { passKey: "event_pass_l" })).not.toContain(
-      "{rung}",
-    );
+    const html = render(<Gate feature={LIFTABLE} />, { passKey: "event_pass" });
+    expect(html).toContain(passActiveLabel(dict, "event_pass"));
+    expect(html).not.toContain("{rung}");
   });
 
   it("credits the pass already bought, within the window the credit code honours", () => {
@@ -383,7 +369,6 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
     pathname = "/o/riverside/c/summer-league/d/new";
     const html = render(<Gate feature={LIFTABLE} />, ended("terminal"));
     expect(html).not.toContain(passActiveLabel(dictEn, "event_pass"));
-    expect(html).not.toContain(passActiveLabel(dictEn, "event_pass_l"));
     expect(html).not.toMatch(/used everything the Event Pass includes/i);
     expect(html).toContain("data-pass-ended");
     expect(html).not.toContain("data-pass-owned");
@@ -666,9 +651,8 @@ describe("UpgradeGate — paid plan (D1: any paid plan → Pro path only)", () =
     expect(html).not.toContain("data-pass-gate");
     expect(html).not.toContain("data-pass-cta");
     // …and does not answer "Go Pro" to an org already on Pro (W3-B). This is
-    // the dead end the L rung used to cover: L was the only rung above Pro's
-    // entrants ceiling, and with it off sale there is no self-serve route
-    // left, so the only honest next step is a conversation.
+    // the dead end a pass that adds nothing over the plan leaves: there is no
+    // self-serve route left, so the only honest next step is a conversation.
     expect(html).toContain("data-beyond-plan");
     expect(html).not.toContain("See plans &amp; upgrade");
     expect(html).toContain('href="/contact?topic=other"');

@@ -18,7 +18,7 @@ import stripePlans from "@/config/stripe-plans.json";
 import { sql } from "@/lib/db";
 import { recordPassPurchase } from "@/lib/billing";
 import { balance, walletIdFor } from "@/lib/credits";
-import { SELLABLE_PASS_KEYS } from "@/lib/currency";
+import { PASS_KEYS } from "@/lib/currency";
 import { planFiniteInt } from "./_plan-catalogue";
 import { seedPassBuyer } from "./_pass-buyer";
 import {
@@ -82,8 +82,8 @@ const entries = describedEntries(seed);
  * DESCRIPTIONS (fix round 6).
  *
  * The name is not metadata. Checkout renders the PRODUCT'S name as the
- * line-item label (`lib/credit-packs.ts:112` and `lib/size-packs.ts:231` both
- * send `line_items: [{ price }]`, so Stripe reads the label off the product),
+ * line-item label (`lib/credit-packs.ts:112` sends
+ * `line_items: [{ price }]`, so Stripe reads the label off the product),
  * `scripts/stripe-sync.ts` syncs name and description together on every run,
  * and `ci.yml` runs `stripe:sync` against the shared test-mode account on every
  * PR. Until this line changed, NOTHING in the repo read `product.name`: a probe
@@ -114,12 +114,6 @@ const quantifiedProducts: QuantifiedProduct[] = [
     name: p.product.name,
     field: "credits",
     quantity: p.credits,
-  })),
-  ...stripePlans.size_packs.map((p) => ({
-    key: p.key,
-    name: p.product.name,
-    field: "delta_each",
-    quantity: p.delta_each,
   })),
 ];
 
@@ -192,7 +186,8 @@ describe("stripe-plans.json names no retired feature and no false pass permanenc
     expect(productNameQuantityFaults(quantifiedProducts)).toEqual([]);
     // The rule must have had products to look at, and each must carry a digit —
     // a name with no number satisfies "quotes no OTHER number" vacuously.
-    expect(quantifiedProducts.length).toBeGreaterThanOrEqual(5);
+    expect(quantifiedProducts.length).toBe(stripePlans.packs.length);
+    expect(quantifiedProducts.length, "anti-vacuity: the seed has credit packs").toBeGreaterThan(0);
     expect(quantifiedProducts.every((p) => /\d/.test(p.name))).toBe(true);
   });
 
@@ -211,7 +206,8 @@ describe("stripe-plans.json names no retired feature and no false pass permanenc
   it("every Event Pass rung types no cap, fee rate or credit grant, and still says what it adds", () => {
     expect(passRungTypedFigureFaults(passRungs)).toEqual([]);
     // Anti-vacuity: the rule looked at every rung the seed sells, each with a real description, and the words are still there.
-    expect(passRungs.length, "the seed sells at least the two pass rungs").toBeGreaterThanOrEqual(2);
+    expect(passRungs.length, "the seed sells the pass rungs").toBe(PASS_KEYS.length);
+    expect(passRungs.length).toBeGreaterThan(0);
     for (const rung of passRungs) {
       expect(rung.description, `${rung.key}: still announces higher limits`).toMatch(/\blimits\b/i);
       expect(rung.description, `${rung.key}: still announces a lower entry-fee rate`).toMatch(/\blower entry-fee rate\b/i);
@@ -292,7 +288,7 @@ describe.skipIf(!HAS_DB)("stripe-plans.json quotes the numbers the matrix enforc
   // purchase through `recordPassPurchase`, the one writer of a pass, then the buyer's wallet read back.
   it("a bought pass credits the wallet the amount its catalogue row states", async () => {
     let checked = 0;
-    for (const key of SELLABLE_PASS_KEYS) {
+    for (const key of PASS_KEYS) {
       const want = await planFiniteInt(sql, key, "ai.credits.monthly");
       const { orgId, compId } = await seedPassBuyer("Copy Truth");
       const walletId = await walletIdFor(orgId);

@@ -27,7 +27,7 @@ vi.mock("next/headers", () => ({
 }));
 
 import { sql } from "@/lib/db";
-import { HIDDEN_PASS_KEYS, SELLABLE_PASS_KEYS } from "@/lib/currency";
+import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { passBeatsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
 
 /** The rungs the probe reported as sellable, as a LIST. The probe joins them
@@ -172,7 +172,7 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
   const rungsBeating = async (plan: string): Promise<string[]> => {
     const planRows = await rowsOf(plan);
     const out: string[] = [];
-    for (const key of SELLABLE_PASS_KEYS) if (passBeatsPlan(await rowsOf(key), planRows)) out.push(key);
+    for (const key of PASS_KEYS) if (passBeatsPlan(await rowsOf(key), planRows)) out.push(key);
     return out;
   };
   /** The layout's answer for an org on `plan`, held to the matrix: the rungs offered ARE the rungs that beat the plan, and the gate reads
@@ -432,10 +432,11 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
     // rungs joined with "+", so `toContain("sellable:event_pass")` is satisfied
     // by "sellable:event_pass+event_pass_l" — the exact string this assertion
     // exists to reject — and `not.toContain("sellable:event_pass_l")` is
-    // satisfied by it too, because the hidden rung is not at the start of the
+    // satisfied by it too, because the retired rung is not at the start of the
     // list. Both halves would have passed on the unfixed page.
-    expect(sellableOf(html)).toEqual([...SELLABLE_PASS_KEYS]);
-    for (const hidden of HIDDEN_PASS_KEYS) expect(sellableOf(html)).not.toContain(hidden);
+    expect(sellableOf(html)).toEqual([...PASS_KEYS]);
+    for (const retired of RETIRED_PASS_KEYS) expect(sellableOf(html)).not.toContain(retired);
+    expect(RETIRED_PASS_KEYS.length, "anti-vacuity: there is a retired rung to keep out").toBeGreaterThan(0);
   });
 
   it("prefers 'paid_plan' over a closed competition with no pass", async () => {
@@ -470,16 +471,31 @@ describe.skipIf(!HAS_DB)("competition layout provides the rung and the currency"
     expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("rung:null");
   });
 
-  it("carries the rung the competition actually holds, both ways round", async () => {
-    // Both arms and two separate competitions: "L reads L" proves nothing if
-    // the layout answers L to everything, and the M arm is what a pre-#294
-    // build would still pass.
-    for (const rung of ["event_pass", "event_pass_l"] as const) {
-      const rig = await seed();
+  it("carries the rung the competition actually holds, and null where it holds none", async () => {
+    // Both arms and two separate competitions: a layout that answered the rung to everything would pass the held arm alone.
+    let checked = 0;
+    for (const rung of PASS_KEYS) {
+      const held = await seed();
       await sql`insert into competition_passes (competition_id, org_id, pass_key)
-                values (${rig.compId}, ${rig.orgId}, ${rung})`;
-      expect(await renderLayout(rig.orgSlug, rig.compSlug), rung).toContain(`rung:${rung}`);
+                values (${held.compId}, ${held.orgId}, ${rung})`;
+      expect(await renderLayout(held.orgSlug, held.compSlug), rung).toContain(`rung:${rung}`);
+      const bare = await seed();
+      expect(await renderLayout(bare.orgSlug, bare.compSlug), `${rung}: a competition with no pass`).toContain("rung:null");
+      checked++;
     }
+    expect(checked, "anti-vacuity: a rung was checked").toBeGreaterThan(0);
+  });
+
+  it("reports the one pass for a row that still names the retired larger rung", async () => {
+    // A row the old app wrote between the migration and the deploy can name the retired rung (the migration repoints rows that
+    // exist when it runs). The layout answers with the rung that is sold, so no island below it sees a key it cannot name.
+    const rig = await seed();
+    await sql`insert into competition_passes (competition_id, org_id, pass_key)
+              values (${rig.compId}, ${rig.orgId}, ${RETIRED_PASS_KEYS[0]})`;
+    const html = await renderLayout(rig.orgSlug, rig.compSlug);
+    expect(html).toContain("pass:true");
+    expect(html).toContain("rung:event_pass");
+    expect(html).not.toContain("rung:event_pass_l");
   });
 
   it("keeps reporting the rung under a paid plan", async () => {
@@ -487,12 +503,12 @@ describe.skipIf(!HAS_DB)("competition layout provides the rung and the currency"
     // "should we advertise it" precedence stays in usePassGateState.
     const rig = await seed();
     await sql`insert into competition_passes (competition_id, org_id, pass_key)
-              values (${rig.compId}, ${rig.orgId}, 'event_pass_l')`;
+              values (${rig.compId}, ${rig.orgId}, 'event_pass')`;
     await sql`update subscriptions set plan_key = 'pro', status = 'active'
               where id = (select subscription_id from organizations where id = ${rig.orgId})`;
     const html = await renderLayout(rig.orgSlug, rig.compSlug);
     expect(html).toContain("state:paid_plan");
-    expect(html).toContain("rung:event_pass_l");
+    expect(html).toContain("rung:event_pass");
   });
 
   it("resolves the currency from the org's own subscription", async () => {

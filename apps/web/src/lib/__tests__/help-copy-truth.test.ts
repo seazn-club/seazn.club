@@ -67,8 +67,8 @@ import {
 } from "@/lib/copy-truth";
 import {
   ALL_PLAN_KEYS,
-  HIDDEN_PASS_KEYS,
-  SELLABLE_PASS_KEYS,
+  PASS_KEYS,
+  RETIRED_PASS_KEYS,
 } from "@/lib/currency";
 import { HELP_ARTICLE_SLUGS, helpUrl } from "@/lib/help";
 import { allHelpArticles } from "@/server/help-content";
@@ -309,7 +309,7 @@ describe("billing help articles say what the resolver enforces", () => {
   it.skipIf(!HAS_DB)("states the one-time credit grant, at the right size, in both articles", async () => {
     // The rungs ON SALE, from the catalogue (never typed): the articles state the grant by reference to the pricing page.
     const grants = await passGrantsByRung(sql);
-    const declared = SELLABLE_PASS_KEYS.map((k) => grants[k]);
+    const declared = PASS_KEYS.map((k) => grants[k]);
     expect(declared.length, "anti-vacuity: a rung is on sale").toBeGreaterThan(0);
     expect(passCreditProseFaults("event-pass.md", eventPass, declared)).toEqual([]);
     expect(passCreditProseFaults("plans.md#event-pass", plansPassSection!, declared)).toEqual([]);
@@ -1083,7 +1083,7 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     const resolved = resolveHelpTokens(eventPass, await loadPricingMatrix());
     const feeRow = resolved.split("\n").find((l) => /^\|\s*Platform fee/i.test(l));
     expect(feeRow, "the fee row moved").toBeDefined();
-    for (const key of SELLABLE_PASS_KEYS) {
+    for (const key of PASS_KEYS) {
       // bps / 100 worked here, never through `feeNumber`: the token resolver is the code under test.
       expect(feeRow!.split("|").map((c) => c.trim())[3], `${key}'s rate`).toBe(
         `${(await capFor("registration.fee_bps", key))! / 100}%`,
@@ -1212,12 +1212,10 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     expect(plansPassSection!, "the one-time top-up, said without its size").toMatch(/\bone-time top-up of AI credits\b/);
     expect(plansPassSection!, "the pointer to the size").toMatch(/\bpricing page\b/);
     const grants = await passGrantsByRung(sql);
-    for (const key of [...SELLABLE_PASS_KEYS, ...HIDDEN_PASS_KEYS]) {
+    for (const key of PASS_KEYS) {
       expect(plans, `${key}'s grant is not typed in plans.md`).not.toMatch(new RegExp(`\\b${grants[key]} AI credits`));
     }
-    // The declaration keeps them distinct whether or not the copy says so, or
-    // the negative above is satisfied by the two grants being one number.
-    expect(grants.event_pass_l).not.toBe(grants.event_pass);
+    expect(Object.keys(grants).length, "anti-vacuity: a grant was checked").toBeGreaterThan(0);
   });
 });
 
@@ -1600,7 +1598,7 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
     // `enterprise`, not `pro_plus` — V393 deleted that plan and the 1% floor
     // moved onto enterprise, so the ladder's bottom rung kept its rate and
     // changed its name (see FEE_LADDER_PLAN_KEYS).
-    const live = { community: 8, event_pass: 5, event_pass_l: 5, pro: 2, enterprise: 1 };
+    const live = { community: 8, event_pass: 5, pro: 2, enterprise: 1 };
     const table = [
       "| Plan | Platform fee |",
       "| --- | --- |",
@@ -1615,10 +1613,12 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
     expect(
       feeLadderFaults(feeLadderRows(table.replace("| Pro | 2% |", "| Pro | 3% |")), live).join(" "),
     ).toContain('"Pro" quotes 3%, but pro enforces 2%');
-    // One rung moving is a fault even though the other rung still matches.
-    expect(feeLadderFaults(feeLadderRows(table), { ...live, event_pass_l: 4 }).join(" ")).toContain(
-      "event_pass_l enforces 4%",
+    // The pass's rate moving is a fault.
+    expect(feeLadderFaults(feeLadderRows(table), { ...live, event_pass: 4 }).join(" ")).toContain(
+      "event_pass enforces 4%",
     );
+    // The retired larger rung's rate is nobody's claim: moving it is not a fault.
+    expect(feeLadderFaults(feeLadderRows(table), { ...live, event_pass_l: 4 })).toEqual([]);
     // A dropped row reads as "that plan has no platform fee".
     expect(
       feeLadderFaults(feeLadderRows(table.replace("| Event Pass | 5% |\n", "")), live),
@@ -1633,7 +1633,7 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
     // Registration help renders each cell from the plan table (`{{plan:registration.fee_bps:<plan>}}`), so there is
     // no typed percent to compare. The rate cannot go stale; what can still go wrong is a label on the wrong plan's
     // cell, or a row that vanishes.
-    const live = { community: 8, event_pass: 5, event_pass_l: 5, pro: 2, enterprise: 1 };
+    const live = { community: 8, event_pass: 5, pro: 2, enterprise: 1 };
     const tok = (plan: string) => `{{plan:registration.fee_bps:${plan}}}`;
     const table = [
       "| Plan | Platform fee |",
@@ -1666,8 +1666,10 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
     expect(
       feeLadderFaults(feeLadderRows(table.replace(tok("pro"), "{{plan:entrants.per_division.max:pro}}")), live),
     ).toEqual(["fee ladder: no row for Pro"]);
-    // Either rung of the pass answers for the Event Pass label.
-    expect(feeLadderFaults(feeLadderRows(table.replace(tok("event_pass"), tok("event_pass_l"))), live)).toEqual([]);
+    // Only the pass that is sold answers for the Event Pass label: a cell that reads the retired larger rung is a mispairing.
+    expect(feeLadderFaults(feeLadderRows(table.replace(tok("event_pass"), tok("event_pass_l"))), live)).toEqual([
+      'fee ladder: "Event Pass" reads the event_pass_l cell, but its plan key is event_pass',
+    ]);
   });
 
   // ── THE WIDENED SWEEP, W3 ─────────────────────────────────────────────────
@@ -1716,7 +1718,7 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
   });
 
   it("lets a table declare the subset it carries, and refuses a bad declaration", () => {
-    const live = { community: 5, event_pass: 4, event_pass_l: 4, pro: 2, enterprise: 1 };
+    const live = { community: 5, event_pass: 4, pro: 2, enterprise: 1 };
     const groupsShaped = [
       "| The group's plan | Platform fee on entries |",
       "| --- | --- |",
@@ -2166,7 +2168,6 @@ const GATED_ARTICLES: Record<string, string[]> = {
 /** The seed rows this article quotes. Read from the seed, never restated — the
  *  claim and the number have to come from different places or the comparison
  *  proves nothing. */
-const sizePack = stripePlans.size_packs.find((s) => s.key === "size_pack_32")!;
 const orgAddons = stripePlans.org_addons;
 
 /** The article as ONE value for the half-rate rule, joined the way
@@ -2236,9 +2237,7 @@ describe("the add-ons article says what the billing code actually does", () => {
     // config/__tests__/stripe-plans.test.ts.
     // The SIZE PACK's delta went the same way in Task 14a, for the same
     // reason: the article no longer names an add-on nobody can buy from a
-    // screen (see "says there is no add-on … only while that is still true"
-    // below), and its catalog shape stays guarded in stripe-plans.test.ts.
-    expect(sizePack.delta_each, "the size pack still exists in the catalog").toBeGreaterThan(0);
+    // screen. The pack is no longer sold at all, and the article still must not describe it.
     expect(addOns, "a size pack is described again").not.toMatch(/size pack/i);
     expect(orgAddons.length, "no extra-organisation add-on to describe").toBeGreaterThan(0);
     for (const addon of orgAddons) {
@@ -2261,9 +2260,6 @@ describe("the add-ons article says what the billing code actually does", () => {
     for (const [plan, cadences] of cadencesByPlan) {
       expect([...cadences].sort(), `${plan} rider cadences`).toEqual(["month", "year"]);
     }
-    // …and the one-time add-ons have no interval at all, which is what makes
-    // "one-time" true of them.
-    expect(sizePack.price).not.toHaveProperty("interval");
   });
 });
 
@@ -3209,19 +3205,16 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
     }
   });
 
-  // CLAIM: "There is no screen for buying a size pack" (was "Size packs have no
-  // control in Settings yet either"; reworded when the page was proven against
-  // the product, Task 8). True today and the single most rot-prone
-  // sentence on the page: the day somebody builds either control, the article
-  // starts telling customers to email support for a button that is on screen.
-  // Nothing about the copy can detect that, so this watches the CODE.
-  it("says there is no screen for buying a size pack only while that is still true", () => {
+  // CLAIM: "There is no add-on for more team members, or for more entrants or divisions in one competition". True today and the
+  // most rot-prone sentence on the page: the day somebody builds the extra-seat control, the article starts telling customers to
+  // email support for a button that is on screen. Nothing about the copy can detect that, so this watches the CODE. (Size packs are
+  // no longer sold, so the entrants half of the sentence is true by that fact and has no purchase route left to watch.)
+  it("says there is no add-on for more team members only while that is still true", () => {
     // The purchase entry points. A control means a component or page reaching
     // for one of these — the API routes and the usecases themselves are not
     // evidence of a UI, which is exactly the distinction the sentence makes.
     for (const [addOn, route] of [
       ["extra seats", "/api/billing/extra-seats"],
-      ["size packs", "/api/billing/size-pack-checkout"],
     ] as const) {
       const callers = allStrippedSources()
         .filter(([file]) => file.startsWith("components/") || file.startsWith("app/"))
@@ -3232,7 +3225,7 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
         .map(([file]) => file);
       expect(
         callers,
-        `${addOn} now has a caller in the UI. For size packs, content/help/billing/add-ons.md still says there is no screen for buying a size pack and that sentence has to go; for extra seats, entitlements v18 R13 hid the add-on from the article altogether, so a purchase control appearing means the hide has been undone and the copy has to come back`,
+        `${addOn} now has a caller in the UI: entitlements v18 R13 hid the add-on from the article altogether, so a purchase control appearing means the hide has been undone and the copy has to come back`,
       ).toEqual([]);
     }
     // KNOWN-POSITIVE on the same read: the routes DO exist, so the walk is
@@ -3243,12 +3236,9 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
       files.some(([f]) => f === "app/api/billing/extra-seats/route.ts"),
       "the extra-seats route moved — re-point this guard",
     ).toBe(true);
-    // ONE, not two: R13 removed the extra-seat section, so only the size pack
-    // still makes this claim. A count rather than a floor, so re-adding the
-    // hidden add-on's copy reds here and gets read.
-    // Task 14a: one sentence now covers both — "no add-on for more team
+    // Task 14a: one sentence covers both halves — "no add-on for more team
     // members" is the extra seat, "or for more entrants or divisions in one
-    // competition" is the size pack. Exactly one, so a second copy gets read.
+    // competition" is the size pack that is no longer sold. Exactly one, so a second copy gets read.
     expect(
       addOns.match(
         /There is no add-on for more team members, or for more entrants or divisions in one competition\./g,

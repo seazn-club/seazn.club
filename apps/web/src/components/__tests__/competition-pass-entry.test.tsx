@@ -139,30 +139,23 @@ describe("CompetitionPassEntry", () => {
     expect(html).not.toContain("$29");
   });
 
-  it("names the RUNG that is held, not the product family", () => {
-    // v17 #294. This eyebrow is the only thing the competition's own chrome
-    // says about its pass, so "Event Pass active" over an `event_pass_l` row
-    // tells a $59 buyer they hold the $29 product. Both arms, because a card
-    // hardcoded the other way would satisfy either one alone.
-    const m = render({ passKey: "event_pass" });
-    expect(m).toContain(ACTIVE_LABELS.event_pass);
-    expect(m).not.toContain(ACTIVE_LABELS.event_pass_l);
-
-    const l = render({ passKey: "event_pass_l" });
-    expect(l).toContain(ACTIVE_LABELS.event_pass_l);
-    expect(l).not.toContain(ACTIVE_LABELS.event_pass);
-  });
-
-  it("carries the rung as an attribute, not only as copy", () => {
-    // Pinned to the KEY so a rename of the label cannot silently empty the
-    // assertions above, and so e2e can assert the rung without matching prose.
-    expect(render({ passKey: "event_pass_l" })).toContain('data-pass-held-rung="event_pass_l"');
-    expect(render({ passKey: "event_pass" })).toContain('data-pass-held-rung="event_pass"');
+  it("names the rung that is held, by the dictionary's own label for it", () => {
+    // This eyebrow is the only thing the competition's own chrome says about its pass. The label is the one `passActiveLabels`
+    // builds from the dictionary (one rung is sold, so it carries no size letter), and the row's key rides as an attribute so e2e
+    // can assert the rung without matching prose. A key that is not a rung we sell is read as the sold one at the layout
+    // (`isPassKey`), so what reaches this component is always a key of the labels record.
+    const labels = Object.entries(ACTIVE_LABELS);
+    expect(labels.length, "anti-vacuity: a label per rung").toBeGreaterThan(0);
+    for (const [key, label] of labels) {
+      const html = render({ passKey: key as PassKey });
+      expect(html, key).toContain(label);
+      expect(html, key).toContain(`data-pass-held-rung="${key}"`);
+    }
   });
 
   it("leaves no un-substituted placeholder in the held signal", () => {
     // `t()` renders a forgotten interpolation var as the literal `{rung}`.
-    expect(render({ passKey: "event_pass_l" })).not.toContain("{rung}");
+    expect(render({ passKey: "event_pass" })).not.toContain("{rung}");
   });
 
   it("still shows the active signal to a viewer who cannot buy", () => {
@@ -238,7 +231,6 @@ describe("CompetitionPassEntry — ended", () => {
     const html = render({ passKey: "event_pass", lockReason: "terminal" });
     expect(html).toContain(ENDED);
     expect(html).not.toContain(ACTIVE);
-    expect(html).not.toContain(ACTIVE_LABELS.event_pass_l);
   });
 
   it("never re-offers the purchase — no price, no link, no CTA hook", () => {

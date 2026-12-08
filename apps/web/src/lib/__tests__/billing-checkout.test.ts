@@ -212,7 +212,7 @@ describe("buildPassCheckoutParams (v3/07 §3)", () => {
     expect(other.invoice_creation?.invoice_data?.description).toBe("Event Pass — Autumn Open");
   });
 
-  // v17 #294 — the L rung. `pass_key` in the session metadata is the ONLY thing
+  // v17 #294 — the rung. `pass_key` in the session metadata is the ONLY thing
   // that tells the webhook / reconcile-on-return path which rung was bought, and
   // the invoice description is the only thing that tells the BUYER: both rungs
   // land in the same invoices.list() on the billing page and on PDFs that are
@@ -227,17 +227,15 @@ describe("buildPassCheckoutParams (v3/07 §3)", () => {
     }
   });
 
-  it("names the rung on the invoice line, so a $59 L is not filed as a $29 M", () => {
+  it("names the rung on the invoice line, followed by the competition", () => {
     const m = buildPassCheckoutParams({ ...pass, passKey: "event_pass" });
-    const l = buildPassCheckoutParams({ ...pass, passKey: "event_pass_l" });
     expect(m.invoice_creation?.invoice_data?.description).toBe("Event Pass — Riverside Cup");
-    expect(l.invoice_creation?.invoice_data?.description).toBe("Event Pass L — Riverside Cup");
     // The competition name still varies independently — the rung label is a
     // prefix, not a replacement for the per-competition naming above.
     expect(
-      buildPassCheckoutParams({ ...pass, passKey: "event_pass_l", competitionName: "Autumn Open" })
+      buildPassCheckoutParams({ ...pass, passKey: "event_pass", competitionName: "Autumn Open" })
         .invoice_creation?.invoice_data?.description,
-    ).toBe("Event Pass L — Autumn Open");
+    ).toBe("Event Pass — Autumn Open");
   });
 });
 

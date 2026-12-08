@@ -34,18 +34,18 @@ const passRungs: Rung[] = stripePlans.passes.map((p) => ({
 }));
 
 describe.skipIf(!HAS_DB)("the declaration", () => {
-  it("gives every rung the product can sell exactly one source for its grant, and the two grants differ", async () => {
-    // `passGrantsByRung` asserts the one-source rule per rung (and that each is a positive whole number) and prints nothing on
-    // success, so the counts are pinned here: both rungs, and two different figures. Anti-vacuity FIRST: every assertion in this
-    // file about "L's grant" is satisfied by a flat figure unless the two numbers actually differ.
+  it("gives every rung the product can sell a catalogue row for its grant", async () => {
+    // `passGrantsByRung` asserts the row exists per rung (and that each is a positive whole number) and prints nothing on success, so
+    // the count is pinned here: one grant per rung that is sold, and at least one rung.
     const grants = await passGrantsByRung(sql);
     expect(Object.keys(grants).sort()).toEqual([...PASS_KEYS].sort());
-    expect(grants.event_pass_l).not.toBe(grants.event_pass);
+    expect(Object.keys(grants).length).toBeGreaterThan(0);
   });
 });
 
-/** Inputs to the function under test, not claims about the product: distinct from each other and from every figure the product quotes. */
-const FIXTURE_GRANTS = { event_pass: 7, event_pass_l: 9 } as const;
+/** Inputs to the function under test, not claims about the product: two rungs, so the per-rung rule can be witnessed (the product sells
+ *  one; the second key is a synthetic stand-in), distinct from each other and from every figure the product quotes. */
+const FIXTURE_GRANTS = { event_pass: 7, event_pass_second: 9 } as const;
 const faultsFor = (rungs: Rung[]) => passCreditGrantFaults(rungs, FIXTURE_GRANTS);
 
 describe("passCreditGrantFaults judges each rung against ITS OWN grant", () => {
@@ -59,8 +59,9 @@ describe("passCreditGrantFaults judges each rung against ITS OWN grant", () => {
     const grants = await passGrantsByRung(sql);
     expect(passCreditGrantFaults(passRungs, grants).filter((f) => !f.includes("does not state"))).toEqual([]);
     expect(passRungTypedFigureFaults(passRungs)).toEqual([]);
-    // …and the fixture is real: two rungs, so the assertions above are not satisfied by an empty list.
-    expect(passRungs).toHaveLength(2);
+    // …and the fixture is real: every rung that is sold, so the assertions above are not satisfied by an empty list.
+    expect(passRungs.length).toBeGreaterThan(0);
+    expect(passRungs.map((r) => r.key)).toEqual([...PASS_KEYS]);
     for (const rung of passRungs) {
       expect(rung.description, `${rung.key}: announces a one-time credit top-up`).toMatch(/\bone-time top-up of AI credits\b/i);
       for (const grant of Object.values(grants)) {
@@ -70,9 +71,9 @@ describe("passCreditGrantFaults judges each rung against ITS OWN grant", () => {
   });
 
   const M = "event_pass";
-  const L = "event_pass_l";
+  const L = "event_pass_second";
   const mGrant = FIXTURE_GRANTS.event_pass;
-  const lGrant = FIXTURE_GRANTS.event_pass_l;
+  const lGrant = FIXTURE_GRANTS.event_pass_second;
 
   it("faults a rung that quotes the OTHER rung's number — both directions", () => {
     // The defect this wave creates and the flat rule could not express. L's

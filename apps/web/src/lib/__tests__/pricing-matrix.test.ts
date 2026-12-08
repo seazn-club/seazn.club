@@ -17,7 +17,7 @@ import {
   PRICING_COLUMN_LABEL_KEY,
   type MatrixData,
 } from "@/lib/pricing-matrix";
-import { ALL_PLAN_KEYS, HIDDEN_PASS_KEYS, SELLABLE_PASS_KEYS } from "@/lib/currency";
+import { ALL_PLAN_KEYS, PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
 import { sql } from "@/lib/db";
 
@@ -235,25 +235,25 @@ describe("buildPricingSections — the /pricing pivot", () => {
   // The columns are the PURCHASABLE offers, and nothing else. Enumerated
   // against the authority in lib/currency.ts rather than typed here, so this
   // asks the same question the page does instead of restating today's answer.
-  it("is every purchasable plan — no enterprise, and no rung that is off sale", () => {
+  it("is every purchasable plan — no enterprise, and no retired rung", () => {
     // The positive half first: this table must not quietly lose a column.
     expect([...PRICING_PLAN_KEYS]).toEqual(
       ALL_PLAN_KEYS.filter(
-        (k) => k !== "enterprise" && !(HIDDEN_PASS_KEYS as readonly string[]).includes(k),
+        (k) => k !== "enterprise" && !(RETIRED_PASS_KEYS as readonly string[]).includes(k),
       ),
     );
     expect(PRICING_PLAN_KEYS).toContain("community");
     expect(PRICING_PLAN_KEYS).toContain("pro");
-    for (const sellable of SELLABLE_PASS_KEYS) expect(PRICING_PLAN_KEYS).toContain(sellable);
+    for (const sold of PASS_KEYS) expect(PRICING_PLAN_KEYS).toContain(sold);
     // …then the negative, which is what the change is for.
-    for (const hidden of HIDDEN_PASS_KEYS) {
-      expect(PRICING_PLAN_KEYS, `${hidden} is off sale`).not.toContain(hidden);
+    for (const retired of RETIRED_PASS_KEYS) {
+      expect(PRICING_PLAN_KEYS, `${retired} is not sold`).not.toContain(retired);
     }
     expect(PRICING_PLAN_KEYS).not.toContain("enterprise");
-    // Anti-vacuity: the hidden rung is a REAL plan row, so the exclusion above
-    // is a filter and not a statement about a key that never existed.
-    expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
-    for (const hidden of HIDDEN_PASS_KEYS) expect(ALL_PLAN_KEYS).toContain(hidden);
+    // Anti-vacuity: the retired rung is a REAL plan row (kept until the contract migration), so the exclusion above is a filter and
+    // not a statement about a key that never existed.
+    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
+    for (const retired of RETIRED_PASS_KEYS) expect(ALL_PLAN_KEYS).toContain(retired);
   });
 
   // Every column needs a heading, and each must be its own — two plans sharing
