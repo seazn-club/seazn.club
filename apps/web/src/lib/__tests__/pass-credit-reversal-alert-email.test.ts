@@ -83,20 +83,21 @@ describe("pass credit reversal alert — the rung it names", () => {
       reason,
     });
 
-  it("names the rung on BOTH reasons, and never a rung that is not sold", () => {
+  it("names the pass by its product name on BOTH reasons", () => {
     // Both branches build their own sentence, so a fix applied to one of them
-    // leaves the other lying.
+    // leaves the other lying. One rung is sold, so the name is the product's own: "Event Pass".
     let checked = 0;
     for (const reason of ["consumed", "undetermined"] as const) {
       const m = render("event_pass", reason).text;
-      expect(m, reason).toContain("Event Pass M");
-      expect(m, reason).not.toContain("Event Pass L");
+      expect(m, reason).toContain(`An Event Pass credit for "${base.competitionName}"`);
       checked++;
     }
     expect(checked, "anti-vacuity: both reasons were rendered").toBe(2);
   });
 
-  it("carries the rung into the eyebrow the reader sees first", () => {
-    expect(render("event_pass", "undetermined").html).toContain("Event Pass M");
+  it("carries the name into the eyebrow the reader sees first and the panel's rung line", () => {
+    const { html } = render("event_pass", "undetermined");
+    expect(html).toContain("Billing · Event Pass\n");
+    expect(html).toContain("rung: Event Pass\ngranted:");
   });
 });

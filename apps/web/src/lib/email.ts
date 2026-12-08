@@ -1066,8 +1066,8 @@ export function passCreditReversalIncompleteAlertEmail(opts: PassCreditReversalI
   const absorbed = opts.grantedMinor - opts.reversedMinor;
   const undetermined = opts.reason === "undetermined";
   // Ops-only copy, so this is not translated — but it must still name the rung,
-  // and both branches build their own sentence, so both carry it. One rung is sold, so one name.
-  const rung = "Event Pass M";
+  // and both branches build their own sentence, so both carry it. One rung is sold, so the name is the product's own.
+  const rung = "Event Pass";
   const subject = undetermined
     ? `Pass credit reversal skipped — needs manual review — org ${opts.orgId}`
     : `Pass credit reversal incomplete — org ${opts.orgId}`;
