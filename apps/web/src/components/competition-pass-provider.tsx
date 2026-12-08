@@ -70,12 +70,6 @@ interface PassContext {
    * viewer's language and the organisation's zone, so a client island draws it and never formats a date itself.
    */
   passLine: PassLine | null;
-  /**
-   * Has anything that stands been played in this competition, where it holds no pass? The paywall's sentence reads it: the 30 days start at
-   * the first match, or (when matches have already been played) when the pass is bought. False where a pass is held or none was asked for.
-   * Carries the database's own answer (`competition_has_play`) and never works it out here.
-   */
-  played: boolean;
 }
 
 const CompetitionPassContext = createContext<PassContext>({
@@ -85,8 +79,6 @@ const CompetitionPassContext = createContext<PassContext>({
   lockReason: null,
   sellableRungs: PASS_KEYS,
   passLine: null,
-  // The sentence that is true of a competition where nothing has been played: its days start at the first match.
-  played: false,
 });
 
 /**
@@ -114,7 +106,8 @@ export type PassGateState = "none" | "held" | "ended" | "paid_plan" | "closed";
 
 /**
  * Provide the resolved Event Pass state to a competition subtree. Mounted by
- * `app/o/[orgSlug]/c/[compSlug]/layout.tsx`; nothing else should mount it.
+ * `app/o/[orgSlug]/c/[compSlug]/layout.tsx`; nothing else should mount it (a page that read the
+ * pass's row itself restates part of it with `CompetitionPassRowScope`).
  *
  * `passKey` is REQUIRED and carries null for "no pass" rather than pairing a
  * boolean with a rung: two sources for one fact is how a card ends up naming
@@ -145,9 +138,6 @@ export function CompetitionPassProvider({
   sellableRungs = PASS_KEYS,
   // Null for the same reason `lockReason` defaults to null: an omission says nothing about dates rather than the wrong thing.
   passLine = null,
-  // False for the same reason `passLine` is null: an omission says the days start at the first match, which is the rule, rather than
-  // claiming a play that nobody asked about.
-  played = false,
   children,
 }: {
   passKey: PassKey | null;
@@ -156,16 +146,40 @@ export function CompetitionPassProvider({
   lockReason?: PassLockReason | null;
   sellableRungs?: readonly PassKey[];
   passLine?: PassLine | null;
-  played?: boolean;
   children: ReactNode;
 }) {
   const value = useMemo(
-    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine, played }),
-    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine, played],
+    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine }),
+    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine],
   );
   return (
     <CompetitionPassContext.Provider value={value}>{children}</CompetitionPassContext.Provider>
   );
+}
+
+/**
+ * A page that read the pass's row ITSELF, on this visit, restates the three facts that row decides (the rung, why it stopped applying, the
+ * dates) for its whole subtree. The plan, the currency and the rungs on offer stay the layout's: they are not the row's.
+ *
+ * Why it exists: the competition layout is built once and kept while a visitor moves between the pages below it, so what it provided can be
+ * older than the visit (a match started from another tab, a pass that has since ended). Restating only the line would let the card say
+ * "Event Pass active" over "The pass ended on ..."; restating the rung and the lock reason beside it makes every island on the page, the entry
+ * and any gate, agree with one read. Build the props with `passScopeOf` (server/usecases/event-pass), the one place a row becomes them.
+ */
+export function CompetitionPassRowScope({
+  passKey,
+  lockReason,
+  passLine,
+  children,
+}: {
+  passKey: PassKey | null;
+  lockReason: PassLockReason | null;
+  passLine: PassLine | null;
+  children: ReactNode;
+}) {
+  const outer = useContext(CompetitionPassContext);
+  const value = useMemo(() => ({ ...outer, passKey, lockReason, passLine }), [outer, passKey, lockReason, passLine]);
+  return <CompetitionPassContext.Provider value={value}>{children}</CompetitionPassContext.Provider>;
 }
 
 /**
@@ -229,11 +243,6 @@ export function usePassLockReason(): PassLockReason | null {
  */
 export function usePassLine(): PassLine | null {
   return useContext(CompetitionPassContext).passLine;
-}
-
-/** Has anything been played in this competition, where it holds no pass: which of the paywall's two sentences about when the days start is true. */
-export function usePassPlayed(): boolean {
-  return useContext(CompetitionPassContext).played;
 }
 
 /**

@@ -1,13 +1,15 @@
-// Review I3 (plan 2026-12-06 Task C2b, fix round 1): the competition page draws the pass's dates from ITS OWN read, made on each visit and
-// only after the page's membership check, never from the line the layout built.
+// Review I3 and re-review I-1 (plan 2026-12-06 Task C2b, fix rounds 1 and 2): the competition page draws the pass's STATE and DATES from ITS OWN
+// read, made on each visit and only after the page's membership check, never from what the layout built.
 //
 // Why: the layout is built once and kept while a visitor moves between the pages below it. Driven on 2026-12-08: a waiting pass's page, back
 // by links from the match page with no reload after the first match had been started from another tab, still said "Your 30 days start at the
-// first match". So here the layout's provider carries a STALE (waiting) line and the page's own read says running, and the page must show
-// running. The sequence is the test: the layout's answer first, the page's own second, and they disagree.
+// first match". Round 2: the entry took its state ("Event Pass active") from the layout and its line from the page, so a pass that had ended
+// while the visitor stayed inside the competition drew "Event Pass active" over "The pass ended on ...". So here the layout's provider carries a
+// STALE state and line and the page's own read says otherwise, and the page must show ITS read, as one thing. The sequence is the test: the
+// layout's answer first, the page's own second, and they disagree.
 //
 // Same scaffold as competition-page-online-unpaid.test.tsx beside it: the real async page, the seams below it mocked. The pass row is the one
-// seam that matters here and it is a hand-built row of the exact shape `readPassRow` returns.
+// seam that matters here and it is a hand-built row of the exact shape `readPassRowOnce` returns; `passScopeOf` and the entry are the real ones.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CompetitionDesk } from "@/server/usecases/competition-desk";
@@ -30,9 +32,10 @@ vi.mock("@/server/page-auth", () => ({
     };
   },
 }));
-vi.mock("@/server/usecases/event-pass", () => ({
-  readPassRow: async (competitionId: string) => {
-    h.readCalls.push(competitionId);
+vi.mock("@/server/usecases/event-pass", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/usecases/event-pass")>()),
+  readPassRowOnce: async (orgId: string, competitionId: string) => {
+    h.readCalls.push(`${orgId}/${competitionId}`);
     return h.row;
   },
 }));
@@ -68,44 +71,43 @@ vi.mock("@/server/logger", () => ({ log: { error: () => undefined, warn: () => u
 import Page from "../page";
 import { CompetitionPassProvider } from "@/components/competition-pass-provider";
 import { passLine, type PassLine } from "@/lib/event-pass-dates";
-import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import en from "@/dictionaries/en/ui.json";
+import { passRowOf } from "./_pass-row";
 
 const DAY = 24 * 3_600_000;
 
-/** The row `readPassRow` returns, for a pass whose first match started `daysIn` days ago (null: it has not started). */
-function passRow(daysIn: number | null): Record<string, unknown> {
-  const bought = Date.now() - 3 * DAY;
+type Kind = "waiting" | "running" | "ended" | "none";
+const passRow = (kind: Kind) => passRowOf(kind);
+
+/** What the LAYOUT provided when the visitor arrived, for a pass in the given state: the rung, why it stopped applying, and the line. */
+function layoutOf(kind: Kind): { passKey: "event_pass" | null; lockReason: "expired" | null; line: PassLine | null } {
+  const status = {
+    waiting: { kind: "waiting", stopsAt: new Date(Date.now() + 87 * DAY) },
+    running: { kind: "running", endsAt: new Date(Date.now() + 20 * DAY) },
+    ended: { kind: "ended", endedAt: new Date(Date.now() - 4 * DAY) },
+    none: { kind: "none" },
+  }[kind] as Parameters<typeof passLine>[0]["status"];
   return {
-    pass_key: "event_pass",
-    status: "live",
-    org_tz: "UTC",
-    played: null,
-    pass_live: true,
-    pass_started: daysIn !== null,
-    pass_at: new Date(daysIn === null ? bought + 90 * DAY : Date.now() - daysIn * DAY + PASS_WINDOW_DAYS * DAY),
+    passKey: kind === "none" ? null : "event_pass",
+    lockReason: kind === "ended" ? "expired" : null,
+    line: passLine({ dict: en as never, locale: "en", tz: "UTC", status, now: new Date() }),
   };
 }
 
-/** The line the LAYOUT built when the visitor arrived, before the first match: the one that goes stale. */
-const STALE: PassLine = passLine({
-  dict: en as never,
-  locale: "en",
-  tz: "UTC",
-  status: { kind: "waiting", stopsAt: new Date(Date.now() + 87 * DAY) },
-  now: new Date(),
-})!;
-
-async function render(opts: { layoutLine: PassLine | null }): Promise<string> {
+async function render(layout: Kind): Promise<string> {
   const el = await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }), searchParams: Promise.resolve({}) });
+  const l = layoutOf(layout);
   return renderToStaticMarkup(
-    <CompetitionPassProvider passKey="event_pass" passLine={opts.layoutLine}>
+    <CompetitionPassProvider passKey={l.passKey} lockReason={l.lockReason} passLine={l.line}>
       {el}
     </CompetitionPassProvider>,
   );
 }
 /** The phase of the line the page drew, or null when it drew none. */
 const phaseOf = (html: string): string | null => /data-pass-line-phase="([a-z]+)"/.exec(html)?.[1] ?? null;
+/** The state card the page drew: the held signal, the ended card, or neither. */
+const cardOf = (html: string): "held" | "ended" | null =>
+  html.includes("data-pass-held") ? "held" : html.includes("data-pass-ended") ? "ended" : null;
 
 beforeEach(() => {
   h.member = true;
@@ -113,45 +115,82 @@ beforeEach(() => {
   h.readCalls.length = 0;
 });
 
-describe("the competition page's own pass line", () => {
-  it("premise: the layout's stale line really is a waiting line, and the page row really is a running pass", () => {
-    expect(STALE.phase).toBe("waiting");
-    expect(passRow(2)).toMatchObject({ pass_started: true, pass_live: true });
+describe("the competition page's own pass state and line", () => {
+  it("premise: the four rows really are four states, and the layout's stale answers really are stale for each", () => {
+    expect(passRow("running")).toMatchObject({ pass_started: true, pass_live: true });
+    expect(passRow("ended")).toMatchObject({ pass_live: false });
+    expect(layoutOf("waiting").line?.phase).toBe("waiting");
+    expect(layoutOf("ended").lockReason).toBe("expired");
   });
 
   it("draws what its own read says (running), not the layout's waiting line, once the first match has started", async () => {
-    h.row = passRow(2);
-    const html = await render({ layoutLine: STALE });
+    h.row = passRow("running");
+    const html = await render("waiting");
     expect(phaseOf(html)).toBe("running");
     expect(html).not.toContain("start at the first match");
-    expect(h.readCalls).toEqual(["comp-1"]);
+    expect(h.readCalls).toEqual(["org-1/comp-1"]);
   });
 
-  it("the other way too: a layout line that says running does not outlive a pass the page reads as waiting (a match taken back)", async () => {
-    h.row = passRow(null);
-    const running = passLine({ dict: en as never, locale: "en", tz: "UTC", status: { kind: "running", endsAt: new Date(Date.now() + 20 * DAY) }, now: new Date() })!;
-    const html = await render({ layoutLine: running });
-    expect(phaseOf(html)).toBe("waiting");
+  it("the other way too: a layout that says running does not outlive a pass the page reads as waiting (a match taken back)", async () => {
+    h.row = passRow("waiting");
+    expect(phaseOf(await render("running"))).toBe("waiting");
   });
 
   it("reads again on every visit: two renders, two reads, each with its own answer", async () => {
-    h.row = passRow(null);
-    expect(phaseOf(await render({ layoutLine: STALE }))).toBe("waiting");
-    h.row = passRow(2);
-    expect(phaseOf(await render({ layoutLine: STALE }))).toBe("running");
-    expect(h.readCalls).toEqual(["comp-1", "comp-1"]);
+    h.row = passRow("waiting");
+    expect(phaseOf(await render("waiting"))).toBe("waiting");
+    h.row = passRow("running");
+    expect(phaseOf(await render("waiting"))).toBe("running");
+    expect(h.readCalls).toEqual(["org-1/comp-1", "org-1/comp-1"]);
   });
 
-  it("a competition with no pass draws no line, whatever the layout holds", async () => {
-    h.row = { ...passRow(null), pass_key: null, pass_live: null, pass_started: null, pass_at: null };
-    const html = await render({ layoutLine: STALE });
+  it("a competition with no pass draws no line and no pass card, whatever the layout holds", async () => {
+    h.row = passRow("none");
+    const html = await render("waiting");
     expect(phaseOf(html)).toBeNull();
+    expect(cardOf(html)).toBeNull();
+  });
+
+  // Re-review I-1. The state and the line are one read: whatever the layout held, the page never draws "active" over an ended line or "ended"
+  // over a running one. Every pair of (what the layout held, what the page reads) is drawn, and each is held to the same rule.
+  it("state and line never contradict each other, for every layout state against every page state", async () => {
+    const kinds: Kind[] = ["waiting", "running", "ended", "none"];
+    let checked = 0;
+    for (const layout of kinds) {
+      for (const page of kinds) {
+        h.row = passRow(page);
+        const html = await render(layout);
+        const where = `layout ${layout}, page ${page}`;
+        if (page === "ended") {
+          expect(cardOf(html), where).toBe("ended");
+          expect(phaseOf(html), where).toBe("ended");
+        } else if (page === "none") {
+          expect(cardOf(html), where).toBeNull();
+          expect(phaseOf(html), where).toBeNull();
+        } else {
+          expect(cardOf(html), where).toBe("held");
+          expect(phaseOf(html), where).toBe(page);
+        }
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: 4 x 4 pairs drawn").toBe(16);
+  });
+
+  it("the pass has ended while the layout is old: the ended card carries the ended line, and nothing says the pass is active", async () => {
+    h.row = passRow("ended");
+    const html = await render("running");
+    expect(cardOf(html)).toBe("ended");
+    expect(phaseOf(html)).toBe("ended");
+    expect(html).not.toContain("data-pass-held");
+    expect(html).not.toMatch(/Event Pass active/i);
+    expect(html).toContain("The pass ended on");
   });
 
   it("asks nothing before the membership check: a visitor who is not a member is refused and the pass row is never read", async () => {
     h.member = false;
-    h.row = passRow(2);
-    await expect(render({ layoutLine: STALE })).rejects.toThrow(/404/);
+    h.row = passRow("running");
+    await expect(render("waiting")).rejects.toThrow(/404/);
     expect(h.readCalls).toEqual([]);
   });
 });

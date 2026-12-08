@@ -38,12 +38,11 @@ export const dynamic = "force-dynamic";
 // child page owns the 404 / permanent-redirect, and a pass state is never worth
 // pre-empting it.
 import { getCurrentUser, getOrgRole } from "@/lib/auth";
-import { isPaidPlan, orgPlanKey, passLockReason, type PassLockReason } from "@/lib/entitlements";
-import { passLineOfRow, type PassLine } from "@/lib/event-pass-dates";
+import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
 import { getDictionary } from "@/lib/i18n";
 import { resolveLocale } from "@/lib/resolve-locale";
-import { readPassRow } from "@/server/usecases/event-pass";
-import { isPassKey, PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
+import { passScopeOf, readPassRowOnce, type PassRowScope } from "@/server/usecases/event-pass";
+import { PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
 import { sellablePassRungs } from "@/lib/pass-vs-plan";
 import { preferredCurrency } from "@/lib/currency-server";
 import { orgBySlug, compBySlug } from "@/server/slug-resolve";
@@ -68,10 +67,7 @@ export default async function CompetitionLayout({
   params: Promise<{ orgSlug: string; compSlug: string }>;
 }) {
   const { orgSlug, compSlug } = await params;
-  const { passKey, paidPlan, sellableRungs, currency, lockReason, line, played } = await passState(
-    orgSlug,
-    compSlug,
-  );
+  const { passKey, paidPlan, sellableRungs, currency, lockReason, passLine } = await passState(orgSlug, compSlug);
   return (
     <CompetitionPassProvider
       passKey={passKey}
@@ -79,8 +75,7 @@ export default async function CompetitionLayout({
       sellableRungs={sellableRungs}
       currency={currency}
       lockReason={lockReason}
-      passLine={line}
-      played={played}
+      passLine={passLine}
     >
       {children}
     </CompetitionPassProvider>
@@ -117,15 +112,17 @@ export default async function CompetitionLayout({
  * `org_has_feature` call. A status list or a date comparison written here would
  * be a second copy.
  *
- * The pass's DATES (plan C2b) ride the same read (`readPassRow`, which the competition page calls again on each visit): `pass_at` is
- * `pass_ends_at(...)` and `pass_started` says whether the clock has begun, so one row answers waiting, running or ended. The line is finished
- * HERE, on the server, in the viewer's language and the organisation's venue zone, and crosses to the client as plain strings: a browser that
- * formatted a date itself could print a different text from the server's and fail to hydrate.
+ *  * The pass's DATES (plan C2b) ride the same read (`readPassRowOnce`): `pass_at` is `pass_ends_at(...)` and `pass_started` says whether the
+ * clock has begun, so one row answers waiting, running or ended. The line is finished HERE, on the server, in the viewer's language and the
+ * organisation's venue zone, and crosses to the client as plain strings: a browser that formatted a date itself could print a different text
+ * from the server's and fail to hydrate.
  *
  * Two things follow from where the line lives. First, only for a MEMBER of the organisation: this layout is not membership-gated (see the
  * top of the file), so a visitor who is not one would otherwise be sent the pass's dates in the page payload before the page below answers
- * them with a 404. Second, it is built when the layout renders and kept while a visitor moves between pages below it, so it is the PAYWALL's
- * line (the ended card), not the one beside the competition's title: that page reads its own on every visit.
+ * them with a 404. Second, this layout is built once and kept while a visitor moves between pages below it, so what it provides about the
+ * pass (the rung, whether it still applies, the line) can be older than the visit. The pages that draw the pass's state read the row
+ * themselves on every visit, after their own membership check, and restate those three facts for their subtree (`CompetitionPassRowScope`);
+ * this provider is what every other page under /c reads.
  *
  * `stripe_payment_intent` is NOT consulted: it is nullable by design (V271),
  * and a staff-granted pass with a null intent is fully active.
@@ -142,15 +139,13 @@ export default async function CompetitionLayout({
 async function passState(
   orgSlug: string,
   compSlug: string,
-): Promise<{
-  passKey: PassKey | null;
-  paidPlan: boolean;
-  sellableRungs: PassKey[];
-  currency: Currency;
-  lockReason: PassLockReason | null;
-  line: PassLine | null;
-  played: boolean;
-}> {
+): Promise<
+  PassRowScope & {
+    paidPlan: boolean;
+    sellableRungs: PassKey[];
+    currency: Currency;
+  }
+> {
   const none = {
     passKey: null,
     paidPlan: false,
@@ -159,8 +154,7 @@ async function passState(
     sellableRungs: [...PASS_KEYS] as PassKey[],
     currency: "usd" as Currency,
     lockReason: null,
-    line: null,
-    played: false,
+    passLine: null,
   };
   const org = await orgBySlug(orgSlug);
   if (!org || "renamedTo" in org) return none;
@@ -168,15 +162,19 @@ async function passState(
   if (!comp || "renamedTo" in comp) return none;
   const [row, planKey, currency, member] = await Promise.all([
     // FROM the competition, and the pass LEFT-joined (#376): a competition with no pass still returns its status, so the sale can be
-    // judged in the very case it has to be. One round trip, and the same read the competition page makes for its own line.
-    readPassRow(comp.id, { played: true }),
+    // judged in the very case it has to be. The same read, once per request, as the pages below make for the state and dates they draw.
+    readPassRowOnce(org.id, comp.id),
     orgPlanKey(org.id),
     preferredCurrency(org.id),
     viewerIsMember(org.id),
   ]);
   const hasPass = row?.pass_key != null;
-  // Judged for every competition now, pass or no pass.
-  const lockReason = row ? passLockReason(row.status, row.pass_live) : null;
+  // The rung, why the pass stopped applying (judged for every competition, pass or none) and the dates: `passScopeOf` is where a row becomes
+  // them, the one the pages below use too. Only a competition that holds a pass has dates, and only a member of its organisation is sent
+  // them: the dictionary is read only then, so every other page under /c pays nothing for it.
+  const locale = hasPass && member ? await resolveLocale() : null;
+  const scope = passScopeOf(row, locale ? { locale, dict: await getDictionary(locale, "ui") } : undefined);
+  const { lockReason } = scope;
   // `paidPlan` here means "the plan already covers everything a pass could add
   // to this competition", which is what every consumer of the flag actually
   // uses it for: `usePassGateState` returns `paid_plan` and the buy chip
@@ -196,22 +194,11 @@ async function passState(
       ? []
       : ((await sellablePassRungs(PASS_KEYS, planKey, paid)) as PassKey[]);
   const covered = paid && sellableRungs.length === 0;
-  // Only a competition that holds a pass has dates, and only a member of its organisation is sent them. The dictionary is read only then:
-  // every other page under /c pays nothing for it.
-  let line: PassLine | null = null;
-  if (hasPass && member) {
-    const locale = await resolveLocale();
-    line = passLineOfRow({ dict: await getDictionary(locale, "ui"), locale, row, now: new Date() });
-  }
   return {
-    passKey: hasPass && isPassKey(row.pass_key) ? (row.pass_key as PassKey) : hasPass ? "event_pass" : null,
+    ...scope,
     paidPlan: covered,
     sellableRungs,
     currency,
-    lockReason,
-    line,
-    // Where the sale is still open: the paywall's sentence says when the days start, which depends on whether anything has been played.
-    played: row?.played === true,
   };
 }
 

@@ -1516,7 +1516,9 @@ test.describe("the pass's dates on the competition page, the buy page and Plan &
   // below it, so a line finished THERE outlived the first match: back by links with no reload, a pass that was running still read "Your 30
   // days start at the first match". The competition page now reads the pass's row itself on every visit. This is the drive, as a test: open the
   // page (waiting), go by links to a match, have the first match started from somewhere else (the same call another device or tab makes, with
-  // no refresh in THIS tab), come back by the link, and read the line. A reload is the control: it always said running.
+  // no refresh in THIS tab), come back by the link, and read the line. Then the same for Settings (fix round 2: it mounts the same entry and
+  // drew the layout's old line), and for the pass ENDING while the tab stays open (the entry's state and line are one read, never "active"
+  // over "ended"). A reload is the control: it always said what is true.
   test("the first match is started elsewhere while this tab stays open: back by links, with no reload, the page says running", async ({ page }) => {
     test.setTimeout(180_000);
     const rig = await seedRig("dlive");
@@ -1566,9 +1568,34 @@ test.describe("the pass's dates on the competition page, the buy page and Plan &
     await expect(running).toContainText(dateText(new Date(Date.now() + PASS_WINDOW_DAYS * DAY_MS)));
     expect(await page.evaluate(() => (window as unknown as { __noReload?: number }).__noReload), "no reload happened on the way").toBe(1);
 
-    // 5. The control: a reload says the same.
+    // 5. Settings, by its link, with no reload: it mounts the same entry and had no read of its own (re-review I-1), so it drew what the layout
+    //    built when this tab arrived, "start at the first match". It must say what the competition page just said.
+    await page.locator(`a[href="${compPath}/settings"]:visible`).first().click();
+    await page.waitForURL(new RegExp(`${compPath}/settings$`), { timeout: 30_000 });
+    const onSettings = page.locator('[data-pass-line][data-pass-line-phase="running"]').first();
+    await expect(onSettings, "Settings drew its own, fresh line").toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-pass-line][data-pass-line-phase="waiting"]')).toHaveCount(0);
+    await expect(onSettings).toContainText(dateText(new Date(Date.now() + PASS_WINDOW_DAYS * DAY_MS)));
+
+    // 6. The pass ends while this tab stays open (its first match is moved back past the window). Nothing refreshes the layout. Settings, then the
+    //    competition page, by links: the state and the line are one read each time, so neither says "Event Pass active" over "ended".
+    await withDb(async (sql) => {
+      await sql`update competition_passes set clock_started_at = ${ago(PASS_WINDOW_DAYS + 1)} where competition_id = ${rig.compId}`;
+    });
+    await page.locator(`a[href="${compPath}"]:visible`).first().click();
+    await page.waitForURL(new RegExp(`${compPath}$`), { timeout: 30_000 });
+    await expect(page.locator("[data-pass-ended]").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-pass-ended] [data-pass-line][data-pass-line-phase="ended"]').first()).toBeVisible();
+    await expect(page.locator("[data-pass-held]")).toHaveCount(0);
+    await page.locator(`a[href="${compPath}/settings"]:visible`).first().click();
+    await page.waitForURL(new RegExp(`${compPath}/settings$`), { timeout: 30_000 });
+    await expect(page.locator('[data-pass-ended] [data-pass-line][data-pass-line-phase="ended"]').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("[data-pass-held]")).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __noReload?: number }).__noReload), "no reload happened on the way").toBe(1);
+
+    // 7. The control: a reload says the same.
     await page.reload();
-    await expect(page.locator('[data-pass-line][data-pass-line-phase="running"]').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-pass-ended] [data-pass-line][data-pass-line-phase="ended"]').first()).toBeVisible({ timeout: 30_000 });
   });
 
   test("a competition with no pass says what the pass would give, before any match", async ({ page }) => {

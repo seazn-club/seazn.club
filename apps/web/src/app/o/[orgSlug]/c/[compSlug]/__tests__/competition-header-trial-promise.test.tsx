@@ -52,6 +52,12 @@ vi.mock("@/server/usecases/card-stats", () => ({
   listDivisionCardStats: async () => new Map(),
   nextLine: () => null,
 }));
+// The pass's state comes from the page's OWN read of the row (fix round 2): an ended pass is the row of one, not what a provider above the page
+// carries.
+vi.mock("@/server/usecases/event-pass", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/usecases/event-pass")>()),
+  readPassRowOnce: async () => passRowOf("ended"),
+}));
 vi.mock("@/server/public-site/data", () => ({ resolveLogoUrl: () => null }));
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
@@ -73,6 +79,7 @@ vi.mock("@/lib/billing", () => ({
 
 import Page from "../page";
 import { CompetitionPassProvider } from "@/components/competition-pass-provider";
+import { passRowOf } from "./_pass-row";
 import { t } from "@/lib/i18n-runtime";
 import uiEn from "@/dictionaries/en/ui.json";
 

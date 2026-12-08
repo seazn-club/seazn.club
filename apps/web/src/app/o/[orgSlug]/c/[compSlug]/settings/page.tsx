@@ -10,6 +10,8 @@ import { archivedSlotsExplainRefusal } from "@/server/usecases/division-slots";
 import { packageRefundPreview } from "@/server/usecases/online-package";
 import { log } from "@/server/logger";
 import { CompetitionPassEntry } from "@/components/competition-pass-entry";
+import { CompetitionPassRowScope } from "@/components/competition-pass-provider";
+import { passScopeOf, readPassRowOnce } from "@/server/usecases/event-pass";
 import { formatMinor } from "@/lib/currency";
 import { lowestPassRung, passActiveLabels } from "@/lib/pass-ladder";
 import { preferredCurrency } from "@/lib/currency-server";
@@ -46,6 +48,7 @@ export default async function CompetitionSettingsPage({
     explainArchivedSlots,
     planKey,
     openStages,
+    passRow,
   ] = await Promise.all([
       getCompetition(auth, id),
       hasFeature(auth.orgId, "discovery.branding"),
@@ -74,7 +77,12 @@ export default async function CompetitionSettingsPage({
       orgPlanKey(auth.orgId),
       // W4 T21 (X-CH-8): what the Complete-competition warning lists. Only an editor is ever shown it.
       canEdit ? openStagesOf(auth, id) : Promise.resolve([]),
+      // The pass's state and dates the entry above the form draws, read on this visit and after the membership check, not taken from the
+      // layout (built once and kept while a visitor moves between pages: its line and its "active" can both be older than the visit).
+      readPassRowOnce(org.id, id),
     ]);
+  // The rung, whether the pass still applies and the line are ONE read, restated below for everything on this page.
+  const passScope = passScopeOf(passRow, { dict, locale });
   const viewerPlan = viewerPlanFrom(planKey);
   const archivedDivisions = allDivisions.filter((d) => d.archived_at !== null);
   // What a PURGE of each archived division does to its Online Chess package (spec 2026-11-23 §11): archive holds the package and
@@ -129,7 +137,7 @@ export default async function CompetitionSettingsPage({
   const suggestedStatus = suggestStatus(competition.status, competition.ends_on, agg);
 
   return (
-    <>
+    <CompetitionPassRowScope {...passScope}>
       {/* The C8 card (owner 2026-11-11) is two columns from `lg`, so the page widens there to the New competition
           form's width; below `lg` it keeps its single-column measure. */}
       <main className="mx-auto max-w-2xl px-4 py-8 lg:max-w-6xl">
@@ -201,6 +209,6 @@ export default async function CompetitionSettingsPage({
           viewerPlan={viewerPlan}
         />
       </main>
-    </>
+    </CompetitionPassRowScope>
   );
 }

@@ -72,7 +72,9 @@ async function forgePass(
 
 /** Where the competition's pass stands, read the way the layout and the competition page read it: `readPassRow`, then `passStatusOfRow`. */
 async function passStatus(competitionId: string) {
-  const row = await readPassRow(competitionId);
+  const [owner] = await sql<{ org_id: string }[]>`select org_id from competitions where id = ${competitionId}`;
+  if (!owner) throw new Error(`no competition ${competitionId}`);
+  const row = await readPassRow(owner.org_id, competitionId);
   if (!row) throw new Error(`no competition ${competitionId}`);
   return passStatusOfRow(row);
 }

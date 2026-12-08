@@ -43,8 +43,6 @@ import { PASS_ENDING_SOON_DAYS, PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS } from "
 import { passLineText } from "@/lib/event-pass-dates";
 import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { passBeatsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
-import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
-import { scoreEvent } from "@/server/usecases/scoring";
 
 /** The rungs the probe reported as sellable, as a LIST. The probe joins them
  *  with "+", so every substring assertion over that field is ambiguous in both
@@ -61,7 +59,6 @@ import {
   usePassGateState,
   usePassLine,
   usePassLockReason,
-  usePassPlayed,
   usePassRung,
   usePassSellableRungs,
 } from "@/components/competition-pass-provider";
@@ -663,53 +660,5 @@ describe.skipIf(!HAS_DB)("competition layout sends the pass's dates to members o
     ]);
     expect([...seen].sort()).toEqual(["pass:true state:held line:null", "pass:true state:held line:waiting"]);
     expect(DAY).toBeGreaterThan(0);
-  });
-});
-
-// The paywall's sentence says when the days start, and that depends on whether anything has been played where no pass is held. The layout
-// carries the database's own answer (`competition_has_play`), asked only for a competition still on offer.
-describe.skipIf(!HAS_DB)("competition layout says whether anything has been played, where no pass is held", () => {
-  function PlayedProbe() {
-    return <span id="p">{`played:${usePassPlayed()}`}</span>;
-  }
-  const playedOf = async (rig: Rig): Promise<string> => {
-    const element = await CompetitionLayout({ children: <PlayedProbe />, params: Promise.resolve({ orgSlug: rig.orgSlug, compSlug: rig.compSlug }) });
-    return /played:[a-z]+/.exec(renderToStaticMarkup(element))![0];
-  };
-  /** A competition with one generated league match, through the real seeds, and the slugs the layout resolves it by. */
-  async function bracketRig(): Promise<Rig & { fixtureId: string; startIt: () => Promise<void> }> {
-    const b = await seedBracket({ sport: "badminton", variant: declaredVariant("badminton", "bwf"), stageKind: "league", entrants: 2 });
-    const [r] = await sql<{ org_slug: string; comp_slug: string }[]>`
-      select o.slug as org_slug, c.slug as comp_slug from competitions c join organizations o on o.id = c.org_id where c.id = ${b.competitionId}`;
-    await invalidateSlugCache("org", null, r!.org_slug);
-    await invalidateSlugCache("competition", b.auth.orgId, r!.comp_slug);
-    const fixtureId = b.fixtureIds[0]!;
-    return {
-      orgId: b.auth.orgId,
-      orgSlug: r!.org_slug,
-      compId: b.competitionId,
-      compSlug: r!.comp_slug,
-      fixtureId,
-      // The real door: the clock and the purchase's stamp both read the append, so a hand-written event row would prove nothing.
-      startIt: async () => {
-        await scoreEvent(b.auth, fixtureId, { expected_seq: 0, type: "core.start", payload: {} });
-      },
-    };
-  }
-
-  it("is false for a competition where nothing has been played, and true once a match has been started", async () => {
-    const rig = await bracketRig();
-    expect(await playedOf(rig)).toBe("played:false");
-    await rig.startIt();
-    const [{ played }] = await sql<{ played: boolean }[]>`select competition_has_play(${rig.compId}) as played`;
-    expect(played, "premise: the database itself reads this competition as played").toBe(true);
-    expect(await playedOf(rig)).toBe("played:true");
-  });
-
-  it("is not asked once a pass is held: a held pass has no offer to word", async () => {
-    const rig = await bracketRig();
-    await rig.startIt();
-    await sql`insert into competition_passes (competition_id, org_id) values (${rig.compId}, ${rig.orgId})`;
-    expect(await playedOf(rig)).toBe("played:false");
   });
 });

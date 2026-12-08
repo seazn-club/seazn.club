@@ -8,7 +8,7 @@
 // refusal.
 //
 // It reads `usePassGateState()` rather than re-deriving anything: the
-// competition layout already resolved BOTH facts (pass row present, org on a
+// competition layout (and, for the pass's own row, the page that mounts this) already resolved BOTH facts (pass row present, org on a
 // paid plan) once per request, and there must stay exactly one definition of
 // which upsell is honest here.
 //
@@ -56,9 +56,9 @@ import {
 import type { PassKey } from "@/lib/currency";
 import { onSale } from "@/lib/on-sale";
 import { PassLineView } from "@/components/pass-line";
-import { passLineText, type PassLine } from "@/lib/event-pass-dates";
+import { passLineText } from "@/lib/event-pass-dates";
 
-/** The entry, or null when it has nothing to say. A hook (it reads the layout's pass context), called unconditionally by the exported
+/** The entry, or null when it has nothing to say. A hook (it reads the pass context), called unconditionally by the exported
  *  wrapper below, which is what lets the wrapper decide whether it has anything to wrap. */
 function usePassEntryNode({
   href,
@@ -70,7 +70,6 @@ function usePassEntryNode({
   goProHref,
   goProLabel,
   canBuy,
-  passLine,
 }: {
   /** routes.competitionUpgrade(orgSlug, compSlug). */
   href: string;
@@ -82,7 +81,7 @@ function usePassEntryNode({
    * The held signal for EVERY rung — `passActiveLabels(dict)`.
    *
    * Every rung, because the page holds the dictionary and this island holds the rung:
-   * only the competition layout read `competition_passes`, and only it knows
+   * only the server read `competition_passes` (the layout, and the page that mounts this), and only it knows
    * which pass is running. A `Record<PassKey, string>` rather than one string
    * plus a rung so a third rung is a compile error at the page, not a card that
    * silently keeps saying "M".
@@ -110,18 +109,13 @@ function usePassEntryNode({
    * links inside the ended card lead to pages that gate themselves.)
    */
   canBuy: boolean;
-  /**
-   * The pass's dates as the PAGE read them on this visit. Omitted, the entry draws the layout's line; given (null for no pass), it
-   * wins. The layout is built once and kept while a visitor moves between pages below it, so its line can still say "start at the first
-   * match" after the match has begun: the competition page reads its own, and the entry draws that.
-   */
-  passLine?: PassLine | null;
 }) {
   const gate = usePassGateState();
   const rung = usePassRung();
   const lockReason = usePassLockReason();
-  const layoutLine = usePassLine();
-  const line = passLine === undefined ? layoutLine : passLine;
+  // The state above and this line are one read: the page that mounts the entry restates both from its own read of the pass's row
+  // (`CompetitionPassRowScope`), so they cannot say "active" over "ended".
+  const line = usePassLine();
 
   if (gate === "paid_plan") return null;
 
@@ -156,8 +150,8 @@ function usePassEntryNode({
     // thing that used to be lit, not as a warning about something else.
     //
     // The sentence is the pass's own ended line (plan C2b): it says that nothing is deleted, the day the pass ended and that the plan's
-    // limits apply again. It is OMITTED rather than defaulted when the layout supplied none: an "Event Pass ended" with no reason is
-    // thin, but a reason written here from nothing could be false.
+    // limits apply again. It is OMITTED rather than defaulted when none was supplied (a viewer the dates are not sent to): an "Event Pass
+    // ended" with no reason is thin, but a reason written here from nothing could be false.
     return (
       <div
         data-pass-ended

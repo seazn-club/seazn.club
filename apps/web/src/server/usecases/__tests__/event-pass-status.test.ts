@@ -55,8 +55,8 @@ async function forge(tx: typeof sql, rig: Rig, bought: Frag, clock: Frag | null)
 }
 
 /** What every production screen reads: the pass row through `readPassRow` and `passStatusOfRow`. `tx` makes `now()` the transaction's own. */
-async function statusOf(tx: typeof sql, competitionId: string) {
-  const row = await readPassRow(competitionId, {}, tx);
+async function statusOf(tx: typeof sql, rig: Rig) {
+  const row = await readPassRow(rig.orgId, rig.competitionId, tx);
   expect(row, "the competition exists, so its row does").toBeDefined();
   return passStatusOfRow(row!);
 }
@@ -84,8 +84,22 @@ describe.skipIf(!HAS_DB)("readPassRow and a bare read of the three columns agree
   it("a competition that holds no pass is `none`, both ways", async () => {
     await inRolledBackTx(async (tx) => {
       const rig = await seed(tx);
-      expect(await statusOf(tx, rig.competitionId)).toEqual({ kind: "none" });
+      expect(await statusOf(tx, rig)).toEqual({ kind: "none" });
       expect(await screenRead(tx, rig.competitionId)).toEqual({ kind: "none" });
+    });
+  });
+
+  // Review m3. The organisation is part of the question: a competition id that did not come from a lookup scoped to the organisation (a
+  // forged URL, a slug-history row, a future caller that forgets) must answer nothing, never another organisation's pass and its dates.
+  it("a foreign organisation gets nothing: the row is the competition's own organisation's, and only theirs", async () => {
+    await inRolledBackTx(async (tx) => {
+      const mine = await seed(tx);
+      const theirs = await seed(tx);
+      await forge(tx, mine, ago(tx, 24), ago(tx, 12));
+      expect(await readPassRow(mine.orgId, mine.competitionId, tx), "premise: the owner reads its own pass").toMatchObject({ pass_key: "event_pass" });
+      expect(await readPassRow(theirs.orgId, mine.competitionId, tx), "another organisation, this competition's id").toBeUndefined();
+      expect(await readPassRow(randomUUID(), mine.competitionId, tx), "an organisation that does not exist").toBeUndefined();
+      expect(await readPassRow(mine.orgId, theirs.competitionId, tx), "this organisation, another's competition (no pass of its own)").toBeUndefined();
     });
   });
 
@@ -97,7 +111,7 @@ describe.skipIf(!HAS_DB)("readPassRow and a bare read of the three columns agree
       await inRolledBackTx(async (tx) => {
         const rig = await seed(tx);
         await forge(tx, rig, ago(tx, 24), ago(tx, hours, micros));
-        const a = await statusOf(tx, rig.competitionId);
+        const a = await statusOf(tx, rig);
         const b = await screenRead(tx, rig.competitionId);
         expect(a, name).toEqual(b);
         seen[name] = a.kind;
@@ -113,7 +127,7 @@ describe.skipIf(!HAS_DB)("readPassRow and a bare read of the three columns agree
       await inRolledBackTx(async (tx) => {
         const rig = await seed(tx);
         await forge(tx, rig, ago(tx, hours, micros), null);
-        const a = await statusOf(tx, rig.competitionId);
+        const a = await statusOf(tx, rig);
         expect(a, name).toEqual(await screenRead(tx, rig.competitionId));
         seen[name] = a.kind;
       });
@@ -127,7 +141,7 @@ describe.skipIf(!HAS_DB)("readPassRow and a bare read of the three columns agree
       // Bought so that the stop is 2 days away, first match yesterday: the window would end 29 days from now, 27 days after the stop.
       const hours = PASS_SAFETY_STOP_DAYS * 24 - 48;
       await forge(tx, rig, ago(tx, hours), ago(tx, 24));
-      const status = await statusOf(tx, rig.competitionId);
+      const status = await statusOf(tx, rig);
       expect(status.kind).toBe("running");
       const [{ stop, now }] = await tx<{ stop: Date; now: Date }[]>`
         select safety_stop_at as stop, now() as now from competition_passes where competition_id = ${rig.competitionId}`;
@@ -141,7 +155,7 @@ describe.skipIf(!HAS_DB)("readPassRow and a bare read of the three columns agree
       const rig = await seed(tx);
       const first = PASS_WINDOW_DAYS * 24 + 5 * 24;
       await forge(tx, rig, ago(tx, first + 24), ago(tx, first));
-      const status = await statusOf(tx, rig.competitionId);
+      const status = await statusOf(tx, rig);
       const [{ now }] = await tx<{ now: Date }[]>`select now() as now`;
       expect(status).toEqual({ kind: "ended", endedAt: new Date(now.getTime() - 5 * 24 * 3_600_000) });
     });
@@ -158,7 +172,7 @@ describe.skipIf(!HAS_DB)("readPassRow and a bare read of the three columns agree
       await inRolledBackTx(async (tx) => {
         const rig = await seed(tx);
         await forge(tx, rig, ago(tx, bought), clock === null ? null : ago(tx, clock));
-        kinds.add((await statusOf(tx, rig.competitionId)).kind);
+        kinds.add((await statusOf(tx, rig)).kind);
       });
     }
     console.log(`event pass status: states reached=${[...kinds].sort().join(",")}`);

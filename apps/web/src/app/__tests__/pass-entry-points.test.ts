@@ -287,7 +287,8 @@ describe("the competition layout resolves what its islands cannot", () => {
     // row through it), so the query's shape is asserted THERE and the layout is asserted to go through it and to read nothing itself.
     const src = code(...LAYOUT);
     const query = code("server", "usecases", "event-pass", "read.ts");
-    expect(src, "the layout reads the row through the shared reader").toMatch(/readPassRow\(/);
+    expect(src, "the layout reads the row through the shared reader").toMatch(/readPassRowOnce\(/);
+    expect(src, "and makes the rung, the lock reason and the line from it in the one place the pages use too").toMatch(/passScopeOf\(/);
     expect(query).toMatch(/select\s+cp\.pass_key\b/);
     // `from|join`, not `from`: #376 turned the query round to LEFT JOIN the
     // pass onto the COMPETITION, so the lock is judged even when no pass row
@@ -301,7 +302,8 @@ describe("the competition layout resolves what its islands cannot", () => {
     expect(src, "the layout holds no query of its own for the pass row").not.toMatch(/competition_passes/);
     // Guarded, never cast: the column is `not null default 'event_pass'`, so a
     // row written by a rung this build predates must degrade to a real label.
-    expect(src).toContain("isPassKey(");
+    // (`passScopeOf`, where the row becomes the rung: the layout and the pages use the one function.)
+    expect(code("server", "usecases", "event-pass", "scope.ts")).toContain("isPassKey(");
   });
 
   // v17 gap #301. The same read has to answer whether the pass STILL APPLIES,
@@ -321,7 +323,7 @@ describe("the competition layout resolves what its islands cannot", () => {
     expect(query).toMatch(/(?:from|join)\s+competitions\b/);
     expect(query).toMatch(/c\.status/);
     expect(query).toMatch(/\$\{passLiveSql\(q\)\} as pass_live/);
-    expect(src).toContain("passLockReason(");
+    expect(code("server", "usecases", "event-pass", "scope.ts")).toContain("passLockReason(");
     expect(src).toMatch(/lockReason=\{lockReason\}/);
   });
 
@@ -534,4 +536,34 @@ describe("the paywall is no longer the only way in", () => {
     const callSites = files.filter((s) => s.includes("routes.competitionUpgrade(")).length;
     expect(callSites).toBeGreaterThan(1);
   });
+});
+
+// Re-review I-1 (C2b fix round 2). The competition layout is built once and kept while a visitor moves between pages below it, so what it
+// provides about the pass (the rung, whether it applies, the dates) can be older than the visit. The entry takes its state and its line from
+// the SAME provider; a page that mounted it under the layout's provider alone could say "Event Pass active" over "The pass ended on ...", and
+// the settings page did exactly that. So every page that mounts the entry reads the row itself, after its own membership check, and restates
+// all three facts for its subtree. Found by asking the tree who mounts the entry, never by naming the two pages: a third mount owes the same.
+describe("every page that mounts the pass entry reads the pass's row itself", () => {
+  const MOUNTS = walkSrc().filter((f) => f.startsWith("app/") && /<CompetitionPassEntry\b/.test(code(...f.split("/"))));
+
+  it("finds the mounts (anti-vacuity: the competition page and the settings page, and nothing it does not know of)", () => {
+    expect(MOUNTS.sort()).toEqual(["app/o/[orgSlug]/c/[compSlug]/page.tsx", "app/o/[orgSlug]/c/[compSlug]/settings/page.tsx"]);
+  });
+
+  for (const file of [
+    "app/o/[orgSlug]/c/[compSlug]/page.tsx",
+    "app/o/[orgSlug]/c/[compSlug]/settings/page.tsx",
+  ]) {
+    it(`${file}: reads the row on each visit, after the membership check, and restates it for everything on the page`, () => {
+      const src = code(...file.split("/"));
+      const gate = src.indexOf("requireCompetitionPage(");
+      const read = src.indexOf("readPassRowOnce(");
+      expect(gate, "the membership check").toBeGreaterThan(-1);
+      expect(read, "the page's own read of the pass's row").toBeGreaterThan(gate);
+      expect(src).toMatch(/passScopeOf\(\s*passRow\b/);
+      expect(src, "everything on the page agrees with the one read").toMatch(/<CompetitionPassRowScope \{\.\.\.passScope\}>/);
+      // The entry no longer takes a line of its own: a state from one read and a line from another is how it contradicted itself.
+      expect(src, "no line of its own on the entry").not.toContain("passLine={");
+    });
+  }
 });
