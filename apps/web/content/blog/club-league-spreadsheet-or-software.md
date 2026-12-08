@@ -68,7 +68,7 @@ People who only read a Seazn public page need no account. That matters when pare
 
 ## Move across without pain
 
-1. Save your list of names as a `.csv` file. One name per line is enough.
+1. Save your list of names as a CSV file. One name per line is enough.
 2. Create a competition, then a division.
 3. Press **Import CSV** on the **Entrants** tab.
 4. Press **Generate fixtures** and compare them with your sheet.
