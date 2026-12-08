@@ -12,6 +12,7 @@ import { afterMonthEnd, beforeMonthEnd, buyPass, held, hoursAgo, passRowFigure, 
 import { deleteDivision } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { onlinePackageQuote, packageRefundPreview, payOnlinePackage } from "@/server/usecases/online-package";
+import { refundForPackage } from "@/server/usecases/online-package/ledger";
 import { revokePassForReversedPayment } from "@/lib/billing";
 import { buy, expectBooks, gcPrice, liveOf, ocCompetition, ocDivision, ocOrg, packageById, packageLedger, pay, refusal, spendTheMonth } from "./_oc-rig";
 
@@ -74,6 +75,20 @@ describe.skipIf(!HAS_DB)("paying for a package", () => {
 });
 
 describe.skipIf(!HAS_DB)("a smaller size returns the credits that keep longest", () => {
+  it("never more than came from a pass, and never as another kind of pass credit", async () => {
+    const r = await rig({ monthly: 0, pack: 0, passEnds: afterMonthEnd() });
+    await pay(r.o, r.divisionId, 64); // 4, all from the live pass
+    const p = await liveOf(r.divisionId);
+    const before = await seaznRows(r.orgId);
+    const giveBack = (pass: number, passEnded: number) =>
+      sql.begin((tx) => refundForPackage(tx, { orgId: r.orgId, packageId: p.id, size: 16, pack: 0, monthly: 0, pass, passEnded }));
+    for (const [live, ended] of [[5, 0], [0, 1]] as const) {
+      await expect(giveBack(live, ended), `${live} live, ${ended} ended`).rejects.toMatchObject({ status: 500, code: "online_package_return_exceeds_debit" });
+    }
+    expect(await seaznRows(r.orgId), "nothing written").toEqual(before);
+    expect(await giveBack(4, 0), "what did come from it goes back").toBe(4);
+  });
+
   it("the bought ones, then the pass's while it ends after the month, then the month's", async () => {
     const r = await rig({ monthly: 1, pack: 6, passEnds: afterMonthEnd() });
     await pay(r.o, r.divisionId, 256);

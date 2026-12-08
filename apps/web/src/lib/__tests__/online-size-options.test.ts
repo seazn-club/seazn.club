@@ -331,7 +331,7 @@ describe("refundedOf: what a save says its switch-off refund gave back and gave 
       { online: { refunded: { pack: 1.5, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } },
       { online: { refunded: { pack: "3", pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } } },
       { online: { refunded: { pack: 1 } } },
-      { online: { refunded: { pack: 1, pass: -1, monthly: 0, forfeited: 0 } } },
+      { online: { refunded: { pack: 2, pass: -1, monthly: 0, forfeited: 0 } } },
     ];
     for (const saved of quiet) expect(refundedOf(saved), JSON.stringify(saved)).toBeNull();
     expect(quiet.length, "anti-vacuity").toBe(12);

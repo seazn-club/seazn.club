@@ -498,7 +498,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — sequences", () => {
     const R = await rateOf("community");
     const step = async (want: { monthly: number; pack: number }) => {
       const b = await creditBreakdown(sql, r.orgId);
-      expect(b).toEqual({ ...want, total: want.monthly + want.pack });
+      expect(b).toEqual({ ...want, pass: 0, total: want.monthly + want.pack });
       expect(b.total, "one authority for the total").toBe(await creditBalance(sql, r.orgId));
     };
     await step({ monthly: 0, pack: 0 });                           // the empty ledger, explicitly

@@ -23,15 +23,15 @@ export async function rememberUnrecordedPassReversal(event: Stripe.Event, paid: 
   if (data.some((session) => passKeyForSession(session) !== null)) await revokePassOf(paid.intent);
 }
 
-/** Does a row of any product name this payment: an entry fee, a sponsor's payment, a credit pack of either kind, or a pass? */
+/** Does a row of any product name this payment: an entry fee, a sponsor's payment, or a credit pack of either kind? A pass that is recorded here has
+ *  been taken back by its own handler by now, so its payment is among the remembered ones. */
 async function paymentIsKnown(intent: string): Promise<boolean> {
   const [row] = await sql<{ known: boolean }[]>`
     select exists (select 1 from registration_groups where payment_intent_id = ${intent})
         or exists (select 1 from registrations where payment_intent_id = ${intent})
         or exists (select 1 from sponsor_orders where payment_intent_id = ${intent})
-        or exists (select 1 from ai_credit_ledger where source in ('pack_purchase', 'pass_grant') and ref = ${intent})
+        or exists (select 1 from ai_credit_ledger where source = 'pack_purchase' and ref = ${intent})
         or exists (select 1 from org_stream_credits where stripe_payment_intent_id = ${intent})
-        or exists (select 1 from competition_passes where stripe_payment_intent = ${intent})
         or exists (select 1 from reversed_payments where stripe_payment_intent = ${intent}) as known`;
   return row!.known;
 }

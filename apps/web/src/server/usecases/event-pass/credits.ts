@@ -40,7 +40,7 @@ export interface CreditHoldings<L extends CreditLedger = CreditLedger> {
   ledger: L;
   /** This month's credits of the plan. */
   plan: number;
-  /** The live passes that hold credits, the one that ends first first. */
+  /** The live passes that hold credits, in no order: what is spent first is `planSpend`'s. */
   passes: PassHolding[];
   /** Their sum. */
   pass: number;
@@ -77,8 +77,7 @@ function holdingsOf<L extends CreditLedger>(ledger: L, rows: readonly HoldingRow
   const held = (bucket: CreditBucket) => rows.find((r) => r.bucket === bucket)?.credits ?? 0;
   const all = rows
     .filter((r) => r.bucket === "pass" && r.credits > 0)
-    .map((r) => ({ competitionId: r.pass_competition_id!, credits: r.credits, live: r.live, endsAt: new Date(r.ends_at ?? 0) }))
-    .sort((a, b) => a.endsAt.getTime() - b.endsAt.getTime() || (a.competitionId < b.competitionId ? -1 : 1));
+    .map((r) => ({ competitionId: r.pass_competition_id!, credits: r.credits, live: r.live, endsAt: new Date(r.ends_at ?? 0) }));
   const passes = all.filter((p) => p.live).map(({ competitionId, credits, endsAt }) => ({ competitionId, credits, endsAt }));
   const ended = all.filter((p) => !p.live).map(({ competitionId, credits }) => ({ competitionId, credits }));
   const plan = held(PLAN_BUCKET[ledger]);

@@ -94,21 +94,24 @@ describe.skipIf(!HAS_DB)("buying a pass", () => {
     expect(await seaznRows(r.orgId)).toHaveLength(1);
   });
 
-  it("the webhook and the buyer's return page at the same moment grant once", async () => {
+  for (const at of [
+    { ledger: "AI", lock: (r: Awaited<ReturnType<typeof buyer>>) => `ai-credit-wallet:${r.wallet}` },
+    { ledger: "Seazn", lock: (r: Awaited<ReturnType<typeof buyer>>) => `stream-credits-org:${r.orgId.toLowerCase()}` },
+  ]) it(`the webhook and the buyer's return page at the same moment grant once (they meet at the ${at.ledger} ledger)`, async () => {
     const r = await buyer();
     const session = sessionFor(r.orgId, r.compId);
     stripeMock.retrieve.mockResolvedValue(session);
-    // A real race: every fulfilment is held at the wallet's lock until all of them are there, then let go together.
+    // A real race: every fulfilment is held at that ledger's lock until all of them are there, then let go together.
     const want = 4;
     const racers = await sql.begin(async (tx) => {
-      await tx`select pg_advisory_xact_lock(hashtext(${"ai-credit-wallet:" + r.wallet}))`;
+      await tx`select pg_advisory_xact_lock(hashtext(${at.lock(r)}))`;
       const [{ pid }] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
       const all = Promise.allSettled([
         processStripeEvent(completed(session)), reconcilePassCheckout(r.orgId, session.id),
         processStripeEvent(completed(session)), reconcilePassCheckout(r.orgId, session.id),
       ]);
       for (let i = 0, waiting = 0; waiting < want; i++) {
-        if (i > 200) throw new Error(`premise: only ${waiting} of ${want} fulfilments reached the wallet`);
+        if (i > 200) throw new Error(`premise: only ${waiting} of ${want} fulfilments reached the lock`);
         await new Promise((done) => setTimeout(done, 25));
         const [row] = await tx<{ n: number }[]>`
           with recursive behind as (
@@ -201,6 +204,7 @@ describe.skipIf(!HAS_DB)("a pass whose money went back", () => {
       await seaznPack(r.orgId, 5);
       await reserve(r.wallet, r.orgId, 3);
 
+      stripeMock.list.mockClear();
       await processStripeEvent(arm.event(intent));
       expect(await hasPass(r.compId)).toBe(false);
       expect((await aiRows(r.wallet)).filter((x) => x.delta < 0 && x.source !== "run_spend")).toEqual([
@@ -212,8 +216,18 @@ describe.skipIf(!HAS_DB)("a pass whose money went back", () => {
       const rows = [await aiRows(r.wallet), await seaznRows(r.orgId)];
       await processStripeEvent(arm.event(intent));
       expect([await aiRows(r.wallet), await seaznRows(r.orgId)], "a second event writes nothing").toEqual(rows);
+      expect(stripeMock.list, "Stripe is not asked about a payment that is known here").not.toHaveBeenCalled();
       expect(await balance(r.wallet)).toBe(40);
       expect(await creditBalance(sql, r.orgId)).toBe(5);
+    });
+
+    it(`${arm.name} of a pass whose credits were never granted takes the pass`, async () => {
+      const r = await buyer();
+      const intent = `pi_bare_${uniq()}`;
+      await sql`insert into competition_passes (competition_id, org_id, stripe_payment_intent) values (${r.compId}, ${r.orgId}, ${intent})`;
+      await processStripeEvent(arm.event(intent));
+      expect(await hasPass(r.compId)).toBe(false);
+      expect(await remembered(intent)).toHaveLength(1);
     });
 
     it(`${arm.name} that arrives before the purchase event: the purchase then brings nothing`, async () => {
@@ -302,6 +316,17 @@ describe.skipIf(!HAS_DB)("a pass whose money went back", () => {
     expect(await hasPass(r.compId)).toBe(true);
     expect(await held("ai", r.wallet)).toEqual({ [pass(r.compId)]: r.ai });
     expect(await held("seazn", r.orgId)).toEqual({ [pass(r.compId)]: r.seazn });
+  });
+
+  it("the same two before the purchase event: the purchase still brings the pass and its credits", async () => {
+    for (const early of [(i: string) => disputeClosed(i, "won"), partlyRefunded]) {
+      const r = await buyer();
+      const session = sessionFor(r.orgId, r.compId);
+      await processStripeEvent(early(session.payment_intent as string));
+      await processStripeEvent(completed(session));
+      expect(await hasPass(r.compId)).toBe(true);
+      expect(await held("ai", r.wallet)).toEqual({ [pass(r.compId)]: r.ai });
+    }
   });
 
   it("a pass with no payment behind it is granted and kept, whatever goes back elsewhere", async () => {
@@ -413,11 +438,16 @@ describe.skipIf(!HAS_DB)("the money of something else goes back while Stripe can
       const intent = `pi_cart_${uniq()}`;
       return { intent, state: await cart(intent, intent), after: [{ cart: 2900, entry: 2900 }] };
     } },
+    { name: "an entry fee that only its cart names", arms: ["refund"], seed: async () => {
+      const intent = `pi_whole_${uniq()}`;
+      return { intent, state: await cart(intent, null), after: [{ cart: 2900, entry: 0 }] };
+    } },
     { name: "an entry fee that only its own entry names", arms: ["refund"], seed: async () => {
       const intent = `pi_entry_${uniq()}`;
       return { intent, state: await cart(`pi_later_${uniq()}`, intent), after: [{ cart: 0, entry: 2900 }] };
     } },
     { name: "a subscription", arms: ["refund"], charge: { description: "Subscription update" }, seed: async () => ({ intent: `pi_sub_${uniq()}`, state: async () => null, after: null }) },
+    { name: "a charge with no payment intent", arms: ["refund", "lost"], charge: { payment_intent: null }, seed: async () => ({ intent: `pi_none_${uniq()}`, state: async () => null, after: null }) },
     { name: "a connected account's own charge", arms: ["refund", "lost"], extra: { account: "acct_club" }, seed: async () => ({ intent: `pi_conn_${uniq()}`, state: async () => null, after: null }) },
   ];
   for (const p of PRODUCTS) {
@@ -441,6 +471,23 @@ describe.skipIf(!HAS_DB)("the money of something else goes back while Stripe can
       });
     }
   }
+
+  it("a subscription (lost): it is known by its customer, and Stripe is not asked", async () => {
+    const { orgId } = await seedPassBuyer();
+    const customer = `cus_${uniq()}`;
+    await sql`update subscriptions set stripe_customer_id = ${customer} where id = (select subscription_id from organizations where id = ${orgId})`;
+    const base = disputeClosed(`pi_sub_${uniq()}`, "lost");
+    stripeMock.list.mockClear();
+    await processStripeEvent({ ...base, data: { object: { ...base.data.object, charge: { id: `ch_${uniq()}`, customer } } } } as unknown as Stripe.Event);
+    expect(stripeMock.list).not.toHaveBeenCalled();
+  });
+
+  it("an installation with no Stripe key has nobody to ask: the event is done", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "");
+    stripeMock.list.mockClear();
+    for (const a of ARMS) await processStripeEvent(a.event(`pi_keyless_${uniq()}`));
+    expect(stripeMock.list).not.toHaveBeenCalled();
+  });
 });
 
 // A pass bought before this bucket existed has its AI credits in `pack`, beside what the organiser paid for separately. What goes back is at
@@ -475,6 +522,19 @@ describe.skipIf(!HAS_DB)("the money of a pass that was granted into the bought c
       expect(before - (await balance(wallet))).toBe(c.taken);
     });
   }
+
+  it("the competition was deleted before the refund: the grant goes back all the same", async () => {
+    const { orgId, compId } = await seedPassBuyer();
+    const wallet = await walletIdFor(orgId);
+    const intent = `pi_before_${uniq()}`;
+    await sql`insert into competition_passes (competition_id, org_id, stripe_payment_intent) values (${compId}, ${orgId}, ${intent})`;
+    await sql`insert into ai_credit_ledger (wallet_id, delta, source, bucket, ref, balance_after, idempotency_key) values (${wallet}, 10, 'pass_grant', 'pack', ${intent}, 10, ${`pass_grant:${intent}`})`;
+    await sql`delete from competitions where id = ${compId}`;
+    expect(await hasPass(compId), "premise: the pass went with its competition").toBe(false);
+    expect(await balance(wallet)).toBe(10);
+    await processStripeEvent(refunded(intent));
+    expect(await balance(wallet)).toBe(0);
+  });
 
   it("never more than the bought credits that are left", async () => {
     const { orgId, compId } = await seedPassBuyer();

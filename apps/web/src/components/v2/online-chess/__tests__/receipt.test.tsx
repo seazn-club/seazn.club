@@ -261,6 +261,7 @@ describe("change mode: a paid size moved up or down (spec 8.6)", () => {
     const down = spec({ size: 32, paid: { size: 64, camerasPaid: false }, backMonthly: 1 });
     const m = make({ mode: "change", size: 32, facts: CH, readQuote: vi.fn(async () => down) });
     await flush();
+    expect(m.has("online-receipt-row-back-pass"), "nothing came from a pass").toBe(false);
     expect(textOfAll([m.by("online-receipt-row-not-returned")!])).toBe("Not returned 0");
     expect(m.has("online-receipt-not-returned-why")).toBe(false);
     expect(confirmLabel(m)).toBe("Move down · 2 credits back");

@@ -9,11 +9,14 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { sql } from "@/lib/db";
 import { PaymentRequiredError } from "@/lib/errors";
-import { adminAdjust, balance, grantMonthly, mergeWalletOnAttach, packBalance, recordEarnGrant, release, reserve, settle, walletIdFor } from "@/lib/credits";
+import {
+  adminAdjust, balance, grantMonthly, lockWallet, mergeWalletOnAttach, packBalance, recordEarnGrant, recordPackPurchase, recordPackRefund, release, reserve, settle,
+  walletIdFor,
+} from "@/lib/credits";
 import { seedPassBuyer } from "@/lib/__tests__/_pass-buyer";
 import { rigUser, streamRig } from "@/server/relay/__tests__/_session-rig";
 import {
-  consumeForSession, creditBalance, creditBreakdown, ensureMonthlyStreamGrant, grantCredits, refundConsumeForSession, refundCredits, revokeCredits,
+  consumeForSession, creditBalance, creditBreakdown, ensureMonthlyStreamGrant, grantCredits, lockOrg, refundConsumeForSession, refundCredits, revokeCredits,
 } from "../stream-credits";
 import {
   afterMonthEnd, aiGrant, aiPack, aiRawTotal, aiRows, beforeMonthEnd, buyPass, closeDb, held, hoursAgo, passRowFigure, passStopsAt, seaznPack,
@@ -149,6 +152,28 @@ describe.skipIf(!HAS_DB)("a pass's AI credits", () => {
     expect(checked).toBe(4);
   });
 
+  it("a failed run that took the month's credit writes it too, and gives the credit back", async () => {
+    const r = await aiRig();
+    await aiGrant(r.wallet, 1);
+    await passStopsAt(r.compId, await afterMonthEnd());
+    const hold = await reserve(r.wallet, r.orgId, 1);
+    await passStopsAt(r.compId, hoursAgo(1));
+    expect(await release(hold)).toBe(1);
+    expect(await held("ai", r.wallet)).toEqual({ grant: 1 });
+    expect(await aiRawTotal(r.wallet)).toBe(1);
+  });
+
+  it("a refunded pack takes what is left of the bought credits and nothing of a pass", async () => {
+    const r = await aiRig();
+    const payment = `pi_${uniq()}`;
+    await recordPackPurchase(r.wallet, 5, payment);
+    await reserve(r.wallet, r.orgId, r.granted + 3);
+    const second = await secondCompetition(r.orgId);
+    await buyPass(r.orgId, second);
+    expect(await recordPackRefund(payment)).toEqual({ clawedBack: 5 - 3, matched: true });
+    expect(await held("ai", r.wallet)).toEqual({ [pass(second)]: r.granted });
+  });
+
   it("a month's grant while the pass is live expires nothing of the pass", async () => {
     const r = await aiRig();
     await aiGrant(r.wallet, 2);
@@ -215,6 +240,16 @@ describe.skipIf(!HAS_DB)("a pass's AI credits", () => {
     await expect(adminAdjust(ended.wallet, -1, { createdBy: by, reason: "bug_fix", idempotencyKey: uniq() })).rejects.toThrow(/below zero|exceeds/);
   });
 
+  it("a staff deduction can take from the month's credits and from two passes at once", async () => {
+    const r = await aiRig();
+    await aiGrant(r.wallet, 1);
+    await buyPass(r.orgId, await secondCompetition(r.orgId));
+    const deduct = adminAdjust(r.wallet, -(1 + r.granted + 1), { createdBy: await rigUser(), reason: "bug_fix", idempotencyKey: uniq() });
+    expect(await deduct).toEqual({ applied: true, balanceAfter: r.granted - 1 });
+    expect((await aiRows(r.wallet)).filter((x) => x.source === "admin_adjust").map((x) => x.bucket).sort()).toEqual(["grant", "pass", "pass"]);
+    expect(await aiRawTotal(r.wallet)).toBe(r.granted - 1);
+  });
+
   it("move with the wallet: each pass keeps its bucket and its competition, an ended one stays behind as an expiry", async () => {
     const r = await aiRig();
     const second = await secondCompetition(r.orgId);
@@ -261,6 +296,21 @@ describe.skipIf(!HAS_DB)("a ledger whose bought credits are below zero when the 
     await r.goLive();
     expect(await held("seazn", r.orgId)).toEqual({ monthly: granted - 1, pack: 5 - 3 });
     expect(await creditBalance(sql, r.orgId)).toBe(granted - 1 + 5 - 3);
+  });
+
+  it("an expiry that has nothing left to take writes no row, on either ledger", async () => {
+    const ai = await aiRig();
+    await sql`insert into ai_credit_ledger (wallet_id, delta, source, bucket, spent_by_org_id, balance_after)
+              values (${ai.wallet}, -3, 'run_spend', 'pack', ${ai.orgId}, ${ai.granted - 3})`;
+    await passStopsAt(ai.compId, hoursAgo(1));
+    for (let i = 0; i < 2; i++) await sql.begin((tx) => lockWallet(tx, ai.wallet));
+    expect((await aiRows(ai.wallet)).filter((x) => x.source === "expiry").map((x) => x.delta)).toEqual([-(ai.granted - 3)]);
+
+    const seazn = await seaznRig();
+    await sql`insert into org_stream_credits (org_id, delta, reason, bucket, balance_after) values (${seazn.orgId}, -3, 'revoke', 'pack', ${seazn.granted - 3})`;
+    await passStopsAt(seazn.compId, hoursAgo(1));
+    for (let i = 0; i < 2; i++) await sql.begin((tx) => lockOrg(tx, seazn.orgId));
+    expect((await seaznRows(seazn.orgId)).filter((x) => x.reason === "expire").map((x) => x.delta)).toEqual([-(seazn.granted - 3)]);
   });
 });
 

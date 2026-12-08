@@ -14,11 +14,10 @@ export interface RevokedPass {
   competition_id: string;
 }
 
-/** Does this database already know the payment as a pass's: the pass, its mark, or its credits? */
+/** Does this database already know the payment as a pass's: by the pass, or by the credits it gave when the pass itself is gone? */
 export async function knownPassPayment(paymentIntent: string): Promise<boolean> {
   const [row] = await sql<{ known: boolean }[]>`
     select exists (select 1 from competition_passes where stripe_payment_intent = ${paymentIntent})
-        or exists (select 1 from reversed_payments where stripe_payment_intent = ${paymentIntent})
         or exists (select 1 from ai_credit_ledger where idempotency_key = ${`pass_grant:${paymentIntent}`}) as known`;
   return row!.known;
 }
