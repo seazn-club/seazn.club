@@ -36,7 +36,10 @@ export default async function StreamingProductPage({ params }: { params: Promise
 
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
-      <ProductPage>
+      <ProductPage
+        breadcrumbs={[{ name: "Seazn Club", path: `/${lang}` }, { name: s("crumb"), path: `/${lang}${PATH}` }]}
+        mobileApp={{ description: s("meta.description"), path: `/${lang}${PATH}` }}
+      >
         <PageHero
           crumb={s("crumb")}
           title={<Accent text={s("h1")} />}

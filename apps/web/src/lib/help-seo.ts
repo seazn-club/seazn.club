@@ -1,9 +1,15 @@
 // Help's <head> beyond the title: the structured data of each help page, built with the blog's helpers (blog-seo.ts,
 // json-ld.tsx) so both trees describe the publisher the same way. Every URL takes the deployment's own origin
 // (site-origin.ts). A help page has no author date, so none is stated. Client-safe (no fs, no engine).
+import type { Metadata } from "next";
 import { breadcrumbLd } from "@/components/seo/json-ld";
 import { publisher } from "@/lib/blog-seo";
+import { LLMS_ALTERNATE, OG_ALT } from "@/lib/seo-meta";
 import { siteOrigin } from "@/lib/site-origin";
+
+/** Mirrors `app/help/layout.tsx`'s title template so `helpMetadata` keeps every document title within Google's budget. */
+export const HELP_TITLE_TEMPLATE = "%s — Seazn Club Help";
+export const HELP_TITLE_MAX = 65;
 
 /** The help tree's own description (the layout's, and so the help home's). */
 export const HELP_DESCRIPTION =
@@ -13,6 +19,43 @@ export const HELP_DESCRIPTION =
 export const FORMAT_GALLERY_TITLE = "Format gallery";
 export const FORMAT_GALLERY_DESCRIPTION =
   "League, knockout, groups, swiss, double elimination, americano, ladder — every tournament format explained with a diagram and a live example.";
+
+export function helpMetadata(opts: {
+  path: string;
+  title: string;
+  seoTitle?: string;
+  description: string;
+  type?: "article" | "website";
+  absoluteTitle?: string;
+}): Metadata {
+  const searchTitle = opts.seoTitle ?? opts.title;
+  const fits = HELP_TITLE_TEMPLATE.replace("%s", () => searchTitle).length <= HELP_TITLE_MAX;
+  const title: Metadata["title"] = opts.absoluteTitle
+    ? { absolute: opts.absoluteTitle }
+    : fits
+      ? searchTitle
+      : { absolute: searchTitle };
+  const shareTitle = opts.seoTitle ?? opts.title;
+  return {
+    title,
+    description: opts.description,
+    alternates: { canonical: opts.path, types: LLMS_ALTERNATE },
+    openGraph: {
+      type: opts.type ?? "article",
+      siteName: "Seazn Club",
+      title: shareTitle,
+      description: opts.description,
+      url: opts.path,
+      // Page-level openGraph replaces the inherited root card, so declare it explicitly (same rule as blog-seo.ts).
+      images: [{ url: "/opengraph-image", width: 1200, height: 630, type: "image/png", alt: OG_ALT }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: shareTitle,
+      description: opts.description,
+    },
+  };
+}
 
 interface HelpLdPage {
   path: string;

@@ -1,5 +1,6 @@
 ---
 title: Stream a court
+seoTitle: Auto-stream court matches to YouTube from a phone
 description: Link one phone to a court on Match Day, and every match you switch on streams to your YouTube channel with nobody touching the phone.
 order: 10.5
 related: scheduling/match-day, scheduling/match-day-scorers, scoring/device-links
@@ -45,3 +46,5 @@ Switching a match off while its video is on air ends that video at once, with no
 ## Stop streaming a court
 
 Select **Stop streaming** with the court's name. The page asks first: **Unlink Court 1? Its phone stops following matches. A match on air finishes first.** After you confirm, the QR stops working.
+
+See [live streaming with the score on screen](/product/streaming) for an overview of phone streaming and scoreboard overlays.

@@ -34,7 +34,7 @@ export default async function SponsoringProductPage({ params }: { params: Promis
 
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
-      <ProductPage>
+      <ProductPage breadcrumbs={[{ name: "Seazn Club", path: `/${lang}` }, { name: s("crumb"), path: `/${lang}${PATH}` }]}>
         <PageHero crumb={s("crumb")} title={<Accent text={s("h1")} />} lede={s("lede")} primary={{ label: s("try"), href: "#try" }} secondary={{ label: shared("startFree"), href: SIGNUP }}>
           <DemoBand id="try" title={s("demo.title")} note={s("demo.note")}>
             <SponsorDemo labels={sponsorDemoLabels(d)} table={buildDealTable()} tiers={SPONSOR_TIERS.map((key) => ({ key, turns: SPONSOR_TIER_WEIGHTS[key] }))} />

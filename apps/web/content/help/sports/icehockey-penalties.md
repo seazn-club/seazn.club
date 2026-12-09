@@ -1,5 +1,6 @@
 ---
 title: Ice hockey penalties
+seoTitle: Ice hockey penalty box timer & strength tracker
 description: Record ice hockey penalties on the pad, and see the penalty box countdown and the strength on the ice.
 order: 7
 related: sports/icehockey, sports/hockey, scoring/lineups

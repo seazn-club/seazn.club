@@ -9,17 +9,20 @@ import { FORMAT_FAMILIES } from "@/config/format-gallery";
 import { contactHref } from "@/lib/contact";
 import { HelpSearch } from "@/components/help/help-search";
 import { JsonLd } from "@/components/seo/json-ld";
-import { HELP_DESCRIPTION, helpCollectionLd } from "@/lib/help-seo";
+import { HELP_DESCRIPTION, helpCollectionLd, helpMetadata } from "@/lib/help-seo";
 
 // Prerendered and cached at the edge (layout.tsx): a request-time read fails the build. No plan table here: an hour.
 export const dynamic = "error";
 export const revalidate = 3600;
 
-// `absolute`: without it the root template adds a second "Seazn Club" to the layout's default title.
-export const metadata: Metadata = {
-  title: { absolute: "Help centre — Seazn Club" },
-  alternates: { canonical: "/help" },
-};
+// `absoluteTitle`: without it the root template adds a second "Seazn Club" to the layout's default title.
+export const metadata: Metadata = helpMetadata({
+  path: "/help",
+  title: "Help centre — Seazn Club",
+  absoluteTitle: "Help centre — Seazn Club",
+  description: HELP_DESCRIPTION,
+  type: "website",
+});
 
 const SECTION_ICONS: Record<string, React.ComponentType<{ className?: string; strokeWidth?: number; "aria-hidden"?: boolean }>> = {
   "getting-started": Rocket,

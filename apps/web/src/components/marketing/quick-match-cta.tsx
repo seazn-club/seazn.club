@@ -6,8 +6,8 @@
 // A plain GET form to `/<lang>/play?sport=<key>`: it works before any script loads, and the setup page checks the key
 // against its offer (play/setup-props.ts `prefillSport`). Not next/form: that prefetches its action when visible, and
 // /play is a dynamic page with no loading boundary, so every home view would render it (console-link.tsx's reason).
-// The action is locale-PREFIXED: only `/<lang>/play` resolves (proxy.ts rewrites an unprefixed marketing path only when
-// it is listed), and the create route sends a refusal back to the same path (app/api/quick-match/route.ts).
+// The action is locale-PREFIXED: the form submits straight to `/<lang>/play` without a rewrite (proxy.ts also rewrites
+// bare `/play` for direct visits), and the create route sends a refusal back to the same path (app/api/quick-match/route.ts).
 //
 // With no offer (none, or it could not be read) the select is left out and the Start alone leads to the setup page,
 // which says plainly that quick matches are unavailable (play/page.tsx).

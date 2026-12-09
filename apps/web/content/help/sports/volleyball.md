@@ -1,5 +1,6 @@
 ---
 title: Volleyball
+seoTitle: Volleyball rally scorer: rotation, libero & sets
 description: Score volleyball rally by rally, indoor or beach, with the serve, the rotation, time-outs, sanctions and the libero exchange.
 order: 10
 related: scoring/basics, scoring/fidelity, scoring/lineups, scoring/attribution
@@ -62,3 +63,5 @@ A new volleyball match opens at **Every detail**. See [choosing a detail level](
 ## The league table
 
 Indoor pays 3 points for a win by 3–0 or 3–1, and 2 for a win by 3–2, with 1 for the 3–2 loser. Beach pays 2 for a win and 0 for a loss. The division's **Standings** tab lists the tie-break order under "Tie-break cascade": wins, points, set ratio, point ratio, head-to-head, then a drawing of lots.
+
+Try the interactive scoring pad on [volleyball tournaments](/sports/volleyball).

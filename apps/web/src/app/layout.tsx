@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { barlowCondensed } from "@/lib/fonts";
+import { LLMS_ALTERNATE } from "@/lib/seo-meta";
 import { siteOrigin } from "@/lib/site-origin";
 import { AnalyticsBootstrap } from "@/components/analytics-bootstrap";
 import { CookieConsent } from "@/components/cookie-consent";
@@ -24,11 +25,17 @@ export const metadata: Metadata = {
   description:
     "Run fair, fun, multi-sport tournaments for your club. Chess, carrom, cricket and more.",
   metadataBase: new URL(siteOrigin()),
+  alternates: {
+    types: LLMS_ALTERNATE,
+  },
   icons: {
     icon: [
       { url: "/icons/icon-16.png", sizes: "16x16", type: "image/png" },
       { url: "/icons/icon-32.png", sizes: "32x32", type: "image/png" },
       { url: "/icons/icon-48.png", sizes: "48x48", type: "image/png" },
+      { url: "/icons/icon-96.png", sizes: "96x96", type: "image/png" },
+      { url: "/icons/icon-144.png", sizes: "144x144", type: "image/png" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/favicon.ico", sizes: "any" },
     ],
     apple: [

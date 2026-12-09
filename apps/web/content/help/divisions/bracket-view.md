@@ -1,5 +1,6 @@
 ---
 title: The bracket
+seoTitle: Live knockout bracket view & match progression
 description: Where to see a knockout, double elimination or playoff bracket, how to open it on your phone, and how to print it as a poster.
 order: 6
 related: divisions/groups-to-knockout, divisions/qualify-from-any-stage, sharing/slideshow

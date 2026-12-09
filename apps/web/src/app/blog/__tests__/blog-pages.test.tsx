@@ -350,11 +350,12 @@ describe("structured data", () => {
 });
 
 describe("the index", () => {
-  it("lists every post exactly once, under its topic, newest first within a topic", async () => {
+  it("lists every post exactly once, under its topic, newest first within a topic, plus a visible RSS feed link", async () => {
     const markup = renderToStaticMarkup(await BlogIndexPage());
     expect(realPosts.length).toBeGreaterThan(0);
     for (const p of realPosts) expect(markup.split(`href="${blogUrl(p.slug)}"`), p.slug).toHaveLength(2);
     expect(markup).toContain(">How it works</h1>");
+    expect(markup).toContain('href="/blog/rss.xml"');
   });
 
   const model = blogIndexModel(fixturePosts, (t) => `topic:${t}`, (k) => `sport:${k}`);

@@ -1,5 +1,6 @@
 ---
 title: Badminton
+seoTitle: Badminton rally-by-rally scoring & service court tracker
 description: Score badminton rally by rally by tapping the half of the side that won. The pad shows the game, the server and the service court for you.
 order: 1
 related: scoring/basics, scoring/fidelity, scoring/attribution, scoring/corrections
@@ -72,4 +73,4 @@ See [choosing a detail level](/help/scoring/fidelity).
 
 **Where are time-outs and substitutions?** The badminton pad has no tile for either.
 
-**What if the signal drops?** Entries queue on the device and send when the signal returns. See [scoring without signal](/help/scoring/offline-scoring).
+**What if the signal drops?** Entries queue on the device and send when the signal returns. See [scoring without signal](/help/scoring/offline-scoring) or try the [badminton tournament demo](/sports/badminton).

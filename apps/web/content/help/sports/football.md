@@ -1,5 +1,6 @@
 ---
 title: Football
+seoTitle: Football match pad: goals, cards & shoot-outs
 description: Score football goals, cards and substitutions on one pad, then extra time and a shoot-out when a knockout match cannot end level.
 order: 6
 related: scoring/basics, scoring/knockout-deciders, scoring/lineups, scoring/attribution
@@ -55,4 +56,4 @@ When sides are level, the division's **Standings** tab lists the order under "Ti
 
 ## Recording level
 
-A new football match opens at **Every detail**. See [choosing a detail level](/help/scoring/fidelity).
+A new football match opens at **Every detail**. See [choosing a detail level](/help/scoring/fidelity) or try the [football tournament demo](/sports/football).

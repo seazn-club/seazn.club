@@ -1,5 +1,6 @@
 ---
 title: Presentation mode
+seoTitle: Public scoreboard presentation mode for halls
 description: A public board for a venue TV that anyone can open without signing in, for a whole competition or one division.
 order: 8
 related: sharing/slideshow, sharing/visibility, sharing/languages

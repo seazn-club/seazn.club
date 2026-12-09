@@ -1,24 +1,75 @@
 import "server-only";
 // /llms.txt's body (llmstxt.org): an H1, a one-line summary in a blockquote, then H2 sections of
-// "- [title](absolute url): description". It lists the help centre and the blog, built from the same loaders and the same
-// words their pages use, so a new article or post appears here with no edit. What it may list is what app/sitemap.ts lists
-// under /help and /blog: app/llms.txt/__tests__/route.test.ts holds the two equal, and fails on any other page. Organiser,
-// competition, player, token and app pages are never listed, and nothing here reads the database.
+// "- [title](absolute url): description". It lists the marketing/product/sport pages, the help centre and the blog,
+// built from the same loaders and the same words their pages use, so a new page, article or post appears here with no
+// edit. What it may list is what app/sitemap.ts lists under /en, /help and /blog: app/llms.txt/__tests__/route.test.ts
+// holds the two equal, and fails on any other page. Organiser, competition, player, token and app pages are never
+// listed, and nothing here reads the database.
+import enMarketing from "@/dictionaries/en/marketing.json";
 import { FORMAT_FAMILIES } from "@/config/format-gallery";
+import { AFFILIATE_TERMS } from "@/lib/affiliate-terms";
 import { blogUrl } from "@/lib/blog";
 import { BLOG_INDEX_DESCRIPTION, BLOG_SITE_TITLE } from "@/lib/blog-seo";
+import { CONTACT_PATH } from "@/lib/contact";
 import { familyDescription, FORMAT_GALLERY_DESCRIPTION, FORMAT_GALLERY_TITLE, HELP_DESCRIPTION } from "@/lib/help-seo";
+import { SPORT_PAGES, sportKeyOf } from "@/lib/marketing/sport-pages";
+import { revshareEnabled } from "@/lib/revshare-shared";
 import { allBlogPosts } from "@/server/blog-content";
 import { allHelpArticles, HELP_SECTIONS, helpSectionLabel, type HelpArticle } from "@/server/help-content";
 
 const SUMMARY =
-  "Seazn Club runs tournaments and leagues for sports clubs. The help centre says how to do each thing; the blog explains how points, tie-breaks, draws and brackets work.";
+  "Seazn Club runs tournaments and leagues across cricket, badminton, football, tennis, table tennis, volleyball, hockey, ice hockey, chess and carrom — with online entries, AI scheduling, offline QR scoring, YouTube score overlays and sponsor proof-of-play.";
 
 interface Entry {
   title: string;
   /** A path on this site, from its leading slash. */
   path: string;
   description: string;
+}
+
+const dict = enMarketing as Record<string, string>;
+
+const mkt = (key: string): string => dict[key] ?? "";
+
+function productEntries(): Entry[] {
+  const pages: [string, string, string][] = [
+    ["/en", "home.meta.title", "home.meta.description"],
+    ["/en/start", "start.meta.title", "start.meta.description"],
+    ["/en/play", "quickMatch.meta.title", "quickMatch.meta.description"],
+    ["/en/pricing", "pricing.meta.title", "pricing.meta.description"],
+    ["/en/live", "live.meta.title", "live.meta.description"],
+    ["/en/product/format", "product.format.meta.title", "product.format.meta.description"],
+    ["/en/product/scheduling", "product.scheduling.meta.title", "product.scheduling.meta.description"],
+    ["/en/product/registration", "product.registration.meta.title", "product.registration.meta.description"],
+    ["/en/product/match-day", "product.matchday.meta.title", "product.matchday.meta.description"],
+    ["/en/product/remote-scoring", "product.remote.meta.title", "product.remote.meta.description"],
+    ["/en/product/streaming", "product.streaming.meta.title", "product.streaming.meta.description"],
+    ["/en/product/sponsoring", "product.sponsoring.meta.title", "product.sponsoring.meta.description"],
+    ["/en/sports", "product.sports.meta.title", "product.sports.meta.description"],
+    [`/en${CONTACT_PATH}`, "contact.meta.title", "contact.meta.description"],
+  ];
+  const out = pages.map(([path, titleKey, descKey]) => ({ path, title: mkt(titleKey), description: mkt(descKey) }));
+  if (revshareEnabled()) {
+    out.push({
+      path: "/en/affiliates",
+      title: mkt("affiliates.meta.title"),
+      description: mkt("affiliates.meta.description")
+        .replace("{percent}", String(AFFILIATE_TERMS.percent))
+        .replace("{years}", String(AFFILIATE_TERMS.years)),
+    });
+  }
+  return out;
+}
+
+function sportEntries(): Entry[] {
+  return SPORT_PAGES.map((slug) => {
+    const key = sportKeyOf(slug);
+    return {
+      path: `/en/sports/${slug}`,
+      title: mkt(`sport.${key}.meta.title`),
+      description: mkt(`sport.${key}.meta.description`),
+    };
+  });
 }
 
 /** One line per page: a title's brackets are escaped, and no value may break the line. */
@@ -39,12 +90,14 @@ function helpSections(): { heading: string; entries: Entry[] }[] {
     entries: articles
       .filter((a) => a.section === key)
       .sort(order)
-      .map((a) => ({ title: a.title, path: `/help/${a.slug}`, description: a.description })),
+      .map((a) => ({ title: a.seoTitle ?? a.title, path: `/help/${a.slug}`, description: a.description })),
   }));
 }
 
 export function llmsTxt(origin: string): string {
   const sections: { heading: string; entries: Entry[] }[] = [
+    { heading: "Product & pricing", entries: productEntries() },
+    { heading: "Sports", entries: sportEntries() },
     { heading: "Help centre", entries: [{ title: "Help centre", path: "/help", description: HELP_DESCRIPTION }] },
     ...helpSections(),
     {

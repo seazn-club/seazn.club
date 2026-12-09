@@ -1,5 +1,6 @@
 ---
 title: AI Schedule
+seoTitle: AI multi-court clash-free tournament scheduler
 description: Describe your timetable in plain words, check how it was read, and apply the proposal only when you are happy with it.
 order: 5
 related: scheduling/ai-instructions, scheduling/ai-dates, scheduling/ai-review, scheduling/ai-credits, scheduling/ai-several-divisions
@@ -46,3 +47,5 @@ Pinned matches stay where they are, and a frozen schedule cannot be planned: **T
 ## What is sent
 
 The console sends this division's scheduling picture: the matches it may move, the entrants in them, your courts, play hours, blackouts and constraints, and other divisions' bookings on shared courts as blocked time. The brief goes to one of our AI providers, Anthropic (Claude), Google (Gemini) or xAI (Grok), only to produce the proposal. They do not use your data to train their models, and requests routed through a gateway also carry zero-data-retention terms. The providers are listed on the [sub-processors page](/legal/sub-processors).
+
+See [tournament scheduling and clash checks](/product/scheduling) to try the board and replay real AI schedule runs.

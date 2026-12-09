@@ -1,5 +1,6 @@
 ---
 title: Table tennis
+seoTitle: Table tennis rally scorer, serve & expedite rules
 description: Score table tennis rally by rally, with deuce, the serve rotation, time-outs and the expedite system, or enter a finished game's points directly.
 order: 8
 related: scoring/basics, scoring/fidelity, scoring/attribution, sports/badminton
@@ -64,3 +65,5 @@ A new table tennis match opens at **Every detail**. See [choosing a detail level
 **Where are substitutions?** The table tennis pad has no substitution tile.
 
 **How does the league table break ties?** The division's **Standings** tab lists the order under "Tie-break cascade": points, head-to-head, head-to-head set ratio, head-to-head point ratio, head-to-head among those still level, then a drawing of lots.
+
+Try the interactive scoring pad on [table tennis tournaments](/sports/table-tennis).

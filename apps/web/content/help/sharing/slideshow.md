@@ -1,5 +1,6 @@
 ---
 title: The TV slideshow
+seoTitle: Venue TV live scoreboard slideshow & sponsors
 description: Open a division's or a competition's slideshow from your console and put it on a venue TV, with a sponsors strip and live results.
 order: 3
 related: sharing/presentation-mode, sharing/sponsors, billing/event-pass

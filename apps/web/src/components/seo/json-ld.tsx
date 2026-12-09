@@ -1,3 +1,4 @@
+import { PLAY_STORE_URL } from "@/lib/app-store";
 import { siteOrigin } from "@/lib/site-origin";
 
 /** `<` escaped so a string value can never close the script element. */
@@ -9,6 +10,18 @@ export function JsonLd({ data }: { data: unknown }) {
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }} />;
 }
 
+/** Site Name signal for Google Search. */
+export function websiteLd() {
+  const origin = siteOrigin();
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "Seazn Club",
+    alternateName: "Seazn",
+    url: `${origin}/`,
+  };
+}
+
 /** Site-wide identity, rendered once on the home page. */
 export function organizationLd() {
   const origin = siteOrigin();
@@ -18,6 +31,7 @@ export function organizationLd() {
     name: "Seazn Club",
     url: `${origin}/`,
     logo: `${origin}/icons/icon-512.png`,
+    sameAs: [PLAY_STORE_URL],
   };
 }
 
@@ -29,10 +43,25 @@ export function softwareApplicationLd(description: string) {
     "@type": "SoftwareApplication",
     name: "Seazn Club",
     applicationCategory: "SportsApplication",
-    operatingSystem: "Web",
+    operatingSystem: "Web, Android",
     url: `${origin}/`,
     description,
     offers: { "@type": "Offer", name: "Community", price: "0", priceCurrency: "USD" },
+  };
+}
+
+/** Companion Android app schema for the pages that feature streaming, match-day cameras or offline scoring. */
+export function mobileApplicationLd(opts: { description: string; path: string }) {
+  const origin = siteOrigin();
+  return {
+    "@context": "https://schema.org",
+    "@type": "MobileApplication",
+    name: "Seazn Club Mobile App",
+    applicationCategory: "SportsApplication",
+    operatingSystem: "Android 12+",
+    installUrl: PLAY_STORE_URL,
+    url: `${origin}${opts.path}`,
+    description: opts.description,
   };
 }
 

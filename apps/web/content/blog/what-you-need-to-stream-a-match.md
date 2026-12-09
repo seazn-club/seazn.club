@@ -10,7 +10,7 @@ related: round-robin-schedule, groups-into-knockout
 examples:
 ---
 
-You need four things: **an Android phone, a tripod that holds it sideways, power for the whole match, and a steady upload connection.** No laptop, capture card or computer streaming software.
+You need four things: **an Android phone, a tripod that holds it sideways, power for the whole match, and a steady upload connection.** No laptop, OBS, capture card or computer streaming software — the live scoreboard overlay follows your scoring pad automatically (see [live streaming with score graphics](/product/streaming)).
 
 {{art:stream-flow}}
 

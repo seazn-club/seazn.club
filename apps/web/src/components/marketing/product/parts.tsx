@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { JsonLd, faqLd } from "@/components/seo/json-ld";
+import { JsonLd, breadcrumbLd, faqLd, mobileApplicationLd } from "@/components/seo/json-ld";
 import { PRODUCT_IMAGES, type ProductImageKey } from "@/lib/marketing/product-images";
 import "./product.css";
 
@@ -42,8 +42,22 @@ export const DEMO_TEAMS = { batting: "Thorpe Bay Tigers", bowling: "Southend Blu
  */
 export const DEMO_CLUB_HREF: string | undefined = undefined;
 
-export function ProductPage({ children }: { children: ReactNode }) {
-  return <main className="mkp">{children}</main>;
+export function ProductPage({
+  breadcrumbs,
+  mobileApp,
+  children,
+}: {
+  breadcrumbs?: { name: string; path: string }[];
+  mobileApp?: { description: string; path: string };
+  children: ReactNode;
+}) {
+  return (
+    <main className="mkp">
+      {breadcrumbs && breadcrumbs.length > 0 && <JsonLd data={breadcrumbLd(breadcrumbs)} />}
+      {mobileApp && <JsonLd data={mobileApplicationLd(mobileApp)} />}
+      {children}
+    </main>
+  );
 }
 
 export function PageHero({
