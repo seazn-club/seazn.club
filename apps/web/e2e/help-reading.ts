@@ -95,8 +95,8 @@ export async function readingOverflow(page: Page): Promise<{ checked: number; ov
   });
 }
 
-/** The column a blog post and a help page share: 680px, centred, inside the page's 16px gutters. Typed from the layout. */
-export const COLUMN_PX = 680;
+/** The column a blog post and a help page share: 800px, centred, inside the page's 16px gutters. Typed from the layout. */
+export const COLUMN_PX = 800;
 export const columnWidth = (viewport: number) => Math.min(COLUMN_PX, viewport - 32);
 
 /** What the frame's two side menus drew, at any width: the lists, their phone toggles and their words. */

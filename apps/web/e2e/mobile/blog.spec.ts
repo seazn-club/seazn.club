@@ -103,7 +103,7 @@ test.describe("signed out", () => {
     await expect(page.getByTestId("help-toc")).toHaveCount(0);
     await expect(page.getByText("On this page", { exact: true })).toHaveCount(0);
     const vw = width();
-    const column = Math.min(680, vw - 32);
+    const column = Math.min(800, vw - 32);
     let checked = 0;
     for (const selector of ['[data-testid="blog-post"] > header', '[data-testid="blog-byline"]', ".blog-prose > p", '[data-testid="blog-handles-it"]', '[data-testid="blog-related"]']) {
       const found = page.locator(selector);

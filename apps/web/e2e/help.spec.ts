@@ -45,7 +45,7 @@ async function visit(page: Page, path: string) {
   await dismissCookieBanner(page);
 }
 
-test("1280: one centred 680px column — search, title, body, previous and next — and no side menu anywhere", async ({ page }) => {
+test("1280: one centred 800px column — search, title, body, previous and next — and no side menu anywhere", async ({ page }) => {
   let checked = 0;
   for (const path of [LONG, "/help/scheduling/match-day-stream", "/help/scoring/basics"]) {
     await visit(page, path);
@@ -291,7 +291,7 @@ test.describe("the reading style", () => {
     await visit(page, LONG);
     const prose = (await page.locator(".reading-prose").boundingBox())!;
     expect([Math.round(prose.x), Math.round(prose.width)]).toEqual([Math.round(post.x), Math.round(post.width)]);
-    expect(Math.round(prose.width)).toBe(680);
+    expect(Math.round(prose.width)).toBe(800);
     await expect(page.locator(".blog-prose")).toHaveCount(0);
     // Organiser prose is `.competition-prose` alone: the same element without the reading class keeps the 15px sans.
     const plain = await page.evaluate(() => {

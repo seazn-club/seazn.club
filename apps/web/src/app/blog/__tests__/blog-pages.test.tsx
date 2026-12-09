@@ -214,14 +214,14 @@ describe("the post page, through the real renderer (the pilot)", () => {
   });
 });
 
-// The reading layout (owner pick "A", 2026-11-25): one centred 680px column, no table of contents, the body in a serif
+// The reading layout: one centred 800px (50rem) column, no table of contents, the body in a serif
 // that only a post page loads. Widths and faces are measured in a browser (e2e/blog.spec.ts "the reading column"),
 // which runs only on pushes to main; this holds what a PR can check without a DOM.
 describe("the reading column, as the markup declares it (pilot)", () => {
-  it("the article is one centred 680px column, not a grid with a rail beside it", async () => {
+  it("the article is one centred 800px column, not a grid with a rail beside it", async () => {
     const markup = await html(PILOT);
     const article = /<article class="([^"]*)" data-testid="blog-post">/.exec(markup)![1]!.split(" ");
-    expect(article).toEqual(expect.arrayContaining(["mx-auto", "max-w-[42.5rem]"]));
+    expect(article).toEqual(expect.arrayContaining(["mx-auto", "max-w-[50rem]"]));
     expect(article.filter((c) => c.includes("grid"))).toEqual([]);
     expect(markup).not.toContain("<aside");
   });
