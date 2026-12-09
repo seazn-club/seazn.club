@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { ROUND_BACK_LOOK } from "@/components/back-link";
+import { requestBackScrollReset } from "@/components/marketing/back-scroll-reset";
 
 /** One back arrow at the top of every marketing subpage (12 Jul feedback).
  *  Browser back when there is history, home otherwise. */
@@ -13,8 +14,12 @@ export function BackButton() {
       type="button"
       aria-label="Back"
       onClick={() => {
-        if (window.history.length > 1) router.back();
-        else router.push("/");
+        if (window.history.length > 1) {
+          requestBackScrollReset();
+          router.back();
+        } else {
+          router.push("/");
+        }
       }}
       className={`${ROUND_BACK_LOOK} h-9 w-9`}
     >
