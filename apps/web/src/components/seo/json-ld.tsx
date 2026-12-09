@@ -1,5 +1,9 @@
 import { PLAY_STORE_URL } from "@/lib/app-store";
+import { CONTACT_EMAIL } from "@/lib/contact";
+import { LOCALES } from "@/lib/i18n-constants";
 import { siteOrigin } from "@/lib/site-origin";
+
+const GITHUB_ORG_URL = "https://github.com/seazn-club";
 
 /** `<` escaped so a string value can never close the script element. */
 export function serializeJsonLd(data: unknown): string {
@@ -19,6 +23,8 @@ export function websiteLd() {
     name: "Seazn Club",
     alternateName: "Seazn",
     url: `${origin}/`,
+    inLanguage: [...LOCALES],
+    publisher: { "@type": "Organization", name: "Seazn Club", url: `${origin}/` },
   };
 }
 
@@ -29,9 +35,13 @@ export function organizationLd() {
     "@context": "https://schema.org",
     "@type": "Organization",
     name: "Seazn Club",
+    alternateName: "Seazn",
+    description:
+      "Multi-sport tournament, league, scheduling, registration, live scoring, and match livestreaming software for sports clubs and organisers.",
     url: `${origin}/`,
     logo: `${origin}/icons/icon-512.png`,
-    sameAs: [PLAY_STORE_URL],
+    email: CONTACT_EMAIL,
+    sameAs: [PLAY_STORE_URL, GITHUB_ORG_URL],
   };
 }
 

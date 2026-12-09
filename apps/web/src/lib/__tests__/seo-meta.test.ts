@@ -62,9 +62,23 @@ describe("json-ld", () => {
     expect(b.itemListElement.map((i) => i.position)).toEqual([1, 2]);
     expect(b.itemListElement.every((i) => i.item.startsWith("http"))).toBe(true);
   });
-  it("websiteLd and organizationLd declare Seazn Club for Google Site Name and Play Store entity links", () => {
-    expect(websiteLd()).toMatchObject({ "@type": "WebSite", name: "Seazn Club", alternateName: "Seazn" });
-    expect(organizationLd().sameAs).toContain("https://play.google.com/store/apps/details?id=com.seazn.capture");
+  it("websiteLd and organizationLd declare Seazn Club for Google Site Name and entity links", () => {
+    expect(websiteLd()).toMatchObject({
+      "@type": "WebSite",
+      name: "Seazn Club",
+      alternateName: "Seazn",
+      inLanguage: [...LOCALES],
+    });
+    expect(organizationLd()).toMatchObject({
+      "@type": "Organization",
+      name: "Seazn Club",
+      alternateName: "Seazn",
+      email: "support@seazn.club",
+    });
+    expect(organizationLd().sameAs).toEqual([
+      "https://play.google.com/store/apps/details?id=com.seazn.capture",
+      "https://github.com/seazn-club",
+    ]);
   });
 });
 
