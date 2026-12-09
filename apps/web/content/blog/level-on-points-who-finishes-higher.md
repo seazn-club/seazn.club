@@ -10,58 +10,75 @@ related: three-way-tie-head-to-head, when-lots-decide-a-tie, how-standings-point
 examples: level-on-points
 ---
 
-Two teams finish on the same points, and the table still has to put one of them above the other. Seazn does it with an ordered list of checks. It runs down the list for the two teams, stops at the first check where they differ, and that check decides who finishes higher. Every sport starts from its own list, and the list matters more than any one check on it. The table below was made by reading the list a new division of each of the {{fact:level-on-points.sportCount}} sports uses.
+**Quick answer:** Seazn separates tied teams using an ordered **tie-break cascade**. It walks down the list check by check and stops at the very first check where the two teams differ.
+
+The order matters far more than any single stat on the list. The table below shows each sport's default order across all {{fact:level-on-points.sportCount}} sports.
 
 {{example:level-on-points}}
 
 ## Reading the table
 
-Each row is one sport. The first column after the name is what the table is sorted by first, and the last column is the list of checks for teams that are level on it. Points come first in most sports. {{fact:level-on-points.winsFirstSports}} sort by matches won instead, so for them "level" means level on wins, not on points.
+Each row shows a sport, its primary ranking measure (points for most sports, or matches won for {{fact:level-on-points.winsFirstSports}}), and its ordered tie-breaks.
 
-Read a row from left to right and stop at the first check where the two teams are different. Whatever sits to the right of it is never looked at for those two teams. That is why the order is the real decision: two lists with the same checks in a different order can put different teams on top.
+Scan left to right and stop as soon as one check separates the teams — anything to the right is ignored. Reordering two checks can flip who finishes first from the exact same results.
 
-## The same results, two different orders
+## Same results, different order
 
-Football shows it. Hawks and Rockets both finish on {{fact:level-on-points.hawksPoints}} points. Hawks won the match between them, {{fact:level-on-points.hawksBeatRockets}}, but Rockets have the better goal difference over the whole league, {{fact:level-on-points.rocketsGoalDifference}} against {{fact:level-on-points.hawksGoalDifference}}.
+Consider football: **Hawks** and **Rockets** both finish on {{fact:level-on-points.hawksPoints}} points. Hawks won their head-to-head ({{fact:level-on-points.hawksBeatRockets}}), while Rockets hold the stronger overall goal difference ({{fact:level-on-points.rocketsGoalDifference}} vs {{fact:level-on-points.hawksGoalDifference}}).
 
-Football's own order looks at head-to-head before goal difference, so it separates the two on {{fact:level-on-points.ownOrderSplitBy}}: Hawks finish {{fact:level-on-points.hawksPlaceOwnOrder}} and Rockets finish {{fact:level-on-points.rocketsPlaceOwnOrder}}. The classic order, which football also offers and which checks goal difference first, separates them on {{fact:level-on-points.classicSplitBy}}: Rockets finish {{fact:level-on-points.rocketsPlaceClassic}} and Hawks finish {{fact:level-on-points.hawksPlaceClassic}}.
+| Preset | First tie-break check | Finish order |
+| --- | --- | --- |
+| **Football default** | {{fact:level-on-points.ownOrderSplitBy}} | Hawks {{fact:level-on-points.hawksPlaceOwnOrder}}, Rockets {{fact:level-on-points.rocketsPlaceOwnOrder}} |
+| **Classic preset** | {{fact:level-on-points.classicSplitBy}} | Rockets {{fact:level-on-points.rocketsPlaceClassic}}, Hawks {{fact:level-on-points.hawksPlaceClassic}} |
 
-Neither table is wrong. Head-to-head asks who was better on the day the two actually met. Goal difference asks who was better across the whole league. A competition has to pick which question comes first, and it has to say so before the first match, because the answer can change who finishes higher.
+Both orders are valid — head-to-head rewards beating your direct rival, while goal difference rewards performance across the whole league. Pick the order before matchday 1.
 
 ## What each sport checks
 
-The lists below are worded as the division's **Standings** tab prints them under the table, in the line called "Tie-break cascade". The stage's **Tie-breaks** editor, shown at the end of this post, words a few steps more briefly: football's "{{fact:level-on-points.standingsGoalDifference}}" is "{{fact:level-on-points.editorGoalDifference}}" there, and "{{fact:level-on-points.standingsGoalsScored}}" is "{{fact:level-on-points.editorGoalsScored}}".
+The **Standings** tab prints this list as the "Tie-break cascade" under the table (the **Tie-breaks** editor shortens a couple of labels, such as "{{fact:level-on-points.standingsGoalDifference}}" to "{{fact:level-on-points.editorGoalDifference}}" and "{{fact:level-on-points.standingsGoalsScored}}" to "{{fact:level-on-points.editorGoalsScored}}").
 
-- **Football.** The first check is {{fact:level-on-points.footballFirstTieBreak}}. In full: {{fact:level-on-points.footballOrder}}. Football's own order checks head-to-head before goal difference; the classic order, which football also offers, checks goal difference first.
-- **Cricket.** The first check is {{fact:level-on-points.cricketFirstTieBreak}}. In full: {{fact:level-on-points.cricketOrder}}.
-- **Chess.** The first check is {{fact:level-on-points.boardgameFirstTieBreak}}. In full: {{fact:level-on-points.boardgameOrder}}.
-- **Carrom.** The first check is {{fact:level-on-points.carromFirstTieBreak}}. In full: {{fact:level-on-points.carromOrder}}.
-- **A generic division.** The first check is {{fact:level-on-points.genericFirstTieBreak}}. In full: {{fact:level-on-points.genericOrder}}.
-- **Volleyball.** The first check, after matches won, is {{fact:level-on-points.volleyballFirstTieBreak}}. In full: {{fact:level-on-points.volleyballOrder}}.
-- **Badminton.** The first check, after matches won, is {{fact:level-on-points.badmintonFirstTieBreak}}. In full: {{fact:level-on-points.badmintonOrder}}.
-- **Table tennis.** The first check is {{fact:level-on-points.tabletennisFirstTieBreak}}. In full: {{fact:level-on-points.tabletennisOrder}}.
-- **Tennis.** The first check, after matches won, is {{fact:level-on-points.tennisFirstTieBreak}}. In full: {{fact:level-on-points.tennisOrder}}.
-- **Ice hockey.** The first check is {{fact:level-on-points.icehockeyFirstTieBreak}}. In full: {{fact:level-on-points.icehockeyOrder}}.
-- **Hockey.** The first check is {{fact:level-on-points.hockeyFirstTieBreak}}. In full: {{fact:level-on-points.hockeyOrder}}.
+- **Football:** Starts with {{fact:level-on-points.footballFirstTieBreak}}. Full order: {{fact:level-on-points.footballOrder}}. (Classic preset flips goal difference ahead of head-to-head.)
+- **Cricket:** Starts with {{fact:level-on-points.cricketFirstTieBreak}}. Full order: {{fact:level-on-points.cricketOrder}}.
+- **Chess:** Starts with {{fact:level-on-points.boardgameFirstTieBreak}}. Full order: {{fact:level-on-points.boardgameOrder}}.
+- **Carrom:** Starts with {{fact:level-on-points.carromFirstTieBreak}}. Full order: {{fact:level-on-points.carromOrder}}.
+- **Generic division:** Starts with {{fact:level-on-points.genericFirstTieBreak}}. Full order: {{fact:level-on-points.genericOrder}}.
+- **Volleyball (after matches won):** Starts with {{fact:level-on-points.volleyballFirstTieBreak}}. Full order: {{fact:level-on-points.volleyballOrder}}.
+- **Badminton (after matches won):** Starts with {{fact:level-on-points.badmintonFirstTieBreak}}. Full order: {{fact:level-on-points.badmintonOrder}}.
+- **Table tennis:** Starts with {{fact:level-on-points.tabletennisFirstTieBreak}}. Full order: {{fact:level-on-points.tabletennisOrder}}.
+- **Tennis (after matches won):** Starts with {{fact:level-on-points.tennisFirstTieBreak}}. Full order: {{fact:level-on-points.tennisOrder}}.
+- **Ice hockey:** Starts with {{fact:level-on-points.icehockeyFirstTieBreak}}. Full order: {{fact:level-on-points.icehockeyOrder}}.
+- **Hockey:** Starts with {{fact:level-on-points.hockeyFirstTieBreak}}. Full order: {{fact:level-on-points.hockeyOrder}}.
 
-{{fact:level-on-points.reapplySports}} each list a step called "{{fact:level-on-points.reapplyStep}}". The stage editor describes it under the step as "{{fact:level-on-points.reapplyExplain}}" With three teams level, head-to-head can put one of them ahead and leave two still level, and that step then runs the head-to-head checks again on the games those two played against each other. [Three teams are level: how does head-to-head work?](/blog/three-way-tie-head-to-head) works through a case.
+In {{fact:level-on-points.reapplySports}}, the cascade includes **"{{fact:level-on-points.reapplyStep}}"** (*"{{fact:level-on-points.reapplyExplain}}"*). When a three-way tie separates one team and leaves two level, head-to-head runs again on only those two teams (see [how three-way head-to-head works](/blog/three-way-tie-head-to-head)).
 
-Drawing of lots is the last step on every list, so two teams that no check can tell apart are still placed.
+Every cascade ends with **drawing of lots**, so no tie ever stays unresolved.
 
-## When the matches are not all played
+## Mid-season ties before all games are played
 
-A head-to-head check only runs once every match among the level teams has been played, because a head-to-head count with a match missing would compare teams on different games. Until then the table skips it and goes on to the next check, in every sport but {{fact:level-on-points.partialScheduleSports}}. That sport declares its own order for the time before the meetings are played: it ranks the level teams by {{fact:level-on-points.partialScheduleOrder}}, and whatever is still level goes on down the list. Part way through the season, Hawks and Rockets are both on {{fact:level-on-points.midHawksPoints}} points and have not met yet, so the table uses goal difference: Rockets are {{fact:level-on-points.midRocketsPlace}} on {{fact:level-on-points.midRocketsGoalDifference}} and Hawks are {{fact:level-on-points.midHawksPlace}} on {{fact:level-on-points.midHawksGoalDifference}}, split on {{fact:level-on-points.midSplitBy}}. The public table adds a note beside them: "{{fact:level-on-points.midNote}}" When the match between them is played, head-to-head runs and, as in the football example above, the places turn round.
+Head-to-head only applies once every team in the tie has played each other — comparing unfinished head-to-head schedules would be unfair.
 
-## Which list a table uses
+- **Most sports:** Skip head-to-head and move to the next check until all head-to-head fixtures finish.
+- **{{fact:level-on-points.partialScheduleSports}}:** Uses an explicit provisional order (**{{fact:level-on-points.partialScheduleOrder}}**) before falling down the cascade.
 
-A table can use three lists, and it takes the first one that has been set: the stage's own list, then the list set for the whole division, then the sport's.
+For example, before Hawks and Rockets play each other while level on {{fact:level-on-points.midHawksPoints}} points, the table splits them by **{{fact:level-on-points.midSplitBy}}**: Rockets sit **{{fact:level-on-points.midRocketsPlace}}** ({{fact:level-on-points.midRocketsGoalDifference}}) and Hawks sit **{{fact:level-on-points.midHawksPlace}}** ({{fact:level-on-points.midHawksGoalDifference}}), flagged with *"{{fact:level-on-points.midNote}}"* until their match is played.
 
-The list is fixed when a stage starts. A change made to the division afterwards does not move a table that is already being played, so the table the players have been reading does not change under them. The organiser's Standings tab says so under the table: it names which list the table uses and notes that the list was pinned when the stage started.
+## Which list applies (and when it locks)
+
+Seazn picks the first configured cascade in priority order:
+
+1. **Stage Tie-breaks** (that stage only)
+2. **Division rules Tie-breaks** (inherited by new stages)
+3. **Sport default**
+
+Once a stage starts, its card reads **"Locked: the stage has started"** and its cascade is frozen so standings rules never shift mid-competition.
 
 ## Where you set it
 
-Open the division's **Fixtures** tab. The **Division rules** card has a **Tie-breaks** button for the division's list, and every stage card has its own **Tie-breaks** button for that stage alone. In a league the sport's first measure is marked **always first** and drawing of lots is marked **always last**; the steps between them can be moved, removed or added, and a **Reset to** menu offers the football presets. A new stage uses the division's list if one is set, and the sport's list otherwise. Once a stage has started its card reads "Locked: the stage has started" and its rules cannot be changed.
+Open your division's **Fixtures** tab and select **Tie-breaks** on **Division rules** or on an individual stage card:
 
-On the public table, a team that was split from another carries the line "Tied with", the names of the other teams, and "split on" followed by the check that separated them.
+- The primary ranking measure stays **always first**, and drawing of lots stays **always last**.
+- Reorder, add, or remove any step in between (football also offers presets under **Reset to**).
+
+On public tables, separated sides show `"Tied with ..., split on <check>"` directly beneath the standings.
 
 ![The Tie-breaks editor on a football stage: points always first, drawing of lots always last, the steps between them each with a one-line explanation, head-to-head re-applied among them, and the Add step and Reset to menus](/help/blog/level-on-points-who-finishes-higher-1.webp "A football stage's Tie-breaks editor lists the order step by step, with points always first, drawing of lots always last, and a line under each step saying what it counts.")

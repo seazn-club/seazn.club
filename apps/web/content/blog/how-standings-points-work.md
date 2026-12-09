@@ -10,31 +10,47 @@ related: shootout-win-league-points, level-on-points-who-finishes-higher, why-ma
 examples: standings-points
 ---
 
-A finished match pays each side some points, and the numbers depend on the sport. Some sports pay a loser nothing, and some pay a loser a point. A few sports also rank their table by matches won instead of points. The table below was made by playing real matches in all {{fact:standings-points.sportCount}} sports.
+**Quick answer:** Every sport has its own default points for a win, draw, and loss. Most sports rank the table by total points, while volleyball, badminton, and tennis rank by **matches won** first.
+
+The table below comes from real matches played across all {{fact:standings-points.sportCount}} sports.
 
 {{example:standings-points}}
 
 ## Reading the table
 
-Each sport's first row is for the variant a new division of that sport starts on. When another variant of the same sport pays differently, it gets a row of its own with the variant in brackets. Start with football: a win earns **{{fact:standings-points.footballWin}}** points, a draw earns each side **{{fact:standings-points.footballDraw}}**, and a loss earns **{{fact:standings-points.footballLoss}}**.
+Each sport's first row shows the default variant when you create a new division. Other variants with different point rules appear on their own rows with the variant in brackets.
 
-The last column says what the table is sorted by first. That is points in most sports, and matches won in volleyball, badminton and tennis. Where a sport cannot end a match with nobody winning, the "Each side when nobody wins" column says so.
+For example, in football a win earns **{{fact:standings-points.footballWin}}** points, a draw earns **{{fact:standings-points.footballDraw}}**, and a loss earns **{{fact:standings-points.footballLoss}}**.
+
+The last column shows what sorts the table first — usually points, or matches won in volleyball, badminton, and tennis. When a sport cannot end level, the "Each side when nobody wins" column marks it accordingly.
 
 ## What changes from sport to sport
 
-- **Football and hockey.** A win earns {{fact:standings-points.footballWin}} in football and {{fact:standings-points.hockeyWin}} in FIH outdoor hockey. A draw earns each side {{fact:standings-points.footballDraw}} in football and {{fact:standings-points.hockeyDraw}} in FIH outdoor hockey. In the FIH variant with a shoot-out, a level match goes to a shoot-out, and the table books it as a draw: each side earns {{fact:standings-points.hockeyFihshootoutDraw}}, and the shoot-out winner takes a bonus point on top, {{fact:standings-points.hockeyFihshootoutWinSo}} in all against {{fact:standings-points.hockeyFihshootoutLossSo}} for the loser.
-- **Cricket.** In T20 a win earns {{fact:standings-points.cricketWin}}, a tie earns each side {{fact:standings-points.cricketTie}}, and a match with no result earns each side {{fact:standings-points.cricketNoResult}}. A Test match can also end in a draw, which earns each side {{fact:standings-points.cricketTestDraw}}.
-- **Chess.** A win earns {{fact:standings-points.boardgameWin}}, a draw earns each side {{fact:standings-points.boardgameDraw}}, and a loss earns {{fact:standings-points.boardgameLoss}}.
-- **Volleyball.** A new division starts on beach volleyball, where a 2-0 win earns {{fact:standings-points.volleyballWin20}} and a 2-1 win earns {{fact:standings-points.volleyballWin21}}, and the loser earns {{fact:standings-points.volleyballLoss20}} and {{fact:standings-points.volleyballLoss21}}. In indoor volleyball the score of the match decides the points: a 3-0 win earns the winner {{fact:standings-points.volleyballIndoorWin30}} and the loser {{fact:standings-points.volleyballIndoorLoss30}}, and a 3-2 win earns the winner {{fact:standings-points.volleyballIndoorWin32}} and the loser {{fact:standings-points.volleyballIndoorLoss32}}.
-- **Table tennis.** A played win earns {{fact:standings-points.tabletennisWin30}} at 3-0 and {{fact:standings-points.tabletennisWin32}} at 3-2, and a played loss earns {{fact:standings-points.tabletennisLoss30}} at 3-0 and {{fact:standings-points.tabletennisLoss32}} at 3-2.
-- **Ice hockey.** In the IIHF variant a win in regulation earns {{fact:standings-points.icehockeyWin}} and a loss earns {{fact:standings-points.icehockeyLoss}}. A win in overtime or a shoot-out earns {{fact:standings-points.icehockeyWinOt}} and the loser earns {{fact:standings-points.icehockeyLossOt}}. In recreational ice hockey a win earns {{fact:standings-points.icehockeyRecreationalWin}}, a loss earns {{fact:standings-points.icehockeyRecreationalLoss}}, and a draw earns each side {{fact:standings-points.icehockeyRecreationalDraw}}.
-- **Badminton, tennis and carrom.** A win earns {{fact:standings-points.badmintonWin20}} in badminton, {{fact:standings-points.tennisWin}} in tennis and {{fact:standings-points.carromWin}} in carrom. A loss earns {{fact:standings-points.badmintonLoss20}} in badminton, {{fact:standings-points.tennisLoss}} in tennis and {{fact:standings-points.carromLoss}} in carrom.
-- **A generic division.** A new division starts on the score variant: a win earns {{fact:standings-points.genericWin}}, a draw earns each side {{fact:standings-points.genericDraw}}, and a loss earns {{fact:standings-points.genericLoss}}. The win/loss variant pays {{fact:standings-points.genericWinlossWin}} for a win and {{fact:standings-points.genericWinlossLoss}} for a loss, and has no level result.
+### Points-based sports
 
-Points are one part of a ranking. The last column of the table shows what each sport sorts by first: {{fact:standings-points.footballRankedBy}} in football, and {{fact:standings-points.volleyballRankedBy}} in volleyball, {{fact:standings-points.badmintonRankedBy}} in badminton and {{fact:standings-points.tennisRankedBy}} in tennis.
+- **Football:** Win {{fact:standings-points.footballWin}}, draw {{fact:standings-points.footballDraw}}, loss {{fact:standings-points.footballLoss}}.
+- **Hockey (FIH outdoor):** Win {{fact:standings-points.hockeyWin}}, draw {{fact:standings-points.hockeyDraw}}. With the FIH shoot-out variant, a level match counts as a draw ({{fact:standings-points.hockeyFihshootoutDraw}} each) and the shoot-out winner takes a bonus point (**{{fact:standings-points.hockeyFihshootoutWinSo}}** to **{{fact:standings-points.hockeyFihshootoutLossSo}}**).
+- **Cricket (T20):** Win {{fact:standings-points.cricketWin}}, tie {{fact:standings-points.cricketTie}}, no result {{fact:standings-points.cricketNoResult}}. Test matches can also end in a draw ({{fact:standings-points.cricketTestDraw}} each).
+- **Chess:** Win {{fact:standings-points.boardgameWin}}, draw {{fact:standings-points.boardgameDraw}}, loss {{fact:standings-points.boardgameLoss}}.
+- **Ice hockey (IIHF):** Regulation win {{fact:standings-points.icehockeyWin}}, regulation loss {{fact:standings-points.icehockeyLoss}}. Overtime or shoot-out win pays {{fact:standings-points.icehockeyWinOt}}, and the loser earns {{fact:standings-points.icehockeyLossOt}}.
+- **Ice hockey (recreational):** Win {{fact:standings-points.icehockeyRecreationalWin}}, draw {{fact:standings-points.icehockeyRecreationalDraw}}, loss {{fact:standings-points.icehockeyRecreationalLoss}}.
+- **Table tennis:** A 3-0 win earns {{fact:standings-points.tabletennisWin30}} ({{fact:standings-points.tabletennisLoss30}} for the loser). A 3-2 win earns {{fact:standings-points.tabletennisWin32}} ({{fact:standings-points.tabletennisLoss32}} for the loser).
+- **Carrom:** Win {{fact:standings-points.carromWin}}, loss {{fact:standings-points.carromLoss}}.
+- **Generic divisions:** The default score variant pays {{fact:standings-points.genericWin}} / {{fact:standings-points.genericDraw}} / {{fact:standings-points.genericLoss}}. The win/loss variant pays {{fact:standings-points.genericWinlossWin}} for a win and {{fact:standings-points.genericWinlossLoss}} for a loss (no draws).
+
+### Matches-won sports
+
+- **Volleyball (beach):** A 2-0 win earns {{fact:standings-points.volleyballWin20}} ({{fact:standings-points.volleyballLoss20}} for the loser). A 2-1 win earns {{fact:standings-points.volleyballWin21}} ({{fact:standings-points.volleyballLoss21}} for the loser).
+- **Volleyball (indoor):** A 3-0 win earns {{fact:standings-points.volleyballIndoorWin30}} ({{fact:standings-points.volleyballIndoorLoss30}} for the loser). A 3-2 win earns {{fact:standings-points.volleyballIndoorWin32}} ({{fact:standings-points.volleyballIndoorLoss32}} for the loser).
+- **Badminton:** A 2-0 win earns {{fact:standings-points.badmintonWin20}} ({{fact:standings-points.badmintonLoss20}} for the loser).
+- **Tennis:** Win {{fact:standings-points.tennisWin}}, loss {{fact:standings-points.tennisLoss}}.
+
+In short, football sorts by {{fact:standings-points.footballRankedBy}}, while volleyball ({{fact:standings-points.volleyballRankedBy}}), badminton ({{fact:standings-points.badmintonRankedBy}}), and tennis ({{fact:standings-points.tennisRankedBy}}) rank by matches won before looking at points.
 
 ## Where you set it
 
-A division starts on its sport's own points, and you can change them in the division's Fixtures tab under **Points**. The picture shows a new football division, which pays a win {{fact:standings-points.footballWin}}, a draw {{fact:standings-points.footballDraw}} and a loss {{fact:standings-points.footballLoss}}.
+Every division starts on its sport's defaults. To customise points, open your division's **Fixtures** tab and select **Points**.
+
+The picture below shows a football division set to {{fact:standings-points.footballWin}} for a win, {{fact:standings-points.footballDraw}} for a draw, and {{fact:standings-points.footballLoss}} for a loss.
 
 ![The Points editor in a new football division's rules, with a win of {{fact:standings-points.footballWin}}, a draw of {{fact:standings-points.footballDraw}} and a loss of {{fact:standings-points.footballLoss}}](/help/blog/how-standings-points-work-1.webp "A new football division starts on {{fact:standings-points.footballWin}} for a win, {{fact:standings-points.footballDraw}} for a draw and {{fact:standings-points.footballLoss}} for a loss, and the Points editor changes them.")

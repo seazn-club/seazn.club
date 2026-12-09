@@ -10,30 +10,35 @@ related: how-americano-works, forfeits-and-walkovers-by-sport
 examples: ladder-challenge
 ---
 
-A ladder is a ranking you climb at your own pace. There is no fixed schedule: players challenge each other. If you beat a player above you, the two of you swap places and nobody else moves. If you lose, the ladder stays exactly as it was.
+**Quick answer:** A ladder has no fixed schedule — players climb at their own pace by challenging someone above them:
+
+- **Challenger wins:** The two swap places (nobody else moves).
+- **Challenger loses:** Both stay put.
+- **Reach limit:** By default you can only challenge up to **{{fact:ladder-challenge.reach}} places** above you (never downward).
 
 {{example:ladder-challenge}}
 
-## Why you can only reach so far
+## Why reach is capped
 
-By default a player can challenge someone up to {{fact:ladder-challenge.reach}} places above them. In the example, {{fact:ladder-challenge.winChallenger}} was {{fact:ladder-challenge.winPlacesUp}} places below {{fact:ladder-challenge.winTarget}}, so the challenge was allowed, and the win swapped them. Then {{fact:ladder-challenge.rangeChallenger}} tried to challenge {{fact:ladder-challenge.rangeTarget}}, who was {{fact:ladder-challenge.rangePlacesUp}} places up, and Seazn refused it.
+In the example:
 
-The limit does two jobs. It stops a player at the bottom from jumping to the top with one lucky game, so a high place has to be earned step by step. And it keeps the top players busy with the people just below them, instead of letting them choose whom to play.
+- **Allowed:** **{{fact:ladder-challenge.winChallenger}}** ({{fact:ladder-challenge.winPlacesUp}} places below **{{fact:ladder-challenge.winTarget}}**) wins and swaps places.
+- **Refused:** **{{fact:ladder-challenge.rangeChallenger}}** tries to challenge **{{fact:ladder-challenge.rangeTarget}}** (**{{fact:ladder-challenge.rangePlacesUp}} places up**) and Seazn blocks it.
 
-You can only challenge upward. A challenge to someone below you is refused, because there is no place to win.
+Capping reach stops bottom players leaping to 1st off one upset and ensures top players actually play challengers near them instead of ducking tests. Downward challenges are blocked because there is no higher rung to win.
 
-## Losing, and not turning up
+## Defending, walkovers & no-shows
 
-A challenger who loses changes nothing: {{fact:ladder-challenge.lossChallenger}} lost to {{fact:ladder-challenge.lossTarget}} and both kept their places. Defending a place earns nothing more than keeping it.
+| Outcome | What changes on the ladder |
+| --- | --- |
+| **Defender wins** (e.g. {{fact:ladder-challenge.lossTarget}} vs {{fact:ladder-challenge.lossChallenger}}) | No change — defending simply holds your rung |
+| **Defender no-show** (e.g. {{fact:ladder-challenge.walkoverTarget}} vs {{fact:ladder-challenge.walkoverChallenger}}) | Challenger wins by walkover and takes the higher rung (stops leaders camping at #1 by refusing matches) |
+| **Neither shows up** (e.g. {{fact:ladder-challenge.bothChallenger}} vs {{fact:ladder-challenge.bothTarget}}) | Double walkover — both hold their rungs |
 
-A walkover counts like a win. When {{fact:ladder-challenge.walkoverTarget}} did not turn up for the challenge from {{fact:ladder-challenge.walkoverChallenger}}, {{fact:ladder-challenge.walkoverChallenger}} took the place. Without that, a player could stay at the top just by never playing.
+## Starting seeds, late arrivals & withdrawals
 
-If neither of you turns up, nobody wins, so nobody moves. In the example {{fact:ladder-challenge.bothChallenger}} challenged {{fact:ladder-challenge.bothTarget}} and neither side came: it was recorded as a double walkover, and both kept their places.
+- **Seeds:** Initial challenges set the ladder by seed (**{{fact:ladder-challenge.top}}** at #1 down to **{{fact:ladder-challenge.bottom}}** at the bottom).
+- **Late arrivals:** Join at the bottom and can challenge immediately.
+- **Withdrawals:** Cannot challenge or be challenged and stop counting toward reach distance — so empty gaps do not shorten anyone's climb.
 
-## Where the ladder starts, and who joins later
-
-The first challenge sets the ladder from your seeds: in the example {{fact:ladder-challenge.top}} starts at the top and {{fact:ladder-challenge.bottom}} at the bottom. A player you add after the ladder has started joins at the bottom, and can challenge straight away. A player who withdraws can no longer challenge or be challenged, and does not count when places are counted, so a gap above you does not shorten your reach.
-
-## Every sport
-
-The ladder works the same way in every sport, because the order belongs to the competition and not to the match. It is offered in all {{fact:ladder-challenge.offeredIn}} sports.
+Available across all **{{fact:ladder-challenge.offeredIn}} sports**.

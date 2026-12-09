@@ -10,40 +10,47 @@ related: level-on-points-who-finishes-higher, cricket-points-ties-no-results, fo
 examples: net-run-rate
 ---
 
-Net run rate is a way to compare cricket sides that have won the same number of matches. It is the runs a side scored for every over it batted, minus the runs it conceded for every over it bowled. A side that wins big and wins fast has a high rate, and a side that is beaten badly has a low one. It exists in cricket alone: no other sport in Seazn has it in its list of checks.
+**Quick answer:** **Net run rate (NRR)** equals **runs scored per over batted minus runs conceded per over bowled** across the tournament. A team bowled out early counts as facing its **full innings overs**, and a walkover charges **only the defaulting team**.
 
-The table below follows three sides through a T20 league. Tigers chased down the total that Lions were bowled out for, Bears beat Tigers, and then Bears did not turn up against Lions. Every side ends with one win, and net run rate alone puts them in order.
+*(NRR is cricket-only — no other sport in Seazn uses it.)*
+
+Below is a three-team T20 league: Tigers chase down Lions cleanly, Bears beat Tigers, and then Bears forfeit against Lions. All three finish on one win, so NRR decides every spot.
 
 {{example:net-run-rate}}
 
-## How the rate is worked out
+## How the rate is calculated
 
-Seazn adds up every run and every over first, and divides once at the end. For each side the table shows the runs it scored, the overs it faced, the runs it conceded and the overs it bowled, so the rate can be checked from the row. Tigers faced {{fact:net-run-rate.tigersOversFaced}} overs across their two matches, and their rate is {{fact:net-run-rate.tigersNetRunRate}}: they scored a little more per over than they conceded.
+Seazn totals all runs and overs across matches first, then divides once (`total runs for ÷ total overs faced − total runs against ÷ total overs bowled`). For instance, Tigers faced **{{fact:net-run-rate.tigersOversFaced}} overs** overall for an NRR of **{{fact:net-run-rate.tigersNetRunRate}}**.
 
-Scores read runs, then the wickets lost when the innings did not end all out, then the overs in brackets. The first match finished {{fact:net-run-rate.tigersBeatLions}}, home side first: Lions were bowled out for {{fact:net-run-rate.lionsRunsInTheirMatch}} in {{fact:net-run-rate.lionsOversLasted}} overs, and Tigers chased it down in {{fact:net-run-rate.tigersChaseOvers}}. The second finished {{fact:net-run-rate.bearsBeatTigers}}: Bears made their runs in a full innings and Tigers were bowled out early.
+Scores print as `runs`, then wickets lost (if not all out), then overs in brackets:
 
-## An innings that ends early counts in two ways
+- **Match 1 ({{fact:net-run-rate.tigersBeatLions}}):** Lions bowled out for **{{fact:net-run-rate.lionsRunsInTheirMatch}}** in **{{fact:net-run-rate.lionsOversLasted}} overs**; Tigers chased it in **{{fact:net-run-rate.tigersChaseOvers}} overs**.
+- **Match 2 ({{fact:net-run-rate.bearsBeatTigers}}):** Bears batted their full overs, then bowled Tigers out early.
 
-A side that is bowled out counts as having faced its full {{fact:net-run-rate.inningsOvers}} overs, however few it lasted. Lions were bowled out in {{fact:net-run-rate.lionsOversLasted}} overs and are counted as having batted {{fact:net-run-rate.lionsOversInTheirMatch}}, and so is the side that bowled them out. A side that wins a chase with overs to spare is different: nobody was bowled out, so Tigers are counted for the {{fact:net-run-rate.tigersChaseOvers}} overs they used to reach the target. This is how the ICC counts it in the playing conditions of its T20 World Cup, and Seazn counts every limited-overs match that way.
+## Why "all out" counts full overs
 
-The reason for counting the full overs when a side is bowled out is that a rate is runs divided by overs, and a collapse makes the overs small. A side bowled out quickly would otherwise show a fast rate for its short innings, and bowling a side out would not help the bowlers. Counting the full overs removes that: the side is charged for the overs it had and failed to use.
+Per ICC T20 playing conditions (used across all Seazn limited-overs cricket):
 
-## After a forfeit, only the defaulter is charged
+| How innings ended | Overs counted for NRR | Why |
+| --- | --- | --- |
+| **Bowled out early** (e.g. Lions in {{fact:net-run-rate.lionsOversLasted}}) | Full **{{fact:net-run-rate.inningsOvers}}** overs ({{fact:net-run-rate.lionsOversInTheirMatch}} for both batting and bowling) | Stops a quick collapse from inflating run rate and credits the bowling side |
+| **Won a chase with overs left** (Tigers) | Actual **{{fact:net-run-rate.tigersChaseOvers}}** overs batted | Rewards chasing faster |
 
-When a side does not turn up, nothing was played, so there are no real runs and no real overs. Seazn charges the side that defaulted a full innings of {{fact:net-run-rate.walkoverOversCharged}} overs at {{fact:net-run-rate.walkoverRunsCharged}} runs. That is why Bears' overs faced are {{fact:net-run-rate.bearsOversFaced}} although they batted in only one match: {{fact:net-run-rate.bearsOversInTheirMatch}} for the match they played, and {{fact:net-run-rate.walkoverOversCharged}} for the walkover. Their rate is {{fact:net-run-rate.bearsNetRunRate}}.
+## What a forfeit does to NRR
 
-The charge falls on the batting side of Bears' record and nowhere else. Their runs conceded and overs bowled are what their one played match put there, and the walkover adds nothing to either.
+Because no balls were bowled, Seazn protects the innocent side and penalises only the team that failed to turn up:
 
-The side given the match gains nothing in its rate. Lions were handed the match and are credited with {{fact:net-run-rate.walkoverOversToLions}} overs and no runs for it, so their overs faced stay {{fact:net-run-rate.lionsOversFaced}} and their rate stays {{fact:net-run-rate.lionsNetRunRate}}. They still earn the points for the win: {{fact:net-run-rate.lionsPoints}} points for {{fact:net-run-rate.levelWins}} win.
+- **Defaulting team (Bears):** Charged a full **{{fact:net-run-rate.walkoverOversCharged}} overs** for **{{fact:net-run-rate.walkoverRunsCharged}} runs** on offense (`{{fact:net-run-rate.bearsOversInTheirMatch}}` played + `{{fact:net-run-rate.walkoverOversCharged}}` forfeit = **{{fact:net-run-rate.bearsOversFaced}} overs faced** -> **{{fact:net-run-rate.bearsNetRunRate}} NRR**). Their bowling figures are untouched.
+- **Side awarded the walkover (Lions):** Gains **{{fact:net-run-rate.walkoverOversToLions}} overs** and zero runs on NRR (rate stays **{{fact:net-run-rate.lionsNetRunRate}}**, overs stay **{{fact:net-run-rate.lionsOversFaced}}**), while taking the **{{fact:net-run-rate.lionsPoints}} points** for **{{fact:net-run-rate.levelWins}}** win.
 
-A Test match has no overs limit, so there is no full innings to charge and no overs to divide by. A forfeit in a Test is left out of net run rate, and the match counts for the result and the points only.
+*(Test cricket has no fixed overs limit, so forfeits in Tests count points/results only and stay out of NRR.)*
 
-## Where net run rate sits in the order
+## Where NRR sits in cricket standings
 
-Cricket sorts by points first, and then checks {{fact:net-run-rate.cricketOrder}}. Net run rate is step {{fact:net-run-rate.netRunRateStep}} of that list, counting points as the first, so it only comes into play for teams that are level on points and on wins. Here all three sides finish on {{fact:net-run-rate.levelPoints}} points with {{fact:net-run-rate.levelWins}} win each, so net run rate alone decides: {{fact:net-run-rate.tigersPlace}} Tigers at {{fact:net-run-rate.tigersNetRunRate}}, {{fact:net-run-rate.bearsPlace}} Bears at {{fact:net-run-rate.bearsNetRunRate}} and {{fact:net-run-rate.lionsPlace}} Lions at {{fact:net-run-rate.lionsNetRunRate}}.
+Cricket ranks by points first, then **{{fact:net-run-rate.cricketOrder}}** — putting NRR at **step {{fact:net-run-rate.netRunRateStep}}**. With all three teams on **{{fact:net-run-rate.levelPoints}} points** and **{{fact:net-run-rate.levelWins}} win**, NRR alone ranks them: **{{fact:net-run-rate.tigersPlace}}** Tigers ({{fact:net-run-rate.tigersNetRunRate}}), **{{fact:net-run-rate.bearsPlace}}** Bears ({{fact:net-run-rate.bearsNetRunRate}}), and **{{fact:net-run-rate.lionsPlace}}** Lions ({{fact:net-run-rate.lionsNetRunRate}}).
 
-## Where you set it
+## Where you see and set it
 
-There is nothing to switch on: every cricket division counts the rate this way. The public table has an **NRR** column that shows each side's rate with its sign, such as {{fact:net-run-rate.lionsNetRunRate}}, and the results grid marks the forfeited match "w/o" instead of a score. The order itself is printed under the table on the division's **Standings** tab, as "Tie-break cascade", and it reads points, then {{fact:net-run-rate.cricketOrder}}. The stage's **Tie-breaks** button on the **Fixtures** tab edits it until the stage starts.
+NRR calculates automatically in every cricket league — shown in the public table's **NRR** column (with forfeited fixtures marked `"w/o"`). Check or edit the tie-break order on your stage's **Tie-breaks** button on the **Fixtures** tab until the stage begins.
 
 ![A started cricket stage's Tie-breaks list: points, wins, net run rate, head-to-head, seeding and drawing of lots, under the note that the stage has started](/help/blog/net-run-rate-explained-1.webp "A cricket stage lists net run rate after points and wins; once the stage has started its card reads Locked: the stage has started.")

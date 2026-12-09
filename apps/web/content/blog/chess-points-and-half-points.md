@@ -10,23 +10,28 @@ related: how-standings-points-work, buchholz-and-sonneborn-berger, swiss-chess-b
 examples: chess-points
 ---
 
-Chess scores a win **{{fact:chess-points.halfWin}}**, a draw **{{fact:chess-points.halfDraw}}** and a loss **{{fact:chess-points.halfLoss}}**. A chess league in Seazn also offers a second way to count: **{{fact:chess-points.threeWin}}** for a win, **{{fact:chess-points.threeDraw}}** for a draw and **{{fact:chess-points.threeLoss}}** for a loss, as in football. The same games can put the players in a different order under the two.
+**Quick answer:** Standard chess scores **{{fact:chess-points.halfWin}}** for a win, **{{fact:chess-points.halfDraw}}** for a draw, and **{{fact:chess-points.halfLoss}}** for a loss. In a Seazn chess **league**, you can switch to football-style **{{fact:chess-points.threeWin}} / {{fact:chess-points.threeDraw}} / {{fact:chess-points.threeLoss}}** points — which can change who finishes top from the same games.
 
 {{example:chess-points}}
 
 ## Reading the table
 
-Ana wins some of her games and loses the rest. Ben draws every game he plays. Under the usual chess count Ana has **{{fact:chess-points.anaHalf}}** and Ben has **{{fact:chess-points.benHalf}}**, so {{fact:chess-points.halfLeader}} leads, because a draw is worth half a win and Ben drew every game. Under the football-style count Ana has **{{fact:chess-points.anaThree}}** and Ben has **{{fact:chess-points.benThree}}**, and {{fact:chess-points.threeLeader}} leads: wins pay so much more than draws that Ana's wins outweigh Ben's draws.
+Ana wins some games and loses the rest, while Ben draws every game:
 
-Neither count is wrong. They answer different questions: the half-point count rewards a player who never loses, and the football-style count rewards a player who wins. That is why an organiser chooses one before the stage starts, and why it is worth telling the players which.
+| Scoring preset | Ana | Ben | Leader |
+| --- | --- | --- | --- |
+| **Standard chess ({{fact:chess-points.halfWin}} / {{fact:chess-points.halfDraw}} / {{fact:chess-points.halfLoss}})** | **{{fact:chess-points.anaHalf}}** | **{{fact:chess-points.benHalf}}** | **{{fact:chess-points.halfLeader}}** (rewards staying unbeaten) |
+| **Football-style ({{fact:chess-points.threeWin}} / {{fact:chess-points.threeDraw}} / {{fact:chess-points.threeLoss}})** | **{{fact:chess-points.anaThree}}** | **{{fact:chess-points.benThree}}** | **{{fact:chess-points.threeLeader}}** (rewards decisive wins) |
 
-## What changes from sport to sport
+Pick your preset before round 1 and share it with entrants up front.
 
-- **Chess.** A chess league offers {{fact:chess-points.leaguePresets}} presets, the half-point count and the football-style count. A Swiss tournament offers {{fact:chess-points.swissPresets}}, the half-point count.
-- **Every other sport.** Only {{fact:chess-points.halfPointSports}} of the {{fact:chess-points.sportCount}} sports, chess, counts in half points. {{fact:chess-points.wholePointSportsList}} count whole points.
+## Across formats and sports
+
+- **Chess formats:** Leagues offer **{{fact:chess-points.leaguePresets}} presets** (half-point and football-style); Swiss events use **{{fact:chess-points.swissPresets}}** (half-point).
+- **Other sports:** Only **{{fact:chess-points.halfPointSports}} of {{fact:chess-points.sportCount}}** sports (chess) scores half points; **{{fact:chess-points.wholePointSportsList}}** score whole points only.
 
 ## Where you set it
 
-On a chess stage's card in the division's Fixtures tab, **Points** shows the two counts as presets, and a stage that has not started can switch between them. The picture shows the league editor with the half-point preset chosen.
+Open your chess league stage card under **Fixtures** -> **Points** to toggle between presets before the stage starts.
 
 ![The Points editor for a chess league stage with two presets, the half-point count chosen](/help/blog/chess-points-and-half-points-1.webp "A chess league offers the half-point count and the football-style count as presets.")
