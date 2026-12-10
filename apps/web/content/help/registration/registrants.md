@@ -35,9 +35,17 @@ Which of these appear depends on the entry's status and how it is paid. Someone 
 
 ## Place solo sign-ups on teams
 
-If a team division allows solo sign-ups, players without a team appear under **Solo sign-ups waiting for a team**. The line shows how many people are waiting and how many free places your teams have.
+If a team division allows solo sign-ups, players without a team appear under **Solo sign-ups waiting for a team**. The line shows how many people are waiting and how many free places your teams have. You can put a player on a team that has already entered, or [make a new team](#make-a-new-team-from-solo-sign-ups) out of the people waiting.
 
 Open a solo sign-up that is paid or confirmed and choose **Assign to a team**. The list shows each team and how many of its places are filled, for example "0 of 1 places filled". Choose a team and the player joins it. **Remove from team** puts the player back in the pool. A solo sign-up still waiting after the **Place-by date** is withdrawn and refunded. See [open registration](/help/registration/open-registration#allow-solo-sign-ups).
 
 > **Example**
 > **Doubles Teams** has three teams, each with one free place. Isha Menon signs up solo and pays. Her row reads **Solo sign-up**, **Waiting for a team**. You open it, choose **Assign to a team** and pick **Harbour Hawks**. The row now reads "On Harbour Hawks", and that team has no free place left.
+
+### Make a new team from solo sign-ups
+
+You do not need a registered team to place people. Choose **Create team from pool** on the division's line under **Solo sign-ups waiting for a team**. Or open a solo sign-up, choose **Assign to a team** and then **Create new team**. From the division's line, the people who have waited longest are already ticked, as many as one team can hold. From a solo sign-up, only that player is ticked.
+
+Type a **Team name**, tick the players you want and choose **Create team**. Only solo sign-ups that are paid or confirmed are listed. The new team is confirmed at once, nobody is charged again, and each player is emailed the name of their team. A mixed division needs at least one man and one woman once the team is full. If the division is already at its capacity, you are told, and **Create anyway** goes ahead.
+
+The new team has no contact email of its own, so it has no **Resend confirmation email** button. **Remove from team** on a player puts them back in the pool. Withdrawing the team puts all of them back.

@@ -344,6 +344,8 @@ const RULES: RouteRule[] = [
   // read-scoped key must not reach it either, or the key surface reopens
   // exactly what the route closed.
   { method: "GET", path: "/registrations/:id/assign-targets", scope: "manage", pin: "registration" },
+  { method: "GET", path: "/divisions/:id/registrations/pool-candidates", scope: "manage", pin: "division" },
+  { method: "POST", path: "/divisions/:id/registrations/create-team", scope: "manage", pin: "division" },
 
   // cross-division schedule ops (org-wide bodies — unpinnable)
   { method: "POST", path: "/schedule/clear", scope: "manage" },

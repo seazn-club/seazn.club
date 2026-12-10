@@ -137,6 +137,13 @@ describe("RegistrationHubRegistrantDetail — contact and entry fields", () => {
     expect(text).toContain("casey@test.local");
   });
 
+  it("says a team formed from the solo pool came from there, where its contact email would be", () => {
+    const said = t(dict, "reg.hub.registrants.detail.field.formedFromPool");
+    const textFor = (contact_email: string) => textOf(RegistrationHubRegistrantDetail(baseProps({ row: row({ contact_email }) })));
+    expect(textFor("")).toContain(said);
+    expect(textFor("casey@test.local")).not.toContain(said);
+  });
+
   it("renders entry name, division, kind, status, ref code", () => {
     const text = textOf(RegistrationHubRegistrantDetail(baseProps()));
     expect(text).toContain("Riverside Raptors");

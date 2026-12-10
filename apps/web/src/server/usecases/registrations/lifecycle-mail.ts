@@ -199,6 +199,7 @@ async function fanOut(
 ): Promise<string[]> {
   const queued: string[] = [];
   for (const r of a.audience) {
+    if (!r.to.trim()) continue;
     const id = await contained(tx, a.kind, a.reg.id, async (sp) => {
       const locale = await recipientLocale(sp, { pick: r.pick, userId: r.userId, orgDefault: a.defaultLocale });
       const content = await a.render(r, locale);

@@ -17,19 +17,28 @@ import "server-only";
 // write, the person resolution and the cap expression each have one home
 // and this is a caller, not a second copy.
 import type postgres from "postgres";
-import { withTenant } from "@/lib/db";
+import { randomUUID } from "node:crypto";
+import { sql, withTenant } from "@/lib/db";
 import { isSoloAssignableStatus } from "@/lib/registration-status";
 import { HttpError } from "@/lib/errors";
+import { getLimit } from "@/lib/entitlements";
 import { log } from "@/server/logger";
 import type { AuthCtx } from "@/server/api-v1/auth";
+import { assertNotFrozen, frozenCompetitionIds } from "./entitlement-freeze";
+import { openRegistrationSeatGate } from "./online-seat-gate";
+import { fireDivisionRevalidate } from "@/server/public-site/revalidate";
 import {
+  assertOrganiserPromotionHasRoom,
   audit,
   divisionCtx,
+  hashRegistrationToken,
   joinExistingEntrant,
+  materialise,
   openRegistrationSeatGateFor,
   orgReg,
   releaseSoloSignUpPlacement,
   rosterCapExpr,
+  type RegistrationRow,
 } from "./registrations";
 import { soloSignUpAssignedEmail } from "@/lib/email";
 import { deferred } from "@/lib/deferred";
@@ -643,4 +652,401 @@ export async function listAssignTargets(
       targets,
     };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Pool candidates & organiser team creation from solo pool
+// ---------------------------------------------------------------------------
+
+export interface PoolCandidate {
+  registration_id: string;
+  display_name: string;
+  gender: "m" | "f" | "x" | null;
+  status: string;
+  created_at: Date;
+}
+
+export interface ListPoolCandidatesResult {
+  division_id: string;
+  division_name: string;
+  division_category: string | null;
+  roster_cap: number | null;
+  candidates: PoolCandidate[];
+}
+
+export interface CreateTeamFromPoolInput {
+  display_name: string;
+  registration_ids: string[];
+  confirm_over_capacity?: boolean;
+}
+
+export interface CreateTeamFromPoolResult {
+  registration_id: string;
+  entrant_id: string;
+  display_name: string;
+  assigned_count: number;
+  roster_count: number;
+  roster_cap: number | null;
+  player_ids: string[];
+}
+
+interface ResolvedSoloPlayer {
+  full_name: string;
+  email: string | null;
+  dob: string | null;
+  gender: string | null;
+  user_id: string | null;
+  consent_status: string;
+  consent_at: Date | null;
+}
+
+async function resolveSoloPlayerRow(
+  tx: Tx,
+  source: { id: string; contact_name: string; contact_email: string; privacy_consent_at: Date | null; created_at: Date },
+): Promise<ResolvedSoloPlayer> {
+  const [row] = await tx<ResolvedSoloPlayer[]>`
+    select full_name, email, dob, gender, user_id, consent_status, consent_at
+    from registration_players where registration_id = ${source.id}
+    order by created_at, id limit 1`;
+  return (
+    row ?? {
+      full_name: source.contact_name,
+      email: source.contact_email,
+      dob: null,
+      gender: null,
+      user_id: null,
+      consent_status: "granted",
+      consent_at: source.privacy_consent_at ?? source.created_at,
+    }
+  );
+}
+
+/** Validate a pooled solo registration for assignment to a team. Shares the exact refusal order of assignSoloSignUp. */
+function assertSourceAssignable(
+  source: { display_name: string; free_agent: boolean; status: string; division_id: string },
+  expectedDivisionId: string,
+): void {
+  if (!source.free_agent) {
+    throw new HttpError(422, "Only solo sign-ups can be placed onto a team");
+  }
+  if (source.division_id !== expectedDivisionId) {
+    throw new HttpError(422, "A solo sign-up can only join a team in the same division");
+  }
+  if (["withdrawn", "rejected", "expired"].includes(source.status)) {
+    throw new HttpError(422, `${source.display_name} is ${source.status} and cannot be placed on a team`);
+  }
+  if (source.status === "waitlisted") {
+    throw new HttpError(422, `${source.display_name} is on the waitlist — promote it before placing them on a team`);
+  }
+  if (!isSoloAssignableStatus(source.status)) {
+    throw new HttpError(
+      422,
+      `${source.display_name} is ${source.status} — confirm it (or mark it paid) before placing them on a team`,
+    );
+  }
+}
+
+/**
+ * Pooled solo sign-ups in `divisionId` that can currently be grouped into a team:
+ * `free_agent = true`, status in `'paid' | 'confirmed'`, and not yet placed.
+ */
+export async function listPoolCandidates(
+  auth: AuthCtx,
+  divisionId: string,
+): Promise<ListPoolCandidatesResult> {
+  return withTenant(auth.orgId, async (tx) => {
+    const [division] = await tx<{ id: string; name: string; category: string | null; roster_cap: number | null }[]>`
+      select d.id, d.name, d.category, ${rosterCapExpr(tx)} as roster_cap
+      from divisions d
+      join sports sp on sp.key = d.sport_key
+      where d.id = ${divisionId}`;
+    if (!division) throw new HttpError(404, "division not found");
+
+    const rows = await tx<
+      { registration_id: string; display_name: string; gender: string | null; status: string; created_at: Date }[]
+    >`
+      select
+        r.id as registration_id,
+        r.display_name,
+        (select rp.gender from registration_players rp
+          where rp.registration_id = r.id
+          order by rp.created_at, rp.id limit 1) as gender,
+        r.status,
+        r.created_at
+      from registrations r
+      where r.division_id = ${divisionId}
+        and r.free_agent = true
+        and r.status in ('paid', 'confirmed')
+        and not exists (
+          select 1 from registration_players rp2
+          where rp2.assigned_from_registration_id = r.id
+        )
+      order by r.created_at, r.id`;
+
+    return {
+      division_id: division.id,
+      division_name: division.name,
+      division_category: division.category,
+      roster_cap: division.roster_cap,
+      candidates: rows.map((r) => ({
+        ...r,
+        gender: (r.gender as "m" | "f" | "x" | null) ?? null,
+      })),
+    };
+  });
+}
+
+/**
+ * Organiser action: form a new confirmed team entry in `divisionId` out of selected
+ * pooled solo sign-ups, materialise its entrant, place every player onto its roster
+ * (via `materialise` -> `joinExistingEntrant`), and email each placed player.
+ */
+export async function createTeamFromPool(
+  auth: AuthCtx,
+  divisionId: string,
+  input: CreateTeamFromPoolInput,
+): Promise<CreateTeamFromPoolResult> {
+  const displayName = input.display_name.trim();
+  if (!displayName) throw new HttpError(422, "Enter a team name");
+  const sourceIds = [...new Set(input.registration_ids)];
+  if (sourceIds.length === 0) throw new HttpError(422, "Select at least one solo player from the pool");
+
+  const frozen = await frozenCompetitionIds(auth.orgId);
+  const [divMeta] = await sql<{ competition_id: string; org_id: string }[]>`
+    select competition_id, org_id from divisions where id = ${divisionId} and org_id = ${auth.orgId}`;
+  if (!divMeta) throw new HttpError(404, "division not found");
+
+  const planLimit = await getLimit(auth.orgId, "entrants.per_division.max", divMeta.competition_id);
+  const seatGate = await openRegistrationSeatGate({ divisionId, auth });
+
+  const outcome = await withTenant(auth.orgId, async (tx) => {
+    const [division] = await tx<{
+      id: string;
+      competition_id: string;
+      org_id: string;
+      name: string;
+      category: string | null;
+      roster_cap: number | null;
+      org_currency: string;
+    }[]>`
+      select d.id, d.competition_id, d.org_id, d.name, d.category,
+             ${rosterCapExpr(tx)} as roster_cap,
+             o.currency as org_currency
+      from divisions d
+      join sports sp on sp.key = d.sport_key
+      join organizations o on o.id = d.org_id
+      where d.id = ${divisionId}`;
+    if (!division) throw new HttpError(404, "division not found");
+    assertNotFrozen(frozen, division.competition_id);
+
+    if (division.roster_cap !== null && sourceIds.length > division.roster_cap) {
+      throw new HttpError(
+        422,
+        `This division allows up to ${division.roster_cap} players per team (${sourceIds.length} selected).`,
+      );
+    }
+
+    // LOCK ORDER (online-entrant-cap.ts): registration rows first, then the `division:` lock, then registration_settings - the last
+    // two are taken by the room check below. The other way round deadlocks against any door that already holds one of these players.
+    // Among themselves the rows are locked in id order, so two creates over the same players queue instead of crossing.
+    const lockedSources = await tx<
+      {
+        id: string;
+        division_id: string;
+        org_id: string;
+        display_name: string;
+        free_agent: boolean;
+        status: string;
+        locale: string | null;
+        user_id: string | null;
+        contact_name: string;
+        contact_email: string;
+        privacy_consent_at: Date | null;
+        created_at: Date;
+      }[]
+    >`
+      select r.id, r.division_id, r.org_id, r.display_name, r.free_agent, r.status,
+             r.created_at,
+             g.privacy_consent_at, g.locale, g.user_id, g.contact_name, g.contact_email
+      from registrations r
+      join registration_groups g on g.id = r.group_id
+      where r.id in ${tx(sourceIds)}
+      order by r.id
+      for update of r`;
+
+    if (lockedSources.length !== sourceIds.length) {
+      throw new HttpError(404, "One or more selected registrations no longer exist");
+    }
+
+    const byId = new Map(lockedSources.map((s) => [s.id, s]));
+    const orderedSources = sourceIds.map((id) => byId.get(id)!);
+
+    for (const s of orderedSources) {
+      assertSourceAssignable(s, divisionId);
+    }
+
+    const alreadyPlaced = await tx<{ assigned_from_registration_id: string; display_name: string }[]>`
+      select rp.assigned_from_registration_id, tgt.display_name
+      from registration_players rp
+      join registrations tgt on tgt.id = rp.registration_id
+      where rp.assigned_from_registration_id in ${tx(sourceIds)}`;
+    if (alreadyPlaced.length > 0) {
+      const first = alreadyPlaced[0]!;
+      const playerName = byId.get(first.assigned_from_registration_id)?.display_name ?? "This player";
+      throw new HttpError(409, `${playerName} is already on ${first.display_name}. Remove them from that team first.`);
+    }
+
+    const resolvedPlayers = await Promise.all(orderedSources.map((s) => resolveSoloPlayerRow(tx, s)));
+    const capReached = division.roster_cap !== null && resolvedPlayers.length >= division.roster_cap;
+    const refusal = compositionRefusal(
+      division.category,
+      resolvedPlayers.map((p) => p.gender),
+      capReached,
+    );
+    if (refusal) throw new HttpError(422, refusal);
+
+    // The new team takes a place in the division, so it owes the same room check as an organiser's Promote.
+    await assertOrganiserPromotionHasRoom(tx, divisionId, {
+      planLimit,
+      confirmOverCapacity: input.confirm_over_capacity === true,
+    });
+
+    // The entry needs a cart, and nobody submitted this one: no contact address (every mailer skips an empty one), and no privacy
+    // consent, because none was given. Each player's own consent travels on their roster row below.
+    const tokenHash = hashRegistrationToken(`pool-team-${randomUUID()}`);
+    const [group] = await tx<{ id: string }[]>`
+      insert into registration_groups
+        (org_id, competition_id, contact_name, contact_email, access_token_hash, amount_cents, currency)
+      values
+        (${auth.orgId}, ${division.competition_id}, ${displayName}, '', ${tokenHash}, 0, ${division.org_currency})
+      returning id`;
+
+    const [teamReg] = await tx<RegistrationRow[]>`
+      insert into registrations
+        (group_id, division_id, org_id, display_name, status, amount_cents, free_agent)
+      values
+        (${group!.id}, ${divisionId}, ${auth.orgId}, ${displayName}, 'confirmed', 0, false)
+      returning *`;
+
+    const playerIds: string[] = [];
+    for (let i = 0; i < orderedSources.length; i++) {
+      const source = orderedSources[i]!;
+      const player = resolvedPlayers[i]!;
+      let inserted: { id: string } | undefined;
+      try {
+        [inserted] = await tx<{ id: string }[]>`
+          insert into registration_players
+            (registration_id, org_id, full_name, email, dob, gender, source,
+             consent_status, consent_at, assigned_from_registration_id, user_id, is_captain)
+          values
+            (${teamReg!.id}, ${auth.orgId}, ${player.full_name}, ${player.email}, ${player.dob}, ${player.gender},
+             'organiser_assigned', ${player.consent_status}, ${player.consent_at}, ${source.id}, ${player.user_id}, false)
+          returning id`;
+      } catch (err) {
+        if ((err as { code?: string }).code === "23505") {
+          throw new HttpError(409, "One of the selected players has just been placed on another team");
+        }
+        throw err;
+      }
+      playerIds.push(inserted!.id);
+    }
+
+    const entrantId = await materialise(tx, teamReg!, "team", seatGate, "registration", { organiser: auth.userId });
+    if (!entrantId) {
+      throw new HttpError(500, "Failed to materialise created team");
+    }
+
+    const ctx = await divisionCtx(tx, divisionId);
+    const emailIds: string[] = [];
+    for (let i = 0; i < orderedSources.length; i++) {
+      const source = orderedSources[i]!;
+      const player = resolvedPlayers[i]!;
+      if (source.contact_email) {
+        const locale = await recipientLocale(tx, { pick: source.locale, userId: source.user_id, orgDefault: ctx.default_locale });
+        const emailId = await enqueueEmail(tx, {
+          kind: "solo_signup_assigned",
+          refType: "registration",
+          refId: source.id,
+          orgId: source.org_id,
+          to: source.contact_email,
+          ...(await soloSignUpAssignedEmail(
+            {
+              orgName: ctx.org_name,
+              competitionName: ctx.comp_name,
+              divisionName: division.name,
+              playerName: player.full_name,
+              teamName: displayName,
+              refStatusUrl: null,
+            },
+            locale,
+          )),
+          transactional: false,
+          expiresAt: expiryWithin(null),
+        });
+        emailIds.push(emailId);
+      }
+      await audit(
+        tx,
+        division.competition_id,
+        auth.orgId,
+        "registration.solo_signup_assigned",
+        { registration_id: source.id, target_registration_id: teamReg!.id, player_id: playerIds[i]! },
+        auth.userId,
+      );
+    }
+
+    await audit(
+      tx,
+      division.competition_id,
+      auth.orgId,
+      "registration.team_created_from_pool",
+      {
+        registration_id: teamReg!.id,
+        entrant_id: entrantId,
+        display_name: displayName,
+        source_registration_ids: sourceIds,
+      },
+      auth.userId,
+    );
+
+    return {
+      competitionId: division.competition_id,
+      registration_id: teamReg!.id,
+      entrant_id: entrantId,
+      display_name: displayName,
+      assigned_count: orderedSources.length,
+      roster_count: orderedSources.length,
+      roster_cap: division.roster_cap,
+      player_ids: playerIds,
+      emailIds,
+    };
+  }, seatGate?.tenant);
+
+  fireDivisionRevalidate(divisionId, outcome.competitionId);
+  if (outcome.emailIds.length > 0) {
+    const emailIds = outcome.emailIds;
+    deferred(() => dispatchNow(emailIds));
+  }
+
+  log.info(
+    {
+      orgId: auth.orgId,
+      actorId: auth.userId,
+      divisionId,
+      registrationId: outcome.registration_id,
+      entrantId: outcome.entrant_id,
+      assignedCount: outcome.assigned_count,
+    },
+    "registration: team created from solo sign-up pool",
+  );
+
+  return {
+    registration_id: outcome.registration_id,
+    entrant_id: outcome.entrant_id,
+    display_name: outcome.display_name,
+    assigned_count: outcome.assigned_count,
+    roster_count: outcome.roster_count,
+    roster_cap: outcome.roster_cap,
+    player_ids: outcome.player_ids,
+  };
 }

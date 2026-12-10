@@ -14,6 +14,7 @@ import {
   type PoolSummaryPanelRow,
 } from "@/components/registration-hub-registrants-panel";
 import { RegistrationHubRegistrantEmpty } from "@/components/registration-hub-registrant-empty";
+import { RegistrationHubCreateTeamTrigger } from "@/components/registration-hub-create-team-dialog";
 import { RegistrationHubRegistrantFilters } from "@/components/registration-hub-registrant-filters";
 import { RegistrationHubRegistrantTable } from "@/components/registration-hub-registrant-table";
 import { getDictionary, t } from "@/lib/i18n";
@@ -419,5 +420,30 @@ describe("pool summary banner (RS012 scope item 4)", () => {
     const text = textOf(bannerOf(tree)!);
     expect(text).toContain(t(frDict, "reg.hub.registrants.pool.freeSlots.one", { count: 0 }));
     expect(text).not.toContain(t(frDict, "reg.hub.registrants.pool.freeSlots.other", { count: 0 }));
+  });
+
+  it("shows Create team from pool trigger only when canEdit is true and waiting > 0", () => {
+    const editorTree = walk(
+      RegistrationHubRegistrantsPanel({ ...BASE_PROPS, canEdit: true, rows: [ROW], filters: DEFAULT_FILTERS, poolSummary: [POOL_ROW] }),
+    );
+    const triggers = editorTree.filter((e) => e.type === RegistrationHubCreateTeamTrigger);
+    expect(triggers).toHaveLength(1);
+    expect(propsOf(triggers[0]!).divisionId).toBe("div-1");
+
+    const viewerTree = walk(
+      RegistrationHubRegistrantsPanel({ ...BASE_PROPS, canEdit: false, rows: [ROW], filters: DEFAULT_FILTERS, poolSummary: [POOL_ROW] }),
+    );
+    expect(viewerTree.filter((e) => e.type === RegistrationHubCreateTeamTrigger)).toHaveLength(0);
+
+    const zeroWaitingTree = walk(
+      RegistrationHubRegistrantsPanel({
+        ...BASE_PROPS,
+        canEdit: true,
+        rows: [ROW],
+        filters: DEFAULT_FILTERS,
+        poolSummary: [{ ...POOL_ROW, waiting: 0, awaiting_payment: 2 }],
+      }),
+    );
+    expect(zeroWaitingTree.filter((e) => e.type === RegistrationHubCreateTeamTrigger)).toHaveLength(0);
   });
 });

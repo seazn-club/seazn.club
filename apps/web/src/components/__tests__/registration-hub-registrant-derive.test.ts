@@ -439,6 +439,13 @@ describe("deriveRegistrantActionFlags", () => {
     }
   });
 
+  it("resend is ABSENT on a team formed from the solo pool, which has no address to send to", () => {
+    const base = { ...NOT_A_SOLO_SIGNUP, status: "confirmed" as const, approval: "auto" as const, amount_cents: 0, refunded_cents: 0, division_fee_cents: 0, payment_intent_id: null };
+    expect(deriveRegistrantActionFlags({ ...base, contact_email: "" }).canResend).toBe(false);
+    expect(deriveRegistrantActionFlags({ ...base, contact_email: "casey@test.local" }).canResend).toBe(true);
+    expect(deriveRegistrantActionFlags({ ...base, contact_email: "" }).canWithdraw, "still withdrawable").toBe(true);
+  });
+
   it("resend is ABSENT on every terminal status (withdrawn, rejected, expired)", () => {
     for (const status of ["withdrawn", "rejected", "expired"] as const) {
       expect(

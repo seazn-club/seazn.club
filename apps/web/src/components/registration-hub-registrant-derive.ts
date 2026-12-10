@@ -412,7 +412,7 @@ export function deriveRegistrantActionFlags(
     | "assigned_team_id"
     | "division_started"
     | "dispute"
-  >,
+  > & { contact_email?: string },
 ): RegistrantActionFlags {
   const awaitingManualDecision =
     row.approval === "manual" && (row.status === "pending" || row.status === "paid");
@@ -443,7 +443,7 @@ export function deriveRegistrantActionFlags(
     canWithdraw: nonTerminal,
     canPromote: row.status === "waitlisted",
     canMarkPaid: awaitingOfflineFee,
-    canResend: nonTerminal,
+    canResend: nonTerminal && row.contact_email !== "",
     canRemind: row.status === "pending" && feeOwed,
     // The cap `refundRegistration` applies: what is left of THIS payment, never the refund history (a refunded LATE payment is not
     // this payment's; polish wave final fix m2).
