@@ -166237,7 +166237,7 @@
     },
     "/api/v1/me/officiating/{fixtureOfficialId}/report/submit": {
       "post": {
-        "summary": "Submit the draft (immutable thereafter, 409 on resubmit); misconduct incidents suggest pending suspensions when the org enforces discipline (session only)",
+        "summary": "Submit the draft (immutable thereafter, 409 on resubmit); misconduct incidents suggest pending suspensions on Pro or an Event Pass, or in a division that already uses suspensions (session only)",
         "tags": [
           "officials"
         ],

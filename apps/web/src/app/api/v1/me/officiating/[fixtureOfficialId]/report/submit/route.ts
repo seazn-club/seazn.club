@@ -7,7 +7,8 @@ type Ctx = { params: Promise<{ fixtureOfficialId: string }> };
 
 /** Submit the draft (immutable thereafter, 409 on resubmit). Fires the soft
  *  SPEC-1 bridge: misconduct/red-card incidents naming a person suggest
- *  pending suspensions when the org enforces discipline. Session only. */
+ *  pending suspensions on Pro or an Event Pass, or in a division that already
+ *  uses suspensions (C4b). Session only. */
 export async function POST(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { fixtureOfficialId } = await params;
