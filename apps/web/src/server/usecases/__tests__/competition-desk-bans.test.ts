@@ -164,17 +164,32 @@ describe.skipIf(!HAS_DB)("competition desk — bans_waiting (discipline 3A)", ()
   // `suspensions`, so it "already uses" suspensions and keeps its row with no plan (a pending ban cannot exist without one); the plan's own
   // scope (an Event Pass lifts ITS competition only) is pinned by the gate's suite and the sequence suite, where `locked` tells the two
   // apart. What is left for the desk to refuse is a division that holds nothing.
-  it("NOT entitled (Community, no pass): a division that holds a pending ban keeps its desk row; one that holds nothing raises none", async () => {
+  it("NOT entitled (Community, no pass): a division that holds a pending ban keeps its desk row", async () => {
     const ctx = await seedFootballDivision("community");
-    const reserves = await sibling(ctx);
-    expect(await bansOnDesk(ctx, ctx.divisionId), "community, nothing held").toBeNull();
+    expect(await bansOnDesk(ctx, ctx.divisionId), "rig: nothing held yet").toBeNull();
     await rules(ctx, ctx.divisionId, false);
     await pendingBan(ctx, ctx.divisionId);
     expect(await bansOnDesk(ctx, ctx.divisionId), "community, no pass, one pending ban held (rules off)").toBe(1);
-    expect(await bansOnDesk(ctx, reserves), "the sibling holds nothing").toBeNull();
     await sql`insert into competition_passes (competition_id, org_id) values (${await competitionOf(ctx)}, ${ctx.orgId})`;
     await invalidateOrgEntitlements(ctx.orgId);
     expect(await bansOnDesk(ctx, ctx.divisionId), "with a pass the count is the same").toBe(1);
+  }, 60_000);
+
+  // The desk's use of the gate's ANSWER (not only its tab guard): a division that uses discipline holds a pending ban, and a staff deny on the feature
+  // makes the gate answer `none`, so the desk raises nothing for it. Witnessed both ways: the row is there before the deny and after it expires.
+  it("a live staff deny on the feature takes the pending ban off the desk, and an expired one gives it back", async () => {
+    const ctx = await seedFootballDivision("community");
+    await rules(ctx, ctx.divisionId, true);
+    await pendingBan(ctx, ctx.divisionId);
+    expect(await bansOnDesk(ctx, ctx.divisionId), "rig: kept, the pending ban is on the desk").toBe(1);
+    await sql`insert into org_entitlement_overrides (org_id, feature_key, bool_value, reason) values (${ctx.orgId}, 'discipline.enforced', false, 'test: staff deny')`;
+    await invalidateOrgEntitlements(ctx.orgId);
+    expect(await bansOnDesk(ctx, ctx.divisionId), "denied by staff: no bans to review").toBeNull();
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from suspensions where division_id = ${ctx.divisionId} and status = 'pending'`;
+    expect(n, "rig: the pending ban is still there, only the desk's row is gone").toBe(1);
+    await sql`update org_entitlement_overrides set expires_at = now() - interval '1 hour' where org_id = ${ctx.orgId} and feature_key = 'discipline.enforced'`;
+    await invalidateOrgEntitlements(ctx.orgId);
+    expect(await bansOnDesk(ctx, ctx.divisionId), "the deny expired: the row is back").toBe(1);
   }, 60_000);
 
   it("the count is per division: a sibling's pending bans are not this division's", async () => {

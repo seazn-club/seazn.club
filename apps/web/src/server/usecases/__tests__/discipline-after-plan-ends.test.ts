@@ -240,7 +240,9 @@ describe.skipIf(!HAS_DB)("a division that already uses suspensions keeps them wo
 
     // The ungated reads are not changed by any of this.
     expect((await publicSuspensions(...(await slugs(ctx)))).map((s) => s.name)).toContain("X.S.");
-    expect(x).toBeTruthy();
+    // X's own ban was not touched by any of it: still active, nothing served, two matches (a door that wrote to the wrong row would move it).
+    const xRow = await sql<{ status: string; matches_served: number; matches_total: number }[]>`select status, matches_served, matches_total from suspensions where id = ${x}`;
+    expect([xRow[0]!.status, xRow[0]!.matches_served, xRow[0]!.matches_total], "X's ban, untouched").toEqual(["active", 0, 2]);
     expect(driven, `doors driven: ${driven.length} of ${DOORS.length}`).toEqual([...DOORS]);
   }, 120_000);
 
@@ -263,26 +265,66 @@ describe.skipIf(!HAS_DB)("a division that already uses suspensions keeps them wo
     gated.push("manual");
     expect(await outcome(() => putDisciplineRules(ctx.auth, d2.divisionId, { enabled: true, rules: RULES } as never)), "turning rules on").toMatchObject(PAYWALL);
     gated.push("rules-write");
-    const { fixtureId } = await makeAssignment(d2, (await makeClaimedOfficial(d2)).officialId);
-    expect(await disciplineEnforcedForFixture(ctx.orgId, fixtureId), "the line-up check").toBe(false);
-    gated.push("lineup");
-    expect(await suspensionsForFixture(ctx.auth, d2.divisionId, [d2.entrantA, d2.entrantB]), "the banner").toEqual([]);
-    gated.push("banner");
+    // Not listed here: the team-sheet check, the banner and the desk. A division that holds nothing has no ban for any of them to refuse, so
+    // they answer "nothing" whether the gate is shut or open and could not fail. Each is witnessed against a REAL ban, shut by a staff deny
+    // and opened again, in the test below.
     // The report bridge writes nothing here, and does in the first division: the observable pair.
     await fileRedCardReport(d2, ctx.personY);
     expect(await reportRows(d2.divisionId), "report: nothing raised in the division that never used suspensions").toBe(0);
     await fileRedCardReport(ctx, ctx.personY);
     expect(await reportRows(ctx.divisionId), "positive pair: the first division's report raised its ban").toBe(1);
     gated.push("report");
-    expect(await deskBans(ctx, d2.divisionId), "desk").toBeNull();
-    expect(await deskBans(ctx, ctx.divisionId), "positive pair: the first division's pending bans are on the desk").toBeGreaterThan(0);
-    gated.push("desk");
     // Nothing the second division was asked to do wrote a row or a rules row.
     const footprint = await sql<{ n: number }[]>`
       select (select count(*) from suspensions where division_id = ${d2.divisionId})::int
            + (select count(*) from discipline_rules where division_id = ${d2.divisionId})::int as n`;
     expect(footprint[0]!.n, "the second division holds no row of its own").toBe(0);
-    expect(gated, `gated doors checked: ${gated.length}`).toHaveLength(8);
+    expect(gated, `gated doors checked: ${gated.join(", ")}`).toEqual(["list", "rules-read", "manual", "rules-write", "report"]);
+  }, 120_000);
+
+  // A staff DENY on this very feature (an `org_entitlement_overrides` row with `bool_value = false`) keeps the gate shut in a division that uses
+  // suspensions, and an expired or removed one gives the division its doors back. Every door is asked with REAL rows in the division (the
+  // active ban on X, three pending on Y), so each refusal is one the open gate would not have made: the negative pair has a positive beside it.
+  it.each(ARMS)("$label: a live staff deny shuts every door in a division that uses suspensions, and lifting it opens them again", async (arm) => {
+    const { ctx, competitionId, y, f2 } = await rig(arm);
+    await arm.end(ctx);
+    expect(await hasFeature(ctx.orgId, "discipline.enforced", competitionId), "premise: the plan has ended").toBe(false);
+    const asked = async () => ({
+      lineup: await outcome(() => putLineup(ctx.auth, f2, ctx.entrantA, { slots: [slot(ctx.personX)] } as never)),
+      enforced: await disciplineEnforcedForFixture(ctx.orgId, f2),
+      banner: (await suspensionsForFixture(ctx.auth, ctx.divisionId, [ctx.entrantA, ctx.entrantB])).map((b) => b.personName),
+      list: await outcome(() => listSuspensions(ctx.auth, ctx.divisionId)),
+      decide: await outcome(() => decideSuspension(ctx.auth, y[0]!, { kind: "waive" })),
+      manual: await outcome(() => createManualSuspension(ctx.auth, ctx.divisionId, { personId: ctx.personY, matchesTotal: 1, reason: "staff deny" })),
+      rules: await outcome(() => getDisciplineRules(ctx.auth, ctx.divisionId)),
+      desk: await deskBans(ctx, ctx.divisionId),
+    });
+    const open = await asked();
+    expect(open.lineup, "open: the active ban is refused on the sheet").toMatchObject({ status: 422, code: "SUSPENDED_PLAYER" });
+    expect([open.enforced, open.banner, open.list, open.decide, open.manual, open.rules], "open: kept").toEqual([true, ["Xavier Smith"], { ok: true }, { ok: true }, { ok: true }, { ok: true }]);
+    // The desk is read last in the round, so it counts what the round left pending (Y's two untouched bans and the manual one): the rows, not a typed number.
+    expect(open.desk, "open: the desk counts every pending ban").toBe(await pendingCount(ctx.divisionId));
+    expect(open.desk, "rig: there are pending bans to count").toBeGreaterThan(0);
+
+    await sql`insert into org_entitlement_overrides (org_id, feature_key, bool_value, reason) values (${ctx.orgId}, 'discipline.enforced', false, 'test: staff deny')`;
+    await invalidateOrgEntitlements(ctx.orgId);
+    const denied = await asked();
+    expect(denied.lineup, "denied: the banned player is accepted on the sheet again (the check is off)").toEqual({ ok: true });
+    expect(denied.enforced).toBe(false);
+    expect(denied.banner, "denied: the banner is empty though an active ban exists").toEqual([]);
+    expect(denied.list).toMatchObject(PAYWALL);
+    expect(denied.decide).toMatchObject(PAYWALL);
+    expect(denied.manual).toMatchObject(PAYWALL);
+    expect(denied.rules).toMatchObject(PAYWALL);
+    expect(denied.desk, "denied: no bans to review on the desk though pending bans exist").toBeNull();
+    expect(await pendingCount(ctx.divisionId), "rig: pending bans exist while the desk shows none").toBeGreaterThan(0);
+
+    await sql`delete from org_entitlement_overrides where org_id = ${ctx.orgId} and feature_key = 'discipline.enforced'`;
+    await invalidateOrgEntitlements(ctx.orgId);
+    const lifted = await asked();
+    expect(lifted.banner, "lifted: the banner lists the ban again").toEqual(["Xavier Smith"]);
+    expect(lifted.list, "lifted: the list answers").toEqual({ ok: true });
+    expect(lifted.desk, "lifted: the desk counts the pending bans again").toBe(await pendingCount(ctx.divisionId));
   }, 120_000);
 
   it.each(ARMS)("$label: the rules are still saved and changed while a plan covers the division (the gate is not opened for good)", async (arm) => {
