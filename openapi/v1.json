@@ -162205,7 +162205,7 @@
     },
     "/api/v1/divisions/{id}/discipline-rules": {
       "get": {
-        "summary": "Discipline rules + enabled flag (null when the sport has no card model); Pro `discipline.enforced`",
+        "summary": "Discipline rules + enabled flag (null when the sport has no card model); Pro `discipline.enforced`, or a division that already uses suspensions (an enabled rules row or any suspension) after the plan or Event Pass ended, where `locked` is true: the rules are shown and cannot be changed",
         "tags": [
           "discipline"
         ],
@@ -162337,12 +162337,16 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            },
+                            "locked": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "enabled",
                             "rules",
-                            "sportColors"
+                            "sportColors",
+                            "locked"
                           ],
                           "additionalProperties": false
                         },
@@ -162383,7 +162387,8 @@
                         "key": "example",
                         "label": "example"
                       }
-                    ]
+                    ],
+                    "locked": true
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                 }
@@ -162577,7 +162582,7 @@
         ]
       },
       "put": {
-        "summary": "Upsert discipline rules; colours validated against the sport module",
+        "summary": "Upsert discipline rules; colours validated against the sport module. Always needs the plan or an Event Pass (402 otherwise), also in a division that already uses suspensions",
         "tags": [
           "discipline"
         ],
@@ -162823,12 +162828,16 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            },
+                            "locked": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "enabled",
                             "rules",
-                            "sportColors"
+                            "sportColors",
+                            "locked"
                           ],
                           "additionalProperties": false
                         },
@@ -162869,7 +162878,8 @@
                         "key": "example",
                         "label": "example"
                       }
-                    ]
+                    ],
+                    "locked": true
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                 }
@@ -163109,7 +163119,7 @@
     },
     "/api/v1/divisions/{id}/suspensions": {
       "get": {
-        "summary": "List suspensions in the division, optional ?status= filter",
+        "summary": "List suspensions in the division, optional ?status= filter. 402 unless the plan or an Event Pass covers it or the division already uses suspensions",
         "tags": [
           "discipline"
         ],
@@ -163568,7 +163578,7 @@
         ]
       },
       "post": {
-        "summary": "Record a manual suspension (pending until confirmed)",
+        "summary": "Record a manual suspension (pending until confirmed). Same gate as the list",
         "tags": [
           "discipline"
         ],
@@ -164048,7 +164058,7 @@
     },
     "/api/v1/suspensions/{id}": {
       "patch": {
-        "summary": "Confirm (→ active), waive or adjust a suspension. Confirming one for a player on no entrant in the division → 422 SUSPENSION_NO_ENTRANT (it could never be served): add them to an entrant first, or waive it",
+        "summary": "Confirm (→ active), waive or adjust a suspension. Confirming one for a player on no entrant in the division → 422 SUSPENSION_NO_ENTRANT (it could never be served): add them to an entrant first, or waive it. Same gate as the list",
         "tags": [
           "discipline"
         ],
