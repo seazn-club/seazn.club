@@ -2,6 +2,7 @@
 title: How do standings points work in each sport?
 description: A win, a draw and a loss earn different points in different sports, and some sports rank their table by matches won instead.
 date: 2026-11-20
+updated: 2026-12-10
 author: Seazn
 topic: points
 sports: all

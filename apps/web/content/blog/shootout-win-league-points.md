@@ -2,6 +2,7 @@
 title: What does a shoot-out or overtime win earn in a league?
 description: Only some sports play on after a level league match, and each pays an overtime, shoot-out or super over win in its own way.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: points
 sports: all

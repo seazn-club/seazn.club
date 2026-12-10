@@ -2,6 +2,7 @@
 title: When is a tie settled by drawing lots?
 description: Lots decide a tie only when every other check has failed. The draw is made once and kept, and some sports check the seeding before they reach it.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: tie-breaks
 sports: all

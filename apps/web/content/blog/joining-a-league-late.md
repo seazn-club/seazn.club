@@ -2,6 +2,7 @@
 title: Can a team join a league after it has started?
 description: A team added to a running league plays one catch-up match against every team, in a rest round where one is still to come, or in a new round after the last.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: round-robin
 sports: all

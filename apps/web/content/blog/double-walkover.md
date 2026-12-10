@@ -2,6 +2,7 @@
 title: What happens when neither side turns up?
 description: Both sides lose, neither gets a point, and the match is left out of every ratio. In a knockout nobody goes through, and the next opponent gets a walkover.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: forfeits
 sports: all

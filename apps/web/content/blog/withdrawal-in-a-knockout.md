@@ -2,6 +2,7 @@
 title: What happens when a player withdraws in the middle of a knockout?
 description: The player they were due to meet goes through by walkover. Every result already played stands, and the rest of the bracket is not redrawn.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: withdrawal
 sports: all

@@ -389,6 +389,9 @@ function proxyCore(request: NextRequest): NextResponse {
     const url = request.nextUrl.clone();
     url.pathname = mp === "/" ? `/${locale}` : `/${locale}${mp}`;
     const rewritten = NextResponse.rewrite(url, { request: { headers: requestHeaders } });
+    // The same response policy the prefixed URL gets, carrying the nonce this request was forwarded with. The built
+    // server may run the proxy again on the rewritten URL; that pass overwrites this header with its own.
+    rewritten.headers.set(csp.name, csp.value);
     rewritten.headers.set("Content-Language", locale);
     return rewritten;
   }

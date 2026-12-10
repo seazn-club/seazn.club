@@ -41,7 +41,7 @@ export default async function MatchDayProductPage({ params }: { params: Promise<
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
       <ProductPage
-        breadcrumbs={[{ name: "Seazn Club", path: `/${lang}` }, { name: s("crumb"), path: `/${lang}${PATH}` }]}
+        breadcrumbs={[{ name: "Seazn Club", path: `/${lang}` }, { name: t(d, "nav.product.matchDay"), path: `/${lang}${PATH}` }]}
         mobileApp={{ description: s("meta.description"), path: `/${lang}${PATH}` }}
       >
         <PageHero crumb={s("crumb")} title={<Accent text={s("h1")} />} lede={s("lede")} primary={{ label: s("try"), href: "#try" }} secondary={{ label: shared("startFree"), href: SIGNUP }}>

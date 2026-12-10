@@ -34,7 +34,7 @@ export default async function FormatProductPage({ params }: { params: Promise<{ 
 
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
-      <ProductPage breadcrumbs={[{ name: "Seazn Club", path: `/${lang}` }, { name: s("crumb"), path: `/${lang}${PATH}` }]}>
+      <ProductPage breadcrumbs={[{ name: "Seazn Club", path: `/${lang}` }, { name: t(d, "nav.formats"), path: `/${lang}${PATH}` }]}>
         <PageHero crumb={s("crumb")} title={<Accent text={s("h1")} />} lede={s("lede")} primary={{ label: s("try"), href: "#try" }} secondary={{ label: shared("startFree"), href: SIGNUP }}>
           <DemoBand id="try" title={s("demo.title")} note={s("demo.note")}>
             <FormatDemo labels={formatDemoLabels(d, ui)} />

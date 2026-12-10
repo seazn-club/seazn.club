@@ -3,6 +3,7 @@ title: How does double elimination work, and what is a grand final reset?
 seoTitle: Double elimination and the grand final reset, explained
 description: In double elimination you are out after a second defeat, or at once if you withdraw or are disqualified. A reset keeps that true in the grand final too.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: knockout
 sports: all

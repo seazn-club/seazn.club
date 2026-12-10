@@ -789,6 +789,7 @@ export type DictionaryKey =
   | "blog.index.none"
   | "blog.index.postMany"
   | "blog.index.postOne"
+  | "blog.index.rss"
   | "blog.index.title"
   | "blog.index.topics"
   | "blog.post.handlesBody"

@@ -36,7 +36,7 @@ export default async function BlogIndexPage() {
             href={BLOG_FEED_PATH}
             className="text-xs font-medium uppercase tracking-wider text-slate-500 underline-offset-4 hover:text-slate-800 hover:underline"
           >
-            RSS feed
+            {t(d, "blog.index.rss")}
           </a>
         </div>
         <p className="mt-3 text-base leading-relaxed text-slate-600">{t(d, "blog.index.lede")}</p>

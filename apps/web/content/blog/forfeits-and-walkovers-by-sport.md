@@ -2,6 +2,7 @@
 title: What score does a forfeit give, sport by sport?
 description: Most sports give a walkover a score from their own rules, and it counts in goal difference and sets. Cricket and any other game give none.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: forfeits
 sports: all

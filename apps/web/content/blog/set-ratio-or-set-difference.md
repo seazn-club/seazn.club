@@ -2,6 +2,7 @@
 title: Set ratio or set difference: which does my sport use?
 description: Set difference is sets won minus sets lost; set ratio is sets won divided by sets lost. The same results can rank players differently under each.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: tie-breaks
 sports: all

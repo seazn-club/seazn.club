@@ -2,6 +2,7 @@
 title: Can a player join or leave a Swiss tournament after round one?
 description: Yes. A late player scores nothing for the rounds they missed, and a player who leaves keeps their results while later rounds are paired without them.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: swiss
 sports: all

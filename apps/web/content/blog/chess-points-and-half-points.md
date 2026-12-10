@@ -2,6 +2,7 @@
 title: How are points counted in a chess tournament?
 description: Chess counts a draw as half a win. Seazn can also count a chess league football-style, which gives a different table from the same games.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: points
 sports: boardgame

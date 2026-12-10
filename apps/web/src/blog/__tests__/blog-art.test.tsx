@@ -287,9 +287,9 @@ describe("the SVG size reader the legibility check runs on", () => {
 });
 
 // Where each drawing's words are smallest on the screens it is checked at, typed from the layout (e2e "the reading
-// column" measures it): the wide drawing in the 800px column, from a 768px+ screen up, and the phone drawing on a 320px
-// screen less the 16px gutters.
-const SHOWN_AT = { wide: 800, phone: 320 - 2 * 16 } as const;
+// column" measures it): the wide drawing as a 768px screen shows it, which is the 704px column or the screen less the
+// 16px gutters, whichever is narrower, and the phone drawing on a 320px screen less the same gutters.
+const SHOWN_AT = { wide: Math.min(704, 768 - 2 * 16), phone: 320 - 2 * 16 } as const;
 const MIN_WORD_PX = 11;
 
 describe("every word in the art can be read", () => {

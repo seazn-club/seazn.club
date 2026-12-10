@@ -2,6 +2,7 @@
 title: What are a Page playoff and a stepladder final?
 description: Both finals series reward finishing high in the league. A Page playoff gives the top two a second chance; a stepladder makes the lower seeds climb.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: knockout
 sports: all

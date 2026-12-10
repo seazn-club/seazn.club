@@ -2,6 +2,7 @@
 title: What happens to a team's results when it withdraws from a league?
 description: A team that leaves before half its matches are played has every result removed. After half, its results stand and the rest become walkovers.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: withdrawal
 sports: all

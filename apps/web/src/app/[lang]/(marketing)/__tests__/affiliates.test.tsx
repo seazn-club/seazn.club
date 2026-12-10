@@ -24,7 +24,7 @@ import { footerCols } from "@/components/marketing-footer";
 import { getDictionary, t } from "@/lib/i18n";
 import { LOCALES } from "@/lib/i18n-constants";
 import { AFFILIATE_PORTAL_URL, AFFILIATE_TERMS } from "@/lib/affiliate-terms";
-import AffiliatesPage from "../affiliates/page";
+import AffiliatesPage, { generateMetadata } from "../affiliates/page";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -81,6 +81,18 @@ describe("/affiliates page", () => {
   it("404s when the switch is off (stg / local)", async () => {
     vi.stubEnv("NEXT_PUBLIC_REVSHARE_ENABLED", "0");
     await expect(render("en")).rejects.toMatchObject({ digest: expect.stringContaining("404") });
+  });
+  it("its head keeps the llms.txt link beside the canonical, in every locale", async () => {
+    vi.stubEnv("NEXT_PUBLIC_REVSHARE_ENABLED", "1");
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const { alternates } = await generateMetadata({ params: Promise.resolve({ lang }) });
+      expect(alternates?.canonical, lang).toBe(`/${lang}/affiliates`);
+      // Typed here: the address llms.txt is served at and the type it is served as.
+      expect(alternates?.types, lang).toEqual({ "text/plain": "/llms.txt" });
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
   });
   it("404s for an unknown locale even when on", async () => {
     vi.stubEnv("NEXT_PUBLIC_REVSHARE_ENABLED", "1");

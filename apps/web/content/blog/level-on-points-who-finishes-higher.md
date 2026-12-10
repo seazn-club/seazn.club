@@ -2,6 +2,7 @@
 title: Two teams finish level on points: who finishes higher?
 description: Level teams are split by an ordered list of checks, and the first check that tells them apart decides who finishes higher in the table.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: tie-breaks
 sports: all

@@ -2,6 +2,7 @@
 title: How does Seazn know a team is through, or out?
 description: Seazn works out the fewest and most points each team can still finish on, then says who is through, who is out and who still needs help.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: round-robin
 sports: all

@@ -2,6 +2,7 @@
 title: How are the best third-placed teams picked?
 description: Third-placed teams come from different groups of different sizes. Seazn compares them on the same number of matches, so a bigger group gets no head start.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: groups
 sports: all

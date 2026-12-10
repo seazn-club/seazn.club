@@ -2,6 +2,7 @@
 title: How does a Swiss tournament decide who plays whom?
 description: Each round pairs players on the same score, never twice against the same opponent, and moves as few players as it can to a neighbouring score.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: swiss
 sports: all

@@ -50,9 +50,10 @@ describe("connect-src names revshare.so exactly where the tracking script may ru
     return csp.split("; ").find((d) => d.startsWith("connect-src "))?.split(" ") ?? [];
   };
   const LANDINGS = ["/en", "/fr/pricing", "/nl/start", "/es/sports/cricket", "/fr/product/streaming", "/en/affiliates", "/blog", "/help/a"];
-  // The unprefixed marketing paths are answered by the [lang] rewrite, which sets no policy on this first pass. The
-  // built server runs the proxy AGAIN on the URL it rewrote to, and that pass writes the policy the browser gets (seen on
-  // a local prod build; e2e/revshare-attribution.spec.ts's `/` landing covers it). So both passes are driven here.
+  // The unprefixed marketing paths are answered by the [lang] rewrite. The built server may run the proxy AGAIN on the
+  // URL it rewrote to, and that pass writes the policy the browser gets (seen on a local prod build;
+  // e2e/revshare-attribution.spec.ts's `/` landing covers it). The second pass is driven here; the first pass's own
+  // header is proxy-csp.test.ts's.
   const REWRITTEN = ["/", "/pricing", "/start", "/sports/cricket", "/product/streaming", "/affiliates"];
   const ELSEWHERE = ["/dashboard", "/admin/capture-records", "/login", "/magic-link", "/score/tok", "/claim/tok", "/start/claim", "/live/club/cup"];
 

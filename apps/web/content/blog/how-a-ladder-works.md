@@ -2,6 +2,7 @@
 title: How does a ladder competition work?
 description: On a ladder you climb by challenging players above you. Win and you take their place, lose and nothing changes, and you can only reach so far up.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: ladder
 sports: all

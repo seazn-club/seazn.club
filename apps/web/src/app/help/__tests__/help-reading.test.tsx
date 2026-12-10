@@ -95,8 +95,8 @@ describe("every help article page", () => {
 
 });
 
-/** The post's column, typed from the reading layout: centred, 800px (50rem). */
-const COLUMN = "mx-auto max-w-[50rem]";
+/** The post's column, typed from the reading layout: centred, 704px (44rem). */
+const COLUMN = "mx-auto max-w-[44rem]";
 
 /** Every trace of the two side menus the article frame used to draw (their landmarks, test ids, words and grids). */
 const SIDE_MENUS = ['aria-label="Help sections"', 'aria-label="On this page"', "On this page", 'data-testid="help-sections"', 'data-testid="help-toc"', "grid-cols-[13rem", "min-[1100px]", "max-w-[34rem]", "aria-current"];
@@ -253,6 +253,6 @@ describe("one reading style, shared by blog posts and help articles", () => {
     const having = (needle: string) => files.filter((f) => readFileSync(join(SRC, f), "utf8").includes(needle)).map((f) => relative(SRC, join(SRC, f)));
     expect(having("Source_Serif_4(")).toEqual(["components/reading/reading-serif.ts"]);
     expect(having("min-[600px]:text-[42px]")).toEqual(["components/reading/reading-title.ts"]);
-    expect(having("max-w-[50rem]")).toEqual(["components/reading/reading-column.ts"]);
+    expect(having("max-w-[44rem]")).toEqual(["components/reading/reading-column.ts"]);
   });
 });

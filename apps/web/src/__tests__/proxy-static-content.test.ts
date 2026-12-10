@@ -26,7 +26,7 @@ const OTHERS = ["/live/a/b", "/embed/x", "/dashboard", "/"];
 const req = (path: string, cookie = "", extra: Record<string, string> = {}) =>
   new NextRequest(`http://localhost:3000${path}`, { headers: { host: "seazn.club", ...(cookie ? { cookie } : {}), ...extra } });
 
-/** The policy on the response, by whichever name it carries; the marketing rewrite of `/` forwards it on the request. */
+/** The policy on the response, or the copy forwarded on the request, by whichever name it carries. */
 function cspOf(res: Response): { name: string; value: string } {
   for (const name of ["Content-Security-Policy", "Content-Security-Policy-Report-Only"]) {
     const v = res.headers.get(name) ?? res.headers.get(`x-middleware-request-${name.toLowerCase()}`);
@@ -149,7 +149,7 @@ describe("everything else keeps what it had", () => {
       expect(a.headers.getSetCookie().some((c) => c.startsWith(`${SESSION_HINT_COOKIE}=1`)), `${path}: hint set`).toBe(true);
       checked++;
     }
-    // `/` is the marketing rewrite: the nonce policy rides the forwarded request.
+    // `/` is the marketing rewrite: it carries the nonce policy too.
     expect(directive(cspOf(proxy(req("/"))).value, "script-src"), "/").toMatch(/'nonce-/);
     checked++;
     console.log(`[unchanged: nonce classes] paths checked: ${checked}`);

@@ -161,11 +161,11 @@ test.describe("signed out", () => {
   });
 });
 
-// The reading layout: one centred 800px column at every width and no table of contents.
+// The reading layout: one centred 704px column at every width and no table of contents.
 // Everything in a post's column is the SAME width and starts at the same left edge. A screenshot is the one exception to
 // the width: it is never scaled up past its own pixels. Measured in the page, element by element; a kind with no element
 // found fails (anti-vacuity), so a renamed test id cannot pass by checking nothing.
-const COLUMN = 800;
+const COLUMN = 704;
 const COLUMN_PARTS: Record<string, string> = {
   header: '[data-testid="blog-post"] > header',
   lede: '[data-testid="blog-post"] > header > p:first-of-type',

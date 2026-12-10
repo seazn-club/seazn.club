@@ -2,6 +2,7 @@
 title: What is net run rate, and what happens to it after a forfeit?
 description: Net run rate is runs per over scored minus runs per over conceded. A side bowled out counts its full overs, and a forfeit charges the defaulter alone.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: tie-breaks
 sports: cricket

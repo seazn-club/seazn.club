@@ -2,6 +2,7 @@
 title: How do teams go from the groups into the knockout?
 description: The top teams of each group are seated in group order, winners first, then runners-up. Seazn keeps teams from one group apart in round one.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: groups
 sports: all

@@ -58,7 +58,7 @@ export default async function RegistrationProductPage({ params }: { params: Prom
 
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
-      <ProductPage breadcrumbs={[{ name: "Seazn Club", path: `/${lang}` }, { name: s("crumb"), path: `/${lang}${PATH}` }]}>
+      <ProductPage breadcrumbs={[{ name: "Seazn Club", path: `/${lang}` }, { name: t(d, "nav.product.registration"), path: `/${lang}${PATH}` }]}>
         <PageHero crumb={s("crumb")} title={<Accent text={s("h1")} />} lede={s("lede")} primary={{ label: s("try"), href: "#try" }} secondary={{ label: shared("startFree"), href: SIGNUP }}>
           <DemoBand id="try" title={s("demo.title")} note={s("demo.note")}>
             <RegistrationDemo labels={registrationDemoLabels(d)} fee={money(REG_DEMO.feeMinor)} collected={entered} />

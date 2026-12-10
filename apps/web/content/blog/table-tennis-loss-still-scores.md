@@ -2,6 +2,7 @@
 title: Why does a table tennis loss still earn a point?
 description: A table tennis match played to the end pays the loser something at every score. A forfeit before a point is played pays the loser less.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: points
 sports: tabletennis

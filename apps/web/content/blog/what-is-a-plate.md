@@ -2,6 +2,7 @@
 title: What is a plate competition, and who plays in it?
 description: A plate gives everyone who loses their first match a second knockout to play in. A first match lost by walkover does not count.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: knockout
 sports: all

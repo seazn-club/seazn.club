@@ -2,6 +2,7 @@
 title: What happens when a knockout match ends level?
 description: A knockout match must send one side through, so each sport has its own way to break a level score, and some sports never need one.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: knockout
 sports: all

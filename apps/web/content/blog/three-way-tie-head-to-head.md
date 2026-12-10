@@ -2,6 +2,7 @@
 title: Three teams are level: how does head-to-head work?
 description: With three teams level, head-to-head becomes a small table among them, and whether it runs once or again can change who finishes first.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: tie-breaks
 sports: all
@@ -40,7 +41,7 @@ That leaves **Hawks and Rockets still tied** — and the two columns split:
 
 Once Comets are separated out, results against Comets say nothing about Hawks vs Rockets — those two are now a plain two-team tie, where their direct match is the natural decider. Removing that step sends both straight to full-league goal difference instead.
 
-Pick which rule you want before kick-off, because switching it flips second and third without changing a single score.
+Pick which rule you want before kick-off, because switching it swaps first and second without changing a single score.
 
 ## Head-to-head waits for every match
 
