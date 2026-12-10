@@ -13,8 +13,8 @@ examples: set-ratio-or-difference
 
 **Quick answer:** Both count sets (or games) won vs lost, yet they reward different things:
 
-- **Set difference:** `sets won − sets lost` (measures net margin).
-- **Set ratio:** `sets won ÷ sets lost` (measures win share per set played).
+- **Set difference:** sets won − sets lost (measures net margin).
+- **Set ratio:** sets won ÷ sets lost (measures win share per set played).
 
 Each sport follows its own governing body — and switching from difference to ratio can flip who finishes higher from the exact same results.
 

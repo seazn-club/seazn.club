@@ -28,7 +28,7 @@ For each side, two boundaries define every outcome left:
 - **Fewest possible points:** Current points + **{{fact:clinched-or-eliminated.fewestPerMatch}}** per remaining match (losing every game left).
 - **Most possible points:** Current points + **{{fact:clinched-or-eliminated.mostPerMatch}}** per remaining match (winning every game left).
 
-With **{{fact:clinched-or-eliminated.leftEach}}** match left, each team's range spans from its current total to `current + {{fact:clinched-or-eliminated.mostPerMatch}}` (drawn directly in the diagram). Different sports use their own win/draw/loss points, while the qualification logic stays identical.
+With **{{fact:clinched-or-eliminated.leftEach}}** match left, each team's range spans from its current total to current + {{fact:clinched-or-eliminated.mostPerMatch}} (drawn directly in the diagram). Different sports use their own win/draw/loss points, while the qualification logic stays identical.
 
 ## What each qualification mark means
 

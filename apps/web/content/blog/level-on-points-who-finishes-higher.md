@@ -80,6 +80,6 @@ Open your division's **Fixtures** tab and select **Tie-breaks** on **Division ru
 - The primary ranking measure stays **always first**, and drawing of lots stays **always last**.
 - Reorder, add, or remove any step in between (football also offers presets under **Reset to**).
 
-On public tables, separated sides show `"Tied with ..., split on <check>"` directly beneath the standings.
+On public tables, separated sides show "Tied with [team], split on [check]" directly beneath the standings.
 
 ![The Tie-breaks editor on a football stage: points always first, drawing of lots always last, the steps between them each with a one-line explanation, head-to-head re-applied among them, and the Add step and Reset to menus](/help/blog/level-on-points-who-finishes-higher-1.webp "A football stage's Tie-breaks editor lists the order step by step, with points always first, drawing of lots always last, and a line under each step saying what it counts.")

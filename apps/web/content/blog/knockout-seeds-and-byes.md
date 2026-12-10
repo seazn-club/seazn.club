@@ -35,7 +35,7 @@ Because brackets use power-of-two slots, {{fact:knockout-seeds.fieldSize}} playe
 
 In a **{{fact:knockout-seeds.largeSize}}-line** bracket, lines fill top-to-bottom in standard balanced order:
 
-`{{fact:knockout-seeds.lineOrder16}}`
+{{fact:knockout-seeds.lineOrder16}}
 
 Reading those numbers in pairs shows every round-1 match sums to the same total — top vs bottom:
 

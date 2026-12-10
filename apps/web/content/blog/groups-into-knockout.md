@@ -34,7 +34,7 @@ Why ignore cross-group records? Teams in different pools never met, so comparing
 
 A bracket holds a power of two slots (**{{fact:groups-into-knockout.bracketSize}}** here). Because **{{fact:groups-into-knockout.qualifiers}}** qualify, **{{fact:groups-into-knockout.byes}} byes** go to the top seeds: **{{fact:groups-into-knockout.straightThrough}}**.
 
-Standard bracket pairing matches highest vs lowest (`1` vs bottom, `2` vs second-bottom): **{{fact:groups-into-knockout.winnerMatch}}** pairs a winner with a runner-up, while byes give **{{fact:groups-into-knockout.runnerMatch}}**.
+Standard bracket pairing matches highest vs lowest (1 vs bottom, 2 vs second-bottom): **{{fact:groups-into-knockout.winnerMatch}}** pairs a winner with a runner-up, while byes give **{{fact:groups-into-knockout.runnerMatch}}**.
 
 ## Avoiding same-group rematches
 
@@ -44,7 +44,7 @@ How Seazn prevents it:
 
 - **Winners hold their seats.**
 - **Runners-up shift cleanly:** Seazn tries swaps in seat order until no group faces itself. Here **{{fact:groups-into-knockout.movedUp}}** steps up a seat and **{{fact:groups-into-knockout.movedDown}}** drops one, producing **{{fact:groups-into-knockout.drawnMatches}}**.
-- **Clean 4-group draws need no move:** With four groups of two qualifiers each, standard order gives **{{fact:groups-into-knockout.fourGroupsRoundOne}}** (`A1` = Group A winner, `B2` = Group B runner-up) with zero clashes.
+- **Clean 4-group draws need no move:** With four groups of two qualifiers each, standard order gives **{{fact:groups-into-knockout.fourGroupsRoundOne}}** (A1 = Group A winner, B2 = Group B runner-up) with zero clashes.
 - **Unavoidable clashes refuse safely:** If no legal pairing avoids a rematch, Seazn alerts you rather than seeding a same-group clash.
 
 ### Reviewing before locking

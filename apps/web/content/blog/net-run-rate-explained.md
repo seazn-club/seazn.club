@@ -21,9 +21,9 @@ Below is a three-team T20 league: Tigers chase down Lions cleanly, Bears beat Ti
 
 ## How the rate is calculated
 
-Seazn totals all runs and overs across matches first, then divides once (`total runs for ÷ total overs faced − total runs against ÷ total overs bowled`). For instance, Tigers faced **{{fact:net-run-rate.tigersOversFaced}} overs** overall for an NRR of **{{fact:net-run-rate.tigersNetRunRate}}**.
+Seazn totals all runs and overs across matches first, then divides once (total runs for ÷ total overs faced − total runs against ÷ total overs bowled). For instance, Tigers faced **{{fact:net-run-rate.tigersOversFaced}} overs** overall for an NRR of **{{fact:net-run-rate.tigersNetRunRate}}**.
 
-Scores print as `runs`, then wickets lost (if not all out), then overs in brackets:
+Scores print as runs, then wickets lost (if not all out), then overs in brackets:
 
 - **Match 1 ({{fact:net-run-rate.tigersBeatLions}}):** Lions bowled out for **{{fact:net-run-rate.lionsRunsInTheirMatch}}** in **{{fact:net-run-rate.lionsOversLasted}} overs**; Tigers chased it in **{{fact:net-run-rate.tigersChaseOvers}} overs**.
 - **Match 2 ({{fact:net-run-rate.bearsBeatTigers}}):** Bears batted their full overs, then bowled Tigers out early.
@@ -41,7 +41,7 @@ Per ICC T20 playing conditions (used across all Seazn limited-overs cricket):
 
 Because no balls were bowled, Seazn protects the innocent side and penalises only the team that failed to turn up:
 
-- **Defaulting team (Bears):** Charged a full **{{fact:net-run-rate.walkoverOversCharged}} overs** for **{{fact:net-run-rate.walkoverRunsCharged}} runs** on offense (`{{fact:net-run-rate.bearsOversInTheirMatch}}` played + `{{fact:net-run-rate.walkoverOversCharged}}` forfeit = **{{fact:net-run-rate.bearsOversFaced}} overs faced** -> **{{fact:net-run-rate.bearsNetRunRate}} NRR**). Their bowling figures are untouched.
+- **Defaulting team (Bears):** Charged a full **{{fact:net-run-rate.walkoverOversCharged}} overs** for **{{fact:net-run-rate.walkoverRunsCharged}} runs** on offense ({{fact:net-run-rate.bearsOversInTheirMatch}} played + {{fact:net-run-rate.walkoverOversCharged}} forfeit = **{{fact:net-run-rate.bearsOversFaced}} overs faced** -> **{{fact:net-run-rate.bearsNetRunRate}} NRR**). Their bowling figures are untouched.
 - **Side awarded the walkover (Lions):** Gains **{{fact:net-run-rate.walkoverOversToLions}} overs** and zero runs on NRR (rate stays **{{fact:net-run-rate.lionsNetRunRate}}**, overs stay **{{fact:net-run-rate.lionsOversFaced}}**), while taking the **{{fact:net-run-rate.lionsPoints}} points** for **{{fact:net-run-rate.levelWins}}** win.
 
 *(Test cricket has no fixed overs limit, so forfeits in Tests count points/results only and stay out of NRR.)*
@@ -52,6 +52,6 @@ Cricket ranks by points first, then **{{fact:net-run-rate.cricketOrder}}** — p
 
 ## Where you see and set it
 
-NRR calculates automatically in every cricket league — shown in the public table's **NRR** column (with forfeited fixtures marked `"w/o"`). Check or edit the tie-break order on your stage's **Tie-breaks** button on the **Fixtures** tab until the stage begins.
+NRR calculates automatically in every cricket league — shown in the public table's **NRR** column (with forfeited fixtures marked "w/o"). Check or edit the tie-break order on your stage's **Tie-breaks** button on the **Fixtures** tab until the stage begins.
 
 ![A started cricket stage's Tie-breaks list: points, wins, net run rate, head-to-head, seeding and drawing of lots, under the note that the stage has started](/help/blog/net-run-rate-explained-1.webp "A cricket stage lists net run rate after points and wins; once the stage has started its card reads Locked: the stage has started.")

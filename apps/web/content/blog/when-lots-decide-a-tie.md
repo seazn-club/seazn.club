@@ -13,7 +13,7 @@ examples: drawing-lots
 
 **Quick answer:** **Drawing of lots** is always the final fallback in every sport's tie-break list — used only when two teams remain completely level on every rule above it. Seazn draws **once and stores the result**, so refreshing the table never flips a winner.
 
-Below is a generic division (`{{fact:drawing-lots.genericOrder}}`), where Larks and Owls draw **{{fact:drawing-lots.larksOwlsDraw}}** and beat Wrens by the exact same score.
+Below is a generic division ({{fact:drawing-lots.genericOrder}}), where Larks and Owls draw **{{fact:drawing-lots.larksOwlsDraw}}** and beat Wrens by the exact same score.
 
 {{example:drawing-lots}}
 
