@@ -12,6 +12,7 @@ import {
   summary,
 } from "./harness.ts";
 import { main } from "./main.ts";
+import { disciplineSuite } from "./suites/discipline.ts";
 import { bracketFinishSuite } from "./suites/bracketFinish.ts";
 import { walkoverCreditSuite } from "./suites/walkoverCredit.ts";
 import { outboxTrialWarningSuite } from "./suites/outboxTrialWarning.ts";
@@ -129,6 +130,12 @@ const SELECTABLE_SUITES: Record<string, (c: SubsetCtx) => Promise<void>> = {
   passLockEnforcement: () => passLockEnforcementSuite(),
   // Free -> pass -> Pro -> downgrade, and what every screen says of a pass that has ended; its own org and sign-in.
   pricingV3: () => pricingV3Suite(),
+  // Discipline (C4b): the Pro org's rules, bans and public strip, then the free org's gate and a division that keeps its suspensions after
+  // its pass ends. main() hands it org2, which a billing group has made Pro by then; the subset runs it on the admin's own Pro org.
+  discipline: async (c) => {
+    const orgs = (await call(c.admin, "/api/orgs")) as { id: string; slug: string }[];
+    await disciplineSuite(c.admin, c.orgId, orgs.find((o) => o.id === c.orgId)!.slug);
+  },
 };
 
 /** The subset's setup: the same calls main() makes for this state, in main()'s order — the admin sign-in, the plan
