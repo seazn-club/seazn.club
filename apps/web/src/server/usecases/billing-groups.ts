@@ -20,7 +20,6 @@ import { getStripe } from "@/lib/stripe";
 import { log } from "@/server/logger";
 import {
   assertPriceBillsQuantity,
-  syncPaymentMethodFlagForSubscription,
   syncSubscriptionForGroup,
 } from "@/lib/billing";
 import { auditWalletForfeitedOnDetach, mergeWalletOnAttach, movePassCreditsWithOrg } from "@/lib/credits";
@@ -69,7 +68,8 @@ import {
   groupOrgLeftEmail,
 } from "@/lib/email";
 import { dispatchNow, enqueueEmail, expiryWithin, recipientLocale } from "@/server/email-outbox";
-import { makeCardDefault } from "@/server/usecases/billing-cards";
+import { cardsToRetire, handOverCard } from "@/server/usecases/billing-cards";
+import { finishHandover, recordHandoverTidy } from "@/server/usecases/billing-group-handover";
 
 interface GroupRow {
   id: string;
@@ -2157,11 +2157,11 @@ export async function offerGroupTransfer(args: {
   // that fails after it cannot lose it; a refused enqueue fails the handover (D1). The request makes the first attempt once the tidy-up
   // is done; if the tidy-up throws, the worker sends it.
   const queued: string[] = [];
-  const moved = await handOverGroup(group, recipient, null, async (tx) => {
+  const { tidyId } = await handOverGroup(group, recipient, null, async (tx) => {
     const id = await queueTransferNotice(tx, "group_transfer_complete", { subscriptionId, actorUserId, recipient });
     if (id !== null) queued.push(id);
   });
-  await finishHandover(moved, recipient, null);
+  await finishHandover(tidyId);
   if (queued.length > 0) deferred(() => dispatchNow(queued));
 
   return { status: "transferred", subscription_id: subscriptionId, owner_user_id: recipient.id };
@@ -2236,12 +2236,12 @@ export async function acceptGroupTransfer(args: {
   const recipient = await transferRecipient(actorUserId);
   const siCustomer = typeof si.customer === "string" ? si.customer : si.customer?.id;
 
-  const moved = await handOverGroup(
+  const { row: moved, tidyId } = await handOverGroup(
     { id: offer.subscription_id, expectOwner: offer.from_user_id, expectCustomer: siCustomer },
     recipient,
     pmId,
   );
-  await finishHandover(moved, recipient, pmId);
+  await finishHandover(tidyId);
   return { subscription_id: moved.id, owner_user_id: recipient.id };
 }
 
@@ -2487,25 +2487,28 @@ export async function listGroupTransferOffers(
  * accepts both pass. What makes the loser fail is re-reading `owner_user_id`
  * under the lock; the `where owner_user_id = <expected>` on the update is a
  * second line of defence that also catches a caller passing a stale expectation.
- * Failing here is what stops the loser going on to detach the winner's card in
- * finishHandover.
+ * Failing here is what stops the loser going on to touch the winner's cards.
  *
- * Making the incoming card the card that is charged (the customer default, and the
- * subscription's own default cleared) happens INSIDE the lock too, before the swap,
- * so the subscription is funded by the new payer before they own it and the loser
- * of a race never touches Stripe at all.
+ * What happens to the cards, in order, all inside the lock and before the swap:
+ *  1. the departing payer's payment methods are LISTED (a read; if it fails nothing has been written and the hand-over fails);
+ *  2. the incoming card is made the card that is charged, in the order `handOverCard` documents, so the subscription is funded by the new
+ *     payer before they own it and a heal cannot put the previous payer's card back;
+ *  3. the payer is swapped, and what must commit with the swap (the immediate path's notice) is written;
+ *  4. the list from step 1 is RECORDED, in this same transaction: committed <=> recorded. Detaching them is the tidy-up that follows the
+ *     commit (billing-group-handover.ts): made by the request, retried by the stuck-event sweep.
+ * The loser of a race never gets past the re-read of the owner, so it never touches Stripe at all.
  */
 async function handOverGroup(
   target: GroupRow | { id: string; expectOwner: string; expectCustomer?: string },
   recipient: { id: string; email: string; display_name: string },
   newPaymentMethodId: string | null,
   inHandover?: (tx: Tx, row: GroupRow) => Promise<void>,
-): Promise<GroupRow> {
+): Promise<{ row: GroupRow; tidyId: string | null }> {
   const expectOwner = "expectOwner" in target ? target.expectOwner : target.owner_user_id;
   const expectCustomer = "expectCustomer" in target ? target.expectCustomer : undefined;
   return sql.begin(async (tx) => {
-    // Bounded for the same reason syncGroupQuantity is: the customers.update
-    // below is a network call made while this lock is held.
+    // Bounded for the same reason syncGroupQuantity is: the Stripe calls
+    // below are network calls made while this lock is held.
     await tx`set local lock_timeout = '5s'`;
     await tx`set local statement_timeout = '30s'`;
     const [row] = await tx<GroupRow[]>`
@@ -2516,15 +2519,17 @@ async function handOverGroup(
     if (expectCustomer !== undefined && row.stripe_customer_id !== expectCustomer)
       throw new HttpError(409, "This offer no longer matches the group's billing account.");
 
-    if (row.stripe_customer_id && newPaymentMethodId) {
-      // The customer default AND the subscription's own: Checkout leaves its card as the subscription's own default, which Stripe
-      // charges before the customer's, so writing only the customer's left the departing payer's card charged until the tidy-up
-      // (`finishHandover`) detached it, and for good if that threw. `makeCardDefault` clears it in the same step.
-      await makeCardDefault(getStripe(), {
-        customerId: row.stripe_customer_id,
-        subscriptionId: row.stripe_subscription_id,
-        paymentMethodId: newPaymentMethodId,
-      });
+    let retire: string[] = [];
+    if (row.stripe_customer_id) {
+      const stripe = getStripe();
+      retire = await cardsToRetire(stripe, row.stripe_customer_id, newPaymentMethodId, hasLiveSubscription(row));
+      if (newPaymentMethodId) {
+        await handOverCard(stripe, {
+          customerId: row.stripe_customer_id,
+          subscriptionId: row.stripe_subscription_id,
+          paymentMethodId: newPaymentMethodId,
+        });
+      }
     }
 
     const [swapped] = await tx<{ id: string }[]>`
@@ -2535,49 +2540,11 @@ async function handOverGroup(
       throw new HttpError(409, "This billing group has changed hands since it was offered.");
     // What else must commit with the swap (the immediate path's notice), on this transaction, after it.
     if (inHandover) await inHandover(tx, row);
-    return row;
-  }) as unknown as GroupRow;
-}
-
-/**
- * Everything after the handover has committed: repoint the invoice contact, and
- * only then detach the payment methods that funded the OLD owner's tenure.
- *
- * Detaching last is the whole safety property — a live subscription is never
- * without a payment method — and it runs for the winner of a race only, because
- * the loser threw inside handOverGroup.
- *
- * Lists EVERY method type, not `{ type: "card" }`. The SetupIntent deliberately
- * does not pin `payment_method_types`, so a payer can hold SEPA or Bacs; a
- * card-only sweep left the departing payer's direct debit attached and still
- * funding a group they no longer control, which is the exact property the
- * two-phase handover exists to guarantee. Omitting `type` returns all types on
- * the pinned API version.
- */
-async function finishHandover(
-  group: GroupRow,
-  recipient: { id: string; email: string; display_name: string },
-  newPaymentMethodId: string | null,
-): Promise<void> {
-  const customerId = group.stripe_customer_id;
-  if (!customerId) return;
-  const stripe = getStripe();
-  // Invoices, receipts and dunning email must reach the new payer.
-  await stripe.customers.update(customerId, {
-    name: recipient.display_name,
-    email: recipient.email,
-  });
-  const methods = await stripe.customers.listPaymentMethods(customerId, { limit: 100 });
-  for (const pm of methods.data) {
-    if (pm.id === newPaymentMethodId) continue;
-    // Belt and braces against the outage this design exists to avoid: never
-    // strip the last card off a live subscription, whatever the caller asked.
-    if (!newPaymentMethodId && hasLiveSubscription(group)) break;
-    await stripe.paymentMethods.detach(pm.id);
-  }
-  // Re-derives the has_payment_method mirror from Stripe rather than assuming —
-  // the same rule every other writer follows.
-  await syncPaymentMethodFlagForSubscription(group.id);
+    const tidyId = row.stripe_customer_id
+      ? await recordHandoverTidy(tx, { groupId: row.id, customerId: row.stripe_customer_id, retire })
+      : null;
+    return { row, tidyId };
+  }) as unknown as { row: GroupRow; tidyId: string | null };
 }
 
 /** An org the notice links to: its slug for the link, its name for the human group label, its default language for D4. */

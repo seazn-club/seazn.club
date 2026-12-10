@@ -95,13 +95,13 @@ describe.skipIf(!HAS_DB)("hand-over: the new payer's card is the card charged", 
     expect(f.state.pms.get("pm_previous")!.attached, "the departing payer's card is detached").toBe(false);
   });
 
-  it("if the tidy-up afterwards fails, the new payer's card is STILL the one charged", async () => {
+  it("if the tidy-up afterwards fails, the hand-over still stands and the new payer's card is STILL the one charged (the tidy-up is retried: billing-group-handover-tidy.test.ts)", async () => {
     const customer = "cus_" + uniq();
     const subscription = "sub_" + uniq();
     const f = checkoutGroup(customer, subscription);
     const { heir, setupIntentId } = await seedOffer({ customer, subscription });
     f.failOn.add("paymentMethods.detach");
-    await expect(acceptGroupTransfer({ actorUserId: heir, setupIntentId })).rejects.toBeTruthy();
+    await expect(acceptGroupTransfer({ actorUserId: heir, setupIntentId })).resolves.toMatchObject({ owner_user_id: heir });
     expect(f.state.pms.get("pm_previous")!.attached, "premise: the tidy-up really failed, so the old card is still attached").toBe(true);
     expect(f.charged()).toBe("pm_new");
   });

@@ -147,10 +147,13 @@ describe.skipIf(!HAS_DB)("Follow-up 2: community handover queues the transfer-co
     const { payer, heir, groupId } = await seedCommunityGroup({ customer: `cus_fnu_${crypto.randomUUID().slice(0, 8)}` });
     const update = vi.spyOn(getStripe().customers, "update").mockRejectedValueOnce(new Error("stripe down"));
     try {
+      // The handover committed, so it succeeds; the tidy-up is recorded as still to do, and the stuck-event sweep retries it.
       await expect(
         offerGroupTransfer({ actorUserId: payer.id, subscriptionId: groupId, newOwnerUserId: heir.id }),
-      ).rejects.toThrow("stripe down");
+      ).resolves.toMatchObject({ status: "transferred" });
       expect(update, "premise: the tidy-up reached Stripe and failed there").toHaveBeenCalledTimes(1);
+      const pending = await sql`select id from billing_events where subscription_id = ${groupId} and processed_at is null`;
+      expect(pending, "the failed tidy-up is left to the sweep").toHaveLength(1);
     } finally {
       update.mockRestore();
     }

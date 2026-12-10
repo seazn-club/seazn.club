@@ -9,6 +9,7 @@ import { invoiceSubId } from "./invoices";
 import { checkoutGroupId, resolveGroupForStripeSub } from "./group-resolution";
 import { alertStuckEventParked } from "./staff-alerts";
 import { BillingGroupNotLinkedError } from "./lifecycle-mail";
+import { isHandoverTidyId, sweepHandoverTidy } from "@/server/usecases/billing-group-handover";
 
 // ---------------------------------------------------------------------------
 // Ledger
@@ -185,8 +186,15 @@ export async function sweepStuckEvents(limit = 25): Promise<{
       continue;
     }
     try {
-      const event = await getStripe().events.retrieve(row.id);
-      await replayEvent(event);
+      if (isHandoverTidyId(row.id)) {
+        // An internal row, not a Stripe event: the tidy-up after a billing group's hand-over (billing-group-handover.ts) is recorded on
+        // this ledger so that THIS sweep is its retry. There is nothing at Stripe to fetch; it runs the recorded work, and throws if
+        // that did not finish, which counts the attempt like any other.
+        await sweepHandoverTidy(row.id);
+      } else {
+        const event = await getStripe().events.retrieve(row.id);
+        await replayEvent(event);
+      }
       replayed++;
     } catch {
       // A retrieve/handler failure leaves the row `received`; bump the counter
@@ -208,6 +216,9 @@ export async function stuckLedgerEvents(
     from billing_events b
     left join organizations o on o.id = b.org_id
     where b.processed_at is null
+      -- Stripe events only: the console's "Process now" re-fetches the event from Stripe by id, and an internal row (the tidy-up after a
+      -- hand-over, retried by the sweep and parked with a staff alert) has none.
+      and b.id like 'evt\_%'
       ${excludeIds.length ? sql`and b.id not in ${sql(excludeIds)}` : sql``}
     order by b.received_at desc
     limit ${limit}`;

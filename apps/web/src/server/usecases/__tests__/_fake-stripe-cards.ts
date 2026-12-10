@@ -7,7 +7,9 @@
 //   - detaching a payment method does NOT clear a subscription default that names it (it keeps reading as that id) but that card is no
 //     longer charged: the charge falls back to the customer default;
 //   - `paymentMethods.update` merges billing_details field by field (the other fields stay);
-//   - an update of a canceled subscription is refused.
+//   - an update of a canceled subscription is refused;
+//   - detaching a payment method that is no longer attached is refused with a 400 and NO code (measured 2026-12-10: "The payment method
+//     you provided is not attached to a customer so detachment is impossible."), where an id Stripe never held is a 404 `resource_missing`.
 import type Stripe from "stripe";
 
 export interface FakePm {
@@ -43,6 +45,15 @@ export function fakeStripeCards(init: FakeInit) {
   /** Every subscription read, for the guards that promise NOT to look. */
   const reads: string[] = [];
   const failOn = new Set<string>();
+  /** `failOnCall("subscriptions.update", 2)`: only the 2nd call of that method fails (1-based, a failed call counts), once. */
+  const failNth = new Map<string, Set<number>>();
+  const callCount = new Map<string, number>();
+  /** Called after every write that changed something, so a test can look at "which card is charged" between two writes. */
+  const afterWrite: Array<(what: string) => void> = [];
+  const wrote = (what: string) => {
+    writes.push(what);
+    for (const f of afterWrite) f(what);
+  };
   const attachedTo = (id: string | null) => (id && state.pms.get(id)?.attached ? id : null);
 
   /** The card Stripe charges next: the subscription's own default while that card is still attached, else the customer's. */
@@ -62,6 +73,9 @@ export function fakeStripeCards(init: FakeInit) {
 
   /** A call that fails the way a Stripe outage does: a typed SDK error with no `resource_missing` code. */
   const guard = (name: string) => {
+    const n = (callCount.get(name) ?? 0) + 1;
+    callCount.set(name, n);
+    if (failNth.get(name)?.has(n)) throw Object.assign(new Error(`fake stripe: ${name} call ${n} failed`), { type: "StripeAPIError", statusCode: 500 });
     if (failOn.has(name)) throw Object.assign(new Error(`fake stripe: ${name} failed`), { type: "StripeAPIError", statusCode: 500 });
   };
   /** The answer for an id Stripe does not hold: a 404 `resource_missing`. */
@@ -88,7 +102,9 @@ export function fakeStripeCards(init: FakeInit) {
         if (id !== customerId) throw new Error(`fake stripe: no customer ${id}`);
         const next = params.invoice_settings?.default_payment_method;
         if (next !== undefined) state.customer.defaultPm = next || null;
-        writes.push(`customers.update:${JSON.stringify(params)}`);
+        if (params.name !== undefined) state.customer.name = params.name || null;
+        if (params.email !== undefined) state.customer.email = params.email || null;
+        wrote(`customers.update:${JSON.stringify(params)}`);
         return {} as Stripe.Customer;
       },
       // Stripe's default page is 10; a caller that does not ask for more never sees the 11th card.
@@ -115,16 +131,21 @@ export function fakeStripeCards(init: FakeInit) {
         if (!p) throw new Error(`fake stripe: no payment method ${id}`);
         if (params.allow_redisplay) p.allow_redisplay = params.allow_redisplay;
         if (params.billing_details) p.billing_details = { ...(p.billing_details ?? {}), ...Object.fromEntries(Object.entries(params.billing_details).filter(([, v]) => v !== undefined)) };
-        writes.push(`paymentMethods.update:${id}:${JSON.stringify(params)}`);
+        wrote(`paymentMethods.update:${id}:${JSON.stringify(params)}`);
         return asPm(p);
       },
       detach: async (id: string) => {
         guard("paymentMethods.detach");
         const p = state.pms.get(id);
-        if (!p) throw new Error(`fake stripe: no payment method ${id}`);
+        if (!p) throw missing("PaymentMethod", id);
+        if (!p.attached)
+          throw Object.assign(new Error("The payment method you provided is not attached to a customer so detachment is impossible."), {
+            type: "StripeInvalidRequestError",
+            statusCode: 400,
+          });
         p.attached = false;
         if (state.customer.defaultPm === id) state.customer.defaultPm = null;
-        writes.push(`paymentMethods.detach:${id}`);
+        wrote(`paymentMethods.detach:${id}`);
         return asPm(p);
       },
     },
@@ -139,8 +160,11 @@ export function fakeStripeCards(init: FakeInit) {
         guard("subscriptions.update");
         if (!state.sub || id !== state.sub.id) throw new Error(`fake stripe: no subscription ${id}`);
         if (state.sub.status === "canceled") throw new Error("fake stripe: a canceled subscription cannot be updated");
+        // Stripe refuses a default that is not one of the customer's attached methods (`""` clears it).
+        if (params.default_payment_method && !attachedTo(params.default_payment_method as string))
+          throw Object.assign(new Error(`The customer does not have a payment method with the ID ${params.default_payment_method}.`), { type: "StripeInvalidRequestError", statusCode: 400 });
         if (params.default_payment_method !== undefined) state.sub.defaultPm = (params.default_payment_method as string) || null;
-        writes.push(`subscriptions.update:${JSON.stringify(params)}`);
+        wrote(`subscriptions.update:${JSON.stringify(params)}`);
         return {} as Stripe.Subscription;
       },
     },
@@ -158,5 +182,9 @@ export function fakeStripeCards(init: FakeInit) {
       .filter((p) => !!p.billing_details?.name?.trim() && !!p.billing_details?.email?.trim() && !!p.billing_details?.address?.country)
       .map((p) => p.id);
 
-  return { stripe: stripe as unknown as Stripe, state, customerId, writes, reads, charged, failOn, offeredAtCheckout };
+  const failOnCall = (name: string, nth: number) => {
+    failNth.set(name, new Set([...(failNth.get(name) ?? []), nth]));
+  };
+
+  return { stripe: stripe as unknown as Stripe, state, customerId, writes, reads, charged, failOn, failOnCall, afterWrite, offeredAtCheckout };
 }
