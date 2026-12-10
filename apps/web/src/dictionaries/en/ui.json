@@ -1622,6 +1622,8 @@
   "billing.billedBy.note": "The plan, the card and the invoices sit with whoever pays, because one subscription can cover several organisations. Ask them if the plan needs to change.",
   "billing.paymentFailed": "Your last payment failed. Fix the card below, then retry.",
   "billing.paymentMethods": "Payment methods",
+  "billing.cardsUnavailable": "We couldn't load your cards just now. Your plan, invoices and billing details below are not affected.",
+  "billing.cardsRetry": "Try again",
   "billing.billingDetails": "Billing details",
   "billing.passes.title": "Event Pass purchases",
   "billing.passes.note": "One-time upgrades for a single competition. Each also appears in the invoice list below.",

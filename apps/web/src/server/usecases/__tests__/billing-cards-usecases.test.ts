@@ -271,3 +271,77 @@ describe.skipIf(!HAS_DB)("removePaymentMethod: the card that is charged stays, e
     expect(row!.has_payment_method).toBe(true);
   });
 });
+
+// A card read that fails must cost the card section and nothing else: the page used to render as "no customer" at all.
+describe.skipIf(!HAS_DB)("getBillingOverview: a failed card read blanks the cards and nothing else", () => {
+  const mirror = async (groupId: string) =>
+    (await sql<{ has_payment_method: boolean }[]>`select has_payment_method from subscriptions where id = ${groupId}`)[0]!.has_payment_method;
+  const INVOICE = { id: "in_cards_1", number: "SZN-0001", created: Math.floor(Date.now() / 1000), total: 1900, currency: "usd", status: "paid", hosted_invoice_url: null, invoice_pdf: null };
+  /** A group with a billing name and one invoice, so "the rest of the page" is something the assertions can read. */
+  const withTheRest = () => group({ ...CHECKOUT_SHAPE, customer: { name: "Bea Billing" } }, { invoices: { list: async () => ({ data: [INVOICE] }) } });
+
+  it("premise: with the cards readable the same group shows its cards, its invoice and its billing name", async () => {
+    const { g } = await withTheRest();
+    const overview = await getBillingOverview(g.orgId);
+    expect(overview).not.toBeNull();
+    expect(overview!.cardsUnavailable).toBe(false);
+    expect(overview!.paymentMethods, "Checkout's card and the other saved card").toHaveLength(2);
+    expect(overview!.invoices.map((i) => i.id)).toEqual(["in_cards_1"]);
+    expect(overview!.billingName).toBe("Bea Billing");
+  });
+
+  it("the card list fails: the overview is still there with its invoice and billing name, the cards are marked unavailable, nothing is written and the mirror stays", async () => {
+    const { g, fake } = await withTheRest();
+    expect(await mirror(g.groupId), "premise: the group has a card on file").toBe(true);
+    fake.failOn.add("customers.listPaymentMethods");
+
+    const overview = await getBillingOverview(g.orgId);
+
+    expect(overview, "not null: that would render as no customer at all").not.toBeNull();
+    expect(overview!.cardsUnavailable).toBe(true);
+    expect(overview!.paymentMethods).toEqual([]);
+    expect(overview!.invoices.map((i) => i.id)).toEqual(["in_cards_1"]);
+    expect(overview!.billingName).toBe("Bea Billing");
+    expect(fake.writes, "no heal on a list that was never read").toEqual([]);
+    expect(await mirror(g.groupId), "an unread list is not 'no cards': the mirror is not flipped").toBe(true);
+  });
+
+  it("Stripe cannot say whether the subscription's own default card is still attached: the same, no card is guessed", async () => {
+    const { g, fake } = await group({
+      pms: [{ id: "pm_mc", fingerprint: "fp_mc", allow_redisplay: "always" }, { id: "pm_other", fingerprint: "fp_other", attached: false }],
+      customerDefault: "pm_mc",
+      subscriptionDefault: "pm_other",
+      customer: { name: "Bea Billing" },
+    });
+    fake.failOn.add("paymentMethods.retrieve");
+
+    const overview = await getBillingOverview(g.orgId);
+
+    expect(overview).not.toBeNull();
+    expect(overview!.cardsUnavailable).toBe(true);
+    expect(overview!.paymentMethods).toEqual([]);
+    expect(overview!.billingName).toBe("Bea Billing");
+    expect(fake.writes).toEqual([]);
+    expect(await mirror(g.groupId)).toBe(true);
+  });
+
+  it("the next view after the outage shows the cards again (a retry is just a second read)", async () => {
+    const { g, fake } = await withTheRest();
+    fake.failOnCall("customers.listPaymentMethods", 1);
+    expect((await getBillingOverview(g.orgId))!.cardsUnavailable, "premise: the first read failed").toBe(true);
+
+    const again = await getBillingOverview(g.orgId);
+
+    expect(again!.cardsUnavailable).toBe(false);
+    expect(again!.paymentMethods.map((r) => r.id).sort()).toEqual(["pm_checkout", "pm_mc"]);
+  });
+
+  it("empty: a customer with no cards at all is NOT 'unavailable' (the page must still say there is no card)", async () => {
+    const { g } = await group({ pms: [], customerDefault: null, subscriptionDefault: null });
+    const overview = await getBillingOverview(g.orgId);
+    expect(overview).not.toBeNull();
+    expect(overview!.cardsUnavailable).toBe(false);
+    expect(overview!.paymentMethods).toEqual([]);
+    expect(await mirror(g.groupId), "a read list that is empty does move the mirror").toBe(false);
+  });
+});

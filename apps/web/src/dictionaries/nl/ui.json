@@ -1622,6 +1622,8 @@
   "billing.billedBy.note": "Het abonnement, de kaart en de facturen liggen bij degene die betaalt, want één abonnement kan meerdere organisaties dekken. Vraag het aan die persoon als het abonnement moet veranderen.",
   "billing.paymentFailed": "Je laatste betaling is mislukt. Herstel de kaart hieronder en probeer opnieuw.",
   "billing.paymentMethods": "Betaalmethoden",
+  "billing.cardsUnavailable": "We konden je kaarten nu niet laden. Je abonnement, facturen en factureringsgegevens hieronder zijn niet aangetast.",
+  "billing.cardsRetry": "Opnieuw proberen",
   "billing.billingDetails": "Factureringsgegevens",
   "billing.passes.title": "Event Pass-aankopen",
   "billing.passes.note": "Eenmalige upgrades voor één competitie. Elke aankoop staat ook in de facturenlijst hieronder.",

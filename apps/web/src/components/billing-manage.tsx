@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   AddressElement,
@@ -151,6 +151,32 @@ export function PaymentMethodsManager({
           {methods.length === 0 ? "Add card" : "Add another card"}
         </button>
       )}
+    </div>
+  );
+}
+
+/** What the card section shows when the live read of the saved cards failed: the cards are unknown, which is not "no card on file", so
+ *  there is no list and no Add button, only the reason and a way to read them again (the page re-renders on the server). */
+export function CardsUnavailableNotice() {
+  const msg = useMsg();
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  return (
+    <div
+      data-testid="cards-unavailable"
+      role="alert"
+      className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-4 py-3"
+    >
+      <p className="min-w-0 flex-1 text-sm text-amber-800 [overflow-wrap:anywhere]">{msg("billing.cardsUnavailable")}</p>
+      <button
+        type="button"
+        className="btn btn-ghost text-sm"
+        data-testid="cards-unavailable-retry"
+        disabled={pending}
+        onClick={() => startTransition(() => router.refresh())}
+      >
+        {msg("billing.cardsRetry")}
+      </button>
     </div>
   );
 }

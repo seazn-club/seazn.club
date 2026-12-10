@@ -7,6 +7,7 @@ import { UpgradeButton, DowngradeButton } from "@/components/billing-actions";
 import {
   BillingDetailsCard,
   CancelSubscriptionButton,
+  CardsUnavailableNotice,
   PaymentMethodsManager,
   PlanIntervalSwitcher,
   PromoCodeBox,
@@ -410,8 +411,9 @@ export default async function BillingPage({
               ((overview?.paymentMethods.length ?? 0) === 0 ? (
                 <a href="#payment-methods" className="btn btn-primary">
                   {/* The MIRROR, not the list: this arm is also taken when the
-                      Stripe read failed (overview null), and the mirror still
-                      knows whether the org has a card. */}
+                      Stripe read failed (overview null, or its cards unread: the
+                      list is empty then), and the mirror still knows whether
+                      the org has a card. */}
                   {billingCtaLabel(status, sub?.has_payment_method ?? false)}
                 </a>
               ) : (
@@ -518,10 +520,14 @@ export default async function BillingPage({
             <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
               {t(dict, "billing.paymentMethods")}
             </h2>
-            <PaymentMethodsManager
-              methods={overview.paymentMethods}
-              autoOpen={status === "trialing" && overview.paymentMethods.length === 0}
-            />
+            {overview.cardsUnavailable ? (
+              <CardsUnavailableNotice />
+            ) : (
+              <PaymentMethodsManager
+                methods={overview.paymentMethods}
+                autoOpen={status === "trialing" && overview.paymentMethods.length === 0}
+              />
+            )}
             {/* Official "Powered by Stripe" lockup on the card-entry surface —
                 Stripe's brand policy, linked to stripe.com. */}
             <div className="mt-4 border-t border-slate-100 pt-3">

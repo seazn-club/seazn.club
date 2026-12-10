@@ -235,7 +235,11 @@ async function ownerDistinctId(orgId: string): Promise<string> {
 // ---------------------------------------------------------------------------
 
 export interface BillingOverview {
+  /** The saved cards, default first. Empty both when there are none and when they could not be read: `cardsUnavailable` tells those apart. */
   paymentMethods: PaymentMethodRow[];
+  /** True when the live read of the saved cards failed. The rest of the overview is still real; the page says the cards could not be
+   *  loaded and offers a retry, rather than showing "no card" for a customer who has one. */
+  cardsUnavailable: boolean;
   invoices: InvoiceRow[];
   /** Positive minor units the customer holds as credit (negative Stripe balance). */
   creditMinor: number;
@@ -279,7 +283,11 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
     const customerId = sub.stripe_customer_id;
     const [customer, pms, invoices, stripeSub, taxIds, segments] = await Promise.all([
       stripe.customers.retrieve(customerId),
-      stripe.customers.listPaymentMethods(customerId, { type: "card", limit: 100 }),
+      // A failed card read costs the card section only: it must not take the plan, the invoices and the billing details down with it.
+      stripe.customers.listPaymentMethods(customerId, { type: "card", limit: 100 }).catch((err) => {
+        log.warn({ err, orgId }, "getBillingOverview: could not read the saved cards, the page shows the rest");
+        return null;
+      }),
       stripe.invoices.list({ customer: customerId, limit: 24 }),
       sub.stripe_subscription_id
         ? stripe.subscriptions.retrieve(sub.stripe_subscription_id, {
@@ -297,30 +305,40 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
 
     // The card Stripe really charges: the subscription's own default (Checkout leaves its card there) wins over the customer's. The
     // page badges THAT card, and Remove guards it, until the subscription's default has been moved to the customer (just below).
-    const { chargedId, ownDefaultId } = await chargedFrom(stripe, {
-      customerId,
-      customerDefaultId: defaultId,
-      sub: stripeSub,
-      listedIds: pms.data.map((p) => p.id),
-    });
-    if (ownDefaultId && sub.stripe_subscription_id) {
-      // Best-effort, and it changes nothing about which card is charged: it only makes the customer default the one authority.
-      await healSubscriptionDefault(stripe, { customerId, subscriptionId: sub.stripe_subscription_id }).catch((err) =>
-        log.warn({ err, orgId }, "getBillingOverview: could not move the subscription's own default card to the customer"),
-      );
-    }
+    // Everything that depends on the card list is one step: with no list (or no answer to which card is charged) nothing is guessed,
+    // the mirror is left as it is and the heal does not run.
+    let cardRows: PaymentMethodRow[] | null = null;
+    if (pms) {
+      try {
+        const { chargedId, ownDefaultId } = await chargedFrom(stripe, {
+          customerId,
+          customerDefaultId: defaultId,
+          sub: stripeSub,
+          listedIds: pms.data.map((p) => p.id),
+        });
+        if (ownDefaultId && sub.stripe_subscription_id) {
+          // Best-effort, and it changes nothing about which card is charged: it only makes the customer default the one authority.
+          await healSubscriptionDefault(stripe, { customerId, subscriptionId: sub.stripe_subscription_id }).catch((err) =>
+            log.warn({ err, orgId }, "getBillingOverview: could not move the subscription's own default card to the customer"),
+          );
+        }
 
-    // Self-heal the has_payment_method mirror from the card list we ALREADY
-    // hold — no extra Stripe call. Orgs that added a card before V304 shipped
-    // (the 2026-07-20 reporter included) have the column stuck at its `false`
-    // default until some writer touches Stripe for them; their own visit to
-    // /settings/billing is that writer, so no backfill is needed. The helper
-    // swallows its own write error, so a mirror hiccup can never collapse this
-    // whole try into `return null` and blank the billing page.
-    await syncPaymentMethodFlagFromCards(orgId, {
-      cardCount: pms.data.length,
-      hasCustomerDefault: !!defaultId,
-    });
+        // Self-heal the has_payment_method mirror from the card list we ALREADY
+        // hold — no extra Stripe call. Orgs that added a card before V304 shipped
+        // (the 2026-07-20 reporter included) have the column stuck at its `false`
+        // default until some writer touches Stripe for them; their own visit to
+        // /settings/billing is that writer, so no backfill is needed. The helper
+        // swallows its own write error, so a mirror hiccup can never collapse this
+        // whole try into `return null` and blank the billing page.
+        await syncPaymentMethodFlagFromCards(orgId, {
+          cardCount: pms.data.length,
+          hasCustomerDefault: !!defaultId,
+        });
+        cardRows = paymentMethodRows(pms.data, chargedId);
+      } catch (err) {
+        log.warn({ err, orgId }, "getBillingOverview: could not tell which card is charged, the page shows the rest");
+      }
+    }
 
     const [plan] = await sql<
       { stripe_price_id_monthly: string | null; stripe_price_id_annual: string | null }[]
@@ -338,7 +356,8 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
     const rows = invoiceRows(filterInvoicesForViewer(invoices.data, segments, sub.owner_user_id));
 
     return {
-      paymentMethods: paymentMethodRows(pms.data, chargedId),
+      paymentMethods: cardRows ?? [],
+      cardsUnavailable: cardRows === null,
       invoices: rows,
       creditMinor: Math.max(-(customer.balance ?? 0), 0),
       currency: sub.currency ?? "usd",
