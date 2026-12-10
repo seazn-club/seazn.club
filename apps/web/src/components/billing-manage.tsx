@@ -167,7 +167,7 @@ export function CardsUnavailableNotice() {
       role="alert"
       className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-4 py-3"
     >
-      <p className="min-w-0 flex-1 text-sm text-amber-800 [overflow-wrap:anywhere]">{msg("billing.cardsUnavailable")}</p>
+      <p className="min-w-0 grow basis-48 text-sm text-amber-800 [overflow-wrap:anywhere]">{msg("billing.cardsUnavailable")}</p>
       <button
         type="button"
         className="btn btn-ghost text-sm"
