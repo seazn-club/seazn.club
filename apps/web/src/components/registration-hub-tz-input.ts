@@ -130,12 +130,22 @@ export function orgTzDateTimeHalves(instant: string | Date | null, tz: string): 
   return splitValue(instantToOrgTzInputValue(instant, tz));
 }
 
-/** True when EXACTLY ONE half is filled — the state a native `datetime-local`
- *  input can never produce (it is a single control) and this split pair
- *  can: a date picked with the time left at "--:--", or vice versa. Both
- *  halves empty is a deliberate, complete clear, not this. */
+/** True when a date is typed but is no real calendar day: "2026-02-30", or the
+ *  five-digit year a native date input will report. A blank date is blank, not
+ *  invalid. */
+export function isDateHalfInvalid(halves: DateTimeHalves): boolean {
+  return halves.date !== "" && !isValidCalendarYmd(halves.date);
+}
+
+/** True when the pair is not a deliberate clear and cannot become an instant
+ *  either: exactly one half filled (a date with the time left at "--:--", or
+ *  vice versa), or a date that is no real day. The panel never commits such a
+ *  pair and never lets Save past it — both read this one predicate, or a save
+ *  would go through with the OLD value. Both halves empty is a complete clear,
+ *  not this. */
 export function isDateTimeHalvesIncomplete(halves: DateTimeHalves): boolean {
-  return (halves.date === "") !== (halves.time === "");
+  if (halves.date === "" && halves.time === "") return false;
+  return isDateHalfInvalid(halves) || joinValue(halves.date, halves.time) === "";
 }
 
 /** Result of typing into one half of the pair. `instant` is only meaningful
@@ -153,7 +163,8 @@ export interface DateTimeHalfEditResult {
  *  the pair's current halves, and resolve what that means for the instant:
  *  both filled -> a real instant (via `orgTzInputValueToInstant`, unchanged
  *  semantics); both empty -> null (an explicit, complete clear); exactly one
- *  filled -> `incomplete: true`, `instant` unusable. */
+ *  filled, or a date that is no real day -> `incomplete: true`, `instant`
+ *  unusable. */
 export function editOrgTzDateTimeHalf(
   current: DateTimeHalves,
   half: "date" | "time",
@@ -161,10 +172,9 @@ export function editOrgTzDateTimeHalf(
   tz: string,
 ): DateTimeHalfEditResult {
   const halves = half === "date" ? { date: value, time: current.time } : { date: current.date, time: value };
-  const pairIncomplete = isDateTimeHalvesIncomplete(halves);
-  const instant = pairIncomplete ? null : orgTzInputValueToInstant(joinValue(halves.date, halves.time), tz);
-  // Mid-keystroke partial/invalid date strings ("20260-12-08", "2026-02-30")
-  // must stay marked incomplete so the panel does not commit a premature null.
-  const incomplete = pairIncomplete || (halves.date !== "" && instant === null);
+  // Mid-keystroke partial/invalid date strings ("20260-12-08", "2026-02-30") are
+  // incomplete too, so the panel does not commit a premature null.
+  const incomplete = isDateTimeHalvesIncomplete(halves);
+  const instant = incomplete ? null : orgTzInputValueToInstant(joinValue(halves.date, halves.time), tz);
   return { halves, incomplete, instant };
 }

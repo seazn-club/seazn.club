@@ -332,7 +332,7 @@ export function registrationTemplate(
         paymentBlock +
         inviteBlock +
         button(t(dict, "registration.viewButton"), opts.statusUrl) +
-        linkFallback(opts.statusUrl),
+        linkFallback(opts.statusUrl, dict),
       footerNote: t(dict, "registration.footer", {
         competitionName: opts.competitionName,
         orgName: opts.orgName,

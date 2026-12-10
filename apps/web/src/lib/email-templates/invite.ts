@@ -23,7 +23,7 @@ export function inviteTemplate(
       contentHtml:
         paragraph(t(dict, "invite.body", { orgName: escapeHtml(orgName) })) +
         button(t(dict, "invite.button"), link) +
-        linkFallback(link),
+        linkFallback(link, dict),
       footerNote: t(dict, "invite.footer", { orgName }),
     }),
     text: t(dict, "invite.text", { orgName, link }),

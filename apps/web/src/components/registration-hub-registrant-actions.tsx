@@ -98,6 +98,7 @@ import { useRef, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ApiV1Error, apiV1 } from "@/lib/client-v1";
 import { useConfirm } from "@/components/ui/confirm-provider";
+import { Modal } from "@/components/modal";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { asCurrency, formatMoneyExact } from "@/lib/currency";
 import { lichessRegistrantRefusalText } from "@/components/v2/entrants-lichess-refusal";
@@ -165,8 +166,10 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function parseRefundCents(text: string): number | null {
-  const trimmed = text.trim();
+/** The refund box's text -> minor units, or null when it is not an amount. A comma is a decimal mark (es, fr and nl write
+ *  1,50). There is no thousands separator: "1,000" reads as three decimals and is refused rather than guessed. */
+export function parseRefundCents(text: string): number | null {
+  const trimmed = text.trim().replace(",", ".");
   if (trimmed === "" || !/^\d*(?:\.\d{0,2})?$/.test(trimmed)) return null;
   const parsed = Number.parseFloat(trimmed);
   if (!Number.isFinite(parsed)) return null;
@@ -458,43 +461,42 @@ export function RegistrationHubRegistrantActions({
   // changing `status` at all (a withdrawn entry stays withdrawn; a confirmed
   // one stays confirmed), so there is no next-status to guess and the whole
   // optimistic-status machinery would be guessing at nothing. `router.refresh()`
-  // brings back the new `refunded_cents`, which is what actually changed and
-  // what re-derives `canRefund` to false.
+  // brings back the new `refunded_cents`, which is what actually changed and,
+  // once nothing is left, what re-derives `canRefund` to false.
   //
-  // No amount is sent, so the server refunds the full remaining balance
-  // (`amountCents - refundedCents`) — partial refunds are supported by the
-  // endpoint but have no UI here yet, and a wrong partial is worse than none.
+  // The dialog opens at the whole remaining balance (`amountCents -
+  // refundedCents`) and the organiser may lower it. The whole balance is sent
+  // as an empty body, so the server works out "all that is left" under its own
+  // row lock; anything less is sent as `amount_cents`, and the server refuses
+  // an amount over what remains.
   const remainingCents = Math.max(0, amountCents - refundedCents);
   const resolvedCurrency = asCurrency(currency);
   const parsedRefundCents = parseRefundCents(refundAmountText);
   const refundValid = parsedRefundCents !== null && parsedRefundCents >= 1 && parsedRefundCents <= remainingCents;
-
-  useEffect(() => {
-    if (!refundOpen || typeof document === "undefined") return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && busy !== "refund") {
-        e.stopPropagation();
-        setRefundOpen(false);
-      }
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [refundOpen, busy]);
 
   function openRefundModal() {
     setRefundAmountText((remainingCents / 100).toFixed(2));
     setRefundOpen(true);
   }
 
+  // Escape, the backdrop, the close button and Cancel all come through here: none may dismiss a refund that is being sent.
+  function closeRefundModal() {
+    if (busy !== "refund") setRefundOpen(false);
+  }
+
   async function submitRefund() {
     if (!refundValid || parsedRefundCents === null) return;
     setBusy("refund");
     setFeedback(null);
+    const partial = parsedRefundCents < remainingCents;
     try {
-      const json = parsedRefundCents < remainingCents ? { amount_cents: parsedRefundCents } : {};
+      const json = partial ? { amount_cents: parsedRefundCents } : {};
       await apiV1(`/api/v1/registrations/${registrationId}/refund`, { method: "POST", json });
       setRefundOpen(false);
-      setFeedback({ tone: "success", text: msg("reg.hub.registrants.detail.paymentState.refunded") });
+      setFeedback({
+        tone: "success",
+        text: msg(partial ? "reg.hub.registrants.detail.paymentState.partiallyRefunded" : "reg.hub.registrants.detail.paymentState.refunded"),
+      });
       router.refresh();
     } catch (err) {
       setRefundOpen(false);
@@ -699,59 +701,20 @@ export function RegistrationHubRegistrantActions({
         </p>
       )}
       {refundOpen && (
-        <div
-          className="fixed inset-x-0 top-0 z-50 flex h-dvh items-end justify-center bg-purple-950/30 backdrop-blur-sm sm:items-center sm:p-4"
-          onPointerDown={(e) => {
-            if (e.target === e.currentTarget && busy !== "refund") setRefundOpen(false);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={msg("confirm.refundRegistration.title")}
-            className="flex max-h-[85dvh] w-full flex-col overflow-y-auto rounded-t-2xl border border-purple-100 bg-white p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl sm:max-w-md sm:rounded-2xl sm:pb-6"
-          >
-            <div aria-hidden className="mx-auto mb-4 h-1 w-10 rounded-full bg-slate-200 sm:hidden" />
-            <h2 className="text-base font-semibold text-slate-900">{msg("confirm.refundRegistration.title")}</h2>
-            <p className="mt-2 text-sm text-slate-600">{msg("confirm.refundRegistration.body")}</p>
-            <p className="mt-1 text-xs font-medium text-slate-700">
-              {msg("confirm.refundRegistration.remaining", {
-                amount: formatMoneyExact(remainingCents, resolvedCurrency, locale),
-              })}
-            </p>
-            <label className="mt-4 block">
-              <span className="label">
-                {msg("confirm.refundRegistration.amountLabel", { currency: resolvedCurrency.toUpperCase() })}
-              </span>
-              <input
-                type="text"
-                inputMode="decimal"
-                data-registration-hub-refund-amount
-                className="input mt-1 w-full tabular-nums"
-                value={refundAmountText}
-                disabled={busy === "refund"}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  if (!/^\d*\.?\d{0,2}$/.test(next)) return;
-                  setRefundAmountText(next);
-                }}
-              />
-            </label>
-            {!refundValid && (
-              <p data-registration-hub-refund-error role="alert" className="mt-1.5 text-xs text-red-600">
-                {msg("confirm.refundRegistration.invalid", {
-                  min: formatMoneyExact(1, resolvedCurrency, locale),
-                  max: formatMoneyExact(remainingCents, resolvedCurrency, locale),
-                })}
-              </p>
-            )}
-            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        // The house Modal: it moves focus in, keeps Tab inside, closes on Escape and hands focus back to the Refund button.
+        <Modal
+          title={msg("confirm.refundRegistration.title")}
+          closeLabel={msg("confirm.refundRegistration.close")}
+          closeSize="lg"
+          onClose={closeRefundModal}
+          footer={
+            <>
               <button
                 type="button"
                 data-registration-hub-refund-action="cancel"
                 className="btn btn-ghost max-md:min-h-11"
                 disabled={busy === "refund"}
-                onClick={() => setRefundOpen(false)}
+                onClick={closeRefundModal}
               >
                 {msg("confirm.cancel")}
               </button>
@@ -767,9 +730,44 @@ export function RegistrationHubRegistrantActions({
               >
                 {msg("confirm.refundRegistration.label")}
               </button>
-            </div>
-          </div>
-        </div>
+            </>
+          }
+        >
+          <p>{msg("confirm.refundRegistration.body")}</p>
+          <p className="mt-1 text-xs font-medium text-slate-700">
+            {msg("confirm.refundRegistration.remaining", {
+              amount: formatMoneyExact(remainingCents, resolvedCurrency, locale),
+            })}
+          </p>
+          {/* p-0.5: the Modal's body scrolls, and a scroll box clips the input's 2px focus ring at its edges. */}
+          <label className="mt-4 block p-0.5">
+            <span className="label">
+              {msg("confirm.refundRegistration.amountLabel", { currency: resolvedCurrency.toUpperCase() })}
+            </span>
+            <input
+              type="text"
+              inputMode="decimal"
+              data-registration-hub-refund-amount
+              className="input mt-1 w-full tabular-nums"
+              value={refundAmountText}
+              disabled={busy === "refund"}
+              onChange={(e) => {
+                // A comma is a decimal mark. Refusing the keystroke turned "1,5" into "15": ten times the refund.
+                const next = e.target.value.replace(",", ".");
+                if (!/^\d*\.?\d{0,2}$/.test(next)) return;
+                setRefundAmountText(next);
+              }}
+            />
+          </label>
+          {!refundValid && (
+            <p data-registration-hub-refund-error role="alert" className="mt-1.5 px-0.5 text-xs text-red-600">
+              {msg("confirm.refundRegistration.invalid", {
+                min: formatMoneyExact(1, resolvedCurrency, locale),
+                max: formatMoneyExact(remainingCents, resolvedCurrency, locale),
+              })}
+            </p>
+          )}
+        </Modal>
       )}
     </div>
   );

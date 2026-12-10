@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { escapeHtml } from "./shared";
+import { t, type Dict } from "@/lib/i18n";
 
 // cwd differs by entrypoint: `next dev/start`/vitest run from apps/web, the
 // standalone server and root scripts run from a directory that contains
@@ -79,9 +80,12 @@ export function inlineLink(label: string, url: string): string {
   return `<a href="${escapeHtml(url)}" target="_blank" style="color:#6931c9;font-weight:600;text-decoration:underline;">${escapeHtml(label)}</a>`;
 }
 
-/** "Button not working?" plain-URL fallback. */
-export function linkFallback(url: string): string {
-  return fill(tpl("blocks/link-fallback.html"), { FALLBACK_URL: escapeHtml(url) });
+/** "Button not working?" plain-URL fallback, in the language of the mail's own `dict` (emails namespace). */
+export function linkFallback(url: string, dict: Dict): string {
+  return fill(tpl("blocks/link-fallback.html"), {
+    FALLBACK_LABEL: escapeHtml(t(dict, "linkFallback")),
+    FALLBACK_URL: escapeHtml(url),
+  });
 }
 
 export interface StandingsRow {

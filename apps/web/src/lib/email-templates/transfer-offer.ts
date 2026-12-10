@@ -28,7 +28,7 @@ export function transferOfferTemplate(
           }),
         ) +
         button(t(dict, "transferOffer.button"), link) +
-        linkFallback(link),
+        linkFallback(link, dict),
       footerNote: t(dict, "transferOffer.footer", { payerName }),
     }),
     text: t(dict, "transferOffer.text", { payerName, groupName, link }),

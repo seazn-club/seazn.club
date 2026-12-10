@@ -1189,6 +1189,40 @@ describe("RegistrationHubConfigPanel — an incomplete date/time is refused, nev
     expect(island.tree().find((e) => propsOf(e)["data-field-error"] === "refund_lock_at")).toBeTruthy();
   });
 
+  // PR 1390 review: a date that is no real day, with the time already filled, saved "successfully" with the OLD date.
+  // opens_at starts fully set here on purpose: that is the state the bug needs.
+  it("a date that is not a real day, with the time filled, blocks the save and says why", async () => {
+    let checked = 0;
+    for (const notADay of ["20260-12-08", "2026-02-30"]) {
+      const island = await openPanel();
+      (propsOf(findHalf(island.tree(), "opens_at", "date")).onChange as (v: string) => void)(notADay);
+      net.calls = [];
+      await clickSave(island);
+      expect(net.calls, notADay).toHaveLength(0);
+      const errorEl = island.tree().find((e) => propsOf(e)["data-field-error"] === "opens_at");
+      expect(errorEl, notADay).toBeTruthy();
+      expect(textOf(errorEl!), notADay).toBe(t(uiEn, "reg.hub.config.invalidDate"));
+      checked += 1;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("correcting that date clears the error and saves the corrected instant", async () => {
+    const island = await openPanel();
+    (propsOf(findHalf(island.tree(), "opens_at", "date")).onChange as (v: string) => void)("20260-12-08");
+    await clickSave(island); // blocked
+    expect(island.tree().find((e) => propsOf(e)["data-field-error"] === "opens_at")).toBeTruthy();
+
+    (propsOf(findHalf(island.tree(), "opens_at", "date")).onChange as (v: string) => void)("2025-12-01");
+    const time = String(propsOf(findHalf(island.tree(), "opens_at", "time")).value);
+    net.calls = [];
+    await clickSave(island);
+    const put = net.calls.find((c) => c.method === "PUT")!;
+    expect(put).toBeTruthy();
+    expect((put.json as Record<string, unknown>).opens_at).toBe(orgTzInputValueToInstant(`2025-12-01T${time}`, BASE_PROPS.orgTz));
+    expect(island.tree().find((e) => propsOf(e)["data-field-error"] === "opens_at")).toBeFalsy();
+  });
+
   it("does NOT block a save when the field is genuinely, deliberately cleared (both halves blank)", async () => {
     // refund_lock_at starts null in RESPONSE — "clearing" an already-empty
     // pair by touching then un-touching a half must stay a no-op, not a

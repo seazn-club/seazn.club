@@ -10,6 +10,7 @@ import {
   orgTzInputValueToInstant,
   orgTzDateTimeHalves,
   isDateTimeHalvesIncomplete,
+  isDateHalfInvalid,
   editOrgTzDateTimeHalf,
 } from "@/components/registration-hub-tz-input";
 
@@ -111,6 +112,29 @@ describe("isDateTimeHalvesIncomplete", () => {
 
   it("is true when only the time is filled", () => {
     expect(isDateTimeHalvesIncomplete({ date: "", time: "10:00" })).toBe(true);
+  });
+
+  // PR 1390 review: both halves filled but the date is no real day — Save went through with the OLD date and said nothing.
+  it("is true when both halves are filled but the date is not a real calendar day", () => {
+    const notDays = ["2026-02-30", "2026-02-29", "2026-13-01", "2026-00-10", "20260-12-08", "0002-12-08"];
+    let checked = 0;
+    for (const date of notDays) {
+      expect(isDateTimeHalvesIncomplete({ date, time: "10:00" }), date).toBe(true);
+      expect(isDateHalfInvalid({ date, time: "10:00" }), date).toBe(true);
+      expect(isDateHalfInvalid({ date, time: "" }), `${date}, no time yet`).toBe(true);
+      checked += 1;
+    }
+    expect(checked).toBe(notDays.length);
+  });
+
+  it("is true for a time that is not a time, rather than committing a cleared field", () => {
+    expect(isDateTimeHalvesIncomplete({ date: "2026-08-24", time: "25:00" })).toBe(true);
+  });
+
+  it("is false for a real leap day, and a blank date is blank rather than invalid", () => {
+    expect(isDateTimeHalvesIncomplete({ date: "2028-02-29", time: "10:00" })).toBe(false);
+    expect(isDateHalfInvalid({ date: "2028-02-29", time: "10:00" })).toBe(false);
+    expect(isDateHalfInvalid({ date: "", time: "10:00" })).toBe(false);
   });
 });
 

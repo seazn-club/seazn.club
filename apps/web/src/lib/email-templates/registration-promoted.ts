@@ -141,7 +141,7 @@ export function registrationPromotedTemplate(
                 refCode: escapeHtml(opts.refCode ?? ""),
                 url: opts.refStatusUrl,
               }),
-            ) + linkFallback(opts.refStatusUrl)
+            ) + linkFallback(opts.refStatusUrl, dict)
           : ""),
       footerNote: t(dict, "registrationPromoted.footer", {
         competitionName: opts.competitionName,

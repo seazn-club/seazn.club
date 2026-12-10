@@ -43,7 +43,7 @@ export function reportSubmittedTemplate(
         ) +
         panel(args.fixtureLine, `${args.officialName} · ${incidents}`) +
         button(t(dict, "reportSubmitted.button"), args.url) +
-        linkFallback(args.url),
+        linkFallback(args.url, dict),
       footerNote: t(dict, "reportSubmitted.footer"),
     }),
     text: t(dict, "reportSubmitted.text", {

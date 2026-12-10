@@ -478,6 +478,32 @@ describe("email builders compose from the html templates", () => {
     expect(offline.html).toContain("Button not working?");
   });
 
+  // PR 1390 review: the fallback line under the button was typed in English into the HTML block, so a Dutch reminder asked
+  // "Button not working?". The block takes the line from the mail's own dictionary now.
+  it("the link fallback under the button is written in the recipient's language, in every locale", () => {
+    const dicts: Record<Locale, Record<string, string>> = { en: emailsEn, es: emailsEs, fr: emailsFr, nl: emailsNl };
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const line = dicts[locale].linkFallback;
+      expect(line, `${locale}: has the line`).toBeTruthy();
+      if (locale !== "en") expect(line, `${locale}: translated`).not.toBe(dicts.en.linkFallback);
+      const dict = dicts[locale] as Dict;
+      const mails = [
+        ["reminder card", paymentReminderTemplate({ ...registrationArgs, method: "card", payPageUrl: PAY_PAGE }, dict, locale)],
+        ["reminder offline", paymentReminderTemplate({ ...registrationArgs, method: "offline", payPageUrl: PAY_PAGE }, dict, locale)],
+        // Two older callers of the same block, so it is the block that is localised and not one template.
+        ["magic link", magicLinkTemplate(LINK, dict)],
+        ["verification", verificationTemplate(LINK, dict)],
+      ] as const;
+      for (const [name, mail] of mails) {
+        expect(mail.html, `${locale} ${name}`).toContain(line);
+        if (locale !== "en") expect(mail.html, `${locale} ${name}`).not.toContain("Button not working?");
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(LOCALES.length * 4);
+  });
+
   it("club & registration eyebrows never duplicate orgName beside the masthead and include Competition · Division on single-division mails", () => {
     const eyebrowOf = (html: string): string => {
       const m = html.match(/<!-- Eyebrow -->\s*<p[^>]*>\s*([^<]*?)\s*<\/p>/);

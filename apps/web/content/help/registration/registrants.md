@@ -29,7 +29,7 @@ From a row you can:
 - **Resend confirmation email** if a player lost theirs.
 - **Withdraw** an entry. It asks you to confirm, frees the place for the waiting list and applies the [refund rules](/help/registration/refunds-and-disputes#refunds).
 - **Promote from waitlist** on a waitlisted entry. It does not check the division's capacity. See [the waitlist](/help/registration/waitlist).
-- **Refund** a paid card entry. The entry keeps its place.
+- **Refund** a paid card entry, all of it or only part: you choose the amount before it is sent. The entry keeps its place. See [refunds](/help/registration/refunds-and-disputes#refunds).
 
 Which of these appear depends on the entry's status and how it is paid. Someone who can only view the competition sees every entry and the export, but no join link and no action buttons.
 

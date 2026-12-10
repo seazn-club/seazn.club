@@ -35,7 +35,7 @@ export function quickMatchLinkTemplate(args: QuickMatchEmailArgs, dict: Dict): R
       preheader: t(dict, "quickMatchLink.preheader"),
       eyebrow: t(dict, "quickMatchLink.eyebrow"),
       title: args.name,
-      contentHtml: paragraph(t(dict, "quickMatchLink.body")) + button(t(dict, "quickMatchLink.button"), args.link) + linkFallback(args.link),
+      contentHtml: paragraph(t(dict, "quickMatchLink.body")) + button(t(dict, "quickMatchLink.button"), args.link) + linkFallback(args.link, dict),
       footerNote: t(dict, "quickMatchLink.footer"),
     }),
     text: t(dict, "quickMatchLink.text", { name: args.name, link: args.link }),
@@ -57,7 +57,7 @@ export function quickMatchReminderTemplate(args: QuickMatchReminderArgs, dict: D
         paragraph(t(dict, "quickMatchReminder.body")) +
         button(t(dict, "quickMatchReminder.save"), args.saveLink) +
         button(t(dict, "quickMatchReminder.button"), args.link) +
-        linkFallback(args.link),
+        linkFallback(args.link, dict),
       footerNote: t(dict, "quickMatchReminder.footer"),
     }),
     text: t(dict, "quickMatchReminder.text", { name: args.name, link: args.link, saveLink: args.saveLink }),

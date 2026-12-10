@@ -92,7 +92,7 @@ export function officialAssignedTemplate(
         paragraph(t(dict, "officialAssigned.body", { orgName: args.orgName })) +
         lines.map((l) => panel(l.title, l.body)).join("") +
         button(t(dict, "officialAssigned.button"), args.meUrl) +
-        linkFallback(args.meUrl),
+        linkFallback(args.meUrl, dict),
       footerNote: t(dict, "officialAssigned.footer", { orgName: args.orgName }),
     }),
     text:

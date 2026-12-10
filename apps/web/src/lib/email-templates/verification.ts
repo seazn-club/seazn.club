@@ -18,7 +18,7 @@ export function verificationTemplate(
       contentHtml:
         paragraph(t(dict, "verification.body")) +
         button(t(dict, "verification.button"), link) +
-        linkFallback(link),
+        linkFallback(link, dict),
       footerNote: t(dict, "verification.footer"),
     }),
     text: t(dict, "verification.text", { link }),

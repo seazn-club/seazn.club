@@ -1,6 +1,7 @@
 {
   "account.eyebrow": "Account",
   "ignoreNote": "If you didn't request this, you can safely ignore this email.",
+  "linkFallback": "Button not working? Paste this link into your browser:",
   "magicLink.subject": "Your Seazn Club sign-in link",
   "magicLink.preheader": "Your one-time sign-in link — expires in 15 minutes.",
   "magicLink.title": "Sign in to Seazn Club",

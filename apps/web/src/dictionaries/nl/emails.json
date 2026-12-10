@@ -1,6 +1,7 @@
 {
   "account.eyebrow": "Account",
   "ignoreNote": "Als je dit niet hebt aangevraagd, kun je deze e-mail veilig negeren.",
+  "linkFallback": "Werkt de knop niet? Plak deze link in je browser:",
   "magicLink.subject": "Je Seazn Club-aanmeldlink",
   "magicLink.preheader": "Je eenmalige aanmeldlink — verloopt over 15 minuten.",
   "magicLink.title": "Aanmelden bij Seazn Club",

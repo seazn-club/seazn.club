@@ -40,7 +40,7 @@ export function claimInviteTemplate(
           }),
         ) +
         button(t(dict, "claimInvite.button"), args.claimUrl) +
-        linkFallback(args.claimUrl) +
+        linkFallback(args.claimUrl, dict) +
         paragraph(signinNote),
       footerNote: t(dict, "claimInvite.footer", { orgName: args.orgName }),
     }),

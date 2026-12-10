@@ -1,6 +1,7 @@
 {
   "account.eyebrow": "Cuenta",
   "ignoreNote": "Si no solicitaste esto, puedes ignorar este correo de forma segura.",
+  "linkFallback": "¿No funciona el botón? Pega este enlace en tu navegador:",
   "magicLink.subject": "Tu enlace de inicio de sesión de Seazn Club",
   "magicLink.preheader": "Tu enlace de inicio de sesión de un solo uso — caduca en 15 minutos.",
   "magicLink.title": "Inicia sesión en Seazn Club",

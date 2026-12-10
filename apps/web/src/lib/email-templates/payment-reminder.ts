@@ -58,12 +58,12 @@ export function paymentReminderTemplate(
           : t(dict, "paymentReminder.completeHeld"),
       ) +
       button(t(dict, "paymentReminder.payNow", { amount }), opts.payPageUrl) +
-      linkFallback(opts.payPageUrl)
+      linkFallback(opts.payPageUrl, dict)
     : (instructions
         ? panel(t(dict, "paymentReminder.howToPayTitle"), instructions)
         : paragraph(t(dict, "paymentReminder.contactOrg", { orgName: escapeHtml(opts.orgName) }))) +
       button(t(dict, "paymentReminder.viewDetails"), opts.payPageUrl) +
-      linkFallback(opts.payPageUrl);
+      linkFallback(opts.payPageUrl, dict);
 
   const subject = t(dict, "paymentReminder.subject", { competitionName: opts.competitionName });
   return {

@@ -27,7 +27,7 @@ export function groupOrgLeftTemplate(
       contentHtml:
         paragraph(t(dict, bodyKey, { orgName: escapeHtml(orgName) })) +
         button(t(dict, "groupOrgLeft.button"), link) +
-        linkFallback(link),
+        linkFallback(link, dict),
       footerNote: t(dict, "groupOrgLeft.footer"),
     }),
     text: t(dict, textKey, { orgName, link }),

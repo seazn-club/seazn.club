@@ -1,6 +1,7 @@
 {
   "account.eyebrow": "Compte",
   "ignoreNote": "Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet e-mail en toute sécurité.",
+  "linkFallback": "Le bouton ne fonctionne pas ? Collez ce lien dans votre navigateur :",
   "magicLink.subject": "Votre lien de connexion Seazn Club",
   "magicLink.preheader": "Votre lien de connexion à usage unique — expire dans 15 minutes.",
   "magicLink.title": "Connectez-vous à Seazn Club",

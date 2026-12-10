@@ -18,7 +18,7 @@ export function emailChangeConfirmTemplate(
       contentHtml:
         paragraph(t(dict, "emailChangeConfirm.body")) +
         button(t(dict, "emailChangeConfirm.button"), link) +
-        linkFallback(link),
+        linkFallback(link, dict),
       footerNote: t(dict, "ignoreNote"),
     }),
     text: t(dict, "emailChangeConfirm.text", { link }),

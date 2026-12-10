@@ -18,7 +18,7 @@ export function magicLinkTemplate(
       contentHtml:
         paragraph(t(dict, "magicLink.body")) +
         button(t(dict, "magicLink.button"), link) +
-        linkFallback(link),
+        linkFallback(link, dict),
       footerNote: t(dict, "ignoreNote"),
     }),
     text: t(dict, "magicLink.text", { link }),

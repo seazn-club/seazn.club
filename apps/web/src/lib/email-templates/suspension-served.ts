@@ -28,7 +28,7 @@ export function suspensionServedTemplate(
           t(dict, "suspensionServed.body", { division: args.divisionName, reason: args.reason }),
         ) +
         button(t(dict, "suspensionServed.button"), args.meUrl) +
-        linkFallback(args.meUrl),
+        linkFallback(args.meUrl, dict),
       footerNote: t(dict, "suspensionServed.footer", { division: args.divisionName }),
     }),
     text: t(dict, "suspensionServed.text", {

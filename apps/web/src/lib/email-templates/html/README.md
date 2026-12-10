@@ -65,7 +65,7 @@ All values substituted into tokens MUST be HTML-escaped first
 | `paragraph.html` | `{{TEXT}}` — HTML allowed (e.g. `<strong>`) |
 | `button.html` | `{{CTA_LABEL}}` text, `{{CTA_URL}}` URL |
 | `panel.html` | `{{PANEL_TITLE}}` text, `{{PANEL_BODY}}` text (newlines preserved via `white-space:pre-line`) |
-| `link-fallback.html` | `{{FALLBACK_URL}}` URL (appears twice) |
+| `link-fallback.html` | `{{FALLBACK_LABEL}}` text (the emails dictionary's `linkFallback`), `{{FALLBACK_URL}}` URL (appears twice) |
 | `standings.html` | `{{STANDINGS_TITLE}}` e.g. `Division 1`, `{{STANDINGS_META}}` e.g. `After week 6`, `{{NAME_HEADER}}` `Team`/`Player`/`Pair`, `{{STANDINGS_ROWS}}` HTML rows |
 | `standings-row.html` | `{{ROW_BG}}` `#ffffff`/`#faf9fc` alternating, `{{RANK}}`, `{{NAME}}`, `{{PLAYED}}`, `{{WON}}`, `{{LOST}}`, `{{POINTS}}` |
 | `standings-row-leader.html` | `{{RANK}}`, `{{NAME}}`, `{{PLAYED}}`, `{{WON}}`, `{{LOST}}`, `{{POINTS}}` |
@@ -85,7 +85,7 @@ plain-text inputs). `email-builders.test.ts` pins each recipe.
 | `account-deletion.ts` | transactional | paragraph only (no CTA) |
 | `invite.ts` | lifecycle | paragraph + button + link-fallback, `{{MASTHEAD_TAG}}` = org |
 | `registration.ts` | lifecycle | paragraph + panel (fee/instructions) + button + link-fallback |
-| `payment-reminder.ts` | lifecycle | paragraph + panel + button |
+| `payment-reminder.ts` | lifecycle | paragraph + panel + button + link-fallback |
 | standings digest (new) | lifecycle | paragraph + standings + button |
 
 ## Client-compat notes
