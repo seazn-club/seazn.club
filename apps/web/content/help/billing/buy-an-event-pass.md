@@ -20,6 +20,9 @@ Only an **owner** of the organisation can buy a pass. An admin sees the offer, b
 
 Before any match is played, the upgrade page says that the {{pass:window}} start at the first match and that the pass ends {{pass:stop}} after you buy it at the latest. If matches have already been played, it says the {{pass:window}} start when you buy.
 
+> **Example**
+> Spring Ladder's first rounds were played in October. It was due to finish on 14 November, but the last round is still to play. On 22 November the owner opens its upgrade page. It says matches have already been played, so the {{pass:window}} start when the owner buys, and **Buy the pass** is there.
+
 When the payment goes through, the competition's overview shows **Event Pass active** with the date the pass ends, and the pass appears on **Plan & Billing** under **Event Pass purchases**. Its invoice is named after the competition, so several passes are easy to tell apart.
 
 ## Paying
@@ -46,8 +49,3 @@ The competition's end date plays no part: a competition whose end date has passe
 ## Deleting a competition with a pass
 
 A competition with a pass cannot be deleted, because the pass is a payment record. Archive it instead. Nothing is lost.
-
-{{#onsale event_pass}}
-> **Example**
-> Spring Ladder's first rounds were played in October. It was due to finish on 14 November, but the last round is still to play. On 22 November the owner opens its upgrade page. It says matches have already been played, so the {{pass:window}} start when the owner buys, and **Buy the pass** is there.
-{{/onsale}}

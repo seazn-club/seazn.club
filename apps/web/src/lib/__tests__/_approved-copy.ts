@@ -726,6 +726,9 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
 // RE-APPROVED 2026-12-10 (plan-limits C5), three surfaces: the price of a pass no longer counts toward Pro, so the 'Starting Pro after a pass' section and its
 // sentence are gone, the archive-not-delete sentence sits under its own heading, and the description no longer names the Pro step. Read against
 // api/billing/checkout/route.ts (Pro's own price, no discount) and billing-events/subscriptions.ts (nothing is put on the customer's balance).
+// RE-APPROVED 2026-12-10 (plan-limits C6), one surface moved: the buying-late example sits under 'Buy it', right after the paragraph it illustrates, instead of
+// at the foot of the page under the archive-not-delete sentence. Its words are unchanged; it is now inside the buying section's own on-sale block, so it
+// has no block of its own. Read against the page.
 export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
@@ -738,6 +741,7 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "9a140822010acac6",
   "0a6600ce9f63560a",
   "244042365e1e3e62",
+  "b7a74fc45ac93040",
   "032eebba1c4b0c2e",
   "d682fb5bdc0fb1f7",
   "d6bb793bdd9153a7",
@@ -754,7 +758,6 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "e5d08ca88472b094",
   "578eb91da4c59a49",
   "487e95de5aeef702",
-  "135502e97701fa35",
 ];
 
 /** Every user-visible surface of `content/help/billing/event-pass-ends.md`,
