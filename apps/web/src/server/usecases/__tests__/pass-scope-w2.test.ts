@@ -470,11 +470,13 @@ describe.skipIf(!HAS_DB)("Event Pass grants resolve against the competition (W2 
     expect(active.entrantId).toBe(passed.entrantA);
   });
 
-  it("discipline.enforced: the pad's suspension banner is populated by the pass, and its empty answer is the gate", async () => {
-    // suspensionsForFixture returns [] on refusal rather than throwing (the
-    // fixture page renders for every tier). An over-refusing guard therefore
-    // hides behind an empty list, so the pass case must prove ROWS COME BACK
-    // and the denied case must prove the row it declines to return EXISTS.
+  // C4b (owner, 2026-12-10): a division that already holds a ban keeps its banner when no plan covers it, read-only. So the pass's scope is no
+  // longer witnessed by "an identical row answers [] on the sibling" (that sibling now keeps its banner BECAUSE it holds the row). It is
+  // witnessed by what the pass adds: the rules read says `locked` where only the row keeps the gate open and `false` where the pass does,
+  // and changing the rules is refused on the sibling whatever the passed competition holds.
+  it("discipline.enforced: the pad's suspension banner reads the pass; a sibling without a pass answers [] until it holds a ban, and then keeps it read-only", async () => {
+    // suspensionsForFixture returns [] on refusal rather than throwing (the fixture page renders for every tier), so the pass case proves ROWS
+    // COME BACK and the denied case proves the gate is the only thing between the caller and a row that exists.
     const ctx = await seedCommunityOrg();
     const passed = await seedCompetition(ctx, "DB Passed " + uniq(), "football");
     await buyPass(ctx.orgId, passed.competitionId);
@@ -493,25 +495,32 @@ describe.skipIf(!HAS_DB)("Event Pass grants resolve against the competition (W2 
       return person;
     };
     const onPassed = await seedActiveBan(passed, "Banner Passed");
-    const onPlain = await seedActiveBan(plain, "Banner Plain");
 
     expect(
       await suspensionsForFixture(ctx.auth, passed.divisionId, [passed.entrantA, passed.entrantB]),
     ).toEqual([{ personId: onPassed, personName: "Banner Passed", served: 0, total: 2 }]);
+    expect((await getDisciplineRules(ctx.auth, passed.divisionId))?.locked, "the pass covers it: not read-only").toBe(false);
 
-    // The sibling competition carries an identical row and is answered [].
+    // The sibling competition holds nothing yet: the empty answer is the gate (the pass is on the OTHER competition).
     expect(
       await suspensionsForFixture(ctx.auth, plain.divisionId, [plain.entrantA, plain.entrantB]),
     ).toEqual([]);
-    const [{ n }] = await sql<{ n: number }[]>`
-      select count(*)::int as n from suspensions
-      where division_id = ${plain.divisionId} and status = 'active'`;
-    expect(n).toBe(1);
+    await expectPaywall(getDisciplineRules(ctx.auth, plain.divisionId), "discipline.enforced");
 
-    // Same call, same rows, one pass bought: the [] above was the gate.
-    await buyPass(ctx.orgId, plain.competitionId);
+    // It now holds a ban: the banner returns it, and the pass on the other competition did not lift anything — the rules are read-only and
+    // still cannot be changed.
+    const onPlain = await seedActiveBan(plain, "Banner Plain");
     expect(
       await suspensionsForFixture(ctx.auth, plain.divisionId, [plain.entrantA, plain.entrantB]),
     ).toEqual([{ personId: onPlain, personName: "Banner Plain", served: 0, total: 2 }]);
+    expect((await getDisciplineRules(ctx.auth, plain.divisionId))?.locked, "kept by its own ban, not by a pass").toBe(true);
+    await expectPaywall(
+      putDisciplineRules(ctx.auth, plain.divisionId, { enabled: true, rules: DISCIPLINE_RULES }),
+      "discipline.enforced",
+    );
+
+    // One pass bought for the sibling: the same rows, now covered by a plan, so no longer read-only.
+    await buyPass(ctx.orgId, plain.competitionId);
+    expect((await getDisciplineRules(ctx.auth, plain.divisionId))?.locked).toBe(false);
   });
 });

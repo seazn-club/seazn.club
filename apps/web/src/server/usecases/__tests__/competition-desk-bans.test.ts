@@ -1,6 +1,7 @@
 // Discipline on the competition desk (owner-approved 3A, 2026-10-27; widened F7 the same day): a division with pending
-// bans to review raises an AMBER `bans_waiting` attention, and the desk's Needs-you sums them into one row — whenever the
-// org is entitled to `discipline.enforced` for THIS competition (plan or Event Pass) and the division's sport HAS a
+// bans to review raises an AMBER `bans_waiting` attention, and the desk's Needs-you sums them into one row — whenever
+// discipline RUNS in the division (the org is entitled to `discipline.enforced` for THIS competition, by plan or Event Pass, or the division
+// already holds a suspension: C4b, `discipline-gate.ts`) and the division's sport HAS a
 // discipline model (no model, no Discipline tab for "Review" to open). Rules on or OFF: a referee's report and a manual
 // record both raise a pending ban with the rules off, and those sat unseen. Nothing is ever auto-enabled or confirmed:
 // the desk prompts a review. Real Postgres; skipped without DATABASE_URL.
@@ -159,14 +160,21 @@ describe.skipIf(!HAS_DB)("competition desk — bans_waiting (discipline 3A)", ()
     expect(await bansOnDesk(ctx, ctx.divisionId), "positive pair: football (a model, rules off)").toBe(1);
   }, 90_000);
 
-  it("NOT entitled (Community, no pass) ⇒ no attention; an Event Pass on THIS competition entitles it (rules off throughout)", async () => {
+  // C4b (owner, 2026-12-10): the desk's count is asked of the division, not of the plan alone. A division with a pending ban holds a row in
+  // `suspensions`, so it "already uses" suspensions and keeps its row with no plan (a pending ban cannot exist without one); the plan's own
+  // scope (an Event Pass lifts ITS competition only) is pinned by the gate's suite and the sequence suite, where `locked` tells the two
+  // apart. What is left for the desk to refuse is a division that holds nothing.
+  it("NOT entitled (Community, no pass): a division that holds a pending ban keeps its desk row; one that holds nothing raises none", async () => {
     const ctx = await seedFootballDivision("community");
+    const reserves = await sibling(ctx);
+    expect(await bansOnDesk(ctx, ctx.divisionId), "community, nothing held").toBeNull();
     await rules(ctx, ctx.divisionId, false);
     await pendingBan(ctx, ctx.divisionId);
-    expect(await bansOnDesk(ctx, ctx.divisionId), "community, no pass").toBeNull();
+    expect(await bansOnDesk(ctx, ctx.divisionId), "community, no pass, one pending ban held (rules off)").toBe(1);
+    expect(await bansOnDesk(ctx, reserves), "the sibling holds nothing").toBeNull();
     await sql`insert into competition_passes (competition_id, org_id) values (${await competitionOf(ctx)}, ${ctx.orgId})`;
     await invalidateOrgEntitlements(ctx.orgId);
-    expect(await bansOnDesk(ctx, ctx.divisionId), "positive pair: the pass entitles this competition").toBe(1);
+    expect(await bansOnDesk(ctx, ctx.divisionId), "with a pass the count is the same").toBe(1);
   }, 60_000);
 
   it("the count is per division: a sibling's pending bans are not this division's", async () => {

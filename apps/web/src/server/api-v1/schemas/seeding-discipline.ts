@@ -119,6 +119,9 @@ export const DisciplineRulesResponse = z
     enabled: z.boolean(),
     rules: DisciplineRulesDoc,
     sportColors: z.array(z.object({ key: z.string(), label: z.string() })),
+    /** True when no plan or Event Pass covers the competition any more and the division already uses suspensions: the rules are shown and
+     *  cannot be changed until a plan is back (C4b). */
+    locked: z.boolean(),
   })
   .nullable();
 

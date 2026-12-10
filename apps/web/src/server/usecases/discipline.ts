@@ -15,7 +15,7 @@ import { roundRoleFor, roundRoleLabel } from "@/lib/round-role-label";
 import { msgFor } from "@/lib/messages-i18n";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { hasFeature, requireFeature } from "@/lib/entitlements";
+import { requireFeature } from "@/lib/entitlements";
 import { resolvePersonDisplayName } from "@/lib/name-display";
 import { suspensionConfirmedEmail, suspensionServedEmail } from "@/lib/email";
 import { dispatchNow, enqueueEmailOnce, expiryWithin, onceKey, recipientLocale } from "@/server/email-outbox";
@@ -25,15 +25,19 @@ import { suspendedPlayersMessage } from "@/lib/registration-rules";
 import { SUSPENSION_NO_ENTRANT_CODE } from "@/lib/suspension-no-entrant";
 import { deferred } from "@/lib/deferred";
 import { audit } from "./audit";
+import { disciplineAccessIn, requireDisciplineAccess } from "./discipline-gate";
 
 type Tx = postgres.TransactionSql;
 
-// The key is spelled out at every gate below, deliberately, and the module-local
+// The key is spelled out at every gate, deliberately, and the module-local
 // constant it replaces is NOT coming back. `discipline.enforced` is
 // Event-Pass-lifted (V393), and lib/__tests__/pass-scoping-guard.test.ts finds
 // an unscoped gate by matching a string LITERAL in the resolver's second
 // argument — an identifier is invisible to it. Six gates in this file therefore
 // resolved org-wide for a whole wave with that guard green.
+//
+// Since C4b every gate but `putDisciplineRules` asks `discipline-gate.ts` instead (the plan, OR the
+// division already uses suspensions); the literal is spelled once there, with the competition.
 
 export type SuspensionStatus = "pending" | "active" | "served" | "waived";
 export type SuspensionSource = "auto_accumulation" | "auto_dismissal" | "manual" | "report";
@@ -134,17 +138,14 @@ async function competitionForDivision(divisionId: string): Promise<string | unde
   return row?.competition_id;
 }
 
-/** As above, one hop further out: suspensions -> divisions -> competition.
- *  `decideSuspension` is handed a suspension id and nothing else. Unscoped by
- *  org on purpose — the pass overlay itself joins on `cp.org_id = orgId`, so a
- *  foreign competition id grants nothing, and the row's real tenancy check is
- *  the 404 raised inside `withTenant`. */
-async function competitionForSuspension(suspensionId: string): Promise<string | undefined> {
-  const [row] = await sql<{ competition_id: string }[]>`
-    select d.competition_id from suspensions s
-    join divisions d on d.id = s.division_id
-    where s.id = ${suspensionId}`;
-  return row?.competition_id;
+/** As above, one hop in: the division a suspension is in. `decideSuspension` is handed a suspension id and nothing else, and the gate
+ *  (`discipline-gate.ts`) is asked per division. Unscoped by org on purpose, like `competitionForDivision`: the gate reads the division's
+ *  rows for the CALLER's organisation, so a foreign suspension's division opens nothing, and the row's real tenancy check is the 404 raised
+ *  inside `withTenant`. */
+async function divisionForSuspension(suspensionId: string): Promise<string | undefined> {
+  const [row] = await sql<{ division_id: string }[]>`
+    select division_id from suspensions where id = ${suspensionId}`;
+  return row?.division_id;
 }
 
 function defaultRules(sportKey: string): DisciplineRules {
@@ -800,7 +801,14 @@ async function loadSuspension(tx: Tx, divisionId: string, id: string): Promise<S
 export async function getDisciplineRules(
   auth: AuthCtx,
   divisionId: string,
-): Promise<{ enabled: boolean; rules: DisciplineRules; sportColors: { key: string; label: string }[] } | null> {
+): Promise<{
+  enabled: boolean;
+  rules: DisciplineRules;
+  sportColors: { key: string; label: string }[];
+  /** No plan or pass covers the competition any more, and the division already uses suspensions (`discipline-gate.ts`): the rules are
+   *  shown, and changing them still needs a pass or Pro. */
+  locked: boolean;
+} | null> {
   // TWO PHASES. `requireFeature` queries the pooled `sql` proxy, and it used to
   // run between the two reads below — from inside `withTenant`, which pins a
   // pooled connection for its whole callback. That is the pool self-deadlock
@@ -827,11 +835,12 @@ export async function getDisciplineRules(
   if (loaded === null) return null;
   // The competition rides out of the transaction rather than costing a second
   // read — this is the one gate that already had the divisions row in hand.
-  await requireFeature(auth.orgId, "discipline.enforced", loaded.competitionId);
+  const access = await requireDisciplineAccess(auth.orgId, divisionId, loaded.competitionId);
   return {
     enabled: loaded.row?.enabled ?? false,
     rules: loaded.row?.rules ?? defaultRules(loaded.sportKey),
     sportColors: loaded.colors,
+    locked: access === "kept",
   };
 }
 
@@ -868,7 +877,7 @@ export async function listSuspensions(
 ): Promise<Suspension[]> {
   // Division-scoped, so exactly ONE competition — the filtering question the
   // org-wide readers in usecases/player-stats.ts had to answer does not arise.
-  await requireFeature(auth.orgId, "discipline.enforced", await competitionForDivision(divisionId));
+  await requireDisciplineAccess(auth.orgId, divisionId);
   return withTenant(auth.orgId, async (tx) => {
     await detectSuspensions(tx, divisionId);
     const rows = await tx<SuspensionRow[]>`
@@ -913,7 +922,7 @@ export async function createManualSuspension(
   divisionId: string,
   input: { personId: string; matchesTotal: number; reason: string },
 ): Promise<Suspension> {
-  await requireFeature(auth.orgId, "discipline.enforced", await competitionForDivision(divisionId));
+  await requireDisciplineAccess(auth.orgId, divisionId);
   return withTenant(auth.orgId, async (tx) => {
     // Defense-in-depth: the division must belong to the auth org (the tenant
     // rail scopes it; the route also wraps this in requireResourceAuth).
@@ -942,7 +951,7 @@ export async function decideSuspension(
     | { kind: "waive" }
     | { kind: "adjust"; matchesTotal?: number; reason?: string },
 ): Promise<Suspension> {
-  await requireFeature(auth.orgId, "discipline.enforced", await competitionForSuspension(id));
+  await requireDisciplineAccess(auth.orgId, await divisionForSuspension(id));
   let confirmedNotice: string | null = null;
   const result = await withTenant(auth.orgId, async (tx) => {
     // `for update`: two confirms of one pending ban serialise here, so exactly one of them reads `pending` and owes the
@@ -1124,8 +1133,7 @@ export async function suspensionsForFixture(
 ): Promise<{ personId: string; personName: string; served: number; total: number }[]> {
   const ids = entrantIds.filter((x): x is string => !!x);
   if (ids.length === 0) return [];
-  const competitionId = await competitionForDivision(divisionId);
-  if (!(await hasFeature(auth.orgId, "discipline.enforced", competitionId))) return [];
+  if ((await disciplineAccessIn(auth.orgId, divisionId)) === "none") return [];
   return withTenant(auth.orgId, async (tx) => {
     await detectSuspensions(tx, divisionId);
     const rows = await tx<
@@ -1283,14 +1291,14 @@ export async function disciplineEnforcedForFixture(
   orgId: string,
   fixtureId: string,
 ): Promise<boolean> {
-  const [row] = await sql<{ competition_id: string }[]>`
-    select d.competition_id
+  const [row] = await sql<{ competition_id: string; division_id: string }[]>`
+    select d.competition_id, d.id as division_id
     from fixtures f join divisions d on d.id = f.division_id
     where f.id = ${fixtureId}`;
   // No fixture (or none this org can see): the caller's own transaction raises
   // the 404. Answering "not enforced" here leaks nothing and gates nothing.
   if (!row) return false;
-  return hasFeature(orgId, "discipline.enforced", row.competition_id);
+  return (await disciplineAccessIn(orgId, row.division_id, row.competition_id)) !== "none";
 }
 
 export interface GateLineupSuspensionsArgs {

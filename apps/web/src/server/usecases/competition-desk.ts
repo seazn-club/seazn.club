@@ -11,7 +11,6 @@ import { roundKey, roundOpensOfDivisions } from "@/server/external-play/round-op
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { ScheduleConfig } from "@/server/api-v1/schemas";
 import { log } from "@/server/logger";
-import { hasFeature } from "@/lib/entitlements";
 import { isEditorRole } from "@/lib/types";
 import { holdReasonForReader } from "@/lib/arbiter-view";
 import { latestOpenedRoundNos, mayPress } from "@/lib/match-day/online";
@@ -41,6 +40,7 @@ import { kickoffsOf } from "@/server/engine-db/kickoff";
 import { bracketAwaitsCompletion } from "@/server/engine-db/stage-finals";
 import type { ProgressionSpec } from "@seazn/engine/competition";
 import { cardStatsCountsPlayed, listDivisionCardStats, type NextFixture } from "./card-stats";
+import { disciplineAccessFor } from "./discipline-gate";
 import { DEPARTED_STATUSES } from "./entrants";
 import { pairDissolveOwedCandidates, withdrawalOwedSince } from "./withdrawal";
 import { countsAsMatch } from "@/lib/run-sheet-groups";
@@ -454,15 +454,13 @@ export async function getCompetitionDesk(
    *  once per online division (MD-R23); every other reader (the competition page, the org home) omits it and the desk asks for itself. */
   opts: { queue?: QueueReads } = {},
 ): Promise<CompetitionDesk> {
-  const [divisions, stats, disciplineEntitled] = await Promise.all([
-    listDivisions(auth, competitionId),
-    listDivisionCardStats(auth, competitionId),
-    // Discipline (owner-approved 3A): bans to review are a signal only for an org entitled to discipline ON THIS
-    // competition. The key is a string literal, and the competition is passed, on purpose — an Event Pass lifts this
-    // feature per competition, and lib/__tests__/pass-scoping-guard.test.ts finds an unscoped gate by its literal
-    // (usecases/discipline.ts's header). Pooled `hasFeature`, out here before any tenant transaction opens.
-    hasFeature(auth.orgId, "discipline.enforced", competitionId),
-  ]);
+  const [divisions, stats] = await Promise.all([listDivisions(auth, competitionId), listDivisionCardStats(auth, competitionId)]);
+  // Discipline (owner-approved 3A; C4b 2026-12-10): bans to review are a signal for a division where discipline RUNS — a plan or an Event Pass
+  // covers THIS competition, or the division already uses suspensions after the plan ended (`discipline-gate.ts`, the one function every
+  // discipline gate asks; the pass is per competition, so the competition is passed). Asked only for the divisions that have a ban waiting and
+  // a Discipline tab, in one read, out here before any tenant transaction opens.
+  const banDivisionIds = divisions.filter((d) => (stats.get(d.id)?.bans_to_review ?? 0) > 0 && hasDisciplineTab(d)).map((d) => d.id);
+  const disciplineAccess = await disciplineAccessFor(auth.orgId, competitionId, banDivisionIds);
   const ids = divisions.map((d) => d.id);
   // A dynamic import, not a static one: match-day.ts reads this desk (`getMatchDay` → `getCompetitionDesk`), so a static import
   // here would close a module cycle — and a test mocking this module through `importOriginal` would wait on itself.
@@ -837,7 +835,7 @@ export async function getCompetitionDesk(
       // Rules on or off (F7): but only where the sport HAS a discipline model — the report bridge raises a pending ban in
       // any sport, and without a model there is no Discipline tab for "Review" to open. The module is resolved only for
       // a division with something to show.
-      bansToReview: disciplineEntitled && (s?.bans_to_review ?? 0) > 0 && hasDisciplineTab(d) ? s!.bans_to_review : 0,
+      bansToReview: (disciplineAccess.get(d.id) ?? "none") !== "none" ? s!.bans_to_review : 0,
       lateWaiting: lateWaiting
         .filter((w) => w.division_id === d.id)
         .map((w) => ({ stageName: w.stage_name, count: w.count, ...(w.is_table ? { table: true as const } : {}) })),
