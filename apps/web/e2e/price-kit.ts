@@ -111,8 +111,8 @@ export function passActiveMarker(passKey: PassKey): string {
 }
 
 /** What an Event Pass rung costs, in MINOR units — the figure Stripe charges,
- *  so this is what `pi.amount`, `invoice.total`, `customer.balance` and
- *  `refund.amount` are asserted against. */
+ *  so this is what `pi.amount`, `invoice.total` and `refund.amount` are
+ *  asserted against. */
 export function passMinor(passKey: PassKey, currency: Currency = DEFAULT_CURRENCY): number {
   const pass = seed.passes.find((p) => p.key === passKey);
   if (!pass) throw new Error(`stripe-plans.json is missing the ${passKey} rung`);

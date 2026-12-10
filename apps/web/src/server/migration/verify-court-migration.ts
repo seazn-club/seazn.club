@@ -21,8 +21,7 @@
 // invariant the migration exists to hold.
 //
 // pino lives only in apps/web/package.json (absent from the repo root, and
-// scripts/backfill-pass-credit-redemptions.ts's own header notes root
-// scripts/ "cannot import from apps/web/src/lib" server-only code) — so
+// root scripts/ cannot import server-only code from apps/web/src/lib) — so
 // unlike scripts/check-rls.ts (which is deliberately console-based, root
 // precedent for a read-only DB verification script), this one lives inside
 // apps/web where pino resolves. Self-contained (relative/bare imports only,

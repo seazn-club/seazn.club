@@ -913,7 +913,7 @@ export async function deleteCompetition(auth: AuthCtx, id: string): Promise<void
     // erasing the app's only record of live money. Archive is always allowed.
     //
     // Deliberately bare row-existence, NOT "does the pass apply" (#347): this
-    // asks "was a pass ever bought" — money history, as `pass-credit.ts` asks it.
+    // asks "was a pass ever bought" — money history.
     // Adding the clock here would INVERT the guard on exactly the competitions
     // most likely to be deleted (long-ended ones), letting the cascade erase the
     // record of a real charge.

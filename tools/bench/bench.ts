@@ -423,8 +423,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
 }
 
 // Only run when executed directly (node tools/bench/bench.ts), not when
-// imported by a test — same guard scripts/backfill-pass-credit-redemptions.ts:424
-// already uses.
+// imported by a test.
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   main()
     .then((code) => {

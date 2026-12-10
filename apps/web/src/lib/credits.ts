@@ -28,9 +28,9 @@ import { earnGrantVolumeAlertEmail } from "@/lib/email";
 import { orgPlanKey } from "@/lib/entitlements";
 // TYPE-ONLY, deliberately. `adminAdjust` writes its own org-targeted
 // staff_audit_log row, so its action has to be one the /admin adjustments panel
-// allowlists. A VALUE import would be a real runtime cycle — that module pulls
-// in pass-credit.ts, which reaches back here — whereas `import type` is erased
-// at compile and cannot cycle. Keep it type-only.
+// allowlists. A type import is erased at compile, so this module never loads
+// that one at runtime (it pulls in the stream ledger, which reaches back here).
+// Keep it type-only.
 import type { AdjustmentAction } from "@/server/usecases/admin-adjustments-log";
 import { queueStaffAlert, staffAlertsOn } from "@/server/usecases/staff-alert";
 import { creditHoldings, passHoldsUntil, planSpend, type BucketSlice, type CreditBucket, type CreditHoldings } from "@/server/usecases/event-pass/credits";

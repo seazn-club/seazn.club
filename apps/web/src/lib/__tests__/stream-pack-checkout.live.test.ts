@@ -116,7 +116,7 @@ describe.skipIf(!BILLING_LIVE)("match-credit packs live-run preconditions", () =
 
 describe.skipIf(!BILLING_LIVE)("match-credit packs against live Stripe (test mode)", () => {
   // Constructed in beforeAll, not at describe-body scope: vitest evaluates the describe factory during COLLECTION even
-  // when skipIf is true (see pass-credit-refund-reversal.live.test.ts).
+  // when skipIf is true.
   let stripe: Stripe;
   /** The route verifies with STRIPE_WEBHOOK_SECRET; Stripe cannot reach this process, so the REAL event is signed here
    *  with a secret this run owns. Stubbed rather than read, so CI's job-level value cannot drift from the signer. */

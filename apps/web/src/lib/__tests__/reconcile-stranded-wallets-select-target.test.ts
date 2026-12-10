@@ -3,9 +3,8 @@
 //
 // The script must never GUESS which org a stranded wallet belongs to — a
 // wallet with no spend attribution at all is reported for manual review,
-// not merged on a hunch. This pins that decision directly, the same way
-// `isBalanceHistoryTruncated` is pinned in pass-credit-backfill-truncation.
-// test.ts without touching Postgres.
+// not merged on a hunch. This pins that decision directly, without touching
+// Postgres.
 import { describe, expect, it } from "vitest";
 import {
   chooseReconcileTarget,

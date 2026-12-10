@@ -137,7 +137,7 @@ describe.skipIf(!LIVE)("extra-org add-on (live Stripe, test mode)", () => {
   // `new Stripe(process.env.STRIPE_SECRET_KEY!)` at body scope throws
   // "Neither apiKey nor config.authenticator provided" on every ordinary run —
   // a suite-collection failure (pass 0 / fail 0, zero assertions) that reads
-  // like a clean skip. pass-credit.live.test.ts documents the same trap.
+  // like a clean skip.
   let stripe: Stripe;
   beforeAll(() => {
     stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);

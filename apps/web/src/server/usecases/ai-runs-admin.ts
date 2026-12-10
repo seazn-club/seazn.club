@@ -236,7 +236,7 @@ export const MEDIAN_WINDOW_DAYS = 30;
  *  this codebase, e.g. `alertCreditPackGrantFailed`'s call sites): the median
  *  read is caught here, and the queue logs and reports its own failure.
  *  Silent (no query, no alert) when `STAFF_ALERT_EMAIL` is unset, matching
- *  every other alert in `billing-events/`/`pass-credit.ts`.
+ *  every other alert in `billing-events/`.
  *
  *  Queued on the email outbox (kind `staff_ai_run_cost`) once per RUN, under a
  *  ref minted here (P-W5-6): a run has no id of its own (the ledger inserts
