@@ -96,32 +96,6 @@ function passHrefFromPath(pathname: string | null, feature: string): string | nu
   return `${routes.competitionUpgrade(m[1], m[2])}?feature=${encodeURIComponent(feature)}`;
 }
 
-/**
- * The credit an owned pass earns against Pro, phrased to match what
- * `server/usecases/pass-credit.ts` will actually do.
- *
- * Every qualifier in this sentence is load-bearing:
- * - "bought" — a staff-granted / comped pass has a null
- *   `stripe_payment_intent` and returns `unpaid_pass`. Nobody paid, so nothing
- *   is credited, and the copy must not say otherwise to a comped org.
- * - "in the last 30 days" — `PASS_CREDIT_WINDOW_DAYS`, inclusive.
- * - "your first Pro invoice" — it is a customer BALANCE credit, applied by
- *   Stripe to the next invoice, not a discount on the checkout total.
- * - "once per billing group" — `groupAlreadyRedeemed`, a lifetime cap.
- *
- * Refund, currency mismatch and already-credited also decline, but each of
- * those is a state the buyer either caused or cannot act on, and naming them
- * here would turn a goodwill line into terms and conditions.
- *
- * Uses the SAME dict key as the upgrade page's `upgrade.credit` (doc 2026-07-26
- * §6) rather than a second key, so the two surfaces are structurally incapable
- * of disagreeing. `<UpgradeGate>` is a client component, so this reads the key
- * through `useMsg()` — the `/o/[orgSlug]` layout already wraps this whole tree
- * in `<DictProvider>`, and `useMsg()` falls back to the English catalog outside
- * one anyway, so no new plumbing was needed.
- */
-const creditLine = (msg: ReturnType<typeof useMsg>, plan: string) => msg("upgrade.credit", { plan });
-
 /** A resolved paywall action: either a priced Pro upgrade, or — entitlements
  *  v18 — a Contact-us link (the contact page) for the handful of keys above Pro (`api.write`
  *  plus the two ceiling ints; see feature-copy.ts's `ENTERPRISE_FEATURES`).
@@ -177,7 +151,7 @@ function paidPlan(
       // for sale on that path — and labelling it so would put a tier name on
       // a conversation we have not had yet. `name` reaches no rendered string
       // on this arm (`PlanCtaButton` prints `upgrade.contactUs`, and the
-      // pass-credit footnote is gated on `kind === "priced"`), so this is
+      // coverage footnote is gated on `kind === "priced"`), so this is
       // about what the value MEANS to the next reader of it, not about what
       // the card shows today.
       name: aboveSelfServe ? "Enterprise" : null,
@@ -398,12 +372,11 @@ export function UpgradeGate({
         <div className="mt-3">
           <PlanCtaButton plan={plan} />
         </div>
-        {/* The pass-credit sentence only makes sense against a priced,
-            self-serve invoice — an Enterprise deal is comped/bespoke, so
-            there is no invoice for a pass to come off. */}
+        {/* Only a priced, self-serve plan is named here: an Enterprise deal is
+            a conversation, not a plan to point at. */}
         {plan.kind === "priced" && (
           <p className="mt-2 text-xs text-purple-700">
-            {plan.name} covers every competition in your organization. {creditLine(msg, plan.name)}
+            {plan.name} covers every competition in your organization.
           </p>
         )}
       </div>

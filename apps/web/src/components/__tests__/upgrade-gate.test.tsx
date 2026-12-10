@@ -154,14 +154,10 @@ describe("UpgradeGate — pass not held (unchanged behaviour)", () => {
     expect(html).toContain("/settings/billing");
   });
 
-  it("says nothing about an owned pass, and promises no credit", () => {
-    // The credit line is goodwill for money already spent. Showing it to
-    // someone who has not bought a pass advertises a discount they cannot get.
+  it("says nothing about an owned pass", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
     const html = render(<Gate feature={LIFTABLE} />);
     expect(html).not.toContain("data-pass-owned");
-    // The credit line's own window ("bought in the last 30 days"). The offer card now says how long the pass lasts, which is a different 30.
-    expect(html).not.toMatch(/bought in the last 30 days/i);
   });
 
   it("stays Pro-only on an org-level page, with no provider above it", () => {
@@ -293,6 +289,8 @@ describe("UpgradeGate — pass held (D1: never re-sell a pass the org holds)", (
     expect(html).not.toContain("data-pass-gate");
     expect(html).toContain("data-pass-owned");
     expect(html).toContain("/settings/billing");
+    // The footnote names what Pro covers, and that is the whole of it (design 2026-12-06, Q1: a pass does not count toward Pro).
+    expect(html).toContain(">Pro covers every competition in your organization.</p>");
   });
 
   it("names the rung that is held, on the card that explains its ceiling", () => {
@@ -304,37 +302,6 @@ describe("UpgradeGate — pass held (D1: never re-sell a pass the org holds)", (
     const html = render(<Gate feature={LIFTABLE} />, { passKey: "event_pass" });
     expect(html).toContain(passActiveLabel(dict, "event_pass"));
     expect(html).not.toContain("{rung}");
-  });
-
-  it("credits the pass already bought, within the window the credit code honours", () => {
-    // server/usecases/pass-credit.ts: a pass BOUGHT (non-null payment intent)
-    // within PASS_CREDIT_WINDOW_DAYS=30 is credited in full. The copy must
-    // stay conditional on both, or it promises what the code refuses.
-    pathname = "/o/riverside/c/summer-league/d/new";
-    const html = render(<Gate feature={LIFTABLE} />, { passKey: "event_pass" });
-    expect(html).toMatch(/bought in the last 30 days/i);
-    expect(html).toMatch(/first Pro invoice/i);
-  });
-
-  it("pins the credit line to the upgrade.credit dict key, not a duplicated literal", () => {
-    // design doc 2026-07-26 §6: creditLine must read the SAME key as the
-    // upgrade page's `upgrade.credit`, not drift as a second hand-copied
-    // string. Computing `expected` from the real en dict at test time — via
-    // the same t()/interpolation the component itself uses — is what makes
-    // this catch a wording change, a typo'd key, AND a revert to a hardcoded
-    // string; a test that re-typed today's English sentence would only catch
-    // the first of those three.
-    pathname = "/o/riverside/c/summer-league/d/new";
-    const dict = uiEn as unknown as Dict;
-    const expected = t(dict, "upgrade.credit", { plan: "Pro" });
-    const html = renderToStaticMarkup(
-      <DictProvider dict={dict} locale="en">
-        <CompetitionPassProvider passKey="event_pass" paidPlan={false}>
-          <Gate feature={LIFTABLE} />
-        </CompetitionPassProvider>
-      </DictProvider>,
-    );
-    expect(html).toContain(expected);
   });
 
   it("still has an exemplar the pass genuinely cannot lift", () => {
@@ -691,15 +658,13 @@ describe("UpgradeGate — paid plan (D1: any paid plan → Pro path only)", () =
     }
   });
 
-  it("does not tell a paid org it holds an Event Pass, or promise it a credit", () => {
-    // The pass-owned card explains a block by the PASS's ceiling and offers a
-    // credit for money spent on a pass. A paid org was blocked by its PLAN and
-    // may never have bought a pass at all; both statements would be false.
+  it("does not tell a paid org it holds an Event Pass", () => {
+    // The pass-owned card explains a block by the PASS's ceiling. A paid org
+    // was blocked by its PLAN and may never have bought a pass at all.
     pathname = "/o/riverside/c/summer-league/d/new";
     const html = render(<Gate feature={LIFTABLE} />, { paidPlan: true });
     expect(html).not.toContain("data-pass-owned");
     expect(html).not.toMatch(/Event Pass/i);
-    expect(html).not.toMatch(/30 days/);
   });
 
   it("reaches the SAME card at org level once the call site states the plan", () => {

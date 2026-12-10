@@ -20,7 +20,6 @@ import { grantPassPurchaseCredits } from "@/lib/pass-purchase-grants";
 import { planItem } from "@/lib/subscription-items";
 import { insertEventPass } from "@/server/usecases/event-pass";
 import { knownPassPayment, revokePassForPayment, type RevokedPass } from "@/server/usecases/event-pass/revoke";
-import { creditPassTowardSubscription } from "@/server/usecases/pass-credit";
 import {
   passRungMismatchAlertEmail,
   passUnknownCompetitionAlertEmail,
@@ -133,10 +132,9 @@ export function buildEmbeddedCheckoutParams(args: {
   subscriptionId?: string;
   /**
    * Collect a card even when a trial is running (v3/07, D13). Set by the
-   * checkout route for an org that holds an Event Pass: that org has already
-   * paid us once and is being credited for it, so the "no-card trial" default
-   * would let a credited subscription start with nothing to charge at trial end.
-   * `trialDays: 0` already forces card collection, so this only bites on a trial.
+   * checkout route for an org that holds an Event Pass, a staff-granted one
+   * included. `trialDays: 0` already forces card collection, so this only
+   * bites on a trial.
    */
   requireCard?: boolean;
 }): Stripe.Checkout.SessionCreateParams {
@@ -1161,8 +1159,7 @@ export type PassMintRefusalReason = "price_mismatch" | "line_items";
  * again.
  *
  * Returns `false` to REFUSE the mint. Refusing rather than guessing is the
- * posture this codebase already takes for an undetermined pass credit reversal:
- * nothing here can tell which of the two sides is the wrong one, so minting
+ * point: nothing here can tell which of the two sides is the wrong one, so minting
  * either rung is a coin flip with the customer's money. Every refusal WRITES A
  * ROW (`pass_mint_refusals`, V342) and then alerts, in that order — the row is
  * the record, the email is only the notification, and a bounced email must not
@@ -1628,31 +1625,6 @@ export async function reconcileCheckout(
       // immediately instead of waiting out the TTL, and no sibling org keeps
       // serving the old plan.
       await invalidateEntitlementsForOrgGroup(orgId);
-      // Pass-to-Pro credit (v3/07 D12; grant timing moved 2026-07-26 — see
-      // docs/superpowers/specs/2026-07-26-pass-credit-redemption-design.md §1).
-      // This is the reconcile-on-return arm of "learn a subscription started";
-      // the other is usecases/billing-events/subscriptions.ts handleSubscriptionChanged, for when the
-      // webhook DOES arrive. Run after the entitlement drop rather than before:
-      // entitlements are what the page renders next, so they take priority, and
-      // the credit is orthogonal to them (a balance transaction, not a plan
-      // flag) — ordering between the two has no observable effect either way.
-      // `orgId` is already this function's own parameter — no metadata lookup
-      // needed, unlike the webhook arm.
-      //
-      // creditPassTowardSubscription is documented never to throw, but this
-      // whole function is one big try/catch that reports ANY throw as a
-      // failed reconcile (`return false`) — and the plan sync above already
-      // committed, so that would be a lie: the sync succeeded and only the
-      // credit attempt, a wholly separate concern, did not. Caught locally so
-      // a broken promise from that seam degrades to a missed credit (still
-      // recoverable — the next webhook or return-reconcile tries again, and
-      // groupAlreadyRedeemed makes retrying free) rather than reconcileCheckout
-      // reporting the sync itself as failed.
-      try {
-        await creditPassTowardSubscription(orgId);
-      } catch (err) {
-        logReconcileFailure("reconcileCheckout (pass credit)", orgId, sessionId, err);
-      }
       return true;
     }
     return false;

@@ -13022,7 +13022,6 @@ export type DictionaryKey =
   | "upgrade.compare.unavailable"
   | "upgrade.compare.unlimited"
   | "upgrade.contactUs"
-  | "upgrade.credit"
   | "upgrade.creditsNote"
   | "upgrade.eventPass"
   | "upgrade.intro"

@@ -595,9 +595,8 @@ export async function recordStreamPackRefund(args: {
 }
 
 /** The staff_audit_log actions of the three staff writers. Spread into admin-adjustments-log.ts's
- *  ADJUSTMENT_ACTIONS the way `...SUSPENSION_ACTIONS` (:64) and `...DISCOVERY_AUDIT_ACTIONS` (:67)
- *  are — NOT the way PASS_CREDIT_RESOLVE_ACTION (:71) is, which is a bare value, not a spread
- *  (re-pin 2026-09-27, FP-3). An org-targeted action outside that allowlist is audited and
+ *  ADJUSTMENT_ACTIONS the way `...SUSPENSION_ACTIONS` and `...DISCOVERY_AUDIT_ACTIONS` are.
+ *  An org-targeted action outside that allowlist is audited and
  *  unreadable. Underscored, never dotted — admin-audit-actor-truth.test.ts reads a dotted literal
  *  beside a direct insert as a CUSTOMER self-service action. */
 export const STREAM_CREDIT_AUDIT_ACTIONS = ["stream_credit_grant", "stream_credit_refund", "stream_credit_revoke"] as const;

@@ -57,8 +57,10 @@ const SPEC_STATUSES = [
 // of a staff change of extra-organisation places, and the staff alert for a raise Stripe may have billed for a change that did not
 // commit), both in `V575__contact_requests_and_extra_org_places.sql`, which restates V524's list less wave 5's
 // `staff_extra_org_allowance` (retired from the code, its one producer, the self-serve purchase of extra
-// organisation places, being gone) plus those five, and is therefore the LAST definer of the CHECK. The vocabulary test compares
-// constants.ts with this list, and the live-CHECK read compares the database's constraint with it as well.
+// organisation places, being gone) plus those five, and is therefore the LAST definer of the CHECK. Less wave 5's
+// `staff_pass_credit_reversal_incomplete`, retired from the code with its one producer (the credit of an Event Pass toward Pro,
+// plan-limits Task C5) while the CHECK still names it (RETIRING_KINDS below). The vocabulary test compares constants.ts with this
+// list, and the live-CHECK read compares the database's constraint with it plus RETIRING_KINDS.
 const SPEC_KINDS = [
   "magic_link", "chess_invite", "registration_confirmation", "payment_reminder", "registration_promoted",
   "refund_issued", "solo_signup_assigned",
@@ -69,7 +71,7 @@ const SPEC_KINDS = [
   "official_assigned", "official_assignment_changed", "suspension_confirmed", "suspension_served", "match_report_submitted",
   "group_transfer_offer", "group_transfer_complete", "group_org_removed", "group_org_left",
   "funnel_reminder", "staff_registration_refund_failed", "staff_credit_pack_grant_failed", "staff_size_pack_grant_failed",
-  "staff_stream_credit_grant_failed", "staff_pass_credit_reversal_incomplete", "staff_pass_rung_mismatch",
+  "staff_stream_credit_grant_failed", "staff_pass_rung_mismatch",
   "staff_pass_unknown_competition", "staff_stream_credit_clawback", "staff_extra_org_reprice_failed", "staff_dispute_alert",
   "staff_connect_bank_changed", "staff_stuck_events", "staff_stream_pack_price_drift", "staff_ai_run_cost",
   "staff_earn_grant_volume",
@@ -101,21 +103,26 @@ const SPEC_KINDS = [
   "staff_billing_raise_unrecorded",
 ];
 
+// Kinds the code no longer writes that V575's CHECK still names. A row of one may still be queued by the app version that runs
+// during a deploy, so the constraint keeps it until a later delta deletes such rows and tightens the CHECK; that delta empties
+// this list.
+const RETIRING_KINDS = ["staff_pass_credit_reversal_incomplete"];
+
 describe("email outbox vocabularies (constants.ts)", () => {
   it("the status list is the spec's twelve, in the spec's order", () => {
     expect(SPEC_STATUSES.length).toBe(12);
     expect([...OUTBOX_STATUSES]).toEqual(SPEC_STATUSES);
   });
 
-  it("the kinds are the spec's fifty-one, in the spec's wave order, then sponsor deals' sponsor_deal_paid, then the registration lifecycle kinds, then the quick match design's two, then walk-fix F16's one, then the seven billing lifecycle kinds, then the contact page's three, then the staff-set places' two, less the one Task 7 retired: seventy-three", () => {
+  it("the kinds are the spec's fifty-one, in the spec's wave order, then sponsor deals' sponsor_deal_paid, then the registration lifecycle kinds, then the quick match design's two, then walk-fix F16's one, then the seven billing lifecycle kinds, then the contact page's three, then the staff-set places' two, less the one Task 7 retired and the one plan-limits C5 retired: seventy-two", () => {
     // The spec's Counts: "wave 1 has 5 kinds, wave 2 has 10, wave 3 has 8, wave 4 has 9 and wave 5 has 17, which makes 49. With
     // `magic_link` and `chess_invite` that is 51." Sponsor deals Task 23 (D13) adds one: 52. The registrant lifecycle kinds (polish
     // waves P2 and P5) add seven: 59. The quick match design adds its link mail and its reminder (§7.6, C2): 61. Registration
     // walk-fix F16 adds registration_promotion_skipped: 62. The billing lifecycle mails (2026-11-15) add seven: 69. The contact page
     // (2026-11-22) adds contact_request, contact_request_ack and staff_contact_request_unqueued: 72. Staff-set places
     // (2026-11-23) add extra_org_places_changed and staff_billing_raise_unrecorded: 74. Removing the self-serve purchase retires
-    // staff_extra_org_allowance: 73.
-    expect(SPEC_KINDS.length).toBe(73);
+    // staff_extra_org_allowance: 73. Removing the credit of an Event Pass toward Pro retires staff_pass_credit_reversal_incomplete: 72.
+    expect(SPEC_KINDS.length).toBe(72);
     expect([...OUTBOX_KINDS]).toEqual(SPEC_KINDS);
   });
 
@@ -302,11 +309,21 @@ describe.skipIf(!HAS_DB)("email_outbox (V470)", () => {
     expect(statuses.length).toBeGreaterThan(0);
     expect(kinds.length).toBeGreaterThan(0);
     expect(statuses).toEqual([...OUTBOX_STATUSES].sort());
-    expect(kinds).toEqual([...OUTBOX_KINDS].sort());
+    // A retiring kind is out of the code and still in the constraint (checked: every one of them, and there is at least one while
+    // the list is not empty).
+    let retiring = 0;
+    for (const k of RETIRING_KINDS) {
+      expect((OUTBOX_KINDS as readonly string[]).includes(k), `${k} is out of constants.ts`).toBe(false);
+      expect(kinds, `${k} is still in the CHECK`).toContain(k);
+      retiring++;
+    }
+    expect(retiring).toBe(RETIRING_KINDS.length);
+    expect(kinds).toEqual([...OUTBOX_KINDS, ...RETIRING_KINDS].sort());
     // And the database's list is the typed seventy-three (V575: the spec's fifty-one less the retired allowance alert, sponsor_deal_paid,
     // the seven registrant lifecycle kinds, the quick match design's two, walk-fix F16's one, the seven billing lifecycle kinds, the
     // contact page's three, then the staff-set places' two), read against the typed list, not only against constants.ts.
-    expect(kinds).toEqual([...SPEC_KINDS].sort());
+    expect(kinds).toEqual([...SPEC_KINDS, ...RETIRING_KINDS].sort());
+    expect(kinds.length).toBe(73);
   });
 
   // ---- the credential and the lease ------------------------------------------------------------------------------

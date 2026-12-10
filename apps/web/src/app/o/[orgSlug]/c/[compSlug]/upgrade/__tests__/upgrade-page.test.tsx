@@ -79,15 +79,13 @@ const h = vi.hoisted(() => ({
   comp: { status: "live" },
   purchases: [] as unknown[],
   reconciled: [] as string[],
-  // The org→group join `groupAlreadyRedeemed(subscriptionId)` needs. Defaults
-  // to a real group with no redemption, so every pre-existing "credit shown"
-  // case keeps meaning what it meant.
+  // The org→group join the trial question reads. Null models an org with no
+  // group row at all.
   subscriptionId: "sub-1" as string | null,
   // v17 gap #354: null means the org has not spent its one trial yet — the
   // same column `checkoutTrialDays` reads to decide the checkout's own
   // `trial_period_days`.
   trialUsedAt: null as string | null,
-  groupRedeemed: false as boolean,
   // v17 gap #326: an unresolved `pass_mint_refusals` row for this competition.
   passUnderReview: false as boolean,
   // ...and the read itself failing, which is what a deploy that runs ahead of
@@ -190,14 +188,8 @@ vi.mock("@/lib/db", () => {
       if (planKeys.length === 0) throw new Error("plan_entitlements read with no plan keys; this double does not model an unfiltered read");
       return Promise.resolve(h.matrix.filter((r) => planKeys.includes(r.plan_key)));
     }
-    // groupAlreadyRedeemed's own query (pass-credit.ts) — checked before the
-    // org→group join below since both mention "organizations"-adjacent tables.
-    if (text.includes("pass_credit_redemptions"))
-      return Promise.resolve(h.groupRedeemed ? [{ one: 1 }] : []);
     if (text.includes("organizations"))
-      return Promise.resolve(
-        h.subscriptionId ? [{ id: h.subscriptionId, trial_used_at: h.trialUsedAt }] : [],
-      );
+      return Promise.resolve(h.subscriptionId ? [{ trial_used_at: h.trialUsedAt }] : []);
     void vals;
     return Promise.resolve([]);
   };
@@ -303,7 +295,6 @@ beforeEach(() => {
   h.reconciled = [];
   h.subscriptionId = "sub-1";
   h.trialUsedAt = null;
-  h.groupRedeemed = false;
   h.passUnderReview = false;
   h.passUnderReviewThrows = false;
   sentryMock.captureError.mockClear();
@@ -642,36 +633,11 @@ describe("owned", () => {
     expect(html).not.toContain(M_PRICE);
   });
 
-  it("promises the credit only while pass-credit.ts would actually pay it", async () => {
-    heldPass({ days: 3 });
-    expect(await render()).toContain(
-      "An Event Pass bought in the last 30 days comes off your first Pro invoice in full " +
-        "— once per billing group, the first time it subscribes.",
-    );
-
-    // `outside_window` — PASS_CREDIT_WINDOW_DAYS is 30 and inclusive.
-    heldPass({ days: 45 });
-    expect(await render()).not.toContain("comes off your first");
-  });
-
-  it("says nothing about a credit when the group already redeemed it", async () => {
-    // A pass otherwise eligible (paid, within window) but whose billing group
-    // already holds a `pass_credit_redemptions` row for a DIFFERENT pass must
-    // not promise a credit this checkout will not pay out — the same rule
-    // `creditPassTowardSubscription` itself enforces via `groupAlreadyRedeemed`.
-    heldPass({ days: 3 });
-    h.groupRedeemed = true;
-    const html = await render();
-    expect(html).not.toContain("comes off your first");
-  });
-
-  it("says nothing about a credit for a pass nobody paid for", async () => {
-    // A staff grant has a null `stripe_payment_intent` and returns
-    // `unpaid_pass`. Promising it a refund of money that was never charged is a
-    // support ticket the copy created.
+  it("says nothing was charged for a pass nobody paid for", async () => {
+    // A staff grant has a null `stripe_payment_intent`: there is no receipt to
+    // link, and the page says why rather than linking a dead one.
     heldPass({ intent: null });
     const html = await render();
-    expect(html).not.toContain("comes off your first");
     expect(html).toContain("nothing was charged");
     expect(html).not.toContain("data-pass-receipt");
   });
@@ -707,12 +673,12 @@ describe("owned, at the pass's ceiling", () => {
     expect(await render({ feature: "entrants.per_division.max" })).toContain("data-ceiling-row");
   });
 
-  it("sells only Pro, with the credit, and never the pass again", async () => {
+  it("sells only Pro, and never the pass again", async () => {
     heldPass();
     const html = await render({ feature: "entrants.per_division.max" });
     expect(html).not.toContain("data-pass-buy");
     expect(html).not.toContain(M_PRICE);
-    expect(html).toContain("comes off your first Pro invoice in full");
+    expect(html).toContain('href="/o/riverside/settings/billing"');
   });
 });
 
@@ -821,8 +787,7 @@ describe("already on a paid plan", () => {
   });
 
   it("does not push a Pro org toward Pro", async () => {
-    // ProNext's whole content is "go Pro next", and the credit line under it
-    // promises a credit toward a first Pro invoice a subscriber will never have.
+    // ProNext's whole content is "go Pro next"; a subscriber already has it.
     h.planKey = "pro";
     const html = await render();
     expect(html).not.toContain("data-pass-cta");

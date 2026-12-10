@@ -14,7 +14,6 @@ import {
 import { billedQuantity } from "@/lib/billing-group";
 import { requireBillingOwner } from "@/server/usecases/billing-manage";
 import { preferredCurrency } from "@/lib/currency-server";
-import { orgHoldsAnyPass } from "@/server/usecases/pass-credit";
 import { routes } from "@/lib/routes";
 import { customerForCheckout } from "@/server/usecases/billing-cards";
 
@@ -67,19 +66,14 @@ export async function POST(req: Request) {
     // assertPriceBillsQuantity, which refuses rather than overcharge.
     const billingScheme =
       quantity > 1 ? (await getStripe().prices.retrieve(plan.price_id)).billing_scheme : null;
-    // Pass-to-Pro (v3/07, D12/D13; grant timing moved 2026-07-26, see
-    // docs/superpowers/specs/2026-07-26-pass-credit-redemption-design.md §1).
-    // The credit itself is no longer minted here — it now hangs off learning a
-    // subscription actually STARTED (usecases/billing-events/subscriptions.ts handleSubscriptionChanged
-    // and lib/billing.ts reconcileCheckout), not off a checkout merely being
-    // opened, so an abandoned checkout mints nothing and the group's one
-    // lifetime credit cannot stack.
-    //
-    // requireCard covers every pass holder, including a staff-granted one, so
-    // the trial cannot start with no way to charge it — that gate is about
-    // collecting a card during a trial and is unrelated to when money is
-    // credited, so it stays here.
-    const requireCard = await orgHoldsAnyPass(orgId);
+    // An organisation that holds an Event Pass gives a card even during the
+    // trial (v3/07, D13). Any pass counts, a staff-granted one included: the
+    // question is whether this organisation has used the pass path. The price
+    // of a pass does not count toward Pro (design 2026-12-06, Q1): the session
+    // asks for Pro's own price.
+    const [pass] = await sql<{ one: number }[]>`
+      select 1 as one from competition_passes where org_id = ${orgId} limit 1`;
+    const requireCard = !!pass;
 
     const session = await getStripe().checkout.sessions.create(
       withSeaznEnv(buildEmbeddedCheckoutParams({

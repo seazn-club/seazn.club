@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
 //   owned             the stub flips to floodlit "active": bought-on date,
 //                     receipt link, and the Pro step the dead end never offered
 //   ceiling           a pass is held and something still blocked them; Pro only,
-//                     with the credit line and the blocked limit picked out
+//                     with the blocked limit picked out
 //   ended             the pass is on the record but has stopped applying — its
 //                     days are over: PASS_WINDOW_DAYS after the first match, or
 //                     PASS_SAFETY_STOP_DAYS after the purchase, whichever came
@@ -97,7 +97,6 @@ import {
   type CompareCell,
   type MatrixCell,
 } from "@/lib/pass-comparison";
-import { groupAlreadyRedeemed, withinCreditWindow } from "@/server/usecases/pass-credit";
 
 /** `plan_key → feature_key → cell` for the plans a given state compares. */
 type Matrix = Map<string, Map<string, NonNullable<MatrixCell>>>;
@@ -143,7 +142,7 @@ export default async function CompetitionUpgradePage({
     // Presence is ROW EXISTENCE. `stripe_payment_intent` is nullable (V271) and
     // a staff-granted pass is fully active; it is selected only to tell a
     // PURCHASE from a GRANT further down, where the difference decides whether
-    // a receipt and a credit can be promised at all.
+    // a receipt can be promised at all.
     // `pass_key` names the RUNG (v17 #294).
     // `pass_live` says whether the pass is still APPLYING (v17 gap #301), asked
     // of the function the resolver asks, in the query that reads the row, so the
@@ -186,15 +185,11 @@ export default async function CompetitionUpgradePage({
     orgPlanKey(orgId),
     preferredCurrency(orgId),
     resolveLocale(),
-    // orgPlanKey() does the same org→subscription join internally but doesn't
-    // expose the id, and `groupAlreadyRedeemed` below needs the group's
-    // `subscriptions.id` directly (same join `creditPassTowardSubscription`
-    // itself does in pass-credit.ts). `trial_used_at` rides along (v17 gap
-    // #354): the Go Pro CTA below must ask the SAME question the checkout
-    // does — `checkoutTrialDays` — rather than promise a trial a second,
-    // independent read might disagree with.
-    sql<{ id: string; trial_used_at: string | null }[]>`
-      select s.id, s.trial_used_at from organizations o join subscriptions s on s.id = o.subscription_id
+    // The group's `trial_used_at` (v17 gap #354): the Go Pro CTA below must ask
+    // the SAME question the checkout does — `checkoutTrialDays` — rather than
+    // promise a trial a second, independent read might disagree with.
+    sql<{ trial_used_at: string | null }[]>`
+      select s.trial_used_at from organizations o join subscriptions s on s.id = o.subscription_id
       where o.id = ${orgId}`,
     // A payment for THIS competition was taken and then refused by the mint
     // guard (v17 gap #326, V342). Read here rather than inferred from the
@@ -406,26 +401,10 @@ export default async function CompetitionUpgradePage({
 
 
   const purchasedAt = pass ? new Date(pass.purchased_at) : null;
-  // Every qualifier the credit line makes is checked here rather than hedged in
-  // the copy: `server/usecases/pass-credit.ts` gives a staff grant no credit at
-  // all (`unpaid_pass`, null intent), nothing outside the window
-  // (`outside_window`, inclusive at 30 days), and nothing to a group that has
-  // already spent its one lifetime credit against a different pass
-  // (`groupAlreadyRedeemed`). Saying it anyway would be a promise the checkout
-  // will not keep. `subRow` should always exist — every org has a group — but
-  // a missing row is treated as ineligible rather than assumed, matching this
-  // page's existing defensive style.
-  const subscriptionId = subRow?.id ?? null;
   // v17 gap #354 — the SAME predicate the embedded checkout builds its
   // `trial_period_days` from (lib/billing.ts): an org whose `trial_used_at`
   // is already set must not be promised a trial the checkout will not grant.
   const trialAvailable = checkoutTrialDays(subRow) > 0;
-  const creditEligible =
-    !!pass?.stripe_payment_intent &&
-    !!purchasedAt &&
-    withinCreditWindow(purchasedAt) &&
-    !!subscriptionId &&
-    !(await groupAlreadyRedeemed(subscriptionId));
 
   const ceilingFeature = state.kind === "ceiling" ? state.feature : null;
   const title =
@@ -549,9 +528,7 @@ export default async function CompetitionUpgradePage({
 
       {/* `!paidPlan`, not just `kind !== "paid_plan"` (#327): the new
           beyond-plan offer IS the `offer` kind, and ProNext's whole content is
-          "go Pro next" — a Pro subscriber does not need selling their own plan,
-          and the pass-credit line under it promises a credit toward a first Pro
-          invoice they will never have. */}
+          "go Pro next" — a Pro subscriber does not need selling their own plan. */}
       {state.kind !== "paid_plan" && !paidPlan && (
         <ProNext
           dict={dict}
@@ -559,7 +536,6 @@ export default async function CompetitionUpgradePage({
           currency={currency}
           orgSlug={orgSlug}
           orgName={page.org.name}
-          creditEligible={creditEligible}
           trialAvailable={trialAvailable}
           proCompetitionsUnlimited={matrix.get("pro")?.get(PRO_COMPETITIONS_FEATURE)?.int === null}
         />
@@ -1101,9 +1077,6 @@ function Cell({ dict, cell }: { dict: Dict; cell: CompareCell }) {
  *
  * At the ceiling it is the ONLY action, because there is nothing left to buy for
  * this competition — the same shape task 17 gave the pass-owned paywall.
- *
- * The credit sentence is task 17's wording, unchanged, and it renders only when
- * `pass-credit.ts` would actually pay it out. See `creditEligible` above.
  */
 function ProNext({
   dict,
@@ -1111,7 +1084,6 @@ function ProNext({
   currency,
   orgSlug,
   orgName,
-  creditEligible,
   trialAvailable,
   proCompetitionsUnlimited,
 }: {
@@ -1120,7 +1092,6 @@ function ProNext({
   currency: Currency;
   orgSlug: string;
   orgName: string;
-  creditEligible: boolean;
   /** v17 gap #354 — `checkoutTrialDays(sub) > 0`, read where the page fetches
    *  the org's subscription. The CTA below drops its trial clause once this
    *  is false, whatever pass state put the card on screen. */
@@ -1189,11 +1160,6 @@ function ProNext({
           </Link>
         )}
       </div>
-      {creditEligible && (
-        <p data-pass-credit className="mt-3 text-xs text-slate-500">
-          {t(dict, "upgrade.credit", { plan: "Pro" })}
-        </p>
-      )}
     </section>
   );
 }

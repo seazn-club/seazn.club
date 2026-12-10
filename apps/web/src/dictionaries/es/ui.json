@@ -1822,7 +1822,6 @@
   "upgrade.owned.nextTitle": "¿Organizas más que esta?",
   "upgrade.owned.nextBody": "El pase se queda con esta competición hasta que termine, hagas lo que hagas después. Pro lleva las mismas funciones a todas las demás competiciones de {org}, sin límite de competiciones simultáneas.",
   "upgrade.owned.nextBodyCapped": "El pase se queda con esta competición hasta que termine, hagas lo que hagas después. Pro lleva las mismas funciones a todas las demás competiciones de {org}.",
-  "upgrade.credit": "Un Event Pass comprado en los últimos 30 días se descuenta íntegramente de tu primera factura de {plan} — una vez por grupo de facturación, la primera vez que se suscribe.",
   "upgrade.contactUs": "Contáctanos",
   "upgrade.beyondPlan.body": "Tu plan ya incluye todo lo que vendemos en autoservicio. Ir más allá lo gestionamos de forma manual: cuéntanos qué necesitas.",
   "upgrade.ceiling.title": "El Event Pass llega hasta aquí",

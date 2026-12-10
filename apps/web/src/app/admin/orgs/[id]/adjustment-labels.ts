@@ -5,7 +5,7 @@ import type { AdjustmentAction } from "@/server/usecases/admin-adjustments-log";
  *
  * `Record<AdjustmentAction, string>`, not `Record<string, string>`: keyed on
  * `string` a new allowlisted action needed no label and the table rendered its
- * raw slug (`pass_credit_reversal_resolve`) with nothing failing — the omission
+ * raw slug with nothing failing — the omission
  * was only visible to whoever happened to open the panel. Keyed on the action
  * union, the next addition to ADJUSTMENT_ACTIONS is a compile error here.
  *
@@ -33,7 +33,6 @@ export const ADJUSTMENT_LABELS: Record<AdjustmentAction, string> = {
   discovery_unfeature: "Unfeatured in discovery",
   discovery_block: "Blocked from discovery",
   discovery_unblock: "Unblocked in discovery",
-  pass_credit_reversal_resolve: "Pass credit reversal resolved",
   stream_credit_grant: "Seazn credits granted",
   stream_credit_refund: "Seazn credits refunded",
   stream_credit_revoke: "Seazn credits revoked",

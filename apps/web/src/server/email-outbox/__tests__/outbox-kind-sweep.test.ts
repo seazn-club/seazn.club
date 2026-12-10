@@ -136,9 +136,6 @@
 //   - staff_stream_credit_grant_failed: the real `alertStreamCreditGrantFailed` (both ungranted limbs of the webhook's
 //     `stream_credits` branch call it; stream-credits-webhook.test.ts drives both to a row, and the return-page reconcile never
 //     pages), the same way.
-//   - staff_pass_credit_reversal_incomplete: the real `alertPassCreditReversalIncomplete` (its one site, `reversePassCreditOnRefund`,
-//     calls it after the reversal commits; pass-credit-refund-reversal.test.ts drives it to a row), for an undetermined reversal of a
-//     redemption whose org and competition this database does not hold, the same way.
 //   - staff_pass_rung_mismatch: the real `maybeAlertPassRungMismatch` (its one site, `refusePassMint`, reached from the webhook and
 //     from reconcile-on-return, calls it; pass-checkout-plan-gate.test.ts drives both to a row), for a Checkout Session, the same way.
 //   - staff_pass_unknown_competition: the real `alertPassUnknownCompetition` (both its sites, the webhook and reconcile-on-return,
@@ -200,7 +197,7 @@
 // its eight kinds the same way, each kind task (wave 3, T2-T4) added the scenario and deleted the entry, and T4c closed the list again.
 // Wave 4's T1 registered its nine kinds the same way, each kind task (wave 4, T2-T4) added the scenario and deleted the entry, and the
 // last move closed the list again. Wave 5's T1 registered its seventeen the same way, its kind tasks (T3-T6) moved them, and T7 closed
-// the lists: all 51 kinds are swept (50 since the extra-organisation allowance alert was retired). The sweep covers every kind the list does not name. A kind that is
+// the lists: all 51 kinds are swept (49 since the extra-organisation allowance alert and the pass credit reversal alert were retired). The sweep covers every kind the list does not name. A kind that is
 // neither moved nor listed fails by name, and so does a kind that is listed while it has a scenario (a stale entry would skip the
 // sweep), and so do the three lists when they disagree.
 //
@@ -374,7 +371,6 @@ import { createManualSuspension, decideSuspension } from "@/server/usecases/disc
 import { detachOrgFromGroup, offerGroupTransfer } from "@/server/usecases/billing-groups";
 import { seedCommunityGroup, seedDetachableGroup, seedLiveGroup, seedPassOrg, seedSponsorOrder, seedSponsorOrg, seedTrialingGroup } from "@/server/usecases/__tests__/_money-fixtures";
 import { alertStreamCreditGrantFailed } from "@/server/usecases/stream-credits-checkout";
-import { alertPassCreditReversalIncomplete } from "@/server/usecases/pass-credit";
 import { alertPassUnknownCompetition, maybeAlertPassRungMismatch } from "@/lib/billing";
 import { planLabel } from "@/lib/plan-label";
 import type { Locale } from "@/lib/i18n-constants";
@@ -444,14 +440,14 @@ const SPEC_KINDS = [
   "group_transfer_complete",
   "group_org_removed",
   "group_org_left",
-  // Wave 5, in the table's row order: the funnel reminder, then its staff alerts — sixteen in the spec, fifteen here since
-  // the extra-organisation allowance alert was retired (its one producer was the self-serve purchase).
+  // Wave 5, in the table's row order: the funnel reminder, then its staff alerts — sixteen in the spec, fourteen here since
+  // the extra-organisation allowance alert was retired (its one producer was the self-serve purchase), and the pass credit reversal
+  // alert (its one producer was the credit of an Event Pass toward Pro).
   "funnel_reminder",
   "staff_registration_refund_failed",
   "staff_credit_pack_grant_failed",
   "staff_size_pack_grant_failed",
   "staff_stream_credit_grant_failed",
-  "staff_pass_credit_reversal_incomplete",
   "staff_pass_rung_mismatch",
   "staff_pass_unknown_competition",
   "staff_stream_credit_clawback",
@@ -536,14 +532,13 @@ const SPEC_FACTS: KindFacts = {
   group_transfer_complete: ["account", false],
   group_org_removed: ["account", false],
   group_org_left: ["account", false],
-  // Wave 5: the funnel reminder is L, its fifteen staff alerts S (sixteen less the one retired with the self-serve purchase); all sixteen are T (their
+  // Wave 5: the funnel reminder is L, its fourteen staff alerts S (sixteen less the two since retired); all fifteen are T (their
   // senders pass `transactional: true`).
   funnel_reminder: ["literal", true],
   staff_registration_refund_failed: ["staff", true],
   staff_credit_pack_grant_failed: ["staff", true],
   staff_size_pack_grant_failed: ["staff", true],
   staff_stream_credit_grant_failed: ["staff", true],
-  staff_pass_credit_reversal_incomplete: ["staff", true],
   staff_pass_rung_mismatch: ["staff", true],
   staff_pass_unknown_competition: ["staff", true],
   staff_stream_credit_clawback: ["staff", true],
@@ -661,16 +656,17 @@ afterEach(() => {
 });
 
 describe("the spec's lists (no database)", () => {
-  it("the spec lists fifty-one kinds, sponsor deals adds one, the registrant lifecycle seven more (59), the quick match design two more (61), walk-fix F16 one (62), the billing lifecycle mails seven (69), the contact page three (72), staff-set places two (74), less the allowance alert retired with the self-serve purchase (73), and the code's registry is exactly them, in that order", () => {
+  it("the spec lists fifty-one kinds, sponsor deals adds one, the registrant lifecycle seven more (59), the quick match design two more (61), walk-fix F16 one (62), the billing lifecycle mails seven (69), the contact page three (72), staff-set places two (74), less the allowance alert retired with the self-serve purchase (73) and the pass credit reversal alert retired with the credit of a pass toward Pro (72), and the code's registry is exactly them, in that order", () => {
     expect([...OUTBOX_KINDS]).toEqual([...SPEC_KINDS]);
     // The spec's Counts: "With `magic_link` and `chess_invite` that is 51." Sponsor deals Task 23 adds sponsor_deal_paid: 52; the seven
     // registrant lifecycle kinds (P2's five, P5's two): 59. Then the quick match design's two (§7.6, C2): 61; walk-fix F16's
     // registration_promotion_skipped: 62; the seven billing lifecycle mails (2026-11-15): 69; the contact page's three: 72;
-    // staff-set extra-organisation places' two (V575): 74. The allowance alert was retired: 73.
-    expect(SPEC_KINDS).toHaveLength(73);
+    // staff-set extra-organisation places' two (V575): 74. The allowance alert was retired: 73. The pass credit reversal alert was
+    // retired: 72.
+    expect(SPEC_KINDS).toHaveLength(72);
   });
 
-  it("the legend has 32 literal kinds (the contact page's two the last), TWENTY-FOUR account kinds (sponsor deals' sponsor_deal_paid the sixteenth, then the seven billing lifecycle mails, then the staff-set places notice) and SEVENTEEN staff kinds; FORTY-TWO are transactional", () => {
+  it("the legend has 32 literal kinds (the contact page's two the last), TWENTY-FOUR account kinds (sponsor deals' sponsor_deal_paid the sixteenth, then the seven billing lifecycle mails, then the staff-set places notice) and SIXTEEN staff kinds; FORTY-ONE are transactional", () => {
     const by = (to: string): string[] => SPEC_KINDS.filter((k) => SPEC_FACTS[k][0] === to);
     expect(by("literal")).toEqual([
       "magic_link",
@@ -742,12 +738,11 @@ describe("the spec's lists (no database)", () => {
       // The payer's notice of a staff change of their extra organisation places.
       "extra_org_places_changed",
     ]);
-    expect(by("staff"), "wave 5's staff alerts (fifteen: one was retired), in the table's row order, then the contact page's one, then the staff-set places'").toEqual([
+    expect(by("staff"), "wave 5's staff alerts (fourteen: two were retired), in the table's row order, then the contact page's one, then the staff-set places'").toEqual([
       "staff_registration_refund_failed",
       "staff_credit_pack_grant_failed",
       "staff_size_pack_grant_failed",
       "staff_stream_credit_grant_failed",
-      "staff_pass_credit_reversal_incomplete",
       "staff_pass_rung_mismatch",
       "staff_pass_unknown_competition",
       "staff_stream_credit_clawback",
@@ -762,7 +757,7 @@ describe("the spec's lists (no database)", () => {
       "staff_billing_raise_unrecorded",
     ]);
     // Each kind keeps its sender's flag: the two phase-1 kinds, the trial-ending notice, seven of wave 3's eight, five of wave 4's
-    // nine and all sixteen of wave 5 still in the code (one was retired) are transactional; the registration, refund, dispute, sponsor and pass mails, the org invite,
+    // nine and all fifteen of wave 5 still in the code (two were retired) are transactional; the registration, refund, dispute, sponsor and pass mails, the org invite,
     // the four billing-group mails and the quick match's two are not.
     expect(SPEC_KINDS.filter((k) => SPEC_FACTS[k][1])).toEqual([
       "magic_link",
@@ -781,13 +776,12 @@ describe("the spec's lists (no database)", () => {
       "suspension_confirmed",
       "suspension_served",
       "match_report_submitted",
-      // Wave 5: all sixteen still in the code.
+      // Wave 5: all fifteen still in the code.
       "funnel_reminder",
       "staff_registration_refund_failed",
       "staff_credit_pack_grant_failed",
       "staff_size_pack_grant_failed",
       "staff_stream_credit_grant_failed",
-      "staff_pass_credit_reversal_incomplete",
       "staff_pass_rung_mismatch",
       "staff_pass_unknown_competition",
       "staff_stream_credit_clawback",
@@ -817,8 +811,9 @@ describe("the spec's lists (no database)", () => {
     // sponsor_deal_paid is N, and so is each of the 8 registration lifecycle kinds (P2's five, P5's two, F16's one): 19 + 1 + 8 = 28 N, so
     // 60 - 28 = 32 are T still; the quick match design's two are N too (controller ruling 2026-11-08): 62 - 30 = 32. The seven billing
     // lifecycle mails are T: 69 - 30 = 39. The contact page's inbox mail and staff alert are T, its acknowledgement N: 72 - 31 = 41. The staff-set places'
-    // two are T: 74 - 31 = 43. The allowance alert, a T, was retired: 73 - 31 = 42.
-    expect(SPEC_KINDS.filter((k) => SPEC_FACTS[k][1])).toHaveLength(42);
+    // two are T: 74 - 31 = 43. The allowance alert, a T, was retired: 73 - 31 = 42. The pass credit reversal alert, a T, was
+    // retired: 72 - 31 = 41.
+    expect(SPEC_KINDS.filter((k) => SPEC_FACTS[k][1])).toHaveLength(41);
   });
 
   it("the not-yet-moved list names only spec kinds, once each, in the registry's order, none of waves 1 to 4, and leaves at least one kind to sweep", () => {
@@ -860,8 +855,8 @@ describe("the spec's lists (no database)", () => {
     expect(checked, "anti-vacuity: every kind was judged").toBe(SPEC_KINDS.length);
     // Which kinds are unmoved is NOT_YET_MOVED's alone (the test above holds its shape, and holds every kind of waves 1 to 4 out of it);
     // the loop holds it to the map and the allowlist kind by kind. Wave 5 moved the last of its kinds (T6) and its closing task (T7)
-    // closed the lists, as wave 3's T4c left them: every one of the spec's 51 kinds is on the outbox (one of them was later
-    // retired, the extra-organisation allowance alert, with its producer). The moved side is what the loop
+    // closed the lists, as wave 3's T4c left them: every one of the spec's 51 kinds is on the outbox (two of them were later
+    // retired with their producers, the extra-organisation allowance alert and the pass credit reversal alert). The moved side is what the loop
     // above judged for all of them; the unmoved side has no member to judge until a later phase registers a kind early.
     expect(NOT_YET_MOVED, "waves 1 to 5 are closed: every kind has moved to the outbox").toEqual([]);
     expect(Object.values(KIND_DIRECT_SENDER).filter((x) => x !== null), "and none still names a direct sender").toEqual([]);
@@ -2174,32 +2169,6 @@ function streamCreditGrantFailedScenario(): LiteralKindScenario {
   };
 }
 
-/** The real staff alert for a refunded Event Pass credit that could not be reversed, to this run's STAFF_ALERT_EMAIL: no org, no
- *  account, and the worker makes the first attempt. The subject is the sender's inline English for the undetermined reason, typed
- *  from its source. */
-function passCreditReversalIncompleteScenario(): LiteralKindScenario {
-  const recipient = address();
-  const intent = `pi_${RUN}_rev_${randomUUID().slice(0, 8)}`;
-  const orgId = randomUUID();
-  return {
-    locale: "en",
-    subjectLiteral: `Pass credit reversal skipped — needs manual review — org ${orgId}`,
-    recipient,
-    firstAttempt: "worker",
-    run: async () => {
-      vi.stubEnv("STAFF_ALERT_EMAIL", recipient);
-      const id = await alertPassCreditReversalIncomplete({
-        intent,
-        passKey: "event_pass",
-        redemption: { org_id: orgId, competition_id: randomUUID(), amount_minor: 2500, currency: "gbp" },
-        reverseAmount: 0,
-        unsafe: true,
-      });
-      expect(id, "premise: the real alert was queued").toEqual(expect.any(String));
-    },
-  };
-}
-
 /** The real staff alert for a paid Event Pass session whose rung and price disagree, to this run's STAFF_ALERT_EMAIL: no org, no
  *  account, and the worker makes the first attempt. The subject is the sender's inline English, typed from its source. */
 function passRungMismatchScenario(): LiteralKindScenario {
@@ -3102,7 +3071,6 @@ describe.skipIf(!HAS_DB)("every outbox kind is swept through its real producer (
         staff_credit_pack_grant_failed: creditPackGrantFailedScenario(),
         staff_size_pack_grant_failed: sizePackGrantFailedScenario(),
         staff_stream_credit_grant_failed: streamCreditGrantFailedScenario(),
-        staff_pass_credit_reversal_incomplete: passCreditReversalIncompleteScenario(),
         staff_pass_rung_mismatch: passRungMismatchScenario(),
         staff_pass_unknown_competition: passUnknownCompetitionScenario(),
         staff_stream_credit_clawback: streamCreditClawbackScenario(),
@@ -3144,8 +3112,9 @@ describe.skipIf(!HAS_DB)("every outbox kind is swept through its real producer (
     // The spec's count, typed: "With `magic_link` and `chess_invite` that is 51." Every kind has moved, so every one was swept; sponsor
     // deals Task 23's sponsor_deal_paid makes 52, the seven registrant lifecycle kinds 59, the quick match design's two (§7.6, C2) 61,
     // walk-fix F16's registration_promotion_skipped 62, the seven billing lifecycle mails 69, the contact page's three 72, and staff-set
-    // extra organisation places' two 74; less the allowance alert retired with the self-serve purchase: 73.
-    expect(out.checked, "anti-vacuity: every kind the spec lists was swept").toBe(73);
+    // extra organisation places' two 74; less the allowance alert retired with the self-serve purchase: 73; less the pass credit
+    // reversal alert retired with the credit of a pass toward Pro: 72.
+    expect(out.checked, "anti-vacuity: every kind the spec lists was swept").toBe(72);
     expect(out.checked).toBeGreaterThan(0);
     expect(out.kinds, "and they are exactly the spec's moved kinds, in the spec's order").toEqual(moved);
   }, 60_000);

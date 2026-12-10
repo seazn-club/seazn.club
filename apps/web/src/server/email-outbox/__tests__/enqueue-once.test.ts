@@ -87,7 +87,6 @@ const SPEC_LEGEND: Record<string, [to: "account" | "literal" | "staff", transact
   staff_credit_pack_grant_failed: ["staff", true],
   staff_size_pack_grant_failed: ["staff", true],
   staff_stream_credit_grant_failed: ["staff", true],
-  staff_pass_credit_reversal_incomplete: ["staff", true],
   staff_pass_rung_mismatch: ["staff", true],
   staff_pass_unknown_competition: ["staff", true],
   staff_stream_credit_clawback: ["staff", true],
@@ -195,8 +194,9 @@ describe("the kind facts guard (no database)", () => {
     // waves P2 and P5 add the seven registrant lifecycle mails: 59. And the quick match design's two (§7.6, C2): 61. Registration
     // walk-fix F16 adds registration_promotion_skipped: 62. The billing lifecycle mails (2026-11-15) add seven: 69. The contact page
     // adds three: 72. Staff-set places add two: 74. Removing the self-serve purchase retires the extra-organisation
-    // allowance alert (its one producer, the self-serve purchase, is gone): 73.
-    expect(checked, "every kind of the legend was compared").toBe(73);
+    // allowance alert (its one producer, the self-serve purchase, is gone): 73. Removing the credit of an Event Pass toward Pro
+    // retires the pass credit reversal alert: 72.
+    expect(checked, "every kind of the legend was compared").toBe(72);
     // The other direction: the code declares no kind the legend does not.
     expect(Object.keys(OUTBOX_KIND_FACTS).sort()).toEqual(Object.keys(SPEC_LEGEND).sort());
   });
@@ -215,13 +215,13 @@ describe("the kind facts guard (no database)", () => {
         checked++;
       }
     }
-    // (32 literal + 17 staff) x 2 writers = 98: the spec's legend has 20 L kinds (magic_link, the five wave-1 kinds, wave 2's three
+    // (32 literal + 16 staff) x 2 writers = 96: the spec's legend has 20 L kinds (magic_link, the five wave-1 kinds, wave 2's three
     // sponsor mails, wave 3's eight, wave 4's two official notices and wave 5's funnel reminder), polish waves P2 and P5's seven
     // registrant lifecycle mails, registration walk-fix F16's registration_promotion_skipped, the quick match design's two (its link
     // mail and reminder go to the address the guest typed), the contact page's two (the inbox and the typed address) and
-    // 17 S kinds (wave 5's sixteen staff alerts less the allowance alert retired with the self-serve purchase, the contact page's one
-    // and the unrecorded-raise alert).
-    expect(checked, "49 kinds not addressed to an account x 2 writers").toBe(98);
+    // 16 S kinds (wave 5's sixteen staff alerts less the allowance alert retired with the self-serve purchase and the pass credit
+    // reversal alert retired with the credit of a pass toward Pro, the contact page's one and the unrecorded-raise alert).
+    expect(checked, "48 kinds not addressed to an account x 2 writers").toBe(96);
   });
 
   it("the refusal names the kind and ref type and carries neither the address, the user id nor the body", async () => {
