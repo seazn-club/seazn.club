@@ -609,9 +609,6 @@ export const APPROVED_ADD_ONS_INVENTORY: string[] = [
  *    moves `owner_user_id` only, so the departing payer's card stays on the
  *    Stripe customer and keeps paying (contrast `finishHandover`,
  *    `billing-groups.ts:1955-1970`).
- *  - the Event Pass credit — `pass-credit.ts:297-330` (most recent pass of the
- *    buying org, 30 days, PAID — no staff grant — and in the bill's currency,
- *    once per group).
  *
  *    THE GATE PROVES DELIBERATE, NEVER TRUE. The first Task 14b re-approval
  *    claimed every surface had been re-read and still froze an unbounded rate
@@ -619,6 +616,8 @@ export const APPROVED_ADD_ONS_INVENTORY: string[] = [
  *    file named beside it, the rate sentence against the seat count AND the
  *    add-on, before these digests were taken.
  */
+// RE-APPROVED 2026-12-10 (plan-limits C5), one surface: the FAQ 'Does an Event Pass count toward the subscription?' is gone with the credit it described
+// (a pass no longer counts toward Pro). Read against api/billing/checkout/route.ts and billing-events/subscriptions.ts.
 export const APPROVED_GROUPS_INVENTORY: string[] = [
   "70406cfe0fe3385a",
   "fcb8972949352205",
@@ -651,7 +650,6 @@ export const APPROVED_GROUPS_INVENTORY: string[] = [
   "09c784bdca897d29",
   "b58acc6ca8ca98b8",
   "12ebb72943dc687d",
-  "b7650ee1d51c3add",
   "8e1aace7550e05ab",
   "cf9d1c2ac0db4086",
 ];
@@ -725,11 +723,14 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
 // 'Your plan already covers it' bullet (the upgrade-page quote is Enterprise's; Pro is offered a pass where it raises a limit Pro caps). Read against lib/pass-vs-plan.ts.
 // RE-APPROVED 2026-12-07 (plan-limits F5), one surface: the description now names only what the page says with the pass on or off sale (starting Pro after a pass, and
 // archiving a competition that holds one), since the off-sale body no longer has 'who it is for' or 'what you get afterwards'. Read against the page's own sections.
+// RE-APPROVED 2026-12-10 (plan-limits C5), three surfaces: the price of a pass no longer counts toward Pro, so the 'Starting Pro after a pass' section and its
+// sentence are gone, the archive-not-delete sentence sits under its own heading, and the description no longer names the Pro step. Read against
+// api/billing/checkout/route.ts (Pro's own price, no discount) and billing-events/subscriptions.ts (nothing is put on the customer's balance).
 export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "c73139ddc9789671",
-  "5bdcb5ee4582d852",
+  "e0957b3d737c2189",
   "dea2ec39ded036dd",
   "1fae9072aac938de",
   "da2c0e6e1cdb899a",
@@ -751,8 +752,7 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "694df755f6b5b539",
   "797b2fbf88eb759b",
   "e5d08ca88472b094",
-  "18eeab7c0d735ce0",
-  "f1431f56abbc20c2",
+  "578eb91da4c59a49",
   "487e95de5aeef702",
   "135502e97701fa35",
 ];

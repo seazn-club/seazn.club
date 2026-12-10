@@ -1,6 +1,6 @@
 ---
 title: Buy an Event Pass
-description: What to know about a competition's Event Pass: starting Pro after one, and why a competition that holds one is archived, not deleted.
+description: What to know about a competition's Event Pass, and why a competition that holds one is archived, not deleted.
 order: 9
 related: billing/event-pass, billing/event-pass-ends, billing/change-plan
 ---
@@ -43,9 +43,7 @@ A competition can take a pass until you mark it **completed** or archive it. The
 The competition's end date plays no part: a competition whose end date has passed, and that is still being played, can take a pass.
 
 {{/onsale}}
-## Starting Pro after a pass
-
-If you start Pro within 30 days of buying your most recent pass, the pass comes off your Pro invoice. This happens once per billing group.
+## Deleting a competition with a pass
 
 A competition with a pass cannot be deleted, because the pass is a payment record. Archive it instead. Nothing is lost.
 

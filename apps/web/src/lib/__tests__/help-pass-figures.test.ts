@@ -26,30 +26,14 @@ const namesAPass = /\bEvent Pass(?:es)?\b|\b(?:a|an|the|your|this|that|one|each|
  * The lines that type one of the figures and are NOT the pass's length, each with its reason. A line is cleared by its whole text, so a
  * different sentence that happens to contain the same words is still a fault.
  */
-const NOT_A_PASS_LENGTH: ReadonlyArray<{ slug: string; startsWith: string; reason: string }> = [
-  {
-    slug: "billing/change-plan",
-    startsWith: "If your most recent Event Pass was bought in the 30 days before you subscribe",
-    reason: "the window in which a pass counts toward a Pro subscription (Task C5's module), a different rule with its own figure",
-  },
-  {
-    slug: "billing/groups",
-    startsWith: "**Does an Event Pass count toward the subscription?**",
-    reason: "the same Pro-credit window, in the billing-group FAQ",
-  },
-  {
-    slug: "billing/buy-an-event-pass",
-    startsWith: "If you start Pro within 30 days of buying your most recent pass",
-    reason: "the same Pro-credit window, on the buy page",
-  },
-];
+const NOT_A_PASS_LENGTH: ReadonlyArray<{ slug: string; startsWith: string; reason: string }> = [];
 
 /** The pages that carry the pass's lengths of time, raw (tokens unresolved). */
 const PASS_PAGES = ["event-pass", "buy-an-event-pass", "event-pass-ends", "plans", "downgrade"] as const;
 const rawPage = (slug: string): string => readFileSync(join(HELP_ROOT, "billing", `${slug}.md`), "utf8");
 
 describe("the help tree types no length of a pass", () => {
-  it("no line of any help page types a pass's figure, apart from the Pro-credit window", () => {
+  it("no line of any help page types a pass's figure, apart from the lines allowed above", () => {
     let checked = 0;
     let cleared = 0;
     const faults: string[] = [];

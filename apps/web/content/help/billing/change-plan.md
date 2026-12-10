@@ -19,8 +19,6 @@ No card is needed to start, with one exception: if your organisation holds an Ev
 
 While the trial runs, **Current plan** shows **Pro** and the days left, for example **10 days remaining in trial**. With no card on file it also shows **Add a card to keep Pro →**. With a card on file it says **Card on file — Pro continues after the trial.** If the trial ends with no card on file, your organisation moves to Community. Nothing is deleted. See [downgrading to Community](/help/billing/downgrade).
 
-If your most recent Event Pass was bought in the 30 days before you subscribe, it comes off your Pro invoice. This happens once per billing group.
-
 ## Switch between monthly and yearly
 
 When you pay by card for Pro, **Plan & Billing** offers **Switch to yearly billing** or **Switch to monthly billing**.
