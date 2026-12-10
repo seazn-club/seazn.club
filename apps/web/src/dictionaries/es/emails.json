@@ -58,6 +58,7 @@
   "transferComplete.footer": "Recibiste esto porque {payerName} te pasó un grupo de facturación en Seazn Club.",
   "transferComplete.text": "{payerName} te ha pasado la factura de {groupName}. Ya está en tu cuenta — gestiónala en tus ajustes de facturación: {link}",
   "claimInvite.subject": "Reclama tu perfil de jugador en {orgName}",
+  "claimInvite.eyebrow": "Perfil de jugador",
   "claimInvite.preheader": "Consulta tus partidos, indica a los organizadores cuándo puedes jugar y controla qué es público.",
   "claimInvite.title": "Reclama tu perfil de jugador",
   "claimInvite.body": "Un organizador de <strong>{orgName}</strong> creó un perfil de jugador para <strong>{personName}</strong>. Recláma­lo para ver todos tus partidos en un solo lugar, confirmar tu disponibilidad y controlar lo que aparece públicamente.",

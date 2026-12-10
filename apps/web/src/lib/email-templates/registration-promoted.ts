@@ -10,6 +10,7 @@ import {
 export interface RegistrationPromotedArgs {
   orgName: string;
   competitionName: string;
+  divisionName?: string | null;
   /** The entry that was promoted (named in the intro, in brackets). */
   displayName: string;
   /** The person the mail is for: the greeting names them, never the entry (polish wave W4). */
@@ -106,6 +107,7 @@ export function registrationPromotedTemplate(
   const subject = t(dict, "registrationPromoted.subject", {
     competitionName: opts.competitionName,
   });
+  const eyebrowDivision = opts.divisionName ?? opts.seatedIn;
   return {
     subject,
     html: renderEmail({
@@ -120,7 +122,9 @@ export function registrationPromotedTemplate(
               competitionName: opts.competitionName,
             }),
       mastheadTag: opts.orgName,
-      eyebrow: `${opts.orgName} · ${opts.competitionName}`,
+      eyebrow: eyebrowDivision
+        ? `${opts.competitionName} · ${eyebrowDivision}`
+        : opts.competitionName,
       title: t(dict, "registrationPromoted.title"),
       contentHtml:
         paragraph(

@@ -51,7 +51,9 @@ export function soloSignUpAssignedTemplate(
       subject,
       preheader: t(dict, "soloSignUpAssigned.preheader", { teamName: opts.teamName }),
       mastheadTag: opts.orgName,
-      eyebrow: `${opts.orgName} · ${opts.competitionName}`,
+      eyebrow: opts.divisionName
+        ? `${opts.competitionName} · ${opts.divisionName}`
+        : opts.competitionName,
       title: t(dict, "soloSignUpAssigned.title"),
       contentHtml:
         paragraph(

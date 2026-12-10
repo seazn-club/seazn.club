@@ -316,6 +316,7 @@ export interface DivisionCtx {
   starts_on: string | null;
   ends_on: string | null;
   div_slug: string;
+  div_name?: string;
   org_slug: string;
   org_name: string;
   /** Organiser's public default locale — the fallback for a registrant who made

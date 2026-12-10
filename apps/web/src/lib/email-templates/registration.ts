@@ -310,7 +310,10 @@ export function registrationTemplate(
       subject,
       preheader,
       mastheadTag: opts.orgName,
-      eyebrow: `${opts.orgName} · ${opts.competitionName}`,
+      eyebrow:
+        single && first.divisionName
+          ? `${opts.competitionName} · ${first.divisionName}`
+          : opts.competitionName,
       title: waitlisted
         ? t(dict, "registration.titleWaitlist")
         : t(dict, "registration.title"),

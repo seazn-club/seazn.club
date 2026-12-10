@@ -470,6 +470,7 @@ export function TemplateDetailSheet({
         return;
       }
       router.push(routes.competition(orgSlug, created.slug));
+      router.refresh();
     } catch (err) {
       const nextPaywall = paywallFromError(err, template);
       if (nextPaywall) {
@@ -499,7 +500,10 @@ export function TemplateDetailSheet({
           <button
             type="button"
             data-testid="template-degraded-continue"
-            onClick={() => router.push(routes.competition(orgSlug, degraded.slug))}
+            onClick={() => {
+              router.push(routes.competition(orgSlug, degraded.slug));
+              router.refresh();
+            }}
             className="btn btn-primary min-h-11"
           >
             {msg("comp.wizard.publicDegraded.continue")}

@@ -205,6 +205,9 @@ export function deriveRegistrantPaymentState(
   if (row.dispute === "won") return "disputeWon";
   if (row.status === "waitlisted") return "waitlisted";
   if (row.amount_cents === 0) return "free";
+  if ((row.status === "withdrawn" || row.status === "rejected") && row.entry_payment_intent_id !== null) {
+    return "paid";
+  }
   if (row.status !== "paid" && row.status !== "confirmed") return "awaitingPayment";
   // Polish wave P5 (carry d): THIS entry's own card payment (V387). The cart's intent names whichever entry paid, so an
   // entry marked paid in cash beside a card-paying sibling read "paid" by card.

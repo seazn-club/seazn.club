@@ -5,6 +5,7 @@ import { t, type Dict } from "@/lib/i18n";
 export interface RefundIssuedArgs {
   orgName: string;
   competitionName: string;
+  divisionName?: string | null;
   /** The entry refunded (named in the body, in brackets). */
   displayName: string;
   /** The person the mail is for: the greeting names them, never the entry (polish wave W4). */
@@ -31,7 +32,9 @@ export function refundIssuedTemplate(
       subject,
       preheader: t(dict, "refundIssued.preheader", { amount }),
       mastheadTag: opts.orgName,
-      eyebrow: `${opts.orgName} · ${opts.competitionName}`,
+      eyebrow: opts.divisionName
+        ? `${opts.competitionName} · ${opts.divisionName}`
+        : opts.competitionName,
       title: t(dict, "refundIssued.title"),
       contentHtml:
         paragraph(

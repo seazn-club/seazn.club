@@ -21,9 +21,13 @@ export interface LifecycleBase {
   refCode?: string | null;
 }
 
-const shell = (dict: Dict, ns: string, base: Pick<LifecycleBase, "orgName" | "competitionName">) => ({
+const shell = (
+  dict: Dict,
+  ns: string,
+  base: Pick<LifecycleBase, "orgName" | "competitionName"> & { divisionName?: string | null },
+) => ({
   mastheadTag: base.orgName,
-  eyebrow: `${base.orgName} · ${base.competitionName}`,
+  eyebrow: base.divisionName ? `${base.competitionName} · ${base.divisionName}` : base.competitionName,
   footerNote: t(dict, `${ns}.footer`, { competitionName: base.competitionName, orgName: base.orgName }),
 });
 
@@ -129,7 +133,7 @@ function singlePaidTemplate(opts: RegistrationPaidArgs, entry: RegistrationPaidE
     html: renderEmail({
       subject,
       preheader: t(dict, `${ns}.preheader`, { amount, competitionName: opts.competitionName }),
-      ...shell(dict, ns, opts),
+      ...shell(dict, ns, { ...opts, divisionName: entry.divisionName }),
       title: t(dict, `${ns}.title`),
       contentHtml:
         paragraph(

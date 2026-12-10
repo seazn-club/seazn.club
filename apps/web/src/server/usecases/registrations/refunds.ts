@@ -102,6 +102,7 @@ export async function queueRefundReceipt(
         {
           orgName: ctx.org_name,
           competitionName: ctx.comp_name,
+          divisionName: ctx.div_name ?? null,
           displayName: reg.display_name,
           contactName: reg.contact_name,
           amountCents,

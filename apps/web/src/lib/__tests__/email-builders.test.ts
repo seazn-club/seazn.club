@@ -20,6 +20,11 @@ import {
   refundIssuedTemplate,
   registrationPromotedTemplate,
   registrationTemplate,
+  registrationPaidTemplate,
+  registrationApprovedTemplate,
+  registrationWithdrawnTemplate,
+  soloSignUpAssignedTemplate,
+  claimInviteTemplate,
   sponsorInvoiceTemplate,
   sponsorDealPaidTemplate,
   DEAL_PAID_NEXT,
@@ -468,6 +473,57 @@ describe("email builders compose from the html templates", () => {
     expect(offline.text).toContain(en["paymentReminder.textViewDetails"]!);
     expect(offline.text).toContain(PAY_PAGE);
     expect(offline.html).not.toContain(en["paymentReminder.payNow"]!.split("{")[0]!.trim());
+    // Both card and offline reminders include the copy-paste URL fallback under the CTA button.
+    expect(card.html).toContain("Button not working?");
+    expect(offline.html).toContain("Button not working?");
+  });
+
+  it("club & registration eyebrows never duplicate orgName beside the masthead and include Competition · Division on single-division mails", () => {
+    const eyebrowOf = (html: string): string => {
+      const m = html.match(/<!-- Eyebrow -->\s*<p[^>]*>\s*([^<]*?)\s*<\/p>/);
+      expect(m, "eyebrow element present").not.toBeNull();
+      return m![1]!.trim();
+    };
+    const org = "Unique Org Name";
+    const comp = "Autumn Open";
+    const div = "Open Doubles";
+    const dict = emailsEn as Dict;
+
+    const singleDivMails = [
+      ["registration(single)", registrationTemplate({ ...registrationCartArgs, orgName: org, competitionName: comp, entries: [{ ...registrationCartArgs.entries[0]!, divisionName: div }] }, dict)],
+      ["registrationPaid(single)", registrationPaidTemplate({ orgName: org, competitionName: comp, contactName: "Alex", currency: "gbp", entries: [{ displayName: "Alex", divisionName: div, amountCents: 1500, confirmed: true }] }, dict)],
+      ["registrationApproved", registrationApprovedTemplate({ orgName: org, competitionName: comp, divisionName: div, displayName: "Alex", recipientName: "Alex" }, dict)],
+      ["registrationWithdrawn", registrationWithdrawnTemplate({ orgName: org, competitionName: comp, divisionName: div, displayName: "Alex", contactName: "Alex" }, dict)],
+      ["paymentReminder", paymentReminderTemplate({ ...registrationArgs, orgName: org, competitionName: comp, divisionName: div, method: "card", payPageUrl: PAY_PAGE }, dict)],
+      ["registrationPromoted", registrationPromotedTemplate({ ...registrationArgs, orgName: org, competitionName: comp, divisionName: div, method: "card", payPageUrl: PAY_PAGE }, dict)],
+      ["soloSignUpAssigned", soloSignUpAssignedTemplate({ orgName: org, competitionName: comp, divisionName: div, playerName: "Alex", teamName: "Tigers" }, dict)],
+      ["refundIssued", refundIssuedTemplate({ orgName: org, competitionName: comp, divisionName: div, displayName: "Alex", contactName: "Alex", amountCents: 1500, currency: "gbp" }, dict)],
+    ] as const;
+
+    let checked = 0;
+    for (const [label, mail] of singleDivMails) {
+      const eb = eyebrowOf(mail.html);
+      expect(eb, `${label}: eyebrow omits orgName already in masthead`).not.toContain(org);
+      expect(eb, `${label}: eyebrow names Competition · Division`).toBe(`${comp} · ${div}`);
+      checked += 1;
+    }
+    expect(checked).toBe(singleDivMails.length);
+
+    // Multi-entry carts span divisions (each cart line states its division), so eyebrow shows Competition alone.
+    const multiReg = registrationTemplate({
+      ...registrationCartArgs,
+      orgName: org,
+      competitionName: comp,
+      entries: [
+        { ...registrationCartArgs.entries[0]!, divisionName: "Singles" },
+        { ...registrationCartArgs.entries[0]!, divisionName: "Doubles" },
+      ],
+    }, dict);
+    expect(eyebrowOf(multiReg.html)).toBe(comp);
+
+    const claim = claimInviteTemplate({ orgName: org, personName: "Alex", claimUrl: LINK }, dict);
+    expect(eyebrowOf(claim.html)).not.toContain(org);
+    expect(eyebrowOf(claim.html)).toBe(emailsEn["claimInvite.eyebrow"]);
   });
 
   it("promotion: card links the payment page as Pay; offline links its details; free links nothing", () => {

@@ -17,12 +17,17 @@ import { describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { ApiV1Error } from "@/lib/client-v1";
 import { DivisionBuilder, type SportOption } from "@/components/v2/division-builder";
+import { routes } from "@/lib/routes";
 import uiEn from "@/dictionaries/en/ui.json";
 
-const { apiV1Mock } = vi.hoisted(() => ({ apiV1Mock: vi.fn() }));
+const { apiV1Mock, routerPush, routerRefresh } = vi.hoisted(() => ({
+  apiV1Mock: vi.fn(),
+  routerPush: vi.fn(),
+  routerRefresh: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ refresh: routerRefresh, push: routerPush, replace: vi.fn() }),
   usePathname: () => "/o/org/c/comp/d/new",
 }));
 
@@ -103,5 +108,21 @@ describe("the create wizard localises a finished-competition refusal", () => {
 
     expect(h.text()).toContain(WIRE_MESSAGE);
     expect(h.text()).not.toContain(uiEn["division.create.competitionEnded"]);
+  });
+
+  it("refreshes the router cache on successful division create so OrgLayout breadcrumbs show the saved division name", async () => {
+    apiV1Mock.mockReset();
+    routerPush.mockReset();
+    routerRefresh.mockReset();
+    apiV1Mock
+      .mockResolvedValueOnce({ id: "div-1", slug: "solo-only-card-no-teams" })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({});
+
+    const h = mount();
+    await submitFromWizard(h);
+
+    expect(routerPush).toHaveBeenCalledWith(routes.division("org", "comp", "solo-only-card-no-teams", "fixtures"));
+    expect(routerRefresh).toHaveBeenCalledTimes(1);
   });
 });

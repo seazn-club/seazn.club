@@ -150,4 +150,12 @@ describe("editOrgTzDateTimeHalf", () => {
     expect(complete.incomplete).toBe(false);
     expect(complete.instant).toBe("2026-01-15T10:00:00.000Z");
   });
+
+  it("typing an intermediate/invalid date while time is selected never throws RangeError and stays incomplete", () => {
+    for (const badDate of ["20260-12-08", "202-12-08", "2026-02-30", "2026-13-01", "2026-00-10"]) {
+      const result = editOrgTzDateTimeHalf({ date: "2026-12-08", time: "00:00" }, "date", badDate, "Europe/London");
+      expect(result.incomplete, `badDate=${badDate}`).toBe(true);
+      expect(result.instant, `badDate=${badDate}`).toBeNull();
+    }
+  });
 });

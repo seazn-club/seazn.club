@@ -16,6 +16,7 @@ import { HttpError } from "@/lib/errors";
 // (`import type {...} from ".../data"`), so there is no runtime cycle.
 // Used by registrantsExportHrefFor below (RS005 F3 finding 2).
 import { registrantsExportHref } from "@/components/registration-hub-registrant-derive";
+import { deriveRegistrationStatus, type RegistrationWindowInput } from "@/components/registration-hub-status";
 import type { OpenDivisionConfig } from "@/components/registration-hub-tabs-host";
 import { isChessSport } from "@/lib/chess-individual-only";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -501,6 +502,26 @@ export async function fetchDivisionOptions(
       where competition_id = ${competitionId} and archived_at is null
       order by name, id`,
   );
+}
+
+/** True when at least one non-archived division in the competition is currently
+ *  open for registration, so the Registrants empty state does not say
+ *  "Once a division opens..." after registration is already live. */
+export async function fetchHasOpenRegistration(
+  auth: Pick<AuthCtx, "orgId">,
+  competitionId: string,
+  now = new Date(),
+): Promise<boolean> {
+  const rows = await withTenant(auth.orgId, (tx) =>
+    tx<RegistrationWindowInput[]>`
+      select rs.enabled, rs.opens_at, rs.closes_at
+      from registration_settings rs
+      join divisions d on d.id = rs.division_id
+      where d.competition_id = ${competitionId}
+        and d.archived_at is null
+        and rs.enabled = true`,
+  );
+  return rows.some((row) => deriveRegistrationStatus(row, now) === "open");
 }
 
 // ---------------------------------------------------------------------------

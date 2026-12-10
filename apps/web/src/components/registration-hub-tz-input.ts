@@ -92,11 +92,23 @@ function hhmmInTz(instantMs: number, tz: string): string {
     .replace(/^24/, "00");
 }
 
+function isValidCalendarYmd(ymd: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
+
 /** Wall clock `(ymd, hh:mm)` in `tz` -> UTC epoch ms. Two correction passes:
  *  the first lands within the offset error, the second fixes the case where
  *  that correction itself crossed a DST boundary. */
 function zonedTimeToUtcMs(ymd: string, hhmm: string, tz: string): number {
+  if (!isValidCalendarYmd(ymd)) return NaN;
   const target = Date.parse(`${ymd}T${hhmm}:00Z`);
+  if (Number.isNaN(target)) return NaN;
   let guess = target;
   for (let i = 0; i < 2; i++) {
     const wall = Date.parse(`${dayKeyInTz(guess, tz)}T${hhmmInTz(guess, tz)}:00Z`);
@@ -149,7 +161,10 @@ export function editOrgTzDateTimeHalf(
   tz: string,
 ): DateTimeHalfEditResult {
   const halves = half === "date" ? { date: value, time: current.time } : { date: current.date, time: value };
-  const incomplete = isDateTimeHalvesIncomplete(halves);
-  const instant = incomplete ? null : orgTzInputValueToInstant(joinValue(halves.date, halves.time), tz);
+  const pairIncomplete = isDateTimeHalvesIncomplete(halves);
+  const instant = pairIncomplete ? null : orgTzInputValueToInstant(joinValue(halves.date, halves.time), tz);
+  // Mid-keystroke partial/invalid date strings ("20260-12-08", "2026-02-30")
+  // must stay marked incomplete so the panel does not commit a premature null.
+  const incomplete = pairIncomplete || (halves.date !== "" && instant === null);
   return { halves, incomplete, instant };
 }

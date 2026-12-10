@@ -53,6 +53,7 @@ import {
   fetchRegistrantRows,
   dropArchivedDivisionFilter,
   fetchDivisionOptions,
+  fetchHasOpenRegistration,
   fetchRegistrantDetails,
   fetchPoolSummary,
   registrantsExportHrefFor,
@@ -305,7 +306,10 @@ export default async function RegistrationHubPage({
     // href, not a client fetch (documents-menu.tsx's convention for every
     // export button); read-scope only (the route's own requireResourceAuth
     // "read"), so it renders for a viewer too (owner ruling).
-    if (!registrantsTabIsBare(registrants.rows.length, registrants.filters)) {
+    const bareRegistrants = registrantsTabIsBare(registrants.rows.length, registrants.filters);
+    const hasOpenDivision = bareRegistrants ? await fetchHasOpenRegistration(auth, id) : false;
+
+    if (!bareRegistrants) {
       tabsEnd = (
         <a
           href={registrantsExportHrefFor(id, registrants.filters)}
@@ -329,7 +333,7 @@ export default async function RegistrationHubPage({
         filtersAction={routes.competitionRegistration(orgSlug, compSlug)}
         clearHref={routes.competitionRegistration(orgSlug, compSlug, "registrants", undefined, openTabs)}
         emptyTitle={t(dict, "reg.hub.registrants.title")}
-        emptyBody={t(dict, "reg.hub.registrants.body")}
+        emptyBody={t(dict, hasOpenDivision ? "reg.hub.registrants.bodyOpen" : "reg.hub.registrants.body")}
         emptyCtaLabel={t(dict, "reg.hub.registrants.cta")}
         emptyCtaHref={routes.competitionRegistration(orgSlug, compSlug, "settings", undefined, openTabs)}
         details={details}

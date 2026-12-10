@@ -330,6 +330,7 @@ export function RegistrationHubRegistrantDetail({
             status={row.status}
             approval={row.approval}
             amountCents={row.amount_cents}
+            currency={row.currency}
             divisionFeeCents={row.division_fee_cents}
             paymentIntentId={row.payment_intent_id}
             entryPaymentIntentId={row.entry_payment_intent_id}
