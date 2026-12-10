@@ -5,11 +5,13 @@
 //     (any status). The table below is every combination of the two, each suspension status, and the plan holding / gone;
 //   - the tenancy: a division of ANOTHER organisation never opens a gate for the caller, whatever it holds (the refusal is the 402 it was
 //     before, not a 404 or a row);
-//   - a staff refusal is not a lapse: a live staff override that denies the key, and a suspended organisation, keep the gate shut;
+//   - a staff deny is not a lapse: a live staff override that denies the key keeps the gate shut (a suspended organisation does not: C4's other
+//     kept rules still work for it). The doors answered with real rows under a deny are in discipline-after-plan-ends.test.ts;
+//   - the order of the reads: the division's own rows first, the staff override only for a division that uses discipline;
 //   - the sports: the Discipline tab exists for the sports whose module declares a discipline model, swept over the registry.
 // Expected values come from the owner's rule (above), never from the code under test. Every sweep reports how many it checked.
 // Real Postgres required; skipped without DATABASE_URL. Seeds are run-unique.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { builtinModules } from "@seazn/engine/sports";
 import { sql } from "@/lib/db";
@@ -178,7 +180,7 @@ describe.skipIf(!HAS_DB)("discipline access: another organisation's division nev
   }, 120_000);
 });
 
-describe.skipIf(!HAS_DB)("discipline access: a staff refusal is not a lapse (C4b)", () => {
+describe.skipIf(!HAS_DB)("discipline access: a staff deny is not a lapse (C4b)", () => {
   async function keptDivision(): Promise<Ctx> {
     const ctx = await lapsed();
     await setRules(ctx, ctx.divisionId, true);
@@ -200,14 +202,25 @@ describe.skipIf(!HAS_DB)("discipline access: a staff refusal is not a lapse (C4b
     expect(await disciplineAccessIn(ctx.orgId, ctx.divisionId), "a staff grant").toBe<Access>("plan");
   }, 60_000);
 
-  it("a suspended organisation keeps the gate shut", async () => {
-    const ctx = await keptDivision();
-    await sql`update organizations set status = 'suspended' where id = ${ctx.orgId}`;
-    await invalidateOrgEntitlements(ctx.orgId);
-    expect(await disciplineAccessIn(ctx.orgId, ctx.divisionId), "suspended by staff").toBe<Access>("none");
-    await sql`update organizations set status = 'active' where id = ${ctx.orgId}`;
-    await invalidateOrgEntitlements(ctx.orgId);
-    expect(await disciplineAccessIn(ctx.orgId, ctx.divisionId), "reinstated: the division is kept again").toBe<Access>("kept");
+  // The staff override is read only for a division that uses discipline (`overrideRow` is the resolver's own read): a Community call with nothing
+  // held (a fixture page, a line-up save, the desk) costs the one read of the division's rows. The calls are counted at the resolver's read.
+  it("the override is read only when a division that uses discipline is asked about", async () => {
+    const ent = await import("@/lib/entitlements");
+    const spy = vi.spyOn(ent, "overrideRow");
+    try {
+      const ctx = await lapsed();
+      const used = await secondDivision(ctx);
+      await setRules(ctx, used, true);
+      const before = spy.mock.calls.length;
+      expect(await disciplineAccessIn(ctx.orgId, ctx.divisionId), "nothing held").toBe<Access>("none");
+      expect(spy.mock.calls.length - before, "nothing held: no override read from the gate").toBe(0);
+      expect(await disciplineAccessFor(ctx.orgId, await compOf(ctx.divisionId), [ctx.divisionId, used])).toEqual(
+        new Map<string, Access>([[ctx.divisionId, "none"], [used, "kept"]]),
+      );
+      expect(spy.mock.calls.length - before, "a division that uses discipline: one override read for the whole batch").toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   }, 60_000);
 
   it("leaving Pro is a lapse: the same division is kept, not refused", async () => {

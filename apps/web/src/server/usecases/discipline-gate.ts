@@ -17,8 +17,9 @@ import "server-only";
 // Two safety properties, both pinned by discipline-gate.test.ts:
 //   - TENANCY. The rows are read for THIS organisation (`d.org_id = orgId`), so another organisation's division never opens a gate for the
 //     caller: the caller's refusal is the 402 it always was, not a 404 that tells it the division uses suspensions.
-//   - A STAFF REFUSAL IS NOT A LAPSE. The rule is about a plan that ran out. A live staff override that denies the key, or an organisation
-//     suspended by staff, keeps the gate shut however many rows the division holds.
+//   - A STAFF DENY IS NOT A LAPSE. The rule is about a plan that ran out. A live staff override that denies THIS key (a staff decision about
+//     this very feature) keeps the gate shut however many rows the division holds. An organisation suspended by staff does not: C4's other
+//     kept rules (a ladder's challenges, paying a sent invoice, save points) still work for it, and this one matches them.
 //
 // Pooled `sql` and `hasFeature`: await these BEFORE opening a tenant transaction, never inside one (the pool self-deadlock `lib/db.ts` guards).
 import { sql } from "@/lib/db";
@@ -41,17 +42,14 @@ async function divisionsUsingDiscipline(orgId: string, divisionIds: readonly str
   return new Set(rows.map((r) => r.id));
 }
 
-/** A staff action, not a lapse: a live override that denies the key, or an organisation suspended by staff. */
-async function refusedByStaff(orgId: string): Promise<boolean> {
-  const override = await overrideRow(orgId, "discipline.enforced");
-  if (override?.bool_value === false) return true;
-  const [org] = await sql<{ suspended: boolean }[]>`select (status = 'suspended') as suspended from organizations where id = ${orgId}`;
-  return org?.suspended === true;
+/** A staff action, not a lapse: a live override that denies the key. `overrideRow` is the resolver's own override read (one statement, two callers). */
+async function deniedByStaff(orgId: string): Promise<boolean> {
+  return (await overrideRow(orgId, "discipline.enforced"))?.bool_value === false;
 }
 
 /**
  * The access each division has, for one organisation and one competition. The plan is asked once (a pass is per competition, so the
- * competition is the scope); only when it says no are the divisions' own rows read, in one query.
+ * competition is the scope); only when it says no are the divisions' own rows read, in one query, and the staff override after that.
  *
  * `competitionId` is undefined only for a division the caller named wrongly: the plan then resolves org-wide, exactly as the gates did
  * before, and the 404 is raised by the caller's own transaction.
@@ -67,8 +65,11 @@ export async function disciplineAccessFor(
     for (const id of divisionIds) access.set(id, "plan");
     return access;
   }
-  const using = (await refusedByStaff(orgId)) ? new Set<string>() : await divisionsUsingDiscipline(orgId, divisionIds);
-  for (const id of divisionIds) access.set(id, using.has(id) ? "kept" : "none");
+  // The divisions' own rows FIRST: most calls with no plan (a Community fixture page, a line-up save, the desk) hold no discipline at all and
+  // cost this one read. The staff override is read only for a division that uses discipline, where it can change the answer.
+  const using = await divisionsUsingDiscipline(orgId, divisionIds);
+  const shut = using.size > 0 && (await deniedByStaff(orgId));
+  for (const id of divisionIds) access.set(id, using.has(id) && !shut ? "kept" : "none");
   return access;
 }
 
