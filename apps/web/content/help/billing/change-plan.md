@@ -15,7 +15,7 @@ Everything here happens on **Settings → Plan & Billing**, and only the person 
 
 The trial lasts 14 days. Each organisation gets one trial. If your organisation has had one before, the line under the plans reads **Billed from day one — your free trial has already been used · cancel anytime**.
 
-No card is needed to start, with one exception: if your organisation holds an Event Pass, the checkout asks for a card.
+No card is needed to start.
 
 While the trial runs, **Current plan** shows **Pro** and the days left, for example **10 days remaining in trial**. With no card on file it also shows **Add a card to keep Pro →**. With a card on file it says **Card on file — Pro continues after the trial.** If the trial ends with no card on file, your organisation moves to Community. Nothing is deleted. See [downgrading to Community](/help/billing/downgrade).
 

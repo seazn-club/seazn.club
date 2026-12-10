@@ -66,15 +66,6 @@ export async function POST(req: Request) {
     // assertPriceBillsQuantity, which refuses rather than overcharge.
     const billingScheme =
       quantity > 1 ? (await getStripe().prices.retrieve(plan.price_id)).billing_scheme : null;
-    // An organisation that holds an Event Pass gives a card even during the
-    // trial (v3/07, D13). Any pass counts, a staff-granted one included: the
-    // question is whether this organisation has used the pass path. The price
-    // of a pass does not count toward Pro (design 2026-12-06, Q1): the session
-    // asks for Pro's own price.
-    const [pass] = await sql<{ one: number }[]>`
-      select 1 as one from competition_passes where org_id = ${orgId} limit 1`;
-    const requireCard = !!pass;
-
     const session = await getStripe().checkout.sessions.create(
       withSeaznEnv(buildEmbeddedCheckoutParams({
         priceId: plan.price_id,
@@ -92,7 +83,6 @@ export async function POST(req: Request) {
         customerEmail: user.email,
         quantity,
         billingScheme,
-        requireCard,
       })),
     );
 

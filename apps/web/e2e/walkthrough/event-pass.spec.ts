@@ -872,10 +872,10 @@ for (const vp of VIEWPORTS) {
       const customer = (await stripe.customers.retrieve(customerId!)) as Stripe.Customer;
       expect(customer.balance).toBe(0);
 
-      // A pass holder's trial must start with a card on file.
+      // A pass holder starts the Pro trial like anyone else (owner ruling 2026-12-10): no card is asked for up front.
       const sessions = await stripe.checkout.sessions.list({ customer: customerId!, limit: 1 });
       expect(sessions.data[0]!.mode).toBe("subscription");
-      expect(sessions.data[0]!.payment_method_collection).toBe("always");
+      expect(sessions.data[0]!.payment_method_collection).toBe("if_required");
       // The checkout this REAL route opened for a customer who already paid once: it offers the cards saved with consent (or before
       // consent was recorded) and lets the payer save the card they pay with. Read back from Stripe's own session, not from the builder.
       expect(sessions.data[0]!.saved_payment_method_options?.allow_redisplay_filters).toEqual(["always", "unspecified"]);
