@@ -763,6 +763,7 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
  *  it back. Read against lib/entitlements.ts (PASS_END_GRACE_DAYS = 7) and
  *  driven on the helpview environment. */
 export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
+  // C4b (2026-12-10, owner ruling of that day): the Automatic tools bullet no longer says the Discipline tab asks for an upgrade. A division that already has suspension rules switched on or any suspension recorded keeps its list, its decisions, a manual record, the team sheet check, the pad banner and the desk's bans to review; its rules show read-only; a division with neither still asks for an upgrade. Read against server/usecases/discipline-gate.ts (divisionsUsingDiscipline, requireDisciplineAccess) and the `locked` flag of getDisciplineRules.
   // C4 (2026-12-08, owner rulings of that day): three answers about what keeps going when a pass ends. A Save points bullet (a new save point replaces only the oldest, nothing else is deleted), the Sponsors bullet (an invoice already sent can still be paid by card; sending again is refused; a cancelled or replaced one cannot be paid) and the Formats bullet (a ladder you have keeps taking challenges). Read against server/usecases/history/checkpoints.ts (createCheckpoint), server/usecases/sponsor-deals.ts (payInvoice), server/sponsors/invoice-doc.ts (clubTakesCards) and server/usecases/stages/ad-hoc.ts (issueChallenge).
   // C3 (2026-12-08): a Credits bullet under What stops, and the refund paragraph says the credits left go too. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
@@ -799,7 +800,7 @@ export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
   "621645c0524d4c64",
   "712fb82fd8f93763",
   "49b9bd54c16490e0",
-  "d124ef42da8807ae",
+  "2b3e59b91a681c15",
   "79574d6c8ece3b10",
   "c79ee24a28958616",
   "14f9d57f39b0e563",
