@@ -5135,6 +5135,7 @@
   "disc.rules.saved": "Regels opgeslagen.",
   "disc.rules.failed": "Kon de regels niet opslaan.",
   "disc.rules.none": "Nog geen.",
+  "disc.rules.locked": "Je schorsingen blijven werken. De tuchtregels wijzigen zit in Pro en de Event Pass.",
   "disc.panel.title": "Discipline",
   "disc.panel.pending": "Wacht op beoordeling",
   "disc.panel.active": "Actieve schorsingen",

@@ -3567,6 +3567,7 @@
   "disc.rules.saved": "Règles enregistrées.",
   "disc.rules.failed": "Impossible d'enregistrer les règles.",
   "disc.rules.none": "Aucune pour l'instant.",
+  "disc.rules.locked": "Vos suspensions continuent de fonctionner. Modifier les règles de discipline est inclus dans Pro et l'Event Pass.",
   "disc.panel.title": "Discipline",
   "disc.panel.pending": "En attente de validation",
   "disc.panel.active": "Suspensions actives",

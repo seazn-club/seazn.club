@@ -2236,6 +2236,7 @@ export type DictionaryKey =
   | "disc.rules.dismissalHint"
   | "disc.rules.enable"
   | "disc.rules.failed"
+  | "disc.rules.locked"
   | "disc.rules.none"
   | "disc.rules.remove"
   | "disc.rules.save"

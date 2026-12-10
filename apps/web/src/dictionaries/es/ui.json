@@ -5135,6 +5135,7 @@
   "disc.rules.saved": "Reglas guardadas.",
   "disc.rules.failed": "No se pudieron guardar las reglas.",
   "disc.rules.none": "Ninguna todavía.",
+  "disc.rules.locked": "Tus sanciones siguen funcionando. Cambiar las reglas de disciplina está en Pro y en el Event Pass.",
   "disc.panel.title": "Disciplina",
   "disc.panel.pending": "Pendiente de revisión",
   "disc.panel.active": "Sanciones activas",
