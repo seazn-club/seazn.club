@@ -20,12 +20,21 @@ const deliverMock = vi.hoisted(() => vi.fn());
 vi.mock("@/server/email-outbox/transport", () => ({ deliver: deliverMock }));
 
 // The enqueue, observed: every call reaches the real writer.
-vi.mock("@/server/email-outbox", async (io) => { const m = await io<typeof import("@/server/email-outbox")>(); return { ...m, enqueueEmailOnce: vi.fn(m.enqueueEmailOnce) }; });
+vi.mock("@/server/email-outbox", async (io) => {
+  const m = await io<typeof import("@/server/email-outbox")>();
+  return { ...m, enqueueEmailOnce: vi.fn(m.enqueueEmailOnce), recipientLocale: vi.fn(m.recipientLocale) };
+});
+// The owner lookup, observed the same way: a partial refund must not make it (C5-M3: the reads belong to a full refund only).
+vi.mock("@/server/usecases/org-owner", async (io) => {
+  const m = await io<typeof import("@/server/usecases/org-owner")>();
+  return { ...m, orgOwnerRecipient: vi.fn(m.orgOwnerRecipient) };
+});
 
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
 import type { PassKey, RetiredPassKey } from "@/lib/currency";
-import { enqueueEmailOnce } from "@/server/email-outbox";
+import { enqueueEmailOnce, recipientLocale } from "@/server/email-outbox";
+import { orgOwnerRecipient } from "@/server/usecases/org-owner";
 import { idempotencyKey } from "@/server/email-outbox/constants";
 import { dictionarySubject } from "@/server/email-outbox/__tests__/_kind-harness";
 import { processStripeEvent, queuePassRevokedEmail } from "../billing-events";
@@ -47,6 +56,8 @@ afterAll(async () => {
 beforeEach(() => {
   stubOutboxEnv();
   vi.mocked(enqueueEmailOnce).mockClear();
+  vi.mocked(recipientLocale).mockClear();
+  vi.mocked(orgOwnerRecipient).mockClear();
   deliverMock.mockReset().mockImplementation(async () => ({ ok: true, providerId: `re_pro_${randomUUID()}` }));
 });
 
@@ -196,6 +207,22 @@ describe.skipIf(!HAS_DB)("a refunded Event Pass tells the org owner through the 
     expect(await passOf(intent), "the pass stays").toBeTruthy();
     expect(await rowsOf([chargeId])).toHaveLength(0);
     expect(enqueueCalls(chargeId)).toHaveLength(0);
+  });
+
+  it("a partial refund does not look up the owner or their language, and a full refund does (the pair that makes the first mean something)", async () => {
+    const partial = newIds();
+    const p = await passOrg({ intent: partial.intent, ownerLocale: "nl", defaultLocale: "en" });
+    await processStripeEvent(refundEvent(partial.chargeId, partial.intent, { refunded: false, amount_refunded: 500 }));
+    const ownerLookups = (orgId: string) => vi.mocked(orgOwnerRecipient).mock.calls.filter((c) => c[1] === orgId);
+    const languageLookups = (userId: string) => vi.mocked(recipientLocale).mock.calls.filter((c) => c[1].userId === userId);
+    expect(ownerLookups(p.orgId), "partial: no owner lookup").toHaveLength(0);
+    expect(languageLookups(p.ownerId), "partial: no language lookup").toHaveLength(0);
+
+    const full = newIds();
+    const f = await passOrg({ intent: full.intent, ownerLocale: "nl", defaultLocale: "en" });
+    await processStripeEvent(refundEvent(full.chargeId, full.intent));
+    expect(ownerLookups(f.orgId), "full: the owner is looked up once").toHaveLength(1);
+    expect(languageLookups(f.ownerId), "full: and their language once").toHaveLength(1);
   });
 
   it("empty: an org with no owner loses the pass and queues nothing", async () => {

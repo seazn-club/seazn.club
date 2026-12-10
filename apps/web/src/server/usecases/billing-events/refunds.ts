@@ -64,8 +64,12 @@ export async function queuePassRevokedEmail(
  *  refund finds no pass and asks for nothing, and the charge-id once-key holds
  *  the rest. An org with no current owner still loses the pass; nobody is told.
  *  A PARTIAL refund leaves the pass row alone (`revokePassForRefundedCharge`
- *  deletes only on a full refund), so nobody is told then either. */
+ *  deletes only on a full refund), so nobody is told then either, and none of
+ *  the reads above are made for it. */
 export async function revokePassForRefundedChargeAndNotify(charge: Stripe.Charge): Promise<void> {
+  // Only a full refund takes a pass back (`revokePassForRefundedCharge` ends on the same flag), so a partial one has no notice to prepare:
+  // none of the lookups below are made for it.
+  if (!charge.refunded) return;
   const intent =
     typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
   const [ctx] = intent
