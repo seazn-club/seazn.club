@@ -26,9 +26,6 @@ import {
   passLabel,
   passMinor,
 } from "../price-kit";
-// Runtime, by relative path (no `@/` alias to resolve): the server Stripe
-// client's per-request timeout, which PASS_CREDIT_SETTLE_MS is derived from.
-import { STRIPE_REQUEST_TIMEOUT_MS } from "../../src/lib/stripe";
 // The pass's lengths of time, from the one module that holds them (a relative path: no `@/` alias resolves in this runner). It imports nothing at
 // runtime, so it collects.
 import {
@@ -42,19 +39,19 @@ import {
 // Every other pass test in this repo grants the pass with an INSERT. This file
 // is the one place where the pass price actually moves: embedded checkout, 4242,
 // reconcile-on-return, and the invoice Stripe draws for it. Everything it then
-// asserts — the lifted quota, the ceiling, the receipt, the Pro credit, the
+// asserts — the lifted quota, the ceiling, the receipt, the full Pro price, the
 // survival of a downgrade, the revocation on refund — hangs off that one real
 // payment intent, so a break anywhere in the money trail surfaces here rather
 // than being papered over by a seeded row.
 //
 // Use cases (spec 2026-07-21 "Use cases"), run at BOTH viewports:
 //   U1  buy from a bitten gate; checkout, pass active, gate gone, invoice exists
-//   U6  the division past the pass's cap → refused, pass credited, never re-sold
+//   U6  the division past the pass's cap → refused, never re-sold
 //   U7  REMOVED by RS001 (registration demolition) — its mechanism was the
 //       public register POST, which no longer exists; owed back by RS006/RS007
 //   U12 billing page names the purchase and links its Stripe invoice
-//   U14 upgrade to Pro inside 30 days: same customer, the pass on the balance,
-//       card required, pass dormant not consumed
+//   U14 upgrade to Pro after a pass: same customer, nothing on the balance (the
+//       pass does not count toward Pro), card required, pass dormant not consumed
 //   U15 Pro downgrades to community — the pass survives on its competition
 //   U16 a full refund revokes the pass (and is where `refunds.create` on the
 //       restricted test key gets exercised for the first time)
@@ -251,40 +248,6 @@ async function expectPassCreditsOnPage(page: Page, orgSlug: string, count: { ai:
   }
 }
 
-/** The product's own record of the pass's subscription credit
- *  (`pass_credit_redemptions`), or null while there is none. Both money writes
- *  land in it only AFTER Stripe has confirmed them — the grant inserts the row
- *  once `createBalanceTransaction` returned (credit-then-insert), and the
- *  reversal stamps `reversed_at` once its debit returned — and only the delivery
- *  that actually moved the money writes it. That makes it the one completion
- *  signal that also covers a delivery the spec did not send. */
-async function passCreditRedemption(intent: string): Promise<{
-  amount_minor: number;
-  reversed: boolean;
-  reversed_minor: number | null;
-  undetermined: boolean;
-} | null> {
-  return withDb(async (sql) => {
-    const [row] = await sql<
-      { amount_minor: number; reversed: boolean; reversed_minor: number | null; undetermined: boolean }[]
-    >`
-      select amount_minor, reversed_at is not null as reversed, reversed_minor,
-             reversal_undetermined_at is not null as undetermined
-      from pass_credit_redemptions where payment_intent = ${intent}`;
-    return row ?? null;
-  });
-}
-
-/**
- * How long the server can still be moving pass-credit money after the spec's
- * OWN webhook delivery has returned — which on CI is not zero (see U16). Either
- * path makes at most three Stripe calls against this file's customers (grant:
- * read the charge, scan the balance history, credit; reversal: scan the history,
- * read the customer, debit), each capped by the server client's own per-request
- * timeout and never retried; the margin covers the DB write that follows.
- */
-const PASS_CREDIT_SETTLE_MS = 3 * STRIPE_REQUEST_TIMEOUT_MS + 5_000;
-
 async function stripeCustomerId(orgId: string): Promise<string | null> {
   return withDb(async (sql) => {
     const [row] = await sql<{ stripe_customer_id: string | null }[]>`
@@ -295,9 +258,8 @@ async function stripeCustomerId(orgId: string): Promise<string | null> {
   });
 }
 
-/** Pro's monthly Stripe price (same lookup the live suites use —
- *  pass-credit-live-fixture.ts's `proPrices` — scoped to just what U14
- *  needs to mint a real subscription). */
+/** Pro's monthly Stripe price, read from the plans row stripe:sync wrote:
+ *  just what U14 needs to mint a real subscription. */
 async function proMonthlyPriceId(): Promise<string> {
   return withDb(async (sql) => {
     const [row] = await sql<{ stripe_price_id_monthly: string | null }[]>`
@@ -796,13 +758,11 @@ for (const vp of VIEWPORTS) {
       // the pass a second time to an org that already holds it.
       await expect(page.locator("[data-pass-cta]")).toHaveCount(0);
 
-      // The upgrade page's ceiling state names the limit that blocked them and
-      // promises the credit — which is real here, because U1 actually paid.
+      // The upgrade page's ceiling state names the limit that blocked them.
       await page.goto(upgradeUrl(rig, "?feature=divisions.per_competition.max"));
       await expect(page.locator("[data-pass-active]")).toBeVisible({ timeout: 20_000 });
       await expect(page.locator("[data-ceiling-row]")).toHaveCount(1);
       await expect(page.locator("[data-ceiling-row]")).toContainText("Divisions");
-      await expect(page.locator("[data-pass-credit]")).toBeVisible();
       // Same derived negative as U1, on the ceiling state: a holder is never
       // re-quoted the rung they already bought. The Pro card on this page DOES
       // print Pro's monthly price, so this is a claim about the pass figure
@@ -844,7 +804,7 @@ for (const vp of VIEWPORTS) {
       await expect(invoice).toHaveAttribute("href", /invoice\.stripe\.com/);
     });
 
-    test(`U14 · upgrading to Pro credits the pass and leaves it dormant (${vp.name})`, async ({
+    test(`U14 · upgrading to Pro charges the full Pro price and leaves the pass dormant (${vp.name})`, async ({
       page,
     }) => {
       test.skip(!stripeUsable, "Stripe not usable — U1 skipped the pass money path");
@@ -860,24 +820,21 @@ for (const vp of VIEWPORTS) {
       expect(checkout.status).toBe(200);
       expect(checkout.data?.client_secret).toBeTruthy();
 
-      // Same Stripe customer the pass was charged to — a second customer would
-      // strand the credit where the subscription can never draw on it.
+      // Same Stripe customer the pass was charged to: one customer per
+      // organisation, whatever it buys.
       const customerId = await stripeCustomerId(rig.orgId);
       const pi = await stripe.paymentIntents.retrieve(passIntent);
       expect(customerId).toBe(pi.customer);
 
-      // The checkout call above only OPENS a Checkout session — it mints
-      // nothing. Task 2 (2d1d7885) moved the actual grant off this route and
-      // onto the subscription-created path (usecases/billing-events/
-      // handleSubscriptionChanged) / reconcile-on-return, neither of which a
-      // bare session-create reaches. Stripe has no public endpoint to deliver
-      // `customer.subscription.created` to on localhost, so — same technique
-      // U16 uses below for `charge.refunded` — a REAL test-mode subscription is
-      // minted on the SAME customer and hand-delivered with a real signature.
-      // `trial_period_days: 14` is production's default first-time trial
-      // (`checkoutTrialDays()`), which also matters for U16: a trialing
-      // subscription draws only a $0 invoice, so nothing should touch this
-      // balance before U16 refunds the pass.
+      // The checkout call above only OPENS a Checkout session. Stripe has no
+      // public endpoint to deliver `customer.subscription.created` to on
+      // localhost, so — same technique U16 uses below for `charge.refunded` — a
+      // REAL test-mode subscription is minted on the SAME customer and
+      // hand-delivered with a real signature, the way the subscription the
+      // checkout makes reaches the product (usecases/billing-events/
+      // handleSubscriptionChanged). `trial_period_days: 14` is production's
+      // default first-time trial (`checkoutTrialDays()`): a trialing
+      // subscription draws only a $0 invoice.
       const priceId = await proMonthlyPriceId();
       const groupId = await orgGroupIdSql(rig.orgId);
       const sub = await stripe.subscriptions.create({
@@ -886,37 +843,34 @@ for (const vp of VIEWPORTS) {
         currency: "usd",
         trial_period_days: 14,
         // BOTH keys, matching what buildEmbeddedCheckoutParams stamps in
-        // production exactly: `org_id` is what handleSubscriptionChanged reads
-        // to decide whether to credit at all; `subscription_id` is the durable
-        // stamp resolveGroupForStripeSub checks FIRST, ahead of the
+        // production exactly: `subscription_id` is the durable stamp
+        // resolveGroupForStripeSub checks FIRST, ahead of the
         // stripe_subscription_id / customer-id fallback arms.
         metadata: { org_id: rig.orgId, subscription_id: groupId },
       });
       expect(sub.status).toBe("trialing");
       proSubscriptionId = sub.id;
       await postSignedStripeWebhook(page, "customer.subscription.created", sub);
-      // On CI the forwarder relays Stripe's own `customer.subscription.created`
-      // too, and either copy can be the one that credits — the other returns
-      // having done nothing (U16 has the whole story). So wait for the product
-      // to record the credit, never merely for this delivery, before reading
-      // the balance it moved.
+      // The subscription reached the bill (on CI the forwarder may relay
+      // Stripe's own copy first; either one links it).
       await expect
-        .poll(async () => (await passCreditRedemption(passIntent))?.amount_minor ?? null, {
-          timeout: PASS_CREDIT_SETTLE_MS,
-        })
-        .toBe(passMinor("event_pass"));
+        .poll(
+          () =>
+            withDb(async (sql) => {
+              const [row] = await sql<{ stripe_subscription_id: string | null }[]>`
+                select stripe_subscription_id from subscriptions where id = ${groupId}`;
+              return row?.stripe_subscription_id ?? null;
+            }),
+          { timeout: 30_000 },
+        )
+        .toBe(sub.id);
 
-      // What was PAID sits on the customer BALANCE (D12 — Checkout refuses
-      // `discounts` alongside `allow_promotion_codes`, so a balance credit is
-      // the only lever). Same figure as the payment intent, from the same seed:
-      // a credit that drifts from the price is money given away or withheld.
+      // The price of the pass does not count toward Pro (design 2026-12-06,
+      // Q1): the customer's balance is what Stripe takes off the first invoice,
+      // and it is still nothing, so the first invoice after the trial is Pro's
+      // full price.
       const customer = (await stripe.customers.retrieve(customerId!)) as Stripe.Customer;
-      expect(customer.balance).toBe(-passMinor("event_pass"));
-      const txns = await stripe.customers.listBalanceTransactions(customerId!, { limit: 5 });
-      expect(
-        txns.data.some((t) => t.metadata?.pass_payment_intent === passIntent),
-        "the credit is traceable back to the pass that earned it",
-      ).toBe(true);
+      expect(customer.balance).toBe(0);
 
       // A pass holder's trial must start with a card on file.
       const sessions = await stripe.checkout.sessions.list({ customer: customerId!, limit: 1 });
@@ -1042,20 +996,9 @@ for (const vp of VIEWPORTS) {
       // does the work. On CI the `stripe listen` forwarder (see
       // postSignedStripeWebhook) relays Stripe's own `charge.refunded` for this
       // charge to this same server, under its own event id, while the spec is
-      // delivering its copy. Both reach `reversePassCreditOnRefund`, both pass
-      // its `reversed_at` fast-path read, and both call createBalanceTransaction
-      // with the one idempotency key `pass-credit-refund-reversal-{intent}`.
-      // Stripe answers the later one with 409 `idempotency_key_in_use`, and that
-      // delivery logs "pass credit reversal failed" and returns 200 having done
-      // nothing while the other's debit is still in flight. Twice on CI (PR
-      // #860's run, run 35996498230) the spec's copy was the later one, and this
-      // test read the balance straight after it returned: -1199, the credit
-      // U14 granted, not yet reversed. The product converges — the other copy
-      // lands the debit and stamps the row — so the defect was the READ.
-      //
-      // Modelled here on purpose, in the order the two red runs had it (Stripe's
-      // copy ahead: it has already revoked the pass before the spec's copy is
-      // sent), so every run meets the race rather than some CI runs only.
+      // delivering its copy. Modelled here on purpose, Stripe's copy ahead (it
+      // has already revoked the pass before the spec's copy is sent), so every
+      // run proves the later copy finds nothing to do and is still ACKed.
       // Arranged on observable state, not a sleep.
       const forwardedCopy = forwardSignedStripeWebhook(baseURL!, "charge.refunded", charge);
       await expect
@@ -1071,42 +1014,12 @@ for (const vp of VIEWPORTS) {
       expect(await passCreditsHeld(rig.compId)).toEqual({ ai: 0, seazn: 0 });
       await expectPassCreditsOnPage(page, rig.orgSlug, { ai: 0, seazn: 0 });
 
-      // Task 3's other half of the refund (design §5,
-      // `reversePassCreditOnRefund`): the £/$ subscription credit U14 granted
-      // must come back too, not just the pass entitlement — otherwise a
-      // refunded pass hands the money back in cash while the org still banks
-      // the discount on its Pro invoice. By this point in the serial run
-      // nothing else has touched the balance: U14's 14-day trial never drew an
-      // invoice, and U15 cancelled the still-trialing subscription before it
-      // could either — so the credit should be fully unspent and the reversal
-      // a clean return to 0. Read from Stripe rather than hardcoded:
-      // `reverseAmount`'s own `min(granted, max(-balance, 0))` formula would
-      // hand back LESS than the full amount if anything upstream had spent
-      // part of it, which would be a real finding about U15, not this test.
-      //
-      // Waited for on the product's own stamp, not on the spec's delivery (see
-      // above): `reversed_at` is written only after the debit returned, by
-      // whichever copy made it. The full amount, and NOT undetermined — a
-      // stamp that clawed back nothing would satisfy a bare `reversed`.
-      await expect
-        .poll(() => passCreditRedemption(passIntent), { timeout: PASS_CREDIT_SETTLE_MS })
-        .toEqual({
-          amount_minor: passMinor("event_pass"),
-          reversed: true,
-          reversed_minor: passMinor("event_pass"),
-          undetermined: false,
-        });
+      // U14's trial never drew an invoice and nothing was ever put on the
+      // balance for the pass, so the refund leaves the customer's balance at
+      // nothing: the money went back once, as cash.
       const customerId = await stripeCustomerId(rig.orgId);
       const refundedCustomer = (await stripe.customers.retrieve(customerId!)) as Stripe.Customer;
       expect(refundedCustomer.balance).toBe(0);
-      // However many copies arrived, ONE debit: the idempotency key collapsed
-      // them, and nothing debited twice.
-      const history = await stripe.customers.listBalanceTransactions(customerId!, { limit: 20 });
-      expect(
-        history.data
-          .filter((t) => t.metadata?.pass_payment_intent === passIntent && t.amount > 0)
-          .map((t) => t.amount),
-      ).toEqual([passMinor("event_pass")]);
       expect(await forwardedCopy, "Stripe's copy was ACKed too").toBe(200);
 
       await page.goto(upgradeUrl(rig));
