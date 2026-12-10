@@ -77,8 +77,8 @@ export interface DivisionCardStats {
   awaiting_confirmation: number;
   /** Discipline (owner-approved 3A, widened F7 2026-10-27): `pending` suspensions in this division, rules on or OFF — a
    *  referee's report and a manual record raise one with the rules off. Entitlement and the sport's discipline model are
-   *  the CALLER's questions — competition-desk.ts zeroes this for an org not entitled to `discipline.enforced` on the
-   *  competition, and for a sport with no Discipline tab. */
+   *  the CALLER's questions — competition-desk.ts zeroes this for a division where discipline does not run (`discipline-gate.ts`: no plan or
+   *  Event Pass on the competition and no suspension or enabled rules row of its own), and for a sport with no Discipline tab. */
   bans_to_review: number;
   capacity: number | null;
   stage_kinds: string[];

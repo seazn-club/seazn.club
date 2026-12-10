@@ -219,8 +219,8 @@ export interface PhaseInput {
   tz: string;
   awaitingRegistrations: number;
   /** Discipline (owner-approved 3A, 2026-10-27; widened F7): bans awaiting the organiser's review — `pending`
-   *  suspensions, rules on or off, only for an org entitled to `discipline.enforced` on this competition and a sport
-   *  with a discipline model (a Discipline tab to review them on). The caller resolves both conditions and passes 0
+   *  suspensions, rules on or off, only where discipline runs in the division (a plan or Event Pass covers this competition, or the
+   *  division already uses suspensions: C4b, `discipline-gate.ts`) and a sport with a discipline model (a Discipline tab to review them on). The caller resolves both conditions and passes 0
    *  otherwise; nothing here is ever enabled or confirmed. */
   bansToReview: number;
   /** W4 T11 (X-LE-10, K7, ruling 271): late players WAITING to join a started root knockout — automatic arrivals (a paid
