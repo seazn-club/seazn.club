@@ -31,6 +31,7 @@ vi.mock("next/headers", () => ({
 import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
 import { getDictionary, t } from "@/lib/i18n";
+import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
@@ -382,6 +383,35 @@ describe.skipIf(!HAS_DB)("createTeamFromPool: refusals", () => {
     await expect(
       createTeamFromPool(auth, divisionId, { display_name: "Still Filling", registration_ids: [men[0]!] }),
     ).resolves.toMatchObject({ roster_count: 1 });
+  });
+
+  // The billing freeze (freeze-guard-sites.test.ts is the ledger): a competition over `competitions.max_active` gets no new team.
+  it("402s a frozen competition and writes nothing; the same call passes once it thaws", async () => {
+    const { auth } = await seedOrg();
+    const { divisionId, competitionId } = await seedTeamDivision(auth);
+    const solos = await seedSolos(divisionId, 2);
+    const input = { display_name: "Frozen Out", registration_ids: solos };
+    const carts = async () =>
+      (await sql<{ n: number }[]>`select count(*)::int as n from registration_groups where competition_id = ${competitionId}`)[0]!.n;
+    const cartsBefore = await carts();
+    await sql`
+      insert into org_entitlement_overrides (org_id, feature_key, int_value)
+      values (${auth.orgId}, 'competitions.max_active', 0)`;
+    await invalidateOrgEntitlements(auth.orgId);
+
+    await expect(createTeamFromPool(auth, divisionId, input)).rejects.toMatchObject({
+      status: 402,
+      featureKey: "competitions.max_active",
+    });
+    expect(await teamCount(divisionId)).toBe(0);
+    expect(await carts()).toBe(cartsBefore);
+    expect(await poolIds(auth, divisionId)).toEqual(solos);
+    const mails = await sql`select 1 from email_outbox where kind = 'solo_signup_assigned' and ref_id in ${sql(solos)}`;
+    expect(mails).toHaveLength(0);
+
+    await sql`delete from org_entitlement_overrides where org_id = ${auth.orgId} and feature_key = 'competitions.max_active'`;
+    await invalidateOrgEntitlements(auth.orgId);
+    await expect(createTeamFromPool(auth, divisionId, input)).resolves.toMatchObject({ assigned_count: 2 });
   });
 
   it("asks before taking the division over its capacity, then creates", async () => {

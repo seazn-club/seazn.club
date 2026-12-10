@@ -60,6 +60,11 @@ export function mixedSelectionBlocks(
   return seen.size < 2;
 }
 
+/** The division's waiting players. */
+function readPool(divisionId: string): Promise<PoolCandidatesResponse> {
+  return apiV1<PoolCandidatesResponse>(`/api/v1/divisions/${divisionId}/registrations/pool-candidates`);
+}
+
 /** From a player's row: that player, or nobody if they have left the pool - never a stranger in their place.
  *  From the pool banner: as many as one team holds, longest-waiting first (the order the server lists them). */
 function openingSelection(pool: PoolCandidatesResponse, preselectedId: string | null): Set<string> {
@@ -86,11 +91,10 @@ export function RegistrationHubCreateTeamDialog({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [needsOverCapacityConfirm, setNeedsOverCapacityConfirm] = useState(false);
-  const poolUrl = `/api/v1/divisions/${divisionId}/registrations/pool-candidates`;
 
   useEffect(() => {
     let cancelled = false;
-    apiV1<PoolCandidatesResponse>(poolUrl)
+    readPool(divisionId)
       .then((res) => {
         if (cancelled) return;
         setData(res);
@@ -102,7 +106,7 @@ export function RegistrationHubCreateTeamDialog({
     return () => {
       cancelled = true;
     };
-  }, [poolUrl, preselectedId]);
+  }, [divisionId, preselectedId]);
 
   // A refusal lands under a list that may be scrolled far above it. Stable, so it scrolls once as the line appears.
   const reveal = useCallback((el: HTMLParagraphElement | null) => {
@@ -161,7 +165,7 @@ export function RegistrationHubCreateTeamDialog({
   /** After a refusal the pool has usually moved. Re-read it and keep the organiser's own ticks, minus anyone who has gone. */
   async function refreshPool() {
     try {
-      const res = await apiV1<PoolCandidatesResponse>(poolUrl);
+      const res = await readPool(divisionId);
       setData(res);
       setSelectedIds((prev) => new Set(res.candidates.map((c) => c.registration_id).filter((id) => prev.has(id))));
     } catch {

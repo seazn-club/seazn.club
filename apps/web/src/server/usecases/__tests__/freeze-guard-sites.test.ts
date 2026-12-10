@@ -122,6 +122,11 @@ const LEDGER: Record<string, [file: string, words: string]> = {
   "registration-approval.ts#approveRegistration": [REGISTRATIONS, REG_SWEEP],
   "registration-approval.ts#promoteFromWaitlist": [REGISTRATIONS, "refuses promote on a frozen competition"],
   "registration-approval.ts#rejectRegistration": [REGISTRATIONS, "refuses reject on a frozen competition"],
+  // Forming a team from the solo pool seats a new entrant, so it keeps the freeze like every write but scoring.
+  "registration-assign.ts#createTeamFromPool": [
+    "server/usecases/__tests__/registration-create-team-from-pool.test.ts",
+    "402s a frozen competition and writes nothing; the same call passes once it thaws",
+  ],
   "registrations/organiser-actions.ts#confirmRegistration": [REGISTRATIONS, REG_SWEEP],
   "registrations/organiser-actions.ts#confirmRegistrationWaived": [REGISTRATIONS, REG_SWEEP],
   "registrations/organiser-actions.ts#markRegistrationPaidOffline": [REGISTRATIONS, REG_SWEEP],
