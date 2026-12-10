@@ -44,7 +44,10 @@ import { stuckEventsAlertEmail } from "@/lib/email";
 import { captureError } from "@/lib/sentry";
 import { log } from "@/server/logger";
 import { sweepStuckEvents } from "../billing-events";
-import { staffAlertDrops, staffRows } from "./_money-fixtures";
+import { recordHandoverTidy } from "../billing-group-handover";
+import { seedBillingGroup } from "./_billing-lifecycle-fixtures";
+import { fakeStripeCards } from "./_fake-stripe-cards";
+import { cleanUpSponsorOrgs, staffAlertDrops, staffRows } from "./_money-fixtures";
 import { backendPid, pollWaitersBehind } from "../external-play/__tests__/_lock-waiters";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -101,8 +104,11 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+const made = { orgIds: [] as string[], userIds: [] as string[] };
+
 afterAll(async () => {
   if (!HAS_DB) return;
+  await cleanUpSponsorOrgs(made.orgIds, made.userIds);
   await sql`delete from email_outbox where kind = ${KIND} and lower(recipient) like ${`staff-${RUN}-%`}`;
   const g = globalThis as { _sql?: { end(): Promise<void> } };
   const client = g._sql;
@@ -213,5 +219,49 @@ describe.skipIf(!HAS_DB)("sweepStuckEvents (P1-7)", () => {
     const done = await sql<{ id: string }[]>`
       select id from billing_events where id = any(${ids}) and processed_at is not null`;
     expect(done.length).toBe(2); // the third is left for the next pass
+  });
+
+  // The retry of a billing group's hand-over tidy-up (billing-group-handover.ts) rides this sweep as an INTERNAL row: it has no event at
+  // Stripe, so the sweep must run the recorded work instead of fetching an event by that id. Driven here, not beside the hand-over's own
+  // tests, because the sweep works on the ledger's whole working set and this suite is the one that owns it (see beforeEach).
+  it("runs a recorded hand-over tidy-up as work, never fetching it from Stripe as an event, and stamps it done", async () => {
+    const g = await seedBillingGroup({ status: "active", prefix: "bes" });
+    made.orgIds.push(g.orgId);
+    made.userIds.push(g.ownerId);
+    const customerId = `cus_bes_${randomUUID().slice(0, 8)}`;
+    const fake = fakeStripeCards({
+      customerId,
+      subscriptionId: g.stripeSubId,
+      pms: [
+        { id: "pm_keep", fingerprint: "fp_keep" },
+        { id: "pm_old", fingerprint: "fp_old" },
+      ],
+      customerDefault: "pm_keep",
+      subscriptionDefault: null,
+    });
+    await sql`update subscriptions set stripe_customer_id = ${customerId} where id = ${g.groupId}`;
+    const id = await sql.begin((tx) => recordHandoverTidy(tx, { groupId: g.groupId, customerId, retire: ["pm_old"] }));
+    // The sweep's own selection: old enough, and the lease the request took has run out.
+    await sql`update billing_events set received_at = now() - interval '20 minutes', processing_started_at = null where id = ${id}`;
+    // A second, ordinary stuck row beside it: the sweep still replays an event from Stripe (the positive pair for the branch).
+    const evt = evtId("tidy-pair");
+    await seedStuck(evt, 0);
+    stripeMock.retrieve.mockImplementation((eid: string) => Promise.resolve(fakeEvent(eid)));
+    const keys = ["customers", "subscriptions", "paymentMethods"] as const;
+    Object.assign(stripeMock.stripe, Object.fromEntries(keys.map((k) => [k, (fake.stripe as unknown as Record<string, unknown>)[k]])));
+    let res: Awaited<ReturnType<typeof sweepStuckEvents>>;
+    try {
+      res = await sweepStuckEvents();
+    } finally {
+      for (const k of keys) delete (stripeMock.stripe as Record<string, unknown>)[k];
+    }
+
+    expect(res, "both rows ran").toEqual({ replayed: 2, failed: 0, alerted: 0 });
+    expect(stripeMock.retrieve, "the Stripe event was fetched").toHaveBeenCalledWith(evt);
+    expect(stripeMock.retrieve, "the internal row was not").not.toHaveBeenCalledWith(id);
+    const [row] = await sql<{ processed_at: Date | null }[]>`select processed_at from billing_events where id = ${id}`;
+    expect(row!.processed_at, "stamped done").not.toBeNull();
+    const left = [...fake.state.pms.values()].filter((p) => p.attached).map((p) => p.id);
+    expect(left, "the recorded card was detached and the kept card was not").toEqual(["pm_keep"]);
   });
 });

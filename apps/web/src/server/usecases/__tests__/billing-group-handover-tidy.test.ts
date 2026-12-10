@@ -22,13 +22,17 @@ vi.mock("@/server/email-outbox/transport", () => ({ deliver: vi.fn() }));
 import { sql } from "@/lib/db";
 import { acceptGroupTransfer, offerGroupTransfer } from "@/server/usecases/billing-groups";
 import { sweepHandoverTidy } from "../billing-group-handover";
-import { stuckLedgerEvents, sweepStuckEvents } from "../billing-events";
+import { stuckLedgerEvents } from "../billing-events";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
 const TIDY = "internal.group_handover_tidy";
 
+/** The groups this file built: their tidy-up rows would otherwise sit on the ledger, due for the next sweep, after the run. */
+const madeGroups: string[] = [];
+
 afterAll(async () => {
+  if (HAS_DB && madeGroups.length) await sql`delete from billing_events where type = ${TIDY} and subscription_id = any(${madeGroups})`;
   const g = globalThis as { _sql?: { end(): Promise<void> } };
   const client = g._sql;
   g._sql = undefined;
@@ -72,6 +76,7 @@ async function liveWorld() {
     insert into organizations (name, slug, created_by, subscription_id)
     values (${`Tidy Org ${s}`}, ${`tidy-${s}`}, ${payer.id}, ${groupId}) returning id`;
   await sql`insert into org_members (org_id, user_id, role) values (${orgId}, ${heir.id}, 'owner')`;
+  madeGroups.push(groupId);
   return { f, customer, subscription, payer, heir, groupId, orgId };
 }
 
@@ -89,9 +94,9 @@ const tidyRows = (groupId: string) =>
   sql<{ id: string; processed_at: Date | null; replay_attempts: number; payload: { customerId: string; retire: string[] } }[]>`
     select id, processed_at, replay_attempts, payload from billing_events where subscription_id = ${groupId} and type = ${TIDY} order by received_at`;
 const attached = (f: World["f"]) => [...f.state.pms.values()].filter((p) => p.attached).map((p) => p.id).sort();
-/** The sweep's own selection, made reachable: the row is old enough, and its lease has run out. */
+/** The lease on the row has run out. The row stays NEW on purpose: the ledger sweep selects on age (10 minutes), and this file must never put a row into the working set of a suite that runs the whole sweep beside it. */
 const makeDue = (groupId: string) =>
-  sql`update billing_events set received_at = now() - interval '11 minutes', processing_started_at = null where subscription_id = ${groupId} and type = ${TIDY} and processed_at is null`;
+  sql`update billing_events set processing_started_at = null where subscription_id = ${groupId} and type = ${TIDY} and processed_at is null`;
 
 beforeEach(() => {
   h.client = () => ({});
@@ -271,6 +276,7 @@ describe.skipIf(!HAS_DB)("the tidy-up after a hand-over", () => {
     });
     h.client = () => ({ ...f.stripe });
     const { payer, heir, groupId } = await seedCommunityGroup({ customer, prefix: "tidy" });
+    madeGroups.push(groupId);
     f.failOnCall("customers.update", 1);
     const res = await offerGroupTransfer({ actorUserId: payer.id, subscriptionId: groupId, newOwnerUserId: heir.id });
     expect(res.status, "committed, so the request says so").toBe("transferred");
@@ -293,27 +299,9 @@ describe.skipIf(!HAS_DB)("the tidy-up after a hand-over", () => {
   });
 });
 
-describe.skipIf(!HAS_DB)("the stuck-event sweep runs a pending tidy-up", () => {
-  it("picks the internal row up, never asks Stripe for it as an event, and stamps it done", async () => {
-    const w = await liveWorld();
-    const si = await offer(w, w.payer.id, w.heir.id, "pm_new");
-    w.f.failOnCall("paymentMethods.detach", 1);
-    await acceptGroupTransfer({ actorUserId: w.heir.id, setupIntentId: si });
-    const [row] = await tidyRows(w.groupId);
-    expect(row!.processed_at, "premise: pending").toBeNull();
-    await makeDue(w.groupId);
-    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_sweep");
-    try {
-      const res = await sweepStuckEvents(25);
-      expect(res.replayed, "anti-vacuity: the sweep ran something").toBeGreaterThanOrEqual(1);
-    } finally {
-      vi.unstubAllEnvs();
-    }
-    expect(h.events, "no Stripe event lookup was made for the internal row").not.toContain(row!.id);
-    expect(attached(w.f)).toEqual(["pm_new"]);
-    expect((await tidyRows(w.groupId))[0]!.processed_at).not.toBeNull();
-  });
-
+// The sweep itself (`sweepStuckEvents`) is driven in billing-events-sweep.test.ts: it works on the ledger's whole working set, so only the suite
+// that owns that set may call it. What is checked here needs no pass of it.
+describe.skipIf(!HAS_DB)("a pending tidy-up beside the stuck-event sweep", () => {
   it("a row whose lease is still live is left to the run that holds it: the sweep neither runs it nor fails it", async () => {
     const w = await liveWorld();
     const si = await offer(w, w.payer.id, w.heir.id, "pm_new");
