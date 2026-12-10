@@ -25,6 +25,10 @@ import {
  *     takes a sixth from the history panel and still holds FIVE: one was replaced, nothing else was deleted, and the notice names the
  *     one that went and the plan's figure (the PLAN's, read from the matrix below, never typed here).
  *
+ *  3. A DIVISION THAT ALREADY USES SUSPENSIONS KEEPS THEM (C4b, 2026-12-10). The pass ends while a ban waits for the organiser. The
+ *     Discipline tab still lists it and the organiser can confirm it from the tab; the rules are shown read-only behind the upgrade
+ *     prompt, because changing them still takes the plan.
+ *
  * Why a browser, when the use cases are covered: the notice's count is read from the create's own answer in `history-panel.tsx`, and the
  * ladder panel used to carry its own paywall branch. A node-only suite cannot see either render.
  *
@@ -244,6 +248,90 @@ test.describe("Nothing stops in the middle of an event when a pass ends (C4)", (
 
     await page.setViewportSize({ width: 375, height: 667 });
     await expect(notice).toBeVisible();
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("a division that already uses suspensions keeps its Discipline tab after the pass ends, and a ban can be confirmed from it", async ({ page }) => {
+    const request = page.request; // the owner who signs in below; the `request` fixture is the shared Pro account
+    const org = await seedCommunityOrg();
+    await loginAsOwner(page, org.ownerEmail);
+    const comp = await apiJson<{ id: string; slug: string }>(request, "/api/v1/competitions", "POST", {
+      ends_on: "2030-12-31",
+      name: `Pass discipline ${TAG} ${hex()}`,
+      visibility: "private",
+    });
+    expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+    // Football: the sport has a card model, so it has a Discipline tab at all.
+    const div = await apiJson<{ id: string; slug: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+      name: `Prem ${hex()}`,
+      sport_key: "football",
+      variant_key: "11-a-side",
+    });
+    expect(div.status, JSON.stringify(div.error)).toBe(201);
+    const divisionId = div.data!.id;
+    // The pass is what lets the rules be written and a ban be raised: Community is refused both.
+    await setPass(request, org, comp.data!.id, "live");
+    const rules = await apiJson(request, `/api/v1/divisions/${divisionId}/discipline-rules`, "PUT", {
+      enabled: true,
+      rules: { accumulation: [], dismissal: [{ key: "red", color: "red", ban_matches: 1 }] },
+    });
+    expect(rules.status, `premise: the rules can be written on a live pass: ${JSON.stringify(rules.error)}`).toBe(200);
+    const playerName = `Sent Off ${TAG} ${hex()}`;
+    const player = await apiJson<{ id: string }>(request, "/api/v1/persons", "POST", { full_name: playerName, consent: { public_name: true } });
+    expect(player.status, JSON.stringify(player.error)).toBe(201);
+    const entrants = await apiJson(request, `/api/v1/divisions/${divisionId}/entrants`, "POST", [
+      { kind: "team", display_name: `Rovers ${hex()}`, seed: 1, members: [{ person_id: player.data!.id }] },
+      { kind: "team", display_name: `City ${hex()}`, seed: 2 },
+    ]);
+    expect(entrants.status, JSON.stringify(entrants.error)).toBe(201);
+    const ban = await apiJson<{ id: string; status: string }>(request, `/api/v1/divisions/${divisionId}/suspensions`, "POST", {
+      person_id: player.data!.id,
+      matches_total: 2,
+      reason: "violent conduct",
+    });
+    expect(ban.status, `premise: a ban can be recorded on a live pass: ${JSON.stringify(ban.error)}`).toBe(201);
+    expect(ban.data!.status).toBe("pending");
+
+    // The pass ends. Premise, the plan really is gone: changing the rules is refused (402), and a division that never used suspensions is
+    // refused the list too.
+    await setPass(request, org, comp.data!.id, "ended");
+    const refused = await apiJson(request, `/api/v1/divisions/${divisionId}/discipline-rules`, "PUT", {
+      enabled: false,
+      rules: { accumulation: [], dismissal: [{ key: "red", color: "red", ban_matches: 1 }] },
+    });
+    expect(refused.status, "premise: changing the rules needs the plan again").toBe(402);
+    const fresh = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+      name: `Fresh ${hex()}`,
+      sport_key: "football",
+      variant_key: "11-a-side",
+    });
+    expect(fresh.status).toBe(201);
+    const untouched = await apiJson(request, `/api/v1/divisions/${fresh.data!.id}/suspensions`, "GET");
+    expect(untouched.status, "premise: a division that never used suspensions is still gated").toBe(402);
+
+    const statusOf = async () =>
+      withDb(async (sql) => (await sql<{ status: string }[]>`select status from suspensions where id = ${ban.data!.id}`)[0]!.status);
+
+    // The tab: the queue is there with the waiting ban, the rules are read-only, and the prompt says why.
+    await page.goto(`/o/${org.orgSlug}/c/${comp.data!.slug}/d/${div.data!.slug}?tab=discipline`);
+    await expect(page.getByTestId("discipline-panel")).toBeVisible({ timeout: 30_000 });
+    const pending = page.getByTestId("pending-row").filter({ hasText: playerName });
+    await expect(pending, "the ban that was waiting is still listed").toBeVisible();
+    const prompt = page.locator('[data-feature="discipline.enforced"]');
+    await expect(prompt, "the upgrade prompt is where the rules would be changed").toHaveCount(1);
+    await expect(prompt).toContainText("Your suspensions keep working");
+    await expect(page.getByRole("button", { name: "Save rules" }), "the rules cannot be saved").toHaveCount(0);
+    await expect(page.getByLabel("Enforce suspensions in this division"), "…and the switch is locked").toBeDisabled();
+    await expectNoHorizontalScroll(page);
+
+    // The organiser confirms the ban from the tab: it becomes active, in the page and in the database.
+    await pending.getByRole("button", { name: "Confirm" }).click();
+    await expect(page.getByTestId("active-row").filter({ hasText: playerName }), "the confirmed ban is listed as active").toBeVisible({ timeout: 20_000 });
+    await expect(pending).toHaveCount(0);
+    expect(await statusOf(), "the database agrees").toBe("active");
+
+    await page.setViewportSize({ width: 375, height: 667 });
+    await expect(page.getByTestId("discipline-panel")).toBeVisible();
     await expectNoHorizontalScroll(page);
   });
 });
