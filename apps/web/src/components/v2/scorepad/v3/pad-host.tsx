@@ -3298,19 +3298,35 @@ export function PadHostV3(props: PadHostV3Props) {
        *  carries a real reason code while the client one is always the generic
        *  fallback. */}
       {(rejectionMsg ?? dispatchRefusal) && (
-        <p
-          data-role="v3-rejection"
-          // R6 fix pass 3, gap 1: this banner appears AFTER a tap, and it is
-          // now the only evidence the tap happened at all — the optimistic
-          // ribbon/row/chip/countdown are rolled back with it. A bare <p>
-          // that materialises mid-match is announced to nobody; `alert` is a
-          // live region, changes no pixel, and is the difference between
-          // "rendered" and "noticed" for a scorer whose eyes are on the ice.
-          role="alert"
-          className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-        >
-          {rejectionMsg ?? dispatchRefusal}
-        </p>
+        // P0 (2026-12): a refused tap stays reported until the scorer dismisses it - a later tap does not erase it (`usePadPipeline`'s
+        // `lastRejection`), which is how a ball lost among rapid taps went unnoticed. The dismiss sits BESIDE the live region, not inside
+        // it: the alert reads the sentence, and the button is its own control (own row's column, so it never wraps under the text at 320).
+        <div className="flex min-w-0 items-center gap-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p
+            data-role="v3-rejection"
+            // R6 fix pass 3, gap 1: this banner appears AFTER a tap, and it is
+            // now the only evidence the tap happened at all — the optimistic
+            // ribbon/row/chip/countdown are rolled back with it. A bare <p>
+            // that materialises mid-match is announced to nobody; `alert` is a
+            // live region, changes no pixel, and is the difference between
+            // "rendered" and "noticed" for a scorer whose eyes are on the ice.
+            role="alert"
+            className="min-w-0 flex-1 break-words"
+          >
+            {rejectionMsg ?? dispatchRefusal}
+          </p>
+          <button
+            type="button"
+            data-testid="pad-rejection-dismiss"
+            onClick={() => {
+              pipeline.dismissRejection();
+              setDispatchRefusal(null);
+            }}
+            className="min-h-9 shrink-0 rounded-md border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+          >
+            {msg("scorepad.rejection.dismiss")}
+          </button>
+        </div>
       )}
 
       {/* W2e Task 30 (D3, D13): a sanction that ends the match has no ending recorded. In the host's unordered band, right

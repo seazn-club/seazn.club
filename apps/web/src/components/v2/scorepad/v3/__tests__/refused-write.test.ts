@@ -498,3 +498,33 @@ describe("the rejection banner announces itself", () => {
     expect(tag.endsWith(">")).toBe(true);
   });
 });
+
+// P0 (2026-12): a refused tap stays on screen until the scorer dismisses it. The hook half (a later tap does not erase it) is
+// use-pad-pipeline.test.tsx's and pad-rapid-cricket.test.tsx's; this is the host half - the control that takes it down - and
+// e2e/scorepad-v3-cricket.spec.ts drives it in a browser. A source scan cannot see a dead handler, so it pins only what a scan can:
+// the control exists, is its own button, sits OUTSIDE the live region, and calls the hook's own dismiss and the host's own refusal clear.
+describe("the rejection banner can be dismissed", () => {
+  const src = readFileSync(join(process.cwd(), "src/components/v2/scorepad/v3/pad-host.tsx"), "utf8").replace(/^\s*\/\/.*$/gm, "");
+  const marker = src.indexOf('data-testid="pad-rejection-dismiss"');
+  const button = src.slice(src.lastIndexOf("<button", marker), src.indexOf("</button>", marker));
+  const alertEnd = src.indexOf("</p>", src.indexOf('data-role="v3-rejection"'));
+
+  it("a dismiss button exists and is a real button", () => {
+    expect(marker, "the dismiss control is gone").toBeGreaterThan(-1);
+    expect(button.startsWith("<button")).toBe(true);
+    expect(button).toContain('type="button"');
+  });
+
+  it("it takes down both the pipeline's refusal and the host's own", () => {
+    expect(button).toContain("pipeline.dismissRejection()");
+    expect(button).toContain("setDispatchRefusal(null)");
+  });
+
+  it("it sits outside the live region, after it", () => {
+    expect(alertEnd, "the live region closes before the button opens").toBeLessThan(marker);
+  });
+
+  it("it is worded from the dictionary, not hard-coded", () => {
+    expect(button).toContain('msg("scorepad.rejection.dismiss")');
+  });
+});

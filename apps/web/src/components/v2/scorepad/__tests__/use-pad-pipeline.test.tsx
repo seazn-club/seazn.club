@@ -443,6 +443,173 @@ describe("usePadPipeline — reconciliation on ack", () => {
   });
 });
 
+// P0 (organiser, staging): rapid taps on a cricket pad lost balls. A server-wins override is the pad's answer to "my fold and the
+// server's differ" - and it is a statement about ONE ledger tip, made from a read that may be answered long after the taps behind it. Four
+// guards keep it from ruling over taps it knows nothing about; each has its own test, because two guards covering for each other are each
+// untested. (The end-to-end proof, with the real cricket fold, is pad-rapid-cricket.test.tsx.)
+describe("usePadPipeline — a server-wins override is a statement about one ledger tip", () => {
+  const mod = resolveModuleClient("generic", "1.0.0");
+  const cfg = { resultMode: "win_loss", allowDraws: false, points: { w: 3, d: 1, l: 0 }, progressScore: false };
+  const lineups = defaultLineupPair(mod.positions);
+  const score = (seq: number, by: string, points: number): EventEnvelope => ({
+    id: `s-${seq}`,
+    fixtureId: "fx-1",
+    seq,
+    type: "generic.score",
+    payload: { by, points },
+    recordedAt: "2026-12-11T00:00:00.000Z",
+    recordedBy: "user-1",
+  });
+  const fold = (...events: EventEnvelope[]) => foldClient(mod, cfg, lineups, events);
+  const running = (s: unknown) => (s as { running: { home: number; away: number } }).running;
+  const state = (last_seq: number, ...events: EventEnvelope[]): FixtureStateResult => ({ status: "in_play", last_seq, state: fold(...events), summary: null, outcome: null });
+  // What the pad's own fold reads after H3 then A3, and the server's differing one at the first tip (H1: a concurrent scorer's view).
+  const AFTER_TWO = { home: 3, away: 3 };
+  const SERVER_AT_ONE = state(1, score(1, "H", 1));
+
+  it("a read OLDER than the ledger's tip is not a verdict", async () => {
+    // Rig: two acks (tip 2); the second read comes back as the server held it at 1 (it left before our second write landed, or a lagging
+    // copy) and differs from what the pad holds. That state lacks the tap the pad holds: it must not go over it.
+    let reads = 0;
+    const { transport } = fakeTransport({
+      appendResults: [success(1), success(2)],
+      fetchStateImpl: async () => (++reads === 1 ? state(1, score(1, "H", 3)) : SERVER_AT_ONE),
+    });
+    const pad = mountPipeline(baseParams({ module: mod, cfg, lineups, transport }));
+    await pad.current.submit("generic.score", { by: "H", points: 3 });
+    await pad.current.submit("generic.score", { by: "A", points: 3 });
+    await tick();
+    expect(reads, "rig: both reads were answered").toBe(2);
+    expect(running(pad.current.state), "the pad shows its own fold, not an older state").toEqual(AFTER_TWO);
+  });
+
+  it("the negative pair: a read AHEAD of the ledger, with nothing of ours in flight, is someone else's write and the server wins", async () => {
+    const { transport } = fakeTransport({ appendResults: [success(1)], fetchStateImpl: async () => state(2, score(1, "H", 3), score(2, "A", 3)) });
+    const pad = mountPipeline(baseParams({ module: mod, cfg, lineups, transport }));
+    await pad.current.submit("generic.score", { by: "H", points: 3 });
+    await tick();
+    expect(running(pad.current.state)).toEqual(AFTER_TWO);
+    expect(pad.current.queueDepth, "rig: nothing of ours in flight").toBe(0);
+  });
+
+  it("a read answered after the ledger MOVED ON is not a verdict, however late it comes", async () => {
+    const late = deferred<FixtureStateResult>();
+    let reads = 0;
+    const { transport } = fakeTransport({
+      appendResults: [success(1), success(2)],
+      fetchStateImpl: async () => (++reads === 1 ? late.promise : state(2, score(1, "H", 3), score(2, "A", 3))),
+    });
+    const pad = mountPipeline(baseParams({ module: mod, cfg, lineups, transport }));
+    await pad.current.submit("generic.score", { by: "H", points: 3 });
+    await pad.current.submit("generic.score", { by: "A", points: 3 }); // the ledger is at 2; the first read is still out
+    await tick();
+    expect(reads, "rig: both reads were issued").toBe(2);
+    late.resolve(SERVER_AT_ONE); // a verdict about tip 1, delivered at tip 2: it differs from the pad's fold at 1 ({3,0})
+    await tick();
+    expect(running(pad.current.state), "the late read did not overrule the newer ledger").toEqual(AFTER_TWO);
+  });
+
+  it("a late read that matches an old tip does not take down the override of a newer one", async () => {
+    // The mirror of the test above, for the verdict that CLEARS: read 1 (tip 1) is out when tap 2 lands; read 2 (tip 2) finds the server
+    // differing and wins; then read 1 comes back, agreeing with what the pad held at tip 1. That agreement is about tip 1.
+    const late = deferred<FixtureStateResult>();
+    let reads = 0;
+    const SERVER_AT_TWO = state(2, score(1, "H", 3), score(2, "A", 1));
+    const { transport } = fakeTransport({
+      appendResults: [success(1), success(2)],
+      fetchStateImpl: async () => (++reads === 1 ? late.promise : SERVER_AT_TWO),
+    });
+    const pad = mountPipeline(baseParams({ module: mod, cfg, lineups, transport }));
+    await pad.current.submit("generic.score", { by: "H", points: 3 });
+    await pad.current.submit("generic.score", { by: "A", points: 3 });
+    await tick();
+    expect(running(pad.current.state), "rig: the server's differing fold won at tip 2").toEqual({ home: 3, away: 1 });
+    late.resolve(state(1, score(1, "H", 3))); // matches the pad's fold at tip 1
+    await tick();
+    expect(running(pad.current.state), "the old tip's agreement did not take the newer override down").toEqual({ home: 3, away: 1 });
+  });
+
+  it("an override never hides a tap still in flight", async () => {
+    const gate = deferred<AppendCallResult>();
+    let appends = 0;
+    const scripted = fakeTransport({ appendResults: [success(1)], fetchStateImpl: async () => SERVER_AT_ONE });
+    const transport: PadTransport = { ...scripted.transport, appendEvent: (f, b) => (++appends === 1 ? scripted.transport.appendEvent(f, b) : gate.promise) };
+    const pad = mountPipeline(baseParams({ module: mod, cfg, lineups, transport }));
+    await pad.current.submit("generic.score", { by: "H", points: 3 });
+    await tick();
+    expect(running(pad.current.state), "rig: the server's differing fold won at tip 1").toEqual({ home: 1, away: 0 });
+
+    const second = pad.current.submit("generic.score", { by: "A", points: 3 }); // not yet acked
+    expect(running(pad.current.state), "the pad shows the tap just made, on top of the ledger").toEqual(AFTER_TWO);
+    gate.resolve(success(2));
+    await second;
+  });
+
+  it("an override belongs to the tip it was decided at: once the ledger moves, the pad shows its fold again", async () => {
+    const second = deferred<FixtureStateResult>();
+    let reads = 0;
+    const { transport } = fakeTransport({
+      appendResults: [success(1), success(2)],
+      fetchStateImpl: async () => (++reads === 1 ? SERVER_AT_ONE : second.promise),
+    });
+    const pad = mountPipeline(baseParams({ module: mod, cfg, lineups, transport }));
+    await pad.current.submit("generic.score", { by: "H", points: 3 });
+    await tick();
+    expect(running(pad.current.state), "rig: the server's differing fold won at tip 1").toEqual({ home: 1, away: 0 });
+
+    await pad.current.submit("generic.score", { by: "A", points: 3 }); // acked at 2; its own read is not yet answered
+    await tick();
+    expect(reads, "rig: the second read is out").toBe(2);
+    expect(pad.current.queueDepth, "rig: nothing in flight").toBe(0);
+    expect(running(pad.current.state), "the override of tip 1 says nothing about tip 2").toEqual(AFTER_TWO);
+    second.resolve(state(2, score(1, "H", 3), score(2, "A", 3)));
+    await tick();
+    expect(running(pad.current.state)).toEqual(AFTER_TWO);
+  });
+});
+
+describe("usePadPipeline — a refused tap stays reported until the scorer dismisses it", () => {
+  const refusal: AppendCallResult = { kind: "rejected", code: "WRONG_PHASE", message: "not decided" };
+  const running = (s: unknown) => (s as { running: { home: number; away: number } }).running;
+
+  it("an accepted tap afterwards does not erase it; dismissRejection does", async () => {
+    const { transport } = fakeTransport({ appendResults: [refusal, success(1)] });
+    const pad = mountPipeline(baseParams({ transport }));
+    await pad.current.submit("core.finalize", {});
+    expect(pad.current.lastRejection?.code, "rig: the refusal is up").toBe("WRONG_PHASE");
+    await pad.current.submit("generic.score", { by: "H", points: 2 });
+    expect(running(pad.current.state), "rig: the later tap was recorded").toEqual({ home: 2, away: 0 });
+    expect(pad.current.lastRejection?.code, "the refusal outlived the later tap").toBe("WRONG_PHASE");
+    pad.current.dismissRejection();
+    expect(pad.current.lastRejection).toBeNull();
+  });
+
+  it("a held tap afterwards does not erase it either", async () => {
+    const { transport } = fakeTransport({ appendResults: [refusal, success(1)] });
+    const pad = mountPipeline(baseParams({ transport }));
+    await pad.current.submit("core.finalize", {});
+    await pad.current.submitHeld("generic.score", { by: "H", points: 2 }, HOLD_MS, vi.fn());
+    expect(pad.current.lastRejection?.code).toBe("WRONG_PHASE");
+  });
+
+  it("a duplicate-press notice is transient: the next distinct tap takes it down", async () => {
+    const { transport } = fakeTransport({ appendResults: [success(1), success(2)] });
+    const pad = mountPipeline(baseParams({ transport }));
+    const first = pad.current.submit("generic.score", { by: "H", points: 1 });
+    const again = pad.current.submit("generic.score", { by: "H", points: 1 }); // the same press read twice
+    await Promise.all([first, again]);
+    expect(pad.current.lastRejection?.code, "rig: the duplicate was refused").toBe("DOUBLE_SUBMIT");
+    await pad.current.submit("generic.score", { by: "A", points: 1 });
+    expect(pad.current.lastRejection, "nothing was lost: the notice goes with the next tap").toBeNull();
+  });
+
+  it("dismissing with nothing up is a no-op", () => {
+    const pad = mountPipeline(baseParams());
+    pad.current.dismissRejection();
+    expect(pad.current.lastRejection).toBeNull();
+  });
+});
+
 describe("usePadPipeline — queue depth across a real multi-event drain", () => {
   it("is non-zero mid-drain (2 queued), shrinks to 1, then to 0 — not merely 0 at the end", async () => {
     const gate1 = deferred<AppendCallResult>();
@@ -572,7 +739,7 @@ describe("usePadPipeline — throttled flag", () => {
 });
 
 describe("usePadPipeline — lastRejection", () => {
-  it("captures a 422-class permanent rejection and clears it on the next submit", async () => {
+  it("captures a 422-class permanent rejection and keeps it through the next submit, until it is dismissed", async () => {
     const { transport } = fakeTransport({
       appendResults: [
         { kind: "rejected", code: "INVALID_EVENT", message: "unknown entrant" },
@@ -585,7 +752,10 @@ describe("usePadPipeline — lastRejection", () => {
     expect(pad.current.lastRejection).toEqual({ code: "INVALID_EVENT", message: "unknown entrant" });
     expect(pad.current.queueDepth).toBe(0); // poison removed, not retried forever
 
+    // P0 (2026-12): the next tap does NOT erase the report of the lost one - the scorer dismisses it.
     await pad.current.submit("generic.score", { by: "A", points: 1 });
+    expect(pad.current.lastRejection).toEqual({ code: "INVALID_EVENT", message: "unknown entrant" });
+    pad.current.dismissRejection();
     expect(pad.current.lastRejection).toBeNull();
   });
 
@@ -2305,7 +2475,8 @@ describe("usePadPipeline — live stream wiring (review finding 3)", () => {
     ]);
     const listEventsSince = vi.fn(
       async (): Promise<LedgerSlotEvent[]> => [
-        { seq: 1, type: "generic.score", payload: { by: "A", points: 7 }, recorded_by: "user-2", device_link_id: null },
+        // A whole ledger row, as `GET /events` answers: id and recorded_at are what let the pad fold it (`ledgerSlotToEnvelope`).
+        { id: "concurrent-1", seq: 1, type: "generic.score", payload: { by: "A", points: 7 }, recorded_at: "2026-08-12T00:00:00.000Z", recorded_by: "user-2", device_link_id: null },
       ],
     );
     const transport: PadTransport = {
@@ -2658,7 +2829,10 @@ describe("usePadPipeline — a throwing optimistic fold degrades instead of cras
     // Not bricked: a legitimate action submitted right after still works.
     await pad.current.submit("generic.score", { by: "H", points: 2 });
     expect((pad.current.state as { running: { home: number; away: number } }).running).toEqual({ home: 2, away: 0 });
-    expect(pad.current.lastRejection).toBeNull(); // cleared by the fresh submit
+    // P0 (2026-12): the refusal stays up until the scorer dismisses it - a later tap, accepted or not, does not erase the report of the lost one.
+    expect(pad.current.lastRejection?.code).toBe("WRONG_PHASE");
+    pad.current.dismissRejection();
+    expect(pad.current.lastRejection).toBeNull();
   });
 });
 

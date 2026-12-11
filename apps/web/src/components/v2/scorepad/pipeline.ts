@@ -169,7 +169,15 @@ export function resolveConflict(
  *  not reimplemented per-caller inside a future React hook. Generic over the
  *  module's own State type. */
 export function reconcile<State>(optimistic: State, server: State): ReconcileResult<State> {
-  return deepEqual(optimistic, server) ? { kind: "match", state: server } : { kind: "diverged", optimistic, server };
+  // The server's state is a jsonb column: what it holds is the WIRE form of its fold. The module's own fold keeps keys valued `undefined`
+  // (cricket's `fine.fielding`, `fine.unfacedIncoming`) that the wire never carries, so comparing the two raw read every cricket ack as a
+  // divergence (P0, 2026-12) - and a divergence is a server-wins override on screen. Compare the optimistic state as it would read back.
+  return deepEqual(wireForm(optimistic), server) ? { kind: "match", state: server } : { kind: "diverged", optimistic, server };
+}
+
+/** `value` as the server would hold it: through JSON, as its jsonb column does. An `undefined` (a state with nothing) stays as it is. */
+function wireForm<T>(value: T): T {
+  return value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
 }
 
 // ---------------------------------------------------------------------------

@@ -6741,6 +6741,7 @@
   "scorepad.queue.resyncing": "Syncing…",
   "scorepad.queue.throttled": "Catching up — too many taps at once",
   "scorepad.rejection.fallback": "That action couldn't be recorded.",
+  "scorepad.rejection.dismiss": "Dismiss",
   "scorepad.refusal.invalid": "Not recorded — that action isn't valid here.",
   "scorepad.refusal.signedOut": "Not recorded — your session has ended. Sign in again, then retake it.",
   "scorepad.refusal.planLocked": "Not recorded — this action needs a plan upgrade.",
