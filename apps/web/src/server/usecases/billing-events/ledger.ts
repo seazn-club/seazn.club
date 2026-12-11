@@ -164,11 +164,14 @@ export async function sweepStuckEvents(limit = 25): Promise<{
   alerted: number;
 }> {
   if (!process.env.STRIPE_SECRET_KEY) return { replayed: 0, failed: 0, alerted: 0 };
+  // `replay_attempts < 4` is a LITERAL on purpose, never `${STUCK_EVENT_PARKED_ATTEMPTS}`: a bound parameter is `< $1` to the planner, which cannot
+  // prove it implies the partial index `billing_events_unprocessed_idx`'s predicate (V537: "the sweep states `replay_attempts < 4` literally"), so a
+  // generic plan seq-scans the table. resolvers-plpgsql.test.ts pins that this literal equals STUCK_EVENT_PARKED_ATTEMPTS.
   const rows = await sql<{ id: string; type: string; replay_attempts: number }[]>`
     select id, type, replay_attempts from billing_events
     where processed_at is null
       and received_at < now() - interval '10 minutes'
-      and replay_attempts < ${STUCK_EVENT_PARKED_ATTEMPTS}
+      and replay_attempts < 4
     order by received_at
     limit ${limit}`;
   let replayed = 0,

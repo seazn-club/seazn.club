@@ -22,6 +22,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { connectionOptions, sql } from "@/lib/db";
+import { STUCK_EVENT_PARKED_ATTEMPTS } from "@/server/usecases/billing-group-handover";
 import { hasRealtime, readPolicies, rolledBack, stubRealtime, visibility } from "./helpers/realtime-stub";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -225,6 +226,22 @@ describe.skipIf(!HAS_DB)("the applied resolvers (real Postgres)", () => {
     expect(sqm.acl?.some((a) => a.startsWith("=")), "PUBLIC regained execute").toBe(false);
     expect(sqm.acl?.some((a) => a.startsWith("app_user=X/")), "app_user lost execute").toBe(true);
     for (const r of rows.filter((x) => x.sig.startsWith("org_has_feature"))) expect(r.acl, r.sig).toBeNull();
+  });
+});
+
+// No database needed: a source read. The sweep's WHERE filter states `replay_attempts < 4` as a LITERAL (V537: a bound parameter cannot be proven to
+// imply the partial index's predicate), while everything else asks the number by name. The two must be one number, or the sweep would pick rows
+// the park step has not parked (or skip rows it still owes a retry).
+describe("the sweep's literal replay_attempts bound is the parked constant", () => {
+  const ledger = readFileSync(resolve(REPO, "apps/web/src/server/usecases/billing-events/ledger.ts"), "utf8");
+  const sweepQuery = /select id, type, replay_attempts from billing_events[\s\S]*?limit \$\{limit\}/.exec(ledger)?.[0];
+
+  it("reads `replay_attempts < N` literally, with no bound parameter, and N is STUCK_EVENT_PARKED_ATTEMPTS", () => {
+    expect(sweepQuery, "the sweep's query was not found in ledger.ts").toBeTruthy();
+    const bounds = [...sweepQuery!.matchAll(/replay_attempts\s*<\s*(\S+)/g)].map((m) => m[1]!);
+    expect(bounds, "exactly one replay_attempts bound in the sweep's query").toHaveLength(1);
+    expect(bounds[0], "a bound parameter (`${...}`) cannot serve the partial index").toMatch(/^\d+$/);
+    expect(Number(bounds[0])).toBe(STUCK_EVENT_PARKED_ATTEMPTS);
   });
 });
 
