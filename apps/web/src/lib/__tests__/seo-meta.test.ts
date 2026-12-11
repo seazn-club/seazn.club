@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { alt as rootOgAlt } from "../../app/opengraph-image";
 import { OG_ALT, marketingMeta, ogTitle, pageTitle } from "../seo-meta";
 import { LOCALES } from "../i18n-constants";
-import { breadcrumbLd, serializeJsonLd } from "../../components/seo/json-ld";
+import { breadcrumbLd, organizationLd, serializeJsonLd, websiteLd } from "../../components/seo/json-ld";
 
 // Real dictionary titles that already carry the brand (the root template would double them).
 const BRANDED = [
@@ -33,11 +33,12 @@ describe("pageTitle / ogTitle", () => {
 
 describe("marketingMeta", () => {
   const m = marketingMeta({ lang: "fr", path: "/pricing", title: "Pricing", description: "d" });
-  it("canonical is the page's own /{lang} URL, with every locale + x-default", () => {
+  it("canonical is the page's own /{lang} URL, with every locale + x-default + llms.txt alternate", () => {
     expect(m.alternates?.canonical).toBe("/fr/pricing");
     const langs = m.alternates?.languages as Record<string, string>;
     expect(Object.keys(langs).sort()).toEqual([...LOCALES, "x-default"].sort());
     expect(langs["x-default"]).toBe("/en/pricing");
+    expect(m.alternates?.types).toEqual({ "text/plain": "/llms.txt" });
   });
   it("carries its own og title, url and image (a page-level openGraph replaces the root one)", () => {
     expect(m.openGraph).toMatchObject({ title: "Pricing", url: "/fr/pricing", siteName: "Seazn Club" });
@@ -60,6 +61,24 @@ describe("json-ld", () => {
     };
     expect(b.itemListElement.map((i) => i.position)).toEqual([1, 2]);
     expect(b.itemListElement.every((i) => i.item.startsWith("http"))).toBe(true);
+  });
+  it("websiteLd and organizationLd declare Seazn Club for Google Site Name and entity links", () => {
+    expect(websiteLd()).toMatchObject({
+      "@type": "WebSite",
+      name: "Seazn Club",
+      alternateName: "Seazn",
+      inLanguage: [...LOCALES],
+    });
+    expect(organizationLd()).toMatchObject({
+      "@type": "Organization",
+      name: "Seazn Club",
+      alternateName: "Seazn",
+      email: "support@seazn.club",
+    });
+    expect(organizationLd().sameAs).toEqual([
+      "https://play.google.com/store/apps/details?id=com.seazn.capture",
+      "https://github.com/seazn-club",
+    ]);
   });
 });
 

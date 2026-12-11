@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { barlowCondensed } from "@/lib/fonts";
+import { LLMS_ALTERNATE } from "@/lib/seo-meta";
 import { siteOrigin } from "@/lib/site-origin";
 import { AnalyticsBootstrap } from "@/components/analytics-bootstrap";
 import { CookieConsent } from "@/components/cookie-consent";
 import { ConfirmProvider } from "@/components/ui/confirm-provider";
 import { HtmlLang } from "@/components/i18n/html-lang";
+import { BackScrollReset } from "@/components/marketing/back-scroll-reset";
 import { PopStateGuardRoot } from "@/components/popstate-guard";
 import { RevshareCapture } from "@/components/revshare-capture";
 
@@ -24,11 +26,17 @@ export const metadata: Metadata = {
   description:
     "Run fair, fun, multi-sport tournaments for your club. Chess, carrom, cricket and more.",
   metadataBase: new URL(siteOrigin()),
+  alternates: {
+    types: LLMS_ALTERNATE,
+  },
   icons: {
     icon: [
       { url: "/icons/icon-16.png", sizes: "16x16", type: "image/png" },
       { url: "/icons/icon-32.png", sizes: "32x32", type: "image/png" },
       { url: "/icons/icon-48.png", sizes: "48x48", type: "image/png" },
+      { url: "/icons/icon-96.png", sizes: "96x96", type: "image/png" },
+      { url: "/icons/icon-144.png", sizes: "144x144", type: "image/png" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/favicon.ico", sizes: "any" },
     ],
     apple: [
@@ -72,6 +80,7 @@ export default function RootLayout({
         {/* Before Next's router hears a Back: a page with unsaved edits (the registration hub) can hold one that would
             leave it. Here, at the root, because only a listener added before the router's runs before it. */}
         <PopStateGuardRoot />
+        <BackScrollReset />
         {/* Confirmation dialogs everywhere (v3/03 §3) — console and public
             trees both have destructive actions. */}
         <ConfirmProvider>{children}</ConfirmProvider>

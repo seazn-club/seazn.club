@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PRODUCT_IMAGES, type ProductImageKey } from "@/lib/marketing/product-images";
-import { Closing, DemoClub, PageHero, PhoneRow, Questions, Road, SplitBand, Ticket } from "../parts";
+import { Closing, DemoClub, PageHero, PhoneRow, ProductPage, Questions, Road, SplitBand, Ticket } from "../parts";
 
 const PUBLIC = path.resolve(__dirname, "../../../../../public");
 
@@ -142,5 +142,19 @@ describe("product page parts", () => {
     const closing = html.slice(html.indexOf('data-section="closing"'));
     expect(closing.match(/<a /g)).toHaveLength(2);
     expect(html).not.toContain("<nav");
+  });
+
+  it("ProductPage emits BreadcrumbList and MobileApplication JSON-LD when passed", () => {
+    const html = renderToStaticMarkup(
+      <ProductPage
+        breadcrumbs={[{ name: "Seazn Club", path: "/en" }, { name: "Streaming", path: "/en/product/streaming" }]}
+        mobileApp={{ description: "Stream from an Android phone.", path: "/en/product/streaming" }}
+      >
+        <p>body</p>
+      </ProductPage>,
+    );
+    const scripts = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map((m) => JSON.parse(m[1]!) as Record<string, unknown>);
+    expect(scripts.map((s) => s["@type"])).toEqual(["BreadcrumbList", "MobileApplication"]);
+    expect(scripts[1]!.installUrl).toContain("play.google.com/store/apps/details?id=com.seazn.capture");
   });
 });

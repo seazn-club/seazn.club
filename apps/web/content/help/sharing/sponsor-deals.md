@@ -1,5 +1,6 @@
 ---
 title: Sponsor deals
+seoTitle: Sports sponsor packages, invoices & proof of play
 description: Add a deal to a sponsor, choose how it is paid and when it goes live, and follow it through payment, approval, end and refund.
 order: 6.2
 related: sharing/sponsors, sharing/sponsors-packages, sharing/sponsor-invoices, billing/plans

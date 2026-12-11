@@ -16,7 +16,7 @@ import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import { marketingMeta } from "@/lib/seo-meta";
-import { JsonLd, organizationLd, softwareApplicationLd } from "@/components/seo/json-ld";
+import { JsonLd, organizationLd, softwareApplicationLd, websiteLd } from "@/components/seo/json-ld";
 import { readRecentQuickMatches } from "@/server/usecases/quick-match-recent";
 import { listQuickMatchSports } from "@/server/usecases/quick-match-sports";
 import { log } from "@/server/logger";
@@ -88,6 +88,7 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
 
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
+      <JsonLd data={websiteLd()} />
       <JsonLd data={organizationLd()} />
       <JsonLd data={softwareApplicationLd(t(d, "home.meta.description"))} />
       <main>

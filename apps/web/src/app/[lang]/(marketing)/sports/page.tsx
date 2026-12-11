@@ -35,7 +35,7 @@ export default async function SportsIndexPage({ params }: { params: Promise<{ la
 
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
-      <ProductPage>
+      <ProductPage breadcrumbs={[{ name: "Seazn Club", path: `/${lang}` }, { name: t(d, "nav.sports"), path: `/${lang}${PATH}` }]}>
         <PageHero crumb={s("crumb")} title={<Accent text={s("h1")} />} lede={s("lede")} primary={{ label: s("pick"), href: "#sports" }} secondary={{ label: shared("startFree"), href: SIGNUP }} />
 
         <section className="mkp-sec mkp-night" id="sports" data-section="sports">

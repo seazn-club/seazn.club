@@ -1,5 +1,6 @@
 ---
 title: Carrom
+seoTitle: Carrom board-by-board & queen scoring pad
 description: Score carrom one board at a time: who won it, the coins left and whether the queen was covered. Games and the match add up for you.
 order: 2
 related: scoring/basics, scoring/fidelity, scoring/corrections, scoring/knockout-deciders

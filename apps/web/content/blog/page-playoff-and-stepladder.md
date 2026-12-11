@@ -2,6 +2,7 @@
 title: What are a Page playoff and a stepladder final?
 description: Both finals series reward finishing high in the league. A Page playoff gives the top two a second chance; a stepladder makes the lower seeds climb.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: knockout
 sports: all
@@ -10,32 +11,40 @@ related: third-place-match, double-elimination-explained, groups-into-knockout, 
 examples: page-playoff-and-stepladder
 ---
 
-A plain knockout after a league throws away most of what the league proved: the team that finished first can go out to the team that finished fourth in one bad match. A Page playoff and a stepladder both fix that by rewarding a higher finish. A Page playoff gives the top two a second chance. A stepladder makes everyone below the top seed win their way up, one rung at a time.
+**Quick answer:** Both formats reward finishing high in the standings rather than wiping the slate clean in a plain knockout:
+
+- **Page playoff:** Top **2** get a **second chance** if they lose once; 3rd and 4th are sudden death.
+- **Stepladder:** Lowest seeds play first and climb rung by rung — while **1st waits straight in the final**.
 
 {{example:page-playoff-and-stepladder}}
 
-## How a Page playoff rewards the top two
+## How a Page playoff works
 
-A Page playoff takes the top {{fact:page-playoff-and-stepladder.pageField}} and plays {{fact:page-playoff-and-stepladder.pageMatches}} matches. First and second meet in Qualifier 1, and the winner goes straight to the final. Third and fourth meet in the Eliminator, and the loser is out.
+Taking the top **{{fact:page-playoff-and-stepladder.pageField}}** over **{{fact:page-playoff-and-stepladder.pageMatches}} matches**:
 
-The loser of Qualifier 1 is not out. They get a second chance in Qualifier 2, against the winner of the Eliminator, for the other place in the final. So the top two can each lose once and still win the title, and third and fourth cannot. The second chance is for a loss that was played: a player who loses Qualifier 1 by forfeit, withdrawal or retirement is out at once, and does not go on to Qualifier 2. In the example, {{fact:page-playoff-and-stepladder.pageQ1Loser}} loses Qualifier 1 and still finishes as champion: {{fact:page-playoff-and-stepladder.pageChampion}}.
+1. **Qualifier 1 (1st vs 2nd):** Winner goes straight to the **Final**.
+2. **Eliminator (3rd vs 4th):** Loser is **out**; winner moves on.
+3. **Qualifier 2:** Loser of Qualifier 1 faces the Eliminator winner for the second Final spot. *(Note: the Q1 safety net applies only to a played defeat — forfeiting, withdrawing, or retiring from Q1 puts you out straight away.)*
 
-That is the point of the format. Finishing in the top two is worth a safety net, and finishing third or fourth still keeps you in the hunt.
+In the example, **{{fact:page-playoff-and-stepladder.pageQ1Loser}}** drop Qualifier 1 and still recover to win the championship (**{{fact:page-playoff-and-stepladder.pageChampion}}**).
 
-## How a stepladder rewards every place
+## How a stepladder works
 
-A stepladder lines the players up by finishing place. The two lowest play first. The winner climbs to meet the next player up, and so on, until the last winner meets the top seed in the final. With {{fact:page-playoff-and-stepladder.stepPlayers}} players there are {{fact:page-playoff-and-stepladder.stepMatches}} matches.
+Every rung on the ladder makes finishing one spot higher pay off. With **{{fact:page-playoff-and-stepladder.stepPlayers}} qualifiers** (**{{fact:page-playoff-and-stepladder.stepMatches}} matches total**):
 
-Every place is worth something. The top seed, {{fact:page-playoff-and-stepladder.stepTop}}, plays {{fact:page-playoff-and-stepladder.stepTopMatches}} match, the final, and waits rested while the others play. The bottom seed has to win every match on the way. In the example {{fact:page-playoff-and-stepladder.stepBottom}} wins {{fact:page-playoff-and-stepladder.stepBottomWins}} in a row, loses the final and finishes {{fact:page-playoff-and-stepladder.stepBottomPlace}}.
+- The two lowest seeds play Match 1.
+- Each winner climbs to meet the next seed up until the **Final**, where rested **#1 ({{fact:page-playoff-and-stepladder.stepTop}})** plays only **{{fact:page-playoff-and-stepladder.stepTopMatches}} match**.
+- In the example, bottom-seeded **{{fact:page-playoff-and-stepladder.stepBottom}}** wins **{{fact:page-playoff-and-stepladder.stepBottomWins}} in a row** before losing the final to finish **{{fact:page-playoff-and-stepladder.stepBottomPlace}}**.
 
 ## Which one to pick
 
-Pick a Page playoff when the top two should be safe from one bad game, as in many cricket leagues. Pick a stepladder when each extra place in the table should count, as in bowling finals, and when you want a lower seed to earn the final by winning every match on the way up.
+| Choose **Page playoff** when… | Choose **Stepladder** when… |
+| --- | --- |
+| The top two should have a one-loss safety net (like IPL/cricket finals) | Every single league place should earn a clear structural advantage (like bowling finals) |
 
 ## Where to find it in Seazn
 
-Both are finals stages. Pick **Group + Playoffs (IPL style)** for a Page playoff of the top four, or **Group + Stepladder** for a stepladder of the top places you choose; each follows a group stage. **Swiss Playoff** ends a Swiss with the same Page playoff instead.
+- Pick **Group + Playoffs (IPL style)** (or **Swiss Playoff**) for a Page playoff of the top four.
+- Pick **Group + Stepladder** for a stepladder of however many top spots you set.
 
-The public division page names the matches Qualifier 1, Eliminator, Qualifier 2 and Final for a Page playoff, and numbers the rungs of a stepladder. The organiser's run sheet is terser: it groups the first round as "Qualifiers" and names a seat that is waiting on a match "Loser of R1·1".
-
-The draw is made from the standings alone and is never told the sport, and both are offered in all {{fact:page-playoff-and-stepladder.sportCount}} sports.
+Public pages label matches *Qualifier 1*, *Eliminator*, *Qualifier 2*, and *Final* (or numbered rungs for a stepladder), while your run sheet shows *"Qualifiers"* and placeholders like *"Loser of R1·1"*. Both work across all **{{fact:page-playoff-and-stepladder.sportCount}} sports**.

@@ -1,4 +1,5 @@
 import { SPORT_PAGES } from "@/lib/marketing/sport-pages";
+import { revshareEnabled } from "@/lib/revshare-shared";
 import type { MetadataRoute } from "next";
 import { cachedPublicSitemapEntries } from "@/server/public-site/sitemap-cache";
 import { liveGames } from "@/games/registry";
@@ -65,8 +66,11 @@ function contentEntries(): MetadataRoute.Sitemap {
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticEntries: MetadataRoute.Sitemap = [
     marketing("", { changeFrequency: "weekly", priority: 1 }),
+    marketing("/start", { changeFrequency: "monthly", priority: 0.7 }),
+    marketing("/play", { changeFrequency: "monthly", priority: 0.7 }),
     marketing("/live", { changeFrequency: "hourly", priority: 0.9 }),
     marketing("/pricing", { changeFrequency: "monthly", priority: 0.9 }),
+    ...(revshareEnabled() ? [marketing("/affiliates", { changeFrequency: "monthly", priority: 0.5 })] : []),
     marketing("/product/streaming", { changeFrequency: "monthly", priority: 0.8 }),
     marketing("/product/remote-scoring", { changeFrequency: "monthly", priority: 0.8 }),
     marketing("/product/format", { changeFrequency: "monthly", priority: 0.8 }),

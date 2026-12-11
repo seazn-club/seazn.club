@@ -1,5 +1,6 @@
 ---
 title: Device links
+seoTitle: QR code volunteer match scoring without login
 description: Give any phone a link that scores one match, with no account and no app. It works until the match is finalized or cancelled, or its result moves the competition on.
 order: 3
 related: scoring/scorer-sheets, scoring/scorer-role, scoring/corrections
@@ -58,4 +59,4 @@ A link works until the match is finalized or cancelled, or its result moves the 
 
 **Two phones scanned the same QR.** Two phones that scanned the same QR share one link, so either can void the other's entries, and both can score. If they tap at the same moment both taps land. See [score conflicts](/help/scoring/conflicts). Keep to one phone for each match.
 
-**What if the court has no signal?** The pad queues entries. See [scoring without signal](/help/scoring/offline-scoring).
+**What if the court has no signal?** The pad queues entries. See [scoring without signal](/help/scoring/offline-scoring) and [remote and offline scoring](/product/remote-scoring).

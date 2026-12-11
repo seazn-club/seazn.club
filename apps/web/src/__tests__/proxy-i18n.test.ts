@@ -27,6 +27,8 @@ describe("marketing [lang] rewrite honors the resolved locale", () => {
 
   it("rewrites unprefixed sub-paths to the cookie's locale, keeping the path", () => {
     expect(rewriteTarget(proxy(req("/start", { cookie: "seazn_locale=nl" })))).toBe("/nl/start");
+    expect(rewriteTarget(proxy(req("/play", { cookie: "seazn_locale=fr" })))).toBe("/fr/play");
+    expect(rewriteTarget(proxy(req("/play")))).toBe("/en/play");
     expect(rewriteTarget(proxy(req("/pricing", { cookie: "seazn_locale=fr" })))).toBe("/fr/pricing");
     // The contact page: unprefixed like /pricing, the query kept for the topic preselect.
     expect(rewriteTarget(proxy(req("/contact", { cookie: "seazn_locale=fr" })))).toBe("/fr/contact");

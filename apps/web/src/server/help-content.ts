@@ -50,6 +50,8 @@ export interface HelpArticle {
   slug: string;
   section: string;
   title: string;
+  /** Optional search-result `<title>` override when the sidebar/H1 title is short (e.g. a sport name). */
+  seoTitle?: string;
   description: string;
   order: number;
   markdown: string;
@@ -242,6 +244,7 @@ export function allHelpArticles(): Map<string, HelpArticle> {
         slug,
         section: section.name,
         title: meta.title ?? file.replace(/\.md$/, ""),
+        ...(meta.seoTitle ? { seoTitle: meta.seoTitle } : {}),
         description: meta.description ?? "",
         order: Number(meta.order ?? 99),
         markdown: body,

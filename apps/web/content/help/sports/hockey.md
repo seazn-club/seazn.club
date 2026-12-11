@@ -1,5 +1,6 @@
 ---
 title: Field hockey
+seoTitle: Field hockey scoring: quarters, cards & shoot-outs
 description: Score field hockey goals by type, cards that leave a team short, quarters, penalty corners and shoot-outs on one pad.
 order: 5
 related: scoring/basics, scoring/knockout-deciders, scoring/lineups, sports/icehockey
@@ -50,4 +51,4 @@ Teams level on points are split by matches won, goal difference and goals for (t
 
 **Where do cards count against a player?** See [discipline](/help/divisions/discipline).
 
-**I'm scoring ice hockey.** That is a different pad. See [ice hockey](/help/sports/icehockey).
+**I'm scoring ice hockey.** That is a different pad. See [ice hockey](/help/sports/icehockey), or try the [field hockey tournament demo](/sports/hockey).

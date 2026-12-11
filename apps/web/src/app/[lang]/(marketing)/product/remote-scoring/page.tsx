@@ -36,7 +36,10 @@ export default async function RemoteScoringProductPage({ params }: { params: Pro
 
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
-      <ProductPage>
+      <ProductPage
+        breadcrumbs={[{ name: "Seazn Club", path: `/${lang}` }, { name: t(d, "nav.product.remoteScoring"), path: `/${lang}${PATH}` }]}
+        mobileApp={{ description: s("meta.description"), path: `/${lang}${PATH}` }}
+      >
         <PageHero
           crumb={s("crumb")}
           title={<Accent text={s("h1")} />}

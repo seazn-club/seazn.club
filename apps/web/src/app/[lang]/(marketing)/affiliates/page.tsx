@@ -5,6 +5,7 @@ import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import { AFFILIATE_PORTAL_URL, AFFILIATE_TERMS } from "@/lib/affiliate-terms";
 import { revshareEnabled } from "@/lib/revshare-shared";
+import { LLMS_ALTERNATE } from "@/lib/seo-meta";
 
 // Public entry point to the Revshare affiliate program. 404s unless the master
 // switch is on (NEXT_PUBLIC_REVSHARE_ENABLED=1), so stg/local never advertise a
@@ -30,6 +31,8 @@ export async function generateMetadata({
         ...Object.fromEntries(["en", "fr", "es", "nl"].map((l) => [l, `/${l}/affiliates`])),
         "x-default": "/en/affiliates",
       },
+      // A page that declares `alternates` replaces the root layout's, so the llms.txt link is repeated here.
+      types: LLMS_ALTERNATE,
     },
   };
 }

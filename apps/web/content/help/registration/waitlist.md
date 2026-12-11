@@ -1,5 +1,6 @@
 ---
 title: The waitlist
+seoTitle: Tournament registration waitlist & auto-offers
 description: When a division fills, new entries queue and move up as places free.
 order: 4
 related: registration/open-registration, registration/registrants, registration/card-payments

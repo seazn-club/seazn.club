@@ -1,5 +1,5 @@
 // The help template at 1280, in a browser: what the unit suite (src/app/help/__tests__, no DOM) cannot see — the one
-// centred 680px column an article shares with a blog post, with no side menus, the ways on from an article, links to
+// centred 704px column an article shares with a blog post, with no side menus, the ways on from an article, links to
 // another article's heading landing it in view below the sticky site nav, search loading its index only when asked and
 // working from the keyboard, no sideways scroll, and axe. The seven narrower widths are e2e/mobile/help.spec.ts.
 import { expect, test, type Page } from "@playwright/test";
@@ -45,7 +45,7 @@ async function visit(page: Page, path: string) {
   await dismissCookieBanner(page);
 }
 
-test("1280: one centred 680px column — search, title, body, previous and next — and no side menu anywhere", async ({ page }) => {
+test("1280: one centred 704px column — search, title, body, previous and next — and no side menu anywhere", async ({ page }) => {
   let checked = 0;
   for (const path of [LONG, "/help/scheduling/match-day-stream", "/help/scoring/basics"]) {
     await visit(page, path);
@@ -92,7 +92,7 @@ test("from an article: next and previous, the section crumb to its card, and Hel
   expect(listed.has("/help/formats")).toBe(true);
 });
 
-// The reading column (the post's 680px, components/reading/reading-column.ts) holds about 70 characters a line of the 20px
+// The reading column (the post's 704px, components/reading/reading-column.ts) holds about 72 characters a line of the 20px
 // serif, as a post does (it held about 60 in the old 34rem column beside the side menus). Measured in the page:
 // the characters on each rendered line of the article's longest paragraph, from the text's own glyph boxes.
 async function longestLine(page: Page): Promise<{ lines: number; maxChars: number }> {
@@ -291,7 +291,7 @@ test.describe("the reading style", () => {
     await visit(page, LONG);
     const prose = (await page.locator(".reading-prose").boundingBox())!;
     expect([Math.round(prose.x), Math.round(prose.width)]).toEqual([Math.round(post.x), Math.round(post.width)]);
-    expect(Math.round(prose.width)).toBe(680);
+    expect(Math.round(prose.width)).toBe(704);
     await expect(page.locator(".blog-prose")).toHaveCount(0);
     // Organiser prose is `.competition-prose` alone: the same element without the reading class keeps the 15px sans.
     const plain = await page.evaluate(() => {

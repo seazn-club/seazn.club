@@ -1,5 +1,6 @@
 ---
 title: Scoring without signal
+seoTitle: Offline sports scoring app without Wi-Fi or 4G
 description: Lost signal in the middle of a match does not lose the match. Entries queue on the device and send when you are back online.
 order: 13
 related: scoring/conflicts, scoring/device-links
@@ -41,3 +42,5 @@ Nothing is lost. Each device sends its own entries when it comes back, so the le
 
 > **Example**
 > Phone A taps Mira twice and phone B taps Jonas three times, both offline. A reconnects first, then B. The ledger holds Mira, Mira, Jonas, Jonas, Jonas and both phones show 2-3. If the order matters to the rally count (the server, the court side), [void](/help/scoring/corrections) and re-enter. For two entries that land close together, see [score conflicts](/help/scoring/conflicts).
+
+See [offline and QR code scoring](/product/remote-scoring) for how the Android app queues taps on court.

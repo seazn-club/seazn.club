@@ -1,5 +1,6 @@
 ---
 title: Cricket
+seoTitle: Cricket ball-by-ball scorer, NRR & super overs
 description: Score cricket ball by ball with the batters and bowler set once, or over by over, and see how a tied match goes to a super over.
 order: 4
 related: scoring/basics, scoring/knockout-deciders, scoring/fidelity, scoring/lineups
@@ -74,3 +75,5 @@ A new cricket match opens at **Every detail**. Lower levels record less: **Resul
 ## The league table
 
 Every format pays 2 for a win, 1 for a tie, 1 for no result and 0 for a loss. A drawn Test match pays 1. When teams are level, the division's **Standings** tab lists the order under "Tie-break cascade": points, wins, net run rate, head-to-head, seeding, then a drawing of lots.
+
+Try the live ball-by-ball pad and net run rate table on [cricket tournaments](/sports/cricket).

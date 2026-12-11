@@ -15,6 +15,9 @@ const BRAND = "Seazn Club";
 /** Mirrors `alt` in app/opengraph-image.tsx (a test pins the two equal); the explicit image below would otherwise drop it. */
 export const OG_ALT = "Seazn Club — any sport, live in minutes";
 
+/** `<link rel="alternate" type="text/plain">` advertising `/llms.txt` in `<head>` (segments declaring `alternates` merge it explicitly because Next shallow-merges `alternates`). */
+export const LLMS_ALTERNATE = { "text/plain": "/llms.txt" } as const;
+
 /** A title that already names the brand is used as-is; anything else gets the root template's suffix. */
 export function pageTitle(title: string): Metadata["title"] {
   return title.includes(BRAND) ? { absolute: title } : title;
@@ -54,6 +57,7 @@ export function marketingMeta(opts: {
         ...Object.fromEntries(LOCALES.map((l) => [l, localizedPath(l, path)])),
         "x-default": localizedPath("en", path),
       },
+      types: LLMS_ALTERNATE,
     },
     openGraph: {
       type: "website",

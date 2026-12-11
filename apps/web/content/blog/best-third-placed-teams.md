@@ -2,6 +2,7 @@
 title: How are the best third-placed teams picked?
 description: Third-placed teams come from different groups of different sizes. Seazn compares them on the same number of matches, so a bigger group gets no head start.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: groups
 sports: all
@@ -10,40 +11,39 @@ related: groups-into-knockout, level-on-points-who-finishes-higher, round-robin-
 examples: best-third-placed-teams
 ---
 
-Some cups send the top teams of each group through, then fill the last places with the best third-placed teams. Third-placed teams never met, and their groups may not be the same size, so a plain look at the tables is not fair. Seazn compares them on the same number of matches.
-
-## Why the thirds are hard to compare
-
-Two teams from different groups have no match between them, so there is no head-to-head result to look at. That step is left out of the comparison. What is left is the record each team made in its own group.
-
-The groups may also differ in size. {{fact:best-third-placed-teams.teams}} teams cannot be split into {{fact:best-third-placed-teams.groupCount}} equal groups, so a group has an extra team, and its third-placed team has played one more match than the others. More matches means more chances to score points, and that is not a better team.
+**Quick answer:** When groups have uneven sizes, a bigger pool gives its third-placed team an extra game to farm points. Seazn strips out matches against bottom-placed teams in larger pools so every third-placed contender is compared across the **exact same number of matches** (ignoring head-to-head since different groups never met).
 
 ## The example
 
-Here are {{fact:best-third-placed-teams.teams}} football teams, listed best seed first: {{fact:best-third-placed-teams.signUpOrder}}. They are dealt into {{fact:best-third-placed-teams.groupCount}} groups of {{fact:best-third-placed-teams.groupSizes}}. The top {{fact:best-third-placed-teams.topEach}} of each group go through, and the {{fact:best-third-placed-teams.bestCount}} best third-placed teams fill the other places: {{fact:best-third-placed-teams.qualified}} in all.
+Here are **{{fact:best-third-placed-teams.teams}} football teams** ({{fact:best-third-placed-teams.signUpOrder}}) split into **{{fact:best-third-placed-teams.groupCount}} groups of {{fact:best-third-placed-teams.groupSizes}}**. The top **{{fact:best-third-placed-teams.topEach}}** per group advance automatically, plus the **{{fact:best-third-placed-teams.bestCount}} best third-placed teams** (**{{fact:best-third-placed-teams.qualified}} total**).
 
 {{example:best-third-placed-teams}}
 
-## The same number of matches
+## Comparing on the same match count
 
-The smallest group sets the number: every third-placed team is compared on {{fact:best-third-placed-teams.comparedMatches}} matches. A group with more teams than the smallest has its bottom teams' results left out of its third-placed team's record, one team for each extra team in the group. {{fact:best-third-placed-teams.largerGroup}} has {{fact:best-third-placed-teams.largerGroupSize}} teams and the smallest group has {{fact:best-third-placed-teams.smallestGroupSize}}, so the results against its last-placed team are left out. That team is {{fact:best-third-placed-teams.leftOutTeam}}, who finished {{fact:best-third-placed-teams.leftOutPlace}}.
+Every third-placed side is ranked on **{{fact:best-third-placed-teams.comparedMatches}} matches** — matching the smallest group:
 
-{{fact:best-third-placed-teams.largerThird}} finished third in their group with {{fact:best-third-placed-teams.largerThirdFullRecord}}. Their win over {{fact:best-third-placed-teams.leftOutTeam}} gave all of those points. In the smaller groups third place is last place, so there is nobody beneath the third-placed team to take points from. Without that match their record is {{fact:best-third-placed-teams.largerThirdComparedRecord}}, which is what the other two teams are measured against. A group as small as the smallest has nothing left out, and when every group is the same size nothing is left out anywhere.
+- For each extra team above **{{fact:best-third-placed-teams.smallestGroupSize}}**, results against that group's bottom finisher are dropped.
+- Here **{{fact:best-third-placed-teams.largerGroup}}** ({{fact:best-third-placed-teams.largerGroupSize}} teams) drops matches against **{{fact:best-third-placed-teams.leftOutPlace}} team {{fact:best-third-placed-teams.leftOutTeam}}**.
+- **{{fact:best-third-placed-teams.largerThird}}** had **{{fact:best-third-placed-teams.largerThirdFullRecord}}** overall, all from beating {{fact:best-third-placed-teams.leftOutTeam}} — leaving **{{fact:best-third-placed-teams.largerThirdComparedRecord}}** when compared fairly against smaller pools where 3rd place had nobody below them.
 
-## Counting every result gives another answer
+*(When all groups are the same size, nothing is dropped anywhere.)*
 
-With every result counted, {{fact:best-third-placed-teams.fullRecordLeader}} would lead the third-placed teams. On the same number of matches the first is {{fact:best-third-placed-teams.comparedLeader}}. That is the point of the rule: the extra team in a group is the one a third-placed team can score off, and the others have no such team.
+## Why dropping extra matches changes who qualifies
 
-So the third-placed teams that go through are {{fact:best-third-placed-teams.thirdsThrough}}, and {{fact:best-third-placed-teams.outThird}} is out.
+| Ranking method | Best third-placed leader | Qualified thirds | Out |
+| --- | --- | --- | --- |
+| **Raw group totals** | {{fact:best-third-placed-teams.fullRecordLeader}} | Would reward bigger group | — |
+| **Equalised match count** | **{{fact:best-third-placed-teams.comparedLeader}}** | **{{fact:best-third-placed-teams.thirdsThrough}}** | {{fact:best-third-placed-teams.outThird}} |
 
-## How they are ranked
+Equalised tables use the sport's own tie-breaks without head-to-head (see [how level teams are split](/blog/level-on-points-who-finishes-higher)), and advancing thirds slot into the [knockout bracket](/blog/groups-into-knockout) behind winners and runners-up.
 
-The compared records are put in order by the sport's own table rules, with the head-to-head steps removed. In football that is points first, then goal difference. [Two teams finish level on points: who finishes higher?](/blog/level-on-points-who-finishes-higher) covers how a table treats teams that are level on points.
+## What Seazn shows publicly
 
-## What Seazn writes down
+Seazn explains the exact exclusion below the group standings:
 
-Seazn writes the comparison down under the group tables, so nobody has to work it out. The line is "{{fact:best-third-placed-teams.footnoteLine}}". A "{{fact:best-third-placed-teams.leftOutButton}}" button opens the list of results that were left out: "{{fact:best-third-placed-teams.footnoteLeftOutLine}}". A group that left nothing out says so too: "{{fact:best-third-placed-teams.footnoteNothingLeftOut}}". Where [the groups feed the knockout](/blog/groups-into-knockout), these third-placed teams take the seats after the group winners and runners-up.
+- Footnote summary: *"{{fact:best-third-placed-teams.footnoteLine}}"*
+- Expandable **"{{fact:best-third-placed-teams.leftOutButton}}"** list: *"{{fact:best-third-placed-teams.footnoteLeftOutLine}}"*
+- Equal-sized group note: *"{{fact:best-third-placed-teams.footnoteNothingLeftOut}}"*
 
-## In every sport
-
-Groups with the best third-placed teams are offered in all {{fact:best-third-placed-teams.sportCount}} sports. Each sport compares the third-placed teams by its own table order, with the head-to-head steps removed, and what changes from sport to sport is which records come first, never how many matches they are compared on.
+Available across all **{{fact:best-third-placed-teams.sportCount}} sports**, ranking on each sport's own non-head-to-head table order.

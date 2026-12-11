@@ -1,5 +1,6 @@
 ---
 title: Tennis
+seoTitle: Tennis point-by-point scorer, sets & tie-breaks
 description: Score tennis point by point, with games, sets, tie-breaks and the serve handled for you, or enter a finished set's games directly.
 order: 9
 related: scoring/basics, scoring/fidelity, scoring/corrections, sports/badminton
@@ -57,3 +58,5 @@ A new tennis match opens at **Every detail**. See [choosing a detail level](/hel
 ## How the league table breaks ties
 
 A tennis league table scores a win as 2 and a loss as 0. When sides are level, the division's **Standings** tab lists the tie-break order under "Tie-break cascade": wins, matches played, head-to-head between the two, set ratio, head-to-head, game ratio, head-to-head, seeding, then a drawing of lots.
+
+Try the interactive scoring pad on [tennis tournaments](/sports/tennis).

@@ -9,7 +9,7 @@ import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import { HelpRelated } from "@/components/help/help-related";
 import { helpBlogLinks } from "@/server/blog-help-links";
 import { JsonLd } from "@/components/seo/json-ld";
-import { FORMAT_GALLERY_DESCRIPTION as DESCRIPTION, FORMAT_GALLERY_TITLE as TITLE, helpBreadcrumbLd, helpCollectionLd } from "@/lib/help-seo";
+import { FORMAT_GALLERY_DESCRIPTION as DESCRIPTION, FORMAT_GALLERY_TITLE as TITLE, helpBreadcrumbLd, helpCollectionLd, helpMetadata } from "@/lib/help-seo";
 
 // Prerendered and cached at the edge (layout.tsx): a request-time read fails the build. 300 s: the badge reads the plan table.
 export const dynamic = "error";
@@ -17,7 +17,12 @@ export const revalidate = 300;
 
 const TRAIL = [{ href: "/help#formats", label: "Formats" }];
 
-export const metadata: Metadata = { title: TITLE, description: DESCRIPTION, alternates: { canonical: "/help/formats" } };
+export const metadata: Metadata = helpMetadata({
+  path: "/help/formats",
+  title: TITLE,
+  description: DESCRIPTION,
+  type: "website",
+});
 
 export default async function FormatGalleryPage() {
   // The badge reads the live plan table. At build there is no database, so an unreadable table shows no badge rather

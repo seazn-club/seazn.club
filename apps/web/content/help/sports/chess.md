@@ -1,5 +1,6 @@
 ---
 title: Chess
+seoTitle: Chess result pad & pairing cards for Swiss events
 description: Score chess by tapping the winner and saying how the game ended, with an optional pairing card for the board number and colours.
 order: 3
 related: scoring/basics, scoring/fidelity, scoring/corrections, scoring/knockout-deciders

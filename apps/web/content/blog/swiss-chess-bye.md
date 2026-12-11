@@ -3,6 +3,7 @@ title: What happens when a player gets a bye in a Swiss chess tournament?
 seoTitle: Swiss chess byes: what happens when a player gets one?
 description: With an odd number of players one sits out each round. The bye goes to the lowest-placed player who has not had one, and it scores a win.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: swiss
 sports: all
@@ -11,34 +12,40 @@ related: how-swiss-pairing-works, joining-or-leaving-a-swiss, how-standings-poin
 examples: swiss-bye-rounds, swiss-bye
 ---
 
-With an odd number of players, one player sits out each round. That is the bye. It goes to the lowest-placed player who has not had one yet, as long as everyone else can still be paired. Among players level on the lowest score, one who did not move down in the previous round is picked first, then one who did not two rounds before, and only then the lowest-placed. Nobody gets it twice, and it scores what a win scores: in chess, {{fact:swiss-bye.chessBye}} point. A player who has already won a game without playing, because the opponent did not turn up, cannot get it either.
+**Quick answer:** With an odd number of players, one player sits out each round with a **bye**. Seazn gives it to the **lowest-placed player who has not had a bye (or won by forfeit)**, as long as everyone else still pairs legally — and it pays a full win (**{{fact:swiss-bye.chessBye}}** point in chess).
+
+Among players tied at the bottom score, Seazn picks one who did not move down in the previous round first, then two rounds back, then lowest rank.
 
 ## Why the bottom of the table gets it
 
-A bye is a free point, so it has to go somewhere it changes the least. Given to a leader, it would hand them a point their rivals had to play for. Given to the lowest score, it lifts a player who is out of the running, and the fight at the top is untouched. The same thinking explains "never twice": one free point is luck, two would be a pattern.
+A bye is an unplayed win, so giving it near the top would hand leaders a free point while rivals fight on the boards. Giving it at the bottom minimizes impact on title contenders — and limiting it to once per player prevents anyone stacking free points.
 
-Here are {{fact:swiss-bye-rounds.playerCount}} chess players over {{fact:swiss-bye-rounds.roundCount}} rounds. Who wins each game is fixed in advance for the example.
+Below are **{{fact:swiss-bye-rounds.playerCount}} chess players** over **{{fact:swiss-bye-rounds.roundCount}} rounds**:
 
 {{example:swiss-bye-rounds}}
 
-In round 1 nobody has a score, so the bye goes to the lowest seed, {{fact:swiss-bye-rounds.r1Bye}}. In round 2 the lowest score is shared by {{fact:swiss-bye-rounds.r2Lowest}}, and the bye goes to the lower seed, {{fact:swiss-bye-rounds.r2Bye}}. In round 3 {{fact:swiss-bye-rounds.r3Lowest}} are level on the lowest score. {{fact:swiss-bye-rounds.r1Bye}} and {{fact:swiss-bye-rounds.r2Bye}} have already had a bye, so it goes to {{fact:swiss-bye-rounds.r3Bye}}, and a rule that let a player have it twice would have chosen differently. Each bye is worth {{fact:swiss-bye-rounds.byeWorth}}, the same as a win.
+- **Round 1:** Nobody has points yet, so the lowest seed (**{{fact:swiss-bye-rounds.r1Bye}}**) gets the bye.
+- **Round 2:** Lowest score is shared by **{{fact:swiss-bye-rounds.r2Lowest}}**, and the lower seed (**{{fact:swiss-bye-rounds.r2Bye}}**) takes it.
+- **Round 3:** **{{fact:swiss-bye-rounds.r3Lowest}}** tie at the bottom. Since **{{fact:swiss-bye-rounds.r1Bye}}** and **{{fact:swiss-bye-rounds.r2Bye}}** already had one, **{{fact:swiss-bye-rounds.r3Bye}}** gets it (**{{fact:swiss-bye-rounds.byeWorth}}** per bye).
 
-The bye also has to leave the rest of the field a legal set of boards. If the lowest-placed player sitting out would leave the others with no pairing that avoids a rematch, or in chess one the colour limits allow, the bye moves up to the next player. A round is never left unpairable for the sake of giving the bye to the lowest player.
+### Pairing always comes first
 
-## A bye is a clean win
+If giving the bye to the bottom player would trap the remaining field into rematches or violate chess colour limits, the bye steps up one player so every round remains legally pairable.
 
-Where a sport pays points by the score of the match, a bye pays the best result there is. In indoor volleyball a 3-2 win pays less than a 3-0 win, and a bye pays the 3-0: {{fact:swiss-bye.volleyballIndoorBye}} points. A player who sits out did nothing wrong, so they should not lose ground to a player who won narrowly.
+## A bye counts as a full win
 
-On the Standings tab the bye shows as one game played and one win, with a "Bye" tag that names the round. On the Fixtures tab the round reads "{{fact:swiss-bye-rounds.r1Bye}} has a bye". In chess a bye gives no colour: it is neither a game with White nor a game with Black.
+Where match score changes point payouts, a bye awards the **highest possible win value** — for example, indoor volleyball awards a clean 3–0 win (**{{fact:swiss-bye.volleyballIndoorBye}}** points) so a forced bye never penalises a player.
 
-## A bye in the tie-breaks
+- **Standings:** Shows +1 played, +1 win, and a round-tagged **"Bye"** badge.
+- **Fixtures:** Reads *"{{fact:swiss-bye-rounds.r1Bye}} has a bye"*.
+- **Chess colours:** Assigns neither White nor Black.
 
-Chess Swiss tables are often split by Buchholz, which adds up the scores of your opponents. A bye has no opponent. Seazn follows the chess federation's tie-break rules, which give the round a stand-in: an imaginary opponent on your own score. So a bye adds a score of your own to your Buchholz, and never the score of an opponent you did not play. That score is your own final score, but never more than drawing every game would have given you: {{fact:swiss-bye-rounds.byeBuchholzCap}} points over {{fact:swiss-bye-rounds.roundCount}} rounds. A player who finishes above that adds the cap, not their score.
+## How a bye affects Buchholz tie-breaks
+
+Because a bye has no real opponent, Seazn follows FIDE tie-break rules by counting an imaginary opponent equal to **your own final score — capped at one draw per round** (**{{fact:swiss-bye-rounds.byeBuchholzCap}}** points over {{fact:swiss-bye-rounds.roundCount}} rounds). Players above that cap add the cap rather than dropping the round.
 
 ## What a bye earns in each sport
 
-The bye always earns a win. What a win is worth depends on the sport and its points:
-
 {{example:swiss-bye}}
 
-A sport with more than one row has variants that pay a win differently, like beach and indoor volleyball. In every sport and variant, the bye earns the most a played win can earn.
+In every sport and variant, a bye pays the full maximum points of a played win.

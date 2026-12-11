@@ -297,8 +297,12 @@ export function proxy(request: NextRequest): NextResponse {
  * Same-origin fetch calls (from our own UI) always pass because their Origin
  * matches the host the app is running on.
  */
+const CRAWLER_PLAIN_PATHS = new Set(["/sitemap.xml", "/robots.txt", "/llms.txt"]);
+const INDEXNOW_KEY_PATH = /^\/[0-9a-f]{32}\.txt$/;
+
 function proxyCore(request: NextRequest): NextResponse {
-  const isApi = request.nextUrl.pathname.startsWith("/api/");
+  const pathname = request.nextUrl.pathname;
+  const isApi = pathname.startsWith("/api/");
 
   if (isApi) {
     if (
@@ -324,6 +328,13 @@ function proxyCore(request: NextRequest): NextResponse {
       }
     }
     // API responses don't render HTML — no CSP needed.
+    return NextResponse.next();
+  }
+
+  // Machine-readable crawler and verification endpoints emit no HTML, so skip
+  // per-request CSP nonces, locale negotiation, and session-hint cookies.
+  // Staging X-Robots-Tag is still applied by proxy() around proxyCore().
+  if (CRAWLER_PLAIN_PATHS.has(pathname) || INDEXNOW_KEY_PATH.test(pathname)) {
     return NextResponse.next();
   }
 
@@ -363,7 +374,7 @@ function proxyCore(request: NextRequest): NextResponse {
   // without a visible redirect. Localized URLs like /fr/start are served
   // directly. Extend MARKETING_UNPREFIXED as more marketing pages move under
   // [lang].
-  const MARKETING_UNPREFIXED = new Set(["/", "/start", "/pricing", "/live", "/affiliates", "/sports", CONTACT_PATH]);
+  const MARKETING_UNPREFIXED = new Set(["/", "/start", "/play", "/pricing", "/live", "/affiliates", "/sports", CONTACT_PATH]);
   // Marketing trees with sub-paths (e.g. /product/streaming, /sports/cricket) —
   // prefix match (the exact-match Set can't cover dynamic child routes).
   const MARKETING_PREFIXED = ["/product/", "/sports/"];
@@ -378,6 +389,9 @@ function proxyCore(request: NextRequest): NextResponse {
     const url = request.nextUrl.clone();
     url.pathname = mp === "/" ? `/${locale}` : `/${locale}${mp}`;
     const rewritten = NextResponse.rewrite(url, { request: { headers: requestHeaders } });
+    // The same response policy the prefixed URL gets, carrying the nonce this request was forwarded with. The built
+    // server may run the proxy again on the rewritten URL; that pass overwrites this header with its own.
+    rewritten.headers.set(csp.name, csp.value);
     rewritten.headers.set("Content-Language", locale);
     return rewritten;
   }

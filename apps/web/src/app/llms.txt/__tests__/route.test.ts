@@ -23,6 +23,8 @@ import sitemap from "../../sitemap";
 import robots from "../../robots";
 import { proxy } from "@/proxy";
 import { FORMAT_FAMILIES } from "@/config/format-gallery";
+import { SPORT_PAGES, sportKeyOf } from "@/lib/marketing/sport-pages";
+import enMarketing from "@/dictionaries/en/marketing.json";
 import { blogIndexMetadata } from "@/lib/blog-seo";
 import { familyDescription, FORMAT_GALLERY_DESCRIPTION, FORMAT_GALLERY_TITLE, HELP_DESCRIPTION } from "@/lib/help-seo";
 import { allBlogPosts } from "@/server/blog-content";
@@ -100,26 +102,45 @@ describe("/llms.txt: the llmstxt.org shape", () => {
 });
 
 describe("/llms.txt: what it lists", () => {
-  it("lists exactly the sitemap's help and blog pages, each once, as absolute production URLs", async () => {
+  it("lists exactly the sitemap's marketing, help and blog pages, each once, as absolute production URLs", async () => {
     const { body } = await serve(PROD);
     const { links } = parse(body);
     const listed = (await sitemap()).map((e) => new URL(e.url).pathname);
     // Premise: the sitemap really holds pages llms.txt must NOT list, a competition and its division among them.
     expect(listed).toContain("/live/acme-club/summer-cup/open");
-    const wanted = listed.filter((p) => /^\/(help|blog)(\/|$)/.test(p)).sort();
-    expect(wanted.length, "help and blog pages in the sitemap").toBeGreaterThan(80);
+    const wanted = listed.filter((p) => /^\/(en|help|blog)(\/|$)/.test(p)).sort();
+    expect(wanted.length, "marketing, help and blog pages in the sitemap").toBeGreaterThan(100);
     for (const l of links) expect(l.url.startsWith(`${PROD}/`), l.url).toBe(true);
     expect(links.map((l) => new URL(l.url).pathname).sort()).toEqual(wanted);
     expect(new Set(links.map((l) => l.url)).size).toBe(links.length);
     console.log(`[llms] links checked against the sitemap: ${links.length}`);
   });
 
-  it("every help article carries its own title and description, under its section", async () => {
+  it("every sport landing page carries its meta title and description under Sports", async () => {
+    const { links } = parse((await serve(PROD)).body);
+    const dict = enMarketing as Record<string, string>;
+    for (const slug of SPORT_PAGES) {
+      const key = sportKeyOf(slug);
+      expect(links.find((l) => l.url === `${PROD}/en/sports/${slug}`), slug).toEqual({
+        title: dict[`sport.${key}.meta.title`],
+        url: `${PROD}/en/sports/${slug}`,
+        description: dict[`sport.${key}.meta.description`],
+        section: "Sports",
+      });
+    }
+  });
+
+  it("every help article carries its search title (or title) and description, under its section", async () => {
     const { links } = parse((await serve(PROD)).body);
     let checked = 0;
     for (const a of allHelpArticles().values()) {
       const link = links.find((l) => l.url === `${PROD}/help/${a.slug}`);
-      expect(link, a.slug).toEqual({ title: a.title, url: `${PROD}/help/${a.slug}`, description: a.description || undefined, section: `Help: ${helpSectionLabel(a.section)}` });
+      expect(link, a.slug).toEqual({
+        title: a.seoTitle ?? a.title,
+        url: `${PROD}/help/${a.slug}`,
+        description: a.description || undefined,
+        section: `Help: ${helpSectionLabel(a.section)}`,
+      });
       checked++;
     }
     expect(checked).toBeGreaterThan(20);
@@ -172,19 +193,26 @@ describe("/llms.txt: only production invites crawlers (the mechanism app/robots.
   });
 });
 
-describe("proxy.ts serves /llms.txt and the IndexNow key file as they are", () => {
-  it("neither is rewritten into /[lang] or the games tree, nor redirected, on the site or a games host", () => {
-    const paths = ["/llms.txt", "/0123456789abcdef0123456789abcdef.txt"];
+describe("proxy.ts serves crawler endpoints and the IndexNow key file as they are", () => {
+  it("none is rewritten into /[lang] or the games tree, redirected, or given HTML CSP/session cookies", () => {
+    const paths = ["/llms.txt", "/sitemap.xml", "/robots.txt", "/0123456789abcdef0123456789abcdef.txt"];
     let checked = 0;
     for (const host of ["seazn.club", "games.seazn.club"]) {
       for (const path of paths) {
-        const res = proxy(new NextRequest(`https://${host}${path}`, { headers: { host, "accept-language": "fr" } }));
+        const res = proxy(
+          new NextRequest(`https://${host}${path}`, {
+            headers: { host, "accept-language": "fr", cookie: "seazn_session=tok" },
+          }),
+        );
         expect(res.headers.get("x-middleware-rewrite"), `${host}${path}`).toBeNull();
         expect(res.headers.get("location"), `${host}${path}`).toBeNull();
+        expect(res.headers.get("content-security-policy"), `${host}${path}`).toBeNull();
+        expect(res.headers.get("content-security-policy-report-only"), `${host}${path}`).toBeNull();
+        expect(res.headers.getSetCookie(), `${host}${path}`).toEqual([]);
         expect(res.status, `${host}${path}`).toBe(200);
         checked++;
       }
     }
-    expect(checked).toBe(4);
+    expect(checked).toBe(8);
   });
 });

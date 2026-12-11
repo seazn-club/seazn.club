@@ -69,7 +69,13 @@ export default async function SportPage({ params }: { params: Promise<{ lang: st
     );
     return (
       <MarketingShell variant="night-scroll" lang={lang}>
-        <ProductPage>
+        <ProductPage
+          breadcrumbs={[
+            { name: "Seazn Club", path: `/${lang}` },
+            { name: t(d, "nav.sports"), path: `/${lang}/sports` },
+            { name: t(d, `nav.sport.${key}` as never), path: `/${lang}/sports/${sport}` },
+          ]}
+        >
           <PageHero
             crumb={s("crumb")}
             title={<Accent text={s("h1")} />}
@@ -120,7 +126,14 @@ export default async function SportPage({ params }: { params: Promise<{ lang: st
 
   return (
     <MarketingShell variant="night-scroll" lang={lang}>
-      <ProductPage>
+      <ProductPage
+        breadcrumbs={[
+          { name: "Seazn Club", path: `/${lang}` },
+          { name: t(d, "nav.sports"), path: `/${lang}/sports` },
+          { name: t(d, `nav.sport.${key}` as never), path: `/${lang}/sports/${sport}` },
+        ]}
+        mobileApp={{ description: s("meta.description"), path: `/${lang}/sports/${sport}` }}
+      >
         <PageHero
           crumb={s("crumb")}
           title={<Accent text={s("h1")} />}

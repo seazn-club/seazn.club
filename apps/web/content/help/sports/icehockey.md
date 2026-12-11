@@ -1,5 +1,6 @@
 ---
 title: Ice hockey
+seoTitle: Ice hockey match scoring: periods, overtime & IIHF
 description: Score ice hockey goals with assists, periods, overtime and game-winning shots, and see how the league table counts them.
 order: 7
 related: sports/icehockey-penalties, scoring/knockout-deciders, scoring/lineups, sports/hockey
@@ -51,4 +52,4 @@ When teams are level, the division's **Standings** tab lists the order under "Ti
 
 ## Recording level
 
-A new ice hockey match opens at **Every detail**. See [choosing a detail level](/help/scoring/fidelity).
+A new ice hockey match opens at **Every detail**. See [choosing a detail level](/help/scoring/fidelity) or try the [ice hockey tournament demo](/sports/ice-hockey).

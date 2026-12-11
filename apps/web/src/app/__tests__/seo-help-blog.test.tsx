@@ -193,6 +193,24 @@ describe("help pages: the head of every one", () => {
     expect(wrong).toEqual([]);
   });
 
+  it("each declares Open Graph and Twitter metadata with a share image, and honours front-matter seoTitle", async () => {
+    const articles = allHelpArticles();
+    const withSeoTitle = [...articles.values()].filter((a) => a.seoTitle !== undefined);
+    expect(withSeoTitle.length, "anti-vacuity: some help articles declare seoTitle").toBeGreaterThan(10);
+    const template = templateOf(helpLayout.metadata);
+    for (const page of helpPages()) {
+      const m = await page.metadata();
+      const og = m.openGraph as { title?: string; description?: string; url?: string; images?: unknown[] } | undefined;
+      expect(og?.url, page.path).toBe(page.path);
+      expect(og?.images?.length, page.path).toBe(1);
+      expect((m.twitter as { card?: string } | undefined)?.card, page.path).toBe("summary_large_image");
+    }
+    for (const a of withSeoTitle) {
+      const m = await articleRoute.generateMetadata({ params: Promise.resolve({ slug: a.slug.split("/") }) });
+      expect(documentTitle(m.title, template), a.slug).toContain(a.seoTitle!);
+    }
+  });
+
   it("each carries JSON-LD naming itself at the deployment's own origin, with a breadcrumb that matches its trail", async () => {
     const origin = "https://help-seo.example.test";
     vi.stubEnv("OAUTH_BASE_URL", origin);

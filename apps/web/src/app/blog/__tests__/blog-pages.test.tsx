@@ -214,14 +214,14 @@ describe("the post page, through the real renderer (the pilot)", () => {
   });
 });
 
-// The reading layout (owner pick "A", 2026-11-25): one centred 680px column, no table of contents, the body in a serif
+// The reading layout: one centred 704px (44rem) column, no table of contents, the body in a serif
 // that only a post page loads. Widths and faces are measured in a browser (e2e/blog.spec.ts "the reading column"),
 // which runs only on pushes to main; this holds what a PR can check without a DOM.
 describe("the reading column, as the markup declares it (pilot)", () => {
-  it("the article is one centred 680px column, not a grid with a rail beside it", async () => {
+  it("the article is one centred 704px column, not a grid with a rail beside it", async () => {
     const markup = await html(PILOT);
     const article = /<article class="([^"]*)" data-testid="blog-post">/.exec(markup)![1]!.split(" ");
-    expect(article).toEqual(expect.arrayContaining(["mx-auto", "max-w-[42.5rem]"]));
+    expect(article).toEqual(expect.arrayContaining(["mx-auto", "max-w-[44rem]"]));
     expect(article.filter((c) => c.includes("grid"))).toEqual([]);
     expect(markup).not.toContain("<aside");
   });
@@ -318,7 +318,9 @@ describe("structured data", () => {
     expect(posting.author).toEqual({ "@type": "Organization", name: "Seazn" });
     expect(posting.headline).toBe(post.title);
     expect(posting.datePublished).toBe(post.date);
-    expect(posting.dateModified).toBe(post.date);
+    // The pilot has been rewritten since it was published, so it was modified on the day it says it was updated.
+    expect(post.updated! > post.date, "premise: the pilot carries a later `updated`").toBe(true);
+    expect(posting.dateModified).toBe(post.updated);
     const crumbs = blocks.find((b) => b["@type"] === "BreadcrumbList")!;
     const items = crumbs.itemListElement as { name: string; item: string }[];
     expect(items.map((i) => i.name)).toEqual(["Blog", post.title]);
@@ -350,11 +352,14 @@ describe("structured data", () => {
 });
 
 describe("the index", () => {
-  it("lists every post exactly once, under its topic, newest first within a topic", async () => {
+  it("lists every post exactly once, under its topic, newest first within a topic, plus a visible RSS feed link", async () => {
     const markup = renderToStaticMarkup(await BlogIndexPage());
     expect(realPosts.length).toBeGreaterThan(0);
     for (const p of realPosts) expect(markup.split(`href="${blogUrl(p.slug)}"`), p.slug).toHaveLength(2);
     expect(markup).toContain(">How it works</h1>");
+    // The feed link's words are the dictionary's, and all four locales carry them (the blog itself is English).
+    expect(/<a [^>]*href="\/blog\/rss\.xml"[^>]*>([^<]*)<\/a>/.exec(markup)?.[1]).toBe(en["blog.index.rss"]);
+    for (const d of [en, es, fr, nl]) expect(d["blog.index.rss"]).toMatch(/RSS/);
   });
 
   const model = blogIndexModel(fixturePosts, (t) => `topic:${t}`, (k) => `sport:${k}`);

@@ -7,7 +7,7 @@ import { HelpBreadcrumb, HelpShell } from "@/components/help/help-shell";
 import { HelpRelated } from "@/components/help/help-related";
 import { helpBlogLinks } from "@/server/blog-help-links";
 import { JsonLd } from "@/components/seo/json-ld";
-import { familyDescription, helpArticleLd, helpBreadcrumbLd } from "@/lib/help-seo";
+import { familyDescription, helpArticleLd, helpBreadcrumbLd, helpMetadata } from "@/lib/help-seo";
 import { familyNeedsPaidPlan } from "@/lib/format-plan-badge";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
@@ -26,11 +26,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { family } = await params;
   const f = formatFamily(family);
   if (!f) return {};
-  return {
+  return helpMetadata({
+    path: `/help/formats/${f.slug}`,
     title: `${f.title} — format guide`,
     description: familyDescription(f),
-    alternates: { canonical: `/help/formats/${f.slug}` },
-  };
+  });
 }
 
 export default async function FormatExplainerPage({ params }: Props) {

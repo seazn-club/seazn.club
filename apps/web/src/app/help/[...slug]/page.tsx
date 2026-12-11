@@ -13,7 +13,7 @@ import { READING_TITLE } from "@/components/reading/reading-title";
 import { HelpBreadcrumb, HelpShell } from "@/components/help/help-shell";
 import { HelpRelated } from "@/components/help/help-related";
 import { JsonLd } from "@/components/seo/json-ld";
-import { helpArticleLd, helpBreadcrumbLd } from "@/lib/help-seo";
+import { helpArticleLd, helpBreadcrumbLd, helpMetadata } from "@/lib/help-seo";
 
 // Prerendered and cached at the edge (layout.tsx): a request-time read fails the build. 300 s, because an article with a
 // plan token reads the plan table, so a changed fee shows within about ten minutes (five here, five at the edge).
@@ -34,7 +34,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const article = helpArticle(slug.join("/"));
   if (!article) return {};
-  return { title: article.title, description: article.description, alternates: { canonical: `/help/${article.slug}` } };
+  return helpMetadata({
+    path: `/help/${article.slug}`,
+    title: article.title,
+    seoTitle: article.seoTitle,
+    description: article.description,
+  });
 }
 
 export default async function HelpArticlePage({ params }: Props) {

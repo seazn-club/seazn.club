@@ -84,11 +84,41 @@ describe("upgrade-insecure-requests rides only the enforced policy", () => {
   });
 });
 
+// An unprefixed marketing URL is answered by the [lang] rewrite. Its RESPONSE carries the policy too: the one its
+// prefixed URL is served with, naming the nonce the render was handed. The paths are typed here.
+describe("the marketing rewrite carries the policy on its response", () => {
+  const BARE = ["/", "/start", "/play", "/pricing", "/live", "/affiliates", "/sports", "/contact", "/product/streaming", "/sports/cricket"];
+  const ENFORCED = "Content-Security-Policy";
+  const REPORT_ONLY = "Content-Security-Policy-Report-Only";
+  const masked = (v: string) => v.replace(/'nonce-[^']+'/g, "'nonce-*'");
+
+  it.each(["report-only", "enforce"])("%s: every unprefixed marketing path gets what its /en URL gets", (mode) => {
+    if (mode === "enforce") vi.stubEnv("CSP_MODE", "enforce");
+    // On, so the one directive that depends on the path (revshare's connect-src) is part of the comparison.
+    vi.stubEnv("NEXT_PUBLIC_REVSHARE_ENABLED", "1");
+    const [name, absent] = mode === "enforce" ? [ENFORCED, REPORT_ONLY] : [REPORT_ONLY, ENFORCED];
+    let checked = 0;
+    for (const path of BARE) {
+      const res = proxy(page(path));
+      const target = path === "/" ? "/en" : `/en${path}`;
+      expect(new URL(res.headers.get("x-middleware-rewrite") ?? "http://x/none").pathname, `${path}: premise, rewritten`).toBe(target);
+      const csp = res.headers.get(name);
+      expect(csp, `${path}: the response header`).not.toBeNull();
+      expect(res.headers.get(absent), `${path}: one policy, not both`).toBeNull();
+      expect(masked(csp!), path).toBe(masked(proxy(page(target)).headers.get(name)!));
+      const nonce = res.headers.get("x-middleware-request-x-nonce");
+      expect(nonce, `${path}: premise, a nonce was forwarded`).toBeTruthy();
+      expect(csp, `${path}: the render's own nonce`).toContain(`'nonce-${nonce}'`);
+      checked++;
+    }
+    expect(checked).toBe(10);
+  });
+});
+
 describe("A5 — connect-src carries the loopback phase endpoint on /overlay only", () => {
   const LOOPBACK = "http://127.0.0.1:7419";
   const UUID = "8c4f7a52-1f3e-4b9a-9d2c-3e5f6a7b8c9d";
-  // "Whichever CSP header is present": the response's own, or — on a marketing path, which `proxy()` REWRITES with the
-  // policy on the forwarded request headers only (pre-existing, unchanged here) — the forwarded copy.
+  // "Whichever CSP header is present": the response's own, or the copy forwarded on the request.
   const cspOf = (res: Response): string => {
     const v =
       res.headers.get("Content-Security-Policy") ??

@@ -2,6 +2,7 @@
 title: How do teams go from the groups into the knockout?
 description: The top teams of each group are seated in group order, winners first, then runners-up. Seazn keeps teams from one group apart in round one.
 date: 2026-11-23
+updated: 2026-12-10
 author: Seazn
 topic: groups
 sports: all
@@ -10,34 +11,49 @@ related: best-third-placed-teams, round-robin-schedule, knockout-seeds-and-byes,
 examples: groups-into-knockout
 ---
 
-The top teams of each group go through, and they are seated by the place they finished in: every group winner first, then every runner-up, each in the order of the groups. In the knockout the best seat meets the worst, so a group winner mostly meets a runner-up from another group. And Seazn makes sure that two teams from the same group do not meet in round one.
+**Quick answer:** Qualifying teams are seeded **group winners first, then runners-up** in group order (A, B, C...). In round one, the top seed faces the bottom seed while Seazn automatically shifts runners-up if needed so no two teams from the same group play each other right away.
 
 ## Dealing the groups
 
-The teams are dealt into groups by seed, along the groups and back again: the best seeds lead the groups in order, the next seeds go back along them, then forward again. That keeps the groups as even as they can be. Here are {{fact:groups-into-knockout.teams}} football teams, listed best seed first: {{fact:groups-into-knockout.signUpOrder}}. They make {{fact:groups-into-knockout.groupCount}} groups of {{fact:groups-into-knockout.groupSize}}, and each group plays a round robin, which [the round-robin schedule post](/blog/round-robin-schedule) explains.
+To balance strength across pools, seeded entrants snake down the groups and back again.
+
+Here are **{{fact:groups-into-knockout.teams}} football teams** ({{fact:groups-into-knockout.signUpOrder}}) split into **{{fact:groups-into-knockout.groupCount}} groups of {{fact:groups-into-knockout.groupSize}}**, each playing a [round robin](/blog/round-robin-schedule).
 
 {{example:groups-into-knockout}}
 
-## Who goes through, and in what order
+## Who advances, and in what order
 
-The top {{fact:groups-into-knockout.advance}} of each group go through, which is {{fact:groups-into-knockout.qualifiers}} teams. They are seated in order: the winners of every group first, then the runners-up. Within a place the seats follow the order of the groups, not the records: {{fact:groups-into-knockout.winnersByGroup}} for the winners, then {{fact:groups-into-knockout.runnersByGroup}} for the runners-up. Teams from different groups have never met, so there is no match to put one ahead of another. The one exception is level teams from neighbouring groups: two teams of the same place, next to each other in group order, that are exactly level on the sport's own table rules. A draw number, which the organiser can see and the note further down quotes, puts those in order. The picture marks the teams in each group.
+The top **{{fact:groups-into-knockout.advance}}** from each group qualify (**{{fact:groups-into-knockout.qualifiers}} teams total**). Seeding follows group finish first, then group letter — never cross-group points or goal difference:
 
-The records in this example rank the other way. Compared across the groups by points and then goal difference, the winners are {{fact:groups-into-knockout.winnersByRecord}} and the runners-up are {{fact:groups-into-knockout.runnersByRecord}}. The seats ignore that. {{fact:groups-into-knockout.bestWinner}} has the best record of the winners and takes seat {{fact:groups-into-knockout.bestWinnerSeat}}, so the byes below go to {{fact:groups-into-knockout.straightThrough}}.
+1. **Group winners:** {{fact:groups-into-knockout.winnersByGroup}}
+2. **Runners-up:** {{fact:groups-into-knockout.runnersByGroup}}
 
-## The bracket
+Why ignore cross-group records? Teams in different pools never met, so comparing points across groups would penalise tougher groups. (In the example, cross-group records would rank winners {{fact:groups-into-knockout.winnersByRecord}} and runners-up {{fact:groups-into-knockout.runnersByRecord}} — ignored here, so **{{fact:groups-into-knockout.bestWinner}}** keeps **seat {{fact:groups-into-knockout.bestWinnerSeat}}**.) The only tie-break across neighbouring groups is a draw number if two same-place teams share an identical record.
 
-A knockout holds a power of two places. {{fact:groups-into-knockout.qualifiers}} teams in {{fact:groups-into-knockout.bracketSize}} places leave {{fact:groups-into-knockout.byes}} empty, and the empty places go to the best seeds, who are straight through to the next round: {{fact:groups-into-knockout.straightThrough}}. In each match the two seeds add up to one more than the number of places, so the best seed meets the last place, the next best the one before it, and so on. The best of the rest meets the worst of them. Winners mostly meet runners-up from other groups: here {{fact:groups-into-knockout.winnerMatch}} is a winner against a runner-up, and with byes in the bracket {{fact:groups-into-knockout.runnerMatch}} is two runners-up.
+## Filling the knockout bracket
 
-## Keeping a group apart in round one
+A bracket holds a power of two slots (**{{fact:groups-into-knockout.bracketSize}}** here). Because **{{fact:groups-into-knockout.qualifiers}}** qualify, **{{fact:groups-into-knockout.byes}} byes** go to the top seeds: **{{fact:groups-into-knockout.straightThrough}}**.
 
-In group order alone, round one would pit {{fact:groups-into-knockout.tableOrderMatch}}, two teams from {{fact:groups-into-knockout.tableOrderClashGroup}}. They already met in the group, and a knockout should not open with a rematch. So the seats are arranged. The group winners keep theirs. The runners-up are tried in seat order, and the first arrangement in which no group meets itself is the one used. Here {{fact:groups-into-knockout.movedUp}} goes up a seat and {{fact:groups-into-knockout.movedDown}} goes down one, and round one is {{fact:groups-into-knockout.drawnMatches}}.
+Standard bracket pairing matches highest vs lowest (1 vs bottom, 2 vs second-bottom): **{{fact:groups-into-knockout.winnerMatch}}** pairs a winner with a runner-up, while byes give **{{fact:groups-into-knockout.runnerMatch}}**.
 
-You see this before it is final. It needs the knockout stage to have been generated first, so that its bracket exists with its places empty. When the group stage is complete, the fixtures page says "{{fact:groups-into-knockout.proposalBadge}}". Under "{{fact:groups-into-knockout.proposalHeading}}" it lists each team with the group place it came from and the seat it takes, and the bracket carries a note: "{{fact:groups-into-knockout.drawNote}}" Nothing is filled in until the organiser presses "{{fact:groups-into-knockout.confirmButton}}". {{fact:groups-into-knockout.confirmFinal}}
+## Avoiding same-group rematches
 
-Often group order is already enough. With four groups and two through from each, round one is {{fact:groups-into-knockout.fourGroupsRoundOne}}. The letter is the group, and the number is the place in it: A1 is the winner of group A and B2 is the runner-up of group B. No group meets itself, so nothing moves.
+Raw group order would pair **{{fact:groups-into-knockout.tableOrderMatch}}**, both from **{{fact:groups-into-knockout.tableOrderClashGroup}}** — an instant rematch.
 
-If no arrangement keeps every group apart, Seazn does not seat the bracket, and says so. It never draws a first round that pairs a group with itself.
+How Seazn prevents it:
+
+- **Winners hold their seats.**
+- **Runners-up shift cleanly:** Seazn tries swaps in seat order until no group faces itself. Here **{{fact:groups-into-knockout.movedUp}}** steps up a seat and **{{fact:groups-into-knockout.movedDown}}** drops one, producing **{{fact:groups-into-knockout.drawnMatches}}**.
+- **Clean 4-group draws need no move:** With four groups of two qualifiers each, standard order gives **{{fact:groups-into-knockout.fourGroupsRoundOne}}** (A1 = Group A winner, B2 = Group B runner-up) with zero clashes.
+- **Unavoidable clashes refuse safely:** If no legal pairing avoids a rematch, Seazn alerts you rather than seeding a same-group clash.
+
+### Reviewing before locking
+
+Generate the knockout stage ahead of time so its empty slots exist. Once groups finish:
+
+- The fixtures screen shows **"{{fact:groups-into-knockout.proposalBadge}}"** with **"{{fact:groups-into-knockout.proposalHeading}}"** and the bracket note *"{{fact:groups-into-knockout.drawNote}}"*.
+- Nothing locks until you press **"{{fact:groups-into-knockout.confirmButton}}"** ({{fact:groups-into-knockout.confirmFinal}}).
 
 ## In every sport
 
-Groups into a knockout are offered in all {{fact:groups-into-knockout.sportCount}} sports. Each sport ranks the teams in a group by its own table rules, so what changes from sport to sport is who finishes where, and never how the groups feed the bracket.
+Groups into knockout works identically across all **{{fact:groups-into-knockout.sportCount}} sports** — each sport ranks teams inside a group by its own rules, and feeding into the bracket stays identical.
