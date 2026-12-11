@@ -157,11 +157,11 @@ export async function createCheckpoint(
       // missing row is a mis-seeded database — and there, refusing is still the
       // better answer than the old behaviour, which silently held one save point
       // and lied about the count. Every real plan key carries a row, so a
-      // correctly migrated database cannot reach this by accident; `event_pass`/`event_pass_l` have no row, but
-      // they are pass keys, never an org's plan key: a pass reaches this read as an overlay on the
-      // competition scope passed to `getLimit` above, not as a plan.
+      // correctly migrated database cannot reach this by accident. That holds for the pass keys too: `event_pass`
+      // and `event_pass_l` each carry their own `schedule.checkpoints.max` row, and a pass reaches this read as an
+      // overlay on the competition scope passed to `getLimit` above, never as an org's plan key.
       if (limit !== null && limit < 1) throw new PaymentRequiredError("schedule.checkpoints.max");
-      // A null limit is unlimited (pro_plus) — never evict.
+      // A null limit is unlimited (the `enterprise` row's) — never evict.
       if (limit !== null && n >= limit) {
         // Replace ONLY the oldest, never down to the limit (Event Pass programme C4, owner 2026-12-08). A division can hold
         // MORE than its plan keeps: the pass that allowed five ended, or the club left Pro. Nothing is taken from it in
