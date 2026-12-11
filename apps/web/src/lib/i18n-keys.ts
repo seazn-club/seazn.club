@@ -4102,6 +4102,8 @@ export type DictionaryKey =
   | "import.personOnOtherTeam.other"
   | "import.personOnOtherTeam.unnamed"
   | "import.preview"
+  | "import.refused.divisionGone"
+  | "import.refused.divisionsChanged"
   | "import.refusedRows.one"
   | "import.refusedRows.other"
   | "import.refusedRows.unnamed"

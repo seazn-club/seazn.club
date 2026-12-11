@@ -4661,6 +4661,8 @@
   "import.refusedRows.one": "No se importó nada. Fila {rows}: {reason}",
   "import.refusedRows.other": "No se importó nada. Filas {rows}: {reason}",
   "import.refusedRows.unnamed": "No se importó nada. {reason}",
+  "import.refused.divisionGone": "No se importó nada. Una división a la que este archivo añade participantes ya no existe. Sube el archivo de nuevo para obtener una vista previa actualizada.",
+  "import.refused.divisionsChanged": "No se importó nada. Las divisiones a las que este archivo añade participantes cambiaron después de generar la vista previa. Sube el archivo de nuevo para obtener una vista previa actualizada.",
   "pad.pp.escalation": "Este jugador ya tiene tarjeta verde — una nueva infracción podría escalar a amarilla.",
   "pad.dock.choice.cancel": "Cancelar",
   "pad.dock.choice.hint": "No se registra nada hasta que elijas.",

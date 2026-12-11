@@ -17,6 +17,7 @@ import { sql } from "@/lib/db";
 import type { Tx } from "@/lib/db";
 import { assertWithinLimit, getLimit } from "@/lib/entitlements";
 import { HttpError } from "@/lib/errors";
+import { IMPORT_DIVISION_GONE, IMPORT_DIVISIONS_CHANGED } from "@/lib/import-stale-plan";
 import { assertOnlineHeldRoom, countOnlineHeld, isRunningDivision, lockDivisionForCap, planCapIn, sizeForDoor } from "@/server/external-play/online-entrant-cap";
 import { divisionPlaysOnline, supportsOnlinePlay } from "@/server/external-play/online-play";
 
@@ -92,9 +93,9 @@ export async function assertImportEntrantRoom(
     const [division] = await tx<{ sport_key: string; status: string; competition_id: string }[]>`
       select sport_key, status, competition_id from divisions where id = ${divisionId}`;
     // A division the import fills must still be there to be counted: gone means the plan is stale, and a division nothing counted is never let through.
-    if (!division) throw new HttpError(409, "A division this import fills no longer exists. Plan the import again.");
+    if (!division) throw new HttpError(409, "A division this import fills no longer exists. Plan the import again.", IMPORT_DIVISION_GONE);
     if (!capsByCompetition.has(division.competition_id)) {
-      throw new HttpError(409, "The divisions this import fills changed since it was planned. Plan the import again.");
+      throw new HttpError(409, "The divisions this import fills changed since it was planned. Plan the import again.", IMPORT_DIVISIONS_CHANGED);
     }
     const planCap = capsByCompetition.get(division.competition_id) ?? null;
     if (takesCapLock(division, planCap)) await lockDivisionForCap(tx, divisionId);

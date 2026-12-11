@@ -4715,6 +4715,8 @@
   "import.refusedRows.one": "Rien n'a été importé. Ligne {rows} : {reason}",
   "import.refusedRows.other": "Rien n'a été importé. Lignes {rows} : {reason}",
   "import.refusedRows.unnamed": "Rien n'a été importé. {reason}",
+  "import.refused.divisionGone": "Rien n'a été importé. Une division à laquelle ce fichier ajoute des participants n'existe plus. Importez à nouveau le fichier pour obtenir un aperçu à jour.",
+  "import.refused.divisionsChanged": "Rien n'a été importé. Les divisions auxquelles ce fichier ajoute des participants ont changé après la création de l'aperçu. Importez à nouveau le fichier pour obtenir un aperçu à jour.",
   "pad.pp.escalation": "Ce joueur a déjà un carton vert — une nouvelle faute peut évoluer vers un carton jaune.",
   "pad.dock.choice.cancel": "Annuler",
   "pad.dock.choice.hint": "Rien n'est enregistré tant que vous n'avez pas choisi.",

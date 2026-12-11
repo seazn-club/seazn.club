@@ -4715,6 +4715,8 @@
   "import.refusedRows.one": "Nothing was imported. Row {rows}: {reason}",
   "import.refusedRows.other": "Nothing was imported. Rows {rows}: {reason}",
   "import.refusedRows.unnamed": "Nothing was imported. {reason}",
+  "import.refused.divisionGone": "Nothing was imported. A division this file adds entrants to no longer exists. Upload the file again to get a fresh preview.",
+  "import.refused.divisionsChanged": "Nothing was imported. The divisions this file adds entrants to changed after the preview was made. Upload the file again to get a fresh preview.",
   "pad.pp.escalation": "This player already has a green card — a further offence may escalate to yellow.",
   "pad.dock.choice.cancel": "Cancel",
   "pad.dock.choice.hint": "Nothing is recorded until you choose.",

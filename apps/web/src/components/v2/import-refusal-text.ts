@@ -3,6 +3,7 @@
 // list calls "Row n"), as the import's Lichess refusal does (`lichessImportRefusalText`); the server's sentence is English
 // only, so the wizard never shows it for this code.
 import { americanoErrorText } from "@/lib/americano-error";
+import { IMPORT_STALE_PLAN_TEXT, type ImportStalePlanCode } from "@/lib/import-stale-plan";
 import type { MessageKey } from "@/lib/messages";
 
 export interface ImportRefusalDeps {
@@ -35,4 +36,11 @@ export function importAmericanoRefusalText(
   return rows.length > 0
     ? deps.plural("import.refusedRows", rows.length, { rows: deps.list(rows.map(String)), reason })
     : deps.msg("import.refusedRows.unnamed", { reason });
+}
+
+/** The commit refused because the divisions the file fills changed after it was planned (a division is gone, or the set it fills moved):
+ *  one sentence per code (`lib/import-stale-plan.ts`), nothing was imported. Null for any other code (the caller keeps its own handling). */
+export function importStalePlanText(err: { code?: string }, deps: Pick<ImportRefusalDeps, "text">): string | null {
+  const key = err.code !== undefined && Object.hasOwn(IMPORT_STALE_PLAN_TEXT, err.code) ? IMPORT_STALE_PLAN_TEXT[err.code as ImportStalePlanCode] : null;
+  return key === null ? null : deps.text(key);
 }

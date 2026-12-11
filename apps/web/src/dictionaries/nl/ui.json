@@ -4661,6 +4661,8 @@
   "import.refusedRows.one": "Er is niets geïmporteerd. Rij {rows}: {reason}",
   "import.refusedRows.other": "Er is niets geïmporteerd. Rijen {rows}: {reason}",
   "import.refusedRows.unnamed": "Er is niets geïmporteerd. {reason}",
+  "import.refused.divisionGone": "Er is niets geïmporteerd. Een divisie waaraan dit bestand deelnemers toevoegt, bestaat niet meer. Upload het bestand opnieuw voor een nieuw voorbeeld.",
+  "import.refused.divisionsChanged": "Er is niets geïmporteerd. De divisies waaraan dit bestand deelnemers toevoegt, zijn veranderd nadat het voorbeeld was gemaakt. Upload het bestand opnieuw voor een nieuw voorbeeld.",
   "pad.pp.escalation": "Deze speler heeft al een groene kaart — een nieuwe overtreding kan escaleren naar geel.",
   "pad.dock.choice.cancel": "Annuleren",
   "pad.dock.choice.hint": "Er wordt niets vastgelegd tot je kiest.",
