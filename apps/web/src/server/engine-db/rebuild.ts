@@ -1,4 +1,5 @@
 import "server-only";
+import type postgres from "postgres";
 import { sql, withTenant } from "@/lib/db";
 import { foldFixture, type FoldedFixture } from "./fold";
 
@@ -24,6 +25,31 @@ function deepEqual(a: unknown, b: unknown): boolean {
 }
 
 /**
+ * Refold a fixture's ledger and write the result to its `match_states` cache, inside the caller's transaction (the caller
+ * holds the fixture's advisory lock). Null, and nothing written, for a fixture with no events. The one writer of this
+ * upsert outside the append: `rebuildState` below, and a lineup saved while a match is in play (`putLineup` — the cache
+ * holds the fold under the lineup on file when it was last written, and `/state`, the console and the pad read it).
+ * Throws whatever the fold throws, so a caller's transaction rolls back a change the ledger can no longer fold under.
+ */
+export async function refoldMatchState(
+  tx: postgres.TransactionSql,
+  fixtureId: string,
+): Promise<FoldedFixture | null> {
+  const folded = await foldFixture(tx, fixtureId);
+  if (!folded) return null;
+
+  await tx`
+    insert into match_states (fixture_id, last_seq, state, summary)
+    values (${fixtureId}, ${folded.lastSeq}, ${tx.json(folded.state as never)},
+            ${tx.json(folded.summary as never)})
+    on conflict (fixture_id) do update set
+      last_seq = excluded.last_seq, state = excluded.state,
+      summary = excluded.summary, updated_at = now()
+  `;
+  return folded;
+}
+
+/**
  * Rebuild a fixture's match_state cache from its ledger and reconcile the
  * fixture's denormalized outcome/status. A consistency-repair / migration tool
  * (spec 03 §5). Returns the folded result, or null if the fixture has no events.
@@ -34,17 +60,8 @@ export async function rebuildState(
 ): Promise<FoldedFixture | null> {
   return withTenant(orgId, async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext(${"fixture:" + fixtureId}))`;
-    const folded = await foldFixture(tx, fixtureId);
+    const folded = await refoldMatchState(tx, fixtureId);
     if (!folded) return null;
-
-    await tx`
-      insert into match_states (fixture_id, last_seq, state, summary)
-      values (${fixtureId}, ${folded.lastSeq}, ${tx.json(folded.state as never)},
-              ${tx.json(folded.summary as never)})
-      on conflict (fixture_id) do update set
-        last_seq = excluded.last_seq, state = excluded.state,
-        summary = excluded.summary, updated_at = now()
-    `;
 
     if (folded.outcome !== null) {
       await tx`
