@@ -254,6 +254,21 @@ describe.skipIf(!HAS_DB)("a dispute on a charge of the group's own subscription"
     expect(await subscriptionOf(p.groupId), "the retry asks again, and the answer is the subscription's").toMatchObject({ plan_key: "community", status: "canceled" });
   });
 
+  it("an invoice that comes back as an id, not expanded, is no answer: the event fails and the flagged plan is left as it was", async () => {
+    const p = await groupPayer();
+    const intent = `pi_sub_${uniq()}`;
+    const did = `dp_${uniq()}`;
+    subscriptionInvoice(intent);
+    await processStripeEvent(dispute("created", intent, did, p.customer));
+    expect(await subscriptionOf(p.groupId), "premise: the created dispute flagged the plan").toMatchObject({ plan_key: "pro", status: "active", dispute_id: did });
+
+    // The same payment, now answered with an invoice id: reading "no subscription on it" off an id would ignore a real Pro charge.
+    stripeMock.invoices.set(intent, { payment: { type: "payment_intent", payment_intent: intent }, invoice: "in_not_expanded" });
+    await expect(processStripeEvent(dispute("closed", intent, did, p.customer, "lost"))).rejects.toThrow(/without its invoice expanded/);
+    expect(await subscriptionOf(p.groupId), "nothing was decided").toMatchObject({ plan_key: "pro", status: "active", dispute_id: did });
+    expect(await addonStatus(p.groupId)).toEqual(["active"]);
+  });
+
   it("without a Stripe key nothing can be asked, so the customer decides, as it did: an expanded charge on the group's customer reaches the subscription", async () => {
     const p = await groupPayer();
     const intent = `pi_sub_${uniq()}`;
