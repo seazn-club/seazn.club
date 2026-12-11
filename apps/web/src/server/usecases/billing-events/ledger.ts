@@ -9,7 +9,7 @@ import { invoiceSubId } from "./invoices";
 import { checkoutGroupId, resolveGroupForStripeSub } from "./group-resolution";
 import { alertStuckEventParked } from "./staff-alerts";
 import { BillingGroupNotLinkedError } from "./lifecycle-mail";
-import { isHandoverTidyId, sweepHandoverTidy } from "@/server/usecases/billing-group-handover";
+import { HANDOVER_TIDY_ID_PREFIX, handoverTidyFacts, isHandoverTidyId, sweepHandoverTidy } from "@/server/usecases/billing-group-handover";
 
 // ---------------------------------------------------------------------------
 // Ledger
@@ -21,6 +21,8 @@ export interface LedgerRow {
   org_id: string | null;
   org_name?: string | null;
   subscription_id?: string | null; // resolved group (#223)
+  /** Only on a parked hand-over tidy-up row (`stuckLedgerEvents`): the Stripe customer whose cards are still to be detached. */
+  customer_id?: string | null;
   received_at: string;
   processed_at: string | null;
 }
@@ -181,7 +183,14 @@ export async function sweepStuckEvents(limit = 25): Promise<{
         returning id`;
       if (parked.length > 0) {
         alerted++;
-        await alertStuckEventParked({ eventId: row.id, eventType: row.type, attempts: row.replay_attempts + 1 });
+        // A parked hand-over tidy-up is not an event staff can replay: its alert names the group and the customer and says what to do.
+        const handover = isHandoverTidyId(row.id) ? await handoverTidyFacts(row.id) : null;
+        await alertStuckEventParked({
+          eventId: row.id,
+          eventType: row.type,
+          attempts: row.replay_attempts + 1,
+          ...(handover ? { handover } : {}),
+        });
       }
       continue;
     }
@@ -212,13 +221,18 @@ export async function stuckLedgerEvents(
   limit = 50,
 ): Promise<LedgerRow[]> {
   return sql<LedgerRow[]>`
-    select b.id, b.type, b.org_id, o.name as org_name, b.subscription_id, b.received_at, b.processed_at
+    select b.id, b.type, b.org_id, o.name as org_name, b.subscription_id, b.received_at, b.processed_at,
+           case when starts_with(b.id, ${HANDOVER_TIDY_ID_PREFIX}) then b.payload->>'customerId' end as customer_id
     from billing_events b
     left join organizations o on o.id = b.org_id
     where b.processed_at is null
-      -- Stripe events only: the console's "Process now" re-fetches the event from Stripe by id, and an internal row (the tidy-up after a
-      -- hand-over, retried by the sweep and parked with a staff alert) has none.
-      and b.id like 'evt\_%'
+      -- Stripe events, and PARKED hand-over tidy-ups. The console's "Process now" re-fetches an event from Stripe by id, so a tidy-up
+      -- (an internal row, retried by the sweep) is listed read-only, and only once the sweep has given up on it (replay_attempts 4):
+      -- while it is still being retried it needs nobody.
+      and (
+        b.id like 'evt\_%'
+        or (starts_with(b.id, ${HANDOVER_TIDY_ID_PREFIX}) and b.replay_attempts >= 4)
+      )
       ${excludeIds.length ? sql`and b.id not in ${sql(excludeIds)}` : sql``}
     order by b.received_at desc
     limit ${limit}`;

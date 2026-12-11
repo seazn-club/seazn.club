@@ -11,6 +11,7 @@ import {
 } from "@/server/usecases/billing-events";
 import { ProcessEventButton } from "@/components/admin-process-event";
 import { sql } from "@/lib/db";
+import { isHandoverTidyId } from "@/server/usecases/billing-group-handover";
 import { groupLabelsByIds } from "./group-labels";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,8 @@ interface Row {
   created: string;
   orgName: string | null;
   status: EventStatus;
+  /** Set on a parked hand-over tidy-up (an internal ledger row, not a Stripe event): listed read-only, with the ids staff act on. */
+  tidy?: { groupId: string | null; customerId: string | null };
 }
 
 /** Live events straight from Stripe (the diff source). Null = no key or the
@@ -77,7 +80,10 @@ export default async function AdminBillingEventsPage() {
   const ledgerSubIds = [...ledger.values()]
     .map((r) => r.subscription_id)
     .filter((id): id is string => !!id && UUID_RE.test(id));
-  const groupLabels = await groupLabelsByIds([...new Set([...metaSubIds, ...ledgerSubIds])]);
+  const tidySubIds = stuck
+    .filter((r) => isHandoverTidyId(r.id) && r.subscription_id && UUID_RE.test(r.subscription_id))
+    .map((r) => r.subscription_id as string);
+  const groupLabels = await groupLabelsByIds([...new Set([...metaSubIds, ...ledgerSubIds, ...tidySubIds])]);
 
   const liveRows: Row[] = (live ?? []).map((e) => {
     const row = ledger.get(e.id);
@@ -95,13 +101,17 @@ export default async function AdminBillingEventsPage() {
       status: eventStatus(row),
     };
   });
-  const stuckRows: Row[] = stuck.map((r: LedgerRow) => ({
-    id: r.id,
-    type: r.type,
-    created: new Date(r.received_at).toISOString(),
-    orgName: r.org_name ?? null,
-    status: "received" as const,
-  }));
+  const stuckRows: Row[] = stuck.map((r: LedgerRow) => {
+    const tidy = isHandoverTidyId(r.id);
+    return {
+      id: r.id,
+      type: r.type,
+      created: new Date(r.received_at).toISOString(),
+      orgName: (tidy && r.subscription_id ? groupLabels.get(r.subscription_id) : null) ?? r.org_name ?? null,
+      status: "received" as const,
+      ...(tidy ? { tidy: { groupId: r.subscription_id ?? null, customerId: r.customer_id ?? null } } : {}),
+    };
+  });
   const pendingCount =
     liveRows.filter((r) => r.status !== "processed").length + stuckRows.length;
 
@@ -180,7 +190,17 @@ function EventTable({ title, rows }: { title: string; rows: Row[] }) {
                   </span>
                 </td>
                 <td className="px-3 py-2 text-right">
-                  {r.status !== "processed" && <ProcessEventButton eventId={r.id} />}
+                  {r.tidy ? (
+                    // Not a Stripe event, so there is nothing to re-fetch and replay: the sweep gave up on it, and staff finish it in
+                    // Stripe (the parked alert says how).
+                    <span data-testid="tidy-note" className="text-slate-400">
+                      Parked hand-over tidy-up. In Stripe, on customer <span className="font-mono">{r.tidy.customerId ?? "—"}</span>
+                      {" "}(group <span className="font-mono">{r.tidy.groupId ?? "—"}</span>): detach the previous payer&apos;s cards and set
+                      the name and email to the current payer. No Process now.
+                    </span>
+                  ) : (
+                    r.status !== "processed" && <ProcessEventButton eventId={r.id} />
+                  )}
                 </td>
               </tr>
             ))}

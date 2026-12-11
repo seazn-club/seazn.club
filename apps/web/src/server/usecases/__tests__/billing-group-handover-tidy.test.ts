@@ -317,7 +317,7 @@ describe.skipIf(!HAS_DB)("a pending tidy-up beside the stuck-event sweep", () =>
     expect((await tidyRows(w.groupId))[0]!.processed_at).toBeNull();
   });
 
-  it("the staff console's stuck list shows Stripe events and not the internal row (it has no event at Stripe to process)", async () => {
+  it("the staff console's stuck list does not show a tidy-up that is still being retried (only a parked one, see billing-events-sweep.test.ts)", async () => {
     const w = await liveWorld();
     const si = await offer(w, w.payer.id, w.heir.id, "pm_new");
     w.f.failOnCall("paymentMethods.detach", 1);

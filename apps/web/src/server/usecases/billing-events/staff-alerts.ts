@@ -238,12 +238,15 @@ export async function alertStuckEventParked(a: {
   eventId: string;
   eventType: string;
   attempts: number;
+  /** A parked hand-over tidy-up row (not a Stripe event): the alert names the group and customer and says what to do. */
+  handover?: { groupId: string; customerId: string; retire: string[] };
 }): Promise<string | null> {
   return queueStaffAlert({
     kind: "staff_stuck_events",
     refType: "stripe_event",
     id: a.eventId,
     suffix: "parked",
-    render: () => stuckEventsAlertEmail({ eventId: a.eventId, eventType: a.eventType, attempts: a.attempts }),
+    render: () =>
+      stuckEventsAlertEmail({ eventId: a.eventId, eventType: a.eventType, attempts: a.attempts, ...(a.handover ? { handover: a.handover } : {}) }),
   });
 }

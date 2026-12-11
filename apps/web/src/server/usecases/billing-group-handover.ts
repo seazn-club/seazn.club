@@ -29,7 +29,9 @@ import { retireCards } from "@/server/usecases/billing-cards";
  */
 
 export const HANDOVER_TIDY_TYPE = "internal.group_handover_tidy";
-const ID_PREFIX = "handover_tidy:";
+/** The ledger id prefix of this module's rows (a Stripe event id never starts with it). Exported so the console's list can select on it. */
+export const HANDOVER_TIDY_ID_PREFIX = "handover_tidy:";
+const ID_PREFIX = HANDOVER_TIDY_ID_PREFIX;
 /** Same lease the ledger gives an event being handled (`runEvent`): shorter than the hourly sweep, so a crashed run is picked up. */
 const LEASE = "10 minutes";
 
@@ -129,6 +131,20 @@ export async function finishHandover(id: string | null): Promise<void> {
     await run(id);
   } catch (err) {
     log.error({ err, handoverTidy: id }, "billing: the tidy-up after a hand-over did not finish; the stuck-event sweep will retry it");
+  }
+}
+
+/** What a staff alert for a PARKED tidy-up needs to be actionable: the billing group, the Stripe customer, and the departing payer's
+ *  methods still to detach. Null when the row is gone or its recorded work is unreadable (the alert then names only the ledger id). */
+export async function handoverTidyFacts(id: string): Promise<{ groupId: string; customerId: string; retire: string[] } | null> {
+  try {
+    const [row] = await sql<{ subscription_id: string | null; payload: unknown }[]>`
+      select subscription_id, payload from billing_events where id = ${id}`;
+    if (!row?.subscription_id) return null;
+    const { customerId, retire } = readPayload(row.payload);
+    return { groupId: row.subscription_id, customerId, retire };
+  } catch {
+    return null;
   }
 }
 

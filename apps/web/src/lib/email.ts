@@ -754,6 +754,10 @@ export interface StuckEventsAlertEmail {
   eventType: string;
   /** How many auto-replay attempts were made before parking it. */
   attempts: number;
+  /** Set when the parked row is not a Stripe event but the tidy-up after a billing group's hand-over (billing-group-handover.ts): the
+   *  alert then names the group, the customer and the methods to detach, and says what to do, instead of telling staff to replay an
+   *  event there is no copy of at Stripe. */
+  handover?: { groupId: string; customerId: string; retire: string[] };
 }
 
 /** Internal staff alert (payments-hardening Task 11, P1-7): a webhook event
@@ -765,6 +769,7 @@ export interface StuckEventsAlertEmail {
  *  `staff_stuck_events`, transactional), once per event, by the sweep pass
  *  whose park moved it; nothing sends it directly. */
 export function stuckEventsAlertEmail(opts: StuckEventsAlertEmail): EmailContent {
+  if (opts.handover) return handoverTidyAlertEmail(opts, opts.handover);
   const subject = `Stuck webhook event needs review: ${opts.eventId}`;
   const bodyText =
     `Stripe event ${opts.eventId} (${opts.eventType}) failed auto-replay ${opts.attempts} times ` +
@@ -780,6 +785,30 @@ export function stuckEventsAlertEmail(opts: StuckEventsAlertEmail): EmailContent
     footerNote: "Automated staff alert — webhook auto-replay cron (P1-7).",
   });
   const text = `${bodyText}\n\nEvent: ${opts.eventId} (${opts.eventType}) · attempts ${opts.attempts}`;
+  return { subject, html, text };
+}
+
+/** The `stuckEventsAlertEmail` for a parked hand-over tidy-up. The hand-over itself HAPPENED and the new payer's card is the one
+ *  charged; what is left is Stripe-side housekeeping that only a person can finish once the retries are used up. */
+function handoverTidyAlertEmail(opts: StuckEventsAlertEmail, h: NonNullable<StuckEventsAlertEmail["handover"]>): EmailContent {
+  const subject = `Hand-over tidy-up needs review: billing group ${h.groupId}`;
+  const methods = h.retire.length > 0 ? h.retire.join(", ") : "none recorded";
+  const bodyText =
+    `The tidy-up after billing group ${h.groupId} changed hands failed ${opts.attempts} times and is now parked. ` +
+    `The hand-over itself is done and the new payer's card is the one charged. In Stripe, on customer ${h.customerId}: ` +
+    `detach the previous payer's saved cards (${methods}), then set the customer's name and email to the group's current payer. ` +
+    `The row (${opts.eventId}) is listed, read-only, on /admin/billing-events; Process now does not run it.`;
+  const html = renderEmail({
+    subject,
+    preheader: `Parked after ${opts.attempts} attempts: ${h.customerId}`,
+    eyebrow: "Billing · Hand-over",
+    title: "Hand-over tidy-up parked",
+    contentHtml:
+      paragraph(escapeHtml(bodyText)) +
+      panel("Tidy-up", `group: ${h.groupId}\ncustomer: ${h.customerId}\ndetach: ${methods}\nrow: ${opts.eventId}\nattempts: ${opts.attempts}`),
+    footerNote: "Automated staff alert — webhook auto-replay cron (P1-7).",
+  });
+  const text = `${bodyText}\n\nGroup: ${h.groupId} · Customer: ${h.customerId} · Detach: ${methods} · Row: ${opts.eventId} · attempts ${opts.attempts}`;
   return { subject, html, text };
 }
 

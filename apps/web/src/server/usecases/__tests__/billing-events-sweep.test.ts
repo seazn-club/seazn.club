@@ -43,7 +43,7 @@ import { sql } from "@/lib/db";
 import { stuckEventsAlertEmail } from "@/lib/email";
 import { captureError } from "@/lib/sentry";
 import { log } from "@/server/logger";
-import { sweepStuckEvents } from "../billing-events";
+import { stuckLedgerEvents, sweepStuckEvents } from "../billing-events";
 import { recordHandoverTidy } from "../billing-group-handover";
 import { seedBillingGroup } from "./_billing-lifecycle-fixtures";
 import { fakeStripeCards } from "./_fake-stripe-cards";
@@ -224,7 +224,16 @@ describe.skipIf(!HAS_DB)("sweepStuckEvents (P1-7)", () => {
   // The retry of a billing group's hand-over tidy-up (billing-group-handover.ts) rides this sweep as an INTERNAL row: it has no event at
   // Stripe, so the sweep must run the recorded work instead of fetching an event by that id. Driven here, not beside the hand-over's own
   // tests, because the sweep works on the ledger's whole working set and this suite is the one that owns it (see beforeEach).
-  it("runs a recorded hand-over tidy-up as work, never fetching it from Stripe as an event, and stamps it done", async () => {
+  /** The parked-alert rows about a tidy-up row. `staffRows` splits `ref_id` on `:` to find the id, and a tidy-up's ledger id
+   *  (`handover_tidy:<uuid>`) has one, so the once-key (`<id>:parked`) is read whole. */
+  const tidyAlertRows = (id: string) =>
+    sql<{ subject: string; recipient: string; status: string }[]>`
+      select subject, recipient, status from email_outbox
+       where kind = ${KIND} and ref_type = 'stripe_event' and ref_id = ${`${id}:parked`}`;
+
+  /** A billing group that kept its Stripe customer, a stateful fake Stripe holding the departing payer's card (`pm_old`) beside the one
+   *  to keep, and the tidy-up row the hand-over would have recorded, made due for the sweep (old enough, its lease run out). */
+  async function dueTidy(retire = ["pm_old"]) {
     const g = await seedBillingGroup({ status: "active", prefix: "bes" });
     made.orgIds.push(g.orgId);
     made.userIds.push(g.ownerId);
@@ -240,21 +249,35 @@ describe.skipIf(!HAS_DB)("sweepStuckEvents (P1-7)", () => {
       subscriptionDefault: null,
     });
     await sql`update subscriptions set stripe_customer_id = ${customerId} where id = ${g.groupId}`;
-    const id = await sql.begin((tx) => recordHandoverTidy(tx, { groupId: g.groupId, customerId, retire: ["pm_old"] }));
-    // The sweep's own selection: old enough, and the lease the request took has run out.
-    await sql`update billing_events set received_at = now() - interval '20 minutes', processing_started_at = null where id = ${id}`;
+    const id = await sql.begin((tx) => recordHandoverTidy(tx, { groupId: g.groupId, customerId, retire }));
+    const makeDue = () =>
+      sql`update billing_events set received_at = now() - interval '20 minutes', processing_started_at = null where id = ${id}`;
+    await makeDue();
+    return { g, customerId, fake, id, makeDue };
+  }
+
+  /** One sweep pass with the stateful fake standing in for the Stripe client's customer, subscription and payment-method resources. */
+  async function sweepWith(fake: ReturnType<typeof fakeStripeCards>) {
+    const keys = ["customers", "subscriptions", "paymentMethods"] as const;
+    Object.assign(stripeMock.stripe, Object.fromEntries(keys.map((k) => [k, (fake.stripe as unknown as Record<string, unknown>)[k]])));
+    try {
+      return await sweepStuckEvents();
+    } finally {
+      for (const k of keys) delete (stripeMock.stripe as Record<string, unknown>)[k];
+    }
+  }
+
+  // The retry of a billing group's hand-over tidy-up (billing-group-handover.ts) rides this sweep as an INTERNAL row: it has no event at
+  // Stripe, so the sweep must run the recorded work instead of fetching an event by that id. Driven here, not beside the hand-over's own
+  // tests, because the sweep works on the ledger's whole working set and this suite is the one that owns it (see beforeEach).
+  it("runs a recorded hand-over tidy-up as work, never fetching it from Stripe as an event, and stamps it done", async () => {
+    const { fake, id } = await dueTidy();
     // A second, ordinary stuck row beside it: the sweep still replays an event from Stripe (the positive pair for the branch).
     const evt = evtId("tidy-pair");
     await seedStuck(evt, 0);
     stripeMock.retrieve.mockImplementation((eid: string) => Promise.resolve(fakeEvent(eid)));
-    const keys = ["customers", "subscriptions", "paymentMethods"] as const;
-    Object.assign(stripeMock.stripe, Object.fromEntries(keys.map((k) => [k, (fake.stripe as unknown as Record<string, unknown>)[k]])));
-    let res: Awaited<ReturnType<typeof sweepStuckEvents>>;
-    try {
-      res = await sweepStuckEvents();
-    } finally {
-      for (const k of keys) delete (stripeMock.stripe as Record<string, unknown>)[k];
-    }
+
+    const res = await sweepWith(fake);
 
     expect(res, "both rows ran").toEqual({ replayed: 2, failed: 0, alerted: 0 });
     expect(stripeMock.retrieve, "the Stripe event was fetched").toHaveBeenCalledWith(evt);
@@ -263,5 +286,56 @@ describe.skipIf(!HAS_DB)("sweepStuckEvents (P1-7)", () => {
     expect(row!.processed_at, "stamped done").not.toBeNull();
     const left = [...fake.state.pms.values()].filter((p) => p.attached).map((p) => p.id);
     expect(left, "the recorded card was detached and the kept card was not").toEqual(["pm_keep"]);
+  });
+
+  it("a tidy-up that keeps failing is retried, then parked: listed read-only on the staff console, and its alert names the group, the customer and what to do", async () => {
+    const { g, customerId, fake, id, makeDue } = await dueTidy(["pm_old"]);
+    fake.failOn.add("paymentMethods.detach");
+    const onConsole = async () => (await stuckLedgerEvents([])).find((r) => r.id === id);
+
+    // Three failing passes: each counts an attempt, none alerts, and the row is still being retried so it is NOT on the console's list.
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const res = await sweepWith(fake);
+      expect(res, `pass ${attempt}: the run failed and was counted`).toEqual({ replayed: 0, failed: 1, alerted: 0 });
+      expect(await onConsole(), `pass ${attempt}: still retried, so not listed`).toBeUndefined();
+      expect(stuckAlert).not.toHaveBeenCalled();
+      await makeDue();
+    }
+    expect([...fake.state.pms.values()].find((p) => p.id === "pm_old")!.attached, "premise: the card is still on the customer").toBe(true);
+
+    // The fourth pass finds the cap reached: it parks the row and pages once.
+    const res = await sweepWith(fake);
+    expect(res).toEqual({ replayed: 0, failed: 0, alerted: 1 });
+    const [row] = await sql<{ replay_attempts: number; processed_at: Date | null }[]>`
+      select replay_attempts, processed_at from billing_events where id = ${id}`;
+    expect(row).toMatchObject({ replay_attempts: 4, processed_at: null });
+
+    // Listed now, with the two ids staff act on and no Stripe event behind it.
+    const listed = await onConsole();
+    expect(listed, "the parked row is on the console's list").toBeDefined();
+    expect(listed).toMatchObject({ subscription_id: g.groupId, customer_id: customerId });
+
+    // The alert is its own text: group, customer, the card to detach, the place to look. It does not send staff to replay a "Stripe event".
+    const rows = await tidyAlertRows(id);
+    expect(rows, "one alert, queued once").toHaveLength(1);
+    expect(rows[0]!.subject).toBe(`Hand-over tidy-up needs review: billing group ${g.groupId}`);
+    expect(stuckAlert).toHaveBeenCalledTimes(1);
+    expect(stuckAlert.mock.calls[0]![0]).toMatchObject({ eventId: id, attempts: 4, handover: { groupId: g.groupId, customerId, retire: ["pm_old"] } });
+    const mail = stuckAlert.mock.results[0]!.value as { text: string; html: string };
+    for (const part of [g.groupId, customerId, "pm_old", id, "/admin/billing-events"]) {
+      expect(mail.text, `the text carries ${part}`).toContain(part);
+      expect(mail.html, `the html carries ${part}`).toContain(part);
+    }
+    // The sentence staff read first (the text's first paragraph) says which customer and which cards, not only the structured lines below it.
+    const sentence = mail.text.split("\n\n")[0]!;
+    for (const part of [g.groupId, customerId, "pm_old"]) expect(sentence, `the opening sentence carries ${part}`).toContain(part);
+    expect(mail.text, "it does not tell staff to replay an event").not.toMatch(/replay it/i);
+    expect(drops(), "the alert was queued, not dropped").toEqual({ logged: 0, issues: 0 });
+
+    // A later pass leaves it alone: parked is parked, and nothing is paged twice.
+    stuckAlert.mockClear();
+    expect(await sweepWith(fake)).toEqual({ replayed: 0, failed: 0, alerted: 0 });
+    expect(stuckAlert).not.toHaveBeenCalled();
+    expect(await tidyAlertRows(id)).toHaveLength(1);
   });
 });
