@@ -102,7 +102,7 @@ export const EVENTS = {
    *  created and saved events use, so the three join); never the match's name, an address, a user id or the home token. */
   QUICK_MATCH_DELETED: "quick_match_deleted",
   /** Online Chess credits (spec 2026-11-23 §14): a division's package was PAID for the first time (the pay door, or the first open's
-   *  "Pay and open"). Carries { size, cameras, credits, monthly, pack, forfeited, plan, at_round_one }; `credits` is signed (a debit
+   *  "Pay and open"). Carries { size, cameras, credits, monthly, pass, pack, forfeited, plan, at_round_one }; `credits` is signed (a debit
    *  is positive, a return negative); never an id, a division's name or an address. Sent after the commit, never on a no-op. */
   ONLINE_CHESS_PACKAGE_BOUGHT: "online_chess_package_bought",
   /** Online Chess credits: a package that was already paid moved - a bigger size, cameras added, or a move down (a negative `credits`

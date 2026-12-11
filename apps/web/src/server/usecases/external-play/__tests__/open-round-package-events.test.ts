@@ -107,8 +107,9 @@ describe.skipIf(!HAS_DB)("Open round: the payment's analytics event (Online Ches
     const e = eventsOf(s.orgId)[0]!;
     expect(e.event).toBe("online_chess_package_bought");
     expect(e.distinctId, "the organiser who pressed Pay and open").toBe(s.ownerUserId);
-    // The month's included credits pay first (P4): 16 costs 1.
-    expect(e.properties).toEqual({ size: 16, cameras: false, credits: gcPrice(16), monthly: gcPrice(16), pack: 0, forfeited: 0, plan: "pro", at_round_one: true });
+    // The month's included credits pay first (P4): 16 costs 1. The properties are the nine events.ts declares ("Properties, exactly"), `pass`
+    // among them since a package spends pass credits too: this organisation holds no pass, so none of the payment went through that bucket.
+    expect(e.properties).toEqual({ size: 16, cameras: false, credits: gcPrice(16), monthly: gcPrice(16), pass: 0, pack: 0, forfeited: 0, plan: "pro", at_round_one: true });
     expect(e.frozenAtCapture, "sent after the open committed (the package is already frozen for another connection)").toBe(true);
   }, 120_000);
 
