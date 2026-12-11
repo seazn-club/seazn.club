@@ -25,7 +25,7 @@ The pass raises its competition to **{{plan:divisions.per_competition.max:event_
 The pass also adds, for that competition only:
 
 - advanced formats, such as ladders and americano
-- the realtime scoreboard and slideshow
+- the realtime scoreboard, and a slideshow and court screens that update the moment a score is entered
 - branded PDF and spreadsheet exports
 - public player profiles
 - sponsor tiers and online sponsor invoices

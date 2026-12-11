@@ -5,7 +5,7 @@ order: 1
 related: billing/change-plan, billing/event-pass, billing/downgrade, billing/groups
 ---
 
-Every plan runs the same product. Scoring, scheduling, remote scoring from any phone, Match Day and live streaming from a phone work on all of them, Community included. A plan sets your limits and adds features on top. Prices are on the [pricing page](/pricing), in your currency.
+Every plan runs the same product. Scoring, scheduling, remote scoring from any phone, Match Day, the TV slideshow and court screens, and live streaming from a phone work on all of them, Community included. A plan sets your limits and adds features on top. Prices are on the [pricing page](/pricing), in your currency.
 
 ## See your plan
 
@@ -54,7 +54,7 @@ Pro lifts every competition in your organisation to {{plan:divisions.per_competi
 
 - your brand colour on public pages and the slideshow
 - branded PDF and spreadsheet exports, and public player profiles
-- the realtime scoreboard and slideshow
+- the realtime scoreboard, and a slideshow and court screens that update the moment a score is entered
 - advanced formats, such as ladders and americano
 - sponsor tiers and online sponsor invoices
 - automatic officials assignment, automatic suspension tracking and auto-drafted result posts

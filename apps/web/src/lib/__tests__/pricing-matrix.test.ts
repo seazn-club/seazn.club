@@ -179,6 +179,14 @@ const DATA: MatrixData = {
     community: cell(23, true),
     pro: cell(40, true),
   },
+  // Plan limits C7: the one `realtime` key the Screens section reads. Community false, the pass and Pro true (the live rows, held by the
+  // mirror test at the foot of this file).
+  realtime: {
+    community: cell(null, false),
+    event_pass: cell(null, true),
+    event_pass_l: cell(null, true),
+    pro: cell(null, true),
+  },
   // W3 fix round 2, item 3: the one row where every purchasable-plan cell is
   // dashed. Values mirror the live matrix exactly (checked directly against
   // `entw3`'s plan_entitlements, 2026-09-06): denied on every self-serve plan,
@@ -210,7 +218,7 @@ describe("buildPricingSections — the /pricing pivot", () => {
   };
 
   it("returns one section per ENTITLEMENT_DOMAINS entry, in domain order", () => {
-    expect(sections).toHaveLength(9);
+    expect(sections).toHaveLength(10);
     expect(sections.map((s) => s.labelKey)).toEqual(
       ENTITLEMENT_DOMAINS.map((d) => `pricing.matrix.section.${d.slug}`),
     );
@@ -911,6 +919,48 @@ describe.skipIf(!HAS_DB)("the hidden L rung: out of the table, intact in the mat
     expect(differing).toBe(
       "ai.credits.monthly, divisions.per_competition.max, entrants.per_division.max, streaming.courts_at_once.max, streaming.credits.monthly, streaming.own_channel_free",
     );
+  });
+});
+
+// Plan limits C7: the Screens section. The slideshow and the court screens are on EVERY plan (nothing asks an entitlement to open
+// them, which `screens-every-plan.test.ts` holds from the product's side), so their two rows are ticks that no `plan_entitlements`
+// row backs; what a plan changes is how fast the screens update, which IS a row (`realtime`). The section is the reader's answer to
+// "can I put it on a TV without paying", and the three rows read in the order the question is asked.
+describe("buildPricingSections: the Screens section", () => {
+  const SECTION = "pricing.matrix.section.screens";
+  const ROWS = ["pricing.matrix.screens.slideshow", "pricing.matrix.screens.court", "pricing.matrix.realtime"];
+  const screens = (data: MatrixData) => buildPricingSections(data).find((s) => s.labelKey === SECTION);
+
+  it("is one section of three rows, slideshow first, then court screens, then how instantly they update", () => {
+    const section = screens(DATA);
+    expect(section, "the section exists").toBeDefined();
+    expect(section!.rows.map((r) => r.labelKey)).toEqual(ROWS);
+  });
+
+  it("ticks the slideshow and the court screens in every column, whatever the table says (they have no row to read)", () => {
+    let checked = 0;
+    for (const data of [DATA, {} as MatrixData]) {
+      for (const r of screens(data)!.rows.slice(0, 2)) {
+        for (const plan of PRICING_PLAN_KEYS) {
+          expect(r.cells[plan], `${r.labelKey} / ${plan}`).toBe("✓");
+          checked++;
+        }
+      }
+    }
+    expect(checked, "anti-vacuity: two tables x two rows x every column").toBe(2 * 2 * PRICING_PLAN_KEYS.length);
+  });
+
+  it("reads `realtime` for the third row: Community no, the pass and Pro yes; flipping the cell flips the column", () => {
+    const third = (data: MatrixData) => screens(data)!.rows[2]!.cells;
+    expect(third(DATA)).toEqual({ community: "—", event_pass: "✓", pro: "✓" });
+    const flipped = { ...DATA, realtime: { ...DATA.realtime, community: cell(null, true), pro: cell(null, false) } };
+    expect(third(flipped)).toEqual({ community: "✓", event_pass: "✓", pro: "—" });
+    // What a plan without it still gets is said under the row, not left for the reader to wonder at the dash.
+    expect(screens(DATA)!.rows[2]!.noteKey).toBe("pricing.matrix.realtime.note");
+    expect(screens(DATA)!.rows[0]!.noteKey, "the every-plan rows have nothing to qualify").toBeUndefined();
+    // The key leaves the Brand section: one row, one place.
+    const brand = buildPricingSections(DATA).find((s) => s.labelKey === "pricing.matrix.section.brand")!;
+    expect(brand.rows.map((r) => r.labelKey)).not.toContain("pricing.matrix.realtime");
   });
 });
 

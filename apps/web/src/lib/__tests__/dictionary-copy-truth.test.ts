@@ -1084,7 +1084,9 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // sentences (`pass.entry.ended.reasonTerminal/.reasonPastEnds`), which nothing can reach any more.
     // 396 -> 412: plan-limits C3 pinned what the copy says about a pass's credits: `pricing.faq.eventPass.credits.one/other`,
     // `upgrade.creditsNote` and `credits.pass.expires` (4 keys x 4 locales).
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(412);
+    // 412 -> 420: plan-limits C7 pinned the slideshow-and-court-screens line on the Community and Pro cards, `pricing.community.f7` and
+    // `pricing.pro.f10` (2 keys x 4 locales; the pass card's `pricing.pass.f7` changed its text and kept its pin).
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(420);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.

@@ -259,6 +259,24 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     await expect(accordionRow.first()).toContainText("On request");
   });
 
+  // plan-limits C7 (point 1): the slideshow and the court screens are on every plan; what a plan adds is how fast they update.
+  test("the Screens rows: slideshow and court screens ticked on every plan, instant updates ticked only where realtime is", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/pricing");
+    const row = (label: RegExp) => page.locator("[data-pricing-matrix] tbody tr").filter({ hasText: label });
+    for (const label of [/^\s*Slideshow/, /^\s*Court screens/]) {
+      const cells = await row(label).locator("td").allInnerTexts();
+      // The label cell, then one cell per plan column: all ticked.
+      expect(cells.slice(1).map((c) => c.trim()), String(label)).toEqual(PRICING_PLAN_KEYS.map(() => "✓"));
+    }
+    const instant = await row(/^\s*Screens update instantly/).locator("td").allInnerTexts();
+    expect(instant.slice(1).map((c) => c.trim()), "Community has no realtime, the pass and Pro do").toEqual(
+      PRICING_PLAN_KEYS.map((plan) => (plan === "community" ? "—" : "✓")),
+    );
+  });
+
   // W3 fix round 2, item 6: a dedicated Platform fee FAQ entry, naming live
   // rates and stating the fee is additive to Stripe's own processing.
   test("the FAQ has a dedicated Platform fee entry naming the live rates", async ({ page }) => {

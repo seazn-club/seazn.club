@@ -91,6 +91,9 @@ export const FREE_CARD_BULLETS: readonly CardBullet[] = [
   { key: "pricing.community.f4", vars: { fee: [FEE_BPS_KEY, "community"] } },
   { key: "pricing.community.f5" },
   { key: "pricing.community.f6" },
+  // Plan limits C7: the slideshow and the court screens are on EVERY plan (no row backs the claim: `screens-every-plan.test.ts` opens
+  // both as a Community organisation). The Event Pass and Pro cards say the one thing a plan changes: that they update instantly.
+  { key: "pricing.community.f7" },
 ];
 
 // Every bullet here must be something the event_pass column actually LIFTS off
@@ -134,6 +137,8 @@ export const PASS_CARD_BULLETS: readonly CardBullet[] = [
   },
   { key: "pricing.pass.f5" },
   { key: "pricing.pass.f6" },
+  // "Slideshow & court screens, updated instantly" - `realtime` (push instead of a poll). Was "Realtime scoreboard & slideshow", which
+  // read as though the slideshow itself came with the pass.
   { key: "pricing.pass.f7" },
   // v17 (SPEC-6 A1): the retired "10 AI schedule runs per division" line is
   // gone — the graded run cap became the credit wallet (V322). The pass's
@@ -180,6 +185,8 @@ export const PRO_CARD_BULLETS: readonly CardBullet[] = [
   // to stand in for. Replaced rather than dropped: the card keeps a claim about
   // how a Pro org's public pages look, and it is one the matrix backs.
   { key: "pricing.pro.f6" },
+  // The same row as the pass card's last bullet (`realtime`), in the same words.
+  { key: "pricing.pro.f10" },
   // v16 league-ops (T84): suspensions/discipline, official ratings and
   // auto-drafted news posts all seed true on Pro (V293/V294/V295).
   { key: "pricing.pro.f7" },

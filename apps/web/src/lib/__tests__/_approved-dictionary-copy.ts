@@ -1045,6 +1045,17 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   },
   {
     file: "marketing",
+    key: "pricing.community.f7",
+    why: "that the slideshow and the court screens are on EVERY plan, Community included (plan limits C7, owner 2026-12-08: the slideshow was found to run on Community while the pass card and the comparison tied it to a paid plan). No plan_entitlements row backs it: nothing asks hasFeature to open them, so CARD_SURFACES lists it as unclaimed with that reason, and `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation and scans every door for a gate. Deliberately says nothing about how fast they update: that is `realtime`, claimed on the pass and Pro cards.",
+    text: {
+      en: "Slideshow & court screens for your TVs",
+      es: "Presentación y pantallas de pista para tus teles",
+      fr: "Diaporama et écrans de terrain pour vos télés",
+      nl: "Diavoorstelling & baanschermen voor je tv's",
+    },
+  },
+  {
+    file: "marketing",
     key: "pricing.pass.f1",
     why: "the pass's DURATION, on its own card, with the scope word that is load-bearing too: ONE competition, not the organisation. Duration since plan-limits C2 (migration V582, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
     text: {
@@ -1145,12 +1156,12 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.pass.f7",
-    why: "realtime on the passed competition. The realtime row on 'event_pass'. Same feature the comparison table calls 'Realtime scoreboard & slideshow', worded to match so a reader comparing card to table is reading one claim.",
+    why: "realtime on the passed competition. The realtime row on 'event_pass' (CARD_SURFACES: \"updated instantly\"). The slideshow and the court screens themselves are on every plan (plan limits C7), so the claim is that the pass makes them update instantly (push instead of a poll); the comparison table's row is 'Screens update instantly', one claim in both places. It used to read 'Realtime scoreboard & slideshow', which tied the slideshow to the pass.",
     text: {
-      en: "Realtime scoreboard & slideshow",
-      es: "Marcador y presentación en tiempo real",
-      fr: "Tableau de score et diaporama en temps réel",
-      nl: "Live scorebord & diavoorstelling",
+      en: "Slideshow & court screens, updated instantly",
+      es: "Presentación y pantallas de pista, actualizadas al instante",
+      fr: "Diaporama et écrans de terrain, mis à jour instantanément",
+      nl: "Diavoorstelling & baanschermen, direct bijgewerkt",
     },
   },
   {
@@ -1261,6 +1272,17 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
       es: "Publicaciones de resultados redactadas automáticamente",
       fr: "Articles de résultats rédigés automatiquement",
       nl: "Automatisch opgestelde wedstrijdverslagen",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.pro.f10",
+    why: "realtime on Pro. The realtime row on 'pro' (CARD_SURFACES: \"updated instantly\"), the same sentence as the pass card's last bullet for the same row (plan limits C7). The slideshow and court screens themselves are on every plan; Pro's differ in updating instantly. Sits after the colours-on-the-slideshow bullet (pricing.pro.f6, `dashboard.theme`) so the two slideshow lines read together.",
+    text: {
+      en: "Slideshow & court screens, updated instantly",
+      es: "Presentación y pantallas de pista, actualizadas al instante",
+      fr: "Diaporama et écrans de terrain, mis à jour instantanément",
+      nl: "Diavoorstelling & baanschermen, direct bijgewerkt",
     },
   },
   {

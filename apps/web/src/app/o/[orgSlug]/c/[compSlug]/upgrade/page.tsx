@@ -976,6 +976,9 @@ function Comparison({
                       />
                     )}
                     {t(dict, row.labelKey)}
+                    {row.noteKey && (
+                      <span className="mt-0.5 block text-xs font-normal text-slate-500">{t(dict, row.noteKey)}</span>
+                    )}
                   </th>
                   {columns.map((planKey) => (
                     <td

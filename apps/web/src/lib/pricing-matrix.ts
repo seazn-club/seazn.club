@@ -311,7 +311,11 @@ function buildRow(data: MatrixData, feature: string, locale?: string): PricingRo
   // reusing the same noteKey mechanism `orgsRow` and `feesRow` already use,
   // never a second rendering path.
   const noteKey =
-    feature === "sponsors.monetize"
+    feature === "realtime"
+      ? // What a plan without it still gets (the screens update, a little later): a dash under "Screens update instantly" would
+        // otherwise read as "the screens do not update".
+        "pricing.matrix.realtime.note"
+      : feature === "sponsors.monetize"
       ? // The one money claim this row owes: what a sponsorship paid by card costs (SPONSOR_PLATFORM_FEE_PERCENT, a fixed
         // rate that is NOT the entry-fee rate in the row above it).
         "pricing.matrix.sponsors.monetize.note"
@@ -325,11 +329,29 @@ function buildRow(data: MatrixData, feature: string, locale?: string): PricingRo
   };
 }
 
+/**
+ * Rows that hold on EVERY plan and have no entitlement behind them, by the section they lead (plan limits C7). The slideshow and the
+ * court screens open for any organisation: nothing asks `hasFeature` for them (the pages and `server/tv/court-view.ts` ask only for
+ * `realtime`, which decides how fast the screens update, not whether they open), so there is no `plan_entitlements` row for a
+ * comparison to read. A tick here is a claim about the product, held by `screens-every-plan.test.ts`, which opens both as a Community
+ * organisation; it is not a cell of the table, so an unloaded table does not change it.
+ */
+const EVERY_PLAN_ROWS: Readonly<Record<string, readonly string[]>> = {
+  screens: ["pricing.matrix.screens.slideshow", "pricing.matrix.screens.court"],
+};
+
+function everyPlanRow(labelKey: string): PricingRow {
+  return { labelKey, cells: cellsFor(() => CHECK) };
+}
+
 /** One section per ENTITLEMENT_DOMAINS entry, in domain order. Keys not
  *  listed there (vestigial D9 keys + domains.custom) are never rendered. */
 export function buildPricingSections(data: MatrixData, locale?: string): PricingSection[] {
   return ENTITLEMENT_DOMAINS.map((domain) => ({
     labelKey: `pricing.matrix.section.${domain.slug}`,
-    rows: domain.features.map((feature) => buildRow(data, feature, locale)),
+    rows: [
+      ...(EVERY_PLAN_ROWS[domain.slug] ?? []).map(everyPlanRow),
+      ...domain.features.map((feature) => buildRow(data, feature, locale)),
+    ],
   }));
 }

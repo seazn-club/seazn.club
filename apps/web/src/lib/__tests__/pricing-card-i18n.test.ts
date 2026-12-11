@@ -63,9 +63,11 @@ const marketing = (locale: string): Record<string, string> =>
  *  list rather than vouching for itself — the same reason `CARD_SURFACES` in
  *  pricing-cards.test.ts is a hand-written inventory. */
 const BULLET_KEYS = {
-  community: ["f1", "f2", "f3", "f4", "f5", "f6"].map((n) => `pricing.community.${n}`),
+  // f7 / f10 (plan limits C7): the slideshow and court screens line. Pro's sits after f6 (the colours on the slideshow), so its key is
+  // out of numeric order on purpose: this list is CARD order.
+  community: ["f1", "f2", "f3", "f4", "f5", "f6", "f7"].map((n) => `pricing.community.${n}`),
   pass: ["f1", "f2", "f3", "f4", "f5", "f6", "f7"].map((n) => `pricing.pass.${n}`),
-  pro: ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9"].map((n) => `pricing.pro.${n}`),
+  pro: ["f1", "f2", "f3", "f4", "f5", "f6", "f10", "f7", "f8", "f9"].map((n) => `pricing.pro.${n}`),
 } as const;
 
 const ALL_BULLET_KEYS = [...BULLET_KEYS.community, ...BULLET_KEYS.pass, ...BULLET_KEYS.pro];
@@ -564,7 +566,7 @@ describe("the plan-card bullet keys are real, translated, four-locale copy", () 
         expect(dict[key]!.length, `${locale} ${key}`).toBeGreaterThan(0);
       }
     }
-    expect(ALL_BULLET_KEYS.length).toBe(22);
+    expect(ALL_BULLET_KEYS.length).toBe(24);
   });
 
   /**
@@ -705,7 +707,7 @@ describe("pricing-cards.ts and the dictionaries agree", () => {
       "registration.fee_bps": { community: { bool_value: null, int_value: 500 } },
     };
     const rendered = cardBullets(en, FREE_CARD_BULLETS, full);
-    expect(rendered.length, "every Community bullet should render from a complete matrix").toBe(6);
+    expect(rendered.length, "every Community bullet should render from a complete matrix").toBe(7);
     expect(rendered.join(" | ")).not.toMatch(/[{}]/);
 
     // A missing row, and a NULL row, each take their bullet with them. So does a fee row that is not a rate a page may print (A2b):
@@ -720,14 +722,15 @@ describe("pricing-cards.ts and the dictionaries agree", () => {
     ];
     for (const matrix of broken) {
       const out = cardBullets(en, FREE_CARD_BULLETS, matrix);
-      expect(out.length, "the bullet with the unreadable figure must drop").toBe(5);
+      expect(out.length, "the bullet with the unreadable figure must drop").toBe(6);
       expect(out.join(" | "), "no half-rendered copy").not.toMatch(/[{}]/);
     }
 
     // …and an empty matrix leaves ONLY the bullets that quote nothing, rather
     // than six lines of braces.
     const dark = cardBullets(en, FREE_CARD_BULLETS, {});
-    expect(dark.length).toBe(3);
+    // Bullets that quote no figure: the formats, the showcase listing, the standings line and (plan limits C7) the screens line.
+    expect(dark.length).toBe(4);
     expect(dark.join(" | ")).not.toMatch(/[{}]/);
   });
 
@@ -773,10 +776,10 @@ describe("pricing-cards.ts and the dictionaries agree", () => {
     expect(
       literals.filter((h) => h.text in dict).length,
       "found no dictionary keys in pricing-cards.ts",
-      // 22 bullets + the two format-maximum variants (`ifNull`) + the three tier names, the "from" qualifier, "Free", and
+      // 24 bullets + the two format-maximum variants (`ifNull`) + the three tier names, the "from" qualifier, "Free", and
       // the two stub price suffixes. A COUNT, not a floor: a bullet quietly
       // dropped from a card reds here as well as in the approved-wording gate.
-    ).toBe(31);
+    ).toBe(33);
     const seenText = new Set(literals.map((h) => h.text));
     expect(
       Object.keys(CODE_IDENTIFIERS).filter((k) => !seenText.has(k)),

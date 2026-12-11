@@ -12,7 +12,7 @@ The slideshow is a full-screen noticeboard for a TV or a projector at the venue.
 
 ## Open it
 
-Sign in as a member of the organisation, on the browser the TV uses.
+The slideshow is on every plan, Community included. Sign in as a member of the organisation, on the browser the TV uses.
 
 - For one division: open the division, then the **Open** menu, then **Slideshow**.
 - For a whole competition: open the competition, then its **Open** menu, then **Slideshow**. It rotates through every division that has something to show. Active divisions come first, and a finished division's final table still cycles.

@@ -76,6 +76,11 @@ export const ENTITLEMENT_DOMAINS: { slug: string; features: string[] }[] = [
   { slug: "streaming", features: [
     "streaming.relay", "streaming.overlay", "streaming.credits.monthly",
   ]},
+  // The hall TV screens (plan limits C7, owner 2026-12-08): the slideshow and the court screens are on EVERY plan, so /pricing's two
+  // rows for them have no entitlement behind them (`EVERY_PLAN_ROWS` in lib/pricing-matrix.ts); what a plan changes is how fast the
+  // screens update, and that is `realtime`, which sat under `brand` as "Realtime scoreboard & slideshow" until the slideshow was
+  // found to run on Community. Listed here so /admin keeps showing the one switch under the section it now belongs to.
+  { slug: "screens", features: ["realtime"] },
   // officials.per_fixture.max is absent: V319 makes it ∞ on every plan, so a
   // comparison row would read ∞/∞/∞/∞ and tell no story. The roles_multi/marks
   // ticks already say "officials are included on every plan"; officials.auto is
@@ -101,7 +106,7 @@ export const ENTITLEMENT_DOMAINS: { slug: string; features: string[] }[] = [
   // /admin keeps showing `dashboard.branding` — `entitlement-admin.ts` files
   // every key this list omits under its trailing "other" section.
   { slug: "brand", features: [
-    "branding", "dashboard.theme", "realtime", "embeds.enabled",
+    "branding", "dashboard.theme", "embeds.enabled",
     "discovery.listed", "discovery.featured", "discovery.branding",
     "exports", "exports.branded", "news.auto",
   ]},

@@ -304,6 +304,7 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
       "Online registration & entry fees (5% fee on card payments)",
       "Live standings & public dashboard",
       "Listed on the seazn.club showcase",
+      "Slideshow & court screens for your TVs",
     ],
   },
   {
@@ -317,7 +318,7 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
       "2.5% platform fee on entry fees taken by card, not 5%",
       "Branded exports & public player cards",
       "Sponsor tiers & online sponsor invoices",
-      "Realtime scoreboard & slideshow",
+      "Slideshow & court screens, updated instantly",
     ],
   },
   {
@@ -330,6 +331,7 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
       "Career stats across competitions",
       "Officials, exports, API keys",
       "Your club colours on public pages & slideshow",
+      "Slideshow & court screens, updated instantly",
       "Suspensions & discipline tracking",
       "Auto officials assignment & ratings",
       "Auto-drafted result posts",
@@ -582,6 +584,8 @@ const CARD_SURFACES: CardSurface[] = [
       // Found by the residue check the moment attribution became per-claim:
       // "public dashboard" was covered by dashboard.public.max while "Live
       // standings" beside it was covered by nothing.
+      "Slideshow & court screens for your TVs":
+        "the slideshow and the court screens open on EVERY plan and no plan_entitlements row backs them: nothing asks hasFeature to open them (only `realtime` is asked, for how fast they update, and this bullet does not claim that). `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation and scans every door for a gate.",
       "Live standings":
         "the standings table is core engine output (packages/engine), produced on every plan and gated by no row. The standings features with their own rows, `standings.carry_over` (free on every plan since V471) and `standings.custom_points` (free since V393), are claimed on no card.",
       "League, groups + knockout & swiss formats":
@@ -648,9 +652,12 @@ const CARD_SURFACES: CardSurface[] = [
       { feature: "dashboard.player_profiles", plans: PASS_RUNGS, says: /\bpublic player cards\b/i },
       { feature: "sponsors.tiers", plans: PASS_RUNGS, says: /\bsponsor tiers\b/i },
       { feature: "sponsors.monetize", plans: PASS_RUNGS, says: /\bonline sponsor invoices\b/i },
-      { feature: "realtime", plans: PASS_RUNGS, says: /\brealtime scoreboard\b/i },
+      // Plan limits C7: was "Realtime scoreboard & slideshow", which tied the slideshow to the pass. The slideshow and the court screens
+      // are on every plan; what `realtime` buys is that they update instantly (push, not a poll).
+      { feature: "realtime", plans: PASS_RUNGS, says: /\bupdated instantly\b/i },
     ],
     unclaimed: {
+      "Slideshow & court screens": "the slideshow and the court screens open on EVERY plan and no plan_entitlements row backs them (plan limits C7: nothing asks hasFeature to open them; `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation and scans every door for a gate). The bullet's claim is the half after the comma, `realtime` (updated instantly), declared above. The token lexicon reads `courts` out of `streaming.courts_at_once.max`, which has nothing to do with a court screen.",
       [`Upgrades ONE competition for ${PASS_WINDOW_DAYS} days from its first match`]:
         "the pass's DURATION, not a feature grant. `pass_ends_at` (V582) decides it and `passBulletDurationFaults` asserts both halves of it — the permanence vocabulary and the required bound.",
     },
@@ -715,6 +722,8 @@ const CARD_SURFACES: CardSurface[] = [
       { feature: "officials.auto", plans: ["pro"], says: /\bauto officials assignment\b/i },
       { feature: "officials.marks", plans: ["pro"], says: /\bauto officials assignment & ratings\b/i },
       { feature: "news.auto", plans: ["pro"], says: /\bauto-drafted result posts\b/i },
+      // The same sentence as the pass card's, for the same row: Pro has `realtime`, so its screens update instantly too.
+      { feature: "realtime", plans: ["pro"], says: /\bupdated instantly\b/i },
     ],
     unclaimed: {
       // W3-A (2026-09-06): the residue check's lexicon derives "competitions"
@@ -725,6 +734,7 @@ const CARD_SURFACES: CardSurface[] = [
       // above): it is the SCOPE of the career rollup this bullet names —
       // `stats.player.career`'s `personCareerStats` sums across every
       // division a person has played, which can span many competitions.
+      "Slideshow & court screens": "the slideshow and the court screens open on EVERY plan and no plan_entitlements row backs them (plan limits C7: nothing asks hasFeature to open them; `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation and scans every door for a gate). The bullet's claim is the half after the comma, `realtime` (updated instantly), declared above. The token lexicon reads `courts` out of `streaming.courts_at_once.max`, which has nothing to do with a court screen.",
       "across competitions":
         "scope of the career rollup (stats.player.career), not a claim about the competitions.max_active cap row — the token lexicon cannot tell the two uses of the word apart.",
     },
@@ -1257,7 +1267,7 @@ describe("the card-bullet guards survive a rewording", () => {
         ...LIVE_CARD_BULLETS,
         PRO_FEATURES: [...PRO_FEATURES, "AI-powered scheduling"],
       }).join(" "),
-    ).toContain("10 bullets on disk, 9 approved");
+    ).toContain("11 bullets on disk, 10 approved");
   });
 
   // The vocabulary half, on permanence claims written fresh — none of these is

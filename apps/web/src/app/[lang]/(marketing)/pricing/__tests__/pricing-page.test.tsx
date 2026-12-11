@@ -718,7 +718,7 @@ describe("the plan cards speak the visitor's language", () => {
   it("renders every card bullet in English on /en/pricing", async () => {
     const { plain } = await render(LIVE, "en");
     const expected = bulletsIn("en");
-    expect(expected.length, "no bullets to check — the cards render nothing").toBe(22);
+    expect(expected.length, "no bullets to check — the cards render nothing").toBe(24);
     for (const bullet of expected) expect(plain, bullet).toContain(bullet);
   });
 
@@ -728,7 +728,7 @@ describe("the plan cards speak the visitor's language", () => {
       const { plain } = await render(LIVE, locale);
       const translated = bulletsIn(locale);
       const english = bulletsIn("en");
-      expect(translated.length).toBe(22);
+      expect(translated.length).toBe(24);
 
       for (const bullet of translated) {
         expect(plain, `${locale}: missing "${bullet}"`).toContain(bullet);
