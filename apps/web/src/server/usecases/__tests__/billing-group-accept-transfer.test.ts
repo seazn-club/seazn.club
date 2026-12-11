@@ -37,7 +37,11 @@ beforeAll(async () => {
   if (!HAS_DB) return;
   fixture = await startStripeFixtureServer(12112);
 });
+/** The groups this file handed over: each left its tidy-up row on the shared ledger, removed at the end. */
+const madeGroups: string[] = [];
+
 afterAll(async () => {
+  if (HAS_DB && madeGroups.length) await sql`delete from billing_events where type = 'internal.group_handover_tidy' and subscription_id = any(${madeGroups})`;
   await fixture?.close();
   const g = globalThis as { _sql?: { end(): Promise<void> } };
   const client = g._sql;
@@ -66,6 +70,7 @@ describe.skipIf(!HAS_DB)("card handover accept against the real SDK + Stripe fix
       values (${payer}, 'pro', 'active', 1, ${stripeSubId}, ${customer},
               now() + interval '20 days', now())
       returning id`;
+    madeGroups.push(groupId);
     const s = uniq();
     const [{ id: orgId }] = await sql<{ id: string }[]>`
       insert into organizations (name, slug, created_by, subscription_id)
