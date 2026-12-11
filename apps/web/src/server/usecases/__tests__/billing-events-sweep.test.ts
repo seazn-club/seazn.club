@@ -104,10 +104,12 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const made = { orgIds: [] as string[], userIds: [] as string[] };
+const made = { orgIds: [] as string[], userIds: [] as string[], groupIds: [] as string[] };
 
 afterAll(async () => {
   if (!HAS_DB) return;
+  // The tidy-up rows this file recorded (their ledger rows outlive the groups' own cleanup).
+  if (made.groupIds.length) await sql`delete from billing_events where subscription_id = any(${made.groupIds})`;
   await cleanUpSponsorOrgs(made.orgIds, made.userIds);
   await sql`delete from email_outbox where kind = ${KIND} and lower(recipient) like ${`staff-${RUN}-%`}`;
   const g = globalThis as { _sql?: { end(): Promise<void> } };
@@ -237,6 +239,7 @@ describe.skipIf(!HAS_DB)("sweepStuckEvents (P1-7)", () => {
     const g = await seedBillingGroup({ status: "active", prefix: "bes" });
     made.orgIds.push(g.orgId);
     made.userIds.push(g.ownerId);
+    made.groupIds.push(g.groupId);
     const customerId = `cus_bes_${randomUUID().slice(0, 8)}`;
     const fake = fakeStripeCards({
       customerId,
