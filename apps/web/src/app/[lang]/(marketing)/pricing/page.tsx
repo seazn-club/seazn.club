@@ -70,7 +70,7 @@ export const dynamic = "force-dynamic";
  *  scroll hint for a table that overflows. At desktop widths the table does not overflow, and the gradient sat on the last column's text, so the
  *  right-hand end of Pro's longest cell ("Format maximum", and the same in es/fr/nl) read as pale as the fade. The last column keeps 32px (`pr-8`,
  *  more than the fade's 24) of padding, so its text rests clear of the fade whether the table scrolls or not. Pinned by
- *  `__tests__/pricing-table-edge.test.ts`. */
+ *  the "keeps its last column clear of the scroll fade" describe in `__tests__/pricing-page.test.tsx`. */
 const LAST_COLUMN_CLEAR_OF_FADE = "pr-8";
 
 const CELL_TONE: Record<PricingPlanKey, string> = {
