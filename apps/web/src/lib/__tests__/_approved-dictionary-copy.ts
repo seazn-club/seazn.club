@@ -587,7 +587,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "billing.community.f7",
-    why: "live scores updating instantly, ✗ row. Source of truth: plan_entitlements realtime, false on community. WORDING PENDING THE OWNER'S APPROVAL: it said \"Realtime scoreboard\" until plan-limits gate-fix point 5 (owner, 2026-12-11) gave the comparisons a \"Live scores update instantly\" row, and the card now says the row's own words (pricing.matrix.realtime.scores).",
+    why: "live scores updating instantly, ✗ row. Source of truth: plan_entitlements realtime, false on community. Wording owner-approved 2026-12-11 (second page; changed after the first approval): it said \"Realtime scoreboard\" until plan-limits gate-fix point 5 (owner, 2026-12-11) gave the comparisons a \"Live scores update instantly\" row, and the card now says the row's own words (pricing.matrix.realtime.scores).",
     text: {
       en: "Live scores update instantly",
       es: "Los marcadores en directo se actualizan al instante",
@@ -675,7 +675,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "billing.pro.f7",
-    why: "live scores updating instantly, ✓ row. Source of truth: plan_entitlements realtime, true on pro. WORDING PENDING THE OWNER'S APPROVAL: it said \"Realtime scoreboard\" until plan-limits gate-fix point 5 (owner, 2026-12-11); the card now says the row's own words (pricing.matrix.realtime.scores).",
+    why: "live scores updating instantly, ✓ row. Source of truth: plan_entitlements realtime, true on pro. Wording owner-approved 2026-12-11 (second page; changed after the first approval): it said \"Realtime scoreboard\" until plan-limits gate-fix point 5 (owner, 2026-12-11); the card now says the row's own words (pricing.matrix.realtime.scores).",
     text: {
       en: "Live scores update instantly",
       es: "Los marcadores en directo se actualizan al instante",
@@ -694,7 +694,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.matrix.realtime.scores",
-    why: "WORDING PENDING THE OWNER'S APPROVAL (plan-limits gate-fix point 5, owner 2026-12-11: the row is the owner's, the words are not yet approved). The /pricing row: live scores reach the public pages instantly where the plan has `realtime`. Source of truth: plan_entitlements realtime (false on community, true on the pass and Pro), read through ALSO_SAID_BY in lib/pricing-matrix.ts.",
+    why: "Wording owner-approved 2026-12-11 (plan-limits gate-fix point 5, second page: the row and its words). The /pricing row: live scores reach the public pages instantly where the plan has `realtime`. Source of truth: plan_entitlements realtime (false on community, true on the pass and Pro), read through ALSO_SAID_BY in lib/pricing-matrix.ts.",
     text: {
       en: "Live scores update instantly",
       es: "Los marcadores en directo se actualizan al instante",
@@ -705,7 +705,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.matrix.realtime.scores.note",
-    why: "WORDING PENDING THE OWNER'S APPROVAL (plan-limits gate-fix point 5). What a plan without `realtime` still gets on the public pages: they poll (components/public-site/use-live-competition.ts: HUB_POLL_MS while anything is live; match-centre/use-live-fixture.ts: POLL_MS), so a dash under the row would otherwise read as \"live scores do not update\". No number of seconds. Names the public pages only: the overlay of a stream is not decided by this row.",
+    why: "Wording owner-approved 2026-12-11 (plan-limits gate-fix point 5, second page). What a plan without `realtime` still gets on the public pages: they poll (components/public-site/use-live-competition.ts: HUB_POLL_MS while anything is live; match-centre/use-live-fixture.ts: POLL_MS), so a dash under the row would otherwise read as \"live scores do not update\". No number of seconds. Names the public pages only: the overlay of a stream is not decided by this row.",
     text: {
       en: "Without it, live scores on the public pages still update, a little later.",
       es: "Sin esto, los marcadores en directo de las páginas públicas se siguen actualizando, un poco más tarde.",
@@ -716,7 +716,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "upgrade.limit.realtime.scores",
-    why: "WORDING PENDING THE OWNER'S APPROVAL (plan-limits gate-fix point 5). The in-app comparison's row: the same sentence as pricing.matrix.realtime.scores (pass-comparison.test.ts holds the pair), read through PASS_COMPARE_ROWS (lib/pass-comparison.ts) from plan_entitlements realtime.",
+    why: "Wording owner-approved 2026-12-11 (plan-limits gate-fix point 5, second page). The in-app comparison's row: the same sentence as pricing.matrix.realtime.scores (pass-comparison.test.ts holds the pair), read through PASS_COMPARE_ROWS (lib/pass-comparison.ts) from plan_entitlements realtime.",
     text: {
       en: "Live scores update instantly",
       es: "Los marcadores en directo se actualizan al instante",
@@ -727,7 +727,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "upgrade.limit.realtime.scores.note",
-    why: "WORDING PENDING THE OWNER'S APPROVAL (plan-limits gate-fix point 5). The in-app row's note, the same sentence as pricing.matrix.realtime.scores.note.",
+    why: "Wording owner-approved 2026-12-11 (plan-limits gate-fix point 5, second page). The in-app row's note, the same sentence as pricing.matrix.realtime.scores.note.",
     text: {
       en: "Without it, live scores on the public pages still update, a little later.",
       es: "Sin esto, los marcadores en directo de las páginas públicas se siguen actualizando, un poco más tarde.",
