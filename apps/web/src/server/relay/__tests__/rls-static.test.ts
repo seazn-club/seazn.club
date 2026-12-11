@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { STREAM_DELTA_FILES, STREAM_DELTAS, STREAM_TABLES, stripSqlComments } from "./_stream-migration";
+import { STREAM_DELTA_FILES, STREAM_DELTAS, STREAM_TABLES, streamPolicyAndGrantFaults, stripSqlComments } from "./_stream-migration";
 
 // SQL, not prose: `--` comments are stripped before either claim reads the files. V410's
 // own header says "A future `grant … to app_user` lands on a table that is already sealed"
@@ -247,10 +247,68 @@ describe("the stream deltas — RLS is static text, not a runtime hope", () => {
     for (const f of excepted) expect(isSealedWindowReader(readFileSync(join(dir, f), "utf8")), `${f} is the sealed window reader`).toBe(true);
   });
 
-  it("creates no policy and no grant to app_user — across the whole fold, V430 and V525 included", () => {
+  // The claim is about the STREAM tables: no policy on one, no grant on one to the tenant role. The event pass's delta (V582) is in the fold
+  // because it alters a stream table's CHECK, and it also gives the tenant role a one-column grant and a policy on `competition_passes` (the
+  // pass clock), which is no stream table. That statement is excused BY NAME of the table and only while it names no stream table; every other
+  // policy or grant in the fold, whatever it names, is still a fault.
+  describe("the policy and grant claim: which statements it refuses", () => {
+    const TABLES = ["fixture_stream_sessions", "org_stream_targets", "reversed_payments"];
+    const faults = (sqlText: string) => streamPolicyAndGrantFaults(sqlText, TABLES);
+    const cases: { name: string; sqlText: string; offending: number; excused: number }[] = [
+      { name: "a policy on a stream table", sqlText: "create policy p on fixture_stream_sessions for select to app_user using (true);", offending: 1, excused: 0 },
+      { name: "a grant on a stream table", sqlText: "grant select on org_stream_targets to app_user;", offending: 1, excused: 0 },
+      { name: "a grant spread over two lines (the old regex stopped at the line end)", sqlText: "grant select, insert\n  on fixture_stream_sessions\n  to app_user;", offending: 1, excused: 0 },
+      { name: "a grant on a sealed table made by a later delta of the fold", sqlText: "grant select on reversed_payments to app_user;", offending: 1, excused: 0 },
+      { name: "a grant that names no table at all", sqlText: "grant usage on schema s to app_user;", offending: 1, excused: 0 },
+      { name: "a policy on a tenant table nobody excused", sqlText: "create policy p on sponsors for select to app_user using (true);", offending: 1, excused: 0 },
+      { name: "a statement on the pass table that also names a stream table", sqlText: "create policy p on competition_passes for update to app_user using (exists (select 1 from fixture_stream_sessions));", offending: 1, excused: 0 },
+      { name: "the pass clock's policy", sqlText: "create policy competition_passes_start_clock on competition_passes for update to app_user using (true) with check (true);", offending: 0, excused: 1 },
+      { name: "the pass clock's column grant", sqlText: "grant update (clock_started_at) on competition_passes to app_user;", offending: 0, excused: 1 },
+      { name: "a commented-out policy on a stream table", sqlText: "-- create policy p on fixture_stream_sessions for select to app_user using (true);\nselect 1;", offending: 0, excused: 0 },
+      { name: "no policy and no grant", sqlText: "alter table fixture_stream_sessions enable row level security;", offending: 0, excused: 0 },
+    ];
+    it("refuses every policy and grant that is not the pass clock's, and excuses only that (count reported)", () => {
+      let checked = 0;
+      for (const c of cases) {
+        const got = faults(c.sqlText);
+        expect([got.offending.length, got.excused.length], c.name).toEqual([c.offending, c.excused]);
+        checked++;
+      }
+      expect(checked, "cases checked").toBe(11);
+    });
+  });
+
+  // V582 is in the fold for the CHECK it alters on org_stream_credits, so what the fold asks of it is that it leaves every stream table's RLS as it found
+  // it, and that the one table it creates (the pass family's sealed `reversed_payments`, no stream table) is sealed the same way: enabled AND forced,
+  // no policy, no grant to the tenant role.
+  it("V582, admitted to the fold for what it alters, seals what it creates and weakens no stream table's RLS", () => {
+    const name = STREAM_DELTA_FILES.find((f) => /^V\d+__event_pass_clock_and_credits\.sql$/.test(f));
+    expect(name, "V582 is in the fold").toBeDefined();
+    const text = stripSqlComments(readFileSync(join(resolve(import.meta.dirname, "../../../../../../db/migration/deltas"), name!), "utf8"));
+    const created = [...text.matchAll(/^create table (\w+)/gm)].map((m) => m[1]!);
+    expect(created, "the one table V582 creates").toEqual(["reversed_payments"]);
+    expect(STREAM_TABLES, "it is no stream table").not.toContain("reversed_payments");
+    let checked = 0;
+    for (const t of created) {
+      expect(text, t).toMatch(new RegExp(`alter table ${t}\\s+enable\\s+row level security;`));
+      expect(text, t).toMatch(new RegExp(`alter table ${t}\\s+force\\s+row level security;`));
+      expect(streamPolicyAndGrantFaults(text, [...STREAM_TABLES, t]).offending, `${t}: no policy and no grant`).toEqual([]);
+      checked++;
+    }
+    expect(checked, "tables checked").toBe(1);
+    // It touches a stream table (that is why it is here) and still never loosens one.
+    expect(text, "premise: V582 alters a stream table").toMatch(/alter table org_stream_credits\b/);
+    expect(text).not.toMatch(/alter table \w*stream\w*\s+(?:disable|no\s+force)\s+row level security/i);
+  });
+
+  it("creates no policy and no grant to app_user on a stream table — across the whole fold, V430 and V525 included", () => {
     expect(STREAM_DELTA_FILES.length, "the fold read no file").toBeGreaterThan(0);
-    expect(SQL_ONLY).not.toMatch(/create policy/i);
-    expect(SQL_ONLY).not.toMatch(/grant .* to app_user/i);
+    const { offending, excused } = streamPolicyAndGrantFaults(STREAM_DELTAS, STREAM_TABLES);
+    expect(offending, "a policy or grant the fold's claim refuses").toEqual([]);
+    // Anti-vacuity, and the excuse is the pass clock's and nobody else's: every excused statement is in V582, and there are some.
+    const v582 = stripSqlComments(readFileSync(join(resolve(import.meta.dirname, "../../../../../../db/migration/deltas"), STREAM_DELTA_FILES.find((f) => /^V\d+__event_pass_clock_and_credits\.sql$/.test(f))!), "utf8"));
+    expect(excused.length, "the pass clock's policy and grant were the excused statements").toBeGreaterThan(0);
+    for (const statement of excused) expect(v582, statement).toContain(statement.trim());
     // R1: the V117 tenant pattern is NOT copied — no trg_set_org on any stream table.
     expect(SQL_ONLY).not.toMatch(/create trigger trg_set_org/i);
   });
