@@ -88,7 +88,10 @@ describe.skipIf(!HAS_DB)("the screens open on Community", () => {
 
 // ── the source: no plan gate on a screen but `realtime` ───────────────────────────────────────────────────────────────────────────
 const SRC = path.resolve(__dirname, "../../..");
-const GATE = /\b(hasFeature|requireFeature|getLimit|withinLimit|assertWithinLimit|orgPlanKey|isPaidPlan)\s*\(\s*(?:[A-Za-z_.]+\s*,\s*)?(["'`][^"'`]+["'`])?/g;
+/** Every way the code asks a plan something: the entitlement readers, the plan-lapse and pass-scope helpers, and the raw SQL function. The raw
+ *  `org_has_feature(` takes its key as the SECOND argument after an expression (`${orgId}::uuid`), which the optional first-argument group does
+ *  not match, so it reads as a key-less ask and is flagged unless it is moved to a reader. */
+const GATE = /\b(hasFeature|requireFeature|getLimit|withinLimit|assertWithinLimit|orgPlanKey|isPaidPlan|hasFeatureOnAnyPass|featureScopes|isPlanLapsed|org_has_feature)\s*\(\s*(?:[A-Za-z_.]+\s*,\s*)?(["'`][^"'`]+["'`])?/g;
 /** The doors a screen opens through, and what each is allowed to ask. `dashboard.theme` and `branding` only decide the colours and the
  *  logo of a board that opens either way (`orgBoardChrome`, the sponsor lockup), never whether it opens. */
 const ALLOWED = new Set(["realtime", "dashboard.theme", "branding"]);
@@ -104,16 +107,33 @@ function files(dir: string, accept: (f: string) => boolean, out: string[] = []):
 }
 
 describe("no door of the slideshow or the court screens asks a plan for anything but `realtime`", () => {
-  const doors = [
-    ...files(path.join(SRC, "server", "tv"), () => true),
-    ...files(path.join(SRC, "app", "slideshow"), () => true),
-    ...files(path.join(SRC, "app", "tv"), () => true),
-    ...files(path.join(SRC, "app", "api", "tv"), () => true),
-    path.join(SRC, "server", "slideshow-data.ts"),
+  // Every door a screen is opened, made or managed through. A folder that disappears or empties fails below (the per-source count), so a
+  // rename cannot quietly take a door out of the scan.
+  const SOURCES: Array<[label: string, found: string[]]> = [
+    ["server/tv", files(path.join(SRC, "server", "tv"), () => true)],
+    ["app/slideshow", files(path.join(SRC, "app", "slideshow"), () => true)],
+    ["app/tv", files(path.join(SRC, "app", "tv"), () => true)],
+    ["app/api/tv", files(path.join(SRC, "app", "api", "tv"), () => true)],
+    // The organiser's side: the Screens panel's API (make, list, regenerate, revoke a link) and the page that hosts the panel.
+    ["app/api/v1/competitions/[id]/tv-links", files(path.join(SRC, "app", "api", "v1", "competitions", "[id]", "tv-links"), () => true)],
+    ["app/o/[orgSlug]/c/[compSlug]/screens", files(path.join(SRC, "app", "o", "[orgSlug]", "c", "[compSlug]", "screens"), () => true)],
+    // The quick-match side: the signed-in-by-token door and the usecase behind it.
+    ["app/q/[token]/tv", files(path.join(SRC, "app", "q", "[token]", "tv"), () => true)],
+    ["server/slideshow-data.ts", [path.join(SRC, "server", "slideshow-data.ts")]],
+    ["server/usecases/quick-match-tv.ts", [path.join(SRC, "server", "usecases", "quick-match-tv.ts")]],
   ];
+  const doors = SOURCES.flatMap(([, found]) => found);
+
+  it("scans every door source, each one non-empty, and says how many files it read", () => {
+    for (const [label, found] of SOURCES) expect(found.length, `no files found under ${label}`).toBeGreaterThan(0);
+    for (const f of doors) expect(fs.existsSync(f), `${f} is gone`).toBe(true);
+    // Printed on purpose: a scan that reads nothing must be visible as such in the run, and the count moves when a door is added.
+    console.info(`screens-every-plan: ${doors.length} door files checked across ${SOURCES.length} sources`);
+    expect(doors.length, "zero door files checked").toBeGreaterThan(0);
+  });
 
   it("scans the doors and finds the `realtime` asks (anti-vacuity: the scan sees what it is looking for)", () => {
-    expect(doors.length, "the doors were found").toBeGreaterThan(15);
+    expect(doors.length, `the doors were found (${doors.length} files)`).toBeGreaterThan(25);
     let realtime = 0;
     for (const f of doors) for (const m of fs.readFileSync(f, "utf8").matchAll(GATE)) if (m[2]?.slice(1, -1) === "realtime") realtime++;
     expect(realtime, "the court view and both boards ask `realtime`").toBeGreaterThanOrEqual(5);
