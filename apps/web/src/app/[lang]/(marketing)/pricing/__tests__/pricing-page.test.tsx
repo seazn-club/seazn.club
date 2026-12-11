@@ -15,6 +15,7 @@
 // are about the figures and copy a buyer actually reads.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
 
 const h = vi.hoisted(() => ({
   currency: "usd" as "usd" | "eur" | "gbp" | "inr",
@@ -1030,5 +1031,56 @@ describe("retired plans and rungs never reach the rendered page", () => {
     expect(markup).not.toMatch(/data-pricing-column="event_pass_l"/);
     expect(markup).not.toMatch(/data-pricing-accordion-plan="event_pass_l"/);
     expect(markup).not.toMatch(/data-pass-stub-slot="event_pass_l"/);
+  });
+});
+
+// ── plan-limits C7 (point 3): the right-hand end of Pro's longest cell read pale. The comparison table's wrapper carries `scroll-x-fade`, a
+// PERMANENT gradient over its last 24px; at 1280 the table does not overflow, so nothing was scrolling and the gradient simply sat on
+// the last column's text ("Format maximum" in the Pro column). The last column now keeps clear of the fade. Measured in a browser: before the
+// padding the text's right edge was inside the gradient's box; the test below reads the gradient's width OUT OF globals.css and the cells'
+// padding out of the rendered markup, so moving either moves the test.
+describe("/pricing's comparison table keeps its last column clear of the scroll fade (plan-limits C7)", () => {
+  /** A Tailwind spacing step is 0.25rem = 4px at the 16px root; `w-6` is 24px. */
+  const px = (step: string): number => Number(step) * 4;
+
+  const fadeWidthPx = (): number => {
+    const css = readFileSync(`${process.cwd()}/src/app/globals.css`, "utf8");
+    const rule = /\.scroll-x-fade::after\s*\{([^}]*)\}/.exec(css)?.[1];
+    expect(rule, "globals.css still declares the fade's ::after rule").toBeTruthy();
+    const w = /\bw-(\d+)\b/.exec(rule!)?.[1];
+    expect(w, "the fade rule names its width as a w-N step").toBeTruthy();
+    return px(w!);
+  };
+
+  const classOf = (tag: string): string => /class="([^"]*)"/.exec(tag)?.[1] ?? "";
+  const padRightPx = (cls: string): number => {
+    const m = /(?:^|\s)pr-(\d+)(?:\s|$)/.exec(cls)?.[1];
+    return m === undefined ? 0 : px(m);
+  };
+
+  it.each(["en", "es", "fr", "nl"])("%s: every cell of the last column clears the fade, header and body", async (locale) => {
+    const { markup } = await render(LIVE, locale);
+    const wrapper = /<div[^>]*class="([^"]*)"[^>]*>\s*<table[^>]*data-pricing-matrix/.exec(markup)?.[1];
+    expect(wrapper, "the table's wrapper").toBeTruthy();
+    // The premise: the wrapper still has the fade. If it is ever dropped the padding is harmless and this test has nothing to say.
+    expect(wrapper).toContain("scroll-x-fade");
+    const fade = fadeWidthPx();
+
+    const table = /<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!;
+    const columns = [...table.matchAll(/data-pricing-column="/g)].length;
+    expect(columns, `${locale}: the header names its plan columns`).toBeGreaterThan(1);
+    let checked = 0;
+    for (const row of table.split("<tr").slice(1)) {
+      const cells = [...row.matchAll(/<(th|td)\b([^>]*)>/g)].map((m) => m[0]);
+      // A section heading row is ONE cell spanning the table; it has no last column of its own.
+      if (cells.length !== columns + 1) continue;
+      const last = cells[cells.length - 1]!;
+      expect(padRightPx(classOf(last)), `${locale}: ${last}`).toBeGreaterThan(fade);
+      // …and only the last column is padded: the others keep the table's own 12px, so the columns stay even.
+      for (const other of cells.slice(0, -1)) expect(padRightPx(classOf(other)), `${locale}: ${other}`).toBe(0);
+      checked += 1;
+    }
+    // Anti-vacuity: the header row plus every data row, on a table of more than twenty rows. Zero checked would pass every line above.
+    expect(checked, `${locale}: rows checked`).toBeGreaterThan(20);
   });
 });

@@ -66,6 +66,13 @@ export const dynamic = "force-dynamic";
  *  eyebrow would have fixed the violation and left the page with two limes a
  *  shade apart, which reads as a mistake rather than a decision, so the single
  *  token moved instead. #3f6212 scores 6.24 on the cream and 7.08 on white. */
+/** The comparison table's wrapper carries `scroll-x-fade` (globals.css): a PERMANENT 24px gradient (`after:w-6`) over its right edge, which is a
+ *  scroll hint for a table that overflows. At desktop widths the table does not overflow, and the gradient sat on the last column's text, so the
+ *  right-hand end of Pro's longest cell ("Format maximum", and the same in es/fr/nl) read as pale as the fade. The last column keeps 32px (`pr-8`,
+ *  more than the fade's 24) of padding, so its text rests clear of the fade whether the table scrolls or not. Pinned by
+ *  `__tests__/pricing-table-edge.test.ts`. */
+const LAST_COLUMN_CLEAR_OF_FADE = "pr-8";
+
 const CELL_TONE: Record<PricingPlanKey, string> = {
   community: "text-slate-500",
   event_pass: "text-[#3f6212]",
@@ -640,11 +647,11 @@ export default async function PricingPage({
                     <thead>
                       <tr>
                         <th className="py-3 text-left">{t(d, "pricing.table.feature")}</th>
-                        {planColumns.map((plan) => (
+                        {planColumns.map((plan, i) => (
                           <th
                             key={plan}
                             data-pricing-column={plan}
-                            className="py-3 text-center whitespace-nowrap"
+                            className={`py-3 text-center whitespace-nowrap ${i === planColumns.length - 1 ? LAST_COLUMN_CLEAR_OF_FADE : ""}`}
                           >
                             {t(d, PRICING_COLUMN_LABEL_KEY[plan])}
                           </th>
@@ -672,10 +679,10 @@ export default async function PricingPage({
                                   </span>
                                 )}
                               </td>
-                              {planColumns.map((plan) => (
+                              {planColumns.map((plan, i) => (
                                 <td
                                   key={plan}
-                                  className={`whitespace-nowrap text-center ${CELL_TONE[plan]}`}
+                                  className={`whitespace-nowrap text-center ${CELL_TONE[plan]} ${i === planColumns.length - 1 ? LAST_COLUMN_CLEAR_OF_FADE : ""}`}
                                 >
                                   {cellText(r.cells[plan])}
                                 </td>

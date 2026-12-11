@@ -259,6 +259,36 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     await expect(accordionRow.first()).toContainText("On request");
   });
 
+  // plan-limits C7 (point 3): the right-hand end of Pro's longest cell ("Format maximum") read pale. The table's wrapper carries
+  // `scroll-x-fade`, a PERMANENT gradient over its last 24px; at 1280 nothing scrolls, and the gradient sat on the last column's text.
+  // Measured in the page, not read from a class: the gap from the last column's text to the wrapper's right edge has to be at least the
+  // fade's own computed width, on every row.
+  test("the comparison table's last column keeps its text clear of the right-edge fade, at 1280", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/pricing");
+    const matrix = page.locator("[data-pricing-matrix]");
+    await expect(matrix).toBeVisible();
+    const m = await matrix.evaluate((table) => {
+      const wrapper = table.parentElement!;
+      const fadeWidth = parseFloat(getComputedStyle(wrapper, "::after").width);
+      const wrapperRight = wrapper.getBoundingClientRect().right;
+      const lastCells = [...table.querySelectorAll("tr")]
+        .map((tr) => [...tr.children] as HTMLElement[])
+        .filter((cells) => cells.length > 2)
+        .map((cells) => cells[cells.length - 1]!);
+      const gaps = lastCells.map((cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return wrapperRight - range.getBoundingClientRect().right;
+      });
+      return { fadeWidth, rows: lastCells.length, minGap: Math.min(...gaps) };
+    });
+    // Anti-vacuity: the fade exists and a whole table of rows was measured.
+    expect(m.fadeWidth).toBeGreaterThan(0);
+    expect(m.rows).toBeGreaterThan(20);
+    expect(m.minGap, "a last-column cell's text runs under the fade").toBeGreaterThanOrEqual(m.fadeWidth);
+  });
+
   // plan-limits C7 (point 1): the slideshow and the court screens are on every plan; what a plan adds is how fast they update.
   test("the Screens rows: slideshow and court screens ticked on every plan, instant updates ticked only where realtime is", async ({
     page,
