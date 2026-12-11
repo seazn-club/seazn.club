@@ -6756,3 +6756,181 @@ describe("usePadPipeline — a stalled queue retries on a bounded backoff, with 
   });
 
 });
+
+// P0 (organiser, staging): a score "looked lost" when the scorer left the match page inside the soft-commit hold. A held tap is durable but its
+// release tick is a timer in the page's memory: after a reload or a close it was sent only when that fixture's pad was opened again.
+describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12)", () => {
+  class Bus {
+    private readonly on = new Map<string, Set<(event?: unknown) => void>>();
+    addEventListener(type: string, fn: (event?: unknown) => void) {
+      this.on.set(type, (this.on.get(type) ?? new Set()).add(fn));
+    }
+    removeEventListener(type: string, fn: (event?: unknown) => void) {
+      this.on.get(type)?.delete(fn);
+    }
+    count(type: string) {
+      return this.on.get(type)?.size ?? 0;
+    }
+    dispatch(type: string, event?: unknown) {
+      for (const fn of [...(this.on.get(type) ?? [])]) fn(event);
+    }
+  }
+  let win: Bus;
+  let doc: Bus;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    win = new Bus();
+    doc = new Bus();
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", doc);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const TAP = ["generic.score", { by: "H", points: 1 }] as const;
+  const quarter = () => vi.advanceTimersByTimeAsync(1); // far short of any hold
+  /** A pad with ONE tap held, nothing sent. `onDue` is the host's: the held tap's release callback drains the pad's queue. */
+  async function heldPad(opts: { dbName?: string; appendResults?: AppendCallResult[] } = {}) {
+    const f = fakeTransport({ appendResults: opts.appendResults ?? [success(1), success(2)] });
+    const dbName = opts.dbName ?? "leave-q";
+    const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: dbName }));
+    await vi.advanceTimersByTimeAsync(0);
+    const onDue = vi.fn(() => void pad.current.retryDrain());
+    const held = await pad.current.submitHeld(...TAP, HOLD_MS, onDue);
+    expect(held, "rig: the tap is held").not.toBeNull();
+    expect(f.appendCalls, "rig: nothing is sent while it is held").toHaveLength(0);
+    return { f, pad, onDue, held: held!, dbName };
+  }
+
+  it("in-app navigation: the pad unmounting sends the held tap at once, once, and the hold's own end sends nothing more", async () => {
+    const { f, pad, onDue, dbName } = await heldPad();
+    pad.unmount();
+    await quarter();
+    expect(f.appendCalls.map((c) => c.body.type), "sent at once, not at the end of the hold").toEqual(["generic.score"]);
+    expect(onDue, "its release callback fired, as a hold's end would").toHaveBeenCalledTimes(1);
+    expect(await queueStoreRegistry.get(dbName)!.list(), "nothing left in the queue").toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 1_000);
+    expect(f.appendCalls, "the hold's own tick sends nothing a second time").toHaveLength(1);
+    expect(onDue).toHaveBeenCalledTimes(1);
+  });
+
+  it("the same leave with nothing held sends nothing, and leaves an offline queue to its own retry", async () => {
+    const f = fakeTransport({ appendResults: [{ kind: "network-error", message: "down" }, success(1)] });
+    const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-offline" }));
+    await vi.advanceTimersByTimeAsync(0);
+    await pad.current.submit(...TAP); // not held: sent, and stays queued - offline
+    expect(f.appendCalls, "rig: the one attempt").toHaveLength(1);
+    pad.unmount();
+    await quarter();
+    expect(f.appendCalls, "a queue with nothing held is not touched by the leave").toHaveLength(1);
+  });
+
+  it("a pad that replaced it on the page (the gate's remount) takes the queue, as it always has: no early send", async () => {
+    const f = fakeTransport({ appendResults: [success(1), success(2)] });
+    const first = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-handover" }));
+    await vi.advanceTimersByTimeAsync(0);
+    const onDue = vi.fn(() => void first.current.retryDrain());
+    await first.current.submitHeld(...TAP, HOLD_MS, onDue);
+    const second = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-handover" })); // the same store instance: one page
+    await vi.advanceTimersByTimeAsync(0);
+    first.unmount();
+    await quarter();
+    expect(f.appendCalls, "still held: the pad on the page decides, not the one that left").toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 1_000);
+    expect(f.appendCalls, "the hold ends and the queue goes out once").toHaveLength(1);
+    expect(second.current.queueDepth).toBe(0);
+  });
+
+  it("closing or reloading the tab (pagehide) attempts the send of a held tap; a second pagehide sends nothing more", async () => {
+    const { f, dbName } = await heldPad();
+    win.dispatch("pagehide");
+    await quarter();
+    expect(f.appendCalls, "sent on pagehide").toHaveLength(1);
+    expect(await queueStoreRegistry.get(dbName)!.list()).toEqual([]);
+    win.dispatch("pagehide");
+    await quarter();
+    expect(f.appendCalls, "the empty case: nothing held, nothing sent").toHaveLength(1);
+  });
+
+  it("a page the browser freezes (its timers will not run) attempts the same send", async () => {
+    const { f } = await heldPad();
+    doc.dispatch("freeze");
+    await quarter();
+    expect(f.appendCalls).toHaveLength(1);
+  });
+
+  it("merely switching tab or locking the phone (visibilitychange) does not close the hold: the scorer may still name the player or take it back", async () => {
+    const { f, held, pad } = await heldPad();
+    doc.dispatch("visibilitychange");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(f.appendCalls, "still held").toHaveLength(0);
+    expect(await pad.current.dropHeldSubmission(held.heldId), "and still takeable back").toBe(true);
+  });
+
+  it("take-back while the scorer stays on the page still removes it: a later leave sends nothing", async () => {
+    const { f, held, pad, dbName } = await heldPad();
+    expect(await pad.current.dropHeldSubmission(held.heldId)).toBe(true);
+    win.dispatch("pagehide");
+    pad.unmount();
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 1_000);
+    expect(f.appendCalls, "taken back, never sent").toHaveLength(0);
+    expect(await queueStoreRegistry.get(dbName)!.list()).toEqual([]);
+  });
+
+  it("a send whose answer is lost on the way out is resent under the SAME idempotency key when the pad is next opened", async () => {
+    const f = fakeTransport({ appendResults: [{ kind: "network-error", message: "page gone" }, success(1)] });
+    const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-lost-answer" }));
+    await vi.advanceTimersByTimeAsync(0);
+    await pad.current.submitHeld(...TAP, HOLD_MS, vi.fn());
+    win.dispatch("pagehide");
+    await quarter();
+    expect(f.appendCalls, "rig: sent once, answer lost").toHaveLength(1);
+    pad.unmount();
+
+    const again = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-lost-answer" }));
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(f.appendCalls, "resent once").toHaveLength(2);
+    expect(new Set(f.appendCalls.map((c) => c.body.idempotency_key)).size, "one tap, one key: the server answers it from the ledger").toBe(1);
+    expect(again.current.queueDepth).toBe(0);
+  });
+
+  describe("the browser's leave prompt, only while something is unsent", () => {
+    const event = () => ({ preventDefault: vi.fn(), returnValue: undefined as unknown });
+
+    it("is not asked for on an idle pad", async () => {
+      mountPipeline(baseParams());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(win.count("beforeunload")).toBe(0);
+    });
+
+    it("is asked for while a tap is held, and stops being once it has been sent", async () => {
+      const { f } = await heldPad();
+      expect(win.count("beforeunload"), "listening while a tap is unsent").toBe(1);
+      const unsent = event();
+      win.dispatch("beforeunload", unsent);
+      expect(unsent.preventDefault).toHaveBeenCalledTimes(1);
+      expect(unsent.returnValue).toBe("");
+
+      await vi.advanceTimersByTimeAsync(HOLD_MS + 1_000);
+      expect(f.appendCalls, "rig: the hold ended and the tap went out").toHaveLength(1);
+      expect(win.count("beforeunload"), "nothing unsent: no listener").toBe(0);
+      const idle = event();
+      win.dispatch("beforeunload", idle);
+      expect(idle.preventDefault, "no prompt").not.toHaveBeenCalled();
+    });
+
+    it("is asked for while taps wait offline too: they are not on the server", async () => {
+      const f = fakeTransport({ appendResults: [{ kind: "network-error", message: "down" }] });
+      const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-prompt-offline" }));
+      await vi.advanceTimersByTimeAsync(0);
+      await pad.current.submit(...TAP);
+      expect(pad.current.queueDepth, "rig: the tap waits").toBe(1);
+      expect(win.count("beforeunload")).toBe(1);
+    });
+  });
+});

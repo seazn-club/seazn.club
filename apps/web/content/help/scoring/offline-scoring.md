@@ -22,6 +22,7 @@ The pad's status line shows where the queue stands.
 ## What is kept
 
 - **Entries are saved on the device.** Reloading the page does not lose them: after a reload the score and the queue come back.
+- **Leaving the page sends what is waiting.** An entry that is still in its few seconds' hold (the window to name a player or take it back) is sent as soon as you leave the match page: by a link, a reload or closing the tab. Without signal it stays saved and goes out when you open the match again. While anything is unsent, most desktop browsers ask you to confirm before the tab closes. Switching to another app or locking the screen does not end the hold; you can still take the entry back when you return.
 - **The queue lives only on the device that made the entries.** A second phone looking at the same match still shows the score the ledger has. It cannot see your queue.
 - **Order.** Entries from one device go out in the order they were made.
 - **One exception.** If the match was given other players while you were offline, the entries you made for the old ones are not recorded for the new ones. The pad [tells you](/help/scoring/device-links#if-the-players-change-while-the-link-is-open), and you enter the score again.
