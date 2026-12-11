@@ -9,7 +9,7 @@ import { invoiceSubId } from "./invoices";
 import { checkoutGroupId, resolveGroupForStripeSub } from "./group-resolution";
 import { alertStuckEventParked } from "./staff-alerts";
 import { BillingGroupNotLinkedError } from "./lifecycle-mail";
-import { HANDOVER_TIDY_ID_PREFIX, handoverTidyFacts, isHandoverTidyId, sweepHandoverTidy } from "@/server/usecases/billing-group-handover";
+import { HANDOVER_TIDY_ID_PREFIX, STUCK_EVENT_PARKED_ATTEMPTS, handoverTidyFacts, isHandoverTidyId, sweepHandoverTidy } from "@/server/usecases/billing-group-handover";
 
 // ---------------------------------------------------------------------------
 // Ledger
@@ -150,7 +150,7 @@ export async function ledgerByIds(ids: string[]): Promise<Map<string, LedgerRow>
  * replay-idempotent by contract, so replaying a `received` row is always safe.
  *
  * A row is retried up to 3 times; on the 3rd-attempt row it is PARKED
- * (replay_attempts set to 4, which the `< 4` filter excludes from every future
+ * (replay_attempts set to STUCK_EVENT_PARKED_ATTEMPTS, 4, which the `<` filter excludes from every future
  * sweep) and staff are alerted ONCE, so the sweep stays quiet instead of
  * hammering a permanently-broken event. The park is the transition (R6): it
  * moves the row from 3 to 4 or matches nothing, so of two overlapping passes
@@ -168,7 +168,7 @@ export async function sweepStuckEvents(limit = 25): Promise<{
     select id, type, replay_attempts from billing_events
     where processed_at is null
       and received_at < now() - interval '10 minutes'
-      and replay_attempts < 4
+      and replay_attempts < ${STUCK_EVENT_PARKED_ATTEMPTS}
     order by received_at
     limit ${limit}`;
   let replayed = 0,
@@ -178,10 +178,10 @@ export async function sweepStuckEvents(limit = 25): Promise<{
     // Cap reached: park it (3 → 4, never selected again) and alert once. A pass
     // whose park matches nothing lost the row to an overlapping pass, which
     // counts and pages it.
-    if (row.replay_attempts >= 3) {
+    if (row.replay_attempts >= STUCK_EVENT_PARKED_ATTEMPTS - 1) {
       const parked = await sql`
-        update billing_events set replay_attempts = 4
-         where id = ${row.id} and replay_attempts = 3
+        update billing_events set replay_attempts = ${STUCK_EVENT_PARKED_ATTEMPTS}
+         where id = ${row.id} and replay_attempts = ${STUCK_EVENT_PARKED_ATTEMPTS - 1}
         returning id`;
       if (parked.length > 0) {
         alerted++;
@@ -234,7 +234,7 @@ export async function stuckLedgerEvents(
       -- while it is still being retried it needs nobody.
       and (
         b.id like 'evt\_%'
-        or (starts_with(b.id, ${HANDOVER_TIDY_ID_PREFIX}) and b.replay_attempts >= 4)
+        or (starts_with(b.id, ${HANDOVER_TIDY_ID_PREFIX}) and b.replay_attempts >= ${STUCK_EVENT_PARKED_ATTEMPTS})
       )
       ${excludeIds.length ? sql`and b.id not in ${sql(excludeIds)}` : sql``}
     order by b.received_at desc

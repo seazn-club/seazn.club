@@ -32,6 +32,12 @@ export const HANDOVER_TIDY_TYPE = "internal.group_handover_tidy";
 /** The ledger id prefix of this module's rows (a Stripe event id never starts with it). Exported so the console's list can select on it. */
 export const HANDOVER_TIDY_ID_PREFIX = "handover_tidy:";
 const ID_PREFIX = HANDOVER_TIDY_ID_PREFIX;
+/**
+ * The `replay_attempts` value that means the stuck-event sweep GAVE UP on a row (it parks a row there, after three retries, and never selects it again).
+ * One number for every reader of "parked": the sweep's filter and its park step (billing-events/ledger.ts), the console's list of parked tidy-ups,
+ * and what Mark done requires, so they cannot drift apart.
+ */
+export const STUCK_EVENT_PARKED_ATTEMPTS = 4;
 /** Same lease the ledger gives an event being handled (`runEvent`): shorter than the hourly sweep, so a crashed run is picked up. */
 const LEASE = "10 minutes";
 
@@ -152,14 +158,14 @@ export async function handoverTidyFacts(id: string): Promise<{ groupId: string; 
  * Staff finished a PARKED tidy-up by hand in Stripe (the alert says how) and say so: the row is stamped done, so it leaves the console's
  * list and the sweep never meets it again, and the staff user and the moment go on the audit log in the same transaction (a row that
  * left the list with nobody on record is the thing this is written to avoid). Only a hand-over tidy-up the sweep has PARKED
- * (`replay_attempts` 4, never done) qualifies: a Stripe event, a tidy-up still being retried, and one already done are all left alone and
+ * (`replay_attempts` at `STUCK_EVENT_PARKED_ATTEMPTS`, never done) qualifies: a Stripe event, a tidy-up still being retried, and one already done are all left alone and
  * answer false, so no click can hide work nobody has done. Returns whether this call finished it.
  */
 export async function markHandoverTidyDone(id: string, staffId: string): Promise<boolean> {
   return sql.begin(async (tx) => {
     const [row] = await tx<{ subscription_id: string | null; payload: unknown }[]>`
       update billing_events set processed_at = now()
-       where id = ${id} and starts_with(id, ${ID_PREFIX}) and processed_at is null and replay_attempts >= 4
+       where id = ${id} and starts_with(id, ${ID_PREFIX}) and processed_at is null and replay_attempts >= ${STUCK_EVENT_PARKED_ATTEMPTS}
       returning subscription_id, payload`;
     if (!row) return false;
     const customerId = (row.payload as { customerId?: unknown } | null)?.customerId;
