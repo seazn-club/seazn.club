@@ -55,10 +55,6 @@ function unitsOf(markdown: string): string[] {
  */
 const EXPLAINS: readonly { phrase: string; reason: string }[] = [
   {
-    phrase: "the checkout asks for a card",
-    reason: "billing/change-plan: what the Pro checkout asks of an organisation that already holds a pass.",
-  },
-  {
     phrase: "the owner gets an email",
     reason: "billing/event-pass-ends: what happens after a pass has been refunded or lost a dispute and removed.",
   },
