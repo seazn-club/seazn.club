@@ -325,9 +325,13 @@ describe.skipIf(!HAS_DB)("a pending tidy-up beside the stuck-event sweep", () =>
     const [row] = await tidyRows(w.groupId);
     const evt = `evt_tidy_${uniq()}`;
     await sql`insert into billing_events (id, type, payload) values (${evt}, 'product.created', '{}')`;
-    const ids = (await stuckLedgerEvents([])).map((r) => r.id);
-    expect(ids, "premise: the Stripe event is listed").toContain(evt);
-    expect(ids, "the internal row is not").not.toContain(row!.id);
-    await sql`delete from billing_events where id = ${evt}`;
+    try {
+      const ids = (await stuckLedgerEvents([])).map((r) => r.id);
+      expect(ids, "premise: the Stripe event is listed").toContain(evt);
+      expect(ids, "the internal row is not").not.toContain(row!.id);
+    } finally {
+      // A failing assertion must not leave a stuck event on the shared ledger for the next suite (or the staff console) to find.
+      await sql`delete from billing_events where id = ${evt}`;
+    }
   });
 });
