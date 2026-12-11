@@ -55,6 +55,8 @@ const evtId = (tag: string) => `evt_sweep_${tag}_${randomUUID().slice(0, 8)}`;
 const KIND = "staff_stuck_events";
 const RUN = `bes-${randomUUID().slice(0, 8)}`;
 const stuckAlert = vi.mocked(stuckEventsAlertEmail);
+/** Every stuck row this file seeded: they are removed at the end, or a parked one would sit on the staff console's list. */
+const seeded: string[] = [];
 let staff = "";
 let errors: ReturnType<typeof vi.spyOn>;
 /** What the writer's never-throws catch left (I2): an alert that was queued or deduplicated left nothing. */
@@ -69,12 +71,33 @@ const parkedRow = (eventId: string) => ({
   subject: `Stuck webhook event needs review: ${eventId}`,
 });
 
+/** One ledger row's own facts. A sweep also works whatever other due rows share the ledger (another test file's, in a parallel run),
+ *  so what a test may assert about a pass is what happened to ITS row, never the pass's totals or the first alert it rendered. */
+const ledgerRow = async (id: string) =>
+  (await sql<{ replay_attempts: number; processed_at: Date | null }[]>`
+    select replay_attempts, processed_at from billing_events where id = ${id}`)[0]!;
+/** The renderings of the parked-event alert that were about THIS row. */
+const alertsFor = (id: string) =>
+  stuckAlert.mock.calls.flatMap((c, i) =>
+    c[0].eventId === id ? [{ args: c[0], mail: stuckAlert.mock.results[i]!.value as { text: string; html: string } }] : [],
+  );
+
 /** A stuck ledger row: received `ageMin` ago, never processed, `attempts` tries. */
 async function seedStuck(id: string, attempts = 0, ageMin = 20): Promise<void> {
+  seeded.push(id);
   await sql`
     insert into billing_events (id, type, org_id, payload, received_at, replay_attempts)
     values (${id}, 'product.created', null, '{}',
             now() - (${ageMin} * interval '1 minute'), ${attempts})`;
+}
+
+/** A due row that is nobody's in this test: another file's, swept in the same pass because the ledger is shared. Stripe cannot find it
+ *  (the retrieve stub rejects its id), so every pass counts it as a failure, and on the fourth it is parked and paged. It is seeded
+ *  AFTER the beforeEach clean-up, as a concurrent file's row would be. */
+async function seedForeignDue(): Promise<string> {
+  const id = evtId("foreign");
+  await seedStuck(id, 0, 12);
+  return id;
 }
 
 /** The no-op event the retrieve stub returns: an unhandled type dispatches to a
@@ -110,6 +133,7 @@ afterAll(async () => {
   if (!HAS_DB) return;
   // The tidy-up rows this file recorded (their ledger rows outlive the groups' own cleanup).
   if (made.groupIds.length) await sql`delete from billing_events where subscription_id = any(${made.groupIds})`;
+  if (seeded.length) await sql`delete from billing_events where id = any(${seeded})`;
   await cleanUpSponsorOrgs(made.orgIds, made.userIds);
   await sql`delete from email_outbox where kind = ${KIND} and lower(recipient) like ${`staff-${RUN}-%`}`;
   const g = globalThis as { _sql?: { end(): Promise<void> } };
@@ -124,12 +148,10 @@ describe.skipIf(!HAS_DB)("sweepStuckEvents (P1-7)", () => {
     await seedStuck(id, 0);
     stripeMock.retrieve.mockImplementation((eid: string) => Promise.resolve(fakeEvent(eid)));
 
-    const res = await sweepStuckEvents();
+    await sweepStuckEvents();
 
-    expect(res).toEqual({ replayed: 1, failed: 0, alerted: 0 });
     expect(stripeMock.retrieve).toHaveBeenCalledWith(id);
-    const [row] = await sql<{ processed_at: Date | null; replay_attempts: number }[]>`
-      select processed_at, replay_attempts from billing_events where id = ${id}`;
+    const row = await ledgerRow(id);
     expect(row.processed_at).not.toBeNull();
     expect(row.replay_attempts).toBe(0); // a clean replay never bumps the counter
   });
@@ -139,13 +161,12 @@ describe.skipIf(!HAS_DB)("sweepStuckEvents (P1-7)", () => {
     await seedStuck(id, 0);
     stripeMock.retrieve.mockRejectedValue(new Error("stripe unavailable"));
 
-    const res = await sweepStuckEvents();
+    await sweepStuckEvents();
 
-    expect(res).toEqual({ replayed: 0, failed: 1, alerted: 0 });
-    const [row] = await sql<{ processed_at: Date | null; replay_attempts: number }[]>`
-      select processed_at, replay_attempts from billing_events where id = ${id}`;
+    const row = await ledgerRow(id);
     expect(row.replay_attempts).toBe(1);
     expect(row.processed_at).toBeNull();
+    expect(alertsFor(id), "one failed try is not paged").toHaveLength(0);
   });
 
   it("a third-attempt row is parked and pages once", async () => {
@@ -153,37 +174,33 @@ describe.skipIf(!HAS_DB)("sweepStuckEvents (P1-7)", () => {
     await seedStuck(id, 3);
     stripeMock.retrieve.mockRejectedValue(new Error("must not be called on a capped row"));
 
-    const res = await sweepStuckEvents();
+    await sweepStuckEvents();
 
-    expect(res).toEqual({ replayed: 0, failed: 0, alerted: 1 });
-    expect(stripeMock.retrieve).not.toHaveBeenCalled(); // capped row is never re-pulled
-    const [row] = await sql<{ replay_attempts: number }[]>`
-      select replay_attempts from billing_events where id = ${id}`;
-    expect(row.replay_attempts).toBe(4); // 4 → filtered out of every future sweep
+    expect(stripeMock.retrieve, "a capped row is never re-pulled").not.toHaveBeenCalledWith(id);
+    expect((await ledgerRow(id)).replay_attempts).toBe(4); // 4 → filtered out of every future sweep
     expect(await staffRows(KIND, "stripe_event", id)).toEqual([parkedRow(id)]);
-    expect(stuckAlert, "what the alert says").toHaveBeenCalledWith({ eventId: id, eventType: "product.created", attempts: 4 });
+    expect(alertsFor(id).map((a) => a.args), "what the alert says, rendered once").toEqual([{ eventId: id, eventType: "product.created", attempts: 4 }]);
     expect(drops(), "the alert was queued, not dropped").toEqual({ logged: 0, issues: 0 });
 
     // Second pass: the parked row is out of the working set, so it is never parked or paged again.
     stuckAlert.mockClear();
-    const res2 = await sweepStuckEvents();
-    expect(res2.alerted).toBe(0);
-    expect(stuckAlert).not.toHaveBeenCalled();
+    await sweepStuckEvents();
+    expect(alertsFor(id), "not paged a second time").toHaveLength(0);
+    expect((await ledgerRow(id)).replay_attempts, "and not touched").toBe(4);
     expect(await staffRows(KIND, "stripe_event", id)).toEqual([parkedRow(id)]);
   });
 
   it("two overlapping sweeps park and page once", async () => {
     // Staged, never raced at t=0 (an unstaged Promise.all let one pass's park land before the other's select, and passed with the
     // park unconditional): a holder takes the row lock, both passes select the row on its third attempt (a plain select does not
-    // wait) and queue their parks behind the holder, then it lets go. Only the park that moves the row from 3 to 4 may count and
-    // page. The once-key alone would still hold the row count at one, so the `alerted` sum is what witnesses the conditional park.
+    // wait) and queue their parks behind the holder, then it lets go. Only the park that moves the row from 3 to 4 may page. The
+    // once-key alone would still hold the row count at one, so the number of RENDERINGS of this row's alert is what witnesses the
+    // conditional park.
     const id = evtId("race");
     await seedStuck(id, 3);
     stripeMock.retrieve.mockRejectedValue(new Error("must not be called on a capped row"));
 
     const holder = await sql.reserve();
-    let a: Awaited<ReturnType<typeof sweepStuckEvents>>;
-    let b: Awaited<ReturnType<typeof sweepStuckEvents>>;
     try {
       await holder`begin`;
       await holder`select 1 from billing_events where id = ${id} for update`;
@@ -195,17 +212,14 @@ describe.skipIf(!HAS_DB)("sweepStuckEvents (P1-7)", () => {
         "premise: both passes selected the row and wait to park it",
       ).toBe(2);
       await holder`rollback`;
-      [a, b] = await both;
+      await both;
     } finally {
       holder.release();
     }
 
-    expect(a.alerted + b.alerted, "one park, one page").toBe(1);
-    expect(stuckAlert, "only the pass that parked it rendered the alert").toHaveBeenCalledTimes(1);
-    expect(stripeMock.retrieve).not.toHaveBeenCalled();
-    const [row] = await sql<{ replay_attempts: number }[]>`
-      select replay_attempts from billing_events where id = ${id}`;
-    expect(row.replay_attempts).toBe(4);
+    expect(alertsFor(id), "one park, one page: only the pass that parked it rendered the alert").toHaveLength(1);
+    expect(stripeMock.retrieve, "a capped row is never re-pulled").not.toHaveBeenCalledWith(id);
+    expect((await ledgerRow(id)).replay_attempts).toBe(4);
     expect(await staffRows(KIND, "stripe_event", id)).toEqual([parkedRow(id)]);
     expect(drops(), "the alert was queued, not dropped").toEqual({ logged: 0, issues: 0 });
   });
@@ -280,13 +294,12 @@ describe.skipIf(!HAS_DB)("sweepStuckEvents (P1-7)", () => {
     await seedStuck(evt, 0);
     stripeMock.retrieve.mockImplementation((eid: string) => Promise.resolve(fakeEvent(eid)));
 
-    const res = await sweepWith(fake);
+    await sweepWith(fake);
 
-    expect(res, "both rows ran").toEqual({ replayed: 2, failed: 0, alerted: 0 });
+    expect((await ledgerRow(evt)).processed_at, "the ordinary row ran").not.toBeNull();
     expect(stripeMock.retrieve, "the Stripe event was fetched").toHaveBeenCalledWith(evt);
     expect(stripeMock.retrieve, "the internal row was not").not.toHaveBeenCalledWith(id);
-    const [row] = await sql<{ processed_at: Date | null }[]>`select processed_at from billing_events where id = ${id}`;
-    expect(row!.processed_at, "stamped done").not.toBeNull();
+    expect((await ledgerRow(id)).processed_at, "stamped done").not.toBeNull();
     const left = [...fake.state.pms.values()].filter((p) => p.attached).map((p) => p.id);
     expect(left, "the recorded card was detached and the kept card was not").toEqual(["pm_keep"]);
   });
@@ -294,24 +307,27 @@ describe.skipIf(!HAS_DB)("sweepStuckEvents (P1-7)", () => {
   it("a tidy-up that keeps failing is retried, then parked: listed read-only on the staff console, and its alert names the group, the customer and what to do", async () => {
     const { g, customerId, fake, id, makeDue } = await dueTidy(["pm_old"]);
     fake.failOn.add("paymentMethods.detach");
+    const foreign = await seedForeignDue();
     const onConsole = async () => (await stuckLedgerEvents([])).find((r) => r.id === id);
 
-    // Three failing passes: each counts an attempt, none alerts, and the row is still being retried so it is NOT on the console's list.
+    // Three failing passes: each counts an attempt on THIS row, none alerts about it, and it is still being retried so it is NOT on the
+    // console's list. Another due row rides each pass (seeded above), so only this row's own facts are read.
     for (let attempt = 1; attempt <= 3; attempt++) {
-      const res = await sweepWith(fake);
-      expect(res, `pass ${attempt}: the run failed and was counted`).toEqual({ replayed: 0, failed: 1, alerted: 0 });
+      await sweepWith(fake);
+      expect(await ledgerRow(id), `pass ${attempt}: the run failed and was counted on this row`).toMatchObject({ replay_attempts: attempt, processed_at: null });
       expect(await onConsole(), `pass ${attempt}: still retried, so not listed`).toBeUndefined();
-      expect(stuckAlert).not.toHaveBeenCalled();
+      expect(alertsFor(id), `pass ${attempt}: not paged`).toHaveLength(0);
       await makeDue();
     }
     expect([...fake.state.pms.values()].find((p) => p.id === "pm_old")!.attached, "premise: the card is still on the customer").toBe(true);
 
     // The fourth pass finds the cap reached: it parks the row and pages once.
-    const res = await sweepWith(fake);
-    expect(res).toEqual({ replayed: 0, failed: 0, alerted: 1 });
-    const [row] = await sql<{ replay_attempts: number; processed_at: Date | null }[]>`
-      select replay_attempts, processed_at from billing_events where id = ${id}`;
-    expect(row).toMatchObject({ replay_attempts: 4, processed_at: null });
+    await sweepWith(fake);
+    expect(await ledgerRow(id)).toMatchObject({ replay_attempts: 4, processed_at: null });
+    // Anti-vacuity: the other due row really rode every one of those passes (three failed tries, then parked and paged), so the
+    // pass totals WERE not this row's alone, which is the case the assertions above are written to survive.
+    expect(await ledgerRow(foreign), "the other row was swept in the same passes").toMatchObject({ replay_attempts: 4, processed_at: null });
+    expect(alertsFor(foreign), "and paged on the fourth").toHaveLength(1);
 
     // Listed now, with the two ids staff act on and no Stripe event behind it.
     const listed = await onConsole();
@@ -322,9 +338,9 @@ describe.skipIf(!HAS_DB)("sweepStuckEvents (P1-7)", () => {
     const rows = await tidyAlertRows(id);
     expect(rows, "one alert, queued once").toHaveLength(1);
     expect(rows[0]!.subject).toBe(`Hand-over tidy-up needs review: billing group ${g.groupId}`);
-    expect(stuckAlert).toHaveBeenCalledTimes(1);
-    expect(stuckAlert.mock.calls[0]![0]).toMatchObject({ eventId: id, attempts: 4, handover: { groupId: g.groupId, customerId, retire: ["pm_old"] } });
-    const mail = stuckAlert.mock.results[0]!.value as { text: string; html: string };
+    expect(alertsFor(id), "rendered once for this row").toHaveLength(1);
+    const [{ args, mail }] = alertsFor(id) as [ReturnType<typeof alertsFor>[number]];
+    expect(args).toMatchObject({ eventId: id, attempts: 4, handover: { groupId: g.groupId, customerId, retire: ["pm_old"] } });
     for (const part of [g.groupId, customerId, "pm_old", id, "/admin/billing-events"]) {
       expect(mail.text, `the text carries ${part}`).toContain(part);
       expect(mail.html, `the html carries ${part}`).toContain(part);
@@ -337,8 +353,9 @@ describe.skipIf(!HAS_DB)("sweepStuckEvents (P1-7)", () => {
 
     // A later pass leaves it alone: parked is parked, and nothing is paged twice.
     stuckAlert.mockClear();
-    expect(await sweepWith(fake)).toEqual({ replayed: 0, failed: 0, alerted: 0 });
-    expect(stuckAlert).not.toHaveBeenCalled();
+    await sweepWith(fake);
+    expect(alertsFor(id), "not paged a second time").toHaveLength(0);
+    expect((await ledgerRow(id)).replay_attempts, "and not touched").toBe(4);
     expect(await tidyAlertRows(id)).toHaveLength(1);
   });
 });
