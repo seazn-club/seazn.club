@@ -201,8 +201,39 @@ describe.skipIf(!HAS_DB)("fetchPoolSummary — real Postgres", () => {
         awaiting_payment: 0,
         free_slots: 5,
         place_by_at: null,
+        money: "free",
       },
     ]);
+  });
+
+  // The banner states what happens at the place-by date, so it needs to know how a SOLO sign-up pays here: the solo price when one
+  // is set, else the division fee. The last two rows are the cases where reading `fee_cents` alone gives the wrong answer.
+  it("says how a solo sign-up pays in each division: card, offline, or nothing to pay", async () => {
+    const { orgId, ownerId } = await seedOrg();
+    const owner = asOwner(orgId, ownerId);
+    const { competition } = await rig(owner);
+    const cases = [
+      { method: "stripe", fee: 500, soloFee: null, money: "card" },
+      { method: "offline", fee: 500, soloFee: null, money: "offline" },
+      { method: "offline", fee: 0, soloFee: null, money: "free" },
+      { method: "stripe", fee: 500, soloFee: 0, money: "free" },
+      { method: "offline", fee: 0, soloFee: 700, money: "offline" },
+    ] as const;
+    const expected = new Map<string, string>();
+    for (const c of cases) {
+      const division = await seedCustomTeamDivision(owner, competition.id, { lineupSize: 1, benchMax: 0 });
+      const updated = await sql`
+        update registration_settings
+        set payment_method = ${c.method}, fee_cents = ${c.fee}, free_agent_fee_cents = ${c.soloFee}
+        where division_id = ${division.id}`;
+      expect(updated.count).toBe(1);
+      await seedSolo(division.id, "confirmed");
+      expected.set(division.id, c.money);
+    }
+
+    const rows = await fetchPoolSummary(owner, competition.id);
+    expect(rows).toHaveLength(cases.length);
+    expect(new Map(rows.map((r) => [r.division_id, r.money]))).toEqual(expected);
   });
 
   it("reports free_slots: 0 for a division with waiting solo sign-ups but zero registered teams", async () => {

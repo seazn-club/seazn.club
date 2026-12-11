@@ -72,6 +72,7 @@ function baseProps(): EntryCardProps {
       refund_policy: { refundable: false, deadline: null, amount_cents: 0 },
       refunded_cents: 0,
       entry_ref: "SZ-ABCD-EFGH-2",
+      paid_by: null,
     },
     cart: {
       expires_at: null,
@@ -188,11 +189,13 @@ describe("EntryCard — pool_place_by_at deadline (RS012)", () => {
   // for that entry, and the card says plainly that no refund can be made.
   it("an unplaced solo sign-up whose payment was LOST: no automatic-refund promise, and the page says no refund can be made", () => {
     const base = poolProps({ free_agent: true, assigned_team_name: null, pool_place_by_at: DEADLINE });
+    const paidByCard = { ...base.entry, status: "confirmed" as const, amount_cents: 1500, paid_by: "card" as const };
     const withReason = (reason: "payment_lost" | null) =>
-      renderToStaticMarkup(<EntryCard {...base} entry={{ ...base.entry, refund_policy: { refundable: false, deadline: null, amount_cents: 1500, reason } }} />);
+      renderToStaticMarkup(<EntryCard {...base} entry={{ ...paidByCard, refund_policy: { refundable: false, deadline: null, amount_cents: 1500, reason } }} />);
     const normal = withReason(null);
     const lost = withReason("payment_lost");
-    expect(normal, "premise: the promise IS made for an ordinary entry").toContain(expectedDate);
+    expect(normal, "premise: the promise IS made for an ordinary card entry").toContain("automatically refunded");
+    expect(normal).toContain(expectedDate);
     expect(lost).toContain("Waiting for a team");
     expect(lost, "no deadline line").not.toContain(expectedDate);
     expect(lost).toContain("no refund can be made for it");

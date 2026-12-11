@@ -36,6 +36,13 @@ export interface PoolSummaryPanelRow extends PoolSummaryRow {
   href: string;
 }
 
+// What the place-by date does, by how a solo sign-up pays here. Only a card payment is refunded automatically.
+const PLACE_BY_KEY: Record<PoolSummaryRow["money"], string> = {
+  card: "reg.hub.registrants.pool.placeBy.card",
+  offline: "reg.hub.registrants.pool.placeBy.offline",
+  free: "reg.hub.registrants.pool.placeBy.free",
+};
+
 /** True when the Registrants tab has nothing to show but its designed
  *  "no one's registered yet" state: zero rows AND no filter narrowing them.
  *  ONE authority for two readers (B6 T20): this panel (it renders only that
@@ -204,7 +211,7 @@ export function RegistrationHubRegistrantsPanel({
                         follows, never "Invalid Date". */}
                     {row.place_by_at && (
                       <span className="mt-0.5 block text-xs text-amber-700">
-                        {t(dict, "reg.hub.registrants.pool.placeBy", {
+                        {t(dict, PLACE_BY_KEY[row.money], {
                           date: `${fmtDateTime(orgTz, row.place_by_at)} ${fmtZoneAbbrev(orgTz, row.place_by_at)}`,
                         })}
                       </span>

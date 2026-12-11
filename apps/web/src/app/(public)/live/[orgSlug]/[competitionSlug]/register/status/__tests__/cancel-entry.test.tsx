@@ -71,7 +71,7 @@ describe("CancelEntry", () => {
       entryId: "reg-1",
       token: "rg_tok",
       divisionName: "Mixed Doubles",
-      refundable: true,
+      refundCase: "refundable",
       refundAmountFormatted: "£25.00",
     });
     expect(propsOf(findButton(island.tree()))["aria-busy"], "before the click").toBe(false);
@@ -93,7 +93,7 @@ describe("CancelEntry", () => {
       entryId: "reg-1",
       token: "rg_tok",
       divisionName: "Mixed Doubles",
-      refundable: true,
+      refundCase: "refundable",
       refundAmountFormatted: "£25.00",
     });
 
@@ -113,7 +113,7 @@ describe("CancelEntry", () => {
       entryId: "reg-1",
       token: "rg_tok",
       divisionName: "Mixed Doubles",
-      refundable: true,
+      refundCase: "refundable",
       refundAmountFormatted: "£25.00",
     });
 
@@ -128,7 +128,7 @@ describe("CancelEntry", () => {
       entryId: "reg-1",
       token: "rg_tok",
       divisionName: "Mixed Doubles",
-      refundable: true,
+      refundCase: "refundable",
       refundAmountFormatted: "£25.00",
     });
 
@@ -145,7 +145,7 @@ describe("CancelEntry", () => {
       entryId: "reg-1",
       token: "rg_tok",
       divisionName: "Mixed Doubles",
-      refundable: false,
+      refundCase: "pastDeadline",
       refundAmountFormatted: "£25.00",
     });
 
@@ -154,7 +154,43 @@ describe("CancelEntry", () => {
     expect(confirmMock.calls).toHaveLength(1);
     const body = textOf(confirmMock.calls[0]!.body as never);
     expect(body.toLowerCase()).toContain("discretion");
+    expect(body).toContain("window has passed");
     expect(body).not.toContain("£25.00");
+  });
+
+  // The same "not refundable" has three other causes, and none of them is that a date has passed. The words come from what is true
+  // of each: with nothing paid there is no refund to speak of; cash went to the organiser; with no date there is no window.
+  it("confirm copy for the other not-refundable cases never says a window has passed", async () => {
+    const bodyFor = async (refundCase: "nothingPaid" | "paidOffline" | "noDeadline") => {
+      confirmMock.calls = [];
+      confirmMock.resolve = false;
+      const island = renderIsland(CancelEntry, {
+        entryId: "reg-1",
+        token: "rg_tok",
+        divisionName: "Mixed Doubles",
+        refundCase,
+        refundAmountFormatted: "£25.00",
+      });
+      await (propsOf(findButton(island.tree())).onClick as () => Promise<void>)();
+      expect(confirmMock.calls).toHaveLength(1);
+      return textOf(confirmMock.calls[0]!.body as never);
+    };
+
+    const nothingPaid = await bodyFor("nothingPaid");
+    expect(nothingPaid).toBe("This frees your spot.");
+
+    const paidOffline = await bodyFor("paidOffline");
+    expect(paidOffline).toContain("You paid the organiser directly");
+    expect(paidOffline).toContain("ask them about a refund");
+
+    const noDeadline = await bodyFor("noDeadline");
+    expect(noDeadline).toContain("organiser's discretion");
+
+    for (const body of [nothingPaid, paidOffline, noDeadline]) {
+      expect(body).not.toContain("window has passed");
+      expect(body).not.toContain("automatically");
+      expect(body).not.toContain("£25.00");
+    }
   });
 
   // Fix round 3: a payment lost to a dispute is neither "refunded automatically" nor "at the organiser's discretion" (manual Refund answers 422).
@@ -163,8 +199,7 @@ describe("CancelEntry", () => {
       entryId: "reg-1",
       token: "rg_tok",
       divisionName: "Mixed Doubles",
-      refundable: false,
-      paymentLost: true,
+      refundCase: "paymentLost",
       refundAmountFormatted: "£25.00",
     });
     await (propsOf(findButton(island.tree())).onClick as () => Promise<void>)();
@@ -190,7 +225,7 @@ describe("CancelEntry", () => {
         entryId: "reg-1",
         token: "rg_tok",
         divisionName: "Mixed Doubles",
-        refundable: true,
+        refundCase: "refundable",
         refundAmountFormatted: "£25.00",
       });
 
@@ -208,7 +243,7 @@ describe("CancelEntry", () => {
         entryId: "reg-1",
         token: "rg_tok",
         divisionName: "Mixed Doubles",
-        refundable: true,
+        refundCase: "refundable",
         refundAmountFormatted: "£25.00",
       });
 
@@ -224,7 +259,7 @@ describe("CancelEntry", () => {
         entryId: "reg-1",
         token: "rg_tok",
         divisionName: "Mixed Doubles",
-        refundable: true,
+        refundCase: "refundable",
         refundAmountFormatted: "£25.00",
       });
 
@@ -240,7 +275,7 @@ describe("CancelEntry", () => {
         entryId: "reg-1",
         token: "rg_tok",
         divisionName: "Mixed Doubles",
-        refundable: true,
+        refundCase: "refundable",
         refundAmountFormatted: "£25.00",
       });
 

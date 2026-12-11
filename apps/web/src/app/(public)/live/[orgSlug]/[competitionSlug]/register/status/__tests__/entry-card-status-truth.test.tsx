@@ -50,6 +50,7 @@ function props(over: Partial<EntryCardProps["entry"]> = {}, cart: Partial<EntryC
       refunded_cents: 0,
       // B5 T18: a one-entry cart, so the card prints no reference of its own.
       entry_ref: "SZ-ABCD-EFGH",
+      paid_by: null,
       ...over,
     },
     cart: { expires_at: FUTURE, charges_enabled: true, instructionsHtml: null, currency: "gbp", timezone: "UTC", cart_size: 1, ...cart },

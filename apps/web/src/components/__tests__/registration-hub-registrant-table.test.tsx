@@ -148,6 +148,29 @@ describe("renderRegistrantKindCell — a solo sign-up is not a team (RS009)", ()
     expect(placed).not.toContain("Waiting for a team");
   });
 
+  // A solo sign-up that is over is waiting for nothing. Both halves are listed so a rule that hid the line from everyone fails too.
+  it("only a live solo sign-up reads as waiting: never a withdrawn, rejected or expired one", () => {
+    const expected = {
+      pending: true,
+      paid: true,
+      confirmed: true,
+      waitlisted: true,
+      withdrawn: false,
+      rejected: false,
+      expired: false,
+    } satisfies Record<RegistrationListRow["status"], boolean>;
+    let checked = 0;
+    for (const [status, waiting] of Object.entries(expected) as [RegistrationListRow["status"], boolean][]) {
+      const text = textOf(
+        renderRegistrantKindCell(row({ status, entrant_kind: "team", free_agent: true, assigned_team_name: null }), dict),
+      );
+      expect(text, status).toContain("Solo sign-up");
+      expect(text.includes("Waiting for a team"), status).toBe(waiting);
+      checked += 1;
+    }
+    expect(checked).toBe(7);
+  });
+
   it("leaves an ordinary team entry alone", () => {
     // The guard must be narrow: free_agent, not entrant_kind. Without this a
     // change that swallowed every team row would pass the three above.

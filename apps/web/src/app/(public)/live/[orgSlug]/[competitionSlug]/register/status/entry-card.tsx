@@ -14,20 +14,23 @@ import { formatMoneyExact } from "@/lib/currency";
 import { fmtPublicDate, fmtPublicDeadline } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { Dict, Locale } from "@/lib/i18n-constants";
-import { entryWaitingOn } from "@/lib/registration-status";
+import { entryWaitingOn, type PaidBy } from "@/lib/registration-status";
 import { lichessLinkStartHref } from "@/lib/lichess-link";
 import { CompetitionProse } from "@/components/public-site/competition-prose";
 import { PayButton } from "./pay-button";
 import { CancelEntry } from "./cancel-entry";
 import { InviteTeammates } from "./invite-teammates";
 import {
+  asksOrganiserForRefund,
   assignedTeamName,
   awaitingTeamAssignment,
   canCancelEntry,
+  cancelRefundCase,
   cardEntryReference,
   entryCountsTowardTotal,
   entryDisplayName,
   inviteLinks,
+  poolDeadlineCase,
   poolPlaceByDate,
   resolveMoneyState,
   rosterCounts,
@@ -35,8 +38,17 @@ import {
   rosterVocabulary,
   type EntryStatus,
   type MoneyState,
+  type PoolDeadlineCase,
   type RosterVocabulary,
 } from "./view-model";
+
+// What the place-by date does, one line per case (`poolDeadlineCase`).
+const POOL_DEADLINE_KEY: Record<PoolDeadlineCase, string> = {
+  cardRefund: "register.status.entry.awaitingTeamDeadline",
+  cardRefundIfPaid: "register.status.entry.awaitingTeamDeadlineIfPaid",
+  askOrganiser: "register.status.entry.awaitingTeamDeadlineOffline",
+  withdrawOnly: "register.status.entry.awaitingTeamDeadlineUnpaid",
+};
 
 // The roster's key family per vocabulary (chips: claimed/pending; the meter). See `rosterVocabulary` for which entry gets which.
 const ROSTER_WORDS: Record<RosterVocabulary, { meter: string; claimed: string; pending: string }> = {
@@ -173,6 +185,9 @@ export interface EntryCardProps {
     /** Polish wave sign-off V6: everything sent back for this entry (`GroupEntryView.refunded_cents`). REQUIRED for the reason
      *  `approved` is: an omitted value would read as "nothing refunded" on a rejected entry whose fee came back. */
     refunded_cents: number;
+    /** Money still held for this entry and by which road (`GroupEntryView.paid_by`). REQUIRED: omitted, a paid entry would read as
+     *  "nothing to refund" and a cash one would never be told to ask the organiser. */
+    paid_by: PaidBy;
     /** Registration redesign B5 T18: the reference to quote for THIS entry (`GroupEntryView.entry_ref`). REQUIRED for the reason
      *  `approved` is: a card built without it would silently print no reference, in a cart that has one for each entry. */
     entry_ref: string | null;
@@ -284,6 +299,7 @@ export function EntryCard({ entry, cart, orgSlug, competitionSlug, token, locale
   // `poolPlaceByDate(entry)` a second time inside the JSX below, which used
   // to force a redundant `as string` cast on the second call.
   const poolPlaceBy = poolPlaceByDate(entry);
+  const poolCase = poolDeadlineCase(entry);
 
   const invites = inviteLinks(entry);
 
@@ -478,20 +494,28 @@ export function EntryCard({ entry, cart, orgSlug, competitionSlug, token, locale
           </p>
         )}
 
+        {/* The page still counts this money as paid, and nothing here can send it back: it went to the organiser directly. */}
+        {asksOrganiserForRefund(entry) && (
+          <p data-testid="reg-status-ask-organiser" className="text-sm text-ink-muted">
+            {t(ui, "register.status.entry.askOrganiserRefund")}
+          </p>
+        )}
+
         {/* RS009 handoff — see awaitingTeamAssignment's own doc comment
             (view-model.ts) for why this check is INCOMPLETE (free_agent
             records entry MODE, not outcome) and must not be extended here. */}
         {awaitingTeamAssignment(entry) && (
           <p className="text-sm text-ink-muted">{t(ui, "register.status.entry.awaitingTeam")}</p>
         )}
-        {/* RS012 — the other other half: BY WHEN they'll be auto-refunded if
-            nobody places them. Gated on the same poolPlaceByDate, which
-            reuses awaitingTeamAssignment's own predicate, so this can never
-            render once assigned even though pool_place_by_at is still
-            carried on the entry. */}
-        {poolPlaceBy && entry.refund_policy.reason !== "payment_lost" && (
-          <p className="text-xs text-ink-muted">
-            {t(ui, "register.status.entry.awaitingTeamDeadline", { date: deadlineLabel(poolPlaceBy) })}
+        {/* RS012 — the other other half: BY WHEN they must be placed, and what
+            happens to their money if they are not. An automatic refund is
+            promised only for a card payment (`poolDeadlineCase`). It reuses
+            awaitingTeamAssignment's own predicate, so this can never render
+            once assigned even though pool_place_by_at is still carried on the
+            entry. */}
+        {poolPlaceBy && poolCase && (
+          <p data-testid="reg-status-pool-deadline" data-pool-case={poolCase} className="text-xs text-ink-muted">
+            {t(ui, POOL_DEADLINE_KEY[poolCase], { date: deadlineLabel(poolPlaceBy) })}
           </p>
         )}
         {/* RS009 — the receipt for the promise the stepper made at sign-up.
@@ -573,8 +597,8 @@ export function EntryCard({ entry, cart, orgSlug, competitionSlug, token, locale
                 usecases/registrations/refunds.ts) — previously rendered nowhere, so a
                 registrant saw a plain refusal with no explanation. Plain-
                 English, says what the organiser will do, not what the
-                system computed. */}
-            {entry.refund_policy.reason === "no_deadline" && (
+                system computed. Only where money was paid: with nothing paid there is no refund for anyone to handle. */}
+            {entry.refund_policy.reason === "no_deadline" && entry.paid_by !== null && (
               <p className="mb-1.5 text-xs text-ink-muted">{t(ui, "register.status.cancel.refund.noDeadline")}</p>
             )}
             {/* Fix round 3: the card payment for THIS entry was lost to a dispute, so no refund can be made for it (the organiser's
@@ -586,8 +610,7 @@ export function EntryCard({ entry, cart, orgSlug, competitionSlug, token, locale
               entryId={entry.id}
               token={token}
               divisionName={entry.division_name}
-              refundable={entry.refund_policy.refundable}
-              paymentLost={entry.refund_policy.reason === "payment_lost"}
+              refundCase={cancelRefundCase(entry)}
               refundAmountFormatted={formatMoneyExact(entry.refund_policy.amount_cents, cart.currency, locale)}
             />
           </div>

@@ -21,7 +21,7 @@ After the lock, open the entry on the **Registrants** tab and press **Refund**. 
 
 After a part refund the entry's payment shows **Partially refunded**, and **Refund** stays on the entry until the whole fee has gone back.
 
-A solo sign-up with no team by its **Place-by date** is also withdrawn and refunded. See [allow solo sign-ups](/help/registration/open-registration#allow-solo-sign-ups).
+A solo sign-up with no team by its **Place-by date** is also withdrawn, and a fee paid by card is refunded. If the player paid you directly, you give the money back yourself. See [allow solo sign-ups](/help/registration/open-registration#allow-solo-sign-ups).
 
 > **Example**
 > A division charges a card fee and its **Refund lock** is 1 June. A player withdraws on 28 May and is refunded in full to their card. Another withdraws on 3 June. Their fee is kept. You decide to give half of it back anyway, so you open their entry, press **Refund**, change the amount to half the fee and press **Refund** in the box.

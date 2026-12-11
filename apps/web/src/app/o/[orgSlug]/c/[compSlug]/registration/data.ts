@@ -5,7 +5,7 @@
 // app-module-exports.test.ts is the sweep that says so. It caught these three
 // on RS004's first full CI run; nothing local runs that suite.
 import { withTenant } from "@/lib/db";
-import { SOLO_ASSIGNABLE_STATUSES, SPOT_HOLDERS } from "@/lib/registration-status";
+import { entryPriceCents, SOLO_ASSIGNABLE_STATUSES, SPOT_HOLDERS } from "@/lib/registration-status";
 import { HttpError } from "@/lib/errors";
 // A real (non-type-only) VALUE import of a "components" module, into this
 // data layer — safe here (no bundling concern, unlike the client filter
@@ -543,6 +543,9 @@ export interface PoolSummaryRow {
    *  (poolPlaceByDate) both already use. Null only if the division has
    *  neither set (nothing enforces a deadline yet). */
   place_by_at: string | null;
+  /** How a SOLO sign-up pays in this division (its own price when one is set, `entryPriceCents`): what the banner may say about
+   *  money at the deadline. The sweep refunds a card payment and nothing else. */
+  money: "card" | "offline" | "free";
 }
 
 /**
@@ -634,9 +637,18 @@ export async function fetchPoolSummary(
         join sports sp on sp.key = d.sport_key
         group by t.division_id`,
       tx<
-        { division_id: string; division_name: string; place_by_at: Date | null; closes_at: Date | null }[]
+        {
+          division_id: string;
+          division_name: string;
+          place_by_at: Date | null;
+          closes_at: Date | null;
+          payment_method: "offline" | "stripe" | null;
+          fee_cents: number | null;
+          free_agent_fee_cents: number | null;
+        }[]
       >`
-        select d.id as division_id, d.name as division_name, rs.place_by_at, rs.closes_at
+        select d.id as division_id, d.name as division_name, rs.place_by_at, rs.closes_at,
+               rs.payment_method, rs.fee_cents, rs.free_agent_fee_cents
         from divisions d
         left join registration_settings rs on rs.division_id = d.id
         where d.id in ${tx(divisionIds)}`,
@@ -652,6 +664,7 @@ export async function fetchPoolSummary(
         waiting: w.waiting,
         awaiting_payment: w.awaiting_payment,
         free_slots: slotsByDivision.get(w.division_id) ?? 0,
+        money: entryPriceCents(m, true) <= 0 ? "free" : m?.payment_method === "stripe" ? "card" : "offline",
         // RS012 `/code-review high` finding 2 — the ONE effectivePoolDeadline
         // copy (usecases/registrations/list.ts, beside rosterCapExpr); the cast narrows
         // its Date | string | null return back to Date | null (m's own

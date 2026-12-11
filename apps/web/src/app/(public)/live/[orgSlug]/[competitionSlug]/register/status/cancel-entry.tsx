@@ -3,10 +3,10 @@
 // Cancel one entry (RS007 §4) — CRITICAL: posts to the public/withdrawCore
 // path (withdrawRegistrationPublic, actorId: null) via publicWithdrawPath,
 // never the organiser-only /api/v1/registrations/{id}/withdraw
-// (withdrawRegistrationOrganiser). The confirm step states which side of the
-// refund line this entry sits on BEFORE the click commits — read from
-// refund_policy, never invented copy that promises a refund the policy does
-// not (RS007 §3).
+// (withdrawRegistrationOrganiser). The confirm step states what happens to
+// this entry's money BEFORE the click commits — decided from the server's own
+// facts (`cancelRefundCase`, view-model.ts), never invented copy that promises
+// a refund the policy does not (RS007 §3).
 //
 // Failure copy (RS007 i18n follow-up, audit finding): PRIMARY is always the
 // localized, HTTP-status-classified message (classifyStatusActionFailure,
@@ -27,7 +27,17 @@ import { isTurnstileRefusal } from "@/lib/turnstile";
 import { withTurnstile } from "@/lib/turnstile-client";
 import type { MessageKey } from "@/lib/messages";
 import { BTN_QUIET_LINK } from "@/components/public-site/register/styles";
-import { classifyStatusActionFailure, publicWithdrawPath, type StatusActionFailureKind } from "./view-model";
+import { classifyStatusActionFailure, publicWithdrawPath, type CancelRefundCase, type StatusActionFailureKind } from "./view-model";
+
+/** The dialog's body, one per case. Only `refundable` names an amount. */
+const BODY_KEY: Record<CancelRefundCase, MessageKey> = {
+  refundable: "confirm.cancelEntry.bodyRefundable",
+  paymentLost: "confirm.cancelEntry.bodyPaymentLost",
+  nothingPaid: "confirm.cancelEntry.bodyNothingPaid",
+  paidOffline: "confirm.cancelEntry.bodyPaidOffline",
+  noDeadline: "confirm.cancelEntry.bodyNoDeadline",
+  pastDeadline: "confirm.cancelEntry.bodyDiscretion",
+};
 
 /** Mirrors join-form.tsx's own FAILURE_KEY convention — an explicit map, so
  *  a bucket can never silently point at a key that doesn't exist (typed
@@ -45,16 +55,13 @@ export function CancelEntry({
   entryId,
   token,
   divisionName,
-  refundable,
-  paymentLost = false,
+  refundCase,
   refundAmountFormatted,
 }: {
   entryId: string;
   token: string;
   divisionName: string;
-  refundable: boolean;
-  /** This entry's own card payment was lost to a dispute: the dialog says no refund can be made, not "at the organiser's discretion". */
-  paymentLost?: boolean;
+  refundCase: CancelRefundCase;
   /** This entry's own remaining refund_policy.amount_cents, already
    *  formatted in the cart's currency/locale — only shown when refundable. */
   refundAmountFormatted: string;
@@ -73,11 +80,7 @@ export function CancelEntry({
     setArmed(true);
     const ok = await confirmDialog({
       title: msg("confirm.cancelEntry.title", { division: divisionName }),
-      body: paymentLost
-        ? msg("confirm.cancelEntry.bodyPaymentLost")
-        : refundable
-          ? msg("confirm.cancelEntry.bodyRefundable", { amount: refundAmountFormatted })
-          : msg("confirm.cancelEntry.bodyDiscretion"),
+      body: msg(BODY_KEY[refundCase], { amount: refundAmountFormatted }),
       confirmLabel: msg("confirm.cancelEntry.label"),
       tone: "danger",
     });

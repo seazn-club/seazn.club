@@ -47,6 +47,7 @@ const POOL_ROW: PoolSummaryPanelRow = {
   awaiting_payment: 0,
   free_slots: 2,
   place_by_at: "2026-10-01T12:00:00.000Z",
+  money: "card",
   href: "/o/riverside/c/summer-league/registration?tab=registrants&division_id=div-1&free_agent=1",
 };
 
@@ -295,7 +296,7 @@ describe("pool summary banner (RS012 scope item 4)", () => {
     expect(text).toContain(t(dict, "reg.hub.registrants.pool.waiting.other", { count: 3 }));
     expect(text).toContain(t(dict, "reg.hub.registrants.pool.freeSlots.other", { count: 2 }));
     const expectedDate = `${fmtDateTime("UTC", POOL_ROW.place_by_at)} ${fmtZoneAbbrev("UTC", POOL_ROW.place_by_at)}`;
-    expect(text).toContain(t(dict, "reg.hub.registrants.pool.placeBy", { date: expectedDate }));
+    expect(text).toContain(t(dict, "reg.hub.registrants.pool.placeBy.card", { date: expectedDate }));
 
     // A real <a href>, not a div+onClick — works with no JS, keyboard-navigable.
     const link = tree.find((e) => e.type === "a" && propsOf(e).href === POOL_ROW.href);
@@ -354,7 +355,42 @@ describe("pool summary banner (RS012 scope item 4)", () => {
     );
     const text = textOf(bannerOf(tree)!);
     expect(text).not.toContain("Invalid Date");
-    expect(text).not.toContain(t(dict, "reg.hub.registrants.pool.placeBy", { date: "" }).replace("{date}", "").trim());
+    expect(text).not.toContain("anyone not placed is withdrawn");
+  });
+
+  // The place-by line is a promise about money, and the sweep refunds card payments only (sweep.ts pass 5). So the line names an
+  // automatic refund for a card division alone; an offline one tells the organiser the money is theirs to hand back.
+  it("promises an automatic refund only where solo sign-ups pay by card, in every locale", async () => {
+    const lineFor = (money: PoolSummaryPanelRow["money"], d = dict, locale: "en" | "es" | "fr" | "nl" = "en") =>
+      textOf(
+        bannerOf(
+          walk(
+            RegistrationHubRegistrantsPanel({ ...BASE_PROPS, dict: d, locale, rows: [ROW], filters: DEFAULT_FILTERS, poolSummary: [{ ...POOL_ROW, money }] }),
+          ),
+        )!,
+      );
+
+    const card = lineFor("card");
+    const offline = lineFor("offline");
+    const free = lineFor("free");
+    for (const text of [card, offline, free]) expect(text).toContain("anyone not placed is withdrawn");
+    expect(card).toContain("Card payments are refunded automatically.");
+    expect(offline).toContain("Refund any money they paid you yourself.");
+    expect(offline).not.toMatch(/automatically/i);
+    expect(free).not.toMatch(/refund/i);
+
+    let checked = 0;
+    for (const locale of ["es", "fr", "nl"] as const) {
+      const d = await getDictionary(locale, "ui");
+      const lines = (["card", "offline", "free"] as const).map((money) => lineFor(money, d, locale));
+      expect(new Set(lines).size, `${locale}: three different lines`).toBe(3);
+      for (const text of lines) {
+        expect(text, locale).not.toContain("reg.hub.registrants.pool.placeBy");
+        expect(text, locale).not.toContain("anyone not placed");
+        checked++;
+      }
+    }
+    expect(checked).toBe(9);
   });
 
   it("renders ABOVE the filter bar, between the export-link row and it", () => {
