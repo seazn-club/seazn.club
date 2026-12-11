@@ -34,7 +34,7 @@ export function groupOrgRemovedTemplate(
       contentHtml:
         paragraph(t(dict, bodyKey, htmlParams)) +
         button(t(dict, "groupOrgRemoved.button"), link) +
-        linkFallback(link),
+        linkFallback(link, dict),
       footerNote: t(dict, "groupOrgRemoved.footer", { payerName, orgName }),
     }),
     text: t(dict, textKey, { payerName, orgName, until: ridesOutUntil ?? "", link }),

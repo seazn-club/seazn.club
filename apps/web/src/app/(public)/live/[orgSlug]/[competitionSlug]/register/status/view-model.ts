@@ -4,7 +4,7 @@
 // route to settle; cancel must call the PUBLIC write path, never the
 // organiser one) are provable without a render.
 import { anyOptedOut, resolvePersonDisplayName } from "@/lib/name-display";
-import { awaitingTeamAssignment, isTerminalRegistrationStatus } from "@/lib/registration-status";
+import { awaitingTeamAssignment, isTerminalRegistrationStatus, SPOT_HOLDERS, type PaidBy } from "@/lib/registration-status";
 import { joinLinkPath } from "@/lib/join-link";
 import { zonedDateInput } from "@/lib/zoned-datetime";
 
@@ -122,6 +122,24 @@ export function resolveMoneyState(
  */
 export function canCancelEntry(status: EntryStatus): boolean {
   return status !== "withdrawn" && status !== "rejected" && status !== "expired";
+}
+
+/** What the cancel dialog may say about money (`CancelEntry`). */
+export type CancelRefundCase = "refundable" | "paymentLost" | "nothingPaid" | "paidOffline" | "noDeadline" | "pastDeadline";
+
+/** Decided from the server's facts alone (`refund_policy`, `paid_by`). "Not refundable" has four different reasons and only one of
+ *  them is that a date has passed: nothing was paid, the money went to the organiser directly, there is no date at all, or a card
+ *  payment is past it. */
+export function cancelRefundCase(entry: {
+  paid_by: PaidBy;
+  refund_policy: { refundable: boolean; reason?: "no_deadline" | "payment_lost" | null };
+}): CancelRefundCase {
+  const { refundable, reason } = entry.refund_policy;
+  if (reason === "payment_lost") return "paymentLost";
+  if (refundable) return "refundable";
+  if (entry.paid_by === null) return "nothingPaid";
+  if (entry.paid_by === "offline") return "paidOffline";
+  return reason === "no_deadline" ? "noDeadline" : "pastDeadline";
 }
 
 /**
@@ -524,9 +542,10 @@ export function assignedTeamName(entry: {
   return entry.free_agent ? (entry.assigned_team_name ?? null) : null;
 }
 
-/** RS012 — the other other half: when an unplaced solo sign-up will be
- *  auto-refunded if nobody places them, or null once they ARE placed (or
- *  were never a solo sign-up). Reuses awaitingTeamAssignment's own
+/** RS012 — the other other half: the date an unplaced solo sign-up is
+ *  withdrawn if nobody places them, or null once they ARE placed (or
+ *  were never a solo sign-up). What happens to their money then is
+ *  `poolDeadlineCase`'s question. Reuses awaitingTeamAssignment's own
  *  predicate rather than re-deriving it, so the two can never disagree
  *  about whether this entry is still waiting. */
 export function poolPlaceByDate(entry: {
@@ -536,6 +555,36 @@ export function poolPlaceByDate(entry: {
   pool_place_by_at?: string | null;
 }): string | null {
   return awaitingTeamAssignment(entry) ? (entry.pool_place_by_at ?? null) : null;
+}
+
+/** What the place-by date does to this entry's money, so the card promises only what the sweep (usecases/registrations/sweep.ts)
+ *  will do: it refunds a CARD payment and nothing else. `cardRefundIfPaid` is the unpaid card entry, which gets that refund once
+ *  it has paid. */
+export type PoolDeadlineCase = "cardRefund" | "cardRefundIfPaid" | "askOrganiser" | "withdrawOnly";
+
+/** Null = say nothing: no date, an entry the sweep never takes (it takes only those holding a place, so not a waitlisted one), or a
+ *  payment already lost to a dispute (the card explains that itself). */
+export function poolDeadlineCase(entry: {
+  status: EntryStatus;
+  free_agent: boolean;
+  assigned_team_name?: string | null;
+  pool_place_by_at?: string | null;
+  amount_cents: number;
+  payment_method: "offline" | "stripe";
+  paid_by: PaidBy;
+  refund_policy: { reason?: string | null };
+}): PoolDeadlineCase | null {
+  if (!poolPlaceByDate(entry)) return null;
+  if (!(SPOT_HOLDERS as readonly string[]).includes(entry.status)) return null;
+  if (entry.refund_policy.reason === "payment_lost") return null;
+  if (entry.paid_by === "card") return "cardRefund";
+  if (entry.paid_by === "offline") return "askOrganiser";
+  return entry.status === "pending" && entry.payment_method === "stripe" && entry.amount_cents > 0 ? "cardRefundIfPaid" : "withdrawOnly";
+}
+
+/** An entry that is over while the organiser still holds its money: nothing here can send it back, so the card says who can. */
+export function asksOrganiserForRefund(entry: { status: EntryStatus; paid_by: PaidBy }): boolean {
+  return entry.paid_by === "offline" && isTerminalRegistrationStatus(entry.status);
 }
 
 export interface RosterCounts {

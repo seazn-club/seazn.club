@@ -205,6 +205,9 @@ export function deriveRegistrantPaymentState(
   if (row.dispute === "won") return "disputeWon";
   if (row.status === "waitlisted") return "waitlisted";
   if (row.amount_cents === 0) return "free";
+  if ((row.status === "withdrawn" || row.status === "rejected") && row.entry_payment_intent_id !== null) {
+    return "paid";
+  }
   if (row.status !== "paid" && row.status !== "confirmed") return "awaitingPayment";
   // Polish wave P5 (carry d): THIS entry's own card payment (V387). The cart's intent names whichever entry paid, so an
   // entry marked paid in cash beside a card-paying sibling read "paid" by card.
@@ -409,7 +412,7 @@ export function deriveRegistrantActionFlags(
     | "assigned_team_id"
     | "division_started"
     | "dispute"
-  >,
+  > & { contact_email?: string },
 ): RegistrantActionFlags {
   const awaitingManualDecision =
     row.approval === "manual" && (row.status === "pending" || row.status === "paid");
@@ -440,7 +443,7 @@ export function deriveRegistrantActionFlags(
     canWithdraw: nonTerminal,
     canPromote: row.status === "waitlisted",
     canMarkPaid: awaitingOfflineFee,
-    canResend: nonTerminal,
+    canResend: nonTerminal && row.contact_email !== "",
     canRemind: row.status === "pending" && feeOwed,
     // The cap `refundRegistration` applies: what is left of THIS payment, never the refund history (a refunded LATE payment is not
     // this payment's; polish wave final fix m2).

@@ -72,7 +72,7 @@ export function extraOrgPlacesChangedTemplate(a: ExtraOrgPlacesChangedArgs, dict
       contentHtml:
         sentences.map((s) => paragraph(t(dict, s.key, esc(s.vars)))).join("") +
         button(label, a.billingUrl) +
-        linkFallback(a.billingUrl),
+        linkFallback(a.billingUrl, dict),
       footerNote: t(dict, "extraOrgPlacesChanged.footer"),
     }),
     text: [...sentences.map((s) => t(dict, s.key, s.vars)), `${label}: ${a.billingUrl}`].join("\n"),

@@ -1,4 +1,4 @@
-import { button, panel, paragraph, renderEmail } from "./compose";
+import { button, linkFallback, panel, paragraph, renderEmail } from "./compose";
 import { escapeHtml, isOwnEntry, money, ownKey } from "./shared";
 import { formatDeadline } from "./registration";
 import { t, type Dict } from "@/lib/i18n";
@@ -56,11 +56,14 @@ export function paymentReminderTemplate(
         deadline
           ? t(dict, "paymentReminder.completeHeldUntil", { deadline })
           : t(dict, "paymentReminder.completeHeld"),
-      ) + button(t(dict, "paymentReminder.payNow", { amount }), opts.payPageUrl)
+      ) +
+      button(t(dict, "paymentReminder.payNow", { amount }), opts.payPageUrl) +
+      linkFallback(opts.payPageUrl, dict)
     : (instructions
         ? panel(t(dict, "paymentReminder.howToPayTitle"), instructions)
         : paragraph(t(dict, "paymentReminder.contactOrg", { orgName: escapeHtml(opts.orgName) }))) +
-      button(t(dict, "paymentReminder.viewDetails"), opts.payPageUrl);
+      button(t(dict, "paymentReminder.viewDetails"), opts.payPageUrl) +
+      linkFallback(opts.payPageUrl, dict);
 
   const subject = t(dict, "paymentReminder.subject", { competitionName: opts.competitionName });
   return {
@@ -72,7 +75,9 @@ export function paymentReminderTemplate(
         competitionName: opts.competitionName,
       }),
       mastheadTag: opts.orgName,
-      eyebrow: `${opts.orgName} · ${opts.competitionName}`,
+      eyebrow: opts.divisionName
+        ? `${opts.competitionName} · ${opts.divisionName}`
+        : opts.competitionName,
       title: t(dict, "paymentReminder.title"),
       contentHtml:
         paragraph(

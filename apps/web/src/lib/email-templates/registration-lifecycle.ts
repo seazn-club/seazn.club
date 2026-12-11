@@ -21,9 +21,13 @@ export interface LifecycleBase {
   refCode?: string | null;
 }
 
-const shell = (dict: Dict, ns: string, base: Pick<LifecycleBase, "orgName" | "competitionName">) => ({
+const shell = (
+  dict: Dict,
+  ns: string,
+  base: Pick<LifecycleBase, "orgName" | "competitionName"> & { divisionName?: string | null },
+) => ({
   mastheadTag: base.orgName,
-  eyebrow: `${base.orgName} · ${base.competitionName}`,
+  eyebrow: base.divisionName ? `${base.competitionName} · ${base.divisionName}` : base.competitionName,
   footerNote: t(dict, `${ns}.footer`, { competitionName: base.competitionName, orgName: base.orgName }),
 });
 
@@ -99,7 +103,7 @@ export function registrationPaidTemplate(
         paragraph(t(dict, `${ns}.cartIntro`, { contactName: escapeHtml(opts.contactName), amount: total, count, competitionName: escapeHtml(opts.competitionName) })) +
         listHtml +
         panel(panelTitle, panelBody) +
-        (opts.statusUrl ? button(t(dict, `${ns}.viewEntry`), opts.statusUrl) + linkFallback(opts.statusUrl) : "") +
+        (opts.statusUrl ? button(t(dict, `${ns}.viewEntry`), opts.statusUrl) + linkFallback(opts.statusUrl, dict) : "") +
         referenceHtml(dict, ns, opts.refCode),
     }),
     text:
@@ -129,7 +133,7 @@ function singlePaidTemplate(opts: RegistrationPaidArgs, entry: RegistrationPaidE
     html: renderEmail({
       subject,
       preheader: t(dict, `${ns}.preheader`, { amount, competitionName: opts.competitionName }),
-      ...shell(dict, ns, opts),
+      ...shell(dict, ns, { ...opts, divisionName: entry.divisionName }),
       title: t(dict, `${ns}.title`),
       contentHtml:
         paragraph(
@@ -142,7 +146,7 @@ function singlePaidTemplate(opts: RegistrationPaidArgs, entry: RegistrationPaidE
           }),
         ) +
         panel(stateTitle, stateBody) +
-        (opts.statusUrl ? button(t(dict, `${ns}.viewEntry`), opts.statusUrl) + linkFallback(opts.statusUrl) : "") +
+        (opts.statusUrl ? button(t(dict, `${ns}.viewEntry`), opts.statusUrl) + linkFallback(opts.statusUrl, dict) : "") +
         referenceHtml(dict, ns, opts.refCode),
     }),
     text:
@@ -195,7 +199,7 @@ export function registrationApprovedTemplate(opts: RegistrationApprovedArgs, dic
             amount: due ?? "",
           }),
         ) +
-        (opts.competitionUrl ? button(t(dict, `${ns}.viewCompetition`), opts.competitionUrl) + linkFallback(opts.competitionUrl) : "") +
+        (opts.competitionUrl ? button(t(dict, `${ns}.viewCompetition`), opts.competitionUrl) + linkFallback(opts.competitionUrl, dict) : "") +
         referenceHtml(dict, ns, opts.refCode),
     }),
     text:
@@ -239,7 +243,7 @@ export function registrationExpiredTemplate(opts: RegistrationExpiredArgs, dict:
           }),
         ) +
         panel(t(dict, `${ns}.panelTitle`), t(dict, `${ns}.panelBody`)) +
-        (opts.registerUrl ? button(t(dict, `${ns}.registerAgain`), opts.registerUrl) + linkFallback(opts.registerUrl) : "") +
+        (opts.registerUrl ? button(t(dict, `${ns}.registerAgain`), opts.registerUrl) + linkFallback(opts.registerUrl, dict) : "") +
         referenceHtml(dict, ns, opts.refCode),
     }),
     text:
@@ -368,7 +372,7 @@ export function registrationPromotionLapsedTemplate(opts: RegistrationPromotionL
           }),
         ) +
         panel(t(dict, `${ns}.panelTitle`), t(dict, `${ns}.panelBody`)) +
-        (opts.competitionUrl ? button(t(dict, `${ns}.viewCompetition`), opts.competitionUrl) + linkFallback(opts.competitionUrl) : "") +
+        (opts.competitionUrl ? button(t(dict, `${ns}.viewCompetition`), opts.competitionUrl) + linkFallback(opts.competitionUrl, dict) : "") +
         referenceHtml(dict, ns, opts.refCode),
     }),
     text:
@@ -414,7 +418,7 @@ export function registrationPromotionSkippedTemplate(opts: RegistrationPromotion
         ) +
         panel(t(dict, `${ns}.panelTitle`), t(dict, `${ns}.panelBody`)) +
         button(t(dict, `${ns}.linkLichess`), opts.linkUrl) +
-        linkFallback(opts.linkUrl) +
+        linkFallback(opts.linkUrl, dict) +
         referenceHtml(dict, ns, opts.refCode),
     }),
     text:
@@ -476,7 +480,7 @@ export function registrationJoinedTemplate(opts: RegistrationJoinedArgs, dict: D
           }),
         ) +
         (keys ? panel(stateTitle, stateBody) : "") +
-        (opts.competitionUrl ? button(t(dict, `${ns}.viewCompetition`), opts.competitionUrl) + linkFallback(opts.competitionUrl) : ""),
+        (opts.competitionUrl ? button(t(dict, `${ns}.viewCompetition`), opts.competitionUrl) + linkFallback(opts.competitionUrl, dict) : ""),
     }),
     text:
       t(dict, `${ns}.text`, { displayName: opts.displayName, competitionName: opts.competitionName, orgName: opts.orgName }) +

@@ -89,6 +89,7 @@ import {
 import {
   orgTzDateTimeHalves,
   editOrgTzDateTimeHalf,
+  isDateHalfInvalid,
   isDateTimeHalvesIncomplete,
   type DateTimeHalves,
 } from "@/components/registration-hub-tz-input";
@@ -352,8 +353,8 @@ export function RegistrationHubConfigPanel({
   // client-only ones layered on top so the freshest, most-actionable
   // message wins on a field that somehow has both.
   const fieldErrors: Partial<Record<ConfigFieldKey, string>> = { ...errors, ...clientErrors };
-  // A clock with one half typed and the other blank never reaches `state` (onDateTimeHalfChange below), and Save refuses it —
-  // so it is unsaved, and counted, in its own section (B7 T23 review I-1).
+  // A clock with one half typed and the other blank, or a date that is no real day, never reaches `state`
+  // (onDateTimeHalfChange below), and Save refuses it — so it is unsaved, and counted, in its own section (B7 T23 review I-1).
   const pendingClocks = DATETIME_FIELDS.filter((f) => {
     const draft = dtDrafts[f];
     return draft !== undefined && isDateTimeHalvesIncomplete(draft);
@@ -431,7 +432,8 @@ export function RegistrationHubConfigPanel({
     for (const field of DATETIME_FIELDS) {
       const draft = dtDrafts[field];
       if (draft && isDateTimeHalvesIncomplete(draft)) {
-        nextClientErrors[field] = msg("reg.hub.config.incompleteDateTime");
+        // Two different fixes for the organiser: change the date, or fill the empty half.
+        nextClientErrors[field] = msg(isDateHalfInvalid(draft) ? "reg.hub.config.invalidDate" : "reg.hub.config.incompleteDateTime");
       }
     }
     const issues = validateConfigState(state, division.allowed_kinds);

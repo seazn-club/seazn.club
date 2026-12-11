@@ -364,6 +364,12 @@ export async function resendRegistrationConfirmation(
       `This registration is ${reg.status} — a confirmation would tell the registrant they are entered`,
     );
   }
+  if (!reg.contact_email.trim()) {
+    throw new HttpError(
+      422,
+      "This team was created from the solo pool and has no contact email to resend to",
+    );
+  }
   const mail = await buildCartMail(reg.group_id, origin, null);
   if (!mail) return { sent: false }; // buildCartMail already logged why
   const message = await cartConfirmationMessage(mail, reg.group_id);

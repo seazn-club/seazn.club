@@ -36,7 +36,7 @@ export function funnelClaimTemplate(
         paragraph(t(dict, "funnelClaim.body", { sport: escapeHtml(args.sport) })) +
         paragraph(t(dict, "funnelClaim.reference", { reference: escapeHtml(args.reference) })) +
         button(t(dict, "funnelClaim.button"), args.link) +
-        linkFallback(args.link),
+        linkFallback(args.link, dict),
       footerNote: t(dict, "funnelClaim.footer"),
     }),
     text: `${t(dict, "funnelClaim.text", { competitionName: args.competitionName, link: args.link })}\n\n${t(dict, "funnelClaim.reference", {
@@ -70,7 +70,7 @@ export function funnelReminderTemplate(
           }),
         ) +
         button(t(dict, "funnelReminder.button"), args.link) +
-        linkFallback(args.link),
+        linkFallback(args.link, dict),
       footerNote: t(dict, "funnelReminder.footer"),
     }),
     text: t(dict, "funnelReminder.text", { competitionName: args.competitionName, link: args.link }),

@@ -195,7 +195,7 @@ async function runWithdraw() {
 }
 
 function mountCancel(): Island {
-  return renderIsland(CancelEntry, { entryId: "e1", token: "tok", divisionName: "Doubles", refundable: true, refundAmountFormatted: "$10.00" });
+  return renderIsland(CancelEntry, { entryId: "e1", token: "tok", divisionName: "Doubles", refundCase: "refundable", refundAmountFormatted: "$10.00" });
 }
 async function runCancel() {
   const island = mountCancel();

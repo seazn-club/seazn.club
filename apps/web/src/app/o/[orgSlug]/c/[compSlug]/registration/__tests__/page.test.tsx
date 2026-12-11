@@ -71,6 +71,7 @@ const h = vi.hoisted(() => ({
   poolWaitingRows: [] as unknown[],
   poolSlotRows: [] as unknown[],
   poolMetaRows: [] as unknown[],
+  openRegistrationWindows: [] as { enabled: boolean; opens_at: Date | string | null; closes_at: Date | string | null }[],
   // How many times ANY of fetchPoolSummary's own 3 queries fired — used by
   // finding 6's concurrency test to prove fetchPoolSummary actually ran,
   // not just that it avoided the wrong bucket.
@@ -230,6 +231,9 @@ vi.mock("@/lib/db", () => ({
         h.poolQueries += 1;
         return Promise.resolve(h.poolMetaRows);
       }
+      if (first.startsWith("select rs.enabled, rs.opens_at, rs.closes_at")) {
+        return Promise.resolve(h.openRegistrationWindows);
+      }
       h.divisionRowsQueries += 1;
       return Promise.resolve(h.rows);
     };
@@ -321,6 +325,7 @@ beforeEach(() => {
   h.poolWaitingRows = [];
   h.poolSlotRows = [];
   h.poolMetaRows = [];
+  h.openRegistrationWindows = [];
   h.poolQueries = 0;
   effectiveFeeBpsForMock.mockClear();
   effectiveFeeBpsForMock.mockResolvedValue(800);
@@ -564,7 +569,9 @@ describe("registration hub — Registrants tab data wiring (RS005 W2a)", () => {
   it("maps fetchPoolSummary's resolved rows onto the panel's poolSummary prop, with each row's own href", async () => {
     h.poolWaitingRows = [{ division_id: "div-9", waiting: 2, awaiting_payment: 1 }];
     h.poolSlotRows = [{ division_id: "div-9", free_slots: 3 }];
-    h.poolMetaRows = [{ division_id: "div-9", division_name: "Div 9", place_by_at: null, closes_at: null }];
+    h.poolMetaRows = [
+      { division_id: "div-9", division_name: "Div 9", place_by_at: null, closes_at: null, payment_method: "stripe", fee_cents: 500, free_agent_fee_cents: null },
+    ];
     const tree = walkPage(await Page({ params, searchParams: Promise.resolve({ tab: "registrants" }) }));
     const panel = tree.find((e) => e.type === RegistrationHubRegistrantsPanel)!;
     expect(propsOf(panel).poolSummary).toEqual([
@@ -575,6 +582,7 @@ describe("registration hub — Registrants tab data wiring (RS005 W2a)", () => {
         awaiting_payment: 1,
         free_slots: 3,
         place_by_at: null,
+        money: "card",
         href: "/o/riverside/c/summer-league/registration?tab=registrants&division_id=div-9&free_agent=1",
       },
     ]);
@@ -608,6 +616,14 @@ describe("registration hub — Registrants tab data wiring (RS005 W2a)", () => {
     expect(props.emptyTitle).toBe(t(dict, "reg.hub.registrants.title"));
     expect(props.emptyBody).toBe(t(dict, "reg.hub.registrants.body"));
     expect(props.emptyCtaLabel).toBe(t(dict, "reg.hub.registrants.cta"));
+  });
+
+  it("uses the open-registration empty copy when at least one division is already open", async () => {
+    h.openRegistrationWindows = [{ enabled: true, opens_at: null, closes_at: null }];
+    const tree = walkPage(await Page({ params, searchParams: Promise.resolve({ tab: "registrants" }) }));
+    const panel = tree.find((e) => e.type === RegistrationHubRegistrantsPanel)!;
+    const dict = await getDictionary("en", "ui");
+    expect(propsOf(panel).emptyBody).toBe(t(dict, "reg.hub.registrants.bodyOpen"));
   });
 
   it("builds the empty-state cta href pointing at the Settings tab", async () => {

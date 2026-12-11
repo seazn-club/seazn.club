@@ -552,6 +552,7 @@ export async function notifyPromoted(
     // in the promotion's own transaction), so the mail says so and names the division; anything else still waits. Read off the
     // row's status, the one fact that is true whichever door promoted it. Only then is the division's name read.
     const seatedIn = promoted.status === "confirmed" ? await divisionNameOf(sql, promoted.division_id) : null;
+    const divisionName = seatedIn ?? ctx.div_name ?? null;
     // Review walk-B m5: a confirmed SOLO sign-up seats nobody (`materialise` confirms it and returns), so the status page reads "You're in
     // the player pool" for it - and the mail says that, not "your place is confirmed". The question is the page's own
     // (`awaitingTeamAssignment`), asked of the row's own `free_agent`. No `assigned_team_name` is passed, and none can exist yet: a
@@ -561,6 +562,7 @@ export async function notifyPromoted(
       {
         orgName: ctx.org_name,
         competitionName: ctx.comp_name,
+        divisionName,
         displayName: promoted.display_name,
         contactName: promoted.contact_name,
         feeCents: promoted.amount_cents,

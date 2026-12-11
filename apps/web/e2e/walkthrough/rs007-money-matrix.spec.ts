@@ -856,10 +856,16 @@ test("S4 refund lock — cancelling after the lock refunds nothing automatically
     ).toBeVisible({ timeout: 15_000 });
 
     await refundBtn.click();
-    const refundConfirm = page.getByRole("alertdialog");
+    // Its own dialog, not the confirm provider's alertdialog: the amount is editable there (a part refund is allowed).
+    const refundConfirm = page.getByRole("dialog", { name: "Refund this registration?", exact: true });
     await expect(refundConfirm).toBeVisible({ timeout: 10_000 });
+    await expect(
+      refundConfirm.locator("[data-registration-hub-refund-amount]"),
+      "S4: the refund dialog must open at the whole fee. A smaller figure there would short the entrant on one press.",
+    ).toHaveValue((FEE_CENTS / 100).toFixed(2));
     await page.screenshot({ path: `${s.shots}/s4-11-refund-confirm.png` });
     await refundConfirm.getByRole("button", { name: "Refund", exact: true }).click();
+    await expect(refundConfirm).toHaveCount(0, { timeout: 15_000 });
 
     const discretionary = await waitForRefund(request, rid, token, FEE_CENTS);
     expect(

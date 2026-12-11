@@ -13,9 +13,10 @@
 // useConfirm throws BY DESIGN outside its provider — the harness's
 // useContext only ever returns each context's default, and no provider is
 // ever actually mounted here.
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
+import { Modal } from "@/components/modal";
 import { t } from "@/lib/i18n-runtime";
 import uiEn from "@/dictionaries/en/ui.json";
 import uiEs from "@/dictionaries/es/ui.json";
@@ -63,7 +64,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
 });
 
 import { ApiV1Error } from "@/lib/client-v1";
-import { RegistrationHubRegistrantActions } from "@/components/registration-hub-registrant-actions";
+import { parseRefundCents, RegistrationHubRegistrantActions } from "@/components/registration-hub-registrant-actions";
 
 /** An externally-settleable promise — lets a test observe the OPTIMISTIC
  *  state (after the flip, before the network settles) before deciding
@@ -108,8 +109,13 @@ const PROPS: ActionProps = {
   paymentLostToDispute: false,
 };
 
+/** The refund dialog's buttons sit in the shared Modal's `footer` prop, which `walk` (children only) does not reach. */
+function expand(node: ReactNode): ReactElement[] {
+  return walk(node).flatMap((el) => (el.type === Modal ? [el, ...walk(propsOf(el).footer as ReactNode)] : [el]));
+}
+
 function mount(overrides: Partial<ActionProps> = {}) {
-  return renderIsland(RegistrationHubRegistrantActions, { ...PROPS, ...overrides });
+  return renderIsland(RegistrationHubRegistrantActions, { ...PROPS, ...overrides }, expand);
 }
 
 function findAction(island: ReturnType<typeof mount>, action: string) {
@@ -273,6 +279,25 @@ describe("RegistrationHubRegistrantActions — legality (which buttons render)",
   });
 });
 
+const PAID: Partial<ActionProps> = {
+  status: "withdrawn",
+  approval: "auto",
+  amountCents: 4000,
+  paymentIntentId: "pi_1",
+  entryPaymentIntentId: "pi_1",
+  currency: "eur",
+};
+type Island = ReturnType<typeof mount>;
+const openRefund = (island: Island) => (propsOf(findAction(island, "refund")!).onClick as () => void)();
+const refundModal = (island: Island) => island.tree().find((e) => e.type === Modal);
+const refundInput = (island: Island) => island.tree().find((e) => propsOf(e)["data-registration-hub-refund-amount"] !== undefined)!;
+const amountText = (island: Island) => String(propsOf(refundInput(island)).value);
+const typeAmount = (island: Island, value: string) =>
+  (propsOf(refundInput(island)).onChange as (e: { target: { value: string } }) => void)({ target: { value } });
+const pressConfirm = (island: Island) =>
+  (propsOf(island.tree().find((e) => propsOf(e)["data-registration-hub-refund-action"] === "confirm")!).onClick as () => Promise<void>)();
+const refundBodies = () => net.calls.filter((c) => c.url.endsWith("/refund")).map((c) => c.json);
+
 describe("RegistrationHubRegistrantActions — confirm gating", () => {
   it("does NOT confirm before approving (a safe action)", async () => {
     const island = mount({ status: "pending", approval: "manual" });
@@ -307,41 +332,75 @@ describe("RegistrationHubRegistrantActions — confirm gating", () => {
   });
 
   // RS007 finding #16. The assertion that matters is the URL: the whole
-  // defect was that `POST /api/v1/registrations/{id}/refund` had no caller,
-  // so a test that only checked a button rendered would have passed against
-  // a button wired to nothing.
-  it("confirms with the pre-existing refund copy, then POSTs to the refund endpoint", async () => {
+  // RS007 finding #16 + partial refund UI: clicking Refund opens an amount-editable
+  // dialog pre-filled with the remaining refundable balance (e.g. "40.00"), so an
+  // organiser can issue either a full refund ({}) or an exact partial refund ({ amount_cents }).
+  it("opens the refund dialog pre-filled with the remaining balance, and POSTs {} for full or { amount_cents } for partial", async () => {
     const island = mount({
       status: "withdrawn",
       approval: "auto",
       amountCents: 4000,
+      refundedCents: 500,
       paymentIntentId: "pi_1",
       entryPaymentIntentId: "pi_1",
+      currency: "gbp",
     });
-    await (propsOf(findAction(island, "refund")!).onClick as () => Promise<void>)();
-    expect(confirmMock.fn).toHaveBeenCalledTimes(1);
-    expect(confirmMock.fn.mock.calls[0]![0]).toMatchObject({
-      title: t(uiEn, "confirm.refundRegistration.title"),
-      confirmLabel: t(uiEn, "confirm.refundRegistration.label"),
-      tone: "danger",
-    });
+    const openBtn = findAction(island, "refund")!;
+    (propsOf(openBtn).onClick as () => void)();
+    const amountInput = island.tree().find((e) => propsOf(e)["data-registration-hub-refund-amount"] !== undefined);
+    expect(amountInput, "refund amount input rendered").toBeDefined();
+    expect(propsOf(amountInput!).value).toBe("35.00");
+
+    // Edit to partial £12.50 (1250 pence) and submit -> POSTs { amount_cents: 1250 }
+    (propsOf(amountInput!).onChange as (e: { target: { value: string } }) => void)({ target: { value: "12.50" } });
+    const confirmBtn = island.tree().find((e) => propsOf(e)["data-registration-hub-refund-action"] === "confirm")!;
+    await (propsOf(confirmBtn).onClick as () => Promise<void>)();
     expect(
-      net.calls.some((c) => c.url === "/api/v1/registrations/reg-1/refund" && c.method === "POST"),
-      `no POST reached the refund endpoint — calls were ${JSON.stringify(net.calls)}`,
+      net.calls.some(
+        (c) =>
+          c.url === "/api/v1/registrations/reg-1/refund" &&
+          c.method === "POST" &&
+          JSON.stringify(c.json) === JSON.stringify({ amount_cents: 1250 }),
+      ),
+      `expected partial refund { amount_cents: 1250 }, got ${JSON.stringify(net.calls)}`,
     ).toBe(true);
     expect(nav.refresh).toHaveBeenCalled();
+
+    // Open again at full remaining (35.00 untouched) and submit -> POSTs {}
+    net.calls.length = 0;
+    (propsOf(findAction(island, "refund")!).onClick as () => void)();
+    const confirmFull = island.tree().find((e) => propsOf(e)["data-registration-hub-refund-action"] === "confirm")!;
+    await (propsOf(confirmFull).onClick as () => Promise<void>)();
+    expect(
+      net.calls.some(
+        (c) =>
+          c.url === "/api/v1/registrations/reg-1/refund" &&
+          c.method === "POST" &&
+          JSON.stringify(c.json) === JSON.stringify({}),
+      ),
+      `expected full refund {}, got ${JSON.stringify(net.calls)}`,
+    ).toBe(true);
   });
 
-  it("sends no refund request when the confirm is cancelled — money must never move on a mis-click", async () => {
-    confirmMock.fn.mockImplementationOnce(async () => false);
+  it("blocks invalid refund amounts (0, empty, over remaining) and sends no POST when cancelled", async () => {
     const island = mount({
       status: "withdrawn",
       approval: "auto",
       amountCents: 4000,
       paymentIntentId: "pi_1",
       entryPaymentIntentId: "pi_1",
+      currency: "gbp",
     });
-    await (propsOf(findAction(island, "refund")!).onClick as () => Promise<void>)();
+    (propsOf(findAction(island, "refund")!).onClick as () => void)();
+    for (const bad of ["0", "0.00", "", "40.01"]) {
+      const input = island.tree().find((e) => propsOf(e)["data-registration-hub-refund-amount"] !== undefined)!;
+      (propsOf(input).onChange as (e: { target: { value: string } }) => void)({ target: { value: bad } });
+      const confirmBtn = island.tree().find((e) => propsOf(e)["data-registration-hub-refund-action"] === "confirm")!;
+      expect(propsOf(confirmBtn).disabled, `bad=${bad} should disable confirm`).toBe(true);
+    }
+    const cancelBtn = island.tree().find((e) => propsOf(e)["data-registration-hub-refund-action"] === "cancel")!;
+    (propsOf(cancelBtn).onClick as () => void)();
+    expect(island.tree().find((e) => propsOf(e)["data-registration-hub-refund-amount"] !== undefined)).toBeUndefined();
     expect(net.calls.some((c) => c.url.endsWith("/refund"))).toBe(false);
   });
 
@@ -357,12 +416,95 @@ describe("RegistrationHubRegistrantActions — confirm gating", () => {
       paymentIntentId: "pi_1",
       entryPaymentIntentId: "pi_1",
     });
-    await (propsOf(findAction(island, "refund")!).onClick as () => Promise<void>)();
+    (propsOf(findAction(island, "refund")!).onClick as () => void)();
+    const confirmBtn = island.tree().find((e) => propsOf(e)["data-registration-hub-refund-action"] === "confirm")!;
+    await (propsOf(confirmBtn).onClick as () => Promise<void>)();
     const feedback = island
       .tree()
       .find((e) => propsOf(e)["data-registration-hub-registrant-actions-feedback"] !== undefined);
     expect(propsOf(feedback!)["data-tone"]).toBe("error");
     expect(findAction(island, "refund")).toBeTruthy();
+  });
+
+  // PR 1390 review: the box refused "," outright, so an organiser typing "1,5" got "15" — ten times the refund.
+  it("reads a comma as the decimal point: typing 1,5 key by key refunds 1.50, never 15.00", async () => {
+    const island = mount(PAID);
+    openRefund(island);
+    typeAmount(island, "");
+    // The way a browser reports typing: the box's current text plus the new key.
+    for (const key of ["1", ",", "5"]) typeAmount(island, `${amountText(island)}${key}`);
+    expect(amountText(island)).toBe("1.5");
+    await pressConfirm(island);
+    expect(refundBodies()).toEqual([{ amount_cents: 150 }]);
+  });
+
+  it("refuses a thousands separator rather than reading it as a decimal", () => {
+    const island = mount(PAID);
+    openRefund(island);
+    for (const pasted of ["1,000", "1.000,50", "1,000.50"]) {
+      typeAmount(island, pasted);
+      expect(amountText(island), pasted).toBe("40.00");
+    }
+  });
+
+  it("parseRefundCents takes either decimal mark, and nothing ambiguous", () => {
+    expect(parseRefundCents("1,5")).toBe(150);
+    expect(parseRefundCents("12,50")).toBe(1250);
+    expect(parseRefundCents("12.50")).toBe(1250);
+    expect(parseRefundCents(" 7 ")).toBe(700);
+    for (const bad of ["", "1,000", "1.000,50", "1,2,3", "abc", "-1"]) expect(parseRefundCents(bad), bad).toBeNull();
+  });
+
+  // PR 1390 review: initial focus, the Tab trap and focus restore are the house Modal's (modal.test.ts); the dialog is that Modal.
+  it("opens the refund in the house Modal, named and closable in the organiser's words", () => {
+    const island = mount(PAID);
+    expect(refundModal(island), "closed to begin with").toBeUndefined();
+    openRefund(island);
+    const modal = refundModal(island)!;
+    expect(propsOf(modal).title).toBe(t(uiEn, "confirm.refundRegistration.title"));
+    expect(propsOf(modal).closeLabel).toBe(t(uiEn, "confirm.refundRegistration.close"));
+    (propsOf(modal).onClose as () => void)();
+    expect(refundModal(island)).toBeUndefined();
+    expect(refundBodies(), "closing sends nothing").toEqual([]);
+  });
+
+  it("keeps the refund dialog open while the money is moving: Escape, the backdrop and the close button all do nothing", async () => {
+    const gate = deferred<unknown>();
+    net.next.set("refund", gate.promise);
+    const island = mount(PAID);
+    openRefund(island);
+    const sending = pressConfirm(island);
+    (propsOf(refundModal(island)!).onClose as () => void)();
+    expect(refundModal(island), "still open mid-request").toBeDefined();
+    gate.resolve({});
+    await sending;
+    expect(refundModal(island), "closed once the refund landed").toBeUndefined();
+  });
+
+  // PR 1390 review: every success read "Refunded", including a part refund that left money with the club.
+  it("says Partially refunded after a part refund, and Refunded only when nothing is left", async () => {
+    const part = t(uiEn, "reg.hub.registrants.detail.paymentState.partiallyRefunded");
+    const full = t(uiEn, "reg.hub.registrants.detail.paymentState.refunded");
+    expect(part).not.toBe(full);
+    const cases = [
+      { refundedCents: 0, typed: "12.50", said: part },
+      { refundedCents: 0, typed: "40.00", said: full },
+      // After an earlier part refund, all that is left is a full refund; one cent short of it is not.
+      { refundedCents: 500, typed: "35.00", said: full },
+      { refundedCents: 500, typed: "34.99", said: part },
+    ];
+    let checked = 0;
+    for (const { refundedCents, typed, said } of cases) {
+      const island = mount({ ...PAID, refundedCents });
+      openRefund(island);
+      typeAmount(island, typed);
+      await pressConfirm(island);
+      const feedback = island.tree().find((e) => propsOf(e)["data-registration-hub-registrant-actions-feedback"] !== undefined)!;
+      expect(propsOf(feedback)["data-tone"], typed).toBe("success");
+      expect(textOf(feedback), `${typed} after ${refundedCents}`).toBe(said);
+      checked += 1;
+    }
+    expect(checked).toBe(cases.length);
   });
 
   it("does not confirm before promoting or resending", async () => {

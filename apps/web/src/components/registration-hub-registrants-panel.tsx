@@ -5,6 +5,7 @@ import { fmtDateTime, fmtZoneAbbrev } from "@/lib/format";
 import { RegistrationHubRegistrantEmpty } from "@/components/registration-hub-registrant-empty";
 import { RegistrationHubRegistrantFilters } from "@/components/registration-hub-registrant-filters";
 import { RegistrationHubRegistrantTable } from "@/components/registration-hub-registrant-table";
+import { RegistrationHubCreateTeamTrigger } from "@/components/registration-hub-create-team-dialog";
 import { hasActiveFilters } from "@/components/registration-hub-registrant-derive";
 // A real (non-type-only) VALUE import — safe here because this file has no
 // "use client": it is a server component, never bundled for the browser, so
@@ -34,6 +35,13 @@ import type { RegistrationListRow } from "@/server/usecases/registrations";
 export interface PoolSummaryPanelRow extends PoolSummaryRow {
   href: string;
 }
+
+// What the place-by date does, by how a solo sign-up pays here. Only a card payment is refunded automatically.
+const PLACE_BY_KEY: Record<PoolSummaryRow["money"], string> = {
+  card: "reg.hub.registrants.pool.placeBy.card",
+  offline: "reg.hub.registrants.pool.placeBy.offline",
+  free: "reg.hub.registrants.pool.placeBy.free",
+};
 
 /** True when the Registrants tab has nothing to show but its designed
  *  "no one's registered yet" state: zero rows AND no filter narrowing them.
@@ -163,13 +171,16 @@ export function RegistrationHubRegistrantsPanel({
           </div>
           <ul className="mt-2 space-y-2">
             {poolSummary.map((row) => (
-              <li key={row.division_id}>
+              <li
+                key={row.division_id}
+                className="flex flex-col gap-2 rounded-md border border-amber-200 bg-white px-3 py-2 sm:flex-row sm:items-center"
+              >
                 {/* A real <a href>, not a div+onClick (task requirement) —
-                    works with no JS and is keyboard-navigable. The whole row
-                    is the click target, not just a small "View" affordance. */}
+                    works with no JS and is keyboard-navigable. Create team
+                    sits beside it (never nested inside <a>). */}
                 <a
                   href={row.href}
-                  className="flex items-center gap-2 rounded-md border border-amber-200 bg-white px-3 py-2 text-sm transition hover:border-amber-300 hover:bg-amber-100"
+                  className="flex min-w-0 grow items-center gap-2 text-sm transition hover:text-amber-950"
                 >
                   <span className="min-w-0 grow">
                     <span className="block truncate font-medium text-amber-900">{row.division_name}</span>
@@ -200,7 +211,7 @@ export function RegistrationHubRegistrantsPanel({
                         follows, never "Invalid Date". */}
                     {row.place_by_at && (
                       <span className="mt-0.5 block text-xs text-amber-700">
-                        {t(dict, "reg.hub.registrants.pool.placeBy", {
+                        {t(dict, PLACE_BY_KEY[row.money], {
                           date: `${fmtDateTime(orgTz, row.place_by_at)} ${fmtZoneAbbrev(orgTz, row.place_by_at)}`,
                         })}
                       </span>
@@ -208,6 +219,12 @@ export function RegistrationHubRegistrantsPanel({
                   </span>
                   <ChevronRight className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
                 </a>
+                {canEdit && row.waiting > 0 && (
+                  <RegistrationHubCreateTeamTrigger
+                    divisionId={row.division_id}
+                    divisionName={row.division_name}
+                  />
+                )}
               </li>
             ))}
           </ul>

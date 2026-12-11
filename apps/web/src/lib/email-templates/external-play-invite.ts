@@ -58,7 +58,7 @@ export function externalPlayInviteTemplate(
         paragraph(t(dict, later ? "externalPlayInvite.bodyLater" : "externalPlayInvite.body", html)) +
         paragraph(t(dict, "externalPlayInvite.deadline", html)) +
         button(t(dict, "externalPlayInvite.button"), args.fixtureUrl) +
-        linkFallback(args.fixtureUrl),
+        linkFallback(args.fixtureUrl, dict),
       footerNote: t(dict, "externalPlayInvite.footer", vars),
     }),
     text: t(dict, later ? "externalPlayInvite.textLater" : "externalPlayInvite.text", vars),

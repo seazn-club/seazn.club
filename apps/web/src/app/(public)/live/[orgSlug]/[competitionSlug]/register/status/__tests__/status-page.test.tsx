@@ -106,6 +106,8 @@ const BASE_ENTRY = {
   refunded_cents: 0,
   // B4 T14: how this entry's fee was settled (GroupEntryView.settled_by), history not status. null = nothing settled it.
   settled_by: null as "card" | "offline" | "waived" | null,
+  // The money still held for this entry (GroupEntryView.paid_by). null = nothing to refund.
+  paid_by: null as "card" | "offline" | null,
   // B5 T18: the reference to quote for THIS entry (GroupEntryView.entry_ref): the cart's with its place in the cart, in a cart sent
   // with two or more entries. BASE_VIEW's cart was sent with two.
   entry_ref: "SZ-TEST-01-1" as string | null,
@@ -986,6 +988,8 @@ describe("register status page (RS007 rebuild)", () => {
         entries: [
           {
             ...BASE_ENTRY,
+            status: "confirmed" as const,
+            paid_by: "card" as const,
             refund_policy: { refundable: false, deadline: null, amount_cents: 2500, reason: "no_deadline" as const },
           },
         ],

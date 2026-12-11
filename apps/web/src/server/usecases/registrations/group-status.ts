@@ -2,7 +2,7 @@ import "server-only";
 // The group (cart) read model behind the /r/[ref] status page (see ./index.ts).
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { entryPriceCents, isTerminalRegistrationStatus, ownPaymentRefundedCents } from "@/lib/registration-status";
+import { entryPaidBy, entryPriceCents, isTerminalRegistrationStatus, ownPaymentRefundedCents, type PaidBy } from "@/lib/registration-status";
 import { entryReferenceOf } from "@/lib/ref-code";
 import { WITHDRAWAL_PENDING_STATUSES } from "@/lib/table-withdrawal";
 import { resolveVenueTz } from "@/lib/tz";
@@ -130,6 +130,9 @@ export interface GroupEntryView {
    *  A waived entry keeps its `amount_cents`, so it must count as neither paid nor due. Derived in ./status-facts.ts (the
    *  contract T15 renders is documented at its top). */
   settled_by: SettledBy | null;
+  /** The money of this entry still held, by card or paid to the organiser directly, or null (`entryPaidBy`). `settled_by` is how
+   *  it was settled once; this is what could still come back. The cancel dialog and the place-by line read it. */
+  paid_by: PaidBy;
   /** Registration redesign B5 T18 (spec §6.2, §6.3): the reference to quote for THIS entry (`entryReferenceOf`, lib/ref-code.ts): the cart's
    *  `SZ-XXXX-XXXX` with the entry's place in the cart (`-2`) when the cart was sent with two or more entries, the cart's alone for a
    *  one-entry cart. Null only when the cart has no reference at all (`GroupStatusView.ref_code`). Fixed at submit: a withdrawal or a
@@ -293,6 +296,7 @@ async function buildGroupStatusView(
       | "approval"
       | "fee_if_promoted_cents"
       | "settled_by"
+      | "paid_by"
       | "entry_ref"
       | "promotion_skipped_at"
     > & {
@@ -554,6 +558,14 @@ async function buildGroupStatusView(
           : null,
       players: playersByEntry.get(e.id) ?? [],
       settled_by: settledByEntry.get(e.id) ?? null,
+      paid_by: entryPaidBy({
+        status: e.status,
+        amount_cents: e.amount_cents,
+        refunded_cents,
+        late_refunded_cents,
+        payment_intent_id: entry_payment_intent_id,
+        settled_by: settledByEntry.get(e.id) ?? null,
+      }),
       refund_policy: withLostReason(entry_payment_intent_id, resolveRefundPolicy(
         refundLockByDivision.get(e.division_id) ?? null,
         comp?.starts_on ?? null,

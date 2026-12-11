@@ -48,7 +48,7 @@ export function officialAssignmentChangedTemplate(
         ) +
         panel(args.label, detail) +
         button(t(dict, "officialChanged.button"), args.meUrl) +
-        linkFallback(args.meUrl),
+        linkFallback(args.meUrl, dict),
       footerNote: t(dict, "officialChanged.footer", { orgName: args.orgName }),
     }),
     text:

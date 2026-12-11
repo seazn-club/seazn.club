@@ -1,6 +1,7 @@
 {
   "account.eyebrow": "Compte",
   "ignoreNote": "Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet e-mail en toute sécurité.",
+  "linkFallback": "Le bouton ne fonctionne pas ? Collez ce lien dans votre navigateur :",
   "magicLink.subject": "Votre lien de connexion Seazn Club",
   "magicLink.preheader": "Votre lien de connexion à usage unique — expire dans 15 minutes.",
   "magicLink.title": "Connectez-vous à Seazn Club",
@@ -58,6 +59,7 @@
   "transferComplete.footer": "Vous recevez ceci car {payerName} vous a confié un groupe de facturation sur Seazn Club.",
   "transferComplete.text": "{payerName} vous a confié la facture de {groupName}. Il est maintenant sur votre compte — gérez-le dans vos paramètres de facturation : {link}",
   "claimInvite.subject": "Réclamez votre profil de joueur à {orgName}",
+  "claimInvite.eyebrow": "Profil de joueur",
   "claimInvite.preheader": "Consultez vos matchs, indiquez aux organisateurs vos disponibilités et gérez ce qui est public.",
   "claimInvite.title": "Réclamez votre profil de joueur",
   "claimInvite.body": "Un organisateur de <strong>{orgName}</strong> a créé un profil de joueur pour <strong>{personName}</strong>. Réclamez-le pour voir tous vos matchs au même endroit, indiquer vos disponibilités et contrôler ce qui apparaît publiquement.",

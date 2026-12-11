@@ -83,7 +83,7 @@ export async function divisionNameOf(db: AnySql, divisionId: string): Promise<st
 
 export async function divisionCtx(db: AnySql, divisionId: string): Promise<DivisionCtx> {
   const [row] = await db<DivisionCtx[]>`
-    select d.id, d.competition_id, d.org_id, d.slug as div_slug,
+    select d.id, d.competition_id, d.org_id, d.slug as div_slug, d.name as div_name,
            c.name as comp_name, c.slug as comp_slug, c.visibility as comp_visibility,
            c.starts_on, c.ends_on,
            o.slug as org_slug, o.name as org_name, o.default_locale, o.payment_instructions,
@@ -101,7 +101,9 @@ export async function divisionCtx(db: AnySql, divisionId: string): Promise<Divis
  *  registration-submit.ts (B1 fix round 1, MOD-2); the submit's own row type is file-local there, and this folder never imports
  *  that file, so the parameter names exactly what the projection reads: every `DivisionCtx` field, the org's currency under the
  *  submit's name for it. */
-export function knownCtxOf(c: Omit<DivisionCtx, "currency"> & { org_currency: string }): DivisionCtx {
+export function knownCtxOf(
+  c: Omit<DivisionCtx, "currency"> & { org_currency: string; division_name?: string },
+): DivisionCtx {
   return {
     id: c.id,
     competition_id: c.competition_id,
@@ -112,6 +114,7 @@ export function knownCtxOf(c: Omit<DivisionCtx, "currency"> & { org_currency: st
     starts_on: c.starts_on,
     ends_on: c.ends_on,
     div_slug: c.div_slug,
+    div_name: c.div_name ?? c.division_name,
     org_slug: c.org_slug,
     org_name: c.org_name,
     default_locale: c.default_locale,

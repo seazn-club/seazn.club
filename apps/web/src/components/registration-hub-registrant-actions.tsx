@@ -98,7 +98,9 @@ import { useRef, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ApiV1Error, apiV1 } from "@/lib/client-v1";
 import { useConfirm } from "@/components/ui/confirm-provider";
+import { Modal } from "@/components/modal";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { asCurrency, formatMoneyExact } from "@/lib/currency";
 import { lichessRegistrantRefusalText } from "@/components/v2/entrants-lichess-refusal";
 import { registrantKindRefusalText } from "@/lib/entrant-kind-refusal";
 import { deriveRegistrantActionFlags } from "@/components/registration-hub-registrant-derive";
@@ -125,6 +127,9 @@ export interface RegistrationHubRegistrantActionsProps {
    *  division's settings. See that function's own doc comment for exactly
    *  when the two can diverge. */
   amountCents: number;
+  /** Cart's currency snapshot (`registration_groups.currency`), used to format
+   *  the partial-refund cap and input label. */
+  currency?: string;
   /** The DIVISION's LIVE fee — what BOTH server gates actually read. The
    *  entry's own `amountCents` is its submit-time quote and diverges the
    *  moment an organiser edits the fee. */
@@ -161,11 +166,22 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** The refund box's text -> minor units, or null when it is not an amount. A comma is a decimal mark (es, fr and nl write
+ *  1,50). There is no thousands separator: "1,000" reads as three decimals and is refused rather than guessed. */
+export function parseRefundCents(text: string): number | null {
+  const trimmed = text.trim().replace(",", ".");
+  if (trimmed === "" || !/^\d*(?:\.\d{0,2})?$/.test(trimmed)) return null;
+  const parsed = Number.parseFloat(trimmed);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.round(parsed * 100);
+}
+
 export function RegistrationHubRegistrantActions({
   registrationId,
   status,
   approval,
   amountCents,
+  currency = "usd",
   divisionFeeCents,
   paymentIntentId,
   entryPaymentIntentId,
@@ -188,6 +204,8 @@ export function RegistrationHubRegistrantActions({
   const approved = approvedAt !== null || approvedOptimistically;
   const [busy, setBusy] = useState<ActionKey | null>(null);
   const [feedback, setFeedback] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [refundOpen, setRefundOpen] = useState(false);
+  const [refundAmountText, setRefundAmountText] = useState("");
   // RS005 F2 finding 3 — set once approve or mark-paid 422s with the
   // server's own fee-drift message (see runStatusAction's catch, below).
   // Corrects deriveRegistrantActionFlags's amount_cents-based guess with the
@@ -443,27 +461,45 @@ export function RegistrationHubRegistrantActions({
   // changing `status` at all (a withdrawn entry stays withdrawn; a confirmed
   // one stays confirmed), so there is no next-status to guess and the whole
   // optimistic-status machinery would be guessing at nothing. `router.refresh()`
-  // brings back the new `refunded_cents`, which is what actually changed and
-  // what re-derives `canRefund` to false.
+  // brings back the new `refunded_cents`, which is what actually changed and,
+  // once nothing is left, what re-derives `canRefund` to false.
   //
-  // No amount is sent, so the server refunds the full remaining balance
-  // (`amountCents - refundedCents`) — partial refunds are supported by the
-  // endpoint but have no UI here yet, and a wrong partial is worse than none.
-  async function refund() {
-    const ok = await confirmDialog({
-      title: msg("confirm.refundRegistration.title"),
-      body: msg("confirm.refundRegistration.body"),
-      confirmLabel: msg("confirm.refundRegistration.label"),
-      tone: "danger",
-    });
-    if (!ok) return;
+  // The dialog opens at the whole remaining balance (`amountCents -
+  // refundedCents`) and the organiser may lower it. The whole balance is sent
+  // as an empty body, so the server works out "all that is left" under its own
+  // row lock; anything less is sent as `amount_cents`, and the server refuses
+  // an amount over what remains.
+  const remainingCents = Math.max(0, amountCents - refundedCents);
+  const resolvedCurrency = asCurrency(currency);
+  const parsedRefundCents = parseRefundCents(refundAmountText);
+  const refundValid = parsedRefundCents !== null && parsedRefundCents >= 1 && parsedRefundCents <= remainingCents;
+
+  function openRefundModal() {
+    setRefundAmountText((remainingCents / 100).toFixed(2));
+    setRefundOpen(true);
+  }
+
+  // Escape, the backdrop, the close button and Cancel all come through here: none may dismiss a refund that is being sent.
+  function closeRefundModal() {
+    if (busy !== "refund") setRefundOpen(false);
+  }
+
+  async function submitRefund() {
+    if (!refundValid || parsedRefundCents === null) return;
     setBusy("refund");
     setFeedback(null);
+    const partial = parsedRefundCents < remainingCents;
     try {
-      await apiV1(`/api/v1/registrations/${registrationId}/refund`, { method: "POST", json: {} });
-      setFeedback({ tone: "success", text: msg("reg.hub.registrants.detail.paymentState.refunded") });
+      const json = partial ? { amount_cents: parsedRefundCents } : {};
+      await apiV1(`/api/v1/registrations/${registrationId}/refund`, { method: "POST", json });
+      setRefundOpen(false);
+      setFeedback({
+        tone: "success",
+        text: msg(partial ? "reg.hub.registrants.detail.paymentState.partiallyRefunded" : "reg.hub.registrants.detail.paymentState.refunded"),
+      });
       router.refresh();
     } catch (err) {
+      setRefundOpen(false);
       setFeedback({ tone: "error", text: errorText(err) });
     } finally {
       setBusy(null);
@@ -620,7 +656,7 @@ export function RegistrationHubRegistrantActions({
             type="button"
             data-registration-hub-registrant-action="refund"
             disabled={busy !== null}
-            onClick={refund}
+            onClick={openRefundModal}
             className="btn btn-ghost text-xs"
           >
             {msg("confirm.refundRegistration.label")}
@@ -663,6 +699,75 @@ export function RegistrationHubRegistrantActions({
         >
           {feedback.text}
         </p>
+      )}
+      {refundOpen && (
+        // The house Modal: it moves focus in, keeps Tab inside, closes on Escape and hands focus back to the Refund button.
+        <Modal
+          title={msg("confirm.refundRegistration.title")}
+          closeLabel={msg("confirm.refundRegistration.close")}
+          closeSize="lg"
+          onClose={closeRefundModal}
+          footer={
+            <>
+              <button
+                type="button"
+                data-registration-hub-refund-action="cancel"
+                className="btn btn-ghost max-md:min-h-11"
+                disabled={busy === "refund"}
+                onClick={closeRefundModal}
+              >
+                {msg("confirm.cancel")}
+              </button>
+              <button
+                type="button"
+                data-registration-hub-refund-action="confirm"
+                className="btn btn-danger max-md:min-h-11"
+                disabled={busy !== null || !refundValid}
+                onClick={submitRefund}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.preventDefault();
+                }}
+              >
+                {msg("confirm.refundRegistration.label")}
+              </button>
+            </>
+          }
+        >
+          <p>{msg("confirm.refundRegistration.body")}</p>
+          <p className="mt-1 text-xs font-medium text-slate-700">
+            {msg("confirm.refundRegistration.remaining", {
+              amount: formatMoneyExact(remainingCents, resolvedCurrency, locale),
+            })}
+          </p>
+          {/* p-0.5: the Modal's body scrolls, and a scroll box clips the input's 2px focus ring at its edges. */}
+          <label className="mt-4 block p-0.5">
+            <span className="label">
+              {msg("confirm.refundRegistration.amountLabel", { currency: resolvedCurrency.toUpperCase() })}
+            </span>
+            <input
+              type="text"
+              inputMode="decimal"
+              data-registration-hub-refund-amount
+              className="input mt-1 w-full tabular-nums"
+              value={refundAmountText}
+              disabled={busy === "refund"}
+              onChange={(e) => {
+                // A comma is a decimal mark. Refusing the keystroke turned "1,5" into "15": ten times the refund.
+                const next = e.target.value.replace(",", ".");
+                if (!/^\d*\.?\d{0,2}$/.test(next)) return;
+                setRefundAmountText(next);
+              }}
+            />
+          </label>
+          {!refundValid && (
+            <p data-registration-hub-refund-error role="alert" className="mt-1.5 px-0.5 text-xs text-red-600">
+              {msg("confirm.refundRegistration.invalid", {
+                min: formatMoneyExact(1, resolvedCurrency, locale),
+                max: formatMoneyExact(remainingCents, resolvedCurrency, locale),
+              })}
+            </p>
+          )}
+        </Modal>
       )}
     </div>
   );

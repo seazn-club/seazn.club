@@ -31,7 +31,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1 } from "@/lib/client-v1";
 import { americanoErrorText } from "@/lib/americano-error";
-import { useMsg } from "@/components/i18n/dict-provider";
+import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { RegistrationHubCreateTeamDialog } from "@/components/registration-hub-create-team-dialog";
 
 /** Above this many places the slots stop being countable at a glance and
  *  become noise on a 320px-wide sheet, so the meter switches to a bar. */
@@ -65,6 +66,8 @@ export interface RegistrationHubAssignPickerProps {
   currentTeamId: string | null;
   currentTeamName: string | null;
   divisionName: string;
+  /** Whose pool a new team is formed from. */
+  divisionId: string;
 }
 
 /** Mirrors `compositionRefusal` in registration-assign.ts. The server is
@@ -167,10 +170,13 @@ export function RegistrationHubAssignPicker({
   currentTeamId,
   currentTeamName,
   divisionName,
+  divisionId,
 }: RegistrationHubAssignPickerProps) {
   const msg = useMsg();
+  const msgPlural = useMsgPlural();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [createTeamOpen, setCreateTeamOpen] = useState(false);
   const [data, setData] = useState<AssignTargetsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -233,11 +239,12 @@ export function RegistrationHubAssignPicker({
   // first version ran on mount too — `open` is already false then — so simply
   // expanding a registrant's detail panel threw focus onto "Assign to a team"
   // and scrolled it into view, away from whatever the organiser was reading.
+  // Not when it closed to make way for the create-team dialog: that dialog holds focus, and takes it back here when it closes.
   const wasOpen = useRef(false);
   useEffect(() => {
-    if (wasOpen.current && !open) openerRef.current?.focus();
+    if (wasOpen.current && !open && !createTeamOpen) openerRef.current?.focus();
     wasOpen.current = open;
-  }, [open]);
+  }, [open, createTeamOpen]);
 
   async function assign(target: AssignTarget) {
     setBusyId(target.registration_id);
@@ -434,12 +441,48 @@ export function RegistrationHubAssignPicker({
             </div>
 
             <div className="shrink-0 border-t border-slate-100 px-6 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-              <button type="button" className="btn btn-ghost w-full" onClick={() => setOpen(false)}>
-                {msg("reg.hub.registrants.assign.cancel")}
-              </button>
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button type="button" className="btn btn-ghost flex-1" onClick={() => setOpen(false)}>
+                  {msg("reg.hub.registrants.assign.cancel")}
+                </button>
+                {!loading && !error && (
+                  <button
+                    type="button"
+                    data-registration-hub-assign-action="create-team"
+                    className="btn btn-primary flex-1 max-md:min-h-11"
+                    onClick={() => {
+                      // The dialog's Modal hands focus back to whatever holds it as it opens: this row's button, which
+                      // outlives the sheet.
+                      openerRef.current?.focus();
+                      setCreateTeamOpen(true);
+                      setOpen(false);
+                    }}
+                  >
+                    {msg("reg.hub.registrants.createTeam.fromAssignCta")}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
+      )}
+
+      {createTeamOpen && (
+        <RegistrationHubCreateTeamDialog
+          onClose={() => setCreateTeamOpen(false)}
+          divisionId={divisionId}
+          divisionName={divisionName}
+          preselectedId={registrationId}
+          onCreated={(res) => {
+            // The organiser may have unticked this player, so say what was made rather than that they were assigned.
+            setFeedback(
+              msgPlural("reg.hub.registrants.createTeam.created", res.assigned_count, {
+                team: res.display_name,
+                count: res.assigned_count,
+              }),
+            );
+          }}
+        />
       )}
     </div>
   );

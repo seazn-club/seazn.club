@@ -92,7 +92,7 @@ export function suspensionConfirmedTemplate(
         panel(args.divisionName, `${args.reason} · ${matches}`) +
         (misses === null ? "" : paragraph(escapeHtml(misses))) +
         button(t(dict, "suspensionConfirmed.button"), args.meUrl) +
-        linkFallback(args.meUrl),
+        linkFallback(args.meUrl, dict),
       footerNote: t(dict, "suspensionConfirmed.footer", { division: args.divisionName }),
     }),
     text:

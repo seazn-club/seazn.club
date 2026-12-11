@@ -29,7 +29,7 @@ const CONTRACT: Record<string, string[]> = {
   "blocks/paragraph.html": t("TEXT"),
   "blocks/button.html": t("CTA_LABEL", "CTA_URL"),
   "blocks/panel.html": t("PANEL_TITLE", "PANEL_BODY"),
-  "blocks/link-fallback.html": t("FALLBACK_URL"),
+  "blocks/link-fallback.html": t("FALLBACK_LABEL", "FALLBACK_URL"),
   "blocks/standings.html": t("STANDINGS_TITLE", "STANDINGS_META", "NAME_HEADER", "STANDINGS_ROWS"),
   "blocks/standings-row.html": t("ROW_BG", "RANK", "NAME", "PLAYED", "WON", "LOST", "POINTS"),
   "blocks/standings-row-leader.html": t("RANK", "NAME", "PLAYED", "WON", "LOST", "POINTS"),
@@ -75,7 +75,7 @@ describe("email html templates", () => {
         STANDINGS_ROWS: rows,
       }) +
       fill(read("blocks/button.html"), { CTA_LABEL: "View", CTA_URL: "https://x" }) +
-      fill(read("blocks/link-fallback.html"), { FALLBACK_URL: "https://x" });
+      fill(read("blocks/link-fallback.html"), { FALLBACK_LABEL: "Paste this link", FALLBACK_URL: "https://x" });
 
     const html = fill(read("base.html"), {
       SUBJECT: "s",

@@ -30,7 +30,7 @@ export function claimInviteTemplate(
       subject,
       preheader: t(dict, "claimInvite.preheader"),
       mastheadTag: args.orgName,
-      eyebrow: args.orgName,
+      eyebrow: t(dict, "claimInvite.eyebrow"),
       title: t(dict, "claimInvite.title"),
       contentHtml:
         paragraph(
@@ -40,7 +40,7 @@ export function claimInviteTemplate(
           }),
         ) +
         button(t(dict, "claimInvite.button"), args.claimUrl) +
-        linkFallback(args.claimUrl) +
+        linkFallback(args.claimUrl, dict) +
         paragraph(signinNote),
       footerNote: t(dict, "claimInvite.footer", { orgName: args.orgName }),
     }),

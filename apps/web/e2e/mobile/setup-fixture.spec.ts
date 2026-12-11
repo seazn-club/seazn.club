@@ -201,7 +201,7 @@ test("setup: public competition with an entrant-ready division", async ({ page, 
       // and its width coverage would pass vacuously.
       allow_free_agents: true,
       // RS012 — a future place_by_at so the status page's NEW deadline line
-      // (register.status.entry.awaitingTeamDeadline) actually renders for
+      // (register.status.entry.awaitingTeamDeadline*) actually renders for
       // the pooled solo sign-up seeded below. Without this the line stays
       // untested at every width, same class of gap as the assign picker's
       // own comment just above — a division with neither place_by_at nor
@@ -609,10 +609,11 @@ test("public surfaces: no horizontal scroll (v3/11 gap 12)", async ({ browser })
       anon.getByText(/waiting for a team/i),
       "an unassigned solo sign-up must show the waiting notice",
     ).toBeVisible();
+    // The division is free, so the line says the entry will be withdrawn (an automatic refund is promised only for a card payment).
     await expect(
-      anon.getByText(/automatically refunded/i),
+      anon.getByTestId("reg-status-pool-deadline"),
       "a solo sign-up with a place_by_at set must show the RS012 deadline line",
-    ).toBeVisible();
+    ).toContainText(/your entry will be withdrawn/i);
     // Task 15 — the match centre must actually render (not a 404 or the
     // no-document fallback, both of which also hold at every width).
     await anon.goto(publicCricketFixturePath, { waitUntil: "load" });

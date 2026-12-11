@@ -896,6 +896,66 @@ describe.skipIf(!HAS_DB)("groupById — dates, venue and how each entry settled 
     const view = await groupById(registration.group_id, access_token);
     expect(view.entries[0]!.status).toBe("confirmed");
     expect(view.entries[0]!.settled_by).toBeNull();
+    expect(view.entries[0]!.paid_by).toBeNull();
+  });
+
+  // `paid_by` is the money of this entry that is still held, and by which road. The cancel dialog and the place-by line on the
+  // status page read it: "card" is the only road the pool sweep can refund (sweep.ts pass 5), "offline" is money only the
+  // organiser can hand back, null is "nothing to refund".
+  const paidByOf = async (groupId: string, token: string) => (await groupById(groupId, token)).entries[0]!.paid_by;
+
+  it("paid_by: nothing while unpaid, offline after Mark paid, and still offline once withdrawn (the cash is not sent back)", async () => {
+    const { owner, competition, division, settings } = await offlineRig(1500);
+    const { registration, access_token } = await seedRegistration(competition.id, division.id, settings);
+    expect(await paidByOf(registration.group_id, access_token)).toBeNull();
+
+    await markRegistrationPaidOffline(owner, registration.id);
+    expect(await paidByOf(registration.group_id, access_token)).toBe("offline");
+
+    await withdrawRegistrationOrganiser(owner, registration.id);
+    const withdrawn = await groupById(registration.group_id, access_token);
+    expect(withdrawn.entries[0]!.status).toBe("withdrawn");
+    expect(withdrawn.entries[0]!.paid_by).toBe("offline");
+  });
+
+  it("paid_by is null for a fee the organiser waived: no money changed hands", async () => {
+    const { owner, competition, division, settings } = await offlineRig(1500);
+    const { registration, access_token } = await seedRegistration(competition.id, division.id, settings);
+    await confirmRegistrationWaived(owner, registration.id);
+    expect(await paidByOf(registration.group_id, access_token)).toBeNull();
+  });
+
+  it("paid_by: card after the webhook, still card after a part refund, nothing once it has all gone back", async () => {
+    const { owner, competition, division, settings } = await stripeRig();
+    const { registration, access_token } = await seedRegistration(competition.id, division.id, settings);
+    // An abandoned checkout: the registrant never paid.
+    expect(await paidByOf(registration.group_id, access_token)).toBeNull();
+
+    await handleRegistrationCheckoutCompleted(fakeSession(registration.id, 500));
+    expect(await paidByOf(registration.group_id, access_token)).toBe("card");
+
+    await refundRegistration(owner, registration.id, 200);
+    expect(await paidByOf(registration.group_id, access_token)).toBe("card");
+
+    await withdrawRegistrationOrganiser(owner, registration.id);
+    const withdrawn = await groupById(registration.group_id, access_token);
+    expect(withdrawn.entries[0]!.refunded_cents, "premise: the withdrawal refunded the rest").toBe(500);
+    expect(withdrawn.entries[0]!.paid_by).toBeNull();
+  });
+
+  it("paid_by is null while an entry is still pending or waitlisted, even if a payment intent is already stamped on it", async () => {
+    const { competition, division, settings } = await stripeRig();
+    const { registration, access_token } = await seedRegistration(competition.id, division.id, settings);
+    const waiting = await seedSecondEntry(registration.group_id, division.id, 500, "Waiting Entry", "waitlisted");
+    const stamped = await sql`
+      update registrations set payment_intent_id = ${"pi_test_unsettled_" + randomUUID().slice(0, 8)}
+      where id in (${registration.id}, ${waiting.id})`;
+    expect(stamped.count, "premise: both rows carry an intent").toBe(2);
+    const view = await groupById(registration.group_id, access_token);
+    expect(view.entries.map((e) => [e.status, e.paid_by])).toEqual([
+      ["pending", null],
+      ["waitlisted", null],
+    ]);
   });
 });
 

@@ -157,7 +157,9 @@ export function RegistrationHubRegistrantDetail({
         <h4 className={SECTION_HEADING}>{t(dict, "reg.hub.registrants.detail.section.contact")}</h4>
         <dl className="space-y-1 text-sm">
           {detailField(t(dict, "reg.hub.registrants.table.name"), row.contact_name)}
-          {detailField(t(dict, "reg.hub.registrants.detail.field.email"), row.contact_email)}
+          {row.contact_email
+            ? detailField(t(dict, "reg.hub.registrants.detail.field.email"), row.contact_email)
+            : detailField(t(dict, "reg.hub.registrants.detail.field.email"), t(dict, "reg.hub.registrants.detail.field.formedFromPool"))}
         </dl>
       </section>
 
@@ -330,6 +332,7 @@ export function RegistrationHubRegistrantDetail({
             status={row.status}
             approval={row.approval}
             amountCents={row.amount_cents}
+            currency={row.currency}
             divisionFeeCents={row.division_fee_cents}
             paymentIntentId={row.payment_intent_id}
             entryPaymentIntentId={row.entry_payment_intent_id}
@@ -380,6 +383,7 @@ export function RegistrationHubRegistrantDetail({
               currentTeamId={actionFlags.canUnassign ? row.assigned_team_id : null}
               currentTeamName={actionFlags.canUnassign ? row.assigned_team_name : null}
               divisionName={row.division_name}
+              divisionId={row.division_id}
             />
           )}
           </div>

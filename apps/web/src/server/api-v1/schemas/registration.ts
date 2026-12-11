@@ -326,6 +326,46 @@ export const UnassignSoloSignUpResult = z.object({
 });
 export type UnassignSoloSignUpResult = z.infer<typeof UnassignSoloSignUpResult>;
 
+/** `GET /divisions/{id}/registrations/pool-candidates` response — pooled solo
+ *  sign-ups in `id` that can be grouped into a team right now. */
+export const PoolCandidates = z.object({
+  division_id: Uuid,
+  division_name: z.string(),
+  division_category: z.string().nullable(),
+  roster_cap: z.number().int().nullable(),
+  candidates: z.array(
+    z.object({
+      registration_id: Uuid,
+      display_name: z.string(),
+      gender: z.enum(["m", "f", "x"]).nullable(),
+      status: RegistrationStatus,
+      created_at: z.string(),
+    }),
+  ),
+});
+export type PoolCandidates = z.infer<typeof PoolCandidates>;
+
+/** `POST /divisions/{id}/registrations/create-team` body — organiser forms
+ *  a team registration from selected pooled solo sign-ups. */
+export const CreateTeamFromPool = z.object({
+  display_name: z.string().trim().min(1).max(200),
+  registration_ids: z.array(Uuid).min(1).max(200),
+  confirm_over_capacity: z.boolean().optional(),
+});
+export type CreateTeamFromPool = z.infer<typeof CreateTeamFromPool>;
+
+/** `POST /divisions/{id}/registrations/create-team` response. */
+export const CreateTeamFromPoolResult = z.object({
+  registration_id: Uuid,
+  entrant_id: Uuid,
+  display_name: z.string(),
+  assigned_count: z.number().int(),
+  roster_count: z.number().int(),
+  roster_cap: z.number().int().nullable(),
+  player_ids: z.array(Uuid),
+});
+export type CreateTeamFromPoolResult = z.infer<typeof CreateTeamFromPoolResult>;
+
 // Public register flow -------------------------------------------------------
 
 /** One division on the public register panel. */

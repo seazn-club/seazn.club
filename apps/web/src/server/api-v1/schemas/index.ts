@@ -171,6 +171,7 @@ export {
   RegistrationStatus, RegistrationSort, RegistrationPaymentMethod, RegistrationApproval, RegistrationFormField,
   PutRegistrationSettings, RegistrationSettings, Registration, RefundRegistration, RegistrationListEntry,
   PromoteRegistration, ConfirmRegistration, AssignSoloSignUp, AssignTargets, AssignSoloSignUpResult, UnassignSoloSignUpResult,
+  PoolCandidates, CreateTeamFromPool, CreateTeamFromPoolResult,
   PublicRegistrationDivision, PublicRegistrationInfo, PublicRegisterGroupContact, PublicRegisterGroupPlayer,
   PublicRegisterGroupEntry, PublicRegisterGroupRequest, PublicRegisterGroupEntryResult, PublicRegisterGroupResponse,
   PublicJoinRequest, PublicJoinResponse, PublicJoinPreviewSlot, PublicJoinPreviewResponse, PublicRegistrationStatus,

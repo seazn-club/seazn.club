@@ -171,6 +171,7 @@ export function CompetitionWizard({
           slug: made.slug,
           limit: made.public_quota_degraded.limit,
         });
+        router.refresh();
         return;
       }
       setCreated({
@@ -182,6 +183,7 @@ export function CompetitionWizard({
         startsOn,
         endsOn,
       });
+      router.refresh();
     } catch (err) {
       if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
         setPaywall({
@@ -238,7 +240,10 @@ export function CompetitionWizard({
           </Link>
           <button
             type="button"
-            onClick={() => router.push(routes.competition(orgSlug, degraded.slug))}
+            onClick={() => {
+              router.push(routes.competition(orgSlug, degraded.slug));
+              router.refresh();
+            }}
             className="btn btn-ghost min-h-11"
           >
             {msg("comp.wizard.publicDegraded.continue")}

@@ -4,6 +4,7 @@ import { t } from "@/lib/i18n";
 import type { Dict } from "@/lib/i18n-constants";
 import { formatMoneyExact, asCurrency } from "@/lib/currency";
 import { fmtDate, fmtDateTime } from "@/lib/format";
+import { awaitingTeamAssignment } from "@/lib/registration-status";
 import { deriveCapacityMeter } from "@/components/registration-hub-row-derive";
 import {
   REGISTRANT_STATUS_STYLE,
@@ -40,7 +41,7 @@ import { RegistrationHubRegistrantDetail } from "@/components/registration-hub-r
 export function renderRegistrantKindCell(
   row: Pick<
     RegistrationListRow,
-    "entrant_kind" | "roster_count" | "roster_cap" | "free_agent" | "assigned_team_name"
+    "entrant_kind" | "roster_count" | "roster_cap" | "free_agent" | "assigned_team_name" | "status"
   >,
   dict: Dict,
 ): ReactNode {
@@ -60,14 +61,17 @@ export function renderRegistrantKindCell(
   // saying "Team" for the exact row this cell calls "Solo sign-up". One
   // function now, so a third site can't drift the same way again.
   if (row.free_agent) {
+    // The team they are on, or that they are still waiting for one. Neither for a sign-up that is over and was never placed:
+    // `awaitingTeamAssignment` is the status page's own rule.
+    const placement = row.assigned_team_name
+      ? t(dict, "reg.hub.registrants.table.soloAssigned", { team: row.assigned_team_name })
+      : awaitingTeamAssignment(row)
+        ? t(dict, "reg.hub.registrants.table.soloWaiting")
+        : null;
     return (
       <span className="flex flex-col">
         <span>{registrantKindLabel(row, dict)}</span>
-        <span className="text-xs text-slate-500">
-          {row.assigned_team_name
-            ? t(dict, "reg.hub.registrants.table.soloAssigned", { team: row.assigned_team_name })
-            : t(dict, "reg.hub.registrants.table.soloWaiting")}
-        </span>
+        {placement && <span className="text-xs text-slate-500">{placement}</span>}
       </span>
     );
   }

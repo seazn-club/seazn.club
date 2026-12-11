@@ -1,6 +1,7 @@
 {
   "account.eyebrow": "Account",
   "ignoreNote": "If you didn't request this, you can safely ignore this email.",
+  "linkFallback": "Button not working? Paste this link into your browser:",
   "magicLink.subject": "Your Seazn Club sign-in link",
   "magicLink.preheader": "Your one-time sign-in link — expires in 15 minutes.",
   "magicLink.title": "Sign in to Seazn Club",
@@ -58,6 +59,7 @@
   "transferComplete.footer": "You received this because {payerName} handed you a billing group on Seazn Club.",
   "transferComplete.text": "{payerName} has handed you the bill for {groupName}. It's now on your account — manage it in your billing settings: {link}",
   "claimInvite.subject": "Claim your player profile at {orgName}",
+  "claimInvite.eyebrow": "Player profile",
   "claimInvite.preheader": "See your matches, tell organisers when you can play, and control what's public.",
   "claimInvite.title": "Claim your player profile",
   "claimInvite.body": "An organiser at <strong>{orgName}</strong> set up a player profile for <strong>{personName}</strong>. Claim it to see all your matches in one place, RSVP your availability, and control what appears publicly.",

@@ -289,9 +289,9 @@ test("a pooled solo sign-up is placed through the real Registrants-tab banner an
       "an ASSIGNED entry must never still say it is waiting",
     ).not.toBeVisible();
     await expect(
-      anon.getByText(/automatically refunded/i),
+      anon.getByTestId("reg-status-pool-deadline"),
       "an ASSIGNED entry must never still carry the pool deadline notice",
-    ).not.toBeVisible();
+    ).toHaveCount(0);
     await shot(anon, "03-status-assigned");
     await screenshotAtWidths(anon, testInfo, "03-status-assigned");
     await expectNoHorizontalScroll(anon);
@@ -366,10 +366,12 @@ test("an unplaced solo sign-up sees its own deadline, is auto-withdrawn once it 
       anon1.getByText(/waiting for a team/i),
       "an unplaced solo sign-up must say it is waiting",
     ).toBeVisible({ timeout: 20_000 });
+    // This division is free, so the notice says the entry will be withdrawn and promises no refund.
     await expect(
-      anon1.getByText(/automatically refunded/i),
+      anon1.getByTestId("reg-status-pool-deadline"),
       "an unplaced solo sign-up with a place-by date must see the deadline notice",
-    ).toBeVisible();
+    ).toContainText(/your entry will be withdrawn/i);
+    await expect(anon1.getByTestId("reg-status-pool-deadline")).not.toContainText(/refund/i);
     await shot(anon1, "04-status-waiting-past-deadline");
     await screenshotAtWidths(anon1, testInfo, "04-status-waiting-past-deadline");
     await expectNoHorizontalScroll(anon1);

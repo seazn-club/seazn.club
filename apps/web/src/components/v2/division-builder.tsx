@@ -822,7 +822,9 @@ export function DivisionBuilder({
       }
 
       // Land on the stage cards (Match Day C9, owner): Generate there names what it is waiting for.
+      // Refresh the router cache so OrgLayout's BreadcrumbNameMap loads the new division's saved name.
       router.push(routes.division(orgSlug, compSlug, division.slug, "fixtures"));
+      router.refresh();
     } catch (err) {
       const at = stepForCreateError(phase, err instanceof ApiV1Error ? { code: err.code, extra: err.extra } : {});
       if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
@@ -1118,7 +1120,9 @@ export function DivisionBuilder({
               ) : (
                 <p className="text-sm text-slate-700">{msg(KIND_ONLY[entrantModel.kinds[0] ?? entrantKind])}</p>
               )}
-              <p className="mt-1 text-xs text-slate-500">{msg("divBuilder.entrants.later")}</p>
+              {entrantModel.kinds.length > 1 && (
+                <p className="mt-1 text-xs text-slate-500">{msg("divBuilder.entrants.later")}</p>
+              )}
             </fieldset>
           )}
 

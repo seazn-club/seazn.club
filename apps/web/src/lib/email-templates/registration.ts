@@ -310,7 +310,10 @@ export function registrationTemplate(
       subject,
       preheader,
       mastheadTag: opts.orgName,
-      eyebrow: `${opts.orgName} · ${opts.competitionName}`,
+      eyebrow:
+        single && first.divisionName
+          ? `${opts.competitionName} · ${first.divisionName}`
+          : opts.competitionName,
       title: waitlisted
         ? t(dict, "registration.titleWaitlist")
         : t(dict, "registration.title"),
@@ -329,7 +332,7 @@ export function registrationTemplate(
         paymentBlock +
         inviteBlock +
         button(t(dict, "registration.viewButton"), opts.statusUrl) +
-        linkFallback(opts.statusUrl),
+        linkFallback(opts.statusUrl, dict),
       footerNote: t(dict, "registration.footer", {
         competitionName: opts.competitionName,
         orgName: opts.orgName,

@@ -7,13 +7,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 
-const h = vi.hoisted(() => ({ reads: 0, refuse: false, refusal: null as Error | null }));
+const h = vi.hoisted(() => ({ reads: 0, refuse: false, refusal: null as Error | null, noTeams: false }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/lib/client-v1", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   apiV1: vi.fn(async (url: string, options?: { method?: string }) => {
     if (url.endsWith("/assign-targets") && options === undefined) {
       h.reads += 1;
+      if (h.noTeams) return { division_id: "d1", division_category: null, targets: [] };
       return {
         division_id: "d1",
         division_category: null,
@@ -34,14 +35,19 @@ vi.mock("@/lib/client-v1", async (importOriginal) => ({
       if (h.refuse) throw new Error("ZqRefused: that team just filled up");
       return {};
     }
+    if (url.endsWith("/pool-candidates") && !options?.method) {
+      return { division_id: "d1", division_name: "Open", division_category: null, roster_cap: 4, candidates: [] };
+    }
     throw new Error(`no double for ${options?.method ?? "GET"} ${url}`);
   }),
 }));
 
-import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import { ApiV1Error } from "@/lib/client-v1";
 import en from "@/dictionaries/en/ui.json";
+import { t } from "@/lib/i18n-runtime";
 import { RegistrationHubAssignPicker } from "../registration-hub-assign-picker";
+import { RegistrationHubCreateTeamDialog } from "../registration-hub-create-team-dialog";
 
 async function flush() {
   for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -54,12 +60,14 @@ const PROPS = {
   currentTeamId: null,
   currentTeamName: null,
   divisionName: "Open",
+  divisionId: "d1",
 };
 
 beforeEach(() => {
   h.reads = 0;
   h.refuse = false;
   h.refusal = null;
+  h.noTeams = false;
   // The open sheet's Esc listener lives on `document`.
   vi.stubGlobal("document", { addEventListener: () => {}, removeEventListener: () => {} });
 });
@@ -120,5 +128,64 @@ describe("assign sheet — the targets are read when it is opened", () => {
     await flush();
     expect(island.text()).toContain(en["americano.err.AMERICANO_ROSTER_LOCKED"]);
     expect(island.text()).not.toContain("SERVER ENGLISH");
+  });
+
+  it("offers Create new team inside the Assign sheet and switches to the create-team dialog", async () => {
+    const island = renderIsland(RegistrationHubAssignPicker, PROPS);
+    tap(byAction(island.tree(), "open"), "the open button");
+    await flush();
+    expect(island.text()).toContain(en["reg.hub.registrants.createTeam.fromAssignCta"]);
+    expect(walk(island.tree()).find((el) => el.type === RegistrationHubCreateTeamDialog)).toBeUndefined();
+
+    tap(byAction(island.tree(), "create-team"), "the create-team trigger");
+    await flush();
+    expect(target(island.tree(), "t1")).toBeUndefined();
+    const modal = walk(island.tree()).find((el) => el.type === RegistrationHubCreateTeamDialog);
+    expect(modal).toBeDefined();
+    expect(propsOf(modal!).divisionId).toBe("d1");
+    expect(propsOf(modal!).preselectedId).toBe("r1");
+  });
+
+  it("with no team registered yet, still offers a way to place the player", async () => {
+    h.noTeams = true;
+    const island = renderIsland(RegistrationHubAssignPicker, PROPS);
+    tap(byAction(island.tree(), "open"), "the open button");
+    await flush();
+    expect(island.text()).toContain(en["reg.hub.registrants.assign.empty"]);
+    expect(byAction(island.tree(), "create-team")).toBeDefined();
+  });
+
+  it("hands focus to the row's button before the dialog opens, and never pulls it back out from under the dialog", async () => {
+    // The dialog's Modal restores focus to whatever held it as it first rendered, then moves focus inside itself. A restore
+    // by this sheet AFTER that would drop the keyboard behind the open dialog.
+    const island = renderIsland(RegistrationHubAssignPicker, PROPS);
+    const dialogMounted = () => walk(island.tree()).some((el) => el.type === RegistrationHubCreateTeamDialog);
+    const focusedWithDialogOpen: boolean[] = [];
+    const opener = byAction(island.tree(), "open")!;
+    (propsOf(opener).ref as { current: unknown }).current = { focus: () => focusedWithDialogOpen.push(dialogMounted()) };
+
+    tap(opener, "the open button");
+    await flush();
+    tap(backdrop(island.tree()), "the backdrop");
+    expect(focusedWithDialogOpen, "closing the sheet alone returns focus").toEqual([false]);
+
+    focusedWithDialogOpen.length = 0;
+    tap(byAction(island.tree(), "open"), "the open button");
+    await flush();
+    // Batched, as React batches everything one click sets: the sheet closing and the dialog mounting land in ONE render.
+    island.batch(() => tap(byAction(island.tree(), "create-team"), "the create-team trigger"));
+    await flush();
+    expect(dialogMounted()).toBe(true);
+    expect(focusedWithDialogOpen).toEqual([false]);
+  });
+
+  it("reports a team created from here by its name and head-count, not as an assignment of this player", async () => {
+    const island = renderIsland(RegistrationHubAssignPicker, PROPS);
+    tap(byAction(island.tree(), "open"), "the open button");
+    await flush();
+    tap(byAction(island.tree(), "create-team"), "the create-team trigger");
+    const dialog = walk(island.tree()).find((el) => el.type === RegistrationHubCreateTeamDialog)!;
+    (propsOf(dialog).onCreated as (r: unknown) => void)({ display_name: "ZqNewTeam", assigned_count: 3 });
+    expect(island.text()).toContain(t(en, "reg.hub.registrants.createTeam.created.other", { team: "ZqNewTeam", count: 3 }));
   });
 });

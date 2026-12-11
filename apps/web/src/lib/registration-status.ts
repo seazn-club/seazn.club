@@ -89,6 +89,29 @@ export function ownPaymentRefundedCents(row: { refunded_cents: number; late_refu
   return Math.max(0, row.refunded_cents - row.late_refunded_cents);
 }
 
+/** The money of one entry that is still held, and by which road: what a page may say about getting it back.
+ *  `card` = the entry's OWN Stripe payment, the only money the system ever refunds by itself (the withdrawal refund and the
+ *  pool-deadline sweep both key off the entry's intent). `offline` = paid to the organiser directly (Mark paid); only they can
+ *  hand it back. `null` = nothing to refund: not paid yet, free, waived, or already all sent back. */
+export type PaidBy = "card" | "offline" | null;
+
+export function entryPaidBy(row: {
+  status: string;
+  amount_cents: number;
+  refunded_cents: number;
+  late_refunded_cents: number;
+  /** The ENTRY's own intent (`registrations.payment_intent_id`), never the cart's. */
+  payment_intent_id: string | null;
+  /** How the fee was settled (`GroupEntryView.settled_by`). */
+  settled_by: string | null;
+}): PaidBy {
+  // Nothing has been received for an entry still waiting to pay or waiting for a place, whatever the row carries.
+  if (row.status === "pending" || row.status === "waitlisted") return null;
+  if (row.amount_cents - ownPaymentRefundedCents(row) <= 0) return null;
+  if (row.payment_intent_id) return "card";
+  return row.settled_by === "offline" ? "offline" : null;
+}
+
 /** What ONE entry costs on its division right now (RS009): a solo sign-up pays `free_agent_fee_cents` when the organiser set one - NULL
  *  means "no separate price", the team's - and every other entry pays `fee_cents`. 0 is a real price (free), never "unset". The ONE
  *  definition: submit prices an entry with it, and every organiser money gate (Approve, Confirm, Mark paid, the payment reminder) and the

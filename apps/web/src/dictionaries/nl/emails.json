@@ -1,6 +1,7 @@
 {
   "account.eyebrow": "Account",
   "ignoreNote": "Als je dit niet hebt aangevraagd, kun je deze e-mail veilig negeren.",
+  "linkFallback": "Werkt de knop niet? Plak deze link in je browser:",
   "magicLink.subject": "Je Seazn Club-aanmeldlink",
   "magicLink.preheader": "Je eenmalige aanmeldlink — verloopt over 15 minuten.",
   "magicLink.title": "Aanmelden bij Seazn Club",
@@ -58,6 +59,7 @@
   "transferComplete.footer": "Je ontvangt dit omdat {payerName} je een factuurgroep heeft overgedragen op Seazn Club.",
   "transferComplete.text": "{payerName} heeft de rekening voor {groupName} aan jou overgedragen. Het staat nu op je account — beheer het in je factuurinstellingen: {link}",
   "claimInvite.subject": "Claim je spelersprofiel bij {orgName}",
+  "claimInvite.eyebrow": "Spelersprofiel",
   "claimInvite.preheader": "Bekijk je wedstrijden, laat organisatoren weten wanneer je kunt spelen en beheer wat openbaar is.",
   "claimInvite.title": "Claim je spelersprofiel",
   "claimInvite.body": "Een organisator bij <strong>{orgName}</strong> heeft een spelersprofiel aangemaakt voor <strong>{personName}</strong>. Claim het om al je wedstrijden op één plek te zien, je beschikbaarheid door te geven en te bepalen wat er openbaar wordt getoond.",

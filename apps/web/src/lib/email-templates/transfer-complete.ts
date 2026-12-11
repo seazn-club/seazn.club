@@ -30,7 +30,7 @@ export function transferCompleteTemplate(
           }),
         ) +
         button(t(dict, "transferComplete.button"), link) +
-        linkFallback(link),
+        linkFallback(link, dict),
       footerNote: t(dict, "transferComplete.footer", { payerName }),
     }),
     text: t(dict, "transferComplete.text", { payerName, groupName, link }),

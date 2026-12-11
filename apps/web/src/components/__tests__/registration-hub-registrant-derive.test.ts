@@ -296,6 +296,19 @@ describe("deriveRegistrantPaymentState", () => {
     ).toBe("awaitingPayment");
   });
 
+  it("a withdrawn or rejected card-paid entry with £0 refunded stays 'paid', while an unpaid one stays 'awaitingPayment'", () => {
+    for (const status of ["withdrawn", "rejected"] as const) {
+      expect(
+        deriveRegistrantPaymentState({ ...PAYMENT_BASE, status, entry_payment_intent_id: "pi_123", refunded_cents: 0 }),
+        `${status} + card paid -> paid`,
+      ).toBe("paid");
+      expect(
+        deriveRegistrantPaymentState({ ...PAYMENT_BASE, status, entry_payment_intent_id: null, refunded_cents: 0 }),
+        `${status} + unpaid -> awaitingPayment`,
+      ).toBe("awaitingPayment");
+    }
+  });
+
   // RS005 F2 finding 1's exact scenario, from the dispatch: one cart, two
   // offline-fee entries, only ONE marked paid. Both entries share the
   // cart's payment_intent_id (null — an offline cart never gets one); the
@@ -424,6 +437,13 @@ describe("deriveRegistrantActionFlags", () => {
         deriveRegistrantActionFlags({ ...NOT_A_SOLO_SIGNUP, status, approval: "auto", amount_cents: 0, refunded_cents: 0, division_fee_cents: 0, payment_intent_id: null }).canResend,
       ).toBe(true);
     }
+  });
+
+  it("resend is ABSENT on a team formed from the solo pool, which has no address to send to", () => {
+    const base = { ...NOT_A_SOLO_SIGNUP, status: "confirmed" as const, approval: "auto" as const, amount_cents: 0, refunded_cents: 0, division_fee_cents: 0, payment_intent_id: null };
+    expect(deriveRegistrantActionFlags({ ...base, contact_email: "" }).canResend).toBe(false);
+    expect(deriveRegistrantActionFlags({ ...base, contact_email: "casey@test.local" }).canResend).toBe(true);
+    expect(deriveRegistrantActionFlags({ ...base, contact_email: "" }).canWithdraw, "still withdrawable").toBe(true);
   });
 
   it("resend is ABSENT on every terminal status (withdrawn, rejected, expired)", () => {

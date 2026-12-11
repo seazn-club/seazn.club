@@ -56,7 +56,7 @@ A cart shows one set of instructions, taken from the first entry that has a fee:
 On a team division, tick **Allow solo sign-ups** under **Eligibility**. Players with no team can then choose **Sign up solo**, and you place them on a team later. Two more settings appear:
 
 - **Solo sign-up fee** under **Money**. Leave it empty to charge the team fee, or set 0 to let solo players in free. On a card division the fee must be 0 or at least 1.00.
-- **Place-by date** under **Eligibility**. A solo sign-up still without a team after this date is withdrawn and refunded. Leave it empty and the division's **Closes** time is used.
+- **Place-by date** under **Eligibility**. A solo sign-up still without a team after this date is withdrawn. A fee paid by card is refunded automatically. If the player paid you directly, you give the money back yourself. Leave the date empty and the division's **Closes** time is used.
 
 A solo sign-up takes no team place, so it never joins the waiting list. It is counted against a pool of its own: the player places left on the teams your capacity allows. When that pool is full, the player sees "This division's solo sign-up pool is full" and the sign-up is refused. With no limit at all the pool is never full.
 

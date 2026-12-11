@@ -258,4 +258,11 @@ describe("RB7-S5 the builder shows the americano guidance for a generic Win/Loss
     expect(currentStep(h), "Next stays on Format").toBe("format");
     expect(stepError(h)).toBe(UI["divset.err.pairFormatNeedsScore"]);
   });
+
+  it("hides 'You can change this later on the Entrants tab.' on single-kind sports (e.g. football) and keeps it on multi-kind sports", () => {
+    const football = mount(sportOf("football"));
+    expect(football.text()).not.toContain(UI["divBuilder.entrants.later"]!);
+    const badminton = mount(sportOf("badminton"));
+    expect(badminton.text()).toContain(UI["divBuilder.entrants.later"]!);
+  });
 });
