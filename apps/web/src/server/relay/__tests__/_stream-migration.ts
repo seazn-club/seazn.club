@@ -100,24 +100,55 @@ export function lastCheckList(table: string, column: string, sources: readonly s
   return last;
 }
 
-/** Tables whose tenant-role policy or grant the stream pattern does not refuse: the pass table's clock (V582 gives `app_user` one column and one policy
- *  on it). Excused only while the statement names no stream table. */
-const TENANT_TABLES_EXCUSED = ["competition_passes"] as const;
+/** A statement with every run of whitespace as one space, trimmed: the form two statements are compared in. */
+export const normaliseSql = (statement: string): string => statement.replace(/\s+/g, " ").trim();
 
 /**
- * Every `create policy` and every `grant … to app_user` in `sqlText`, sorted into the ones the fold's claim refuses and the ones it excuses. The claim:
- * a stream table has no policy and no grant to the tenant role. A statement is excused only if it names an excused tenant table AND no stream table
- * (`streamTables`, plus any `fixture_stream_*` / `org_stream_*` name); every other policy or grant is `offending`, even one that names no table.
- * Statements are split at `;` after the `--` comments are stripped, so a commented-out policy is nothing and a grant over two lines is one statement.
+ * The ONLY policy and grant to the tenant role that the fold's claim excuses, by their exact text (whitespace normalised, no trailing `;`), as
+ * V582 writes them: `app_user` may update the one column `competition_passes.clock_started_at` (the pass clock), and one UPDATE policy lets it
+ * start its own organisation's unstarted clock at the present time. Excused by TEXT, never by the table named: a grant on every column, an
+ * insert or a delete, `for all using (true)`, or a policy on another table that merely names `competition_passes` is a fault like any other.
+ * V582 must not change these two statements; one that does reds the fold test, which is the point.
  */
-export function streamPolicyAndGrantFaults(sqlText: string, streamTables: readonly string[]): { offending: string[]; excused: string[] } {
-  const named = (statement: string, tables: readonly string[]): boolean => tables.some((t) => new RegExp(`\\b${esc(t)}\\b`).test(statement));
+export const PASS_CLOCK_STATEMENTS: readonly string[] = [
+  "grant update (clock_started_at) on competition_passes to app_user",
+  "create policy competition_passes_start_clock on competition_passes for update to app_user using (org_id = current_org_id() and clock_started_at is null) with check (org_id = current_org_id() and clock_started_at between now() - interval '1 minute' and now() + interval '1 minute')",
+];
+
+/** `sqlText` cut at every `;` that is not inside a dollar-quoted body, so a `do $$ … $$` block (or a function body) is ONE statement: a stream
+ *  table named in an earlier `;` chunk of the block is then named by the whole of it. */
+function statementsOf(sqlText: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  for (const m of sqlText.matchAll(/\$(\w*)\$[\s\S]*?\$\1\$|;/g)) {
+    if (m[0] !== ";") continue;
+    out.push(sqlText.slice(start, m.index));
+    start = m.index + 1;
+  }
+  out.push(sqlText.slice(start));
+  return out;
+}
+
+/**
+ * Every `create policy` and every `grant … to app_user` in `sqlText`, sorted into the ones the fold's claim refuses and the ones it excuses. The
+ * claim: a stream table has no policy and no grant to the tenant role. A statement is excused only if its normalised text IS one of `excusedTexts`
+ * (default: the pass clock's two, `PASS_CLOCK_STATEMENTS`) AND it names no stream table (`streamTables`, or any `fixture_stream_*` / `org_stream_*`
+ * name, in any case, schema-qualified or quoted); every other policy or grant is `offending`, even one that names no table at all.
+ * The `--` comments are stripped first, so a commented-out policy is nothing and a grant over two lines is one statement.
+ */
+export function streamPolicyAndGrantFaults(
+  sqlText: string,
+  streamTables: readonly string[],
+  excusedTexts: readonly string[] = PASS_CLOCK_STATEMENTS,
+): { offending: string[]; excused: string[] } {
+  const pinned = new Set(excusedTexts.map(normaliseSql));
+  const namesStreamTable = (statement: string): boolean =>
+    streamTables.some((t) => new RegExp(`\\b${esc(t)}\\b`, "i").test(statement)) || /\b(?:fixture_stream_|org_stream_)\w*/i.test(statement);
   const offending: string[] = [];
   const excused: string[] = [];
-  for (const statement of stripSqlComments(sqlText).split(";")) {
+  for (const statement of statementsOf(stripSqlComments(sqlText))) {
     if (!/\bcreate\s+policy\b/i.test(statement) && !/\bgrant\b[\s\S]*\bto\s+app_user\b/i.test(statement)) continue;
-    const touchesStream = named(statement, streamTables) || /\b(?:fixture_stream_|org_stream_)\w*/.test(statement);
-    (named(statement, TENANT_TABLES_EXCUSED) && !touchesStream ? excused : offending).push(statement);
+    (pinned.has(normaliseSql(statement)) && !namesStreamTable(statement) ? excused : offending).push(statement);
   }
   return { offending, excused };
 }

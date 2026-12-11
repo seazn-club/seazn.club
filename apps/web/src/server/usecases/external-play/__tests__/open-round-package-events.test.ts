@@ -73,7 +73,7 @@ import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
 import { openRound } from "../open-round";
 import { onlinePackageQuote, payOnlinePackage } from "../../online-package";
 import { seedOnlineChessRound, seedOnlineSwiss } from "../../__tests__/_external-play-seed";
-import { expectLeafPrices, gcPrice, liveOf } from "../../online-package/__tests__/_oc-rig";
+import { expectLeafPrices, gcPrice, liveOf, packageLedger } from "../../online-package/__tests__/_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 afterAll(async () => {
@@ -100,15 +100,23 @@ describe.skipIf(!HAS_DB)("Open round: the payment's analytics event (Online Ches
     const s = await seedOnlineSwiss({ players: 4, onlinePackage: "unpaid" });
     const shown = await onlinePackageQuote(s.owner, s.divisionId, 16);
     expect(shown.take, "premise: the balance covers 16").not.toBeNull();
+    // The premise behind `pass: 0` below, asserted: this organisation holds no Event Pass and no credit in the pass bucket.
+    const heldPass = async (): Promise<{ passes: number; passRows: number }> => ({
+      passes: (await sql<{ n: number }[]>`select count(*)::int as n from competition_passes where org_id = ${s.orgId}`)[0]!.n,
+      passRows: (await sql<{ n: number }[]>`select count(*)::int as n from org_stream_credits where org_id = ${s.orgId} and bucket = 'pass'`)[0]!.n,
+    });
+    expect(await heldPass(), "premise: no Event Pass and no pass-bucket credit before the open").toEqual({ passes: 0, passRows: 0 });
     const r = await openRound({ stageId: s.stageId, roundNo: 1, actorUserId: s.ownerUserId, pay: { size: 16, expectedOwed: shown.owed } });
     expect(r.opened, "premise: the round opened").toBe(true);
+    expect(await heldPass(), "the open took nothing from a pass bucket, and made none").toEqual({ passes: 0, passRows: 0 });
+    expect((await packageLedger((await liveOf(s.divisionId)).id)).filter((l) => l.bucket === "pass"), "the package's own ledger has no pass-bucket row").toEqual([]);
 
     expect(eventsOf(s.orgId), "one payment, one event").toHaveLength(1);
     const e = eventsOf(s.orgId)[0]!;
     expect(e.event).toBe("online_chess_package_bought");
     expect(e.distinctId, "the organiser who pressed Pay and open").toBe(s.ownerUserId);
     // The month's included credits pay first (P4): 16 costs 1. The properties are the nine events.ts declares ("Properties, exactly"), `pass`
-    // among them since a package spends pass credits too: this organisation holds no pass, so none of the payment went through that bucket.
+    // among them since a package spends pass credits too: this organisation holds no pass (asserted above), so none of the payment went through that bucket.
     expect(e.properties).toEqual({ size: 16, cameras: false, credits: gcPrice(16), monthly: gcPrice(16), pass: 0, pack: 0, forfeited: 0, plan: "pro", at_round_one: true });
     expect(e.frozenAtCapture, "sent after the open committed (the package is already frozen for another connection)").toBe(true);
   }, 120_000);

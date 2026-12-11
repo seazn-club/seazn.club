@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { STREAM_DELTA_FILES, STREAM_DELTAS, STREAM_TABLES, streamPolicyAndGrantFaults, stripSqlComments } from "./_stream-migration";
+import { normaliseSql, PASS_CLOCK_STATEMENTS, STREAM_DELTA_FILES, STREAM_DELTAS, STREAM_TABLES, streamPolicyAndGrantFaults, stripSqlComments } from "./_stream-migration";
 
 // SQL, not prose: `--` comments are stripped before either claim reads the files. V410's
 // own header says "A future `grant … to app_user` lands on a table that is already sealed"
@@ -249,12 +249,17 @@ describe("the stream deltas — RLS is static text, not a runtime hope", () => {
 
   // The claim is about the STREAM tables: no policy on one, no grant on one to the tenant role. The event pass's delta (V582) is in the fold
   // because it alters a stream table's CHECK, and it also gives the tenant role a one-column grant and a policy on `competition_passes` (the
-  // pass clock), which is no stream table. That statement is excused BY NAME of the table and only while it names no stream table; every other
-  // policy or grant in the fold, whatever it names, is still a fault.
+  // pass clock), which is no stream table. Those TWO statements are excused by their exact text (PASS_CLOCK_STATEMENTS, whitespace normalised),
+  // never by the table they name: every other policy or grant in the fold, whatever it names, is a fault. A pinned statement that names a stream
+  // table is still refused, so a pin can never be widened over one.
   describe("the policy and grant claim: which statements it refuses", () => {
-    const TABLES = ["fixture_stream_sessions", "org_stream_targets", "reversed_payments"];
-    const faults = (sqlText: string) => streamPolicyAndGrantFaults(sqlText, TABLES);
-    const cases: { name: string; sqlText: string; offending: number; excused: number }[] = [
+    const TABLES = ["fixture_stream_sessions", "org_stream_targets", "reversed_payments", "court_stream_links", "youtube_broadcasts", "seazn_held_alerts"];
+    /** V582's policy, as it is written there, spread over lines. */
+    const POLICY_AS_WRITTEN = `create policy competition_passes_start_clock on competition_passes for update to app_user
+      using (org_id = current_org_id() and clock_started_at is null)
+      with check (org_id = current_org_id() and clock_started_at between now() - interval '1 minute' and now() + interval '1 minute');`;
+    // `pins` replaces the excused texts: the statement is pinned verbatim, so only what it NAMES can still refuse it.
+    const cases: { name: string; sqlText: string; pins?: string[]; offending: number; excused: number }[] = [
       { name: "a policy on a stream table", sqlText: "create policy p on fixture_stream_sessions for select to app_user using (true);", offending: 1, excused: 0 },
       { name: "a grant on a stream table", sqlText: "grant select on org_stream_targets to app_user;", offending: 1, excused: 0 },
       { name: "a grant spread over two lines (the old regex stopped at the line end)", sqlText: "grant select, insert\n  on fixture_stream_sessions\n  to app_user;", offending: 1, excused: 0 },
@@ -262,19 +267,66 @@ describe("the stream deltas — RLS is static text, not a runtime hope", () => {
       { name: "a grant that names no table at all", sqlText: "grant usage on schema s to app_user;", offending: 1, excused: 0 },
       { name: "a policy on a tenant table nobody excused", sqlText: "create policy p on sponsors for select to app_user using (true);", offending: 1, excused: 0 },
       { name: "a statement on the pass table that also names a stream table", sqlText: "create policy p on competition_passes for update to app_user using (exists (select 1 from fixture_stream_sessions));", offending: 1, excused: 0 },
-      { name: "the pass clock's policy", sqlText: "create policy competition_passes_start_clock on competition_passes for update to app_user using (true) with check (true);", offending: 0, excused: 1 },
-      { name: "the pass clock's column grant", sqlText: "grant update (clock_started_at) on competition_passes to app_user;", offending: 0, excused: 1 },
+      { name: "the pass clock's policy, as V582 writes it (over three lines)", sqlText: POLICY_AS_WRITTEN, offending: 0, excused: 1 },
+      { name: "the pass clock's column grant, over three lines", sqlText: "grant  update\n  (clock_started_at) on competition_passes\n  to app_user;", offending: 0, excused: 1 },
       { name: "a commented-out policy on a stream table", sqlText: "-- create policy p on fixture_stream_sessions for select to app_user using (true);\nselect 1;", offending: 0, excused: 0 },
       { name: "no policy and no grant", sqlText: "alter table fixture_stream_sessions enable row level security;", offending: 0, excused: 0 },
+      // The pass table, widened: every one of these names only `competition_passes` and is NOT the pass clock.
+      { name: "the pass clock's grant on every column", sqlText: "grant update on competition_passes to app_user;", offending: 1, excused: 0 },
+      { name: "the pass clock's grant with a second column", sqlText: "grant update (clock_started_at, safety_stop_at) on competition_passes to app_user;", offending: 1, excused: 0 },
+      { name: "an insert grant on the pass table", sqlText: "grant insert on competition_passes to app_user;", offending: 1, excused: 0 },
+      { name: "a delete grant on the pass table", sqlText: "grant delete on competition_passes to app_user;", offending: 1, excused: 0 },
+      { name: "a grant of everything on the pass table", sqlText: "grant all on competition_passes to app_user;", offending: 1, excused: 0 },
+      { name: "the pass clock's policy name over `for all using (true)`", sqlText: "create policy competition_passes_start_clock on competition_passes for all to app_user using (true) with check (true);", offending: 1, excused: 0 },
+      { name: "the pass clock's policy with a check that no longer bounds the time", sqlText: "create policy competition_passes_start_clock on competition_passes for update to app_user using (org_id = current_org_id() and clock_started_at is null) with check (org_id = current_org_id());", offending: 1, excused: 0 },
+      { name: "a policy on another table that merely names the pass table", sqlText: "create policy p on sponsors for select to app_user using (exists (select 1 from competition_passes));", offending: 1, excused: 0 },
+      { name: "a pass-table grant in capitals", sqlText: "GRANT UPDATE ON COMPETITION_PASSES TO APP_USER;", offending: 1, excused: 0 },
+      { name: "a pass-table policy in capitals", sqlText: "CREATE POLICY p ON COMPETITION_PASSES FOR ALL TO APP_USER USING (true);", offending: 1, excused: 0 },
+      // Stream tables the two name patterns do not both cover, and a name in capitals.
+      { name: "a grant on a stream table with no `fixture_stream_`/`org_stream_` prefix", sqlText: "grant select on court_stream_links to app_user;", offending: 1, excused: 0 },
+      { name: "a policy on a `youtube_*` stream table", sqlText: "create policy p on youtube_broadcasts for select to app_user using (true);", offending: 1, excused: 0 },
+      { name: "a grant on a stream table named in capitals", sqlText: "GRANT SELECT ON ORG_STREAM_TARGETS TO app_user;", offending: 1, excused: 0 },
+      // A DO block is one statement: the stream table named in an earlier `;` chunk of it is named by the whole.
+      { name: "a DO block that names a stream table, then a policy on the pass table", sqlText: "do $$ begin alter table org_stream_targets enable row level security; create policy p on competition_passes for all to app_user using (true); end $$;", offending: 1, excused: 0 },
+      { name: "a DO block that names a stream table, then the pass clock's own grant", sqlText: "do $$ begin alter table org_stream_targets force row level security; grant update (clock_started_at) on competition_passes to app_user; end $$;", offending: 1, excused: 0 },
+      // A pinned statement that names a stream table is refused all the same (the pin is the statement's own text).
+      { name: "pinned, but names a stream table the list lacks (prefix only)", sqlText: "grant select on fixture_stream_extra to app_user;", pins: ["grant select on fixture_stream_extra to app_user"], offending: 1, excused: 0 },
+      { name: "pinned, but names a stream table with no prefix (list only)", sqlText: "grant select on court_stream_links to app_user;", pins: ["grant select on court_stream_links to app_user"], offending: 1, excused: 0 },
+      { name: "pinned, but a listed stream table in capitals", sqlText: "grant select on COURT_STREAM_LINKS to app_user;", pins: ["grant select on COURT_STREAM_LINKS to app_user"], offending: 1, excused: 0 },
+      { name: "pinned, but a prefixed stream table in capitals", sqlText: "grant select on ORG_STREAM_EXTRA to app_user;", pins: ["grant select on ORG_STREAM_EXTRA to app_user"], offending: 1, excused: 0 },
+      { name: "pinned, but a schema-qualified stream table", sqlText: "grant select on public.org_stream_targets to app_user;", pins: ["grant select on public.org_stream_targets to app_user"], offending: 1, excused: 0 },
+      { name: "pinned, but a quoted stream table", sqlText: 'grant select on "youtube_broadcasts" to app_user;', pins: ['grant select on "youtube_broadcasts" to app_user'], offending: 1, excused: 0 },
+      { name: "control: the same pin on a table that is no stream table is excused", sqlText: "grant select on sponsors to app_user;", pins: ["grant select on sponsors to app_user"], offending: 0, excused: 1 },
     ];
     it("refuses every policy and grant that is not the pass clock's, and excuses only that (count reported)", () => {
       let checked = 0;
       for (const c of cases) {
-        const got = faults(c.sqlText);
+        const got = streamPolicyAndGrantFaults(c.sqlText, TABLES, c.pins);
         expect([got.offending.length, got.excused.length], c.name).toEqual([c.offending, c.excused]);
         checked++;
       }
-      expect(checked, "cases checked").toBe(11);
+      expect(checked, "cases checked").toBe(cases.length);
+      expect(cases.filter((c) => c.excused > 0).length, "the cases that excuse something: the two pass-clock statements and the control").toBe(3);
+    });
+
+    // The same hostile statements, appended to the REAL fold as a later delta would: the fold's own two excused statements stay excused, and the
+    // appended one is the one fault. (Without the exact-text pin, four of these five slide through.)
+    it("a hostile statement appended to the real fold is the one fault, and the pass clock stays excused", () => {
+      const hostile = [
+        "grant update on competition_passes to app_user;",
+        "grant insert, delete on competition_passes to app_user;",
+        "create policy p2 on competition_passes for all to app_user using (true);",
+        "create policy p3 on sponsors for select to app_user using (exists (select 1 from competition_passes));",
+        "CREATE POLICY p4 ON COMPETITION_PASSES FOR ALL TO APP_USER USING (true);",
+      ];
+      let checked = 0;
+      for (const h of hostile) {
+        const got = streamPolicyAndGrantFaults(`${STREAM_DELTAS}\n${h}\n`, STREAM_TABLES);
+        expect(got.offending.map(normaliseSql), h).toEqual([normaliseSql(h.replace(/;$/, ""))]);
+        expect(got.excused.map(normaliseSql), `${h}: the pass clock is still the excused pair`).toEqual([...PASS_CLOCK_STATEMENTS]);
+        checked++;
+      }
+      expect(checked, "hostile statements checked").toBe(5);
     });
   });
 
@@ -305,10 +357,11 @@ describe("the stream deltas — RLS is static text, not a runtime hope", () => {
     expect(STREAM_DELTA_FILES.length, "the fold read no file").toBeGreaterThan(0);
     const { offending, excused } = streamPolicyAndGrantFaults(STREAM_DELTAS, STREAM_TABLES);
     expect(offending, "a policy or grant the fold's claim refuses").toEqual([]);
-    // Anti-vacuity, and the excuse is the pass clock's and nobody else's: every excused statement is in V582, and there are some.
-    const v582 = stripSqlComments(readFileSync(join(resolve(import.meta.dirname, "../../../../../../db/migration/deltas"), STREAM_DELTA_FILES.find((f) => /^V\d+__event_pass_clock_and_credits\.sql$/.test(f))!), "utf8"));
-    expect(excused.length, "the pass clock's policy and grant were the excused statements").toBeGreaterThan(0);
-    for (const statement of excused) expect(v582, statement).toContain(statement.trim());
+    // Anti-vacuity, and the excuse is the pass clock's and nobody else's: the excused statements are EXACTLY the two pinned texts, in V582's order,
+    // and V582 holds each of them as written (so a V582 that widened either one reds here, not only in the DB suite).
+    expect(excused.map(normaliseSql), "the pass clock's grant and policy, and nothing else, were excused").toEqual([...PASS_CLOCK_STATEMENTS]);
+    const v582 = normaliseSql(stripSqlComments(readFileSync(join(resolve(import.meta.dirname, "../../../../../../db/migration/deltas"), STREAM_DELTA_FILES.find((f) => /^V\d+__event_pass_clock_and_credits\.sql$/.test(f))!), "utf8")));
+    for (const pinned of PASS_CLOCK_STATEMENTS) expect(v582, pinned).toContain(pinned);
     // R1: the V117 tenant pattern is NOT copied — no trg_set_org on any stream table.
     expect(SQL_ONLY).not.toMatch(/create trigger trg_set_org/i);
   });
