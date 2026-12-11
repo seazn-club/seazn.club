@@ -807,7 +807,9 @@ test.describe("T7 · platform disputes truth-up entitlements", () => {
     });
     const did = uid("dp");
 
-    // Charge is EXPANDED with the customer (keyless — no charge retrieve needed).
+    // Charge is EXPANDED with the customer (keyless — no charge retrieve needed), and described the way Stripe describes the charge of a
+    // subscription's invoice: the dispute's subscription arm acts only on a charge that belongs to the subscription, and this description is
+    // how the handler knows it without asking Stripe (CI's key is a dummy, so a question to Stripe would fail the webhook).
     // ONE event object, reused verbatim by the replay below (Stripe redelivers the SAME event id).
     const createdEvent = stripeEvent("charge.dispute.created", {
       id: did,
@@ -815,7 +817,7 @@ test.describe("T7 · platform disputes truth-up entitlements", () => {
       amount: 1900,
       currency: "gbp",
       payment_intent: uid("pi"),
-      charge: { customer },
+      charge: { customer, description: "Subscription creation" },
     });
     const created = await postSignedEvent(request, createdEvent);
     expect(created.status()).toBe(200);
@@ -871,7 +873,7 @@ test.describe("T7 · platform disputes truth-up entitlements", () => {
         amount: 1900,
         currency: "gbp",
         payment_intent: uid("pi"),
-        charge: { customer },
+        charge: { customer, description: "Subscription creation" },
       }),
     );
     expect(lost.status()).toBe(200);
