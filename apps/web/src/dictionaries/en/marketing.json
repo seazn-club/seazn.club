@@ -176,6 +176,8 @@
   "pricing.matrix.dashboard.theme": "Your colours on public pages",
   "pricing.matrix.realtime": "Screens update instantly",
   "pricing.matrix.realtime.note": "Without it, the screens still update, a little later.",
+  "pricing.matrix.realtime.scores": "Live scores update instantly",
+  "pricing.matrix.realtime.scores.note": "Without it, live scores on the public pages still update, a little later.",
   "pricing.matrix.screens.slideshow": "Slideshow",
   "pricing.matrix.screens.court": "Court screens",
   "pricing.matrix.embeds.enabled": "Embeddable widgets",

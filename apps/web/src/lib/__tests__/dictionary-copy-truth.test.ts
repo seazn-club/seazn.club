@@ -1086,7 +1086,10 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // `upgrade.creditsNote` and `credits.pass.expires` (4 keys x 4 locales).
     // 412 -> 420: plan-limits C7 pinned the slideshow-and-court-screens line on the Community and Pro cards, `pricing.community.f7` and
     // `pricing.pro.f10` (2 keys x 4 locales; the pass card's `pricing.pass.f7` changed its text and kept its pin).
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(420);
+    // 420 -> 436: plan-limits gate-fix point 5 (owner, 2026-12-11) pinned the "Live scores update instantly" row and its note on /pricing and
+    // in the in-app comparison (`pricing.matrix.realtime.scores(.note)`, `upgrade.limit.realtime.scores(.note)`: 4 keys x 4 locales; the two
+    // plan-card lines `billing.community.f7` and `billing.pro.f7` changed their text and kept their pins).
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(436);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.

@@ -15,7 +15,7 @@ Open **Settings** and choose **Plan & Billing**.
 - **Usage** counts your active competitions, public dashboards and team members against your plan's limits. ∞ means there is no limit.
 - On Community, the person who pays for the organisation also sees **Upgrade to Pro**, with the two plans side by side.
 
-![The Upgrade to Pro section on Plan & Billing: a Community card with ticks for what it includes and crosses for branded exports, theme colour and the realtime scoreboard, a Pro card listing what it adds, and the Start free trial button.](/help/billing/plans-upgrade.webp "What a Community organisation's payer sees on Plan & Billing.")
+![The Upgrade to Pro section on Plan & Billing: a Community card with ticks for what it includes and crosses for branded exports, theme colour and live scores updating instantly, a Pro card listing what it adds, and the Start free trial button.](/help/billing/plans-upgrade.webp "What a Community organisation's payer sees on Plan & Billing.")
 
 ## The limits
 
@@ -54,7 +54,7 @@ Pro lifts every competition in your organisation to {{plan:divisions.per_competi
 
 - your brand colour on public pages and the slideshow
 - branded PDF and spreadsheet exports, and public player profiles
-- the realtime scoreboard, and a slideshow and court screens that update the moment a score is entered
+- live scores that update instantly on the public pages, and a slideshow and court screens that update the moment a score is entered
 - advanced formats, such as ladders and americano
 - sponsor tiers and online sponsor invoices
 - automatic officials assignment, automatic suspension tracking and auto-drafted result posts

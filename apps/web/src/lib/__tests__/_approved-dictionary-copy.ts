@@ -587,12 +587,12 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "billing.community.f7",
-    why: "realtime scoring, ✗ row. Source of truth: plan_entitlements realtime, false on community.",
+    why: "live scores updating instantly, ✗ row. Source of truth: plan_entitlements realtime, false on community. WORDING PENDING THE OWNER'S APPROVAL: it said \"Realtime scoreboard\" until plan-limits gate-fix point 5 (owner, 2026-12-11) gave the comparisons a \"Live scores update instantly\" row, and the card now says the row's own words (pricing.matrix.realtime.scores).",
     text: {
-      en: "Realtime scoreboard",
-      es: "Marcador en tiempo real",
-      fr: "Tableau des scores en temps réel",
-      nl: "Realtime scorebord",
+      en: "Live scores update instantly",
+      es: "Los marcadores en directo se actualizan al instante",
+      fr: "Les scores en direct se mettent à jour instantanément",
+      nl: "Live scores worden direct bijgewerkt",
     },
   },
   {
@@ -675,12 +675,64 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "billing.pro.f7",
-    why: "realtime scoring, ✓ row. Source of truth: plan_entitlements realtime, true on pro.",
+    why: "live scores updating instantly, ✓ row. Source of truth: plan_entitlements realtime, true on pro. WORDING PENDING THE OWNER'S APPROVAL: it said \"Realtime scoreboard\" until plan-limits gate-fix point 5 (owner, 2026-12-11); the card now says the row's own words (pricing.matrix.realtime.scores).",
     text: {
-      en: "Realtime scoreboard",
-      es: "Marcador en tiempo real",
-      fr: "Tableau des scores en temps réel",
-      nl: "Realtime scorebord",
+      en: "Live scores update instantly",
+      es: "Los marcadores en directo se actualizan al instante",
+      fr: "Les scores en direct se mettent à jour instantanément",
+      nl: "Live scores worden direct bijgewerkt",
+    },
+  },
+  // ── The "Live scores update instantly" row (plan-limits gate-fix point 5, owner 2026-12-11) ─────────────────────────────────────────────
+  //
+  // One entitlement, two rows: `realtime` decides how instantly the screens update (the row above it) AND how instantly live scores reach the
+  // public pages (components/public-site/use-live-competition.ts, match-centre/use-live-fixture.ts: a pushed change where the plan has it, a poll
+  // where not). Both rows read the one plan_entitlements cell (lib/pricing-matrix.ts ALSO_SAID_BY, lib/pass-comparison.ts), so they cannot disagree.
+  // The note names the PUBLIC PAGES only: a stream's overlay is not decided by `realtime` (its signed key earns realtime on every plan,
+  // server/overlay/overlay-access.ts), and a note saying "live scores still update, a little later" would be false of it both ways.
+  // NO SECONDS are printed: the poll is 15 s on a match page and the hub's own cadence elsewhere, and a figure would go stale.
+  {
+    file: "marketing",
+    key: "pricing.matrix.realtime.scores",
+    why: "WORDING PENDING THE OWNER'S APPROVAL (plan-limits gate-fix point 5, owner 2026-12-11: the row is the owner's, the words are not yet approved). The /pricing row: live scores reach the public pages instantly where the plan has `realtime`. Source of truth: plan_entitlements realtime (false on community, true on the pass and Pro), read through ALSO_SAID_BY in lib/pricing-matrix.ts.",
+    text: {
+      en: "Live scores update instantly",
+      es: "Los marcadores en directo se actualizan al instante",
+      fr: "Les scores en direct se mettent à jour instantanément",
+      nl: "Live scores worden direct bijgewerkt",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.matrix.realtime.scores.note",
+    why: "WORDING PENDING THE OWNER'S APPROVAL (plan-limits gate-fix point 5). What a plan without `realtime` still gets on the public pages: they poll (components/public-site/use-live-competition.ts: HUB_POLL_MS while anything is live; match-centre/use-live-fixture.ts: POLL_MS), so a dash under the row would otherwise read as \"live scores do not update\". No number of seconds. Names the public pages only: the overlay of a stream is not decided by this row.",
+    text: {
+      en: "Without it, live scores on the public pages still update, a little later.",
+      es: "Sin esto, los marcadores en directo de las páginas públicas se siguen actualizando, un poco más tarde.",
+      fr: "Sans cela, les scores en direct des pages publiques se mettent quand même à jour, un peu plus tard.",
+      nl: "Zonder dit worden live scores op de openbare pagina’s nog steeds bijgewerkt, iets later.",
+    },
+  },
+  {
+    file: "ui",
+    key: "upgrade.limit.realtime.scores",
+    why: "WORDING PENDING THE OWNER'S APPROVAL (plan-limits gate-fix point 5). The in-app comparison's row: the same sentence as pricing.matrix.realtime.scores (pass-comparison.test.ts holds the pair), read through PASS_COMPARE_ROWS (lib/pass-comparison.ts) from plan_entitlements realtime.",
+    text: {
+      en: "Live scores update instantly",
+      es: "Los marcadores en directo se actualizan al instante",
+      fr: "Les scores en direct se mettent à jour instantanément",
+      nl: "Live scores worden direct bijgewerkt",
+    },
+  },
+  {
+    file: "ui",
+    key: "upgrade.limit.realtime.scores.note",
+    why: "WORDING PENDING THE OWNER'S APPROVAL (plan-limits gate-fix point 5). The in-app row's note, the same sentence as pricing.matrix.realtime.scores.note.",
+    text: {
+      en: "Without it, live scores on the public pages still update, a little later.",
+      es: "Sin esto, los marcadores en directo de las páginas públicas se siguen actualizando, un poco más tarde.",
+      fr: "Sans cela, les scores en direct des pages publiques se mettent quand même à jour, un peu plus tard.",
+      nl: "Zonder dit worden live scores op de openbare pagina’s nog steeds bijgewerkt, iets later.",
     },
   },
   // ── The extra-organisation TIP (v17 gap wave 7, task 7, #299) ──────────────
@@ -1046,7 +1098,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.community.f7",
-    why: "WORDING PENDING THE OWNER'S APPROVAL (the ruling behind it is the owner's, 2026-12-08; the words are not yet approved). That the slideshow and the court screens are on EVERY plan, Community included (plan limits C7, owner 2026-12-08: the slideshow was found to run on Community while the pass card and the comparison tied it to a paid plan). No plan_entitlements row backs it: nothing asks hasFeature to open them, so CARD_SURFACES lists it as unclaimed with that reason, and `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation and scans every door for a gate. Deliberately says nothing about how fast they update: that is `realtime`, claimed on the pass and Pro cards.",
+    why: "Wording owner-approved 2026-12-11 (the ruling behind it is the owner's, 2026-12-08). That the slideshow and the court screens are on EVERY plan, Community included (plan limits C7, owner 2026-12-08: the slideshow was found to run on Community while the pass card and the comparison tied it to a paid plan). No plan_entitlements row backs it: nothing asks hasFeature to open them, so CARD_SURFACES lists it as unclaimed with that reason, and `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation and scans every door for a gate. Deliberately says nothing about how fast they update: that is `realtime`, claimed on the pass and Pro cards.",
     text: {
       en: "Slideshow & court screens for your TVs",
       es: "Presentación y pantallas de pista para tus teles",
@@ -1156,7 +1208,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.pass.f7",
-    why: "WORDING PENDING THE OWNER'S APPROVAL (plan limits C7). Realtime on the passed competition. The realtime row on 'event_pass' (CARD_SURFACES: \"updated instantly\"). The slideshow and the court screens themselves are on every plan (plan limits C7), so the claim is that the pass makes them update instantly (push instead of a poll); the comparison table's row is 'Screens update instantly', one claim in both places. It used to read 'Realtime scoreboard & slideshow', which tied the slideshow to the pass.",
+    why: "Wording owner-approved 2026-12-11 (plan limits C7). Realtime on the passed competition. The realtime row on 'event_pass' (CARD_SURFACES: \"updated instantly\"). The slideshow and the court screens themselves are on every plan (plan limits C7), so the claim is that the pass makes them update instantly (push instead of a poll); the comparison table's row is 'Screens update instantly', one claim in both places. It used to read 'Realtime scoreboard & slideshow', which tied the slideshow to the pass.",
     text: {
       en: "Slideshow & court screens, updated instantly",
       es: "Presentación y pantallas de pista, actualizadas al instante",
@@ -1277,7 +1329,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.pro.f10",
-    why: "WORDING PENDING THE OWNER'S APPROVAL (plan limits C7). Realtime on Pro. The realtime row on 'pro' (CARD_SURFACES: \"updated instantly\"), the same sentence as the pass card's last bullet for the same row (plan limits C7). The slideshow and court screens themselves are on every plan; Pro's differ in updating instantly. Sits after the colours-on-the-slideshow bullet (pricing.pro.f6, `dashboard.theme`) so the two slideshow lines read together.",
+    why: "Wording owner-approved 2026-12-11 (plan limits C7). Realtime on Pro. The realtime row on 'pro' (CARD_SURFACES: \"updated instantly\"), the same sentence as the pass card's last bullet for the same row (plan limits C7). The slideshow and court screens themselves are on every plan; Pro's differ in updating instantly. Sits after the colours-on-the-slideshow bullet (pricing.pro.f6, `dashboard.theme`) so the two slideshow lines read together.",
     text: {
       en: "Slideshow & court screens, updated instantly",
       es: "Presentación y pantallas de pista, actualizadas al instante",

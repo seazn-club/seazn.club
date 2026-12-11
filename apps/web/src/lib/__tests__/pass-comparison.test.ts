@@ -120,7 +120,7 @@ describe("the entrants word", () => {
 // the old "Realtime scoreboard and slideshow" row (a dash for Free, which was false: the slideshow runs on Community) becomes the third
 // of three. `screens-every-plan.test.ts` holds the two ticks from the product's side; this holds the table's shape and its words.
 describe("the screens rows", () => {
-  const ORDER = ["upgrade.limit.slideshow", "upgrade.limit.courtScreens", "upgrade.limit.realtime"];
+  const ORDER = ["upgrade.limit.slideshow", "upgrade.limit.courtScreens", "upgrade.limit.realtime", "upgrade.limit.realtime.scores"];
   const rowOf = (labelKey: string) => PASS_COMPARE_ROWS.find((r) => r.labelKey === labelKey);
 
   it("an every-plan row is a tick whatever the table says, even for a plan with no row at all", () => {
@@ -130,17 +130,30 @@ describe("the screens rows", () => {
     expect(compareCell("flag", { bool: false, int: null })).toEqual({ type: "no" });
   });
 
-  it("lists slideshow, court screens, then how instantly they update, side by side, in that order", () => {
+  it("lists slideshow, court screens, how instantly the screens update, then the live scores, side by side, in that order", () => {
     const at = ORDER.map((k) => PASS_COMPARE_ROWS.findIndex((r) => r.labelKey === k));
-    expect(at.every((i) => i >= 0), "all three rows exist").toBe(true);
-    expect(at, "adjacent and in order").toEqual([at[0]!, at[0]! + 1, at[0]! + 2]);
-    expect(ORDER.map((k) => rowOf(k)!.kind)).toEqual(["everyPlan", "everyPlan", "flag"]);
-    // The two every-plan rows read no entitlement; the third reads `realtime` and says what a plan without it still gets.
+    expect(at.every((i) => i >= 0), "all four rows exist").toBe(true);
+    expect(at, "adjacent and in order").toEqual([at[0]!, at[0]! + 1, at[0]! + 2, at[0]! + 3]);
+    expect(ORDER.map((k) => rowOf(k)!.kind)).toEqual(["everyPlan", "everyPlan", "flag", "flag"]);
+    // The two every-plan rows read no entitlement; the last two read the SAME `realtime` row and each says what a plan without it still gets.
     expect(rowOf(ORDER[0]!)!.features).toEqual([]);
     expect(rowOf(ORDER[1]!)!.features).toEqual([]);
     expect(rowOf(ORDER[2]!)!.features).toEqual(["realtime"]);
+    expect(rowOf(ORDER[3]!)!.features).toEqual(["realtime"]);
     expect(rowOf(ORDER[2]!)!.noteKey).toBe("upgrade.limit.realtime.note");
-    expect(rowOf(ORDER[0]!)!.noteKey, "only the realtime row carries the note").toBeUndefined();
+    expect(rowOf(ORDER[3]!)!.noteKey).toBe("upgrade.limit.realtime.scores.note");
+    expect(rowOf(ORDER[0]!)!.noteKey, "only the realtime rows carry a note").toBeUndefined();
+  });
+
+  it("the two realtime rows tick and dash together, from one cell, for every plan the table has", () => {
+    let checked = 0;
+    for (const cell of [undefined, { bool: false, int: null }, { bool: true, int: null }] as const) {
+      const [screens, scores] = [ORDER[2]!, ORDER[3]!].map((k) => compareCell(rowOf(k)!.kind, cell));
+      expect(scores, `the same answer for ${JSON.stringify(cell)}`).toEqual(screens);
+      checked++;
+    }
+    expect(compareCell("flag", { bool: false, int: null }), "premise: a dash is what a false cell prints").toEqual({ type: "no" });
+    expect(checked, "anti-vacuity: absent, false and true").toBe(3);
   });
 
   it("does not file `realtime` with the slideshow any more: no row is both", () => {
@@ -148,6 +161,8 @@ describe("the screens rows", () => {
       const ui = JSON.parse(readFileSync(join(process.cwd(), "src/dictionaries", locale, "ui.json"), "utf8")) as Record<string, string>;
       expect(ui["upgrade.limit.realtime"], `${locale}: the realtime row names the screens`).toBeTruthy();
       expect(ui["upgrade.limit.realtime"]!.toLowerCase(), `${locale}: and not the slideshow, which every plan has`).not.toMatch(/slideshow|presentaci|diaporama|diavoorstelling/);
+      expect(ui["upgrade.limit.realtime.scores"], `${locale}: the live-scores row exists`).toBeTruthy();
+      expect(ui["upgrade.limit.realtime.scores"], `${locale}: and is not the screens row said twice`).not.toBe(ui["upgrade.limit.realtime"]);
     }
   });
 
@@ -157,6 +172,8 @@ describe("the screens rows", () => {
       ["upgrade.limit.courtScreens", "pricing.matrix.screens.court"],
       ["upgrade.limit.realtime", "pricing.matrix.realtime"],
       ["upgrade.limit.realtime.note", "pricing.matrix.realtime.note"],
+      ["upgrade.limit.realtime.scores", "pricing.matrix.realtime.scores"],
+      ["upgrade.limit.realtime.scores.note", "pricing.matrix.realtime.scores.note"],
     ];
     let checked = 0;
     for (const locale of ["en", "es", "fr", "nl"]) {
@@ -169,7 +186,7 @@ describe("the screens rows", () => {
         checked++;
       }
     }
-    expect(checked, "anti-vacuity: four rows in four locales").toBe(16);
+    expect(checked, "anti-vacuity: six strings in four locales").toBe(24);
   });
 });
 

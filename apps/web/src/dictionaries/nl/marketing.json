@@ -176,6 +176,8 @@
   "pricing.matrix.dashboard.theme": "Jouw kleuren op publieke pagina’s",
   "pricing.matrix.realtime": "Schermen worden direct bijgewerkt",
   "pricing.matrix.realtime.note": "Zonder dit worden de schermen nog steeds bijgewerkt, iets later.",
+  "pricing.matrix.realtime.scores": "Live scores worden direct bijgewerkt",
+  "pricing.matrix.realtime.scores.note": "Zonder dit worden live scores op de openbare pagina’s nog steeds bijgewerkt, iets later.",
   "pricing.matrix.screens.slideshow": "Diavoorstelling",
   "pricing.matrix.screens.court": "Baanschermen",
   "pricing.matrix.embeds.enabled": "Insluitbare widgets",

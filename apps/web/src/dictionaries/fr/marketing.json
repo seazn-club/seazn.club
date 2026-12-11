@@ -176,6 +176,8 @@
   "pricing.matrix.dashboard.theme": "Vos couleurs sur les pages publiques",
   "pricing.matrix.realtime": "Les écrans se mettent à jour instantanément",
   "pricing.matrix.realtime.note": "Sans cela, les écrans se mettent quand même à jour, un peu plus tard.",
+  "pricing.matrix.realtime.scores": "Les scores en direct se mettent à jour instantanément",
+  "pricing.matrix.realtime.scores.note": "Sans cela, les scores en direct des pages publiques se mettent quand même à jour, un peu plus tard.",
   "pricing.matrix.screens.slideshow": "Diaporama",
   "pricing.matrix.screens.court": "Écrans de terrain",
   "pricing.matrix.embeds.enabled": "Widgets intégrables",

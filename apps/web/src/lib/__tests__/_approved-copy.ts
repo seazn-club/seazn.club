@@ -233,7 +233,8 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // lines and says the comparison lists every row: `PASS_COMPARE_ROWS.map` is unfiltered, only the pass COLUMNS are), 'one pass, one competition' ("a second cannot be
 // added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
-  // PENDING THE OWNER'S APPROVAL, 2026-12-11 (plan-limits C7): the pass's realtime bullet, and the caption of the comparison picture (it names the three screens rows now). `realtime` governs push vs a timer on the slideshow, court screens and public hub (server/tv/court-view.ts); it does not open them.
+  // Owner-approved 2026-12-11 (plan-limits C7): the pass's realtime bullet, and the caption of the comparison picture (it names the three screens rows now). `realtime` governs push vs a timer on the slideshow, court screens and public hub (server/tv/court-view.ts); it does not open them.
+  // CHANGED AFTER APPROVAL, PENDING THE OWNER'S APPROVAL, 2026-12-11 (plan-limits gate-fix point 5, the new "Live scores update instantly" row): the bullet says "live scores that update instantly on the public pages" where it said "the realtime scoreboard", and the caption lists the fourth row.
   // C3 (2026-12-08): the one-time-credits bullet says until when the credits can be spent. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
@@ -252,13 +253,13 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "cc04b97bd05b9257",
   "38814ac79213129b",
   "6fd8f81c667c0c20",
-  "12afe4aadd44fde6",
+  "d030ba3a1d7ff0ae",
   "50010d1a099d7766",
   "0cd616fcc55033d0",
   "fb9eba15c72d7d99",
   "09ae4cd5cfabd421",
   "ddb295ebbe24002f",
-  "7df2e06eb41250ba",
+  "af50351e37d89e42",
   "47575ba7b53d0edb",
   "30d5c541b4a2dd45",
   "df08806a9a15530e",
@@ -298,7 +299,8 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
 // RE-APPROVED 2026-12-07 (plan-limits F4 fix round 1): the Event Pass section, the pass row of the fee table, the sentence that explains that row and the Riverside example each sit
 // in their own {{#onsale event_pass}} block, so the page stops offering a pass while it is off sale (lib/on-sale.ts). Nothing else on the page moved.
 export const APPROVED_PLANS_INVENTORY: string[] = [
-  // PENDING THE OWNER'S APPROVAL, 2026-12-11 (plan-limits C7), two surfaces: the opening paragraph (the slideshow and court screens are on every plan, Community included: `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation) and the Pro list's realtime bullet (what `realtime` changes is how fast they update).
+  // Owner-approved 2026-12-11 (plan-limits C7), two surfaces: the opening paragraph (the slideshow and court screens are on every plan, Community included: `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation) and the Pro list's realtime bullet (what `realtime` changes is how fast they update).
+  // CHANGED AFTER APPROVAL, PENDING THE OWNER'S APPROVAL, 2026-12-11 (plan-limits gate-fix point 5): the Pro list's realtime bullet ("live scores that update instantly on the public pages" for "the realtime scoreboard"), and the caption of the Upgrade-to-Pro picture ("live scores updating instantly" for "the realtime scoreboard": the card line says the new row's words).
   // C3 (2026-12-08): the pass paragraph says until when its credits can be spent. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
@@ -311,7 +313,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "c4a523618fddf525",
   "5abd5d7c49b2abf8",
   "30b74e6a4b004fc6",
-  "d024934a043c3d4e",
+  "a64ebcd3955a998f",
   "0a643f38160e341c",
   "ec1d53a0ec462394",
   "7bc95c0f047118eb",
@@ -337,7 +339,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "a61de7c0f309fb94",
   "3051b1364a98c37a",
   "466b9af18f9265c5",
-  "12afe4aadd44fde6",
+  "d030ba3a1d7ff0ae",
   "6fd8f81c667c0c20",
   "fb9eba15c72d7d99",
   "27d809e44bcd0c50",
@@ -768,7 +770,8 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
  *  it back. Read against lib/entitlements.ts (PASS_END_GRACE_DAYS = 7) and
  *  driven on the helpview environment. */
 export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
-  // PENDING THE OWNER'S APPROVAL, 2026-12-11 (plan-limits C7): the Realtime bullet. The slideshow, court screens and public pages stay open on every plan and refresh on a timer without `realtime` (server/tv/court-view.ts, app/slideshow/*/page.tsx, the public hub), so the sentence no longer says they stop working. Read against the same three files.
+  // Owner-approved 2026-12-11 (plan-limits C7): the Realtime bullet. The slideshow, court screens and public pages stay open on every plan and refresh on a timer without `realtime` (server/tv/court-view.ts, app/slideshow/*/page.tsx, the public hub), so the sentence no longer says they stop working. Read against the same three files.
+  // CHANGED AFTER APPROVAL, PENDING THE OWNER'S APPROVAL, 2026-12-11 (plan-limits gate-fix point 5): it names "live scores on the public pages" where it said "the realtime scoreboard", to agree with the new row.
   // C4b (2026-12-10, owner ruling of that day): the Automatic tools bullet no longer says the Discipline tab asks for an upgrade. A division that already has suspension rules switched on or any suspension recorded keeps its list, its decisions, a manual record, the team sheet check, the pad banner and the desk's bans to review; its rules show read-only; a division with neither still asks for an upgrade. Read against server/usecases/discipline-gate.ts (divisionsUsingDiscipline, requireDisciplineAccess) and the `locked` flag of getDisciplineRules.
   // C4 (2026-12-08, owner rulings of that day): three answers about what keeps going when a pass ends. A Save points bullet (a new save point replaces only the oldest, nothing else is deleted), the Sponsors bullet (an invoice already sent can still be paid by card; sending again is refused; a cancelled or replaced one cannot be paid) and the Formats bullet (a ladder you have keeps taking challenges). Read against server/usecases/history/checkpoints.ts (createCheckpoint), server/usecases/sponsor-deals.ts (payInvoice), server/sponsors/invoice-doc.ts (clubTakesCards) and server/usecases/stages/ad-hoc.ts (issueChallenge).
   // C3 (2026-12-08): a Credits bullet under What stops, and the refund paragraph says the credits left go too. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
@@ -802,7 +805,7 @@ export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
   "6b48de046f310100",
   "c8b251427d39c11e",
   "fa82dac3ebe359bf",
-  "9f04eb024410f89e",
+  "e009acf67fbb0932",
   "621645c0524d4c64",
   "712fb82fd8f93763",
   "49b9bd54c16490e0",

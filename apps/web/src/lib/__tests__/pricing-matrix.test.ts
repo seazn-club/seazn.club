@@ -925,13 +925,14 @@ describe.skipIf(!HAS_DB)("the hidden L rung: out of the table, intact in the mat
 // Plan limits C7: the Screens section. The slideshow and the court screens are on EVERY plan (nothing asks an entitlement to open
 // them, which `screens-every-plan.test.ts` holds from the product's side), so their two rows are ticks that no `plan_entitlements`
 // row backs; what a plan changes is how fast the screens update, which IS a row (`realtime`). The section is the reader's answer to
-// "can I put it on a TV without paying", and the three rows read in the order the question is asked.
+// "can I put it on a TV without paying", and the rows read in the order the question is asked. The fourth row reads the SAME `realtime`
+// row as the third (owner, 2026-12-11): what it decides is also how fast live scores reach the public pages.
 describe("buildPricingSections: the Screens section", () => {
   const SECTION = "pricing.matrix.section.screens";
-  const ROWS = ["pricing.matrix.screens.slideshow", "pricing.matrix.screens.court", "pricing.matrix.realtime"];
+  const ROWS = ["pricing.matrix.screens.slideshow", "pricing.matrix.screens.court", "pricing.matrix.realtime", "pricing.matrix.realtime.scores"];
   const screens = (data: MatrixData) => buildPricingSections(data).find((s) => s.labelKey === SECTION);
 
-  it("is one section of three rows, slideshow first, then court screens, then how instantly they update", () => {
+  it("is one section of four rows, slideshow first, then court screens, then how instantly the screens update, then the live scores", () => {
     const section = screens(DATA);
     expect(section, "the section exists").toBeDefined();
     expect(section!.rows.map((r) => r.labelKey)).toEqual(ROWS);
@@ -961,6 +962,24 @@ describe("buildPricingSections: the Screens section", () => {
     // The key leaves the Brand section: one row, one place.
     const brand = buildPricingSections(DATA).find((s) => s.labelKey === "pricing.matrix.section.brand")!;
     expect(brand.rows.map((r) => r.labelKey)).not.toContain("pricing.matrix.realtime");
+  });
+
+  it("reads `realtime` for the fourth row too, from the same cells: Community no, the pass and Pro yes, and flipping the cell flips both rows", () => {
+    const rows = (data: MatrixData) => screens(data)!.rows;
+    const fourth = (data: MatrixData) => rows(data)[3]!.cells;
+    expect(rows(DATA)[3]!.labelKey).toBe("pricing.matrix.realtime.scores");
+    expect(fourth(DATA)).toEqual({ community: "—", event_pass: "✓", pro: "✓" });
+    const flipped = { ...DATA, realtime: { ...DATA.realtime, community: cell(null, true), pro: cell(null, false) } };
+    expect(fourth(flipped)).toEqual({ community: "✓", event_pass: "✓", pro: "—" });
+    expect(fourth(flipped), "one entitlement, two rows: they cannot disagree").toEqual(rows(flipped)[2]!.cells);
+    // What a plan without it still gets is said under the row, in its own words (the scores, not the screens).
+    expect(rows(DATA)[3]!.noteKey).toBe("pricing.matrix.realtime.scores.note");
+    expect(rows(DATA)[3]!.noteKey).not.toBe(rows(DATA)[2]!.noteKey);
+    // An unloaded table never ticks it: the row has an entitlement behind it, unlike the two every-plan rows above it.
+    expect(fourth({} as MatrixData)).toEqual({ community: "—", event_pass: "—", pro: "—" });
+    // The key is in this section only: the row is rendered once, by the section that owns `realtime`.
+    const every = buildPricingSections(DATA).flatMap((s) => s.rows.map((r) => r.labelKey));
+    expect(every.filter((k) => k === "pricing.matrix.realtime.scores")).toHaveLength(1);
   });
 });
 

@@ -47,7 +47,7 @@ Nothing is deleted. Every entrant, result and page stays where it is. For that c
 
 - **Limits.** Divisions and entrants stay, but you cannot add more past your plan's limits.
 - **Save points.** The save points you have stay. If a division holds more than your plan keeps, a new save point replaces only the oldest one, and nothing else is deleted. See [how many you can keep](/help/scheduling/undo#how-many-you-can-keep).
-- **Realtime.** The realtime scoreboard stops updating the moment a score is entered. The slideshow, court screens and public pages refresh on a timer instead.
+- **Realtime.** Live scores on the public pages, the slideshow and the court screens no longer update the moment a score is entered. They refresh on a timer instead.
 - **Exports.** PDF and spreadsheet documents come out plain, without your branding.
 - **Sponsors.** Sponsors show as one flat list, and the tiers you set stay stored. You cannot add a tier, place a sponsor on the competition, start an online sponsor deal or send an online sponsor invoice. An online invoice that was already sent can still be paid by card, and the money goes to your connected Stripe account as before. Sending it again is refused, and an invoice you cancelled or replaced cannot be paid.
 - **Formats.** Stages you have stay, and a ladder you have keeps taking challenges. You cannot add a new americano or ladder stage.

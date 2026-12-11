@@ -64,6 +64,10 @@ export const PASS_COMPARE_ROWS: readonly CompareRow[] = [
   { labelKey: "upgrade.limit.slideshow", features: [], kind: "everyPlan" },
   { labelKey: "upgrade.limit.courtScreens", features: [], kind: "everyPlan" },
   { labelKey: "upgrade.limit.realtime", features: ["realtime"], kind: "flag", noteKey: "upgrade.limit.realtime.note" },
+  // The SAME `realtime` row, said again for the other thing it decides (owner, 2026-12-11): how fast live scores reach the public pages.
+  // Read from the one cell, never from a list, so the two rows cannot disagree. A stream's overlay is not part of it: the signed key in
+  // its URL gets realtime on every plan (server/overlay/overlay-access.ts), so it has no row here.
+  { labelKey: "upgrade.limit.realtime.scores", features: ["realtime"], kind: "flag", noteKey: "upgrade.limit.realtime.scores.note" },
   { labelKey: "upgrade.limit.exports", features: ["exports.branded"], kind: "flag" },
   // Public player profiles LEFT this table at V393 and came BACK at V396.
   //

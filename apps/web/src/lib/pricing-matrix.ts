@@ -344,6 +344,21 @@ function everyPlanRow(labelKey: string): PricingRow {
   return { labelKey, cells: cellsFor(() => CHECK) };
 }
 
+/**
+ * Rows that say a second thing one entitlement decides, listed straight after the row that owns it (owner, 2026-12-11): `realtime` is how
+ * instantly the screens update AND how instantly live scores reach the public pages. The second row is read from the SAME cells, never from
+ * a list of its own, so the two cannot disagree. A stream's overlay is not named: the signed key in its URL gets realtime on every plan
+ * (server/overlay/overlay-access.ts), so what a plan changes there is nothing.
+ */
+const ALSO_SAID_BY: Readonly<Record<string, readonly { labelKey: string; noteKey: string }[]>> = {
+  realtime: [{ labelKey: "pricing.matrix.realtime.scores", noteKey: "pricing.matrix.realtime.scores.note" }],
+};
+
+function rowsOf(data: MatrixData, feature: string, locale?: string): PricingRow[] {
+  const row = buildRow(data, feature, locale);
+  return [row, ...(ALSO_SAID_BY[feature] ?? []).map((also) => ({ ...row, ...also, cells: { ...row.cells } }))];
+}
+
 /** One section per ENTITLEMENT_DOMAINS entry, in domain order. Keys not
  *  listed there (vestigial D9 keys + domains.custom) are never rendered. */
 export function buildPricingSections(data: MatrixData, locale?: string): PricingSection[] {
@@ -351,7 +366,7 @@ export function buildPricingSections(data: MatrixData, locale?: string): Pricing
     labelKey: `pricing.matrix.section.${domain.slug}`,
     rows: [
       ...(EVERY_PLAN_ROWS[domain.slug] ?? []).map(everyPlanRow),
-      ...domain.features.map((feature) => buildRow(data, feature, locale)),
+      ...domain.features.flatMap((feature) => rowsOf(data, feature, locale)),
     ],
   }));
 }
