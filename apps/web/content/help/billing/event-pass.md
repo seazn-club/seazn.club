@@ -34,7 +34,7 @@ It also turns on career stats across its divisions, automatic officials assignme
 
 The pass's lower platform fee applies to entries paid by card while the pass applies. If the competition takes its first paid card entry while the pass applies, its platform fee is locked at the pass's rate for every later entry, even after the pass ends. If it took a paid card entry before you bought the pass, its platform fee stays locked at the rate that first entry was charged. After the pass ends, a competition with no paid card entry yet follows your plan's rate.
 
-![The What changes for this competition table: rows for divisions, entrants per division, platform fee, advanced formats, realtime scoreboard, branded exports, player profiles and sponsor tiers, with columns Free, Event Pass and Pro, and an Applies to row reading Every competition, This competition, Every competition.](/help/billing/pass-compare.webp "The comparison on a competition's upgrade page. The Event Pass column is the one the pass gives.")
+![The What changes for this competition table: rows for divisions, entrants per division, platform fee, advanced formats, slideshow, court screens, screens update instantly, branded exports, player profiles and sponsor tiers, with columns Free, Event Pass and Pro, and an Applies to row reading Every competition, This competition, Every competition.](/help/billing/pass-compare.webp "The comparison on a competition's upgrade page. The Event Pass column is the one the pass gives.")
 
 ## What else you get
 

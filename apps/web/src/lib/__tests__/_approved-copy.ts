@@ -258,7 +258,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "fb9eba15c72d7d99",
   "09ae4cd5cfabd421",
   "ddb295ebbe24002f",
-  "7bc08add4baa8871",
+  "7df2e06eb41250ba",
   "47575ba7b53d0edb",
   "30d5c541b4a2dd45",
   "df08806a9a15530e",
