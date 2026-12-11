@@ -129,8 +129,11 @@ function statementsOf(sqlText: string): string[] {
   return out;
 }
 
+/** A `grant … to <roles>` whose role list reaches the tenant role: `app_user` (bare or quoted), `public` (which includes it), alone or in a list. */
+const TENANT_GRANT = /\bgrant\b[\s\S]*\bto\s+(?:"?\w+"?\s*,\s*)*"?(?:app_user|public)"?(?!\w)/i;
+
 /**
- * Every `create policy` and every `grant … to app_user` in `sqlText`, sorted into the ones the fold's claim refuses and the ones it excuses. The
+ * Every `create policy` and every `grant … to app_user` (or to `public`, or to a list that holds either) in `sqlText`, sorted into the ones the fold's claim refuses and the ones it excuses. The
  * claim: a stream table has no policy and no grant to the tenant role. A statement is excused only if its normalised text IS one of `excusedTexts`
  * (default: the pass clock's two, `PASS_CLOCK_STATEMENTS`) AND it names no stream table (`streamTables`, or any `fixture_stream_*` / `org_stream_*`
  * name, in any case, schema-qualified or quoted); every other policy or grant is `offending`, even one that names no table at all.
@@ -147,7 +150,7 @@ export function streamPolicyAndGrantFaults(
   const offending: string[] = [];
   const excused: string[] = [];
   for (const statement of statementsOf(stripSqlComments(sqlText))) {
-    if (!/\bcreate\s+policy\b/i.test(statement) && !/\bgrant\b[\s\S]*\bto\s+app_user\b/i.test(statement)) continue;
+    if (!/\bcreate\s+policy\b/i.test(statement) && !TENANT_GRANT.test(statement)) continue;
     (pinned.has(normaliseSql(statement)) && !namesStreamTable(statement) ? excused : offending).push(statement);
   }
   return { offending, excused };

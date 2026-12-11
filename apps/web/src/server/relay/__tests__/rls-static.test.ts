@@ -286,6 +286,12 @@ describe("the stream deltas — RLS is static text, not a runtime hope", () => {
       { name: "a grant on a stream table with no `fixture_stream_`/`org_stream_` prefix", sqlText: "grant select on court_stream_links to app_user;", offending: 1, excused: 0 },
       { name: "a policy on a `youtube_*` stream table", sqlText: "create policy p on youtube_broadcasts for select to app_user using (true);", offending: 1, excused: 0 },
       { name: "a grant on a stream table named in capitals", sqlText: "GRANT SELECT ON ORG_STREAM_TARGETS TO app_user;", offending: 1, excused: 0 },
+      // The tenant role reached by another spelling: quoted, through `public` (which includes it), or as one of a list.
+      { name: "a grant to the tenant role, quoted", sqlText: 'grant select on org_stream_targets to "app_user";', offending: 1, excused: 0 },
+      { name: "a grant to public, which reaches the tenant role", sqlText: "grant select on org_stream_targets to public;", offending: 1, excused: 0 },
+      { name: "a grant to a list that ends in the tenant role", sqlText: "grant select on org_stream_targets to anon, app_user;", offending: 1, excused: 0 },
+      { name: "a grant to a list that has public in it", sqlText: "grant select on org_stream_targets to anon, public, relay_worker;", offending: 1, excused: 0 },
+      { name: "control: a grant to a role that is neither the tenant role nor public is no tenant grant", sqlText: "grant select on org_stream_targets to relay_worker;", offending: 0, excused: 0 },
       // A DO block is one statement: the stream table named in an earlier `;` chunk of it is named by the whole.
       { name: "a DO block that names a stream table, then a policy on the pass table", sqlText: "do $$ begin alter table org_stream_targets enable row level security; create policy p on competition_passes for all to app_user using (true); end $$;", offending: 1, excused: 0 },
       { name: "a DO block that names a stream table, then the pass clock's own grant", sqlText: "do $$ begin alter table org_stream_targets force row level security; grant update (clock_started_at) on competition_passes to app_user; end $$;", offending: 1, excused: 0 },
@@ -310,7 +316,7 @@ describe("the stream deltas — RLS is static text, not a runtime hope", () => {
     });
 
     // The same hostile statements, appended to the REAL fold as a later delta would: the fold's own two excused statements stay excused, and the
-    // appended one is the one fault. (Without the exact-text pin, four of these five slide through.)
+    // appended one is the one fault. (Without the exact-text pin, four of the pass-table ones slide through.)
     it("a hostile statement appended to the real fold is the one fault, and the pass clock stays excused", () => {
       const hostile = [
         "grant update on competition_passes to app_user;",
@@ -318,6 +324,7 @@ describe("the stream deltas — RLS is static text, not a runtime hope", () => {
         "create policy p2 on competition_passes for all to app_user using (true);",
         "create policy p3 on sponsors for select to app_user using (exists (select 1 from competition_passes));",
         "CREATE POLICY p4 ON COMPETITION_PASSES FOR ALL TO APP_USER USING (true);",
+        "grant select on org_stream_targets to public;",
       ];
       let checked = 0;
       for (const h of hostile) {
@@ -326,7 +333,7 @@ describe("the stream deltas — RLS is static text, not a runtime hope", () => {
         expect(got.excused.map(normaliseSql), `${h}: the pass clock is still the excused pair`).toEqual([...PASS_CLOCK_STATEMENTS]);
         checked++;
       }
-      expect(checked, "hostile statements checked").toBe(5);
+      expect(checked, "hostile statements checked").toBe(6);
     });
   });
 
