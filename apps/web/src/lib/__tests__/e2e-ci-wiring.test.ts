@@ -1217,6 +1217,45 @@ describe("e2e CI wiring", () => {
     expect(job, "the leg's projects run on ONE worker").toMatch(/run: npx playwright test \$\{\{ matrix\.projects \}\} --workers=1\n/);
   });
 
+  // 2026-12-11 (owner): the large phones (390 and 430) get 30 minutes, every other width keeps the file's 20. One job states
+  // ONE `timeout-minutes`, so the limit is read from the leg (`matrix.timeout_minutes`) with 20 as the fallback: a width put on
+  // the wrong side, or the fallback changed, moves a leg's limit without a red anywhere else, so the leg table is pinned.
+  it("e2e-mobile gives the 390 and 430 legs 30 minutes and every other leg the file's 20", async () => {
+    const yml = readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8")
+      .split("\n")
+      .map((line) => line.replace(/(^|\s)#.*$/, ""))
+      .join("\n");
+    const start = yml.indexOf("\n  e2e-mobile:\n");
+    expect(start, "no e2e-mobile job").toBeGreaterThan(-1);
+    const tail = yml.slice(start + 1);
+    const next = tail.slice(1).search(/\n {2}[a-z][\w-]*:\n/);
+    const job = next === -1 ? tail : tail.slice(0, next + 1);
+    const jobLimit = [...job.matchAll(/^ {4}timeout-minutes: *(.*?)\s*$/gm)].map((m) => m[1]);
+    expect(jobLimit, "e2e-mobile states ONE job timeout, read from the leg with 20 as the fallback").toEqual(["${{ matrix.timeout_minutes || 20 }}"]);
+    const legs = job
+      .split(/\n\s*- group: /)
+      .slice(1)
+      .map((block) => ({
+        group: block.split("\n")[0]!.trim(),
+        project: /--project=(\S+)/.exec(/\n\s*projects: *(.*)/.exec(block)?.[1] ?? "")?.[1] ?? "",
+        minutes: /\n\s*timeout_minutes: *(\d+)/.exec(block)?.[1] ?? null,
+      }));
+    // The widths the large-phone job runs, from the config's own project names (mobile-14 is the 390 project, mobile-430 the 430 one).
+    const largePhones = ["mobile-14", "mobile-430"];
+    const widths = (await configFor(undefined)).projects.map((p) => p.name ?? "");
+    for (const w of largePhones) expect(widths, `premise: the config has the ${w} project`).toContain(w);
+    expect(legs.length, "premise: e2e-mobile's legs were read").toBe(7);
+    let checked = 0;
+    for (const leg of legs) {
+      checked += 1;
+      expect(leg.minutes, `${leg.group}: ${largePhones.includes(leg.project) ? "a large phone carries 30" : "every other width carries no override (the 20 fallback)"}`).toBe(
+        largePhones.includes(leg.project) ? "30" : null,
+      );
+    }
+    expect(checked, "anti-vacuity: legs checked").toBe(7);
+    expect(legs.filter((l) => l.minutes === "30").map((l) => l.project).sort(), "exactly the two large phones").toEqual(largePhones.slice().sort());
+  });
+
   // 2026-11-26. Every guard above checks the CONFIG's slices, or one job's legs against a list typed here. None of them
   // reads e2e.yml's matrices and asks the question that matters: with exactly the legs that file dispatches, does every
   // spec run, and only once? A new slice with no leg, a shard `3/4` deleted, a `3/4` typed twice or a width dropped each

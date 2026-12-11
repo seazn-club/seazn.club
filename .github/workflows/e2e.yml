@@ -2703,7 +2703,9 @@ jobs:
     runs-on: ${{ vars.E2E_RUNNER || 'ubuntu-latest' }}
     # See e2e-parallel's timeout note: no job here had one, so a hung
     # Playwright run burned GitHub's 360-minute default. p95 is ~7 minutes.
-    timeout-minutes: 20
+    # 20 minutes, except the two large-phone legs (390 and 430): they carry
+    # `timeout_minutes: 30` in the matrix below (owner, 2026-12-11).
+    timeout-minutes: ${{ matrix.timeout_minutes || 20 }}
 
     # Grouped by device class, not round-robin, so a red leg names a coherent
     # band ("tablets are broken") instead of an arbitrary third of the matrix.
@@ -2774,9 +2776,11 @@ jobs:
           - group: phone 390
             slug: phone-390
             projects: --project=mobile-14
+            timeout_minutes: 30
           - group: phone 430
             slug: phone-430
             projects: --project=mobile-430
+            timeout_minutes: 30
           - group: tablet 768
             slug: tablet-768
             projects: --project=tablet-768
