@@ -1622,7 +1622,7 @@
   "billing.billedBy.note": "Le forfait, la carte et les factures relèvent de la personne qui paie, car un abonnement peut couvrir plusieurs organisations. Adressez-vous à elle si le forfait doit changer.",
   "billing.paymentFailed": "Votre dernier paiement a échoué. Corrigez la carte ci-dessous, puis réessayez.",
   "billing.paymentMethods": "Moyens de paiement",
-  "billing.cardsUnavailable": "Impossible de charger vos cartes pour le moment. Votre forfait, vos factures et vos coordonnées de facturation ci-dessous ne sont pas concernés.",
+  "billing.cardsUnavailable": "Impossible de charger vos cartes pour le moment. Votre forfait, vos factures et vos coordonnées de facturation ne sont pas concernés.",
   "billing.cardsRetry": "Réessayer",
   "billing.billingDetails": "Coordonnées de facturation",
   "billing.passes.title": "Achats d’Event Pass",

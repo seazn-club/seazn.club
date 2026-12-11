@@ -1622,7 +1622,7 @@
   "billing.billedBy.note": "El plan, la tarjeta y las facturas corresponden a quien paga, porque una suscripción puede cubrir varias organizaciones. Habla con esa persona si hay que cambiar el plan.",
   "billing.paymentFailed": "Tu último pago falló. Corrige la tarjeta a continuación y vuelve a intentarlo.",
   "billing.paymentMethods": "Métodos de pago",
-  "billing.cardsUnavailable": "No hemos podido cargar tus tarjetas en este momento. Tu plan, tus facturas y tus datos de facturación de abajo no se ven afectados.",
+  "billing.cardsUnavailable": "No hemos podido cargar tus tarjetas en este momento. Tu plan, tus facturas y tus datos de facturación no se ven afectados.",
   "billing.cardsRetry": "Reintentar",
   "billing.billingDetails": "Datos de facturación",
   "billing.passes.title": "Compras del pase de evento",
