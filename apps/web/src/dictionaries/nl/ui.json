@@ -6761,6 +6761,7 @@
   "scorepad.queue.resyncing": "Synchroniseren…",
   "scorepad.queue.throttled": "Bijwerken — te veel taps tegelijk",
   "scorepad.rejection.fallback": "Die actie kon niet worden vastgelegd.",
+  "scorepad.rejection.dismiss": "Sluiten",
   "scorepad.refusal.invalid": "Niet vastgelegd — die actie is hier niet geldig.",
   "scorepad.refusal.signedOut": "Niet vastgelegd — je sessie is beëindigd. Meld je opnieuw aan en probeer het nog eens.",
   "scorepad.refusal.planLocked": "Niet vastgelegd — voor deze actie is een hoger abonnement nodig.",

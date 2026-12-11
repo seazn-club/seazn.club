@@ -264,6 +264,21 @@ describe("reconcile — pure optimistic-vs-server comparison", () => {
     expect(reconcile(optimistic, server)).toEqual({ kind: "match", state: server });
   });
 
+  it("a state the server holds as JSON matches the optimistic one it was folded from: a key valued undefined is a key the wire never carries", () => {
+    // The server's state is a jsonb column (`match_states.state`): a key the module's fold leaves `undefined` is not there when it
+    // reads back. Reading that absence as a divergence made EVERY cricket ack a divergence (P0, 2026-12).
+    const optimistic = { phase: "live", fine: { fielding: undefined, ends: [1, 2] }, score: { home: 1, away: 0 } };
+    const server = JSON.parse(JSON.stringify(optimistic));
+    expect(Object.keys(server.fine), "rig: the wire form really lacks the key").toEqual(["ends"]);
+    expect(reconcile(optimistic, server)).toEqual({ kind: "match", state: server });
+  });
+
+  it("the negative pair: a differing value under a key the wire does carry still diverges", () => {
+    const optimistic = { fine: { fielding: undefined, ends: [1, 2] } };
+    const server = { fine: { ends: [1, 3] } };
+    expect(reconcile(optimistic, server)).toEqual({ kind: "diverged", optimistic, server });
+  });
+
   it("a real divergence reports both sides, never silently prefers one", () => {
     const optimistic = { phase: "live", score: { home: 1, away: 0 } };
     const server = { phase: "live", score: { home: 1, away: 1 } }; // e.g. a concurrent second scorer

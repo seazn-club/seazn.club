@@ -519,9 +519,12 @@ export interface UsePadPipelineResult {
    *  device on the same match can raise this without this scorer doing
    *  anything at all. */
   throttled: boolean;
-  /** The most recent permanent (422-class) refusal, if any. Cleared at the
-   *  start of the next submit. */
+  /** The most recent permanent (422-class) refusal, if any. It stays until the scorer dismisses it (`dismissRejection`): a later tap does
+   *  not clear it (P0, 2026-12 - a tap lost among rapid ones was reported for as long as the next tap took). The one exception is the
+   *  duplicate-press notice (`DOUBLE_SUBMIT`), which the next tap takes down: nothing was lost. */
   lastRejection: RejectionInfo | null;
+  /** The scorer has read `lastRejection`: take it down. */
+  dismissRejection: () => void;
   /** W2c Task 15 (X-SR-7) — the cfg this pad folds under NOW: the loaded one, or the rules it reloaded after a
    *  correction while those are newer than the loaded ones. Every reader of the format (the skin, the view) reads
    *  THIS, never the prop, or the board would show one format while the fold scores another. */
@@ -839,6 +842,14 @@ function mergeEnvelopesIntoLedger(
     }
   }
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+}
+
+/** What a new tap leaves on the pad's refusal line (P0, 2026-12). A REFUSED tap - the server's 422, the fold's own - stays reported until the
+ *  scorer dismisses it (`dismissRejection`): a later tap that lands must not erase the only evidence that an earlier one did not, which is
+ *  how six rapid cricket taps read as four with nothing said. The duplicate-press notice (`DOUBLE_SUBMIT`) lost nothing - the press was
+ *  taken once - so the next tap takes it down, as it always has. */
+function afterNextTap(prev: RejectionInfo | null): RejectionInfo | null {
+  return prev !== null && prev.code === "DOUBLE_SUBMIT" ? null : prev;
 }
 
 /**
@@ -1302,13 +1313,17 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   const [throttled, setThrottled] = useState(false);
   const [lastRejection, setLastRejection] = useState<RejectionInfo | null>(null);
   const [resyncing, setResyncing] = useState(false);
+  const dismissRejection = useCallback(() => setLastRejection(null), []);
   // Server-wins override — set only when reconciliation finds a REAL
   // divergence; cleared as soon as the next ack's reconciliation matches
   // again (a fresh optimistic fold from `ledgerEvents` is then correct).
-  const [serverOverride, setServerOverride] = useState<unknown>(undefined);
-  // W7a Task 2 fix round 1 (review I-3c): the outcome the server stored beside that state (`GET /state`'s `outcome`), from which the
-  // override's Time is read (`storedTimeCall`): the server sends no Time beside its state, but its outcome says whether a Time decided it.
-  const [serverOverrideOutcome, setServerOverrideOutcome] = useState<unknown>(null);
+  //
+  // P0 (2026-12, rapid cricket taps): an override is a statement about ONE ledger tip - `seq`, the tip the read it was decided from
+  // answered for. It says nothing about a tap made since: a pad that kept showing it built its next ball from a state without the balls
+  // still in flight, and the server refused that ball. The fold below uses it only while it is still true of what is on screen.
+  // `outcome` is the one the server stored beside that state (`GET /state`'s `outcome`; W7a Task 2 fix round 1, review I-3c), from which
+  // the override's Time is read (`storedTimeCall`): the server sends no Time beside its state, but its outcome says whether a Time decided it.
+  const [serverOverride, setServerOverride] = useState<{ state: unknown; outcome: unknown; seq: number } | undefined>(undefined);
 
   // W2c Task 15 — the newest rules version this pad KNOWS of (loaded or reloaded), for `runDrain`, a stable callback
   // that must judge an ack against the latest one. Raised synchronously by a reload (so a second refusal arriving
@@ -1355,7 +1370,6 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
             });
             // A server-wins override was a fold under the OLD rules: the next reconciliation decides afresh.
             setServerOverride(undefined);
-            setServerOverrideOutcome(null);
           } catch {
             // Best-effort, like `reconcileAfterAck`'s read: never crashes the pad over one flaky read.
           }
@@ -1445,10 +1459,11 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // (`storedTimeCall`, Task 2 fix round 1 I-3c); no other kernel fact rides beside it. A degraded fold is the last good fold's facts
   // (`lastGoodFactsRef`).
   const folded = useMemo((): FoldedOutcomeFacts<unknown> => {
-    if (serverOverride !== undefined) {
+    // Only while it is still true: nothing is in flight behind it, and the ledger has not moved past the tip it was decided at.
+    if (serverOverride !== undefined && pendingEnvelopes.size === 0 && serverOverride.seq === ledgerTipSeq(ledgerEvents)) {
       const entrants = { home: lineups.home.entrantId, away: lineups.away.entrantId };
-      const timeCall = storedTimeCall(sportModule, serverOverride, serverOverrideOutcome, entrants);
-      return foldedFactsOf({ state: serverOverride, settlement: null, timeCall });
+      const timeCall = storedTimeCall(sportModule, serverOverride.state, serverOverride.outcome, entrants);
+      return foldedFactsOf({ state: serverOverride.state, settlement: null, timeCall });
     }
     const events = [...ledgerEvents, ...pendingEnvelopes.values()];
     try {
@@ -1487,7 +1502,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       }
       return lastGoodFactsRef.current ?? foldedFactsOf({ state: lastGoodStateRef.current ?? sportModule.init(cfg, lineups), settlement: null, timeCall: null });
     }
-  }, [sportModule, cfg, lineups, ledgerEvents, pendingEnvelopes, serverOverride, serverOverrideOutcome, lastRejection]);
+  }, [sportModule, cfg, lineups, ledgerEvents, pendingEnvelopes, serverOverride, lastRejection]);
   const foldedState = folded.state;
 
   // `summaryOf`, never `module.summary`: on PF-1's path the headline shows the withdrawal's award (X-WO-1).
@@ -1504,16 +1519,24 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     async (nextLedgerEvents: EventEnvelope[]) => {
       setResyncing(true);
       try {
+        const tip = ledgerTipSeq(nextLedgerEvents);
         const server = await transport.fetchState(fixtureId);
         // `state: null` means "no match_states row at all" (getFixtureState:
         // `row.state ?? null`) — a real absence, never a fold to prefer over
         // one this hook already computed. Comparing against it would make
         // every ack on a fresh fixture "diverge" to null and blank the pad.
         if (server.state === null) return;
+        // P0 (2026-12, rapid cricket taps): a read is answered whenever the server gets to it, so its verdict can be about a tip this pad
+        // has left. Two reads are not a verdict at all: one OLDER than this ledger (it left before our own write landed, or came off a
+        // lagging copy: its state lacks taps we hold, and "differs" would put it over them), and one answered after this ledger MOVED ON
+        // while it was out (agreeing or differing, it is about a tip that is gone, and clearing or setting an override on it is wrong
+        // either way). The read that answers for the newer tip - its own ack's, or the stream's signal - decides. A read AHEAD of the ledger
+        // is someone's write this pad has not merged yet, and the server wins as it always has; what keeps that from hiding our own taps
+        // still in flight is `folded` below, which shows an override only while nothing is pending and the tip has not moved.
+        if (server.last_seq < tip || ledgerTipSeq(ledgerEventsRef.current) !== tip) return;
         const localFold = foldClient(sportModule, cfg, lineups, nextLedgerEvents);
         const verdict = reconcile<unknown>(localFold, server.state);
-        setServerOverride(verdict.kind === "diverged" ? verdict.server : undefined);
-        setServerOverrideOutcome(verdict.kind === "diverged" ? server.outcome : null);
+        setServerOverride(verdict.kind === "diverged" ? { state: verdict.server, outcome: server.outcome, seq: tip } : undefined);
       } catch {
         // A failed reconciliation read leaves the optimistic fold on screen
         // — best-effort, never crashes the pad over one flaky read.
@@ -2517,7 +2540,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       withPending.set(pending.idempotencyKey, pendingToEnvelope(fixtureId, identity, pending));
       commitPendingEnvelopes(withPending); // optimistic fold shows immediately
       markOwn(pending.idempotencyKey); // S12/#421 — this call submitted it, under THIS identity
-      setLastRejection(null);
+      setLastRejection(afterNextTap);
       // Everything below is async. A second submit arriving meanwhile is
       // judged by the window alone and joins the drain already running
       // (`runDrain`'s piggyback; the store is FIFO and `expectedSeq` above
@@ -2588,7 +2611,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       withPending.set(pending.idempotencyKey, pendingToEnvelope(fixtureId, identity, pending));
       commitPendingEnvelopes(withPending); // optimistic fold shows immediately, same as submit()
       markOwn(pending.idempotencyKey);
-      setLastRejection(null);
+      setLastRejection(afterNextTap);
       const heldUntil = Date.now() + holdMs;
       // Everything below is async. Deliberately NO runDrain() call here —
       // see this function's own doc: transmission stays deferred until
@@ -2658,7 +2681,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       commitPendingEnvelopes(withPending); // the original retired and the replacement standing, from this frame
       markOwn(replacement.idempotencyKey);
       markOwn(boundVoid.idempotencyKey);
-      setLastRejection(null);
+      setLastRejection(afterNextTap);
       const heldUntil = Date.now() + holdMs;
       // Both puts issued in this tick, the replacement first: the queue holds them in this order (`enqueueHeld`'s note).
       const held = trackEnqueue(enqueuesInFlight.current, replacement.idempotencyKey, enqueueHeld(store, replacement, holdMs, onDue));
@@ -2752,6 +2775,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     cfg,
     rulesChanged,
     dismissRulesChanged,
+    dismissRejection,
     resyncing,
     submit,
     events,

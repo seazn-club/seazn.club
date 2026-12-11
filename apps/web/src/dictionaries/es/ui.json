@@ -6761,6 +6761,7 @@
   "scorepad.queue.resyncing": "Sincronizando…",
   "scorepad.queue.throttled": "Poniéndose al día: demasiados toques a la vez",
   "scorepad.rejection.fallback": "No se pudo registrar esa acción.",
+  "scorepad.rejection.dismiss": "Descartar",
   "scorepad.refusal.invalid": "No se registró: esa acción no es válida aquí.",
   "scorepad.refusal.signedOut": "No se registró: tu sesión ha terminado. Inicia sesión y vuelve a intentarlo.",
   "scorepad.refusal.planLocked": "No se registró: esta acción requiere mejorar el plan.",

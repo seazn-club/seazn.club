@@ -9863,6 +9863,7 @@ export type DictionaryKey =
   | "scorepad.refusal.undoNotUndoable"
   | "scorepad.refusal.undoNothing"
   | "scorepad.refusal.undoWicketNotLatest"
+  | "scorepad.rejection.dismiss"
   | "scorepad.rejection.fallback"
   | "scorepad.skin.cricket.context.over"
   | "scorepad.skin.cricket.context.runRate"
