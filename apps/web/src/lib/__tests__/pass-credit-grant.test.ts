@@ -2,8 +2,9 @@
 //
 // The Event Pass grants the figure on its own `ai.credits.monthly` row in `plan_entitlements` (V577: 10); the retired L rung has no
 // row and keeps a constant (8). The grant is a ONE-TIME TOP-UP that stays in the wallet: no expiry, no clawback on downgrade, no cap.
-// (The one thing that takes it back is a refund of the pass itself: money returned, not a grant expiring; that path is
-// `recordPassRefund`, covered in billing-pass-financial-trace.test.ts and billing-pass-ai-credits.test.ts.)
+// (The one thing that takes it back is the pass's money going back: a full refund or a lost dispute, which end the pass and what is
+// left of its credits together. That path is `revokePassForReversedPayment` (lib/billing.ts), covered in event-pass-credits-money.test.ts
+// and billing-pass-financial-trace.test.ts.)
 //
 // Two halves. The declaration (DB-gated) proves every rung's grant has exactly ONE source, a catalogue row or the constant, never both
 // and never neither. The pure half hands `passCreditGrantFaults` fixture grants and proves it judges each rung against ITS OWN: those
