@@ -14,7 +14,7 @@ import { invalidateGroupEntitlements } from "@/lib/entitlements";
 import { getStripe } from "@/lib/stripe";
 import { STREAM_CLAWBACK_REASON, alertStreamClawback, notifyStaffDispute } from "./staff-alerts";
 import { groupForCustomer, primaryOrgForGroup } from "./group-resolution";
-import { isSubscriptionCharge, paymentBoughtAPass } from "./unrecorded-pass";
+import { paymentBelongsToSubscription } from "./subscription-charge";
 
 // ---------------------------------------------------------------------------
 // Platform-charge disputes (Task 7, P1-4, decisions §6.2)
@@ -134,11 +134,12 @@ export async function handlePlatformDispute(
   if (!customer) return false;
   const subscriptionId = await groupForCustomer(customer);
   if (!subscriptionId) return false; // not a platform subscription charge
-  // A group's payer buys a pass on the GROUP's own customer, the one its subscription is charged on, so the customer does not say which this
-  // is. When Stripe says the payment bought a pass, it is the pass's and not the subscription's: its row is not here yet (the purchase is
-  // unrecorded) or is gone (a lost dispute took it), and a lost `closed` must never cancel Pro for it. Unmatched here, the dispatcher keeps
-  // a `created` for the sweeper's retry and asks the pass question of a lost `closed` (dispatch.ts, unrecorded-pass.ts).
-  if (intent && !isSubscriptionCharge(description) && (await paymentBoughtAPass(intent))) return false;
+  // The customer does not say what the charge was for: a group's payer pays for a pass, an AI credit pack and a Seazn credit pack on the GROUP's
+  // own customer too. The subscription's arm below acts only on a charge that belongs to the subscription, so a purchase whose row is not here
+  // (not recorded yet, taken back already, or a product whose disputes are not matched by payment) is not this arm's: unmatched, the dispatcher
+  // keeps a `created` for the sweeper's retry and asks the pass question of a lost `closed` (dispatch.ts, unrecorded-pass.ts). One Stripe
+  // question per delivery, asked only here and only when the charge's own description does not say.
+  if (intent && !(await paymentBelongsToSubscription(intent, description))) return false;
   // The dispute is against the GROUP's invoice; staff notification still needs
   // one org to name, so the group's primary org stands in for it.
   const orgId = await primaryOrgForGroup(subscriptionId);

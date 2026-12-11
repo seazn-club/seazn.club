@@ -17,6 +17,8 @@ import "server-only";
 //   invoices          invoice.payment_failed / payment_succeeded / payment_action_required, renewal true-up
 //   refunds           charge.refunded: pass revoke, AI pack + match-credit claw-back
 //   disputes          platform-charge disputes
+//   subscription-charge  does a charge on a group's customer belong to its subscription (the one rule behind the subscription's dispute arm)
+//   unrecorded-pass   the payment of a pass that went back before its purchase was recorded
 //   connect           Connect payout health and external-account changes
 //   addon-sync        seat / extra-org add-on rows from subscription items
 //   addon-pricing     extra-org rider re-pricing and its reconciliation sweep

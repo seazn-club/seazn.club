@@ -8,6 +8,7 @@ import type Stripe from "stripe";
 import { passKeyForSession, revokePassOf } from "@/lib/billing";
 import { sql } from "@/lib/db";
 import { getStripe } from "@/lib/stripe";
+import { isSubscriptionCharge } from "./subscription-charge";
 
 /**
  * The LAST step of a full refund and of a lost dispute, after every product has had its turn: asked only about a payment none of them knows, so
@@ -22,20 +23,13 @@ export async function rememberUnrecordedPassReversal(event: Stripe.Event, paid: 
   if (await paymentBoughtAPass(paid.intent)) await revokePassOf(paid.intent);
 }
 
-/** What Stripe writes on the charge of a subscription's invoice ("Subscription creation", "Subscription update"): no pass has it, so no question to ask. */
-export function isSubscriptionCharge(description: string | null | undefined): boolean {
-  return !!description?.startsWith("Subscription ");
-}
-
 /**
- * Did this payment buy an Event Pass: does Stripe hold a Checkout Session that carries a pass's `pass_key` and was paid by it? The one test of
- * "this charge is a pass's", for every reader of a charge that does not say what it was for: the reversal above, and a dispute whose charge sits
- * on a billing group's own Stripe customer (disputes.ts), where the customer alone cannot tell a pass from the group's subscription.
+ * Did this payment buy an Event Pass: does Stripe hold a Checkout Session that carries a pass's `pass_key` for it?
  *
  * Stripe is the only authority, so when it cannot answer this throws: the caller's event fails and runs again later. False without a Stripe key
  * (nothing to ask).
  */
-export async function paymentBoughtAPass(intent: string): Promise<boolean> {
+async function paymentBoughtAPass(intent: string): Promise<boolean> {
   if (!process.env.STRIPE_SECRET_KEY) return false;
   const { data } = await getStripe().checkout.sessions.list({ payment_intent: intent, limit: 1 });
   return data.some((session) => passKeyForSession(session) !== null);

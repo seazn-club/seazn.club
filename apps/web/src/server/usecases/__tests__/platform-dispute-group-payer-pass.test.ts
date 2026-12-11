@@ -1,12 +1,16 @@
-// A dispute on an Event Pass that a billing group's PAYER bought. The pass is charged on the group's own Stripe customer
-// (api/billing/pass-checkout), the same customer the group's Pro subscription is charged on, so a dispute whose pass row is not there
-// (the purchase is not recorded yet, or the pass was taken back already) used to match the SUBSCRIPTION by customer: a lost `closed`
-// then cancelled Pro and its add-ons, and the pass question (`rememberUnrecordedPassReversal`) was never asked, so the purchase, replayed
-// later, brought the pass back for money that had gone back. A charge that Stripe says paid a pass's Checkout Session is the pass's,
-// whoever's customer it was on.
+// A dispute on a one-off purchase that a billing group's PAYER made. A pass, an AI credit pack and a Seazn (relay) credit pack are charged on
+// the group's own Stripe customer (api/billing/pass-checkout, credit-pack-checkout, relay-checkout), the same customer the group's Pro
+// subscription is charged on, so a dispute whose purchase row is not there (the purchase is not recorded yet, the pass was taken back already,
+// or the product's dispute is not matched by payment at all) used to match the SUBSCRIPTION by customer: a lost `closed` then cancelled Pro
+// and its add-ons, and for a pass the question `rememberUnrecordedPassReversal` asks was never reached, so the purchase, replayed later, brought
+// the pass back for money that had gone back.
 //
-// Driven through the webhook's own entry (`processStripeEvent`), with a Stripe that knows each payment's Checkout Session. Real Postgres
-// required; skipped without DATABASE_URL.
+// One rule decides it: the subscription arm acts only on a charge that belongs to the subscription. Stripe writes "Subscription ..." on the
+// charge of a subscription's invoice; where it does not say, the payment's invoice and that invoice's subscription do (invoicePayments.list,
+// `parent.subscription_details.subscription`).
+//
+// Driven through the webhook's own entry (`processStripeEvent`), with a Stripe that knows each payment's invoice and Checkout Session. Real
+// Postgres required; skipped without DATABASE_URL.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
@@ -18,9 +22,15 @@ const stripeMock = vi.hoisted(() => {
     if (mock.down) throw new Error("Stripe is down");
     return { data: sessions.has(q.payment_intent) ? [sessions.get(q.payment_intent)] : [] };
   });
+  // The invoice each payment paid, as invoicePayments.list returns it (expanded). A payment that paid none has no entry.
+  const invoices = new Map<string, unknown>();
+  const invoiceList = vi.fn(async (q: { payment: { payment_intent: string } }) => {
+    if (mock.invoiceDown) throw new Error("Stripe is down (invoices)");
+    return { data: invoices.has(q.payment.payment_intent) ? [invoices.get(q.payment.payment_intent)] : [] };
+  });
   const chargeRetrieve = vi.fn();
   const mock = {
-    sessions, list, chargeRetrieve, down: false,
+    sessions, list, invoices, invoiceList, chargeRetrieve, down: false, invoiceDown: false,
     stripe: {
       // No line items: the rung guard takes its documented "cannot read them" branch and mints (billing-pass-ai-credits.test.ts says why).
       checkout: { sessions: { retrieve: vi.fn(), list, listLineItems: vi.fn(async () => { throw new Error("this suite builds sessions with no line items"); }) } },
@@ -28,6 +38,7 @@ const stripeMock = vi.hoisted(() => {
       paymentMethods: { list: vi.fn(async () => ({ data: [] })) },
       paymentIntents: { retrieve: vi.fn(async () => ({ metadata: {} })) },
       charges: { retrieve: chargeRetrieve },
+      invoicePayments: { list: invoiceList },
     },
   };
   return mock;
@@ -37,6 +48,8 @@ vi.mock("@/lib/stripe", () => ({ getStripe: () => stripeMock.stripe }));
 import { sql } from "@/lib/db";
 import { seedPassBuyer } from "@/lib/__tests__/_pass-buyer";
 import { processStripeEvent } from "@/server/usecases/billing-events";
+import { recordPackPurchase } from "@/lib/credits";
+import { recordPurchase } from "@/server/usecases/stream-credits";
 import { aiRows, closeDb, seaznRows, uniq } from "./_event-pass-credits-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -75,13 +88,25 @@ function passSession(p: Payer) {
     payment_status: "paid", payment_intent: `pi_gp_${uniq()}`, customer: p.customer, currency: "gbp",
   };
   stripeMock.sessions.set(session.payment_intent, session);
+  oneOffInvoice(session.payment_intent);
   return session as unknown as Stripe.Checkout.Session;
+}
+/** The invoice a one-off Checkout payment made (`invoice_creation` is on for the pass and both packs): it belongs to no subscription. */
+function oneOffInvoice(intent: string) {
+  stripeMock.invoices.set(intent, { payment: { type: "payment_intent", payment_intent: intent }, invoice: { id: `in_${uniq()}`, parent: null } });
+}
+/** The invoice of one of the group's subscription's billing periods: Stripe v22 names the subscription under `parent.subscription_details`. */
+function subscriptionInvoice(intent: string) {
+  stripeMock.invoices.set(intent, {
+    payment: { type: "payment_intent", payment_intent: intent },
+    invoice: { id: `in_${uniq()}`, parent: { type: "subscription_details", subscription_details: { subscription: `sub_${uniq()}` } } },
+  });
 }
 const purchase = (session: Stripe.Checkout.Session) =>
   ({ id: `evt_${uniq()}`, type: "checkout.session.completed", data: { object: session } }) as unknown as Stripe.Event;
 /** A dispute as the webhook sends it: `charge` is an id string, and the customer is read off the charge Stripe retrieves. */
-function dispute(phase: "created" | "closed", intent: string, id: string, customer: string, status: Stripe.Dispute["status"] = "needs_response") {
-  stripeMock.chargeRetrieve.mockResolvedValue({ customer });
+function dispute(phase: "created" | "closed", intent: string, id: string, customer: string, status: Stripe.Dispute["status"] = "needs_response", description: string | null = null) {
+  stripeMock.chargeRetrieve.mockResolvedValue({ customer, description });
   return {
     id: `evt_${uniq()}`, type: phase === "created" ? "charge.dispute.created" : "charge.dispute.closed",
     data: { object: { id, status, amount: 2900, currency: "gbp", payment_intent: intent, charge: `ch_${uniq()}` } },
@@ -99,12 +124,14 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   stripeMock.list.mockClear();
+  stripeMock.invoiceList.mockClear();
   stripeMock.chargeRetrieve.mockReset();
   vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_not_a_key");
   vi.stubEnv("STAFF_ALERT_EMAIL", `staff-${RUN}@x.test`);
 });
 afterEach(() => {
   stripeMock.down = false;
+  stripeMock.invoiceDown = false;
   vi.unstubAllEnvs();
 });
 afterAll(async () => {
@@ -124,9 +151,13 @@ describe.skipIf(!HAS_DB)("a dispute on a pass that the group's payer bought", ()
 
     // The purchase is not recorded yet. A created dispute that matches nothing yet is kept for the sweeper's retry, as for any pass.
     await expect(processStripeEvent(dispute("created", intent, did, p.customer))).rejects.toThrow(/matched no registration\/sponsor\/platform charge/);
+    expect(stripeMock.invoiceList, "the one question a created dispute asks: is this charge the subscription's").toHaveBeenCalledTimes(1);
+    expect(stripeMock.list, "the pass question is the dispatcher's, and only a lost dispute reaches it").toHaveBeenCalledTimes(0);
     expect(await subscriptionOf(p.groupId), "the group's subscription is not the disputed charge").toMatchObject({ plan_key: "pro", status: "active", dispute_id: null, disputed_at: null });
 
     await processStripeEvent(dispute("closed", intent, did, p.customer, "lost"));
+    expect(stripeMock.invoiceList, "one more delivery, one more question, never two for the same delivery").toHaveBeenCalledTimes(2);
+    expect(stripeMock.list, "the pass question is asked once, by the dispatcher, for the payment nothing knows").toHaveBeenCalledTimes(1);
     expect(await subscriptionOf(p.groupId)).toMatchObject({ plan_key: "pro", status: "active", dispute_id: null });
     expect(await addonStatus(p.groupId), "the add-ons are the group's, paid on other charges").toEqual(["active"]);
     expect(await remembered(intent), "the payment is remembered as a pass's that went back").toBe(1);
@@ -174,19 +205,126 @@ describe.skipIf(!HAS_DB)("a dispute on a pass that the group's payer bought", ()
 });
 
 describe.skipIf(!HAS_DB)("a dispute on a charge of the group's own subscription", () => {
-  it("still reaches the subscription: created flags it, lost cancels the plan and the Stripe-billed add-ons", async () => {
+  it("Stripe's own description of a subscription charge is proof enough: created flags, lost cancels, and Stripe is asked nothing", async () => {
     const p = await groupPayer();
-    const intent = `pi_sub_${uniq()}`; // an invoice's payment: no Checkout Session of a pass names it
+    const intent = `pi_sub_${uniq()}`;
     const did = `dp_${uniq()}`;
+
+    await processStripeEvent(dispute("created", intent, did, p.customer, "needs_response", "Subscription update"));
+    expect(await subscriptionOf(p.groupId)).toMatchObject({ plan_key: "pro", status: "active", dispute_id: did });
+    await processStripeEvent(dispute("closed", intent, did, p.customer, "lost", "Subscription update"));
+    expect(await subscriptionOf(p.groupId)).toMatchObject({ plan_key: "community", status: "canceled", dispute_id: did });
+    expect(await addonStatus(p.groupId)).toEqual(["canceled"]);
+    expect(await breadcrumbKinds(did)).toEqual(["subscription", "subscription"]);
+    expect(stripeMock.invoiceList.mock.calls.length + stripeMock.list.mock.calls.length, "no question when the charge says what it is").toBe(0);
+  });
+
+  it("a charge that does not say what it is: its invoice names the subscription, so created flags it and lost cancels the plan and the add-ons", async () => {
+    const p = await groupPayer();
+    const intent = `pi_sub_${uniq()}`;
+    const did = `dp_${uniq()}`;
+    subscriptionInvoice(intent);
 
     await processStripeEvent(dispute("created", intent, did, p.customer));
     expect(await subscriptionOf(p.groupId)).toMatchObject({ plan_key: "pro", status: "active", dispute_id: did });
-    expect(stripeMock.list.mock.calls.map(([q]) => q.payment_intent), "premise: the pass question was asked, and answered no").toContain(intent);
 
     await processStripeEvent(dispute("closed", intent, did, p.customer, "lost"));
     expect(await subscriptionOf(p.groupId)).toMatchObject({ plan_key: "community", status: "canceled", dispute_id: did });
     expect(await addonStatus(p.groupId)).toEqual(["canceled"]);
     expect(await remembered(intent), "nothing of a subscription is remembered as a pass").toBe(0);
     expect(await breadcrumbKinds(did)).toEqual(["subscription", "subscription"]);
+    expect(stripeMock.invoiceList, "one question per delivery").toHaveBeenCalledTimes(2);
+    expect(stripeMock.list, "a matched dispute never reaches the pass question").toHaveBeenCalledTimes(0);
+  });
+
+  it("while Stripe cannot say whose invoice paid it, the event fails and runs again, and Pro is not cancelled on a guess", async () => {
+    const p = await groupPayer();
+    const intent = `pi_sub_${uniq()}`;
+    const did = `dp_${uniq()}`;
+    subscriptionInvoice(intent);
+
+    await processStripeEvent(dispute("created", intent, did, p.customer));
+    stripeMock.invoiceDown = true;
+    await expect(processStripeEvent(dispute("closed", intent, did, p.customer, "lost"))).rejects.toThrow("Stripe is down (invoices)");
+    expect(await subscriptionOf(p.groupId), "an unanswered question changes nothing").toMatchObject({ plan_key: "pro", status: "active", dispute_id: did });
+    expect(await addonStatus(p.groupId)).toEqual(["active"]);
+
+    stripeMock.invoiceDown = false;
+    await processStripeEvent(dispute("closed", intent, did, p.customer, "lost"));
+    expect(await subscriptionOf(p.groupId), "the retry asks again, and the answer is the subscription's").toMatchObject({ plan_key: "community", status: "canceled" });
+  });
+
+  it("without a Stripe key nothing can be asked, so the customer decides, as it did: an expanded charge on the group's customer reaches the subscription", async () => {
+    const p = await groupPayer();
+    const intent = `pi_sub_${uniq()}`;
+    const did = `dp_${uniq()}`;
+    vi.stubEnv("STRIPE_SECRET_KEY", "");
+    const expanded = {
+      id: `evt_${uniq()}`, type: "charge.dispute.created",
+      data: { object: { id: did, status: "needs_response", amount: 2900, currency: "gbp", payment_intent: intent, charge: { id: `ch_${uniq()}`, customer: p.customer, description: null } } },
+    } as unknown as Stripe.Event;
+    await processStripeEvent(expanded);
+    expect(await subscriptionOf(p.groupId)).toMatchObject({ plan_key: "pro", status: "active", dispute_id: did });
+    expect(stripeMock.invoiceList.mock.calls.length + stripeMock.list.mock.calls.length, "keyless: no question").toBe(0);
+  });
+});
+
+/** The group's customer pays for a credit pack too (api/billing/credit-pack-checkout, relay-checkout): a one-off Checkout payment with its own
+ *  invoice, which is not the subscription's. Its dispute must never reach the subscription, however the pack's own row stands. */
+describe.skipIf(!HAS_DB)("a dispute on a credit pack that the group's payer bought", () => {
+  type Kind = { name: string; metadata: Record<string, string>; record: (p: Payer, intent: string) => Promise<void> | void; matchedByIntent: boolean };
+  const KINDS: Kind[] = [
+    { name: "an AI credit pack, recorded", metadata: { kind: "credit_pack", pack_key: "small" }, matchedByIntent: false,
+      record: async (p, intent) => { await recordPackPurchase(p.groupId, 100, intent); } },
+    { name: "an AI credit pack, not recorded yet", metadata: { kind: "credit_pack", pack_key: "small" }, matchedByIntent: false, record: () => undefined },
+    { name: "a relay (Seazn) credit pack, not recorded yet", metadata: { kind: "stream_credits", pack: "5" }, matchedByIntent: false, record: () => undefined },
+    { name: "a relay (Seazn) credit pack, recorded", metadata: { kind: "stream_credits", pack: "5" }, matchedByIntent: true,
+      record: async (p, intent) => {
+        const cs = `cs_${uniq()}`;
+        await recordPurchase({ orgId: p.orgId, delta: 5, stripeEventId: cs, link: { checkoutSessionId: cs, paymentIntentId: intent, pack: "seazn_stream_pack_5", amountMinor: 600, currency: "gbp" } });
+      } },
+  ];
+
+  it.each(KINDS)("$name: created and lost leave Pro, its add-ons and its flags alone", async (kind) => {
+    const p = await groupPayer();
+    const intent = `pi_pack_${uniq()}`;
+    const did = `dp_${uniq()}`;
+    stripeMock.sessions.set(intent, { id: `cs_${uniq()}`, metadata: { org_id: p.orgId, ...kind.metadata }, payment_status: "paid", payment_intent: intent, customer: p.customer });
+    oneOffInvoice(intent);
+    await kind.record(p, intent);
+
+    const created = processStripeEvent(dispute("created", intent, did, p.customer));
+    if (kind.matchedByIntent) await created;
+    else await expect(created, "an unmatched created is kept for the sweeper, never turned into the subscription's").rejects.toThrow(/matched no registration\/sponsor\/platform charge/);
+    expect(await subscriptionOf(p.groupId)).toMatchObject({ plan_key: "pro", status: "active", dispute_id: null, disputed_at: null });
+
+    await processStripeEvent(dispute("closed", intent, did, p.customer, "lost"));
+    expect(await subscriptionOf(p.groupId), "a lost dispute on a pack never cancels the plan").toMatchObject({ plan_key: "pro", status: "active", dispute_id: null });
+    expect(await addonStatus(p.groupId), "nor the add-ons the group pays for monthly").toEqual(["active"]);
+    expect(await breadcrumbKinds(did), "nothing says the subscription was disputed").not.toContain("subscription");
+    expect(await hasPass(p.compId), "and no pass appears or goes").toBe(false);
+  });
+
+  it("the same pack, with the invoice question unanswered, fails the event and leaves Pro as it was", async () => {
+    const p = await groupPayer();
+    const intent = `pi_pack_${uniq()}`;
+    stripeMock.sessions.set(intent, { id: `cs_${uniq()}`, metadata: { org_id: p.orgId, kind: "credit_pack", pack_key: "small" }, payment_status: "paid", payment_intent: intent });
+    oneOffInvoice(intent);
+    stripeMock.invoiceDown = true;
+    await expect(processStripeEvent(dispute("closed", intent, `dp_${uniq()}`, p.customer, "lost"))).rejects.toThrow("Stripe is down (invoices)");
+    expect(await subscriptionOf(p.groupId)).toMatchObject({ plan_key: "pro", status: "active" });
+  });
+
+  it("a payment that paid no invoice at all is not the subscription's either", async () => {
+    const p = await groupPayer();
+    const intent = `pi_nothing_${uniq()}`; // Stripe holds no invoice payment for it
+    const did = `dp_${uniq()}`;
+    // The created first: a lost dispute only cancels the plan that a created one flagged (its dispute_id), so a lost alone proves nothing.
+    await expect(processStripeEvent(dispute("created", intent, did, p.customer))).rejects.toThrow(/matched no registration\/sponsor\/platform charge/);
+    expect(stripeMock.invoiceList, "premise: the question was asked").toHaveBeenCalledTimes(1);
+    expect(await subscriptionOf(p.groupId)).toMatchObject({ plan_key: "pro", status: "active", dispute_id: null, disputed_at: null });
+    await processStripeEvent(dispute("closed", intent, did, p.customer, "lost"));
+    expect(await subscriptionOf(p.groupId)).toMatchObject({ plan_key: "pro", status: "active", dispute_id: null });
+    expect(await addonStatus(p.groupId)).toEqual(["active"]);
   });
 });
