@@ -472,13 +472,13 @@ describe.skipIf(!HAS_DB)("the money of something else goes back while Stripe can
     }
   }
 
-  it("a subscription (lost): it is known by its customer, and Stripe is not asked", async () => {
+  it("a subscription (lost): it is known by its customer and by what Stripe wrote on its charge, and Stripe is not asked", async () => {
     const { orgId } = await seedPassBuyer();
     const customer = `cus_${uniq()}`;
     await sql`update subscriptions set stripe_customer_id = ${customer} where id = (select subscription_id from organizations where id = ${orgId})`;
     const base = disputeClosed(`pi_sub_${uniq()}`, "lost");
     stripeMock.list.mockClear();
-    await processStripeEvent({ ...base, data: { object: { ...base.data.object, charge: { id: `ch_${uniq()}`, customer } } } } as unknown as Stripe.Event);
+    await processStripeEvent({ ...base, data: { object: { ...base.data.object, charge: { id: `ch_${uniq()}`, customer, description: "Subscription update" } } } } as unknown as Stripe.Event);
     expect(stripeMock.list).not.toHaveBeenCalled();
   });
 

@@ -14,30 +14,31 @@ import { invalidateGroupEntitlements } from "@/lib/entitlements";
 import { getStripe } from "@/lib/stripe";
 import { STREAM_CLAWBACK_REASON, alertStreamClawback, notifyStaffDispute } from "./staff-alerts";
 import { groupForCustomer, primaryOrgForGroup } from "./group-resolution";
+import { isSubscriptionCharge, paymentBoughtAPass } from "./unrecorded-pass";
 
 // ---------------------------------------------------------------------------
 // Platform-charge disputes (Task 7, P1-4, decisions §6.2)
 // ---------------------------------------------------------------------------
 
-/** The Stripe customer behind a dispute's charge. A charge.dispute.* event
- *  carries `charge` as an id STRING, so reading the customer needs a charge
- *  retrieve — done OUTSIDE any tx and guarded on STRIPE_SECRET_KEY (mirroring
- *  platform-revenue); keyless envs skip it and the subscription branch no-ops.
+/** The Stripe customer behind a dispute's charge, and the description Stripe wrote on it. A charge.dispute.* event
+ *  carries `charge` as an id STRING, so reading either needs a charge retrieve — done OUTSIDE any tx and guarded on
+ *  STRIPE_SECRET_KEY (mirroring platform-revenue); keyless envs skip it and the subscription branch no-ops.
  *  An already-expanded charge object (tests) is read inline, no Stripe call. */
-async function disputeCustomerId(dispute: Stripe.Dispute): Promise<string | null> {
+async function disputedCharge(dispute: Stripe.Dispute): Promise<{ customer: string | null; description: string | null }> {
+  const read = (c: Stripe.Charge) => ({
+    customer: typeof c.customer === "string" ? c.customer : (c.customer?.id ?? null),
+    description: c.description ?? null,
+  });
   const charge = dispute.charge;
-  if (typeof charge === "object" && charge) {
-    return typeof charge.customer === "string" ? charge.customer : (charge.customer?.id ?? null);
-  }
+  if (typeof charge === "object" && charge) return read(charge);
   if (typeof charge === "string" && process.env.STRIPE_SECRET_KEY) {
     try {
-      const full = await getStripe().charges.retrieve(charge);
-      return typeof full.customer === "string" ? full.customer : (full.customer?.id ?? null);
+      return read(await getStripe().charges.retrieve(charge));
     } catch {
-      return null; // a retrieve failure must never block the webhook ACK
+      /* a retrieve failure must never block the webhook ACK */
     }
   }
-  return null;
+  return { customer: null, description: null };
 }
 
 /**
@@ -129,10 +130,15 @@ export async function handlePlatformDispute(
   }
 
   // Subscription charge? Matched by the Stripe customer on the charge.
-  const customer = await disputeCustomerId(dispute);
+  const { customer, description } = await disputedCharge(dispute);
   if (!customer) return false;
   const subscriptionId = await groupForCustomer(customer);
   if (!subscriptionId) return false; // not a platform subscription charge
+  // A group's payer buys a pass on the GROUP's own customer, the one its subscription is charged on, so the customer does not say which this
+  // is. When Stripe says the payment bought a pass, it is the pass's and not the subscription's: its row is not here yet (the purchase is
+  // unrecorded) or is gone (a lost dispute took it), and a lost `closed` must never cancel Pro for it. Unmatched here, the dispatcher keeps
+  // a `created` for the sweeper's retry and asks the pass question of a lost `closed` (dispatch.ts, unrecorded-pass.ts).
+  if (intent && !isSubscriptionCharge(description) && (await paymentBoughtAPass(intent))) return false;
   // The dispute is against the GROUP's invoice; staff notification still needs
   // one org to name, so the group's primary org stands in for it.
   const orgId = await primaryOrgForGroup(subscriptionId);

@@ -431,6 +431,7 @@ describe.skipIf(!HAS_DB)("platform-charge disputes — subscription", () => {
     const { orgId, customer } = await seedSubOrg("pro");
     stripeMock.retrieve.mockResolvedValue({
       customer,
+      description: "Subscription creation", // what Stripe writes on a subscription invoice's charge
     } as unknown as Stripe.Charge);
     const did = "dp_" + uniq();
     const ev = {
