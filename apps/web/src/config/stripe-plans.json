@@ -59,7 +59,7 @@
       "key": "event_pass",
       "product": {
         "name": "Seazn Club Event Pass",
-        "description": "One-time upgrade for a single competition, for 30 days from its first match: higher division and entrant limits, advanced formats, a lower entry-fee rate, branded exports, public player profiles, sponsor tiers and online sponsor invoices, realtime scoreboard, and a one-time top-up of AI credits added to your wallet."
+        "description": "One-time upgrade for a single competition, for 30 days from its first match: higher division and entrant limits, advanced formats, a lower entry-fee rate, branded exports, public player profiles, sponsor tiers and online sponsor invoices, realtime scoreboard, and one-time AI and Seazn credits that expire when the pass ends."
       },
       "price": {
         "lookup_key": "seazn_event_pass",

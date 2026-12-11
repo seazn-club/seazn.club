@@ -235,7 +235,7 @@ describe("stripe-plans.json names no retired feature and no false pass permanenc
     for (const rung of passRungs) {
       expect(rung.description, `${rung.key}: still announces higher limits`).toMatch(/\blimits\b/i);
       expect(rung.description, `${rung.key}: still announces a lower entry-fee rate`).toMatch(/\blower entry-fee rate\b/i);
-      expect(rung.description, `${rung.key}: still announces the one-time credit top-up`).toMatch(/\bone-time top-up of AI credits\b/i);
+      expect(rung.description, `${rung.key}: still announces the one-time credits and that they expire`).toMatch(/\bone-time AI and Seazn credits that expire when the pass ends\.$/i);
     }
   });
 

@@ -54,8 +54,8 @@ describe("passCreditGrantFaults judges each rung against ITS OWN grant", () => {
   // PLAN-LIMITS F4: the seed no longer types the grant at all ("+5 AI credits" is gone from both descriptions: a second copy of a
   // number whose authority is the catalogue, and the Checkout page cannot read it). What this witness still proves about the LIVE seed
   // is the two halves of "the grant is not typed wrongly": no rung quotes a credit figure (so none can quote the OTHER rung's), and
-  // each still announces a one-time top-up in words. The per-rung judgement of a figure that IS typed stays pinned by the cases below.
-  it.skipIf(!HAS_DB)("the live seed types no grant on either rung, and still announces the top-up", async () => {
+  // each still announces its one-time credits in words. The per-rung judgement of a figure that IS typed stays pinned by the cases below.
+  it.skipIf(!HAS_DB)("the live seed types no grant on either rung, and still announces its one-time credits", async () => {
     const grants = await passGrantsByRung(sql);
     expect(passCreditGrantFaults(passRungs, grants).filter((f) => !f.includes("does not state"))).toEqual([]);
     expect(passRungTypedFigureFaults(passRungs)).toEqual([]);
@@ -63,7 +63,7 @@ describe("passCreditGrantFaults judges each rung against ITS OWN grant", () => {
     expect(passRungs.length).toBeGreaterThan(0);
     expect(passRungs.map((r) => r.key)).toEqual([...PASS_KEYS]);
     for (const rung of passRungs) {
-      expect(rung.description, `${rung.key}: announces a one-time credit top-up`).toMatch(/\bone-time top-up of AI credits\b/i);
+      expect(rung.description, `${rung.key}: announces the one-time credits and that they expire`).toMatch(/\bone-time AI and Seazn credits that expire when the pass ends\.$/i);
       for (const grant of Object.values(grants)) {
         expect(rung.description, `${rung.key}: quotes no grant figure`).not.toContain(`+${grant} AI credits`);
       }
