@@ -2154,8 +2154,9 @@ export async function offerGroupTransfer(args: {
   await assertRecipientOwnsAnOrgInGroup(subscriptionId, recipient.id);
   // The recipient accepted nothing — the group is now simply on their account and they pay for it — so their notice is a DIFFERENT,
   // informational message from the offer. It is queued in the handover's own transaction (committed <=> queued), so a Stripe tidy-up
-  // that fails after it cannot lose it; a refused enqueue fails the handover (D1). The request makes the first attempt once the tidy-up
-  // is done; if the tidy-up throws, the worker sends it.
+  // that fails after it cannot lose it; a refused enqueue fails the handover (D1). The request runs the tidy-up first (`finishHandover`
+  // never throws: a step that fails is left to the ledger sweep) and then sends the notice, so the notice goes out whether or not the
+  // tidy-up finished. The email worker is the backstop for a request that dies before `dispatchNow`.
   const queued: string[] = [];
   const { tidyId } = await handOverGroup(group, recipient, null, async (tx) => {
     const id = await queueTransferNotice(tx, "group_transfer_complete", { subscriptionId, actorUserId, recipient });
