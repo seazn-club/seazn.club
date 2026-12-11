@@ -138,6 +138,16 @@ describe("retireCards", () => {
     expect(f.charged()).toBe("pm_old_card");
   });
 
+  it("the customer's default is kept too while the subscription is charged on another card of its own: it is what is charged the moment that card goes", async () => {
+    const f = afterHandOver();
+    f.state.sub!.defaultPm = "pm_old_card2"; // the subscription's own default outranks the customer's
+    expect(f.charged(), "premise: the card charged is the subscription's own, not the customer's default").toBe("pm_old_card2");
+    const res = await run(f, [...OLD, "pm_new"]);
+    expect(res.kept.sort(), "both defaults are kept, and nothing else of the list is").toEqual(["pm_new", "pm_old_card2"]);
+    expect(res.detached.sort()).toEqual(["pm_old_card", "pm_old_sepa"]);
+    expect(attached(f)).toEqual(["pm_new", "pm_old_card2"]);
+  });
+
   it("a group with no subscription has nothing to charge, so the customer default goes as well", async () => {
     const f = afterHandOver({ subscription: null });
     const res = await run(f, [...OLD, "pm_new"]);
