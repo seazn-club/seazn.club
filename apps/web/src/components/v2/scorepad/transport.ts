@@ -461,6 +461,10 @@ function makeTransport(auth: PadAuthMode, init: TransportInit = {}): PadTranspor
           method: "POST",
           headers,
           body: JSON.stringify(body),
+          // P0 (2026-12): a tap sent as the page unloads (`pagehide`, use-pad-pipeline.ts) must outlive it. The body is a few hundred bytes,
+          // far under the 64 KB a page may keep in flight. An answer lost to the unload is the ordinary lost answer: the entry stays
+          // queued and is resent under the same idempotency key, which the server answers from the ledger.
+          keepalive: true,
         });
       } catch (err) {
         return { kind: "network-error", message: messageOf(err) };

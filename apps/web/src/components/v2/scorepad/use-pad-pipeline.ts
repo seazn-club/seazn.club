@@ -350,7 +350,7 @@ import { rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport
 import type { NextMatchRef } from "@/lib/next-match-started";
 import type { ShownSides } from "@/lib/players-changed";
 import { useFixtureStream, type RealtimeConnector } from "./use-fixture-stream";
-import { drainForNavigation, registerPadFlush } from "./pad-flush";
+import { PAD_FLUSH_CAP_MS, drainForNavigation, registerPadFlush } from "./pad-flush";
 
 // Review finding 2: submit() minted a fresh idempotency key/expected_seq on
 // EVERY call with no guard at all, so a courtside double-tap (or two bound
@@ -2457,6 +2457,59 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // first to release what it holds and drain, through this hook's own store and `runDrain` (pad-flush.ts). Registered
   // for the life of the mount; nothing calls it unless such a control is on the page, so every other pad is unchanged.
   useEffect(() => registerPadFlush((deadline) => drainForNavigation(store, runDrain, deadline)), [store, runDrain]);
+
+  // P0 (2026-12): a score "looked lost" when the scorer left the match page inside the soft-commit hold. A held tap is durable
+  // (IndexedDB) but its release tick is a timer in this page's memory, so a leave left it unsent until the pad was opened again. Leaving
+  // the page now commits what is held, by whichever road the scorer left:
+  //   - in-app navigation unmounts the pad, and nothing else says so: release what is held and drain at once (below);
+  //   - closing the tab or reloading fires `pagehide` (and a tab the browser freezes fires `freeze`, whose timers then never run):
+  //     attempt the same release-and-drain (`leave`); the write itself is a `keepalive` request (transport.ts), which outlives the page;
+  //   - `beforeunload` asks the scorer to confirm, but only while something is unsent (the next effect).
+  // Merely switching tab or locking the phone fires none of these as a leave (`visibilitychange` is NOT used): the hold is the scorer's
+  // window to pick a name or take the tap back, and a notification glance must not close it. If the page is later frozen or killed, `freeze`
+  // / `pagehide` commit it, and failing that the next mount re-arms the remaining window (the mount effect above).
+  const leave = useCallback((): void => {
+    void drainForNavigation(store, () => runDrainRef.current(), Date.now() + PAD_FLUSH_CAP_MS).catch(() => undefined);
+  }, [store]);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.addEventListener("pagehide", leave);
+    if (typeof document !== "undefined") document.addEventListener("freeze", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      if (typeof document !== "undefined") document.removeEventListener("freeze", leave);
+    };
+  }, [leave]);
+  // The pad has gone from the page. Judged a microtask later - after the commit's whole effect pass, not a timer, which an unmount leaves
+  // none of - so a pad that replaced it in the same commit (a remount, the players-changed gate's key: `hand-over.ts`) is found on the
+  // page and takes the queue as it always has. With none there, anything still held is released and sent now rather than at the end of a
+  // hold nobody can act on; a queue with nothing held is left to the drain already on it.
+  useEffect(() => {
+    // Like the mount effect above: a browser concern. Without a window (the server render, the node-only unit suites that model a RELOAD
+    // by tearing the pad down) there is no page to leave, and a torn-down pad's held tap stays for the next mount to re-arm.
+    if (typeof window === "undefined") return;
+    return () => {
+      queueMicrotask(() => {
+        if (share.pads.size > 0) return;
+        void (async () => {
+          if (!(await store.list()).some((entry) => stillHeld(entry, Date.now()))) return;
+          leave();
+        })().catch(() => undefined);
+      });
+    };
+  }, [store, share, leave]);
+  // Unsent taps (queued, held, or on the wire without an answer) are the one thing the browser's leave prompt is for. Listening only
+  // while there are some keeps the page out of the prompt, and out of the way of the back/forward cache, when there are none.
+  const unsent = pendingEnvelopes.size > 0;
+  useEffect(() => {
+    if (!unsent || typeof window === "undefined") return;
+    const warn = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsent]);
 
   const submit = useCallback(
     async (type: string, payload: unknown, opts?: { dropWith?: string }) => {

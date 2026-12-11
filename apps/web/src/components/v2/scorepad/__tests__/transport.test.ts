@@ -77,6 +77,24 @@ describe("appendEvent — outcome mapping", () => {
     expect(calls[0]!.init?.body).toBe(JSON.stringify(BODY));
   });
 
+  // P0 (2026-12): a tap sent as the page unloads (`pagehide`, use-pad-pipeline.ts) must outlive it. Both doors, the console's and the device link's.
+  it.each([
+    ["the console", (fn: typeof fetch) => sessionTransport({ fetchFn: fn })],
+    ["a device link", (fn: typeof fetch) => deviceLinkTransport("dl_x", { fetchFn: fn })],
+  ])("%s: a write is sent keepalive, so a page that unloads does not cancel it; a read is not", async (_door, make) => {
+    const { fn, calls } = fakeFetch((url) =>
+      url.endsWith("/state")
+        ? fakeResponse(200, { ok: true, data: { status: "in_play", last_seq: 0, state: null, summary: null, outcome: null } })
+        : fakeResponse(201, { ok: true, data: { seq: 8, state_summary: null, outcome: null, status: "in_play" } }),
+    );
+    const transport = make(fn);
+    await transport.appendEvent("fx-1", BODY);
+    await transport.fetchState("fx-1");
+    expect(calls.map((c) => c.init?.method ?? "GET"), "rig: one write and one read were made").toEqual(["POST", "GET"]);
+    expect(calls[0]!.init?.keepalive, "the write").toBe(true);
+    expect(calls[1]!.init?.keepalive, "the read").toBeUndefined();
+  });
+
   // Fix A (device-void-mine): the ack now names the row it wrote. The pad
   // stamps that id on its ledger entry, so it must arrive intact — and a value
   // that is not a usable id must never be stamped, because a ledger entry
