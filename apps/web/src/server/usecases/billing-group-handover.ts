@@ -149,6 +149,32 @@ export async function handoverTidyFacts(id: string): Promise<{ groupId: string; 
 }
 
 /**
+ * Staff finished a PARKED tidy-up by hand in Stripe (the alert says how) and say so: the row is stamped done, so it leaves the console's
+ * list and the sweep never meets it again, and the staff user and the moment go on the audit log in the same transaction (a row that
+ * left the list with nobody on record is the thing this is written to avoid). Only a hand-over tidy-up the sweep has PARKED
+ * (`replay_attempts` 4, never done) qualifies: a Stripe event, a tidy-up still being retried, and one already done are all left alone and
+ * answer false, so no click can hide work nobody has done. Returns whether this call finished it.
+ */
+export async function markHandoverTidyDone(id: string, staffId: string): Promise<boolean> {
+  return sql.begin(async (tx) => {
+    const [row] = await tx<{ subscription_id: string | null; payload: unknown }[]>`
+      update billing_events set processed_at = now()
+       where id = ${id} and starts_with(id, ${ID_PREFIX}) and processed_at is null and replay_attempts >= 4
+      returning subscription_id, payload`;
+    if (!row) return false;
+    const customerId = (row.payload as { customerId?: unknown } | null)?.customerId;
+    // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx - it opens its own connection, outside the transaction.
+    await tx`
+      insert into staff_audit_log (actor_id, action, target_type, target_id, detail)
+      values (${staffId}, 'billing_handover_tidy_done', 'platform', ${id}, ${tx.json({
+        groupId: row.subscription_id,
+        customerId: typeof customerId === "string" ? customerId : null,
+      } as never)})`;
+    return true;
+  });
+}
+
+/**
  * The sweep's attempt: takes the row's lease first (a live lease means another run holds it, which is not an error), then runs. Throws
  * when the work did not finish, so the sweep counts the attempt.
  */

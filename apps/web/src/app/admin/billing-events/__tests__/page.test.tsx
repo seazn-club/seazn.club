@@ -12,6 +12,7 @@ const GROUP = "11111111-2222-4333-8444-555555555555";
 const TIDY = "handover_tidy:aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const EVT = "evt_page_stuck_1";
 const CUSTOMER = "cus_page_parked_1";
+const CARDS = ["pm_page_old_1", "pm_page_old_2"];
 
 vi.mock("@/lib/admin", () => ({ requireStaff: async () => ({ id: "staff-1" }), logStaffAction: async () => undefined }));
 vi.mock("@/lib/db", () => ({ sql: () => Promise.resolve([]) }));
@@ -20,6 +21,7 @@ vi.mock("@/lib/stripe", () => ({
   getStripe: () => ({ events: { list: async () => ({ data: [{ id: "evt_live_done", type: "invoice.paid", created: 1764590000, data: { object: {} } }] }) } }),
 }));
 vi.mock("@/components/admin-process-event", () => ({ ProcessEventButton: ({ eventId }: { eventId: string }) => <i data-stub={`process:${eventId}`} /> }));
+vi.mock("@/components/admin-tidy-done", () => ({ MarkTidyDoneButton: ({ id }: { id: string }) => <i data-stub={`done:${id}`} /> }));
 vi.mock("../group-labels", () => ({ groupLabelsByIds: async (ids: string[]) => new Map(ids.map((id) => [id, "2 organisations · Pat Payer"])) }));
 vi.mock("@/server/usecases/billing-events", () => ({
   HANDLED_EVENT_TYPES: [],
@@ -34,6 +36,7 @@ vi.mock("@/server/usecases/billing-events", () => ({
       org_name: null,
       subscription_id: GROUP,
       customer_id: CUSTOMER,
+      retire: CARDS,
       received_at: "2026-12-01T09:00:00.000Z",
       processed_at: null,
     },
@@ -49,14 +52,19 @@ describe("/admin/billing-events with a parked hand-over tidy-up", () => {
     expect(html, "premise: both rows are listed").toContain(TIDY);
     expect(html).toContain(EVT);
 
-    const note = html.match(/<span data-testid="tidy-note"[\s\S]*?<\/span>\s*<\/td>/)?.[0] ?? "";
+    // The note and its button share one block (a div); read from the note to the block's end.
+    const note = html.match(/data-testid="tidy-note"[\s\S]*?<\/div>/)?.[0] ?? "";
     expect(note, "the tidy-up row carries a note").not.toBe("");
     expect(note).toContain(CUSTOMER);
     expect(note).toContain(GROUP);
+    // The cards staff detach in Stripe are named in the note, each by its id (anti-vacuity: both of them, not just the first).
+    for (const pm of CARDS) expect(note, `the note names ${pm}`).toContain(pm);
     expect(html, "the group is named by its payer and size").toContain("2 organisations · Pat Payer");
 
     const buttons = [...html.matchAll(/data-stub="process:([^"]+)"/g)].map((m) => m[1]);
     expect(buttons, "exactly one Process now, and it is the Stripe event's").toEqual([EVT]);
     expect(html.match(/data-testid="tidy-note"/g), "one tidy-up note").toHaveLength(1);
+    // "Mark done" sits on the tidy-up row alone: the Stripe event keeps its Process now and has no way to be marked done.
+    expect([...html.matchAll(/data-stub="done:([^"]+)"/g)].map((m) => m[1]), "exactly one Mark done, on the tidy-up").toEqual([TIDY]);
   });
 });

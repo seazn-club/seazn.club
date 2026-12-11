@@ -10,6 +10,7 @@ import {
   type LedgerRow,
 } from "@/server/usecases/billing-events";
 import { ProcessEventButton } from "@/components/admin-process-event";
+import { MarkTidyDoneButton } from "@/components/admin-tidy-done";
 import { sql } from "@/lib/db";
 import { isHandoverTidyId } from "@/server/usecases/billing-group-handover";
 import { groupLabelsByIds } from "./group-labels";
@@ -29,7 +30,7 @@ interface Row {
   orgName: string | null;
   status: EventStatus;
   /** Set on a parked hand-over tidy-up (an internal ledger row, not a Stripe event): listed read-only, with the ids staff act on. */
-  tidy?: { groupId: string | null; customerId: string | null };
+  tidy?: { groupId: string | null; customerId: string | null; cards: string[] };
 }
 
 /** Live events straight from Stripe (the diff source). Null = no key or the
@@ -109,7 +110,7 @@ export default async function AdminBillingEventsPage() {
       created: new Date(r.received_at).toISOString(),
       orgName: (tidy && r.subscription_id ? groupLabels.get(r.subscription_id) : null) ?? r.org_name ?? null,
       status: "received" as const,
-      ...(tidy ? { tidy: { groupId: r.subscription_id ?? null, customerId: r.customer_id ?? null } } : {}),
+      ...(tidy ? { tidy: { groupId: r.subscription_id ?? null, customerId: r.customer_id ?? null, cards: r.retire ?? [] } } : {}),
     };
   });
   const pendingCount =
@@ -192,12 +193,20 @@ function EventTable({ title, rows }: { title: string; rows: Row[] }) {
                 <td className="px-3 py-2 text-right">
                   {r.tidy ? (
                     // Not a Stripe event, so there is nothing to re-fetch and replay: the sweep gave up on it, and staff finish it in
-                    // Stripe (the parked alert says how).
-                    <span data-testid="tidy-note" className="text-slate-400">
-                      Parked hand-over tidy-up. In Stripe, on customer <span className="font-mono">{r.tidy.customerId ?? "—"}</span>
-                      {" "}(group <span className="font-mono">{r.tidy.groupId ?? "—"}</span>): detach the previous payer&apos;s cards and set
-                      the name and email to the current payer. No Process now.
-                    </span>
+                    // Stripe (the parked alert says how), then press Mark done, which records who and when and takes the row off this list.
+                    <div className="space-y-2">
+                      <span data-testid="tidy-note" className="block text-slate-400">
+                        Parked hand-over tidy-up. In Stripe, on customer <span className="font-mono">{r.tidy.customerId ?? "—"}</span>
+                        {" "}(group <span className="font-mono">{r.tidy.groupId ?? "—"}</span>): detach the previous payer&apos;s cards
+                        {r.tidy.cards.length > 0 && (
+                          <>
+                            {" "}(<span className="font-mono">{r.tidy.cards.join(", ")}</span>)
+                          </>
+                        )}{" "}
+                        and set the name and email to the current payer. Then press Mark done. No Process now.
+                      </span>
+                      <MarkTidyDoneButton id={r.id} />
+                    </div>
                   ) : (
                     r.status !== "processed" && <ProcessEventButton eventId={r.id} />
                   )}

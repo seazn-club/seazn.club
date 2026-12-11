@@ -23,6 +23,8 @@ export interface LedgerRow {
   subscription_id?: string | null; // resolved group (#223)
   /** Only on a parked hand-over tidy-up row (`stuckLedgerEvents`): the Stripe customer whose cards are still to be detached. */
   customer_id?: string | null;
+  /** Only on a parked hand-over tidy-up row: the departing payer's payment methods (`pm_...`) still to be detached in Stripe. */
+  retire?: string[] | null;
   received_at: string;
   processed_at: string | null;
 }
@@ -222,7 +224,8 @@ export async function stuckLedgerEvents(
 ): Promise<LedgerRow[]> {
   return sql<LedgerRow[]>`
     select b.id, b.type, b.org_id, o.name as org_name, b.subscription_id, b.received_at, b.processed_at,
-           case when starts_with(b.id, ${HANDOVER_TIDY_ID_PREFIX}) then b.payload->>'customerId' end as customer_id
+           case when starts_with(b.id, ${HANDOVER_TIDY_ID_PREFIX}) then b.payload->>'customerId' end as customer_id,
+           case when starts_with(b.id, ${HANDOVER_TIDY_ID_PREFIX}) and jsonb_typeof(b.payload->'retire') = 'array' then b.payload->'retire' end as retire
     from billing_events b
     left join organizations o on o.id = b.org_id
     where b.processed_at is null
