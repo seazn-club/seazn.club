@@ -18,6 +18,9 @@ const h = vi.hoisted(() => ({
   /** The catalogue read: Community's figure as the matrix carries it; `matrixFails` makes the read itself reject. */
   communityFigure: 30 as number | null,
   matrixFails: false,
+  /** The organisation's own staff limit on the entrant key (`overrideRow`): null = none; `overrideFails` makes the read reject. */
+  override: null as { bool_value: boolean | null; int_value: number | null } | null,
+  overrideFails: false,
   /** How many times the page asked for the catalogue. */
   matrixReads: 0,
   errors: [] as unknown[][],
@@ -74,6 +77,10 @@ vi.mock("@/lib/entitlements", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/entitlements")>()),
   hasFeature: async () => false,
   orgPlanKey: async () => h.planKey,
+  overrideRow: async () => {
+    if (h.overrideFails) throw new Error("the override read failed");
+    return h.override;
+  },
   getLimit: async (...args: unknown[]) => {
     h.limitCalls.push(args);
     if (h.capFails) throw new Error("the entitlement read failed");
@@ -117,6 +124,8 @@ beforeEach(() => {
   h.online = false;
   h.communityFigure = 30;
   h.matrixFails = false;
+  h.override = null;
+  h.overrideFails = false;
   h.matrixReads = 0;
   h.errors = [];
   h.seen = [];
@@ -180,6 +189,26 @@ describe("/d/new tells the builder the entrant limit this competition has", () =
       checked++;
     }
     expect(checked, "anti-vacuity: three other figures").toBe(3);
+  });
+
+  it("a Community organisation whose staff limit EQUALS Community's figure is not shown Community's name: the figure is the same, the owner is not", async () => {
+    h.cap = h.communityFigure;
+    h.override = { bool_value: null, int_value: h.communityFigure };
+    await run();
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false });
+    // The pair, with the same page and figures: no staff limit names Community (the test above).
+    h.override = null;
+    h.seen = [];
+    await run();
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: true });
+  });
+
+  it("the staff-limit read fails: the limit is still stated, with no plan's name (a plan that cannot be confirmed is never named)", async () => {
+    h.cap = h.communityFigure;
+    h.overrideFails = true;
+    expect(await run()).toBe("RENDERED");
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false });
+    expect(h.errors.length, "the miss is logged").toBeGreaterThan(0);
   });
 
   it("an organisation not on Community is never shown Community's name, whatever its limit", async () => {

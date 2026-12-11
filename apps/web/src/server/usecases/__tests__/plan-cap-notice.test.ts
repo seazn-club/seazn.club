@@ -315,17 +315,43 @@ describe.skipIf(!HAS_DB)("a started division: the plan no longer applies to it",
   });
 });
 
-describe.skipIf(!HAS_DB)("a limit that is not the plan's figure is the division's limit", () => {
-  it("a staff limit on a Community organisation: its own kinds, nothing offered", async () => {
-    const s = await scene("football", "community");
-    const special = CAP + 8;
-    await sql`insert into org_entitlement_overrides (org_id, feature_key, int_value, reason) values (${s.auth.orgId}, ${ENTRANT_CAP_KEY}, ${special}, 'test - plan cap notice')`;
+describe.skipIf(!HAS_DB)("a limit staff set for this organisation is told as that, whatever its figure", () => {
+  const setStaffLimit = async (s: Scene, figure: number) => {
+    await sql`insert into org_entitlement_overrides (org_id, feature_key, int_value, reason) values (${s.auth.orgId}, ${ENTRANT_CAP_KEY}, ${figure}, 'test - plan cap notice')`;
     await invalidateOrgEntitlements(s.auth.orgId);
-    expect(await getLimit(s.auth.orgId, ENTRANT_CAP_KEY, s.competitionId), "premise: the staff limit is in force").toBe(special);
-    await fill(s, special - 1);
-    expect((await noticeOf(s))?.notice.limit).toEqual({ kind: "specialNear", held: special - 1, cap: special });
+    expect(await getLimit(s.auth.orgId, ENTRANT_CAP_KEY, s.competitionId), "premise: the staff limit is in force").toBe(figure);
+  };
+
+  it("a staff limit above Community's figure: its own kinds, nothing offered", async () => {
+    const s = await scene("football", "community");
+    const staff = CAP + 8;
+    await setStaffLimit(s, staff);
+    await fill(s, staff - 1);
+    expect((await noticeOf(s))?.notice.limit).toEqual({ kind: "staffNear", held: staff - 1, cap: staff });
     await fill(s, 1);
-    expect((await noticeOf(s))?.notice.limit).toEqual({ kind: "specialAt", cap: special, waiting: 0 });
+    expect((await noticeOf(s))?.notice.limit).toEqual({ kind: "staffAt", cap: staff, waiting: 0 });
+  });
+
+  it("a staff limit that EQUALS Community's figure is not the plan's own: the same kinds, no Pro offer (the plan's figure alone offers it)", async () => {
+    // The control first: with no override this organisation's limit IS the plan's figure, and the desk offers Pro at it.
+    const plain = await scene("football", "community");
+    await fill(plain, CAP);
+    expect((await noticeOf(plain))?.notice.limit, "control: no staff limit, the plan's own line").toMatchObject({ kind: "at", cap: CAP, offer: "upgrade" });
+    // The same figure, but staff set it for this organisation: a plan change would not move it, so it says so and offers nothing.
+    const s = await scene("football", "community");
+    await setStaffLimit(s, CAP);
+    await fill(s, CAP - 1);
+    expect((await noticeOf(s))?.notice.limit).toEqual({ kind: "staffNear", held: CAP - 1, cap: CAP });
+    await fill(s, 1);
+    expect((await noticeOf(s))?.notice.limit).toEqual({ kind: "staffAt", cap: CAP, waiting: 0 });
+  });
+
+  it("an override that has expired does not count: the plan's own line stays", async () => {
+    const expired = await scene("football", "community");
+    await sql`insert into org_entitlement_overrides (org_id, feature_key, int_value, reason, expires_at) values (${expired.auth.orgId}, ${ENTRANT_CAP_KEY}, ${CAP + 8}, 'test - expired', now() - interval '1 day')`;
+    await invalidateOrgEntitlements(expired.auth.orgId);
+    await fill(expired, CAP);
+    expect((await noticeOf(expired))?.notice.limit.kind, "an expired override: the plan's own at line").toBe("at");
   });
 });
 

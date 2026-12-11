@@ -90,7 +90,7 @@ export default async function NewDivisionPage({
   // `templateLocks` above: template → the feature it needs and this organisation lacks (format-gates.ts templateLocksForOrg).
   const viewerPlan = viewerPlanFrom(planKey);
   // Whether the limit is Community's own figure: only then may the card name Community (a staff limit or a size pack is another figure).
-  const entrantCap = entrantLimit === null ? undefined : entrantCapFor(entrantLimit.cap, viewerPlan, entrantLimit.communityFigure);
+  const entrantCap = entrantLimit === null ? undefined : entrantCapFor(entrantLimit.cap, viewerPlan, entrantLimit.communityFigure, entrantLimit.staffLimit);
 
   // Sport catalog + variant presets (system rows are tenant-readable, org
   // presets scoped by RLS — doc 07).

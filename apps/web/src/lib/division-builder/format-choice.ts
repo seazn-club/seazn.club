@@ -231,11 +231,12 @@ export interface EntrantCap {
 }
 
 /** The limit the builder is told, and whether the line may name Community. "Community" names Community's OWN figure, and only to a viewer on
- *  Community: a staff limit, a size pack or a retired pass makes the limit in force some other figure, and a Pro viewer whose limit happens to
- *  equal it is not on Community. `communityFigure` is Community's `entrants.per_division.max` row from the catalogue (null: unread, so no
- *  limit is ever named after a plan that cannot be confirmed). */
-export function entrantCapFor(cap: number | null, viewerPlan: ViewerPlan, communityFigure: number | null): EntrantCap {
-  return { cap, community: viewerPlan === "community" && cap !== null && communityFigure !== null && cap === communityFigure };
+ *  Community: a size pack or a retired pass makes the limit in force some other figure, and a Pro viewer whose limit happens to equal it is
+ *  not on Community. A limit staff set for this organisation (`staffLimit`) is not Community's even when its number is: the override
+ *  outranks the plan, and the number alone cannot say whose it is. `communityFigure` is Community's `entrants.per_division.max` row from the
+ *  catalogue (null: unread, so no limit is ever named after a plan that cannot be confirmed). */
+export function entrantCapFor(cap: number | null, viewerPlan: ViewerPlan, communityFigure: number | null, staffLimit = false): EntrantCap {
+  return { cap, community: !staffLimit && viewerPlan === "community" && cap !== null && communityFigure !== null && cap === communityFigure };
 }
 
 /** The line on the picked card about how many entrants the division can hold (plan limits PR 2, B3), stated before the wall:

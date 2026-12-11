@@ -23,8 +23,10 @@ import { formatMoneyExact } from "@/lib/format-money-exact";
 import type { MessageKey } from "@/lib/messages";
 import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess-cap";
 
-/** Whose figure the limit in force is: the viewing plan's own row, or another figure (a staff limit, a size pack, a retired pass). */
-export type CapOwner = "plan" | "special";
+/** Whose figure the limit in force is: the viewing plan's own row; a limit staff set for this organisation (even when its number is the
+ *  plan's: an override outranks the plan, so a plan change would not move it); or another figure (a size pack, a retired pass, a plan
+ *  whose figure could not be confirmed). */
+export type CapOwner = "plan" | "staff" | "special";
 /** Which line of an online chess division's judgment is the lowest (`capBinder`, server/external-play/online-entrant-cap.ts). */
 export type OnlineBinder = "plan" | "size" | "online";
 
@@ -85,6 +87,9 @@ export type LimitLine =
   | { kind: "near"; held: number; cap: number; max: number | null; saving: CardFeeSaving | null }
   /** At the plan's own limit: Pro (or an Event Pass) is offered. */
   | { kind: "at"; cap: number; waiting: number; offer: "upgrade" }
+  /** A limit staff set for this organisation: said so, nothing offered. */
+  | { kind: "staffNear"; held: number; cap: number }
+  | { kind: "staffAt"; cap: number; waiting: number }
   /** A limit that is not the plan's figure: the division's limit, nothing offered. */
   | { kind: "specialNear"; held: number; cap: number }
   | { kind: "specialAt"; cap: number; waiting: number }
@@ -150,6 +155,10 @@ function limitLine(i: PlanCapNoticeInput): LimitLine {
 
   // The plan's cap binds (a division that is not online, or an online one where the plan is the lowest line).
   const cap = i.doorCap;
+  if (i.capOwner === "staff") {
+    if (held >= cap) return { kind: "staffAt", cap, waiting };
+    return isNear(held, cap) ? { kind: "staffNear", held, cap } : { kind: "none" };
+  }
   if (i.capOwner === "special") {
     if (held >= cap) return { kind: "specialAt", cap, waiting };
     return isNear(held, cap) ? { kind: "specialNear", held, cap } : { kind: "none" };
@@ -225,6 +234,13 @@ export function planCapNoticeText(notice: PlanCapNotice, { msg, plural, locale }
     }
     case "at":
       text = msg("planCap.at", { cap: n(limit.cap) });
+      waitingCount = limit.waiting;
+      break;
+    case "staffNear":
+      text = plural("planCap.staffNear", limit.held, { n: n(limit.held), cap: n(limit.cap) });
+      break;
+    case "staffAt":
+      text = msg("planCap.staffAt", { cap: n(limit.cap) });
       waitingCount = limit.waiting;
       break;
     case "specialNear":
