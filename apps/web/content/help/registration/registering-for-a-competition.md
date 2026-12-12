@@ -57,6 +57,10 @@ Once you press it, the button says what it is doing. It reads **Saving your plac
 
 A card entry left unpaid holds your place for 48 hours. See [how card entry fees flow](/help/registration/card-payments).
 
+## Signing up after the event has started
+
+If play has already started, the sign-up page says so before you pay, for example "This event has started. The organiser will confirm your place." Your entry is taken and any fee charged as usual. Until the organiser adds you, your registration page does not say you are in: it says you are registered and what happens next, for example "You're registered and paid. The organiser will add your team to the table."
+
 ## Your registration page
 
 After you submit you land on your **registration page**. It shows each entry's status and your reference. It is also linked from your confirmation email. From it you can:
