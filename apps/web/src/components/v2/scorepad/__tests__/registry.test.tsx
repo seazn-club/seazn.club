@@ -16,6 +16,7 @@ import { ScorePad, lineupPairFrom, personNamesFrom } from "../registry";
 import { eventOutToEnvelope } from "../wire";
 import { foldClient } from "../module-client";
 import { PadHostV3 } from "../v3/pad-host";
+import { PadLineupLinkContext } from "../v3/no-roster-link";
 import type { SkinDefV3 } from "../v3/types";
 
 describe("eventOutToEnvelope", () => {
@@ -343,6 +344,40 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
     expect((output?.props as { queueDbName?: unknown }).queueDbName).toBe("scorepad-fx-1");
     // Hall TV task 10 re-review: no prop, no scan.
     expect((output?.props as { screenScan?: unknown }).screenScan).toBeUndefined();
+  });
+
+  // P0 (staging match #1): the console hands the pad a way to open its Lineup panel and the pad's "No roster available
+  // yet." sentences draw a button for it (v3/no-roster-link.tsx). The seam, by identity: the provider carries the
+  // console's own handler and the label in the reader's words; the host is still the same element inside it. With no
+  // handler (a device link's pad) the tree is exactly what it was, host first.
+  it("onOpenLineup reaches the lineup link's context by identity, wording included; without it the host is the root, unwrapped", () => {
+    const baseProps = {
+      fixtureId: "fx-1",
+      sportKey: "generic",
+      moduleVersion: "1.0.0",
+      resolvedConfig: genericConfig,
+      home,
+      away,
+      initialEvents: [],
+      auth: { kind: "session" as const },
+      identity: { recordedBy: "user-1", deviceLinkId: null },
+      entitlements: {},
+      stageKind: null,
+      rulesVersion: 1,
+      canOrganise: true,
+    };
+    const onOpenLineup = () => {};
+    const [wrapped] = renderIsland(ScorePad, { ...baseProps, onOpenLineup }).tree();
+    expect(wrapped?.type).toBe(PadLineupLinkContext.Provider);
+    const value = (wrapped?.props as { value?: { label?: unknown; onOpen?: unknown } }).value;
+    expect(value?.onOpen).toBe(onOpenLineup);
+    expect(value?.label).toBe("Open lineup");
+    const inner = (wrapped?.props as { children?: { type?: unknown; props?: { fixtureId?: unknown } } }).children;
+    expect(inner?.type, "the pad host sits inside the provider").toBe(PadHostV3);
+    expect(inner?.props?.fixtureId).toBe("fx-1");
+
+    const [bare] = renderIsland(ScorePad, baseProps).tree();
+    expect(bare?.type, "no handler: nothing added to the tree").toBe(PadHostV3);
   });
 
   it("a court screen's scan reaches the host verbatim (hall TV task 10 re-review: the pad then offers no ending)", () => {

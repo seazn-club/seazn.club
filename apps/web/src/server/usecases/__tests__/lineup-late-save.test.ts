@@ -30,6 +30,10 @@ type Rig = Awaited<ReturnType<typeof makeCommunityRig>>;
 const startingSlots = (personIds: readonly string[]) =>
   ({ slots: personIds.map((person_id) => ({ person_id, slot: "starting" as const, roles: [] as string[] })) }) as never;
 
+/** The saved rows' people, sorted (the read-back's `slots` is untyped on the wire). */
+const personIdsOf = (slots: readonly unknown[]): string[] =>
+  (slots as { person_id: string }[]).map((row) => row.person_id).sort();
+
 /** The staging state: a fixture in play, nobody's lineup saved. Returns the ledger tip after `core.start`. */
 async function startedWithNoLineup(sport: string): Promise<{ rig: Rig; tip: number }> {
   const rig = await makeCommunityRig(sport, { lineups: false });
@@ -72,8 +76,8 @@ describe.skipIf(!HAS_DB)("putLineup while a fixture is in play — the cricket m
     // The save the old code refused ("lineup is locked once a fixture is in_play").
     const home = await putLineup(rig.auth, rig.fixtureId, rig.entrantIds[0], startingSlots(homeIds));
     const away = await putLineup(rig.auth, rig.fixtureId, rig.entrantIds[1], startingSlots(awayIds));
-    expect(home.slots.map((s) => s.person_id).sort()).toEqual([...homeIds].sort());
-    expect(away.slots.map((s) => s.person_id).sort()).toEqual([...awayIds].sort());
+    expect(personIdsOf(home.slots)).toEqual([...homeIds].sort());
+    expect(personIdsOf(away.slots)).toEqual([...awayIds].sort());
 
     // The REAL consumer: the same ball now scores through the strict server fold, off the saved rows.
     const scored = await scoreEvent(rig.auth, rig.fixtureId, { expected_seq: tip, type: "cricket.ball", payload: ball });
@@ -217,7 +221,7 @@ describe.skipIf(!HAS_DB)("putLineup while a fixture is in play — the cricket m
       for (const [i, entrantId] of rig.entrantIds.entries()) {
         const ids = rig.personIdsBySide[i]!;
         const saved = await putLineup(rig.auth, rig.fixtureId, entrantId, startingSlots(ids));
-        expect(saved.slots.map((s) => s.person_id).sort(), `${sportModule.key} side ${i}`).toEqual([...ids].sort());
+        expect(personIdsOf(saved.slots), `${sportModule.key} side ${i}`).toEqual([...ids].sort());
         rowsSaved += saved.slots.length;
         // Locked the moment it has rows.
         const locked = await refusalOf(() => putLineup(rig.auth, rig.fixtureId, entrantId, startingSlots(ids)));

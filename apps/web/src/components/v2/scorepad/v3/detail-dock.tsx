@@ -47,6 +47,7 @@
 // the same reason tile-grid.tsx gives: a chip is a control, never a
 // readout.
 import { useEffect, useReducer, useRef, useState, type ReactElement } from "react";
+import { NoRosterLink } from "./no-roster-link";
 import type { DockChip, DockSpec } from "./types";
 import { mutateHeld, releaseHeld } from "../queue";
 import type { QueueStore } from "../queue-store";
@@ -602,9 +603,13 @@ export function DetailDock({ spec, heldId, store, heldUntil, t, now = Date.now }
       </div>
 
       {controller.emptyNote !== undefined && (
-        <p data-testid="pad-dock-no-roster" className="px-4 pb-2 text-xs text-slate-600">
-          {controller.emptyNote}
-        </p>
+        <div className="flex flex-col items-start gap-1 px-4 pb-2">
+          <p data-testid="pad-dock-no-roster" className="text-xs text-slate-600">
+            {controller.emptyNote}
+          </p>
+          {/* P0 (staging match #1): beside the sentence, never inside it (no-roster-link.tsx). */}
+          <NoRosterLink />
+        </div>
       )}
 
       <div className="px-4 pb-3">

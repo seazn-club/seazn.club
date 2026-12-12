@@ -86,6 +86,7 @@ import {
 // gives for keeping `renderActionRow`/`renderField` plain functions.
 import { attributionItemCaption, candidatesForPerson } from "../attribution-picker";
 import type { TFn } from "./context-strip";
+import { NoRosterLink } from "./no-roster-link";
 
 export type ActionFormValues = Record<string, PadFieldValue | undefined>;
 
@@ -406,9 +407,14 @@ function renderAttributionRow(
         // the engine and now dead-ends at a screen, so the screen owes the
         // scorer the way out. An OPTIONAL item has nothing to escalate:
         // Confirm still works without it, so it keeps the plain wording.
-        <p className={required ? "text-xs font-medium text-amber-700" : "text-xs text-slate-600"}>
-          {t(required ? "scorepad.attribution.noRosterRequired" : "scorepad.attribution.noRoster")}
-        </p>
+        <div className="flex flex-col items-start gap-1">
+          <p className={required ? "text-xs font-medium text-amber-700" : "text-xs text-slate-600"}>
+            {t(required ? "scorepad.attribution.noRosterRequired" : "scorepad.attribution.noRoster")}
+          </p>
+          {/* P0 (staging match #1): the way out the sentence above names ("Add a lineup for this fixture first"), as a
+              button where the console can open its Lineup panel (no-roster-link.tsx); beside the sentence, never in it. */}
+          <NoRosterLink />
+        </div>
       ) : (
         <div className="space-y-2">
           {groups.map((group) => (
