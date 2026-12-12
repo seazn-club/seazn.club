@@ -24,7 +24,7 @@ Other entries open a sheet with the names inside it, and some sheets mark a name
 
 Where a name is not marked **Required**, leaving it blank is fine. The entry still counts toward the score, the standings and the activity feed. What is missing is the player detail: an entry with no name cannot be placed on a player's record.
 
-With no lineup saved, the strip has no names to offer and only shows **Own goal** and **Penalty**. The message "No roster available yet." comes with an **Open lineup** button; see [started without saving](/help/scoring/lineups).
+With no lineup saved, the strip has no names to offer and only shows **Own goal** and **Penalty**. The message "No roster available yet." comes with an **Open lineup** button in the match console, while a side's lineup can still be saved. A scoring link shows the message alone; see [started without saving](/help/scoring/lineups).
 
 ## Common questions
 
