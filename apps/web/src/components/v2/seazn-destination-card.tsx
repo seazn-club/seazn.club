@@ -52,6 +52,13 @@ const CHIPS: readonly { key: MessageKey; Icon: LucideIcon }[] = [
   { key: "streaming.seazn.chip.replay", Icon: History },
 ];
 
+/** PR 4 D3: when Seazn is the better choice, in the order the card reads them. */
+const WHY_REASONS: readonly MessageKey[] = [
+  "streaming.seazn.why.short",
+  "streaming.seazn.why.newChannel",
+  "streaming.seazn.why.under18",
+];
+
 /** What the organiser chose, shown while the PUT is in flight and after it saved, until the page reads back something other than the
  *  value it was chosen against (`base`): then the server is the truth again (another admin's change shows on the next read). */
 type Choice = { base: boolean; value: boolean; saved: boolean };
@@ -185,7 +192,14 @@ export function SeaznDestinationCard({ orgId, offered, canEdit, paused = false }
       </div>
       {/* Phones: the body spans the card under the tile, the name and the switch; from md it sits in the name's column. */}
       <div className="col-span-3 min-w-0 md:col-span-1 md:col-start-2">
-        <p className={`max-w-prose text-sm ${lit ? "text-slate-600" : "text-slate-500"}`}>{msg("streaming.seazn.why")}</p>
+        <p data-testid="seazn-card-why" className={`max-w-prose text-sm ${lit ? "text-slate-600" : "text-slate-500"}`}>{msg("streaming.seazn.why.lead")}</p>
+        {/* PR 4 D3: when Seazn is the better choice - three plain reasons under one lead-in, never a recommendation made for a match. */}
+        <p data-testid="seazn-card-better" className={`mt-2 max-w-prose text-sm font-medium ${lit ? "text-slate-700" : "text-slate-500"}`}>{msg("streaming.seazn.why.better")}</p>
+        <ul data-testid="seazn-card-reasons" className={`mt-1 max-w-prose list-disc space-y-0.5 pl-5 text-sm ${lit ? "text-slate-600" : "text-slate-500"}`}>
+          {WHY_REASONS.map((key) => (
+            <li key={key} data-testid="seazn-card-reason">{msg(key)}</li>
+          ))}
+        </ul>
         <ul data-testid="seazn-card-chips" className="mt-2.5 flex flex-col items-start gap-1.5 md:flex-row md:flex-wrap">
           {CHIPS.map(({ key, Icon }) => (
             <li
