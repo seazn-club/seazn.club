@@ -158,3 +158,38 @@ describe("register page (closed state) — every division closed, one for card p
     expect(html).not.toContain(en["register.cardPaymentsUnavailable"]);
   });
 });
+
+// P0 (2026-12-12): every division has started and takes nobody. "Registration is not open" read as "not yet"; the page says
+// the event has started. Any other reason in the mix keeps the plain line.
+describe("register page (closed state) — every division started with no room for late entries", () => {
+  const STARTED = { ...ALL_CLOSED_DIVISION, division_id: "div-3", closes_at: null, closed_reason: "started", late_entry: "closed" };
+  const render = async (divisions: unknown[]): Promise<string> => {
+    vi.resetModules();
+    vi.doMock("@/server/usecases/registrations", () => ({
+      publicRegistrationInfo: async () => ({
+        competition: { id: "comp-1", name: "Summer Smash", slug: "summer-smash", starts_on: null, ends_on: null },
+        org: { name: "Riverside CC", slug: "riverside", logo_url: null },
+        divisions,
+      }),
+    }));
+    const { default: RegisterPage } = await import("../page");
+    return renderToStaticMarkup(
+      await RegisterPage({
+        params: Promise.resolve({ orgSlug: "riverside", competitionSlug: "summer-smash" }),
+        searchParams: Promise.resolve({}),
+      }),
+    ).replace(/&#x27;/g, "'");
+  };
+
+  it("says the event has started when that is every division's reason; a window-closed one beside it keeps 'not open'", async () => {
+    const en = (await import("@/dictionaries/en/ui.json")).default as Record<string, string>;
+    const all = await render([STARTED, { ...STARTED, division_id: "div-4" }]);
+    expect(all).toContain(en["register.started.closed"]);
+    expect(all).not.toContain(en["register.notOpen"]);
+    expect(all).not.toContain("<form");
+
+    const mixed = await render([STARTED, ALL_CLOSED_DIVISION]);
+    expect(mixed).toContain(en["register.notOpen"]);
+    expect(mixed).not.toContain(en["register.started.closed"]);
+  });
+});

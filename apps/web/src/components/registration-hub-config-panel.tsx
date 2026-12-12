@@ -94,7 +94,11 @@ import {
   type DateTimeHalves,
 } from "@/components/registration-hub-tz-input";
 import { DateTimeField } from "@/components/v2/shared/datetime-field";
-import { fmtZoneAbbrev } from "@/lib/format";
+import { fmtPublicDeadline, fmtZoneAbbrev } from "@/lib/format";
+import { useConfirm } from "@/components/ui/confirm-provider";
+import { toRegistrationSettingsPutBody } from "@/components/registration-hub-config-state";
+import { sameSentBody } from "@/components/use-config-dirty";
+import { LATE_ENTRY_CLOSED, signUpsStayOpen, type LateEntryMode } from "@/lib/open-entry-stages";
 
 /** Appended to the time list on the two CUTOFF fields. The quarter-hour grid
  *  ends at 23:45, and a deadline that lands there closes the door 15 minutes
@@ -282,6 +286,8 @@ export function RegistrationHubConfigPanel({
 }) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
+  // Optional: only a save that keeps sign-ups open on a started division asks, and that one fails loudly without a dialog.
+  const confirm = useConfirm({ optional: true });
   const headingId = useId();
   // The refused-kind hint's id, per page: two division tabs can be mounted at once (T24), and OpenCloseSection is hookless.
   const kindHintId = useId();
@@ -298,7 +304,9 @@ export function RegistrationHubConfigPanel({
   const locale = useLocaleOrDefault();
   const { state, saved, readOnly, loadError, busy, errors, formError, saveOutcome, patch, save, reset, clearFailure } =
     useRegistrationConfigPanelState(division, onSaved, (code, extra) =>
-      code === CHESS_INDIVIDUAL_ONLY
+      code === LATE_ENTRY_CLOSED
+        ? msg("reg.hub.config.lateEntry.closed")
+        : code === CHESS_INDIVIDUAL_ONLY
         ? msg("divset.err.chessIndividualOnly")
         : code === ENTRANT_KIND_NOT_ALLOWED
           ? msg("reg.settings.entrant.notAllowedError")
@@ -447,9 +455,32 @@ export function RegistrationHubConfigPanel({
       return "refused";
     }
     setClientErrors({});
+    // Awaited only when there is a question: a save with none starts in the same tick as the press.
+    const question = askAboutLateSignUps(onlyChanged);
+    if (question && !(await question)) return "refused";
     const result = await save({ onlyChanged });
     if (result.outcome !== "success") reveal(firstErrorSection(result.errors));
     return result.outcome;
+  }
+
+  // P0 (2026-12-12): sign-ups may stay open on a started division (the organiser's call), but never without saying how a
+  // late one joins. A format that takes nobody is not asked about: the server refuses it. Nor is a save sending no settings.
+  // Null when there is nothing to ask.
+  function askAboutLateSignUps(onlyChanged: boolean): Promise<boolean> | null {
+    const mode = readOnly?.lateEntry ?? null;
+    if (!state || mode === null || mode === "closed" || !signUpsStayOpen(state)) return null;
+    if (onlyChanged && saved && sameSentBody(toRegistrationSettingsPutBody(saved), toRegistrationSettingsPutBody(state))) return null;
+    if (!confirm) throw new Error("RegistrationHubConfigPanel needs <ConfirmProvider> to ask about late sign-ups");
+    const closing = state.closes_at
+      ? msg("reg.hub.config.lateEntry.closes", { date: fmtPublicDeadline(locale, orgTz, state.closes_at) })
+      : msg("reg.hub.config.lateEntry.noClose");
+    return confirm({
+      title: msg("reg.hub.config.lateEntry.confirmTitle"),
+      body: `${msg(`reg.hub.config.lateEntry.${mode}`)} ${closing}`,
+      confirmLabel: msg("reg.hub.config.lateEntry.confirmLabel"),
+      cancelLabel: msg("reg.hub.config.cancel"),
+      size: "touch",
+    });
   }
 
   // One save at a time (B7 T23 re-review m2): a second ask while one is in flight — the bar's button, a host's handle — gets the
@@ -557,6 +588,7 @@ export function RegistrationHubConfigPanel({
             entryShapeLegacy={readOnly!.storedEntryShapeLegacy}
             allowedKinds={division.allowed_kinds}
             kindHintId={kindHintId}
+            lateEntry={readOnly!.lateEntry}
           />
         ) : id === "capacity" ? (
           <CapacitySection state={state} errors={fieldErrors} patch={patch} msg={msg} />
@@ -927,6 +959,7 @@ export function OpenCloseSection({
   entryShapeLegacy = false,
   allowedKinds,
   kindHintId,
+  lateEntry = null,
 }: {
   state: RegistrationConfigState;
   errors: Partial<Record<ConfigFieldKey, string>>;
@@ -946,6 +979,8 @@ export function OpenCloseSection({
   /** The refused-kind hint's id, for the select's aria-describedby: the page's own (useId), since the hub can hold two pages
    *  at once (T24) and this section is hookless. */
   kindHintId: string;
+  /** The division has started: how a sign-up joins now, said beside the closing date that stops new ones. */
+  lateEntry?: LateEntryMode | null;
 }) {
   // A short, DST-correct abbreviation ("BST", "IST") rather than the raw
   // IANA string — matches the zone labelling the row already shows
@@ -1079,6 +1114,16 @@ export function OpenCloseSection({
           />
           {errors.closes_at && (<p data-field-error="closes_at" role="alert" className="mt-1 text-xs text-red-600">{errors.closes_at}</p>)}
         </div>
+        {lateEntry && (
+          <p
+            data-testid="reg-late-entry"
+            data-mode={lateEntry}
+            role="status"
+            className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          >
+            {msg(`reg.hub.config.lateEntry.${lateEntry}`)}
+          </p>
+        )}
       </div>
     </section>
   );

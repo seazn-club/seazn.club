@@ -28,10 +28,24 @@ import { Disclosure, sectionTitle } from "@/components/registration-hub-config-s
 const net = vi.hoisted(() => ({
   calls: [] as { url: string; method: string; json?: unknown }[],
   getResponse: null as unknown,
+  /** What the PUT answers with when it does not reject. */
+  putResponse: {} as unknown,
   patchRejection: null as unknown,
   putRejection: null as unknown,
   /** B7 T23: holds the PUT open until released, so a test can type while a save is in flight. */
   putGate: null as Promise<void> | null,
+}));
+
+// P0: the panel asks before saving sign-ups that stay open on a started division. `answer` is what the organiser presses.
+const dialog = vi.hoisted(() => ({
+  answer: true,
+  asked: [] as { title: string; body: unknown; confirmLabel: string; cancelLabel?: string }[],
+}));
+vi.mock("@/components/ui/confirm-provider", () => ({
+  useConfirm: () => async (opts: { title: string; body: unknown; confirmLabel: string; cancelLabel?: string }) => {
+    dialog.asked.push(opts);
+    return dialog.answer;
+  },
 }));
 
 // B7 T23: the page layout opens every section from md up, read through `useMdUp` (null = the server snapshot, "not known yet",
@@ -94,7 +108,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
           net.putRejection = null;
           return Promise.reject(e);
         }
-        return net.putGate ? net.putGate.then(() => ({})) : Promise.resolve({});
+        return net.putGate ? net.putGate.then(() => net.putResponse) : Promise.resolve(net.putResponse);
       }
       return Promise.resolve({});
     },
@@ -304,6 +318,9 @@ function accordionSection(tree: ReturnType<typeof expandPanel>, id: string) {
 beforeEach(() => {
   net.calls = [];
   net.getResponse = { ...RESPONSE };
+  net.putResponse = {};
+  dialog.answer = true;
+  dialog.asked = [];
   net.patchRejection = null;
   net.putRejection = null;
   net.putGate = null;
@@ -2794,5 +2811,107 @@ describe("RegistrationHubConfigPanel — page layout (B7 T23)", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+// P0 (2026-12-12): an organiser opened paid sign-ups on a league that had started and nothing said so. The panel says how a
+// late sign-up joins (by format), asks before a save that keeps sign-ups open, and words the server's refusal.
+describe("RegistrationHubConfigPanel — a division that has already started", () => {
+  const OPEN_NOW = { ...RESPONSE, closes_at: null };
+  const en = uiEn as Record<string, string>;
+  /** The page's one notice. `deepExpand` reaches a section twice (as the Disclosure's child and in its output), so one notice
+   *  is found twice; its words and mode are deduplicated. */
+  const notice = (tree: ReturnType<typeof expandPanel>) => [
+    ...new Map(
+      tree
+        .filter((e) => propsOf(e)["data-testid"] === "reg-late-entry")
+        .map((e) => [`${String(propsOf(e)["data-mode"])}|${textOf(e)}`, e] as const),
+    ).values(),
+  ];
+  async function panel(response: Partial<RegistrationSettingsResponse>) {
+    net.getResponse = { ...OPEN_NOW, ...response };
+    const island = renderIsland(RegistrationHubConfigPanel, BASE_PROPS, expandPanel);
+    await flush();
+    return island;
+  }
+  async function save(island: Awaited<ReturnType<typeof panel>>) {
+    const btn = island.tree().find((e) => e.type === "button" && propsOf(e)["data-action"] === "save")!;
+    await (propsOf(btn).onClick as () => Promise<unknown>)();
+    await flush();
+  }
+  const sent = () => net.calls.filter((c) => c.method !== "GET").map((c) => c.method);
+
+  it("says how late sign-ups join, one sentence per format, beside the closing date; nothing before Start", async () => {
+    let checked = 0;
+    for (const mode of ["table", "knockout", "swiss", "open", "closed"] as const) {
+      const island = await panel({ late_entry: mode });
+      const found = notice(island.tree());
+      expect(en[`reg.hub.config.lateEntry.${mode}`], `premise: ${mode} has words`).toBeTruthy();
+      expect(found.map((e) => textOf(e)), mode).toEqual([en[`reg.hub.config.lateEntry.${mode}`]]);
+      expect(propsOf(found[0]!)["data-mode"], mode).toBe(mode);
+      checked++;
+    }
+    expect(checked).toBe(5);
+    expect(notice((await panel({ late_entry: null })).tree())).toEqual([]);
+  });
+
+  it("asks before saving: Cancel sends nothing, confirming sends the save", async () => {
+    dialog.answer = false;
+    const island = await panel({ late_entry: "table" });
+    await save(island);
+    expect(dialog.asked).toHaveLength(1);
+    expect(dialog.asked[0]!.title).toBe(en["reg.hub.config.lateEntry.confirmTitle"]);
+    expect(dialog.asked[0]!.confirmLabel).toBe(en["reg.hub.config.lateEntry.confirmLabel"]);
+    expect(String(dialog.asked[0]!.body)).toContain(en["reg.hub.config.lateEntry.table"]);
+    expect(String(dialog.asked[0]!.body)).toContain(en["reg.hub.config.lateEntry.noClose"]);
+    expect(sent()).toEqual([]);
+
+    dialog.answer = true;
+    await save(island);
+    expect(sent().sort()).toEqual(["PATCH", "PUT"]);
+  });
+
+  it("does not ask when the save leaves nobody able to sign up, or before Start, or when the format refuses", async () => {
+    const cases: [string, Partial<RegistrationSettingsResponse>][] = [
+      ["sign-ups off", { late_entry: "table", enabled: false }],
+      ["closing date passed", { late_entry: "table", opens_at: null, closes_at: "2020-01-01T00:00:00Z" }],
+      ["not started", { late_entry: null }],
+      ["closed format", { late_entry: "closed" }],
+    ];
+    let checked = 0;
+    for (const [why, response] of cases) {
+      dialog.asked = [];
+      net.calls = [];
+      await save(await panel(response));
+      expect(dialog.asked, why).toEqual([]);
+      expect(sent(), why).toContain("PUT");
+      checked++;
+    }
+    expect(checked).toBe(cases.length);
+  });
+
+  it("shows the warning the save response carries, when the division started while the page was open", async () => {
+    const island = await panel({ late_entry: null });
+    net.putResponse = { late_entry: "swiss" };
+    await save(island);
+    expect(notice(island.tree()).map((e) => textOf(e))).toEqual([en["reg.hub.config.lateEntry.swiss"]]);
+    // Now it asks on the next save.
+    await save(island);
+    expect(dialog.asked).toHaveLength(1);
+  });
+
+  it("words the server's refusal beside 'open for public', in the organiser's language", async () => {
+    lang.locale = "fr";
+    const fr = JSON.parse(
+      readFileSync(new URL("../../dictionaries/fr/ui.json", import.meta.url), "utf8"),
+    ) as Record<string, string>;
+    const island = await panel({ late_entry: "closed" });
+    net.putRejection = new ApiV1Error("This division has already started and can't take new entries.", 422, "LATE_ENTRY_CLOSED");
+    await save(island);
+    lang.locale = "en";
+    const err = island.tree().find((e) => propsOf(e)["data-field-error"] === "enabled");
+    expect(fr["reg.hub.config.lateEntry.closed"], "premise: the French words exist").toBeTruthy();
+    expect(err, "beside the field").toBeTruthy();
+    expect(textOf(err)).toBe(fr["reg.hub.config.lateEntry.closed"]);
   });
 });

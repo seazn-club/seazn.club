@@ -25,6 +25,7 @@ import {
 } from "@/components/registration-hub-config-state";
 import { mapSaveError, type ConfigFieldKey } from "@/components/registration-hub-save-error";
 import { sameSentBody } from "@/components/use-config-dirty";
+import type { LateEntryMode } from "@/lib/open-entry-stages";
 
 export interface RegistrationHubConfigDivisionLike extends DivisionEligibility {
   division_id: string;
@@ -48,6 +49,8 @@ export interface ReadOnlyEcho {
   /** An individual-only (chess) division whose STORED settings still hold a pair/team/solo-pool shape from before the
    *  ruling: the panel seeds individual and says that saving moves it. */
   storedEntryShapeLegacy: boolean;
+  /** The division has started: what a sign-up gets now. Moved by each save's answer. */
+  lateEntry: LateEntryMode | null;
 }
 
 interface Loaded {
@@ -98,6 +101,7 @@ export function useRegistrationConfigPanelState(
             chargesEnabled: data.charges_enabled,
             orgPaymentInstructions: data.org_payment_instructions,
             storedEntryShapeLegacy: individualOnly && holdsNonIndividualEntry(data),
+            lateEntry: data.late_entry ?? null,
           },
         });
       })
@@ -150,6 +154,9 @@ export function useRegistrationConfigPanelState(
         : null,
     ]);
     setBusy(false);
+    // The settings answer says what a sign-up gets now: a division started while the page was open is warned from here on.
+    const answered = putResult.status === "fulfilled" ? (putResult.value as RegistrationSettingsResponse | null)?.late_entry : undefined;
+    if (answered !== undefined) setLoaded((prev) => (prev ? { ...prev, readOnly: { ...prev.readOnly, lateEntry: answered } } : prev));
     const patchOk = patchResult.status === "fulfilled";
     const putOk = putResult.status === "fulfilled";
     const nextErrors: Partial<Record<ConfigFieldKey, string>> = {};

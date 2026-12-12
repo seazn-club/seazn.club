@@ -575,9 +575,10 @@ async function cellC(rig: Rig): Promise<void> {
  *  the rig's (the division's registration settings), so the arrival is of that kind. */
 /** A free registration of the rig's kind (the division's registration settings say which), confirmed through the real
  *  `confirmRegistration` — the automatic arrival path. Answers the entrant it made. */
-async function registerAndConfirm(rig: Rig, name: string): Promise<string> {
+async function registerAndConfirm(rig: Rig, name: string, { signUpsOpen = true } = {}): Promise<string> {
   const settings = await putRegistrationSettings(rig.auth, rig.divisionId, {
-    enabled: true,
+    // Off where no stage can take anyone (the save refuses to keep sign-ups open there); the row still says the kind.
+    enabled: signUpsOpen,
     entrant_kind: rig.kind,
     fee_cents: 0,
     form_fields: [],
@@ -907,7 +908,9 @@ describe.runIf(HAS_DB)("X-SW-12 the playoff/knockout stage refuses a late entry"
         // never seats it — its field is the cut — and the Swiss does not move.
         const swissBefore = await rowsOf(rig.swissStageId);
         const tailBefore = await tailRowsOf(rig);
-        const arrival = await registerAndConfirm(rig, "Tail arrival");
+        // P0 (2026-12-12): new sign-ups cannot be opened here, since no stage can take them; one already made still confirms.
+        await expect(registerAndConfirm(rig, "Refused")).rejects.toMatchObject({ status: 422, code: "LATE_ENTRY_CLOSED" });
+        const arrival = await registerAndConfirm(rig, "Tail arrival", { signUpsOpen: false });
         expect(await firstRoundOf(arrival)).toEqual({ kind, swiss_first_round: CUT_ROUNDS + 1, swiss_first_round_stage_id: rig.swissStageId });
         expect((await lateRows(rig.divisionId)).at(-1), "recorded as joining after the last round").toEqual({
           stage_id: rig.swissStageId,

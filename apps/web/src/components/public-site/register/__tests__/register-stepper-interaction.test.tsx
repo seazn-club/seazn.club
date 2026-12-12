@@ -4872,3 +4872,70 @@ describe("B2 T10 - Review: you, entries with players, answers, consent; Edit goe
     });
   });
 });
+
+// P0 (2026-12-12): a sign-up on a league that had already started said nothing before payment. The notice words are the
+// dictionary's own; which one shows follows `late_entry`, the public panel's read of what a sign-up gets now.
+describe("a division that has already started says so before anyone pays", () => {
+  const STARTED: DivisionLike = { ...DIV_OPEN, late_entry: "table" };
+  const byTestId = (island: ReturnType<typeof mount>["island"], id: string) =>
+    island.tree().filter((e) => propsOf(e)["data-testid"] === id);
+  const words = (island: ReturnType<typeof mount>["island"], id: string) => byTestId(island, id).map((e) => textOf(e));
+
+  async function reachReview(division: DivisionLike) {
+    // A fresh draft per mount: the loop below mounts several times in one test.
+    (globalThis as { sessionStorage?: unknown }).sessionStorage = new MapStorage();
+    const m = mount([division]);
+    (propsOf(m.stepWho()).onChange as (p: object) => void)({ name: "Alex Test", email: "alex@example.com" });
+    const first = words(m.island, "register-started");
+    m.clickByText("Next");
+    setByAriaLabel(m.island, "Player 1 — Full name", "Alex Test");
+    m.clickByText("Next");
+    (propsOf(byId(m.island, "reg-consent-privacy")).onChange as (e: { target: { checked: boolean } }) => void)({
+      target: { checked: true },
+    });
+    m.clickByText("Next");
+    return { ...m, first };
+  }
+
+  it("one started division (the Entries step is skipped): the notice leads the first step and sits on Review's entry", async () => {
+    const m = await reachReview(STARTED);
+    expect(m.first).toEqual([String(EN_UI["register.started.table"])]);
+    expect(onReviewStep(m.island), "premise: on Review").toBe(true);
+    expect(words(m.island, "reg-review-started")).toEqual([String(EN_UI["register.started.table"])]);
+    // Once is enough on Review: the top banner steps aside for the line on the entry itself.
+    expect(byTestId(m.island, "register-started")).toHaveLength(0);
+  });
+
+  it("each way of joining late has its own sentence; a division that has not started says nothing", async () => {
+    let checked = 0;
+    for (const mode of ["table", "knockout", "swiss", "open"] as const) {
+      const m = await reachReview({ ...DIV_OPEN, late_entry: mode });
+      expect(words(m.island, "reg-review-started"), mode).toEqual([String(EN_UI[`register.started.${mode}`])]);
+      checked++;
+    }
+    expect(checked).toBe(4);
+    const early = await reachReview({ ...DIV_OPEN, late_entry: null });
+    expect(early.first).toEqual([]);
+    expect(byTestId(early.island, "reg-review-started")).toHaveLength(0);
+  });
+
+  it("two divisions: only the started division's card carries it, and no banner covers the other", () => {
+    const m = mount([STARTED, DIV_OPEN_2]);
+    (propsOf(m.stepWho()).onChange as (p: object) => void)({ name: "Alex Test", email: "alex@example.com" });
+    m.clickByText("Next");
+    expect(byTestId(m.island, "register-started")).toHaveLength(0);
+    expect(words(m.island, "division-started")).toEqual([String(EN_UI["register.started.table"])]);
+  });
+
+  it("the server's refusal of a finished event reads as that, not as 'check your details'", async () => {
+    apiV1Mock.impl.mockRejectedValueOnce(
+      new ApiV1Error("This event has already started and is not taking new entries", 422, "LATE_ENTRY_CLOSED"),
+    );
+    const { island } = await reachReview(DIV_OPEN);
+    const btn = island.tree().find((e) => e.type === "button" && textOf(e) === "Enter the competition");
+    await (propsOf(btn!).onClick as () => Promise<void>)();
+    const alert = island.tree().find((e) => propsOf(e).role === "alert");
+    const primary = (propsOf(alert!).children as ReactElement[])[0]!;
+    expect(textOf(primary)).toBe(String(EN_UI["register.started.closed"]));
+  });
+});
