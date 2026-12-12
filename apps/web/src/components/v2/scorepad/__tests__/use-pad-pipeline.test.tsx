@@ -13,6 +13,7 @@ import type { CricketBallEv, CricketCfg, CricketState } from "@seazn/engine/spor
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import { foldClient, resolveModuleClient } from "../module-client";
 import type { AppendCallResult, AppendEventBody } from "../pipeline";
+import { PAD_FLUSH_CAP_MS } from "../pad-flush";
 import { HOLD_MS, enqueue, enqueueHeld, markDropped, releaseHeld, restampBehindDropped } from "../queue";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "../types";
 import type { FixtureStateResult, PadTransport } from "../transport";
@@ -6891,6 +6892,24 @@ describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12
     await vi.advanceTimersByTimeAsync(HOLD_MS + 1_000);
     expect(f.appendCalls, "the hold's own tick sends nothing a second time").toHaveLength(1);
     expect(onDue).toHaveBeenCalledTimes(1);
+  });
+
+  // P0 review (minor a). The unmount's send is judged a microtask AFTER the commit, so a drain it starts reads the retry epoch the
+  // unmount already bumped as "current", and a drain that stalls (no network on the way out) armed a retry timer for a pad that is
+  // not there - a timer the epoch exists to forbid. The entry is durable; the next mount drains it.
+  it("the send on unmount that does not go arms no retry for a pad that has left: the entry waits, durable, for the next mount", async () => {
+    const down: AppendCallResult = { kind: "network-error", message: "down" };
+    const { f, pad, dbName } = await heldPad({ appendResults: Array.from({ length: 400 }, () => down) });
+    pad.unmount();
+    // The leave itself keeps trying until its own cap (pad-flush.ts: a pass every 100 ms for PAD_FLUSH_CAP_MS) and then lets go.
+    await vi.advanceTimersByTimeAsync(PAD_FLUSH_CAP_MS + HOLD_MS + 1_000);
+    const attempts = f.appendCalls.length;
+    expect(attempts, "rig: the drain on the way out was attempted, and kept stalling on the network").toBeGreaterThan(1);
+    expect((await queueStoreRegistry.get(dbName)!.list()).length, "rig: the entry is still queued").toBe(1);
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000); // far past every backoff step
+    expect(f.appendCalls.length, "once the leave has let go, no retry runs for a pad that is no longer on the page").toBe(attempts);
+    expect((await queueStoreRegistry.get(dbName)!.list()).length, "and the entry is still there for the next mount").toBe(1);
   });
 
   it("the same leave with nothing held sends nothing, and leaves an offline queue to its own retry", async () => {

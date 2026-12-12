@@ -1424,6 +1424,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   /** Bumped when the pad unmounts or moves to another queue/fixture. A drain remembers the epoch it began in, and arms or
    *  fires a retry only while it is still current — so a drain still in flight at that moment cannot start a timer after. */
   const retryEpochRef = useRef(0);
+  /** False from the moment the pad's cleanup runs until it is mounted again. The epoch above stops a drain that began BEFORE the unmount;
+   *  this stops one that begins AFTER it - the unmount's own release-and-send runs a microtask later, reads the already-bumped epoch as
+   *  current, and would arm a retry for a pad that is not on the page. */
+  const mountedRef = useRef(true);
   const runDrainRef = useRef<() => Promise<void>>(async () => {});
 
   // Review I-1 — every seq an ack (or an already-applied verdict) has
@@ -2281,7 +2285,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         // shorter backoff would be spent on a refusal that costs nothing and double for it. Wait for the later of the two.
         // This read is the only await between the loop and the guards below, so the guards see the pad as it is NOW.
         const headNotBefore = throttledStall ? (await peekInOrder(store))[0]?.retryNotBefore : undefined;
-        if (retryEpochRef.current === epoch && retryTimerRef.current === null) {
+        if (mountedRef.current && retryEpochRef.current === epoch && retryTimerRef.current === null) {
           const backoff = nextOfflineRetryMs(retryDelayRef.current);
           retryDelayRef.current = backoff;
           const delay = headNotBefore === undefined ? backoff : Math.max(backoff, headNotBefore - Date.now());
@@ -2366,7 +2370,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // Keyed on the pad's queue + fixture: a new one is a different queue, so a timer (and a doubled delay) armed for the old
   // one must not drain it. Today a changed key means a remount anyway; this keeps that true without relying on it.
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       retryEpochRef.current += 1;
       if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
