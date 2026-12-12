@@ -18,6 +18,8 @@
 //     before anything is written.
 //   * A pack bought through the embedded checkout is credited by the signed `checkout.session.completed` webhook,
 //     once per Checkout Session.
+//   * (Plan limits PR 4, D1) A stream to the organiser's own channel on a competition with a live Event Pass costs nothing: the start
+//     decides it and the go-live spends no credit (B7). B6 is the paid pair: the same go-live on Pro, no pass, spends one.
 //
 // SETUP MAY REACH A STATE BY SQL/API; EVERY ACTION UNDER TEST IS DONE IN THE BROWSER — here that action is almost
 // always "load the Phone tab", because the page's own read IS the grant under test. What is set up by SQL, and why:
@@ -35,7 +37,7 @@ import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import Stripe from "stripe";
-import { apiJson, invalidateOrgEntitlements } from "../helpers";
+import { apiJson, grantCompetitionPassSql, invalidateOrgEntitlements } from "../helpers";
 import { grantRigPackCredits, seedOverlayFixture, setRigPlan, type OverlayRig } from "../overlay-kit";
 import { STREAM_CREDIT_PACKS } from "../../src/lib/stream-credit-packs";
 // The sold and the retired pass rungs, from the e2e price kit: it restates both lists for the import-attribute reason below and
@@ -1200,4 +1202,61 @@ test("B6 · mid-stream at 320px, a checkout sheet whose code cannot load says so
     .toMatch(/^(ending|completed)$/);
   await expect(stop).toHaveCount(0, { timeout: NAV_MS });
   await shot(page, "b6-stopped-320.png");
+});
+
+// =====================================================================================================================
+// B7 — the organiser's own channel on a passed competition streams free (plan limits PR 4, D1)
+// =====================================================================================================================
+
+test("B7 · own channel on a competition with a live Event Pass: going live spends NO credit — the tab still shows the month's whole balance, the ledger holds no consume row, and the session stored cost 0", async ({
+  page,
+}) => {
+  test.setTimeout(budget({ seeds: 1, navs: 3, acts: 12, lives: 1 }) + SLOT_WAIT_MS + TEARDOWN_MS);
+  // Community: no plan grants `streaming.own_channel_free`; the pass does (V577). The pass row is set up by SQL — buying one is B5's
+  // and event-pass.spec.ts's journey — so the month's credits are the only ones held, and a spent one would show.
+  const { rig, rate } = await planRig(page, "community");
+  expect(rate, "premise: the month grants at least one credit, so a spent one would show").toBeGreaterThanOrEqual(1);
+  await grantCompetitionPassSql(rig.orgId, rig.competitionId, "event_pass", page.request);
+  await openPhoneTab(page, rig);
+  await expectBalance(page, rate);
+
+  // LIVE, reached through the API as B6 does (A1 drives the tapped version): the slot first, the rig registered for teardown
+  // BEFORE the start, a saved YouTube destination (the organiser's own channel), a paired phone, the start, the organiser's poll.
+  await streamSlot();
+  expect(await slotKeyFreeElsewhere(STREAM_SLOT_KEY), "the slot is HELD — a second holder is refused it").toBe(false);
+  liveRigs.push({ request: page.request, orgId: rig.orgId });
+  const target = await apiJson<{ id: string }>(page.request, `/api/v1/orgs/${rig.orgId}/stream-targets`, "POST", {
+    kind: "youtube",
+    label: "B7 channel",
+    streamKey: `b7-${randomBytes(6).toString("hex")}`,
+  });
+  expect(target.status, `POST stream-targets -> ${JSON.stringify(target.error)}`).toBeLessThan(300);
+  await pairPhoneOnFixture(page, await fixturePath(rig));
+  const started = await apiJson<{ sessionId: string }>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions`, "POST", {
+    mode: "passthrough",
+    targetId: target.data!.id,
+  });
+  expect(started.status, `POST stream-sessions -> ${JSON.stringify(started.error)}`).toBeLessThan(300);
+  await expect
+    .poll(
+      async () =>
+        (await apiJson<{ state: string }>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data
+          ?.state,
+      { timeout: LIVE_MS, intervals: [1_000] },
+    )
+    .toBe("live");
+
+  // The tab, live: the whole month is still there.
+  await openPhoneTab(page, rig);
+  await expect(page.locator('[data-testid="stream-stop"]'), "the tab opens on the live session").toBeVisible({ timeout: NAV_MS });
+  await expectBalance(page, rate);
+  // ...and the ledger and the session say why: nothing consumed, the start stored 0, the go-live recorded the waiver.
+  expect((await ledger(rig.orgId)).filter((r) => r.reason === "consume"), "no consume row").toEqual([]);
+  const [session] = await withDb(
+    (sql) => sql<{ credit_cost: number; waived: number }[]>`
+      select s.credit_cost,
+             (select count(*)::int from fixture_stream_events e where e.session_id = s.id and e.type = 'credit_waived') as waived
+        from fixture_stream_sessions s where s.id = ${started.data!.sessionId}`,
+  );
+  expect(session).toEqual({ credit_cost: 0, waived: 1 });
 });
