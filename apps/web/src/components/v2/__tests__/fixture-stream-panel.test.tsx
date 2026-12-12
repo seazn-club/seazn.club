@@ -1306,6 +1306,12 @@ describe("PhoneTabBody — every §8a state, from the projection alone", () => {
     expect(textAt(composed, "stream-create-error")).toBe(m("stream.error.composed_unavailable"));
     expect(textAt(composed, "stream-create-error")).not.toBe(m("stream.error.ingest_unavailable"));
     expect(textAt(composed, "stream-create-error")).not.toBe(m("stream.error.unknown"));
+    // Plan limits PR 4 (D2): the courts-at-once refusal names the limit, in the plural its number takes (the plan's sentence; Community 1,
+    // Pro 4) — the panel's plural runtime, never the map's `.other` with a hole.
+    const one = body({ view: null, balance: 1, createError: { code: "courts_at_once", holder: null, limit: 1 } });
+    expect(textAt(one, "stream-create-error")).toBe("1 court is streaming, the most your plan allows at once. End it to start this match.");
+    const four = body({ view: null, balance: 1, createError: { code: "courts_at_once", holder: null, limit: 4 } });
+    expect(textAt(four, "stream-create-error")).toBe("4 courts are streaming, the most your plan allows at once. End one to start this match.");
   });
 
   it("Ready, no phone (§6.12, Option B): the code card — its title, the QR through SeaznQrImage (sensitive, the sheet's cap), the paste code (ph-no-capture, exactly the QR's four keys), Copy beneath it, Revoke & reissue", () => {

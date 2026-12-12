@@ -120,7 +120,8 @@ export type CodeCard =
  *  "none" told an organiser with five saved destinations to go and add one. */
 export type TargetsState = { status: "loading" } | { status: "error" } | { status: "ok"; list: StreamTarget[] };
 
-export type CreateError = { code: CreateFailureCode; holder: CreateErrorHolder | null };
+/** `limit`: the courts the organisation may stream at once, on a `courts_at_once` refusal alone (D2, `createErrorLimit`). */
+export type CreateError = { code: CreateFailureCode; holder: CreateErrorHolder | null; limit?: number };
 
 /**
  * R2006 (owner ruling 2026-10-19, "Option C"): what the Phone tab knows of the score — handed down by the panel, which

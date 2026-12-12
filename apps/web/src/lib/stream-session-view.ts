@@ -201,7 +201,7 @@ export const END_REASON_KEYS: Record<StreamEndReason, MessageKey> = {
 export const CREATE_ERROR_CODES = [
   "no_credits", "overlay_required", "active_session", "phone_not_paired", "phone_not_responding", "storage_exhausted", "ingest_unavailable",
   "composed_unavailable", "target_in_use", "destination_not_allowed", "target_unreadable", "plan_lacks_relay", "competition_frozen", "seat_paused",
-  "seazn_unavailable", "seazn_video_unconfigured", "seazn_composed_unavailable",
+  "seazn_unavailable", "seazn_video_unconfigured", "seazn_composed_unavailable", "courts_at_once",
   ...YOUTUBE_REFUSAL_CODES, "unknown",
 ] as const;
 export type CreateErrorCode = (typeof CREATE_ERROR_CODES)[number];
@@ -234,6 +234,9 @@ export const CREATE_ERROR_KEYS: Record<CreateErrorCode, MessageKey> = {
   seazn_unavailable: "stream.error.seazn_unavailable",
   seazn_video_unconfigured: "stream.error.seazn_video_unconfigured",
   seazn_composed_unavailable: "stream.error.seazn_composed_unavailable",
+  // Plan limits PR 4 (D2): the organisation streams as many courts as its plan allows at once (402, `extra.limit`). A plural family
+  // (COURTS_AT_ONCE_PLURAL): `createErrorText` reads it by the limit; this entry is its `.other`, the form the map can name.
+  courts_at_once: "stream.error.courts_at_once.other",
   // YouTube Connect T12 (spec §6.2): one sentence per refusal, the reason only — "nothing was started or charged" is the panel's own
   // line under it (`stream.youtube.refused.nothing`), said once for all six.
   youtube_reconnect_needed: "stream.error.youtube_reconnect_needed",
@@ -300,6 +303,8 @@ export function seaznRefinedCode(code: CreateErrorCode, destinationKind: string 
 export function createErrorCode(err: unknown): CreateErrorCode {
   const w = wireError(err);
   if (!w) return "unknown";
+  // D2: the sentence names the limit, so a courts_at_once without a whole-number limit is the generic line, never "{count}" or "NaN".
+  if (w.code === "courts_at_once") return createErrorLimit(err) === null ? "unknown" : "courts_at_once";
   if (VERBATIM_CODES.includes(w.code as CreateErrorCode)) return w.code as CreateErrorCode;
   if (w.code === DESTINATION_NOT_ALLOWED) return "destination_not_allowed";
   if (w.code === TARGET_UNREADABLE) return "target_unreadable";
@@ -327,6 +332,18 @@ export function createErrorIsNotFound(err: unknown): boolean {
   return typeof err === "object" && err !== null && (err as { status?: unknown }).status === 404;
 }
 
+/** D2: the plural family of the courts-at-once refusal (`stream.error.courts_at_once.one` / `.other`), counted by the limit. */
+export const COURTS_AT_ONCE_PLURAL = "stream.error.courts_at_once";
+
+/** The courts the organisation may stream at once, off a `courts_at_once` refusal (`extra.limit`, usecases/stream-sessions/refusals.ts);
+ *  `null` on any other refusal and on a limit that is not a whole number. */
+export function createErrorLimit(err: unknown): number | null {
+  const w = wireError(err);
+  if (!w || w.code !== "courts_at_once") return null;
+  const n = w.extra.limit;
+  return typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : null;
+}
+
 export type CreateErrorHolder = {
   courtName: string | null; label: string; matchNo: number | null; href: string | null; state: "live" | "waiting";
 };
@@ -349,6 +366,7 @@ export function createErrorHolder(err: unknown): CreateErrorHolder | null {
 }
 
 type Msg = (k: MessageKey, vars?: Record<string, string | number>) => string;
+type MsgPlural = (key: string, count: number, vars?: Record<string, string | number>) => string;
 
 /** Spec §3.3 — "{label} is {live|waiting for a phone} on Match {n} · {court}. Stop it there or pick another
  *  destination." The match is the locale's own `breadcrumb.match`, never a server string (plan premise 10). No match
@@ -361,9 +379,15 @@ export function inUseText(msg: Msg, h: CreateErrorHolder): string {
 }
 
 /** The refusal's sentence. `target_in_use` names the destination, the match and its court (`inUseText`); without a
- *  holder it says "another match" rather than render a hole. */
-export function createErrorText(error: { code: CreateFailureCode; holder: CreateErrorHolder | null }, msg: Msg): string {
+ *  holder it says "another match" rather than render a hole. `courts_at_once` (D2) is counted by its limit; without one it is the
+ *  generic line (`createErrorCode` never makes that pair, so it is a guard, not a path). */
+export function createErrorText(
+  error: { code: CreateFailureCode; holder: CreateErrorHolder | null; limit?: number | null }, msg: Msg, msgPlural: MsgPlural,
+): string {
   if (error.code === "target_in_use") return error.holder ? inUseText(msg, error.holder) : msg(TARGET_IN_USE_ELSEWHERE_KEY);
+  if (error.code === "courts_at_once") {
+    return typeof error.limit === "number" ? msgPlural(COURTS_AT_ONCE_PLURAL, error.limit) : msg(CREATE_ERROR_KEYS.unknown);
+  }
   if (error.code === TARGET_REMOVED) return msg("stream.error.target_removed");
   // `{max}` belongs to youtube_channel_busy alone (the pool's ten-streams cap, lib/youtube.ts); a key without the placeholder ignores it.
   return msg(CREATE_ERROR_KEYS[error.code], { max: YOUTUBE_MAX_LIVE_KEYS_PER_CHANNEL });
