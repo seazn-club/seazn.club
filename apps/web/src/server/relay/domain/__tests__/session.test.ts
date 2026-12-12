@@ -27,7 +27,7 @@ const S = (over: Partial<Session> = {}): Session => ({
   heartbeatAt: null, beatWindowAt: null, endingAt: null, maxDurationMinutes: MAX_DURATION_MINUTES, outputUid: null,
   startCause: "organiser", warmingAt: null, destination: "external", ...over,
 });
-const OK = { overlay: true, relay: true, balance: 1, targetBelongsToOrg: true, headroomMinutes: MAX_DURATION_MINUTES, maxDurationMinutes: MAX_DURATION_MINUTES, activeSessionId: null, restartWithinReuseWindow: false, phone: "present" as PhoneStanding, mode: "passthrough" as Mode, composedUnavailable: false };
+const OK = { overlay: true, relay: true, balance: 1, targetBelongsToOrg: true, headroomMinutes: MAX_DURATION_MINUTES, maxDurationMinutes: MAX_DURATION_MINUTES, activeSessionId: null, restartWithinReuseWindow: false, phone: "present" as PhoneStanding, mode: "passthrough" as Mode, composedUnavailable: false, creditCost: 1 as 0 | 1 };
 
 // The §6.3 gates IN ORDER — one row per gate: the fields that trip it, and the refusal it yields. Shared by the
 // per-gate `it.each` and the whole-ladder ORDER test, so the order is typed once. Order amended by owner ruling
@@ -165,6 +165,45 @@ describe("admit — the §6.3 gates, in order", () => {
       expect(admit({ ...OK, ...over, balance: 0, restartWithinReuseWindow: true }), refusal).toMatchObject({ ok: false, refusal });
     }
     expect(others).toBe(REFUSAL_LADDER.length - 1);
+  });
+});
+
+// PR 4 D1 (design 2026-12-06 §6): the start decides what the stream costs (domain/stream-cost.ts) and hands it to admission. A stream
+// that costs nothing — the organiser's own channel on a competition with a live Event Pass — needs no credit, so the balance gate does
+// not apply to it, and ONLY that gate. The rule, typed here: refused for credits exactly when the stream costs one, the balance is 0
+// and no free restart covers it.
+describe("admit — D1: a stream that costs nothing needs no credit", () => {
+  it("cost × balance × free restart: refused no_credits exactly when it costs 1, the balance is 0 and no restart is free (checked=8)", () => {
+    let checked = 0;
+    for (const creditCost of [0, 1] as const) {
+      for (const balance of [0, 1]) {
+        for (const restartWithinReuseWindow of [false, true]) {
+          const refused = creditCost === 1 && balance === 0 && !restartWithinReuseWindow;
+          const verdict = admit({ ...OK, creditCost, balance, restartWithinReuseWindow });
+          expect(verdict, `cost ${creditCost}, balance ${balance}, free restart ${restartWithinReuseWindow}`)
+            .toEqual(refused ? { ok: false, refusal: "no_credits" } : { ok: true });
+          checked++;
+        }
+      }
+    }
+    console.log(`admit: cost x balance x restart checked=${checked}`);
+    expect(checked).toBe(8);
+  });
+
+  it("cost 0 waives ONLY the balance gate: every other gate on the ladder still refuses a free stream", () => {
+    let others = 0;
+    for (const [over, refusal] of REFUSAL_LADDER) {
+      if (refusal === "no_credits") continue;
+      others++;
+      expect(admit({ ...OK, ...over, balance: 0, creditCost: 0 }), refusal).toMatchObject({ ok: false, refusal });
+    }
+    expect(others).toBe(REFUSAL_LADDER.length - 1);
+  });
+
+  it("a cost that is not 0 or 1 is refused by name, never read as free", () => {
+    for (const bad of [2, -1, 0.5, Number.NaN, undefined, null, "0"]) {
+      expect(() => admit({ ...OK, balance: 0, creditCost: bad as never }), String(bad)).toThrow(/admit: creditCost must be 0 or 1/);
+    }
   });
 });
 

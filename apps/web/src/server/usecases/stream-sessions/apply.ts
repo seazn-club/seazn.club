@@ -110,7 +110,13 @@ export async function apply(
     if (cmd === null) return { session: before, effects: [], from: before.state };
     let dec = decide(before, cmd, now);
     let applied: Command = cmd;
-    if (dec.effects.some((e) => e.type === "consume_credit")) {
+    if (dec.effects.some((e) => e.type === "consume_credit") && row.credit_cost === 0) {
+      // PR 4 D1 (design 2026-12-06 §6): the start decided this stream costs nothing (the organiser's own channel on a competition
+      // with a live Event Pass) and stored it; the go-live charges what was stored and reads no pass, so a pass that ended since
+      // changes nothing. No consume row (so no reuse window opens, and no monthly rate is needed); the waiver is recorded where a
+      // consume would have been.
+      await recordEvent(tx, { sessionId, orgId: before.orgId, source: "domain", kind: "effect", type: "credit_waived", result: "ok", occurredAt: now, payload: { delta: 0 } });
+    } else if (dec.effects.some((e) => e.type === "consume_credit")) {
       // Two ways to arrive here with no rate: the read above FAILED (N4, already reported), or — "cannot happen" as a
       // guard — the peek saw a state that can no longer consume yet the LOCKED row decided a consume, which only a state
       // moved BACKWARDS between the two can do. Either way refused by name: consuming without the rollover would silently

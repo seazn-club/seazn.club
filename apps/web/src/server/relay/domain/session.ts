@@ -113,6 +113,10 @@ export interface AdmitInput {
    *  (drivers.ts `composedUnavailable()`, the ONE authority, which the organiser UI also reads). An env fact, so the
    *  usecase reads it and the domain stays pure. Read only for a composed start. Required. */
   composedUnavailable: boolean;
+  /** PR 4 D1 (design 2026-12-06 §6): what this stream costs, decided at the start from `stream-cost.ts` and stored on the
+   *  session. A stream that costs nothing (the organiser's own channel on a competition with a live Event Pass) needs no
+   *  credit, so the balance gate does not apply to it — and only that gate. Required; anything but 0 or 1 is refused by name. */
+  creditCost: 0 | 1;
 }
 
 /** R2001: the mode gate, FIRST on admit's ladder. Before this, a composed start on a deployment with no compositor image
@@ -127,6 +131,8 @@ export function admitMode(i: Pick<AdmitInput, "mode" | "composedUnavailable">): 
 }
 
 export function admit(i: AdmitInput): { ok: true } | { ok: false; refusal: AdmitRefusal; activeSessionId?: string } {
+  // D1: a cost that is not 0 or 1 is a caller bug. Read as anything, it would either give a stream away or charge one.
+  if (i.creditCost !== 0 && i.creditCost !== 1) throw new RangeError(`admit: creditCost must be 0 or 1, got ${String(i.creditCost)}`);
   const byMode = admitMode(i);
   if (!byMode.ok) return byMode;
   if (i.relay && !i.overlay) return { ok: false, refusal: "overlay_required" };  // r5: the implication check
@@ -141,7 +147,8 @@ export function admit(i: AdmitInput): { ok: true } | { ok: false; refusal: Admit
   // to scan again — same rung, the other answer.
   if (i.phone === "unpaired") return { ok: false, refusal: "phone_not_paired" };
   if (i.phone === "silent") return { ok: false, refusal: "phone_not_responding" };
-  if (i.balance < 1 && !i.restartWithinReuseWindow) return { ok: false, refusal: "no_credits" };   // I2: ONLY this gate is waived
+  // I2: a free restart waives ONLY this gate; D1: so does a stream that costs nothing.
+  if (i.creditCost === 1 && i.balance < 1 && !i.restartWithinReuseWindow) return { ok: false, refusal: "no_credits" };
   if (!i.targetBelongsToOrg) return { ok: false, refusal: "target_not_found" };
   // R2004: room for every recording the session makes — two for composed (owner ruling 2026-10-18, option (a)). Owner ruling
   // 2026-10-26 (E1): a start holds the buffer alone, so the threshold is the reservation at ELAPSED 0 (`reservationMinutes`'s
