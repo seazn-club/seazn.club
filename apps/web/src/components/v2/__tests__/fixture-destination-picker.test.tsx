@@ -23,6 +23,7 @@ import { YOUTUBE_DISCONNECTED_LABEL, YOUTUBE_PRIVACIES } from "@/lib/youtube";
 import { StreamTargetKind, type StreamTarget } from "@/server/api-v1/schemas";
 import { FixtureDestinationPicker, TYPEAHEAD_RESET_MS, destinationRow, type FixtureDestinationPickerProps } from "../fixture-destination-picker";
 import { platformName } from "../stream-platform-mark";
+import type { StreamCostShown } from "@/server/relay/domain/stream-cost";
 import { compileClasses } from "./_compiled-css";
 
 const m = (k: MessageKey, vars: Record<string, string | number> = {}): string =>
@@ -730,5 +731,92 @@ describe("the Seazn destination (Task 16)", () => {
     const p = mount({ targets: [seazn(), ...TARGETS], selectedId: "t-key" });
     expect(attr(p.trigger(), "data-value")).toBe("t-key");
     expect(textOf(byTestId(p.island.tree(), "stream-target-kind")!)).toBe("YouTube stream key");
+  });
+});
+
+
+// ─── PR 4 D3: a quiet cost line under each destination ─────────────────────────────────────────────────────────────────────
+// What each destination costs is DECIDED on the server (`streamCostTable`) and handed down as a `costOf(target)` lookup; the picker
+// only words it: "Free with your Event Pass" in the house emerald for a free one, "Uses 1 Seazn credit" in slate for a paid one,
+// nothing at all when it is told nothing. The words are the dictionary's, read by key.
+describe("PR 4 D3: the cost line", () => {
+  const FREE: StreamCostShown = { credits: 0, reason: "event_pass" };
+  const PAID: StreamCostShown = { credits: 1, reason: "per_match" };
+  const classes = (el: ReactElement) => String(attr(el, "className") ?? "").split(/\s+/);
+  const seazn = (): StreamTarget => ({ id: "t-seazn", kind: "seazn", label: "Seazn", watchUrl: null, createdAt: "2026-09-12T10:00:00.000Z", keyHint: null, inUse: null, youtube: null });
+  // The design's answer for this list, typed here: own channels free with a pass, Seazn one credit (design §6).
+  const costOf = (t: StreamTarget): StreamCostShown => (t.kind === "seazn" ? PAID : FREE);
+  // Opening the list registers an outside-press listener on `document`, which a node environment lacks (as in "the picker, driven").
+  class FakeNode {}
+  beforeEach(() => {
+    vi.stubGlobal("document", { addEventListener: () => {}, removeEventListener: () => {} });
+    vi.stubGlobal("Node", FakeNode);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("destinationRow words the cost by its reason: free -> the Event Pass line, paid -> the credit line, none -> null", () => {
+    const t = channel("c", "Riverside BC Live");
+    expect(destinationRow(msg, t).cost, "no cost handed in: no line").toBeNull();
+    expect(destinationRow(msg, t, FREE).cost).toEqual({ text: m("stream.cost.freeEventPass"), tone: "free", credits: 0 });
+    expect(destinationRow(msg, t, PAID).cost).toEqual({ text: m("stream.credits.uses"), tone: "paid", credits: 1 });
+    expect(m("stream.cost.freeEventPass"), "the dictionary's own words").toBe("Free with your Event Pass");
+    expect(m("stream.credits.uses")).toBe("Uses 1 Seazn credit");
+  });
+
+  it("closed: the trigger names the picked destination's cost under its kind line", () => {
+    const p = mount({ costOf, targets: [seazn(), ...TARGETS], selectedId: "t-ok" });
+    const cost = byTestId(p.island.tree(), "stream-target-cost")!;
+    expect(cost, "the trigger carries a cost line").toBeDefined();
+    expect(textOf(cost)).toBe("Free with your Event Pass");
+    expect(attr(cost, "data-credits")).toBe(0);
+    const seaznTrigger = mount({ costOf, targets: [seazn(), ...TARGETS], selectedId: "t-seazn" });
+    const paid = byTestId(seaznTrigger.island.tree(), "stream-target-cost")!;
+    expect(textOf(paid)).toBe("Uses 1 Seazn credit");
+    expect(attr(paid, "data-credits")).toBe(1);
+  });
+
+  it("open: every one of the six destinations carries its own line, in the house colours - emerald free, slate paid (checked=6)", () => {
+    const list = [seazn(), ...TARGETS];
+    const p = mount({ costOf, targets: list, selectedId: "t-ok" });
+    (attr(p.trigger(), "onClick") as () => void)();
+    const opts = p.options();
+    expect(opts.length, "anti-vacuity").toBe(list.length);
+    let checked = 0;
+    for (const o of opts) {
+      const t = list.find((x) => x.id === attr(o, "data-target-id"))!;
+      const cost = byTestId(deep(o), "stream-target-cost")!;
+      expect(cost, `${t.id} has a cost line`).toBeDefined();
+      const free = costOf(t).credits === 0;
+      expect(textOf(cost), t.id).toBe(free ? "Free with your Event Pass" : "Uses 1 Seazn credit");
+      expect(attr(cost, "data-credits"), t.id).toBe(costOf(t).credits);
+      expect(classes(cost), `${t.id}: the colour follows the cost`).toContain(free ? "text-emerald-800" : "text-slate-600");
+      expect(classes(cost), `${t.id}: never the other colour`).not.toContain(free ? "text-slate-600" : "text-emerald-800");
+      // It is words an organiser must be able to read whole: it wraps, it is never cut to one line.
+      expect(classes(cost), `${t.id}: wraps, no truncate`).not.toContain("truncate");
+      checked++;
+    }
+    expect(checked).toBe(6);
+    expect(opts.map((o) => costOf(list.find((x) => x.id === attr(o, "data-target-id"))!).credits), "the premise: a mix of free and paid").toEqual([1, 0, 0, 0, 0, 0]);
+  });
+
+  it("the cost line sits AFTER the kind line (the second line stays the kind; the cost is the quiet third)", () => {
+    const p = mount({ costOf });
+    const order = deep(p.trigger()).map((el) => attr(el, "data-testid")).filter((id) => id === "stream-target-kind" || id === "stream-target-cost");
+    expect(order).toEqual(["stream-target-kind", "stream-target-cost"]);
+  });
+
+  it("told nothing, it says nothing: no costOf, no cost line anywhere (the empty case, and the picker before D3)", () => {
+    const p = mount();
+    (attr(p.trigger(), "onClick") as () => void)();
+    expect(allByTestId(deep(p.trigger()), "stream-target-cost")).toHaveLength(0);
+    expect(p.options().flatMap((o) => allByTestId(deep(o), "stream-target-cost"))).toHaveLength(0);
+    expect(p.options().length, "anti-vacuity: the options were searched").toBe(TARGETS.length);
+  });
+
+  it("a cost the lookup cannot answer (null) draws no line for that row alone", () => {
+    const p = mount({ costOf: (t) => (t.id === "t-key" ? null : FREE) });
+    (attr(p.trigger(), "onClick") as () => void)();
+    const withLine = p.options().filter((o) => byTestId(deep(o), "stream-target-cost")).map((o) => attr(o, "data-target-id"));
+    expect(withLine).toEqual(["t-ok", "t-bad", "t-warn", "t-tw"]);
   });
 });

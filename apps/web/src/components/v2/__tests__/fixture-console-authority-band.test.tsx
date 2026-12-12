@@ -201,6 +201,7 @@ const PANEL_MOUNT: FixtureStreamMount = {
     streamSplit: null,
     monthlyAllowance: 0,
     currency: "gbp",
+    streamCosts: null,
     overlayKeys: {},
     phoneCapture: true,
     phoneLostMinutes: 15,

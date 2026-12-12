@@ -12,6 +12,7 @@ import { channelStatus } from "../youtube-connect-panel";
 import { useSharedPhoneSession } from "../stream-session-provider";
 import { useTabReturn } from "../use-tab-return";
 import type { Currency } from "@/lib/currency";
+import type { StreamCostTable } from "@/server/relay/domain/stream-cost";
 import { effectiveStreamMode, SCORE_CHOICE_OFFERED, STAGE_A_START_MODE } from "@/lib/stream-settings";
 import { renderSeaznQr, type SeaznQr } from "@/lib/seazn-qr";
 import {
@@ -81,6 +82,7 @@ export function PhoneTab({
   streamSplit,
   monthlyAllowance,
   currency,
+  streamCosts,
   phoneLostMinutes,
   autoStopMinutes,
   pasteCodeShown,
@@ -93,6 +95,8 @@ export function PhoneTab({
   streamSplit: StreamCreditSplit | null;
   monthlyAllowance: number;
   currency: Currency;
+  /** PR 4 D3: what each kind of destination costs (StreamPanelContext.streamCosts), handed to the body untouched. */
+  streamCosts: StreamCostTable | null;
   /** W19: the server's phone-lost window (StreamPanelContext.phoneLostMinutes), handed to the body untouched. */
   phoneLostMinutes: number;
   /** PR-2 T10: the auto stop's delay (StreamPanelContext.autoStopMinutes), handed to the body untouched. */
@@ -632,6 +636,7 @@ export function PhoneTab({
         stopFailed={session.stopFailed}
         checkoutOpen={checkoutSecret !== null}
         currency={currency}
+        costs={streamCosts}
         split={streamSplit}
         monthlyAllowance={monthlyAllowance}
         phoneLostMinutes={phoneLostMinutes}

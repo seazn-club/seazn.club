@@ -38,7 +38,7 @@ const BODY: PhoneTabBodyProps = {
   fixtureId: "f-1", view: null, balance: 3, targets: { status: "ok", list: [] }, busy: false, createError: null, checkoutError: null,
   selectedTargetId: null, phone: PHONE, code: { status: "ok", text: CODE_TEXT, image: null }, codeOpen: true, now: new Date("2026-09-14T12:00:00Z"),
   copied: false, showBuy: false, planGate: false, stopFailed: false, checkoutOpen: false, currency: "gbp", split: null, monthlyAllowance: 0,
-  restart: null, youtube: null, pickFailed: false, phoneLostMinutes: 20, autoStopMinutes: 3, pasteCodeShown: false, autoPending: null,
+  restart: null, youtube: null, pickFailed: false, costs: null, phoneLostMinutes: 20, autoStopMinutes: 3, pasteCodeShown: false, autoPending: null,
   autoFailed: false, takeoverDismissedAt: null, tz: "Europe/London", onToggleAuto: () => {}, onDismissTakeover: () => {}, onSelectTarget: () => {},
   onPickAnother: () => {}, pickerOpenSignal: 0, onRetryTargets: () => {}, onGoLive: () => {}, safetyNotice: false, onDismissSafety: () => {},
   onStop: () => {}, onCancel: () => {}, onBuy: () => {}, onAgain: () => {}, onCopy: () => {}, onToggleCode: () => {}, onReissue: () => {},

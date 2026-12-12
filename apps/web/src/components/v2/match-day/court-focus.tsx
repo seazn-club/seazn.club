@@ -39,6 +39,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "@/components/ui/console-link";
 import { apiV1 } from "@/lib/client-v1";
 import type { Currency } from "@/lib/currency";
+import type { StreamCostTable } from "@/server/relay/domain/stream-cost";
 import { fmtPublicTime } from "@/lib/format";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
@@ -92,6 +93,9 @@ export interface MatchDayCtx {
   /** The currency the organisation is charged in (`preferredCurrency`), for the credits chooser inside Online Chess's pay-and-open receipt. Absent
    *  where the mount has none to give: a short balance then links to the credits page instead. */
   currency?: Currency;
+  /** PR 4 D3 (m9): what a stream to each kind of destination costs on this competition (the match-day page reads it for an organiser, once).
+   *  The court sheet's radios draw a cost line from it. Absent where the mount has none to give: no line is drawn. */
+  streamCosts?: StreamCostTable;
   /** The view's server `now` (ISO): what a linked court's tail countdown (O16) is anchored to. Absent where the mount has none: the
    *  court then draws no countdown. */
   viewNow?: string;
