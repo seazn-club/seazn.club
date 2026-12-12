@@ -2468,6 +2468,20 @@ test("P0: a refused ball stays reported through the next tap, until the scorer d
   const banner = page.locator('[data-role="v3-rejection"]');
   await expect(banner, "the scorer is told the ball was not recorded").toBeVisible({ timeout: 20_000 });
 
+  // The refused ball never landed, so the ledger still names nobody and the pad asks for the openers and the bowler again,
+  // as before ball 1 (the picks travelled with the ball that was refused). The scorer re-picks, and the report stays up.
+  await expect(pad(page).locator('[data-tile-id="run1"]'), "the pad waits for its openers again").toHaveAttribute(
+    "data-tile-disabled",
+    "true",
+    { timeout: 20_000 },
+  );
+  await pickCricketPeople(page, {
+    striker: `V3 RF Striker ${TAG}`,
+    nonStriker: `V3 RF NonStriker ${TAG}`,
+    bowler: `V3 RF Bowler ${TAG}`,
+  });
+  await expect(banner, "picking the people again does not erase the report").toBeVisible();
+
   await pad(page).locator('[data-tile-id="run1"]').click();
   await expect
     .poll(async () => (await ledger(page.request, fx.fixtureId)).filter((e) => e.type === "cricket.ball").length, { timeout: 30_000 })
