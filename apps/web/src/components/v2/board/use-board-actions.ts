@@ -6,6 +6,7 @@
 import { tooFewGroupEntrantsText } from "@/lib/group-precondition";
 import { tooFewOfferFrom } from "@/components/v2/third-place-use-shared";
 import { updateDrawOfferFrom } from "@/components/v2/update-draw-action";
+import { NO_MATCHING_COURT_CODE, courtRefusalIssue, type AutoIssue } from "@/lib/auto-schedule-issue";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
@@ -82,6 +83,8 @@ export interface BoardActions {
   /** W6 T14d (sign-off 4a): set with `error` when a Start was refused because the bracket must be drawn again (KO_START_NEEDS_UPDATE_DRAW) - the stage
    *  whose Update draw is the remedy, shown beside the sentence. Cleared by every failure and every action that starts. */
   updateDraw: { stageId: string } | null;
+  /** Why the last auto run placed nothing (BUG 8), shown beside its button rather than on the `error` line. */
+  autoIssue: AutoIssue | null;
   /** The Update draw beside the refusal landed: the refusal is answered, so the red line goes, a green one says so, the page re-reads. */
   updateDrawDone: (redrawNotice: string) => void;
   /** The inline Update draw is in flight: the board's `busy` holds every control, Start included, until it ends. */
@@ -235,6 +238,7 @@ export function useBoardActions(
   // the call to run again once Shared is saved.
   const [tooFew, setTooFew] = useState<{ stageId: string; entrants: number; path: string; done: string } | null>(null);
   const [updateDraw, setUpdateDraw] = useState<{ stageId: string } | null>(null);
+  const [autoIssue, setAutoIssue] = useState<AutoIssue | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [paywall, setPaywall] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -467,6 +471,7 @@ export function useBoardActions(
     async (fixtureId: string, atIso: string | null, court: string | null): Promise<boolean> => {
       if (!canEdit) return false;
       setError(null);
+      setAutoIssue(null);
       const prev = board.find((f) => f.id === fixtureId);
       if (!prev || !boardMovable(prev)) return false;
       // After the two guards, so a refused drag does not throw the report away.
@@ -513,6 +518,7 @@ export function useBoardActions(
     async (f: BoardFixture) => {
       if (!canEdit) return;
       setError(null);
+      setAutoIssue(null);
       setLastRun(null);
       setPublishAllOutcome(null);
       try {
@@ -538,6 +544,7 @@ export function useBoardActions(
       ignoreLocks = false,
     ) => {
       setError(null);
+      setAutoIssue(null);
       setNotice(null);
       setLastRun(null);
       setPublishAllOutcome(null);
@@ -620,9 +627,7 @@ export function useBoardActions(
           const out = await solve();
           if (out.metrics && out.solver) setLastRun({ metrics: out.metrics, solver: out.solver });
           if (out.assignments.length === 0) {
-            const why = leftOut(out);
-            if (why !== null) setError(why);
-            else setNotice(msg("board.action.nothingStage"));
+            setAutoIssue({ kind: "empty", text: leftOut(out) ?? msg("board.action.nothingStage") });
             return null;
           }
           return out;
@@ -676,7 +681,9 @@ export function useBoardActions(
         setError(leftOut(proposed));
         router.refresh();
       } catch (err) {
-        fail(err);
+        // A court refusal is said beside the button, in the reader's words (BUG 8).
+        if (err instanceof ApiV1Error && err.code === NO_MATCHING_COURT_CODE) setAutoIssue(courtRefusalIssue(err.extra));
+        else fail(err);
       } finally {
         setBusy(false);
       }
@@ -687,6 +694,7 @@ export function useBoardActions(
   const act = useCallback(
     async (path: string, done: string, acknowledgeWarnings = false): Promise<GateRefusal | null> => {
       setError(null);
+      setAutoIssue(null);
       setTooFew(null);
       setUpdateDraw(null);
       setNotice(null);
@@ -739,6 +747,7 @@ export function useBoardActions(
 
   const updateDrawDone = useCallback((redrawNotice: string) => {
     setError(null);
+    setAutoIssue(null);
     setUpdateDraw(null);
     // The stage card's own notice for the same Generate answer (I1), then what the organiser does next.
     setNotice(`${redrawNotice} ${msg("launch.updateDrawDone")}`);
@@ -748,6 +757,7 @@ export function useBoardActions(
   const publishAll = useCallback(
     async (competitionId: string, acknowledgeWarnings = false): Promise<PublishAllOutcome | null> => {
       setError(null);
+      setAutoIssue(null);
       setNotice(null);
       setLastRun(null);
       setPublishAllOutcome(null);
@@ -808,6 +818,7 @@ export function useBoardActions(
     async (bodyFor: (f: BoardFixture) => Record<string, unknown> | null) => {
       setBusy(true);
       setError(null);
+      setAutoIssue(null);
       setNotice(null);
       setLastRun(null);
       setPublishAllOutcome(null);
@@ -950,6 +961,7 @@ export function useBoardActions(
     conflicts,
     conflictsByFixture,
     error,
+    autoIssue,
     tooFew,
     updateDraw,
     updateDrawDone,

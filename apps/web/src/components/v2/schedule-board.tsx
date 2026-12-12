@@ -10,6 +10,10 @@
 import { ThirdPlaceUseShared } from "@/components/v2/third-place-use-shared";
 import { UpdateDrawAction } from "@/components/v2/update-draw-action";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AutoIssueNote } from "@/components/v2/board/auto-issue-note";
+import { useDirectoryHref } from "@/components/use-org-paths";
+import { autoIssueText } from "@/lib/auto-schedule-issue";
+import { venueNounOf, venueWords } from "@/lib/venue";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { gridStepMinutes } from "@seazn/engine/scheduling/grid-step";
 import { UpgradeGate } from "@/components/upgrade-gate";
@@ -813,6 +817,15 @@ export function ScheduleBoard({
   );
   const [overridePending, setOverridePending] = useState(false);
 
+  // ------------------------------------------------- why a run could not run
+  // The auto run's own refusal is said beside its button; on a phone the bar
+  // can sit below the fold, so it is brought into view when it appears.
+  const courtsHref = useDirectoryHref("venues");
+  const autoIssueRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (actions.autoIssue) autoIssueRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [actions.autoIssue]);
+
   // ------------------------------------------------------- AI proposal ghosts
   // The single division's current fixtures, enriched with the label bits a ghost
   // block and diff row show (§3). Built from the live board so the diff compares
@@ -1511,6 +1524,13 @@ export function ScheduleBoard({
                 {msg("board.polish")}
               </button>
             </div>
+            {actions.autoIssue && (
+              <AutoIssueNote
+                said={autoIssueText(actions.autoIssue, msg, venueWords(msg, venueNounOf(venueCap)))}
+                courtsHref={courtsHref}
+                noteRef={autoIssueRef}
+              />
+            )}
           </>
         )}
         {/* Pin semantics live next to the buttons they modify (v3/03 §4). */}
@@ -1997,6 +2017,8 @@ export function ScheduleBoard({
             : ""
         }
         confirmLabel={msg("board.autoConfirm.confirm")}
+        // Nothing here is destroyed (locked cards stay put), so it is the primary action, not a red one.
+        confirmVariant="primary"
         cancelLabel={msg("board.cancel")}
         busy={actions.busy}
         onConfirm={() => {

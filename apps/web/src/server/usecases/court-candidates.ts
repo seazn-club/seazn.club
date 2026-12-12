@@ -18,6 +18,7 @@ import {
 import type postgres from "postgres";
 import { HttpError } from "@/lib/errors";
 import { log } from "@/server/logger";
+import { NO_MATCHING_COURT_CODE } from "@/lib/auto-schedule-issue";
 // Same trim/lowercase/dedupe/drop-empties rule the courts path itself uses
 // for a court's own `tags` — one copy, imported (D5/P8's `divisions.ts`
 // already sets this precedent for the REQUIRED side of this same match).
@@ -33,7 +34,7 @@ import { roundRoleFor } from "@/lib/round-role-label";
 
 type Tx = postgres.TransactionSql;
 
-export const NO_MATCHING_COURT_CODE = "NO_MATCHING_COURT";
+export { NO_MATCHING_COURT_CODE };
 
 /**
  * Every court this org has configured, archived or not. Deliberately NOT
