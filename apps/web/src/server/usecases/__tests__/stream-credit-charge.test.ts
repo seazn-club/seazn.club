@@ -234,6 +234,30 @@ describe.skipIf(!HAS_DB)("what a stream is charged — decided at the start, cha
     expect(await charge(sid)).toMatchObject({ cost: 1, consumed: 0, events: [] });
   });
 
+  it("a target this organisation cannot start on (archived, or another organisation's) is priced as a paid stream: at balance 0 it answers 402 no_credits before admit's 404, even an own channel on the passed competition (checked=2)", async () => {
+    const r = await rig();
+    const [a] = r.passedFixtures;
+    // Archived: this org's own YouTube row, which while active streams free on P.
+    const archived = await rigTarget(r.auth.orgId, "Archived channel", "youtube");
+    await resealTargetDestination(archived, { url: STREAM_PLATFORM_PRESETS.youtube, streamKey: `k-${randomUUID()}` });
+    await sql`update org_stream_targets set archived_at = now() where id = ${archived}`;
+    // Foreign: another organisation's YouTube row.
+    const other = await seedOrg();
+    const foreign = await rigTarget(other.auth.orgId, "Their channel", "youtube");
+    await resealTargetDestination(foreign, { url: STREAM_PLATFORM_PRESETS.youtube, streamKey: `k-${randomUUID()}` });
+    let checked = 0;
+    for (const [name, targetId] of [["archived", archived], ["foreign", foreign]] as const) {
+      expect(await refusalOf(start(r, a, targetId)), name).toMatchObject({ status: 402, code: "no_credits" });
+      checked++;
+    }
+    console.log(`unstartable target at balance 0: targets checked=${checked}`);
+    expect(checked).toBe(2);
+    expect(await sessionsOn(a)).toBe(0);
+    // The positive pair: with a credit, the same starts pass the balance gate and reach admit's 404.
+    await grantOne(r.auth.orgId);
+    for (const targetId of [archived, foreign]) expect(await refusalOf(start(r, a, targetId))).toMatchObject({ status: 404 });
+  });
+
   it("the pass ending between start and go-live does not change what is charged — in either direction", async () => {
     const r = await rig();
     const [a] = r.passedFixtures;
