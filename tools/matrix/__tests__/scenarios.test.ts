@@ -1298,7 +1298,7 @@ describe("deferrals are named", () => {
 });
 
 // --- W1-driving Task 4: team rosters and per-fixture lineups (fold-in beneath ruling 49) ---------------
-/** The wire slots as the engine reads them (fixtures.ts putLineup stores `order_no ?? i + 1`). */
+/** The wire slots as the engine reads them (lib/lineup-late-save.ts lineupRowsOf: an unnumbered slot takes its place, `i + 1`). */
 const toEngine = (entrantId: string, slots: readonly LineupSlotWire[]) => ({
   entrantId,
   slots: slots.map((s, i) => ({ personId: s.person_id, slot: s.slot, ...(s.position_key !== undefined ? { positionKey: s.position_key } : {}), roles: [...(s.roles ?? [])], orderNo: s.order_no ?? i + 1 })),
@@ -1578,7 +1578,7 @@ describe("team rosters and per-fixture lineups (W1-driving Task 4, fold-in benea
     expect(r.state, JSON.stringify(r.state)).toMatchObject({ state: "works" });
   });
 
-  it("a team fixture a foreign write already started gets no PUT (the product locks lineups past scheduled): noted, and parity stays the unjudgeable item", async () => {
+  it("a team fixture a foreign write already started gets no PUT (the harness saves lineups only before the start): noted, and parity stays the unjudgeable item", async () => {
     const driver = new FakeLeagueDriver();
     const ctx = ctxFor(driver, "LIFECYCLE", { sport: "football", variant: football });
     const rec = new Recorder();
@@ -1591,7 +1591,7 @@ describe("team rosters and per-fixture lineups (W1-driving Task 4, fold-in benea
     await decideFixture(ctx, rec, setup, f, { kind: "forfeit", by: "away", reason: "disqualified", at: "after_start" });
     expect(putsOn(driver, f.id)).toEqual([]);
     expect(rec.lineupsPut).toBe(0);
-    expect(rec.notes).toContain(`lineups: ${f.id} was in_play when the harness came to it — the product locks a lineup once a fixture is past scheduled; no lineup PUT`);
+    expect(rec.notes).toContain(`lineups: ${f.id} was in_play when the harness came to it — the harness saves lineups only before a match starts; no lineup PUT`);
     expect(foldParity(rec)).toMatchObject({ verdict: "fail", checked: 1 });
   });
 
@@ -1686,9 +1686,20 @@ describe("team rosters and per-fixture lineups (W1-driving Task 4, fold-in benea
     expect(put, "putLineup").not.toBe("");
     // The structural refusals are codeless 422s, in this order, so the wire code is http.ts's for a 422.
     expect([...put.matchAll(/throw new HttpError\(422, ["`]([^"`]*)["`]\);/g)].map((m) => m[1])).toEqual([
-      "entrant is not a side of this fixture", "lineup is locked once a fixture is ${fixture.status}", "duplicate person in lineup", "lineup contains a person who is not a member of the entrant",
+      "entrant is not a side of this fixture", "duplicate person in lineup", "lineup contains a person who is not a member of the entrant",
     ]);
     expect(wireCodeFor(422)).toBe("ERROR");
+    // The lock is the one coded refusal, between the side check and the duplicate check. It follows the late-save rule
+    // (lib/lineup-late-save.ts, which the fake imports too): a repeat of the saved rows is answered, not refused.
+    const lock = put.indexOf(`throw new HttpError(422, LINEUP_LOCKED_MESSAGE[refusal](fixture.status), "LINEUP_LOCKED", { reason: refusal });`);
+    expect(lock).toBeGreaterThan(put.indexOf("entrant is not a side of this fixture"));
+    expect(lock).toBeLessThan(put.indexOf("duplicate person in lineup"));
+    const rule = put.indexOf("await lineupSaveRefusalFor(tx, fixtureId, entrantId, fixture.status)");
+    const repeat = put.indexOf(`if (refusal === "has_saved_rows" && sameLineupRows(`);
+    expect(rule).toBeGreaterThan(-1);
+    expect(repeat).toBeGreaterThan(rule);
+    expect(lock).toBeGreaterThan(repeat);
+    expect(put).toContain("const rows = lineupRowsOf(input.slots);");
     // Then the two roster gates, each with its own code.
     const gateElig = put.indexOf("await gateRosterEligibility(tx,");
     expect(gateElig).toBeGreaterThan(put.indexOf("not a member of the entrant"));
@@ -1702,8 +1713,10 @@ describe("team rosters and per-fixture lineups (W1-driving Task 4, fold-in benea
     const del = put.indexOf("delete from lineups where fixture_id = ${fixtureId} and entrant_id = ${entrantId}");
     expect(del).toBeGreaterThan(-1);
     expect(put.indexOf("insert into lineups")).toBeGreaterThan(del);
-    // A lineup validateLineup flags is SAVED, then warned: the check reads the stored rows and never throws.
-    expect(put.indexOf("checkStoredLineup(")).toBeGreaterThan(put.indexOf("insert into lineups"));
+    // A lineup validateLineup flags is SAVED, then warned: the check reads the stored rows (never the request's), is run
+    // after the write, and never throws.
+    expect(put).toMatch(/const lineup = await readLineup\(tx, fixtureId, entrantId\);\s*const check = checkStoredLineup\([^)]*lineup\.slots,?\s*\);/);
+    expect(put.lastIndexOf("await readBack()")).toBeGreaterThan(put.indexOf("insert into lineups"));
     const check = /\nfunction checkStoredLineup\([\s\S]*?\n\}\n/.exec(fixtures)?.[0] ?? "";
     expect(check).toMatch(/return \{ checked: true, warnings: issues\.map\(formatLineupIssue\) \};/);
     expect(check).toMatch(/catch \(err\) \{[\s\S]*return \{ checked: false, warnings: \[\], reason:/);

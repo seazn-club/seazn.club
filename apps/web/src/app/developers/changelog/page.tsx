@@ -6,6 +6,17 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-12",
+    title: "A side with no saved lineup can save one after the match starts",
+    lines: [
+      "Changed: PUT /fixtures/{id}/lineups/{entrantId} is now accepted on a fixture in play, once for each side that has no saved lineup, while nothing but the start and a toss is on the fixture's events.",
+      "Changed: the refusal is now 422 LINEUP_LOCKED (it was 422 ERROR) with a reason: status (the fixture is neither scheduled nor in play), has_saved_rows (this side already has a lineup) or play_recorded (something else is on the events).",
+      "Sending a side's saved lineup again in play, the same rows, is answered as a success with what is stored, and nothing is written. Use it when the first answer was lost. Any difference is 422 LINEUP_LOCKED.",
+      "A save on a fixture in play now sends the fixture's live update (state_changed, reason lineup). It writes no event, so read the lineups again.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-12-07",
     title: "Americano and mexicano: timed rounds, late arrivals and leavers, and named setup limits",
     lines: [

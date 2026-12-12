@@ -54,7 +54,7 @@ import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict
 import { WithdrawalConsequence, type ConsequenceState } from "@/components/v2/withdrawal-consequence";
 import type { MessageKey } from "@/lib/messages";
 import { FIXTURE_PLAYERS_CHANGED, refusedEntry } from "@/lib/players-changed";
-import { useReportPlayersChanged } from "@/components/v2/players-changed-gate";
+import { useReloadMatch, useReportPlayersChanged } from "@/components/v2/players-changed-gate";
 import { useLocalStorageItem, writeLocalStorageItem } from "@/lib/use-client-snapshot";
 import { type MsgFn, type RefusalSurface } from "@/lib/scoring-vocab";
 import { deepEqual } from "../pipeline";
@@ -2152,6 +2152,7 @@ export function PadHostV3(props: PadHostV3Props) {
 
   // Fix round 4 (item 7): a tap refused because the match has other players now - the page loads them and says the tap was lost.
   const reportPlayersChanged = useReportPlayersChanged();
+  const reloadMatch = useReloadMatch();
   const onRefused = useCallback(
     ({ code, event }: { code: string; event: PendingEvent }) => {
       // NOT_FOUND: the match itself is gone (a mexicano round drawn again, or undone).
@@ -2174,6 +2175,8 @@ export function PadHostV3(props: PadHostV3Props) {
     rulesVersion: props.rulesVersion,
     sides: { home: props.lineups.home.entrantId, away: props.lineups.away.entrantId },
     onRefused,
+    // A lineup saved on the console or on another pad reaches this one only by loading the page again.
+    onLineupSaved: reloadMatch,
   });
   // W2c Task 15 (X-SR-7): the format this pad scores under NOW — the loaded one, or the rules the pipeline reloaded
   // after a correction. Read below in place of `props.cfg`, so the board, the actions and the fold never disagree.

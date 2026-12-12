@@ -85,7 +85,8 @@ export function judgeLineupWarnings(div: Pick<LineupDivision, "sport" | "variant
  *  still scheduled, before the caller posts anything to it. Members alone
  *  never reach the engine, which reads per-fixture lineups only (engine-db
  *  loadLineupPair).
- *  - Past scheduled: no PUT (the product locks a lineup), the sink's `locked`.
+ *  - Past scheduled: no PUT, the sink's `locked`. Lineups go in before the first post. The product also takes a first
+ *    save for a side of a started, unscored fixture (lib/lineup-late-save.ts); the harness does not drive that path.
  *  - A side that is not a division entrant: on an americano stage, a
  *    product-minted pair entrant (usecases/stages/generators.ts pairEntrantsFor), skipped through
  *    the sink; on any other kind, refused by name (T45-R3) — nothing else
@@ -98,7 +99,7 @@ export async function putOwedLineups(driver: Pick<OrganiserDriver, "putLineup">,
   const owed = [f.home, f.away].filter((side): side is string => side !== null && !done.has(side));
   if (owed.length === 0) return;
   if (f.status !== "scheduled") {
-    sink.locked(`${f.id} was ${f.status} when the ${sink.actor} came to it — the product locks a lineup once a fixture is past scheduled; no lineup PUT`);
+    sink.locked(`${f.id} was ${f.status} when the ${sink.actor} came to it — the ${sink.actor} saves lineups only before a match starts; no lineup PUT`);
     return;
   }
   for (const side of owed) {

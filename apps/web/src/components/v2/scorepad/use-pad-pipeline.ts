@@ -475,6 +475,8 @@ export interface UsePadPipelineParams {
   sides?: ShownSides;
   /** An entry the server refused for good, as it was queued. Called from the drain, also once this pad has left the page: what hears it outlives the pad. */
   onRefused?: (refused: { code: string; event: PendingEvent }) => void;
+  /** A lineup was saved on another screen (the fixture's push says so): the caller loads the page's lineups again. */
+  onLineupSaved?: () => void;
 }
 
 /** W2c Task 15 — the rules a pad reloaded after a correction, until its own page hands down newer ones. */
@@ -1755,6 +1757,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     listEventsSince: transport.listEventsSince,
     onEvents: onStreamEvents,
     writeInFlight: drainNow,
+    onLineupSaved: params.onLineupSaved,
     fetchFn: params.streamFetchFn,
     connector: params.streamConnector,
     pollMs: params.streamPollMs,
