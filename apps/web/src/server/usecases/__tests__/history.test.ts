@@ -882,20 +882,76 @@ describe.skipIf(!HAS_DB)("schedule undo & versioning (Jul3/03)", () => {
     expect(rows.filter((r) => r.kind === "manual").map((r) => r.label)).toEqual(["three", "two"]);
   });
 
-  it("post-insert count equals the limit exactly, even from over the cap", async () => {
-    // Do not assume n === limit. A division can sit above the cap after a plan
-    // downgrade, and ONE save must bring it to exactly the limit — not to n,
-    // and not one below.
+  // Event Pass programme C4, rule 3 (owner, 2026-12-08): a division that holds MORE than its plan keeps (the pass that allowed five
+  // ended, or Pro was left) is not cut down by a save. A save replaces ONLY the oldest, so nothing is lost in the middle of an event
+  // beyond the one bookmark the new save point makes room for. Expected values: the plan's quota is READ from `plan_entitlements`
+  // (never typed), the fixture holds five (`seedManualCheckpoints`, oldest first), and the order of loss is the fixture's own spacing.
+  const communityQuota = async (): Promise<number> => {
+    const [row] = await sql<{ int_value: number | null }[]>`
+      select int_value from plan_entitlements where plan_key = 'community' and feature_key = 'schedule.checkpoints.max'`;
+    if (!row || row.int_value === null) throw new Error("premise: community has a finite save-point quota");
+    return row.int_value;
+  };
+  const manualLabels = async (auth: AuthCtx, divisionId: string) =>
+    (await listCheckpoints(auth, divisionId)).filter((r) => r.kind === "manual").map((r) => r.label);
+
+  it("from over the cap a save replaces ONLY the oldest: 5 held, a quota of 2, 5 after - and it names that one and what the plan keeps", async () => {
+    const quota = await communityQuota();
+    const held = 5;
+    expect(held, "premise: the division holds more than the plan keeps").toBeGreaterThan(quota);
     const { auth } = await seedOrg("community");
     const { division } = await seedDivision(auth);
-    await seedManualCheckpoints(auth, division.id, 5); // over the cap of 2
-    const saved = await createCheckpoint(auth, division.id, "new");
-    // Four go; the notice names the NEWEST of them, the one most likely missed.
-    expect(saved.evicted?.label).toBe("old-3");
+    await seedManualCheckpoints(auth, division.id, held);
 
-    const manual = (await listCheckpoints(auth, division.id)).filter((r) => r.kind === "manual");
-    expect(manual).toHaveLength(2);
-    expect(manual.map((r) => r.label)).toEqual(["new", "old-4"]);
+    const saved = await createCheckpoint(auth, division.id, "new");
+    expect(saved.evicted).toEqual({ id: expect.any(String), label: "old-0", limit: quota });
+    // newest first: the new one, then old-4 .. old-1; old-0 alone went.
+    expect(await manualLabels(auth, division.id)).toEqual(["new", "old-4", "old-3", "old-2", "old-1"]);
+  });
+
+  it("a second and a third save from over the cap each replace the next-oldest and leave the count where it was (sequence)", async () => {
+    const { auth } = await seedOrg("community");
+    const { division } = await seedDivision(auth);
+    await seedManualCheckpoints(auth, division.id, 5);
+    const names: (string | undefined)[] = [];
+    for (const label of ["a", "b", "c"]) names.push((await createCheckpoint(auth, division.id, label)).evicted?.label);
+    expect(names).toEqual(["old-0", "old-1", "old-2"]);
+    expect(await manualLabels(auth, division.id)).toEqual(["c", "b", "a", "old-4", "old-3"]);
+  });
+
+  it("deleting one by hand does not give the place back above the quota: 5, delete one, save, 4 - and below the quota a save adds again", async () => {
+    const quota = await communityQuota();
+    const { auth } = await seedOrg("community");
+    const { division } = await seedDivision(auth);
+    await seedManualCheckpoints(auth, division.id, 5);
+    const listed = (await listCheckpoints(auth, division.id)).filter((r) => r.kind === "manual"); // newest first
+    await deleteCheckpoint(auth, division.id, listed[0]!.id); // old-4 by hand: 4 held
+    expect(await manualLabels(auth, division.id)).toHaveLength(4);
+
+    const saved = await createCheckpoint(auth, division.id, "after-delete");
+    expect(saved.evicted?.label, "the oldest goes: the freed place is not given back").toBe("old-0");
+    expect(await manualLabels(auth, division.id)).toEqual(["after-delete", "old-3", "old-2", "old-1"]);
+
+    // Down to quota - 1 by hand: only now is there a free place, and the save is silent and adds.
+    for (const row of (await listCheckpoints(auth, division.id)).filter((r) => r.kind === "manual").slice(quota - 1)) {
+      await deleteCheckpoint(auth, division.id, row.id);
+    }
+    expect(await manualLabels(auth, division.id)).toHaveLength(quota - 1);
+    const free = await createCheckpoint(auth, division.id, "free place");
+    expect(free.evicted).toBeUndefined();
+    expect(await manualLabels(auth, division.id)).toHaveLength(quota);
+  });
+
+  it("AI anchors are not save points: over the cap they neither count toward the quota nor get replaced by a manual save", async () => {
+    const { auth } = await seedOrg("community");
+    const { division } = await seedDivision(auth);
+    await seedManualCheckpoints(auth, division.id, 5);
+    await createCheckpoint(auth, division.id, "Before AI", "ai");
+    const saved = await createCheckpoint(auth, division.id, "mine");
+    expect(saved.evicted?.label).toBe("old-0");
+    const rows = await listCheckpoints(auth, division.id);
+    expect(rows.filter((r) => r.kind === "ai")).toHaveLength(1);
+    expect(rows.filter((r) => r.kind === "manual")).toHaveLength(5);
   });
 
   it("a division below the cap evicts nothing, and the last free slot is silent", async () => {

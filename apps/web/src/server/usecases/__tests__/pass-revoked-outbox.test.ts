@@ -20,11 +20,21 @@ const deliverMock = vi.hoisted(() => vi.fn());
 vi.mock("@/server/email-outbox/transport", () => ({ deliver: deliverMock }));
 
 // The enqueue, observed: every call reaches the real writer.
-vi.mock("@/server/email-outbox", async (io) => { const m = await io<typeof import("@/server/email-outbox")>(); return { ...m, enqueueEmailOnce: vi.fn(m.enqueueEmailOnce) }; });
+vi.mock("@/server/email-outbox", async (io) => {
+  const m = await io<typeof import("@/server/email-outbox")>();
+  return { ...m, enqueueEmailOnce: vi.fn(m.enqueueEmailOnce), recipientLocale: vi.fn(m.recipientLocale) };
+});
+// The owner lookup, observed the same way: a partial refund must not make it (C5-M3: the reads belong to a full refund only).
+vi.mock("@/server/usecases/org-owner", async (io) => {
+  const m = await io<typeof import("@/server/usecases/org-owner")>();
+  return { ...m, orgOwnerRecipient: vi.fn(m.orgOwnerRecipient) };
+});
 
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
-import { enqueueEmailOnce } from "@/server/email-outbox";
+import type { PassKey, RetiredPassKey } from "@/lib/currency";
+import { enqueueEmailOnce, recipientLocale } from "@/server/email-outbox";
+import { orgOwnerRecipient } from "@/server/usecases/org-owner";
 import { idempotencyKey } from "@/server/email-outbox/constants";
 import { dictionarySubject } from "@/server/email-outbox/__tests__/_kind-harness";
 import { processStripeEvent, queuePassRevokedEmail } from "../billing-events";
@@ -46,6 +56,8 @@ afterAll(async () => {
 beforeEach(() => {
   stubOutboxEnv();
   vi.mocked(enqueueEmailOnce).mockClear();
+  vi.mocked(recipientLocale).mockClear();
+  vi.mocked(orgOwnerRecipient).mockClear();
   deliverMock.mockReset().mockImplementation(async () => ({ ok: true, providerId: `re_pro_${randomUUID()}` }));
 });
 
@@ -61,7 +73,7 @@ const newIds = () => {
 };
 
 /** An org whose competition holds an Event Pass bought with `intent`; the owner (by membership) is not `created_by`. Tracked for cleanup. */
-async function passOrg(o: { intent: string; passKey?: "event_pass" | "event_pass_l"; ownerLocale: string | null; defaultLocale: "en" | "es" | "fr" | "nl" }) {
+async function passOrg(o: { intent: string; passKey?: PassKey | RetiredPassKey; ownerLocale: string | null; defaultLocale: "en" | "es" | "fr" | "nl" }) {
   const s = await seedPassOrg(o);
   made.orgIds.push(s.orgId);
   made.userIds.push(s.ownerId, s.trapId);
@@ -108,7 +120,7 @@ const transportCallsFor = (rowId: string) =>
 const passOf = async (intent: string) => (await sql`select 1 from competition_passes where stripe_payment_intent = ${intent}`)[0];
 
 /** The pass notice's subject in a locale, for a rung: both read from that locale's `emails` dictionary on disk. */
-const subjectFor = (locale: "en" | "es" | "fr" | "nl", rung: "m" | "l") =>
+const subjectFor = (locale: "en" | "es" | "fr" | "nl", rung: "m") =>
   dictionarySubject(locale, "passRevoked.subject", { rung: dictionarySubject(locale, `passRevoked.rung.${rung}`, {}) });
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -197,6 +209,22 @@ describe.skipIf(!HAS_DB)("a refunded Event Pass tells the org owner through the 
     expect(enqueueCalls(chargeId)).toHaveLength(0);
   });
 
+  it("a partial refund does not look up the owner or their language, and a full refund does (the pair that makes the first mean something)", async () => {
+    const partial = newIds();
+    const p = await passOrg({ intent: partial.intent, ownerLocale: "nl", defaultLocale: "en" });
+    await processStripeEvent(refundEvent(partial.chargeId, partial.intent, { refunded: false, amount_refunded: 500 }));
+    const ownerLookups = (orgId: string) => vi.mocked(orgOwnerRecipient).mock.calls.filter((c) => c[1] === orgId);
+    const languageLookups = (userId: string) => vi.mocked(recipientLocale).mock.calls.filter((c) => c[1].userId === userId);
+    expect(ownerLookups(p.orgId), "partial: no owner lookup").toHaveLength(0);
+    expect(languageLookups(p.ownerId), "partial: no language lookup").toHaveLength(0);
+
+    const full = newIds();
+    const f = await passOrg({ intent: full.intent, ownerLocale: "nl", defaultLocale: "en" });
+    await processStripeEvent(refundEvent(full.chargeId, full.intent));
+    expect(ownerLookups(f.orgId), "full: the owner is looked up once").toHaveLength(1);
+    expect(languageLookups(f.ownerId), "full: and their language once").toHaveLength(1);
+  });
+
   it("empty: an org with no owner loses the pass and queues nothing", async () => {
     const { intent, chargeId } = newIds();
     const o = await passOrg({ intent, ownerLocale: "nl", defaultLocale: "en" });
@@ -209,7 +237,7 @@ describe.skipIf(!HAS_DB)("a refunded Event Pass tells the org owner through the 
     expect(enqueueCalls(chargeId)).toHaveLength(0);
   });
 
-  it("an L pass names its rung (and an owner with no language is told in the org's default)", async () => {
+  it("a pass the old app recorded under the retired larger rung names the one rung (and an owner with no language is told in the org's default)", async () => {
     const { intent, chargeId } = newIds();
     // D4: the owner's account has no language, so the org default's (es).
     const o = await passOrg({ intent, passKey: "event_pass_l", ownerLocale: null, defaultLocale: "es" });
@@ -219,8 +247,8 @@ describe.skipIf(!HAS_DB)("a refunded Event Pass tells the org owner through the 
     const rows = await rowsOf([chargeId]);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.recipient_user_id).toBe(o.ownerId);
-    expect(subjectFor("es", "l"), "premise: the rungs read differently").not.toBe(subjectFor("es", "m"));
-    expect(subjectFor("es", "l"), "premise: es differs from en").not.toBe(subjectFor("en", "l"));
-    expect(rows[0]!.subject).toBe(subjectFor("es", "l"));
+    expect(subjectFor("es", "m"), "premise: es differs from en").not.toBe(subjectFor("en", "m"));
+    // The key the row stores is retired and has no wording of its own: the notice names the rung that is sold, in the owner's language.
+    expect(rows[0]!.subject).toBe(subjectFor("es", "m"));
   });
 });

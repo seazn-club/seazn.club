@@ -78,6 +78,16 @@ describe("each line prints its dictionary sentence with the figures as the langu
     },
     { name: "a staff limit, at it", notice: { limit: { kind: "specialAt", cap: CAP, waiting: 0 }, waiting: { kind: "none" } }, want: ({ ui, locale }) => fill(ui["planCap.specialAt"]!, { cap: grouped(locale, CAP) }) },
     {
+      name: "a limit staff set for this organisation, near",
+      notice: { limit: { kind: "staffNear", held: HELD, cap: CAP }, waiting: { kind: "none" } },
+      want: ({ ui, locale }) => fill(other(ui, "planCap.staffNear"), { n: grouped(locale, HELD), cap: grouped(locale, CAP) }),
+    },
+    {
+      name: "a limit staff set for this organisation, at it",
+      notice: { limit: { kind: "staffAt", cap: CAP, waiting: 0 }, waiting: { kind: "none" } },
+      want: ({ ui, locale }) => fill(ui["planCap.staffAt"]!, { cap: grouped(locale, CAP) }),
+    },
+    {
       name: "the format's maximum, near",
       notice: { limit: { kind: "formatNear", held: 80, max: MAX }, waiting: { kind: "none" } },
       want: ({ ui, locale }) => fill(other(ui, "planCap.formatNear"), { n: grouped(locale, 80), max: grouped(locale, MAX) }),
@@ -191,7 +201,7 @@ describe("the waiting list", () => {
 describe("the plural forms of a limit line follow the held count", () => {
   it("one held, and many held, pick their own form (the keys exist for both)", () => {
     for (const loc of LOCALES) {
-      for (const key of ["planCap.near", "planCap.nearNoMax", "planCap.nearSaving", "planCap.nearSavingNoMax", "planCap.specialNear", "planCap.formatNear", "planCap.formatOver", "planCap.onlineNear", "planCap.atWaiting", "planCap.roomWaiting", "planCap.roomAction"]) {
+      for (const key of ["planCap.near", "planCap.nearNoMax", "planCap.nearSaving", "planCap.nearSavingNoMax", "planCap.specialNear", "planCap.staffNear", "planCap.formatNear", "planCap.formatOver", "planCap.onlineNear", "planCap.atWaiting", "planCap.roomWaiting", "planCap.roomAction"]) {
         expect(loc.ui[`${key}.one`], `${loc.locale} ${key}.one`).toBeTypeOf("string");
         expect(loc.ui[`${key}.other`], `${loc.locale} ${key}.other`).toBeTypeOf("string");
       }

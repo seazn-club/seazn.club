@@ -15,6 +15,8 @@ The tab appears for sports that have cards or penalties: football, hockey, ice h
 
 Discipline is not on the Community plan. On Community the tab asks you to upgrade. Recording a card is separate from this tab. See [football](/help/sports/football).
 
+A division that already uses suspensions keeps them when its plan or Event Pass ends. That means suspension rules switched on, or any suspension recorded. The tab still lists the suspensions, and you can confirm, waive or change one and record one by hand. The team sheet check, the pad banner and the bans to review on the competition page carry on. The rules show but cannot be changed until you are on Pro again, and a division that never used suspensions still asks for an upgrade. See [when an Event Pass ends](/help/billing/event-pass-ends).
+
 ## Set the rules
 
 Open the **Discipline** tab. The **Suspension rules** card has two kinds of rule.

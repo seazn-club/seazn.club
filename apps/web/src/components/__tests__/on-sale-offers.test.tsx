@@ -30,7 +30,7 @@ import { BillingStreamCredits } from "@/components/billing-stream-credits";
 import { getDictionary } from "@/lib/i18n";
 import type { StreamCreditsTabView } from "@/server/usecases/stream-credits-tab";
 import { StreamCreditsBody, type StreamCreditsBodyProps } from "@/components/v2/fixture-stream-panel/credits";
-import { passActiveLabels, passEndedReasons } from "@/lib/pass-ladder";
+import { passActiveLabels } from "@/lib/pass-ladder";
 import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
 import { STREAM_CREDIT_PACKS } from "@/lib/stream-credit-packs";
 import { onSaleCreditPackOptions, creditPackOptions, type PassKey } from "@/lib/currency";
@@ -64,11 +64,6 @@ const entry = (
         buyLabel="Event Pass — from $29 one-time"
         activeLabels={ACTIVE_LABELS}
         endedLabel={t(uiEn, "pass.entry.ended")}
-        endedReasons={passEndedReasons(uiEn)}
-        closedLinks={{
-          terminal: { href: routes.competitionNew("riverside"), label: t(uiEn, "pass.entry.ended.nextEdition") },
-          past_ends_on: { href: routes.competitionSettings("riverside", "summer-league"), label: t(uiEn, "pass.entry.closed.updateEndDate") },
-        }}
         nextEditionHref={routes.competitionNew("riverside")}
         nextEditionLabel={t(uiEn, "pass.entry.ended.nextEdition")}
         goProHref={routes.billing("riverside")}
@@ -101,10 +96,8 @@ describe("the competition's Event Pass chip", () => {
   it("a held, ended or closed pass card is a fact about the competition, so it shows off sale exactly as on sale", () => {
     const cases: { name: string; state: Parameters<typeof entry>[0]; marker: string }[] = [
       { name: "held", state: { passKey: "event_pass" }, marker: "data-pass-held" },
-      { name: "ended (terminal)", state: { passKey: "event_pass", lockReason: "terminal" }, marker: "data-pass-ended" },
-      { name: "ended (past end date)", state: { passKey: "event_pass", lockReason: "past_ends_on" }, marker: "data-pass-ended" },
-      { name: "closed (terminal)", state: { lockReason: "terminal" }, marker: "data-pass-closed" },
-      { name: "closed (past end date)", state: { lockReason: "past_ends_on" }, marker: "data-pass-closed" },
+      { name: "ended", state: { passKey: "event_pass", lockReason: "expired" }, marker: "data-pass-ended" },
+      { name: "closed", state: { lockReason: "terminal" }, marker: "data-pass-closed" },
     ];
     let checked = 0;
     for (const c of cases) {
@@ -170,7 +163,7 @@ describe("the paywall's Event Pass card", () => {
 
 describe("the billing page's Event Pass offer", () => {
   const ROWS = [{ id: "c1", name: "Summer League", slug: "summer-league" }];
-  const offer = () => renderToStaticMarkup(<BillingPassOffer rows={ROWS} orgSlug="riverside" price="$29" dict={uiEn} />);
+  const offer = () => renderToStaticMarkup(<BillingPassOffer rows={ROWS} orgSlug="riverside" price="$29" dict={uiEn} locale="en" />);
 
   it("on sale it lists the competition; off sale it renders nothing at all", () => {
     expect(offer(), "PREMISE: on sale").toContain("data-pass-offer");
@@ -304,7 +297,7 @@ describe("the fixture page's credits section", () => {
 
 describe("the Streaming credits card", () => {
   const view = (over: Partial<StreamCreditsTabView> = {}): StreamCreditsTabView => ({
-    offer: "on", total: 7, monthly: 2, pack: 5, freeAllowance: 5, freeUsed: 3, freeResetsInDays: 11,
+    offer: "on", total: 7, monthly: 2, pass: 0, pack: 5, freeAllowance: 5, freeUsed: 3, freeResetsInDays: 11,
     history: { rows: [], nextCursor: null },
     ...over,
   });

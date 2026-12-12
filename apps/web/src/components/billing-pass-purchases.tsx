@@ -3,6 +3,7 @@ import { routes } from "@/lib/routes";
 import { asCurrency, formatMinor } from "@/lib/currency";
 import { heldRungName, passActiveLabel } from "@/lib/pass-ladder";
 import { t, type Dict, type Locale } from "@/lib/i18n";
+import { passDayText, passPurchaseWhen } from "@/lib/event-pass-dates";
 import type { PassPurchaseRow } from "@/server/usecases/billing-manage";
 
 interface Props {
@@ -16,6 +17,20 @@ interface Props {
   invoicesListed: boolean;
 }
 
+/** " · starts at the first match" / " · ends 11 Jan 2027" / " · ended 14 Oct 2026": nothing for a status that is not a pass. */
+function PassWhen({ row, locale, dict }: { row: PassPurchaseRow; locale: Locale; dict: Dict }) {
+  const when = passPurchaseWhen({ dict, locale, tz: row.tz, status: row.status });
+  if (!when) return null;
+  return (
+    <>
+      {" · "}
+      <span data-pass-when={when.phase} className="font-medium text-slate-700">
+        {when.text}
+      </span>
+    </>
+  );
+}
+
 /**
  * Event Pass purchases (Task 14): what the org bought, named after the
  * competition it bought it for. The generic invoice list below shows the same
@@ -23,7 +38,7 @@ interface Props {
  * event each charge was.
  *
  * `row.ended` (v17 gap #301) has been computed correctly by `getPassPurchases`
- * (billing-manage.ts:425, via `isPassLocked`) since SPEC-4 — this is the first
+ * (billing-manage.ts, from the pass's own window) — this is the first
  * surface to actually RENDER it. Until now every row read the same whether the
  * pass still lifted anything or not, so the one page listing what an org has
  * bought could not tell it which of those purchases had stopped working.
@@ -85,11 +100,7 @@ export function BillingPassPurchases({ rows, orgSlug, locale, dict, invoicesList
                   {heldRungName(dict, row.passKey)}
                 </span>
                 {" · "}
-                {new Date(row.purchasedIso).toLocaleDateString(locale, {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                })}
+                {passDayText(locale, row.tz, row.purchasedIso)}
                 {/* Amount only when Stripe actually told us one. A pass granted
                     by staff was never charged, and a Stripe read that failed
                     must not be reported as a price. */}
@@ -101,6 +112,9 @@ export function BillingPassPurchases({ rows, orgSlug, locale, dict, invoicesList
                     </span>
                   </>
                 )}
+                {/* When it starts, ends or ended (plan C2b): the date the competition page prints, in the same zone, read by the same
+                    function, so the two screens cannot say different days. */}
+                <PassWhen row={row} locale={locale} dict={dict} />
               </p>
             </div>
             {row.hostedInvoiceUrl && (

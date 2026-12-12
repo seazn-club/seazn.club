@@ -4,7 +4,7 @@
 // by address (the kind sweep's RUN prefix) can hand its own in.
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
-import type { PassKey } from "@/lib/currency";
+import type { PassKey, RetiredPassKey } from "@/lib/currency";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { Locale } from "@/lib/i18n-constants";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -126,11 +126,11 @@ export async function seedSponsorOrder(opts: {
  * An organisation with one competition, for the Event Pass refund path. Moved from billing-pass-revoke.test.ts. The org's owner (an
  * account at `<prefix>-owner-…@test.local`, with the given account language, seated in `org_members` as `owner`) is a DIFFERENT account
  * from `organizations.created_by` (`<prefix>-trap-…`, `trapId`): a notice to the owner must find them by membership, and `created_by` is
- * the trap. With `intent`, the competition holds an Event Pass bought with that payment intent, of the given rung (default the M rung).
+ * the trap. With `intent`, the competition holds an Event Pass bought with that payment intent, of the given rung (default the pass that is sold; a retired key models a row the old app wrote).
  * The org and competition names carry no `&`, `<` or `>`.
  */
 export async function seedPassOrg(
-  opts: { intent?: string; passKey?: PassKey; ownerLocale?: string | null; defaultLocale?: Locale; prefix?: string } = {},
+  opts: { intent?: string; passKey?: PassKey | RetiredPassKey; ownerLocale?: string | null; defaultLocale?: Locale; prefix?: string } = {},
 ): Promise<{ orgId: string; compId: string; orgName: string; compName: string; ownerId: string; ownerEmail: string; trapId: string }> {
   const suffix = randomUUID().slice(0, 8);
   const prefix = opts.prefix ?? "pass";

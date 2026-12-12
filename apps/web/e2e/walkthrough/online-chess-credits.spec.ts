@@ -15,6 +15,8 @@
  *      at the SAME size from the chip (Yes alone is enough: the total is the server's camera difference, and the division's setting is written
  *      Required with the payment), then - before round 1 - the camera turned OFF again from the chip, the camera price really back (Task 15);
  *   D  the competition page flags the unpaid division for its organiser (a link to the Fixtures tab) and stops when it is paid;
+ *   F  an Event Pass's credits pay for a package: the receipt names them and says they expire when the pass ends; they go before bought credits, come
+ *      back to the pass on a move down, and once the pass has ended the receipt says they do not come back;
  *   E  a division paid WITH the camera on its first receipt (Yes): the camera price, `cameras: true` in the body, the package holds the camera and the
  *      division's camera setting reads Required (Task 15).
  *
@@ -51,13 +53,16 @@ const priceOf = (size: OnlineSize): number => packagePrice(size, false);
 
 interface Quote {
   size: number; price: number; owed: number; shortBy: number | null; balance: number; refusal: string | null; covers: boolean;
-  back: { pack: number; monthly: number; forfeited: number } | null;
+  take: { monthly: number; pass: number; pack: number } | null;
+  back: { pack: number; pass: number; monthly: number; forfeited: number } | null;
 }
 const quoteOf = async (page: Page, divisionId: string, size: number, cameras?: boolean): Promise<Quote> => {
   const q = await apiJson<Quote>(page.request, `/api/v1/divisions/${divisionId}/online-package?size=${size}${cameras === undefined ? "" : `&cameras=${cameras}`}`);
   expect(q.status, `quote ${size}: ${JSON.stringify(q.error)}`).toBe(200);
   return q.data!;
 };
+/** Every credit a quote promises back, whatever bucket it goes to. */
+const returned = (b: NonNullable<Quote["back"]>): number => b.pack + b.pass + b.monthly;
 const balanceOf = async (page: Page, divisionId: string): Promise<number> => (await quoteOf(page, divisionId, ONLINE_SIZES[0]!)).balance;
 
 /** A brand-new Pro organiser with one online division left UNPAID at the smallest size and four linked players, round 1 paired and not opened. */
@@ -109,6 +114,33 @@ const packageRow = (divisionId: string) =>
       select size, paid_at, frozen_at, credits_paid, credits_refunded, cameras_paid from division_online_packages where division_id = ${divisionId} and refunded_at is null`;
     return p!;
   });
+
+/** An Event Pass on the division's competition with `credits` Seazn credits, as a purchase leaves them (the pass row, and one grant in its own bucket under
+ *  the organisation's money lock). Seeded, not bought: buying one is the event-pass walkthrough's journey. `held` sums the ledger; `end` moves the pass
+ *  past its 90 days, which no test can wait for. */
+async function seedPassCredits(divisionId: string, n: number): Promise<{ held: () => Promise<number>; end: () => Promise<unknown> }> {
+  const { orgId, compId } = await withDb((sql) =>
+    sql.begin(async (tx) => {
+      const [d] = await tx<{ org_id: string; competition_id: string }[]>`select org_id, competition_id from divisions where id = ${divisionId}`;
+      await tx`insert into competition_passes (competition_id, org_id, pass_key) values (${d!.competition_id}, ${d!.org_id}, 'event_pass')`;
+      await tx`select pg_advisory_xact_lock(hashtext(${`stream-credits-org:${d!.org_id.toLowerCase()}`}))`;
+      await tx`
+        insert into org_stream_credits (org_id, delta, reason, bucket, pass_competition_id, balance_after, note, idempotency_key)
+        select ${d!.org_id}, ${n}, 'grant', 'pass', ${d!.competition_id}, coalesce(sum(delta), 0)::int + ${n}, 'e2e: an Event Pass bought', ${`stream-pass:${d!.competition_id}`}
+          from org_stream_credits where org_id = ${d!.org_id}`;
+      return { orgId: d!.org_id, compId: d!.competition_id };
+    }),
+  );
+  return {
+    held: () =>
+      withDb(async (sql) => (await sql<{ n: number }[]>`
+        select coalesce(sum(delta), 0)::int as n from org_stream_credits where org_id = ${orgId} and bucket = 'pass' and pass_competition_id = ${compId}`)[0]!.n),
+    end: () =>
+      withDb((sql) => sql`
+        update competition_passes set purchased_at = now() - interval '91 days', clock_started_at = null, safety_stop_at = now() - interval '1 hour'
+         where competition_id = ${compId}`),
+  };
+}
 
 /** Stripe's embedded checkout, paid with the 4242 test card (the SANDBOX): the country is pinned to GB so the postal field is the simple one. */
 async function payWithTestCard(page: Page): Promise<void> {
@@ -414,7 +446,7 @@ test.describe("Online Chess credits: the organiser pays", () => {
     // Move down: the receipt says how many credits come back (the server's own quote), and they are back after the confirm.
     const down = await quoteOf(page, r.divisionId, small);
     expect(down.back, "premise: the quote offers a move down").not.toBeNull();
-    const backTotal = down.back!.pack + down.back!.monthly;
+    const backTotal = returned(down.back!);
     expect(backTotal, "the leaf: the difference between the two prices is what comes back, less nothing forfeited here").toBe(priceOf(mid) - priceOf(small) - down.back!.forfeited);
     await page.getByTestId("online-paid-chip-change").click();
     await page.getByTestId(`online-receipt-size-${small}`).click();
@@ -461,7 +493,7 @@ test.describe("Online Chess credits: the organiser pays", () => {
     // price comes back, as the server's quote splits it.
     const off = await quoteOf(page, r.divisionId, small, false);
     expect(off.back, "premise: the quote offers the camera price back").not.toBeNull();
-    const offBack = off.back!.pack + off.back!.monthly;
+    const offBack = returned(off.back!);
     expect(offBack + off.back!.forfeited, "the leaf: the camera difference is what comes back, less what is forfeited").toBe(cameraDiff);
     await page.getByTestId("online-paid-chip-change").click();
     await expect(receipt(page)).toHaveAttribute("data-mode", "change");
@@ -520,7 +552,7 @@ test.describe("Online Chess credits: the organiser pays", () => {
     expect([(await packageRow(r.divisionId)).cameras_paid, await divisionCameraPolicy(r.divisionId)], "premise: paid with the camera, the setting Off").toEqual([true, "off"]);
     const back = await quoteOf(page, r.divisionId, small);
     expect([back.owed, back.covers], "the server's quote at the setting (no answer): the camera price back, still covering").toEqual([priceOf(small) - withCamera, true]);
-    const backTotal = back.back!.pack + back.back!.monthly;
+    const backTotal = returned(back.back!);
     await page.reload();
     await page.getByTestId("online-paid-chip-change").click();
     await expect(receipt(page)).toHaveAttribute("data-mode", "change");
@@ -540,6 +572,75 @@ test.describe("Online Chess credits: the organiser pays", () => {
     expect((await packageRow(r.divisionId)).cameras_paid, "the package still holds the camera").toBe(true);
     expect(await balanceOf(page, r.divisionId), "no credits moved").toBe(start - withCamera);
     await expect(page.getByTestId("online-package-notice")).toHaveText(fill("onlineChess.receipt.cameras.set", { policy: uiEn["divset.camera.required"]! }));
+  });
+
+  test("F: an Event Pass's credits pay before bought ones, the receipt names them, a move down gives them back to the pass, and not once it has ended", async ({ page }) => {
+    test.setTimeout(budget(20));
+    const r = await unpaidDivision(page, "ocpass");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const [small, big] = [ONLINE_SIZES[0]!, ONLINE_SIZES[2]!];
+    const up = priceOf(big) - priceOf(small);
+    expect(up, "premise: the larger size costs at least two more, so a change is paid from two buckets").toBeGreaterThan(1);
+    // The month is spent, so the pass's credits are the first to be lost; one short of the larger size's price, so its last credit is a bought one.
+    await spendOnlineMonth(r.divisionId, await proMonth(), 0);
+    const passCredits = priceOf(big) - 1;
+    const pass = await seedPassCredits(r.divisionId, passCredits);
+    await fundOnlinePayment(r.divisionId, 5);
+    const start = await balanceOf(page, r.divisionId);
+    expect(start, "premise: the pass's credits and the bought ones are the balance").toBe(passCredits + 5);
+
+    const fromPass = page.getByTestId("online-receipt-row-pass");
+    const until = uiEn["credits.pass.expires"]!;
+    await page.goto(r.fixturesTab);
+    await page.getByTestId("online-pay-line-pay").click();
+    await expect(receipt(page)).toHaveAttribute("data-mode", "pay");
+    await expect(fromPass, "the small size is covered by the pass alone").toContainText(`${uiEn["onlineChess.receipt.row.pass"]} ${until}`);
+    await expect(fromPass).toHaveText(new RegExp(`${priceOf(small)}$`));
+    await expect(page.getByTestId("online-receipt-row-bought")).toHaveCount(0);
+    await confirm(page).click();
+    await expect(page.getByTestId("online-paid-chip")).toContainText(fill("onlineChess.chip.text", { size: small }), { timeout: 30_000 });
+    expect(await pass.held()).toBe(passCredits - priceOf(small));
+
+    // Up: what is left of the pass, then one bought credit.
+    await page.getByTestId("online-paid-chip-change").click();
+    await page.getByTestId(`online-receipt-size-${big}`).click();
+    await expect(receipt(page)).toHaveAttribute("data-size", String(big));
+    await expect(page.getByTestId("online-receipt-row-bought")).toHaveText(/1$/);
+    await expect(fromPass).toHaveText(new RegExp(`${up - 1}$`));
+    await confirm(page).click();
+    await expect(page.getByTestId("online-paid-chip")).toContainText(fill("onlineChess.chip.text", { size: big }), { timeout: 30_000 });
+    expect(await pass.held(), "the pass is spent before the bought credits are").toBe(0);
+    expect(await balanceOf(page, r.divisionId)).toBe(start - priceOf(big));
+
+    // Down while the pass runs: every credit of the difference comes back, the pass's to the pass.
+    const down = await quoteOf(page, r.divisionId, small);
+    expect(down.back, "the bought credit first, the pass's after it, nothing lost").toMatchObject({ pack: 1, pass: up - 1, forfeited: 0 });
+    await page.getByTestId("online-paid-chip-change").click();
+    await page.getByTestId(`online-receipt-size-${small}`).click();
+    await expect(receipt(page)).toHaveAttribute("data-size", String(small));
+    await expect(page.getByTestId("online-receipt-row-back-pass")).toContainText(`${uiEn["onlineChess.receipt.row.backPass"]} ${until}`);
+    await confirm(page).click();
+    await expect(page.getByTestId("online-paid-chip")).toContainText(fill("onlineChess.chip.text", { size: small }), { timeout: 30_000 });
+    expect(await balanceOf(page, r.divisionId)).toBe(start - priceOf(small));
+    expect(await pass.held()).toBe(up - 1);
+
+    // Up again, then the pass ends: the pass's part of the difference does not come back, and the receipt says so before the confirm.
+    await page.getByTestId("online-paid-chip-change").click();
+    await page.getByTestId(`online-receipt-size-${big}`).click();
+    await expect(receipt(page)).toHaveAttribute("data-size", String(big));
+    await confirm(page).click();
+    await expect(page.getByTestId("online-paid-chip")).toContainText(fill("onlineChess.chip.text", { size: big }), { timeout: 30_000 });
+    await pass.end();
+    const over = await quoteOf(page, r.divisionId, small);
+    expect(over.back, "the bought credit comes back, the ended pass's do not").toMatchObject({ pack: 1, pass: 0, forfeited: up - 1 });
+    const before = await balanceOf(page, r.divisionId);
+    await page.getByTestId("online-paid-chip-change").click();
+    await page.getByTestId(`online-receipt-size-${small}`).click();
+    await expect(page.getByTestId("online-receipt-row-not-returned")).toHaveText(new RegExp(`${up - 1}$`));
+    await expect(page.getByTestId("online-receipt-row-back-pass")).toHaveCount(0);
+    await confirm(page).click();
+    await expect(page.getByTestId("online-paid-chip")).toContainText(fill("onlineChess.chip.text", { size: small }), { timeout: 30_000 });
+    expect(await balanceOf(page, r.divisionId)).toBe(before + 1);
   });
 
   test("D: the competition page flags the unpaid online division for its organiser, links to the Fixtures tab, and stops when it is paid", async ({ page }) => {

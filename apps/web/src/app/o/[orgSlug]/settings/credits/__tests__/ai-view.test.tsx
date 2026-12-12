@@ -29,19 +29,38 @@ const VIEW: CreditsTabView = {
   grantUsed: 3,
   grantCap: 10,
   grantResetsInDays: 12,
+  passBalance: 0,
   packBalance: 35,
   sharedOrgCount: 1,
   history: [],
 };
 
-async function markup(loc: (typeof LOCALES)[number]): Promise<string> {
+async function markup(loc: (typeof LOCALES)[number], over: Partial<CreditsTabView> = {}): Promise<string> {
   const dict = await getDictionary(loc, "ui");
   return renderToStaticMarkup(
-    <BillingCredits view={VIEW} dict={dict} locale={loc} exportHref="/o/riverside/settings/billing/credits.csv" packs={[]} currency="gbp" />,
+    <BillingCredits view={{ ...VIEW, ...over }} dict={dict} locale={loc} exportHref="/o/riverside/settings/billing/credits.csv" packs={[]} currency="gbp" />,
   );
 }
 
 describe("Settings → Credits → AI", () => {
+  it("an Event Pass's credits have a line of their own that says they expire when the pass ends, and the history names that expiry", async () => {
+    let checked = 0;
+    for (const loc of LOCALES) {
+      const d = dictFile(loc);
+      const line = `${esc(d["credits.pass.held"]!.replace("{count}", "10"))} <span class="text-xs text-slate-500">(${esc(d["credits.pass.expires"]!)})</span>`;
+      const held = await markup(loc, {
+        balance: 52, passBalance: 10,
+        history: [{ dateIso: "2026-10-20T09:00:00.000Z", action: "passExpiry", model: null, delta: -2, competitionName: null, orgName: null }],
+      });
+      expect(held, loc).toContain(line);
+      expect(held, `${loc}: the history's own words`).toContain(esc(d["billing.credits.action.passExpiry"]!));
+      expect(d["billing.credits.action.passExpiry"], `${loc}: not the monthly reset's words`).not.toBe(d["billing.credits.action.expiry"]);
+      expect(await markup(loc), `${loc}: no pass, no line`).not.toContain("data-pass-credits");
+      checked++;
+    }
+    expect(checked, "anti-vacuity: all four locales were rendered").toBe(4);
+  });
+
   it("the AI side shows no Invite & earn card, in any locale (A1)", async () => {
     let checked = 0;
     for (const loc of LOCALES) {

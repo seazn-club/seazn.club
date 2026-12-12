@@ -21,17 +21,18 @@
 // `competition_passes.stripe_payment_intent` is nullable — a staff-granted pass
 // carries no intent and is fully active. Nothing downstream may filter on it.
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { SELLABLE_PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
+import { PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
 import type { PassLockReason } from "@/lib/entitlements";
+// Type-only: the line is finished on the server (lib/event-pass-dates.ts) and this client file only carries it, so no date is ever
+// formatted in the browser and the server's text and the browser's cannot differ.
+import type { PassLine } from "@/lib/event-pass-dates";
 
 interface PassContext {
   /**
    * The RUNG on the `competition_passes` row for the competition in view, or
-   * null when there is no row. Carries the rung and not just a boolean because
-   * two rungs are live (v17 #294) and the surfaces that say "this competition
-   * has a pass" have nothing else on screen to say WHICH one — an org that paid
-   * $59 for L would otherwise read its own competition as holding the $29
-   * product. `usePassActive()` still answers the plain row question.
+   * null when there is no row. Carries the rung and not just a boolean so the
+   * surfaces that say "this competition has a pass" can name WHICH one.
+   * `usePassActive()` still answers the plain row question.
    */
   passKey: PassKey | null;
   /**
@@ -49,25 +50,26 @@ interface PassContext {
    */
   currency: Currency;
   /**
-   * v17 #301 — WHY the held pass has stopped applying, or `null` while it still
-   * does (or there is no pass at all). Computed server-side by
-   * `passLockReason(status, ends_on)` in `lib/entitlements.ts`, the ONE place
-   * the arms live, and never re-derived here: a second copy of "which statuses
-   * are terminal" or of the grace-window arithmetic is exactly how the UI and
-   * the resolver drift apart again.
+   * v17 #301 — WHY the held pass has stopped applying, or why none may be
+   * bought; `null` while neither. Named server-side by `passLockReason` in
+   * `lib/entitlements.ts`, the ONE place the arms live, from the database's own
+   * answer about the pass, and never re-derived here: a second copy of the rule
+   * is exactly how the UI and the resolver drift apart again.
    */
   lockReason: PassLockReason | null;
   /**
    * The rungs this org may still BUY here (v17 #327). The whole ladder on a free
-   * plan; on a paid plan only the rungs that beat it, which today means L
-   * against Pro and nothing at all against Pro Plus.
+   * plan; on a paid plan only the rungs that beat it.
    *
-   * Carried so a buy surface can quote the floor of what is ACTUALLY for sale.
-   * Without it a Pro organiser at their entrant ceiling is offered "from $29"
-   * and lands on a page selling one $59 rung — a price for something the
-   * checkout would refuse, which is the #294 mis-sale in a new costume.
+   * Carried so a buy surface can quote the floor of what is ACTUALLY for sale:
+   * a price for something the checkout would refuse is the #294 mis-sale.
    */
   sellableRungs: readonly PassKey[];
+  /**
+   * The pass's dates as one finished line (plan C2b), or null where the competition holds no pass. Finished on the server, in the
+   * viewer's language and the organisation's zone, so a client island draws it and never formats a date itself.
+   */
+  passLine: PassLine | null;
 }
 
 const CompetitionPassContext = createContext<PassContext>({
@@ -75,7 +77,8 @@ const CompetitionPassContext = createContext<PassContext>({
   paidPlan: false,
   currency: "usd",
   lockReason: null,
-  sellableRungs: SELLABLE_PASS_KEYS,
+  sellableRungs: PASS_KEYS,
+  passLine: null,
 });
 
 /**
@@ -85,16 +88,15 @@ const CompetitionPassContext = createContext<PassContext>({
  *   is real and still offered.
  * - `held` — the org bought this competition's pass and it is STILL APPLYING.
  * - `ended` — the org bought this competition's pass, but it has stopped
- *   applying: the competition reached a terminal status, or ran past its end
- *   date plus grace. The row is never deleted and the pass is never re-sold
+ *   applying: its window is over. The row stays and the pass is never re-sold
  *   (one per competition, forever) but it is no longer lifting anything, so
  *   nothing may claim the org is still getting something from it. `held` used
  *   to swallow this case whole — v17 gap #301.
  * - `paid_plan` — the org is on a paid plan, so the pass is MOOT. Not merely
  *   redundant: every key the pass lifts, the paid matrix lifts further, so
  *   offering it sells the customer less than they already hold.
- * - `closed` — the competition is past the line where a pass may be sold at
- *   all, and NO pass was ever held (#376). Distinct from `ended`, which reports
+ * - `closed` — the competition is completed or archived, so no pass is sold for
+ *   it, and NONE was ever held (#376). Distinct from `ended`, which reports
  *   a purchase that has stopped applying: there is no purchase here, so nothing
  *   to report as stopped — only a sale that is no longer available. `none`
  *   used to swallow this whole, which put the buy link on a checkout the route
@@ -104,11 +106,12 @@ export type PassGateState = "none" | "held" | "ended" | "paid_plan" | "closed";
 
 /**
  * Provide the resolved Event Pass state to a competition subtree. Mounted by
- * `app/o/[orgSlug]/c/[compSlug]/layout.tsx`; nothing else should mount it.
+ * `app/o/[orgSlug]/c/[compSlug]/layout.tsx`; nothing else should mount it (a page that read the
+ * pass's row itself restates part of it with `CompetitionPassRowScope`).
  *
  * `passKey` is REQUIRED and carries null for "no pass" rather than pairing a
- * boolean with a rung: two sources for one fact is how a card ends up saying
- * "Event Pass M active" over a row that reads `event_pass_l`.
+ * boolean with a rung: two sources for one fact is how a card ends up naming
+ * one rung over a row that holds another.
  *
  * `paidPlan` defaults to false — the SAFE default, because it is today's
  * behaviour (offer the pass). Defaulting the other way would silently suppress
@@ -132,7 +135,9 @@ export function CompetitionPassProvider({
   // Defaults to the WHOLE ladder for the same reason `currency` defaults to usd:
   // an omission has to degrade to the behaviour that shipped before #327, which
   // is "every rung is for sale", never to "nothing is".
-  sellableRungs = SELLABLE_PASS_KEYS,
+  sellableRungs = PASS_KEYS,
+  // Null for the same reason `lockReason` defaults to null: an omission says nothing about dates rather than the wrong thing.
+  passLine = null,
   children,
 }: {
   passKey: PassKey | null;
@@ -140,15 +145,41 @@ export function CompetitionPassProvider({
   currency?: Currency;
   lockReason?: PassLockReason | null;
   sellableRungs?: readonly PassKey[];
+  passLine?: PassLine | null;
   children: ReactNode;
 }) {
   const value = useMemo(
-    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs }),
-    [passKey, paidPlan, currency, lockReason, sellableRungs],
+    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine }),
+    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine],
   );
   return (
     <CompetitionPassContext.Provider value={value}>{children}</CompetitionPassContext.Provider>
   );
+}
+
+/**
+ * A page that read the pass's row ITSELF, on this visit, restates the three facts that row decides (the rung, why it stopped applying, the
+ * dates) for its whole subtree. The plan, the currency and the rungs on offer stay the layout's: they are not the row's.
+ *
+ * Why it exists: the competition layout is built once and kept while a visitor moves between the pages below it, so what it provided can be
+ * older than the visit (a match started from another tab, a pass that has since ended). Restating only the line would let the card say
+ * "Event Pass active" over "The pass ended on ..."; restating the rung and the lock reason beside it makes every island on the page, the entry
+ * and any gate, agree with one read. Build the props with `passScopeOf` (server/usecases/event-pass), the one place a row becomes them.
+ */
+export function CompetitionPassRowScope({
+  passKey,
+  lockReason,
+  passLine,
+  children,
+}: {
+  passKey: PassKey | null;
+  lockReason: PassLockReason | null;
+  passLine: PassLine | null;
+  children: ReactNode;
+}) {
+  const outer = useContext(CompetitionPassContext);
+  const value = useMemo(() => ({ ...outer, passKey, lockReason, passLine }), [outer, passKey, lockReason, passLine]);
+  return <CompetitionPassContext.Provider value={value}>{children}</CompetitionPassContext.Provider>;
 }
 
 /**
@@ -172,7 +203,7 @@ export function usePassActive(): boolean {
  *
  * Strictly the row's own `pass_key`, with the same "presence, never payment"
  * semantics as `usePassActive()`. A surface that says a pass is active and
- * cannot say which one is naming M's product to an L buyer; this is the only
+ * cannot say which one is naming the wrong product to a buyer; this is the only
  * thing on the client that knows the difference.
  */
 export function usePassRung(): PassKey | null {
@@ -190,22 +221,28 @@ export function usePassCurrency(): Currency {
 }
 
 /**
- * WHY a held pass has stopped applying, or `null` — still applying, no pass, or
- * no competition in scope. Only worth reading when `usePassGateState()` is
- * `"ended"`; a surface that just needs the yes/no should use that instead.
+ * WHY a held pass has stopped applying, or why none is sold here; `null` when
+ * neither, or no competition in scope. Only worth reading when
+ * `usePassGateState()` is `"ended"` or `"closed"`; a surface that just needs the
+ * yes/no should use that instead.
  *
- * Carries the REASON rather than a boolean because the two arms want different
- * sentences and different next steps: a competition that finished is done and
- * the org should be pointed at its next one, while a competition that merely
- * ran past `ends_on` is often still being played and the date is the thing to
- * fix. Collapsing them is how one apologetic "your pass has ended" ends up
- * shown to an organiser whose only problem is a stale end date.
+ * Carries the REASON rather than a boolean because the two want different
+ * sentences: a pass whose window is over was bought and used, while a finished
+ * competition that never held one has nothing to report as stopped.
  *
  * Like `usePassActive`/`usePassRung` this answers the PASS's own question and
  * ignores the plan — `usePassGateState()` is where the precedence lives.
  */
 export function usePassLockReason(): PassLockReason | null {
   return useContext(CompetitionPassContext).lockReason;
+}
+
+/**
+ * The pass's dates as one finished line, or null (no pass, or no competition in scope). Drawn as given: the server chose the words, the
+ * zone and the language, so this never formats anything.
+ */
+export function usePassLine(): PassLine | null {
+  return useContext(CompetitionPassContext).passLine;
 }
 
 /**

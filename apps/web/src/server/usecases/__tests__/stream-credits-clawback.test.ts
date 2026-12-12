@@ -85,6 +85,8 @@ vi.mock("@/lib/stripe", () => ({
   getStripe: () => ({
     paymentIntents: { retrieve: stripeMock.retrieveIntent },
     charges: { retrieve: stripeMock.retrieveCharge },
+    // A payment nothing here knows is asked about last (unrecorded-pass.ts): no Checkout Session, so no pass was sold with it.
+    checkout: { sessions: { list: async () => ({ data: [] }) } },
   }),
 }));
 
@@ -931,7 +933,7 @@ describe.skipIf(!HAS_DB)("Online Chess packages and the claw-back (§7.5)", () =
     expect((await balance(o.orgId)).pack, "premise: the package returned its 16").toBe(20);
     await processStripeEvent(refundEvent({ paymentIntent: intent }));
     expect((await revokeRows(o.orgId)).map((r) => r.delta)).toEqual([-20]);
-    expect(await balance(o.orgId)).toEqual({ monthly: 0, pack: 0, total: 0 });
+    expect(await balance(o.orgId)).toEqual({ monthly: 0, pass: 0, pack: 0, total: 0 });
   });
 
   it("a package refunded AFTER the card refund: the delete settles the 16 the webhook could not take", async () => {
@@ -950,7 +952,7 @@ describe.skipIf(!HAS_DB)("Online Chess packages and the claw-back (§7.5)", () =
       [-16, null, intent],
     ]);
     expect((await packageById(pkg.id))!.refunded_at).not.toBeNull();
-    expect(await balance(o.orgId)).toEqual({ monthly: 0, pack: 0, total: 0 });
+    expect(await balance(o.orgId)).toEqual({ monthly: 0, pass: 0, pack: 0, total: 0 });
   });
 
   // Review m3: the replay path reports what is taken back IN TOTAL (the claw-back's 4 and the settle row's 16), not its own row's
@@ -976,7 +978,7 @@ describe.skipIf(!HAS_DB)("Online Chess packages and the claw-back (§7.5)", () =
     const replay = await recordStreamPackRefund({ paymentIntentId: intent, via: "refund", reference: chargeId });
     expect(replay).toMatchObject({ matched: true, purchased: 20, clawedBack: 20, applied: false });
     expect((await revokeRows(o.orgId)).map((r) => r.delta), "no row written by either replay").toEqual([-4, -16]);
-    expect(await balance(o.orgId)).toEqual({ monthly: 0, pack: 0, total: 0 });
+    expect(await balance(o.orgId)).toEqual({ monthly: 0, pass: 0, pack: 0, total: 0 });
   });
 });
 

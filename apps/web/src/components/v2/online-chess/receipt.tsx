@@ -305,6 +305,14 @@ export function OnlineReceipt(props: OnlineReceiptProps): ReactNode {
                     <span className="text-right tabular-nums text-slate-800">{quote.take.monthly}</span>
                   </div>
                 )}
+                {confirm.kind === "pay" && quote.take !== null && quote.take.pass > 0 && (
+                  <div className={ROW} data-testid="online-receipt-row-pass">
+                    <span>
+                      {msg("onlineChess.receipt.row.pass")} <span className="text-xs text-slate-600">{msg("credits.pass.expires")}</span>
+                    </span>
+                    <span className="text-right tabular-nums text-slate-800">{quote.take.pass}</span>
+                  </div>
+                )}
                 {confirm.kind === "pay" && quote.take !== null && quote.take.pack > 0 && (
                   <div className={ROW} data-testid="online-receipt-row-bought">
                     <span>{msg("onlineChess.receipt.row.bought")}</span>
@@ -330,6 +338,14 @@ export function OnlineReceipt(props: OnlineReceiptProps): ReactNode {
                   </span>
                   <span className="text-right tabular-nums text-slate-800">{quote.back.monthly}</span>
                 </div>
+                {quote.back.pass > 0 && (
+                  <div className={ROW} data-testid="online-receipt-row-back-pass">
+                    <span>
+                      {msg("onlineChess.receipt.row.backPass")} <span className="text-xs text-slate-600">{msg("credits.pass.expires")}</span>
+                    </span>
+                    <span className="text-right tabular-nums text-slate-800">{quote.back.pass}</span>
+                  </div>
+                )}
                 <div className={ROW} data-testid="online-receipt-row-not-returned">
                   <span>{msg("onlineChess.receipt.row.notReturned")}</span>
                   <span className="text-right tabular-nums text-slate-800">{quote.back.forfeited}</span>

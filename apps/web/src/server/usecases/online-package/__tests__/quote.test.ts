@@ -264,7 +264,7 @@ function expectSplitInvariant(q: PackageQuote): void {
   const pays = q.owed > 0 && q.refusal === null;
   expect(q.take !== null || q.shortBy !== null, `${label}: a payable quote has a take or a shortfall`).toBe(pays);
   expect(q.take !== null && q.shortBy !== null, `${label}: never both`).toBe(false);
-  if (q.take !== null) expect(q.take.monthly + q.take.pack, `${label}: the take is the owed credits`).toBe(q.owed);
+  if (q.take !== null) expect(q.take.monthly + q.take.pass + q.take.pack, `${label}: the take is the owed credits`).toBe(q.owed);
   if (q.shortBy !== null) expect(q.balance + q.shortBy, `${label}: balance plus the shortfall is the owed credits`).toBe(q.owed);
 }
 
@@ -437,9 +437,9 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
     // Global Constraints: 32 → 2 without cameras, 4 with. The org holds 1 included + 5 bought: P4 draws the included credit first.
     const r = await rig({ monthly: 1, pack: 5, size: 32 });
     const q = await quote(r, 32, { facts: { cameras: true } });
-    expect(q).toMatchObject({ size: 32, cameras: true, price: 4, owed: 4, take: { monthly: 1, pack: 3 }, back: null, balance: 6, held: 0, rounds: 0, refusal: null });
+    expect(q).toMatchObject({ size: 32, cameras: true, price: 4, owed: 4, take: { monthly: 1, pass: 0, pack: 3 }, back: null, balance: 6, held: 0, rounds: 0, refusal: null });
     // The same package without cameras costs half: 2.
-    expect(await quote(r, 32)).toMatchObject({ cameras: false, price: 2, owed: 2, take: { monthly: 1, pack: 1 } });
+    expect(await quote(r, 32)).toMatchObject({ cameras: false, price: 2, owed: 2, take: { monthly: 1, pass: 0, pack: 1 } });
     // The quote WROTE nothing: the balance is where it was.
     expect(await creditBalance(sql, r.orgId)).toBe(6);
   });
@@ -460,7 +460,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
             const wantCameras = answer ?? cameras;
             const want = packagePrice(size, wantCameras);
             const label = `row ${r === withRow} size ${size} cameras ${cameras} answer ${answer}`;
-            expect(q, label).toMatchObject({ size, cameras: wantCameras, price: want, owed: want, take: { monthly: 0, pack: want }, back: null, balance: 100, refusal: null });
+            expect(q, label).toMatchObject({ size, cameras: wantCameras, price: want, owed: want, take: { monthly: 0, pass: 0, pack: want }, back: null, balance: 100, refusal: null });
             checked += 1;
           }
         }
@@ -496,9 +496,9 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
               expect(q.owed, label).toBe(owed);
               expect(q.balance, label).toBe(balance);
               expect(q.refusal, label).toBeNull();
-              expect(q.take, label).toEqual(owed > 0 ? { monthly: 0, pack: owed } : null);
+              expect(q.take, label).toEqual(owed > 0 ? { monthly: 0, pass: 0, pack: owed } : null);
               // Bought credits only: a move down returns them all (P21), nothing is forfeited.
-              expect(q.back, label).toEqual(owed < 0 ? { pack: -owed, monthly: 0, forfeited: 0 } : null);
+              expect(q.back, label).toEqual(owed < 0 ? { pack: -owed, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } : null);
               checked += 1;
               if (owed < 0) down += 1;
               else if (owed > 0) up += 1;
@@ -517,8 +517,8 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
 
   it("paid 32 no cameras → quote 64: owed 2; → quote 16: owed −1 with back per P21", async () => {
     const r = await paidRig({ size: 32, cameras: false, pack: 6 }); // paid 2, balance 4 + 40... pack 6 → 4 left
-    expect(await quote(r, 64)).toMatchObject({ price: 4, owed: 2, take: { monthly: 0, pack: 2 }, back: null });
-    expect(await quote(r, 16)).toMatchObject({ price: 1, owed: -1, take: null, back: { pack: 1, monthly: 0, forfeited: 0 } });
+    expect(await quote(r, 64)).toMatchObject({ price: 4, owed: 2, take: { monthly: 0, pass: 0, pack: 2 }, back: null });
+    expect(await quote(r, 16)).toMatchObject({ price: 1, owed: -1, take: null, back: { pack: 1, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } });
     expect(await quote(r, 32)).toMatchObject({ price: 2, owed: 0, take: null, back: null });
   });
 
@@ -528,7 +528,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
     const base = await quote(without, 64);
     const raised = await quote(without, 64, { cameras: true });
     expect(base).toMatchObject({ cameras: false, price: 4, owed: 0 });
-    expect(raised).toMatchObject({ cameras: true, price: 8, owed: 4, take: { monthly: 0, pack: 4 } });
+    expect(raised).toMatchObject({ cameras: true, price: 8, owed: 4, take: { monthly: 0, pass: 0, pack: 4 } });
     expect(await quote(without, 64, { cameras: false }), "No over No: nothing to pay").toMatchObject({ cameras: false, price: 4, owed: 0, take: null, back: null });
     // The camera policy turning on is the same raise, without an answer.
     expect(await quote(without, 64, { facts: { cameras: true } })).toMatchObject({ cameras: true, price: 8, owed: 4 });
@@ -545,7 +545,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
     }
     // ...and the answer No at the paid size is a move down: the camera price comes back, by P21 (bought credits here, nothing forfeited).
     const off = await quote(withCams, 64, { cameras: false });
-    expect(off).toMatchObject({ size: 64, cameras: false, price: 4, owed: -4, take: null, back: { pack: 4, monthly: 0, forfeited: 0 }, refusal: null });
+    expect(off).toMatchObject({ size: 64, cameras: false, price: 4, owed: -4, take: null, back: { pack: 4, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 }, refusal: null });
     expect(await quote(withCams, 64, { cameras: false, facts: { cameras: true } }), "the answer beats a policy that is on").toMatchObject({ owed: -4 });
     // Fix I2: the camera paid for and then turned OFF in Division settings. No answer is the setting (off), so the quote is the camera
     // refund, as the receipt's No (which it opens at) is - never the paid camera kept, which a confirm would have re-charged at a new size.
@@ -590,7 +590,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
     expect(q).toMatchObject({ owed: 4, take: null, shortBy: 3, balance: 1, refusal: null });
     expect(await ledgerCount(short.orgId), "one purchase row, nothing more").toBe(1);
     const exact = await rig({ monthly: 1, pack: 3, size: 64 });
-    expect(await quote(exact, 64)).toMatchObject({ owed: 4, take: { monthly: 1, pack: 3 }, shortBy: null, balance: 4 });
+    expect(await quote(exact, 64)).toMatchObject({ owed: 4, take: { monthly: 1, pass: 0, pack: 3 }, shortBy: null, balance: 4 });
     // The empty ledger: an org that never held a credit, at a rate of 0.
     const empty = await rig({ size: 16 });
     expect(await quote(empty, 16)).toMatchObject({ owed: 1, take: null, shortBy: 1, balance: 0 });
@@ -625,7 +625,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
     // A paid row owes nothing at its own size and returns on a move down: neither is short, whatever the balance.
     const paid = await paidRig({ size: 64, cameras: false, pack: 4 }); // balance 0 after paying
     expect(await quote(paid, 64)).toMatchObject({ owed: 0, balance: 0, shortBy: null, take: null });
-    expect(await quote(paid, 32)).toMatchObject({ owed: -2, balance: 0, shortBy: null, take: null, back: { pack: 2, monthly: 0, forfeited: 0 } });
+    expect(await quote(paid, 32)).toMatchObject({ owed: -2, balance: 0, shortBy: null, take: null, back: { pack: 2, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } });
     // ...and a raise it cannot afford IS short.
     expect(await quote(paid, 128)).toMatchObject({ owed: 4, balance: 0, shortBy: 4, take: null });
   });
@@ -651,7 +651,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: an unrolled month", () => {
     expect(await ledgerCount(r.orgId), "premise: the ledger is empty").toBe(0);
     const q = await quote(r, 16, { rate: 1 });
     // 16 without cameras costs 1; this month's 1 included credit is not granted yet, and the debit would grant it first.
-    expect(q).toMatchObject({ owed: 1, take: { monthly: 1, pack: 0 }, balance: 1 });
+    expect(q).toMatchObject({ owed: 1, take: { monthly: 1, pass: 0, pack: 0 }, balance: 1 });
     expect(await ledgerCount(r.orgId), "the quote rolled nothing").toBe(0);
     await expectTakeIsWhatTheDebitTakes(r, q, 1);
   });
@@ -661,8 +661,8 @@ describe.skipIf(!HAS_DB)("quoteLocked: an unrolled month", () => {
     const r = await rig({ monthly: 3, pack: 2, size: 32, lastMonth: true });
     const q = await quote(r, 32, { rate: 1 });
     // Held after the rollover: 1 included + 2 bought = 3 (not 5). 32 costs 2: the included credit, then 1 bought.
-    expect(q).toMatchObject({ owed: 2, take: { monthly: 1, pack: 1 }, balance: 3 });
-    expect(q.take!.monthly + q.take!.pack).toBe(2);
+    expect(q).toMatchObject({ owed: 2, take: { monthly: 1, pass: 0, pack: 1 }, balance: 3 });
+    expect(q.take!.monthly + q.take!.pass + q.take!.pack).toBe(2);
     await expectTakeIsWhatTheDebitTakes(r, q, 1);
     expect((await creditBreakdown(sql, r.orgId)).total, "the quote rolled nothing: last month's 5 are still the ledger").toBe(5);
   });
@@ -673,14 +673,14 @@ describe.skipIf(!HAS_DB)("quoteLocked: an unrolled month", () => {
     const q = await quote(r, 64, { rate: 3 });
     expect(q).toMatchObject({ owed: 4, take: null, balance: 3 }); // 3 held < 4 owed
     const q2 = await quote(r, 32, { rate: 3 });
-    expect(q2).toMatchObject({ owed: 2, take: { monthly: 2, pack: 0 }, balance: 3 });
+    expect(q2).toMatchObject({ owed: 2, take: { monthly: 2, pass: 0, pack: 0 }, balance: 3 });
     await expectTakeIsWhatTheDebitTakes(r, q2, 3);
   });
 
   it("an unrolled month: a rolled month projects nothing (the rate equals what was granted)", async () => {
     const r = await rig({ monthly: 2, pack: 4, size: 64 });
     const q = await quote(r, 64, { rate: 2 });
-    expect(q).toMatchObject({ owed: 4, take: { monthly: 2, pack: 2 }, balance: 6 });
+    expect(q).toMatchObject({ owed: 4, take: { monthly: 2, pass: 0, pack: 2 }, balance: 6 });
     // The real debit rolls nothing here either, and takes the same.
     await expectTakeIsWhatTheDebitTakes(r, q, 2);
   });
@@ -689,13 +689,13 @@ describe.skipIf(!HAS_DB)("quoteLocked: an unrolled month", () => {
     // Last month: 3 included (unspent) + 2 bought. This month the plan grants nothing: the roll expires the 3 and writes no grant.
     const r = await rig({ monthly: 3, pack: 2, size: 32, lastMonth: true });
     const q = await quote(r, 32, { rate: 0 });
-    expect(q).toMatchObject({ owed: 2, take: { monthly: 0, pack: 2 }, balance: 2 });
+    expect(q).toMatchObject({ owed: 2, take: { monthly: 0, pass: 0, pack: 2 }, balance: 2 });
     await expectTakeIsWhatTheDebitTakes(r, q, 0);
     expect((await creditBreakdown(sql, r.orgId)).total, "the quote rolled nothing").toBe(5);
     // A rate of 0 on an org with bought credits and an untouched ledger changes nothing.
     const bought = await rig({ pack: 5, size: 16 });
     const q2 = await quote(bought, 16, { rate: 0 });
-    expect(q2).toMatchObject({ owed: 1, take: { monthly: 0, pack: 1 }, balance: 5 });
+    expect(q2).toMatchObject({ owed: 1, take: { monthly: 0, pass: 0, pack: 1 }, balance: 5 });
     await expectTakeIsWhatTheDebitTakes(bought, q2, 0);
   });
 
@@ -706,7 +706,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: an unrolled month", () => {
     const otherDivision = await seedDivision(r.orgId);
     const otherPackage = await seedPackage(r.orgId, otherDivision, 16);
     await inTx((tx) => debitForPackage(tx, { orgId: r.orgId, packageId: otherPackage, credits: 3, rate: 3, size: 16 }));
-    expect(await creditBreakdown(sql, r.orgId), "premise: this month's credits are spent").toMatchObject({ monthly: 0, pack: 0, total: 0 });
+    expect(await creditBreakdown(sql, r.orgId), "premise: this month's credits are spent").toMatchObject({ monthly: 0, pass: 0, pack: 0, total: 0 });
     const real = await quote(r, 16, { rate: 3 });
     expect(real, "the database's month: nothing to grant, nothing to take, 1 short").toMatchObject({ owed: 1, take: null, shortBy: 1, balance: 0 });
     // A JS clock in ANOTHER month would read the same ledger as a new month and project this month's 3 as a grant to come.
@@ -846,7 +846,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: refusals", () => {
     // Unpaid with money: 128 costs 8 but the plan refuses it.
     const unpaid = await rig({ pack: 100, size: 16 });
     expect(await quote(unpaid, 128, { facts: { planCap: 64 } })).toMatchObject({ owed: 8, refusal: "plan", take: null, back: null });
-    expect(await quote(unpaid, 128)).toMatchObject({ owed: 8, refusal: null, take: { monthly: 0, pack: 8 } });
+    expect(await quote(unpaid, 128)).toMatchObject({ owed: 8, refusal: null, take: { monthly: 0, pass: 0, pack: 8 } });
   });
 
   it("a size off the ladder, and facts that are not counts, are bugs upstream: refused by name, never priced", async () => {
@@ -880,36 +880,36 @@ describe.skipIf(!HAS_DB)("quoteLocked: the return (P21) and the sequence", () =>
   it("sequence: quote → pay → quote → move down → quote again → move up", async () => {
     const r = await rig({ pack: 10, size: 64 });
     // 1. Unpaid at 64: owed 4, from the 10 bought.
-    expect(await quote(r, 64)).toMatchObject({ owed: 4, take: { monthly: 0, pack: 4 }, balance: 10 });
+    expect(await quote(r, 64)).toMatchObject({ owed: 4, take: { monthly: 0, pass: 0, pack: 4 }, balance: 10 });
     // 2. Pay (Task 5's shape: the debit, then the row).
-    expect(await pay(r, 4)).toEqual({ monthly: 0, pack: 4 });
+    expect(await pay(r, 4)).toEqual({ monthly: 0, pass: 0, pack: 4 });
     await settlePackage(r.packageId, { size: 64, cameras: false, paid: 4, refunded: 0, forfeited: 0 });
     // 3. Quote the same size: nothing owed, nothing to return. A second pay has nothing to write (exactly once by state).
     expect(await quote(r, 64)).toMatchObject({ owed: 0, take: null, back: null, balance: 6 });
     // 4. Quote a move down to 32: 2 credits come back, all bought.
     const down = await quote(r, 32);
-    expect(down).toMatchObject({ owed: -2, take: null, back: { pack: 2, monthly: 0, forfeited: 0 }, balance: 6 });
+    expect(down).toMatchObject({ owed: -2, take: null, back: { pack: 2, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 }, balance: 6 });
     // The quote's `back` is what the REAL refund accepts.
-    await rolledBack((tx) => refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, pack: down.back!.pack, monthly: down.back!.monthly, size: 16 }));
+    await rolledBack((tx) => refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, pack: down.back!.pack, monthly: down.back!.monthly, pass: 0, passEnded: 0, size: 16 }));
     // 5. Move down for real (Task 5's shape: the refund rows and the row, together).
     await inTx(async (tx) => {
-      await refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, pack: 2, monthly: 0, size: 16 });
+      await refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, pack: 2, monthly: 0, pass: 0, passEnded: 0, size: 16 });
       await tx`update division_online_packages set size = 32, credits_refunded = 2 where id = ${r.packageId}`;
     });
     expect(await creditBalance(sql, r.orgId), "8 held after the 2 came back").toBe(8);
     // 6. Quote again: the row now holds a 32, so 32 owes nothing and 16 returns 1 more, 64 owes the 2 back again.
     expect(await quote(r, 32)).toMatchObject({ owed: 0, take: null, back: null, balance: 8 });
-    expect(await quote(r, 16)).toMatchObject({ owed: -1, back: { pack: 1, monthly: 0, forfeited: 0 } });
-    expect(await quote(r, 64)).toMatchObject({ owed: 2, take: { monthly: 0, pack: 2 } });
-    expect(await quote(r, 128)).toMatchObject({ owed: 6, take: { monthly: 0, pack: 6 } });
+    expect(await quote(r, 16)).toMatchObject({ owed: -1, back: { pack: 1, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } });
+    expect(await quote(r, 64)).toMatchObject({ owed: 2, take: { monthly: 0, pass: 0, pack: 2 } });
+    expect(await quote(r, 128)).toMatchObject({ owed: 6, take: { monthly: 0, pass: 0, pack: 6 } });
     // 7. Move down again, to 16: the second return reads what the first already returned (pack 4 consumed − 2 refunded = 2 left).
     const again = await quote(r, 16);
     await inTx(async (tx) => {
-      await refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, pack: again.back!.pack, monthly: again.back!.monthly, size: 16 });
+      await refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, pack: again.back!.pack, monthly: again.back!.monthly, pass: 0, passEnded: 0, size: 16 });
       await tx`update division_online_packages set size = 16, credits_refunded = 3 where id = ${r.packageId}`;
     });
     expect(await quote(r, 16)).toMatchObject({ owed: 0, balance: 9 });
-    expect(await quote(r, 32)).toMatchObject({ owed: 1, take: { monthly: 0, pack: 1 } });
+    expect(await quote(r, 32)).toMatchObject({ owed: 1, take: { monthly: 0, pass: 0, pack: 1 } });
   });
 
   it("a quote across the month boundary: paid from last month's included credits, a move down forfeits what the month took with it", async () => {
@@ -921,37 +921,37 @@ describe.skipIf(!HAS_DB)("quoteLocked: the return (P21) and the sequence", () =>
     const division = await seedDivision(orgId);
     const packageId = await seedPackage(orgId, division, 128);
     const rg: Rig = { orgId, divisionId: division.id, division, packageId, rate: 0 };
-    expect(await pay(rg, 8, 3), "premise: paid from both buckets").toEqual({ monthly: 3, pack: 5 });
+    expect(await pay(rg, 8, 3), "premise: paid from both buckets").toEqual({ monthly: 3, pass: 0, pack: 5 });
     await settlePackage(packageId, { size: 128, cameras: false, paid: 8, refunded: 0, forfeited: 0 });
     // Same month: every credit is returnable, the included ones from this month first after the bought ones.
-    expect(await quote(rg, 64, { rate: 3 })).toMatchObject({ owed: -4, back: { pack: 4, monthly: 0, forfeited: 0 } });
-    expect(await quote(rg, 16, { rate: 3 })).toMatchObject({ owed: -7, back: { pack: 5, monthly: 2, forfeited: 0 } });
+    expect(await quote(rg, 64, { rate: 3 })).toMatchObject({ owed: -4, back: { pack: 4, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } });
+    expect(await quote(rg, 16, { rate: 3 })).toMatchObject({ owed: -7, back: { pack: 5, pass: 0, monthly: 2, forfeited: 0, passEnded: 0 } });
     // The month turns.
     await backdateOrgLedger(orgId);
     // D = 4 (to 64): bought credits first, all 4 of them. D = 6 (to 32): 5 bought, then the included credit is from an
     // earlier month and is forfeited, counted and not returned. D = 7 (to 16): 5 bought, 2 forfeited.
-    const cases: [OnlineSize, number, { pack: number; monthly: number; forfeited: number }][] = [
-      [64, -4, { pack: 4, monthly: 0, forfeited: 0 }],
-      [32, -6, { pack: 5, monthly: 0, forfeited: 1 }],
-      [16, -7, { pack: 5, monthly: 0, forfeited: 2 }],
+    const cases: [OnlineSize, number, { pack: number; pass: number; monthly: number; forfeited: number; passEnded: number }][] = [
+      [64, -4, { pack: 4, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 }],
+      [32, -6, { pack: 5, pass: 0, monthly: 0, forfeited: 1, passEnded: 0 }],
+      [16, -7, { pack: 5, pass: 0, monthly: 0, forfeited: 2, passEnded: 0 }],
     ];
     for (const [size, owed, back] of cases) {
       const q = await quote(rg, size, { rate: 3 });
       expect(q, `to ${size}`).toMatchObject({ owed, back });
       // The quote's `back` is what the real refund writes: it accepts the returned parts (the forfeited part is never written).
-      await rolledBack((tx) => refundForPackage(tx, { orgId, packageId, pack: q.back!.pack, monthly: q.back!.monthly, size: 16 }));
+      await rolledBack((tx) => refundForPackage(tx, { orgId, packageId, pack: q.back!.pack, monthly: q.back!.monthly, pass: 0, passEnded: 0, size: 16 }));
       // ...and refuses one included credit more than the quote returned (an earlier month's credit cannot come back through it).
       await expect(
-        rolledBack((tx) => refundForPackage(tx, { orgId, packageId, pack: q.back!.pack, monthly: q.back!.monthly + 1, size: 16 })),
+        rolledBack((tx) => refundForPackage(tx, { orgId, packageId, pack: q.back!.pack, monthly: q.back!.monthly + 1, pass: 0, passEnded: 0, size: 16 })),
         `to ${size}: one included credit more`,
       ).rejects.toMatchObject({ status: 500, code: "online_package_return_exceeds_debit" });
     }
     // Applying the move down to 32 records its forfeit on the row; the NEXT move down does not forfeit it again.
     await inTx(async (tx) => {
-      await refundForPackage(tx, { orgId, packageId, pack: 5, monthly: 0, size: 16 });
+      await refundForPackage(tx, { orgId, packageId, pack: 5, monthly: 0, pass: 0, passEnded: 0, size: 16 });
       await tx`update division_online_packages set size = 32, credits_refunded = 5, credits_forfeited = 1 where id = ${packageId}`;
     });
-    expect(await quote(rg, 16, { rate: 3 })).toMatchObject({ owed: -1, back: { pack: 0, monthly: 0, forfeited: 1 } });
+    expect(await quote(rg, 16, { rate: 3 })).toMatchObject({ owed: -1, back: { pack: 0, pass: 0, monthly: 0, forfeited: 1, passEnded: 0 } });
     expect(await quote(rg, 32, { rate: 3 })).toMatchObject({ owed: 0, back: null });
   });
 
@@ -974,7 +974,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: the return (P21) and the sequence", () =>
     for (const forfeited of [0, 1, 2, 3, 4]) {
       await sql`update division_online_packages set credits_forfeited = ${forfeited} where id = ${packageId}`;
       if (4 - forfeited >= 3) {
-        expect(await quote(r, 16, { rate: 4 }), `forfeited ${forfeited}`).toMatchObject({ owed: -3, back: { pack: 0, monthly: 0, forfeited: 3 } });
+        expect(await quote(r, 16, { rate: 4 }), `forfeited ${forfeited}`).toMatchObject({ owed: -3, back: { pack: 0, pass: 0, monthly: 0, forfeited: 3, passEnded: 0 } });
         answered += 1;
       } else {
         await expect(quote(r, 16, { rate: 4 }), `forfeited ${forfeited}`).rejects.toMatchObject({ status: 500, code: "online_package_return_exceeds_debit" });
@@ -996,7 +996,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: the return (P21) and the sequence", () =>
     await expect(quote(r, 16, { rate: 4 })).rejects.toMatchObject({ status: 500, code: "online_package_forfeited_exceeds_expired" });
     // The same row without the impossible forfeits quotes: 3 come back from this month's included credits.
     await sql`update division_online_packages set credits_forfeited = 0 where id = ${packageId}`;
-    expect(await quote(r, 16, { rate: 4 })).toMatchObject({ owed: -3, back: { pack: 0, monthly: 3, forfeited: 0 } });
+    expect(await quote(r, 16, { rate: 4 })).toMatchObject({ owed: -3, back: { pack: 0, pass: 0, monthly: 3, forfeited: 0, passEnded: 0 } });
   });
 
   it("after a full refund the package is history: the division quotes as unpaid again, owing the whole price (a refunded row is never live)", async () => {
@@ -1004,13 +1004,13 @@ describe.skipIf(!HAS_DB)("quoteLocked: the return (P21) and the sequence", () =>
     expect(await quote(r, 64), "premise: paid, nothing owed").toMatchObject({ owed: 0, refusal: null });
     // Task 6's full refund: the rows come back and the row records it, together.
     await inTx(async (tx) => {
-      await refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, pack: 4, monthly: 0, size: 16 });
+      await refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, pack: 4, monthly: 0, pass: 0, passEnded: 0, size: 16 });
       await tx`update division_online_packages set credits_refunded = 4, refunded_at = now() where id = ${r.packageId}`;
     });
     expect(await creditBalance(sql, r.orgId)).toBe(10);
     // No live row: 64 is a fresh purchase of 4, not "nothing owed"; 16 is a fresh purchase of 1, not a move down.
-    expect(await quote(r, 64)).toMatchObject({ owed: 4, take: { monthly: 0, pack: 4 }, back: null, balance: 10, refusal: null });
-    expect(await quote(r, 16)).toMatchObject({ owed: 1, take: { monthly: 0, pack: 1 }, back: null });
+    expect(await quote(r, 64)).toMatchObject({ owed: 4, take: { monthly: 0, pass: 0, pack: 4 }, back: null, balance: 10, refusal: null });
+    expect(await quote(r, 16)).toMatchObject({ owed: 1, take: { monthly: 0, pass: 0, pack: 1 }, back: null });
   });
 
   it("an empty division: no stages, nobody held, no row — the smallest size quotes cleanly", async () => {
@@ -1019,7 +1019,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: the return (P21) and the sequence", () =>
     const division = await seedDivision(orgId);
     const r: Rig = { orgId, divisionId: division.id, division, packageId: "", rate: 0 };
     // Facts of an empty division: sizeFor(0) is 16, so the smallest size holds it, and 0 rounds fit anything.
-    expect(await quote(r, 16)).toMatchObject({ size: 16, cameras: false, price: 1, owed: 1, take: { monthly: 0, pack: 1 }, held: 0, rounds: 0, refusal: null });
+    expect(await quote(r, 16)).toMatchObject({ size: 16, cameras: false, price: 1, owed: 1, take: { monthly: 0, pass: 0, pack: 1 }, held: 0, rounds: 0, refusal: null });
   });
 
   it("held = size exactly is not refused, at every size", async () => {
@@ -1101,7 +1101,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: covers — the paid package covers the di
     // A full refund leaves history, not a package.
     const refunded = await paidRig({ size: 64, cameras: false, pack: 10 });
     await inTx(async (tx) => {
-      await refundForPackage(tx, { orgId: refunded.orgId, packageId: refunded.packageId, pack: 4, monthly: 0, size: 16 });
+      await refundForPackage(tx, { orgId: refunded.orgId, packageId: refunded.packageId, pack: 4, monthly: 0, pass: 0, passEnded: 0, size: 16 });
       await tx`update division_online_packages set credits_refunded = 4, refunded_at = now() where id = ${refunded.packageId}`;
     });
     expect(await quote(refunded, 64)).toMatchObject({ covers: false });
@@ -1186,7 +1186,7 @@ describe.skipIf(!HAS_DB)("onlinePackageQuote: the read the price line and the re
     expect(q.balance).toBe(50 + rate);
     // The monthly credits are drawn first, then the pack.
     const fromMonthly = Math.min(rate, price);
-    expect(q.take).toEqual({ monthly: fromMonthly, pack: price - fromMonthly });
+    expect(q.take).toEqual({ monthly: fromMonthly, pass: 0, pack: price - fromMonthly });
     expect(q.monthlyExpiresOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     // A size whose included rounds are below the counted ones: refused for rounds, with the counts the screen needs.
     expect(await onlinePackageQuote(authFor(r.orgId), r.divisionId, SMALLER)).toMatchObject({ refusal: "rounds", rounds: COUNTED_ROUNDS, held: 3 });

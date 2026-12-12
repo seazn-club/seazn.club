@@ -55,6 +55,10 @@ const KNOWN = [
   "contact",
   "extraOrgPlacesStaff",
   "planLimits",
+  "passGrants",
+  "passLockEnforcement",
+  "pricingV3",
+  "discipline",
 ] as const;
 
 describe("SMOKE_ONLY — selectSmokeSuites (review R1)", () => {
@@ -135,8 +139,10 @@ describe("SMOKE_ONLY — selectSmokeSuites (review R1)", () => {
     // billingGroupsAttach after it (its own payer and sign-in, nothing from SubsetCtx);
     // billingGroupRoundTrip after it (main()'s billing-group block, moved out: SubsetCtx's admin, orgId and org2Id); extraOrgAddon after it
     // (its own payer and sign-ins, nothing from SubsetCtx); contact after it (an anonymous visitor and SubsetCtx's admin);
-    // extraOrgPlacesStaff (its own payer, staff and support sign-ins, nothing from SubsetCtx); planLimits last (plan limits PR 2: its own fresh
-    // Community organisation and sign-in, nothing from SubsetCtx).
+    // extraOrgPlacesStaff (its own payer, staff and support sign-ins, nothing from SubsetCtx); planLimits (plan limits PR 2: its own fresh
+    // Community organisation and sign-in, nothing from SubsetCtx); passGrants after it (Event Pass delivery: its own fresh
+    // Community organisation and sign-in, nothing from SubsetCtx); passLockEnforcement (two fresh organisations and sign-ins) and pricingV3
+    // (its own buyer) after it, nothing from SubsetCtx; discipline last (plan limits C4b: SubsetCtx's admin and its Pro org, then its own free org).
     const block = /const SELECTABLE_SUITES\b[\s\S]*?=\s*\{([\s\S]*?)\n\};/.exec(src)?.[1] ?? "";
     const names = [...block.matchAll(/^\s*(\w+):/gm)].map((m) => m[1]);
     expect(names.length, "the registry block was found and read").toBeGreaterThan(0);

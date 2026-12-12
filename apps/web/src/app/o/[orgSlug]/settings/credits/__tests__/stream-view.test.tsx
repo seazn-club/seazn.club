@@ -46,7 +46,7 @@ const row = (over: Partial<StreamHistoryRow> = {}): StreamHistoryRow => ({
 const PACKAGE_KINDS = ["onlinePackagePaid", "onlinePackageResized", "onlinePackageRefunded"] as const;
 const PKG = { divisionName: "Open Rapid", size: 64, competitionName: "Autumn League" };
 const view = (over: Partial<StreamCreditsTabView> = {}): StreamCreditsTabView => ({
-  offer: "on", total: 7, monthly: 2, pack: 5, freeAllowance: 5, freeUsed: 3, freeResetsInDays: 11,
+  offer: "on", total: 7, monthly: 2, pass: 0, pack: 5, freeAllowance: 5, freeUsed: 3, freeResetsInDays: 11,
   history: { rows: [row()], nextCursor: null },
   ...over,
 });
@@ -61,13 +61,31 @@ async function markup(v: StreamCreditsTabView, loc: Loc = "en", extra: { notice?
   );
 }
 
+describe("BillingStreamCredits — an Event Pass's credits", () => {
+  it("have a line of their own that says they expire when the pass ends, in all four locales, and no line when there are none", async () => {
+    expect(dictFile("en")["credits.pass.expires"], "the sentence itself").toBe("expire when the pass ends");
+    let checked = 0;
+    for (const loc of LOCALES) {
+      const d = dictFile(loc);
+      const line = `${esc(fill(d["credits.pass.held"]!, { count: 4 }))} <span class="text-xs text-slate-500">(${esc(d["credits.pass.expires"]!)})</span>`;
+      const out = await markup(view({ total: 11, pass: 4 }), loc);
+      expect(out, loc).toContain(line);
+      expect(out, `${loc}: the bought credits keep their own number and note`).toContain(esc(fill(d["settings.credits.stream.bought"]!, { count: 5 })));
+      const none = await markup(view(), loc);
+      expect(none, `${loc}: no pass, no line`).not.toContain('data-testid="credits-stream-pass"');
+      checked++;
+    }
+    expect(checked, "anti-vacuity: all four locales were rendered").toBe(4);
+  });
+});
+
 describe("BillingStreamCredits — the history's words", () => {
   it("every kind a ledger row can have is a plain-words sentence in all four locales — never its key, never its raw name (V1, V2)", async () => {
     let checked = 0;
     for (const loc of LOCALES) {
       const d = dictFile(loc);
       for (const kind of STREAM_HISTORY_KINDS) {
-        const delta = kind === "packPurchase" ? 5 : kind === "streamUsed" || kind === "expired" ? -1 : 1;
+        const delta = kind === "packPurchase" ? 5 : kind === "streamUsed" || kind === "expired" || kind === "passExpired" ? -1 : 1;
         const isPackage = (PACKAGE_KINDS as readonly string[]).includes(kind);
         const out = await markup(view({ history: { rows: [row({ kind, delta, fixture: null, onlinePackage: isPackage ? PKG : null })], nextCursor: null } }), loc);
         const want =

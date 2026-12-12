@@ -1,111 +1,168 @@
-// POST /api/billing/checkout — the join between the two halves of the
-// pass-to-Pro upgrade (v3/07, D12/D13). The credit usecase and the session
-// builder are each tested where they live (server/usecases/__tests__/
-// pass-credit.test.ts, lib/__tests__/billing-checkout.test.ts); what is only
-// testable HERE is that requireCard (still driven by orgHoldsAnyPass alone)
-// reaches the session builder.
+// POST /api/billing/checkout: the Pro checkout is the same for an organisation that holds an Event Pass and for one that does not.
 //
-// The route no longer calls creditPassTowardSubscription itself — the grant
-// moved to subscription-start (usecases/billing-events/subscriptions.ts handleSubscriptionChanged /
-// lib/billing.ts reconcileCheckout, 2026-07-26, see
-// docs/superpowers/specs/2026-07-26-pass-credit-redemption-design.md §1), so
-// there is nothing left to assert about it here; only orgHoldsAnyPass remains
-// this route's concern.
+// Owner ruling 2026-12-10: a pass holder starts the Pro trial like anyone else. The rule that made a holder add a card up front (v3/07,
+// D13) existed because a pass used to be credited toward Pro, and that credit went with task C5. So nothing about a pass reaches the
+// session any more: not the price (a pass does not count toward Pro: design 2026-12-06, Q1), not a discount, not the card collection.
 //
-// Everything outside the route's own contract is mocked (auth, DB, Stripe,
-// currency), the same idiom as api/admin/orgs/[id]/restore-trial's route test.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// Real Postgres, the PRODUCTION route. Only who is signed in, the currency choice and Stripe are doubled; Stripe is the fake the other
+// checkout doors use (`../../__tests__/_fake-stripe-checkout.ts`), which records every session the route opens. The holder is a real
+// organisation with a real `competition_passes` row, so the test does not depend on how a build of the route would ask for it. What
+// `buildEmbeddedCheckoutParams` does with a given trial is lib/__tests__/billing-checkout.test.ts.
+//
+// Skipped without DATABASE_URL. Sport: not applicable. Billing does not vary by sport.
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { fakeCheckoutStripe } from "../../__tests__/_fake-stripe-checkout";
 
-const requireUserMock = vi.fn<() => Promise<{ email: string }>>();
-const requireBillingOwnerMock =
-  vi.fn<() => Promise<{ orgId: string; subscriptionId: string }>>();
-const billedQuantityMock = vi.fn<() => Promise<number>>();
-vi.mock("@/lib/auth", () => ({ requireUser: () => requireUserMock() }));
-// Billing groups: the checkout is the GROUP payer's and buys one seat per org.
-vi.mock("@/server/usecases/billing-manage", () => ({
-  requireBillingOwner: () => requireBillingOwnerMock(),
-}));
-vi.mock("@/lib/billing-group", () => ({ billedQuantity: () => billedQuantityMock() }));
-
-// Dispatched on the query TEXT rather than call order, because the route also
-// calls sql() as a plain function to interpolate the price column name.
-const sqlMock = vi.fn(async (...args: unknown[]) => {
-  const head = args[0];
-  if (!Array.isArray(head)) return []; // sql("stripe_price_id_monthly") fragment
-  const text = head.join(" ");
-  if (text.includes("from plans")) return [{ price_id: "price_pro_monthly" }];
-  if (text.includes("from subscriptions"))
-    return [
-      {
-        stripe_customer_id: "cus_1",
-        stripe_subscription_id: null,
-        status: null,
-        trial_used_at: null,
-      },
-    ];
-  if (text.includes("from organizations")) return [{ slug: "riverside" }];
-  return [];
-});
-vi.mock("@/lib/db", () => ({ sql: (...args: unknown[]) => sqlMock(...args) }));
-
-const createSessionMock = vi.fn<(params: unknown) => Promise<{ client_secret: string }>>();
-vi.mock("@/lib/stripe", () => ({
-  getStripe: () => ({ checkout: { sessions: { create: createSessionMock } } }),
+const h = vi.hoisted(() => ({
+  billing: { orgId: "", subscriptionId: "" },
+  user: { id: "", email: "buyer@test.local", display_name: "Buyer", avatar_url: null, timezone: null, locale: null } as {
+    id: string; email: string; display_name: string; avatar_url: null; timezone: null; locale: null;
+  },
+  stripe: {} as unknown,
 }));
 
-vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "gbp" }));
-vi.mock("@/lib/oauth", () => ({ baseUrl: () => "https://app.test" }));
-
-const holdsPassMock = vi.fn<(orgId: string) => Promise<boolean>>();
-vi.mock("@/server/usecases/pass-credit", () => ({
-  orgHoldsAnyPass: (orgId: string) => holdsPassMock(orgId),
+vi.mock("@/lib/stripe", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/stripe")>()), getStripe: () => h.stripe }));
+vi.mock("@/lib/auth", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/auth")>()), requireUser: vi.fn(async () => h.user) }));
+vi.mock("@/server/usecases/billing-manage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/usecases/billing-manage")>()),
+  requireBillingOwner: vi.fn(async () => ({ orgId: h.billing.orgId, subscriptionId: h.billing.subscriptionId })),
 }));
+vi.mock("@/lib/currency-server", () => ({ preferredCurrency: vi.fn(async () => "gbp") }));
 
+import { sql } from "@/lib/db";
 import { POST } from "../route";
 
-const post = () =>
-  POST(
+const HAS_DB = !!process.env.DATABASE_URL;
+const uniq = () => randomUUID().slice(0, 8);
+const PRICES = { monthly: `price_test_pro_monthly_${uniq()}`, annual: `price_test_pro_annual_${uniq()}` } as const;
+const COLUMN = { monthly: "stripe_price_id_monthly", annual: "stripe_price_id_annual" } as const;
+
+type Org = { orgId: string; subscriptionId: string };
+let holder: Org;
+let plain: Org;
+let userId = "";
+const priorPrices: { col: (typeof COLUMN)[keyof typeof COLUMN]; prior: string | null }[] = [];
+
+async function seedOrg(label: string, withPass: boolean): Promise<Org> {
+  const s = uniq();
+  const [{ id: orgId }] = await sql<{ id: string }[]>`
+    insert into organizations (name, slug) values (${`${label} ${s}`}, ${`${label.toLowerCase()}-${s}`}) returning id`;
+  const [{ id: subscriptionId }] = await sql<{ id: string }[]>`
+    with _sub as (
+      insert into subscriptions (owner_user_id, plan_key, status, currency)
+      values (${userId}, 'community', 'active', 'gbp') returning id)
+    update organizations set subscription_id = (select id from _sub) where id = ${orgId}
+    returning subscription_id as id`;
+  if (withPass) {
+    const [{ id: compId }] = await sql<{ id: string }[]>`
+      insert into competitions (org_id, name, slug) values (${orgId}, ${`Pass Cup ${s}`}, ${`pass-cup-${s}`}) returning id`;
+    await sql`insert into competition_passes (competition_id, org_id) values (${compId}, ${orgId})`;
+  }
+  return { orgId, subscriptionId };
+}
+
+beforeAll(async () => {
+  if (!HAS_DB) return;
+  const [{ id }] = await sql<{ id: string }[]>`
+    insert into users (email, display_name, email_verified) values (${`route-${uniq()}@test.local`}, 'Route Buyer', true) returning id`;
+  userId = id;
+  h.user.id = id;
+  // The Pro price ids the route reads are the database's; a test database has none, so set them for this run and put them back.
+  for (const interval of ["monthly", "annual"] as const) {
+    const col = COLUMN[interval];
+    const [row] = await sql<{ v: string | null }[]>`select ${sql(col)} as v from plans where key = 'pro'`;
+    priorPrices.push({ col, prior: row?.v ?? null });
+    await sql`update plans set ${sql(col)} = ${PRICES[interval]} where key = 'pro'`;
+  }
+  holder = await seedOrg("Holder", true);
+  plain = await seedOrg("Plain", false);
+});
+afterAll(async () => {
+  if (!HAS_DB) return;
+  for (const p of priorPrices) await sql`update plans set ${sql(p.col)} = ${p.prior} where key = 'pro'`;
+  for (const o of [holder, plain]) {
+    await sql`delete from competition_passes where org_id = ${o.orgId}`;
+    await sql`delete from competitions where org_id = ${o.orgId}`;
+    await sql`update organizations set subscription_id = null where id = ${o.orgId}`;
+    await sql`delete from subscriptions where id = ${o.subscriptionId}`;
+    await sql`delete from organizations where id = ${o.orgId}`;
+  }
+  await sql`delete from users where id = ${userId}`;
+  const g = globalThis as { _sql?: { end(): Promise<void> } };
+  const client = g._sql;
+  g._sql = undefined;
+  await client?.end();
+});
+
+let fake: ReturnType<typeof fakeCheckoutStripe>;
+beforeEach(() => {
+  fake = fakeCheckoutStripe();
+  h.stripe = fake.stripe;
+});
+
+/** What the route handed Stripe for `org` and `interval`: the one session it opened. */
+async function sessionFor(org: Org, interval: "monthly" | "annual") {
+  h.billing = org;
+  fake.state.opened.length = 0;
+  const res = await POST(
     new Request("http://test/api/billing/checkout", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ plan_key: "pro", interval: "monthly" }),
+      body: JSON.stringify({ plan_key: "pro", interval }),
     }),
   );
+  expect(res.status, `premise: the route opened a session for ${interval}`).toBe(200);
+  expect(fake.state.opened, "exactly one session").toHaveLength(1);
+  return fake.state.opened[0]!.params;
+}
 
-/** The params the route handed buildEmbeddedCheckoutParams' output to Stripe. */
-const sessionParams = () => createSessionMock.mock.calls[0][0] as Record<string, unknown>;
+/** The parts of a session that belong to the organisation it was opened for (its id, its group, where it returns to). */
+function withoutTheOrg(params: object) {
+  const copy = structuredClone(params) as Record<string, unknown> & { subscription_data: Record<string, unknown> };
+  delete copy.metadata;
+  delete copy.return_url;
+  delete copy.subscription_data.metadata;
+  return copy;
+}
 
-beforeEach(() => {
-  requireUserMock.mockReset().mockResolvedValue({ email: "owner@test.local" });
-  requireBillingOwnerMock.mockReset().mockResolvedValue({ orgId: "org-1", subscriptionId: "sub-1" });
-  billedQuantityMock.mockReset().mockResolvedValue(1);
-  createSessionMock.mockReset().mockResolvedValue({ client_secret: "cs_test_secret" });
-  holdsPassMock.mockReset().mockResolvedValue(false);
-  sqlMock.mockClear();
-});
-
-describe("POST /api/billing/checkout — pass-to-Pro", () => {
-  it("requires a card when the org holds a pass, even though a trial is on offer", async () => {
-    holdsPassMock.mockResolvedValue(true);
-
-    await post();
-
-    const params = sessionParams();
-    // trial_used_at is null, so this org still gets its 14 days…
-    expect((params.subscription_data as { trial_period_days?: number }).trial_period_days).toBe(14);
-    // …but Stripe collects a card up front instead of "if_required".
-    expect("payment_method_collection" in params).toBe(false);
+describe.skipIf(!HAS_DB)("POST /api/billing/checkout: a pass holder starts the Pro trial like anyone else", () => {
+  it("anti-vacuity: the two organisations really differ in the one way that matters (one holds a pass, one does not)", async () => {
+    const rows = await sql<{ org_id: string }[]>`
+      select org_id from competition_passes where org_id in ${sql([holder.orgId, plain.orgId])}`;
+    expect(rows.map((r) => r.org_id)).toEqual([holder.orgId]);
   });
 
-  it("keeps the no-card trial for an org that holds no pass", async () => {
-    await post();
-    expect(sessionParams().payment_method_collection).toBe("if_required");
-  });
+  for (const interval of ["monthly", "annual"] as const) {
+    it(`${interval}: the holder's session is the same session an organisation without a pass gets`, async () => {
+      const forHolder = await sessionFor(holder, interval);
+      const forPlain = await sessionFor(plain, interval);
+      expect(withoutTheOrg(forHolder)).toEqual(withoutTheOrg(forPlain));
+    });
 
-  it("creates the session regardless (the credit no longer runs here)", async () => {
-    const res = await post();
+    it(`${interval}: it is the no-card 14-day trial at Pro's own price, with no discount`, async () => {
+      for (const [label, org] of [["holder", holder], ["no pass", plain]] as const) {
+        const params = await sessionFor(org, interval);
+        expect(params.payment_method_collection, `${label}: no card asked for during the trial`).toBe("if_required");
+        expect(params.subscription_data?.trial_period_days, label).toBe(14);
+        expect(params.subscription_data?.trial_settings, label).toEqual({ end_behavior: { missing_payment_method: "cancel" } });
+        expect(params.line_items, label).toEqual([{ price: PRICES[interval], quantity: 1 }]);
+        expect(params.discounts, label).toBeUndefined();
+        expect(params.allow_promotion_codes, label).toBe(true);
+      }
+    });
+  }
 
-    expect(res.status).toBe(200);
-    expect(createSessionMock).toHaveBeenCalledTimes(1);
+  it("every other card rule is as it was: an organisation that has already had its trial pays from day one, holder or not", async () => {
+    for (const [label, org] of [["holder", holder], ["no pass", plain]] as const) {
+      await sql`update subscriptions set trial_used_at = now() where id = ${org.subscriptionId}`;
+      try {
+        const params = await sessionFor(org, "monthly");
+        expect("payment_method_collection" in params, `${label}: a card is collected`).toBe(false);
+        expect(params.subscription_data?.trial_period_days, `${label}: and there is no trial`).toBeUndefined();
+      } finally {
+        await sql`update subscriptions set trial_used_at = null where id = ${org.subscriptionId}`;
+      }
+    }
   });
 });

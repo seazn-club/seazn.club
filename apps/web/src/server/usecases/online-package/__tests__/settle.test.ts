@@ -85,7 +85,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
       { delta: -(PACK - PAID), idempotency_key: `stream_pack_refund:${a}`, stripe_payment_intent_id: a },
       { delta: -PAID, idempotency_key: null, stripe_payment_intent_id: a },
     ]);
-    expect(await balance(o.orgId), "the club has its money back and no credits").toEqual({ monthly: 0, pack: 0, total: 0 });
+    expect(await balance(o.orgId), "the club has its money back and no credits").toEqual({ monthly: 0, pass: 0, pack: 0, total: 0 });
     expect(await expectBooks(pkg.id, "the refunded package")).toBe(1);
   });
 
@@ -100,7 +100,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
     const claw = await cardRefund(a);
     // The refunded package is not spent: the claw-back takes all 20, not the 4 a consumes-only count would.
     expect(claw).toMatchObject({ matched: true, clawedBack: PACK, purchased: PACK, applied: true });
-    expect(await balance(o.orgId)).toEqual({ monthly: 0, pack: 0, total: 0 });
+    expect(await balance(o.orgId)).toEqual({ monthly: 0, pass: 0, pack: 0, total: 0 });
   });
 
   it("worked example 2: pack A 5 spent on streams and reversed; pack B 20 pays 16, refunded → settle revokes 0; balance 20", async () => {
@@ -115,7 +115,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
     await pay(o, divisionId, 256);
     await deleteDivision(o.auth, divisionId);
     expect(await revokes(o.orgId), "A's streams were spent for good; B's credits are B's").toEqual([]);
-    expect(await balance(o.orgId)).toEqual({ monthly: 0, pack: PACK, total: PACK });
+    expect(await balance(o.orgId)).toEqual({ monthly: 0, pass: 0, pack: PACK, total: PACK });
   });
 
   it("a package that froze is never reversed: buy 20, pay 16, open round, card refund → claws 4 only; a delete then leaves it", async () => {
@@ -127,12 +127,12 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
 
     const claw = await cardRefund(a);
     expect(claw).toMatchObject({ matched: true, clawedBack: PACK - PAID, applied: true });
-    expect(await balance(o.orgId)).toEqual({ monthly: 0, pack: 0, total: 0 });
+    expect(await balance(o.orgId)).toEqual({ monthly: 0, pass: 0, pack: 0, total: 0 });
     // The division is deleted after round 1 opened (the delete door allows a setup division whose package froze): no refund, no
     // settle — the package ran, so its 16 stay spent.
     await deleteDivision(o.auth, divisionId);
     expect(await revokes(o.orgId), "one claw-back row, no settle row").toHaveLength(1);
-    expect(await balance(o.orgId)).toEqual({ monthly: 0, pack: 0, total: 0 });
+    expect(await balance(o.orgId)).toEqual({ monthly: 0, pass: 0, pack: 0, total: 0 });
   });
 
   it("a zero claw-back still writes a reversal marker, and a replayed webhook writes no second and raises nothing", async () => {
@@ -163,7 +163,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
       { delta: -(PACK - PAID), idempotency_key: `stream_pack_refund:${a}`, stripe_payment_intent_id: a },
       { delta: -back, idempotency_key: null, stripe_payment_intent_id: a },
     ]);
-    expect(await balance(o.orgId)).toEqual({ monthly: 0, pack: 0, total: 0 });
+    expect(await balance(o.orgId)).toEqual({ monthly: 0, pass: 0, pack: 0, total: 0 });
     expect(await expectBooks(down.package.id, "after the move down")).toBe(2);
   });
 
@@ -176,7 +176,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
     expect(await balance(o.orgId), "premise: 8 of the pack still pay for the 128").toMatchObject({ pack: PACK - spent });
     const claw = await cardRefund(a);
     expect(claw).toMatchObject({ clawedBack: PACK - spent, applied: true });
-    expect(await balance(o.orgId)).toEqual({ monthly: 0, pack: 0, total: 0 });
+    expect(await balance(o.orgId)).toEqual({ monthly: 0, pass: 0, pack: 0, total: 0 });
   });
 
   it("a package paid BEFORE the pack was bought, refunded after it: its returned credits are not the pack's to take", async () => {
@@ -188,7 +188,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
     expect(await balance(o.orgId), "premise: A's 20 and X's 16").toMatchObject({ pack: PACK + PAID });
     const claw = await cardRefund(a);
     expect(claw, "A spent nothing: all of A, and none of X").toMatchObject({ clawedBack: PACK, applied: true });
-    expect(await balance(o.orgId)).toEqual({ monthly: 0, pack: PAID, total: PAID });
+    expect(await balance(o.orgId)).toEqual({ monthly: 0, pass: 0, pack: PAID, total: PAID });
   });
 
   // Review I1: a package that STRADDLES the purchase. Pack X (16) pays the 128 (8) before pack A is bought; the upgrade to 256 draws
@@ -210,7 +210,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
     await freeze(packageId);
     expect(await inTx((tx) => settleReversals(tx, o.orgId)), "nothing left to settle").toBe(0);
     expect(await balance(o.orgId), "X's unspent 8, and none of A").toEqual({
-      monthly: 0, pack: PAID - gcPrice(128), total: PAID - gcPrice(128),
+      monthly: 0, pass: 0, pack: PAID - gcPrice(128), total: PAID - gcPrice(128),
     });
     expect(await expectBooks(packageId, "the frozen 128")).toBe(2);
   }
@@ -252,6 +252,6 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
     const again = await recordStreamPackRefund({ paymentIntentId: a, via: "dispute", reference: "dp_after" });
     expect(again, "the dispute counts what is already revoked: 16 in total, nothing new").toMatchObject({ clawedBack: PAID, applied: false });
     expect(await revokes(o.orgId)).toHaveLength(1);
-    expect(await balance(o.orgId), "the later pack's 1 credit is untouched").toEqual({ monthly: 0, pack: 1, total: 1 });
+    expect(await balance(o.orgId), "the later pack's 1 credit is untouched").toEqual({ monthly: 0, pass: 0, pack: 1, total: 1 });
   });
 });

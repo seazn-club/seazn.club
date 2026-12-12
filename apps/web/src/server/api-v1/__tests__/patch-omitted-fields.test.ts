@@ -11,8 +11,9 @@
 // The sweep reads every PATCH body of the /api/v1 route registry (`ROUTES`, which openapi-coverage pins 1:1 to the
 // route files under app/api/v1), plus every `Patch…Input` a usecase exports (what a route actually hands `parseBody`),
 // plus the NAMED inputs below that are neither. A new /api/v1 PATCH route is swept with no edit here. NOT swept: the
-// five PATCH routes outside /api/v1 (api/admin/size-packs/[key], api/admin/coupons/[promoId], api/admin/entitlements,
-// api/orgs/[id], api/users/me) — no registry lists them; none carried a `.default()` or `.partial()` on 2026-11-01.
+// PATCH routes outside /api/v1 (api/admin/coupons/[promoId], api/admin/entitlements, api/orgs/[id], api/users/me; the
+// admin size-pack route was five on 2026-11-01 and is gone) — no registry lists them; none carried a `.default()` or `.partial()`
+// on 2026-11-01.
 //
 // The probe, per body: zod's object parse sets a key the input omitted exactly when that key's schema answers
 // `undefined` with a value, so each field is parsed from `undefined` on its own. That is what `parse({})` returns,

@@ -1715,8 +1715,8 @@ describe.skipIf(!HAS_DB)("extra-org rider prices converge on a PLAN change (webh
 
   /** A `customer.subscription.updated` event for a group, so the ORDER of
    *  converge vs row-sync is exercised through the real handler rather than
-   *  asserted on a function called in isolation. No `org_id`: that would drag
-   *  the pass-credit usecase in, which this behaviour has nothing to do with.
+   *  asserted on a function called in isolation. No `org_id`: this behaviour
+   *  is the group's, not one organisation's.
    *  The plan item deliberately carries NO price ID, so syncSubscriptionForGroup
    *  keeps the plan already on the row (its documented unknown-price rule) —
    *  which is exactly the post-plan-change state: row on the new tier, rider

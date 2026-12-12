@@ -39,6 +39,7 @@ import { promoteFromWaitlist, rejectRegistration, withdrawRegistration } from ".
 import { submitRegistrationGroup } from "../registration-submit";
 import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
 import { SPOT_HOLDERS } from "@/lib/registration-status";
+import { IMPORT_DIVISION_GONE, IMPORT_DIVISIONS_CHANGED } from "@/lib/import-stale-plan";
 import { assertImportEntrantRoom, ENTRANT_CAP_KEY, isRunningDivision, planCapIn } from "../entrant-plan-cap";
 import { holdingDivisionLock } from "./_hold-division-lock";
 import { truthRig } from "./_americano-truth-rig";
@@ -1024,14 +1025,15 @@ describe.skipIf(!HAS_DB)("an import planned before the divisions changed, and th
     const later = await createDivision(s.auth, s.competitionId, { name: "Later", slug: "later", sport_key: "football", variant_key: "11-a-side", config: {} } as never);
     await sql`insert into entrants (division_id, kind, display_name, status)
               select ${later.id}, 'team', 'Seed ' || g, 'confirmed' from generate_series(1, ${CAP}) g`;
-    await expect(commitImport(s.auth, planned.importId, "k-" + randomUUID()), "the division it now fills holds the cap").rejects.toMatchObject({ status: 409 });
+    await expect(commitImport(s.auth, planned.importId, "k-" + randomUUID()), "the division it now fills holds the cap").rejects.toMatchObject({ status: 409, code: IMPORT_DIVISIONS_CHANGED });
     expect(await entrantRows(later.id), "nothing was written").toBe(CAP);
     expect(await sql`select 1 from teams where org_id = ${s.auth.orgId}`, "no team either: the whole commit rolled back").toHaveLength(0);
   }, 180_000);
 
   it("a division that is gone when the commit counts it is refused 409, never skipped", async () => {
     const gone = randomUUID();
-    await expect(sql.begin((tx) => assertImportEntrantRoom(tx, new Map([[gone, 1]]), new Map([[randomUUID(), CAP]])))).rejects.toMatchObject({ status: 409 });
+    // The code is what the wizard answers in the organiser's language (components/v2/import-refusal-text.ts), so it is part of the refusal.
+    await expect(sql.begin((tx) => assertImportEntrantRoom(tx, new Map([[gone, 1]]), new Map([[randomUUID(), CAP]])))).rejects.toMatchObject({ status: 409, code: IMPORT_DIVISION_GONE });
   });
 });
 

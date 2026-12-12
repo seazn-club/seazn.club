@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import { readFileSync } from "node:fs";
 import {
   FREE_CARD_BULLETS,
   PASS_CARD_BULLETS,
   PRO_CARD_BULLETS,
-  PASS_CREDIT_GRANT,
   capsPhrase,
   cardBullets,
   ticketTiers,
@@ -13,9 +13,8 @@ import {
 import type { MatrixData } from "@/lib/pricing-matrix";
 import enMarketing from "@/dictionaries/en/marketing.json";
 import {
-  HIDDEN_PASS_KEYS,
   PASS_KEYS,
-  SELLABLE_PASS_KEYS,
+  RETIRED_PASS_KEYS,
   SUPPORTED_CURRENCIES,
   formatMinor,
   lowestCreditPackAmount,
@@ -240,52 +239,19 @@ describe("pricing cards", () => {
     expect(PASS_FEATURES.join(" | ")).not.toMatch(/runs per division/i);
   });
 
-  // The Event Pass's AI credit grant is its own `ai.credits.monthly` row in `plan_entitlements` (V577), read by the purchase
-  // (lib/pass-ai-credits.ts) and by every card and sentence that quotes it, so there is no second copy here to drift from it.
-  // What this module still declares is the one rung with no row: the retired L, which keeps granting 8 to a holder. The literal
-  // is the one pin on that figure (every other test reads the declaration), and the rung on sale must not be in the map.
-  it("declares a typed grant only for the rung with no catalogue row", () => {
-    expect(PASS_CREDIT_GRANT).toEqual({ event_pass_l: 8 });
-    for (const key of SELLABLE_PASS_KEYS) {
-      expect(Object.keys(PASS_CREDIT_GRANT), `${key} is on sale, so its grant is its catalogue row, not a constant`).not.toContain(key);
-    }
-    expect(SELLABLE_PASS_KEYS.length, "anti-vacuity: a rung is on sale").toBeGreaterThan(0);
-    for (const key of Object.keys(PASS_CREDIT_GRANT)) expect(PASS_KEYS, `${key} is a real rung`).toContain(key);
-  });
-
-  // v17 #294 — the L rung's $59 price point, per-currency, alongside M's. Both
-  // rungs are resolved by `passKey` from the SAME stripe-plans.json `passes`
-  // array stripe-sync seeds Stripe from, so a quoted price cannot drift from
-  // the price object Stripe holds for that rung.
-  it("passPrice resolves both Event Pass rungs, keyed by passKey", () => {
-    // Both rungs read from the seed rather than typed: the claim is that
-    // `passKey` picks the right ENTRY and `currency` the right point inside it.
-    const bySeedKey = (key: string) => stripePlans.passes.find((p) => p.key === key)!.price;
-    const m = bySeedKey("event_pass");
-    const l = bySeedKey("event_pass_l");
-    expect(passPrice("usd", "event_pass")).toBe(m.unit_amount);
-    expect(passPrice("usd", "event_pass_l")).toBe(l.unit_amount);
-    expect(passPrice("gbp", "event_pass_l")).toBe(l.currency_options.gbp);
-    expect(passPrice("eur", "event_pass_l")).toBe(l.currency_options.eur);
-    expect(passPrice("inr", "event_pass_l")).toBe(l.currency_options.inr);
-    // The rungs must be priced apart, or "keyed by passKey" is unwitnessable.
-    expect(m.unit_amount).not.toBe(l.unit_amount);
-  });
-
-  // `passKey` is REQUIRED (no default), so a surface that forgets the rung is a
-  // compile error rather than a page that quotes $29 for a $59 purchase. The
-  // per-currency sweep is what makes that guarantee real: if any currency ever
-  // resolved both rungs to the same amount, the picker would render two
-  // identical prices and no other test would notice.
-  it("quotes a DIFFERENT price for M and L in every supported currency", () => {
-    const same = SUPPORTED_CURRENCIES.filter(
-      (c) => passPrice(c, "event_pass") === passPrice(c, "event_pass_l"),
-    );
-    expect(same.join(", ")).toBe("");
+  // v17 #294 — the pass's price point, per currency. It is resolved by `passKey` from the SAME stripe-plans.json `passes` array
+  // stripe-sync seeds Stripe from, so a quoted price cannot drift from the price object Stripe holds for it.
+  it("passPrice resolves the Event Pass in every supported currency, from the seed", () => {
+    // Read from the seed rather than typed: the claim is that `passKey` picks the right ENTRY and `currency` the right point inside it.
+    const seed = stripePlans.passes.find((p) => p.key === "event_pass")!.price;
+    expect(passPrice("usd", "event_pass")).toBe(seed.unit_amount);
+    let checked = 0;
     for (const c of SUPPORTED_CURRENCIES) {
-      expect(passPrice(c, "event_pass_l"), `${c}: L must quote above M`)
-        .toBeGreaterThan(passPrice(c, "event_pass"));
+      if (c === "usd") continue;
+      expect(passPrice(c, "event_pass"), c).toBe((seed.currency_options as Record<string, number>)[c]);
+      checked++;
     }
+    expect(checked, "anti-vacuity: a non-usd currency was checked").toBeGreaterThan(0);
   });
 });
 
@@ -338,19 +304,21 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
       "Online registration & entry fees (5% fee on card payments)",
       "Live standings & public dashboard",
       "Listed on the seazn.club showcase",
+      "Slideshow & court screens for your TVs",
     ],
   },
   {
     array: "PASS_FEATURES",
-    why: "the Event Pass card on /pricing (and, sliced, the home ticket stub). Bullet 1 is the pass's DURATION — V328/V334 `org_has_feature` drop the pass arm once the competition is archived/completed or 7 days past ends_on, so it is bounded, not permanent; that is asserted by passBulletDurationFaults. BULLET 2 CHANGED 2026-09-05 (owner decision: the L rung comes off sale): it read '10 divisions, 128 entrants each — 20 divisions & 512 entrants on L' and now reads M's ceilings alone, because the second half advertised a size with no checkout behind it. Re-read against the code before re-pinning: plan_entitlements gives event_pass a division cap (25 since V577) and a NULL entrants cell, which the card words as 'up to the format's maximum' (each format has its own ceiling, so NULL is not 'unlimited'), and registration.fee_bps is 250 on event_pass against 500 on community — both still pinned to the live matrix by CARD_SURFACES below, which now names only the rungs in SELLABLE_PASS_KEYS. The withdrawn rung's own numbers are still checked where that is a claim about the SEED rather than about copy (pricing-matrix.test.ts, entitlements-sql-parity.test.ts), so the dormant matrix cannot rot; capClaimFaults still faults any surface that calls a numeric cap unlimited, which is the rule L's own cap needed after V393 gave it a real 512. Bullets 3 and 5-7 name boolean grants (formats.advanced, exports.branded, dashboard.player_profiles, sponsors.*, realtime) that the pass lifts off community. BULLET 3 CHANGED W3 fix round 1: it illustrated `formats.advanced` with 'double elim, ladders', but `formats.double_elim` is TRUE on community (V393+ growth cell) — Free already has double elimination, so the example sold a buyer their own capability while the row it was nominally illustrating (`formats.advanced`) is the real paid lift. Swapped for 'americano', an example `formats.advanced` genuinely gates (design doc 2026-09-02-entitlements-v18-three-tier-design.md §2). `lib/copy-truth.ts`'s `localePaidOverclaimFaults` now guards this in all four dictionaries. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
+    why: "the Event Pass card on /pricing (and, sliced, the home ticket stub). Bullet 1 is the pass's DURATION — since plan-limits C2 (V582 `pass_ends_at`) a pass ends PASS_WINDOW_DAYS after the competition's first match (and at most PASS_SAFETY_STOP_DAYS after the purchase), so it is bounded, not permanent; the figure is the `{window}` slot, filled from lib/event-pass-window.ts in the card's language, and that is asserted by passBulletDurationFaults. BULLET 2 CHANGED 2026-09-05 (owner decision: the L rung comes off sale): it read '10 divisions, 128 entrants each — 20 divisions & 512 entrants on L' and now reads M's ceilings alone, because the second half advertised a size with no checkout behind it. Re-read against the code before re-pinning: plan_entitlements gives event_pass a division cap (25 since V577) and a NULL entrants cell, which the card words as 'up to the format's maximum' (each format has its own ceiling, so NULL is not 'unlimited'), and registration.fee_bps is 250 on event_pass against 500 on community — both still pinned to the live matrix by CARD_SURFACES below, which now names only the rungs in PASS_KEYS. The withdrawn rung's own numbers are still checked where that is a claim about the SEED rather than about copy (pricing-matrix.test.ts, entitlements-sql-parity.test.ts), so the dormant matrix cannot rot; capClaimFaults still faults any surface that calls a numeric cap unlimited, which is the rule L's own cap needed after V393 gave it a real 512. Bullets 3 and 5-7 name boolean grants (formats.advanced, exports.branded, dashboard.player_profiles, sponsors.*, realtime) that the pass lifts off community. BULLET 3 CHANGED W3 fix round 1: it illustrated `formats.advanced` with 'double elim, ladders', but `formats.double_elim` is TRUE on community (V393+ growth cell) — Free already has double elimination, so the example sold a buyer their own capability while the row it was nominally illustrating (`formats.advanced`) is the real paid lift. Swapped for 'americano', an example `formats.advanced` genuinely gates (design doc 2026-09-02-entitlements-v18-three-tier-design.md §2). `lib/copy-truth.ts`'s `localePaidOverclaimFaults` now guards this in all four dictionaries. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
     bullets: [
-      "Upgrades ONE competition while it runs",
+      // The figure is the window's constant, never a number typed here: it moves with lib/event-pass-window.ts.
+      `Upgrades ONE competition for ${PASS_WINDOW_DAYS} days from its first match`,
       "25 divisions, entrants up to the format's maximum",
       "Advanced formats — americano, ladders",
       "2.5% platform fee on entry fees taken by card, not 5%",
       "Branded exports & public player cards",
       "Sponsor tiers & online sponsor invoices",
-      "Realtime scoreboard & slideshow",
+      "Slideshow & court screens, updated instantly",
     ],
   },
   {
@@ -363,6 +331,7 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
       "Career stats across competitions",
       "Officials, exports, API keys",
       "Your club colours on public pages & slideshow",
+      "Slideshow & court screens, updated instantly",
       "Suspensions & discipline tracking",
       "Auto officials assignment & ratings",
       "Auto-drafted result posts",
@@ -591,7 +560,7 @@ interface CardSurface {
  *  SEED rather than about copy: `entitlements-sql-parity.test.ts`'s
  *  full-outer-join diff (every key must exist on both rungs, with exactly two
  *  documented overrides) and `pricing-matrix.test.ts`'s live-ladder cases. */
-const PASS_RUNGS = [...SELLABLE_PASS_KEYS];
+const PASS_RUNGS = [...PASS_KEYS];
 
 const CARD_SURFACES: CardSurface[] = [
   {
@@ -615,6 +584,8 @@ const CARD_SURFACES: CardSurface[] = [
       // Found by the residue check the moment attribution became per-claim:
       // "public dashboard" was covered by dashboard.public.max while "Live
       // standings" beside it was covered by nothing.
+      "Slideshow & court screens for your TVs":
+        "the slideshow and the court screens open on EVERY plan and no plan_entitlements row backs them: nothing asks hasFeature to open them (only `realtime` is asked, for how fast they update, and this bullet does not claim that). `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation and scans every door for a gate.",
       "Live standings":
         "the standings table is core engine output (packages/engine), produced on every plan and gated by no row. The standings features with their own rows, `standings.carry_over` (free on every plan since V471) and `standings.custom_points` (free since V393), are claimed on no card.",
       "League, groups + knockout & swiss formats":
@@ -681,11 +652,14 @@ const CARD_SURFACES: CardSurface[] = [
       { feature: "dashboard.player_profiles", plans: PASS_RUNGS, says: /\bpublic player cards\b/i },
       { feature: "sponsors.tiers", plans: PASS_RUNGS, says: /\bsponsor tiers\b/i },
       { feature: "sponsors.monetize", plans: PASS_RUNGS, says: /\bonline sponsor invoices\b/i },
-      { feature: "realtime", plans: PASS_RUNGS, says: /\brealtime scoreboard\b/i },
+      // Plan limits C7: was "Realtime scoreboard & slideshow", which tied the slideshow to the pass. The slideshow and the court screens
+      // are on every plan; what `realtime` buys is that they update instantly (push, not a poll).
+      { feature: "realtime", plans: PASS_RUNGS, says: /\bupdated instantly\b/i },
     ],
     unclaimed: {
-      "Upgrades ONE competition while it runs":
-        "the pass's DURATION, not a feature grant. V328/V334 `org_has_feature` decide it and `passBulletDurationFaults` asserts both halves of it — the permanence vocabulary and the required bound.",
+      "Slideshow & court screens": "the slideshow and the court screens open on EVERY plan and no plan_entitlements row backs them (plan limits C7: nothing asks hasFeature to open them; `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation and scans every door for a gate). The bullet's claim is the half after the comma, `realtime` (updated instantly), declared above. The token lexicon reads `courts` out of `streaming.courts_at_once.max`, which has nothing to do with a court screen.",
+      [`Upgrades ONE competition for ${PASS_WINDOW_DAYS} days from its first match`]:
+        "the pass's DURATION, not a feature grant. `pass_ends_at` (V582) decides it and `passBulletDurationFaults` asserts both halves of it — the permanence vocabulary and the required bound.",
     },
   },
   {
@@ -748,6 +722,8 @@ const CARD_SURFACES: CardSurface[] = [
       { feature: "officials.auto", plans: ["pro"], says: /\bauto officials assignment\b/i },
       { feature: "officials.marks", plans: ["pro"], says: /\bauto officials assignment & ratings\b/i },
       { feature: "news.auto", plans: ["pro"], says: /\bauto-drafted result posts\b/i },
+      // The same sentence as the pass card's, for the same row: Pro has `realtime`, so its screens update instantly too.
+      { feature: "realtime", plans: ["pro"], says: /\bupdated instantly\b/i },
     ],
     unclaimed: {
       // W3-A (2026-09-06): the residue check's lexicon derives "competitions"
@@ -758,6 +734,7 @@ const CARD_SURFACES: CardSurface[] = [
       // above): it is the SCOPE of the career rollup this bullet names —
       // `stats.player.career`'s `personCareerStats` sums across every
       // division a person has played, which can span many competitions.
+      "Slideshow & court screens": "the slideshow and the court screens open on EVERY plan and no plan_entitlements row backs them (plan limits C7: nothing asks hasFeature to open them; `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation and scans every door for a gate). The bullet's claim is the half after the comma, `realtime` (updated instantly), declared above. The token lexicon reads `courts` out of `streaming.courts_at_once.max`, which has nothing to do with a court screen.",
       "across competitions":
         "scope of the career rollup (stats.player.career), not a claim about the competitions.max_active cap row — the token lexicon cannot tell the two uses of the word apart.",
     },
@@ -1290,7 +1267,7 @@ describe("the card-bullet guards survive a rewording", () => {
         ...LIVE_CARD_BULLETS,
         PRO_FEATURES: [...PRO_FEATURES, "AI-powered scheduling"],
       }).join(" "),
-    ).toContain("10 bullets on disk, 9 approved");
+    ).toContain("11 bullets on disk, 10 approved");
   });
 
   // The vocabulary half, on permanence claims written fresh — none of these is
@@ -1872,13 +1849,13 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     // wired to {caps} and {pass}, and the phrase the page fills in is what the LIVE cells say, worked here from the
     // dictionary's own fragments and the rows by hand, never read back from the code under test.
     const live: MatrixData = {};
-    for (const rung of [...SELLABLE_PASS_KEYS, ...HIDDEN_PASS_KEYS]) {
+    for (const rung of [...PASS_KEYS, ...RETIRED_PASS_KEYS]) {
       for (const feature of ["divisions.per_competition.max", "entrants.per_division.max"]) {
         (live[feature] ??= {})[rung] = { bool_value: null, int_value: await capFor(feature, rung) };
       }
     }
     let checked = 0;
-    for (const rung of SELLABLE_PASS_KEYS) {
+    for (const rung of PASS_KEYS) {
       const divisions = await capFor("divisions.per_competition.max", rung);
       const entrants = await capFor("entrants.per_division.max", rung);
       expect(typeof divisions, `${rung}: a division count is a number`).toBe("number");
@@ -1906,7 +1883,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
         checked += 1;
       }
     }
-    expect(checked, "anti-vacuity: every sellable rung in every locale").toBe(SELLABLE_PASS_KEYS.length * LOCALES.length);
+    expect(checked, "anti-vacuity: every sellable rung in every locale").toBe(PASS_KEYS.length * LOCALES.length);
     // The withdrawn rung's price token must be GONE, or the page would still
     // interpolate a price for a size it does not sell. `{passL}` no longer
     // exists in `faqVars` either, so a leftover token would render literally.
@@ -1914,13 +1891,13 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       expect(marketing(locale)["pricing.faq.eventPass.a"], locale).not.toContain("{passL}");
     }
     // …and the clause for the withdrawn rung is not the one a visitor reads: its own cells differ from the sellable rung's.
-    for (const hidden of HIDDEN_PASS_KEYS) {
-      const sellable = SELLABLE_PASS_KEYS[0]!;
+    for (const hidden of RETIRED_PASS_KEYS) {
+      const sellable = PASS_KEYS[0]!;
       expect(live["divisions.per_competition.max"]![hidden]!.int_value, `${hidden} differs from ${sellable}`).not.toBe(
         live["divisions.per_competition.max"]![sellable]!.int_value,
       );
     }
-    expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
+    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
   });
 
   // GAP B from T3's sweep: this tip said "64 entrants per division" while the live matrix said 128 (V319), and V577 then made the
@@ -1950,7 +1927,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     expect(resolved.length, "anti-vacuity: the three pass pages were read").toBe(3);
     const lead = resolved[0]!;
     const article = resolved.join("\n\n");
-    for (const rung of SELLABLE_PASS_KEYS) {
+    for (const rung of PASS_KEYS) {
       expect(lead, `${rung}: entrants per division`).toMatch(entrantsUpTo(await capFor("entrants.per_division.max", rung)));
       expect(lead).toContain(
         `**${await capFor("divisions.per_competition.max", rung)} divisions**`,
@@ -1960,7 +1937,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     // (2026-09-05): this article is the loudest place the withdrawn size was
     // described, and its 512-entrant row is the whole reason a reader would ask
     // for it. So the negative is checked at the same strength as the positive.
-    for (const rung of HIDDEN_PASS_KEYS) {
+    for (const rung of RETIRED_PASS_KEYS) {
       expect(article, `${rung}'s entrant cap`).not.toContain(
         `${await capFor("entrants.per_division.max", rung)} entrants`,
       );
@@ -2002,7 +1979,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     expect(header, "no limits table header").toBeTruthy();
     const columns = header!.split("|").slice(2, -1).map((c) => c.trim());
     // One column per plan that has a cap to show: Community, every rung on sale, Pro.
-    expect(columns, "a column for each rung on sale").toHaveLength(2 + SELLABLE_PASS_KEYS.length);
+    expect(columns, "a column for each rung on sale").toHaveLength(2 + PASS_KEYS.length);
     expect(columns[0]).toBe("Community");
     expect(columns[columns.length - 1]).toBe("Pro");
 
@@ -2014,7 +1991,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     ] as const) {
       const expected = [
         await capFor(feature, "community"),
-        ...(await Promise.all(SELLABLE_PASS_KEYS.map((r) => capFor(feature, r)))),
+        ...(await Promise.all(PASS_KEYS.map((r) => capFor(feature, r)))),
         await capFor(feature, "pro"),
       ];
       expect(cells, `${feature}: each column carries its own plan's cap`).toEqual(expected.map((cap) => cellWords(feature, cap)));
@@ -2029,14 +2006,14 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     // as the number. The NUMBER can only be asserted absent where it belongs to the hidden rung ALONE: L's
     // division cap is 20 and so is Pro's, which the table legitimately quotes, so a shared figure is skipped and
     // the rung's own NAME carries the assertion instead.
-    for (const rung of HIDDEN_PASS_KEYS) {
+    for (const rung of RETIRED_PASS_KEYS) {
       for (const [feature, cells, what] of [
         ["entrants.per_division.max", entrants, "entrant"],
         ["divisions.per_competition.max", divisions, "division"],
       ] as const) {
         const cap = await capFor(feature, rung);
         const shared = (
-          await Promise.all(["community", "pro", ...SELLABLE_PASS_KEYS].map((p) => capFor(feature, p)))
+          await Promise.all(["community", "pro", ...PASS_KEYS].map((p) => capFor(feature, p)))
         ).includes(cap);
         if (!shared) expect(cells.join(" "), `${rung}'s ${what} cap`).not.toMatch(wholeNumber(cap!));
       }
@@ -2188,7 +2165,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
 
     it("gives the Event Pass section the live caps of the rung on sale, and no other's", async () => {
       const pass = section("Event Pass");
-      for (const rung of SELLABLE_PASS_KEYS) {
+      for (const rung of PASS_KEYS) {
         expect(pass, `${rung}'s entrant cap`).toMatch(entrantsUpTo(await capFor("entrants.per_division.max", rung)));
         expect(pass, `${rung}'s division cap`).toContain(
           `**${await capFor("divisions.per_competition.max", rung)} divisions**`,
@@ -2197,7 +2174,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       // The section is scoped to the pass, so a withdrawn rung's ceilings can
       // only be there because the article is still selling it — Pro's own
       // numbers live in the Pro section (owner decision 2026-09-05).
-      for (const rung of HIDDEN_PASS_KEYS) {
+      for (const rung of RETIRED_PASS_KEYS) {
         expect(pass, `${rung}'s entrant cap`).not.toContain(
           `${await capFor("entrants.per_division.max", rung)} entrants`,
         );
@@ -2208,7 +2185,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       // V393 gave L a real 512-entrant cap where it had been null; the word
       // must not come back for any rung.
       expect(pass.toLowerCase(), "no rung is uncapped").not.toContain("unlimited entrants");
-      expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
+      expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
     });
 
     it("never describes the pass with Community's entrant cap — the bug that lived here", async () => {
@@ -2267,13 +2244,10 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
         // bps / 100, worked here: the help token prints it through `feeNumber`, which this must not call.
         expect(md, `${label} fee row`).toContain(`| ${label} | ${bps! / 100}% |`);
       }
-      // ONE "Event Pass" row covers both rungs, which is only honest while they
-      // charge the same. If a rung's fee ever moves, this fails and the article
-      // needs two rows — the same reasoning that gave each rung its own column
-      // on /pricing.
+      // ONE "Event Pass" row, for the one rung that is sold. A second rung would need its own row, the same reasoning that gave each
+      // rung its own column on /pricing.
+      expect(PASS_KEYS.length, "premise: one rung is sold, so one fee row is honest").toBe(1);
       const m = await fee("event_pass");
-      const l = await fee("event_pass_l");
-      expect(l, "the rungs share one fee row, so they must share a fee").toBe(m);
       expect(md, "Event Pass fee row").toContain(`| Event Pass | ${m! / 100}% |`);
     });
   });
@@ -2670,7 +2644,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     // With L off sale (2026-09-05) that second half advertised a size with no
     // checkout behind it, so it went.
     const bullets = PASS_FEATURES.join(" | ");
-    for (const rung of SELLABLE_PASS_KEYS) {
+    for (const rung of PASS_KEYS) {
       const divisions = await capFor("divisions.per_competition.max", rung);
       // A whole token. "10 divisions" is also a substring of "110 divisions",
       // so the unit noun does not save the left boundary.
@@ -2681,7 +2655,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     // …and the withdrawn rung's ceiling is not still being sold. Its numbers
     // are the whole reason someone would want it, so they are exactly what must
     // not survive on the card.
-    for (const rung of HIDDEN_PASS_KEYS) {
+    for (const rung of RETIRED_PASS_KEYS) {
       const divisions = await capFor("divisions.per_competition.max", rung);
       const entrants = await capFor("entrants.per_division.max", rung);
       expect(bullets, `${rung}'s division cap is off sale`).not.toMatch(
@@ -2692,6 +2666,6 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       // is not satisfied by L and M holding the same number.
       expect(divisions).not.toBe(await capFor("divisions.per_competition.max", "event_pass"));
     }
-    expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
+    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
   });
 });

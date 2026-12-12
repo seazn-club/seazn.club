@@ -49,8 +49,11 @@ export const OnlinePackagePayInput = z
   .meta({ examples: [...ONLINE_PAY_EXAMPLES] });
 export type OnlinePackagePayInput = z.infer<typeof OnlinePackagePayInput>;
 
-const BucketSplitS = z.object({ monthly: z.number().int(), pack: z.number().int() });
-const ReturnPlanS = z.object({ pack: z.number().int(), monthly: z.number().int(), forfeited: z.number().int() });
+const BucketSplitS = z.object({ monthly: z.number().int(), pass: z.number().int(), pack: z.number().int() });
+/** `passEnded` is the part of `forfeited` that belonged to an Event Pass that is over. */
+const ReturnPlanS = z.object({
+  pack: z.number().int(), pass: z.number().int(), monthly: z.number().int(), forfeited: z.number().int(), passEnded: z.number().int(),
+});
 
 /** What a size costs and what is owed or returned, refused or not — one answer for the price line, the pay line and the
  *  receipt (server/usecases/online-package/quote.ts `PackageQuote`). */
@@ -91,7 +94,7 @@ export const OnlinePackageRow = z.object({
 /** What a division save did to its Online Chess package (PATCH /divisions/{id}'s `online`; usecases/online-package/size.ts
  *  `OnlineSaveResult`). `capacityLoweredTo`: the size, when the save's size write lowered a stored registration capacity above it
  *  to it (the division row in the same response does not carry the capacity). `refunded`: a switch-off's full refund — the
- *  credits given back by bucket and the included credits of an earlier month given up — or null when the save turned nothing
+ *  credits given back by bucket and the ones given up (they had expired) — or null when the save turned nothing
  *  off (all zeros for an unpaid or frozen package, which is deleted or left). */
 export const OnlineSaveResultS = z.object({
   capacityLoweredTo: z.number().int().nullable(),

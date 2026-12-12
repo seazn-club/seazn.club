@@ -25,9 +25,9 @@ import { captureError } from "@/lib/sentry";
 import {
   NoCreditsError,
   consumeForSession,
-  lockOrg,
   refundConsumeForSession,
   streamMonthlyRate,
+  takeOrgLock,
 } from "../stream-credits";
 import { toSession, lockRow, readRow } from "./session-row";
 import type { SessionDeps } from "./deps";
@@ -94,11 +94,11 @@ export async function apply(
     // OPPOSITE order: an apply that goes live while a staff refund names this session deadlocks against it (Postgres
     // aborts one). So the org lock comes first here too, on every apply — which decisions consume is only known after
     // `decide`, and that needs the locked row. `org_id` is read without a lock because nothing ever changes it; it is
-    // only the lock's key. consumeForSession's own lockOrg is then re-entrant. `recordEffect` and the projection's
+    // only the lock's key. consumeForSession's own lockOrg is then re-entrant (and reads the ledger, which this one does not). `recordEffect` and the projection's
     // writes take the row alone and never the org lock, so no cycle can form through them.
     // Witness: "A7 lock order: … the row stays free for a FOR UPDATE NOWAIT". (M6: the unlocked `org_id` read is the peek
     // above, before the transaction.)
-    await lockOrg(tx, peek.org_id);
+    await takeOrgLock(tx, peek.org_id);
     const row = await lockRow(tx, sessionId);
     if (!row) return null;
     const before = toSession(row);

@@ -232,6 +232,9 @@ interface GroupOpts {
   compedUntilDays?: number | null;
 }
 
+/** Every group this file made: a hand-over of one that kept a Stripe customer leaves a tidy-up row on the shared ledger, removed at the end. */
+const madeGroups: string[] = [];
+
 async function makeGroup(ownerId: string, opts: GroupOpts = {}): Promise<string> {
   const [{ id }] = await sql<{ id: string }[]>`
     insert into subscriptions
@@ -253,6 +256,7 @@ async function makeGroup(ownerId: string, opts: GroupOpts = {}): Promise<string>
             },
             ${opts.trialUsedAt ?? null}, ${opts.cancelAtPeriodEnd ?? false}, now())
     returning id`;
+  madeGroups.push(id);
   return id;
 }
 
@@ -308,6 +312,7 @@ beforeEach(() => {
 
 afterAll(async () => {
   if (!HAS_DB) return;
+  if (madeGroups.length) await sql`delete from billing_events where type = 'internal.group_handover_tidy' and subscription_id = any(${madeGroups})`;
   const g = globalThis as { _sql?: { end(): Promise<void> } };
   const client = g._sql;
   g._sql = undefined;

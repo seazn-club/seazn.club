@@ -47,8 +47,11 @@ interface Checkpoint {
   superseded?: boolean;
   created_at: string;
   /** #382 — only ever on the row a CREATE returns: the save point this one
-   *  pushed out of the plan's rolling window. */
-  evicted?: { id: string; label: string };
+   *  pushed out of the plan's rolling window, and what the plan keeps (`limit`).
+   *  It is the plan's figure and not the count of save points held: a division
+   *  that holds more than its plan keeps (a pass ended, Pro was left) is left
+   *  as it is by a save, which replaces only the oldest. */
+  evicted?: { id: string; label: string; limit: number };
 }
 
 /** Render order is deliberate: the organiser's own save points first, since
@@ -120,7 +123,7 @@ export function HistoryPanel({
    *  paywall: the save SUCCEEDED, and undo still rewinds past the dropped
    *  bookmark. Naming it is the whole point — an organiser who is not told
    *  which label went looks for it later and finds a hole. */
-  const [evicted, setEvicted] = useState<string | null>(null);
+  const [evicted, setEvicted] = useState<{ label: string; limit: number } | null>(null);
   /** How many edits the last restore actually undid.
    *
    *  `restoreCheckpoint` returns `{ steps: 0 }` — HTTP 200, nothing written —
@@ -395,7 +398,7 @@ export function HistoryPanel({
                   setLabel("");
                   // #382 — the save succeeded either way; `evicted` only says
                   // whether it cost the oldest bookmark its label.
-                  if (created?.evicted) setEvicted(created.evicted.label);
+                  if (created?.evicted) setEvicted({ label: created.evicted.label, limit: created.evicted.limit });
                 });
               }}
             >
@@ -454,8 +457,8 @@ export function HistoryPanel({
           {evicted && (
             <p className="rounded-md bg-amber-50 px-2.5 py-1.5 text-[11px] leading-snug text-amber-800">
               {msg("history.checkpoint.evicted", {
-                name: evicted,
-                count: String(checkpoints.filter((c) => (c.kind ?? "manual") === "manual").length),
+                name: evicted.label,
+                count: String(evicted.limit),
               })}{" "}
               <span className="opacity-80">{msg("history.checkpoint.evictedHint")}</span>
             </p>

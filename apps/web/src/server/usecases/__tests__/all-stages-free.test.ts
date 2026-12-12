@@ -5,8 +5,8 @@
 //   (b) `standings.carry_over` — carrying a stage's standings into the next one;
 //   (c) `auto_progress = true` — a stage advancing without a button;
 //   (d) a stage's custom `byes`, `cross_feeds` and `placements` config.
-// STAYS PAID (`formats.advanced`): the americano and ladder stage KINDS,
-// including a ladder challenge.
+// STAYS PAID (`formats.advanced`): CREATING an americano or a ladder stage (the stage KINDS). A challenge on a ladder that already exists is
+// NOT asked the plan any more (Event Pass programme C4, owner 2026-12-08): see `ladder-after-plan-ends.test.ts`.
 //
 // Expected values come from that ruling, never from the code under test. The
 // plan SET is read from `plans` at run time: the live catalogue is not what the
@@ -275,7 +275,7 @@ describe.skipIf(!HAS_DB)("all stages are free (owner ruling 2026-10-20, V471)", 
     expect(await stageCount(proLadderDiv.id)).toBe(1);
   });
 
-  it("a ladder challenge stays formats.advanced: issued on pro, refused 402 once the org loses the layer", async () => {
+  it("a ladder challenge is NOT a formats.advanced act: it still goes through once the org loses the layer (C4 rule 2), a NEW ladder does not", async () => {
     const { auth } = await seedOrg("pro");
     const { division, entrants } = await seedDivision(auth, ["L1", "L2", "L3", "L4"]);
     const [ladder] = await createStages(auth, division.id, {
@@ -291,8 +291,15 @@ describe.skipIf(!HAS_DB)("all stages are free (owner ruling 2026-10-20, V471)", 
     expect(issued.fixture_id).toBeTruthy();
 
     await override(auth.orgId, "formats.advanced", { bool: false });
+    expect(await hasFeature(auth.orgId, "formats.advanced"), "premise: the layer is gone").toBe(false);
+    const later = await issueChallenge(auth, ladder!.id, { challenger_id: entrants[3]!.id, opponent_id: entrants[2]!.id });
+    expect(later.fixture_id).toBeTruthy();
+    expect(later.fixture_id).not.toBe(issued.fixture_id);
+
+    // The gate that stays: a second ladder stage on another division is still a 402.
+    const { division: other } = await seedDivision(auth, ["A", "B", "C", "D"]);
     await expect(
-      issueChallenge(auth, ladder!.id, { challenger_id: entrants[3]!.id, opponent_id: entrants[2]!.id }),
+      createStages(auth, other.id, { seq: 1, kind: "ladder", name: "Second", config: { challengeRange: 2 } } as never),
     ).rejects.toMatchObject({ status: 402, featureKey: "formats.advanced" });
   });
 

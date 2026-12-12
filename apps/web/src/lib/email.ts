@@ -754,6 +754,10 @@ export interface StuckEventsAlertEmail {
   eventType: string;
   /** How many auto-replay attempts were made before parking it. */
   attempts: number;
+  /** Set when the parked row is not a Stripe event but the tidy-up after a billing group's hand-over (billing-group-handover.ts): the
+   *  alert then names the group, the customer and the methods to detach, and says what to do, instead of telling staff to replay an
+   *  event there is no copy of at Stripe. */
+  handover?: { groupId: string; customerId: string; retire: string[] };
 }
 
 /** Internal staff alert (payments-hardening Task 11, P1-7): a webhook event
@@ -765,6 +769,7 @@ export interface StuckEventsAlertEmail {
  *  `staff_stuck_events`, transactional), once per event, by the sweep pass
  *  whose park moved it; nothing sends it directly. */
 export function stuckEventsAlertEmail(opts: StuckEventsAlertEmail): EmailContent {
+  if (opts.handover) return handoverTidyAlertEmail(opts, opts.handover);
   const subject = `Stuck webhook event needs review: ${opts.eventId}`;
   const bodyText =
     `Stripe event ${opts.eventId} (${opts.eventType}) failed auto-replay ${opts.attempts} times ` +
@@ -780,6 +785,30 @@ export function stuckEventsAlertEmail(opts: StuckEventsAlertEmail): EmailContent
     footerNote: "Automated staff alert — webhook auto-replay cron (P1-7).",
   });
   const text = `${bodyText}\n\nEvent: ${opts.eventId} (${opts.eventType}) · attempts ${opts.attempts}`;
+  return { subject, html, text };
+}
+
+/** The `stuckEventsAlertEmail` for a parked hand-over tidy-up. The hand-over itself HAPPENED and the new payer's card is the one
+ *  charged; what is left is Stripe-side housekeeping that only a person can finish once the retries are used up. */
+function handoverTidyAlertEmail(opts: StuckEventsAlertEmail, h: NonNullable<StuckEventsAlertEmail["handover"]>): EmailContent {
+  const subject = `Hand-over tidy-up needs review: billing group ${h.groupId}`;
+  const methods = h.retire.length > 0 ? h.retire.join(", ") : "none recorded";
+  const bodyText =
+    `The tidy-up after billing group ${h.groupId} changed hands failed ${opts.attempts} times and is now parked. ` +
+    `The hand-over itself is done and the new payer's card is the one charged. In Stripe, on customer ${h.customerId}: ` +
+    `detach the previous payer's saved cards (${methods}), then set the customer's name and email to the group's current payer. ` +
+    `The row (${opts.eventId}) is listed, read-only, on /admin/billing-events; Process now does not run it.`;
+  const html = renderEmail({
+    subject,
+    preheader: `Parked after ${opts.attempts} attempts: ${h.customerId}`,
+    eyebrow: "Billing · Hand-over",
+    title: "Hand-over tidy-up parked",
+    contentHtml:
+      paragraph(escapeHtml(bodyText)) +
+      panel("Tidy-up", `group: ${h.groupId}\ncustomer: ${h.customerId}\ndetach: ${methods}\nrow: ${opts.eventId}\nattempts: ${opts.attempts}`),
+    footerNote: "Automated staff alert — webhook auto-replay cron (P1-7).",
+  });
+  const text = `${bodyText}\n\nGroup: ${h.groupId} · Customer: ${h.customerId} · Detach: ${methods} · Row: ${opts.eventId} · attempts ${opts.attempts}`;
   return { subject, html, text };
 }
 
@@ -1027,97 +1056,6 @@ export function streamPackPriceDriftAlertEmail(opts: StreamPackPriceDriftAlertEm
   return { subject, html, text };
 }
 
-export interface PassCreditReversalIncompleteAlertEmail {
-  orgId: string;
-  orgName: string;
-  competitionName: string;
-  /** WHICH Event Pass rung earned the credit being reversed (v17 #294). Every
-   *  sentence below said "An Event Pass credit for …", so whoever triages a $59
-   *  Event Pass L reversal went looking for a $29 charge. */
-  passKey: PassKey;
-  /** What the original pass credit granted, in minor units. */
-  grantedMinor: number;
-  /** What was actually reversed on refund, in minor units — capped so the
-   *  customer is never pushed into debt (design 2026-07-26 §5). 0 when
-   *  `reason` is "undetermined": nothing was reversed at all. */
-  reversedMinor: number;
-  currency: string;
-  /**
-   * "consumed" — the unreversed portion was provably drawn down by an
-   * invoice; the numbers above are exact and nothing further can be done.
-   * "undetermined" — some OTHER credit source (e.g. a plan-downgrade
-   * proration credit) touched the customer's balance pool after this pass's
-   * credit was granted. `customer.balance` has no per-transaction
-   * attribution, so there is no safe way to compute what belongs to this
-   * pass — nothing was automatically reversed, and a human must read the
-   * Stripe balance transaction history directly.
-   */
-  reason: "consumed" | "undetermined";
-}
-
-/** Internal staff alert (design 2026-07-26 §5, `reversePassCreditOnRefund`):
- *  an Event Pass was refunded but its pass-to-Pro subscription credit could
- *  not be fully (or, in the "undetermined" case, at all) reversed. A human
- *  needs the exact numbers and the reason, not just "something is off".
- *  Ops-only, no user-facing i18n (mirrors creditPackGrantFailedAlertEmail).
- *
- *  RENDERED and not sent: `alertPassCreditReversalIncomplete` (pass-credit.ts) queues what this returns on the email outbox
- *  through `queueStaffAlert` (kind `staff_pass_credit_reversal_incomplete`), once per payment intent. Nothing sends it
- *  directly. */
-export function passCreditReversalIncompleteAlertEmail(opts: PassCreditReversalIncompleteAlertEmail): EmailContent {
-  const absorbed = opts.grantedMinor - opts.reversedMinor;
-  const undetermined = opts.reason === "undetermined";
-  // Ops-only copy, so this is not translated — but it must still name the rung,
-  // and both branches build their own sentence, so both carry it.
-  const rung = opts.passKey === "event_pass_l" ? "Event Pass L" : "Event Pass M";
-  const subject = undetermined
-    ? `Pass credit reversal skipped — needs manual review — org ${opts.orgId}`
-    : `Pass credit reversal incomplete — org ${opts.orgId}`;
-  const bodyText = undetermined
-    ? `An ${rung} credit for "${opts.competitionName}" (org ${opts.orgName}, ${opts.orgId}) was ` +
-      `refunded, but other balance activity (for example, a plan-downgrade proration credit) was ` +
-      `detected on the customer since the ${opts.grantedMinor} ${opts.currency} credit was granted. ` +
-      `Stripe's customer balance is a single pool with no per-transaction attribution, so which part ` +
-      `of the current balance belongs to this pass cannot be determined safely — nothing was ` +
-      `automatically reversed. Review the customer's balance transaction history in Stripe directly. ` +
-      `Note that the billing group's one lifetime Event Pass credit is now BLOCKED by this ` +
-      `unresolved record: it still holds the lifetime cap, so no org in this group can earn ` +
-      `another pass credit. Settling the customer's balance in Stripe does NOT release it, and there is no ` +
-      `self-serve way to clear it yet — staff resolution tooling is planned.`
-    : `An ${rung} credit for "${opts.competitionName}" (org ${opts.orgName}, ${opts.orgId}) was ` +
-      `refunded. ${opts.grantedMinor} ${opts.currency} was originally granted; only ` +
-      `${opts.reversedMinor} ${opts.currency} of unspent credit could be reversed. The remaining ` +
-      `${absorbed} ${opts.currency} was already consumed by an invoice and is written off, not ` +
-      `recovered — the customer is never pushed into debt.`;
-  const html = renderEmail({
-    subject,
-    preheader: undetermined
-      ? `Manual review needed — org ${opts.orgName}`
-      : `${absorbed} ${opts.currency} absorbed — org ${opts.orgName}`,
-    eyebrow: `Billing · ${rung}`,
-    title: undetermined ? "Pass credit reversal skipped" : "Pass credit reversal incomplete",
-    contentHtml:
-      paragraph(escapeHtml(bodyText)) +
-      panel(
-        "Reversal",
-        `org: ${opts.orgName} (${opts.orgId})\ncompetition: ${opts.competitionName}\n` +
-          `rung: ${rung}\n` +
-          `granted: ${opts.grantedMinor} ${opts.currency}\n` +
-          `reversed: ${opts.reversedMinor} ${opts.currency}\n` +
-          (undetermined
-            ? `reason: other balance activity detected — needs manual review\n` +
-              `group lifetime pass credit: BLOCKED until this record is resolved`
-            : `absorbed: ${absorbed} ${opts.currency}`),
-      ),
-    footerNote: "Automated staff alert — pass credit refund webhook (design 2026-07-26 §5).",
-  });
-  const text =
-    `${bodyText}\n\norg: ${opts.orgName} (${opts.orgId}) · competition: ${opts.competitionName} · ` +
-    `granted ${opts.grantedMinor} ${opts.currency} · reversed ${opts.reversedMinor} ${opts.currency}` +
-    (undetermined ? "" : ` · absorbed ${absorbed} ${opts.currency}`);
-  return { subject, html, text };
-}
-
 export interface PassRungMismatchAlertEmail {
   /** The checkout session that was refused. The whole investigation starts
    *  here: it names the price, the customer and the payment intent. */
@@ -1148,10 +1086,8 @@ export interface PassRungMismatchAlertEmail {
  *  not agree with itself about which rung was bought, so the pass was NOT
  *  minted — minting it would have entitled the buyer to a rung they did not pay
  *  for (or charged them for one they will not get). Nothing about which side is
- *  wrong can be inferred from here, so the mint refuses rather than guessing,
- *  exactly like the "undetermined" arm of
- *  `passCreditReversalIncompleteAlertEmail`. A human must decide whether to
- *  refund the charge or grant the pass by hand, and then fix the desync (a
+ *  wrong can be inferred from here, so the mint refuses rather than guessing.
+ *  A human must decide whether to refund the charge or grant the pass by hand, and then fix the desync (a
  *  stale `stripe:sync`, a price id edited in the Dashboard, a new rung wired to
  *  the wrong lookup key). The buyer has been charged and holds nothing —
  *  this is urgent. Ops-only, no user-facing i18n (mirrors

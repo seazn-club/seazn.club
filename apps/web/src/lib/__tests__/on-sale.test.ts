@@ -3,14 +3,14 @@
 // (app/api/billing/__tests__/on-sale-doors.test.ts) and the Seazn-hosted gate prove the switches are consulted.
 //
 // The expected sellables come from the sources that DECLARE them, never from a list typed here:
-//   - Event Pass rungs on sale: SELLABLE_PASS_KEYS (lib/currency.ts, the owner's 2026-09-05 withdrawal of L lives there);
+//   - Event Pass rungs sold: PASS_KEYS (lib/currency.ts; the retired larger rung is in RETIRED_PASS_KEYS and has no switch);
 //   - AI credit packs: `packs[].key` in config/stripe-plans.json;
 //   - Seazn credit packs: STREAM_CREDIT_PACKS (lib/stream-credit-packs.ts), id `stream_pack_<size>`;
 //   - Seazn-hosted is a feature, not a Stripe product, so it is the one declared non-catalogue switch.
 import { describe, expect, it } from "vitest";
 import stripePlans from "@/config/stripe-plans.json";
 import onSaleJson from "@/config/on-sale.json";
-import { SELLABLE_PASS_KEYS } from "@/lib/currency";
+import { PASS_KEYS } from "@/lib/currency";
 import { HttpError } from "@/lib/errors";
 import { STREAM_CREDIT_PACKS } from "@/lib/stream-credit-packs";
 import { NotOnSaleError, SELLABLE_IDS, isSellableId, onSale, requireOnSale, type SellableId } from "@/lib/on-sale";
@@ -18,7 +18,7 @@ import { NotOnSaleError, SELLABLE_IDS, isSellableId, onSale, requireOnSale, type
 /** Every id the catalogues say is sold, by source, so a failure names the source. */
 function declaredSellables(): { source: string; ids: string[] }[] {
   return [
-    { source: "SELLABLE_PASS_KEYS", ids: [...SELLABLE_PASS_KEYS] },
+    { source: "PASS_KEYS", ids: [...PASS_KEYS] },
     { source: "stripe-plans.json packs", ids: (stripePlans.packs ?? []).map((p) => p.key) },
     { source: "STREAM_CREDIT_PACKS", ids: STREAM_CREDIT_PACKS.map((p) => `stream_pack_${p.size}`) },
     { source: "declared non-catalogue switch", ids: ["seazn_hosted"] },

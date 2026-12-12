@@ -64,8 +64,7 @@ export const routes = {
   /** The Streaming side's history as CSV (the AI side's lives under /settings/billing/credits.csv). */
   creditsStreamCsv: (org: Slug) => `/o/${org}/settings/credits/stream.csv`,
   /** Purchasable add-ons — extra organisations today (SPEC-6 §A5, v17 gap
-   *  #293). Plural so the seat and size-pack rows, which have no UI yet, can
-   *  land here without a rename. `lib/feature-copy.ts`'s 402 offer names this
+   *  #293). Plural so other rows can land here without a rename. `lib/feature-copy.ts`'s 402 offer names this
    *  route in prose as "Settings → Add-ons" in all four locales: renaming the
    *  path means rewriting that sentence too. */
   addOns: (org: Slug) => `/o/${org}/settings/add-ons`,

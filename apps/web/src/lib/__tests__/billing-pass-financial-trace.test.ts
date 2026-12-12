@@ -641,23 +641,17 @@ describe.skipIf(!HAS_DB)("Event Pass claws back its credits on refund/dispute", 
   });
 });
 
-// v17 #294 — the L rung ($39, 20 divisions / unlimited entrants). The CLAW-BACK
-// machinery still never reads pass_key (revokePassForRefundedCharge keys purely
-// on stripe_payment_intent, and refunds whatever that grant recorded), so the
-// refund tests here PROVE that rather than exercise anything new.
+// v17 #294 — the rung is recorded as the session names it. The CLAW-BACK machinery never reads pass_key
+// (revokePassForRefundedCharge keys purely on stripe_payment_intent, and refunds whatever that grant recorded).
 //
-// The GRANT, however, does read it now: entitlements v18 W2 T5 sized the top-up
-// by rung, so `grantPassAiCredits` reads the rung's own figure and an L
-// purchase credits a different number from an M one. The comment this replaces
-// said the credit machinery "never reads pass_key at all", which is exactly the
-// premise the wave overturned.
+// The GRANT does read it: entitlements v18 W2 T5 sized the top-up by rung, so `grantPassAiCredits` reads the rung's own figure.
 //
-// The landmine this closes: recordPassPurchase omitted pass_key from its INSERT
-// entirely and V271 declares the column `not null default 'event_pass'`, so an L
-// purchase was stored as M with no FK error, no exception and no failing test —
-// a $59 sale filed as the $29 product, invisible until someone reconciled revenue
-// by hand.
-describe.skipIf(!HAS_DB)("Event Pass L rung (v17 #294) — same money machinery as M", () => {
+// The landmine this closes: recordPassPurchase omitted pass_key from its INSERT entirely and V271 declares the column `not null
+// default 'event_pass'`, so a purchase of another rung was stored as the default with no FK error, no exception and no failing test.
+//
+// One rung is sold now. A session OPENED for the retired larger rung before the change names `event_pass_l`; it is recorded as the
+// one pass, on both paths, and credits that pass's grant: the buyer holds a pass that lifts at least as far on every key.
+describe.skipIf(!HAS_DB)("Event Pass rung (v17 #294) — recorded as the session names it", () => {
   /** The rung recorded against `compId`. */
   const recordedRung = async (compId: string): Promise<string | undefined> => {
     const [row] = await sql<{ pass_key: string }[]>`
@@ -665,42 +659,10 @@ describe.skipIf(!HAS_DB)("Event Pass L rung (v17 #294) — same money machinery 
     return row?.pass_key;
   };
 
-  it("records pass_key='event_pass_l' and grants L's OWN, LARGER credit top-up", async () => {
-    const { orgId, compId } = await seedPassBuyer();
-    const walletId = await walletIdFor(orgId);
-
-    const res = await recordPassPurchase({
-      orgId,
-      competitionId: compId,
-      paymentIntent: "pi_l_grant_" + uniq(),
-      passKey: "event_pass_l",
-    });
-    expect(res.recorded).toBe(true);
-    // Entitlements v18 W2 T5 (design R9, owner ruling 2026-09-03): the grant is
-    // sized BY the rung. This test read the flat constant and its own title
-    // asserted "the SAME (25)" — the assertion that would have kept passing had
-    // the wiring been left behind. Both figures come from the declaration, and
-    // the `not.toBe` below is what stops M's number satisfying L's assertion.
-    expect(await balance(walletId)).toBe(GRANT.event_pass_l);
-    // The discriminator: without it, a grant left flat at M's 25 would satisfy
-    // the line above on the day the two numbers were made equal again.
-    expect(await balance(walletId)).not.toBe(GRANT.event_pass);
-    // …and the SECOND discriminator, W2 T12: every assertion above is derived
-    // from the declared grant, so all of them move silently with it
-    // and none can witness a change to the number itself. 50 is what T5 shipped
-    // and what the owner re-cut to 35 on 2026-09-03; a revert of that edit
-    // reaches the wallet, and this is the line that sees it. Deliberately a
-    // literal — the retired value has no live declaration left to read.
-    expect(await balance(walletId), "W2 T12 re-cut L's grant from 50 to 35").not.toBe(50);
-    expect(await recordedRung(compId)).toBe("event_pass_l");
-  });
-
   // `passKey` is REQUIRED and has no default, so there is no "caller omitted it"
   // case left to test at runtime — omitting it does not compile, and
-  // `npm run typecheck` is a CI gate (ci.yml). This is the M half of the same
-  // assertion: naming M explicitly records M, so the L cases above are proving a
-  // routed value rather than a constant.
-  it("records M when M is the rung named", async () => {
+  // `npm run typecheck` is a CI gate (ci.yml). Naming the rung explicitly records it.
+  it("records the rung that is named", async () => {
     const { orgId, compId } = await seedPassBuyer();
     const res = await recordPassPurchase({
       orgId,
@@ -712,8 +674,9 @@ describe.skipIf(!HAS_DB)("Event Pass L rung (v17 #294) — same money machinery 
     expect(await recordedRung(compId)).toBe("event_pass");
   });
 
-  it("the webhook records an L purchase straight from session metadata", async () => {
+  it("the webhook records a session opened for the retired larger rung as the one pass, with that pass's grant", async () => {
     const { orgId, compId } = await seedPassBuyer();
+    const walletId = await walletIdFor(orgId);
     await processStripeEvent(
       passEvent(
         passSession(orgId, compId, {
@@ -722,11 +685,13 @@ describe.skipIf(!HAS_DB)("Event Pass L rung (v17 #294) — same money machinery 
         }),
       ),
     );
-    expect(await recordedRung(compId)).toBe("event_pass_l");
+    expect(await recordedRung(compId)).toBe("event_pass");
+    expect(await balance(walletId)).toBe(GRANT.event_pass);
   });
 
-  it("reconcile-on-return records an L purchase straight from session metadata", async () => {
+  it("reconcile-on-return records a session opened for the retired larger rung as the one pass, with that pass's grant", async () => {
     const { orgId, compId } = await seedPassBuyer();
+    const walletId = await walletIdFor(orgId);
     stripeMock.retrieve.mockResolvedValue(
       passSession(orgId, compId, {
         passKey: "event_pass_l",
@@ -734,14 +699,15 @@ describe.skipIf(!HAS_DB)("Event Pass L rung (v17 #294) — same money machinery 
       }),
     );
     expect(await reconcilePassCheckout(orgId, "cs_l_recon")).toBe(true);
-    expect(await recordedRung(compId)).toBe("event_pass_l");
+    expect(await recordedRung(compId)).toBe("event_pass");
+    expect(await balance(walletId)).toBe(GRANT.event_pass);
   });
 
   // Defensive net, not a migration path: every real session has carried
   // pass_key:'event_pass' since v3/07. An unrecognised value (metadata drift, a
   // typo in a future rung) must still record a pass — dropping a paid session on
-  // the floor is strictly worse than filing it under the cheaper rung.
-  it("falls back to M on an unrecognised pass_key, on BOTH paths", async () => {
+  // the floor is strictly worse than filing it under the rung that is sold.
+  it("falls back to the one pass on an unrecognised pass_key, on BOTH paths", async () => {
     const { orgId, compId } = await seedPassBuyer();
     stripeMock.retrieve.mockResolvedValue(
       passSession(orgId, compId, {
@@ -788,48 +754,6 @@ describe.skipIf(!HAS_DB)("Event Pass L rung (v17 #294) — same money machinery 
         payment_intent: "pi_not_a_pass_hook_" + uniq(),
       } as unknown as Stripe.Checkout.Session),
     );
-    expect(await recordedRung(compId)).toBeUndefined();
-  });
-
-  it("a fully-refunded L pass claws back the unspent grant to 0, same as M", async () => {
-    const { orgId, compId } = await seedPassBuyer();
-    const walletId = await walletIdFor(orgId);
-    const intent = "pi_l_refund_" + uniq();
-
-    expect(
-      (
-        await recordPassPurchase({
-          orgId,
-          competitionId: compId,
-          paymentIntent: intent,
-          passKey: "event_pass_l",
-        })
-      ).recorded,
-    ).toBe(true);
-    expect(await balance(walletId)).toBe(GRANT.event_pass_l);
-
-    // Keyed purely on the payment intent — the claw-back never looks at the rung.
-    expect(await revokePassForRefundedCharge(refundedCharge(intent))).toBe(true);
-    expect(await balance(walletId)).toBe(0);
-    expect(await packBalance(walletId)).toBe(0);
-    expect(await recordedRung(compId)).toBeUndefined();
-  });
-
-  it("a lost dispute revokes an L pass the same way", async () => {
-    const { orgId, compId } = await seedPassBuyer();
-    const walletId = await walletIdFor(orgId);
-    const intent = "pi_l_dispute_" + uniq();
-
-    await recordPassPurchase({
-      orgId,
-      competitionId: compId,
-      paymentIntent: intent,
-      passKey: "event_pass_l",
-    });
-    expect(await balance(walletId)).toBe(GRANT.event_pass_l);
-
-    await processStripeEvent(disputeClosedEvent(intent, "lost"));
-    expect(await balance(walletId)).toBe(0);
     expect(await recordedRung(compId)).toBeUndefined();
   });
 });

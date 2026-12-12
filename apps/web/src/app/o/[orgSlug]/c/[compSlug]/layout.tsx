@@ -20,11 +20,11 @@ export const dynamic = "force-dynamic";
 //
 // The fourth is whether the pass STILL APPLIES (v17 gap #301). The read here
 // was row existence and nothing more, so a pass the resolver had already
-// stopped honouring — its competition completed or archived, or run past
-// `ends_on` plus grace — reached every island underneath looking exactly like a
+// stopped honouring reached every island underneath looking exactly like a
 // live one, and they said "Event Pass active" to an org that was back on
 // Community caps. Fixing it at the six surfaces would have been six copies of
-// the rule; the join lives here, and `passLockReason` judges it.
+// the rule; the question is asked once, here (`passLiveSql`, the resolver's
+// own), and `passLockReason` names the answer.
 //
 // Deliberately NOT auth-gated. `requireCompetitionPage` 404s scorers and
 // non-members, but the /o layout lets both through on purpose so an accepted
@@ -37,9 +37,12 @@ export const dynamic = "force-dynamic";
 // exists in slug_history) yields `false` and renders children untouched: the
 // child page owns the 404 / permanent-redirect, and a pass state is never worth
 // pre-empting it.
-import { sql } from "@/lib/db";
-import { isPaidPlan, orgPlanKey, passLockReason, type PassLockReason } from "@/lib/entitlements";
-import { isPassKey, SELLABLE_PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
+import { getCurrentUser, getOrgRole } from "@/lib/auth";
+import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
+import { getDictionary } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/resolve-locale";
+import { passScopeOf, readPassRowOnce, type PassRowScope } from "@/server/usecases/event-pass";
+import { PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
 import { sellablePassRungs } from "@/lib/pass-vs-plan";
 import { preferredCurrency } from "@/lib/currency-server";
 import { orgBySlug, compBySlug } from "@/server/slug-resolve";
@@ -64,10 +67,7 @@ export default async function CompetitionLayout({
   params: Promise<{ orgSlug: string; compSlug: string }>;
 }) {
   const { orgSlug, compSlug } = await params;
-  const { passKey, paidPlan, sellableRungs, currency, lockReason } = await passState(
-    orgSlug,
-    compSlug,
-  );
+  const { passKey, paidPlan, sellableRungs, currency, lockReason, passLine } = await passState(orgSlug, compSlug);
   return (
     <CompetitionPassProvider
       passKey={passKey}
@@ -75,6 +75,7 @@ export default async function CompetitionLayout({
       sellableRungs={sellableRungs}
       currency={currency}
       lockReason={lockReason}
+      passLine={passLine}
     >
       {children}
     </CompetitionPassProvider>
@@ -94,24 +95,34 @@ export default async function CompetitionLayout({
  * `pass_key` rather than `select 1`: same row, same index, one more column, and
  * it is the only place a client island can learn the rung (v17 #294).
  * `isPassKey` guards it rather than a cast — the column is `not null default
- * 'event_pass'` and a row written by a future rung this build predates must
- * degrade to a real label, not to a missing dictionary key.
+ * 'event_pass'` and a row that names a rung this build does not sell (a larger
+ * pass the old app wrote) must degrade to a real label, not to a missing
+ * dictionary key.
  *
- * `status`/`ends_on` (v17 gap #301) ride the same lookup rather than adding a
- * query: the layout is already inside the competition, and the two columns are
- * what decides whether a pass may apply — or be sold — here at all. The read is
- * FROM `competitions` and LEFT JOINs the pass (#376): the earlier INNER join
- * through `competition_passes` returned no row whatsoever for a competition
- * that had never been sold one, so the lock could not be judged in the very
- * case it now has to be. The lock belongs to the COMPETITION; the pass row only
- * decides which side of it the org is on.
+ * The competition's `status` and whether its pass applies (`pass_live`, null
+ * with no pass) ride the same lookup rather than adding a query: between them
+ * they decide whether a pass lifts anything here, or may be sold here at all.
+ * The read is FROM `competitions` and LEFT JOINs the pass (#376): the earlier
+ * INNER join through `competition_passes` returned no row whatsoever for a
+ * competition that had never been sold one, so the sale could not be judged in
+ * the very case it has to be.
  *
- * The judgement itself is `passLockReason`'s, never this file's. The same rule
- * is enforced in three places that must agree exactly — the TS resolver, the
- * `org_has_feature` SQL (V338), and now the UI — and the only defence against
- * them drifting is that two of them call the same function and the third is
- * pinned to it by `entitlements-sql-parity.test.ts`. A status list or a date
- * comparison written here would be a fourth copy.
+ * The judgement itself is `passLockReason`'s, never this file's, and the pass's
+ * window is the database's: `passLiveSql` calls the function the resolver and
+ * `org_has_feature` call. A status list or a date comparison written here would
+ * be a second copy.
+ *
+ * The pass's DATES (plan C2b) ride the same read (`readPassRowOnce`): `pass_at` is `pass_ends_at(...)` and `pass_started` says whether the
+ * clock has begun, so one row answers waiting, running or ended. The line is finished HERE, on the server, in the viewer's language and the
+ * organisation's venue zone, and crosses to the client as plain strings: a browser that formatted a date itself could print a different text
+ * from the server's and fail to hydrate.
+ *
+ * Two things follow from where the line lives. First, only for a MEMBER of the organisation: this layout is not membership-gated (see the
+ * top of the file), so a visitor who is not one would otherwise be sent the pass's dates in the page payload before the page below answers
+ * them with a 404. Second, this layout is built once and kept while a visitor moves between pages below it, so what it provides about the
+ * pass (the rung, whether it still applies, the line) can be older than the visit. The pages that draw the pass's state read the row
+ * themselves on every visit, after their own membership check, and restate those three facts for their subtree (`CompetitionPassRowScope`);
+ * this provider is what every other page under /c reads.
  *
  * `stripe_payment_intent` is NOT consulted: it is nullable by design (V271),
  * and a staff-granted pass with a null intent is fully active.
@@ -128,53 +139,47 @@ export default async function CompetitionLayout({
 async function passState(
   orgSlug: string,
   compSlug: string,
-): Promise<{
-  passKey: PassKey | null;
-  paidPlan: boolean;
-  sellableRungs: PassKey[];
-  currency: Currency;
-  lockReason: PassLockReason | null;
-}> {
+): Promise<
+  PassRowScope & {
+    paidPlan: boolean;
+    sellableRungs: PassKey[];
+    currency: Currency;
+  }
+> {
   const none = {
     passKey: null,
     paidPlan: false,
-    // Unresolvable org/competition: the child page owns the 404, and every rung
-    // ON SALE stays nominally for sale, which is what shipped before #327.
-    // Never the full ladder — a fallback that offers a withdrawn rung is the
-    // one place the withdrawal would leak, and it leaks on the path where
-    // nothing else is known.
-    sellableRungs: [...SELLABLE_PASS_KEYS] as PassKey[],
+    // Unresolvable org/competition: the child page owns the 404, and the rung
+    // stays nominally for sale, which is what shipped before #327.
+    sellableRungs: [...PASS_KEYS] as PassKey[],
     currency: "usd" as Currency,
     lockReason: null,
+    passLine: null,
   };
   const org = await orgBySlug(orgSlug);
   if (!org || "renamedTo" in org) return none;
   const comp = await compBySlug(org.id, compSlug);
   if (!comp || "renamedTo" in comp) return none;
-  const [[row], planKey, currency] = await Promise.all([
-    // LEFT JOIN, and FROM the competition (#376). The old INNER join through
-    // `competition_passes` meant a competition with no pass returned no row at
-    // all — so `status` and `ends_on` were never read, and the lock could not
-    // be judged even in principle. The lock is a fact about the COMPETITION;
-    // the pass row only decides which side of it the org is on. Same single
-    // round trip.
-    sql<{ pass_key: string | null; status: string; ends_on: Date | string | null }[]>`
-      select cp.pass_key, c.status, c.ends_on
-      from competitions c
-      left join competition_passes cp on cp.competition_id = c.id
-      where c.id = ${comp.id}
-      limit 1`,
+  const [row, planKey, currency, member] = await Promise.all([
+    // FROM the competition, and the pass LEFT-joined (#376): a competition with no pass still returns its status, so the sale can be
+    // judged in the very case it has to be. The same read, once per request, as the pages below make for the state and dates they draw.
+    readPassRowOnce(org.id, comp.id),
     orgPlanKey(org.id),
     preferredCurrency(org.id),
+    viewerIsMember(org.id),
   ]);
   const hasPass = row?.pass_key != null;
-  // Judged for every competition now, pass or no pass.
-  const lockReason = row ? passLockReason(row.status, row.ends_on) : null;
+  // The rung, why the pass stopped applying (judged for every competition, pass or none) and the dates: `passScopeOf` is where a row becomes
+  // them, the one the pages below use too. Only a competition that holds a pass has dates, and only a member of its organisation is sent
+  // them: the dictionary is read only then, so every other page under /c pays nothing for it.
+  const locale = hasPass && member ? await resolveLocale() : null;
+  const scope = passScopeOf(row, locale ? { locale, dict: await getDictionary(locale, "ui") } : undefined);
+  const { lockReason } = scope;
   // `paidPlan` here means "the plan already covers everything a pass could add
   // to this competition", which is what every consumer of the flag actually
   // uses it for: `usePassGateState` returns `paid_plan` and the buy chip
   // disappears. Since v17 #327 that is no longer the same as "the org pays" —
-  // the L rung lifts Pro's entrant ceiling — and treating them as the same
+  // the pass lifts Pro's entrant ceiling — and treating them as the same
   // would leave the sale the checkout now accepts with no way to reach it.
   //
   // Asked only when the org IS on a paid plan, so a community competition pays
@@ -187,13 +192,20 @@ async function passState(
   const sellableRungs =
     hasPass || lockReason !== null
       ? []
-      : ((await sellablePassRungs(SELLABLE_PASS_KEYS, planKey, paid)) as PassKey[]);
+      : ((await sellablePassRungs(PASS_KEYS, planKey, paid)) as PassKey[]);
   const covered = paid && sellableRungs.length === 0;
   return {
-    passKey: hasPass && isPassKey(row.pass_key) ? (row.pass_key as PassKey) : hasPass ? "event_pass" : null,
+    ...scope,
     paidPlan: covered,
     sellableRungs,
     currency,
-    lockReason,
   };
+}
+
+/** Is the viewer a member of this organisation? The membership lists the org layout above already reads, through the same Redis cache-aside
+ *  (`getCurrentUser`, `getOrgRole` over `getUserOrgs`), so a member costs no query of its own. Signed out, or a scorer who is not a member:
+ *  no. */
+async function viewerIsMember(orgId: string): Promise<boolean> {
+  const user = await getCurrentUser();
+  return user !== null && (await getOrgRole(orgId, user.id)) !== null;
 }

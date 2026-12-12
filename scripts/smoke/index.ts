@@ -12,6 +12,7 @@ import {
   summary,
 } from "./harness.ts";
 import { main } from "./main.ts";
+import { disciplineSuite } from "./suites/discipline.ts";
 import { bracketFinishSuite } from "./suites/bracketFinish.ts";
 import { walkoverCreditSuite } from "./suites/walkoverCredit.ts";
 import { outboxTrialWarningSuite } from "./suites/outboxTrialWarning.ts";
@@ -58,6 +59,9 @@ import { billingGroupsAttachSuite } from "./suites/billingGroupsAttach.ts";
 import { billingGroupRoundTripSuite } from "./suites/billingGroupRoundTrip.ts";
 import { extraOrgAddonSuite, extraOrgPlacesStaffSuite } from "./suites/extraOrgAddon.ts";
 import { planLimitsSuite } from "./suites/planLimits.ts";
+import { passGrantsSuite } from "./suites/passGrants.ts";
+import { passLockEnforcementSuite } from "./suites/passLockEnforcement.ts";
+import { pricingV3Suite } from "./suites/pricingV3.ts";
 
 // --- SMOKE_ONLY (review R1): run named suites alone, without a full smoke -----
 type SubsetCtx = { admin: Session; orgId: string; org2Id: string; org2Slug: string };
@@ -119,6 +123,19 @@ const SELECTABLE_SUITES: Record<string, (c: SubsetCtx) => Promise<void>> = {
   extraOrgPlacesStaff: () => extraOrgPlacesStaffSuite(),
   // The plan's entrant cap on held places, at the add, Reinstate and sign-up doors; a started division is exempt.
   planLimits: () => planLimitsSuite(),
+  // What an Event Pass delivers, as passed-vs-sibling pairs in one fresh community org, and the paid purchase through the real
+  // webhook; its own org and sign-in, nothing from SubsetCtx.
+  passGrants: () => passGrantsSuite(),
+  // The active count and the checkout, which read a pass outside the resolver; its own two orgs and sign-ins.
+  passLockEnforcement: () => passLockEnforcementSuite(),
+  // Free -> pass -> Pro -> downgrade, and what every screen says of a pass that has ended; its own org and sign-in.
+  pricingV3: () => pricingV3Suite(),
+  // Discipline (C4b): the Pro org's rules, bans and public strip, then the free org's gate and a division that keeps its suspensions after
+  // its pass ends. main() hands it org2, which a billing group has made Pro by then; the subset runs it on the admin's own Pro org.
+  discipline: async (c) => {
+    const orgs = (await call(c.admin, "/api/orgs")) as { id: string; slug: string }[];
+    await disciplineSuite(c.admin, c.orgId, orgs.find((o) => o.id === c.orgId)!.slug);
+  },
 };
 
 /** The subset's setup: the same calls main() makes for this state, in main()'s order — the admin sign-in, the plan

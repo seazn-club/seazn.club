@@ -273,7 +273,7 @@ The F tasks in PR 1 make surfaces READ the catalogue. Copy that exists only for 
 | **On-sale registry** `config/on-sale.json` + `lib/on-sale.ts` (new) | `onSale(id)`, `SELLABLE_IDS` | Registry | One switch per sellable, read at every door, offer and help block. |
 | **Price drift guard** (existing pattern, `lib/relay-checkout.ts:85-120`) | `passPriceDrift(passKey, price)` beside `streamPackPriceDrift` (`lib/stream-credit-packs.ts:152`) | — | The checkout refuses an amount the table does not quote. This extends the existing guard; it is not a new adapter interface. |
 | **Pass window** SQL `pass_ends_at(purchased_at, clock_started_at, safety_stop_at)` (new, `stable`) | one function | — | The single authority for "live" and "ends". The resolver, `org_has_feature`, billing copy, the quota exclusion and expiry all call it. |
-| **Clock start** SQL `starts_pass_clock(type, payload)` (new, `immutable`) | one function | — | The single predicate for "this event is play". It is called by `appendEvent`'s stamp and by the V577 backfill, so there is no TS twin (I3). |
+| **Clock start** SQL `starts_pass_clock(fixture_id, type, payload)` (new, `stable`) | one function | — | The single predicate for "this event is play". It is called by `appendEvent`'s stamp and by the V577 backfill, so there is no TS twin (I3). |
 | **Pass credit bucket** (extends both ledgers) | `pass` bucket + `pass_competition_id` (no FK) | Strategy (spend order by soonest expiry) | Mirrors the existing use-or-lose bucket. Expiry is lazy, under the existing money lock. |
 | **Stream cost** `server/relay/domain/stream-cost.ts` (new, pure) | `streamPathOf`, `streamCost` | Lookup table | Mode × destination × plan as one table, decided at start and stored on the session. |
 | **Admission ladder** `server/relay/domain/session.ts` `admit()` (existing) | `admit(AdmitInput)` | Policy (ordered refusals) | Courts-at-once is one more rung. |
@@ -953,26 +953,29 @@ export function planCapNotice(i: PlanCapNoticeInput): PlanCapNotice;   // empty 
 **V577 §4b (expand-only; `pass_applies` stays until G1):**
 ```sql
 alter table competition_passes add column clock_started_at timestamptz, add column safety_stop_at timestamptz;
-create function starts_pass_clock(p_type text, p_payload jsonb) returns boolean immutable ...
-  -- false: core.forfeit whose reason is cascade-only (CASCADE_ONLY_FORFEIT_REASONS, lib/forfeit-phase-refusal.ts:19 — today 'withdrew'),
-  --        core.abandon with expunge = true (append-event.ts:268-270), and the engine's declared non-play types (re-pin the names);
+create function starts_pass_clock(p_fixture_id uuid, p_type text, p_payload jsonb) returns boolean stable ...
+  -- false: the engine's declared non-play types (re-pin the names), and core.abandon with expunge = true;
+  -- true only if the match has online moves on file (fixture_external_play.move_count > 0): every other core.abandon, core.forfeit by both
+  --   sides, and core.forfeit whose reason is cascade-only (CASCADE_ONLY_FORFEIT_REASONS, lib/forfeit-phase-refusal.ts — today 'withdrew');
   -- true otherwise
+create function competition_has_play(p_competition_id uuid) returns boolean stable ...
+  -- an event that starts_pass_clock and still stands, on a match no standing expunge has taken out (the purchase and the backfill)
 create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at timestamptz, p_safety_stop_at timestamptz)
   returns timestamptz stable ...   -- least(coalesce(p_clock_started_at + interval '720 hours', 'infinity'),
                                    --       coalesce(p_safety_stop_at, p_purchased_at + interval '2160 hours'))
   -- hour intervals: no DST drift (m1); a NULL safety stop (an old-app insert in the build window) = purchase + 90 days
 -- backfill (I1 grandfather, refined, pending), every existing row, after starts_pass_clock exists:
 --   pass_applies(...) today AND the competition has a score_events row (via its fixtures; re-pin the join)
---     with starts_pass_clock(type, payload)  → clock_started_at = now(), safety_stop_at = now() + 2160 h
+--     with starts_pass_clock(fixture_id, type, payload)  → clock_started_at = now(), safety_stop_at = now() + 2160 h
 --   pass_applies(...) today, no qualifying event yet → clock_started_at null, safety_stop_at = now() + 2160 h
 --   pass_applies(...) false today (V343)              → clock_started_at null, safety_stop_at = now()   (stays ended)
 -- the stop counts from deploy for every pass alive at V577, so no old purchase date ends one at once
 -- re-issue org_has_feature (V537 body, same signature; the pass arm reads pass_ends_at(...) > now())
 ```
-- **Stamp statement:** `update competition_passes … set clock_started_at = coalesce(clock_started_at, now()) where competition_id = <fixture's> and clock_started_at is null and starts_pass_clock($type, $payload)`. It is one primary-key read per append and a no-op once stamped.
-- **I2 bound (pending):** a competition is excluded from the active count while `pass_ends_at(...) > now()`, OR while it has a division with `status = 'active'` (`entrants.ts:452`).
+- **Stamp statement:** `update competition_passes … set clock_started_at = coalesce(clock_started_at, now()) where competition_id = <fixture's> and clock_started_at is null and starts_pass_clock($fixture, $type, $payload)`. It is one primary-key read per append and a no-op once stamped.
+- **I2 bound (owner, 2026-12-08):** a competition is excluded from the active count while `pass_ends_at(...) > now()`, and after that only while a division of it is started and unfinished, until 90 days after the pass ended (`PASS_UNDER_WAY_DAYS`, `lib/event-pass-window.ts`; the clause is in `liveUnpassedCompetition`, `entitlement-freeze.ts`). Then it counts, finished or not. (Built in C2 fix round 1; this replaces the earlier "or while it has a division with `status = 'active'`", which had no end.)
 
-**Interfaces:** `passStatus(competitionId)` → `none | waiting{stopsAt} | running{endsAt} | ended{endedAt}`, read from `pass_ends_at`.
+**Interfaces:** `readPassRow(orgId, competitionId)` (`server/usecases/event-pass/read.ts`; `readPassRowOnce` is the per-request form the pages use) reads the row; `passStatusOfRow(row)` (`lib/event-pass-window.ts`) reads it as `none | waiting{stopsAt} | running{endsAt} | ended{endedAt}`, from `pass_ends_at`; `passScopeOf(row, i18n?)` (`event-pass/scope.ts`) turns it into the rung, the lock reason and the line the client draws. (`passStatus(competitionId)` was written here first and does not exist: every screen reads the row.)
 
 - [ ] **Step 1: failing tests.** Instants are forged. Expected instants are computed in the test from the design's 30 and 90 days (one rulebook row, design §4), never from `pass_ends_at` (m7).
   1. `no qualifying event ever: applies until purchase + 90 days, not after`.
@@ -998,7 +1001,7 @@ create function pass_ends_at(p_purchased_at timestamptz, p_clock_started_at time
 - [ ] **Step 5: smoke.** `passGrants` rows:
   - no play ⇒ applies
   - forged past 90 days ⇒ does not
-  - after one point is scored ⇒ `passStatus` running
+  - after one point is scored ⇒ the status (`passStatusOfRow` over `readPassRow`) is running
 - [ ] **Step 6: e2e (I13 browser proof):**
   - `walkthrough/event-pass.spec.ts` shows "Starts at your first match" before play and "Ends {date}" after the first point.
   - Also `walkthrough/frozen-competition.spec.ts`, `public-dashboards.spec.ts`, `pass-scope-w2.spec.ts`, `pass-scope-officials.spec.ts`.
@@ -1503,7 +1506,7 @@ All UI tasks:
 
 **Agents:** implementer `implementer-sonnet` (Sonnet) · reviewer `reviewer-sonnet` (Sonnet) — copy seat.
 
-**Design direction:** pass status "Starts at your first match" / "Ends {date}" / "Ended {date}" from `passStatus`, in the existing pass row.
+**Design direction:** pass status "Starts at your first match" / "Ends {date}" / "Ended {date}" from `passStatusOfRow` (over `readPassRow`), in the existing pass row.
 
 **Files:**
 - billing page, `billing-pass-purchases.tsx`, `competition-pass-entry.tsx`, `upgrade-gate.tsx` copy
@@ -1516,7 +1519,7 @@ All UI tasks:
 - [ ] **Step 0: find the work**, including the m10 phrases (see the Batch F header).
 - [ ] **Step 1: failing tests.**
   - Plural monthly note with `n` from the plan's rate.
-  - Each `passStatus` kind renders.
+  - Each status kind (`passStatusOfRow`) renders.
   - The pass email lists the `event_pass` rows.
   - The match length comes from the constant.
 - [ ] **Step 2–4:** fail, implement, pass.

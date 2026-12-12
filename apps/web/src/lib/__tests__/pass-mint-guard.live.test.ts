@@ -21,7 +21,7 @@
 //      this guard exists to catch.
 //
 // Deliberately mints its OWN product + price rather than borrowing the catalog:
-// nothing here pins a RATE (that is pass-checkout-l.live.test.ts's job), and a
+// nothing here pins a RATE (that is pass-checkout.live.test.ts's job), and a
 // probe must never touch a real `seazn_*` lookup key — `transfer_lookup_key`
 // MOVES a key and would leave the live catalog price keyless for every other
 // task sharing this account. This price carries no lookup_key at all.

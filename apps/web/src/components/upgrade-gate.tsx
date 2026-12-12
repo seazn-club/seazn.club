@@ -7,24 +7,20 @@ import { PlanBadge } from "@/components/plan-badge";
 import {
   usePassCurrency,
   usePassGateState,
+  usePassLine,
   usePassLockReason,
   usePassRung,
   usePassSellableRungs,
 } from "@/components/competition-pass-provider";
 import { formatMinor, passPrice, proPrice, type Currency } from "@/lib/currency";
-import {
-  lowestPassRung,
-  lowestPricedRung,
-  passActiveLabel,
-  PASS_CLOSED_REASON_KEY,
-  PASS_LOCK_REASON_KEY,
-} from "@/lib/pass-ladder";
+import { lowestPassRung, lowestPricedRung, passActiveLabel } from "@/lib/pass-ladder";
+import { passLineText, passWindowSpan } from "@/lib/event-pass-dates";
 import { PASS_FEATURES } from "@/lib/pass-features";
 import { onSale } from "@/lib/on-sale";
 import { planAlreadyHeld, type ViewerPlan } from "@/lib/viewer-plan";
 import { routes } from "@/lib/routes";
 import { contactHref } from "@/lib/contact";
-import { useDict, useMsg } from "@/components/i18n/dict-provider";
+import { useDict, useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { t } from "@/lib/i18n-runtime";
 
 /**
@@ -100,32 +96,6 @@ function passHrefFromPath(pathname: string | null, feature: string): string | nu
   return `${routes.competitionUpgrade(m[1], m[2])}?feature=${encodeURIComponent(feature)}`;
 }
 
-/**
- * The credit an owned pass earns against Pro, phrased to match what
- * `server/usecases/pass-credit.ts` will actually do.
- *
- * Every qualifier in this sentence is load-bearing:
- * - "bought" — a staff-granted / comped pass has a null
- *   `stripe_payment_intent` and returns `unpaid_pass`. Nobody paid, so nothing
- *   is credited, and the copy must not say otherwise to a comped org.
- * - "in the last 30 days" — `PASS_CREDIT_WINDOW_DAYS`, inclusive.
- * - "your first Pro invoice" — it is a customer BALANCE credit, applied by
- *   Stripe to the next invoice, not a discount on the checkout total.
- * - "once per billing group" — `groupAlreadyRedeemed`, a lifetime cap.
- *
- * Refund, currency mismatch and already-credited also decline, but each of
- * those is a state the buyer either caused or cannot act on, and naming them
- * here would turn a goodwill line into terms and conditions.
- *
- * Uses the SAME dict key as the upgrade page's `upgrade.credit` (doc 2026-07-26
- * §6) rather than a second key, so the two surfaces are structurally incapable
- * of disagreeing. `<UpgradeGate>` is a client component, so this reads the key
- * through `useMsg()` — the `/o/[orgSlug]` layout already wraps this whole tree
- * in `<DictProvider>`, and `useMsg()` falls back to the English catalog outside
- * one anyway, so no new plumbing was needed.
- */
-const creditLine = (msg: ReturnType<typeof useMsg>, plan: string) => msg("upgrade.credit", { plan });
-
 /** A resolved paywall action: either a priced Pro upgrade, or — entitlements
  *  v18 — a Contact-us link (the contact page) for the handful of keys above Pro (`api.write`
  *  plus the two ceiling ints; see feature-copy.ts's `ENTERPRISE_FEATURES`).
@@ -166,11 +136,9 @@ function paidPlan(
    * need opposite answers. So the answer arrives from outside, and when it is
    * yes there is no priced arm left: everything self-serve is already bought.
    *
-   * This is the dead end the L rung used to cover. L was the only rung
-   * exceeding Pro's `entrants.per_division.max`, and with it off sale a Pro
-   * org with a larger division has no self-serve route at all. The withdrawal
-   * is deliberate; the paywall answering "Go Pro" to an org already on Pro is
-   * not.
+   * This is the dead end a pass that adds nothing over the plan leaves: an org
+   * whose plan already covers the pass has no self-serve route at all, and the
+   * paywall answering "Go Pro" to an org already on Pro would be wrong.
    */
   planCovers: boolean,
 ): PlanCta {
@@ -183,7 +151,7 @@ function paidPlan(
       // for sale on that path — and labelling it so would put a tier name on
       // a conversation we have not had yet. `name` reaches no rendered string
       // on this arm (`PlanCtaButton` prints `upgrade.contactUs`, and the
-      // pass-credit footnote is gated on `kind === "priced"`), so this is
+      // coverage footnote is gated on `kind === "priced"`), so this is
       // about what the value MEANS to the next reader of it, not about what
       // the card shows today.
       name: aboveSelfServe ? "Enterprise" : null,
@@ -265,6 +233,8 @@ export function UpgradeGate({
   const heldRung = usePassRung();
   const currency = usePassCurrency();
   const lockReason = usePassLockReason();
+  const passLine = usePassLine();
+  const locale = useLocaleOrDefault();
   const sellable = usePassSellableRungs();
   const passOwned = gate === "held";
   const passEnded = gate === "ended";
@@ -402,12 +372,11 @@ export function UpgradeGate({
         <div className="mt-3">
           <PlanCtaButton plan={plan} />
         </div>
-        {/* The pass-credit sentence only makes sense against a priced,
-            self-serve invoice — an Enterprise deal is comped/bespoke, so
-            there is no invoice for a pass to come off. */}
+        {/* Only a priced, self-serve plan is named here: an Enterprise deal is
+            a conversation, not a plan to point at. */}
         {plan.kind === "priced" && (
           <p className="mt-2 text-xs text-purple-700">
-            {plan.name} covers every competition in your organization. {creditLine(msg, plan.name)}
+            {plan.name} covers every competition in your organization.
           </p>
         )}
       </div>
@@ -425,10 +394,9 @@ export function UpgradeGate({
   // competition, forever), so the only honest path left is the plan.
   //
   // `lockReason` is non-null whenever `gate === "ended"` — usePassGateState
-  // derives one from the other — so the conjunct never fails in practice. It is
-  // the narrowing TypeScript needs to index PASS_LOCK_REASON_KEY, and if the
-  // impossible pairing ever did arrive it degrades to the plain Pro card rather
-  // than rendering a heading above a missing sentence.
+  // derives one from the other — so the conjunct never fails in practice, and if
+  // the impossible pairing ever did arrive it degrades to the plain Pro card
+  // rather than rendering a heading above a missing sentence.
   if (passEnded && lockReason) {
     const plan = paidPlan(feature, currency, href, planCovers);
     return (
@@ -450,19 +418,9 @@ export function UpgradeGate({
           <PlanBadge feature={feature} />
           {reason}
         </p>
-        {/* Keyed off the reason through the shared Record, never a
-            `=== "terminal" ? … : …` here: the ternary keeps compiling when a
-            third reason joins PASS_LOCK_REASONS and silently files it under
-            "ran past its end date", which is the wrong sentence and the wrong
-            next step. The Record is a compile error instead.
-
-            Read through `t(dict, …)` rather than `msg(…)` like its neighbours
-            because the two speak different key universes: `useMsg()` takes a
-            `MessageKey` while `PASS_LOCK_REASON_KEY` is a `DictionaryKey` map,
-            which is the wider set. Casting to bridge them would throw away the
-            exhaustiveness this Record exists to provide. `dict` is already read
-            above for the rung label, so this adds no new provider dependency. */}
-        <p className="mt-2">{t(dict, PASS_LOCK_REASON_KEY[lockReason])}</p>
+        {/* The pass's own ended line (plan C2b): nothing is deleted, the day it ended, and that the plan's limits apply again. The same
+            sentence the competition page shows, finished on the server; left out, never invented, when the layout supplied none. */}
+        {passLine && <p className="mt-2">{passLineText(passLine)}</p>}
         <div className="mt-3">
           <PlanCtaButton plan={plan} />
         </div>
@@ -470,8 +428,8 @@ export function UpgradeGate({
     );
   }
 
-  // #376: the competition itself is past the line — completed, archived, or a
-  // week past its end date — and no pass was ever bought for it. Until the
+  // #376: the competition itself is over — completed or archived — and no pass
+  // was ever bought for it. Until the
   // layout judged the lock from the COMPETITION this org read `none` and was
   // shown the $29 path, which `POST /api/billing/pass-checkout` answers with
   // 410 Gone: a paywall whose one call to action was a dead end.
@@ -483,8 +441,8 @@ export function UpgradeGate({
   // between an explanation and a silence.
   //
   // NOT the ended card, whose every sentence describes a purchase that stopped
-  // working — false twice over here, since nothing was bought. The two sets of
-  // copy are separate Records for exactly that reason.
+  // working — false twice over here, since nothing was bought. The two cards
+  // carry separate copy for exactly that reason.
   if (passClosed && lockReason) {
     const plan = paidPlan(feature, currency, href, planCovers);
     return (
@@ -505,14 +463,9 @@ export function UpgradeGate({
           <PlanBadge feature={feature} />
           {reason}
         </p>
-        {/* Keyed off the reason through the shared Record, never a
-            `=== "terminal" ? … : …`: the ternary keeps compiling when a third
-            reason joins PASS_LOCK_REASONS and files it under the wrong
-            sentence. Read through `t(dict, …)` rather than `msg(…)` because
-            `useMsg()` takes the narrower `MessageKey` while the Record is a
-            `DictionaryKey` map — casting to bridge them would throw away the
-            exhaustiveness the Record exists to provide. */}
-        <p className="mt-2">{t(dict, PASS_CLOSED_REASON_KEY[lockReason])}</p>
+        {/* One sentence: a competition with no pass is closed to one for exactly one reason. A pass that has run out is the other card,
+            above; the layout reads `terminal` here and nothing else (competition-pass-layout.test.tsx pins both). */}
+        <p className="mt-2">{t(dict, "upgrade.closed.reasonTerminal")}</p>
         <div className="mt-3">
           <PlanCtaButton plan={plan} />
         </div>
@@ -521,16 +474,10 @@ export function UpgradeGate({
   }
 
   if (passHref) {
-    // "from", and the FLOOR of the ladder — not M's price under a heading that
-    // names the family. This card is the main inbound link to the upgrade page,
-    // where the buyer meets an M/L choice; quoting one rung's price as *the*
-    // price of a two-rung product is the mis-sale #294 exists to stop. The rung
-    // is derived, never typed, so a discount or a third rung moves this number
-    // with it (lib/pass-ladder.ts).
+    // "from", and the FLOOR of the ladder. The rung is derived, never typed, so
+    // a discount or a second rung moves this number with it (lib/pass-ladder.ts).
     // The floor of what is ACTUALLY for sale to THIS org, not the floor of the
-    // ladder (#327). They are the same thing on a free plan. On Pro they are
-    // not: only L beats Pro, so "from $29" would name a rung the checkout
-    // refuses and send the reader to a page selling one $59 option.
+    // ladder (#327): a rung the checkout refuses must not set the quoted price.
     const passLabel = formatMinor(
       sellable.length > 0
         ? lowestPricedRung(sellable.map((key) => ({ key, amountMinor: passPrice(currency, key) })))
@@ -566,9 +513,11 @@ export function UpgradeGate({
             Go Pro — {proLabel}
           </Link>
         </div>
-        <p className="mt-2 text-xs text-purple-700">
-          The Event Pass upgrades this competition for its lifetime. Pro covers
-          every competition in your organization.
+        {/* How long the pass lasts, from the window constants and in this language (never typed into the sentence). One sentence, true before
+            and after play: when the days start is the buy page's to say, one tap further, where it asks the database whether anything has been
+            played. Replaces "for its lifetime", false since C2. */}
+        <p className="mt-2 text-xs text-purple-700" data-pass-gate-note>
+          {t(dict, "pass.gate.note", { window: passWindowSpan(dict, locale) })}
         </p>
       </div>
     );

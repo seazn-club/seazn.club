@@ -7,6 +7,7 @@ import { UpgradeButton, DowngradeButton } from "@/components/billing-actions";
 import {
   BillingDetailsCard,
   CancelSubscriptionButton,
+  CardsUnavailableNotice,
   PaymentMethodsManager,
   PlanIntervalSwitcher,
   PromoCodeBox,
@@ -264,19 +265,15 @@ export default async function BillingPage({
   // null `stripe_payment_intent` and is fully active, so filtering on payment
   // would re-offer a pass the org already holds.
   //
-  // `pass_applies` (V343) is the DATE half, and without it this list offered a
-  // $29/$59 purchase the checkout route now refuses outright (v17 gap #353): the
-  // status filter alone leaves a competition that is still 'live' but whose end
-  // date passed months ago — the arm nobody marks completed. The SQL predicate
-  // rather than a second WHERE clause spelling out the grace week, so this list
-  // and the resolver cannot answer the question differently.
+  // The active statuses are the whole of it: the checkout refuses a completed or
+  // an archived competition (v17 gap #353) and nothing else, whatever the end
+  // date says.
   const passCandidates = passOfferable
     ? await sql<PassCandidate[]>`
         select c.id, c.name, c.slug
         from competitions c
         where c.org_id = ${orgId}
           and c.status in ('draft','published','live')
-          and pass_applies(c.status, c.ends_on, (now() at time zone 'utc')::date)
           and not exists (
             select 1 from competition_passes cp where cp.competition_id = c.id)
         order by c.created_at desc
@@ -414,8 +411,9 @@ export default async function BillingPage({
               ((overview?.paymentMethods.length ?? 0) === 0 ? (
                 <a href="#payment-methods" className="btn btn-primary">
                   {/* The MIRROR, not the list: this arm is also taken when the
-                      Stripe read failed (overview null), and the mirror still
-                      knows whether the org has a card. */}
+                      Stripe read failed (overview null, or its cards unread: the
+                      list is empty then), and the mirror still knows whether
+                      the org has a card. */}
                   {billingCtaLabel(status, sub?.has_payment_method ?? false)}
                 </a>
               ) : (
@@ -522,10 +520,14 @@ export default async function BillingPage({
             <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
               {t(dict, "billing.paymentMethods")}
             </h2>
-            <PaymentMethodsManager
-              methods={overview.paymentMethods}
-              autoOpen={status === "trialing" && overview.paymentMethods.length === 0}
-            />
+            {overview.cardsUnavailable ? (
+              <CardsUnavailableNotice />
+            ) : (
+              <PaymentMethodsManager
+                methods={overview.paymentMethods}
+                autoOpen={status === "trialing" && overview.paymentMethods.length === 0}
+              />
+            )}
             {/* Official "Powered by Stripe" lockup on the card-entry surface —
                 Stripe's brand policy, linked to stripe.com. */}
             <div className="mt-4 border-t border-slate-100 pt-3">
@@ -630,6 +632,7 @@ export default async function BillingPage({
           // floor rather than one rung's price as the price (v17 #294).
           price={formatMinor(lowestPassRung(currency).amountMinor, currency)}
           dict={dict}
+          locale={locale}
         />
 
         {/* Upgrade / plan comparison. Shown on Community, and also when a paid

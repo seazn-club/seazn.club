@@ -58,8 +58,6 @@ A bill never touches card entry fees. Each organisation keeps its own Stripe acc
 
 **What currency is the bill in?** One currency, set at the bill's first checkout. Organisations added later are billed in it.
 
-**Does an Event Pass count toward the subscription?** Once per billing group, ever. It counts when the organisation that starts the Pro checkout paid for its most recent pass in the 30 days before, in the bill's currency. A pass our team granted earns nothing, and so does a pass another organisation on the bill holds. See [start, switch or cancel Pro](/help/billing/change-plan).
-
 **Every organisation on our bill is suspended by your team. What happens?** Suspension is a moderation step, not a billing one, and you keep paying for the bill. While every organisation on the bill is suspended, the number of organisations the bill can hold falls to what its plan covers plus the extra organisation places on the bill, which still count. A limit our team raised for one organisation does not apply until that organisation is back. If the bill is already at that limit, it cannot take another organisation until one is back.
 
 **What if the payer deletes their account?** The bill passes to the longest-standing owner of an organisation on it. The departing payer's card stays on the bill and keeps paying until the new payer changes it. If nobody can take it over, the subscription is cancelled. Leaving on purpose? [Hand the bill over](/help/billing/hand-over-a-bill) first, so the new payer's card is on file before you go.

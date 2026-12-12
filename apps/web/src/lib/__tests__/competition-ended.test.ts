@@ -18,14 +18,8 @@ describe("competitionIsEnded", () => {
     expect(DECLARED.filter((s) => !competitionIsEnded(s)).length).toBe(3);
   });
 
-  it("agrees with the pass lock's terminal arm for every declared status (one authority, not a copy)", () => {
+  it("closes the sale of a pass for exactly those statuses (one authority, not a copy)", () => {
     for (const s of DECLARED) expect(competitionIsEnded(s), s).toBe(passLockReason(s, null) === "terminal");
-  });
-
-  it("is a STATUS question only: a live competition long past its end date is not ended (the write must keep working)", () => {
-    // passLockReason(live, '2020-01-01') is "past_ends_on" - a pass lapse, never a write refusal. The predicate takes no date.
-    expect(passLockReason("live", "2020-01-01")).toBe("past_ends_on");
-    expect(competitionIsEnded("live")).toBe(false);
   });
 
   it("an unknown status is not ended (fail open: never hide the button over an unreadable value)", () => {

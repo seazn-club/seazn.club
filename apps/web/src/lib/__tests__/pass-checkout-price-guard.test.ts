@@ -279,11 +279,11 @@ describe.skipIf(!HAS_DB)("pass checkout price guard", () => {
         prepare: async () => ({ orgId: comp.orgId, body: { competition_id: await mkComp(await mkOrg("community")), pass_key: key } }),
       },
       {
-        // The L rung on an Enterprise org adds nothing, which is the gate's own premise (pass-checkout-plan-gate.test.ts).
-        name: "the plan already includes everything the pass adds (400)", passKey: "event_pass_l", expect: { status: 400 },
+        // The pass on an Enterprise org adds nothing, which is the gate's own premise (pass-checkout-plan-gate.test.ts).
+        name: "the plan already includes everything the pass adds (400)", passKey: key, expect: { status: 400 },
         prepare: async () => {
           const orgId = await mkOrg("enterprise");
-          return { orgId, body: { competition_id: await mkComp(orgId), pass_key: "event_pass_l" } };
+          return { orgId, body: { competition_id: await mkComp(orgId), pass_key: key } };
         },
       },
       {

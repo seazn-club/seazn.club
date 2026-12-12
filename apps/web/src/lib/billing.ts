@@ -13,12 +13,13 @@ import {
 } from "@/lib/entitlements";
 import { requireSubscriptionIdForOrg, subscriptionIdForOrg } from "@/lib/billing-group";
 import { LIVE_SUBSCRIPTION_STATUSES, hasLiveSubscription } from "@/lib/subscription-status";
-import { grantTrialForRow, recordPassRefund } from "@/lib/credits";
-import { PASS_KEYS, isPassKey, type PassKey } from "@/lib/currency";
+import { grantTrialForRow } from "@/lib/credits";
+import { PASS_KEYS, isPassKey, isRetiredPassKey, type PassKey } from "@/lib/currency";
 import stripePlans from "@/config/stripe-plans.json";
 import { grantPassPurchaseCredits } from "@/lib/pass-purchase-grants";
 import { planItem } from "@/lib/subscription-items";
-import { creditPassTowardSubscription } from "@/server/usecases/pass-credit";
+import { insertEventPass } from "@/server/usecases/event-pass";
+import { knownPassPayment, revokePassForPayment, type RevokedPass } from "@/server/usecases/event-pass/revoke";
 import {
   passRungMismatchAlertEmail,
   passUnknownCompetitionAlertEmail,
@@ -86,10 +87,9 @@ export function assertPriceBillsQuantity(args: {
  * Params for an EMBEDDED subscription checkout (rendered in-page via Stripe's
  * Embedded Checkout, not a redirect). Pure — no Stripe/DB — so it's unit-tested.
  * `trialDays` 14 = the no-card trial (`payment_method_collection:
- * "if_required"` + cancel when no card is added by trial end) UNLESS
- * `requireCard` overrides it; 0 = no trial block at all, so Stripe charges at
- * checkout and always collects a card — one trial per org, decided by the
- * caller via checkoutTrialDays().
+ * "if_required"` + cancel when no card is added by trial end); 0 = no trial
+ * block at all, so Stripe charges at checkout and always collects a card — one
+ * trial per org, decided by the caller via checkoutTrialDays().
  * `ui_mode: "embedded"` requires a `return_url` (not success/cancel urls);
  * Stripe redirects there on completion, where the billing page reconciles
  * from the session id.
@@ -129,14 +129,6 @@ export function buildEmbeddedCheckoutParams(args: {
    *  org has had a group since creation). org_id stays alongside it — attribution
    *  and the subscription.created analytics event still key off the buying org. */
   subscriptionId?: string;
-  /**
-   * Collect a card even when a trial is running (v3/07, D13). Set by the
-   * checkout route for an org that holds an Event Pass: that org has already
-   * paid us once and is being credited for it, so the "no-card trial" default
-   * would let a credited subscription start with nothing to charge at trial end.
-   * `trialDays: 0` already forces card collection, so this only bites on a trial.
-   */
-  requireCard?: boolean;
 }): Stripe.Checkout.SessionCreateParams {
   const quantity = Math.max(1, args.quantity ?? 1);
   assertPriceBillsQuantity({
@@ -174,9 +166,7 @@ export function buildEmbeddedCheckoutParams(args: {
     // flag does. We quote in one currency; we must charge in that currency.
     adaptive_pricing: { enabled: false },
     metadata: { ...metadata },
-    ...(args.trialDays > 0 && !args.requireCard
-      ? { payment_method_collection: "if_required" as const }
-      : {}),
+    ...(args.trialDays > 0 ? { payment_method_collection: "if_required" as const } : {}),
     subscription_data: {
       ...(args.trialDays > 0
         ? {
@@ -249,13 +239,12 @@ export function assertCheckoutAllowed(
 /**
  * How each Event Pass rung is NAMED to the buyer on their Stripe invoice
  * (v17 #294). `Record<PassKey, …>` deliberately: adding a rung to PASS_KEYS
- * without naming it here is a compile error, not a $59 line item silently filed
- * under the $29 product's name. Matches the Stripe product names in
- * stripe-plans.json ("Seazn Club Event Pass" / "… Event Pass L").
+ * without naming it here is a compile error, not a line item silently filed
+ * under another product's name. Matches the Stripe product name in
+ * stripe-plans.json ("Seazn Club Event Pass").
  */
 const PASS_INVOICE_LABEL: Record<PassKey, string> = {
   event_pass: "Event Pass",
-  event_pass_l: "Event Pass L",
 };
 
 /**
@@ -865,6 +854,11 @@ export type PassPurchaseOutcome = {
    *  second is noise. They are indistinguishable from inside the handler,
    *  which is exactly why this is alerted rather than swallowed. */
   unknownCompetition: boolean;
+  /** The payment's money has already gone back (a full refund, a lost dispute), so
+   *  nothing was bought: no pass, no credits, nobody to tell. How a purchase event
+   *  that is replayed after the refund arrives, and the buyer's return page when it
+   *  is opened again. */
+  paymentReversed: boolean;
 };
 
 /** A foreign key violation on `competition_passes.competition_id`, and nothing
@@ -920,7 +914,8 @@ function isUnknownCompetitionFk(err: unknown): boolean {
  * key, a one-off amount for a pass), on exactly the arms the AI grant runs on:
  * the winning insert and a same-intent replay, never a duplicate second charge.
  * Keyed on the same anchor (`paymentIntent ?? competitionId`), so a replay is a
- * no-op and a re-purchase after a refund grants again.
+ * no-op and a re-purchase after a refund grants again. Both grants are lost when
+ * the pass ends (server/usecases/event-pass/credits.ts).
  */
 export async function recordPassPurchase(args: {
   orgId: string;
@@ -935,25 +930,23 @@ export async function recordPassPurchase(args: {
    *  backstop for rows this function did not write. */
   passKey: PassKey;
 }): Promise<PassPurchaseOutcome> {
-  const { passKey } = args;
   const grantPassCredits = () => grantPassPurchaseCredits(args);
 
-  let inserted: { competition_id: string } | undefined;
+  let written: Awaited<ReturnType<typeof insertEventPass>>;
   try {
-    [inserted] = await sql<{ competition_id: string }[]>`
-      insert into competition_passes (competition_id, org_id, stripe_payment_intent, pass_key)
-      values (${args.competitionId}, ${args.orgId}, ${args.paymentIntent ?? null}, ${passKey})
-      on conflict (competition_id) do nothing
-      returning competition_id`;
+    written = await insertEventPass(args);
   } catch (err) {
     // The competition this payment names is not in THIS database, so the row
     // can never be written and no number of retries will change that. Caught
     // NARROWLY — one SQLSTATE and one constraint name — so every other foreign
     // key failure still throws and still returns 5xx.
     if (!isUnknownCompetitionFk(err)) throw err;
-    return { recorded: false, duplicateIntent: null, unknownCompetition: true };
+    return { recorded: false, duplicateIntent: null, unknownCompetition: true, paymentReversed: false };
   }
-  if (inserted) {
+  if (written === "reversed") {
+    return { recorded: false, duplicateIntent: null, unknownCompetition: false, paymentReversed: true };
+  }
+  if (written === "recorded") {
     // The pass row is committed above, so it is live from here whatever the grants do: bust the cache in a `finally`
     // (Task 14b re-review N3). A grant that throws still fails the call — the webhook answers 5xx, Stripe retries, and
     // the same-intent replay below heals the grant — but the buyer's pass no longer waits for that retry to show.
@@ -963,7 +956,7 @@ export async function recordPassPurchase(args: {
     } finally {
       await invalidateOrgEntitlements(args.orgId);
     }
-    return { recorded: true, duplicateIntent: null, unknownCompetition: false };
+    return { recorded: true, duplicateIntent: null, unknownCompetition: false, paymentReversed: false };
   }
   const [existing] = await sql<{ stripe_payment_intent: string | null }[]>`
     select stripe_payment_intent from competition_passes
@@ -985,7 +978,7 @@ export async function recordPassPurchase(args: {
   // own errors), so running it on the duplicate-charge branch too costs a Redis
   // DEL of a prefix that is usually already empty and can never fail the ACK.
   await invalidateOrgEntitlements(args.orgId);
-  return { recorded: false, duplicateIntent: dup, unknownCompetition: false };
+  return { recorded: false, duplicateIntent: dup, unknownCompetition: false, paymentReversed: false };
 }
 
 /**
@@ -1014,42 +1007,48 @@ export async function refundDuplicatePassPayment(intent: string): Promise<void> 
  * the quota (the freeze machinery handles any overage lazily). Partial
  * refunds leave the pass; owner outreach is a support flow, not code.
  *
- * v17 money-safety: the refund also claws back the pass's one-time AI grant
- * (`recordPassRefund`, keyed on the same payment intent the grant used, and sized by
- * the ledger row's own `delta`, what THAT purchase was granted) — money back must mean
- * credits back, or they stay farmable after the entitlement is gone. The claw-back runs BEFORE the delete
- * and is idempotent on `pass_refund:${intent}`, so a crash between the two, or a
- * webhook redelivery, self-heals: the retry re-claws (a no-op if it already
- * landed) and re-deletes. It reads the immutable `pass_grant` ledger row, not
- * the `competition_passes` row, so it works even once the pass is deleted. A
- * non-pass refund (no `pass_grant` for this intent) is a harmless no-op.
- *
- * Streaming R1: the pass's MATCH credits are NOT taken back (Task 14b fix round
- * 2 ruling, 2026-09-29). They sit in the pack beside any bought pack, so a
- * `min(grant, pack)` claw-back could take a later-bought pack's PAID credits;
- * forgiving one pass's grant is the better trade.
+ * Money back means credits back: what is left of the pass's AI and Seazn credits
+ * expires in the transaction that deletes the pass, and the payment is remembered,
+ * so a later copy of the purchase event grants nothing (`revokePassForReversedPayment`).
+ * A redelivery, and a refund that was not for a pass, change nothing.
  *
  * `inRevoke` is the caller's write that must exist exactly when the revoke does
- * (the owner's notice, phase 3 wave 2): it runs on the delete's own
- * transaction, only when a pass row was deleted, so a throw from it undoes the
- * delete and a redelivery that finds the pass gone never calls it. This module
- * knows nothing of what it writes.
+ * (the owner's notice, phase 3 wave 2): it runs on that same transaction, only
+ * when a pass row was deleted. This module knows nothing of what it writes.
  */
 export async function revokePassForRefundedCharge(
   charge: Stripe.Charge,
-  opts: { inRevoke?: (tx: Tx, revoked: { org_id: string; competition_id: string }) => Promise<void> } = {},
+  opts: { inRevoke?: (tx: Tx, revoked: RevokedPass) => Promise<void> } = {},
 ): Promise<boolean> {
   const intent =
     typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
   if (!intent || !charge.refunded) return false;
-  await recordPassRefund(intent);
-  const revoked = await sql.begin(async (tx) => {
-    const [row] = await tx<{ org_id: string; competition_id: string }[]>`
-      delete from competition_passes where stripe_payment_intent = ${intent}
-      returning org_id, competition_id`;
-    if (row && opts.inRevoke) await opts.inRevoke(tx, row);
-    return row ?? null;
-  });
+  return revokePassForReversedPayment(intent, opts);
+}
+
+/**
+ * The one way a pass goes when its payment does: a full refund (above) and a lost
+ * dispute (billing-events/disputes.ts). False when there was no pass to take back.
+ *
+ * Both events fire for EVERY charge on the platform, and only a pass's payment is
+ * remembered (`reversed_payments`), so this asks first whether the payment is one this
+ * database knows as a pass's. One that was never recorded is asked about last of all
+ * (billing-events/unrecorded-pass.ts).
+ */
+export async function revokePassForReversedPayment(
+  intent: string,
+  opts: { inRevoke?: (tx: Tx, revoked: RevokedPass) => Promise<void> } = {},
+): Promise<boolean> {
+  if (!(await knownPassPayment(intent))) return false;
+  return revokePassOf(intent, opts);
+}
+
+/** Take back the pass of a payment that IS a pass's, and drop the organisation's cached plan. */
+export async function revokePassOf(
+  intent: string,
+  opts: { inRevoke?: (tx: Tx, revoked: RevokedPass) => Promise<void> } = {},
+): Promise<boolean> {
+  const revoked = await revokePassForPayment(intent, opts);
   if (!revoked) return false;
   await invalidateOrgEntitlements(revoked.org_id);
   return true;
@@ -1093,24 +1092,27 @@ function logReconcileFailure(
  *    session is told apart from a subscription / credit-pack / size-pack
  *    checkout, none of which ever set it. Widening this to "assume pass" would
  *    make every subscription checkout try to record a competition pass.
- *  - `pass_key` PRESENT but unrecognised → fall back to M. Every real session
+ *  - `pass_key` PRESENT but not a rung we sell → the one rung. Every real session
  *    has carried `event_pass` since v3/07, so this is a robustness net (metadata
- *    drift, a typo in a future rung), not a migration path: dropping a paid
- *    session on the floor is strictly worse than filing it under the cheaper
- *    rung, which at least leaves the buyer entitled and the money traceable.
+ *    drift, a typo in a future rung), and it is also what a session opened for
+ *    the RETIRED larger rung before the deploy resolves to: dropping a paid
+ *    session on the floor is strictly worse than filing it under the rung that
+ *    is sold, which leaves the buyer entitled and the money traceable.
  *
- * That fallback is now CHECKED rather than trusted, and the distinction matters
+ * That fallback is CHECKED rather than trusted, and the distinction matters
  * because the two policies read as contradictory otherwise (v17 gap #326 review
  * finding 3). `passSessionRungMatchesPrice` runs on the answer this returns, so:
  *
- *   · an unrecognised rung on a session actually built on **M's price** still
- *     mints as M — the robustness net works exactly as described above;
+ *   · an unrecognised rung on a session actually built on **the pass's price**
+ *     still mints as the pass — the robustness net works exactly as described;
+ *   · a session that names the retired larger rung and is built on ITS price is
+ *     accepted too, and minted as the one rung, which lifts a competition at
+ *     least as far on every key (the C1 sweep pins it): the buyer gets at least
+ *     what they paid for, never a refusal;
  *   · an unrecognised rung on a session built on **anything else** is refused,
- *     recorded and alerted, because filing a $59 charge under the $29 rung is
- *     not "leaving the buyer entitled", it is quietly under-delivering a product
- *     they paid for. The refusal is recoverable by a human who can see both
- *     numbers; the silent mis-filing was not recoverable at all, because nothing
- *     in the data said it had happened.
+ *     recorded and alerted: filing a charge under a rung it did not pay for is
+ *     not "leaving the buyer entitled". The refusal is recoverable by a human
+ *     who can see both numbers; a silent mis-filing is not recoverable at all;
  *   · and where the price cannot be compared at all (an unconfigured rung), the
  *     old behaviour survives untouched.
  *
@@ -1142,13 +1144,12 @@ export type PassMintRefusalReason = "price_mismatch" | "line_items";
  * rung (or the reverse) with no error, no failing test, and nothing in the data
  * to find it by afterwards. The W5 review reproduced exactly that by making the
  * checkout route resolve M's price for every rung. The two pre-sale witnesses
- * that catch it (`e2e/event-pass.spec.ts`, `pass-checkout-l.live.test.ts`) are
+ * that catch it (`e2e/event-pass.spec.ts`, `pass-checkout.live.test.ts`) are
  * both opt-in and neither runs in CI, and after a sale completes nothing looked
  * again.
  *
  * Returns `false` to REFUSE the mint. Refusing rather than guessing is the
- * posture this codebase already takes for an undetermined pass credit reversal:
- * nothing here can tell which of the two sides is the wrong one, so minting
+ * point: nothing here can tell which of the two sides is the wrong one, so minting
  * either rung is a coin flip with the customer's money. Every refusal WRITES A
  * ROW (`pass_mint_refusals`, V342) and then alerts, in that order — the row is
  * the record, the email is only the notification, and a bounced email must not
@@ -1233,6 +1234,16 @@ export async function passSessionRungMatchesPrice(
     return refusePassMint(session, passKey, orgId, "line_items", expectedPriceId, actualPriceId);
   }
   if (actualPriceId === expectedPriceId) return true;
+  // A session opened for the RETIRED larger rung before the deploy names it and is built on ITS price, which the database still
+  // holds (the `plans` row stays until the contract migration). It is minted as the one rung, which lifts at least as far on every
+  // key, so the price it was built on is as good as the one rung's own. Only the rung the metadata NAMES is looked up: a session
+  // that names the live rung and carries the retired price is still refused below.
+  const claimed = session.metadata?.pass_key;
+  if (isRetiredPassKey(claimed)) {
+    const [retired] = await sql<{ price_id: string | null }[]>`
+      select stripe_price_id_onetime as price_id from plans where key = ${claimed}`;
+    if (retired?.price_id && retired.price_id === actualPriceId) return true;
+  }
   // The price id moved but the rung's durable identity did not — a `stripe:sync`
   // replacement, not a desync. See the doc comment.
   if (only.price?.lookup_key && only.price.lookup_key === PASS_LOOKUP_KEYS[passKey]) {
@@ -1508,6 +1519,7 @@ export async function reconcilePassCheckout(
       passKey,
       paymentIntent: typeof session.payment_intent === "string" ? session.payment_intent : null,
     });
+    if (res.paymentReversed) return false; // bought, and given back since: nothing to reconcile
     // The competition named by this payment is not in this database. Report
     // `false` — this function's contract already means that as "nothing to
     // reconcile", and it is the literal truth: the buyer's page renders no
@@ -1603,31 +1615,6 @@ export async function reconcileCheckout(
       // immediately instead of waiting out the TTL, and no sibling org keeps
       // serving the old plan.
       await invalidateEntitlementsForOrgGroup(orgId);
-      // Pass-to-Pro credit (v3/07 D12; grant timing moved 2026-07-26 — see
-      // docs/superpowers/specs/2026-07-26-pass-credit-redemption-design.md §1).
-      // This is the reconcile-on-return arm of "learn a subscription started";
-      // the other is usecases/billing-events/subscriptions.ts handleSubscriptionChanged, for when the
-      // webhook DOES arrive. Run after the entitlement drop rather than before:
-      // entitlements are what the page renders next, so they take priority, and
-      // the credit is orthogonal to them (a balance transaction, not a plan
-      // flag) — ordering between the two has no observable effect either way.
-      // `orgId` is already this function's own parameter — no metadata lookup
-      // needed, unlike the webhook arm.
-      //
-      // creditPassTowardSubscription is documented never to throw, but this
-      // whole function is one big try/catch that reports ANY throw as a
-      // failed reconcile (`return false`) — and the plan sync above already
-      // committed, so that would be a lie: the sync succeeded and only the
-      // credit attempt, a wholly separate concern, did not. Caught locally so
-      // a broken promise from that seam degrades to a missed credit (still
-      // recoverable — the next webhook or return-reconcile tries again, and
-      // groupAlreadyRedeemed makes retrying free) rather than reconcileCheckout
-      // reporting the sync itself as failed.
-      try {
-        await creditPassTowardSubscription(orgId);
-      } catch (err) {
-        logReconcileFailure("reconcileCheckout (pass credit)", orgId, sessionId, err);
-      }
       return true;
     }
     return false;

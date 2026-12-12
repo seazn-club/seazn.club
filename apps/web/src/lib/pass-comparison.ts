@@ -21,8 +21,9 @@
 
 import { FEE_BPS_KEY, formatFeePercent, isFeeBps } from "@/lib/fee-rate";
 
-/** `entrants` is a `number` row whose NULL is not "unlimited": the plan sets no cap and the format's own maximum applies. */
-export type CompareKind = "number" | "entrants" | "fee" | "flag";
+/** `entrants` is a `number` row whose NULL is not "unlimited": the plan sets no cap and the format's own maximum applies. `everyPlan` is
+ *  a row that holds on every plan with no entitlement behind it (the slideshow and the court screens): a tick whatever the table says. */
+export type CompareKind = "number" | "entrants" | "fee" | "flag" | "everyPlan";
 
 export interface CompareRow {
   /** `ui` dictionary key for the row label. */
@@ -35,6 +36,8 @@ export interface CompareRow {
    */
   features: string[];
   kind: CompareKind;
+  /** `ui` dictionary key for a second line under the label: what a plan that has no tick still gets. */
+  noteKey?: string;
 }
 
 /**
@@ -55,7 +58,16 @@ export const PASS_COMPARE_ROWS: readonly CompareRow[] = [
     features: ["formats.advanced", "formats.double_elim"],
     kind: "flag",
   },
-  { labelKey: "upgrade.limit.realtime", features: ["realtime"], kind: "flag" },
+  // The screens (plan limits C7): the slideshow and the court screens are on EVERY plan, so two rows with no entitlement behind them
+  // (`screens-every-plan.test.ts` opens both as a Community organisation), then the one thing a plan changes: how instantly they
+  // update, which is `realtime`. This slot held "Realtime scoreboard and slideshow", a dash for Free, which was false.
+  { labelKey: "upgrade.limit.slideshow", features: [], kind: "everyPlan" },
+  { labelKey: "upgrade.limit.courtScreens", features: [], kind: "everyPlan" },
+  { labelKey: "upgrade.limit.realtime", features: ["realtime"], kind: "flag", noteKey: "upgrade.limit.realtime.note" },
+  // The SAME `realtime` row, said again for the other thing it decides (owner, 2026-12-11): how fast live scores reach the public pages.
+  // Read from the one cell, never from a list, so the two rows cannot disagree. A stream's overlay is not part of it: the signed key in
+  // its URL gets realtime on every plan (server/overlay/overlay-access.ts), so it has no row here.
+  { labelKey: "upgrade.limit.realtime.scores", features: ["realtime"], kind: "flag", noteKey: "upgrade.limit.realtime.scores.note" },
   { labelKey: "upgrade.limit.exports", features: ["exports.branded"], kind: "flag" },
   // Public player profiles LEFT this table at V393 and came BACK at V396.
   //
@@ -119,6 +131,7 @@ export type CompareCell =
  * that quietly loses its row cannot slip through as "Unlimited".
  */
 export function compareCell(kind: CompareKind, cell: MatrixCell, locale?: string): CompareCell {
+  if (kind === "everyPlan") return { type: "yes" };
   if (kind === "flag") return cell?.bool === true ? { type: "yes" } : { type: "no" };
   if (cell === undefined) {
     // No row is not "no cap": it is unknown, and an unknown cell must never render as a promise (a fee: not included; any other

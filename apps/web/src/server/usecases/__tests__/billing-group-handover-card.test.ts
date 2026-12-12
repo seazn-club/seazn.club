@@ -23,7 +23,11 @@ import { healSubscriptionDefault } from "@/server/usecases/billing-cards";
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
 
+/** The groups this file handed over: each left its tidy-up row on the shared ledger, which the stuck-event sweep would pick up later. */
+const madeGroups: string[] = [];
+
 afterAll(async () => {
+  if (HAS_DB && madeGroups.length) await sql`delete from billing_events where type = 'internal.group_handover_tidy' and subscription_id = any(${madeGroups})`;
   const g = globalThis as { _sql?: { end(): Promise<void> } };
   const client = g._sql;
   g._sql = undefined;
@@ -55,6 +59,7 @@ async function seedOffer(args: { customer: string; subscription: string | null }
   await sql`
     insert into billing_group_transfers (subscription_id, from_user_id, to_user_id, setup_intent_id, status, expires_at)
     values (${groupId}, ${payer}, ${heir}, ${setupIntentId}, 'pending', now() + interval '1 hour')`;
+  madeGroups.push(groupId);
   return { heir, setupIntentId };
 }
 
@@ -95,13 +100,13 @@ describe.skipIf(!HAS_DB)("hand-over: the new payer's card is the card charged", 
     expect(f.state.pms.get("pm_previous")!.attached, "the departing payer's card is detached").toBe(false);
   });
 
-  it("if the tidy-up afterwards fails, the new payer's card is STILL the one charged", async () => {
+  it("if the tidy-up afterwards fails, the hand-over still stands and the new payer's card is STILL the one charged (the tidy-up is retried: billing-group-handover-tidy.test.ts)", async () => {
     const customer = "cus_" + uniq();
     const subscription = "sub_" + uniq();
     const f = checkoutGroup(customer, subscription);
     const { heir, setupIntentId } = await seedOffer({ customer, subscription });
     f.failOn.add("paymentMethods.detach");
-    await expect(acceptGroupTransfer({ actorUserId: heir, setupIntentId })).rejects.toBeTruthy();
+    await expect(acceptGroupTransfer({ actorUserId: heir, setupIntentId })).resolves.toMatchObject({ owner_user_id: heir });
     expect(f.state.pms.get("pm_previous")!.attached, "premise: the tidy-up really failed, so the old card is still attached").toBe(true);
     expect(f.charged()).toBe("pm_new");
   });

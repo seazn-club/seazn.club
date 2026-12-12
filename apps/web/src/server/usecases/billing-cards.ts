@@ -108,6 +108,44 @@ export async function makeCardDefault(stripe: Stripe, a: CardOwner & { paymentMe
 }
 
 /**
+ * A hand-over: make `paymentMethodId` (the new payer's card, already attached to the customer) the card that is charged, for a group
+ * that is changing payer. The order is what makes it safe, because the subscription's own default outranks the customer's and a heal
+ * (`healSubscriptionDefault`: a page view, a webhook) promotes the subscription's own default over the customer's:
+ *  1. the subscription's own default becomes the new card, so from the first write the new card is the one charged and a heal can only
+ *     promote the new card, never put the previous payer's back as the customer's;
+ *  2. then the customer's default;
+ *  3. then the subscription's own default is cleared, so the customer default is the one authority.
+ * If step 1 fails nothing was written. If step 2 fails, the hand-over did not happen: step 1 is undone (best effort) and the error is
+ * rethrown, so the previous payer is still the payer and still charged; should the undo fail too, a card is still charged (the new one),
+ * never none. If step 3 fails the new card is already charged: it is logged, and the next heal clears the subscription's own default.
+ * A subscription with no own default, or none at all, needs only step 2: nothing outranks the customer's.
+ */
+export async function handOverCard(stripe: Stripe, a: CardOwner & { paymentMethodId: string }): Promise<void> {
+  const sub = await readSubscription(stripe, a.subscriptionId);
+  const own = idOf(sub?.default_payment_method as string | { id: string } | null | undefined);
+  let movedOwn = false;
+  if (sub && own && own !== a.paymentMethodId) {
+    await stripe.subscriptions.update(sub.id, { default_payment_method: a.paymentMethodId });
+    movedOwn = true;
+  }
+  try {
+    await stripe.customers.update(a.customerId, { invoice_settings: { default_payment_method: a.paymentMethodId } });
+  } catch (err) {
+    if (sub && movedOwn) {
+      await stripe.subscriptions.update(sub.id, { default_payment_method: own! }).catch((undoErr) =>
+        log.error({ err: undoErr, subscriptionId: sub.id }, "billing: could not put a subscription's own default card back after a failed hand-over"),
+      );
+    }
+    throw err;
+  }
+  if (sub && own) {
+    await stripe.subscriptions.update(sub.id, { default_payment_method: "" }).catch((err) =>
+      log.warn({ err, subscriptionId: sub.id }, "billing: could not clear a subscription's own default card after a hand-over; the next heal does"),
+    );
+  }
+}
+
+/**
  * Move a subscription's own default card to the customer and clear it, so the customer default is the one authority and the card that
  * is charged does not change. Reads the subscription FRESH: an event payload is a past state, and a replay of an old one (Stripe retries,
  * the sweeper, a manual resend) must not put back a card the person has since replaced.
@@ -130,6 +168,69 @@ export async function healSubscriptionDefault(stripe: Stripe, a: CardOwner): Pro
 
 async function cardsOf(stripe: Stripe, customerId: string): Promise<CardPm[]> {
   return (await stripe.customers.listPaymentMethods(customerId, { type: "card", limit: 100 })).data as unknown as CardPm[];
+}
+
+/**
+ * The payment methods of a payer who is leaving: every method on the customer except `keepId` (the new payer's card), of EVERY type. The
+ * hand-over's SetupIntent does not pin `payment_method_types`, so a payer can hold a direct debit as well as cards, and a card-only list
+ * left the departing payer's debit funding a group they no longer control. Omitting `type` returns every type on the pinned API version.
+ *
+ * Made once, when the hand-over commits, and kept: the retirement later works from this list alone (`retireCards`), so a card the new
+ * payer saves afterwards is never on it. With no card to keep, a live subscription keeps what it has (never strip the last method off
+ * a subscription that is charged): the list is empty. A read that fails throws: a short list would leave a card behind unnoticed.
+ */
+export async function cardsToRetire(stripe: Stripe, customerId: string, keepId: string | null, liveSubscription: boolean): Promise<string[]> {
+  if (!keepId && liveSubscription) return [];
+  const methods = await stripe.customers.listPaymentMethods(customerId, { limit: 100 });
+  return methods.data.map((m) => m.id).filter((id) => id !== keepId);
+}
+
+export interface RetireResult {
+  /** Detached by this run. */
+  detached: string[];
+  /** Already gone: Stripe says it is not attached to this customer (a rerun, or the person removed it). Nothing was written. */
+  gone: string[];
+  /** On the list, but the card a live subscription is charged on, so left attached. Not an error of this run: something put the previous
+   *  payer's card back, and a person should look. */
+  kept: string[];
+  failed: { id: string; err: unknown }[];
+}
+
+/**
+ * Detach the methods on `paymentMethodIds` (made by `cardsToRetire`) and only those. Safe to run again and again:
+ *  - a method that is not attached any more is `gone`, decided by Stripe's own answer (`isAttached`), never by the error alone: a
+ *    second detach is a 400 with no code, and an outage looks the same to a caller that does not ask. A method whose state cannot be read
+ *    stays a failure;
+ *  - one method failing does not stop the others, and is returned in `failed` for the caller to retry;
+ *  - while the group has a LIVE subscription the card it is charged on (the subscription's own default, or the customer's) is never
+ *    detached, whatever the list says. If that card cannot be worked out, nothing is detached and the call throws.
+ * A group with no live subscription has nothing to charge, so its customer default goes with the rest.
+ */
+export async function retireCards(stripe: Stripe, a: CardOwner & { paymentMethodIds: readonly string[] }): Promise<RetireResult> {
+  const out: RetireResult = { detached: [], gone: [], kept: [], failed: [] };
+  if (a.paymentMethodIds.length === 0) return out;
+  const [customer, sub] = await Promise.all([stripe.customers.retrieve(a.customerId), readSubscription(stripe, a.subscriptionId)]);
+  const customerDefaultId = customer.deleted ? null : idOf(customer.invoice_settings?.default_payment_method);
+  const charged = new Set<string>();
+  if (sub) {
+    const { chargedId, ownDefaultId } = await chargedFrom(stripe, { customerId: a.customerId, customerDefaultId, sub, listedIds: [] });
+    for (const id of [chargedId, ownDefaultId, customerDefaultId]) if (id) charged.add(id);
+  }
+  for (const id of a.paymentMethodIds) {
+    if (charged.has(id)) {
+      out.kept.push(id);
+      continue;
+    }
+    try {
+      await stripe.paymentMethods.detach(id);
+      out.detached.push(id);
+    } catch (err) {
+      const stillAttached = await isAttached(stripe, a.customerId, id).catch(() => true);
+      if (stillAttached) out.failed.push({ id, err });
+      else out.gone.push(id);
+    }
+  }
+  return out;
 }
 
 /**

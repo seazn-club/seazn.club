@@ -14,7 +14,9 @@ import {
   syncPaymentMethodFlagFromCards,
   syncSubscription,
 } from "@/lib/billing";
-import { invalidateEntitlementsForOrgGroup, isPassLocked } from "@/lib/entitlements";
+import { invalidateEntitlementsForOrgGroup } from "@/lib/entitlements";
+import { resolveVenueTz } from "@/lib/tz";
+import { passDatesSql, passLiveSql, passStatusOfRow, type PassStatus } from "@/lib/event-pass-window";
 import { isPassKey, type PassKey } from "@/lib/currency";
 import { subscriptionIdForOrg } from "@/lib/billing-group";
 import { planItem } from "@/lib/subscription-items";
@@ -233,7 +235,11 @@ async function ownerDistinctId(orgId: string): Promise<string> {
 // ---------------------------------------------------------------------------
 
 export interface BillingOverview {
+  /** The saved cards, default first. Empty both when there are none and when they could not be read: `cardsUnavailable` tells those apart. */
   paymentMethods: PaymentMethodRow[];
+  /** True when the live read of the saved cards failed. The rest of the overview is still real; the page says the cards could not be
+   *  loaded and offers a retry, rather than showing "no card" for a customer who has one. */
+  cardsUnavailable: boolean;
   invoices: InvoiceRow[];
   /** Positive minor units the customer holds as credit (negative Stripe balance). */
   creditMinor: number;
@@ -277,7 +283,11 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
     const customerId = sub.stripe_customer_id;
     const [customer, pms, invoices, stripeSub, taxIds, segments] = await Promise.all([
       stripe.customers.retrieve(customerId),
-      stripe.customers.listPaymentMethods(customerId, { type: "card", limit: 100 }),
+      // A failed card read costs the card section only: it must not take the plan, the invoices and the billing details down with it.
+      stripe.customers.listPaymentMethods(customerId, { type: "card", limit: 100 }).catch((err) => {
+        log.warn({ err, orgId }, "getBillingOverview: could not read the saved cards, the page shows the rest");
+        return null;
+      }),
       stripe.invoices.list({ customer: customerId, limit: 24 }),
       sub.stripe_subscription_id
         ? stripe.subscriptions.retrieve(sub.stripe_subscription_id, {
@@ -295,30 +305,40 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
 
     // The card Stripe really charges: the subscription's own default (Checkout leaves its card there) wins over the customer's. The
     // page badges THAT card, and Remove guards it, until the subscription's default has been moved to the customer (just below).
-    const { chargedId, ownDefaultId } = await chargedFrom(stripe, {
-      customerId,
-      customerDefaultId: defaultId,
-      sub: stripeSub,
-      listedIds: pms.data.map((p) => p.id),
-    });
-    if (ownDefaultId && sub.stripe_subscription_id) {
-      // Best-effort, and it changes nothing about which card is charged: it only makes the customer default the one authority.
-      await healSubscriptionDefault(stripe, { customerId, subscriptionId: sub.stripe_subscription_id }).catch((err) =>
-        log.warn({ err, orgId }, "getBillingOverview: could not move the subscription's own default card to the customer"),
-      );
-    }
+    // Everything that depends on the card list is one step: with no list (or no answer to which card is charged) nothing is guessed,
+    // the mirror is left as it is and the heal does not run.
+    let cardRows: PaymentMethodRow[] | null = null;
+    if (pms) {
+      try {
+        const { chargedId, ownDefaultId } = await chargedFrom(stripe, {
+          customerId,
+          customerDefaultId: defaultId,
+          sub: stripeSub,
+          listedIds: pms.data.map((p) => p.id),
+        });
+        if (ownDefaultId && sub.stripe_subscription_id) {
+          // Best-effort, and it changes nothing about which card is charged: it only makes the customer default the one authority.
+          await healSubscriptionDefault(stripe, { customerId, subscriptionId: sub.stripe_subscription_id }).catch((err) =>
+            log.warn({ err, orgId }, "getBillingOverview: could not move the subscription's own default card to the customer"),
+          );
+        }
 
-    // Self-heal the has_payment_method mirror from the card list we ALREADY
-    // hold — no extra Stripe call. Orgs that added a card before V304 shipped
-    // (the 2026-07-20 reporter included) have the column stuck at its `false`
-    // default until some writer touches Stripe for them; their own visit to
-    // /settings/billing is that writer, so no backfill is needed. The helper
-    // swallows its own write error, so a mirror hiccup can never collapse this
-    // whole try into `return null` and blank the billing page.
-    await syncPaymentMethodFlagFromCards(orgId, {
-      cardCount: pms.data.length,
-      hasCustomerDefault: !!defaultId,
-    });
+        // Self-heal the has_payment_method mirror from the card list we ALREADY
+        // hold — no extra Stripe call. Orgs that added a card before V304 shipped
+        // (the 2026-07-20 reporter included) have the column stuck at its `false`
+        // default until some writer touches Stripe for them; their own visit to
+        // /settings/billing is that writer, so no backfill is needed. The helper
+        // swallows its own write error, so a mirror hiccup can never collapse this
+        // whole try into `return null` and blank the billing page.
+        await syncPaymentMethodFlagFromCards(orgId, {
+          cardCount: pms.data.length,
+          hasCustomerDefault: !!defaultId,
+        });
+        cardRows = paymentMethodRows(pms.data, chargedId);
+      } catch (err) {
+        log.warn({ err, orgId }, "getBillingOverview: could not tell which card is charged, the page shows the rest");
+      }
+    }
 
     const [plan] = await sql<
       { stripe_price_id_monthly: string | null; stripe_price_id_annual: string | null }[]
@@ -336,7 +356,8 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
     const rows = invoiceRows(filterInvoicesForViewer(invoices.data, segments, sub.owner_user_id));
 
     return {
-      paymentMethods: paymentMethodRows(pms.data, chargedId),
+      paymentMethods: cardRows ?? [],
+      cardsUnavailable: cardRows === null,
       invoices: rows,
       creditMinor: Math.max(-(customer.balance ?? 0), 0),
       currency: sub.currency ?? "usd",
@@ -414,22 +435,28 @@ export interface PassPurchaseRow {
   currency: string | null;
   hostedInvoiceUrl: string | null;
   /**
-   * SPEC-4 §9: the pass has stopped lifting the plan (its competition is
-   * completed/archived, or its end date passed the 7-day grace). Computed from
-   * `isPassLocked` — the ONE place the lock rule lives (entitlements.ts, T1) —
-   * so the Active/Ended badge the billing page renders cannot disagree with the
-   * resolver about the RULE. Finished events stay readable; the
-   * paid-for-running lifts are what switch off.
+   * The pass has stopped lifting the plan: its window is over (30 days from the
+   * first match, 90 from the purchase at most). Asked of `passLiveSql`, the
+   * resolver's own question, so the Active/Ended badge the billing page renders
+   * cannot disagree with the resolver about the RULE. Finished events stay
+   * readable; the paid-for-running lifts are what switch off.
    *
    * "Cannot disagree" was written here as unqualified, and it is not: this is
    * computed uncached per request while `resolve()` caches for
-   * ENT_TTL_SECONDS = 300, so for up to five minutes after a competition ends
+   * ENT_TTL_SECONDS = 300, so for up to five minutes after a pass ends
    * the badge can read Ended while the resolver still grants. Bounded,
    * self-correcting, and in the SAFE direction — the badge is ahead of the
    * grant, never behind it, which is the opposite of #301. Naming the bound
    * beats a comment that overstates its own guarantee on a page about money.
    */
   ended: boolean;
+  /**
+   * Where the pass stands and the instant it is read from (plan C2b): not started (the latest end), running (the end) or ended (the end
+   * it had). Read in the same statement as `ended`, from the same columns, so the badge and the date beside it cannot describe two moments.
+   */
+  status: PassStatus;
+  /** The organisation's own zone, the one its competition dates print in. */
+  tz: string;
 }
 
 interface PassInvoice {
@@ -491,14 +518,17 @@ export async function getPassPurchases(orgId: string): Promise<PassPurchaseRow[]
       pass_key: string;
       purchased_at: Date | string;
       stripe_payment_intent: string | null;
-      status: string;
-      ends_on: Date | string | null;
+      pass_live: boolean;
+      pass_started: boolean;
+      pass_at: Date | string;
+      org_tz: string;
     }[]
   >`
     select cp.competition_id, c.name, c.slug, cp.pass_key, cp.purchased_at,
-           cp.stripe_payment_intent, c.status, c.ends_on
+           cp.stripe_payment_intent, ${passLiveSql(sql)} as pass_live, ${passDatesSql(sql)}, o.timezone as org_tz
     from competition_passes cp
     join competitions c on c.id = cp.competition_id
+    join organizations o on o.id = cp.org_id
     where cp.org_id = ${orgId}
     order by cp.purchased_at desc, c.name`;
 
@@ -506,17 +536,22 @@ export async function getPassPurchases(orgId: string): Promise<PassPurchaseRow[]
     rows.map((r) => (r.stripe_payment_intent ? passInvoiceFor(r.stripe_payment_intent) : null)),
   );
 
-  return rows.map((r, i) => ({
-    competitionId: r.competition_id,
-    competitionName: r.name,
-    competitionSlug: r.slug,
-    passKey: isPassKey(r.pass_key) ? r.pass_key : "event_pass",
-    purchasedIso: new Date(r.purchased_at).toISOString(),
-    amountMinor: invoices[i]?.amountMinor ?? null,
-    currency: invoices[i]?.currency ?? null,
-    hostedInvoiceUrl: invoices[i]?.hostedInvoiceUrl ?? null,
-    ended: isPassLocked(r.status, r.ends_on),
-  }));
+  return rows.map((r, i) => {
+    const status = passStatusOfRow(r);
+    return {
+      competitionId: r.competition_id,
+      competitionName: r.name,
+      competitionSlug: r.slug,
+      passKey: isPassKey(r.pass_key) ? r.pass_key : "event_pass",
+      purchasedIso: new Date(r.purchased_at).toISOString(),
+      amountMinor: invoices[i]?.amountMinor ?? null,
+      currency: invoices[i]?.currency ?? null,
+      hostedInvoiceUrl: invoices[i]?.hostedInvoiceUrl ?? null,
+      ended: status.kind === "ended",
+      status,
+      tz: resolveVenueTz(null, r.org_tz),
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------

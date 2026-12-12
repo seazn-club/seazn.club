@@ -245,15 +245,16 @@ describe("help articles type no plan figures", () => {
 
 // ---------------------------------------------------------------------------
 // Stray `{{`: only a valid `{{plan:<feature>:<plan>}}`, Online Chess `{{online:...}}` or config token (server/help-switches.ts: a
-// price, the stream length, an on-sale or feature block's open and close tag) may contain one.
+// price, the stream length, an Event Pass length of time, an on-sale or feature block's open and close tag) may contain one.
 // ---------------------------------------------------------------------------
 // The grammars are written out here (from the token specs), not imported from the code under test.
 const VALID_TOKEN = /\{\{plan:[A-Za-z0-9_.-]+:[A-Za-z0-9_]+\}\}/g;
 /** Online Chess figures (server/help-tokens.ts): the ends of the ladder, or a row's size, price, camera price or included rounds. */
 const ONLINE_TOKEN = /\{\{online:(?:largest|smallest|row:[1-9]:(?:size|price|cameras|rounds))\}\}/g;
-/** Config tokens (server/help-switches.ts): a sellable's price, the stream length, and the two block kinds' open and close tags. */
+/** Config tokens (server/help-switches.ts): a sellable's price, the stream length, one of the Event Pass's four lengths of time, and the two
+ *  block kinds' open and close tags. */
 const SWITCH_TOKEN =
-  /\{\{(?:price:[a-z][a-z0-9_]*|stream:length|#onsale [a-z][a-z0-9_]*|\/onsale|#feature [A-Za-z0-9_.-]+ [A-Za-z0-9_]+|\/feature)\}\}/g;
+  /\{\{(?:price:[a-z][a-z0-9_]*|stream:length|pass:(?:window|stop|underway|soon)|#onsale [a-z][a-z0-9_]*|\/onsale|#feature [A-Za-z0-9_.-]+ [A-Za-z0-9_]+|\/feature)\}\}/g;
 
 /** Every `{{` left once valid tokens are removed, with a little context. */
 function strayBraces(text: string): string[] {
@@ -283,6 +284,10 @@ describe("strayBraces: hand-written cases", () => {
       "x {{price: event_pass}} y",
       "x {{Price:event_pass}} y",
       "x {{stream:cost}} y",
+      "x {{pass:cost}} y",
+      "x {{pass:}} y",
+      "x {{Pass:window}} y",
+      "x {{pass:window }} y",
       "x {{#onsale}} y",
       "x {{ #onsale event_pass}} y",
       "x {{#onsale event_pass extra}} y",
@@ -297,6 +302,7 @@ describe("strayBraces: hand-written cases", () => {
       "| {{online:row:1:size}} | {{online:row:1:rounds}} | {{online:row:1:price}} | {{online:row:1:cameras}} |",
       "up to {{online:largest}} players, from {{online:smallest}}",
       "A pass costs {{price:event_pass}}, a pack {{price:stream_pack_5}}, up to {{stream:length}}.",
+      "The {{pass:window}} start at the first match; it ends {{pass:stop}} after you buy it; the last {{pass:soon}}; {{pass:underway}} longer.",
       "{{#onsale event_pass}}\nOffer.\n{{/onsale}}",
       "{{#feature streaming.own_channel_free event_pass}}\nFree.\n{{/feature}}",
     ];

@@ -11,7 +11,7 @@ import { buildPassCheckoutParams, competitionHasRefusedPassPayment, passCheckout
 import { preferredCurrency } from "@/lib/currency-server";
 import { PASS_KEYS } from "@/lib/currency";
 import { routes } from "@/lib/routes";
-import { isPaidPlan, orgPlanKey, passLockReason } from "@/lib/entitlements";
+import { competitionIsEnded, isPaidPlan, orgPlanKey } from "@/lib/entitlements";
 import { passExceedsPlan } from "@/lib/pass-vs-plan";
 import { requireOnSale } from "@/lib/on-sale";
 import { PassPriceDriftError, requirePassPriceInSync } from "@/lib/pass-price-guard";
@@ -20,16 +20,15 @@ import { customerForCheckout } from "@/server/usecases/billing-cards";
 const schema = z
   .object({
     competition_id: z.string().uuid(),
-    // v17 #294 — the L rung ships alongside M. Built from PASS_KEYS rather than
-    // a fourth hardcoded list (a stale plan-key enumerator is this wave's whole
-    // failure mode), and defaulted so every pre-#294 client keeps buying M.
+    // Built from PASS_KEYS rather than a hardcoded list (a stale plan-key enumerator is a recurring failure mode), and defaulted so
+    // a client that names no rung buys the one pass. A body that names the retired larger rung is a validation error (400): it
+    // opens no session and takes no money, and no surface offers that rung any more.
     pass_key: z.enum(PASS_KEYS).default("event_pass"),
   })
   .strict();
 
 /** POST /api/billing/pass-checkout — start an EMBEDDED one-time Event Pass
- *  checkout for a single competition (v3/07 §3), at either rung (v17 #294), and
- *  return its client_secret. Same embedded_page + reconcile-on-return contract
+ *  checkout for a single competition (v3/07 §3) and return its client_secret. Same embedded_page + reconcile-on-return contract
  *  as the Pro checkout. */
 export async function POST(req: Request) {
   return handler(async () => {
@@ -41,45 +40,29 @@ export async function POST(req: Request) {
     const { competition_id, pass_key } = schema.parse(await req.json());
     // A3: the Event Pass's on-sale switch. The first check after the parse, before ANY read or Stripe call, so a switched-off pass
     // costs nothing. It gates NEW sales only: a session opened while on sale is still fulfilled by the webhook (I10), and a pass
-    // already held keeps lifting its competition. Every rung shares the one `event_pass` switch.
+    // already held keeps lifting its competition.
     requireOnSale("event_pass");
 
     // `name` is the Stripe invoice line description — without it an org that
     // buys three passes sees three identical rows on its billing page.
     //
-    // `status`/`ends_on` ride along for the #353 gate below. Read HERE, with the
+    // `status` rides along for the #353 gate below. Read HERE, with the
     // row the rest of the route already needs, so the ownership check and the
-    // "is this competition still running" verdict cannot come from two different
+    // "is this competition over" verdict cannot come from two different
     // moments — and so a sale costs no extra query.
-    const [comp] = await sql<
-      {
-        slug: string;
-        name: string;
-        org_id: string;
-        status: string;
-        // `Date | string | null`, matching the five other sites that feed this
-        // predicate: `ends_on` is a `date` column and the driver hands back a
-        // Date, which is why `passLockReason`'s NaN arm is unreachable here.
-        ends_on: Date | string | null;
-      }[]
-    >`select slug, name, org_id, status, ends_on from competitions where id = ${competition_id}`;
+    const [comp] = await sql<{ slug: string; name: string; org_id: string; status: string }[]>`
+      select slug, name, org_id, status from competitions where id = ${competition_id}`;
     if (!comp || comp.org_id !== orgId) throw new HttpError(404, "competition not found");
 
     // A paid org is refused a pass that would lift NOTHING for it (v3/07 §3
     // interplay, reopened by v17 gap #327).
     //
-    // This used to refuse every paid org outright, on the premise that a plan
-    // was a strict superset of any pass. The L rung (#294) ended that: Pro caps
-    // a division's entrants and L caps it at nothing, so a Pro organiser with
-    // a division past the plan's ceiling had no self-serve path — refused here,
-    // and told by the upgrade page that their plan already covered it.
-    //
     // Owner decision (2026-07-29): sell the rung when it genuinely exceeds the
     // plan, and only then. `passExceedsPlan` computes that from
-    // `plan_entitlements` rather than naming L, so the gate reopens by itself if
-    // Pro's entrant cap is ever lifted and closes for a rung that stops adding
-    // anything. The resolver applies the pass on any plan as the BETTER of the
-    // two axes (#337), so what is sold here is what is delivered.
+    // `plan_entitlements`, so the gate reopens by itself when the catalogue
+    // moves and closes for a rung that stops adding anything. The resolver
+    // applies the pass on any plan as the BETTER of the two axes (#337), so what
+    // is sold here is what is delivered.
     //
     // Judged through the RESOLVER (main), not the raw `plan_key` column: the row
     // keeps saying 'pro' after a comp lapses or a subscription is cancelled,
@@ -126,7 +109,7 @@ export async function POST(req: Request) {
       // changes (decision #248 Q4: one pass per competition, forever, no re-buy
       // even once it stops applying), so one sentence true in BOTH states beats
       // two that each describe half the rule — and it cannot drift out of step
-      // with `passLockReason` because it never asks it anything.
+      // with the pass's clock because it never asks it anything.
       throw new HttpError(
         400,
         "This competition already has an Event Pass on file. Passes are one-time and can't be bought again for the same competition.",
@@ -157,15 +140,15 @@ export async function POST(req: Request) {
       throw new HttpError(409, "A payment for this competition is under review.");
     }
 
-    // v17 gap #353 — the competition is already OVER, so the pass would not
-    // apply to a single thing the buyer is about to pay for.
+    // v17 gap #353 — the competition is already OVER (completed or archived), so
+    // there is nothing left in it for a pass to lift. One pass per competition is
+    // forever (#248 Q4, enforced by the `competition_passes` PK), so the buyer
+    // would spend the money AND their one chance.
     //
-    // Until this the route read `slug, name, org_id` and never asked: a FIRST
-    // purchase for a finished or long-past competition was taken in full, the
-    // pass minted, and every surface in the product said "Event Pass ended" the
-    // same second. On the terminal arm the buyer could not even retry, because
-    // one pass per competition is forever (#248 Q4, enforced by the
-    // `competition_passes` PK) — so they lost the money AND their one chance.
+    // The STATUS alone: an end date in the past refuses nothing. It is routinely
+    // stale on an event still being played, and a pass runs from the first match,
+    // not to the end date, so the buyer gets the whole of it. Opening a completed
+    // competition again makes the pass buyable again.
     //
     // THE ROUTE IS THE AUTHORITY. The offer surfaces suppress this as of #376 —
     // before it, they suppressed it only for a competition that HELD a pass,
@@ -177,31 +160,29 @@ export async function POST(req: Request) {
     // active. A suppressed button is a nicety; refusing to take the money is
     // the rule.
     //
-    // Judged by `passLockReason`, never by a status list of its own: the SQL
-    // (`pass_applies`, V343) and this function are already the two authorised
-    // copies of the rule and a third is how they drift (#301's actual cause).
+    // Judged by `competitionIsEnded`, never by a status list of its own: it is
+    // what `passLockReason` asks for the offer surfaces, so the offer and the
+    // refusal cannot drift apart (#301's actual cause).
     //
     // 410 Gone, and its own arm in `passCheckoutErrorKey`: the generic 4xx copy
     // says "the page may be out of date, reload and try again", which is a lie
-    // to this reader — reloading changes nothing, and on the terminal arm
-    // nothing the buyer can do changes anything.
+    // to this reader — reloading changes nothing.
     //
     // AFTER the two refusals above, deliberately. Both are more specific and
     // more actionable than "it ended": an org that already holds a pass is owed
     // the one-pass-forever sentence (#301 pinned that BOTH lock states get that
     // identical refusal), and an org whose money is sitting in a mint refusal is
     // owed news about the money before news about the calendar.
-    if (passLockReason(comp.status, comp.ends_on)) {
+    if (competitionIsEnded(comp.status)) {
       throw new HttpError(
         410,
-        "This competition has already ended, so an Event Pass would not apply to it.",
+        "This competition is finished or archived, so an Event Pass can’t be bought for it.",
       );
     }
 
-    // Priced by RUNG. Each rung's one-time price id is written back by
+    // Priced by RUNG. The rung's one-time price id is written back by
     // `stripe:sync` per environment, so a rung that has not been synced here has
-    // a NULL id and 503s — deliberately, rather than falling back to the other
-    // rung's price and charging M's $29 for L's caps.
+    // a NULL id and 503s — deliberately, rather than guessing a price.
     const [price] = await sql<{ price_id: string | null }[]>`
       select stripe_price_id_onetime as price_id from plans where key = ${pass_key}`;
     if (!price?.price_id) {
@@ -255,9 +236,9 @@ export async function POST(req: Request) {
       // and 400 on the param mismatch, so each owner mints a DISTINCT session;
       // the losing duplicate is caught by the pass auto-refund (P0-3b).
       //
-      // Scoped by RUNG too (v17 #294) for exactly the same reason: one owner who
-      // picks M, backs out and picks L sends different params under the same key
-      // and would be 400'd — stuck on whichever rung they clicked first.
+      // Scoped by RUNG too (v17 #294) for exactly the same reason: an owner who
+      // switches rung sends different params under the same key and would be
+      // 400'd — stuck on whichever rung they clicked first.
       //
       // And by the PARAMETERS themselves (`passCheckoutIdempotencyKey`): they vary with what the
       // customer has on file, so a payer who saved a name or a street between two taps would

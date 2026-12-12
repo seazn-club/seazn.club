@@ -1,7 +1,7 @@
 // Every checkout that reuses a Stripe customer, through its REAL builder (prod, 2026-12: paying replaced a saved address with the card
 // form's country and postcode, and a billing name with the cardholder's). The pure helper is proved in checkout-customer.test.ts; this is
-// the seam: that each of the five builders actually asks the helper, with the facts it was given, and keeps the saved cards on offer.
-// Five checkouts shared one literal, and a sixth that forgets the helper is the inert seam this sweep exists to catch.
+// the seam: that each of the four builders actually asks the helper, with the facts it was given, and keeps the saved cards on offer.
+// The checkouts shared one literal, and one more that forgets the helper is the inert seam this sweep exists to catch.
 //
 // Expectations come from _measured-customer-update.ts (what Stripe did when real sessions were paid), not from the code under test.
 // Sport: not applicable. Billing does not vary by sport.
@@ -14,13 +14,12 @@ import type Stripe from "stripe";
 import { buildEmbeddedCheckoutParams, buildPassCheckoutParams } from "@/lib/billing";
 import { buildCreditPackCheckoutParams } from "@/lib/credit-packs";
 import { buildRelayCheckoutParams } from "@/lib/relay-checkout";
-import { buildSizePackCheckoutParams } from "@/lib/size-packs";
 import { streamPack } from "@/lib/stream-credit-packs";
 import { MEASURED_CUSTOMER_UPDATE } from "./_measured-customer-update";
 import type { CustomerFacts } from "@/lib/checkout-customer";
 
 /** The mode each checkout opens its session in: only a subscription creates a customer on a first purchase. */
-const MODE: Record<string, "subscription" | "payment"> = { subscription: "subscription", eventPass: "payment", aiCreditPack: "payment", streamCreditPack: "payment", sizePack: "payment" };
+const MODE: Record<string, "subscription" | "payment"> = { subscription: "subscription", eventPass: "payment", aiCreditPack: "payment", streamCreditPack: "payment" };
 
 type Builder = (c: { customerId?: string; customerEmail?: string; customerFacts?: CustomerFacts }) => Stripe.Checkout.SessionCreateParams;
 
@@ -31,16 +30,11 @@ const BUILDERS: Record<string, Builder> = {
     buildPassCheckoutParams({ priceId: "price_pass", orgId: "org-1", competitionId: "comp-1", competitionName: "Riverside Cup", passKey: "event_pass", returnUrl, ...c }),
   aiCreditPack: (c) => buildCreditPackCheckoutParams({ priceId: "price_ai", orgId: "org-1", packKey: "credits_10", credits: 40, returnUrl, ...c }),
   streamCreditPack: (c) => buildRelayCheckoutParams({ priceId: "price_rly", orgId: "org-1", pack: streamPack(5)!, returnUrl, ...c }),
-  sizePack: (c) =>
-    buildSizePackCheckoutParams({
-      priceId: "price_size", sizePackKey: "size_32", targetOrgId: "org-1", targetCompetitionId: "comp-1", featureKey: "max_participants", deltaEach: 32,
-      competitionName: "Riverside Cup", returnUrl, ...c,
-    }),
 };
 
-describe("the five checkouts and a reused customer", () => {
-  it("covers all five checkouts (anti-vacuity: a checkout added without joining this sweep is the gap)", () => {
-    expect(Object.keys(BUILDERS)).toHaveLength(5);
+describe("the four checkouts and a reused customer", () => {
+  it("covers all four checkouts (anti-vacuity: a checkout added without joining this sweep is the gap)", () => {
+    expect(Object.keys(BUILDERS)).toHaveLength(4);
   });
 
   it("each sends exactly the update and tax-ID setting Stripe accepted for what the customer already has, and offers the saved cards", () => {
@@ -59,7 +53,7 @@ describe("the five checkouts and a reused customer", () => {
         checked++;
       }
     }
-    expect(checked, "5 checkouts x 4 combinations").toBe(20);
+    expect(checked, "4 checkouts x 4 combinations").toBe(16);
   });
 
   it("with no facts (not read) each falls back to the shape Stripe cannot refuse: both updates and the box", () => {

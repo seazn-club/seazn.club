@@ -22,6 +22,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { connectionOptions, sql } from "@/lib/db";
+import { STUCK_EVENT_PARKED_ATTEMPTS } from "@/server/usecases/billing-group-handover";
 import { hasRealtime, readPolicies, rolledBack, stubRealtime, visibility } from "./helpers/realtime-stub";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -46,6 +47,9 @@ const V452 = deltaBySuffix("online_chess_realtime_policy");
 // W5 app PR B Task 6 (K25): a LATER definer of stage_qualification_meta - two OUT columns appended, the body otherwise V475's, in
 // this delta's plpgsql form. The applied catalog is that delta's from then on; the static claims above stay about this delta.
 const V540 = deltaBySuffix("w5_qualification_frozen_cut");
+// The pass clock (design 2026-12-06 §4): a LATER definer of org_has_feature/3 - the pass arm asks the pass's own window, the body otherwise
+// this delta's. The applied catalog is that delta's from then on.
+const PASS_CLOCK = deltaBySuffix("event_pass_clock_and_credits");
 
 const HEADERS = {
   ohf3: /create (?:or replace )?function (?:\$\{flyway:defaultSchema\}\.)?org_has_feature\(\s*p_org_id uuid,\s*p_feature_key text,\s*p_competition_id uuid\s*\)/i,
@@ -123,6 +127,21 @@ describe("the delta's bodies are the previous definers' queries, verbatim", () =
     }
     expect(checked).toBe(3);
   });
+
+  it("the pass clock's re-issue of org_has_feature/3 changes the pass arm and nothing else", () => {
+    const before = norm(bodyAfter(THIS.text, HEADERS.ohf3));
+    const after = norm(bodyAfter(PASS_CLOCK.text, HEADERS.ohf3));
+    const once = (text: string, part: string, by: string) => {
+      expect(text.split(part).length - 1, part).toBe(1);
+      return text.replace(part, () => by);
+    };
+    const expected = once(
+      once(before, " join competitions c on c.id = cp.competition_id", ""),
+      "pass_applies(c.status, c.ends_on, (now() at time zone 'utc')::date)",
+      "pass_ends_at(cp.purchased_at, cp.clock_started_at, cp.safety_stop_at) > now()",
+    );
+    expect(after).toBe(expected);
+  });
 });
 
 type ProcRow = {
@@ -153,6 +172,7 @@ const EXPECTED: { sig: string; args: string[]; modes: string[] | null; ret: stri
     retset: false,
     rows: 0,
     header: HEADERS.ohf3,
+    source: PASS_CLOCK,
   },
   {
     sig: "stage_qualification_meta(uuid)",
@@ -193,7 +213,7 @@ describe.skipIf(!HAS_DB)("the applied resolvers (real Postgres)", () => {
       expect(r.proargnames, e.sig).toEqual(e.args);
       expect(r.modes, e.sig).toEqual(e.modes);
       expect(r.proconfig, e.sig).toEqual([`search_path=${SCHEMA}, pg_temp`]);
-      // What is applied is the latest definer's body (this delta's, or V540's for stage_qualification_meta), not a stale or
+      // What is applied is the latest definer's body (this delta's, or the later one named as its source), not a stale or
       // hand-edited one.
       expect(norm(r.prosrc), e.sig).toBe(norm(bodyAfter((e.source ?? THIS).text, e.header)));
       checked++;
@@ -206,6 +226,22 @@ describe.skipIf(!HAS_DB)("the applied resolvers (real Postgres)", () => {
     expect(sqm.acl?.some((a) => a.startsWith("=")), "PUBLIC regained execute").toBe(false);
     expect(sqm.acl?.some((a) => a.startsWith("app_user=X/")), "app_user lost execute").toBe(true);
     for (const r of rows.filter((x) => x.sig.startsWith("org_has_feature"))) expect(r.acl, r.sig).toBeNull();
+  });
+});
+
+// No database needed: a source read. The sweep's WHERE filter states `replay_attempts < 4` as a LITERAL (V537: a bound parameter cannot be proven to
+// imply the partial index's predicate), while everything else asks the number by name. The two must be one number, or the sweep would pick rows
+// the park step has not parked (or skip rows it still owes a retry).
+describe("the sweep's literal replay_attempts bound is the parked constant", () => {
+  const ledger = readFileSync(resolve(REPO, "apps/web/src/server/usecases/billing-events/ledger.ts"), "utf8");
+  const sweepQuery = /select id, type, replay_attempts from billing_events[\s\S]*?limit \$\{limit\}/.exec(ledger)?.[0];
+
+  it("reads `replay_attempts < N` literally, with no bound parameter, and N is STUCK_EVENT_PARKED_ATTEMPTS", () => {
+    expect(sweepQuery, "the sweep's query was not found in ledger.ts").toBeTruthy();
+    const bounds = [...sweepQuery!.matchAll(/replay_attempts\s*<\s*(\S+)/g)].map((m) => m[1]!);
+    expect(bounds, "exactly one replay_attempts bound in the sweep's query").toHaveLength(1);
+    expect(bounds[0], "a bound parameter (`${...}`) cannot serve the partial index").toMatch(/^\d+$/);
+    expect(Number(bounds[0])).toBe(STUCK_EVENT_PARKED_ATTEMPTS);
   });
 });
 

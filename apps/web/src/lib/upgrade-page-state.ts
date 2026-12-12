@@ -30,23 +30,21 @@ import type { PassLockReason } from "@/lib/entitlements";
  * active.
  *
  * A LOCKED pass wins over the ceiling (v17 gap #301). Once `lockReason` is set
- * the resolver has already stopped honouring the pass (SPEC-4 §7), so a viewer
+ * the resolver has already stopped honouring the pass, so a viewer
  * arriving with a `?feature=` query is not "at the pass's ceiling" at all — the
  * pass is lifting nothing any more, which is a different and truer story, and
  * the one that tells them what to actually do next. `lockReason` MUST come from
- * `passLockReason(status, ends_on)`, the ONE place the terminal-status and
- * past-ends-on arms live.
+ * `passLockReason`, the ONE place the two arms live.
  *
  * A pass that is OFF SALE (`passOnSale` false, A3) is not offered at all, at any plan — and it is judged for a competition with NO pass
  * only: a held pass keeps every one of its states, because switching a sellable off never takes away what was bought. It sits above
- * the lock (#376) because the lock's own advice ("update the end date and the pass becomes buyable again") would be false off sale.
+ * the lock (#376): off sale, "this competition is over" would not be why.
  *
- * A locked competition with NO pass wins over both offer arms (#376). The
+ * A finished competition with NO pass wins over both offer arms (#376). The
  * route refuses the sale with 410 whatever the plan is, so a Buy button here
  * is a dead end for a community org and for a paid org holding a #327
- * exceeding rung alike. `hasPass` is what separates this from `ended`: same
- * line crossed, but nothing was ever bought, so there is no purchase to
- * report as stopped.
+ * exceeding rung alike. `hasPass` is what separates this from `ended`: nothing
+ * was ever bought, so there is no purchase to report as stopped.
  */
 export type UpgradePageState =
   /** The org is on a paid plan. No pass is offered, at any price. */
@@ -57,8 +55,7 @@ export type UpgradePageState =
    */
   | { kind: "off_sale" }
   /**
-   * A pass is held but has stopped applying — the competition reached a
-   * terminal status, or ran past its end date plus the grace week. Never
+   * A pass is held but has stopped applying: its window is over. Never
    * re-offered (decision #248 Q4: one pass per competition, forever), so the
    * only real next steps are the plan, or a fresh competition for next time.
    */
@@ -73,18 +70,14 @@ export type UpgradePageState =
   /** A pass is held and nothing is blocked. Confirm it, receipt it, offer Pro. */
   | { kind: "owned" }
   /**
-   * Past the pass line, and NO pass was ever held (#376) — *sellable: no,
+   * The competition is over, and NO pass was ever held (#376) — *sellable: no,
    * held: never*. The fourth situation, which neither `ended` nor `offer`
    * fits: `ended` would claim a purchase nobody made, and `offer` puts a Buy
    * button on a checkout that answers 410 Gone
-   * (`pass-checkout/route.ts` — `if (passLockReason(comp.status, comp.ends_on))`).
+   * (`pass-checkout/route.ts` — `if (competitionIsEnded(comp.status))`).
    *
-   * `reason` rather than a boolean because the two arms want opposite next
-   * steps, and this is the state where that matters most: `terminal` is done
-   * and the organiser's move is next season, while `past_ends_on` is usually a
-   * stale date on a competition still being played — fix the date and the pass
-   * becomes buyable again. This state is RECOVERABLE on one arm and not the
-   * other, and the copy has to say which.
+   * `reason` is carried rather than assumed, so a second way to close the sale
+   * finds its sentence through the Record or stops compiling.
    */
   | { kind: "closed"; reason: PassLockReason; canBuy: boolean }
   /**
@@ -100,7 +93,7 @@ export type UpgradePageState =
 export function upgradePageState(input: {
   paidPlan: boolean;
   hasPass: boolean;
-  /** Why a held pass has stopped applying, or null while it still does / no pass. */
+  /** Why a held pass has stopped applying, or why none is sold here: `passLockReason`. Null while neither. */
   lockReason: PassLockReason | null;
   isOwner: boolean;
   /** `?feature=` — the entitlement key of the gate that sent them here. */

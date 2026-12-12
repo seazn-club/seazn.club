@@ -116,6 +116,80 @@ describe("the entrants word", () => {
   });
 });
 
+// Plan limits C7: the slideshow and the court screens are on every plan, so the table says so with two rows no entitlement backs, and
+// the old "Realtime scoreboard and slideshow" row (a dash for Free, which was false: the slideshow runs on Community) becomes the third
+// of three. `screens-every-plan.test.ts` holds the two ticks from the product's side; this holds the table's shape and its words.
+describe("the screens rows", () => {
+  const ORDER = ["upgrade.limit.slideshow", "upgrade.limit.courtScreens", "upgrade.limit.realtime", "upgrade.limit.realtime.scores"];
+  const rowOf = (labelKey: string) => PASS_COMPARE_ROWS.find((r) => r.labelKey === labelKey);
+
+  it("an every-plan row is a tick whatever the table says, even for a plan with no row at all", () => {
+    expect(compareCell("everyPlan", undefined)).toEqual({ type: "yes" });
+    expect(compareCell("everyPlan", { bool: false, int: null })).toEqual({ type: "yes" });
+    // The pair: a flag row still follows its cell.
+    expect(compareCell("flag", { bool: false, int: null })).toEqual({ type: "no" });
+  });
+
+  it("lists slideshow, court screens, how instantly the screens update, then the live scores, side by side, in that order", () => {
+    const at = ORDER.map((k) => PASS_COMPARE_ROWS.findIndex((r) => r.labelKey === k));
+    expect(at.every((i) => i >= 0), "all four rows exist").toBe(true);
+    expect(at, "adjacent and in order").toEqual([at[0]!, at[0]! + 1, at[0]! + 2, at[0]! + 3]);
+    expect(ORDER.map((k) => rowOf(k)!.kind)).toEqual(["everyPlan", "everyPlan", "flag", "flag"]);
+    // The two every-plan rows read no entitlement; the last two read the SAME `realtime` row and each says what a plan without it still gets.
+    expect(rowOf(ORDER[0]!)!.features).toEqual([]);
+    expect(rowOf(ORDER[1]!)!.features).toEqual([]);
+    expect(rowOf(ORDER[2]!)!.features).toEqual(["realtime"]);
+    expect(rowOf(ORDER[3]!)!.features).toEqual(["realtime"]);
+    expect(rowOf(ORDER[2]!)!.noteKey).toBe("upgrade.limit.realtime.note");
+    expect(rowOf(ORDER[3]!)!.noteKey).toBe("upgrade.limit.realtime.scores.note");
+    expect(rowOf(ORDER[0]!)!.noteKey, "only the realtime rows carry a note").toBeUndefined();
+  });
+
+  it("the two realtime rows tick and dash together, from one cell, for every plan the table has", () => {
+    let checked = 0;
+    for (const cell of [undefined, { bool: false, int: null }, { bool: true, int: null }] as const) {
+      const [screens, scores] = [ORDER[2]!, ORDER[3]!].map((k) => compareCell(rowOf(k)!.kind, cell));
+      expect(scores, `the same answer for ${JSON.stringify(cell)}`).toEqual(screens);
+      checked++;
+    }
+    expect(compareCell("flag", { bool: false, int: null }), "premise: a dash is what a false cell prints").toEqual({ type: "no" });
+    expect(checked, "anti-vacuity: absent, false and true").toBe(3);
+  });
+
+  it("does not file `realtime` with the slideshow any more: no row is both", () => {
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const ui = JSON.parse(readFileSync(join(process.cwd(), "src/dictionaries", locale, "ui.json"), "utf8")) as Record<string, string>;
+      expect(ui["upgrade.limit.realtime"], `${locale}: the realtime row names the screens`).toBeTruthy();
+      expect(ui["upgrade.limit.realtime"]!.toLowerCase(), `${locale}: and not the slideshow, which every plan has`).not.toMatch(/slideshow|presentaci|diaporama|diavoorstelling/);
+      expect(ui["upgrade.limit.realtime.scores"], `${locale}: the live-scores row exists`).toBeTruthy();
+      expect(ui["upgrade.limit.realtime.scores"], `${locale}: and is not the screens row said twice`).not.toBe(ui["upgrade.limit.realtime"]);
+    }
+  });
+
+  it("says each row in the pricing table's own words, in the four locales (one phrase for one fact)", () => {
+    const PAIRS: [string, string][] = [
+      ["upgrade.limit.slideshow", "pricing.matrix.screens.slideshow"],
+      ["upgrade.limit.courtScreens", "pricing.matrix.screens.court"],
+      ["upgrade.limit.realtime", "pricing.matrix.realtime"],
+      ["upgrade.limit.realtime.note", "pricing.matrix.realtime.note"],
+      ["upgrade.limit.realtime.scores", "pricing.matrix.realtime.scores"],
+      ["upgrade.limit.realtime.scores.note", "pricing.matrix.realtime.scores.note"],
+    ];
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const read = (ns: string) => JSON.parse(readFileSync(join(process.cwd(), "src/dictionaries", locale, `${ns}.json`), "utf8")) as Record<string, string>;
+      const ui = read("ui");
+      const marketing = read("marketing");
+      for (const [uiKey, marketingKey] of PAIRS) {
+        expect(marketing[marketingKey], `${locale}: ${marketingKey} exists`).toBeTruthy();
+        expect(ui[uiKey], `${locale}: ${uiKey} is ${marketingKey}`).toBe(marketing[marketingKey]);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: six strings in four locales").toBe(24);
+  });
+});
+
 describe("rowCovers", () => {
   it("matches a ceiling key to the row that describes it", () => {
     const formats = PASS_COMPARE_ROWS.find((r) => r.labelKey === "upgrade.limit.formats")!;
@@ -148,7 +222,12 @@ describe.skipIf(!HAS_DB)("the table's rows against the live matrix", () => {
     // The guard against silent drift: if a row loses its entry the table would
     // start printing "Unlimited" for a plan that grants nothing.
     const seen = await cells();
-    for (const row of PASS_COMPARE_ROWS) {
+    // The every-plan rows (the slideshow and the court screens) read no entitlement: they are not in this check, and they are only
+    // those two (a row that leaves it by being given `kind: "everyPlan"` is a decision, named here).
+    const entitled = PASS_COMPARE_ROWS.filter((r) => r.kind !== "everyPlan");
+    expect(PASS_COMPARE_ROWS.filter((r) => r.kind === "everyPlan").map((r) => r.labelKey)).toEqual(["upgrade.limit.slideshow", "upgrade.limit.courtScreens"]);
+    expect(entitled.length, "anti-vacuity: the entitled rows were read").toBeGreaterThan(5);
+    for (const row of entitled) {
       for (const plan of ["community", "event_pass", "pro"]) {
         const key = `${plan}|${row.features[0]}`;
         expect(seen.has(key), `${key} has no plan_entitlements row`).toBe(true);
@@ -180,7 +259,8 @@ describe.skipIf(!HAS_DB)("the table's rows against the live matrix", () => {
     // equals Community is padding on a price page, and the entrants row was
     // exactly that lie in reverse.
     const seen = await cells();
-    for (const row of PASS_COMPARE_ROWS) {
+    // The two every-plan rows say the opposite on purpose ("you do not need the pass for this"), so the pass-improves rule is not theirs.
+    for (const row of PASS_COMPARE_ROWS.filter((r) => r.kind !== "everyPlan")) {
       const free = seen.get(`community|${row.features[0]}`);
       const pass = seen.get(`event_pass|${row.features[0]}`);
       expect(pass, `${row.features[0]} has no event_pass row`).toBeDefined();

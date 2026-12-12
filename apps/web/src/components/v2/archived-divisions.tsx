@@ -16,7 +16,7 @@ import type { ViewerPlan } from "@/lib/viewer-plan";
 /**
  * What PURGING an archived division does to its paid Online Chess package (spec 2026-11-23 §11), as the SERVER read it
  * (`packageRefundPreview`, the refund's own split - never worked out here): unfrozen, the credits that come back and the
- * included credits of an earlier month that do not; frozen (a round has opened), `{ frozen: true }` and no figure - it is never
+ * ones that have expired and do not; frozen (a round has opened), `{ frozen: true }` and no figure - it is never
  * refunded (P7). Archive holds the package and refunds nothing; the purge is the delete door, which refunds a paid, unfrozen one
  * in full. Null or absent: no money was paid (no package - an over-the-board division - or an unpaid one), and no money line shows.
  */

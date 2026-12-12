@@ -1,8 +1,9 @@
 import "server-only";
 // server/usecases/stream-credits.ts — the match-credits ledger (design §5.2).
 // One currency, one table, rows only (never UPDATE/DELETE — it is money).
-//  * Balance = sum(delta) through creditBalance(); balance_after is a per-row
-//    snapshot and the schema's oversell floor, never read as the balance.
+//  * Balance = what can be spent, through creditBreakdown() (creditBalance() is its total): the rows' sum without the
+//    credits of an Event Pass that has ended. balance_after is a per-row snapshot and the schema's oversell floor, never
+//    read as the balance.
 //  * THE MONEY LOCK: every writer here (purchase, consume, grant, refund, revoke) takes
 //    lockOrg — pg_advisory_xact_lock on a relay-namespaced org key, adminAdjust's idiom
 //    (lib/credits.ts) — before it reads anything. An advisory lock, not `select … for
@@ -24,24 +25,25 @@ import "server-only";
 //    writes neither row; the same key with a different org, reason, delta or session is a
 //    409 (a deliberate departure from adminAdjust, which answers applied:false to any replay).
 //    Refusals are 422, as the donor route's are. admin-addons.ts has no refund neighbour (P9).
-//  * TWO BUCKETS (V426, Task 14b, owner-approved 2026-09-29). Every row names the pool it moves:
-//    'monthly' — the plan's free match credits for one UTC calendar month, granted by
-//    ensureMonthlyStreamGrant and expired (the leftover only) before the next month's grant — and
-//    'pack' — bought packs and staff grants, which never expire. A consume draws monthly while
-//    monthly > 0, else pack; a linked refund returns to its consume's bucket; a goodwill refund,
-//    a staff grant and every revoke (staff or Stripe claw-back) are pack, and a revoke is floored
-//    on the PACK, so no writer can drive either bucket below zero. balance_after is still the ORG
-//    total, and creditBalance is still the one authority for it; creditBreakdown splits it.
+//  * THREE BUCKETS (V426, Task 14b, owner-approved 2026-09-29; the pass's, design 2026-12-06 §4). Every row names the
+//    pool it moves: 'monthly' — the plan's free match credits for one UTC calendar month, granted by
+//    ensureMonthlyStreamGrant and expired (the leftover only) before the next month's grant — 'pass' — the credits of one
+//    Event Pass, whose competition the row names; lost when that pass ends, or goes — and 'pack' — bought packs and staff
+//    grants, which never expire. A consume draws from what would be lost first (`planSpend`, event-pass/credits.ts); a
+//    linked refund returns to its consume's bucket, and a credit whose pass is over by then comes back and expires at once;
+//    a goodwill refund, a staff grant and every revoke (staff or Stripe claw-back) are pack, and a revoke is floored
+//    on the PACK, so no writer can drive a bucket below zero. balance_after is still the ORG total.
 import { sql, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { utcMonthStart } from "@/lib/credits";
 import { orgPlanKey } from "@/lib/entitlements";
-import { isPassKey, type PassKey } from "@/lib/currency";
+import { isPassKey, isRetiredPassKey, type PassKey } from "@/lib/currency";
 import { InsufficientCredits, credit, debit, neverLiveRefundCapped, restartIsFree, withinReuseWindow } from "@/server/relay/domain/credits";
 import { markReversal, netPackSpendSince, revokedForIntent } from "@/server/usecases/online-package/reversals";
 import type { FailReason } from "@/server/relay/domain/session";
 import { FREE_RESTARTS_PER_WINDOW, NEVER_LIVE_REFUNDS_PER_WINDOW } from "@/server/relay/config";
 import { sessionsWhoseCameraWasLive } from "@/server/relay/telemetry";
+import { creditHoldings, passCreditsFor, passHoldsUntil, planSpend, type CreditBucket, type CreditHoldings } from "@/server/usecases/event-pass/credits";
 import { captureError } from "@/lib/sentry";
 import { log } from "@/server/logger";
 // TYPE-ONLY, as lib/credits.ts does: admin-adjustments-log.ts VALUE-imports
@@ -56,35 +58,33 @@ export class NoCreditsError extends HttpError {
   }
 }
 
-export async function creditBalance(exec: Executor, orgId: string): Promise<number> {
-  const [row] = await exec<{ bal: string | null }[]>`
-    select coalesce(sum(delta), 0)::text as bal from org_stream_credits where org_id = ${orgId}`;
-  return Number(row?.bal ?? 0);
+/** The one read of the ledger, bucket by bucket, with the live passes one by one: what a spend is planned on. */
+export async function streamHoldings(exec: Executor, orgId: string): Promise<CreditHoldings<"seazn">> {
+  return creditHoldings(exec, "seazn", orgId);
 }
 
-/** V426's two pools. See the header's TWO BUCKETS note for which writer moves which. */
-export type StreamCreditBucket = "monthly" | "pack";
+export async function creditBalance(exec: Executor, orgId: string): Promise<number> {
+  return (await streamHoldings(exec, orgId)).total;
+}
+
+/** The ledger's pools. See the header's THREE BUCKETS note for which writer moves which. */
+export type StreamCreditBucket = CreditBucket<"seazn">;
 
 export interface StreamCreditBreakdown {
   /** This month's free match credits still held (expire at the end of the UTC month). */
   monthly: number;
+  /** What the organisation's live Event Passes still hold (each pass's are lost when it ends). */
+  pass: number;
   /** Bought packs and staff grants still held (never expire). */
   pack: number;
-  /** monthly + pack — the same number creditBalance returns. */
+  /** monthly + pass + pack — the same number creditBalance returns. */
   total: number;
 }
 
-/** The balance split by bucket, in ONE statement. `total` is summed from the two parts rather than
- *  read a second time, so the three can never disagree; the "one authority for the total" test pins
- *  it equal to creditBalance at every step of a sequence. An empty ledger is {0, 0, 0}. */
+/** The balance split by bucket, from the one statement `creditBalance` reads too. An empty ledger is all zeros. */
 export async function creditBreakdown(exec: Executor, orgId: string): Promise<StreamCreditBreakdown> {
-  const [row] = await exec<{ monthly: string | null; pack: string | null }[]>`
-    select coalesce(sum(delta) filter (where bucket = 'monthly'), 0)::text as monthly,
-           coalesce(sum(delta) filter (where bucket = 'pack'), 0)::text as pack
-      from org_stream_credits where org_id = ${orgId}`;
-  const monthly = Number(row?.monthly ?? 0);
-  const pack = Number(row?.pack ?? 0);
-  return { monthly, pack, total: monthly + pack };
+  const { plan, pass, pack, total } = await streamHoldings(exec, orgId);
+  return { monthly: plan, pass, pack, total };
 }
 
 /** The org's money-lock key — ONE authority for its spelling. Lower-cased (N1): Postgres
@@ -98,11 +98,50 @@ export function orgMoneyLockKey(orgId: string): string {
   return `stream-credits-org:${orgId.toLowerCase()}`;
 }
 
-/** Serialise every money write to one org, until the transaction ends. Taken FIRST, before
- *  any read, by every writer in this file. Exported for the concurrency tests, which hold it
- *  from a transaction of their own to make writers queue. */
+/** Serialise every money write to one org, until the transaction ends, and bring the ledger up to date first: what is left
+ *  of a pass that has ended expires here, so nothing under the lock counts credits nobody can spend. Taken FIRST, before
+ *  any read, by every writer in this file. Re-entrant. Exported for the package writer, and for the concurrency tests, which
+ *  hold it from a transaction of their own to make writers queue. */
 export async function lockOrg(tx: Tx, orgId: string): Promise<void> {
+  await takeOrgLock(tx, orgId);
+  await expirePassCredits(tx, orgId);
+}
+
+/** `lockOrg`'s lock without its read of the ledger, for the one caller that needs only its place in the lock order: a stream session's apply runs
+ *  on every poll, and what it may write goes through a writer here, which takes `lockOrg` itself. */
+export async function takeOrgLock(tx: Tx, orgId: string): Promise<void> {
   await tx`select pg_advisory_xact_lock(hashtext(${orgMoneyLockKey(orgId)}))`;
+}
+
+/** Expire what is left of each pass that is over: one `expire` row each. The caller holds the org's lock; a second call finds
+ *  nothing left. */
+export async function expirePassCredits(tx: Tx, orgId: string): Promise<void> {
+  const { ended, total } = await streamHoldings(tx, orgId);
+  let balance = total + ended.reduce((n, p) => n + p.credits, 0); // the rows' own sum: the credits that go are still in it
+  for (const p of ended) balance = await writePassExpiry(tx, { orgId, ...p, balance });
+}
+
+/** A credit that has just been returned to a pass: it stays only if that pass is still the one it was spent from, and expires
+ *  on the spot otherwise (the pass has ended, was refunded, or the competition has a newer one). `balance` is the org's total
+ *  with the returned credits in it; answers the total after. `last`: it follows its refund row in the history. */
+export async function expireReturnedToPass(
+  tx: Tx, a: { orgId: string; competitionId: string; credits: number; spentAt: string; balance: number },
+): Promise<number> {
+  if (await passHoldsUntil(tx, a.competitionId, a.spentAt)) return a.balance;
+  return writePassExpiry(tx, { ...a, last: true });
+}
+
+/** One expiry from a pass's bucket: never more than the whole ledger still holds (`balance`, the rows' own sum), or the
+ *  balance CHECK would refuse this and every later write with it (lib/credits.ts `expireFromPass` says when that can be). */
+async function writePassExpiry(tx: Tx, a: { orgId: string; competitionId: string; credits: number; balance: number; last?: boolean }): Promise<number> {
+  const credits = Math.min(a.credits, a.balance);
+  if (credits <= 0) return a.balance;
+  const { balanceAfter } = debit(a.balance, credits);
+  await tx`
+    insert into org_stream_credits (org_id, delta, reason, bucket, pass_competition_id, balance_after, note, created_at)
+    values (${a.orgId}, ${-credits}, 'expire', 'pass', ${a.competitionId}, ${balanceAfter},
+            'Event Pass ended: what was left of its Seazn credits', ${a.last ? tx`clock_timestamp()` : tx`now()`})`;
+  return balanceAfter;
 }
 
 /** §5.2 — "a restart after a failure is the same match": does this FIXTURE have a consume inside the
@@ -221,28 +260,21 @@ export async function consumeForSession(
   }
   // W23: a FREE restart (an open window, fewer than three counted since its anchor) consumes nothing; a 4th pays below.
   const restart = await restartAllowance(tx, { orgId: args.orgId, fixtureId: args.fixtureId, excludeSessionId: args.sessionId }, now);
-  const split = await creditBreakdown(tx, args.orgId);
-  const balance = split.total;
+  const holdings = await streamHoldings(tx, args.orgId);
+  const balance = holdings.total;
   if (restart.free) {
     log.info({ orgId: args.orgId, fixtureId: args.fixtureId, sid: args.sessionId, reason: "reuse_24h", used: restart.used, limit: restart.limit }, "stream credits: a free restart within the reuse window, no consume");
     return { consumed: false, balance, ledgerId: null };   // no row written, so no id
   }
-  let balanceAfter: number;
-  try {
-    ({ balanceAfter } = debit(balance));                                   // FS10 in memory, before the row
-  } catch (e) {
-    if (e instanceof InsufficientCredits) throw new NoCreditsError(args.orgId);
-    throw e;
-  }
-  // V426: the free monthly credit is spent first — it expires at month end, a bought one never
-  // does. `> 0`, not `>= 0`: at monthly 0 the credit comes from the pack (debit above has already
-  // proved the total covers it, and no writer leaves a bucket negative).
-  const bucket: StreamCreditBucket = split.monthly > 0 ? "monthly" : "pack";
+  // The credit that would be lost first: this month's or a pass's by when each ends, a bought one last (it never expires).
+  const from = planSpend(holdings, 1, args.monthly?.now ?? now)?.[0];
+  if (!from) throw new NoCreditsError(args.orgId);
+  const { balanceAfter } = debit(balance);                                 // FS10 in memory, before the row
   // `returning id` — Task 10 writes it to fixture_stream_sessions.credit_ledger_id,
   // so the session row points at the exact row that paid for it.
   const [row] = await tx<{ id: string }[]>`
-    insert into org_stream_credits (org_id, delta, reason, bucket, session_id, balance_after)
-    values (${args.orgId}, -1, 'consume', ${bucket}, ${args.sessionId}, ${balanceAfter})
+    insert into org_stream_credits (org_id, delta, reason, bucket, pass_competition_id, session_id, balance_after)
+    values (${args.orgId}, -1, 'consume', ${from.bucket}, ${from.passCompetitionId}, ${args.sessionId}, ${balanceAfter})
     returning id`;
   return { consumed: true, balance: balanceAfter, ledgerId: row!.id };
 }
@@ -563,9 +595,8 @@ export async function recordStreamPackRefund(args: {
 }
 
 /** The staff_audit_log actions of the three staff writers. Spread into admin-adjustments-log.ts's
- *  ADJUSTMENT_ACTIONS the way `...SUSPENSION_ACTIONS` (:64) and `...DISCOVERY_AUDIT_ACTIONS` (:67)
- *  are — NOT the way PASS_CREDIT_RESOLVE_ACTION (:71) is, which is a bare value, not a spread
- *  (re-pin 2026-09-27, FP-3). An org-targeted action outside that allowlist is audited and
+ *  ADJUSTMENT_ACTIONS the way `...SUSPENSION_ACTIONS` and `...DISCOVERY_AUDIT_ACTIONS` are.
+ *  An org-targeted action outside that allowlist is audited and
  *  unreadable. Underscored, never dotted — admin-audit-actor-truth.test.ts reads a dotted literal
  *  beside a direct insert as a CUSTOMER self-service action. */
 export const STREAM_CREDIT_AUDIT_ACTIONS = ["stream_credit_grant", "stream_credit_refund", "stream_credit_revoke"] as const;
@@ -609,26 +640,31 @@ export interface StaffCreditArgs {
 
 export interface StaffCreditResult { id: string; balance: number; applied: boolean }
 
-/** What a session's ledger rows say: how much it consumed, how much has been refunded against it, and the bucket(s) the
+/** A pool a session's credit was drawn from: the bucket, its pass for a pass credit, and when (`created_at::text`). */
+export interface DrawnFrom { bucket: StreamCreditBucket; pass: string | null; at: string }
+
+/** What a session's ledger rows say: how much it consumed, how much has been refunded against it, and the pool(s) the
  *  consume drew from. ONE read for both refund writers — the staff refund (`staffRow`) and the system refund
- *  (`refundConsumeForSession`) — so the cap and the bucket can never be judged two ways. The CALLER holds the org's money
+ *  (`refundConsumeForSession`) — so the cap and the pool can never be judged two ways. The CALLER holds the org's money
  *  lock. */
-async function sessionCreditStanding(tx: Executor, orgId: string, sessionId: string): Promise<{ consumed: number; refunded: number; buckets: StreamCreditBucket[] }> {
-  const [s] = await tx<{ consumed: number; refunded: number; buckets: StreamCreditBucket[] | null }[]>`
-    select coalesce(-sum(delta) filter (where reason = 'consume'), 0)::int as consumed,
-           coalesce(sum(delta) filter (where reason = 'refund'), 0)::int as refunded,
-           array_agg(distinct bucket) filter (where reason = 'consume') as buckets
-      from org_stream_credits where org_id = ${orgId} and session_id = ${sessionId}`;
-  return { consumed: s!.consumed, refunded: s!.refunded, buckets: s!.buckets ?? [] };
+async function sessionCreditStanding(tx: Executor, orgId: string, sessionId: string): Promise<{ consumed: number; refunded: number; drawn: DrawnFrom[] }> {
+  const rows = await tx<{ reason: "consume" | "refund"; bucket: StreamCreditBucket; pass: string | null; n: number; at: string }[]>`
+    select reason, bucket, pass_competition_id as pass, abs(sum(delta))::int as n, max(created_at)::text as at
+      from org_stream_credits
+     where org_id = ${orgId} and session_id = ${sessionId} and reason in ('consume', 'refund')
+     group by reason, bucket, pass_competition_id`;
+  const of = (reason: "consume" | "refund") => rows.filter((r) => r.reason === reason);
+  const sum = (reason: "consume" | "refund") => of(reason).reduce((n, r) => n + r.n, 0);
+  return { consumed: sum("consume"), refunded: sum("refund"), drawn: of("consume").map(({ bucket, pass, at }) => ({ bucket, pass, at })) };
 }
 
-/** V426: the credit goes back to the bucket it was drawn from, so a refunded free credit is still a free one (and the next
+/** V426: the credit goes back to the pool it was drawn from, so a refunded free credit is still a free one (and the next
  *  rollover sweeps it) and a refunded bought one never expires. Past the refund cap the session consumed ≥ 1, so `drawn` has
  *  at least one entry. More than one cannot happen — consume is a one-shot per session (the lock-order note in `staffRow`) —
  *  and a guard, not a guess, answers it: picking either would move money between the pools. */
-function drawnBucketOf(drawn: StreamCreditBucket[]): StreamCreditBucket {
+function drawnFromOne(drawn: DrawnFrom[]): DrawnFrom {
   if (drawn.length !== 1) {
-    throw new HttpError(500, `That session's consumes were drawn from ${drawn.length} buckets (${drawn.join(", ")}); refusing to guess which one the refund returns to`, "refund_bucket_ambiguous");
+    throw new HttpError(500, `That session's consumes were drawn from ${drawn.length} buckets (${drawn.map((d) => d.bucket).join(", ")}); refusing to guess which one the refund returns to`, "refund_bucket_ambiguous");
   }
   return drawn[0]!;
 }
@@ -662,8 +698,8 @@ async function staffRow(kind: StaffKind, args: StaffCreditArgs & { sessionId?: s
     const split = await creditBreakdown(tx, args.orgId);
     const balance = split.total;
     // V426: which pool this row moves. A staff grant, a goodwill refund and a revoke are PACK; a
-    // linked refund is re-pointed below at the bucket of the consume it reverses.
-    let bucket: StreamCreditBucket = "pack";
+    // linked refund is re-pointed below at the pool of the consume it reverses.
+    let to: DrawnFrom | null = null;
 
     // THE KEY CHECK — under the lock and BEFORE every guard (adminAdjust's order). Looked up
     // TABLE-wide (the V410 index is table-wide, the donor's V320 scope) so the stored row's org
@@ -713,15 +749,16 @@ async function staffRow(kind: StaffKind, args: StaffCreditArgs & { sessionId?: s
         if (s.refunded + args.delta > s.consumed) {
           throw new HttpError(422, `That session consumed ${s.consumed} and has ${s.refunded} refunded already; refund it unlinked if more is owed`, "refund_exceeds_consumed");
         }
-        bucket = drawnBucketOf(s.buckets);
+        to = drawnFromOne(s.drawn);
       }
       ({ balanceAfter } = credit(balance, args.delta));
     }
 
     const [row] = await tx<{ id: string }[]>`
-      insert into org_stream_credits (org_id, delta, reason, bucket, session_id, balance_after, note, created_by, idempotency_key)
-      values (${args.orgId}, ${delta}, ${kind}, ${bucket}, ${sessionId}, ${balanceAfter}, ${note}, ${args.createdBy}, ${args.idempotencyKey})
+      insert into org_stream_credits (org_id, delta, reason, bucket, pass_competition_id, session_id, balance_after, note, created_by, idempotency_key)
+      values (${args.orgId}, ${delta}, ${kind}, ${to?.bucket ?? "pack"}, ${to?.pass ?? null}, ${sessionId}, ${balanceAfter}, ${note}, ${args.createdBy}, ${args.idempotencyKey})
       returning id`;
+    if (to?.pass) balanceAfter = await expireReturnedToPass(tx, { orgId: args.orgId, competitionId: to.pass, credits: args.delta, spentAt: to.at, balance: balanceAfter });
     // The unified staff audit, IN this transaction — adminAdjust's auditApplied statement
     // (lib/credits.ts): target 'org', balance_after in the detail, and `reason` = the note
     // (the key adjustmentsForOrg renders as the log's subject). Applied writes only.
@@ -763,7 +800,7 @@ const NEVER_LIVE_FAIL_REASON: FailReason = "camera_never_live";
  *  no earlier refund and no cap — as `standingConsume` has no window for it. */
 export async function neverLiveRefundStanding(
   exec: Executor, args: { orgId: string; sessionId: string; fixtureId: string | null }, now: Date,
-): Promise<{ owed: number; buckets: StreamCreditBucket[]; capped: boolean; willRefund: boolean; chargeStands: boolean }> {
+): Promise<{ owed: number; drawn: DrawnFrom[]; capped: boolean; willRefund: boolean; chargeStands: boolean }> {
   const standing = await sessionCreditStanding(exec, args.orgId, args.sessionId);
   const owed = standing.consumed - standing.refunded;
   // EVERY prior platform refund of the fixture reaches `neverLiveRefundCapped`, which is the one place that counts the ones inside
@@ -775,12 +812,12 @@ export async function neverLiveRefundStanding(
      where r.org_id = ${args.orgId} and r.reason = 'refund' and r.created_by is null
        and s.fixture_id = ${args.fixtureId} and s.fail_reason = ${NEVER_LIVE_FAIL_REASON}`).map((r) => new Date(r.at));
   const capped = neverLiveRefundCapped(priorAts, now, NEVER_LIVE_REFUNDS_PER_WINDOW);
-  return { owed, buckets: standing.buckets, capped, willRefund: owed >= 1 && !capped, chargeStands: owed >= 1 && capped };
+  return { owed, drawn: standing.drawn, capped, willRefund: owed >= 1 && !capped, chargeStands: owed >= 1 && capped };
 }
 
 /** R2008 (owner ruling 2026-10-19): the SYSTEM's refund of one session's go-live consume — a composed stream that went live
  *  and never had a camera, which the viewer never saw. The same ledger, reason, bucket and cap as the staff refund
- *  (`staffRow`'s linked branch, through `sessionCreditStanding` and `drawnBucketOf`), written by no staff member: no
+ *  (`staffRow`'s linked branch, through `sessionCreditStanding` and `drawnFromOne`), written by no staff member: no
  *  `created_by`, no key and no audit row (the audit chain is the staff's — this is the platform keeping its own promise).
  *  Runs INSIDE the transaction that fails the session (usecases/stream-sessions/apply.ts `apply`), under the org's money lock.
  *  EXACTLY ONCE, by state and not by key: a session whose consume was never written (a free restart, or one refused for
@@ -797,12 +834,13 @@ export async function refundConsumeForSession(
   const split = await creditBreakdown(tx, args.orgId);
   const standing = await neverLiveRefundStanding(tx, args, now);
   if (!standing.willRefund) return { refunded: false, delta: 0, balance: split.total, ledgerId: null, withheld: standing.chargeStands };
-  const bucket = drawnBucketOf(standing.buckets);
-  const { balanceAfter } = credit(split.total, standing.owed);
+  const to = drawnFromOne(standing.drawn);
+  let { balanceAfter } = credit(split.total, standing.owed);
   const [row] = await tx<{ id: string }[]>`
-    insert into org_stream_credits (org_id, delta, reason, bucket, session_id, balance_after, note)
-    values (${args.orgId}, ${standing.owed}, 'refund', ${bucket}, ${args.sessionId}, ${balanceAfter}, ${args.note})
+    insert into org_stream_credits (org_id, delta, reason, bucket, pass_competition_id, session_id, balance_after, note)
+    values (${args.orgId}, ${standing.owed}, 'refund', ${to.bucket}, ${to.pass}, ${args.sessionId}, ${balanceAfter}, ${args.note})
     returning id`;
+  if (to.pass) balanceAfter = await expireReturnedToPass(tx, { orgId: args.orgId, competitionId: to.pass, credits: standing.owed, spentAt: to.at, balance: balanceAfter });
   return { refunded: true, delta: standing.owed, balance: balanceAfter, ledgerId: row!.id, withheld: false };
 }
 
@@ -872,7 +910,8 @@ export async function streamMonthlyRateByPlan(planKeys: readonly string[]): Prom
  *  month's bookkeeping (M6). */
 export async function streamMonthlyRate(orgId: string, opts: { quiet?: boolean } = {}): Promise<number> {
   const plan = await orgPlanKey(orgId);
-  if (isPassKey(plan)) {
+  // The retired larger rung is a pass key here too: its V426 row stays until the contract migration and is as one-off as the sold rung's.
+  if (isPassKey(plan) || isRetiredPassKey(plan)) {
     // `quiet`: the Settings rail's display projection asks too, on every render; the writer paths report, it must not.
     if (opts.quiet) return 0;
     log.error({ orgId, plan }, "stream credits: the org's subscription resolves to an Event Pass key; no monthly grant");
@@ -960,7 +999,7 @@ function assertMonthlyRate(rate: number): void {
  *   1. re-read what this period has granted — base present and nothing owed → 0, nothing written;
  *   2. refuse a negative bucket by name (`ledger_negative`);
  *   3a. no base yet (a new period): expire EXACTLY the monthly leftover (reason 'expire', bucket 'monthly'), never the
- *       pack — no row when nothing is left (V410: delta <> 0) — then grant `rate` (reason 'grant', bucket 'monthly',
+ *       pack or a live pass's — no row when nothing is left (V410: delta <> 0) — then grant `rate` (reason 'grant', bucket 'monthly',
  *       the period's key); no grant row for a rate of 0;
  *   3b. base present but the rate is higher (I3, a mid-month upgrade): grant `rate − granted` under the top-up key.
  *       No expire: the leftover is this month's own.
@@ -1068,20 +1107,11 @@ export function streamPassGrantKey(anchor: string): string {
   return `stream-pass:${anchor}`;
 }
 
-/** An Event Pass rung's match credits. V426's `streaming.credits.monthly` row for the PASS key — for a pass key that
- *  value is a ONE-OFF amount granted when the pass is bought, never a monthly rate (owner, 2026-09-29: "event passes
- *  grant their stream credits ONCE, when bought"). Read through `streamMonthlyRateByPlan`, so V426's rows keep one
- *  reader and its NULL→0 reading. */
-export async function streamPassCredits(passKey: PassKey): Promise<number> {
-  return (await streamMonthlyRateByPlan([passKey])).get(passKey) ?? 0;
-}
-
 /**
- * Grant a bought Event Pass its match credits: ONE row to the pass's ORG — reason 'grant', bucket 'pack' (they never
- * expire, and the monthly rollover never sweeps them), idempotency key `stream-pass:{anchor}`. Called by
- * lib/billing.ts `recordPassPurchase`, the only production insert of a pass, beside the AI credit grant: on the winning
- * insert and on a same-intent replay (which heals a first attempt that died between the two), never for a duplicate
- * second charge.
+ * Grant a bought Event Pass its Seazn credits: ONE row to the pass's ORG — reason 'grant', bucket 'pass' with the pass's competition (they are
+ * lost when the pass ends), idempotency key `stream-pass:{anchor}`. Called by lib/billing.ts `recordPassPurchase`, the only production insert of a
+ * pass, beside the AI credit grant: on the winning insert and on a same-intent replay (which heals a first attempt that died between the two),
+ * never for a duplicate second charge.
  *
  * Replay-safe: the key is looked up under the org's money lock, so a webhook and the buyer's return render racing on
  * one payment write one row. The same key already held by a DIFFERENT org cannot happen — a payment intent belongs to
@@ -1090,34 +1120,39 @@ export async function streamPassCredits(passKey: PassKey): Promise<number> {
  * `stripe_event_org_mismatch`: there the credits ARE the purchase, here they ride on a pass that is already recorded,
  * and a throw would fail the pass webhook's ACK (and its entitlement-cache bust) on every Stripe retry for days.
  *
- * The amount is read BEFORE the transaction: it is a pooled read, and lib/db.ts refuses one nested inside a
- * transaction. A rung that grants 0 writes nothing (V410: delta <> 0). Returns the credits granted by THIS call.
+ * The amount is read BEFORE the transaction (a pooled read, and lib/db.ts refuses one nested inside a transaction) and after the key, so a replay
+ * of a purchase that was already credited never depends on what the row says today. A row that cannot be read refuses by name, as on the AI side.
+ * The bucket is the competition's, so a new pass starts it empty (lib/credits.ts `recordPassGrant` says why). Returns the credits granted by THIS
+ * call.
  */
-export async function grantPassStreamCredits(args: { orgId: string; passKey: PassKey; anchor: string }): Promise<number> {
-  const amount = await streamPassCredits(args.passKey);
-  // 0 (a rung with no row, or a NULL one) grants nothing. A negative catalogue value is NOT folded into that: it reaches
-  // credit(), whose positiveInt refuses it by name inside the transaction, before any row is written.
-  if (amount === 0) return 0;
-  const key = streamPassGrantKey(args.anchor);
+export async function grantPassStreamCredits(args: { orgId: string; competitionId: string; passKey: PassKey; paymentIntent?: string | null }): Promise<number> {
+  const { orgId, competitionId, passKey, paymentIntent = null } = args;
+  const key = streamPassGrantKey(paymentIntent ?? competitionId);
+  if (await passGrantHeld(sql, orgId, key)) return 0;
+  const amount = await passCreditsFor("seazn", passKey, { orgId, competitionId, paymentIntent });
   return sql.begin(async (tx) => {
-    await lockOrg(tx, args.orgId);
-    const [prior] = await tx<{ org_id: string }[]>`
-      select org_id from org_stream_credits where idempotency_key = ${key}`;
-    if (prior) {
-      if (prior.org_id !== args.orgId.toLowerCase()) {
-        log.error({ orgId: args.orgId, holder: prior.org_id, key }, "stream credits: an Event Pass grant key is held by another org; nothing granted");
-        captureError(new Error(`stream pass grant key ${key} is held by another org`), {
-          orgId: args.orgId, route: "relay.credits.pass_grant_org_mismatch", extra: { holder: prior.org_id, key },
-        });
-      }
-      return 0;
-    }
-    const { total } = await creditBreakdown(tx, args.orgId);
-    const { balanceAfter } = credit(total, amount);
+    await lockOrg(tx, orgId);
+    if (await passGrantHeld(tx, orgId, key)) return 0;
+    const { total, passes } = await streamHoldings(tx, orgId);
+    const earlier = passes.find((p) => p.competitionId === competitionId);
+    const balance = earlier ? await writePassExpiry(tx, { orgId, competitionId, credits: earlier.credits, balance: total }) : total;
+    const { balanceAfter } = credit(balance, amount);
     await tx`
-      insert into org_stream_credits (org_id, delta, reason, bucket, balance_after, note, idempotency_key)
-      values (${args.orgId}, ${amount}, 'grant', 'pack', ${balanceAfter},
-              ${`Event Pass (${args.passKey}): ${amount} match credits, granted once, never expire`}, ${key})`;
+      insert into org_stream_credits (org_id, delta, reason, bucket, pass_competition_id, balance_after, note, idempotency_key)
+      values (${orgId}, ${amount}, 'grant', 'pass', ${competitionId}, ${balanceAfter},
+              ${`Event Pass (${passKey}): ${amount} Seazn credits, granted once, expire when the pass ends`}, ${key})`;
     return amount;
-  }) as Promise<number>;
+  });
+}
+
+/** Is this purchase's grant on the ledger? Reports a key that another org holds (see above), and reads it as held. */
+async function passGrantHeld(exec: Executor, orgId: string, key: string): Promise<boolean> {
+  const [prior] = await exec<{ org_id: string }[]>`select org_id from org_stream_credits where idempotency_key = ${key}`;
+  if (prior && prior.org_id !== orgId.toLowerCase()) {
+    log.error({ orgId, holder: prior.org_id, key }, "stream credits: an Event Pass grant key is held by another org; nothing granted");
+    captureError(new Error(`stream pass grant key ${key} is held by another org`), {
+      orgId, route: "relay.credits.pass_grant_org_mismatch", extra: { holder: prior.org_id, key },
+    });
+  }
+  return !!prior;
 }

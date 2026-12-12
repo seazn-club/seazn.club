@@ -12,7 +12,7 @@ The slideshow is a full-screen noticeboard for a TV or a projector at the venue.
 
 ## Open it
 
-Sign in as a member of the organisation, on the browser the TV uses.
+The slideshow is on every plan, Community included. Sign in as a member of the organisation, on the browser the TV uses.
 
 - For one division: open the division, then the **Open** menu, then **Slideshow**.
 - For a whole competition: open the competition, then its **Open** menu, then **Slideshow**. It rotates through every division that has something to show. Active divisions come first, and a finished division's final table still cycles.
@@ -37,7 +37,7 @@ A **Sponsors** strip stays on screen under the slides. It is not a slide of its 
 
 On Pro, your organisation's brand colour tints the board. A competition's own **Brand color** takes priority. On Community the board has no colour. See [your public dashboard](/help/sharing/dashboard).
 
-With the realtime scoreboard, a score appears the moment a scorer taps it, and the board checks again every minute as a safety net. The realtime scoreboard needs Pro, or an [Event Pass](/help/billing/event-pass) on that competition. Without it the board polls for new results about every 45 seconds, still cycles and still refreshes itself, so a venue screen is never blank.
+With instant updates, a score appears the moment a scorer taps it, and the board checks again every minute as a safety net. Instant updates need Pro, or an [Event Pass](/help/billing/event-pass) on that competition. Without them the board polls for new results about every 45 seconds, still cycles and still refreshes itself, so a venue screen is never blank.
 
 ## On a phone or tablet
 

@@ -53,23 +53,45 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.pass.note",
-    why: "the pass's DURATION, on the public pricing card. It said 'Yours for the event's lifetime' until this wave. Source of truth: V328/V334 (org_has_feature's pass arm drops out once the competition is archived/completed or 7 days past ends_on) and lib/entitlements.ts isPassLocked.",
+    why: "the pass's DURATION, on the public pricing card. Duration since plan-limits C2 (migration V582, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
     text: {
-      en: "One-time. No subscription. Yours while the competition is running.",
-      es: "Pago único. Sin suscripción. Tuyo mientras la competición está en curso.",
-      fr: "Ponctuel. Sans abonnement. À vous tant que la compétition est en cours.",
-      nl: "Eenmalig. Geen abonnement. Van jou zolang de competitie loopt.",
+      en: "One-time. No subscription. {window} from your first match.",
+      es: "Pago único. Sin suscripción. {window} desde tu primer partido.",
+      fr: "Ponctuel. Sans abonnement. {window} à compter de votre premier match.",
+      nl: "Eenmalig. Geen abonnement. {window} vanaf je eerste wedstrijd.",
     },
   },
   {
     file: "marketing",
     key: "pricing.faq.eventPass.a",
-    why: "what the pass buys, for how long, and the size of the one-time credit grant. REWRITTEN 2026-09-05 (owner decision: the L rung comes off sale): the answer described two sizes and told the reader to 'pick the size at checkout', and there is one size on sale, so both halves were describing a purchase that cannot be made. It now describes the rung a buyer can actually reach. Every figure re-read against the code before this text was pinned: caps from plan_entitlements through `capsPhrase` in lib/pricing-cards.ts (event_pass = 25 divisions and a NULL entrants cell since V577, so the answer reads the format-maximum wording from `pricing.faq.eventPass.capsFormatMax`; a numeric cap reads `pricing.faq.eventPass.caps`; the entry is hidden when the caps do not read), the grant as the `{credits}` placeholder, filled by the pricing page from the offered rung's own `ai.credits.monthly` row (the same row lib/pass-ai-credits.ts pays at purchase; the entry is hidden when that row does not read, like the caps), the fee pair, which is `{passFee}` against `{communityFee}` since A2b (filled by the pricing page from registration.fee_bps on event_pass and on community through feeNumber, so a reprice or a decimal rate cannot leave it typed; the entry is hidden when a rate does not read), the duration from V328/V334. Pinned per locale by 'the Event Pass answer quotes the live caps of every rung on sale' in dictionary-copy-truth, which reads SELLABLE_PASS_KEYS and additionally forbids the HIDDEN rung's numbers appearing here — the L rung said 'no entrant limit at all' in all four locales for a whole wave after V393 gave it a real 512-entrant cap, so no rule anywhere lets a cap go back to a word. The rung's own matrix is still checked (pricing-matrix.test.ts, entitlements-sql-parity.test.ts): dormant, not deleted.",
+    why: "what the pass buys, for how long, and the size of the one-time credit grant. REWRITTEN 2026-09-05 (owner decision: the L rung comes off sale): the answer described two sizes and told the reader to 'pick the size at checkout', and there is one size on sale, so both halves were describing a purchase that cannot be made. It now describes the rung a buyer can actually reach. Every figure re-read against the code before this text was pinned: caps from plan_entitlements through `capsPhrase` in lib/pricing-cards.ts (event_pass = 25 divisions and a NULL entrants cell since V577, so the answer reads the format-maximum wording from `pricing.faq.eventPass.capsFormatMax`; a numeric cap reads `pricing.faq.eventPass.caps`; the entry is hidden when the caps do not read), the grant as the `{credits}` placeholder, filled by the pricing page from the offered rung's own `ai.credits.monthly` row (the same row lib/pass-ai-credits.ts pays at purchase; the entry is hidden when that row does not read, like the caps), the fee pair, which is `{passFee}` against `{communityFee}` since A2b (filled by the pricing page from registration.fee_bps on event_pass and on community through feeNumber, so a reprice or a decimal rate cannot leave it typed; the entry is hidden when a rate does not read), the duration from V328/V334. Pinned per locale by 'the Event Pass answer quotes the live caps of every rung on sale' in dictionary-copy-truth, which reads SELLABLE_PASS_KEYS and additionally forbids the HIDDEN rung's numbers appearing here — the L rung said 'no entrant limit at all' in all four locales for a whole wave after V393 gave it a real 512-entrant cap, so no rule anywhere lets a cap go back to a word. The rung's own matrix is still checked (pricing-matrix.test.ts, entitlements-sql-parity.test.ts): dormant, not deleted. C2b (2026-12-08): the duration sentence is the owner-approved one (30 days from the first match, buy early if you like, ends 90 days after the purchase at the latest); the figures are the {window} and {stop} slots from lib/event-pass-window.ts, and the free slot is stated as lasting until the pass ends. C3 (2026-12-08): the count is a phrase of its own with a plural (`pricing.faq.eventPass.credits`), and the answer says the credits expire when the pass ends (event-pass/credits.ts).",
     text: {
-      en: "One competition, for as long as it’s running. The pass ({pass}) gives that competition {caps}. You also get advanced formats, exports and realtime, a one-time AI credit top-up (+{credits} AI credits), and a {passFee}% platform fee on its entry fees instead of Community’s {communityFee}% — and it stops counting against your free active-competition slot. A competition holds one pass and keeps it. Your club logo and card entry fees work on every plan already, pass or no pass. Other competitions in your org stay on Community limits.",
-      es: "Una competición, mientras está en curso. El pase ({pass}) le da a esa competición {caps}. Además obtienes formatos avanzados, exportaciones y tiempo real, una recarga de créditos de IA de una sola vez (+{credits} créditos de IA), y una comisión de plataforma del {passFee}% sobre sus cuotas de inscripción en lugar del {communityFee}% de Community — y deja de contar en tu cupo gratuito de competiciones activas. Una competición tiene un solo pase y lo conserva. El logotipo de tu club y las cuotas con tarjeta ya funcionan en todos los planes, con pase o sin él. Otras competiciones de tu organización se mantienen con los límites de Community.",
-      fr: "Une compétition, tant qu’elle est en cours. Le pass ({pass}) donne à cette compétition {caps}. Vous bénéficiez aussi des formats avancés, des exports et du temps réel, d’une recharge ponctuelle de crédits IA (+{credits} crédits IA), ainsi que de {passFee} % de frais de plateforme sur ses frais d’inscription au lieu des {communityFee} % de Communauté — et elle cesse de compter dans votre quota gratuit de compétition active. Une compétition détient un seul pass et le conserve. Le logo de votre club et les frais d’inscription par carte fonctionnent déjà sur tous les forfaits, avec ou sans pass. Les autres compétitions de votre organisation restent soumises aux limites Communauté.",
-      nl: "Één competitie, zolang ze loopt. De pass ({pass}) geeft die competitie {caps}. Je krijgt ook geavanceerde formats, exports en realtime, een eenmalige AI-creditbijboeking (+{credits} AI-credits), plus {passFee}% platformkosten op de inschrijfgelden in plaats van de {communityFee}% van Community — en telt de competitie niet meer mee voor je gratis actieve-competitieplek. Een competitie heeft één pass en houdt die. Het logo van je club en inschrijfgelden per kaart werken al bij elk abonnement, met of zonder pass. Andere competities in je organisatie blijven op de Community-limieten.",
+      en: "One competition, for {window} from its first match. Buy it early if you like: the {window} wait for the first match, and the pass ends {stop} after you buy it at the latest. The pass ({pass}) gives that competition {caps}. You also get advanced formats, exports and realtime, a one-time AI credit top-up ({credits}) that expires when the pass ends, and a {passFee}% platform fee on its entry fees instead of Community’s {communityFee}% — and it stops counting against your free active-competition slot until the pass ends. A competition holds one pass and keeps it. Your club logo and card entry fees work on every plan already, pass or no pass. Other competitions in your org stay on Community limits.",
+      es: "Una competición, durante {window} desde su primer partido. Cómpralo con antelación si quieres: los {window} esperan al primer partido, y el pase termina como muy tarde {stop} después de comprarlo. El pase ({pass}) le da a esa competición {caps}. Además obtienes formatos avanzados, exportaciones y tiempo real, una recarga de créditos de IA de una sola vez ({credits}) que caduca cuando termina el pase, y una comisión de plataforma del {passFee}% sobre sus cuotas de inscripción en lugar del {communityFee}% de Community — y deja de contar en tu cupo gratuito de competiciones activas hasta que termine el pase. Una competición tiene un solo pase y lo conserva. El logotipo de tu club y las cuotas con tarjeta ya funcionan en todos los planes, con pase o sin él. Otras competiciones de tu organización se mantienen con los límites de Community.",
+      fr: "Une compétition, pendant {window} à compter de son premier match. Achetez-le en avance si vous le souhaitez : les {window} attendent le premier match, et le pass se termine au plus tard {stop} après son achat. Le pass ({pass}) donne à cette compétition {caps}. Vous bénéficiez aussi des formats avancés, des exports et du temps réel, d’une recharge ponctuelle de crédits IA ({credits}) qui expire à la fin du pass, ainsi que de {passFee} % de frais de plateforme sur ses frais d’inscription au lieu des {communityFee} % de Communauté — et elle cesse de compter dans votre quota gratuit de compétition active jusqu’à la fin du pass. Une compétition détient un seul pass et le conserve. Le logo de votre club et les frais d’inscription par carte fonctionnent déjà sur tous les forfaits, avec ou sans pass. Les autres compétitions de votre organisation restent soumises aux limites Communauté.",
+      nl: "Één competitie, gedurende {window} vanaf de eerste wedstrijd. Koop hem gerust vroeg: de {window} wachten op de eerste wedstrijd, en de pass loopt uiterlijk {stop} na aankoop af. De pass ({pass}) geeft die competitie {caps}. Je krijgt ook geavanceerde formats, exports en realtime, een eenmalige AI-creditbijboeking ({credits}) die vervalt als de pass afloopt, plus {passFee}% platformkosten op de inschrijfgelden in plaats van de {communityFee}% van Community — en telt de competitie niet meer mee voor je gratis actieve-competitieplek tot de pass afloopt. Een competitie heeft één pass en houdt die. Het logo van je club en inschrijfgelden per kaart werken al bij elk abonnement, met of zonder pass. Andere competities in je organisatie blijven op de Community-limieten.",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.faq.eventPass.credits.one",
+    why: "the count of AI credits in the Event Pass FAQ answer, in the language's own plural (a pass row of 1 read \"+1 AI credits\"). The number is the pass's own ai.credits.monthly row, filled by pricing/page.tsx; the answer around it says the credits are given once and expire when the pass ends.",
+    text: {
+      en: "+{count} AI credit",
+      es: "+{count} crédito de IA",
+      fr: "+{count} crédit IA",
+      nl: "+{count} AI-credit",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.faq.eventPass.credits.other",
+    why: "the count of AI credits in the Event Pass FAQ answer, in the language's own plural (a pass row of 1 read \"+1 AI credits\"). The number is the pass's own ai.credits.monthly row, filled by pricing/page.tsx; the answer around it says the credits are given once and expire when the pass ends.",
+    text: {
+      en: "+{count} AI credits",
+      es: "+{count} créditos de IA",
+      fr: "+{count} crédits IA",
+      nl: "+{count} AI-credits",
     },
   },
   {
@@ -97,12 +119,12 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.faq.upgraded.a",
-    why: "what happens to a pass when the org is on Pro and when Pro is cancelled. Source of truth: V344 org_has_feature — since #327/#337 the pass arm applies under ANY plan and only ever grants, and lib/entitlements.ts overlays the two matrices as the BETTER of each axis (lib/pass-vs-plan.ts). So 'the pass sits dormant', which V338's community-only arm made true, is now false: an L holder who subscribes to Pro keeps L's 512-entrant cap against Pro's 256 (V393 capped the rung; it had been unlimited) AND gains Pro's uncapped divisions. The canceled arm still resolves 'community', and pass rows are deleted only on refund/dispute (usecases/billing-events/disputes.ts, lib/billing.ts), never on a plan change.",
+    why: "what happens to a pass when the org is on Pro and when Pro is cancelled. Source of truth: V344 org_has_feature — since #327/#337 the pass arm applies under ANY plan and only ever grants, and lib/entitlements.ts overlays the two matrices as the BETTER of each axis (lib/pass-vs-plan.ts). So 'the pass sits dormant', which V338's community-only arm made true, is now false: an L holder who subscribes to Pro keeps L's 512-entrant cap against Pro's 256 (V393 capped the rung; it had been unlimited) AND gains Pro's uncapped divisions. The canceled arm still resolves 'community', and pass rows are deleted only on refund/dispute (usecases/billing-events/disputes.ts, lib/billing.ts), never on a plan change. C2b (2026-12-08): the pass now carries the competition on its own until the pass ends (it no longer stops with the competition's own lifecycle; it ends by its clock), and stays tied to the competition it was bought for. Owner-approved sentence.",
     text: {
-      en: "While you're on Pro, Pro's limits apply across the whole organisation — and on the competition you passed, the two are read together: whichever limit is higher wins, so nothing the pass bought is taken back. If you ever cancel Pro the pass carries that competition on its own, for as long as it is still running — a pass is tied to the competition it was bought for and stops with it.",
-      es: "Mientras estés en Pro se aplican los límites de Pro en toda la organización — y en la competición con pase se leen los dos juntos: gana el límite más alto, así que no se pierde nada de lo que compraste. Si alguna vez cancelas Pro, el pase sostiene esa competición por sí solo mientras siga en curso: un pase está ligado a la competición para la que se compró y termina con ella.",
-      fr: "Tant que vous êtes en Pro, les limites de Pro s'appliquent à toute l'organisation — et sur la compétition dotée d'un pass, les deux sont lues ensemble : la limite la plus élevée l'emporte, donc rien de ce que le pass a acheté n'est repris. Si vous annulez Pro, le pass porte seul cette compétition tant qu'elle est en cours : un pass est lié à la compétition pour laquelle il a été acheté et s'arrête avec elle.",
-      nl: "Zolang je Pro hebt gelden de limieten van Pro voor de hele organisatie — en op de competitie met pass worden de twee samen gelezen: de hoogste limiet wint, dus niets van wat de pass kocht wordt teruggenomen. Zeg je Pro op, dan draagt de pass die competitie alleen, zolang ze nog loopt: een pass hoort bij de competitie waarvoor hij gekocht is en stopt daarmee.",
+      en: "While you're on Pro, Pro's limits apply across the whole organisation — and on the competition you passed, the two are read together: whichever limit is higher wins, so nothing the pass bought is taken back. If you ever cancel Pro, the pass carries that competition on its own until the pass ends. A pass is tied to the competition it was bought for.",
+      es: "Mientras estés en Pro se aplican los límites de Pro en toda la organización — y en la competición con pase se leen los dos juntos: gana el límite más alto, así que no se pierde nada de lo que compraste. Si alguna vez cancelas Pro, el pase sostiene esa competición por sí solo hasta que termine el pase. Un pase está ligado a la competición para la que se compró.",
+      fr: "Tant que vous êtes en Pro, les limites de Pro s'appliquent à toute l'organisation — et sur la compétition dotée d'un pass, les deux sont lues ensemble : la limite la plus élevée l'emporte, donc rien de ce que le pass a acheté n'est repris. Si vous annulez Pro, le pass porte seul cette compétition jusqu’à la fin du pass. Un pass est lié à la compétition pour laquelle il a été acheté.",
+      nl: "Zolang je Pro hebt gelden de limieten van Pro voor de hele organisatie — en op de competitie met pass worden de twee samen gelezen: de hoogste limiet wint, dus niets van wat de pass kocht wordt teruggenomen. Zeg je Pro op, dan draagt de pass die competitie alleen tot de pass afloopt. Een pass hoort bij de competitie waarvoor hij gekocht is.",
     },
   },
   {
@@ -141,34 +163,78 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "upgrade.intro",
-    why: "the in-app Event Pass purchase page, read immediately before paying (/o/[orgSlug]/c/[compSlug]/upgrade). Same duration claim as pricing.pass.note. Source of truth: V328/V334.",
+    why: "the in-app Event Pass purchase page BEFORE any match is played, read immediately before paying (/o/[orgSlug]/c/[compSlug]/upgrade). The owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 2). Three claims: the pass lasts {window} from the competition's FIRST match (V582 clock_started_at), there is no subscription, and the pass ends {stop} after purchase at the latest (safety stop, V582). Both figures are slots: {window} and {stop} come from lib/event-pass-window.ts (PASS_WINDOW_DAYS, PASS_SAFETY_STOP_DAYS) in the language's own plural, never typed here.",
     text: {
-      en: "One payment upgrades this competition while it’s running — no subscription, and it stays in place even if you never go Pro.",
-      es: "Un solo pago mejora esta competición mientras está en curso — sin suscripción, y se mantiene aunque nunca pases a Pro.",
-      fr: "Un seul paiement améliore cette compétition tant qu’elle est en cours — pas d’abonnement, et cela reste en place même si vous ne passez jamais à Pro.",
-      nl: "Eén betaling upgradet deze competitie zolang ze loopt — geen abonnement, en dat blijft zo, ook als je nooit Pro neemt.",
+      en: "One payment upgrades this competition for {window}, starting at its first match. No subscription. The pass ends {stop} after you buy it at the latest.",
+      es: "Un solo pago mejora esta competición durante {window}, a partir de su primer partido. Sin suscripción. El pase termina como muy tarde {stop} después de comprarlo.",
+      fr: "Un seul paiement améliore cette compétition pendant {window}, à partir de son premier match. Pas d’abonnement. Le pass se termine au plus tard {stop} après son achat.",
+      nl: "Eén betaling upgradet deze competitie gedurende {window}, vanaf de eerste wedstrijd. Geen abonnement. De pass loopt uiterlijk {stop} na aankoop af.",
+    },
+  },
+  {
+    file: "ui",
+    key: "upgrade.introPlayed",
+    why: "the same page once matches have been played (competition_has_play, the purchase's own test): the clock then starts at purchase, so the sentence says the {window} start when you buy. The owner-approved sentence of 2026-12-08 (section 2). Source of truth: V582 competition_passes insert path stamps clock_started_at at purchase when competition_has_play is true.",
+    text: {
+      en: "One payment upgrades this competition for {window}. Matches have already been played here, so the {window} start when you buy. No subscription.",
+      es: "Un solo pago mejora esta competición durante {window}. Aquí ya se han jugado partidos, así que los {window} empiezan al comprar. Sin suscripción.",
+      fr: "Un seul paiement améliore cette compétition pendant {window}. Des matchs ont déjà été joués ici : les {window} commencent donc à l’achat. Pas d’abonnement.",
+      nl: "Eén betaling upgradet deze competitie gedurende {window}. Hier zijn al wedstrijden gespeeld, dus de {window} beginnen bij aankoop. Geen abonnement.",
+    },
+  },
+  {
+    file: "ui",
+    key: "upgrade.creditsNote",
+    why: "the buy page's sentence about the pass's credits, read immediately before paying. Two claims: both kinds are given once, at purchase (grantPassAiCredits, grantPassStreamCredits), and both expire when the pass ends (the pass buckets of both ledgers, V582 section 3; event-pass/credits.ts judges the end with pass_ends_at).",
+    text: {
+      en: "The pass comes with AI credits and Seazn credits, given once. They expire when the pass ends.",
+      es: "El pase incluye créditos de IA y créditos Seazn, una sola vez. Caducan cuando termina el pase.",
+      fr: "Le pass comprend des crédits IA et des crédits Seazn, une seule fois. Ils expirent à la fin du pass.",
+      nl: "Bij de pass krijg je eenmalig AI-credits en Seazn-credits. Ze vervallen als de pass afloopt.",
+    },
+  },
+  {
+    file: "ui",
+    key: "credits.pass.expires",
+    why: "the note beside an Event Pass's credits on Settings > Credits and on an Online Chess receipt. Source of truth: event-pass/credits.ts, which leaves the credits of an ended pass out of every balance and every spend.",
+    text: {
+      en: "expire when the pass ends",
+      es: "caducan cuando termina el pase",
+      fr: "expirent à la fin du pass",
+      nl: "vervallen als de pass afloopt",
     },
   },
   {
     file: "ui",
     key: "upgrade.active.body",
-    why: "the same page once the pass is held. Source of truth: V328/V334.",
+    why: "the same page once the pass is held. Says only that the competition is upgraded until the pass ends (the date sits on the line above it) and which things are unlocked; never a figure of days.",
     text: {
-      en: "This competition is upgraded while it’s running — divisions, entrants, formats, fees, branding and exports are all unlocked here.",
-      es: "Esta competición está mejorada mientras está en curso — divisiones, participantes, formatos, cuotas, personalización y exportaciones están todos desbloqueados aquí.",
-      fr: "Cette compétition est améliorée tant qu’elle est en cours — divisions, participants, formats, frais, image de marque et exports sont tous débloqués ici.",
-      nl: "Deze competitie is geüpgraded zolang ze loopt — divisies, deelnemers, formats, kosten, branding en exports zijn hier allemaal ontgrendeld.",
+      en: "This competition is upgraded until the pass ends — divisions, entrants, formats, fees, branding and exports are all unlocked here.",
+      es: "Esta competición está mejorada hasta que termine el pase — divisiones, participantes, formatos, cuotas, personalización y exportaciones están todos desbloqueados aquí.",
+      fr: "Cette compétition est améliorée jusqu’à la fin du pass — divisions, participants, formats, frais, image de marque et exports sont tous débloqués ici.",
+      nl: "Deze competitie is geüpgraded tot de pass afloopt — divisies, deelnemers, formats, kosten, branding en exports zijn hier allemaal ontgrendeld.",
+    },
+  },
+  {
+    file: "ui",
+    key: "upgrade.buyError.ended",
+    why: "the 410 the checkout answers for a finished or archived competition (api/billing/pass-checkout/route.ts has the same sentence in English). It no longer talks about an end date, because a past end date no longer closes a competition to a pass (C2).",
+    text: {
+      en: "This competition is finished or archived, so an Event Pass can’t be bought for it.",
+      es: "Esta competición ha finalizado o está archivada, así que no se puede comprar un Event Pass para ella.",
+      fr: "Cette compétition est terminée ou archivée : un Event Pass ne peut pas être acheté pour elle.",
+      nl: "Deze competitie is afgelopen of gearchiveerd, dus er kan geen Event Pass voor worden gekocht.",
     },
   },
   {
     file: "ui",
     key: "billing.passOffer.note",
-    why: "the Settings -> Billing offer card (components/billing-pass-offer.tsx). Two claims: the pass's duration (V328/V334) and that a passed competition stops counting against competitions.max_active — the latter is TRUE, enforced by `not exists (select 1 from competition_passes ...)` in usecases/competitions.ts and usecases/entitlement-freeze.ts.",
+    why: "the Settings -> Billing offer card (components/billing-pass-offer.tsx). Two claims: the pass's duration, and that a passed competition stops counting against competitions.max_active until the pass ends — the latter is enforced by `not exists (select 1 from competition_passes ...)` in usecases/competitions.ts and usecases/entitlement-freeze.ts (liveUnpassedCompetition; after the pass ends a competition with a division under way stays out for PASS_UNDER_WAY_DAYS more, which this one-line sentence does not describe: the help page does). Duration since plan-limits C2 (migration V582, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
     text: {
-      en: "From {price} once, upgrade a single competition while it’s running — and a competition with a pass stops counting against your active-competition limit.",
-      es: "Desde {price} una sola vez, mejora una única competición mientras está en curso: y una competición con pase deja de contar para tu límite de competiciones activas.",
-      fr: "À partir de {price} en une fois, améliorez une seule compétition tant qu’elle est en cours — et une compétition avec un pass cesse de compter dans votre limite de compétitions actives.",
-      nl: "Vanaf {price} eenmalig upgrade je één competitie zolang ze loopt — en een competitie met een pass telt niet meer mee voor je limiet van actieve competities.",
+      en: "From {price} once, upgrade a single competition for {window} from its first match — and a competition with a pass stops counting against your active-competition limit until the pass ends.",
+      es: "Desde {price} una sola vez, mejora una única competición durante {window} desde su primer partido — y una competición con pase deja de contar para tu límite de competiciones activas hasta que termine el pase.",
+      fr: "À partir de {price} en une fois, améliorez une seule compétition pendant {window} à compter de son premier match — et une compétition avec un pass cesse de compter dans votre limite de compétitions actives jusqu’à la fin du pass.",
+      nl: "Vanaf {price} eenmalig upgrade je één competitie gedurende {window} vanaf de eerste wedstrijd — en een competitie met een pass telt niet meer mee voor je limiet van actieve competities tot de pass afloopt.",
     },
   },
   {
@@ -231,23 +297,23 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.streams.passGrant.one",
-    why: "the Event Pass streaming-credit chip. A pass's streaming.credits.monthly row is a ONE-OFF amount granted when the pass is bought (usecases/stream-credits.ts: a pass key never grants monthly), so \"one-time\" is the load-bearing word.",
+    why: "the Event Pass streaming-credit chip. A pass's streaming.credits.monthly row is a ONE-OFF amount granted when the pass is bought (usecases/stream-credits.ts: a pass key never grants monthly), so \"one-time\" is load-bearing, and so is \"expire when the pass ends\": the credits sit in the pass bucket of org_stream_credits (V582 section 3) and event-pass/credits.ts leaves them out of every balance from pass_ends_at on.",
     text: {
-      en: "+{count} Seazn credit, one-time",
-      es: "+{count} crédito Seazn, una sola vez",
-      fr: "+{count} crédit Seazn, une seule fois",
-      nl: "+{count} Seazn-credit, eenmalig",
+      en: "+{count} Seazn credit, one-time. It expires when the pass ends.",
+      es: "+{count} crédito Seazn, una sola vez. Caduca cuando termina el pase.",
+      fr: "+{count} crédit Seazn, une seule fois. Il expire à la fin du pass.",
+      nl: "+{count} Seazn-credit, eenmalig. Hij vervalt als de pass afloopt.",
     },
   },
   {
     file: "marketing",
     key: "pricing.streams.passGrant.other",
-    why: "the Event Pass streaming-credit chip. A pass's streaming.credits.monthly row is a ONE-OFF amount granted when the pass is bought (usecases/stream-credits.ts: a pass key never grants monthly), so \"one-time\" is the load-bearing word.",
+    why: "the Event Pass streaming-credit chip. A pass's streaming.credits.monthly row is a ONE-OFF amount granted when the pass is bought (usecases/stream-credits.ts: a pass key never grants monthly), so \"one-time\" is load-bearing, and so is \"expire when the pass ends\": the credits sit in the pass bucket of org_stream_credits (V582 section 3) and event-pass/credits.ts leaves them out of every balance from pass_ends_at on.",
     text: {
-      en: "+{count} Seazn credits, one-time",
-      es: "+{count} créditos Seazn, una sola vez",
-      fr: "+{count} crédits Seazn, une seule fois",
-      nl: "+{count} Seazn-credits, eenmalig",
+      en: "+{count} Seazn credits, one-time. They expire when the pass ends.",
+      es: "+{count} créditos Seazn, una sola vez. Caducan cuando termina el pase.",
+      fr: "+{count} crédits Seazn, une seule fois. Ils expirent à la fin du pass.",
+      nl: "+{count} Seazn-credits, eenmalig. Ze vervallen als de pass afloopt.",
     },
   },
   {
@@ -308,7 +374,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.credits.passGrant",
-    why: "the Event Pass credit chip. The pass's grant is its own ai.credits.monthly row, paid once at purchase (lib/pass-ai-credits.ts), never monthly — so \"one-time\" is the load-bearing word and a recurring re-wording is the exact inverse claim RECURRING_GRANT_PATTERNS exists for. Entitlements v18 W2 T5 sized it BY RUNG and the chip named both, because the card sold both. REWRITTEN 2026-09-05 (owner decision: the L rung off sale): it names the grant of the rung actually being offered, interpolated from PASS_CREDIT_GRANT indexed by the cheapest SELLABLE rung — the same rung the headline price above it quotes, so the two figures on this card are about one product. The single-{count} shape is the one this chip carried BEFORE the ladder, and the defect that ended it (M's 25 printed beside L's price) cannot recur while the price and the grant are read from the same key; pricing/page.tsx derives both from `offeredRung`. It still renders unconditionally while the ladder above it is suppressed whenever loadMatrix fails soft, so it is the one credit figure a buyer is guaranteed to see.",
+    why: "the Event Pass credit chip. The pass's grant is its own ai.credits.monthly row, paid once at purchase (lib/pass-ai-credits.ts), never monthly, so \"one-time\" is the load-bearing word and a recurring re-wording is the exact inverse claim RECURRING_GRANT_PATTERNS exists for. One rung is on sale (PASS_KEYS), and the chip quotes that rung's grant through {count}, read by pricing/page.tsx from the same `offeredRung` as the headline price above it, so the two figures on the card are about one product. It still renders while the ladder above it is suppressed, whenever loadMatrix fails soft, so it is the one credit figure a buyer is guaranteed to see.",
     text: {
       en: "+{count} AI credits, one-time",
       es: "+{count} créditos de IA, una sola vez",
@@ -380,17 +446,6 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
       es: "Organización adicional",
       fr: "Organisation supplémentaire",
       nl: "Extra organisatie",
-    },
-  },
-  {
-    file: "marketing",
-    key: "pricing.addons.sizePack",
-    why: "the size-pack add-on label. Raises the entrant limit by a fixed delta (config/stripe-plans.json, +32 each) and is a ONE-OFF, not a subscription — the seed price carries no interval, which task 7’s guard asserts.",
-    text: {
-      en: "Size pack",
-      es: "Paquete de tamaño",
-      fr: "Pack de taille",
-      nl: "Size-pack",
     },
   },
   // `pricing.pass.ladder.caps` / `.capsUnlimited` (the M/L ladder's caps line)
@@ -532,12 +587,12 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "billing.community.f7",
-    why: "realtime scoring, ✗ row. Source of truth: plan_entitlements realtime, false on community.",
+    why: "live scores updating instantly, ✗ row. Source of truth: plan_entitlements realtime, false on community. Wording owner-approved 2026-12-11 (second page; changed after the first approval): it said \"Realtime scoreboard\" until plan-limits gate-fix point 5 (owner, 2026-12-11) gave the comparisons a \"Live scores update instantly\" row, and the card now says the row's own words (pricing.matrix.realtime.scores).",
     text: {
-      en: "Realtime scoreboard",
-      es: "Marcador en tiempo real",
-      fr: "Tableau des scores en temps réel",
-      nl: "Realtime scorebord",
+      en: "Live scores update instantly",
+      es: "Los marcadores en directo se actualizan al instante",
+      fr: "Les scores en direct se mettent à jour instantanément",
+      nl: "Live scores worden direct bijgewerkt",
     },
   },
   {
@@ -620,12 +675,64 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "billing.pro.f7",
-    why: "realtime scoring, ✓ row. Source of truth: plan_entitlements realtime, true on pro.",
+    why: "live scores updating instantly, ✓ row. Source of truth: plan_entitlements realtime, true on pro. Wording owner-approved 2026-12-11 (second page; changed after the first approval): it said \"Realtime scoreboard\" until plan-limits gate-fix point 5 (owner, 2026-12-11); the card now says the row's own words (pricing.matrix.realtime.scores).",
     text: {
-      en: "Realtime scoreboard",
-      es: "Marcador en tiempo real",
-      fr: "Tableau des scores en temps réel",
-      nl: "Realtime scorebord",
+      en: "Live scores update instantly",
+      es: "Los marcadores en directo se actualizan al instante",
+      fr: "Les scores en direct se mettent à jour instantanément",
+      nl: "Live scores worden direct bijgewerkt",
+    },
+  },
+  // ── The "Live scores update instantly" row (plan-limits gate-fix point 5, owner 2026-12-11) ─────────────────────────────────────────────
+  //
+  // One entitlement, two rows: `realtime` decides how instantly the screens update (the row above it) AND how instantly live scores reach the
+  // public pages (components/public-site/use-live-competition.ts, match-centre/use-live-fixture.ts: a pushed change where the plan has it, a poll
+  // where not). Both rows read the one plan_entitlements cell (lib/pricing-matrix.ts ALSO_SAID_BY, lib/pass-comparison.ts), so they cannot disagree.
+  // The note names the PUBLIC PAGES only: a stream's overlay is not decided by `realtime` (its signed key earns realtime on every plan,
+  // server/overlay/overlay-access.ts), and a note saying "live scores still update, a little later" would be false of it both ways.
+  // NO SECONDS are printed: the poll is 15 s on a match page and the hub's own cadence elsewhere, and a figure would go stale.
+  {
+    file: "marketing",
+    key: "pricing.matrix.realtime.scores",
+    why: "Wording owner-approved 2026-12-11 (plan-limits gate-fix point 5, second page: the row and its words). The /pricing row: live scores reach the public pages instantly where the plan has `realtime`. Source of truth: plan_entitlements realtime (false on community, true on the pass and Pro), read through ALSO_SAID_BY in lib/pricing-matrix.ts.",
+    text: {
+      en: "Live scores update instantly",
+      es: "Los marcadores en directo se actualizan al instante",
+      fr: "Les scores en direct se mettent à jour instantanément",
+      nl: "Live scores worden direct bijgewerkt",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.matrix.realtime.scores.note",
+    why: "Wording owner-approved 2026-12-11 (plan-limits gate-fix point 5, second page). What a plan without `realtime` still gets on the public pages: they poll (components/public-site/use-live-competition.ts: HUB_POLL_MS while anything is live; match-centre/use-live-fixture.ts: POLL_MS), so a dash under the row would otherwise read as \"live scores do not update\". No number of seconds. Names the public pages only: the overlay of a stream is not decided by this row.",
+    text: {
+      en: "Without it, live scores on the public pages still update, a little later.",
+      es: "Sin esto, los marcadores en directo de las páginas públicas se siguen actualizando, un poco más tarde.",
+      fr: "Sans cela, les scores en direct des pages publiques se mettent quand même à jour, un peu plus tard.",
+      nl: "Zonder dit worden live scores op de openbare pagina’s nog steeds bijgewerkt, iets later.",
+    },
+  },
+  {
+    file: "ui",
+    key: "upgrade.limit.realtime.scores",
+    why: "Wording owner-approved 2026-12-11 (plan-limits gate-fix point 5, second page). The in-app comparison's row: the same sentence as pricing.matrix.realtime.scores (pass-comparison.test.ts holds the pair), read through PASS_COMPARE_ROWS (lib/pass-comparison.ts) from plan_entitlements realtime.",
+    text: {
+      en: "Live scores update instantly",
+      es: "Los marcadores en directo se actualizan al instante",
+      fr: "Les scores en direct se mettent à jour instantanément",
+      nl: "Live scores worden direct bijgewerkt",
+    },
+  },
+  {
+    file: "ui",
+    key: "upgrade.limit.realtime.scores.note",
+    why: "Wording owner-approved 2026-12-11 (plan-limits gate-fix point 5, second page). The in-app row's note, the same sentence as pricing.matrix.realtime.scores.note.",
+    text: {
+      en: "Without it, live scores on the public pages still update, a little later.",
+      es: "Sin esto, los marcadores en directo de las páginas públicas se siguen actualizando, un poco más tarde.",
+      fr: "Sans cela, les scores en direct des pages publiques se mettent quand même à jour, un peu plus tard.",
+      nl: "Zonder dit worden live scores op de openbare pagina’s nog steeds bijgewerkt, iets later.",
     },
   },
   // ── The extra-organisation TIP (v17 gap wave 7, task 7, #299) ──────────────
@@ -831,28 +938,6 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   },
   {
     file: "ui",
-    key: "pass.entry.ended.reasonTerminal",
-    why: "WHY a pass stopped applying on the `terminal` arm. Two claims: nothing is deleted (true — the row survives; only refund/dispute deletes it, usecases/billing-events/refunds.ts and usecases/billing-events/disputes.ts) and the pass has stopped lifting LIMITS (true of the competition's own caps, via V338's pass arm requiring a non-terminal status). Deliberately says 'its limits', NOT the org's: #347 records that usecases/competitions.ts:88 and entitlement-freeze.ts still exempt on bare row existence, so the org-level active-competition quota is a claim this sentence must not make.",
-    text: {
-      en: "Nothing is deleted — this competition is finished or archived, so its Event Pass has stopped lifting its limits.",
-      es: "No se ha eliminado nada — esta competición está finalizada o archivada, así que su pase de evento ha dejado de ampliar sus límites.",
-      fr: "Rien n'est supprimé — cette compétition est terminée ou archivée, donc son Event Pass a cessé de relever ses limites.",
-      nl: "Er wordt niets verwijderd — deze competitie is afgerond of gearchiveerd, dus de Event Pass verhoogt de limieten niet meer.",
-    },
-  },
-  {
-    file: "ui",
-    key: "pass.entry.ended.reasonPastEnds",
-    why: "WHY a pass stopped applying on the `past_ends_on` arm, plus the one action that reverses it. 'Update the end date' is honest — the rule reads competitions.ends_on live (entitlements.ts passLockReason, PASS_END_GRACE_DAYS = 7, strict <) so moving the date does restore the pass. Bound worth knowing: the resolver caches for ENT_TTL_SECONDS = 300 and no competition write invalidates it, so the advice takes up to 5 minutes to take effect.",
-    text: {
-      en: "Nothing is deleted — this competition is past its end date, so its Event Pass has stopped lifting its limits. Update the end date if it is still running.",
-      es: "No se ha eliminado nada — esta competición ha superado su fecha de fin, así que su pase de evento ha dejado de ampliar sus límites. Actualiza la fecha de fin si sigue en marcha.",
-      fr: "Rien n'est supprimé — cette compétition a dépassé sa date de fin, donc son Event Pass a cessé de relever ses limites. Modifiez la date de fin si elle est toujours en cours.",
-      nl: "Er wordt niets verwijderd — deze competitie is voorbij de einddatum, dus de Event Pass verhoogt de limieten niet meer. Pas de einddatum aan als de competitie nog loopt.",
-    },
-  },
-  {
-    file: "ui",
     key: "pass.entry.ended.nextBody",
     why: "what is still true once the pass has ended, on the /upgrade page's Pro panel. MUST NOT claim Pro is a superset of the pass — that is #337: plan_entitlements gives event_pass_l entrants.per_division.max = null (unlimited, V341) against pro's 256 (V270), so 'the same limits' is FALSE for an L holder AND is contradicted by the comparison table on the same screen. The approved wording claims only BREADTH (every competition, not just this one) and CONTINUITY (next season), both of which hold for either rung. Source of truth: V341, V270, and upgrade/page.tsx's own header note.",
     text: {
@@ -871,6 +956,61 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
       es: "Crear la próxima edición",
       fr: "Créer la prochaine édition",
       nl: "Volgende editie aanmaken",
+    },
+  },
+  {
+    file: "ui",
+    key: "pass.dates.waiting.lead",
+    why: "the first sentence of the line on a pass whose 30 days have not started. {window} is the figure from lib/event-pass-window.ts. Owner-approved wording of 2026-12-08 (design A). True because the clock starts at the competition's first match (V582 starts_pass_clock).",
+    text: {
+      en: "Your {window} start at the first match.",
+      es: "Tus {window} empiezan en el primer partido.",
+      fr: "Vos {window} commencent au premier match.",
+      nl: "Je {window} beginnen bij de eerste wedstrijd.",
+    },
+  },
+  {
+    file: "ui",
+    key: "pass.dates.waiting.rest",
+    why: "the second sentence of the same line. {date} is purchase + PASS_SAFETY_STOP_DAYS, the safety stop (V582 safety_stop_at). It is the LATEST end a not-yet-started pass can have, so the sentence says 'at the latest'.",
+    text: {
+      en: "The pass ends {date} at the latest.",
+      es: "El pase termina el {date} como muy tarde.",
+      fr: "Le pass se termine le {date} au plus tard.",
+      nl: "De pass loopt uiterlijk af op {date}.",
+    },
+  },
+  {
+    file: "ui",
+    key: "pass.dates.running",
+    why: "the line on a running pass: the end instant, date and time, in the organisation's zone. Source of truth: passEndsAtSql = least(clock + 720 h, stop).",
+    text: {
+      en: "Ends {date}",
+      es: "Termina el {date}",
+      fr: "Se termine le {date}",
+      nl: "Loopt af op {date}",
+    },
+  },
+  {
+    file: "ui",
+    key: "pass.dates.runningSoon",
+    why: "the same line in the last PASS_ENDING_SOON_DAYS days (the date is drawn amber): adds that nothing is deleted when it ends. True: the pass row and the competition's data are never deleted by the end (only a refund or dispute deletes the row).",
+    text: {
+      en: "Ends {date}. Nothing is deleted when it ends.",
+      es: "Termina el {date}. No se elimina nada cuando termina.",
+      fr: "Se termine le {date}. Rien n’est supprimé à la fin.",
+      nl: "Loopt af op {date}. Er wordt niets verwijderd als de pass afloopt.",
+    },
+  },
+  {
+    file: "ui",
+    key: "pass.dates.ended",
+    why: "the line on an ended pass: nothing is deleted, the day it ended, and that the plan's limits apply again (the resolver stops honouring the pass: V582 pass_applies).",
+    text: {
+      en: "Nothing is deleted. The pass ended on {date}, so your plan’s limits apply again.",
+      es: "No se elimina nada. El pase terminó el {date}, así que vuelven a aplicarse los límites de tu plan.",
+      fr: "Rien n’est supprimé. Le pass s’est terminé le {date} : les limites de votre formule s’appliquent de nouveau.",
+      nl: "Er wordt niets verwijderd. De pass is afgelopen op {date}, dus de limieten van je abonnement gelden weer.",
     },
   },
   // ── THE THREE PLAN CARDS' BULLETS (entitlements v18 W2) ────────────────────
@@ -957,13 +1097,46 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   },
   {
     file: "marketing",
-    key: "pricing.pass.f1",
-    why: "the pass's DURATION, on its own card. V328/V334 (org_has_feature) bind the pass arm to the competition's own lifecycle — it drops out once the competition is archived or completed, or more than 7 days past its end date — so the pass is bounded, not permanent. 'forever' was false here for a whole wave (v17 gap wave 7). The scope word is load-bearing too: ONE competition, not the organisation.",
+    key: "pricing.community.f7",
+    why: "Wording owner-approved 2026-12-11 (the ruling behind it is the owner's, 2026-12-08). That the slideshow and the court screens are on EVERY plan, Community included (plan limits C7, owner 2026-12-08: the slideshow was found to run on Community while the pass card and the comparison tied it to a paid plan). No plan_entitlements row backs it: nothing asks hasFeature to open them, so CARD_SURFACES lists it as unclaimed with that reason, and `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation and scans every door for a gate. Deliberately says nothing about how fast they update: that is `realtime`, claimed on the pass and Pro cards.",
     text: {
-      en: "Upgrades ONE competition while it runs",
-      es: "Mejora UNA competición mientras se disputa",
-      fr: "Améliore UNE compétition tant qu’elle se déroule",
-      nl: "Upgradet ÉÉN competitie zolang die loopt",
+      en: "Slideshow & court screens for your TVs",
+      es: "Presentación y pantallas de pista para tus teles",
+      fr: "Diaporama et écrans de terrain pour vos télés",
+      nl: "Diavoorstelling & baanschermen voor je tv's",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.pass.f1",
+    why: "the pass's DURATION, on its own card, with the scope word that is load-bearing too: ONE competition, not the organisation. Duration since plan-limits C2 (migration V582, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
+    text: {
+      en: "Upgrades ONE competition for {window} from its first match",
+      es: "Mejora UNA competición durante {window} desde su primer partido",
+      fr: "Améliore UNE compétition pendant {window} à compter de son premier match",
+      nl: "Upgradet ÉÉN competitie gedurende {window} vanaf de eerste wedstrijd",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.pass.span.days.one",
+    why: "the singular of a count of days, for the figures the pricing page prints ({window}, {stop}) in the pass copy. The words are the claim's unit; the number is lib/event-pass-window.ts's.",
+    text: {
+      en: "{count} day",
+      es: "{count} día",
+      fr: "{count} jour",
+      nl: "{count} dag",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.pass.span.days.other",
+    why: "the plural of a count of days, same use. English and the three other languages differ in plural category, so each has its own pair.",
+    text: {
+      en: "{count} days",
+      es: "{count} días",
+      fr: "{count} jours",
+      nl: "{count} dagen",
     },
   },
   {
@@ -1035,12 +1208,12 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.pass.f7",
-    why: "realtime on the passed competition. The realtime row on 'event_pass'. Same feature the comparison table calls 'Realtime scoreboard & slideshow', worded to match so a reader comparing card to table is reading one claim.",
+    why: "Wording owner-approved 2026-12-11 (plan limits C7). Realtime on the passed competition. The realtime row on 'event_pass' (CARD_SURFACES: \"updated instantly\"). The slideshow and the court screens themselves are on every plan (plan limits C7), so the claim is that the pass makes them update instantly (push instead of a poll); the comparison table's row is 'Screens update instantly', one claim in both places. It used to read 'Realtime scoreboard & slideshow', which tied the slideshow to the pass.",
     text: {
-      en: "Realtime scoreboard & slideshow",
-      es: "Marcador y presentación en tiempo real",
-      fr: "Tableau de score et diaporama en temps réel",
-      nl: "Live scorebord & diavoorstelling",
+      en: "Slideshow & court screens, updated instantly",
+      es: "Presentación y pantallas de pista, actualizadas al instante",
+      fr: "Diaporama et écrans de terrain, mis à jour instantanément",
+      nl: "Diavoorstelling & baanschermen, direct bijgewerkt",
     },
   },
   {
@@ -1151,6 +1324,17 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
       es: "Publicaciones de resultados redactadas automáticamente",
       fr: "Articles de résultats rédigés automatiquement",
       nl: "Automatisch opgestelde wedstrijdverslagen",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.pro.f10",
+    why: "Wording owner-approved 2026-12-11 (plan limits C7). Realtime on Pro. The realtime row on 'pro' (CARD_SURFACES: \"updated instantly\"), the same sentence as the pass card's last bullet for the same row (plan limits C7). The slideshow and court screens themselves are on every plan; Pro's differ in updating instantly. Sits after the colours-on-the-slideshow bullet (pricing.pro.f6, `dashboard.theme`) so the two slideshow lines read together.",
+    text: {
+      en: "Slideshow & court screens, updated instantly",
+      es: "Presentación y pantallas de pista, actualizadas al instante",
+      fr: "Diaporama et écrans de terrain, mis à jour instantanément",
+      nl: "Diavoorstelling & baanschermen, direct bijgewerkt",
     },
   },
   {

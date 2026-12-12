@@ -11,7 +11,6 @@ import { recordPackRefund } from "@/lib/credits";
 // stream-credits-checkout.ts, shared with reconcile-on-return (Task 14 G1).
 import { findStreamPurchase, recordStreamPackRefund } from "@/server/usecases/stream-credits";
 import { isPassKey, type PassKey } from "@/lib/currency";
-import { reversePassCreditOnRefund } from "@/server/usecases/pass-credit";
 import { getStripe } from "@/lib/stripe";
 import { passRevokedEmail } from "@/lib/email";
 import type { PassRevokedArgs } from "@/lib/email-templates";
@@ -64,14 +63,13 @@ export async function queuePassRevokedEmail(
  *  transaction (`inRevoke`), only when a pass row was deleted: a redelivered
  *  refund finds no pass and asks for nothing, and the charge-id once-key holds
  *  the rest. An org with no current owner still loses the pass; nobody is told.
- *
- *  The read is no longer gated on `charge.refunded` (v17 #294). A PARTIAL refund
- *  leaves the pass row alone but still runs `reversePassCreditOnRefund` below,
- *  and that path's staff alert has to name the rung too — which is only knowable
- *  here, from the row, before it can be deleted. One extra indexed lookup by
- *  payment intent on partial refunds; the owner's notice is still gated on the
- *  delete, so nothing customer-visible changes. */
+ *  A PARTIAL refund leaves the pass row alone (`revokePassForRefundedCharge`
+ *  deletes only on a full refund), so nobody is told then either, and none of
+ *  the reads above are made for it. */
 export async function revokePassForRefundedChargeAndNotify(charge: Stripe.Charge): Promise<void> {
+  // Only a full refund takes a pass back (`revokePassForRefundedCharge` ends on the same flag), so a partial one has no notice to prepare:
+  // none of the lookups below are made for it.
+  if (!charge.refunded) return;
   const intent =
     typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
   const [ctx] = intent
@@ -111,12 +109,6 @@ export async function revokePassForRefundedChargeAndNotify(charge: Stripe.Charge
         }
       : {},
   );
-  // Unconditional — not gated on the revoke: a partial refund leaves the pass
-  // row in place (revokePassForRefundedCharge only deletes on a full refund),
-  // but the credit reversal question is about the CHARGE's refund state, not
-  // the pass row's survival. `intent` is only undefined for a charge with no
-  // payment_intent, which could never have a redemption row to reverse.
-  if (intent) await reversePassCreditOnRefund(intent, passKey);
 }
 
 /** AI credit-pack refund (v17 SPEC-2 §5, Phase 3 Task 4): a refunded pack

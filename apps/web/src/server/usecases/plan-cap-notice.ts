@@ -82,7 +82,8 @@ export async function planCapNoticesFor(args: {
     // Before the transaction: `getLimit` asks the pooled connection, which inside a transaction is the pool's self-deadlock (lib/db.ts).
     const limit = await readBuilderEntrantLimit(orgId, competitionId);
     if (limit === null) return out;
-    const capOwner: CapOwner = entrantCapFor(limit.cap, viewerPlan, limit.communityFigure).community ? "plan" : "special";
+    // Staff's own limit is theirs whatever its figure; otherwise only Community's own figure on a Community viewer is the plan's.
+    const capOwner: CapOwner = limit.staffLimit ? "staff" : entrantCapFor(limit.cap, viewerPlan, limit.communityFigure).community ? "plan" : "special";
     const ids = divisions.map((d) => d.id);
 
     const facts = await withTenant(orgId, async (tx) => {

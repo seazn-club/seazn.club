@@ -13,6 +13,11 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BillingPassOffer } from "@/components/billing-pass-offer";
 import enUi from "@/dictionaries/en/ui.json";
+import esUi from "@/dictionaries/es/ui.json";
+import frUi from "@/dictionaries/fr/ui.json";
+import nlUi from "@/dictionaries/nl/ui.json";
+import type { Dict } from "@/lib/i18n-constants";
+import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 
 const ROWS = [
   { id: "c1", name: "Summer League", slug: "summer-league" },
@@ -21,7 +26,7 @@ const ROWS = [
 
 const render = (rows: typeof ROWS) =>
   renderToStaticMarkup(
-    <BillingPassOffer rows={rows} orgSlug="riverside" price="$29" dict={enUi} />,
+    <BillingPassOffer rows={rows} orgSlug="riverside" price="$29" dict={enUi} locale="en" />,
   );
 
 describe("BillingPassOffer", () => {
@@ -51,5 +56,29 @@ describe("BillingPassOffer", () => {
 
   it("carries a stable hook for the surface", () => {
     expect(render(ROWS)).toContain("data-pass-offer");
+  });
+});
+
+describe("BillingPassOffer: the sentence says how long the pass lasts (plan C2b)", () => {
+  // The owner's approved sentence (2026-12-08, section 4), figure from lib/event-pass-window.ts: nothing in the dictionary is a number.
+  const text = (html: string) => html.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  it("reads the approved English sentence with the window from the constants", () => {
+    expect(text(render(ROWS))).toContain(
+      `From $29 once, upgrade a single competition for ${PASS_WINDOW_DAYS} days from its first match — and a competition with a pass stops counting against your active-competition limit until the pass ends.`,
+    );
+  });
+
+  it("writes the window in each language's own plural and leaves no token behind", () => {
+    let checked = 0;
+    const words = { en: "days", es: "días", fr: "jours", nl: "dagen" } as const;
+    const dicts = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as const;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const dict = { ...enUi, ...dicts[locale] } as unknown as Dict;
+      const html = text(renderToStaticMarkup(<BillingPassOffer rows={ROWS} orgSlug="riverside" price="$29" dict={dict} locale={locale} />));
+      expect(html, locale).toContain(`${PASS_WINDOW_DAYS} ${words[locale]}`);
+      expect(html, locale).not.toMatch(/[{}]/);
+      checked++;
+    }
+    expect(checked).toBe(4);
   });
 });

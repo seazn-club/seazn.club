@@ -212,7 +212,7 @@ describe("buildPassCheckoutParams (v3/07 §3)", () => {
     expect(other.invoice_creation?.invoice_data?.description).toBe("Event Pass — Autumn Open");
   });
 
-  // v17 #294 — the L rung. `pass_key` in the session metadata is the ONLY thing
+  // v17 #294 — the rung. `pass_key` in the session metadata is the ONLY thing
   // that tells the webhook / reconcile-on-return path which rung was bought, and
   // the invoice description is the only thing that tells the BUYER: both rungs
   // land in the same invoices.list() on the billing page and on PDFs that are
@@ -227,17 +227,15 @@ describe("buildPassCheckoutParams (v3/07 §3)", () => {
     }
   });
 
-  it("names the rung on the invoice line, so a $59 L is not filed as a $29 M", () => {
+  it("names the rung on the invoice line, followed by the competition", () => {
     const m = buildPassCheckoutParams({ ...pass, passKey: "event_pass" });
-    const l = buildPassCheckoutParams({ ...pass, passKey: "event_pass_l" });
     expect(m.invoice_creation?.invoice_data?.description).toBe("Event Pass — Riverside Cup");
-    expect(l.invoice_creation?.invoice_data?.description).toBe("Event Pass L — Riverside Cup");
     // The competition name still varies independently — the rung label is a
     // prefix, not a replacement for the per-competition naming above.
     expect(
-      buildPassCheckoutParams({ ...pass, passKey: "event_pass_l", competitionName: "Autumn Open" })
+      buildPassCheckoutParams({ ...pass, passKey: "event_pass", competitionName: "Autumn Open" })
         .invoice_creation?.invoice_data?.description,
-    ).toBe("Event Pass L — Autumn Open");
+    ).toBe("Event Pass — Autumn Open");
   });
 });
 
@@ -317,49 +315,12 @@ describe("checkout branding", () => {
     expect("payment_method_collection" in noTrial).toBe(false);
     expect(noTrial.subscription_data?.trial_period_days).toBeUndefined();
   });
-});
 
-// D13: a pass holder converting to Pro is asked for a card even during the
-// trial. Without this the credited subscription can start with nothing to
-// charge, and Stripe cancels it at trial end (missing_payment_method: "cancel")
-// after the credit has already been handed over.
-describe("requireCard on a trial checkout (v3/07 D13)", () => {
-  it("drops payment_method_collection so the trial still collects a card", () => {
-    const p = buildEmbeddedCheckoutParams({ ...base, requireCard: true, customerEmail: "a@b.com" });
-    // The trial itself is untouched — 14 free days, but a card on file.
-    expect("payment_method_collection" in p).toBe(false);
-    expect(p.subscription_data?.trial_period_days).toBe(14);
-    expect(p.subscription_data?.trial_settings).toEqual({
-      end_behavior: { missing_payment_method: "cancel" },
-    });
-  });
-
-  it("changes nothing for a trial checkout that does not require a card", () => {
-    const p = buildEmbeddedCheckoutParams({ ...base, requireCard: false, customerEmail: "a@b.com" });
-    expect(p.payment_method_collection).toBe("if_required");
-    expect(p).toEqual(buildEmbeddedCheckoutParams({ ...base, customerEmail: "a@b.com" }));
-  });
-
-  it("is a no-op without a trial — trialDays 0 already always collects a card", () => {
-    const withFlag = buildEmbeddedCheckoutParams({
-      ...base,
-      trialDays: 0,
-      requireCard: true,
-      customerEmail: "a@b.com",
-    });
-    expect("payment_method_collection" in withFlag).toBe(false);
-    expect(withFlag).toEqual(
-      buildEmbeddedCheckoutParams({ ...base, trialDays: 0, customerEmail: "a@b.com" }),
-    );
-  });
-
-  // Credit is delivered as a customer balance transaction precisely BECAUSE
-  // this stays on: Checkout rejects `discounts` together with
-  // allow_promotion_codes, so a coupon was never available.
-  it("leaves allow_promotion_codes on, which is why credit is not a coupon", () => {
-    const p = buildEmbeddedCheckoutParams({ ...base, requireCard: true, customerEmail: "a@b.com" });
+  it("takes a promotion code the payer types in at Checkout, and sends no discount of its own", () => {
+    const p = buildEmbeddedCheckoutParams({ ...base, customerEmail: "a@b.com" });
     expect(p.allow_promotion_codes).toBe(true);
     expect("discounts" in p).toBe(false);
+    expect("discounts" in (p.subscription_data ?? {})).toBe(false);
   });
 });
 

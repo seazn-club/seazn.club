@@ -114,6 +114,18 @@ describe("passBeatsPlan", () => {
     expect(passBeatsPlan(grants, community)).toBe(true);
   });
 
+  it("credits a pass gives once are not compared with credits a plan gives every month, however many more they are", () => {
+    const keys = ["ai.credits.monthly", "streaming.credits.monthly"];
+    for (const feature_key of keys) {
+      const row = (int_value: number | null) => [{ feature_key, bool_value: null, int_value }];
+      expect(passBeatsPlan(row(10), row(8)), feature_key).toBe(false);
+      expect(passBeatsPlan(row(1000), row(0)), feature_key).toBe(false);
+    }
+    expect(keys.length, "both credits").toBe(2);
+    // The same figures on a limit, which both sides mean in the same way, do count.
+    expect(passBeatsPlan([{ feature_key: "divisions.per_competition.max", bool_value: null, int_value: 10 }], [{ feature_key: "divisions.per_competition.max", bool_value: null, int_value: 8 }])).toBe(true);
+  });
+
   it("ignores keys the plan does not carry at all", () => {
     // The plan matrix is sparse and a missing row already means "fall through to
     // false/0" in the resolver, NOT "unlimited". Counting absence as a win would

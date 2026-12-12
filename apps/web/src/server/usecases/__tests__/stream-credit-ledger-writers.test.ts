@@ -2,8 +2,8 @@
 // Pure: no database, no network — the TypeScript parser over the source tree. Two things are pinned here and neither is
 // visible from the history reader's own tests:
 //
-//   1. THE TWELVE INSERT SITES. `org_stream_credits` is written from twelve statements: nine in stream-credits.ts and three in the
-//      Online Chess package writer (online-package/ledger.ts). The history names a row by its shape, so a thirteenth writer (or a
+//   1. THE THIRTEEN INSERT SITES. `org_stream_credits` is written from thirteen statements: ten in stream-credits.ts and three in the
+//      Online Chess package writer (online-package/ledger.ts). The history names a row by its shape, so a fourteenth writer (or a
 //      renamed one) must fail HERE, by name, before it can ship a row the classifier labels wrongly. The sites are held to
 //      `LEDGER_WRITER_SITES` (_ledger-writer-sites.ts — an oracle typed from the writers' contract), each file to ITS sites, in
 //      both directions, and no other production file may write the table at all.
@@ -15,7 +15,7 @@
 //      access cannot walk past it.
 //
 // Mutant table (each run once by hand against a copy; see the PR):
-//   W1 tenth site     add an `insert into org_stream_credits` to any function                  -> "the insert sites ARE the nine" / "…exactly its three"
+//   W1 eleventh site  add an `insert into org_stream_credits` to any function                  -> "the insert sites ARE the ten" / "…exactly its three"
 //   W2 renamed site   move a site's insert into a differently named function                   -> same test
 //   W3 other file     write the table (insert / update / delete) from any other production file -> "no other production file writes"
 //   W3b package file  add, rename or turn into an update a write in online-package/ledger.ts  -> "the package writer inserts at exactly its three sites"
@@ -154,7 +154,7 @@ describe("the scanners see the evasions (W9) — each run on a synthetic source"
   });
 });
 
-describe("the twelve ledger writers", () => {
+describe("the thirteen ledger writers", () => {
   const writerSource = readSource(WRITER_FILE);
   const found = ledgerWrites(parseSource(WRITER_FILE, writerSource));
   /** The registry's sites of one file: each file is held to its own, in both directions. */
@@ -163,28 +163,28 @@ describe("the twelve ledger writers", () => {
   const judge = (file: string, writes: ReturnType<typeof ledgerWrites>) =>
     writes.map((w) => `${w.verb} = ${sitesOf(file).filter((s) => s.fn === w.fn && w.raw.includes(s.needle)).map((s) => `${s.fn}() ${s.needle}`).join(" & ") || `no site (${w.fn}())`}`);
 
-  it("the registry is the twelve — nine in the match-credit writer, three in the package writer, and no site names a file that does not hold it", () => {
-    expect(LEDGER_WRITER_SITES).toHaveLength(12);
-    expect(sitesOf(WRITER_FILE)).toHaveLength(9);
+  it("the registry is the thirteen — ten in the match-credit writer, three in the package writer, and no site names a file that does not hold it", () => {
+    expect(LEDGER_WRITER_SITES).toHaveLength(13);
+    expect(sitesOf(WRITER_FILE)).toHaveLength(10);
     expect(sitesOf(PACKAGE_WRITER_FILE)).toHaveLength(3);
     expect(sitesOf(WRITER_FILE).length + sitesOf(PACKAGE_WRITER_FILE).length, "every site names one of the two files").toBe(LEDGER_WRITER_SITES.length);
   });
 
-  it("the insert sites ARE the nine in the registry — each named, each found once, nothing else (W1, W2)", () => {
-    const nine = sitesOf(WRITER_FILE);
+  it("the insert sites ARE the ten in the registry — each named, each found once, nothing else (W1, W2)", () => {
+    const ten = sitesOf(WRITER_FILE);
     expect(found.length, "anti-vacuity: the scan found the writers at all").toBeGreaterThan(0);
     expect(found.every((w) => w.verb === "insert into"), "stream-credits.ts only INSERTS: the ledger is append-only").toBe(true);
     const claimed = new Map<string, number>();
     const unaccounted: string[] = [];
     for (const w of found) {
-      const hits = nine.filter((s) => s.fn === w.fn && w.raw.includes(s.needle));
+      const hits = ten.filter((s) => s.fn === w.fn && w.raw.includes(s.needle));
       if (hits.length !== 1) unaccounted.push(`${WRITER_FILE}:${w.line} in ${w.fn}() matches ${hits.length} registry sites`);
       for (const h of hits) claimed.set(h.key, (claimed.get(h.key) ?? 0) + 1);
     }
     expect(unaccounted, "an insert site the registry does not name exactly once").toEqual([]);
     expect([...claimed.entries()].filter(([, n]) => n !== 1), "a registry site found more than once").toEqual([]);
-    expect([...claimed.keys()].sort(), "a registry site no insert matches").toEqual(nine.map((s) => s.key).sort());
-    expect(found, "nine statements write the ledger here").toHaveLength(9);
+    expect([...claimed.keys()].sort(), "a registry site no insert matches").toEqual(ten.map((s) => s.key).sort());
+    expect(found, "ten statements write the ledger here").toHaveLength(10);
   });
 
   it("the registry's own keys, functions and needles are distinct — a site cannot hide behind another's name", () => {

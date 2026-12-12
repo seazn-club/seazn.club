@@ -276,7 +276,7 @@ describe.skipIf(!HAS_DB)(
     it("a passed competition's public dashboard does not count against the cap", async () => {
       // v3/07 §3: an Event Pass buys its competition out of the quota, exactly as
       // `competitions.max_active` already treated it — for as long as the pass
-      // APPLIES (V343's pass_applies), which is the shared predicate.
+      // APPLIES (`liveUnpassedCompetition`), which is the shared predicate.
       const auth = await seedOrg("community");
       const cap = await publicCap(auth);
       for (let i = 1; i <= cap; i += 1) {

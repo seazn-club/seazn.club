@@ -47,7 +47,7 @@ vi.mock("@/lib/stripe", () => ({ getStripe: () => stripeMock.stripe }));
 import { sql } from "@/lib/db";
 import { staffDisputeAlertEmail } from "@/lib/email";
 import { hasFeature } from "@/lib/entitlements";
-import type { PassKey } from "@/lib/currency";
+import type { PassKey, RetiredPassKey } from "@/lib/currency";
 import { captureError } from "@/lib/sentry";
 import { log } from "@/server/logger";
 import { processStripeEvent } from "@/server/usecases/billing-events";
@@ -140,10 +140,9 @@ async function addonStatuses(walletId: string): Promise<Record<string, string>> 
   return Object.fromEntries(rows.map((r) => [r.stripe_item_id ?? "granted", r.status]));
 }
 
-// A community org that bought an Event Pass for one competition. `passKey`
-// selects the rung (v17 #294) — the staff alert has to name the RIGHT product,
-// or a disputed $59 L purchase reads to staff as the $29 M one.
-async function seedPassOrg(passKey: PassKey = "event_pass"): Promise<{
+// A community org that bought an Event Pass for one competition. `passKey` is the key the row stores (v17 #294): the retired larger
+// rung is a legitimate stored key for a pass the old app recorded, and the staff alert has to name a product that exists.
+async function seedPassOrg(passKey: PassKey | RetiredPassKey = "event_pass"): Promise<{
   orgId: string;
   compId: string;
   intent: string;
@@ -432,6 +431,7 @@ describe.skipIf(!HAS_DB)("platform-charge disputes — subscription", () => {
     const { orgId, customer } = await seedSubOrg("pro");
     stripeMock.retrieve.mockResolvedValue({
       customer,
+      description: "Subscription creation", // what Stripe writes on a subscription invoice's charge
     } as unknown as Stripe.Charge);
     const did = "dp_" + uniq();
     const ev = {
@@ -506,22 +506,20 @@ describe.skipIf(!HAS_DB)("platform-charge disputes — Event Pass", () => {
     expect(drops(), "the alert was queued, not dropped").toEqual({ logged: 0, issues: 0 });
   });
 
-  // v17 #294: the alert carries the RUNG, not just "a pass". Staff triaging a
-  // chargeback see the product that was actually bought — a $59 Event Pass L
-  // labelled "Event Pass" sends them looking for a $29 charge that never existed.
-  it("names the L rung on the staff alert for a disputed Event Pass L", async () => {
+  // v17 #294: the alert carries the product, not just "a pass". A pass the old app recorded under the retired larger rung is
+  // alerted as the Event Pass that is sold: staff never read a label for a product the dictionary no longer names.
+  it("alerts a disputed pass recorded under the retired larger rung as the Event Pass", async () => {
     const { intent, orgName } = await seedPassOrg("event_pass_l");
     const did = "dp_" + uniq();
     await processStripeEvent(passDisputeEvent("closed", intent, did, "lost"));
     expect(staffAlert).toHaveBeenCalledTimes(1);
-    expect(staffAlert.mock.calls[0]![0]).toMatchObject({ kind: "event_pass_l" });
-    // The subject staff read names the L rung, not the M one.
+    expect(staffAlert.mock.calls[0]![0]).toMatchObject({ kind: "event_pass" });
     expect(await staffRows(KIND, "dispute", did)).toEqual([
-      disputeRow(did, "closed", disputeSubject(orgName, "staffDisputeAlert.kind.passL")),
+      disputeRow(did, "closed", disputeSubject(orgName, "staffDisputeAlert.kind.pass")),
     ]);
   });
 
-  it("revokes a disputed L pass exactly as it revokes an M one", async () => {
+  it("revokes a disputed pass recorded under the retired larger rung exactly as it revokes the one that is sold", async () => {
     const { intent } = await seedPassOrg("event_pass_l");
     await processStripeEvent(passDisputeEvent("closed", intent, "dp_" + uniq(), "lost"));
     const [row] = await sql`

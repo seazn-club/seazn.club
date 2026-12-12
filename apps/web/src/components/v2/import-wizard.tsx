@@ -11,7 +11,7 @@ import type { ViewerPlan } from "@/lib/viewer-plan";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 import { lichessImportRefusalText } from "@/components/v2/entrants-lichess-refusal";
-import { importAmericanoRefusalText, importPersonOnOtherTeamText } from "@/components/v2/import-refusal-text";
+import { importAmericanoRefusalText, importPersonOnOtherTeamText, importStalePlanText } from "@/components/v2/import-refusal-text";
 // RS011 review round 3, finding 2: `commitImport` (server/usecases/
 // imports.ts) runs the SAME eligibility gate `putLineup`/roster-write
 // endpoints do and can 422 ELIGIBILITY_VIOLATION, but `commit()` had no
@@ -286,7 +286,9 @@ export function ImportWizard({ viewerPlan }: { viewerPlan: ViewerPlan }) {
             lichessImportRefusalText({ code, extra }, deps) ??
             importPersonOnOtherTeamText({ code, extra }, deps) ??
             // T15 F11: a late arrival a running americano or mexicano cannot take, by row.
-            importAmericanoRefusalText({ code, extra }, { ...deps, msg });
+            importAmericanoRefusalText({ code, extra }, { ...deps, msg }) ??
+            // The divisions the file fills changed since the preview: the preview stays and the file can be uploaded again.
+            importStalePlanText({ code }, deps);
           if (refusal) {
             setError(refusal);
             return;

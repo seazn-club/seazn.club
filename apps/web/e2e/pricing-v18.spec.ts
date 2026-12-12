@@ -4,7 +4,7 @@ import { expectNoHorizontalScroll } from "./helpers";
 // Prices from the seed, never a literal — see price-kit.ts's own header for
 // why a VALUE import of src/lib/currency here would collect ZERO TESTS
 // (Node's ESM loader refuses currency.ts's bare `stripe-plans.json` import).
-import { HIDDEN_PASS_RUNGS, SELLABLE_PASS_RUNGS, passLabel } from "./price-kit";
+import { PASS_RUNGS, passLabel } from "./price-kit";
 // Pure — zero runtime imports of its own (both of its own imports are
 // `import type`), so this is safe to pull into the Playwright runtime
 // directly, unlike currency.ts/pricing-matrix.ts.
@@ -28,7 +28,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 // Derived from the same authority pricing-v3.spec.ts already restates here
 // for the same ESM reason — never re-typed as an independent literal.
-const PRICING_PLAN_KEYS = ["community", ...SELLABLE_PASS_RUNGS, "pro"];
+const PRICING_PLAN_KEYS = ["community", ...PASS_RUNGS, "pro"];
 
 /**
  * Every failing NODE, not one per violation.
@@ -121,14 +121,11 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     // below cannot be satisfied by a blank page.
     await expect(body).toContainText(passLabel("event_pass"));
     await expect(body).not.toContainText("Pro Plus");
-    for (const hidden of HIDDEN_PASS_RUNGS) {
-      await expect(body).not.toContainText(passLabel(hidden));
-    }
+    await expect(body).not.toContainText("Event Pass L");
     const matrixColumns = await page
       .locator("[data-pricing-matrix] thead th[data-pricing-column]")
       .evaluateAll((els) => els.map((el) => el.getAttribute("data-pricing-column")!));
-    for (const hidden of HIDDEN_PASS_RUNGS) expect(matrixColumns).not.toContain(hidden);
-    expect(HIDDEN_PASS_RUNGS.length).toBeGreaterThan(0);
+    expect(matrixColumns, "the matrix columns are the free plan, the rungs that are sold, then Pro").toEqual(["community", ...PASS_RUNGS, "pro"]);
   });
 
   test("/pricing reads the [lang] PATH, not the cookie — a non-en locale renders non-English copy", async ({
@@ -260,6 +257,57 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     const firstDetails = page.locator("[data-pricing-accordion-plan]").first();
     await firstDetails.locator("summary").click();
     await expect(accordionRow.first()).toContainText("On request");
+  });
+
+  // plan-limits C7 (point 3): the right-hand end of Pro's longest cell ("Format maximum") read pale. The table's wrapper carries
+  // `scroll-x-fade`, a PERMANENT gradient over its last 24px; at 1280 nothing scrolls, and the gradient sat on the last column's text.
+  // Measured in the page, not read from a class: the gap from the last column's text to the wrapper's right edge has to be at least the
+  // fade's own computed width, on every row.
+  test("the comparison table's last column keeps its text clear of the right-edge fade, at 1280", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/pricing");
+    const matrix = page.locator("[data-pricing-matrix]");
+    await expect(matrix).toBeVisible();
+    const m = await matrix.evaluate((table) => {
+      const wrapper = table.parentElement!;
+      const fadeWidth = parseFloat(getComputedStyle(wrapper, "::after").width);
+      const wrapperRight = wrapper.getBoundingClientRect().right;
+      const lastCells = [...table.querySelectorAll("tr")]
+        .map((tr) => [...tr.children] as HTMLElement[])
+        .filter((cells) => cells.length > 2)
+        .map((cells) => cells[cells.length - 1]!);
+      const gaps = lastCells.map((cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return wrapperRight - range.getBoundingClientRect().right;
+      });
+      return { fadeWidth, rows: lastCells.length, minGap: Math.min(...gaps) };
+    });
+    // Anti-vacuity: the fade exists and a whole table of rows was measured.
+    expect(m.fadeWidth).toBeGreaterThan(0);
+    expect(m.rows).toBeGreaterThan(20);
+    expect(m.minGap, "a last-column cell's text runs under the fade").toBeGreaterThanOrEqual(m.fadeWidth);
+  });
+
+  // plan-limits C7 (point 1): the slideshow and the court screens are on every plan; what a plan adds is how fast they update.
+  test("the Screens rows: slideshow and court screens ticked on every plan, instant updates and live scores ticked only where realtime is", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/pricing");
+    const row = (label: RegExp) => page.locator("[data-pricing-matrix] tbody tr").filter({ hasText: label });
+    for (const label of [/^\s*Slideshow/, /^\s*Court screens/]) {
+      const cells = await row(label).locator("td").allInnerTexts();
+      // The label cell, then one cell per plan column: all ticked.
+      expect(cells.slice(1).map((c) => c.trim()), String(label)).toEqual(PRICING_PLAN_KEYS.map(() => "✓"));
+    }
+    const instant = await row(/^\s*Screens update instantly/).locator("td").allInnerTexts();
+    expect(instant.slice(1).map((c) => c.trim()), "Community has no realtime, the pass and Pro do").toEqual(
+      PRICING_PLAN_KEYS.map((plan) => (plan === "community" ? "—" : "✓")),
+    );
+    // The row beside it reads the SAME realtime cell, for live scores on the public pages (owner, 2026-12-11).
+    const scores = await row(/^\s*Live scores update instantly/).locator("td").allInnerTexts();
+    expect(scores.slice(1).map((c) => c.trim()), "the live-scores row follows the same entitlement").toEqual(instant.slice(1).map((c) => c.trim()));
   });
 
   // W3 fix round 2, item 6: a dedicated Platform fee FAQ entry, naming live

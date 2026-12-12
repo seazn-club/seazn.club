@@ -41,8 +41,8 @@ export const CreateCompetition = z
     /** Markdown (v3/06 §2) — rendered through lib/prose on every surface. */
     description: z.string().max(20_000).nullish(),
     starts_on: z.iso.date().nullish(),
-    /** #376: MANDATORY. A null end date can never cross `past_ends_on`, so the
-     *  Event Pass date lock never fires and the competition holds a
+    /** #376: MANDATORY. Without one the wrap-up reminder (lib/competition-wrapup)
+     *  never asks, and a competition nobody tidies up holds a
      *  `competitions.max_active` slot for good. Required here, and non-nullable
      *  on PATCH — a nullable patch would reopen the same door. */
     ends_on: z.iso.date(),
@@ -82,7 +82,7 @@ export const PatchCompetition = z
     starts_on: z.iso.date().nullable(),
     /** #376: changeable but NOT removable. `.partial()` below keeps it optional
      *  to SEND; dropping `.nullable()` is what stops an org PATCHing it back to
-     *  null and falling out of the `past_ends_on` pass lock again. */
+     *  null. */
     ends_on: z.iso.date(),
     visibility: Visibility,
     branding: z.record(z.string(), z.unknown()),

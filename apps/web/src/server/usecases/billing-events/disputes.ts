@@ -3,46 +3,42 @@ import "server-only";
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
-import { recordPassRefund } from "@/lib/credits";
-// MATCH credits — a different currency from @/lib/credits above, on its own
-// table and its own writer. Kept adjacent deliberately so the next reader sees
-// that the two are distinct rather than duplicated. The PURCHASE grant lives in
-// stream-credits-checkout.ts, shared with reconcile-on-return (Task 14 G1).
+import { revokePassForReversedPayment } from "@/lib/billing";
+// The PURCHASE grant of a Seazn-credit pack lives in stream-credits-checkout.ts,
+// shared with reconcile-on-return (Task 14 G1).
 import { findStreamPurchase, recordStreamPackRefund } from "@/server/usecases/stream-credits";
 import { isPassKey } from "@/lib/currency";
 import { SEAT_ADDON } from "@/lib/seat-addons";
 import { ORG_ADDON_FEATURE_KEY } from "@/lib/org-addons";
-import {
-  invalidateGroupEntitlements,
-  invalidateOrgEntitlements,
-} from "@/lib/entitlements";
+import { invalidateGroupEntitlements } from "@/lib/entitlements";
 import { getStripe } from "@/lib/stripe";
 import { STREAM_CLAWBACK_REASON, alertStreamClawback, notifyStaffDispute } from "./staff-alerts";
 import { groupForCustomer, primaryOrgForGroup } from "./group-resolution";
+import { paymentBelongsToSubscription } from "./subscription-charge";
 
 // ---------------------------------------------------------------------------
 // Platform-charge disputes (Task 7, P1-4, decisions §6.2)
 // ---------------------------------------------------------------------------
 
-/** The Stripe customer behind a dispute's charge. A charge.dispute.* event
- *  carries `charge` as an id STRING, so reading the customer needs a charge
- *  retrieve — done OUTSIDE any tx and guarded on STRIPE_SECRET_KEY (mirroring
- *  platform-revenue); keyless envs skip it and the subscription branch no-ops.
+/** The Stripe customer behind a dispute's charge, and the description Stripe wrote on it. A charge.dispute.* event
+ *  carries `charge` as an id STRING, so reading either needs a charge retrieve — done OUTSIDE any tx and guarded on
+ *  STRIPE_SECRET_KEY (mirroring platform-revenue); keyless envs skip it and the subscription branch no-ops.
  *  An already-expanded charge object (tests) is read inline, no Stripe call. */
-async function disputeCustomerId(dispute: Stripe.Dispute): Promise<string | null> {
+async function disputedCharge(dispute: Stripe.Dispute): Promise<{ customer: string | null; description: string | null }> {
+  const read = (c: Stripe.Charge) => ({
+    customer: typeof c.customer === "string" ? c.customer : (c.customer?.id ?? null),
+    description: c.description ?? null,
+  });
   const charge = dispute.charge;
-  if (typeof charge === "object" && charge) {
-    return typeof charge.customer === "string" ? charge.customer : (charge.customer?.id ?? null);
-  }
+  if (typeof charge === "object" && charge) return read(charge);
   if (typeof charge === "string" && process.env.STRIPE_SECRET_KEY) {
     try {
-      const full = await getStripe().charges.retrieve(charge);
-      return typeof full.customer === "string" ? full.customer : (full.customer?.id ?? null);
+      return read(await getStripe().charges.retrieve(charge));
     } catch {
-      return null; // a retrieve failure must never block the webhook ACK
+      /* a retrieve failure must never block the webhook ACK */
     }
   }
-  return null;
+  return { customer: null, description: null };
 }
 
 /**
@@ -73,19 +69,10 @@ export async function handlePlatformDispute(
   if (intent) {
     const [pass] = await sql<{ org_id: string; pass_key: string }[]>`
       select org_id, pass_key from competition_passes where stripe_payment_intent = ${intent}`;
+    // A lost dispute is a refund by another name: the pass and what is left of its
+    // credits go, and the payment is remembered.
+    if (phase === "closed" && dispute.status === "lost") await revokePassForReversedPayment(intent);
     if (pass) {
-      if (phase === "closed" && dispute.status === "lost") {
-        // Money-safety: claw back the pass's one-time credit grant (keyed on the
-        // same payment intent) BEFORE the delete, so a lost dispute pulls the 25
-        // credits like a refund does. Idempotent on `pass_refund:${intent}` — a
-        // dispute after a refund (or a redelivered event) won't double-claw, and
-        // it reads the immutable `pass_grant` ledger row, not the pass row.
-        await recordPassRefund(intent);
-        // Its MATCH credits stay, as on a refund (lib/billing.ts
-        // `revokePassForRefundedCharge`; Task 14b fix round 2 ruling).
-        await sql`delete from competition_passes where stripe_payment_intent = ${intent}`;
-        await invalidateOrgEntitlements(pass.org_id);
-      }
       // isPassKey, not a cast: the column is `not null default 'event_pass'` and
       // a row written before #294 (or by a future rung this build predates) must
       // still produce a valid label rather than a missing i18n key.
@@ -143,10 +130,16 @@ export async function handlePlatformDispute(
   }
 
   // Subscription charge? Matched by the Stripe customer on the charge.
-  const customer = await disputeCustomerId(dispute);
+  const { customer, description } = await disputedCharge(dispute);
   if (!customer) return false;
   const subscriptionId = await groupForCustomer(customer);
   if (!subscriptionId) return false; // not a platform subscription charge
+  // The customer does not say what the charge was for: a group's payer pays for a pass, an AI credit pack and a Seazn credit pack on the GROUP's
+  // own customer too. The subscription's arm below acts only on a charge that belongs to the subscription, so a purchase whose row is not here
+  // (not recorded yet, taken back already, or a product whose disputes are not matched by payment) is not this arm's: unmatched, the dispatcher
+  // keeps a `created` for the sweeper's retry and asks the pass question of a lost `closed` (dispatch.ts, unrecorded-pass.ts). One Stripe
+  // question per delivery, asked only here and only when the charge's own description does not say.
+  if (intent && !(await paymentBelongsToSubscription(intent, description))) return false;
   // The dispute is against the GROUP's invoice; staff notification still needs
   // one org to name, so the group's primary org stands in for it.
   const orgId = await primaryOrgForGroup(subscriptionId);

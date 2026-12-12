@@ -10,6 +10,7 @@ import type postgres from "postgres";
 import { sql, withTenant } from "@/lib/db";
 import { getLimit } from "@/lib/entitlements";
 import { PaymentRequiredError } from "@/lib/errors";
+import { PASS_UNDER_WAY_DAYS, passEndsAtSql, passLiveSql } from "@/lib/event-pass-window";
 import {
   PUBLICLY_READABLE_VISIBILITIES,
   type PubliclyReadableVisibility,
@@ -116,12 +117,20 @@ export function countsTowardPublicQuota(
  * competitions are not live surfaces and must not hold a slot. The pass half
  * is v3/07 §3: a pass buys its competition out of the quota, for as long as
  * the pass APPLIES. "A pass row exists" is NOT the rule and getting that wrong
- * cost a release (#347): SPEC-4 §7 ends a pass at the grace boundary, and a
- * live competition past that boundary was keeping a free slot for ever.
- * V343's `pass_applies` is the same predicate the entitlement resolver uses.
+ * cost a release (#347): a competition kept a free slot for ever. The bound is
+ * the owner's (I2, 2026-12-06, refined 2026-12-08): out of the count while the
+ * pass applies (the resolver's own question, `passLiveSql`), and after that only
+ * while a division of a competition that HELD one is started and unfinished, so
+ * that a pass that runs out in the middle of an event freezes nothing, and only
+ * until `PASS_UNDER_WAY_DAYS` after the pass ended. Then it counts again,
+ * finished or not. An archived division is not being played. A competition that
+ * never held a pass is not excused by what its divisions are doing.
+ *
+ * Nothing runs when those days are over: the first question asked after them
+ * answers differently, and `frozenCompetitionIds` stores what it decides then.
  *
  * Callers must alias the competitions table as `c` — the fragment names
- * `c.id`, `c.status` and `c.ends_on`.
+ * `c.id` and `c.status`.
  *
  * Four call sites share it, and the fourth is why it was extracted:
  * `assertActiveQuota` already claimed in its own header that this was "the
@@ -143,7 +152,10 @@ export function liveUnpassedCompetition(
       and not exists (
         select 1 from competition_passes cp
          where cp.competition_id = c.id
-           and pass_applies(c.status, c.ends_on, (now() at time zone 'utc')::date))`;
+           and (${passLiveSql(t)}
+                or (${passEndsAtSql(t)} + make_interval(hours => ${PASS_UNDER_WAY_DAYS * 24}) > now()
+                    and exists (select 1 from divisions pd
+                                 where pd.competition_id = c.id and pd.status = 'active' and pd.archived_at is null))))`;
 }
 
 /**
@@ -208,23 +220,21 @@ export async function countActiveCompetitions(orgId: string): Promise<number> {
  * PB2 re-review 1, N1: reopening an archived or completed competition is the other door into the active set beside
  * create and template, and it asked nothing, so a reopen thawed a frozen competition with no room (and froze one the
  * organiser never touched), or pushed a running one into the freeze. Both sides are `liveUnpassedCompetition` itself,
- * the AFTER side on the patched status and end date (an Event Pass applies by both), so a competition a pass buys out
- * of the quota reopens freely and one whose pass has lapsed is a slot again. Either half may be absent from the patch
- * and is then the stored one (PB2 re-review 2, m16: an end date alone moved past a pass's grace is the same door). False
- * for an unknown id (its own 404 fires later). Opens its own transaction: call it before the caller's.
+ * the AFTER side on the patched status, so a competition a pass buys out of the quota reopens freely and one whose pass
+ * has ended is a slot again. The status is the only door: an end date neither ends nor revives a pass. False for an
+ * unknown id (its own 404 fires later). Opens its own transaction: call it before the caller's.
  */
 export async function entersActiveQuota(
   orgId: string,
   id: string,
-  next: { status?: string; endsOn?: string },
+  nextStatus: string,
 ): Promise<boolean> {
   return withTenant(orgId, async (t) => {
     const [row] = await t<{ counted: boolean; counts_after: boolean }[]>`
       select ${liveUnpassedCompetition(t)} as counted,
              exists (
                select 1
-                 from (select c.id, ${next.status === undefined ? t`c.status` : t`${next.status}::text`} as status,
-                              ${next.endsOn === undefined ? t`c.ends_on` : t`${next.endsOn}::date`} as ends_on) c
+                 from (select c.id, ${nextStatus}::text as status) c
                 where ${liveUnpassedCompetition(t)}) as counts_after
         from competitions c
        where c.id = ${id}`;
@@ -325,11 +335,9 @@ export function reconcileFrozen(candidates: readonly HeldCandidate[], limit: num
 
 // Activity = latest score event anywhere in the competition, else created_at.
 // Passed competitions (v3/07 §3) are excluded here AND from the count below:
-// an Event Pass buys that competition out of the active-comp quota for its
-// lifetime — which ENDS at the grace boundary (SPEC-4 §7). This used to read
-// "a pass row exists", so the exemption never ended (#347): a `live`
-// competition past its ends_on + grace was immune to freezing for ever.
-// V343's pass_applies is the same predicate the resolver uses.
+// an Event Pass buys that competition out of the active-comp quota while it
+// applies, and for a bounded time while an event it was bought for is still
+// under way (`liveUnpassedCompetition` has the rule and the bound).
 // `frozen` is the stored mark (`competitions.frozen_at`): read beside the activity, so the reconcile sees both in one statement.
 async function loadCandidates(tx: Tx, orgId: string): Promise<HeldCandidate[]> {
   const rows = await tx<{ id: string; last_active: string; frozen: boolean }[]>`

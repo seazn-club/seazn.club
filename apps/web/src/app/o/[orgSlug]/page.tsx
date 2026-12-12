@@ -30,7 +30,8 @@ import {
   type TodayRowData,
 } from "@/components/v2/org-home/home-cards";
 import { sql } from "@/lib/db";
-import { isPaidPlan, isPassLocked, orgPlanKey, passLockReason } from "@/lib/entitlements";
+import { competitionIsEnded, isPaidPlan, orgPlanKey, passLockReason } from "@/lib/entitlements";
+import { passLiveSql } from "@/lib/event-pass-window";
 import { formatMinor, isPassKey } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
 import { onSale } from "@/lib/on-sale";
@@ -102,26 +103,12 @@ export default async function OrgHomePage({
         // ONLY thing this page says about the pass, and with M and L both live
         // "Event Pass active" names the $29 product to an org that paid $59.
         //
-        // status/ends_on ride along too (v17 gap #301). The seal read row
-        // EXISTENCE alone, so it kept saying "active" on a competition that had
-        // finished months ago — the resolver had long since stopped honouring
-        // that row. Joined rather than read separately so the row and the
-        // verdict about it cannot come from two different moments.
-        sql<
-          // `Date | string | null`, matching the four other sites that feed this
-          // predicate: `ends_on` is a `date` column and the driver hands back a
-          // Date. Declaring it `string` here contradicted `passLockReason`'s own
-          // note that production never passes it a string — the reason its NaN
-          // arm is considered unreachable — and invited a `.slice(0, 10)` that
-          // would throw.
-          {
-            competition_id: string;
-            pass_key: string;
-            status: string;
-            ends_on: Date | string | null;
-          }[]
-        >`
-          select cp.competition_id, cp.pass_key, c.status, c.ends_on
+        // `pass_live` rides along too (v17 gap #301). The seal read row
+        // EXISTENCE alone, so it kept saying "active" on a pass the resolver had
+        // long since stopped honouring. Asked in the query that reads the row, so
+        // the row and the verdict about it cannot come from two different moments.
+        sql<{ competition_id: string; pass_key: string; status: string; pass_live: boolean }[]>`
+          select cp.competition_id, cp.pass_key, c.status, ${passLiveSql(sql)} as pass_live
           from competition_passes cp
           join competitions c on c.id = cp.competition_id
           where cp.org_id = ${org.id}`,
@@ -137,7 +124,7 @@ export default async function OrgHomePage({
   // arms stay in `passLockReason` — a second copy here is exactly how the badge
   // and the resolver drift apart again.
   const passLock = new Map(
-    passRows.map((r) => [r.competition_id, passLockReason(r.status, r.ends_on)] as const),
+    passRows.map((r) => [r.competition_id, passLockReason(r.status, r.pass_live)] as const),
   );
   // The card menu's "Event Pass — from {price}" quotes the ladder FLOOR: the
   // menu item offers no choice of rung, and the choice itself lives on the
@@ -202,11 +189,11 @@ export default async function OrgHomePage({
             // paid plan (`passed` is empty and `paidPlan` suppresses the offer) — never re-sold, never a downgrade. Editors
             // only: the buy itself is owner-only.
             //
-            // ...and absent once the COMPETITION is over (v17 gap #353): money for a pass that would apply to nothing, and on
-            // the terminal arm unrecoverable (#248 Q4: one pass per competition, forever). `isPassLocked` is the same predicate
-            // the seal uses, from the row's own columns — `listCompetitions` already selects `status` and `ends_on` (COLS).
+            // ...and absent once the COMPETITION is over (v17 gap #353): money for a pass with nothing left to lift, and the one
+            // pass a competition may ever have (#248 Q4). `competitionIsEnded` is what the checkout refuses by; an end date in the
+            // past refuses nothing there and hides nothing here.
             // ...and absent while the pass is off sale (A3): one switch, read here exactly as at the checkout door.
-            ...(!paidPlan && !heldRung && canEdit && onSale("event_pass") && !isPassLocked(c.status, c.ends_on)
+            ...(!paidPlan && !heldRung && canEdit && onSale("event_pass") && !competitionIsEnded(c.status)
               ? [{ label: t(dict, "pass.menu.buy", { price: passLabel }), href: routes.competitionUpgrade(orgSlug, c.slug) }]
               : []),
           ]}

@@ -1,4 +1,4 @@
-import { formatMinor, proPrice, type Currency, type PassKey } from "@/lib/currency";
+import { formatMinor, proPrice, type Currency } from "@/lib/currency";
 import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 // Pure, like pass-ladder: no `server-only` and no module-scope `sql`.
 import { lowestPassRung } from "@/lib/pass-ladder";
@@ -6,6 +6,11 @@ import { onSale } from "@/lib/on-sale";
 import { t, type TKey } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import type { MatrixData } from "@/lib/pricing-matrix";
+import { PASS_SPAN, passSpanFor, type PassSpanKind } from "@/lib/event-pass-dates";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n-constants";
+
+/** The marketing dictionary's two words for a count of days (the app's own are `pass.span.days`). */
+export const MARKETING_SPAN_KEY = "pricing.pass.span.days";
 
 // Single source for plan-card bullets — shared by /pricing and the home
 // ticket stubs so the two can never drift (design/v3/12 §4.8).
@@ -51,18 +56,20 @@ export interface CardBullet {
    *  always did (a cap sentence has no number to print), and `cardBullets` enforces the restriction rather than trusting the
    *  declaration. */
   ifNull?: Readonly<Record<string, TKey>>;
+  /** Placeholders that are a LENGTH OF TIME of the pass, not a matrix cell: `window` is the 30 days from the first match and `stop` the 90 after
+   *  the purchase, both from lib/event-pass-window.ts in the language's own plural. Never typed in a dictionary (no digit in any locale). */
+  spans?: Readonly<Record<string, PassSpanKind>>;
 }
 
 /** The one cell a card may reword when it is NULL: the plan's entrants per division. */
 const FORMAT_MAX_FEATURE = "entrants.per_division.max";
 
-// The pass card sells the rungs in `SELLABLE_PASS_KEYS`, which is `event_pass`
-// alone since the owner took the L rung off sale (2026-09-05). Named literally
-// rather than derived: the copy says "N divisions, M entrants each" in the
-// singular, so a second rung coming back on sale is a COPY change, not a
-// silently-picked plan key. `pricing-cards.test.ts`'s "the pass bullet names
-// the division cap of every rung on sale, and no other" is what reds the day
-// that happens, and it reads SELLABLE_PASS_KEYS rather than this file.
+// The pass card sells the rungs in `PASS_KEYS`, which is `event_pass` alone.
+// Named literally rather than derived: the copy says "N divisions, M entrants
+// each" in the singular, so a second rung is a COPY change, not a silently-
+// picked plan key. `pricing-cards.test.ts`'s "the pass bullet names the
+// division cap of every rung on sale, and no other" is what reds the day that
+// happens, and it reads PASS_KEYS rather than this file.
 const PASS_RUNG = "event_pass";
 
 export const FREE_CARD_BULLETS: readonly CardBullet[] = [
@@ -84,6 +91,9 @@ export const FREE_CARD_BULLETS: readonly CardBullet[] = [
   { key: "pricing.community.f4", vars: { fee: [FEE_BPS_KEY, "community"] } },
   { key: "pricing.community.f5" },
   { key: "pricing.community.f6" },
+  // Plan limits C7: the slideshow and the court screens are on EVERY plan (no row backs the claim: `screens-every-plan.test.ts` opens
+  // both as a Community organisation). The Event Pass and Pro cards say the one thing a plan changes: that they update instantly.
+  { key: "pricing.community.f7" },
 ];
 
 // Every bullet here must be something the event_pass column actually LIFTS off
@@ -98,7 +108,7 @@ export const PASS_CARD_BULLETS: readonly CardBullet[] = [
   // end date. This is the same bound `pricing.pass.note` and `upgrade.intro`
   // state in all four dictionaries, and now this bullet states it in the same
   // four rather than in English alone.
-  { key: "pricing.pass.f1" },
+  { key: "pricing.pass.f1", spans: { window: PASS_SPAN.window } },
   // v17 #294 made this line name BOTH rungs' ceilings, because leading with
   // M's alone read as "an Event Pass caps at 128" — the exact limit an L buyer
   // was paying to remove. Owner decision 2026-09-05 took the L rung off sale,
@@ -127,6 +137,8 @@ export const PASS_CARD_BULLETS: readonly CardBullet[] = [
   },
   { key: "pricing.pass.f5" },
   { key: "pricing.pass.f6" },
+  // "Slideshow & court screens, updated instantly" - `realtime` (push instead of a poll). Was "Realtime scoreboard & slideshow", which
+  // read as though the slideshow itself came with the pass.
   { key: "pricing.pass.f7" },
   // v17 (SPEC-6 A1): the retired "10 AI schedule runs per division" line is
   // gone — the graded run cap became the credit wallet (V322). The pass's
@@ -137,13 +149,7 @@ export const PASS_CARD_BULLETS: readonly CardBullet[] = [
 
 // The AI credits a pass grants, once, when it is bought (v17 SPEC-6 A1 / A7), are the pass's own `ai.credits.monthly` row in
 // `plan_entitlements` (V577: `event_pass` is 10). `grantPassAiCredits` (lib/pass-ai-credits.ts) reads it at the moment of purchase,
-// and every figure the copy quotes comes from the same row, so there is no second number here to drift from it: this map
-// deliberately has NO `event_pass` entry, and a reader that wants the Event Pass's grant fails to compile rather than read a constant.
-//
-// What it keeps is the one rung with no catalogue row. `event_pass_l` is off sale (owner decision 2026-09-05), carries no
-// `ai.credits.monthly` row, and still grants 8 to anyone who holds one (Pro's own monthly figure, V526; the rungs differ on purpose).
-// Nothing quotes it: no page offers L, and `recordPassRefund` claws back the amount the LEDGER row holds, never this constant.
-export const PASS_CREDIT_GRANT = { event_pass_l: 8 } as const satisfies Partial<Record<PassKey, number>>;
+// and every figure the copy quotes comes from the same row, so there is no second number in code to drift from it.
 
 export const PRO_CARD_BULLETS: readonly CardBullet[] = [
   // HALF of this was true and half was not. `competitions.max_active` is still
@@ -179,6 +185,8 @@ export const PRO_CARD_BULLETS: readonly CardBullet[] = [
   // to stand in for. Replaced rather than dropped: the card keeps a claim about
   // how a Pro org's public pages look, and it is one the matrix backs.
   { key: "pricing.pro.f6" },
+  // The same row as the pass card's last bullet (`realtime`), in the same words.
+  { key: "pricing.pro.f10" },
   // v16 league-ops (T84): suspensions/discipline, official ratings and
   // auto-drafted news posts all seed true on Pro (V293/V294/V295).
   { key: "pricing.pro.f7" },
@@ -242,6 +250,9 @@ export function cardBullets(
     const vars: Record<string, string | number> = {};
     let key: TKey = bullet.key;
     let readable = true;
+    for (const [name, kind] of Object.entries(bullet.spans ?? {})) {
+      vars[name] = passSpanFor(d, (locale ?? DEFAULT_LOCALE) as Locale, kind, MARKETING_SPAN_KEY);
+    }
     for (const [name, [feature, plan]] of Object.entries(bullet.vars ?? {})) {
       const cell = matrix[feature]?.[plan];
       const value = cell?.int_value;

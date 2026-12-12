@@ -23,19 +23,17 @@ import stripePlans from "@/config/stripe-plans.json";
 import { formatMinor } from "@/lib/currency";
 
 /**
- * The two rung prices the picker actually renders, READ from the same seed it
+ * The rung price the page actually renders, READ from the same seed it
  * reads rather than typed here.
  *
- * They used to be the literals `$29` and `$59`, and W2's reprice (M 29 -> 15
- * -> 11.99, L 59 -> 39 -> 44.99) broke them TWICE in ways worth remembering: the four POSITIVE
- * assertions failed loudly, but the two NEGATIVE ones — "must not price
+ * It used to be the literal `$29`, and W2's reprice (29 -> 15 -> 11.99) broke it TWICE in ways worth remembering: the POSITIVE
+ * assertions failed loudly, but the NEGATIVE ones — "must not price
  * anything once a pass is held" — went silently VACUOUS. `not.toContain("$29")`
- * passes trivially on a page that has never heard of $29, so the guard against
- * advertising an uncompletable M->L upgrade stopped guarding anything while
- * still reporting green. A derived value cannot fail that way in either
- * direction.
+ * passes trivially on a page that has never heard of $29, so the guard stopped
+ * guarding anything while still reporting green. A derived value cannot fail
+ * that way in either direction.
  */
-const rungPrice = (key: "event_pass" | "event_pass_l"): string => {
+const rungPrice = (key: "event_pass"): string => {
   const rung = stripePlans.passes.find((r) => r.key === key);
   if (!rung) throw new Error(`stripe-plans.json has no ${key} rung to price`);
   // Formatted the way the PAGE formats it, not by dividing by 100 here. The
@@ -50,39 +48,44 @@ const rungPrice = (key: "event_pass" | "event_pass_l"): string => {
   return formatMinor(rung.price.unit_amount, "usd");
 };
 const M_PRICE = rungPrice("event_pass");
-const L_PRICE = rungPrice("event_pass_l");
+/** The instant the forged ended passes ended: 11 Jan 2027, 10:05 UTC. */
+const ENDED_AT = "2027-01-11T10:05:00.000Z";
 
 const h = vi.hoisted(() => ({
   role: "owner" as string,
   planKey: "community" as string,
-  // The page joins `competitions` for `status`/`ends_on` (v17 gap #301) —
-  // together they decide whether the pass is still APPLYING. The sql double
-  // returns this row verbatim whatever the query selects, so only the fixture
-  // shape changes.
+  // `pass_live` is the database's answer to "does this pass still APPLY" (v17
+  // gap #301), asked in the query that reads the row.
   passRow: null as {
     purchased_at: string;
     stripe_payment_intent: string | null;
     pass_key: string;
     status: string;
-    ends_on: string | null;
+    pass_live: boolean;
+    // The two other columns of the pass's dates (plan C2b): has the clock started, and the instant the pass ends (the latest date while it
+    // has not). The page reads them beside `pass_live` and finishes the dates line from them.
+    pass_started: boolean;
+    pass_at: string;
   } | null,
-  // The COMPETITION's own lifecycle columns, which since #376 are read whether
-  // or not a pass row exists — the page LEFT JOINs the pass onto the
-  // competition, so `status`/`ends_on` reach `passLockReason` for a competition
-  // that was never sold one. A `passRow` (which carries the same two columns,
-  // because they come back on the same joined row) overrides these.
-  comp: { status: "live", ends_on: null } as { status: string; ends_on: string | null },
+  // The organisation's zone as the query returns it. Null reads as UTC, the page's own fallback.
+  orgTz: null as string | null,
+  // `competition_has_play`, as `competitionHasPlay` answers it: the question the offer's wording asks.
+  played: false as boolean,
+  // The COMPETITION's own status, which since #376 is read whether or not a pass
+  // row exists — the page LEFT JOINs the pass onto the competition, so it reaches
+  // `passLockReason` for a competition that was never sold one. A `passRow`
+  // (which carries it too, because it comes back on the same joined row)
+  // overrides it.
+  comp: { status: "live" },
   purchases: [] as unknown[],
   reconciled: [] as string[],
-  // The org→group join `groupAlreadyRedeemed(subscriptionId)` needs. Defaults
-  // to a real group with no redemption, so every pre-existing "credit shown"
-  // case keeps meaning what it meant.
+  // The org→group join the trial question reads. Null models an org with no
+  // group row at all.
   subscriptionId: "sub-1" as string | null,
   // v17 gap #354: null means the org has not spent its one trial yet — the
   // same column `checkoutTrialDays` reads to decide the checkout's own
   // `trial_period_days`.
   trialUsedAt: null as string | null,
-  groupRedeemed: false as boolean,
   // v17 gap #326: an unresolved `pass_mint_refusals` row for this competition.
   passUnderReview: false as boolean,
   // ...and the read itself failing, which is what a deploy that runs ahead of
@@ -95,7 +98,8 @@ const h = vi.hoisted(() => ({
     { plan_key: "pro", feature_key: "divisions.per_competition.max", bool_value: null, int_value: null },
     { plan_key: "community", feature_key: "entrants.per_division.max", bool_value: null, int_value: 32 },
     { plan_key: "event_pass", feature_key: "entrants.per_division.max", bool_value: null, int_value: 64 },
-    // null = unlimited, which is exactly what L grants (V341).
+    // null = unlimited. The retired larger rung's rows stay in the table (they stay in the database until the contract migration) so a page
+    // that read the wrong rung would show.
     { plan_key: "event_pass_l", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
     { plan_key: "pro", feature_key: "entrants.per_division.max", bool_value: null, int_value: 256 },
     // Pro's competitions cap: NULL (no cap) is the one state in which "no limit on how many competitions" is true (F2).
@@ -136,14 +140,14 @@ vi.mock("@/lib/db", () => {
     if (!Array.isArray(strings) || !("raw" in strings)) return { __fragment: strings };
     const text = (strings as TemplateStringsArray).join(" ");
     // MODEL the join; do not assume it. The page LEFT JOINs the pass onto the
-    // competition (#376), so the competition's own `status`/`ends_on` come back
-    // whether or not a pass exists, with the pass columns null when it does not.
+    // competition (#376), so the competition's own `status` comes back whether or
+    // not a pass exists, with the pass columns null when it does not.
     //
     // The `left join` test is the load-bearing part. A double that hands back
     // one row whatever the query says cannot tell a LEFT JOIN from the INNER
     // JOIN this page used before #376 — and the INNER one is the whole defect,
     // because real Postgres returns NO row for a competition with no pass, so
-    // `status`/`ends_on` were never read and the lock could not be judged even
+    // `status` was never read and the sale could not be judged even
     // in principle. Reproduce that faithfully: an inner join plus no pass row
     // is an empty result, and every closed-state assertion here goes red if the
     // query ever regresses to it.
@@ -155,6 +159,10 @@ vi.mock("@/lib/db", () => {
           purchased_at: null,
           stripe_payment_intent: null,
           pass_key: null,
+          pass_live: null,
+          pass_started: null,
+          pass_at: null,
+          org_tz: h.orgTz,
           ...h.comp,
           ...(h.passRow ?? {}),
         },
@@ -180,14 +188,8 @@ vi.mock("@/lib/db", () => {
       if (planKeys.length === 0) throw new Error("plan_entitlements read with no plan keys; this double does not model an unfiltered read");
       return Promise.resolve(h.matrix.filter((r) => planKeys.includes(r.plan_key)));
     }
-    // groupAlreadyRedeemed's own query (pass-credit.ts) — checked before the
-    // org→group join below since both mention "organizations"-adjacent tables.
-    if (text.includes("pass_credit_redemptions"))
-      return Promise.resolve(h.groupRedeemed ? [{ one: 1 }] : []);
     if (text.includes("organizations"))
-      return Promise.resolve(
-        h.subscriptionId ? [{ id: h.subscriptionId, trial_used_at: h.trialUsedAt }] : [],
-      );
+      return Promise.resolve(h.subscriptionId ? [{ trial_used_at: h.trialUsedAt }] : []);
     void vals;
     return Promise.resolve([]);
   };
@@ -226,6 +228,8 @@ vi.mock("@/lib/billing", () => ({
   checkoutTrialDays: (sub?: { trial_used_at: string | null }) => (sub?.trial_used_at ? 0 : 14),
 }));
 vi.mock("@/server/usecases/billing-manage", () => ({ getPassPurchases: async () => h.purchases }));
+// The real question is the database's `competition_has_play`, proven against real Postgres in event-pass-clock.test.ts; here it is driven.
+vi.mock("@/server/usecases/event-pass", () => ({ competitionHasPlay: async () => h.played }));
 // The picker is NOT mocked. Since v17 #294 it owns both prices, the buy
 // button and the owner-only sentence, so a stand-in stub would make every
 // assertion in this file about those things vacuous — the page would "contain
@@ -246,16 +250,15 @@ vi.mock("@/components/ui/tip", () => ({
 import Page from "../page";
 // Pure module (no db, no server-only) — the real rung list, so the paid-plan
 // guard below covers every rung that exists rather than a copy of the list.
-import { HIDDEN_PASS_KEYS, PASS_KEYS, SELLABLE_PASS_KEYS } from "@/lib/currency";
+import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { rungsExceedingPlan } from "@/lib/pass-vs-plan";
 import {
   heldRungName,
   offeredRungName,
-  PASS_CLOSED_REASON_KEY,
-  PASS_LOCK_REASON_KEY,
   PASS_RUNG_SIZE_KEY,
   rungNamingRequired,
 } from "@/lib/pass-ladder";
+import { PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import { t } from "@/lib/i18n-runtime";
 import uiEn from "@/dictionaries/en/ui.json";
 
@@ -268,6 +271,9 @@ const RECEIPT = {
   currency: "usd",
   hostedInvoiceUrl: "https://invoice.stripe.com/i/acct_1/test_abc",
 };
+
+/** The page's text as a reader gets it: tags stripped, so a sentence set in several spans (the dates line is) compares whole. */
+const plain = (html: string): string => html.replace(/<[^>]+>/g, "");
 
 async function render(search: Record<string, string> = {}): Promise<string> {
   const el = await Page({
@@ -282,26 +288,19 @@ beforeEach(() => {
   h.role = "owner";
   h.planKey = "community";
   h.passRow = null;
-  h.comp = { status: "live", ends_on: null };
+  h.orgTz = null;
+  h.played = false;
+  h.comp = { status: "live" };
   h.purchases = [];
   h.reconciled = [];
   h.subscriptionId = "sub-1";
   h.trialUsedAt = null;
-  h.groupRedeemed = false;
   h.passUnderReview = false;
   h.passUnderReviewThrows = false;
   sentryMock.captureError.mockClear();
 });
 
-/**
- * A pass bought `days` ago, paid unless told otherwise, on a competition that
- * is genuinely still running.
- *
- * `status`/`ends_on` are stated rather than left undefined: every case below
- * asserts the ACTIVE story, and a fixture that omitted them would keep passing
- * because `passLockReason` happens to fail open on a missing status — passing
- * for a reason unrelated to the one the case is about.
- */
+/** A pass bought `days` ago that still applies, paid unless told otherwise, on a competition that is still running. */
 function heldPass({
   days = 3,
   intent = "pi_live_1" as string | null,
@@ -312,7 +311,10 @@ function heldPass({
     stripe_payment_intent: intent,
     pass_key: passKey,
     status: "live",
-    ends_on: null,
+    pass_live: true,
+    // Running by default: the first match was `days` ago too, so the pass ends WINDOW days after it.
+    pass_started: true,
+    pass_at: new Date(Date.now() - days * 86_400_000 + PASS_WINDOW_DAYS * 86_400_000).toISOString(),
   };
   h.purchases = [{ ...RECEIPT, ...(intent ? {} : { amountMinor: null, currency: null, hostedInvoiceUrl: null }) }];
 }
@@ -326,33 +328,38 @@ describe("not owned — the owner", () => {
     expect(html).toContain("Buy the pass");
   });
 
+  it("says before the purchase that the pass's credits expire with it, and no longer once the pass is held", async () => {
+    const note = "The pass comes with AI credits and Seazn credits, given once. They expire when the pass ends.";
+    expect(await render()).toContain(note);
+    heldPass();
+    expect(await render()).not.toContain(note);
+  });
+
   it("offers exactly the rungs on sale, priced, with the entry rung pre-selected", async () => {
-    // v17 #294, narrowed by the 2026-09-05 decision to hide the L rung. The
-    // default matters beyond taste: event-pass.spec.ts clicks [data-pass-buy]
+    // v17 #294, narrowed to one rung. The default matters beyond taste: event-pass.spec.ts clicks [data-pass-buy]
     // straight through to Stripe without touching the picker, so whatever is
     // pre-selected here is what that real-money suite buys.
     //
     // ENUMERATED from the radio inputs the picker actually rendered, not
-    // asserted absent: `not.toContain(L_PRICE)` on its own passes just as well
-    // on a page that rendered no ladder at all.
+    // asserted absent: a page that rendered no ladder at all passes an absence check just as well.
     const html = await render();
     const offered = [...html.matchAll(/<input[^>]*name="pass-rung"[^>]*value="([^"]+)"/g)].map(
       (m) => m[1]!,
     );
-    expect(offered).toEqual([...SELLABLE_PASS_KEYS]);
+    expect(offered).toEqual([...PASS_KEYS]);
     expect(html).toContain(M_PRICE);
     expect(html).toContain('checked="" value="event_pass"');
     // The buy button names a size only while more than one is on sale
     // (`rungNamingRequired`, the same rule /pricing's stub and this page's
-    // comparison header follow). DERIVED from SELLABLE_PASS_KEYS, never typed:
-    // the day L goes back on sale this asserts the letter is BACK rather than
+    // comparison header follow). DERIVED from PASS_KEYS, never typed:
+    // a second rung coming back asserts the letter is BACK rather than
     // needing to be remembered as one more place that ruling touches.
     //
     // Both directions, because the one-rung arm's positive is weak on its own:
     // "Buy the pass — M" also contains "Buy the pass", so the plain assertion
     // passes in the very state this exists to forbid.
     const SIZE_M = t(uiEn, PASS_RUNG_SIZE_KEY.event_pass);
-    if (rungNamingRequired(SELLABLE_PASS_KEYS.length)) {
+    if (rungNamingRequired(PASS_KEYS.length)) {
       expect(html).toContain(`Buy the pass — ${SIZE_M}`);
       expect(html).toContain(`data-pass-rung-stamp="event_pass"`);
     } else {
@@ -365,13 +372,10 @@ describe("not owned — the owner", () => {
       // prints — "M" is one character and matches half the page.
       expect(html).not.toContain("data-pass-rung-stamp=");
     }
-    // …and the hidden rung is nowhere in the picker, by key AND by price. The
-    // two prices must differ, or the price half of that claim is satisfied by
-    // one number appearing twice.
-    expect(M_PRICE).not.toBe(L_PRICE);
-    expect(html).not.toContain(L_PRICE);
-    for (const hidden of HIDDEN_PASS_KEYS) expect(offered).not.toContain(hidden);
-    expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
+    // …and the retired rung is nowhere in the picker.
+    for (const retired of RETIRED_PASS_KEYS) expect(offered).not.toContain(retired);
+    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
+    expect(offered.length, "anti-vacuity: the picker rendered a rung").toBeGreaterThan(0);
   });
 
   it("compares the rung on sale against free and Pro, from the live matrix", async () => {
@@ -380,20 +384,20 @@ describe("not owned — the owner", () => {
     // The positive: free, the rung on sale, and Pro.
     expect(columns).toContain("community");
     expect(columns).toContain("pro");
-    for (const sellable of SELLABLE_PASS_KEYS) expect(columns).toContain(sellable);
+    for (const sellable of PASS_KEYS) expect(columns).toContain(sellable);
     // The column header follows the buy button's rule: plain "Event Pass"
     // while one rung sells, "Event Pass M" while two do. The negative is the
     // load-bearing half — `toContain("Event Pass")` is satisfied by
     // "Event Pass M", so on its own it cannot witness the letter returning.
-    expect(html).toContain(offeredRungName(uiEn, "event_pass", SELLABLE_PASS_KEYS.length));
-    if (!rungNamingRequired(SELLABLE_PASS_KEYS.length)) {
+    expect(html).toContain(offeredRungName(uiEn, "event_pass", PASS_KEYS.length));
+    if (!rungNamingRequired(PASS_KEYS.length)) {
       expect(html).not.toContain(`Event Pass ${t(uiEn, PASS_RUNG_SIZE_KEY.event_pass)}`);
     }
     // M's own figures from the fixture matrix: 10 divisions, 64 entrants.
     expect(html).toContain(">10<");
     // …and no column for a rung nobody can buy. A comparison column IS an
     // offer: it is where a reader checks the case for spending the money.
-    for (const hidden of HIDDEN_PASS_KEYS) expect(columns).not.toContain(hidden);
+    for (const retired of RETIRED_PASS_KEYS) expect(columns).not.toContain(retired);
     expect(html).not.toContain("Event Pass L");
   });
 
@@ -498,14 +502,15 @@ describe("the Event Pass tip's fees come from the matrix (F2)", () => {
   };
 
   it("hands the tip the pass rate and Community's rate as the percent numbers", async () => {
-    expect(tipVars(await render())).toEqual({ passFee: "2.5", fee: "8" });
+    // `window` is the pass's length of time (the tip says "for {window} from its first match"), from the constant in event-pass-window.ts.
+    expect(tipVars(await render())).toEqual({ passFee: "2.5", fee: "8", window: `${PASS_WINDOW_DAYS} days` });
   });
 
   it("follows the rows: change both rates and the tip's figures change with them", async () => {
     try {
       setFee("community", 500);
       setFee("event_pass", 300);
-      expect(tipVars(await render())).toEqual({ passFee: "3", fee: "5" });
+      expect(tipVars(await render())).toEqual({ passFee: "3", fee: "5", window: `${PASS_WINDOW_DAYS} days` });
     } finally {
       restore();
     }
@@ -553,48 +558,55 @@ describe("owned", () => {
     expect(html).toContain("Event Pass active");
   });
 
-  it("names the rung that was actually bought", async () => {
-    // An L buyer must not be shown the M product's name (v17 #294).
-    heldPass({ passKey: "event_pass_l" });
+  it("names the pass that was bought, plainly", async () => {
+    heldPass({ passKey: "event_pass" });
     const html = await render();
-    expect(html).toContain("Event Pass L");
+    expect(html).toContain(heldRungName(uiEn, "event_pass"));
+    expect(html).not.toContain("Event Pass L");
     expect(html).not.toContain("Event Pass M");
   });
 
-  it.each(["event_pass", "event_pass_l"] as const)(
-    "stamps the held rung's KEY on the seal for %s",
-    async (passKey) => {
-      // `data-pass-held-rung` was a VALUELESS flag here while the dashboard seal
-      // and <CompetitionPassEntry> both carry the key as a value — so
-      // `[data-pass-held-rung="event_pass_l"]`, the selector those two teach, hit
-      // nothing on this page. A selector that cannot match is worse than a
-      // missing one: it reads as a passing check.
-      heldPass({ passKey });
-      expect(await render()).toContain(`data-pass-held-rung="${passKey}"`);
-    },
-  );
+  it("shows a row the old app wrote for the retired larger rung as the one pass, never as a rung that is not sold", async () => {
+    // A pass row can still name the retired rung for a short while after the change (a purchase the old app recorded in the window
+    // between the migration and the deploy, before the migration repoints it). The page reads the name and the key of what is sold.
+    heldPass({ passKey: "event_pass_l" });
+    const html = await render();
+    expect(html).toContain("data-pass-active");
+    expect(html).toContain('data-pass-held-rung="event_pass"');
+    expect(html).not.toContain('data-pass-held-rung="event_pass_l"');
+    expect(html).toContain(heldRungName(uiEn, "event_pass"));
+    expect(html).not.toContain("Event Pass L");
+  });
+
+  it.each([...PASS_KEYS])("stamps the held rung's KEY on the seal for %s", async (passKey) => {
+    // `data-pass-held-rung` was a VALUELESS flag here while the dashboard seal
+    // and <CompetitionPassEntry> both carry the key as a value — so
+    // `[data-pass-held-rung="event_pass"]`, the selector those two teach, hit
+    // nothing on this page. A selector that cannot match is worse than a
+    // missing one: it reads as a passing check.
+    heldPass({ passKey });
+    expect(await render()).toContain(`data-pass-held-rung="${passKey}"`);
+  });
 
   it("drops the other rung's column once a pass is held", async () => {
     // There is no M->L upgrade path (#294 Q3, deferred), so a second pass
     // column here would advertise a purchase the product cannot complete —
     // and it must never price anything on a page where a pass is already held.
     //
-    // Still asserted even though the L rung is off sale: this rule is about the
-    // HELD state, and the day a second rung is on sale again it is the only
-    // thing standing between an owner and a second sale for one competition.
+    // Still asserted with one rung: this rule is about the HELD state, and the
+    // day a second rung is on sale again it is the only thing standing between
+    // an owner and a second sale for one competition.
     heldPass();
     const html = await render();
     // The HELD column, named by the hold-side rule: M is the only rung on
     // sale, so it reads plain "Event Pass" — the letter would appear only
-    // after purchase, naming a size the buy button never showed. An L holder
-    // still gets "Event Pass L" (the case below), which is what #294 is for.
+    // after purchase, naming a size the buy button never showed.
     expect(html).toContain(heldRungName(uiEn, "event_pass"));
     expect(html).not.toContain("Event Pass L");
     // The load-bearing negative: "Event Pass" is a prefix of "Event Pass M",
     // so the positive above passes in both states on its own.
     expect(html).not.toContain(`Event Pass ${t(uiEn, PASS_RUNG_SIZE_KEY.event_pass)}`);
     expect(html).not.toContain(M_PRICE);
-    expect(html).not.toContain(L_PRICE);
   });
 
   it("links the receipt for the money that was taken", async () => {
@@ -621,36 +633,11 @@ describe("owned", () => {
     expect(html).not.toContain(M_PRICE);
   });
 
-  it("promises the credit only while pass-credit.ts would actually pay it", async () => {
-    heldPass({ days: 3 });
-    expect(await render()).toContain(
-      "An Event Pass bought in the last 30 days comes off your first Pro invoice in full " +
-        "— once per billing group, the first time it subscribes.",
-    );
-
-    // `outside_window` — PASS_CREDIT_WINDOW_DAYS is 30 and inclusive.
-    heldPass({ days: 45 });
-    expect(await render()).not.toContain("comes off your first");
-  });
-
-  it("says nothing about a credit when the group already redeemed it", async () => {
-    // A pass otherwise eligible (paid, within window) but whose billing group
-    // already holds a `pass_credit_redemptions` row for a DIFFERENT pass must
-    // not promise a credit this checkout will not pay out — the same rule
-    // `creditPassTowardSubscription` itself enforces via `groupAlreadyRedeemed`.
-    heldPass({ days: 3 });
-    h.groupRedeemed = true;
-    const html = await render();
-    expect(html).not.toContain("comes off your first");
-  });
-
-  it("says nothing about a credit for a pass nobody paid for", async () => {
-    // A staff grant has a null `stripe_payment_intent` and returns
-    // `unpaid_pass`. Promising it a refund of money that was never charged is a
-    // support ticket the copy created.
+  it("says nothing was charged for a pass nobody paid for", async () => {
+    // A staff grant has a null `stripe_payment_intent`: there is no receipt to
+    // link, and the page says why rather than linking a dead one.
     heldPass({ intent: null });
     const html = await render();
-    expect(html).not.toContain("comes off your first");
     expect(html).toContain("nothing was charged");
     expect(html).not.toContain("data-pass-receipt");
   });
@@ -686,26 +673,25 @@ describe("owned, at the pass's ceiling", () => {
     expect(await render({ feature: "entrants.per_division.max" })).toContain("data-ceiling-row");
   });
 
-  it("sells only Pro, with the credit, and never the pass again", async () => {
+  it("sells only Pro, and never the pass again", async () => {
     heldPass();
     const html = await render({ feature: "entrants.per_division.max" });
     expect(html).not.toContain("data-pass-buy");
     expect(html).not.toContain(M_PRICE);
-    expect(html).toContain("comes off your first Pro invoice in full");
+    expect(html).toContain('href="/o/riverside/settings/billing"');
   });
 });
 
 describe("already on a paid plan", () => {
   it("offers no pass, at no price, in any form, to a plan that covers them all", async () => {
     // THE regression this state exists to prevent (f70b8e52): every boolean the
-    // pass lifts is already true on a paid plan, and the M rung's entrants and
-    // divisions sit UNDER Pro's — so an offer here sells a customer strictly
+    // pass lifts is already true on a paid plan, and the pass's entrants and
+    // divisions can sit UNDER Pro's — so an offer here sells a customer strictly
     // less than they hold.
     //
-    // Asserted on PRO PLUS since #327. Pro is no longer a plan that covers every
-    // rung (L lifts its 256-entrant ceiling), and pinning this on Pro would have
-    // meant pinning the dead end #327 removed. Pro Plus caps nothing L lifts, so
-    // it is the case this guard was always about.
+    // Asserted on PRO PLUS since #327: a plan that covers the pass whatever the
+    // pass's figures are. Pro is a plan the pass can exceed, and pinning this on
+    // Pro would have meant pinning the dead end #327 removed.
     h.planKey = "pro_plus";
     const html = await render();
     expect(html).not.toContain("data-pass-buy");
@@ -726,7 +712,7 @@ describe("already on a paid plan", () => {
     // ("Event Pass" → "Event Pass M") made vacuous without touching this line —
     // `event_pass` could be put back into `columns` and the whole suite stayed
     // green. Matching the key instead makes a renamed heading irrelevant, and
-    // sweeping PASS_KEYS means a third rung is covered the day it is added.
+    // sweeping PASS_KEYS means a second rung is covered the day it is added.
     for (const rung of PASS_KEYS) {
       expect(html).not.toContain(`data-compare-col="${rung}"`);
     }
@@ -756,30 +742,24 @@ describe("already on a paid plan", () => {
     const html = await render();
     expect(html).toContain("already includes every Event Pass feature");
     // …and says it about FEATURES only. Pro is not a superset of the pass any
-    // more (v17 #294): Pro caps a division at 256 entrants, the L rung caps it
+    // more (v17 #294): Pro caps a division at 256 entrants, a pass can cap it
     // at nothing at all, so "covers everything an Event Pass adds" — what this
-    // panel said until this fix — is false to a reader who was about to buy L.
+    // panel said until this fix — is false to a reader who was about to buy one.
     expect(html).not.toMatch(/covers everything/i);
   });
 
   // v17 gap #327 — a Pro organiser with one division over 256 entrants had no
   // self-serve path: refused at the checkout, and told here that their plan
-  // already covered it. #327 opened the gate for the ONE rung that genuinely
-  // exceeds Pro, and that rung is L.
-  //
-  // THE 2026-09-05 DECISION CLOSES THAT GATE AGAIN, and the closure is a
-  // product consequence rather than a bug: the only rung that beats Pro is the
-  // one taken off sale, so a Pro org is now offered nothing here. Recorded
-  // rather than deleted, with the #327 MECHANISM asserted intact beside it, so
-  // that putting L back on sale restores the path without anyone having to
-  // rediscover why it existed.
-  it("offers a Pro org nothing, because the only rung that beats Pro is off sale", async () => {
+  // already covered it. #327 opened the gate for a pass that genuinely exceeds
+  // Pro. In THIS fixture the pass (64 entrants, 10 divisions) sits under Pro's
+  // (256 entrants, no division cap) and its fee is higher, so a Pro org is
+  // offered nothing; the case after it moves one figure and the offer returns.
+  it("offers a Pro org nothing while the pass lifts nothing Pro lacks", async () => {
     h.planKey = "pro";
     const html = await render();
     expect(html).not.toContain("data-pass-buy");
     expect(html).not.toContain("data-pass-ticket");
     expect(html).not.toContain(M_PRICE);
-    expect(html).not.toContain(L_PRICE);
     // No pass column either — a column is where a reader checks the case for
     // spending, so it is the quiet half of the same offer.
     for (const rung of PASS_KEYS) {
@@ -787,25 +767,27 @@ describe("already on a paid plan", () => {
     }
   });
 
-  it("keeps the #327 rule itself alive — a hidden rung still BEATS Pro in the matrix", async () => {
-    // The rule is a fact about `plan_entitlements`, and it is still true: L's
-    // 512-entrant cap exceeds Pro's 256. Only the SALE was withdrawn. Asked of
-    // the full rung set on purpose, because that is what makes this a witness
-    // for the dormant rung rather than a restatement of the test above.
-    const beats = await rungsExceedingPlan(PASS_KEYS, "pro");
-    expect(beats).toEqual([...HIDDEN_PASS_KEYS]);
-    // …and the entry rung genuinely does NOT beat Pro, which is why offering
-    // it to a Pro org would be the downgrade sale f70b8e52 removed: M grants
-    // 64 entrants and 10 divisions in this fixture, both under Pro's 256 and
-    // its uncapped division count.
-    for (const sellable of SELLABLE_PASS_KEYS) expect(beats).not.toContain(sellable);
-    // The gate the page consults reads the SELLABLE list, so it finds nothing.
-    expect(await rungsExceedingPlan(SELLABLE_PASS_KEYS, "pro")).toEqual([]);
+  it("keeps the #327 rule itself alive: the same Pro org IS offered the pass once the pass lifts something Pro lacks", async () => {
+    // The rule is a fact about `plan_entitlements`, read live. Moving the pass's entrants cap to none (above Pro's 256) is the only
+    // change; the org, the plan and the page are the same as the case above, so the offer returning is the rule and nothing else.
+    const row = h.matrix.find((r) => r.plan_key === "event_pass" && r.feature_key === "entrants.per_division.max")!;
+    expect(row.int_value, "premise: the fixture's pass cap sits under Pro's").toBe(64);
+    const beatsBefore = await rungsExceedingPlan(PASS_KEYS, "pro");
+    expect(beatsBefore, "premise: nothing sold beats Pro in the fixture").toEqual([]);
+    row.int_value = null;
+    try {
+      h.planKey = "pro";
+      expect(await rungsExceedingPlan(PASS_KEYS, "pro")).toEqual([...PASS_KEYS]);
+      const html = await render();
+      expect(html).toContain("data-pass-buy");
+      expect(html).toContain(M_PRICE);
+    } finally {
+      row.int_value = 64;
+    }
   });
 
   it("does not push a Pro org toward Pro", async () => {
-    // ProNext's whole content is "go Pro next", and the credit line under it
-    // promises a credit toward a first Pro invoice a subscriber will never have.
+    // ProNext's whole content is "go Pro next"; a subscriber already has it.
     h.planKey = "pro";
     const html = await render();
     expect(html).not.toContain("data-pass-cta");
@@ -932,32 +914,53 @@ describe("returning from checkout", () => {
   });
 });
 
-describe("ended — the pass is on the record but has stopped applying", () => {
-  // v17 gap #301. `competition_passes` has no lifecycle of its own: the row is
-  // written once and never touched again. The resolver stops honouring it when
-  // the COMPETITION reaches a terminal status or runs a week past `ends_on`
-  // (V338) — and until this task the page kept showing the floodlit "active"
-  // stub forever, on a pass that was lifting nothing.
-  const TERMINAL_COPY = t(uiEn, PASS_LOCK_REASON_KEY.terminal);
-  const PAST_ENDS_COPY = t(uiEn, PASS_LOCK_REASON_KEY.past_ends_on);
+// Review M6. "Bought 14 Oct" and "Granted 14 Oct" were written with `toLocaleDateString(locale)`: the SERVER's zone, where every other date
+// on this page is the organisation's. A purchase late in the evening in Auckland read as the day before. The fixed instant below is
+// 11:00 UTC on 14 Oct 2026, which is already 15 Oct (01:00) in Kiritimati (+14) and still 14 Oct (04:00) in Los Angeles (-7): a server in
+// either zone would get one of them wrong.
+describe("the day it was bought or granted is the organisation's day", () => {
+  const BOUGHT_AT = "2026-10-14T11:00:00.000Z";
+  const dayOf = (html: string, key: "upgrade.owned.bought" | "upgrade.owned.granted") =>
+    plain(html).includes(t(uiEn, key, { date: "15 Oct 2026" })) ? "15 Oct" : plain(html).includes(t(uiEn, key, { date: "14 Oct 2026" })) ? "14 Oct" : "none";
 
-  /** A pass on a competition that has stopped applying. */
-  function endedPass({ reason = "terminal" as "terminal" | "past_ends_on", days = 20 } = {}) {
+  it("bought and granted both name the day in the organisation's zone, in either direction from UTC", async () => {
+    let checked = 0;
+    for (const [intent, key] of [["pi_live_1", "upgrade.owned.bought"], [null, "upgrade.owned.granted"]] as const) {
+      for (const [tz, expected] of [["Pacific/Kiritimati", "15 Oct"], ["America/Los_Angeles", "14 Oct"], ["UTC", "14 Oct"]] as const) {
+        heldPass({ intent });
+        h.passRow = { ...h.passRow!, purchased_at: BOUGHT_AT };
+        h.orgTz = tz;
+        expect(dayOf(await render(), key), `${key} in ${tz}`).toBe(expected);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: both kinds in all three zones").toBe(6);
+  });
+});
+
+describe("ended — the pass is on the record but has stopped applying", () => {
+  // v17 gap #301. The resolver stops honouring a pass when its window is over,
+  // and the page must say so rather than keep the floodlit "active" stub on a
+  // pass that is lifting nothing.
+  // The pass's own ended line, the owner's sentence of 2026-12-08, word for word: ENDED_AT is 11 Jan 2027.
+  const EXPIRED_COPY = "Nothing is deleted. The pass ended on 11 Jan 2027, so your plan’s limits apply again.";
+
+  /** A pass whose window is over, on a competition that is still running unless told otherwise. */
+  function endedPass(status = "live") {
     h.passRow = {
-      purchased_at: new Date(Date.now() - days * 86_400_000).toISOString(),
+      purchased_at: new Date(Date.now() - 91 * 86_400_000).toISOString(),
       stripe_payment_intent: "pi_live_1",
       pass_key: "event_pass",
-      status: reason === "terminal" ? "completed" : "live",
-      ends_on:
-        reason === "terminal"
-          ? null
-          : new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10),
+      status,
+      pass_live: false,
+      pass_started: true,
+      pass_at: ENDED_AT,
     };
     h.purchases = [RECEIPT];
   }
 
   it("shows the ended marker instead of active, and never re-sells the pass", async () => {
-    endedPass({ reason: "terminal" });
+    endedPass();
     const html = await render();
     expect(html).toContain("data-pass-ended");
     expect(html).not.toContain("data-pass-active");
@@ -966,21 +969,23 @@ describe("ended — the pass is on the record but has stopped applying", () => {
     expect(html).not.toContain("Event Pass active");
   });
 
-  it("names the terminal reason, and not the other one", async () => {
-    // Against the dictionary rather than a re-typed sentence: this then catches
-    // a hardcoded literal, a typo'd key AND a reworded string, where a copy of
-    // today's English would catch only the last.
-    endedPass({ reason: "terminal" });
-    const html = await render();
-    expect(html).toContain(TERMINAL_COPY);
-    expect(html).not.toContain(PAST_ENDS_COPY);
+  it("says when it ended and that nothing is deleted, whatever the competition's status", async () => {
+    let checked = 0;
+    for (const status of ["live", "completed"]) {
+      endedPass(status);
+      const html = await render();
+      expect(plain(html), status).toContain(EXPIRED_COPY);
+      expect(html, status).toContain('data-pass-line-phase="ended"');
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both statuses were checked").toBe(2);
   });
 
-  it("names the past-ends-on reason distinctly", async () => {
-    endedPass({ reason: "past_ends_on" });
-    const html = await render();
-    expect(html).toContain(PAST_ENDS_COPY);
-    expect(html).not.toContain(TERMINAL_COPY);
+  it("names the day in the organisation's zone, not the server's", async () => {
+    // 10:05 UTC on 11 Jan is 00:05 on 12 Jan in Kiritimati (+14), the first zone to reach the next day.
+    endedPass();
+    h.orgTz = "Pacific/Kiritimati";
+    expect(plain(await render())).toContain("The pass ended on 12 Jan 2027,");
   });
 
   it("does not wear the console's floodlit 'this is on' eyebrow", async () => {
@@ -989,7 +994,7 @@ describe("ended — the pass is on the record but has stopped applying", () => {
     // prose. `app-eyebrow justify-center` belongs to exactly one element in
     // the page — the ACTIVE stub's title — so its absence is specifically
     // about this stub rather than about the page's other eyebrows.
-    endedPass({ reason: "terminal" });
+    endedPass();
     expect(await render()).not.toContain("app-eyebrow justify-center");
     // …and not vacuous: the active state really does carry it.
     heldPass();
@@ -997,7 +1002,7 @@ describe("ended — the pass is on the record but has stopped applying", () => {
   });
 
   it("still shows the receipt and the rung — nothing bought is deleted", async () => {
-    endedPass({ reason: "terminal" });
+    endedPass();
     const html = await render();
     expect(html).toContain("data-pass-receipt");
     expect(html).toContain('data-pass-held-rung="event_pass"');
@@ -1008,7 +1013,7 @@ describe("ended — the pass is on the record but has stopped applying", () => {
     // whatever you do next" — reassurance that it keeps working, which is the
     // exact opposite of what the ticket above this card has just said. Two
     // claims about one purchase, pointing opposite ways, on one screen.
-    endedPass({ reason: "terminal" });
+    endedPass();
     const html = await render();
     expect(html).toContain(t(uiEn, "pass.entry.ended.nextBody", { org: "Riverside CC" }));
     expect(html).not.toContain(t(uiEn, "upgrade.owned.nextBody", { org: "Riverside CC" }));
@@ -1051,59 +1056,46 @@ describe("ended — the pass is on the record but has stopped applying", () => {
     // The pass cannot be bought again for THIS competition, but the next
     // edition is a different competition and can have its own. It is the only
     // honest yes left on the page.
-    endedPass({ reason: "terminal" });
+    endedPass();
     const html = await render();
     expect(html).toContain("data-pass-next-edition");
     expect(html).toContain("/o/riverside/c/new");
   });
 
   it("takes precedence over the ceiling — the real reason is expiry, not a usage ceiling", async () => {
-    endedPass({ reason: "terminal" });
+    endedPass();
     const html = await render({ feature: "entrants.per_division.max" });
     expect(html).toContain("data-pass-ended");
-    expect(html).toContain(TERMINAL_COPY);
+    expect(plain(html)).toContain(EXPIRED_COPY);
     expect(html).not.toContain(t(uiEn, "upgrade.ceiling.title"));
   });
 
-  it("respects the grace week — a competition just past its end date is still active", async () => {
-    // The pass does not die on `ends_on`. V338 gives a week, because a
-    // competition that overruns by a day has not finished. Rendering "ended"
-    // here would strip an org of something it still holds.
-    h.passRow = {
-      purchased_at: new Date(Date.now() - 20 * 86_400_000).toISOString(),
-      stripe_payment_intent: "pi_live_1",
-      pass_key: "event_pass",
-      status: "live",
-      ends_on: new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10),
-    };
-    h.purchases = [RECEIPT];
+  it("a finished competition whose pass still applies keeps the active story", async () => {
+    heldPass();
+    h.passRow!.status = "completed";
     const html = await render();
     expect(html).toContain("data-pass-active");
     expect(html).not.toContain("data-pass-ended");
   });
 });
 
-describe("closed — past the pass line, and nothing was ever bought (#376)", () => {
+describe("closed — the competition is over, and nothing was ever bought (#376)", () => {
   // The state the page had no branch for. `passLockReason` was asked only when
-  // a pass row existed, so a competition that finished — or ran a month past
-  // its end date — without ever being sold one fell straight through to the
-  // ordinary offer: a priced ticket, both rungs, and a Buy button that
+  // a pass row existed, so a competition that finished without ever being sold
+  // one fell straight through to the ordinary offer: a priced ticket and a Buy
+  // button that
   // `POST /api/billing/pass-checkout` answers with 410 Gone. The page was
   // taking a customer to a checkout the product refuses.
   //
   // It is NOT the `ended` state. That card is built around a purchase — rung
   // name, purchase date, receipt stub — and every one of those would be
   // invented here.
-  const CLOSED_TERMINAL = t(uiEn, PASS_CLOSED_REASON_KEY.terminal);
-  const CLOSED_PAST_ENDS = t(uiEn, PASS_CLOSED_REASON_KEY.past_ends_on);
+  const CLOSED_TERMINAL = t(uiEn, "upgrade.closed.reasonTerminal");
 
-  /** A competition past the line, with no pass row of any kind. */
-  function closedComp({ reason = "terminal" as "terminal" | "past_ends_on" } = {}) {
+  /** A finished competition, with no pass row of any kind. */
+  function closedComp(status = "completed") {
     h.passRow = null;
-    h.comp =
-      reason === "terminal"
-        ? { status: "completed", ends_on: null }
-        : { status: "live", ends_on: new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10) };
+    h.comp = { status };
   }
 
   it("renders its own panel, and no checkout control anywhere", async () => {
@@ -1116,7 +1108,6 @@ describe("closed — past the pass line, and nothing was ever bought (#376)", ()
     expect(html).not.toContain("data-pass-buy");
     expect(html).not.toContain("data-pass-ticket");
     expect(html).not.toContain(M_PRICE);
-    expect(html).not.toContain(L_PRICE);
   });
 
   it("invents no purchase — no rung, no bought-on date, no receipt", async () => {
@@ -1133,37 +1124,21 @@ describe("closed — past the pass line, and nothing was ever bought (#376)", ()
   });
 
   it("does not say a pass has stopped applying, because none ever did", async () => {
-    // `pass.entry.ended.reason*` every one of them ends "so its Event Pass has
-    // stopped lifting its limits" — a statement about a purchase. Asserted
-    // against the dictionary rather than a re-typed sentence, so a hardcoded
-    // literal, a typo'd key and a reworded string all fail.
+    // The ended line is a statement about a purchase ("The pass ended on …"), and there was none. The closed sentence is read from the
+    // dictionary, so a hardcoded literal, a typo'd key and a reworded string all fail.
     closedComp();
     const html = await render();
     expect(html).toContain(CLOSED_TERMINAL);
-    expect(html).not.toContain(t(uiEn, PASS_LOCK_REASON_KEY.terminal));
-    expect(html).not.toContain(t(uiEn, PASS_LOCK_REASON_KEY.past_ends_on));
+    expect(html).not.toContain("The pass ended on");
+    expect(html).not.toContain("data-pass-line");
   });
 
-  it("names the terminal reason distinctly from past-ends-on, and points them at different next steps", async () => {
-    // The two arms want opposite things. A finished competition is done and the
-    // organiser's move is next season; one that merely ran past `ends_on` is
-    // often still being played, and the end date is the thing to fix — which
-    // makes THAT arm recoverable and this one not.
-    expect(CLOSED_TERMINAL).not.toEqual(CLOSED_PAST_ENDS);
-
-    closedComp({ reason: "terminal" });
-    const terminal = await render();
-    expect(terminal).toContain(CLOSED_TERMINAL);
-    expect(terminal).not.toContain(CLOSED_PAST_ENDS);
-    expect(terminal).toContain('data-pass-closed-reason="terminal"');
-    expect(terminal).toContain('href="/o/riverside/c/new"');
-
-    closedComp({ reason: "past_ends_on" });
-    const pastEnds = await render();
-    expect(pastEnds).toContain(CLOSED_PAST_ENDS);
-    expect(pastEnds).not.toContain(CLOSED_TERMINAL);
-    expect(pastEnds).toContain('data-pass-closed-reason="past_ends_on"');
-    expect(pastEnds).toContain('href="/o/riverside/c/summer-league/settings"');
+  it.each(["completed", "archived"])("names the reason and points at next season on a %s competition", async (status) => {
+    closedComp(status);
+    const html = await render();
+    expect(html).toContain(CLOSED_TERMINAL);
+    expect(html).toContain('data-pass-closed-reason="terminal"');
+    expect(html).toContain('href="/o/riverside/c/new"');
   });
 
   it("drops both pass columns from the comparison table", async () => {
@@ -1181,18 +1156,6 @@ describe("closed — past the pass line, and nothing was ever bought (#376)", ()
     expect(html).toContain('data-compare-col="pro"');
   });
 
-  it("still shows the ordinary offer on a competition that is merely inside its grace week", async () => {
-    // The discriminator. V338 gives a competition a week past `ends_on` before
-    // the pass line is crossed, and a page that closed on the date itself would
-    // stop selling to an event that has simply overrun by a day.
-    h.passRow = null;
-    h.comp = { status: "live", ends_on: new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10) };
-    const html = await render();
-    expect(html).not.toContain("data-pass-closed-panel");
-    expect(html).toContain("data-pass-buy");
-    expect(html).toContain(M_PRICE);
-  });
-
   it("shows the panel to a non-owner too, without the action they cannot take", async () => {
     // Same split the priced ticket makes: everyone is told what is true, and
     // only the person who can act gets the control.
@@ -1204,7 +1167,7 @@ describe("closed — past the pass line, and nothing was ever bought (#376)", ()
     expect(html).not.toContain("data-pass-closed-link");
   });
 
-  it("leaves a HELD pass on a closed competition in the ended state, not this one", async () => {
+  it("leaves a HELD pass on a finished competition in the ended state, not this one", async () => {
     // `hasPass` is the whole difference between the two. A competition that was
     // sold a pass and then finished has a purchase to report — rung, date and
     // receipt are all real — so it keeps the ticket.
@@ -1213,7 +1176,9 @@ describe("closed — past the pass line, and nothing was ever bought (#376)", ()
       stripe_payment_intent: "pi_live_1",
       pass_key: "event_pass",
       status: "completed",
-      ends_on: null,
+      pass_live: false,
+      pass_started: true,
+      pass_at: ENDED_AT,
     };
     h.purchases = [RECEIPT];
     const html = await render();
@@ -1238,7 +1203,9 @@ describe("the Go Pro trial promise (v17 gap #354)", () => {
       stripe_payment_intent: "pi_live_1",
       pass_key: "event_pass",
       status: "completed",
-      ends_on: null,
+      pass_live: false,
+      pass_started: true,
+      pass_at: ENDED_AT,
     };
     h.purchases = [RECEIPT];
   }
@@ -1293,19 +1260,16 @@ describe("the Event Pass is off sale (A3)", () => {
     expect(html, "the plan card is a different sale and stays").toContain(t(uiEn, "upgrade.proCard.title"));
   });
 
-  it("it is the panel for a non-owner too, and it beats the 'closed' lock (whose advice — update the end date — would be false)", async () => {
+  it("it is the panel for a non-owner too, and it beats the 'closed' state", async () => {
     offSale();
     h.role = "admin";
     expect(await render(), "non-owner").toContain("data-pass-off-sale-panel");
     h.role = "owner";
-    for (const comp of [
-      { status: "completed", ends_on: null },
-      { status: "live", ends_on: "2020-01-01" },
-    ]) {
-      h.comp = comp;
+    for (const status of ["completed", "archived"]) {
+      h.comp = { status };
       const html = await render();
-      expect(html, JSON.stringify(comp)).toContain("data-pass-off-sale-panel");
-      expect(html, JSON.stringify(comp)).not.toContain("data-pass-closed-panel");
+      expect(html, status).toContain("data-pass-off-sale-panel");
+      expect(html, status).not.toContain("data-pass-closed-panel");
     }
   });
 
@@ -1326,7 +1290,9 @@ describe("the Event Pass is off sale (A3)", () => {
       stripe_payment_intent: "pi_live_1",
       pass_key: "event_pass",
       status: "completed",
-      ends_on: null,
+      pass_live: false,
+      pass_started: true,
+      pass_at: ENDED_AT,
     };
     h.purchases = [RECEIPT];
     const on = await render();
@@ -1399,5 +1365,86 @@ describe("the comparison below md is one table, stacked by classes, with its rol
     const heads = [...table.matchAll(/data-compare-col="[^"]*"[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]!);
     expect(heads.length, "the headers read").toBe(columns);
     for (const name of names) expect(heads, `"${name}" is one of the column headers`).toContain(name);
+  });
+});
+
+// ===========================================================================
+// Plan C2b — when the 30 days start, and the pass's dates on the owned page.
+//
+// The sentences are the owner's, approved on 2026-12-08, typed here word for word with the figures read from lib/event-pass-window.ts.
+// Before any match the offer says the 30 days start at the first match; once matches have been played it says they start when you buy.
+// ===========================================================================
+describe("the offer says when the 30 days start", () => {
+  const BEFORE = `One payment upgrades this competition for ${PASS_WINDOW_DAYS} days, starting at its first match. No subscription. The pass ends ${PASS_SAFETY_STOP_DAYS} days after you buy it at the latest.`;
+  const AFTER = `One payment upgrades this competition for ${PASS_WINDOW_DAYS} days. Matches have already been played here, so the ${PASS_WINDOW_DAYS} days start when you buy. No subscription.`;
+
+  it("before any match: the 30 days start at the first match, and the pass ends 90 days after the purchase at the latest", async () => {
+    h.played = false;
+    const html = await render();
+    expect(html).toContain(BEFORE);
+    expect(html).not.toContain(AFTER);
+  });
+
+  it("when matches have already been played: the 30 days start when you buy", async () => {
+    h.played = true;
+    const html = await render();
+    expect(html).toContain(AFTER);
+    expect(html).not.toContain(BEFORE);
+  });
+
+  it("carries no un-substituted placeholder either way, and shows no dates line (there is no pass yet)", async () => {
+    let checked = 0;
+    for (const played of [false, true]) {
+      h.played = played;
+      const html = await render();
+      expect(html, `played=${played}`).not.toMatch(/\{window\}|\{stop\}/);
+      expect(html, `played=${played}`).not.toContain("data-pass-line");
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("does not ask the question where nothing is offered: a held pass reads the owned sentence whatever the matches say", async () => {
+    heldPass();
+    h.played = true;
+    const html = await render();
+    expect(html).toContain("This competition is upgraded until the pass ends — divisions, entrants, formats, fees, branding and exports are all unlocked here.");
+    expect(html).not.toContain(AFTER);
+    expect(html).not.toContain(BEFORE);
+  });
+});
+
+describe("the owned and ended pass show the same dates line as the competition page", () => {
+  const strongOf = (html: string) => [...html.matchAll(/<b class="[^"]*">([^<]*)<\/b>/g)].map((m) => m[1]);
+
+  it("running: Ends, the date and time in ink", async () => {
+    heldPass({ days: 3 });
+    h.passRow!.pass_at = "2027-01-11T10:05:00.000Z";
+    const html = await render();
+    expect(html).toContain('data-pass-line-phase="running"');
+    expect(strongOf(html)).toContain("11 Jan 2027, 10:05");
+    expect(html).not.toContain("data-pass-line-soon");
+  });
+
+  it("the last days: amber, and the sentence that nothing is deleted when it ends", async () => {
+    heldPass({ days: 3 });
+    h.passRow!.pass_at = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const html = await render();
+    expect(html).toContain('data-pass-line-soon="true"');
+    expect(plain(html)).toContain(". Nothing is deleted when it ends.");
+    expect(html).toContain("text-amber-800");
+  });
+
+  it("before the first match: the clock waits, and the latest end is named", async () => {
+    heldPass({ days: 3 });
+    h.passRow!.pass_started = false;
+    h.passRow!.pass_at = "2027-03-08T09:00:00.000Z";
+    const html = await render();
+    expect(html).toContain('data-pass-line-phase="waiting"');
+    expect(plain(html)).toContain(`Your ${PASS_WINDOW_DAYS} days start at the first match. The pass ends 8 Mar 2027 at the latest.`);
+  });
+
+  it("is absent where there is no pass: no dates are invented", async () => {
+    expect(await render()).not.toContain("data-pass-line");
   });
 });

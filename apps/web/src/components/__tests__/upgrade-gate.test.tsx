@@ -33,19 +33,19 @@ import type { ViewerPlan } from "@/lib/viewer-plan";
 import { CompetitionPassProvider } from "@/components/competition-pass-provider";
 import { PASS_FEATURES, UpgradeGate } from "@/components/upgrade-gate";
 import { formatMinor, passPrice, proPrice, type Currency, type PassKey } from "@/lib/currency";
-import {
-  lowestPassRung,
-  passActiveLabel,
-  PASS_CLOSED_REASON_KEY,
-  PASS_LOCK_REASON_KEY,
-} from "@/lib/pass-ladder";
+import { lowestPassRung, passActiveLabel } from "@/lib/pass-ladder";
+import { passLine, passLineText, type PassLine } from "@/lib/event-pass-dates";
 // Type-only: `@/lib/entitlements` is a server module, and this file renders
 // client components. The value side of it must never reach this bundle.
 import type { PassLockReason } from "@/lib/entitlements";
 import { DictProvider } from "@/components/i18n/dict-provider";
-import { t } from "@/lib/i18n-runtime";
+import { plural, t } from "@/lib/i18n-runtime";
 import { featureReason } from "@/lib/feature-copy";
 import uiEn from "@/dictionaries/en/ui.json";
+import uiEs from "@/dictionaries/es/ui.json";
+import uiFr from "@/dictionaries/fr/ui.json";
+import uiNl from "@/dictionaries/nl/ui.json";
+import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import type { Dict } from "@/lib/i18n-constants";
 
 // usePathname is the gate's only other input; a module-level handle lets each
@@ -116,12 +116,14 @@ function render(
     paidPlan = false,
     currency = "usd",
     lockReason = null,
+    line = null,
     provider = passKey !== null || paidPlan || lockReason !== null,
   }: {
     passKey?: PassKey | null;
     paidPlan?: boolean;
     currency?: Currency;
     lockReason?: PassLockReason | null;
+    line?: PassLine | null;
     provider?: boolean;
   } = {},
 ) {
@@ -132,6 +134,7 @@ function render(
         paidPlan={paidPlan}
         currency={currency}
         lockReason={lockReason}
+        passLine={line}
       >
         {node}
       </CompetitionPassProvider>
@@ -151,13 +154,10 @@ describe("UpgradeGate — pass not held (unchanged behaviour)", () => {
     expect(html).toContain("/settings/billing");
   });
 
-  it("says nothing about an owned pass, and promises no credit", () => {
-    // The credit line is goodwill for money already spent. Showing it to
-    // someone who has not bought a pass advertises a discount they cannot get.
+  it("says nothing about an owned pass", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
     const html = render(<Gate feature={LIFTABLE} />);
     expect(html).not.toContain("data-pass-owned");
-    expect(html).not.toMatch(/30 days/);
   });
 
   it("stays Pro-only on an org-level page, with no provider above it", () => {
@@ -171,10 +171,63 @@ describe("UpgradeGate — pass not held (unchanged behaviour)", () => {
   });
 });
 
+// Review I1 (plan 2026-12-06 Task C2b, fix rounds 1 and 2). The offer card's small print said "The Event Pass upgrades this competition for its
+// lifetime", hard-coded English and false since C2; every copy guard stayed green because none reads TSX text. It is now a dictionary
+// sentence in four languages, built from the window constant. Round 2 (the owner's ruling): ONE sentence, true before and after play, that
+// says nothing about when the days start; the buy page, one tap further, words that by asking the database whether anything has been played.
+describe("UpgradeGate - how long the pass lasts, on the offer card", () => {
+  const LOCALIZED = [
+    ["en", uiEn, /first match|when you buy|already been played/i],
+    ["es", uiEs, /primer partido|al comprar|ya se han jugado/i],
+    ["fr", uiFr, /premier match|à l.achat|déjà été joués/i],
+    ["nl", uiNl, /eerste wedstrijd|bij aankoop|al wedstrijden gespeeld/i],
+  ] as const;
+  const note = (lang: string, dict: unknown) => {
+    pathname = "/o/riverside/c/summer-league/d/new";
+    const html = renderToStaticMarkup(
+      <DictProvider dict={dict as Dict} locale={lang as "en"}>
+        <CompetitionPassProvider passKey={null}>
+          <Gate feature={LIFTABLE} />
+        </CompetitionPassProvider>
+      </DictProvider>,
+    );
+    const m = /<p[^>]*data-pass-gate-note[^>]*>([^<]*)<\/p>/.exec(html);
+    expect(m, `${lang}: the offer card carries its note`).not.toBeNull();
+    return m![1]!.replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
+  };
+
+  it("English: the window, then Pro, and nothing about when the days start", () => {
+    expect(note("en", uiEn)).toBe(
+      `The Event Pass upgrades this competition for ${PASS_WINDOW_DAYS} days. Pro covers every competition in your organization.`,
+    );
+  });
+
+  it("every language: the window's figure is the constant, no placeholder is left, and nothing says lifetime or when the days start", () => {
+    let checked = 0;
+    for (const [lang, dict, startWords] of LOCALIZED) {
+      const text = note(lang, dict);
+      // The language's own words for that many days, from its own dictionary's plural forms: "30 días", "30 jours", "30 dagen".
+      expect(text, `${lang}: the figure comes from PASS_WINDOW_DAYS, in this language`).toContain(
+        plural(dict as Dict, "pass.span.days", PASS_WINDOW_DAYS, lang as "en"),
+      );
+      expect(text, `${lang}: no placeholder left`).not.toMatch(/[{}]/);
+      expect(text, `${lang}`).not.toMatch(/lifetime|vie\b|vida|levensduur/i);
+      // True before and after play: it must not say the days start at the first match (untrue for a buyer after play) or at the purchase.
+      expect(text, `${lang}: says nothing about when the days start`).not.toMatch(startWords);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: every language").toBe(LOCALIZED.length);
+  });
+
+  it("the note leaves the card with no provider's say: outside a competition the card does not exist", () => {
+    pathname = "/o/riverside/settings/billing";
+    expect(render(<Gate feature={LIFTABLE} />)).not.toContain("data-pass-gate-note");
+  });
+});
+
 // v17 #294. This card is the paywall AND the main inbound link to the upgrade
-// page, where the buyer is asked to choose between a $29 M and a $59 L. It
-// quoted M's price flat, as though that were the price of the product — and it
-// quoted it in hardcoded usd to every reader on earth.
+// page. It once quoted one rung's price flat, as though that were the price of the product — and it quoted it in hardcoded usd to
+// every reader on earth.
 describe("UpgradeGate — the pass price it quotes", () => {
   it("quotes the ladder's floor as a 'from' price, not one rung as the price", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
@@ -236,61 +289,19 @@ describe("UpgradeGate — pass held (D1: never re-sell a pass the org holds)", (
     expect(html).not.toContain("data-pass-gate");
     expect(html).toContain("data-pass-owned");
     expect(html).toContain("/settings/billing");
+    // The footnote names what Pro covers, and that is the whole of it (design 2026-12-06, Q1: a pass does not count toward Pro).
+    expect(html).toContain(">Pro covers every competition in your organization.</p>");
   });
 
-  it("names the RUNG that is held, on the card that explains its ceiling", () => {
-    // v17 #294. This card's whole argument is "you've used everything the
-    // Event Pass includes here" — and WHICH ceiling that is depends entirely
-    // on which rung was bought (10 divisions/128 entrants, or 20/unlimited).
-    // Both arms, so a card hardcoded the other way fails too.
+  it("names the rung that is held, on the card that explains its ceiling", () => {
+    // v17 #294. This card's whole argument is "you've used everything the Event Pass includes here"; the label it shows is the
+    // dictionary's own for the held rung (`passActiveLabel`), and carries no un-substituted placeholder.
     pathname = "/o/riverside/c/summer-league/d/new";
     const dict = uiEn as unknown as Dict;
 
-    const l = render(<Gate feature={LIFTABLE} />, { passKey: "event_pass_l" });
-    expect(l).toContain(passActiveLabel(dict, "event_pass_l"));
-    expect(l).not.toContain(passActiveLabel(dict, "event_pass"));
-
-    const m = render(<Gate feature={LIFTABLE} />, { passKey: "event_pass" });
-    expect(m).toContain(passActiveLabel(dict, "event_pass"));
-    expect(m).not.toContain(passActiveLabel(dict, "event_pass_l"));
-  });
-
-  it("leaves no un-substituted placeholder in that signal", () => {
-    pathname = "/o/riverside/c/summer-league/d/new";
-    expect(render(<Gate feature={LIFTABLE} />, { passKey: "event_pass_l" })).not.toContain(
-      "{rung}",
-    );
-  });
-
-  it("credits the pass already bought, within the window the credit code honours", () => {
-    // server/usecases/pass-credit.ts: a pass BOUGHT (non-null payment intent)
-    // within PASS_CREDIT_WINDOW_DAYS=30 is credited in full. The copy must
-    // stay conditional on both, or it promises what the code refuses.
-    pathname = "/o/riverside/c/summer-league/d/new";
     const html = render(<Gate feature={LIFTABLE} />, { passKey: "event_pass" });
-    expect(html).toMatch(/bought in the last 30 days/i);
-    expect(html).toMatch(/first Pro invoice/i);
-  });
-
-  it("pins the credit line to the upgrade.credit dict key, not a duplicated literal", () => {
-    // design doc 2026-07-26 §6: creditLine must read the SAME key as the
-    // upgrade page's `upgrade.credit`, not drift as a second hand-copied
-    // string. Computing `expected` from the real en dict at test time — via
-    // the same t()/interpolation the component itself uses — is what makes
-    // this catch a wording change, a typo'd key, AND a revert to a hardcoded
-    // string; a test that re-typed today's English sentence would only catch
-    // the first of those three.
-    pathname = "/o/riverside/c/summer-league/d/new";
-    const dict = uiEn as unknown as Dict;
-    const expected = t(dict, "upgrade.credit", { plan: "Pro" });
-    const html = renderToStaticMarkup(
-      <DictProvider dict={dict} locale="en">
-        <CompetitionPassProvider passKey="event_pass" paidPlan={false}>
-          <Gate feature={LIFTABLE} />
-        </CompetitionPassProvider>
-      </DictProvider>,
-    );
-    expect(html).toContain(expected);
+    expect(html).toContain(passActiveLabel(dict, "event_pass"));
+    expect(html).not.toContain("{rung}");
   });
 
   it("still has an exemplar the pass genuinely cannot lift", () => {
@@ -377,13 +388,14 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
   // Event Pass includes here" — two false statements about money, on the one
   // screen where the org is deciding whether to spend more.
   const dictEn = uiEn as unknown as Dict;
-  const ended = (reason: PassLockReason) => ({ passKey: "event_pass" as PassKey, lockReason: reason });
+  // A pass that is held and over reads `expired` and nothing else: `passLockReason` answers terminal only where there is no pass.
+  const ENDED_LINE = passLine({ dict: dictEn, locale: "en", tz: "UTC", status: { kind: "ended", endedAt: new Date("2027-01-11T10:05:00.000Z") }, now: new Date("2027-02-01T00:00:00.000Z") })!;
+  const ended = (line: PassLine | null = null) => ({ passKey: "event_pass" as PassKey, lockReason: "expired" as PassLockReason, line });
 
   it("does not say the pass is active, or that everything on it was used up", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
-    const html = render(<Gate feature={LIFTABLE} />, ended("terminal"));
+    const html = render(<Gate feature={LIFTABLE} />, ended());
     expect(html).not.toContain(passActiveLabel(dictEn, "event_pass"));
-    expect(html).not.toContain(passActiveLabel(dictEn, "event_pass_l"));
     expect(html).not.toMatch(/used everything the Event Pass includes/i);
     expect(html).toContain("data-pass-ended");
     expect(html).not.toContain("data-pass-owned");
@@ -394,7 +406,7 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
     // sale to make here, so a price or a checkout link would be an offer the
     // product cannot honour.
     pathname = "/o/riverside/c/summer-league/d/new";
-    const html = render(<Gate feature={LIFTABLE} />, ended("past_ends_on"));
+    const html = render(<Gate feature={LIFTABLE} />, ended());
     expect(html).not.toContain(UPGRADE_HREF);
     expect(html).not.toContain(PASS_PRICE);
     expect(html).not.toContain(FLOOR_USD);
@@ -404,45 +416,18 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
 
   it("still sends the reader to Pro — the only real path left", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
-    const html = render(<Gate feature={LIFTABLE} />, ended("terminal"));
+    const html = render(<Gate feature={LIFTABLE} />, ended());
     expect(html).toContain("/settings/billing");
   });
 
-  it("names the terminal reason distinctly from past-ends-on", () => {
-    // Both arms, against the dictionary rather than a re-typed English
-    // sentence: this then catches a hardcoded literal, a typo'd key, AND a
-    // wording change, where a copy of today's copy would catch only the last.
-    // A card that hardcodes either arm fails the opposite assertion.
+  it("says, in the pass's own ended line, that nothing is deleted, when it ended and that the plan's limits apply again", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
-    const terminalCopy = t(dictEn, PASS_LOCK_REASON_KEY.terminal);
-    const pastEndsCopy = t(dictEn, PASS_LOCK_REASON_KEY.past_ends_on);
-    expect(terminalCopy).not.toEqual(pastEndsCopy);
-
-    const terminal = render(<Gate feature={LIFTABLE} />, ended("terminal"));
-    expect(terminal).toContain(terminalCopy);
-    expect(terminal).not.toContain(pastEndsCopy);
-
-    const pastEnds = render(<Gate feature={LIFTABLE} />, ended("past_ends_on"));
-    expect(pastEnds).toContain(pastEndsCopy);
-    expect(pastEnds).not.toContain(terminalCopy);
-  });
-
-  it("reads both reasons through the shared Record, so a new one cannot go unhandled", () => {
-    // The guard against the `=== "terminal" ? … : …` shape the first draft of
-    // this card used: that ternary keeps compiling when a third reason joins
-    // PASS_LOCK_REASONS and quietly renders the past-ends-on sentence for it.
-    // Iterating the exported key set means every reason must produce its own
-    // sentence, and a reason added upstream without copy fails here.
-    pathname = "/o/riverside/c/summer-league/d/new";
-    const seen = new Set<string>();
-    for (const reason of Object.keys(PASS_LOCK_REASON_KEY) as PassLockReason[]) {
-      const html = render(<Gate feature={LIFTABLE} />, ended(reason));
-      const copy = t(dictEn, PASS_LOCK_REASON_KEY[reason]);
-      expect(html).toContain(copy);
-      expect(copy).not.toEqual("");
-      seen.add(copy);
-    }
-    expect(seen.size).toBe(Object.keys(PASS_LOCK_REASON_KEY).length);
+    const html = render(<Gate feature={LIFTABLE} />, ended(ENDED_LINE));
+    expect(html).toContain("Nothing is deleted. The pass ended on 11 Jan 2027, so your plan’s limits apply again.");
+    // Control: the sentence is the one the layout supplied, not one the card carries itself.
+    const none = render(<Gate feature={LIFTABLE} />, ended(null));
+    expect(none).toContain("data-pass-ended");
+    expect(none).not.toContain("Nothing is deleted");
   });
 
   it("does not wear the console's 'this is on' eyebrow", () => {
@@ -450,13 +435,13 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
     // earns. On this card it would contradict the sentence beneath it, and a
     // reader scanning for state reads the badge before the prose.
     pathname = "/o/riverside/c/summer-league/d/new";
-    const html = render(<Gate feature={LIFTABLE} />, ended("terminal"));
+    const html = render(<Gate feature={LIFTABLE} />, ended());
     expect(html).not.toContain("app-eyebrow");
   });
 
   it("marks the compact pill too, without changing its state-agnostic copy", () => {
     pathname = "/o/riverside/c/summer-league/d/main/schedule";
-    const html = render(<Gate feature={LIFTABLE} compact />, ended("terminal"));
+    const html = render(<Gate feature={LIFTABLE} compact />, ended());
     expect(html).toContain("data-pass-ended");
     expect(html).toContain('href="/settings/billing"');
     expect(html).not.toContain(UPGRADE_HREF);
@@ -466,9 +451,9 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
     // The ended card explains the PASS's state, not the feature's, so it does
     // not branch on liftability the way the owned card does.
     pathname = "/o/riverside/c/summer-league/schedule";
-    const html = render(<Gate feature={NOT_LIFTABLE} />, ended("terminal"));
+    const html = render(<Gate feature={NOT_LIFTABLE} />, ended(ENDED_LINE));
     expect(html).toContain("data-pass-ended");
-    expect(html).toContain(t(dictEn, PASS_LOCK_REASON_KEY.terminal));
+    expect(html).toContain(passLineText(ENDED_LINE));
   });
 
   it("paid_plan still beats an ended pass", () => {
@@ -516,7 +501,7 @@ describe("UpgradeGate — pass ended (v17 gap #301: a locked pass is not 'active
     // amount on a card uses the currency the org is actually charged in.
     pathname = "/o/riverside/c/summer-league/d/new";
     const html = render(<Gate feature={LIFTABLE} />, {
-      ...ended("terminal"),
+      ...ended(),
       currency: "gbp",
     });
     expect(html).toContain(formatMinor(proPrice("monthly", "gbp"), "gbp"));
@@ -533,7 +518,9 @@ describe("UpgradeGate — competition closed to passes (#376: past the line, nev
   // say the true thing instead of falling through to the generic Pro card,
   // which explains nothing about why the pass it was just offered has gone.
   const dictEn = uiEn as unknown as Dict;
+  // A competition with no pass is closed to one for exactly one reason: `passLockReason` answers terminal where there is no pass.
   const closed = (reason: PassLockReason) => ({ passKey: null, lockReason: reason });
+  const ENDED_LINE = passLine({ dict: dictEn, locale: "en", tz: "UTC", status: { kind: "ended", endedAt: new Date("2027-01-11T10:05:00.000Z") }, now: new Date("2027-02-01T00:00:00.000Z") })!;
 
   it("offers no pass at any price, and does not claim one ended", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
@@ -548,47 +535,14 @@ describe("UpgradeGate — competition closed to passes (#376: past the line, nev
     expect(html).not.toContain("data-pass-owned");
   });
 
-  it("uses the never-bought sentence, not the one about a purchase that stopped", () => {
-    // Every `pass.entry.ended.reason*` string ends "so its Event Pass has
-    // stopped lifting its limits" — a claim about money this org never spent.
-    // Both maps are read from the dictionary rather than re-typed, so a
-    // hardcoded literal, a typo'd key and a reworded string all fail here.
+  it("uses the never-bought sentence, not the line about a purchase that ended", () => {
+    // The ended line talks about a pass that ran out ("The pass ended on …"), a claim about money this org never spent. The closed card
+    // reads its sentence from the dictionary, so a hardcoded literal, a typo'd key and a reworded string all fail here; and a line the
+    // layout would never supply to a competition with no pass is not drawn even if one arrives.
     pathname = "/o/riverside/c/summer-league/d/new";
-    const html = render(<Gate feature={LIFTABLE} />, closed("terminal"));
-    expect(html).toContain(t(dictEn, PASS_CLOSED_REASON_KEY.terminal));
-    expect(html).not.toContain(t(dictEn, PASS_LOCK_REASON_KEY.terminal));
-  });
-
-  it("names each reason distinctly", () => {
-    pathname = "/o/riverside/c/summer-league/d/new";
-    const terminalCopy = t(dictEn, PASS_CLOSED_REASON_KEY.terminal);
-    const pastEndsCopy = t(dictEn, PASS_CLOSED_REASON_KEY.past_ends_on);
-    expect(terminalCopy).not.toEqual(pastEndsCopy);
-
-    const terminal = render(<Gate feature={LIFTABLE} />, closed("terminal"));
-    expect(terminal).toContain(terminalCopy);
-    expect(terminal).not.toContain(pastEndsCopy);
-    expect(terminal).toContain('data-pass-closed-gate="terminal"');
-
-    const pastEnds = render(<Gate feature={LIFTABLE} />, closed("past_ends_on"));
-    expect(pastEnds).toContain(pastEndsCopy);
-    expect(pastEnds).not.toContain(terminalCopy);
-    expect(pastEnds).toContain('data-pass-closed-gate="past_ends_on"');
-  });
-
-  it("reads both reasons through the shared Record, so a new one cannot go unhandled", () => {
-    // The same guard the ended card carries: a `=== "terminal" ? … : …` keeps
-    // compiling when a third reason joins PASS_LOCK_REASONS and quietly files
-    // it under "ran past its end date".
-    pathname = "/o/riverside/c/summer-league/d/new";
-    const seen = new Set<string>();
-    for (const reason of Object.keys(PASS_CLOSED_REASON_KEY) as PassLockReason[]) {
-      const copy = t(dictEn, PASS_CLOSED_REASON_KEY[reason]);
-      expect(render(<Gate feature={LIFTABLE} />, closed(reason))).toContain(copy);
-      expect(copy).not.toEqual("");
-      seen.add(copy);
-    }
-    expect(seen.size).toBe(Object.keys(PASS_CLOSED_REASON_KEY).length);
+    const html = render(<Gate feature={LIFTABLE} />, { ...closed("terminal"), line: ENDED_LINE });
+    expect(html).toContain(t(dictEn, "upgrade.closed.reasonTerminal"));
+    expect(html).not.toContain("The pass ended on");
   });
 
   it("still sends the reader to Pro — the only path that is actually open", () => {
@@ -618,7 +572,7 @@ describe("UpgradeGate — competition closed to passes (#376: past the line, nev
     pathname = "/o/riverside/c/summer-league/schedule";
     const html = render(<Gate feature={NOT_LIFTABLE} />, closed("terminal"));
     expect(html).toContain('data-pass-closed-gate="');
-    expect(html).toContain(t(dictEn, PASS_CLOSED_REASON_KEY.terminal));
+    expect(html).toContain(t(dictEn, "upgrade.closed.reasonTerminal"));
   });
 
   it("is beaten by a paid plan, which closed the gate for a different reason", () => {
@@ -666,9 +620,8 @@ describe("UpgradeGate — paid plan (D1: any paid plan → Pro path only)", () =
     expect(html).not.toContain("data-pass-gate");
     expect(html).not.toContain("data-pass-cta");
     // …and does not answer "Go Pro" to an org already on Pro (W3-B). This is
-    // the dead end the L rung used to cover: L was the only rung above Pro's
-    // entrants ceiling, and with it off sale there is no self-serve route
-    // left, so the only honest next step is a conversation.
+    // the dead end a pass that adds nothing over the plan leaves: there is no
+    // self-serve route left, so the only honest next step is a conversation.
     expect(html).toContain("data-beyond-plan");
     expect(html).not.toContain("See plans &amp; upgrade");
     expect(html).toContain('href="/contact?topic=other"');
@@ -705,15 +658,13 @@ describe("UpgradeGate — paid plan (D1: any paid plan → Pro path only)", () =
     }
   });
 
-  it("does not tell a paid org it holds an Event Pass, or promise it a credit", () => {
-    // The pass-owned card explains a block by the PASS's ceiling and offers a
-    // credit for money spent on a pass. A paid org was blocked by its PLAN and
-    // may never have bought a pass at all; both statements would be false.
+  it("does not tell a paid org it holds an Event Pass", () => {
+    // The pass-owned card explains a block by the PASS's ceiling. A paid org
+    // was blocked by its PLAN and may never have bought a pass at all.
     pathname = "/o/riverside/c/summer-league/d/new";
     const html = render(<Gate feature={LIFTABLE} />, { paidPlan: true });
     expect(html).not.toContain("data-pass-owned");
     expect(html).not.toMatch(/Event Pass/i);
-    expect(html).not.toMatch(/30 days/);
   });
 
   it("reaches the SAME card at org level once the call site states the plan", () => {

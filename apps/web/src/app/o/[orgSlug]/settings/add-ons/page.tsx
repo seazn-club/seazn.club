@@ -1,11 +1,11 @@
 export const dynamic = "force-dynamic";
 // Add-ons — its own Settings tab (v17 gap #293, SPEC-6 §A5).
 //
-// TODAY THIS TAB HOLDS ONE ROW: extra organisations. SPEC-6 §A5 also draws a
-// seat picker and a size-pack list, and neither has ever had a UI — both have
-// been API-only since they shipped. Building them is not #293's job; the route
-// and nav are plural so they land here later without a rename, and there are
-// deliberately no "coming soon" placeholders standing in for them.
+// TODAY THIS TAB HOLDS ONE ROW: extra organisations. SPEC-6 §A5 also drew a
+// seat picker and a size-pack list; neither ever had a UI, and the size pack is
+// no longer sold. The route and nav are plural so other rows can land here
+// without a rename, and there are deliberately no "coming soon" placeholders
+// standing in for them.
 //
 // Member-visible like Credits and Billing (an org owner inside a group they do
 // not pay for should still see what the bill covers). READ-ONLY: extra organisation places

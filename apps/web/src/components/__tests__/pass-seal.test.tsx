@@ -7,7 +7,7 @@
 //
 //   1. `passLock.get(c.id) === "terminal"` instead of `!= null`
 //      — keeps the real call, keeps the join, keeps the `data-pass-ended`
-//        string, and re-ships #301 for the entire `past_ends_on` arm.
+//        string, and re-ships #301 for every other reason.
 //   2. swapping which label goes on which state
 //      — an ended pass reading "Event Pass M active".
 //   3. swapping the two colour sets
@@ -102,7 +102,7 @@ describe("<PassSeal>", () => {
 
   // The seal has no room for a word, so the label is the whole accessible name.
   it("carries the label to assistive tech and to hover alike", () => {
-    const html = render("past_ends_on");
+    const html = render("expired");
     expect(html).toContain('role="img"');
     expect(html).toContain(`title="${ENDED_LABEL}"`);
   });

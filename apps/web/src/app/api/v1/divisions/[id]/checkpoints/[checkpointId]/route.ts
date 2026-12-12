@@ -5,8 +5,9 @@ import { deleteCheckpoint } from "@/server/usecases/history";
 type Ctx = { params: Promise<{ id: string; checkpointId: string }> };
 
 /** DELETE /api/v1/divisions/{id}/checkpoints/{checkpointId} — drop a save
- *  point. Deleting a manual one frees a `schedule.checkpoints.max` slot; before
- *  this there was no way to reclaim one. */
+ *  point. Deleting a manual one frees a `schedule.checkpoints.max` slot (once the
+ *  division holds fewer than its plan keeps); before this there was no way to
+ *  reclaim one. */
 export async function DELETE(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id, checkpointId } = await params;

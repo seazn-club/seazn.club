@@ -18,7 +18,8 @@ import stripePlans from "@/config/stripe-plans.json";
 import { sql } from "@/lib/db";
 import { recordPassPurchase } from "@/lib/billing";
 import { balance, walletIdFor } from "@/lib/credits";
-import { SELLABLE_PASS_KEYS } from "@/lib/currency";
+import { PASS_KEYS } from "@/lib/currency";
+import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import { planFiniteInt } from "./_plan-catalogue";
 import { seedPassBuyer } from "./_pass-buyer";
 import {
@@ -82,8 +83,8 @@ const entries = describedEntries(seed);
  * DESCRIPTIONS (fix round 6).
  *
  * The name is not metadata. Checkout renders the PRODUCT'S name as the
- * line-item label (`lib/credit-packs.ts:112` and `lib/size-packs.ts:231` both
- * send `line_items: [{ price }]`, so Stripe reads the label off the product),
+ * line-item label (`lib/credit-packs.ts:112` sends
+ * `line_items: [{ price }]`, so Stripe reads the label off the product),
  * `scripts/stripe-sync.ts` syncs name and description together on every run,
  * and `ci.yml` runs `stripe:sync` against the shared test-mode account on every
  * PR. Until this line changed, NOTHING in the repo read `product.name`: a probe
@@ -114,12 +115,6 @@ const quantifiedProducts: QuantifiedProduct[] = [
     name: p.product.name,
     field: "credits",
     quantity: p.credits,
-  })),
-  ...stripePlans.size_packs.map((p) => ({
-    key: p.key,
-    name: p.product.name,
-    field: "delta_each",
-    quantity: p.delta_each,
   })),
 ];
 
@@ -192,7 +187,8 @@ describe("stripe-plans.json names no retired feature and no false pass permanenc
     expect(productNameQuantityFaults(quantifiedProducts)).toEqual([]);
     // The rule must have had products to look at, and each must carry a digit —
     // a name with no number satisfies "quotes no OTHER number" vacuously.
-    expect(quantifiedProducts.length).toBeGreaterThanOrEqual(5);
+    expect(quantifiedProducts.length).toBe(stripePlans.packs.length);
+    expect(quantifiedProducts.length, "anti-vacuity: the seed has credit packs").toBeGreaterThan(0);
     expect(quantifiedProducts.every((p) => /\d/.test(p.name))).toBe(true);
   });
 
@@ -204,6 +200,29 @@ describe("stripe-plans.json names no retired feature and no false pass permanenc
     expect(passDurationFaults(passRungs)).toEqual([]);
   });
 
+  // The seed is JSON and cannot read `PASS_WINDOW_DAYS`, so the figure it types is held to the constant here (owner, 2026-12-08: "for 30 days
+  // from its first match"). The day count is read OUT of the description and compared; the constant is not pasted into the pattern.
+  it("every Event Pass rung states the pass's window, and the figure is PASS_WINDOW_DAYS", () => {
+    expect(passRungs.length, "anti-vacuity: the seed sells a pass").toBeGreaterThan(0);
+    for (const rung of passRungs) {
+      const opening = rung.description.slice(0, rung.description.indexOf(":"));
+      const stated = [...opening.matchAll(/\bfor\s+(\d+)\s+days\s+from\s+its\s+first\s+match\b/gi)].map((m) => Number(m[1]));
+      expect(stated, `${rung.key}: the opening clause says "for N days from its first match" once`).toHaveLength(1);
+      expect(stated[0], `${rung.key}: the days stated`).toBe(PASS_WINDOW_DAYS);
+    }
+  });
+
+  // C2 made "while it's active" false: the pass no longer follows the competition. The seed guard must not approve it, and a description
+  // that still said it is a fault (the owner changed the real one on 2026-12-08, so this fixture is the only place the old sentence lives).
+  it("faults a description that still bounds the pass by the competition running", () => {
+    const old = "One-time upgrade for a single competition, while it's active: higher division and entrant limits.";
+    expect(passDurationFaults([{ key: "event_pass", description: old }])).toEqual([
+      `event_pass: opening clause never states how long the pass lasts (a number of days from its first match)`,
+    ]);
+    const now = "One-time upgrade for a single competition, for 30 days from its first match: higher division and entrant limits.";
+    expect(passDurationFaults([{ key: "event_pass", description: now }])).toEqual([]);
+  });
+
   // PLAN-LIMITS F4: the seed no longer types a pass's caps, its fee rate or its credit grant. It said "10 divisions, 128 entrants per
   // division", "a 3% entry-fee rate instead of 5%" and "+5 AI credits", each a second copy of a number with its own authority, and each
   // wrong by the time V577 made the entrant cap NULL. The rung still says IN WORDS that it lifts the limits, lowers the fee and tops up
@@ -211,16 +230,17 @@ describe("stripe-plans.json names no retired feature and no false pass permanenc
   it("every Event Pass rung types no cap, fee rate or credit grant, and still says what it adds", () => {
     expect(passRungTypedFigureFaults(passRungs)).toEqual([]);
     // Anti-vacuity: the rule looked at every rung the seed sells, each with a real description, and the words are still there.
-    expect(passRungs.length, "the seed sells at least the two pass rungs").toBeGreaterThanOrEqual(2);
+    expect(passRungs.length, "the seed sells the pass rungs").toBe(PASS_KEYS.length);
+    expect(passRungs.length).toBeGreaterThan(0);
     for (const rung of passRungs) {
       expect(rung.description, `${rung.key}: still announces higher limits`).toMatch(/\blimits\b/i);
       expect(rung.description, `${rung.key}: still announces a lower entry-fee rate`).toMatch(/\blower entry-fee rate\b/i);
-      expect(rung.description, `${rung.key}: still announces the one-time credit top-up`).toMatch(/\bone-time top-up of AI credits\b/i);
+      expect(rung.description, `${rung.key}: still announces the one-time credits and that they expire`).toMatch(/\bone-time AI and Seazn credits that expire when the pass ends\.$/i);
     }
   });
 
   it("the typed-figure rule catches a cap, a fee rate, a credit grant and an uncapped claim, in name and description", () => {
-    const clean = "One-time upgrade for a single competition, while it's active: higher division and entrant limits, a lower entry-fee rate, and a one-time top-up of AI credits.";
+    const clean = "One-time upgrade for a single competition, for 30 days from its first match: higher division and entrant limits, a lower entry-fee rate, and a one-time top-up of AI credits.";
     expect(passRungTypedFigureFaults([{ key: "event_pass", name: "Seazn Club Event Pass", description: clean }])).toEqual([]);
     const cases: Array<[string, string, string]> = [
       ["a cap", "10 divisions, 128 entrants per division", "128 entrants"],
@@ -292,7 +312,7 @@ describe.skipIf(!HAS_DB)("stripe-plans.json quotes the numbers the matrix enforc
   // purchase through `recordPassPurchase`, the one writer of a pass, then the buyer's wallet read back.
   it("a bought pass credits the wallet the amount its catalogue row states", async () => {
     let checked = 0;
-    for (const key of SELLABLE_PASS_KEYS) {
+    for (const key of PASS_KEYS) {
       const want = await planFiniteInt(sql, key, "ai.credits.monthly");
       const { orgId, compId } = await seedPassBuyer("Copy Truth");
       const walletId = await walletIdFor(orgId);
@@ -394,11 +414,11 @@ describe("the guards survive a rewording, not just a revert", () => {
   });
 
   it("catches unbounded-duration claims however they are phrased", () => {
-    const bounded = "One-time upgrade for a single competition, while it's active: 10 divisions";
+    const bounded = "One-time upgrade for a single competition, for 30 days from its first match: 10 divisions";
     expect(passDurationFaults([{ key: M, description: bounded }])).toEqual([]);
 
     for (const [label, reworded] of [
-      ["the original", `${bounded.replace(", while it's active", "")} — for the event's lifetime`],
+      ["the original", `${bounded.replace(", for 30 days from its first match", "")} — for the event's lifetime`],
       ["a synonym", `${bounded} — yours forever`],
       ["another synonym", `${bounded} — a permanent upgrade`],
       ["a third", `${bounded} — it never expires`],
@@ -420,7 +440,7 @@ describe("the guards survive a rewording, not just a revert", () => {
   it("catches the bound being DELETED, not just contradicted", () => {
     const silent = "One-time upgrade for a single competition: 10 divisions, 128 entrants";
     expect(passDurationFaults([{ key: M, description: silent }])).toEqual([
-      `${M}: opening clause never states the pass is bounded to an active competition`,
+      `${M}: opening clause never states how long the pass lasts (a number of days from its first match)`,
     ]);
   });
 
@@ -453,16 +473,27 @@ describe("the guards survive a rewording, not just a revert", () => {
       "One-time upgrade for an active competition: 10 divisions",
     ]) {
       expect(passDurationFaults([{ key: M, description: unbounded }]), unbounded).toEqual([
-        `${M}: opening clause never states the pass is bounded to an active competition`,
+        `${M}: opening clause never states how long the pass lasts (a number of days from its first match)`,
       ]);
     }
     // …and the genuine bound, in more than one phrasing, still passes.
     for (const bounded of [
+      "One-time upgrade for a single competition, for 30 days from its first match: 10 divisions",
+      "One-time upgrade for a single competition, 30 days after its first match: 10 divisions",
+      "One-time upgrade, until the pass ends: 10 divisions",
+    ]) {
+      expect(passDurationFaults([{ key: M, description: bounded }]), bounded).toEqual([]);
+    }
+    // Since C2 a pass no longer follows the competition, so each of these is a FALSE bound, not a true one: the guard has to fault them.
+    for (const retired of [
       "One-time upgrade for a single competition, while it's active: 10 divisions",
       "One-time upgrade, for as long as the competition is active: 10 divisions",
       "One-time upgrade, until the competition is no longer active: 10 divisions",
+      "An Event Pass upgrades one competition while it runs: 10 divisions",
     ]) {
-      expect(passDurationFaults([{ key: M, description: bounded }]), bounded).toEqual([]);
+      expect(passDurationFaults([{ key: M, description: retired }]), retired).toEqual([
+        `${M}: opening clause never states how long the pass lasts (a number of days from its first match)`,
+      ]);
     }
   });
 
@@ -475,11 +506,9 @@ describe("the guards survive a rewording, not just a revert", () => {
     expect(faultsFor([{ key: M, description: "…realtime scoreboard." }])).toEqual([
       `${M}: does not state the +${mGrant} AI credit grant`,
     ]);
-    // THE OTHER RUNG'S NUMBER. This case used to read "the rung-keyed grant
-    // PASS_CREDIT_GRANT must never become" — W2 T5 made it exactly that, so the
-    // same fixture now proves the opposite rule: M's copy quoting L's figure is
-    // the likeliest real defect, because L's description was written by copying
-    // M's.
+    // THE OTHER RUNG'S NUMBER. The grant is keyed by rung, so a description that quotes another rung's figure states a number nobody is
+    // paid. The larger rung is off sale but its row still exists, and the fixture keeps the two grants different (7 and 9) so a quoted
+    // figure can only come from the wrong key.
     expect(
       faultsFor([
         { key: M, description: `…and a one-time +${lGrant} AI credits.` },
@@ -510,7 +539,7 @@ describe("the guards survive a rewording, not just a revert", () => {
   // line-item label. All five shipped 216 passed / 0 failed before this round.
 
   it("catches a falsehood written into the pass's NAME, not its description", () => {
-    const bounded = "One-time upgrade for a single competition, while it's active: 10 divisions";
+    const bounded = "One-time upgrade for a single competition, for 30 days from its first match: 10 divisions";
     // Same description, honest name — clean.
     expect(
       passDurationFaults([{ key: M, name: "Seazn Club Event Pass", description: bounded }]),

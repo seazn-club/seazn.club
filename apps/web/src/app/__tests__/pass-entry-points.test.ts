@@ -161,12 +161,11 @@ describe("no entry point can re-sell a pass the org already holds", () => {
     expect(src).not.toContain("stripe_payment_intent");
   });
 
-  it("the competition list reads status/ends_on to tell an ended pass from an active one", () => {
+  it("the competition list asks whether the pass applies, to tell an ended pass from an active one", () => {
     // v17 gap #301: the dashboard seal read row EXISTENCE only, so it kept
-    // saying "Event Pass active" on a competition that finished months ago —
-    // long after the resolver stopped honouring that row. It now joins
-    // `competitions` and asks `passLockReason`: the SAME predicate, not a
-    // second copy of the terminal-status list.
+    // saying "Event Pass active" long after the resolver stopped honouring that
+    // row. It now asks the resolver's own question in the query that reads the
+    // row (`passLiveSql`) and `passLockReason` names the answer.
     const src = code(...COMPETITION_LIST);
     // The CALL, with the row's own columns — not the bare identifier. Asserting
     // `toContain("passLockReason")` is satisfied by the IMPORT LINE alone, so
@@ -178,9 +177,9 @@ describe("no entry point can re-sell a pass the org already holds", () => {
     // `\w+` for the lambda parameter, not a literal `r` (task 6 review): a
     // rename to `row` is behaviour-identical and arguably cleaner, and pinning
     // the identifier redded on it while adding no teeth — the teeth are the
-    // `.status`/`.ends_on` arguments.
-    expect(src).toMatch(/passLockReason\(\s*\w+\.status\s*,\s*\w+\.ends_on\s*\)/);
-    expect(src).toMatch(/join competitions/i);
+    // `.status`/`.pass_live` arguments.
+    expect(src).toMatch(/passLockReason\(\s*\w+\.status\s*,\s*\w+\.pass_live\s*\)/);
+    expect(src).toMatch(/\$\{passLiveSql\(sql\)\} as pass_live/);
     // …and the verdict has to reach the seal, or it is derived and discarded.
     //
     // WHAT the seal then does with it is pinned by a RENDER test
@@ -188,8 +187,8 @@ describe("no entry point can re-sell a pass the org already holds", () => {
     // task 6 review's I-1: while the decision sat inline in this page, a source
     // scan was the only tool available, and a source scan pins syntax rather
     // than meaning — `passLock.get(c.id) === "terminal"` satisfied every
-    // assertion in this block while re-shipping #301 for the whole
-    // `past_ends_on` arm. Moving the decision into a component moved it
+    // assertion in this block while re-shipping #301 for every other reason.
+    // Moving the decision into a component moved it
     // somewhere a test can watch it behave.
     expect(src).toMatch(/lockReason=\{\s*passLock\.get\(/);
   });
@@ -265,74 +264,14 @@ describe("a surface that offers no rung quotes the ladder's floor", () => {
   });
 });
 
-/**
- * WHICH FILES MAY ASK FOR THE WHOLE LADDER.
- *
- * `SELLABLE_PASS_KEYS` (lib/currency.ts) is the authority on which rungs are on
- * sale; `PASS_KEYS` is every rung that EXISTS, on sale or dormant. Reaching for
- * the second where the first is meant is how a withdrawn rung gets offered
- * again, and it is not a mistake `tsc` can see: both are `readonly PassKey[]`,
- * so a selling surface that swaps one for the other compiles, renders, and
- * quietly puts a size back on the shelf that the owner took off it.
- *
- * MEASURED, which is why this guard is source-level and not behavioural: with
- * `lowestPassRung` reverted to `PASS_KEYS`, 167 tests across four suites stayed
- * GREEN. The entry rung is the cheapest in every currency today, so reducing
- * over the full ladder and over the sellable one return the same answer — the
- * two implementations agree by luck, and would stop agreeing the day a dormant
- * rung was discounted, which is exactly the day nobody would be looking. There
- * is no observable difference to assert, so the CALL SITE is what gets pinned.
- *
- * Every file listed here IMPORTS the full ladder deliberately, and each reason
- * is a RESOLUTION reason — recognising, pricing or labelling a rung that already
- * exists — never an offer. `lib/currency.ts` itself is not here because it
- * declares the tuple rather than importing it; `SELLABLE_PASS_KEYS` and
- * `HIDDEN_PASS_KEYS` are filters of it, which is the point — one tuple decides,
- * and the ladder's order cannot diverge between them.
- */
-const FULL_LADDER_CALLERS: Record<string, string> = {
-  "app/api/billing/pass-checkout/route.ts":
-    "REQUEST VALIDATION, and it must stay over the full set. A rung being off sale removes it from every buy surface; it does not retire the product. The Stripe price stays live (design §1 R13, the extra-seat precedent: 'keep code and price dormant'), and an org that already holds a dormant rung has to keep working — including a refund reconciling against its own amount. Narrowing this enum would turn a hidden rung into a deleted one.",
-  "lib/billing.ts":
-    "maps every rung to its `stripe-plans.json` lookup key, for the sync and reconcile paths. Those read a rung back OUT of Stripe, so they must recognise whatever was ever sold — the question `isPassKey` answers, not the one `isSellablePassKey` does.",
-  "lib/pricing-matrix.ts":
-    "`PASS_PLANS` — the set of columns that FALL THROUGH to community when a key has no row. That is a fact about how the resolver treats a pass, true of a rung whether or not it is on sale; filtering it by sellability would make it accidentally right today and wrong the moment a hidden rung is rendered anywhere.",
-};
-
-describe("no selling surface enumerates rungs from the full ladder", () => {
-  it("only the declared resolution paths value-import PASS_KEYS", () => {
-    /** An IMPORT of the value, not a mention of the name. `type PassKey` and
-     *  every comment quoting `PASS_KEYS` are irrelevant — what puts a rung on a
-     *  page is importing the list and mapping over it. */
-    const importsFullLadder = (file: string): boolean => {
-      const src = code(...file.split("/"));
-      for (const match of src.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'][^"']*currency["']/g)) {
-        const named = match[1]!.split(",").map((n) => n.trim());
-        if (named.some((n) => /^PASS_KEYS(\s+as\s+\w+)?$/.test(n))) return true;
-      }
-      return false;
-    };
-
-    const callers = walkSrc().filter(importsFullLadder).sort();
-    expect(callers).toEqual(Object.keys(FULL_LADDER_CALLERS).sort());
-  });
-
-  it("names a reason for every one of them", () => {
-    // Anti-vacuity, and the thing that stops the list above being extended by
-    // reflex: an entry with no reason is an entry nobody argued for.
-    for (const [file, why] of Object.entries(FULL_LADDER_CALLERS)) {
-      expect(why.length, `${file} has no reason`).toBeGreaterThan(60);
-    }
-    expect(Object.keys(FULL_LADDER_CALLERS).length).toBeGreaterThan(0);
-  });
-
-  it("the ladder helpers derive their offers from the SELLABLE list", () => {
-    // The positive pair. The sweep above says no selling surface reads the full
-    // ladder; this says the two that decide what is offered read the right one,
-    // so the sweep cannot be satisfied by a module that enumerates nothing.
+describe("the ladder helpers derive their offers from the declared ladder", () => {
+  it("the buy ladder and the 'from' floor are built from PASS_KEYS, so a rung added there reaches every buy surface", () => {
+    // The positive pair for the on-sale switch: WHETHER the pass may be bought is the registry's answer (`onSale("event_pass")`,
+    // asked by each surface); WHICH rungs a surface lists is `PASS_KEYS` and nothing typed beside it. A helper that listed a
+    // rung by name would leave one surface behind the day a rung is added.
     const src = code("lib", "pass-ladder.ts");
-    expect(src, "the buy ladder").toMatch(/passLadderOptions[\s\S]{0,400}SELLABLE_PASS_KEYS\.map/);
-    expect(src, "the 'from' floor").toMatch(/lowestPassRung[\s\S]{0,600}SELLABLE_PASS_KEYS\.map/);
+    expect(src, "the buy ladder").toMatch(/passLadderOptions[\s\S]{0,400}PASS_KEYS\.map/);
+    expect(src, "the 'from' floor").toMatch(/lowestPassRung[\s\S]{0,600}PASS_KEYS\.map/);
   });
 });
 
@@ -343,20 +282,28 @@ describe("the competition layout resolves what its islands cannot", () => {
     // `select 1` was enough while one rung existed. The held signals under this
     // layout have nothing else on screen naming the size, so an L holder read
     // "Event Pass active" — M's product.
+    //
+    // The one query now lives in `server/usecases/event-pass/read.ts` (C2b fix round 1: the layout and the competition page both read the
+    // row through it), so the query's shape is asserted THERE and the layout is asserted to go through it and to read nothing itself.
     const src = code(...LAYOUT);
-    expect(src).toMatch(/select\s+cp\.pass_key\b/);
+    const query = code("server", "usecases", "event-pass", "read.ts");
+    expect(src, "the layout reads the row through the shared reader").toMatch(/readPassRowOnce\(/);
+    expect(src, "and makes the rung, the lock reason and the line from it in the one place the pages use too").toMatch(/passScopeOf\(/);
+    expect(query).toMatch(/select\s+cp\.pass_key\b/);
     // `from|join`, not `from`: #376 turned the query round to LEFT JOIN the
     // pass onto the COMPETITION, so the lock is judged even when no pass row
     // exists. Which table the FROM names is an implementation detail; that the
     // one query reads `competition_passes` at all is the claim.
-    expect(src).toMatch(/(?:from|join)\s+competition_passes\b/);
+    expect(query).toMatch(/(?:from|join)\s+competition_passes\b/);
     // The literal that made it wrong, pinned negatively: `select 1` is the
     // shape a future edit falls back to, and the assertions above would still
     // pass beside it if the query grew a second statement.
-    expect(src).not.toMatch(/select\s+1\b/);
+    expect(query).not.toMatch(/select\s+1\b/);
+    expect(src, "the layout holds no query of its own for the pass row").not.toMatch(/competition_passes/);
     // Guarded, never cast: the column is `not null default 'event_pass'`, so a
     // row written by a rung this build predates must degrade to a real label.
-    expect(src).toContain("isPassKey(");
+    // (`passScopeOf`, where the row becomes the rung: the layout and the pages use the one function.)
+    expect(code("server", "usecases", "event-pass", "scope.ts")).toContain("isPassKey(");
   });
 
   // v17 gap #301. The same read has to answer whether the pass STILL APPLIES,
@@ -366,14 +313,17 @@ describe("the competition layout resolves what its islands cannot", () => {
   // marked "use client" drags postgres and ioredis into the browser graph.
   it("resolves the pass's lock reason on the server and hands it down as a prop", () => {
     const src = code(...LAYOUT);
-    // Joined, not a second query: the two columns the rule needs come back
-    // with the pass row itself. `from|join` since #376 turned the join round —
+    const query = code("server", "usecases", "event-pass", "read.ts");
+    // Joined, not a second query: the status and the pass's own answer come
+    // back in one row. `from|join` since #376 turned the join round —
     // `competitions` is now the driving table so a competition with no pass
     // still gets a verdict — which is a stronger form of the same claim.
-    expect(src).toMatch(/(?:from|join)\s+competitions\b/);
-    expect(src).toMatch(/c\.status/);
-    expect(src).toMatch(/c\.ends_on/);
-    expect(src).toContain("passLockReason(");
+    // (The query moved into read.ts in C2b fix round 1; the fragment is passed `q`, the reader's own client, so a test can read inside
+    // a transaction.)
+    expect(query).toMatch(/(?:from|join)\s+competitions\b/);
+    expect(query).toMatch(/c\.status/);
+    expect(query).toMatch(/\$\{passLiveSql\(q\)\} as pass_live/);
+    expect(code("server", "usecases", "event-pass", "scope.ts")).toContain("passLockReason(");
     expect(src).toMatch(/lockReason=\{lockReason\}/);
   });
 
@@ -413,8 +363,7 @@ describe("the competition layout resolves what its islands cannot", () => {
     // The third widening (W8 task 4/5 review, M-2, and task 6 review). Two more
     // files on the lock path, both blocklist-clean the day they were added —
     // which, per the note above, is exactly when a guard should acquire a file.
-    // `billing-manage.ts` was the ONE remaining `isPassLocked` call site outside
-    // this list (`:425`, the `ended` field the billing list renders), and
+    // `billing-manage.ts` computes the `ended` field the billing list renders, and
     // `pass-seal.tsx` now holds the dashboard seal's whole decision.
     ["the billing pass purchases read", ["server", "usecases", "billing-manage.ts"]],
     ["the dashboard seal", ["components", "pass-seal.tsx"]],
@@ -424,12 +373,12 @@ describe("the competition layout resolves what its islands cannot", () => {
   // patterns the files are scanned with.
   const RE_DERIVATION: Array<[string, RegExp]> = [
     ["a terminal-status literal", /["'](?:archived|completed)["']/],
-    ["the grace constant", /PASS_END_GRACE_DAYS/],
-    ["grace arithmetic in ms", /86_?400_?000/],
+    ["the pass's window", /PASS_WINDOW_DAYS|PASS_SAFETY_STOP_DAYS/],
+    ["day arithmetic in ms", /86_?400_?000/],
   ];
 
   it.each(LOCK_AWARE_FILES)(
-    "%s never re-derives the lock rule — no status list, no grace arithmetic",
+    "%s never re-derives the lock rule — no status list, no window arithmetic",
     (_name, parts) => {
       const src = code(...parts);
       for (const [what, pattern] of RE_DERIVATION) {
@@ -442,7 +391,7 @@ describe("the competition layout resolves what its islands cannot", () => {
   // assertion, which a typo in a pattern would satisfy on every file forever.
   it("the re-derivation patterns match the code they exist to forbid", () => {
     const planted = `const TERMINAL_STATUSES = ["archived", "completed"];
-      const graceEnd = endsOn.getTime() + PASS_END_GRACE_DAYS * 86_400_000;`;
+      const endsAt = startedAt.getTime() + PASS_WINDOW_DAYS * 86_400_000;`;
     for (const [what, pattern] of RE_DERIVATION) {
       expect(pattern.test(planted), `${what} is not detected`).toBe(true);
     }
@@ -477,14 +426,14 @@ describe("the competition layout resolves what its islands cannot", () => {
   it("the upgrade page judges the lock from the COMPETITION, not from the pass row", () => {
     const src = code(...UPGRADE_PAGE);
     // Same single round trip, turned round: the pass is LEFT JOINed onto the
-    // competition, so `status`/`ends_on` come back whether or not a pass exists.
+    // competition, so `status` comes back whether or not a pass exists.
     expect(src).toMatch(/from\s+competitions\b/);
     expect(src).toMatch(/left join\s+competition_passes\b/i);
     expect(src).toMatch(/c\.status/);
-    expect(src).toMatch(/c\.ends_on/);
+    expect(src).toMatch(/\$\{passLiveSql\(sql\)\} as pass_live/);
     // The CALL with the row's own columns, not the bare identifier — an
     // assertion on `"passLockReason"` alone is satisfied by the import line.
-    expect(src).toMatch(/passLockReason\(\s*\w+\.status\s*,\s*\w+\.ends_on\s*\)/);
+    expect(src).toMatch(/passLockReason\(\s*\w+\.status\s*,\s*\w+\.pass_live\s*\)/);
     // The shape it replaced, pinned negatively. It is the one edit that would
     // silently restore the defect while leaving every assertion above green.
     expect(src).not.toMatch(/pass\s*\?\s*passLockReason\(/);
@@ -516,7 +465,8 @@ describe("the competition layout resolves what its islands cannot", () => {
     // generic card, which explains nothing about why the offer has gone.
     const src = code("components", "upgrade-gate.tsx");
     expect(src).toContain('gate === "closed"');
-    expect(src).toContain("PASS_CLOSED_REASON_KEY");
+    // The closed card's one sentence: a competition that never held a pass is closed to one for exactly one reason.
+    expect(src).toContain('"upgrade.closed.reasonTerminal"');
   });
 
   it("keeps every client island free of a VALUE import from lib/entitlements", () => {
@@ -554,10 +504,11 @@ describe("the competition layout resolves what its islands cannot", () => {
     // Not a `"use client"` file itself, so the walk above cannot see it, but
     // `upgrade-gate.tsx` and `competition-pass-entry.tsx` both import it: a
     // value import here reaches the client bundle transitively, by the same
-    // route and with the same build failure.
-    const imports =
-      code("lib", "pass-ladder.ts").match(/^import\s+(?:type\s+)?[^;]*from "@\/lib\/entitlements";$/gm) ?? [];
-    expect(imports.length).toBeGreaterThan(0);
+    // route and with the same build failure. It imports nothing from the
+    // resolver today; whatever it imports from there later must be type-only.
+    const src = code("lib", "pass-ladder.ts");
+    expect(src.length, "the module was read").toBeGreaterThan(0);
+    const imports = src.match(/^import\s+(?:type\s+)?[^;]*from "@\/lib\/entitlements";$/gm) ?? [];
     for (const line of imports) expect(line).toMatch(/^import type /);
   });
 
@@ -585,4 +536,34 @@ describe("the paywall is no longer the only way in", () => {
     const callSites = files.filter((s) => s.includes("routes.competitionUpgrade(")).length;
     expect(callSites).toBeGreaterThan(1);
   });
+});
+
+// Re-review I-1 (C2b fix round 2). The competition layout is built once and kept while a visitor moves between pages below it, so what it
+// provides about the pass (the rung, whether it applies, the dates) can be older than the visit. The entry takes its state and its line from
+// the SAME provider; a page that mounted it under the layout's provider alone could say "Event Pass active" over "The pass ended on ...", and
+// the settings page did exactly that. So every page that mounts the entry reads the row itself, after its own membership check, and restates
+// all three facts for its subtree. Found by asking the tree who mounts the entry, never by naming the two pages: a third mount owes the same.
+describe("every page that mounts the pass entry reads the pass's row itself", () => {
+  const MOUNTS = walkSrc().filter((f) => f.startsWith("app/") && /<CompetitionPassEntry\b/.test(code(...f.split("/"))));
+
+  it("finds the mounts (anti-vacuity: the competition page and the settings page, and nothing it does not know of)", () => {
+    expect(MOUNTS.sort()).toEqual(["app/o/[orgSlug]/c/[compSlug]/page.tsx", "app/o/[orgSlug]/c/[compSlug]/settings/page.tsx"]);
+  });
+
+  for (const file of [
+    "app/o/[orgSlug]/c/[compSlug]/page.tsx",
+    "app/o/[orgSlug]/c/[compSlug]/settings/page.tsx",
+  ]) {
+    it(`${file}: reads the row on each visit, after the membership check, and restates it for everything on the page`, () => {
+      const src = code(...file.split("/"));
+      const gate = src.indexOf("requireCompetitionPage(");
+      const read = src.indexOf("readPassRowOnce(");
+      expect(gate, "the membership check").toBeGreaterThan(-1);
+      expect(read, "the page's own read of the pass's row").toBeGreaterThan(gate);
+      expect(src).toMatch(/passScopeOf\(\s*passRow\b/);
+      expect(src, "everything on the page agrees with the one read").toMatch(/<CompetitionPassRowScope \{\.\.\.passScope\}>/);
+      // The entry no longer takes a line of its own: a state from one read and a line from another is how it contradicted itself.
+      expect(src, "no line of its own on the entry").not.toContain("passLine={");
+    });
+  }
 });

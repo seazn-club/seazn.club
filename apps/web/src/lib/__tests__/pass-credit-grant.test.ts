@@ -1,9 +1,12 @@
 // THE EVENT PASS CREDIT GRANT IS PER RUNG, AND EACH FIGURE HAS ONE SOURCE (entitlements v18 W2 T5, design R9; plan-limits F5).
 //
 // The Event Pass grants the figure on its own `ai.credits.monthly` row in `plan_entitlements` (V577: 10); the retired L rung has no
-// row and keeps a constant (8). The grant is a ONE-TIME TOP-UP that stays in the wallet: no expiry, no clawback on downgrade, no cap.
-// (The one thing that takes it back is a refund of the pass itself: money returned, not a grant expiring; that path is
-// `recordPassRefund`, covered in billing-pass-financial-trace.test.ts and billing-pass-ai-credits.test.ts.)
+// row and keeps a constant (8). The grant is a ONE-TIME TOP-UP in the wallet's pass bucket: it is not capped and not clawed back
+// on a downgrade, and what is left of it EXPIRES when the pass ends (an ended pass's credits are in no balance:
+// server/usecases/event-pass/credits.ts). Bought credits are the ones that never expire.
+// (The other thing that takes it back is the pass's money going back: a full refund or a lost dispute, which end the pass and what is
+// left of its credits together. That path is `revokePassForReversedPayment` (lib/billing.ts), covered in event-pass-credits-money.test.ts
+// and billing-pass-financial-trace.test.ts.)
 //
 // Two halves. The declaration (DB-gated) proves every rung's grant has exactly ONE source, a catalogue row or the constant, never both
 // and never neither. The pure half hands `passCreditGrantFaults` fixture grants and proves it judges each rung against ITS OWN: those
@@ -34,18 +37,18 @@ const passRungs: Rung[] = stripePlans.passes.map((p) => ({
 }));
 
 describe.skipIf(!HAS_DB)("the declaration", () => {
-  it("gives every rung the product can sell exactly one source for its grant, and the two grants differ", async () => {
-    // `passGrantsByRung` asserts the one-source rule per rung (and that each is a positive whole number) and prints nothing on
-    // success, so the counts are pinned here: both rungs, and two different figures. Anti-vacuity FIRST: every assertion in this
-    // file about "L's grant" is satisfied by a flat figure unless the two numbers actually differ.
+  it("gives every rung the product can sell a catalogue row for its grant", async () => {
+    // `passGrantsByRung` asserts the row exists per rung (and that each is a positive whole number) and prints nothing on success, so
+    // the count is pinned here: one grant per rung that is sold, and at least one rung.
     const grants = await passGrantsByRung(sql);
     expect(Object.keys(grants).sort()).toEqual([...PASS_KEYS].sort());
-    expect(grants.event_pass_l).not.toBe(grants.event_pass);
+    expect(Object.keys(grants).length).toBeGreaterThan(0);
   });
 });
 
-/** Inputs to the function under test, not claims about the product: distinct from each other and from every figure the product quotes. */
-const FIXTURE_GRANTS = { event_pass: 7, event_pass_l: 9 } as const;
+/** Inputs to the function under test, not claims about the product: two rungs, so the per-rung rule can be witnessed (the product sells
+ *  one; the second key is a synthetic stand-in), distinct from each other and from every figure the product quotes. */
+const FIXTURE_GRANTS = { event_pass: 7, event_pass_second: 9 } as const;
 const faultsFor = (rungs: Rung[]) => passCreditGrantFaults(rungs, FIXTURE_GRANTS);
 
 describe("passCreditGrantFaults judges each rung against ITS OWN grant", () => {
@@ -54,15 +57,16 @@ describe("passCreditGrantFaults judges each rung against ITS OWN grant", () => {
   // PLAN-LIMITS F4: the seed no longer types the grant at all ("+5 AI credits" is gone from both descriptions: a second copy of a
   // number whose authority is the catalogue, and the Checkout page cannot read it). What this witness still proves about the LIVE seed
   // is the two halves of "the grant is not typed wrongly": no rung quotes a credit figure (so none can quote the OTHER rung's), and
-  // each still announces a one-time top-up in words. The per-rung judgement of a figure that IS typed stays pinned by the cases below.
-  it.skipIf(!HAS_DB)("the live seed types no grant on either rung, and still announces the top-up", async () => {
+  // each still announces its one-time credits in words. The per-rung judgement of a figure that IS typed stays pinned by the cases below.
+  it.skipIf(!HAS_DB)("the live seed types no grant on either rung, and still announces its one-time credits", async () => {
     const grants = await passGrantsByRung(sql);
     expect(passCreditGrantFaults(passRungs, grants).filter((f) => !f.includes("does not state"))).toEqual([]);
     expect(passRungTypedFigureFaults(passRungs)).toEqual([]);
-    // …and the fixture is real: two rungs, so the assertions above are not satisfied by an empty list.
-    expect(passRungs).toHaveLength(2);
+    // …and the fixture is real: every rung that is sold, so the assertions above are not satisfied by an empty list.
+    expect(passRungs.length).toBeGreaterThan(0);
+    expect(passRungs.map((r) => r.key)).toEqual([...PASS_KEYS]);
     for (const rung of passRungs) {
-      expect(rung.description, `${rung.key}: announces a one-time credit top-up`).toMatch(/\bone-time top-up of AI credits\b/i);
+      expect(rung.description, `${rung.key}: announces the one-time credits and that they expire`).toMatch(/\bone-time AI and Seazn credits that expire when the pass ends\.$/i);
       for (const grant of Object.values(grants)) {
         expect(rung.description, `${rung.key}: quotes no grant figure`).not.toContain(`+${grant} AI credits`);
       }
@@ -70,9 +74,9 @@ describe("passCreditGrantFaults judges each rung against ITS OWN grant", () => {
   });
 
   const M = "event_pass";
-  const L = "event_pass_l";
+  const L = "event_pass_second";
   const mGrant = FIXTURE_GRANTS.event_pass;
-  const lGrant = FIXTURE_GRANTS.event_pass_l;
+  const lGrant = FIXTURE_GRANTS.event_pass_second;
 
   it("faults a rung that quotes the OTHER rung's number — both directions", () => {
     // The defect this wave creates and the flat rule could not express. L's

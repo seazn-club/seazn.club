@@ -209,12 +209,8 @@ async function seedComp(
     const compSlug = `ph-cup-${TAG}-${tag}`;
     // A competition that always lies ahead. This used to be a fixed window,
     // '2026-09-15'..'2026-09-20', written 2026-07-19 when that date was still
-    // in the future, and it went stale. An Event Pass stops applying
-    // PASS_END_GRACE_DAYS after ends_on (lib/entitlements.ts `passLockReason`,
-    // matched by the SQL resolver's pass arm). So from 2026-09-28 UTC, every
-    // pass seeded onto these comps was locked on arrival: in T3, T7 and T10 the
-    // entry past the community cap waitlisted instead of holding a spot
-    // under the pass's.
+    // in the future, and every reader of an end date saw a finished event once
+    // the calendar passed it.
     const [{ id: compId }] = await sql<{ id: string }[]>`
       insert into competitions
         (org_id, name, slug, visibility, branding, starts_on, ends_on, discoverable)
@@ -811,7 +807,9 @@ test.describe("T7 · platform disputes truth-up entitlements", () => {
     });
     const did = uid("dp");
 
-    // Charge is EXPANDED with the customer (keyless — no charge retrieve needed).
+    // Charge is EXPANDED with the customer (keyless — no charge retrieve needed), and described the way Stripe describes the charge of a
+    // subscription's invoice: the dispute's subscription arm acts only on a charge that belongs to the subscription, and this description is
+    // how the handler knows it without asking Stripe (CI's key is a dummy, so a question to Stripe would fail the webhook).
     // ONE event object, reused verbatim by the replay below (Stripe redelivers the SAME event id).
     const createdEvent = stripeEvent("charge.dispute.created", {
       id: did,
@@ -819,7 +817,7 @@ test.describe("T7 · platform disputes truth-up entitlements", () => {
       amount: 1900,
       currency: "gbp",
       payment_intent: uid("pi"),
-      charge: { customer },
+      charge: { customer, description: "Subscription creation" },
     });
     const created = await postSignedEvent(request, createdEvent);
     expect(created.status()).toBe(200);
@@ -875,7 +873,7 @@ test.describe("T7 · platform disputes truth-up entitlements", () => {
         amount: 1900,
         currency: "gbp",
         payment_intent: uid("pi"),
-        charge: { customer },
+        charge: { customer, description: "Subscription creation" },
       }),
     );
     expect(lost.status()).toBe(200);

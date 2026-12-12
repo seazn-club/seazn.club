@@ -8,7 +8,7 @@ type Ctx = { params: Promise<{ id: string }> };
 const Body = z.object({ challenger_id: z.string().uuid(), opponent_id: z.string().uuid() });
 
 /** Ladder challenge (Jul3/08 §6): creates the fixture on demand; the result
- *  reorders the ladder. Pro `formats.advanced`. */
+ *  reorders the ladder. `formats.advanced` is asked when the ladder is created, not here (Event Pass programme C4). */
 export async function POST(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;

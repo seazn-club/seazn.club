@@ -6,12 +6,11 @@ import type { DictionaryKey } from "@/lib/i18n-keys";
 
 /** The dict key naming each disputed product. `Record<StaffDisputeKind, …>` over the pass
  *  rungs (v17 #294): a new rung in PASS_KEYS without a label here is a compile
- *  error, not a $59 chargeback triaged as the $29 product. */
+ *  error, not a chargeback triaged as another product. */
 const KIND_LABEL_KEY: Record<StaffDisputeKind, DictionaryKey> = {
   subscription: "staffDisputeAlert.kind.subscription",
   stream_credits: "staffDisputeAlert.kind.streamCredits",
   event_pass: "staffDisputeAlert.kind.pass",
-  event_pass_l: "staffDisputeAlert.kind.passL",
   entry_fee: "staffDisputeAlert.kind.entryFee",
 };
 

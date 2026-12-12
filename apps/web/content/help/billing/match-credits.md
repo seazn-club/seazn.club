@@ -15,6 +15,7 @@ Open **Settings** and choose **Credits**. The page has two sides, switched at th
 
 - **Balance**: every Seazn credit the organisation can spend now.
 - **Free this month**: how many of this month's free credits are used, and how many days until unused ones expire.
+- **Event Pass credits**: what is left of the credits that came with an Event Pass, marked *expire when the pass ends*. This line is there only while some are left.
 - **Bought credits**: credits from packs, marked *never expire*.
 - **Buy Seazn credits**: the packs you can buy, with the price per match.
 - **Credit history**: every grant, pack, streamed match and Online Chess package, with the balance after each. **Export** downloads it as a spreadsheet file.
@@ -31,7 +32,11 @@ Open **Settings** and choose **Credits**. The page has two sides, switched at th
 
 Free credits that are not used by the end of the month expire. The history shows them as **Unused free credits expired**.
 
-The one-time batch of Seazn credits that an Event Pass adds shows in the history as **Event Pass credits**.{{#onsale event_pass}} The number is on the [pricing page](/pricing).{{/onsale}}
+An Event Pass adds a one-time batch of Seazn credits, which the history shows as **Event Pass credits**. You can spend them on any competition. What is left of them expires when the pass ends, and the history shows **Event Pass credits expired**. The same happens if the pass is refunded.{{#onsale event_pass}} The number is on the [pricing page](/pricing).{{/onsale}}
+
+## Which credits are spent first
+
+The credits that expire first are spent first: this month's free credits, or an Event Pass's credits if that pass ends before the month does. Bought credits are spent last.
 
 ## Buy a pack
 
@@ -42,11 +47,11 @@ If the payment is still processing, the page says so, and the credits arrive as 
 
 ## When a credit comes back
 
-If a stream starts but the camera never connects, the credit is returned. The history shows **Refund: camera never connected**.
+If a stream starts but the camera never connects, the credit is returned. The history shows **Refund: camera never connected**. A credit that came from an Event Pass goes back to it, and expires straight away if that pass has ended.
 
 ## Online Chess spends them too
 
-A division that plays Online Chess is paid for once, before its first round, from the same balance as your streams. This month's free credits are spent first, then bought credits. The history shows the package as a row like **Online Chess: Open, up to {{online:row:3:size}}**, a size change as **Online Chess: Open, now up to {{online:row:4:size}}**, and a refund as **Online Chess refunded: Open**. A package is refunded in full only until a round has opened, and free credits come back only while their month has not ended. The sizes, the prices and the refund rules are on the [chess page](/help/sports/chess).
+A division that plays Online Chess is paid for once, before its first round, from the same balance as your streams. The credits that expire first are spent first here too. The history shows the package as a row like **Online Chess: Open, up to {{online:row:3:size}}**, a size change as **Online Chess: Open, now up to {{online:row:4:size}}**, and a refund as **Online Chess refunded: Open**. A package is refunded only until a round has opened, and credits that have expired since you paid do not come back. The sizes, the prices and the refund rules are on the [chess page](/help/sports/chess).
 
 A balance spent on Online Chess is not available for streams, and the other way round. There is one balance.
 

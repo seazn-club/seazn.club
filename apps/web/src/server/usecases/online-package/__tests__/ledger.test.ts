@@ -56,8 +56,8 @@ import {
   streamMonthlyGrantKey, streamMonthlyPeriod, type StreamCreditBreakdown,
 } from "@/server/usecases/stream-credits";
 import {
-  OnlineChessNoCreditsError, debitForPackage, livePackage, planDebit, planReturn, refundForPackage, returnableFor,
-  type BucketSplit, type Returnable,
+  OnlineChessNoCreditsError, debitForPackage, livePackage, planDebit, planReturn, refundForPackage, returnableFor, splitOf,
+  type BucketSplit, type Returnable, type ReturnPlan,
 } from "@/server/usecases/online-package";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -77,7 +77,11 @@ let LAST_MONTH: Date;
 /** The organiser on a paid row (paid_by has no foreign key: spec §7.1). */
 const PAYER = "00000000-0000-4000-8000-00000000c0de";
 
-const split = (monthly: number, pack: number): StreamCreditBreakdown => ({ monthly, pack, total: monthly + pack });
+/** This suite's organisations have no Event Pass: what a pass's credits do to a package is event-pass-credits.test.ts's. */
+const split = (monthly: number, pack: number): StreamCreditBreakdown => ({ monthly, pass: 0, pack, total: monthly + pack });
+const MID_MONTH = new Date("2026-11-15T12:00:00Z");
+const debitOf = (s: StreamCreditBreakdown, credits: number): BucketSplit =>
+  splitOf(planDebit({ ledger: "seazn", plan: s.monthly, passes: [], pass: 0, pack: s.pack, total: s.total, ended: [] }, credits, MID_MONTH));
 const inTx = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> => sql.begin(fn) as unknown as Promise<T>;
 const suffix = (): string => randomUUID().replaceAll("-", "").slice(0, 12);
 const txNow = async (tx: Tx): Promise<Date> => (await tx<{ now: Date }[]>`select now() as now`)[0]!.now;
@@ -101,27 +105,27 @@ afterAll(async () => {
 describe("planDebit: included credits first (P4)", () => {
   it("planDebit: monthly 3 pack 5, debit 8 → {3,5}; debit 2 → {2,0}; monthly 0 → {0,n}", () => {
     const cases: [StreamCreditBreakdown, number, BucketSplit][] = [
-      [split(3, 5), 8, { monthly: 3, pack: 5 }],
-      [split(3, 5), 2, { monthly: 2, pack: 0 }],
-      [split(3, 5), 3, { monthly: 3, pack: 0 }],
-      [split(3, 5), 4, { monthly: 3, pack: 1 }],
-      [split(0, 7), 4, { monthly: 0, pack: 4 }],
-      [split(0, 7), 7, { monthly: 0, pack: 7 }],
-      [split(6, 0), 6, { monthly: 6, pack: 0 }],
+      [split(3, 5), 8, { monthly: 3, pass: 0, pack: 5 }],
+      [split(3, 5), 2, { monthly: 2, pass: 0, pack: 0 }],
+      [split(3, 5), 3, { monthly: 3, pass: 0, pack: 0 }],
+      [split(3, 5), 4, { monthly: 3, pass: 0, pack: 1 }],
+      [split(0, 7), 4, { monthly: 0, pass: 0, pack: 4 }],
+      [split(0, 7), 7, { monthly: 0, pass: 0, pack: 7 }],
+      [split(6, 0), 6, { monthly: 6, pass: 0, pack: 0 }],
     ];
     let checked = 0;
     for (const [s, credits, want] of cases) {
-      expect(planDebit(s, credits), `${JSON.stringify(s)} debit ${credits}`).toEqual(want);
+      expect(debitOf(s, credits), `${JSON.stringify(s)} debit ${credits}`).toEqual(want);
       checked += 1;
     }
     expect(checked, "cases judged").toBe(cases.length);
   });
 
   it("planDebit differs from pack-first: monthly 1 pack 4, debit 2 → {1,1}", () => {
-    const got = planDebit(split(1, 4), 2);
-    expect(got).toEqual({ monthly: 1, pack: 1 });
+    const got = debitOf(split(1, 4), 2);
+    expect(got).toEqual({ monthly: 1, pass: 0, pack: 1 });
     // The witness: a pack-first debit would answer {0, 2} here, and keep the expiring credit that P4 spends first.
-    expect(got).not.toEqual({ monthly: 0, pack: 2 });
+    expect(got).not.toEqual({ monthly: 0, pass: 0, pack: 2 });
   });
 
   it("planDebit refuses a debit the two buckets cannot cover: 402 ONLINE_CHESS_NO_CREDITS with owed and balance — the empty ledger too", () => {
@@ -135,7 +139,7 @@ describe("planDebit: included credits first (P4)", () => {
     for (const [s, credits] of short) {
       let caught: unknown;
       try {
-        planDebit(s, credits);
+        debitOf(s, credits);
       } catch (e) {
         caught = e;
       }
@@ -145,7 +149,7 @@ describe("planDebit: included credits first (P4)", () => {
     }
     expect(checked, "short debits judged").toBe(short.length);
     // and exactly enough is not short
-    expect(planDebit(split(1, 1), 2)).toEqual({ monthly: 1, pack: 1 });
+    expect(debitOf(split(1, 1), 2)).toEqual({ monthly: 1, pass: 0, pack: 1 });
   });
 
   it("planDebit refuses a debit that is not a positive whole number of credits (never a 402: that is a bug upstream)", () => {
@@ -154,7 +158,7 @@ describe("planDebit: included credits first (P4)", () => {
     for (const credits of bad) {
       let caught: unknown;
       try {
-        planDebit(split(3, 5), credits);
+        debitOf(split(3, 5), credits);
       } catch (e) {
         caught = e;
       }
@@ -169,8 +173,8 @@ describe("planDebit: included credits first (P4)", () => {
   it("planDebit refuses a negative bucket by name (ledger_negative), each limb on its own", () => {
     // A negative monthly bucket read as a number would be skipped and the whole debit drawn from the pack; a negative pack
     // would let the monthly bucket cover what the org total cannot. Both "cannot happen": no writer takes a bucket below 0.
-    expect(() => planDebit(split(-1, 5), 1)).toThrow(expect.objectContaining({ status: 500, code: "ledger_negative" }));
-    expect(() => planDebit(split(5, -1), 1)).toThrow(expect.objectContaining({ status: 500, code: "ledger_negative" }));
+    expect(() => debitOf(split(-1, 5), 1)).toThrow(expect.objectContaining({ status: 500, code: "ledger_negative" }));
+    expect(() => debitOf(split(5, -1), 1)).toThrow(expect.objectContaining({ status: 500, code: "ledger_negative" }));
   });
 
   it("property: every debit the buckets cover is split exactly, never above a bucket, and the pack pays only once monthly is spent", () => {
@@ -179,7 +183,7 @@ describe("planDebit: included credits first (P4)", () => {
       fc.property(fc.nat(40), fc.nat(40), fc.integer({ min: 1, max: 80 }), (monthly, pack, credits) => {
         fc.pre(credits <= monthly + pack);
         runs += 1;
-        const got = planDebit(split(monthly, pack), credits);
+        const got = debitOf(split(monthly, pack), credits);
         expect(got.monthly + got.pack).toBe(credits);
         expect(got.monthly).toBeGreaterThanOrEqual(0);
         expect(got.pack).toBeGreaterThanOrEqual(0);
@@ -196,19 +200,19 @@ describe("planDebit: included credits first (P4)", () => {
 
 describe("planReturn: P21's order", () => {
   it("planReturn (P21): {pack 3, thisMonth 1, expired 2}, return 5 → {pack 3, monthly 1, forfeited 1}", () => {
-    const r = (pack: number, monthlyThisMonth: number, monthlyExpired: number): Returnable => ({ pack, monthlyThisMonth, monthlyExpired });
-    const cases: [Returnable, number, { pack: number; monthly: number; forfeited: number }][] = [
-      [r(3, 1, 2), 5, { pack: 3, monthly: 1, forfeited: 1 }],
-      [r(3, 1, 2), 2, { pack: 2, monthly: 0, forfeited: 0 }],
-      [r(3, 1, 2), 4, { pack: 3, monthly: 1, forfeited: 0 }],
-      [r(3, 1, 2), 6, { pack: 3, monthly: 1, forfeited: 2 }],
-      [r(0, 2, 0), 1, { pack: 0, monthly: 1, forfeited: 0 }],
-      [r(0, 0, 3), 3, { pack: 0, monthly: 0, forfeited: 3 }], // paid wholly from last month's included credits: nothing comes back
-      [r(2, 0, 4), 3, { pack: 2, monthly: 0, forfeited: 1 }],
+    const r = (pack: number, monthlyThisMonth: number, monthlyExpired: number): Returnable => ({ pack, monthlyThisMonth, monthlyExpired, passes: [] });
+    const cases: [Returnable, number, ReturnPlan][] = [
+      [r(3, 1, 2), 5, { pack: 3, pass: 0, monthly: 1, forfeited: 1, passEnded: 0 }],
+      [r(3, 1, 2), 2, { pack: 2, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 }],
+      [r(3, 1, 2), 4, { pack: 3, pass: 0, monthly: 1, forfeited: 0, passEnded: 0 }],
+      [r(3, 1, 2), 6, { pack: 3, pass: 0, monthly: 1, forfeited: 2, passEnded: 0 }],
+      [r(0, 2, 0), 1, { pack: 0, pass: 0, monthly: 1, forfeited: 0, passEnded: 0 }],
+      [r(0, 0, 3), 3, { pack: 0, pass: 0, monthly: 0, forfeited: 3, passEnded: 0 }], // paid wholly from last month's included credits: nothing comes back
+      [r(2, 0, 4), 3, { pack: 2, pass: 0, monthly: 0, forfeited: 1, passEnded: 0 }],
     ];
     let checked = 0;
     for (const [ret, credits, want] of cases) {
-      expect(planReturn(ret, credits), `${JSON.stringify(ret)} return ${credits}`).toEqual(want);
+      expect(planReturn(ret, credits, MID_MONTH), `${JSON.stringify(ret)} return ${credits}`).toEqual(want);
       checked += 1;
     }
     expect(checked, "cases judged").toBe(cases.length);
@@ -216,19 +220,19 @@ describe("planReturn: P21's order", () => {
 
   it("planReturn refuses to return more than the package holds — the empty package too", () => {
     const over: [Returnable, number][] = [
-      [{ pack: 3, monthlyThisMonth: 1, monthlyExpired: 2 }, 7],
-      [{ pack: 0, monthlyThisMonth: 0, monthlyExpired: 0 }, 1], // the empty case
+      [{ pack: 3, monthlyThisMonth: 1, monthlyExpired: 2, passes: [] }, 7],
+      [{ pack: 0, monthlyThisMonth: 0, monthlyExpired: 0, passes: [] }, 1], // the empty case
     ];
     let checked = 0;
     for (const [ret, credits] of over) {
-      expect(() => planReturn(ret, credits), JSON.stringify(ret)).toThrow(expect.objectContaining({ status: 500, code: "online_package_return_exceeds_debit" }));
+      expect(() => planReturn(ret, credits, MID_MONTH), JSON.stringify(ret)).toThrow(expect.objectContaining({ status: 500, code: "online_package_return_exceeds_debit" }));
       checked += 1;
     }
     expect(checked).toBe(over.length);
   });
 
   it("planReturn refuses counts that are not counts: a return that is not a positive whole number, a part that is negative or fractional", () => {
-    const ok: Returnable = { pack: 3, monthlyThisMonth: 1, monthlyExpired: 2 };
+    const ok: Returnable = { pack: 3, monthlyThisMonth: 1, monthlyExpired: 2, passes: [] };
     const bad: [Returnable, number][] = [
       [ok, 0],
       [ok, -1],
@@ -236,12 +240,12 @@ describe("planReturn: P21's order", () => {
       [ok, Number.NaN],
       [{ ...ok, pack: -1 }, 1],
       [{ ...ok, monthlyThisMonth: -1 }, 1],
-      [{ ...ok, monthlyExpired: -1 }, 1],
+      [{ ...ok, monthlyExpired: -1, passes: [] }, 1],
       [{ ...ok, pack: 0.5 }, 1],
     ];
     let checked = 0;
     for (const [ret, credits] of bad) {
-      expect(() => planReturn(ret, credits), `${JSON.stringify(ret)} return ${credits}`).toThrow(RangeError);
+      expect(() => planReturn(ret, credits, MID_MONTH), `${JSON.stringify(ret)} return ${credits}`).toThrow(RangeError);
       checked += 1;
     }
     expect(checked).toBe(bad.length);
@@ -253,7 +257,7 @@ describe("planReturn: P21's order", () => {
       fc.property(fc.nat(30), fc.nat(30), fc.nat(30), fc.integer({ min: 1, max: 90 }), (pack, thisMonth, expired, credits) => {
         fc.pre(credits <= pack + thisMonth + expired);
         runs += 1;
-        const got = planReturn({ pack, monthlyThisMonth: thisMonth, monthlyExpired: expired }, credits);
+        const got = planReturn({ pack, monthlyThisMonth: thisMonth, monthlyExpired: expired, passes: [] }, credits, MID_MONTH);
         expect(got.pack + got.monthly + got.forfeited).toBe(credits);
         expect(got.pack).toBeLessThanOrEqual(pack);
         expect(got.monthly).toBeLessThanOrEqual(thisMonth);
@@ -366,7 +370,7 @@ async function rig(o: { monthly: number; pack: number; lastMonth?: boolean; size
 const pay = (r: Rig, credits: number, o: { packageId?: string; rate?: number; orgId?: string; size?: OnlineSize } = {}) =>
   inTx((tx) => debitForPackage(tx, { orgId: o.orgId ?? r.orgId, packageId: o.packageId ?? r.packageId, credits, rate: o.rate ?? r.rate, size: o.size ?? 16 }));
 const giveBack = (r: Rig, parts: { pack: number; monthly: number }, packageId = r.packageId, size: OnlineSize = 16) =>
-  inTx((tx) => refundForPackage(tx, { orgId: r.orgId, packageId, ...parts, size }));
+  inTx((tx) => refundForPackage(tx, { orgId: r.orgId, packageId, pass: 0, passEnded: 0, ...parts, size }));
 const returnable = (r: Rig, packageId = r.packageId) => inTx((tx) => returnableFor(tx, { orgId: r.orgId, packageId }));
 
 /** The money read the spec owns (§7.1): the total is one figure however it is read, and the newest snapshot agrees. */
@@ -429,11 +433,11 @@ describe.skipIf(!HAS_DB)("debitForPackage: package consumes on the ledger", () =
     // One bucket: 2 of the 3 included credits, ONE row (no zero-delta pack row). This month is granted already, so the
     // rollover the debit runs first writes nothing.
     let before = await rowIds(r.orgId);
-    expect(await pay(r, 2)).toEqual({ monthly: 2, pack: 0 });
+    expect(await pay(r, 2)).toEqual({ monthly: 2, pass: 0, pack: 0 });
     expect(await rowsSince(r.orgId, before)).toEqual([["consume", "monthly", -2, 6]]);
     // Both buckets: the last included credit, then 5 bought; the snapshots run 6 → 5 → 0, and 0 = 8 − 2 − 6.
     before = await rowIds(r.orgId);
-    expect(await pay(r, 6)).toEqual({ monthly: 1, pack: 5 });
+    expect(await pay(r, 6)).toEqual({ monthly: 1, pass: 0, pack: 5 });
     expect(await rowsSince(r.orgId, before)).toEqual([["consume", "monthly", -1, 5], ["consume", "pack", -5, 0]]);
     await expectBalance(r.orgId, 8 - 2 - 6, "after both debits");
     expect(await creditBreakdown(sql, r.orgId)).toEqual(split(0, 0));
@@ -451,7 +455,7 @@ describe.skipIf(!HAS_DB)("debitForPackage: package consumes on the ledger", () =
     let before = await rowIds(r.orgId);
     // The rollover's rule: expire the 3 left over (8 → 5), grant this month's 1 (5 → 6); then P4 on what is held: the 1
     // included, then 3 bought (6 → 5 → 2). Spending last month's leftover instead would answer {3, 1} and leave 4.
-    expect(await pay(r, 4, { rate: 1 })).toEqual({ monthly: 1, pack: 3 });
+    expect(await pay(r, 4, { rate: 1 })).toEqual({ monthly: 1, pass: 0, pack: 3 });
     expect(await rowsSince(r.orgId, before)).toEqual([
       ["consume", "monthly", -1, 5], ["expire", "monthly", -3, 5], ["grant", "monthly", 1, 6], ["consume", "pack", -3, 2],
     ]);
@@ -460,10 +464,10 @@ describe.skipIf(!HAS_DB)("debitForPackage: package consumes on the ledger", () =
     const grants = (await orgRows(r.orgId)).filter((x) => !before.has(x.id) && x.reason === "grant");
     expect(grants.map((g) => g.idempotency_key)).toEqual([streamMonthlyGrantKey(r.orgId, THIS_PERIOD)]);
     // Last month's leftover was never this package's: nothing included of an earlier month is on it.
-    expect(await returnable(r)).toEqual({ pack: 3, monthlyThisMonth: 1, monthlyExpired: 0 });
+    expect(await returnable(r)).toEqual({ pack: 3, monthlyThisMonth: 1, monthlyExpired: 0, passes: [] });
     // A second debit in the same month rolls nothing again: consumes only.
     before = await rowIds(r.orgId);
-    expect(await pay(r, 1, { rate: 1 })).toEqual({ monthly: 0, pack: 1 });
+    expect(await pay(r, 1, { rate: 1 })).toEqual({ monthly: 0, pass: 0, pack: 1 });
     expect(await rowsSince(r.orgId, before)).toEqual([["consume", "pack", -1, 1]]);
   });
 
@@ -501,7 +505,7 @@ describe.skipIf(!HAS_DB)("debitForPackage: package consumes on the ledger", () =
     }
     expect(checked).toBe(foreign.length);
     // The org id is compared however it is spelled: an upper-case id of the owning org is not "another org".
-    expect(await pay(a, 1, { orgId: a.orgId.toUpperCase() })).toEqual({ monthly: 1, pack: 0 });
+    expect(await pay(a, 1, { orgId: a.orgId.toUpperCase() })).toEqual({ monthly: 1, pass: 0, pack: 0 });
   });
 });
 
@@ -512,7 +516,7 @@ describe.skipIf(!HAS_DB)("a package's state: refunded and frozen", () => {
     const r = await rig({ monthly: 0, pack: 5 });
     await pay(r, PRICE_32);
     await settlePackage(r.packageId, { size: 32, paid: PRICE_32, refunded: PRICE_32, forfeited: 0, refundedAt: new Date() });
-    expect(await returnable(r), "premise: the package's rows alone would return 2").toEqual({ pack: 2, monthlyThisMonth: 0, monthlyExpired: 0 });
+    expect(await returnable(r), "premise: the package's rows alone would return 2").toEqual({ pack: 2, monthlyThisMonth: 0, monthlyExpired: 0, passes: [] });
     return r;
   }
 
@@ -537,14 +541,14 @@ describe.skipIf(!HAS_DB)("a package's state: refunded and frozen", () => {
   async function frozenRig(): Promise<Rig> {
     const r = await rig({ monthly: 0, pack: 5 });
     let before = await rowIds(r.orgId);
-    expect(await pay(r, PRICE_64), "before the freeze: the debit pays").toEqual({ monthly: 0, pack: 4 });
+    expect(await pay(r, PRICE_64), "before the freeze: the debit pays").toEqual({ monthly: 0, pass: 0, pack: 4 });
     expect(await rowsSince(r.orgId, before)).toEqual([["consume", "pack", -4, 1]]);
     before = await rowIds(r.orgId);
     await giveBack(r, { pack: PRICE_64 - PRICE_32, monthly: 0 }); // before the freeze: the return goes through
     expect(await rowsSince(r.orgId, before)).toEqual([["refund", "pack", 2, 3]]);
     await settlePackage(r.packageId, { size: 32, paid: PRICE_64, refunded: PRICE_64 - PRICE_32, forfeited: 0 });
     await sql`update division_online_packages set frozen_at = now() where id = ${r.packageId}`;
-    expect(await returnable(r), "premise: the package's rows alone would return 2").toEqual({ pack: 2, monthlyThisMonth: 0, monthlyExpired: 0 });
+    expect(await returnable(r), "premise: the package's rows alone would return 2").toEqual({ pack: 2, monthlyThisMonth: 0, monthlyExpired: 0, passes: [] });
     await expectBalance(r.orgId, 3, "premise: the org could pay another 2");
     return r;
   }
@@ -571,34 +575,34 @@ describe.skipIf(!HAS_DB)("returnableFor and refundForPackage", () => {
   it("returnableFor: pack consumes minus pack refunds; monthly split by UTC month of the consume", async () => {
     const r = await rig({ monthly: 3, pack: 5 });
     // The empty case first: a package with no rows can give back nothing.
-    expect(await returnable(r)).toEqual({ pack: 0, monthlyThisMonth: 0, monthlyExpired: 0 });
+    expect(await returnable(r)).toEqual({ pack: 0, monthlyThisMonth: 0, monthlyExpired: 0, passes: [] });
     await pay(r, 5); // {3, 2}
     // A second package of the same org: its rows are its own.
     const other = await seedPackage(r.orgId, await seedDivision(r.orgId), 16);
     await pay(r, 1, { packageId: other }); // {0, 1}
-    expect(await returnable(r), "this month").toEqual({ pack: 2, monthlyThisMonth: 3, monthlyExpired: 0 });
+    expect(await returnable(r), "this month").toEqual({ pack: 2, monthlyThisMonth: 3, monthlyExpired: 0, passes: [] });
     // Refunds net: 1 bought and 2 included back.
     await giveBack(r, { pack: 1, monthly: 2 });
-    expect(await returnable(r), "after a refund").toEqual({ pack: 1, monthlyThisMonth: 1, monthlyExpired: 0 });
-    expect(await returnable(r, other), "the other package").toEqual({ pack: 1, monthlyThisMonth: 0, monthlyExpired: 0 });
+    expect(await returnable(r), "after a refund").toEqual({ pack: 1, monthlyThisMonth: 1, monthlyExpired: 0, passes: [] });
+    expect(await returnable(r, other), "the other package").toEqual({ pack: 1, monthlyThisMonth: 0, monthlyExpired: 0, passes: [] });
     // The same rows once their month has ended: the included credit still debited (3 − 2) is an earlier month's.
     await backdateOrgLedger(r.orgId);
-    expect(await returnable(r), "a month later").toEqual({ pack: 1, monthlyThisMonth: 0, monthlyExpired: 1 });
+    expect(await returnable(r), "a month later").toEqual({ pack: 1, monthlyThisMonth: 0, monthlyExpired: 1, passes: [] });
   });
 
   it("ONE clock, the transaction's: a consume backdated to last month is not refunded to monthly, and a clock handed in is ignored", async () => {
     const r = await rig({ monthly: 3, pack: 2 });
-    expect(await pay(r, 4)).toEqual({ monthly: 3, pack: 1 });
+    expect(await pay(r, 4)).toEqual({ monthly: 3, pass: 0, pack: 1 });
     // The positive pair: in its own month, the included credits would come back.
-    expect(await returnable(r)).toEqual({ pack: 1, monthlyThisMonth: 3, monthlyExpired: 0 });
+    expect(await returnable(r)).toEqual({ pack: 1, monthlyThisMonth: 3, monthlyExpired: 0, passes: [] });
     await backdateOrgLedger(r.orgId);
     // The consume is last month's now. A caller that hands in a clock inside that month changes nothing: the month is the
     // transaction's own now(). Neither function takes one (the type says so), and at run time an extra one is ignored.
     // @ts-expect-error — returnableFor takes no clock
-    expect(await inTx((tx) => returnableFor(tx, { orgId: r.orgId, packageId: r.packageId }, LAST_MONTH))).toEqual({ pack: 1, monthlyThisMonth: 0, monthlyExpired: 3 });
+    expect(await inTx((tx) => returnableFor(tx, { orgId: r.orgId, packageId: r.packageId }, LAST_MONTH))).toEqual({ pack: 1, monthlyThisMonth: 0, monthlyExpired: 3, passes: [] });
     const before = await rowIds(r.orgId);
     // @ts-expect-error — refundForPackage takes no clock
-    await expect(inTx((tx) => refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, pack: 0, monthly: 1, size: 16 }, LAST_MONTH)))
+    await expect(inTx((tx) => refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, pack: 0, monthly: 1, pass: 0, passEnded: 0, size: 16 }, LAST_MONTH)))
       .rejects.toMatchObject({ status: 500, code: "online_package_return_exceeds_debit" });
     expect(await rowsSince(r.orgId, before), "nothing returned to monthly").toEqual([]);
     // The bought credit still returns (P21: a bought credit never expires).
@@ -687,7 +691,7 @@ describe.skipIf(!HAS_DB)("returnableFor and refundForPackage", () => {
       let caught: unknown;
       await inTx(async (tx) => {
         try {
-          await refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, ...parts, size: 16 });
+          await refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, pass: 0, passEnded: 0, ...parts, size: 16 });
         } catch (e) {
           caught = e;
         }
@@ -712,9 +716,9 @@ describe.skipIf(!HAS_DB)("sequences", () => {
       ["second debit (2): the included credits are gone, so the pack pays", () => pay(r, 2), [["consume", "pack", -2, 3]], 3],
       ["refund 4 in P21's order: 3 bought, then 1 included", async () => {
         const ret = await returnable(r);
-        expect(ret).toEqual({ pack: 3, monthlyThisMonth: 2, monthlyExpired: 0 });
-        const plan = planReturn(ret, 4);
-        expect(plan).toEqual({ pack: 3, monthly: 1, forfeited: 0 });
+        expect(ret).toEqual({ pack: 3, monthlyThisMonth: 2, monthlyExpired: 0, passes: [] });
+        const plan = planReturn(ret, 4, DB_NOW);
+        expect(plan).toEqual({ pack: 3, pass: 0, monthly: 1, forfeited: 0, passEnded: 0 });
         await giveBack(r, { pack: plan.pack, monthly: plan.monthly });
       }, [["refund", "monthly", 1, 7], ["refund", "pack", 3, 6]], 7],
       ["a debit after the refund (2): the returned included credit is spent first again", () => pay(r, 2),
@@ -737,7 +741,7 @@ describe.skipIf(!HAS_DB)("sequences", () => {
     const r = await rig({ monthly: 3, pack: 5 }); // 8
     let checked = 0;
     let before = await rowIds(r.orgId);
-    expect(await pay(r, PRICE_64)).toEqual({ monthly: 3, pack: 1 });
+    expect(await pay(r, PRICE_64)).toEqual({ monthly: 3, pass: 0, pack: 1 });
     expect(await rowsSince(r.orgId, before)).toEqual([["consume", "monthly", -3, 5], ["consume", "pack", -1, 4]]);
     await settlePackage(r.packageId, { size: 64, paid: PRICE_64, refunded: 0, forfeited: 0 });
     await expectBalance(r.orgId, 4, "paid 64 last month");
@@ -748,7 +752,7 @@ describe.skipIf(!HAS_DB)("sequences", () => {
     // This month: the debit rolls the month first (nothing included is left to expire; this month's 3 are granted), then
     // the upgrade to 128 costs the difference, 8 − 4 = 4 → 3 included + 1 bought.
     before = await rowIds(r.orgId);
-    expect(await pay(r, PRICE_128 - PRICE_64)).toEqual({ monthly: 3, pack: 1 });
+    expect(await pay(r, PRICE_128 - PRICE_64)).toEqual({ monthly: 3, pass: 0, pack: 1 });
     expect(await rowsSince(r.orgId, before)).toEqual([["consume", "monthly", -3, 4], ["grant", "monthly", 3, 7], ["consume", "pack", -1, 3]]);
     await settlePackage(r.packageId, { size: 128, paid: PRICE_128, refunded: 0, forfeited: 0 });
     await expectBalance(r.orgId, 3, "upgraded to 128 this month");
@@ -758,9 +762,9 @@ describe.skipIf(!HAS_DB)("sequences", () => {
     // Move down to 32: the value falls 8 → 2, so 6 go back in P21's order: 2 bought, 3 of this month's included, and 1 of
     // last month's included is forfeited (counted, nothing written).
     const ret = await returnable(r);
-    expect(ret).toEqual({ pack: 2, monthlyThisMonth: 3, monthlyExpired: 3 });
-    const down = planReturn(ret, PRICE_128 - PRICE_32);
-    expect(down).toEqual({ pack: 2, monthly: 3, forfeited: 1 });
+    expect(ret).toEqual({ pack: 2, monthlyThisMonth: 3, monthlyExpired: 3, passes: [] });
+    const down = planReturn(ret, PRICE_128 - PRICE_32, DB_NOW);
+    expect(down).toEqual({ pack: 2, pass: 0, monthly: 3, forfeited: 1, passEnded: 0 });
     before = await rowIds(r.orgId);
     await giveBack(r, { pack: down.pack, monthly: down.monthly });
     expect(await rowsSince(r.orgId, before)).toEqual([["refund", "monthly", 3, 8], ["refund", "pack", 2, 5]]);
@@ -775,7 +779,7 @@ describe.skipIf(!HAS_DB)("sequences", () => {
 
     // An included credit from last month cannot be refunded: the writer itself refuses it.
     const left = await returnable(r);
-    expect(left).toEqual({ pack: 0, monthlyThisMonth: 0, monthlyExpired: 3 });
+    expect(left).toEqual({ pack: 0, monthlyThisMonth: 0, monthlyExpired: 3, passes: [] });
     before = await rowIds(r.orgId);
     await expect(giveBack(r, { pack: 0, monthly: 1 })).rejects.toMatchObject({ status: 500, code: "online_package_return_exceeds_debit" });
     expect(await rowsSince(r.orgId, before)).toEqual([]);
@@ -784,8 +788,8 @@ describe.skipIf(!HAS_DB)("sequences", () => {
     // forfeited off last month's 3, so both are forfeited and nothing is written. refunded_at, credits_refunded and
     // credits_forfeited are set in ONE statement (V560: refunded ⇒ refunded + forfeited = paid) AFTER the return, which
     // refuses a refunded row.
-    const full = planReturn({ ...left, monthlyExpired: left.monthlyExpired - 1 /* the row's credits_forfeited */ }, PRICE_32);
-    expect(full).toEqual({ pack: 0, monthly: 0, forfeited: 2 });
+    const full = planReturn({ ...left, monthlyExpired: left.monthlyExpired - 1 /* the row's credits_forfeited */, passes: [] }, PRICE_32, DB_NOW);
+    expect(full).toEqual({ pack: 0, pass: 0, monthly: 0, forfeited: 2, passEnded: 0 });
     before = await rowIds(r.orgId);
     await giveBack(r, { pack: full.pack, monthly: full.monthly });
     expect(await rowsSince(r.orgId, before)).toEqual([]);
@@ -801,7 +805,7 @@ describe.skipIf(!HAS_DB)("locks and the rollover", () => {
   it("each writer queues behind the org's money lock held by another transaction: debit and refund take it themselves", async () => {
     const writers: [string, (tx: Tx, r: Rig) => Promise<unknown>][] = [
       ["debitForPackage", (tx, r) => debitForPackage(tx, { orgId: r.orgId, packageId: r.packageId, credits: 1, rate: r.rate, size: 16 })],
-      ["refundForPackage", (tx, r) => refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, pack: 1, monthly: 0, size: 16 })],
+      ["refundForPackage", (tx, r) => refundForPackage(tx, { orgId: r.orgId, packageId: r.packageId, pack: 1, monthly: 0, pass: 0, passEnded: 0, size: 16 })],
     ];
     let checked = 0;
     for (const [name, write] of writers) {
@@ -835,7 +839,7 @@ describe.skipIf(!HAS_DB)("locks and the rollover", () => {
     expect(paid.length, "exactly one debit is paid").toBe(1);
     expect(refused.length, "exactly one debit is refused").toBe(1);
     // The winner draws 2 included then 1 bought (P4); the loser sees what is left, 5 − 3 = 2, and owes 3.
-    expect(paid[0]!.split).toEqual({ monthly: 2, pack: 1 });
+    expect(paid[0]!.split).toEqual({ monthly: 2, pass: 0, pack: 1 });
     expect(refused[0]).toMatchObject({ status: 402, code: "ONLINE_CHESS_NO_CREDITS", extra: { owed: 3, balance: 2 } });
     const written = (await orgRows(r.orgId)).filter((x) => !before.has(x.id));
     expect(written.length, "the winner's two rows, and nothing of the loser's").toBe(2);

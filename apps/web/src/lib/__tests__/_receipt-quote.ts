@@ -9,15 +9,17 @@ export interface QuoteSpec {
   cameras?: boolean;
   /** The paid package's own size and camera state; absent = an unpaid row (owed is the whole price). */
   paid?: { size: OnlineSize; camerasPaid: boolean };
-  /** The two buckets the org holds. */
+  /** What the org holds: this month's credits, a live Event Pass's (which ends after the month), and bought ones. */
   monthly?: number;
+  pass?: number;
   pack?: number;
   held?: number;
   rounds?: number;
   refusal?: ReceiptQuote["refusal"];
-  /** On a move down: how much of the return is an earlier month's included credits (forfeited), and how much of the rest was this month's. */
+  /** On a move down: how much of the return has expired since (forfeited), and how much of the rest was this month's and a live pass's. */
   forfeited?: number;
   backMonthly?: number;
+  backPass?: number;
 }
 
 export function quoteOf(s: QuoteSpec): ReceiptQuote {
@@ -25,8 +27,9 @@ export function quoteOf(s: QuoteSpec): ReceiptQuote {
   const price = packagePrice(s.size, cameras);
   const owed = s.paid === undefined ? price : price - packagePrice(s.paid.size, s.paid.camerasPaid);
   const monthly = s.monthly ?? 0;
+  const pass = s.pass ?? 0;
   const pack = s.pack ?? 0;
-  const balance = monthly + pack;
+  const balance = monthly + pass + pack;
   const refusal = s.refusal ?? null;
   let take: ReceiptQuote["take"] = null;
   let shortBy: number | null = null;
@@ -34,14 +37,16 @@ export function quoteOf(s: QuoteSpec): ReceiptQuote {
   if (refusal === null && owed > 0) {
     if (balance >= owed) {
       const m = Math.min(monthly, owed);
-      take = { monthly: m, pack: owed - m };
+      const p = Math.min(pass, owed - m);
+      take = { monthly: m, pass: p, pack: owed - m - p };
     } else shortBy = owed - balance;
   } else if (refusal === null && owed < 0) {
     const returned = -owed;
     const forfeited = s.forfeited ?? 0;
     const kept = returned - forfeited;
     const backMonthly = Math.min(s.backMonthly ?? 0, kept);
-    back = { pack: kept - backMonthly, monthly: backMonthly, forfeited };
+    const backPass = Math.min(s.backPass ?? 0, kept - backMonthly);
+    back = { pack: kept - backMonthly - backPass, pass: backPass, monthly: backMonthly, forfeited, passEnded: 0 };
   }
   return {
     size: s.size,

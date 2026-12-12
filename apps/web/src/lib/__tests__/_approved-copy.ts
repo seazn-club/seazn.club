@@ -38,8 +38,8 @@ export const APPROVED_EVENT_PASS: ApprovedParagraph[] = [
   {
     id: "event-pass.md#opening",
     find: /^An Event Pass upgrades one competition/,
-    why: "the pass's SCOPE — one competition, and only while that competition runs. Source of truth: lib/entitlements.ts (org_has_feature, PASS_END_GRACE_DAYS) and V328/V334. RE-APPROVED 2026-11-22 (Task 14a rewrite): same scope, house voice.",
-    text: "An Event Pass upgrades one competition while it is running. It is not a subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day.",
+    why: "the pass's SCOPE and LENGTH — one competition, for a counted window from its first match, and never longer than a counted number of days after the day it was bought. The figures are the `{{pass:window}}` and `{{pass:stop}}` help tokens (server/help-switches.ts), read from lib/event-pass-window.ts; the rule is `pass_ends_at` (V582). RE-APPROVED 2026-12-08 (plan-limits C2b): it said \"while it is running\", which the pass no longer does.",
+    text: "An Event Pass upgrades one competition for 30 days, counted from its first match. It is not a subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day. A pass always ends within 90 days of the day it was bought. See when an Event Pass ends.",
   },
   {
     id: "event-pass.md#fee-lock",
@@ -53,16 +53,22 @@ export const APPROVED_EVENT_PASS: ApprovedParagraph[] = [
  *  Task 14a (2026-11-22). The "when it stops" paragraph moved here with it. */
 export const APPROVED_PASS_ENDS: ApprovedParagraph[] = [
   {
-    id: "event-pass-ends.md#when-it-stops",
-    find: /^An Event Pass lifts its competition while/,
-    why: "WHEN the pass stops applying. Source of truth: lib/entitlements.ts (PASS_END_GRACE_DAYS = 7, completed/archived) and V334. Moved from event-pass.md#when-it-stops in Task 14a; driven on the helpview environment (7 days past the end date still active, 8 days past ended).",
-    text: "An Event Pass lifts its competition while the competition is running. It stops applying when:",
+    id: "event-pass-ends.md#length",
+    find: /^An Event Pass lifts its competition for/,
+    why: "HOW LONG the pass lasts. Source of truth: `pass_ends_at` (V582, migration __event_pass_clock_and_credits): the earlier of the first match plus PASS_WINDOW_DAYS and the purchase plus PASS_SAFETY_STOP_DAYS (lib/event-pass-window.ts), read here through the `{{pass:window}}` and `{{pass:stop}}` help tokens. Written 2026-12-08 (plan-limits C2b); it replaces the paragraph that said the pass stopped when the competition was completed or archived or a week after its end date.",
+    text: "An Event Pass lifts its competition for 30 days, counted from the competition's first match. A pass also ends 90 days after the day it was bought, played or not, so it ends on the earlier of the two dates.",
   },
   {
-    id: "event-pass-ends.md#ended-reason-end-date",
-    find: /^- Nothing is deleted — this competition is past its end date/,
-    why: "the product's own banner, quoted verbatim: dictionaries/en/ui.json `pass.entry.ended.reasonPastEnds`. It is a pass-duration claim in no allowlisted FORM, so it is pinned word for word instead — a change to the product string must be re-read here. Source of truth for the state it reports: lib/entitlements.ts (`past_ends_on`, PASS_END_GRACE_DAYS).",
-    text: "- Nothing is deleted — this competition is past its end date, so its Event Pass has stopped lifting its limits. Update the end date if it is still running.",
+    id: "event-pass-ends.md#status-plays-no-part",
+    find: /^The competition's status and end date play no part/,
+    why: "that neither the competition's status nor its end date ends a pass. Source of truth: `pass_ends_at` reads only the purchase, the clock and the stop; the resolver (lib/entitlements.ts) joins no competition column (C2 report, 'Completed or archived competitions'). Written 2026-12-08.",
+    text: "The competition's status and end date play no part. Marking a competition completed or archiving it leaves the pass as it is, and a competition that runs past its planned finish keeps its pass.",
+  },
+  {
+    id: "event-pass-ends.md#active-count",
+    find: /^The competition counts against your active-competition limit again/,
+    why: "the owner's I2 rule of 2026-12-08: out of the active count while a division is started and unfinished, until PASS_UNDER_WAY_DAYS after the pass ended. Source of truth: `liveUnpassedCompetition` in server/usecases/entitlement-freeze.ts (the hours come from lib/event-pass-window.ts). Written 2026-12-08.",
+    text: "The competition counts against your active-competition limit again, with one exception. While a division of it is started and not finished, it stays out of the count for up to 90 days after the pass ended. After that it counts, finished or not.",
   },
 ];
 
@@ -71,8 +77,8 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
   {
     id: "plans.md#event-pass-opening",
     find: /^An Event Pass is a one-time payment that lifts one competition/,
-    why: "the pass's scope again, on the page most readers meet first. It said 'for that event's lifetime' until this wave, which V328/V334 contradict. Source of truth: lib/entitlements.ts. RE-APPROVED 2026-09-05 (owner decision: the L rung off sale): the trailing 'it comes in two sizes, and the only difference between them is how big that one event may get' went with the size ladder it introduced. The load-bearing half — 'while that competition is still running' — is untouched, which is the clause this fixture exists to hold. RE-APPROVED 2026-11-22 (Task 14a rewrite): 'lifts one competition while it runs' carries the same clause; the caps are tokens (proseBlocks drops their underscores, which is why the text reads 'percompetition'). RE-APPROVED 2026-12-07 (plan-limits F4): entrants per division is no longer a number on the pass (V577 made it NULL, the format's maximum), so the sentence says 'with entrants per division up to <token>' and the token prints the phrase; the load-bearing clause 'while it runs' is untouched.",
-    text: "An Event Pass is a one-time payment that lifts one competition while it runs. It raises that competition to {{plan:divisions.percompetition.max:eventpass}} divisions, with entrants per division up to {{plan:entrants.perdivision.max:eventpass}}, and adds most of Pro's features to it. There is no subscription.",
+    why: "the pass's scope again, on the page most readers meet first. It said 'for that event's lifetime' until this wave, which V328/V334 contradict. Source of truth: lib/entitlements.ts. RE-APPROVED 2026-09-05 (owner decision: the L rung off sale): the trailing 'it comes in two sizes, and the only difference between them is how big that one event may get' went with the size ladder it introduced. The load-bearing half — 'while that competition is still running' — is untouched, which is the clause this fixture exists to hold. RE-APPROVED 2026-11-22 (Task 14a rewrite): 'lifts one competition while it runs' carries the same clause; the caps are tokens (proseBlocks drops their underscores, which is why the text reads 'percompetition'). RE-APPROVED 2026-12-07 (plan-limits F4): entrants per division is no longer a number on the pass (V577 made it NULL, the format's maximum), so the sentence says 'with entrants per division up to <token>' and the token prints the phrase; the load-bearing clause 'while it runs' is untouched. RE-APPROVED 2026-12-08 (plan-limits C2b): \"while it runs\" became the counted window of `pass_ends_at` (V582), through the `{{pass:window}}` help token.",
+    text: "An Event Pass is a one-time payment that lifts one competition for 30 days, counted from its first match. It raises that competition to {{plan:divisions.percompetition.max:eventpass}} divisions, with entrants per division up to {{plan:entrants.perdivision.max:eventpass}}, and adds most of Pro's features to it. There is no subscription.",
   },
 ];
 
@@ -227,10 +233,15 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // lines and says the comparison lists every row: `PASS_COMPARE_ROWS.map` is unfiltered, only the pass COLUMNS are), 'one pass, one competition' ("a second cannot be
 // added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
+  // Owner-approved 2026-12-11 (plan-limits C7): the pass's realtime bullet, and the caption of the comparison picture (it names the three screens rows now). `realtime` governs push vs a timer on the slideshow, court screens and public hub (server/tv/court-view.ts); it does not open them.
+  // Owner-approved 2026-12-11, second page (changed after the first approval; plan-limits gate-fix point 5, the new "Live scores update instantly" row): the bullet says "live scores that update instantly on the public pages" where it said "the realtime scoreboard", and the caption lists the fourth row.
+  // C3 (2026-12-08): the one-time-credits bullet says until when the credits can be spent. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
+  // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
+  // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "7af62a47607d7223",
-  "7638bb8eff573bea",
+  "7aa057ffbd42dc33",
   "a9ea405a3ad2513e",
-  "a4f0e4aa7e0ba376",
+  "8ea5b3a5f33cba51",
   "f7b07ebbc2cb7f07",
   "c27678f55e74fd41",
   "2757b9d63988141a",
@@ -242,16 +253,16 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "cc04b97bd05b9257",
   "38814ac79213129b",
   "6fd8f81c667c0c20",
-  "08d435dfaa3d7aab",
+  "d030ba3a1d7ff0ae",
   "50010d1a099d7766",
   "0cd616fcc55033d0",
   "fb9eba15c72d7d99",
   "09ae4cd5cfabd421",
   "ddb295ebbe24002f",
-  "7bc08add4baa8871",
+  "af50351e37d89e42",
   "47575ba7b53d0edb",
-  "a43842a611fc3a7a",
-  "1197ad4b3796fad7",
+  "30d5c541b4a2dd45",
+  "df08806a9a15530e",
   "b90d6ce033e2aacc",
   "363febc178ed3a6d",
   "013e3950b602f09c",
@@ -261,7 +272,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "04f19471d6641a4d",
   "2c71ecc7e7b6fd93",
   "a0aa3d50e6ac79e4",
-  "cd15295be8476d4f",
+  "267ed8149cbec988",
   "0f47d78e0a57fb52",
   "a5db65ae8b0b9922",
   "5ca9255bef66b31f",
@@ -288,16 +299,21 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
 // RE-APPROVED 2026-12-07 (plan-limits F4 fix round 1): the Event Pass section, the pass row of the fee table, the sentence that explains that row and the Riverside example each sit
 // in their own {{#onsale event_pass}} block, so the page stops offering a pass while it is off sale (lib/on-sale.ts). Nothing else on the page moved.
 export const APPROVED_PLANS_INVENTORY: string[] = [
+  // Owner-approved 2026-12-11 (plan-limits C7), two surfaces: the opening paragraph (the slideshow and court screens are on every plan, Community included: `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation) and the Pro list's realtime bullet (what `realtime` changes is how fast they update).
+  // Owner-approved 2026-12-11, second page (changed after the first approval; plan-limits gate-fix point 5): the Pro list's realtime bullet ("live scores that update instantly on the public pages" for "the realtime scoreboard"), and the caption of the Upgrade-to-Pro picture ("live scores updating instantly" for "the realtime scoreboard": the card line says the new row's words).
+  // C3 (2026-12-08): the pass paragraph says until when its credits can be spent. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
+  // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
+  // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "bc2337dbe88e419f",
-  "ae32da130f61f2ff",
+  "d1f7dbec95cf89a8",
   "c6896e734d6f2567",
-  "06c3d80394b3a06f",
+  "c5ef9bdb9a56ac07",
   "a1330a9ad92e694e",
   "fffb7fb8767c562c",
   "c4a523618fddf525",
   "5abd5d7c49b2abf8",
   "30b74e6a4b004fc6",
-  "d024934a043c3d4e",
+  "a64ebcd3955a998f",
   "0a643f38160e341c",
   "ec1d53a0ec462394",
   "7bc95c0f047118eb",
@@ -309,21 +325,21 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "bd2d0324288ca7d0",
   "b367086d899ca871",
   "32166ce84ee65764",
-  "ef60e59e66b125f2",
+  "d49dd18965653f8d",
   "b3d6a35eb89bf4aa",
   "8d492ed84863d364",
   "f5efc5625de91596",
   "2a074af93f4c9265",
   "a07947b88760f99c",
-  "5d2c921683c93232",
-  "a82fdfa5d03bab21",
-  "5763f3e946991ded",
+  "61c5fe4c109f83d8",
+  "1da46ed0536d69c4",
+  "89ef41b18d0a9ebd",
   "e5d08ca88472b094",
   "631d2073630b49af",
   "a61de7c0f309fb94",
   "3051b1364a98c37a",
   "466b9af18f9265c5",
-  "08d435dfaa3d7aab",
+  "d030ba3a1d7ff0ae",
   "6fd8f81c667c0c20",
   "fb9eba15c72d7d99",
   "27d809e44bcd0c50",
@@ -342,7 +358,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "9f02f03d3e03b9a1",
   "fa82fffd8931ee91",
   "efce02dd02f3bce1",
-  "705264d41b5d9818",
+  "58b0bca6b1880bc2",
 ];
 
 /**
@@ -435,14 +451,10 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
  *    with the self-serve control, which
  *    deliberately did not say "now").
  *
- *  - "raises ONE competition's limit by 32", permanent, stacking, owner-gated,
- *    "never lifts an organisation-wide limit".
- *    `server/usecases/size-pack-checkout.ts` (owner-of-the-competition's-org
- *    gate; the group card only when that owner IS the payer; a 30s idempotency
- *    bucket that does NOT block a genuine second pack) and
- *    `stripe-plans.json` `size_packs[0]`. The scope claim is
- *    `addonBonusForWallet`'s `target_competition_id` predicate: a comp-scoped
- *    row cannot match an org-level cap read.
+ *  - (Withdrawn: the size pack stopped being sold, so no help sentence says "raises ONE competition's
+ *    limit by 32" any more. A pack bought before then still lifts its competition, through
+ *    `addonBonusForWallet`'s `target_competition_id` predicate: a comp-scoped row cannot match an
+ *    org-level cap read.)
  *
  *  - "Pro covers 5 and Pro Plus covers 10" — `plan_entitlements.orgs.max_owned`,
  *    set by V314. Asserted against the LIVE matrix, not restated here.
@@ -601,9 +613,6 @@ export const APPROVED_ADD_ONS_INVENTORY: string[] = [
  *    moves `owner_user_id` only, so the departing payer's card stays on the
  *    Stripe customer and keeps paying (contrast `finishHandover`,
  *    `billing-groups.ts:1955-1970`).
- *  - the Event Pass credit — `pass-credit.ts:297-330` (most recent pass of the
- *    buying org, 30 days, PAID — no staff grant — and in the bill's currency,
- *    once per group).
  *
  *    THE GATE PROVES DELIBERATE, NEVER TRUE. The first Task 14b re-approval
  *    claimed every surface had been re-read and still froze an unbounded rate
@@ -611,6 +620,8 @@ export const APPROVED_ADD_ONS_INVENTORY: string[] = [
  *    file named beside it, the rate sentence against the seat count AND the
  *    add-on, before these digests were taken.
  */
+// RE-APPROVED 2026-12-10 (plan-limits C5), one surface: the FAQ 'Does an Event Pass count toward the subscription?' is gone with the credit it described
+// (a pass no longer counts toward Pro). Read against api/billing/checkout/route.ts and billing-events/subscriptions.ts.
 export const APPROVED_GROUPS_INVENTORY: string[] = [
   "70406cfe0fe3385a",
   "fcb8972949352205",
@@ -643,7 +654,6 @@ export const APPROVED_GROUPS_INVENTORY: string[] = [
   "09c784bdca897d29",
   "b58acc6ca8ca98b8",
   "12ebb72943dc687d",
-  "b7650ee1d51c3add",
   "8e1aace7550e05ab",
   "cf9d1c2ac0db4086",
 ];
@@ -717,16 +727,26 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
 // 'Your plan already covers it' bullet (the upgrade-page quote is Enterprise's; Pro is offered a pass where it raises a limit Pro caps). Read against lib/pass-vs-plan.ts.
 // RE-APPROVED 2026-12-07 (plan-limits F5), one surface: the description now names only what the page says with the pass on or off sale (starting Pro after a pass, and
 // archiving a competition that holds one), since the off-sale body no longer has 'who it is for' or 'what you get afterwards'. Read against the page's own sections.
+// RE-APPROVED 2026-12-10 (plan-limits C5), three surfaces: the price of a pass no longer counts toward Pro, so the 'Starting Pro after a pass' section and its
+// sentence are gone, the archive-not-delete sentence sits under its own heading, and the description no longer names the Pro step. Read against
+// api/billing/checkout/route.ts (Pro's own price, no discount) and billing-events/subscriptions.ts (nothing is put on the customer's balance).
+// RE-APPROVED 2026-12-10 (plan-limits C6), one surface moved: the buying-late example sits under 'Buy it', right after the paragraph it illustrates, instead of
+// at the foot of the page under the archive-not-delete sentence. Its words are unchanged; it is now inside the buying section's own on-sale block, so it
+// has no block of its own. Read against the page.
 export const APPROVED_BUY_PASS_INVENTORY: string[] = [
+  // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
+  // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "c73139ddc9789671",
-  "5bdcb5ee4582d852",
+  "e0957b3d737c2189",
   "dea2ec39ded036dd",
-  "80347750ee3b785c",
+  "1fae9072aac938de",
   "da2c0e6e1cdb899a",
   "96ef6868cf0aa234",
   "9a140822010acac6",
-  "92620ca2a81f2c5e",
-  "fc61eeb129eefbd5",
+  "0a6600ce9f63560a",
+  "244042365e1e3e62",
+  "b7a74fc45ac93040",
+  "032eebba1c4b0c2e",
   "d682fb5bdc0fb1f7",
   "d6bb793bdd9153a7",
   "676b8f60a1cf656c",
@@ -737,16 +757,11 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "a75386d8147ad724",
   "83a8e47b6c695587",
   "95247b4cc6e5b740",
-  "93743129913b6a1d",
-  "a283bab1ba1b5a75",
-  "339db44a7d003dee",
-  "b732633a6a2698b6",
-  "dc372937dae68303",
+  "694df755f6b5b539",
+  "797b2fbf88eb759b",
   "e5d08ca88472b094",
-  "18eeab7c0d735ce0",
-  "f1431f56abbc20c2",
+  "578eb91da4c59a49",
   "487e95de5aeef702",
-  "96b59514c92531f8",
 ];
 
 /** Every user-visible surface of `content/help/billing/event-pass-ends.md`,
@@ -755,33 +770,59 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
  *  it back. Read against lib/entitlements.ts (PASS_END_GRACE_DAYS = 7) and
  *  driven on the helpview environment. */
 export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
+  // Owner-approved 2026-12-11 (plan-limits C7): the Realtime bullet. The slideshow, court screens and public pages stay open on every plan and refresh on a timer without `realtime` (server/tv/court-view.ts, app/slideshow/*/page.tsx, the public hub), so the sentence no longer says they stop working. Read against the same three files.
+  // Owner-approved 2026-12-11, second page (changed after the first approval; plan-limits gate-fix point 5): it names "live scores on the public pages" where it said "the realtime scoreboard", to agree with the new row.
+  // C4b (2026-12-10, owner ruling of that day): the Automatic tools bullet no longer says the Discipline tab asks for an upgrade. A division that already has suspension rules switched on or any suspension recorded keeps its list, its decisions, a manual record, the team sheet check, the pad banner and the desk's bans to review; its rules show read-only; a division with neither still asks for an upgrade. Read against server/usecases/discipline-gate.ts (divisionsUsingDiscipline, requireDisciplineAccess) and the `locked` flag of getDisciplineRules.
+  // C4 (2026-12-08, owner rulings of that day): three answers about what keeps going when a pass ends. A Save points bullet (a new save point replaces only the oldest, nothing else is deleted), the Sponsors bullet (an invoice already sent can still be paid by card; sending again is refused; a cancelled or replaced one cannot be paid) and the Formats bullet (a ladder you have keeps taking challenges). Read against server/usecases/history/checkpoints.ts (createCheckpoint), server/usecases/sponsor-deals.ts (payInvoice), server/sponsors/invoice-doc.ts (clubTakesCards) and server/usecases/stages/ad-hoc.ts (issueChallenge).
+  // C3 (2026-12-08): a Credits bullet under What stops, and the refund paragraph says the credits left go too. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
+  // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
+  // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "439c53e3060bf1bf",
-  "9827df5ad16103a6",
+  "68da3bf902cadccd",
   "6378d548b3285eb4",
-  "bffc0df00f8fcba4",
-  "78cce18802fed1e4",
-  "46c3efc6696e7d22",
-  "42c716275dcfb6db",
+  "578063b6c2e7f172",
+  "65e347ab5e11ba4f",
+  "a61da8899248543d",
+  "f69b0b00c188c6a4",
+  "71ccaf8ba9d5c5b7",
+  "750e028d51860331",
+  "26b828af33dc79fb",
+  "bf2a705c277eb5f8",
+  "3b3c63fd1740cad1",
+  "9d817c42dee2225e",
+  "c9b645d607162712",
+  "cbe48745c41ea139",
+  "e808a31b24614b8f",
+  "8e5abe303e3a5b04",
   "ab11432b1bfa8fa7",
-  "9e0763f9cb6d69a5",
-  "7282a075449b6ef1",
-  "d6bba59d1dfa2139",
-  "c1c461919a1ffc35",
-  "84d194ba50ecd90e",
-  "de0809717f04dae5",
-  "abb5cd5edd3443f2",
-  "ca66f34c629d7358",
-  "0d9b5c0aa957085e",
-  "a254722b2d002e87",
-  "5214ff60024f227c",
-  "e31f9a2f6ea1ce2b",
-  "67e0474fba7fabcb",
-  "d8bcc184595b57d8",
-  "e75c8da3b0fc3057",
-  "c6170f9ab947f596",
+  "44b6d9660d6ba44a",
+  "ece97a2abf3e0956",
+  "851529d0bb419d4c",
+  "cabe6770286b8cdc",
+  "38458c74b1248cd0",
+  "5ca863345b71c838",
+  "ddcdaacee8ebb65a",
+  "6b48de046f310100",
+  "c8b251427d39c11e",
+  "fa82dac3ebe359bf",
+  "e009acf67fbb0932",
+  "621645c0524d4c64",
+  "712fb82fd8f93763",
+  "49b9bd54c16490e0",
+  "2b3e59b91a681c15",
+  "79574d6c8ece3b10",
+  "c79ee24a28958616",
+  "14f9d57f39b0e563",
+  "90839b79155fa06d",
+  "4a27610a6001b78e",
+  "5f16966f3633c8b3",
+  "c47eb382f61d870e",
+  "f2801c84b670e320",
+  "ed6a09781126a554",
+  "5ed7e43f027aa44b",
   "bf350a0418ba9078",
-  "7f889bb823d1e024",
-  "72950fee3ebe84f2",
+  "42ab7cc6d4bdeeba",
+  "e048aa2a0856da86",
 ];
 
 /** Every user-visible surface of `content/help/billing/add-an-organisation.md`,
@@ -842,6 +883,7 @@ export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
  *  server's 409; the picture of the old Create form
  *  (add-organisation-create.webp) was dropped with its file, not re-taken. */
 export const APPROVED_ADD_ORG_INVENTORY: string[] = [
+  // C3 (2026-12-08): the credits of its own Event Passes come with an organisation that joins. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   "cb8ef08a4b41fd66",
   "7686eb11001f7a8d",
   "c0b1fe41ed3c50ad",
@@ -870,7 +912,7 @@ export const APPROVED_ADD_ORG_INVENTORY: string[] = [
   "00999a97621990f3",
   "c4dee8005d8b8a5c",
   "1a23aefaccc463ae",
-  "8e1d5830baa12adc",
+  "133789bbfd58be47",
   "830498f5a1804791",
 ];
 
@@ -894,6 +936,7 @@ export const APPROVED_ADD_ORG_INVENTORY: string[] = [
  *  - credits stay with the bill — `billing-groups.ts:1312-1319`.
  *  - who is emailed — `billing-groups.ts:2049-2082`. */
 export const APPROVED_REMOVE_ORG_INVENTORY: string[] = [
+  // C3 (2026-12-08): the credits of its own Event Passes go with an organisation that leaves. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   "c9c761eadb4f29fe",
   "8a4962e1233e38e5",
   "76513e733834f4df",
@@ -920,7 +963,7 @@ export const APPROVED_REMOVE_ORG_INVENTORY: string[] = [
   "88ffa5a89e539bc4",
   "becaf1af0a9a149b",
   "adf648474c4e80f3",
-  "8185c0f21fd26a46",
+  "f1821eaee77df45a",
   "963a54ec2c19cfd0",
   "b981434fba36477b",
   "8de45fd6f1123c92",

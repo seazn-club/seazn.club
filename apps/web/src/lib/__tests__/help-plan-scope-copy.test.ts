@@ -22,7 +22,7 @@
 // half reports pending without DATABASE_URL, which is correct and is not a pass.
 import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
-import { ALL_PLAN_KEYS, PASS_KEYS } from "@/lib/currency";
+import { ALL_PLAN_KEYS, PASS_KEYS, isRetiredPassKey } from "@/lib/currency";
 import { markdownSection, plainProse, sentences, stripFrontmatter } from "@/lib/copy-truth";
 import { featureReason } from "@/lib/feature-copy";
 import { PASS_FEATURES } from "@/lib/pass-features";
@@ -62,7 +62,7 @@ function functionBody(source: string, name: string): string | null {
   return next === -1 ? rest : rest.slice(0, next);
 }
 
-/** A plan's display name as the page prints it: both Event Pass rungs are "the Event Pass" to a reader. */
+/** A plan's display name as the page prints it: the Event Pass is "the Event Pass" to a reader. */
 const printedAs = (planKey: string): string =>
   (PASS_KEYS as readonly string[]).includes(planKey) ? "Event Pass" : planLabel(planKey);
 
@@ -255,7 +255,7 @@ describe("players/player-stats-and-photo.md separates the player's own stats fro
       expect(rows.filter((r) => r.bool_value !== true).map((r) => r.plan_key)).toEqual([]);
     });
 
-    it("stats.player.career: Pro and both Event Pass rungs, which the page names, carry it, and Community, which it says does not, does not", async () => {
+    it("stats.player.career: Pro and the Event Pass, which the page names, carry it, and Community, which it says does not, does not", async () => {
       const rows = await boolRows("stats.player.career");
       expect(rows.length, "no stats.player.career rows: the pin would pass vacuously").toBeGreaterThanOrEqual(ALL_PLAN_KEYS.length);
       const text = plainProse(body);
@@ -265,7 +265,8 @@ describe("players/player-stats-and-photo.md separates the player's own stats fro
         expect(text, `the page does not name ${printedAs(key)}`).toContain(printedAs(key));
       }
       expect(rows.find((r) => r.plan_key === "community")?.bool_value, "the page says Community does not get the rollup").toBe(false);
-      expect(claimed.length, "plans compared against the page's naming").toBe(3);
+      // Pro and the one Event Pass: a literal, so adding a rung is a decision this line makes visible, not one it follows.
+      expect(claimed.length, "plans compared against the page's naming").toBe(2);
     });
   });
 });
@@ -326,7 +327,9 @@ describe("sharing/embeds.md states the plan an embed needs, where the steps are,
       const list = /\bIt is on (.+?),? and it keeps/.exec(plainProse(stripFrontmatter(page)))?.[1];
       expect(list, "the 'It is on …' plan list is gone from the opening paragraph").toBeDefined();
       const listed = list!.split(/,\s*|\s+and\s+/).map((n) => n.replace(/^the\s+/i, "").trim()).sort();
-      const carrying = [...new Set(rows.filter((r) => r.bool_value === true).map((r) => printedAs(r.plan_key)))].sort();
+      // The retired larger rung keeps its entitlement rows until the contract migration; it is no longer a plan a reader can buy,
+      // so the page does not list it and it is not a plan this list is compared against.
+      const carrying = [...new Set(rows.filter((r) => r.bool_value === true && !isRetiredPassKey(r.plan_key)).map((r) => printedAs(r.plan_key)))].sort();
       expect(carrying.length, "plans that carry embeds (anti-vacuity)").toBeGreaterThanOrEqual(2);
       expect(listed, "the page's plan list disagrees with plan_entitlements").toEqual(carrying);
       const refused = rows.filter((r) => r.bool_value !== true).map((r) => r.plan_key);

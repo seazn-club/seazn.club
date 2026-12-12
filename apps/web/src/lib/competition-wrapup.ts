@@ -9,34 +9,38 @@
 //
 // So the product asks instead. When a non-terminal competition passes its end
 // date plus the grace, the organiser is shown the two things that could be
-// true — it finished, or the date moved — and picks one. BOTH answers land the
-// competition on an arm that already exists (`terminal` / a fresh
-// `past_ends_on`), so nothing here needs a new lifecycle state, a dismissal
-// column, or anything to reconcile: the prompt appears and disappears purely
-// from `status` and `ends_on`.
+// true — it finished, or the date moved — and picks one. BOTH answers end the
+// prompt by themselves, so nothing here needs a new lifecycle state, a dismissal
+// column, or anything to reconcile: it appears and disappears purely from
+// `status` and `ends_on`.
 //
-// The rule is NOT re-derived here. `passLockReason` is the one definition,
-// shared with the SQL (`pass_applies`, V343) and pinned to it by
-// entitlements-sql-parity — this module asks it a question and names the
-// answer in competition-lifecycle terms instead of pass terms.
-import { passLockReason } from "./entitlements";
+// The rule is this module's own. It used to be the Event Pass's as well (a pass
+// ended a week after the end date); a pass now ends by its own clock, and the
+// reminder keeps its week.
+import { competitionIsEnded } from "./entitlements";
+
+/** How long after its end date a competition is left alone before the organiser is asked what happened to it. */
+export const WRAP_UP_GRACE_DAYS = 7;
 
 /**
  * Is this competition waiting for its organiser to say what happened?
  *
- * True exactly when the `past_ends_on` arm has fired: `ends_on` is set, more
- * than the 7-day grace has passed, and the status is still non-terminal (a
- * completed or archived competition answers `terminal` from the same call, so
- * it can never reach this).
+ * True when `ends_on` is set, more than the grace has passed since, and the
+ * competition is neither completed nor archived. Both days are UTC calendar
+ * days, whatever the server's zone, and the comparison is STRICT: an end date
+ * whose grace runs out today is still left alone.
  *
- * Deliberately NOT gated on holding an Event Pass. The date now drives three
- * enforcement sites — the pass overlay, `competitions.max_active`, and
- * freezability (#347/V343) — so a Community competition sitting past its end
- * date is in the same untidy state, with the same two possible explanations.
- * A prompt scoped to pass holders would leave most of the population unasked.
+ * Deliberately NOT gated on holding an Event Pass: a prompt scoped to pass
+ * holders would leave most of the population unasked. An end date that cannot be
+ * read asks nothing.
  */
 export function needsWrapUp(status: string, endsOn: Date | string | null): boolean {
-  return passLockReason(status, endsOn) === "past_ends_on";
+  if (competitionIsEnded(status) || endsOn == null) return false;
+  // `ends_on` is a DATE: the driver hands it back as a Date at UTC midnight and 'YYYY-MM-DD' parses to the same instant.
+  const endMs = new Date(endsOn).getTime();
+  const now = new Date();
+  const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return endMs + WRAP_UP_GRACE_DAYS * 86_400_000 < todayMs;
 }
 
 /** Fixture counts for the competition, as the settings page aggregates them. */

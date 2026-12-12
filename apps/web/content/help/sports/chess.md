@@ -63,11 +63,11 @@ Online Chess runs Swiss and knockout events, including play-offs, double elimina
 
 ### Pay for it
 
-Until it is paid, the Fixtures tab shows an amber line that starts **Online Chess not paid.** and says how many players are registered, the size, and that no Online Chess round can open until it is paid. Its buttons are **Pay**, followed by the credits it will take, and **Change size**. **Pay** opens a receipt that asks first about the **Fair-play camera**: **Yes** or **No**, set to what the division's camera setting says now. The price follows your answer. Below it are the size, what comes from this month's credits and what comes from bought credits, and the total. Paying also sets **Camera during online play** in the division's settings to your answer: **Yes** sets it to **Required** unless the division already uses the camera, and **No** sets it to **Off**. With **Required**, players need a live camera to take their seat, and the receipt says so before you pay. If you are short, the receipt offers **Buy credits**, and comes back when you do.
+Until it is paid, the Fixtures tab shows an amber line that starts **Online Chess not paid.** and says how many players are registered, the size, and that no Online Chess round can open until it is paid. Its buttons are **Pay**, followed by the credits it will take, and **Change size**. **Pay** opens a receipt that asks first about the **Fair-play camera**: **Yes** or **No**, set to what the division's camera setting says now. The price follows your answer. Below it are the size, which of your credits it takes, and the total. Paying also sets **Camera during online play** in the division's settings to your answer: **Yes** sets it to **Required** unless the division already uses the camera, and **No** sets it to **Off**. With **Required**, players need a live camera to take their seat, and the receipt says so before you pay. If you are short, the receipt offers **Buy credits**, and comes back when you do.
 
 You can also pay when you open the first Online Chess round. Pressing **Open round** on an unpaid division opens the same receipt, titled **Pay and open the round**. Pay it, and the round opens in the same step. If the round cannot open, for example because the division has not been started or a board in the round is not paired, nothing is charged and you see the reason. A board whose player has not linked Lichess does not stop the open: you pay, the round opens for the other boards, and that board waits. If no player has linked yet, the receipt says so, and you can open the round again for free once they link.
 
-This month's included Seazn credits are spent first, then bought credits. Included credits that are not used by the end of the month expire. Bought credits never expire.
+The Seazn credits that expire first are spent first: this month's included credits, or an Event Pass's credits if that pass ends before the month does. Bought credits are spent last. Included credits that are not used by the end of the month expire, and an Event Pass's credits expire when the pass ends. Bought credits never expire.
 
 An unpaid division can still be started and scored by hand. Only opening an online round needs the payment.
 
@@ -76,7 +76,7 @@ An unpaid division can still be started and scored by hand. Only opening an onli
 Until a round of the division opens, you can change the size from the amber line, or from the line that shows the size once it is paid.
 
 - Moving up charges the difference. Anyone on the waiting list is promoted into the room the new size makes.
-- Moving down returns the difference. Bought credits come back in full. Included credits come back only if their month has not ended. The receipt shows what is returned and what is **Not returned**.
+- Moving down returns the difference. Bought credits come back in full. Included credits come back only if their month has not ended, and an Event Pass's credits only if that pass has not ended. The receipt shows what is returned and what is **Not returned**.
 - Choosing **Yes** for the **Fair-play camera** on a package paid without it charges the difference. Choosing **No** on a package paid with it returns the difference, the same way as moving down, and the receipt shows what is **Not returned**.
 - A change of size and of camera in the same receipt is one payment of the difference between the two.
 - Turning the camera off in the division's settings instead returns nothing, and turning it back on there costs nothing more.
@@ -86,7 +86,7 @@ Once any round of the division has opened, the size and the camera are fixed. No
 
 ### Refunds
 
-A paid package is refunded automatically, with no button to press, when you delete the division or the competition, or switch Online Chess off, before any round has opened. Switching off asks **Switch off Online Chess?** and the answer is **Switch off and refund**. The credits you bought and this month's included credits go back to your balance, and the page says how many came back and how many included credits from an earlier month were not returned.
+A paid package is refunded automatically, with no button to press, when you delete the division or the competition, or switch Online Chess off, before any round has opened. Switching off asks **Switch off Online Chess?** and the answer is **Switch off and refund**. The credits go back to your balance, and the page says how many came back. Included credits from an earlier month and the credits of an Event Pass that has ended do not come back, and the page says how many those were.
 
 After a round has opened nothing comes back. Switching off then says **A round has opened, so this event is running. Switching off stops online play and no credits come back.**
 

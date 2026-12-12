@@ -1,18 +1,17 @@
 import "server-only";
 import { sql } from "@/lib/db";
 import {
-  balance,
-  packBalance,
   paidRiderOrgsForGrant,
   utcMonthStart,
+  walletHoldings,
   walletIdFor,
 } from "@/lib/credits";
 import { orgPlanKey } from "@/lib/entitlements";
 
 /**
  * The AI-credit wallet home (SPEC-6 §A3): everything the org billing page's
- * **Credits** tab renders — pooled balance, this-month grant meter, never-expire
- * packs, and the run history. A READ-ONLY view over `lib/credits.ts`'s wallet
+ * **Credits** tab renders — pooled balance, this-month grant meter, the credits
+ * of Event Passes, never-expire packs, and the run history. A READ-ONLY view over `lib/credits.ts`'s wallet
  * (whose spend/grant functions this must not touch) plus the plan's monthly
  * grant cap and the shared-pool org count.
  *
@@ -46,7 +45,8 @@ export interface CreditHistoryRow {
 }
 
 export interface CreditsTabView {
-  /** Pooled balance = `sum(ledger.delta)` (grant + pack). */
+  /** What the wallet can spend: the month's grant, the live Event Passes' credits
+   *  and the packs. */
   balance: number;
   /** Grant credits consumed this period = this month's grant-bucket `run_spend`
    *  NET of the refunds released against those holds (#319), clamped to
@@ -66,7 +66,11 @@ export interface CreditsTabView {
   grantCap: number;
   /** Whole days until the calendar-month reset `grantMonthly` anchors on. */
   grantResetsInDays: number;
-  /** Never-expire purchased/pass credits (SPEC-2 §5.4 D2). */
+  /** What is left of the credits that came with Event Passes; they expire when
+   *  their pass ends, so an ended pass is not in here. */
+  passBalance: number;
+  /** Bought credits, which never expire (SPEC-2 §5.4 D2), and those of a pass
+   *  bought before its credits had a bucket of their own. */
   packBalance: number;
   /** Orgs sharing this wallet (billing group). The shared-pool note shows only
    *  when > 1 (SPEC-2 §11.1). */
@@ -81,7 +85,7 @@ const HISTORY_LIMIT = 50;
  *  `admin_adjust` is bucketed into public categories (mirrors
  *  `friendlyAdjustLabel` in credits.ts) so the internal `reason_code` stays
  *  internal. */
-function actionKey(source: string, delta: number, reason: string | null): string {
+function actionKey(source: string, bucket: string, delta: number, reason: string | null): string {
   switch (source) {
     case "run_spend":
       return "run";
@@ -98,7 +102,7 @@ function actionKey(source: string, delta: number, reason: string | null): string
     case "refund":
       return "refund";
     case "expiry":
-      return "expiry";
+      return bucket === "pass" ? "passExpiry" : "expiry";
     // #285: credits that moved because the org joined (or left behind) a
     // billing group — `mergeWalletOnAttach` writes this source on BOTH
     // wallets, so the label has to read true for a +delta arriving and a
@@ -144,12 +148,13 @@ export async function creditHistory(walletId: string, limit = HISTORY_LIMIT): Pr
     {
       created_at: string;
       source: string;
+      bucket: string;
       delta: number;
       reason: string | null;
       org_name: string | null;
     }[]
   >`
-    select l.created_at, l.source, l.delta, l.reason, o.name as org_name
+    select l.created_at, l.source, l.bucket, l.delta, l.reason, o.name as org_name
       from ai_credit_ledger l
       left join organizations o on o.id::text = l.spent_by_org_id
      where l.wallet_id = ${walletId}
@@ -157,7 +162,7 @@ export async function creditHistory(walletId: string, limit = HISTORY_LIMIT): Pr
      limit ${limit}`;
   return rows.map((r) => ({
     dateIso: new Date(r.created_at).toISOString(),
-    action: actionKey(r.source, r.delta, r.reason),
+    action: actionKey(r.source, r.bucket, r.delta, r.reason),
     model: null,
     delta: r.delta,
     competitionName: null,
@@ -213,10 +218,9 @@ export async function getCreditsTab(orgId: string): Promise<CreditsTabView> {
   const now = new Date();
   const periodStart = utcMonthStart(now);
 
-  const [bal, packBal, spent, history, shared] =
+  const [held, spent, history, shared] =
     await Promise.all([
-      balance(walletId),
-      packBalance(walletId),
+      walletHoldings(sql, walletId),
       // Credits burned FROM the grant bucket this calendar month — the meter's
       // numerator. Derived straight from run_spend rows, NOT `grantCap −
       // grantBalance`: an org that hasn't been granted yet this period has an
@@ -284,11 +288,12 @@ export async function getCreditsTab(orgId: string): Promise<CreditsTabView> {
   const grantUsed = Math.max(0, Math.min(grantCap, Number(spent[0]?.used ?? 0)));
 
   return {
-    balance: bal,
+    balance: held.total,
     grantUsed,
     grantCap,
     grantResetsInDays: daysUntilMonthReset(periodStart, now),
-    packBalance: packBal,
+    passBalance: held.pass,
+    packBalance: held.pack,
     sharedOrgCount,
     history,
   };

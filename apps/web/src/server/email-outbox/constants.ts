@@ -7,7 +7,10 @@
 // registration lifecycle list, the sponsor deals delta's V503 list plus five, plus two more; that is 59 — then the quick match's two,
 // then walk-fix F16's one — and the seven billing lifecycle kinds), less wave 5's `staff_extra_org_allowance` (retired from the code: its one producer was the customer's self-serve purchase of extra organisation places, which was removed):
 // sixty-eight; then the contact page's three and the staff-set places' two: seventy-three. They are two copies of one fact, so
-// outbox-schema.test.ts reads the constraint definitions back from the catalogue and requires them to name exactly these members.
+// outbox-schema.test.ts reads the constraint definitions back from the catalogue and requires them to name exactly these members, and
+// the kinds the code no longer writes but the CHECK still names until a later delta tightens it: `staff_pass_credit_reversal_incomplete`
+// (its one producer, the credit of an Event Pass toward Pro, was removed in plan-limits Task C5; the app version that runs during the
+// deploy may still queue one).
 
 export const OUTBOX_KINDS = [
   "magic_link",
@@ -47,13 +50,12 @@ export const OUTBOX_KINDS = [
   "group_transfer_complete",
   "group_org_removed",
   "group_org_left",
-  // Phase 3 wave 5, in the spec's table order: the funnel reminder, then the sixteen staff alerts.
+  // Phase 3 wave 5, in the spec's table order: the funnel reminder, then the staff alerts (sixteen, less the two since retired).
   "funnel_reminder",
   "staff_registration_refund_failed",
   "staff_credit_pack_grant_failed",
   "staff_size_pack_grant_failed",
   "staff_stream_credit_grant_failed",
-  "staff_pass_credit_reversal_incomplete",
   "staff_pass_rung_mismatch",
   "staff_pass_unknown_competition",
   "staff_stream_credit_clawback",
@@ -112,8 +114,8 @@ export type OutboxKind = (typeof OUTBOX_KINDS)[number];
  *    (spec §6); `literal` is a literal address, sent as it stands; `staff` is `STAFF_ALERT_EMAIL`.
  *  - `transactional`: whether the mail ignores the marketing suppression list. Each kind keeps its sender's flag from before it
  *    joined the outbox: the sign-in link, the chess invite, the trial-ending notice, seven of wave 3's eight account and invite
- *    mails, wave 4's two official notices, two suspension notices and match-report notice, and all seventeen of wave 5 (the funnel
- *    reminder and the sixteen staff alerts) are transactional; the registration, refund, dispute, sponsor and pass mails, the org
+ *    mails, wave 4's two official notices, two suspension notices and match-report notice, and every kind of wave 5 (the funnel
+ *    reminder and its staff alerts) are transactional; the registration, refund, dispute, sponsor and pass mails, the org
  *    invite (`sendInviteEmail` passed no flag) and wave 4's four billing-group mails (their senders passed none either) are not.
  *    The quick match's two mails (its design, §7.6 and C2) go to the address the guest typed (a guest has no account) and are
  *    NOT transactional (controller ruling 2026-11-08): the link is already on the guest's screen, so the mail is a convenience,
@@ -163,7 +165,6 @@ export const OUTBOX_KIND_FACTS: Readonly<Record<OutboxKind, { to: "account" | "l
   staff_credit_pack_grant_failed: { to: "staff", transactional: true },
   staff_size_pack_grant_failed: { to: "staff", transactional: true },
   staff_stream_credit_grant_failed: { to: "staff", transactional: true },
-  staff_pass_credit_reversal_incomplete: { to: "staff", transactional: true },
   staff_pass_rung_mismatch: { to: "staff", transactional: true },
   staff_pass_unknown_competition: { to: "staff", transactional: true },
   staff_stream_credit_clawback: { to: "staff", transactional: true },

@@ -15,9 +15,12 @@ import {
   usePassActive,
   usePassCurrency,
   usePassGateState,
+  usePassLine,
   usePassLockReason,
   usePassRung,
 } from "@/components/competition-pass-provider";
+import { PASS_KEYS } from "@/lib/currency";
+import { passLineText, type PassLine } from "@/lib/event-pass-dates";
 
 function Probe() {
   return <span id="p">{`pass:${usePassActive()}`}</span>;
@@ -196,7 +199,7 @@ describe("usePassGateState", () => {
     // Precedence is decided in ONE place. A paid org's gate was closed by its
     // PLAN's ceiling, so neither "held" nor "ended" may explain it.
     const html = state(
-      <CompetitionPassProvider passKey="event_pass" paidPlan lockReason="past_ends_on">
+      <CompetitionPassProvider passKey="event_pass" paidPlan lockReason="expired">
         <StateProbe />
       </CompetitionPassProvider>,
     );
@@ -209,9 +212,9 @@ describe("usePassGateState", () => {
     // and `none` put the buy chip on a sale the checkout answers with 410 Gone.
     // Still not `ended` either — nothing was bought, so there is no purchase to
     // report as stopped, which is exactly the gap `closed` fills. Uses the
-    // `past_ends_on` arm so both reasons are covered across the two describes.
+    // `expired` arm so both reasons are covered across the two describes.
     const html = state(
-      <CompetitionPassProvider passKey={null} lockReason="past_ends_on">
+      <CompetitionPassProvider passKey={null} lockReason="expired">
         <StateProbe />
       </CompetitionPassProvider>,
     );
@@ -280,7 +283,7 @@ describe("usePassGateState — the closed state (#376)", () => {
       <CompetitionPassProvider
         passKey="event_pass"
         paidPlan={false}
-        lockReason="past_ends_on"
+        lockReason="expired"
         sellableRungs={[]}
       >
         <StateProbe />
@@ -290,10 +293,9 @@ describe("usePassGateState — the closed state (#376)", () => {
   });
 });
 
-// The REASON, not just the yes/no (v17 gap #301): the surfaces in Tasks 3-6
-// have to tell "this competition finished" from "it simply ran past its end
-// date", and neither the wording nor the CTA is the same for both. Computed by
-// `passLockReason` server-side — this only carries it.
+// The REASON, not just the yes/no (v17 gap #301): the surfaces tell "this
+// competition finished" from "the pass ran out", and the wording is not the same
+// for both. Named by `passLockReason` server-side — this only carries it.
 describe("usePassLockReason", () => {
   it("is null outside a competition", () => {
     expect(renderToStaticMarkup(<ReasonProbe />)).toContain("reason:null");
@@ -309,10 +311,10 @@ describe("usePassLockReason", () => {
   });
 
   it("surfaces the exact reason the provider was given, both arms", () => {
-    // Both arms, because "reports past_ends_on" proves nothing if the hook
-    // answers past_ends_on to everything — the same shape as the bug being
+    // Both arms, because "reports expired" proves nothing if the hook
+    // answers expired to everything — the same shape as the bug being
     // fixed, with the literal the other way round.
-    for (const reason of ["terminal", "past_ends_on"] as const) {
+    for (const reason of ["terminal", "expired"] as const) {
       const html = renderToStaticMarkup(
         <CompetitionPassProvider passKey="event_pass" lockReason={reason}>
           <ReasonProbe />
@@ -355,41 +357,49 @@ describe("usePassRung", () => {
   });
 
   it("reports the rung the competition actually holds", () => {
-    // Both arms, because "reports L" proves nothing if the hook answers L to
-    // everything — which is precisely the shape of the bug being fixed, with
-    // the literal the other way round.
-    for (const rung of ["event_pass", "event_pass_l"] as const) {
+    // Both arms, because "reports the pass" proves nothing if the hook answers the pass to
+    // everything: a competition holding none reports none.
+    let checked = 0;
+    for (const rung of PASS_KEYS) {
       const html = renderToStaticMarkup(
         <CompetitionPassProvider passKey={rung}>
           <RungProbe />
         </CompetitionPassProvider>,
       );
       expect(html).toContain(`rung:${rung}`);
+      const none = renderToStaticMarkup(
+        <CompetitionPassProvider passKey={null}>
+          <RungProbe />
+        </CompetitionPassProvider>,
+      );
+      expect(none).toContain("rung:null");
+      checked++;
     }
+    expect(checked, "anti-vacuity: a rung was checked").toBeGreaterThan(0);
   });
 
   it("still reports the rung under a paid plan", () => {
     // Same contract as usePassActive(): this is the ROW's own question. The
     // "should we offer/advertise it" precedence lives in usePassGateState.
     const html = renderToStaticMarkup(
-      <CompetitionPassProvider passKey="event_pass_l" paidPlan>
+      <CompetitionPassProvider passKey="event_pass" paidPlan>
         <RungProbe />
       </CompetitionPassProvider>,
     );
-    expect(html).toContain("rung:event_pass_l");
+    expect(html).toContain("rung:event_pass");
   });
 
   it("agrees with usePassActive in both directions", () => {
     // Two hooks, ONE field — the whole reason the provider carries a rung
     // instead of a boolean beside a rung that can disagree with it.
-    const both = (passKey: "event_pass_l" | null) =>
+    const both = (passKey: "event_pass" | null) =>
       renderToStaticMarkup(
         <CompetitionPassProvider passKey={passKey}>
           <Probe />
           <RungProbe />
         </CompetitionPassProvider>,
       );
-    expect(both("event_pass_l")).toContain("pass:true");
+    expect(both("event_pass")).toContain("pass:true");
     expect(both(null)).toContain("pass:false");
   });
 });
@@ -419,5 +429,53 @@ describe("usePassCurrency", () => {
       </CompetitionPassProvider>,
     );
     expect(html).toContain("currency:gbp");
+  });
+});
+
+// The dates (plan C2b). The layout finishes the line on the server; the provider only carries it, and a client island only draws it. The
+// default is "no line", like every other fact here: a gate outside a competition says nothing about dates.
+describe("usePassLine", () => {
+  const running: PassLine = {
+    phase: "running",
+    soon: false,
+    segments: [
+      { text: "Ends ", strong: false },
+      { text: "11 Jan 2027, 10:05", strong: true },
+    ],
+  };
+  function LineProbe() {
+    const line = usePassLine();
+    return <span id="l">{line === null ? "line:null" : `line:${line.phase}:${line.soon}:${passLineText(line)}`}</span>;
+  }
+
+  it("is null outside a competition, and inside one that was given none", () => {
+    expect(renderToStaticMarkup(<LineProbe />)).toContain("line:null");
+    expect(
+      renderToStaticMarkup(
+        <CompetitionPassProvider passKey={null}>
+          <LineProbe />
+        </CompetitionPassProvider>,
+      ),
+    ).toContain("line:null");
+  });
+
+  it("carries the line it was given, whole", () => {
+    const html = renderToStaticMarkup(
+      <CompetitionPassProvider passKey="event_pass" passLine={running}>
+        <LineProbe />
+      </CompetitionPassProvider>,
+    );
+    expect(html).toContain("line:running:false:Ends 11 Jan 2027, 10:05");
+  });
+
+  it("is not folded into the gate state: the same line under a paid plan still reads as paid_plan", () => {
+    const html = renderToStaticMarkup(
+      <CompetitionPassProvider passKey="event_pass" paidPlan passLine={running}>
+        <LineProbe />
+        <StateProbe />
+      </CompetitionPassProvider>,
+    );
+    expect(html).toContain("line:running");
+    expect(html).toContain("state:paid_plan");
   });
 });

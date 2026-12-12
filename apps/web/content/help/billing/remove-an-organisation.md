@@ -49,7 +49,7 @@ If you do not own the organisation, you cannot put it back on your bill later: m
 - **Its locked fee rates.** A competition that has already taken a card payment keeps its rate. Competitions that have not use the new plan's rate.
 - **No new trial.** The organisation's new bill carries over the old bill's trial record. If the old bill has ever been on Pro, the organisation cannot start a free trial.
 
-Its AI credits stay with the bill it left, and it starts with an empty wallet of its own. If it was the last organisation on the bill, the credits go with it.
+The AI credits stay with the bill it left, and it starts with a wallet of its own. Only the credits of its own Event Passes go with it. If it was the last organisation on the bill, the credits go with it.
 
 ## Who hears about it
 

@@ -20,14 +20,28 @@ import { renderToStaticMarkup } from "react-dom/server";
 // EMPTY is the case that matters here, because it makes the org's subscription
 // currency the only thing that can decide the answer, which is exactly the
 // precedence the assertions below rely on.
-const requestHeaders = vi.hoisted(() => ({ acceptLanguage: null as string | null }));
+const requestHeaders = vi.hoisted(() => ({ acceptLanguage: null as string | null, locale: null as string | null }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined }),
-  headers: async () => ({ get: (k: string) => (k === "accept-language" ? requestHeaders.acceptLanguage : null) }),
+  headers: async () => ({
+    get: (k: string) => (k === "accept-language" ? requestHeaders.acceptLanguage : k === "x-seazn-locale" ? requestHeaders.locale : null),
+  }),
+}));
+
+// Who is looking. The layout sends the pass's DATES only to a member of the organisation (the layout itself is not membership-gated), so the
+// viewer is a switch: a member by default, which is what every case below that reads the line means, and `viewer.member = false` for the one
+// that proves a stranger gets none. Only the two membership reads are replaced; everything else in `@/lib/auth` is the real module.
+const viewer = vi.hoisted(() => ({ member: true as boolean, signedIn: true as boolean }));
+vi.mock("@/lib/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/auth")>()),
+  getCurrentUser: async () => (viewer.signedIn ? { id: "00000000-0000-4000-8000-000000000001" } : null),
+  getOrgRole: async () => (viewer.member ? "owner" : null),
 }));
 
 import { sql } from "@/lib/db";
-import { HIDDEN_PASS_KEYS, SELLABLE_PASS_KEYS } from "@/lib/currency";
+import { PASS_ENDING_SOON_DAYS, PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
+import { passLineText } from "@/lib/event-pass-dates";
+import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { passBeatsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
 
 /** The rungs the probe reported as sellable, as a LIST. The probe joins them
@@ -43,6 +57,7 @@ import {
   usePassActive,
   usePassCurrency,
   usePassGateState,
+  usePassLine,
   usePassLockReason,
   usePassRung,
   usePassSellableRungs,
@@ -172,7 +187,7 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
   const rungsBeating = async (plan: string): Promise<string[]> => {
     const planRows = await rowsOf(plan);
     const out: string[] = [];
-    for (const key of SELLABLE_PASS_KEYS) if (passBeatsPlan(await rowsOf(key), planRows)) out.push(key);
+    for (const key of PASS_KEYS) if (passBeatsPlan(await rowsOf(key), planRows)) out.push(key);
     return out;
   };
   /** The layout's answer for an org on `plan`, held to the matrix: the rungs offered ARE the rungs that beat the plan, and the gate reads
@@ -283,84 +298,44 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
 
   // v17 gap #301. The layout's pass read was `select pass_key ... limit 1` —
   // row existence and nothing else — so a pass the resolver had ALREADY
-  // stopped honouring (terminal status, or past ends_on + grace) reached every
-  // island underneath looking exactly like a live one. The join to
-  // `competitions` is what makes the difference visible; `passLockReason` is
-  // the only thing allowed to judge it.
-  it("is 'ended' when the pass exists but its competition is archived", async () => {
+  // stopped honouring reached every island underneath looking exactly like a
+  // live one. The ends are the design's (2026-12-06 §4).
+  const passed = async (rig: Rig, bought: string, started: string | null) =>
+    void (await sql`
+      insert into competition_passes (competition_id, org_id, purchased_at, clock_started_at)
+      values (${rig.compId}, ${rig.orgId}, now() - ${bought}::interval, now() - ${started}::interval)`);
+
+  it.each([
+    ["31 days after its first match", "40 days", "31 days"],
+    ["91 days after it was bought, never played", "91 days", null],
+  ])("is 'ended' %s, and says it expired", async (_label, bought, started) => {
     const rig = await seed();
-    await sql`insert into competition_passes (competition_id, org_id)
-              values (${rig.compId}, ${rig.orgId})`;
-    await sql`update competitions set status = 'archived' where id = ${rig.compId}`;
+    await passed(rig, bought, started);
     const html = await renderLayout(rig.orgSlug, rig.compSlug);
     // The ROW is still reported honestly — the org did buy a pass, and it is
     // never re-sold. Only the gate state changes.
     expect(html).toContain("pass:true");
     expect(html).toContain("state:ended");
-    expect(html).toContain("reason:terminal");
+    expect(html).toContain("reason:expired");
   });
 
-  it("is 'ended' when the pass's competition is completed", async () => {
-    // The other half of the terminal set, and the one an organiser actually
-    // reaches: finishing a competition writes 'completed'.
+  it.each([
+    ["live, long past its end date", "live", "2020-01-01"],
+    ["live, with no end date at all", "live", null],
+    ["completed", "completed", "2020-01-01"],
+    ["archived", "archived", null],
+  ])("stays 'held' while the pass applies on a competition that is %s", async (_label, status, endsOn) => {
     const rig = await seed();
-    await sql`insert into competition_passes (competition_id, org_id)
-              values (${rig.compId}, ${rig.orgId})`;
-    await sql`update competitions set status = 'completed' where id = ${rig.compId}`;
-    expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("state:ended");
-  });
-
-  it("is 'ended' when the pass's competition ended beyond the grace window", async () => {
-    const rig = await seed();
-    await sql`insert into competition_passes (competition_id, org_id)
-              values (${rig.compId}, ${rig.orgId})`;
-    const eightDaysAgo = new Date(Date.now() - 8 * 86_400_000).toISOString().slice(0, 10);
-    await sql`update competitions set status = 'live', ends_on = ${eightDaysAgo}
-              where id = ${rig.compId}`;
-    const html = await renderLayout(rig.orgSlug, rig.compSlug);
-    // The reason distinguishes it from the terminal case above — the two get
-    // different wording and different CTAs downstream, so a boolean here would
-    // pass the state assertion and still lose what Tasks 3-6 need.
-    expect(html).toContain("state:ended");
-    expect(html).toContain("reason:past_ends_on");
-  });
-
-  it("stays 'held' — not 'ended' — inside the grace window", async () => {
-    // The control arm for both cases above: a still-running competition, and a
-    // recently-ended one, must keep reading exactly as they do today.
-    const rig = await seed();
-    await sql`insert into competition_passes (competition_id, org_id)
-              values (${rig.compId}, ${rig.orgId})`;
-    const threeDaysAgo = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
-    await sql`update competitions set status = 'live', ends_on = ${threeDaysAgo}
-              where id = ${rig.compId}`;
+    await passed(rig, "40 days", "29 days");
+    await sql`update competitions set status = ${status}, ends_on = ${endsOn} where id = ${rig.compId}`;
     const html = await renderLayout(rig.orgSlug, rig.compSlug);
     expect(html).toContain("state:held");
     expect(html).toContain("reason:null");
   });
 
-  it("stays 'held' for a live competition with no end date at all", async () => {
-    // `ends_on` is nullable in the database and stays that way, but since #376
-    // made it mandatory at create — and non-nullable on PATCH — the API can no
-    // longer produce a null. The case is still real, and still worth pinning,
-    // because the column outlives the schema that writes it: every competition
-    // created before #376 kept whatever it had, and nothing backfills them. So
-    // the read must keep handling null even though no new row can carry one.
-    // If the join or the null handling were wrong, this is the case that would
-    // flip those rows to "ended" at once.
-    const rig = await seed();
-    await sql`insert into competition_passes (competition_id, org_id)
-              values (${rig.compId}, ${rig.orgId})`;
-    await sql`update competitions set status = 'live', ends_on = null
-              where id = ${rig.compId}`;
-    expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("state:held");
-  });
-
   it("prefers 'paid_plan' over an ended pass", async () => {
     const rig = await seed();
-    await sql`insert into competition_passes (competition_id, org_id)
-              values (${rig.compId}, ${rig.orgId})`;
-    await sql`update competitions set status = 'completed' where id = ${rig.compId}`;
+    await passed(rig, "91 days", null);
     await sql`update subscriptions set plan_key = 'pro', status = 'active'
               where id = (select subscription_id from organizations where id = ${rig.orgId})`;
     expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("state:paid_plan");
@@ -368,7 +343,7 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
 
   // #376. The whole defect in one case: the read INNER-joined `competitions`
   // through `competition_passes`, so a competition that had never been sold a
-  // pass produced NO ROW — `status` and `ends_on` were never fetched and
+  // pass produced NO ROW — `status` was never fetched and
   // `passLockReason` could not be called even in principle. The reason came
   // back null for every unsold competition on the product, whatever its status,
   // and the gate then offered a $29 checkout the route answers with 410 Gone.
@@ -399,23 +374,19 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
     expect(html).toContain("sellable:none");
   });
 
-  it("reports past_ends_on for an unsold competition beyond the grace window", async () => {
-    // The date arm, and the reason is load-bearing: this organiser's only
-    // problem may be a stale end date, so the two arms get different wording
-    // and different CTAs downstream. A boolean here would lose that.
+  it("keeps the sale open on an unsold competition long past its end date", async () => {
+    // A stale date on an event still being played: the checkout takes the sale, so the offer stands.
     const rig = await seed();
-    const eightDaysAgo = new Date(Date.now() - 8 * 86_400_000).toISOString().slice(0, 10);
-    await sql`update competitions set status = 'live', ends_on = ${eightDaysAgo}
-              where id = ${rig.compId}`;
+    await sql`update competitions set status = 'live', ends_on = '2020-01-01' where id = ${rig.compId}`;
     const html = await renderLayout(rig.orgSlug, rig.compSlug);
     expect(html).toContain("pass:false");
-    expect(html).toContain("reason:past_ends_on");
-    expect(html).toContain("state:closed");
-    expect(html).toContain("sellable:none");
+    expect(html).toContain("reason:null");
+    expect(html).toContain("state:none");
+    expect(sellableOf(html)).toEqual([...PASS_KEYS]);
   });
 
   it("still reports no lock for a live competition with no pass", async () => {
-    // The control arm for all three above. Without it they would still pass if
+    // The control arm for the closed cases above. Without it they would still pass if
     // the layout simply declared every unsold competition closed, which would
     // silence the $29 offer across the entire product.
     const rig = await seed();
@@ -432,10 +403,11 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
     // rungs joined with "+", so `toContain("sellable:event_pass")` is satisfied
     // by "sellable:event_pass+event_pass_l" — the exact string this assertion
     // exists to reject — and `not.toContain("sellable:event_pass_l")` is
-    // satisfied by it too, because the hidden rung is not at the start of the
+    // satisfied by it too, because the retired rung is not at the start of the
     // list. Both halves would have passed on the unfixed page.
-    expect(sellableOf(html)).toEqual([...SELLABLE_PASS_KEYS]);
-    for (const hidden of HIDDEN_PASS_KEYS) expect(sellableOf(html)).not.toContain(hidden);
+    expect(sellableOf(html)).toEqual([...PASS_KEYS]);
+    for (const retired of RETIRED_PASS_KEYS) expect(sellableOf(html)).not.toContain(retired);
+    expect(RETIRED_PASS_KEYS.length, "anti-vacuity: there is a retired rung to keep out").toBeGreaterThan(0);
   });
 
   it("prefers 'paid_plan' over a closed competition with no pass", async () => {
@@ -470,16 +442,31 @@ describe.skipIf(!HAS_DB)("competition layout provides the rung and the currency"
     expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("rung:null");
   });
 
-  it("carries the rung the competition actually holds, both ways round", async () => {
-    // Both arms and two separate competitions: "L reads L" proves nothing if
-    // the layout answers L to everything, and the M arm is what a pre-#294
-    // build would still pass.
-    for (const rung of ["event_pass", "event_pass_l"] as const) {
-      const rig = await seed();
+  it("carries the rung the competition actually holds, and null where it holds none", async () => {
+    // Both arms and two separate competitions: a layout that answered the rung to everything would pass the held arm alone.
+    let checked = 0;
+    for (const rung of PASS_KEYS) {
+      const held = await seed();
       await sql`insert into competition_passes (competition_id, org_id, pass_key)
-                values (${rig.compId}, ${rig.orgId}, ${rung})`;
-      expect(await renderLayout(rig.orgSlug, rig.compSlug), rung).toContain(`rung:${rung}`);
+                values (${held.compId}, ${held.orgId}, ${rung})`;
+      expect(await renderLayout(held.orgSlug, held.compSlug), rung).toContain(`rung:${rung}`);
+      const bare = await seed();
+      expect(await renderLayout(bare.orgSlug, bare.compSlug), `${rung}: a competition with no pass`).toContain("rung:null");
+      checked++;
     }
+    expect(checked, "anti-vacuity: a rung was checked").toBeGreaterThan(0);
+  });
+
+  it("reports the one pass for a row that still names the retired larger rung", async () => {
+    // A row the old app wrote between the migration and the deploy can name the retired rung (the migration repoints rows that
+    // exist when it runs). The layout answers with the rung that is sold, so no island below it sees a key it cannot name.
+    const rig = await seed();
+    await sql`insert into competition_passes (competition_id, org_id, pass_key)
+              values (${rig.compId}, ${rig.orgId}, ${RETIRED_PASS_KEYS[0]})`;
+    const html = await renderLayout(rig.orgSlug, rig.compSlug);
+    expect(html).toContain("pass:true");
+    expect(html).toContain("rung:event_pass");
+    expect(html).not.toContain("rung:event_pass_l");
   });
 
   it("keeps reporting the rung under a paid plan", async () => {
@@ -487,12 +474,12 @@ describe.skipIf(!HAS_DB)("competition layout provides the rung and the currency"
     // "should we advertise it" precedence stays in usePassGateState.
     const rig = await seed();
     await sql`insert into competition_passes (competition_id, org_id, pass_key)
-              values (${rig.compId}, ${rig.orgId}, 'event_pass_l')`;
+              values (${rig.compId}, ${rig.orgId}, 'event_pass')`;
     await sql`update subscriptions set plan_key = 'pro', status = 'active'
               where id = (select subscription_id from organizations where id = ${rig.orgId})`;
     const html = await renderLayout(rig.orgSlug, rig.compSlug);
     expect(html).toContain("state:paid_plan");
-    expect(html).toContain("rung:event_pass_l");
+    expect(html).toContain("rung:event_pass");
   });
 
   it("resolves the currency from the org's own subscription", async () => {
@@ -511,5 +498,167 @@ describe.skipIf(!HAS_DB)("competition layout provides the rung and the currency"
     // the paywall hardcoded for ALL of them before this change.
     const rig = await seed();
     expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("currency:usd");
+  });
+});
+
+// Plan C2b. The layout finishes the pass's dates on the server, in the viewer's language and the ORGANISATION's zone, and the provider hands
+// the line down as plain data. The instants are forged far ahead (2031) or far back (2021), so the database's own clock fixes each state by
+// the row alone; the app's clock is the one these cases move, to land on the boundary of the last days.
+describe.skipIf(!HAS_DB)("competition layout provides the pass's dates", () => {
+  const DAY = 24 * 3_600_000;
+  function LineProbe() {
+    const line = usePassLine();
+    return <span id="l">{line === null ? "line:null" : `line:${line.phase}|soon:${line.soon}|${passLineText(line)}|strong:${line.segments.filter((s) => s.strong).map((s) => s.text).join("/")}`}</span>;
+  }
+  async function lineOf(rig: Rig, locale: string | null = null): Promise<string> {
+    requestHeaders.locale = locale;
+    try {
+      const element = await CompetitionLayout({ children: <LineProbe />, params: Promise.resolve({ orgSlug: rig.orgSlug, compSlug: rig.compSlug }) });
+      return /line:[^<]*/.exec(renderToStaticMarkup(element))![0].replace(/&amp;/g, "&");
+    } finally {
+      requestHeaders.locale = null;
+    }
+  }
+  const forge = (rig: Rig, purchased: string, clock: string | null, stop: string | null = null) =>
+    sql`insert into competition_passes (competition_id, org_id, purchased_at, clock_started_at, safety_stop_at)
+        values (${rig.compId}, ${rig.orgId}, ${purchased}::timestamptz, ${clock}::timestamptz, ${stop}::timestamptz)`;
+
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
+  it("has no line for a competition that holds no pass", async () => {
+    const rig = await seed();
+    expect(await lineOf(rig)).toBe("line:null");
+  });
+
+  it("waiting: the latest end is the stop, which is the purchase plus the safety stop", async () => {
+    const rig = await seed();
+    const bought = new Date("2031-03-01T09:30:00.000Z");
+    await forge(rig, bought.toISOString(), null, new Date(bought.getTime() + PASS_SAFETY_STOP_DAYS * DAY).toISOString());
+    // 1 Mar 2031 + 90 days = 30 May 2031. The expected day is worked out from the figure, never read back from the layout.
+    expect(await lineOf(rig)).toBe(
+      `line:waiting|soon:false|Your ${PASS_WINDOW_DAYS} days start at the first match. The pass ends 30 May 2031 at the latest.|strong:Your ${PASS_WINDOW_DAYS} days start at the first match.`,
+    );
+  });
+
+  it("running: the first match plus the window, with the time, in the organisation's zone", async () => {
+    const rig = await seed();
+    await sql`update organizations set timezone = 'Pacific/Auckland' where id = ${rig.orgId}`;
+    const first = new Date("2031-03-05T10:05:00.000Z");
+    await forge(rig, "2031-03-01T09:30:00.000Z", first.toISOString(), new Date(Date.parse("2031-03-01T09:30:00.000Z") + PASS_SAFETY_STOP_DAYS * DAY).toISOString());
+    // 5 Mar 10:05 UTC + 30 days = 4 Apr 10:05 UTC, which is 23:05 in Auckland (NZDT, +13, until the first Sunday of April).
+    expect(await lineOf(rig)).toBe("line:running|soon:false|Ends 4 Apr 2031, 23:05|strong:4 Apr 2031, 23:05");
+    await sql`update organizations set timezone = 'UTC' where id = ${rig.orgId}`;
+    expect(await lineOf(rig)).toBe("line:running|soon:false|Ends 4 Apr 2031, 10:05|strong:4 Apr 2031, 10:05");
+  });
+
+  it("the stop can come before the window: a first match late in the 90 days ends at the stop", async () => {
+    const rig = await seed();
+    const bought = Date.parse("2031-03-01T09:30:00.000Z");
+    const stop = bought + PASS_SAFETY_STOP_DAYS * DAY;
+    const late = new Date(stop - 10 * DAY);
+    await forge(rig, new Date(bought).toISOString(), late.toISOString(), new Date(stop).toISOString());
+    expect(await lineOf(rig)).toBe("line:running|soon:false|Ends 30 May 2031, 09:30|strong:30 May 2031, 09:30");
+  });
+
+  it("the last days begin exactly PASS_ENDING_SOON_DAYS before the end, by the app's clock", async () => {
+    const rig = await seed();
+    const first = new Date("2031-03-05T10:05:00.000Z");
+    await forge(rig, "2031-03-01T09:30:00.000Z", first.toISOString(), new Date(Date.parse("2031-03-01T09:30:00.000Z") + PASS_SAFETY_STOP_DAYS * DAY).toISOString());
+    const ends = first.getTime() + PASS_WINDOW_DAYS * DAY;
+    const seen: Record<string, string> = {};
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const [name, before] of [["a millisecond too early", PASS_ENDING_SOON_DAYS * DAY + 1], ["on the boundary", PASS_ENDING_SOON_DAYS * DAY], ["a day before", DAY]] as const) {
+        vi.setSystemTime(new Date(ends - before));
+        seen[name] = (await lineOf(rig)).split("|")[1]!;
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(seen).toEqual({ "a millisecond too early": "soon:false", "on the boundary": "soon:true", "a day before": "soon:true" });
+  });
+
+  it("ended: says when it ended, in the viewer's language", async () => {
+    const rig = await seed();
+    await forge(rig, "2021-03-01T09:30:00.000Z", "2021-03-05T10:05:00.000Z", "2021-05-30T09:30:00.000Z");
+    // The 30 days end on 4 Apr 2021, ahead of the stop.
+    expect(await lineOf(rig)).toBe("line:ended|soon:false|Nothing is deleted. The pass ended on 4 Apr 2021, so your plan’s limits apply again.|strong:");
+    const es = await lineOf(rig, "es");
+    expect(es).toContain("4 abr 2021");
+    expect(es).not.toContain("Nothing is deleted");
+  });
+
+  it("a pass held under a paid plan still gets its line: the line is the pass's own fact", async () => {
+    const rig = await seed();
+    await forge(rig, "2031-03-01T09:30:00.000Z", null, "2031-05-30T09:30:00.000Z");
+    await sql`update subscriptions set plan_key = 'pro', status = 'active'
+              where id = (select subscription_id from organizations where id = ${rig.orgId})`;
+    expect(await lineOf(rig)).toContain("line:waiting");
+  });
+
+  it("another organisation's competition under this organisation's slug is nobody's line: the lookup is by organisation first", async () => {
+    const mine = await seed();
+    const theirs = await seed();
+    await forge(theirs, "2031-03-01T09:30:00.000Z", null, "2031-05-30T09:30:00.000Z");
+    // theirs.compSlug exists only under theirs.orgSlug: asked through mine, the competition does not resolve and nothing is read.
+    const element = await CompetitionLayout({ children: <LineProbe />, params: Promise.resolve({ orgSlug: mine.orgSlug, compSlug: theirs.compSlug }) });
+    expect(renderToStaticMarkup(element)).toContain("line:null");
+  });
+});
+
+// Review I3. The layout is not membership-gated (it lets an accepted official's deep link through), so whatever it provides rides the page
+// payload to somebody the page below will 404. The pass's DATES are finished text about a competition's money, and go to members only. The
+// pass's own presence, its rung and the paywall's facts are what the layout always carried, and are untouched.
+describe.skipIf(!HAS_DB)("competition layout sends the pass's dates to members only", () => {
+  const DAY = 24 * 3_600_000;
+  function Both() {
+    const line = usePassLine();
+    return <span id="b">{`pass:${usePassActive()} state:${usePassGateState()} line:${line === null ? "null" : line.phase}`}</span>;
+  }
+  async function viewAs(rig: Rig, who: { member: boolean; signedIn?: boolean }): Promise<string> {
+    viewer.member = who.member;
+    viewer.signedIn = who.signedIn ?? true;
+    try {
+      const element = await CompetitionLayout({ children: <Both />, params: Promise.resolve({ orgSlug: rig.orgSlug, compSlug: rig.compSlug }) });
+      return /pass:[^<]*/.exec(renderToStaticMarkup(element))![0];
+    } finally {
+      viewer.member = true;
+      viewer.signedIn = true;
+    }
+  }
+  const held = (rig: Rig) =>
+    sql`insert into competition_passes (competition_id, org_id, purchased_at, clock_started_at, safety_stop_at)
+        values (${rig.compId}, ${rig.orgId}, now() - interval '3 days', null, now() + ${PASS_SAFETY_STOP_DAYS - 3} * interval '1 day')`;
+
+  it("a member of the organisation gets the line", async () => {
+    const rig = await seed();
+    await held(rig);
+    expect(await viewAs(rig, { member: true })).toBe("pass:true state:held line:waiting");
+  });
+
+  it("someone who is not a member gets NO line, though the pass facts the layout always carried are all there", async () => {
+    const rig = await seed();
+    await held(rig);
+    expect(await viewAs(rig, { member: false })).toBe("pass:true state:held line:null");
+  });
+
+  it("nobody signed in gets no line either", async () => {
+    const rig = await seed();
+    await held(rig);
+    expect(await viewAs(rig, { member: true, signedIn: false })).toBe("pass:true state:held line:null");
+  });
+
+  it("anti-vacuity: the three viewers are told apart by the one thing that differs between them", async () => {
+    const rig = await seed();
+    await held(rig);
+    const seen = new Set([
+      await viewAs(rig, { member: true }),
+      await viewAs(rig, { member: false }),
+      await viewAs(rig, { member: true, signedIn: false }),
+    ]);
+    expect([...seen].sort()).toEqual(["pass:true state:held line:null", "pass:true state:held line:waiting"]);
+    expect(DAY).toBeGreaterThan(0);
   });
 });

@@ -521,8 +521,11 @@ const notCardPayable = () =>
  * to send them to. No session and no login: the token is the credential, and it names nothing but this one deal.
  *
  * Refusals come first, before Stripe: a token that names no numbered deal is 404 (the page's own opaque answer); an invoice
- * that is not `cardPayable` is 409 `deal_not_payable` and mints nothing. Then the same gates a send asks (`sponsors.monetize`,
- * Connect taking charges). The session is `ensureDealCheckout`'s - the ONE reuse-or-retire-and-mint rule (F32), not restated
+ * that is not `cardPayable` is 409 `deal_not_payable` and mints nothing. Then Connect must take charges (409 `connect_required`).
+ * The PLAN is not asked: `sponsors.monetize` gates making an online deal and sending its invoice (`sendDealInvoice` asks it, a
+ * resend included), and an invoice that went out can be paid after the pass ends or the club leaves Pro (C4, owner 2026-12-08).
+ * The platform's cut and the destination are the session's own (`mintDealCheckout`): a fixed 5% to the org's connected account,
+ * whatever the plan is now. The session is `ensureDealCheckout`'s - the ONE reuse-or-retire-and-mint rule (F32), not restated
  * here. A reused session is answered as it is. A minted one is stored in the one lock order (F2), compare-and-set against what
  * the deal held when it was read (`deal_changed` otherwise), and it moves `invoice_send_count` on by one: that count numbers
  * the deal's Stripe keys (`sponsor-deal-<id>-<count + 1>`), so a later mint - a send's or another pay's - takes a fresh key
@@ -543,7 +546,8 @@ export async function payInvoice(token: string, origin: string): Promise<string>
     if (!pre) throw new HttpError(404, "invoice not found");
     // A legacy row (no sponsor) is never numbered; a guard for the lock below.
     if (!cardPayable(pre) || pre.sponsor_id === null) throw notCardPayable();
-    await assertOnlineAllowed(found.orgId, pre.competition_id);
+    // The plan is not asked here (Event Pass programme C4, owner 2026-12-08): `sponsors.monetize` gated MAKING this invoice and
+    // SENDING it; an invoice that already went out stays payable after the pass ends or the club leaves Pro. Connect is still asked.
     const org = await checkoutOrg(found.orgId);
     const session = await ensureDealCheckout(pre, org, origin);
     if (!session.minted) return session.url;

@@ -55,6 +55,12 @@ vi.mock("@/server/usecases/competition-desk", async (importOriginal) => ({
 vi.mock("@/server/public-site/data", () => ({ resolveLogoUrl: () => null }));
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => h.locale }));
+// The pass's state comes from the page's own read of the row (C2b fix round 2); these tests are about something else, so the competition holds
+// no pass: a live competition, the sale open.
+vi.mock("@/server/usecases/event-pass", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/usecases/event-pass")>()),
+  readPassRowOnce: async () => passRowOf("none"),
+}));
 vi.mock("@/lib/db", () => ({
   sql: (strings: TemplateStringsArray | unknown[]) => {
     if (!Array.isArray(strings) || !("raw" in strings)) return { __fragment: strings };
@@ -64,6 +70,7 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/billing", () => ({ checkoutTrialDays: () => 14 }));
 
 import Page from "../page";
+import { passRowOf } from "./_pass-row";
 import { CompetitionPassProvider } from "@/components/competition-pass-provider";
 import { plural, t } from "@/lib/i18n-runtime";
 import { routes } from "@/lib/routes";

@@ -32,9 +32,12 @@ export interface CheckpointRow {
    *  in a non-blocking notice, so the organiser learns which label they lost
    *  rather than discovering it missing later.
    *
-   *  Present only when something was actually dropped. One name, even when a
-   *  downgrade drops several — see `createCheckpoint`. */
-  evicted?: { id: string; label: string };
+   *  Present only when something was actually dropped, and then exactly ONE save
+   *  point: the oldest (see `createCheckpoint`). `limit` is what the plan keeps
+   *  (`schedule.checkpoints.max`), which the notice quotes: a division that holds
+   *  MORE than its plan keeps (an Event Pass ended, or Pro was left) is left as it
+   *  is by a save, so the number of save points it holds is not what the plan keeps. */
+  evicted?: { id: string; label: string; limit: number };
 }
 
 export async function listCheckpoints(auth: AuthCtx, divisionId: string): Promise<CheckpointRow[]> {
@@ -85,8 +88,8 @@ export async function createCheckpoint(
   // transaction with the insert (doc 10 §2 rule 1). `getLimit` queries the
   // pooled `sql` proxy, and `withTenant` pins a pooled connection for its whole
   // callback — see `assertWithinLimit` in lib/entitlements.ts.
-  // V393 lifts this cap on an Event Pass (community 2 -> event_pass 5), so the
-  // read is scoped to this division's competition.
+  // V393 lifts this cap on an Event Pass, so the read is scoped to this
+  // division's competition.
   const checkpointLimit = await getLimit(
     auth.orgId,
     "schedule.checkpoints.max",
@@ -116,8 +119,8 @@ export async function createCheckpoint(
     // nothing survives the transaction either.
     await tx`select pg_advisory_xact_lock(hashtext(${"division:" + divisionId}))`;
     const meta = await divisionMeta(tx, divisionId);
-    // Jul3/03 §7 → V290: save points are a per-plan quota (community 1,
-    // pro 5, pro_plus unlimited). schedule.versioning still gates scope locks.
+    // Jul3/03 §7 → V290: save points are a per-plan quota (`schedule.checkpoints.max`
+    // in plan_entitlements; a plan may be unlimited). schedule.versioning still gates scope locks.
     //
     // V303: the count is MANUAL rows only. Charging the organiser for the AI
     // flow's own undo anchor is what previously blocked a community org that
@@ -131,18 +134,17 @@ export async function createCheckpoint(
     // far. Refusing the save cost the organiser the thing they were doing, in
     // the middle of doing it, which is a far worse trade than losing the oldest
     // bookmark. The quota still means something: it is the width of the window.
-    let evicted: { id: string; label: string } | undefined;
+    let evicted: { id: string; label: string; limit: number } | undefined;
     if (kind === "manual") {
       const [{ n }] = await tx<{ n: number }[]>`
         select count(*)::int as n from division_checkpoints
         where division_id = ${divisionId} and kind = 'manual'`;
       const limit = checkpointLimit;
       // #382 review, finding 2: a quota below 1 has NO window to roll, so the
-      // rolling branch cannot express it. `drop = n - limit + 1` at n=0/limit=0
-      // asks to delete one row from an empty table — the delete removes nothing
-      // and the insert lands anyway, leaving an org entitled to zero save points
-      // permanently holding one, with the "post-insert count is exactly the
-      // limit" invariant broken on the one input where it mattered.
+      // rolling branch cannot express it. At n=0/limit=0 it would ask to replace
+      // the oldest of an empty set — nothing to delete, and the insert would land
+      // anyway, leaving an org entitled to zero save points permanently holding
+      // one, on the one input where rolling cannot answer.
       //
       // Refusing is a quota refusal, so it is `PaymentRequiredError` with the
       // feature key, the shape every other quota gate in usecases/ uses
@@ -154,50 +156,36 @@ export async function createCheckpoint(
       // override is a deliberate grant of nothing and must be honoured. The
       // missing row is a mis-seeded database — and there, refusing is still the
       // better answer than the old behaviour, which silently held one save point
-      // and lied about the count. All three real plan keys (community 2, pro 5,
-      // pro_plus unlimited) carry a row, so a correctly migrated database cannot
-      // reach this by accident; `event_pass`/`event_pass_l` have no row, but
-      // they are pass keys, never an org's plan key, and this read passes no
-      // competition so no pass overlay applies.
+      // and lied about the count. Every real plan key carries a row, so a
+      // correctly migrated database cannot reach this by accident. That holds for the pass keys too: `event_pass`
+      // and `event_pass_l` each carry their own `schedule.checkpoints.max` row, and a pass reaches this read as an
+      // overlay on the competition scope passed to `getLimit` above, never as an org's plan key.
       if (limit !== null && limit < 1) throw new PaymentRequiredError("schedule.checkpoints.max");
-      // A null limit is unlimited (pro_plus) — never evict.
+      // A null limit is unlimited (the `enterprise` row's) — never evict.
       if (limit !== null && n >= limit) {
-        // Delete n - limit + 1, so the POST-INSERT count is exactly the limit.
-        // Do not assume n === limit: a plan downgrade can leave a division above
-        // the cap, and one save must bring it back to the limit, not to n.
+        // Replace ONLY the oldest, never down to the limit (Event Pass programme C4, owner 2026-12-08). A division can hold
+        // MORE than its plan keeps: the pass that allowed five ended, or the club left Pro. Nothing is taken from it in
+        // the middle of an event: with 5 held and a limit of 2 a save leaves 5, and the oldest goes only to make room for
+        // the new one. Somebody who deletes one by hand does not get the place back above the limit either: with 4 held
+        // the next save still replaces one and leaves 4. Below the limit a save simply adds (n < limit takes no branch).
         //
         // Order: created_at asc, seq asc, id asc. The `id` tie-break is a UUID,
         // which the determinism rule normally forbids — acceptable here because
         // this is SELECTION INPUT, not output ordering, the same exemption
         // advisory-lock ordering gets. Do not "fix" it.
-        const drop = n - limit + 1;
-        const gone = await tx<
-          { id: string; label: string; created_at: Date | string; seq: string | number }[]
-        >`
+        const [oldest] = await tx<{ id: string; label: string }[]>`
           delete from division_checkpoints
-           where id in (
+           where id = (
              select id from division_checkpoints
               where division_id = ${divisionId} and kind = 'manual'
               order by created_at asc, seq asc, id asc
-              limit ${drop}
+              limit 1
            )
-           returning id, label, created_at, seq`;
-        // RETURNING does NOT preserve the subquery's ORDER BY — Postgres hands
-        // back deleted rows in whatever order it removed them. Re-apply the
-        // same ordering here rather than trusting the array's shape.
-        //
-        // The notice names ONE save point; when several go (a downgrade), name
-        // the newest of them — it is the one the organiser is likeliest to miss.
-        const newest = gone
-          .slice()
-          .sort(
-            (a, b) =>
-              new Date(a.created_at).getTime() - new Date(b.created_at).getTime() ||
-              Number(a.seq) - Number(b.seq) ||
-              (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-          )
-          .at(-1);
-        if (newest) evicted = { id: newest.id, label: newest.label };
+           returning id, label`;
+        // n >= limit >= 1 here, so a manual save point exists and the delete took it; the lock above keeps another save from
+        // taking the same row. A miss would let the insert below grow the window, so it is a refusal, never a silent pass.
+        if (!oldest) throw new Error(`createCheckpoint: division ${divisionId} held ${n} manual save points and none could be replaced`);
+        evicted = { id: oldest.id, label: oldest.label, limit };
       }
     }
     const ledger = await loadLedger(tx, divisionId);
@@ -238,7 +226,10 @@ export async function createCheckpoint(
  *  Deleting a MANUAL save point frees a quota slot, which is the point: the
  *  quota is per-division and nothing could reclaim one, so an organiser who
  *  made a save point they no longer wanted was stuck with it — on community,
- *  that meant permanently holding their only slot.
+ *  that meant permanently holding their only slot. A division that holds MORE
+ *  than its plan keeps (an Event Pass ended, or Pro was left) gets a free slot
+ *  only once it is back below the quota: until then a save still replaces the
+ *  oldest (Event Pass programme C4).
  *
  *  AI anchors are deletable too. They cost no quota so there is no need to
  *  remove one, but they are rows in the organiser's own division and hiding the

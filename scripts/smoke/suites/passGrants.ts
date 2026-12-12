@@ -1,6 +1,7 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import {
   BASE, newSession, cookieHeader, call, check, signIn, tag, grantPass, smokeDb, html, type V1Res, v1, v1data, planFigure, planCap,
+  PASS_RUNGS, RETIRED_PASS_RUNGS, postSignedStripeWebhook, walletBalance, bustOrgEntitlements, ledger, timedFixture,
 } from "../harness.ts";
 // What one league can START, the engine's own declaration (the same import w5RoundRobinB makes of format-templates): a field one past it is
 // the field no plan limit can be the reason for refusing a first league stage.
@@ -37,7 +38,8 @@ import { formatMaxEntrants } from "../../../apps/web/src/lib/format-max-entrants
  * figure below: nothing here types a cap.
  *
  * ── Keyless- and model-safe ────────────────────────────────────────────────
- * Nothing here needs Stripe, and nothing spends an Anthropic token.
+ * Nothing here needs Stripe, and nothing spends an Anthropic token. The one leg that signs a webhook (the paid-purchase leg at the end)
+ * skips cleanly without the server's Stripe secrets. SMOKE_ONLY=passGrants runs the suite alone (SELECTABLE_SUITES).
  *
  * ── AI credits are no longer part of this pair pattern (v17 Phase 2) ────────
  * The old graded per-division AI run cap (a per-division count, seeded via fake
@@ -48,8 +50,8 @@ import { formatMaxEntrants } from "../../../apps/web/src/lib/format-max-entrants
  * purchase credits to that wallet, not a competition-scoped cap, so there
  * is still no pass-vs-sibling pair to assert
  * here (the grant is proven through every real fulfilment path in
- * billing-pass-ai-credits.test.ts, and passRungL's leg 1 buys a pass over the
- * wire and reads the wallet's delta). The wallet's
+ * billing-pass-ai-credits.test.ts, and the paid-purchase leg at the end of
+ * this suite buys a pass over the wire and reads the wallet's delta). The wallet's
  * plan-matrix figure staying put org-wide, regardless of a competition-scoped
  * pass, is covered by the org-wide entitlements check further down instead.
  */
@@ -65,6 +67,15 @@ export async function passGrantsSuite(): Promise<void> {
   const orgId = (await signIn(s, `delivered+passgrant_${tag}@resend.dev`)).org_id;
   const orgs = (await call(s, "/api/orgs")) as { id: string; slug: string; name: string }[];
   const org = orgs.find((o) => o.id === orgId)!;
+
+  // The rungs smoke seeds with (`PASS_RUNGS`, a hand-kept mirror: smoke cannot import the app's list) must still be the whole truth.
+  // `plans` keeps the retired larger rung's row until the contract migration, so the pass-shaped keys it carries are exactly the
+  // rungs on sale plus the retired ones; a rung added without this file learning of it leaves every assertion below incomplete.
+  const passPlanKeys = await passPlanKeysInDb();
+  check(
+    `pass grants/ladder: plans carries exactly the rungs smoke knows about (${[...PASS_RUNGS, ...RETIRED_PASS_RUNGS].join(", ")}): ${passPlanKeys.length} found`,
+    passPlanKeys.join(",") === [...PASS_RUNGS, ...RETIRED_PASS_RUNGS].sort().join(","),
+  );
 
   // Unlisted, not public: `dashboard.public.max` is 2 on community (V396 —
   // the comment said 1 until the retired-plan copy sweep re-read the row), and
@@ -691,47 +702,194 @@ export async function passGrantsSuite(): Promise<void> {
       ent.entitlements["stages.per_division.max"]?.limit === null,
   );
 
-  // === lock (archived) — a pass stops lifting once its competition is
-  // terminal (SPEC-4 §7/§13.5, isPassLocked). Every grant above held while
-  // `passComp` ran; retire it to `archived` and the SAME create that a moment
-  // ago succeeded under the pass — a tiered sponsor (sponsors.tiers, 201 as
-  // passTier) — must now 402. sponsors.tiers is boolean and state-free, so it
-  // flips cleanly, where the entrant cap (already lifted) would 402 either
-  // way. v17 #287: the status write DOES invalidate the resolver's
-  // (org, competition, feature) cache now — patchCompetition busts it inside
-  // the same call — so, unlike every raw-SQL write elsewhere in this suite,
-  // there is deliberately NO bustOrgEntitlements call below. If that
-  // invalidation ever regresses, this 402 goes stale on any Redis-backed
-  // target (staging, a prod smoke run) for up to the 300s TTL; locally/CI
-  // REDIS_URL is normally unset so the cache is inert and this only proves
-  // the resolver logic, not the invalidation itself (see the dedicated
-  // Redis-gated suite, entitlements-cache-invalidation.redis.test.ts).
-  const retire = await v1(s, `/api/v1/competitions/${passComp.id}`, "PATCH", { status: "archived" });
-  check("pass grants/lock: the passed competition retires to archived (200)", retire.status === 200);
-  const lockedTier = await tierOn(passComp.id, "locked");
-  check(
-    "pass grants/lock: once archived the pass no longer lifts sponsors.tiers — the create that held under the pass now 402s",
-    lockedTier.status === 402 && featureKey(lockedTier) === "sponsors.tiers",
-  );
+  // === the clock: a pass ends with its own window, never with its competition ===============
+  // Design §4: it applies from the purchase, its 30 days start at the first match that is started or scored, and it stops 90 days after the
+  // purchase whatever was played. The probe is a tiered sponsor (sponsors.tiers, which the pass grants and the plan does not): boolean and state-free, so it
+  // flips cleanly where the entrant cap, already lifted, would answer the same either way. The first point is scored over the wire; only
+  // the passing of 90 days is forged, in SQL, with the resolver's cache busted after it as after every raw write in this suite.
+  // Its own passed competition: the one above is full of divisions.
+  const clockComp = await mkComp("Grants Clock");
+  await grantPass(orgId, clockComp.id, "event_pass");
+  const THIRTY_DAYS_IN_HOURS = 30 * 24;
+  const NINETY_DAYS_IN_HOURS = 90 * 24;
+  const clockDb = smokeDb();
+  try {
+    const clockOf = async (competitionId: string) => {
+      const [row] = await clockDb<{ started: boolean; hours_from_start: number | null; hours_from_purchase: number; live: boolean }[]>`
+        select clock_started_at is not null as started,
+               (extract(epoch from pass_ends_at(purchased_at, clock_started_at, safety_stop_at) - clock_started_at) / 3600)::float8 as hours_from_start,
+               (extract(epoch from pass_ends_at(purchased_at, clock_started_at, safety_stop_at) - purchased_at) / 3600)::float8 as hours_from_purchase,
+               pass_ends_at(purchased_at, clock_started_at, safety_stop_at) > now() as live
+          from competition_passes where competition_id = ${competitionId}`;
+      return row;
+    };
 
-  // === lock (completed) — the OTHER terminal status (isPassLocked's set is
-  // {archived, completed}), on a fresh comp so it's independent of the
-  // archived case above. Also proves the pass was genuinely lifting the
-  // ENTRANT cap (not just a boolean flag): one seat past community's cap
-  // while live, then the next 402s the instant the completing PATCH commits.
-  const lockComp = await mkComp("Grants Lock Completed");
-  await grantPass(orgId, lockComp.id, "event_pass");
-  const lockDiv = await mkDiv(lockComp.id, "Lock Cap");
-  const lockPastCap = await v1(s, `/api/v1/divisions/${lockDiv.id}/entrants`, "POST", entrants(communityEntrantCap + 1, 1, "L"));
-  check(
-    `pass grants/lock(completed): the pass seats ${communityEntrantCap + 1} — past community's ${communityEntrantCap} — while the competition is live`,
-    lockPastCap.status === 201,
-  );
-  const complete = await v1(s, `/api/v1/competitions/${lockComp.id}`, "PATCH", { status: "completed" });
-  check("pass grants/lock(completed): the competition completes (200)", complete.status === 200);
-  const overCap = await v1(s, `/api/v1/divisions/${lockDiv.id}/entrants`, "POST", entrants(1, communityEntrantCap + 2, "L"));
-  check(
-    `pass grants/lock(completed): once completed the pass stops lifting entrants.per_division.max — the next create (entrant ${communityEntrantCap + 2}) 402s with no stale-cache window`,
-    overCap.status === 402 && featureKey(overCap) === "entrants.per_division.max",
-  );
+    const waiting = await clockOf(clockComp.id);
+    check(
+      `pass grants/clock: nothing played yet - the pass applies, its clock has not started and it would stop 90 days after the purchase (${waiting?.hours_from_purchase} h)`,
+      waiting?.live === true && waiting.started === false && waiting.hours_from_purchase === NINETY_DAYS_IN_HOURS,
+    );
+
+    // The last organiser action on a passed competition is to finish it, and it must not cost them what they paid for.
+    const complete = await v1(s, `/api/v1/competitions/${clockComp.id}`, "PATCH", { status: "completed" });
+    const completedTier = await tierOn(clockComp.id, "completed");
+    const reopen = await v1(s, `/api/v1/competitions/${clockComp.id}`, "PATCH", { status: "live" });
+    const reopenedTier = await tierOn(clockComp.id, "reopened");
+    check(
+      `pass grants/clock: completing the competition ends nothing, and neither does reopening it (${complete.status}/${completedTier.status}, ${reopen.status}/${reopenedTier.status})`,
+      complete.status === 200 && completedTier.status === 201 && reopen.status === 200 && reopenedTier.status === 201,
+    );
+
+    const match = await timedFixture(s, clockComp.id, { name: "Clock Match", ...genericDiv, entrants: entrants(2, 1, "Clock") });
+    const beforePlay = await clockOf(clockComp.id);
+    const pad = ledger(s, match.fixtureId);
+    const started = await pad.send("core.start", {});
+    const result = await pad.send("generic.result", { p1Score: 2, p2Score: 1 });
+    const running = await clockOf(clockComp.id);
+    check(
+      `pass grants/clock: drawing and starting the division does not start it; the first match does (${started.status}, ${result.status}), and the pass then runs 30 days (${running?.hours_from_start} h)`,
+      beforePlay?.started === false && started.status === 201 && running?.started === true && running.live && running.hours_from_start === THIRTY_DAYS_IN_HOURS,
+    );
+
+    await clockDb`
+      update competition_passes
+         set purchased_at = now() - make_interval(hours => ${NINETY_DAYS_IN_HOURS + 1}), clock_started_at = null, safety_stop_at = now() - interval '1 hour'
+       where competition_id = ${clockComp.id}`;
+    await bustOrgEntitlements(s, orgId);
+    const endedTier = await tierOn(clockComp.id, "ended");
+    check(
+      "pass grants/clock: past 90 days the pass no longer lifts sponsors.tiers — the create that held under the pass now 402s",
+      endedTier.status === 402 && featureKey(endedTier) === "sponsors.tiers",
+    );
+    // Out of the active count, so the paid-purchase leg below has the plan's places to itself.
+    await v1(s, `/api/v1/competitions/${clockComp.id}`, "PATCH", { status: "archived" });
+  } finally {
+    await clockDb.end();
+  }
+
+  // === the money path — a paid session is filed as the one pass ===============
+  // Driven through the app's REAL webhook route with a synthetic, correctly-signed `checkout.session.completed`, because that
+  // handler is the only production writer of `competition_passes` and an embedded checkout cannot be completed headlessly. Two
+  // sessions on two competitions of this org: the pass that is sold, and a session that was OPENED for the retired larger rung
+  // before the change and completes after it (the buyer paid; they must hold the one pass and the credits it grants, and must not
+  // be refused). The credit top-up is asserted as the wallet's DELTA against the pass's own catalogue row, read from the table.
+  // Each competition is bought out of the plan's live count before the next is created (the passless sibling already holds one).
+  const canSignWebhooks = !!process.env.STRIPE_WEBHOOK_SECRET && !!process.env.STRIPE_SECRET_KEY;
+  if (canSignWebhooks) {
+    const catalogueCredits = await planCap("event_pass", "ai.credits.monthly");
+    const paid: string[] = [];
+    for (const [label, claim] of [["the pass that is sold", "event_pass"], ["a session opened for the retired larger rung", "event_pass_l"]] as const) {
+      const comp = await mkComp(`Grants Paid ${claim}`);
+      const intent = `pi_smoke_${tag}_${claim}`;
+      const before = await walletBalance(orgId);
+      const ack = await postSignedStripeWebhook("checkout.session.completed", {
+        id: `cs_smoke_${tag}_${claim}_${comp.id.slice(0, 8)}`,
+        object: "checkout.session",
+        mode: "payment",
+        status: "complete",
+        payment_status: "paid",
+        currency: "usd",
+        customer: null,
+        payment_intent: intent,
+        metadata: { org_id: orgId, competition_id: comp.id, pass_key: claim },
+      });
+      const row = await passRowFor(comp.id);
+      const credited = (await walletBalance(orgId)) - before;
+      check(
+        `pass grants/paid: ${label} is accepted (200) and filed as event_pass, carrying its payment intent`,
+        ack === 200 && row?.pass_key === "event_pass" && row?.stripe_payment_intent === intent,
+      );
+      check(
+        `pass grants/paid: ${label} credits the wallet the pass's own catalogue row (ai.credits.monthly = ${catalogueCredits}), got ${credited}`,
+        credited === catalogueCredits,
+      );
+      paid.push(comp.id);
+    }
+    check(`pass grants/paid: both sessions were driven through the webhook (${paid.length} of 2)`, paid.length === 2);
+
+    // A pass's credits are its own bucket on both ledgers, and they last as long as it does. The two credits pages say so, and an ended pass is out of
+    // what they say with no row written: nothing runs on the day a pass ends, so only its end is forged here.
+    const seaznCredits = await planCap("event_pass", "streaming.credits.monthly");
+    const aiCredits = catalogueCredits;
+    const inPassBucket = await passBucket(paid);
+    check(
+      `pass grants/credits: both passes' credits are in the pass bucket of both ledgers (AI ${inPassBucket.ai}, Seazn ${inPassBucket.seazn})`,
+      aiCredits > 0 && seaznCredits > 0 && inPassBucket.ai === 2 * aiCredits && inPassBucket.seazn === 2 * seaznCredits,
+    );
+    const creditsPage = async (kind: "ai" | "stream") => {
+      const page = await html(s, `/o/${org.slug}/settings/credits${kind === "stream" ? "?kind=stream" : ""}`);
+      const said = /Event Pass credits: (\d+)/.exec(page.body.replace(/<script[\s\S]*?<\/script>/g, ""));
+      return { status: page.status, pass: said ? Number(said[1]) : null };
+    };
+    const held = { ai: await creditsPage("ai"), seazn: await creditsPage("stream"), wallet: await walletBalance(orgId) };
+    check(
+      `pass grants/credits: the two credits pages name them (AI ${held.ai.status}: ${held.ai.pass}, Seazn ${held.seazn.status}: ${held.seazn.pass})`,
+      held.ai.pass === 2 * aiCredits && held.seazn.pass === 2 * seaznCredits,
+    );
+    await endPasses(paid.slice(0, 1));
+    const one = { ai: await creditsPage("ai"), seazn: await creditsPage("stream"), wallet: await walletBalance(orgId) };
+    check(
+      `pass grants/credits: one pass ended, the other's credits are what is left (AI ${one.ai.pass}, Seazn ${one.seazn.pass}, wallet ${held.wallet} -> ${one.wallet})`,
+      one.ai.pass === aiCredits && one.seazn.pass === seaznCredits && one.wallet === held.wallet - aiCredits,
+    );
+    await endPasses(paid);
+    const none = { ai: await creditsPage("ai"), seazn: await creditsPage("stream"), wallet: await walletBalance(orgId) };
+    check(
+      `pass grants/credits: both ended, the pages answer and name no pass credits (AI ${none.ai.status}: ${none.ai.pass}, Seazn ${none.seazn.status}: ${none.seazn.pass})`,
+      none.ai.status === 200 && none.seazn.status === 200 && none.ai.pass === null && none.seazn.pass === null && none.wallet === held.wallet - 2 * aiCredits,
+    );
+  } else {
+    check(
+      "pass grants/paid: skipped (no STRIPE_WEBHOOK_SECRET + STRIPE_SECRET_KEY — cannot sign a webhook this server will accept)",
+      true,
+    );
+  }
+}
+
+/** The credits in the pass bucket of each ledger that came with these competitions' passes, as the rows say it. */
+async function passBucket(competitionIds: string[]): Promise<{ ai: number; seazn: number }> {
+  const sql = smokeDb();
+  try {
+    const [row] = await sql<{ ai: number; seazn: number }[]>`
+      select (select coalesce(sum(delta), 0)::int from ai_credit_ledger where bucket = 'pass' and pass_competition_id in ${sql(competitionIds)}) as ai,
+             (select coalesce(sum(delta), 0)::int from org_stream_credits where bucket = 'pass' and pass_competition_id in ${sql(competitionIds)}) as seazn`;
+    return row;
+  } finally {
+    await sql.end();
+  }
+}
+
+/** These passes moved past their safety stop: the passing of time is the one thing smoke cannot drive. */
+async function endPasses(competitionIds: string[]): Promise<void> {
+  const sql = smokeDb();
+  try {
+    await sql`
+      update competition_passes
+         set purchased_at = now() - interval '91 days', clock_started_at = null, safety_stop_at = now() - interval '1 hour'
+       where competition_id in ${sql(competitionIds)}`;
+  } finally {
+    await sql.end();
+  }
+}
+
+async function passRowFor(competitionId: string): Promise<{ pass_key: string; stripe_payment_intent: string | null } | null> {
+  const sql = smokeDb();
+  try {
+    const [row] = await sql<{ pass_key: string; stripe_payment_intent: string | null }[]>`
+      select pass_key, stripe_payment_intent from competition_passes where competition_id = ${competitionId}`;
+    return row ?? null;
+  } finally {
+    await sql.end();
+  }
+}
+
+/** The pass-shaped plan keys the `plans` table carries, sorted. */
+async function passPlanKeysInDb(): Promise<string[]> {
+  const sql = smokeDb();
+  try {
+    const rows = await sql<{ key: string }[]>`select key from plans where left(key, 10) = 'event_pass' order by key`;
+    return rows.map((r) => r.key);
+  } finally {
+    await sql.end();
+  }
 }

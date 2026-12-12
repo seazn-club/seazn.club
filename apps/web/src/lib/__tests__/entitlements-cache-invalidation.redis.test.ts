@@ -1,9 +1,8 @@
 // v17 #287: lib/entitlements.ts caches resolved answers under
-// `ent:<org>:<competition>:<feature>` for 300s (ENT_TTL_SECONDS). A
-// competition write that moves status/ends_on — which the Event Pass lock
-// (isPassLocked) reads live off the row on every resolve — must bust that
-// cache in the SAME call, or a warm answer outlives the write for up to 5
-// minutes. The bug is structurally invisible without a real Redis: with
+// `ent:<org>:<competition>:<feature>` for 300s (ENT_TTL_SECONDS). A write that
+// gives or takes away a pass, or suspends an org, must bust that cache in the
+// SAME call, or a warm answer outlives the write for up to 5 minutes. (A pass
+// that runs out writes nothing: the same 5 minutes bound it.) The bug is structurally invisible without a real Redis: with
 // REDIS_URL unset, cacheGet always misses and every read hits Postgres
 // fresh (lib/cache.ts), so this suite needs BOTH a real Postgres (usecase
 // seeding) and a real Redis (an actually-warm cache to go stale). Skipped
@@ -14,10 +13,9 @@ import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { incrWindow } from "@/lib/cache";
 import { hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
-import { recordPassPurchase, revokePassForRefundedCharge } from "@/lib/billing";
+import { recordPassPurchase, revokePassForRefundedCharge, type PassPurchaseOutcome } from "@/lib/billing";
 import type Stripe from "stripe";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { createCompetition, patchCompetition } from "@/server/usecases/competitions";
 import { processStripeEvent } from "@/server/usecases/billing-events";
 import { setOrgSuspension } from "@/server/usecases/admin-orgs";
 import { setOrgPlan } from "./_billing-group";
@@ -60,32 +58,6 @@ describe.skipIf(!HAS_DB || !HAS_REDIS)("entitlement cache invalidation (real Red
     await dbClient?.end();
     const g = globalThis as unknown as { _redis?: { quit?: () => Promise<unknown> } };
     await g._redis?.quit?.().catch(() => {});
-  });
-
-  it("patchCompetition busts the cache the instant a pass-bearing competition locks", async () => {
-    const auth = await seedCommunityOrg();
-    const comp = await createCompetition(auth, {
-      ends_on: "2030-12-31",
-      name: `Cache Lock ${randomUUID().slice(0, 6)}`,
-      visibility: "private",
-      branding: {},
-    });
-    await sql`insert into competition_passes (competition_id, org_id) values (${comp.id}, ${auth.orgId})`;
-    await invalidateOrgEntitlements(auth.orgId);
-
-    // Warm the cache: still 'draft' (isPassLocked's active set), so the
-    // pass lifts `realtime`.
-    expect(await hasFeature(auth.orgId, "realtime", comp.id)).toBe(true);
-
-    // The write under test — no manual invalidateOrgEntitlements call here,
-    // unlike the raw-SQL seeding above. This is what proves the FIX, not
-    // just the seed.
-    const patched = await patchCompetition(auth, comp.id, { status: "completed" });
-    expect(patched.status).toBe("completed");
-
-    // Pre-#287 this reads the 300s-TTL entry warmed above and wrongly stays
-    // true for up to 5 minutes even though the competition is now terminal.
-    expect(await hasFeature(auth.orgId, "realtime", comp.id)).toBe(false);
   });
 
   it("recordPassPurchase busts the cache the instant the pass is granted", async () => {
@@ -140,7 +112,10 @@ describe.skipIf(!HAS_DB || !HAS_REDIS)("entitlement cache invalidation (real Red
       passKey: "event_pass",
       paymentIntent: intent,
     });
-    expect(result).toEqual({ recorded: false, duplicateIntent: null, unknownCompetition: false });
+    // The outcome is typed by the function's own declaration: a field added to PassPurchaseOutcome makes this literal fail to compile (`satisfies`)
+    // instead of failing here only where a Redis is up. A same-intent replay records nothing, is no duplicate, names a known competition, and the
+    // payment's money has not gone back.
+    expect(result).toEqual({ recorded: false, duplicateIntent: null, unknownCompetition: false, paymentReversed: false } satisfies PassPurchaseOutcome);
 
     // (4) Pre-fix the fallthrough returned WITHOUT invalidating, so the stale
     // deny warmed in (1) outlived the healed purchase for up to 5 minutes —

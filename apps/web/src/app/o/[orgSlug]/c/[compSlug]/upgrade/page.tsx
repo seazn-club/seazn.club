@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic";
 // The Event Pass page (v3/07 §3, spec D10). One-time embedded checkout that
-// upgrades THIS competition for its lifetime, reconciled on return like the
-// billing page (webhook optional).
+// upgrades THIS competition for PASS_WINDOW_DAYS from its first match (and never
+// past PASS_SAFETY_STOP_DAYS after the purchase, lib/event-pass-window.ts),
+// reconciled on return like the billing page (webhook optional).
 //
 // It was built for one visitor — a community owner who had not bought yet — and
 // served four others badly. A non-owner got a price they cannot pay. A buyer who
@@ -19,10 +20,12 @@ export const dynamic = "force-dynamic";
 //   owned             the stub flips to floodlit "active": bought-on date,
 //                     receipt link, and the Pro step the dead end never offered
 //   ceiling           a pass is held and something still blocked them; Pro only,
-//                     with the credit line and the blocked limit picked out
-//   ended             the pass is on the record but has stopped applying — the
-//                     competition reached a terminal status, or ran past its
-//                     end date plus the grace week (v17 gap #301). The stub
+//                     with the blocked limit picked out
+//   ended             the pass is on the record but has stopped applying — its
+//                     days are over: PASS_WINDOW_DAYS after the first match, or
+//                     PASS_SAFETY_STOP_DAYS after the purchase, whichever came
+//                     first. The competition's status and end date play no part
+//                     (v17 gap #301, rewritten by C2). The stub
 //                     keeps the rung, the date and the receipt (nothing bought
 //                     is deleted) but loses the floodlight, and the page stops
 //                     claiming the pass is active. It is never re-offered, so
@@ -46,10 +49,10 @@ export const dynamic = "force-dynamic";
 //                     the defect f70b8e52 fixed in the paywall. The sales object is absent rather than disabled,
 //                     which is the only version that cannot regress into a
 //                     re-sale.
-//                     Not a strict superset since v17 #294, mind: the L rung
-//                     takes the entrant cap off entirely, above Pro's. The
-//                     copy on this state says "features" for that reason, and
-//                     whether Pro may buy L at all is #327.
+//                     Not a strict superset since V577, mind: the pass takes
+//                     the entrant cap off entirely, above Pro's. The copy on
+//                     this state says "features" for that reason, and whether
+//                     Pro may buy the pass at all is #327.
 //
 // Every figure in the comparison is read from `plan_entitlements` at render
 // time. See lib/pass-comparison.ts for why nothing is written down.
@@ -65,31 +68,23 @@ import { Tip } from "@/components/ui/tip";
 import {
   formatMinor,
   isPassKey,
+  PASS_KEYS,
   proPrice,
-  SELLABLE_PASS_KEYS,
   type Currency,
   type PassKey,
 } from "@/lib/currency";
 import { passExceedsPlan, rungsExceedingPlan } from "@/lib/pass-vs-plan";
 import { onSale } from "@/lib/on-sale";
-import {
-  heldRungName,
-  offeredRungName,
-  PASS_CLOSED_REASON_KEY,
-  PASS_LOCK_REASON_KEY,
-  passLadderOptions,
-  type PassRungOption,
-} from "@/lib/pass-ladder";
-import type { DictionaryKey } from "@/lib/i18n-keys";
+import { heldRungName, offeredRungName, passLadderOptions, type PassRungOption } from "@/lib/pass-ladder";
 import { preferredCurrency } from "@/lib/currency-server";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t, type Dict, type Locale } from "@/lib/i18n";
-import {
-  isPaidPlan,
-  orgPlanKey,
-  passLockReason,
-  type PassLockReason,
-} from "@/lib/entitlements";
+import { isPaidPlan, orgPlanKey, passLockReason } from "@/lib/entitlements";
+import { passDatesSql, passLiveSql, passStatusOfRow } from "@/lib/event-pass-window";
+import { passDayText, passLine, passStopSpan, passWindowSpan, type PassLine } from "@/lib/event-pass-dates";
+import { PassLineView } from "@/components/pass-line";
+import { resolveVenueTz } from "@/lib/tz";
+import { competitionHasPlay } from "@/server/usecases/event-pass";
 import { planLabel } from "@/lib/plan-label";
 import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { getPassPurchases, type PassPurchaseRow } from "@/server/usecases/billing-manage";
@@ -102,7 +97,6 @@ import {
   type CompareCell,
   type MatrixCell,
 } from "@/lib/pass-comparison";
-import { groupAlreadyRedeemed, withinCreditWindow } from "@/server/usecases/pass-credit";
 
 /** `plan_key → feature_key → cell` for the plans a given state compares. */
 type Matrix = Map<string, Map<string, NonNullable<MatrixCell>>>;
@@ -148,36 +142,37 @@ export default async function CompetitionUpgradePage({
     // Presence is ROW EXISTENCE. `stripe_payment_intent` is nullable (V271) and
     // a staff-granted pass is fully active; it is selected only to tell a
     // PURCHASE from a GRANT further down, where the difference decides whether
-    // a receipt and a credit can be promised at all.
-    // `pass_key` names the RUNG (v17 #294) — with M and L both live, a $59
-    // buyer must not be told they hold the $29 product.
-    // The competition's `status`/`ends_on` decide whether the pass is still
-    // APPLYING (v17 gap #301). Joined rather than queried separately so the row
-    // and the verdict about it cannot be read a moment apart; the arms
-    // themselves stay in `passLockReason`, which is the same predicate V338
-    // enforces in SQL.
+    // a receipt can be promised at all.
+    // `pass_key` names the RUNG (v17 #294).
+    // `pass_live` says whether the pass is still APPLYING (v17 gap #301), asked
+    // of the function the resolver asks, in the query that reads the row, so the
+    // row and the verdict about it cannot be read a moment apart. What it means
+    // together with the competition's status is `passLockReason`'s.
     //
     // FROM the competition, LEFT JOINing the pass (#376) — the same correction
     // the layout needed, and the same single round trip. The old INNER join
     // through `competition_passes` returned no row whatsoever for a competition
-    // that had never been sold one, so `status` and `ends_on` were never read
-    // and the lock could not be judged in the very case it now has to be. The
-    // lock belongs to the COMPETITION; the pass row only decides which side of
-    // it this org is on. `page.competition` cannot supply the two columns
-    // instead: it is a cached `{id, name, slug}` slug resolution shared with
-    // every other console page, and widening it would put a lifecycle read
-    // behind a 60-second cache.
+    // that had never been sold one, so `status` was never read and the sale could
+    // not be judged in the very case it has to be. `page.competition` cannot
+    // supply the status instead: it is a cached `{id, name, slug}` slug
+    // resolution shared with every other console page, and widening it would put
+    // a lifecycle read behind a 60-second cache.
     sql<
       {
         purchased_at: Date | string | null;
         stripe_payment_intent: string | null;
         pass_key: string | null;
         status: string;
-        ends_on: Date | string | null;
+        pass_live: boolean | null;
+        pass_started: boolean | null;
+        pass_at: Date | null;
+        org_tz: string | null;
       }[]
     >`
-      select cp.purchased_at, cp.stripe_payment_intent, cp.pass_key, c.status, c.ends_on
+      select cp.purchased_at, cp.stripe_payment_intent, cp.pass_key, c.status, ${passLiveSql(sql)} as pass_live, ${passDatesSql(sql)},
+             o.timezone as org_tz
       from competitions c
+      join organizations o on o.id = c.org_id
       left join competition_passes cp on cp.competition_id = c.id
       where c.id = ${compId}
       limit 1`,
@@ -190,15 +185,11 @@ export default async function CompetitionUpgradePage({
     orgPlanKey(orgId),
     preferredCurrency(orgId),
     resolveLocale(),
-    // orgPlanKey() does the same org→subscription join internally but doesn't
-    // expose the id, and `groupAlreadyRedeemed` below needs the group's
-    // `subscriptions.id` directly (same join `creditPassTowardSubscription`
-    // itself does in pass-credit.ts). `trial_used_at` rides along (v17 gap
-    // #354): the Go Pro CTA below must ask the SAME question the checkout
-    // does — `checkoutTrialDays` — rather than promise a trial a second,
-    // independent read might disagree with.
-    sql<{ id: string; trial_used_at: string | null }[]>`
-      select s.id, s.trial_used_at from organizations o join subscriptions s on s.id = o.subscription_id
+    // The group's `trial_used_at` (v17 gap #354): the Go Pro CTA below must ask
+    // the SAME question the checkout does — `checkoutTrialDays` — rather than
+    // promise a trial a second, independent read might disagree with.
+    sql<{ trial_used_at: string | null }[]>`
+      select s.trial_used_at from organizations o join subscriptions s on s.id = o.subscription_id
       where o.id = ${orgId}`,
     // A payment for THIS competition was taken and then refused by the mint
     // guard (v17 gap #326, V342). Read here rather than inferred from the
@@ -270,12 +261,11 @@ export default async function CompetitionUpgradePage({
       : null;
 
   const paidPlan = isPaidPlan(planKey);
-  // Judged from the COMPETITION, with or without a pass row (#376). The old
-  // `pass ? … : null` asked the question only where the answer could not
-  // matter: a competition past the line that never held a pass read `null` and
-  // fell through to the ordinary offer, whose Buy button the checkout route
-  // answers with 410 Gone.
-  const lockReason = compRow ? passLockReason(compRow.status, compRow.ends_on) : null;
+  // Asked with or without a pass row (#376). The old `pass ? … : null` asked the
+  // question only where the answer could not matter: a finished competition that
+  // never held a pass read `null` and fell through to the ordinary offer, whose
+  // Buy button the checkout route answers with 410 Gone.
+  const lockReason = compRow ? passLockReason(compRow.status, compRow.pass_live) : null;
   // v17 #327 — which rungs, if any, still raise something this PAID plan caps.
   // Asked only for a paid org with no pass: every rung beats community (so the
   // ordinary offer needs no query at all), and a paid org that already holds one
@@ -283,18 +273,12 @@ export default async function CompetitionUpgradePage({
   // `plan_entitlements`, which is the same table the comparison below renders,
   // so the page cannot offer a column it would then show as no improvement.
   //
-  // `SELLABLE_PASS_KEYS`, never `PASS_KEYS` (owner decision 2026-09-05). This
-  // list drives an OFFER — the columns beside a paying customer's plan and the
-  // ladder under them — so it must never carry a rung the shop has withdrawn.
-  //
-  // The consequence is deliberate and worth naming: the one rung that exceeds
-  // Pro is the one now off sale, so a Pro org is offered nothing here and the
-  // #327 path is closed for as long as that holds. The RULE is untouched — L
-  // still beats Pro in `plan_entitlements` — so putting the rung back on sale
-  // reopens the path with no further change here.
+  // This list drives an OFFER — the columns beside a paying customer's plan and
+  // the ladder under them. Whether the pass is on sale at all is the registry's
+  // answer (`passOnSale` below), so a switched-off pass shows none of it.
   const exceedingRungs =
     paidPlan && !pass
-      ? ((await rungsExceedingPlan(SELLABLE_PASS_KEYS, planKey)) as PassKey[])
+      ? ((await rungsExceedingPlan(PASS_KEYS, planKey)) as PassKey[])
       : [];
   const state = upgradePageState({
     paidPlan,
@@ -308,8 +292,19 @@ export default async function CompetitionUpgradePage({
   /** The #327 branch: a paying customer is being shown a pass, and why. */
   const beyondPlan = state.kind === "offer" && state.beyondPlan;
 
-  // Which rung this competition holds, if any. Unrecognised keys fall back to
-  // M — the same rule the reconcile and webhook paths apply (lib/billing.ts) —
+  // The pass's dates (plan C2b), finished HERE, in this page's language and the organisation's zone: the same line, from the same row, as
+  // the competition page prints. Only where a pass exists: an unsold competition has no dates, and `none` yields null.
+  const venueTz = resolveVenueTz(null, compRow?.org_tz);
+  const line: PassLine | null =
+    pass && compRow ? passLine({ dict, locale, tz: venueTz, status: passStatusOfRow(compRow), now: new Date() }) : null;
+  // What the offer says about when the 30 days start. It asks the PURCHASE's own question (`competition_has_play`, through
+  // `competitionHasPlay`), not a copy of it, so "start when you buy" is said exactly when the purchase will start the clock then. Only the
+  // unsold offer is worded by it.
+  const played = state.kind === "offer" ? await competitionHasPlay(compId) : false;
+
+  // Which rung this competition holds, if any. A stored key that is not a rung
+  // we sell (a larger-pass row the old app wrote) falls back to the one rung —
+  // the same rule the reconcile and webhook paths apply (lib/billing.ts) —
   // because a ticket naming no rung at all is worse than one naming the rung
   // every historic row actually carries.
   const heldKey = pass?.pass_key;
@@ -318,7 +313,7 @@ export default async function CompetitionUpgradePage({
   // A paid org that HOLDS a pass which beats its plan (#337). Since V344 that
   // pass is not dormant — the resolver takes the better of the two per axis —
   // so the panel's "your plan already includes every Event Pass feature" would
-  // be a plain falsehood for an L holder on Pro, on the one screen that exists
+  // be a plain falsehood for a holder on Pro, on the one screen that exists
   // to explain what they have.
   const heldExceeds = paidPlan && !!pass && (await passExceedsPlan(heldRung, planKey));
 
@@ -326,19 +321,19 @@ export default async function CompetitionUpgradePage({
   // rendering the $29 column for a Pro reader is the soft version of the same
   // downgrade sale.
   //
-  // Both rungs appear only while both are still BUYABLE. Once a pass is held,
-  // the other rung is dropped: there is no M→L upgrade path (#294 open Q3,
-  // deferred by the owner), so a second pass column on the owned or ceiling
-  // state would advertise a purchase this product cannot complete — the same
-  // defect as the paid-plan downgrade sale, pointed the other way.
+  // Once a pass is held, the held rung's column replaces the offered one: a
+  // second pass column on the owned or ceiling state would advertise a purchase
+  // this product cannot complete — the same defect as the paid-plan downgrade
+  // sale, pointed the other way.
   //
   // The one paid-plan exception is #327: when a rung genuinely exceeds the plan
   // it gets a column beside it, because the whole claim being made to a paying
   // customer is "this raises something your plan caps" — and the comparison is
-  // where they check that for themselves. Only the exceeding rungs, never both
-  // as a matter of course: an M column beside Pro would be the downgrade sale.
+  // where they check that for themselves. Only a rung that exceeds the plan,
+  // never as a matter of course: a pass column beside Pro that adds nothing
+  // would be the downgrade sale.
   //
-  // A CLOSED competition (#376) drops both rungs for a third reason, and it is
+  // A CLOSED competition (#376) drops the rung for a third reason, and it is
   // the one that made the table a defect rather than a stale detail: the org can
   // buy neither, at any price, because the checkout refuses the sale outright.
   // The comparison is the page's SECOND offer surface, and a pass column here
@@ -352,12 +347,11 @@ export default async function CompetitionUpgradePage({
       ? ["community", heldRung, "pro"]
       : closedToPasses
         ? ["community", "pro"]
-        // The rungs ON SALE, never every rung (owner decision 2026-09-05). A
-        // comparison column IS an offer — it is where a reader checks the case
-        // for spending the money — so a column for a rung with no checkout
-        // behind it advertises in figures exactly what the picker below refuses
-        // to sell. The HELD arm above keeps naming whichever rung was bought.
-        : ["community", ...SELLABLE_PASS_KEYS, "pro"];
+        // A comparison column IS an offer — it is where a reader checks the case
+        // for spending the money. The off-sale state above drops it, so this arm
+        // only ever runs while the pass can be bought. The HELD arm keeps naming
+        // whichever rung was bought.
+        : ["community", ...PASS_KEYS, "pro"];
   const [matrix, purchases] = await Promise.all([
     readMatrix(columns),
     // Only fetched where a receipt is rendered: one Stripe call per pass the ORG
@@ -372,7 +366,7 @@ export default async function CompetitionUpgradePage({
   ]);
   const receipt = purchases.find((p) => p.competitionId === compId) ?? null;
 
-  // The ladder the stub offers (v17 #294 / spec A7). Caps come out of the SAME
+  // The ladder the stub offers (spec A7). Caps come out of the SAME
   // `matrix` the comparison table below renders from, so the two halves of this
   // page cannot quote different limits for the same rung. Only ever rendered in
   // the `offer` state — a paid org's `columns` has no pass rows at all, and the
@@ -387,11 +381,11 @@ export default async function CompetitionUpgradePage({
   // below prints, and a rate that cannot be read as one (absent, NULL, out of band) drops the tip — a footnote — rather than print
   // a hole or a stale figure. The rung is the first one ON SALE that has a readable rate.
   const feeBpsOf = (plan: string) => matrix.get(plan)?.get(FEE_BPS_KEY)?.int;
-  const passFeeBps = SELLABLE_PASS_KEYS.map((k) => feeBpsOf(k)).find(isFeeBps);
+  const passFeeBps = PASS_KEYS.map((k) => feeBpsOf(k)).find(isFeeBps);
   const communityFeeBps = feeBpsOf("community");
   const passTipVars =
     isFeeBps(passFeeBps) && isFeeBps(communityFeeBps)
-      ? { passFee: feeNumber(passFeeBps, locale), fee: feeNumber(communityFeeBps, locale) }
+      ? { passFee: feeNumber(passFeeBps, locale), fee: feeNumber(communityFeeBps, locale), window: passWindowSpan(dict, locale) }
       : null;
   const ladderOptions: PassRungOption[] = passLadderOptions(currency, {
     event_pass: rungCaps("event_pass"),
@@ -407,26 +401,10 @@ export default async function CompetitionUpgradePage({
 
 
   const purchasedAt = pass ? new Date(pass.purchased_at) : null;
-  // Every qualifier the credit line makes is checked here rather than hedged in
-  // the copy: `server/usecases/pass-credit.ts` gives a staff grant no credit at
-  // all (`unpaid_pass`, null intent), nothing outside the window
-  // (`outside_window`, inclusive at 30 days), and nothing to a group that has
-  // already spent its one lifetime credit against a different pass
-  // (`groupAlreadyRedeemed`). Saying it anyway would be a promise the checkout
-  // will not keep. `subRow` should always exist — every org has a group — but
-  // a missing row is treated as ineligible rather than assumed, matching this
-  // page's existing defensive style.
-  const subscriptionId = subRow?.id ?? null;
   // v17 gap #354 — the SAME predicate the embedded checkout builds its
   // `trial_period_days` from (lib/billing.ts): an org whose `trial_used_at`
   // is already set must not be promised a trial the checkout will not grant.
   const trialAvailable = checkoutTrialDays(subRow) > 0;
-  const creditEligible =
-    !!pass?.stripe_payment_intent &&
-    !!purchasedAt &&
-    withinCreditWindow(purchasedAt) &&
-    !!subscriptionId &&
-    !(await groupAlreadyRedeemed(subscriptionId));
 
   const ceilingFeature = state.kind === "ceiling" ? state.feature : null;
   const title =
@@ -494,7 +472,6 @@ export default async function CompetitionUpgradePage({
           dict={dict}
           state={state}
           nextEditionHref={routes.competitionNew(orgSlug)}
-          settingsHref={routes.competitionSettings(orgSlug, compSlug)}
         />
       ) : (
         <Ticket
@@ -506,10 +483,14 @@ export default async function CompetitionUpgradePage({
           competitionName={page.competition.name}
           orgName={page.org.name}
           receipt={receipt}
-          purchasedAt={purchasedAt}
+          // The day it was bought or granted, in the organisation's zone like every other date on this page: the server's or the
+          // browser's zone would print the day before or after it for an organisation far from UTC.
+          purchasedOn={purchasedAt ? passDayText(locale, venueTz, purchasedAt) : null}
           granted={!!pass && !pass.stripe_payment_intent}
           heldRung={heldRung}
           ladderOptions={ladderOptions}
+          line={line}
+          played={played}
         />
       )}
 
@@ -538,16 +519,16 @@ export default async function CompetitionUpgradePage({
 
       {state.kind === "offer" && (
         <p className="mt-3 flex items-start gap-1.5 text-xs text-slate-500">
-          {t(dict, "upgrade.slotNote")}
+          <span>
+            {t(dict, "upgrade.slotNote")} {t(dict, "upgrade.creditsNote")}
+          </span>
           {passTipVars && <Tip id="billing.event-pass" small vars={passTipVars} />}
         </p>
       )}
 
       {/* `!paidPlan`, not just `kind !== "paid_plan"` (#327): the new
           beyond-plan offer IS the `offer` kind, and ProNext's whole content is
-          "go Pro next" — a Pro subscriber does not need selling their own plan,
-          and the pass-credit line under it promises a credit toward a first Pro
-          invoice they will never have. */}
+          "go Pro next" — a Pro subscriber does not need selling their own plan. */}
       {state.kind !== "paid_plan" && !paidPlan && (
         <ProNext
           dict={dict}
@@ -555,7 +536,6 @@ export default async function CompetitionUpgradePage({
           currency={currency}
           orgSlug={orgSlug}
           orgName={page.org.name}
-          creditEligible={creditEligible}
           trialAvailable={trialAvailable}
           proCompetitionsUnlimited={matrix.get("pro")?.get(PRO_COMPETITIONS_FEATURE)?.int === null}
         />
@@ -591,10 +571,12 @@ function Ticket({
   competitionName,
   orgName,
   receipt,
-  purchasedAt,
+  purchasedOn,
   granted,
   heldRung,
   ladderOptions,
+  line,
+  played,
 }: {
   dict: Dict;
   locale: Locale;
@@ -612,12 +594,17 @@ function Ticket({
   competitionName: string;
   orgName: string;
   receipt: PassPurchaseRow | null;
-  purchasedAt: Date | null;
+  /** The day the pass was bought (or granted), already written in the organisation's zone; null where there is no pass. */
+  purchasedOn: string | null;
   granted: boolean;
   /** The rung on the pass this competition holds; ignored unless one is held. */
   heldRung: PassKey;
   /** Both rungs, smallest first. Rendered only in the unsold state. */
   ladderOptions: PassRungOption[];
+  /** The pass's dates, finished on the server; null where there is no pass. Printed on the owned, ceiling and ended states. */
+  line: PassLine | null;
+  /** Has anything been played here? Words the unsold offer: the 30 days start at the first match, or when you buy. */
+  played: boolean;
 }) {
   const held = state.kind === "owned" || state.kind === "ceiling";
   // A pass that is still ON THE RECORD but no longer applying (v17 gap #301).
@@ -657,20 +644,22 @@ function Ticket({
             <p className="mt-5 text-sm font-semibold text-slate-900">
               {t(dict, "pass.entry.ended")}
             </p>
-            {/* Through the shared Record, never a `state.reason === "terminal"
-                ? … : …` here. The ternary keeps compiling when a third reason
-                joins PASS_LOCK_REASONS and quietly files it under "ran past its
-                end date" — the wrong sentence AND the wrong next step, since
-                one of those two points at the end date and the other does not.
-                Keyed lookup makes that a compile error instead. */}
-            <p className="mt-1 text-sm text-slate-600">
-              {t(dict, PASS_LOCK_REASON_KEY[state.reason])}
-            </p>
+            {/* The pass's own ended line: nothing is deleted, the day it ended, and that the plan's limits apply again. */}
+            {line && <PassLineView line={line} size="body" className="mt-1" />}
           </>
         ) : (
-          <p className="mt-5 text-sm text-slate-600">
-            {t(dict, held ? "upgrade.active.body" : "upgrade.intro")}
-          </p>
+          <>
+            <p className="mt-5 text-sm text-slate-600">
+              {t(dict, held ? "upgrade.active.body" : played ? "upgrade.introPlayed" : "upgrade.intro", {
+                // The figures are the window constants, written as that many days in this language; never typed into the dictionary.
+                window: passWindowSpan(dict, locale),
+                stop: passStopSpan(dict, locale),
+              })}
+            </p>
+            {/* An owned pass says when it ends (or, before the first match, when it ends at the latest), under the sentence about what it
+                unlocks. The offer has no line: there are no dates until there is a pass. */}
+            {held && line && <PassLineView line={line} size="body" className="mt-2" />}
+          </>
         )}
       </div>
 
@@ -696,14 +685,9 @@ function Ticket({
             >
               {t(dict, ended ? "pass.entry.ended" : "upgrade.active.title")}
             </p>
-            {/* WHICH pass. Two rungs are live (#294) and they differ by more
-                than money — an L holder reading only "Event Pass active" cannot
-                tell whether the 20-division ceiling they were sold is the one
-                this competition actually has.
-
-                The attribute carries the KEY, matching the dashboard seal and
-                <CompetitionPassEntry>. It was a valueless flag here, so
-                `[data-pass-held-rung="event_pass_l"]` — which is how the other
+            {/* WHICH pass. The attribute carries the KEY, matching the dashboard
+                seal and <CompetitionPassEntry>. It was a valueless flag here, so
+                `[data-pass-held-rung="event_pass"]` — which is how the other
                 two are selected — silently matched nothing on this page: a
                 selector that can only ever be wrong, never red. */}
             <p
@@ -712,15 +696,9 @@ function Ticket({
             >
               {heldRungName(dict, heldRung)}
             </p>
-            {purchasedAt && (
+            {purchasedOn && (
               <p className="mt-3 text-xs text-white/70">
-                {t(dict, granted ? "upgrade.owned.granted" : "upgrade.owned.bought", {
-                  date: purchasedAt.toLocaleDateString(locale, {
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric",
-                  }),
-                })}
+                {t(dict, granted ? "upgrade.owned.granted" : "upgrade.owned.bought", { date: purchasedOn })}
               </p>
             )}
             {/* The amount is deliberately NOT reprinted here. It is on the
@@ -770,7 +748,7 @@ function Ticket({
 }
 
 /**
- * Past the line, nothing ever bought (#376). Deliberately NOT the ticket: the
+ * The competition is over, nothing ever bought (#376). Deliberately NOT the ticket: the
  * ticket renders a rung name, a purchase date and a receipt stub, and all
  * three would be invented here. A plain card says the true thing and offers
  * the one next step that exists.
@@ -779,39 +757,30 @@ function ClosedPanel({
   dict,
   state,
   nextEditionHref,
-  settingsHref,
 }: {
   dict: Dict;
   state: Extract<UpgradePageState, { kind: "closed" }>;
   nextEditionHref: string;
-  settingsHref: string;
 }) {
-  // Through the Record, never `state.reason === "terminal" ? … : …` — a third
-  // lock reason must break the build rather than quietly get filed under "ran
-  // past its end date", which is the wrong sentence AND the wrong next step.
-  const links: Record<PassLockReason, { href: string; label: DictionaryKey }> = {
-    terminal: { href: nextEditionHref, label: "pass.entry.ended.nextEdition" },
-    past_ends_on: { href: settingsHref, label: "pass.entry.closed.updateEndDate" },
-  };
-  const link = links[state.reason];
   return (
     <section className="card mt-6 p-6" data-pass-closed-panel data-pass-closed-reason={state.reason}>
       <h2 className="app-display text-lg font-bold text-slate-900">
         {t(dict, "upgrade.closed.title")}
       </h2>
-      <p className="mt-2 text-sm text-slate-600">{t(dict, PASS_CLOSED_REASON_KEY[state.reason])}</p>
+      {/* One sentence: a competition that never held a pass is closed to one for exactly one reason, that it is finished or archived. A
+          pass that has run out is the ended ticket, never this panel; the layout reads `terminal` here and nothing else. */}
+      <p className="mt-2 text-sm text-slate-600">{t(dict, "upgrade.closed.reasonTerminal")}</p>
       {/* Only for someone who can act on it. `canBuy` is the page's one word
-          for "this viewer is the owner", and both next steps here — creating
-          next season's competition, moving this one's end date — are owner
-          work; a link an admin can only be refused by is a second dead end
-          under a card that exists to remove one. */}
+          for "this viewer is the owner", and the one next step here, creating
+          next season's competition, is owner work; a link an admin can only be
+          refused by is a second dead end under a card that exists to remove one. */}
       {state.canBuy && (
         <Link
-          href={link.href}
+          href={nextEditionHref}
           data-pass-closed-link
           className="-my-1 mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-purple-700 underline decoration-purple-300 underline-offset-2 hover:text-purple-800 hover:decoration-purple-500"
         >
-          {t(dict, link.label)} →
+          {t(dict, "pass.entry.ended.nextEdition")} →
         </Link>
       )}
     </section>
@@ -914,14 +883,9 @@ function Comparison({
       : planKey === "event_pass"
         ? // Plain "Event Pass" while one rung sells, "Event Pass M" the day two
           // do — the same derived rule as the picker's stamp and buy button
-          // (lib/pass-ladder.ts's `rungNamingRequired`). The `event_pass_l`
-          // branch below keeps its letter unconditionally and that asymmetry is
-          // the point: L is the rung that needs distinguishing FROM the one on
-          // sale, and `columns` never carries both at once.
-          offeredRungName(dict, "event_pass", SELLABLE_PASS_KEYS.length)
-        : planKey === "event_pass_l"
-          ? t(dict, "upgrade.compare.passL")
-          : planLabel(planKey);
+          // (lib/pass-ladder.ts's `rungNamingRequired`).
+          offeredRungName(dict, "event_pass", PASS_KEYS.length)
+        : planLabel(planKey);
 
   return (
     <section className="mt-8">
@@ -974,7 +938,7 @@ function Comparison({
                   role="columnheader"
                   // The column's PLAN KEY, not its label. `upgrade.compare.*`
                   // is copy and copy gets renamed — "Event Pass" became
-                  // "Event Pass M" the day the L rung landed, which silently
+                  // "Event Pass M" once, which silently
                   // emptied the downgrade-sale guard that had been matching on
                   // the heading text (f70b8e52). A guard has to name the thing
                   // that is being sold, and that is the key.
@@ -1012,6 +976,9 @@ function Comparison({
                       />
                     )}
                     {t(dict, row.labelKey)}
+                    {row.noteKey && (
+                      <span className="mt-0.5 block text-xs font-normal text-slate-500">{t(dict, row.noteKey)}</span>
+                    )}
                   </th>
                   {columns.map((planKey) => (
                     <td
@@ -1052,10 +1019,9 @@ function Comparison({
                   }`}
                 >
                   <PlanNameAbove name={heading(planKey)} />
-                  {/* Both rungs upgrade ONE competition — the difference is how
-                      big that competition may get, never how many it covers.
-                      An L column reading "every competition" would promise a
-                      subscription for $59. */}
+                  {/* A pass upgrades ONE competition — the difference from a plan
+                      is how many it covers. A pass column reading "every
+                      competition" would promise a subscription. */}
                   {t(
                     dict,
                     isPassKey(planKey) ? "upgrade.compare.thisComp" : "upgrade.compare.everyComp",
@@ -1114,9 +1080,6 @@ function Cell({ dict, cell }: { dict: Dict; cell: CompareCell }) {
  *
  * At the ceiling it is the ONLY action, because there is nothing left to buy for
  * this competition — the same shape task 17 gave the pass-owned paywall.
- *
- * The credit sentence is task 17's wording, unchanged, and it renders only when
- * `pass-credit.ts` would actually pay it out. See `creditEligible` above.
  */
 function ProNext({
   dict,
@@ -1124,7 +1087,6 @@ function ProNext({
   currency,
   orgSlug,
   orgName,
-  creditEligible,
   trialAvailable,
   proCompetitionsUnlimited,
 }: {
@@ -1133,7 +1095,6 @@ function ProNext({
   currency: Currency;
   orgSlug: string;
   orgName: string;
-  creditEligible: boolean;
   /** v17 gap #354 — `checkoutTrialDays(sub) > 0`, read where the page fetches
    *  the org's subscription. The CTA below drops its trial clause once this
    *  is false, whatever pass state put the card on screen. */
@@ -1202,11 +1163,6 @@ function ProNext({
           </Link>
         )}
       </div>
-      {creditEligible && (
-        <p data-pass-credit className="mt-3 text-xs text-slate-500">
-          {t(dict, "upgrade.credit", { plan: "Pro" })}
-        </p>
-      )}
     </section>
   );
 }

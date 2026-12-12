@@ -277,14 +277,14 @@ describe.skipIf(!HAS_DB)("a save that names online play or a size", () => {
     // an unpaid row is deleted with nothing to give back.
     const monthly = await ocDivision(o, c);
     await pay(o, monthly.id, 32);
-    expect((await switchOff(o, monthly.id)).online).toEqual({ capacityLoweredTo: null, refunded: { pack: 0, monthly: gcPrice(32), forfeited: 0 } });
+    expect((await switchOff(o, monthly.id)).online).toEqual({ capacityLoweredTo: null, refunded: { pack: 0, pass: 0, monthly: gcPrice(32), forfeited: 0, passEnded: 0 } });
     await spendTheMonth(o.orgId);
     await buy(o.orgId, 10);
     const bought = await ocDivision(o, c);
     await pay(o, bought.id, 64);
-    expect((await switchOff(o, bought.id)).online).toEqual({ capacityLoweredTo: null, refunded: { pack: gcPrice(64), monthly: 0, forfeited: 0 } });
+    expect((await switchOff(o, bought.id)).online).toEqual({ capacityLoweredTo: null, refunded: { pack: gcPrice(64), pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } });
     const unpaid = await ocDivision(o, c);
-    expect((await switchOff(o, unpaid.id)).online).toEqual({ capacityLoweredTo: null, refunded: { pack: 0, monthly: 0, forfeited: 0 } });
+    expect((await switchOff(o, unpaid.id)).online).toEqual({ capacityLoweredTo: null, refunded: { pack: 0, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } });
   });
 });
 

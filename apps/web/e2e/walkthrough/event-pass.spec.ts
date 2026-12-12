@@ -3,7 +3,9 @@ import Stripe from "stripe";
 import { randomBytes } from "node:crypto";
 import {
   TAG,
+  addEntrantsViaApi,
   apiJson,
+  createStageAndGenerate,
   expectNoHorizontalScroll,
   mintLoginPathBySql,
   orgGroupIdSql,
@@ -14,44 +16,42 @@ import {
 // prices them in; retyping either union here is how a third rung would end up
 // unwitnessed.
 import type { PassKey } from "../../src/lib/currency";
-// Also type-only. Keyed off the real union so a THIRD lock reason is a compile
-// error in the arm table below rather than an arm this file silently never
-// visits — the same discipline the components' own `Record<PassLockReason, …>`
-// props enforce.
-import type { PassLockReason } from "../../src/lib/entitlements";
 // Not `@/lib/currency`: see e2e/price-kit.ts for why importing that here
 // collects zero tests instead of failing loudly. Every money figure below —
 // rendered or charged — comes from the seed through this, because these numbers
 // have now moved three times and a literal has rotted every time.
 import {
-  HIDDEN_PASS_RUNGS,
-  SELLABLE_PASS_RUNGS,
+  PASS_RUNGS,
   passActiveMarker,
   passLabel,
   passMinor,
 } from "../price-kit";
-// Runtime, by relative path (no `@/` alias to resolve): the server Stripe
-// client's per-request timeout, which PASS_CREDIT_SETTLE_MS is derived from.
-import { STRIPE_REQUEST_TIMEOUT_MS } from "../../src/lib/stripe";
+// The pass's lengths of time, from the one module that holds them (a relative path: no `@/` alias resolves in this runner). It imports nothing at
+// runtime, so it collects.
+import {
+  PASS_ENDING_SOON_DAYS,
+  PASS_SAFETY_STOP_DAYS,
+  PASS_WINDOW_DAYS,
+} from "../../src/lib/event-pass-window";
 
 // Event Pass, end to end, through a REAL Stripe test-mode purchase (task 22).
 //
 // Every other pass test in this repo grants the pass with an INSERT. This file
 // is the one place where the pass price actually moves: embedded checkout, 4242,
 // reconcile-on-return, and the invoice Stripe draws for it. Everything it then
-// asserts — the lifted quota, the ceiling, the receipt, the Pro credit, the
+// asserts — the lifted quota, the ceiling, the receipt, the full Pro price, the
 // survival of a downgrade, the revocation on refund — hangs off that one real
 // payment intent, so a break anywhere in the money trail surfaces here rather
 // than being papered over by a seeded row.
 //
 // Use cases (spec 2026-07-21 "Use cases"), run at BOTH viewports:
 //   U1  buy from a bitten gate; checkout, pass active, gate gone, invoice exists
-//   U6  the division past the pass's cap → refused, pass credited, never re-sold
+//   U6  the division past the pass's cap → refused, never re-sold
 //   U7  REMOVED by RS001 (registration demolition) — its mechanism was the
 //       public register POST, which no longer exists; owed back by RS006/RS007
 //   U12 billing page names the purchase and links its Stripe invoice
-//   U14 upgrade to Pro inside 30 days: same customer, the pass on the balance,
-//       card required, pass dormant not consumed
+//   U14 upgrade to Pro after a pass: same customer, nothing on the balance (the
+//       pass does not count toward Pro), card required, pass dormant not consumed
 //   U15 Pro downgrades to community — the pass survives on its competition
 //   U16 a full refund revokes the pass (and is where `refunds.create` on the
 //       restricted test key gets exercised for the first time)
@@ -143,17 +143,11 @@ interface Rig {
   compSlug: string;
 }
 
-/** The end date every OPEN scene below carries.
- *
- *  These scenes mean one thing — "this competition is not past the pass line" —
- *  and they used to say it by leaving `ends_on` at its column default of null.
- *  Null still says it, but since #376 made `ends_on` mandatory at create there
- *  is no longer any journey through the product that produces such a row, and a
- *  browser test should describe a competition a real organiser could actually
- *  have. A date far beyond `PASS_END_GRACE_DAYS` in the other direction says
- *  "open" just as unambiguously. (The column stays nullable and older rows may
- *  still hold null; proving the read handles that is a unit test's job, not a
- *  journey's — see `competition-pass-layout.test.tsx`.) */
+/** The end date the scenes below carry. A date decides nothing about a pass (its
+ *  own 30 days and 90-day stop do), but `ends_on` is mandatory at create (#376),
+ *  and a browser test should describe a competition a real organiser could
+ *  actually have. The one scene with a date long past is the overrun competition
+ *  at the foot of this file. */
 const OPEN_ENDS_ON = "2099-12-31";
 
 /** A community org with its own owner and one unlisted competition.
@@ -198,63 +192,32 @@ async function seedRig(label: string): Promise<Rig> {
   });
 }
 
-/**
- * The two ways a competition can sit past the pass line (#376), chosen so the
- * arms actually DISCRIMINATE.
- *
- * `terminal` carries a FUTURE end date on purpose. `passLockReason` tests the
- * status first, so giving both arms a past `ends_on` would produce the same
- * "terminal" verdict either way and the assertion would hold against a build
- * that had lost the status arm entirely. With the date in the future, only the
- * status can be what closed it.
- *
- * `past_ends_on` keeps the column default status (`draft`) and an end date well
- * beyond `PASS_END_GRACE_DAYS` (7), so only the date can be what closed it.
- *
- * The two arms lead to genuinely different routes — next season's competition
- * vs this one's settings form — which is why both are exercised: a spec that
- * only covered `terminal` would let the recoverable arm regress in silence.
- */
-const CLOSED_ARMS: Record<
-  PassLockReason,
-  { status: string; endsOn: string; href: (orgSlug: string, compSlug: string) => string }
-> = {
-  terminal: {
-    status: "completed",
-    endsOn: "2099-06-30",
-    // routes.competitionNew — a finished competition's next move is next season.
-    href: (orgSlug) => `/o/${orgSlug}/c/new`,
-  },
-  past_ends_on: {
-    status: "draft",
-    endsOn: "2024-12-15",
-    // routes.competitionSettings — a stale end date's next move is the form
-    // that owns it, and moving the date genuinely reopens the sale.
-    href: (orgSlug, compSlug) => `/o/${orgSlug}/c/${compSlug}/settings`,
-  },
-};
-
-/** A competition in `orgId` that is past the pass line and never held a pass.
- *  Inserted directly for the same reason `seedRig` is: the shape wanted here is
- *  a `status`/`ends_on` pair, not a journey through the create form. Scoped by
- *  org_id on the way in (see the header's slug note). */
-async function seedClosedCompetition(
+/** A competition in `orgId` that never held a pass. Inserted directly for the
+ *  same reason `seedRig` is: the shape wanted here is a `status`/`ends_on` pair,
+ *  not a journey through the create form. Scoped by org_id on the way in (see
+ *  the header's slug note). */
+async function seedPasslessCompetition(
   orgId: string,
   label: string,
-  reason: PassLockReason,
+  row: { status: string; endsOn: string },
 ): Promise<{ id: string; slug: string }> {
-  const arm = CLOSED_ARMS[reason];
   const tag = `${TAG}-${randomBytes(4).toString("hex")}`;
-  const slug = `ep-${label}-closed-${tag}`;
+  const slug = `ep-${label}-${tag}`;
   return withDb(async (sql) => {
-    const [row] = await sql<{ id: string }[]>`
+    const [inserted] = await sql<{ id: string }[]>`
       insert into competitions (org_id, name, slug, visibility, branding, status, ends_on)
-      values (${orgId}, ${"EP Closed " + tag}, ${slug}, 'unlisted', ${sql.json({})},
-              ${arm.status}, ${arm.endsOn})
+      values (${orgId}, ${`EP ${label} ${tag}`}, ${slug}, 'unlisted', ${sql.json({})},
+              ${row.status}, ${row.endsOn})
       returning id`;
-    return { id: row!.id, slug };
+    return { id: inserted!.id, slug };
   });
 }
+
+/** Finished, with its end date still ahead: only the status can have closed it. */
+const CLOSED_COMPETITION = { status: "completed", endsOn: "2099-06-30" };
+
+/** Still being played long after its planned end: the date closes nothing. */
+const OVERRUN_COMPETITION = { status: "live", endsOn: "2024-12-15" };
 
 async function passRows(orgId: string): Promise<{ competition_id: string; stripe_payment_intent: string | null }[]> {
   return withDb((sql) => sql`
@@ -262,39 +225,28 @@ async function passRows(orgId: string): Promise<{ competition_id: string; stripe
     from competition_passes where org_id = ${orgId}`);
 }
 
-/** The product's own record of the pass's subscription credit
- *  (`pass_credit_redemptions`), or null while there is none. Both money writes
- *  land in it only AFTER Stripe has confirmed them — the grant inserts the row
- *  once `createBalanceTransaction` returned (credit-then-insert), and the
- *  reversal stamps `reversed_at` once its debit returned — and only the delivery
- *  that actually moved the money writes it. That makes it the one completion
- *  signal that also covers a delivery the spec did not send. */
-async function passCreditRedemption(intent: string): Promise<{
-  amount_minor: number;
-  reversed: boolean;
-  reversed_minor: number | null;
-  undetermined: boolean;
-} | null> {
-  return withDb(async (sql) => {
-    const [row] = await sql<
-      { amount_minor: number; reversed: boolean; reversed_minor: number | null; undetermined: boolean }[]
-    >`
-      select amount_minor, reversed_at is not null as reversed, reversed_minor,
-             reversal_undetermined_at is not null as undetermined
-      from pass_credit_redemptions where payment_intent = ${intent}`;
-    return row ?? null;
-  });
+/** What the two ledgers hold of the credits that came with this competition's pass. */
+async function passCreditsHeld(competitionId: string): Promise<{ ai: number; seazn: number }> {
+  const [row] = await withDb(
+    (sql) => sql<{ ai: number; seazn: number }[]>`
+      select (select coalesce(sum(delta), 0)::int from ai_credit_ledger where bucket = 'pass' and pass_competition_id = ${competitionId}) as ai,
+             (select coalesce(sum(delta), 0)::int from org_stream_credits where bucket = 'pass' and pass_competition_id = ${competitionId}) as seazn`,
+  );
+  return row!;
 }
 
-/**
- * How long the server can still be moving pass-credit money after the spec's
- * OWN webhook delivery has returned — which on CI is not zero (see U16). Either
- * path makes at most three Stripe calls against this file's customers (grant:
- * read the charge, scan the balance history, credit; reversal: scan the history,
- * read the customer, debit), each capped by the server client's own per-request
- * timeout and never retried; the margin covers the DB write that follows.
- */
-const PASS_CREDIT_SETTLE_MS = 3 * STRIPE_REQUEST_TIMEOUT_MS + 5_000;
+/** Settings > Credits, both sides: each names the pass's credits and until when they last, or (0) says nothing of a pass. The page answered either way. */
+async function expectPassCreditsOnPage(page: Page, orgSlug: string, count: { ai: number; seazn: number }): Promise<void> {
+  for (const [side, query, line] of [
+    [count.ai, "?kind=ai", "[data-pass-credits]"],
+    [count.seazn, "?kind=stream", '[data-testid="credits-stream-pass"]'],
+  ] as const) {
+    await page.goto(`/o/${orgSlug}/settings/credits${query}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Credits" })).toBeVisible({ timeout: 30_000 });
+    if (side === 0) await expect(page.locator(line)).toHaveCount(0);
+    else await expect(page.locator(line)).toHaveText(`Event Pass credits: ${side} (expire when the pass ends)`);
+  }
+}
 
 async function stripeCustomerId(orgId: string): Promise<string | null> {
   return withDb(async (sql) => {
@@ -306,9 +258,8 @@ async function stripeCustomerId(orgId: string): Promise<string | null> {
   });
 }
 
-/** Pro's monthly Stripe price (same lookup the live suites use —
- *  pass-credit-live-fixture.ts's `proPrices` — scoped to just what U14
- *  needs to mint a real subscription). */
+/** Pro's monthly Stripe price, read from the plans row stripe:sync wrote:
+ *  just what U14 needs to mint a real subscription. */
 async function proMonthlyPriceId(): Promise<string> {
   return withDb(async (sql) => {
     const [row] = await sql<{ stripe_price_id_monthly: string | null }[]>`
@@ -368,7 +319,7 @@ async function passCheckoutProbeStatus(
   request: APIRequestContext,
   orgId: string,
   competitionId: string,
-  passKey: "event_pass" | "event_pass_l" = "event_pass",
+  passKey: "event_pass" = "event_pass",
 ): Promise<number> {
   await apiJson(request, "/api/orgs/active", "POST", { org_id: orgId });
   const probe = await apiJson(request, "/api/billing/pass-checkout", "POST", {
@@ -738,6 +689,15 @@ for (const vp of VIEWPORTS) {
       );
       expect(firstPastCommunity.status).toBe(201);
       divisionIds.push(firstPastCommunity.data!.id);
+
+      // The credits that came with it, from the catalogue's own rows, on the organisation's two credits pages.
+      const granted = {
+        ai: (await planCapSql("ai.credits.monthly", "event_pass"))!,
+        seazn: (await planCapSql("streaming.credits.monthly", "event_pass"))!,
+      };
+      expect(Math.min(granted.ai, granted.seazn), "premise: the catalogue grants both kinds").toBeGreaterThan(0);
+      expect(await passCreditsHeld(rig.compId)).toEqual(granted);
+      await expectPassCreditsOnPage(page, rig.orgSlug, granted);
     });
 
     test(`U6 · the division past the pass's cap is refused and the pass is never re-sold (${vp.name})`, async ({
@@ -798,13 +758,11 @@ for (const vp of VIEWPORTS) {
       // the pass a second time to an org that already holds it.
       await expect(page.locator("[data-pass-cta]")).toHaveCount(0);
 
-      // The upgrade page's ceiling state names the limit that blocked them and
-      // promises the credit — which is real here, because U1 actually paid.
+      // The upgrade page's ceiling state names the limit that blocked them.
       await page.goto(upgradeUrl(rig, "?feature=divisions.per_competition.max"));
       await expect(page.locator("[data-pass-active]")).toBeVisible({ timeout: 20_000 });
       await expect(page.locator("[data-ceiling-row]")).toHaveCount(1);
       await expect(page.locator("[data-ceiling-row]")).toContainText("Divisions");
-      await expect(page.locator("[data-pass-credit]")).toBeVisible();
       // Same derived negative as U1, on the ceiling state: a holder is never
       // re-quoted the rung they already bought. The Pro card on this page DOES
       // print Pro's monthly price, so this is a claim about the pass figure
@@ -842,12 +800,11 @@ for (const vp of VIEWPORTS) {
       // a rename of `upgrade.rung.m` must not quietly empty this. U1 bought M
       // through the real Stripe sheet, so nothing here is seeded.
       await expect(purchases.locator('[data-pass-rung="event_pass"]')).toBeVisible();
-      await expect(purchases.locator('[data-pass-rung="event_pass_l"]')).toHaveCount(0);
       const invoice = purchases.getByRole("link", { name: /invoice/i }).first();
       await expect(invoice).toHaveAttribute("href", /invoice\.stripe\.com/);
     });
 
-    test(`U14 · upgrading to Pro credits the pass and leaves it dormant (${vp.name})`, async ({
+    test(`U14 · upgrading to Pro charges the full Pro price and leaves the pass dormant (${vp.name})`, async ({
       page,
     }) => {
       test.skip(!stripeUsable, "Stripe not usable — U1 skipped the pass money path");
@@ -863,24 +820,21 @@ for (const vp of VIEWPORTS) {
       expect(checkout.status).toBe(200);
       expect(checkout.data?.client_secret).toBeTruthy();
 
-      // Same Stripe customer the pass was charged to — a second customer would
-      // strand the credit where the subscription can never draw on it.
+      // Same Stripe customer the pass was charged to: one customer per
+      // organisation, whatever it buys.
       const customerId = await stripeCustomerId(rig.orgId);
       const pi = await stripe.paymentIntents.retrieve(passIntent);
       expect(customerId).toBe(pi.customer);
 
-      // The checkout call above only OPENS a Checkout session — it mints
-      // nothing. Task 2 (2d1d7885) moved the actual grant off this route and
-      // onto the subscription-created path (usecases/billing-events/
-      // handleSubscriptionChanged) / reconcile-on-return, neither of which a
-      // bare session-create reaches. Stripe has no public endpoint to deliver
-      // `customer.subscription.created` to on localhost, so — same technique
-      // U16 uses below for `charge.refunded` — a REAL test-mode subscription is
-      // minted on the SAME customer and hand-delivered with a real signature.
-      // `trial_period_days: 14` is production's default first-time trial
-      // (`checkoutTrialDays()`), which also matters for U16: a trialing
-      // subscription draws only a $0 invoice, so nothing should touch this
-      // balance before U16 refunds the pass.
+      // The checkout call above only OPENS a Checkout session. Stripe has no
+      // public endpoint to deliver `customer.subscription.created` to on
+      // localhost, so — same technique U16 uses below for `charge.refunded` — a
+      // REAL test-mode subscription is minted on the SAME customer and
+      // hand-delivered with a real signature, the way the subscription the
+      // checkout makes reaches the product (usecases/billing-events/
+      // handleSubscriptionChanged). `trial_period_days: 14` is production's
+      // default first-time trial (`checkoutTrialDays()`): a trialing
+      // subscription draws only a $0 invoice.
       const priceId = await proMonthlyPriceId();
       const groupId = await orgGroupIdSql(rig.orgId);
       const sub = await stripe.subscriptions.create({
@@ -889,42 +843,39 @@ for (const vp of VIEWPORTS) {
         currency: "usd",
         trial_period_days: 14,
         // BOTH keys, matching what buildEmbeddedCheckoutParams stamps in
-        // production exactly: `org_id` is what handleSubscriptionChanged reads
-        // to decide whether to credit at all; `subscription_id` is the durable
-        // stamp resolveGroupForStripeSub checks FIRST, ahead of the
+        // production exactly: `subscription_id` is the durable stamp
+        // resolveGroupForStripeSub checks FIRST, ahead of the
         // stripe_subscription_id / customer-id fallback arms.
         metadata: { org_id: rig.orgId, subscription_id: groupId },
       });
       expect(sub.status).toBe("trialing");
       proSubscriptionId = sub.id;
       await postSignedStripeWebhook(page, "customer.subscription.created", sub);
-      // On CI the forwarder relays Stripe's own `customer.subscription.created`
-      // too, and either copy can be the one that credits — the other returns
-      // having done nothing (U16 has the whole story). So wait for the product
-      // to record the credit, never merely for this delivery, before reading
-      // the balance it moved.
+      // The subscription reached the bill (on CI the forwarder may relay
+      // Stripe's own copy first; either one links it).
       await expect
-        .poll(async () => (await passCreditRedemption(passIntent))?.amount_minor ?? null, {
-          timeout: PASS_CREDIT_SETTLE_MS,
-        })
-        .toBe(passMinor("event_pass"));
+        .poll(
+          () =>
+            withDb(async (sql) => {
+              const [row] = await sql<{ stripe_subscription_id: string | null }[]>`
+                select stripe_subscription_id from subscriptions where id = ${groupId}`;
+              return row?.stripe_subscription_id ?? null;
+            }),
+          { timeout: 30_000 },
+        )
+        .toBe(sub.id);
 
-      // What was PAID sits on the customer BALANCE (D12 — Checkout refuses
-      // `discounts` alongside `allow_promotion_codes`, so a balance credit is
-      // the only lever). Same figure as the payment intent, from the same seed:
-      // a credit that drifts from the price is money given away or withheld.
+      // The price of the pass does not count toward Pro (design 2026-12-06,
+      // Q1): the customer's balance is what Stripe takes off the first invoice,
+      // and it is still nothing, so the first invoice after the trial is Pro's
+      // full price.
       const customer = (await stripe.customers.retrieve(customerId!)) as Stripe.Customer;
-      expect(customer.balance).toBe(-passMinor("event_pass"));
-      const txns = await stripe.customers.listBalanceTransactions(customerId!, { limit: 5 });
-      expect(
-        txns.data.some((t) => t.metadata?.pass_payment_intent === passIntent),
-        "the credit is traceable back to the pass that earned it",
-      ).toBe(true);
+      expect(customer.balance).toBe(0);
 
-      // A pass holder's trial must start with a card on file.
+      // A pass holder starts the Pro trial like anyone else (owner ruling 2026-12-10): no card is asked for up front.
       const sessions = await stripe.checkout.sessions.list({ customer: customerId!, limit: 1 });
       expect(sessions.data[0]!.mode).toBe("subscription");
-      expect(sessions.data[0]!.payment_method_collection).toBe("always");
+      expect(sessions.data[0]!.payment_method_collection).toBe("if_required");
       // The checkout this REAL route opened for a customer who already paid once: it offers the cards saved with consent (or before
       // consent was recorded) and lets the payer save the card they pay with. Read back from Stripe's own session, not from the builder.
       expect(sessions.data[0]!.saved_payment_method_options?.allow_redisplay_filters).toEqual(["always", "unspecified"]);
@@ -1045,20 +996,9 @@ for (const vp of VIEWPORTS) {
       // does the work. On CI the `stripe listen` forwarder (see
       // postSignedStripeWebhook) relays Stripe's own `charge.refunded` for this
       // charge to this same server, under its own event id, while the spec is
-      // delivering its copy. Both reach `reversePassCreditOnRefund`, both pass
-      // its `reversed_at` fast-path read, and both call createBalanceTransaction
-      // with the one idempotency key `pass-credit-refund-reversal-{intent}`.
-      // Stripe answers the later one with 409 `idempotency_key_in_use`, and that
-      // delivery logs "pass credit reversal failed" and returns 200 having done
-      // nothing while the other's debit is still in flight. Twice on CI (PR
-      // #860's run, run 35996498230) the spec's copy was the later one, and this
-      // test read the balance straight after it returned: -1199, the credit
-      // U14 granted, not yet reversed. The product converges — the other copy
-      // lands the debit and stamps the row — so the defect was the READ.
-      //
-      // Modelled here on purpose, in the order the two red runs had it (Stripe's
-      // copy ahead: it has already revoked the pass before the spec's copy is
-      // sent), so every run meets the race rather than some CI runs only.
+      // delivering its copy. Modelled here on purpose, Stripe's copy ahead (it
+      // has already revoked the pass before the spec's copy is sent), so every
+      // run proves the later copy finds nothing to do and is still ACKed.
       // Arranged on observable state, not a sleep.
       const forwardedCopy = forwardSignedStripeWebhook(baseURL!, "charge.refunded", charge);
       await expect
@@ -1070,43 +1010,16 @@ for (const vp of VIEWPORTS) {
 
       // Money back means the competition rejoins the quota.
       expect(await passRows(rig.orgId)).toHaveLength(0);
+      // ...and what was left of the credits that came with it goes too.
+      expect(await passCreditsHeld(rig.compId)).toEqual({ ai: 0, seazn: 0 });
+      await expectPassCreditsOnPage(page, rig.orgSlug, { ai: 0, seazn: 0 });
 
-      // Task 3's other half of the refund (design §5,
-      // `reversePassCreditOnRefund`): the £/$ subscription credit U14 granted
-      // must come back too, not just the pass entitlement — otherwise a
-      // refunded pass hands the money back in cash while the org still banks
-      // the discount on its Pro invoice. By this point in the serial run
-      // nothing else has touched the balance: U14's 14-day trial never drew an
-      // invoice, and U15 cancelled the still-trialing subscription before it
-      // could either — so the credit should be fully unspent and the reversal
-      // a clean return to 0. Read from Stripe rather than hardcoded:
-      // `reverseAmount`'s own `min(granted, max(-balance, 0))` formula would
-      // hand back LESS than the full amount if anything upstream had spent
-      // part of it, which would be a real finding about U15, not this test.
-      //
-      // Waited for on the product's own stamp, not on the spec's delivery (see
-      // above): `reversed_at` is written only after the debit returned, by
-      // whichever copy made it. The full amount, and NOT undetermined — a
-      // stamp that clawed back nothing would satisfy a bare `reversed`.
-      await expect
-        .poll(() => passCreditRedemption(passIntent), { timeout: PASS_CREDIT_SETTLE_MS })
-        .toEqual({
-          amount_minor: passMinor("event_pass"),
-          reversed: true,
-          reversed_minor: passMinor("event_pass"),
-          undetermined: false,
-        });
+      // U14's trial never drew an invoice and nothing was ever put on the
+      // balance for the pass, so the refund leaves the customer's balance at
+      // nothing: the money went back once, as cash.
       const customerId = await stripeCustomerId(rig.orgId);
       const refundedCustomer = (await stripe.customers.retrieve(customerId!)) as Stripe.Customer;
       expect(refundedCustomer.balance).toBe(0);
-      // However many copies arrived, ONE debit: the idempotency key collapsed
-      // them, and nothing debited twice.
-      const history = await stripe.customers.listBalanceTransactions(customerId!, { limit: 20 });
-      expect(
-        history.data
-          .filter((t) => t.metadata?.pass_payment_intent === passIntent && t.amount > 0)
-          .map((t) => t.amount),
-      ).toEqual([passMinor("event_pass")]);
       expect(await forwardedCopy, "Stripe's copy was ACKed too").toBe(200);
 
       await page.goto(upgradeUrl(rig));
@@ -1212,7 +1125,7 @@ test.describe("checkout sheet vs the cookie banner", () => {
  * The amounts are never written down here: they come from the `plans` row and
  * the live Stripe price, so this stays correct in every currency and at any
  * future price point. What the app ADVERTISES for each rung is compared against
- * what Stripe collects in `pass-checkout-l.live.test.ts`; this file's unique job
+ * what Stripe collects in `pass-checkout.live.test.ts`; this file's unique job
  * is the network hop, which no unit test can reach.
  *
  * Nothing is paid: the sheet is opened and the session expired immediately. The
@@ -1246,20 +1159,9 @@ async function expectPricedForTheRung(
 }
 
 test.describe("the rung the buyer picks is the rung Stripe is asked for", () => {
-  // Owner decision 2026-09-05 took the L rung off sale, and this test is where
-  // that lands hardest: it used to pick L in the ladder and press buy. It could
-  // not simply lose that leg. What it proved was the SEAM — that the rung the
-  // picker highlights is the rung the browser posts and the rung Stripe prices —
-  // and a one-rung ladder cannot witness a seam at all, because every possible
-  // answer is the right one.
-  //
-  // So it is split along the line the decision draws. Through the UI: the ladder
-  // offers exactly the rungs on sale, and the one it opens on is the one that
-  // reaches Stripe at its own price. Through the API: the withdrawn rung is
-  // still a real, priced, purchasable product — the R13 dormancy requirement,
-  // kept because the Stripe price and the backend stay live and an org that
-  // already holds an L pass must go on working. Nothing but a direct POST can
-  // reach it, which is exactly the claim.
+  // The larger rung stopped being sold, and this describes what is left of the seam it used to witness: the ladder offers exactly the
+  // rungs that are sold, the one it opens on is the one the browser posts and the one that reaches Stripe at its own price; and a
+  // direct POST for the retired key is refused rather than sold (the test below).
   test("the ladder offers only what is on sale, and that rung reaches Stripe at its own price", async ({
     page,
   }) => {
@@ -1295,14 +1197,12 @@ test.describe("the rung the buyer picks is the rung Stripe is asked for", () => 
     const offered = await page
       .locator("[data-pass-rung]")
       .evaluateAll((els) => els.map((el) => el.getAttribute("data-pass-rung")!));
-    expect(offered).toEqual([...SELLABLE_PASS_RUNGS]);
-    for (const hidden of HIDDEN_PASS_RUNGS) expect(offered).not.toContain(hidden);
-    expect(HIDDEN_PASS_RUNGS.length).toBeGreaterThan(0);
+    expect(offered).toEqual([...PASS_RUNGS]);
 
     // The rung the ladder OPENS ON — asserted, not assumed. event-pass.spec.ts
     // presses [data-pass-buy] without touching the picker in half a dozen other
     // tests, so whatever is pre-selected here is what those buy.
-    const opensOn = SELLABLE_PASS_RUNGS[0]!;
+    const opensOn = PASS_RUNGS[0]!;
     await expect(page.locator(`[data-pass-rung="${opensOn}"][data-pass-rung-active]`)).toBeVisible();
 
     await page.locator("[data-pass-buy]").click();
@@ -1324,61 +1224,17 @@ test.describe("the rung the buyer picks is the rung Stripe is asked for", () => 
     expect(session.metadata?.pass_key).toBe(opensOn);
     await expectPricedForTheRung(session, opensOn);
   });
-
-  test("a rung that is off sale still prices correctly at the API — dormant, not deleted", async ({
-    page,
-  }) => {
-    // THE DORMANCY REQUIREMENT, driven end to end. The rung keeps its plans
-    // row, its stripe-plans.json entry and its Stripe price (R13: backend and
-    // price kept, no purchase UI anywhere), so an org that already holds one
-    // goes on working and the rung can be put back on sale without a repricing.
-    // Nothing in the product offers it — the test above is what proves that —
-    // so this is the only way left to exercise the path, which is precisely why
-    // it is the one most likely to rot.
-    test.setTimeout(180_000);
-    const hidden = HIDDEN_PASS_RUNGS[0];
-    test.skip(hidden === undefined, "no rung is off sale — nothing to keep dormant");
-    const rig = await seedRig("dorm");
-    await signIn(page, rig.ownerEmail);
-
-    const probe = await passCheckoutProbeStatus(page.request, rig.orgId, rig.compId, hidden!);
-    test.skip(probe >= 500, `Stripe not usable / ${hidden} unsynced — skipping`);
-    expect(
-      probe,
-      `${hidden} is off sale but must stay PURCHASABLE at the API — a 4xx here means the rung was retired, not hidden`,
-    ).toBe(200);
-
-    // …and Stripe must quote it at its OWN price, not the entry rung's. That is
-    // the half a status code cannot see, and the mis-sale the rung's own price
-    // point exists to prevent.
-    const res = await apiJson(page.request, "/api/billing/pass-checkout", "POST", {
-      competition_id: rig.compId,
-      pass_key: hidden,
-    });
-    const secret = (res.data as { client_secret?: string } | undefined)?.client_secret;
-    expect(secret, "no client_secret came back for the dormant rung").toBeTruthy();
-    const session = await stripe.checkout.sessions.retrieve(secret!.split("_secret_")[0]!, {
-      expand: ["line_items"],
-    });
-    await stripe.checkout.sessions.expire(session.id).catch(() => undefined);
-    expect(session.metadata?.pass_key).toBe(hidden);
-    await expectPricedForTheRung(session, hidden!);
-    // The two rungs must genuinely differ in price, or "its own price" is
-    // satisfied by the entry rung's amount.
-    expect(session.amount_total).not.toBe(passMinor(SELLABLE_PASS_RUNGS[0]!, "usd"));
-  });
 });
 
 /**
- * PAST THE LINE, AND NOTHING WAS EVER BOUGHT (#376).
+ * FINISHED, AND NOTHING WAS EVER BOUGHT (#376).
  *
  * Every other test in this file is about a pass that exists. This one is about
- * the state where none ever did and none ever can: a competition that is
- * finished (or whose end date has run out past its grace) has no pass to sell,
- * because `/api/billing/pass-checkout` refuses it outright. Before #376 both
- * offer surfaces still advertised one — the header chip and the upgrade page's
- * checkout — so an organiser could press Buy on a competition the server had
- * already decided was closed.
+ * the state where none ever did and none can be bought: a finished competition
+ * has no pass to sell, because `/api/billing/pass-checkout` refuses it outright.
+ * Before #376 both offer surfaces still advertised one — the header chip and the
+ * upgrade page's checkout — so an organiser could press Buy on a competition the
+ * server had already decided was closed.
  *
  * The unit suites pin each surface's markup in isolation. What only a browser
  * can pin is that they agree: the SAME competition, read through the layout's
@@ -1386,64 +1242,66 @@ test.describe("the rung the buyer picks is the rung Stripe is asked for", () => 
  * reads are separate SQL statements in separate files, and a divergence between
  * a placer and a verifier of the same rule is this repo's most-repeated bug.
  *
- * Both arms run. They are decided by different columns and they lead to
- * different routes, so covering only `terminal` would leave the recoverable one
- * — the organiser whose end date is merely stale — free to regress.
+ * Its pair is the competition that overran its planned end. An end date used to
+ * close the sale; an event still being played can be bought for, and both
+ * surfaces must say so as well.
  *
  * No Stripe money moves here; the file-level `beforeAll` still requires a test
  * key, which is the file's standing contract and not something this block
  * relaxes.
  */
-test.describe("a competition past the pass line sells nothing", () => {
-  for (const reason of Object.keys(CLOSED_ARMS) as PassLockReason[]) {
-    test(`neither the header nor the upgrade page offers a pass (${reason})`, async ({ page }) => {
-      test.setTimeout(120_000);
-      const rig = await seedRig(`cl${reason === "terminal" ? "t" : "p"}`);
-      const closed = await seedClosedCompetition(rig.orgId, `cl${reason}`, reason);
-      await signIn(page, rig.ownerEmail);
+test.describe("a finished competition sells nothing, one that overran still does", () => {
+  test("neither the header nor the upgrade page offers a pass for a finished competition, and both offer it for one past its end date", async ({ page }) => {
+    test.setTimeout(120_000);
+    const rig = await seedRig("clt");
+    const closed = await seedPasslessCompetition(rig.orgId, "closed", CLOSED_COMPETITION);
+    const overrun = await seedPasslessCompetition(rig.orgId, "overrun", OVERRUN_COMPETITION);
+    await signIn(page, rig.ownerEmail);
 
-      const expectedHref = CLOSED_ARMS[reason].href(rig.orgSlug, closed.slug);
+    // routes.competitionNew — a finished competition's next move is next season.
+    const expectedHref = `/o/${rig.orgSlug}/c/new`;
 
-      // ── The header chip ──────────────────────────────────────────────────
-      await page.goto(`/o/${rig.orgSlug}/c/${closed.slug}`);
-      // The buy chip is GONE. `[data-pass-entry]` is the discovery link's own
-      // selector (deliberately not `[data-pass-cta]`), so this counts the thing
-      // that used to sell a refusal and nothing else.
-      await expect(page.locator("[data-pass-entry]")).toHaveCount(0);
-      // …and what replaced it says WHY and points somewhere that works. The
-      // reason is asserted through the attribute VALUE, never bare presence:
-      // a chip that rendered the wrong arm would still satisfy a presence
-      // check while sending the organiser to the wrong page.
-      const chipLink = page.locator(`[data-pass-closed-reason="${reason}"] [data-pass-closed-link]`);
-      await expect(chipLink).toBeVisible({ timeout: 30_000 });
-      await expect(chipLink).toHaveAttribute("href", expectedHref);
+    // ── The header chip ────────────────────────────────────────────────────
+    await page.goto(`/o/${rig.orgSlug}/c/${closed.slug}`);
+    // The buy chip is GONE. `[data-pass-entry]` is the discovery link's own
+    // selector (deliberately not `[data-pass-cta]`), so this counts the thing
+    // that used to sell a refusal and nothing else.
+    await expect(page.locator("[data-pass-entry]")).toHaveCount(0);
+    // …and what replaced it says WHY and points somewhere that works. The
+    // reason is asserted through the attribute VALUE, never bare presence: a
+    // chip that rendered the wrong reason would still satisfy a presence check.
+    const chipLink = page.locator('[data-pass-closed-reason="terminal"] [data-pass-closed-link]');
+    await expect(chipLink).toBeVisible({ timeout: 30_000 });
+    await expect(chipLink).toHaveAttribute("href", expectedHref);
 
-      // The control arm, in the same session and the same org: the competition
-      // seedRig created is open, so the chip must still be there. Without it a
-      // build that had simply stopped rendering the header's pass slot at all
-      // would pass every assertion above.
-      await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}`);
-      await expect(page.locator("[data-pass-entry]")).toBeVisible({ timeout: 30_000 });
-      await expect(page.locator("[data-pass-closed-link]")).toHaveCount(0);
+    // The pair, in the same session and the same org: the chip is still there on
+    // the competition that overran. Without it a build that had simply stopped
+    // rendering the header's pass slot would pass every assertion above.
+    await page.goto(`/o/${rig.orgSlug}/c/${overrun.slug}`);
+    await expect(page.locator("[data-pass-entry]")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("[data-pass-closed-link]")).toHaveCount(0);
 
-      // ── The upgrade page ─────────────────────────────────────────────────
-      await page.goto(`/o/${rig.orgSlug}/c/${closed.slug}/upgrade`);
-      const panel = page.locator(`[data-pass-closed-panel][data-pass-closed-reason="${reason}"]`);
-      await expect(panel).toBeVisible({ timeout: 30_000 });
-      await expect(panel.locator("[data-pass-closed-link]")).toHaveAttribute("href", expectedHref);
+    // ── The upgrade page ───────────────────────────────────────────────────
+    await page.goto(`/o/${rig.orgSlug}/c/${closed.slug}/upgrade`);
+    const panel = page.locator('[data-pass-closed-panel][data-pass-closed-reason="terminal"]');
+    await expect(panel).toBeVisible({ timeout: 30_000 });
+    await expect(panel.locator("[data-pass-closed-link]")).toHaveAttribute("href", expectedHref);
 
-      // Nothing on this page can start a purchase. All three selectors, because
-      // they are three different controls: the ticket is the priced card, the
-      // buy button is the checkout trigger, and `[data-pass-cta]` is what every
-      // paywall on the page answers to.
-      await expect(page.locator("[data-pass-ticket]")).toHaveCount(0);
-      await expect(page.locator("[data-pass-buy]")).toHaveCount(0);
-      await expect(page.locator("[data-pass-cta]")).toHaveCount(0);
-      // Page-wide, exactly as U1 and U6 do it: the worst thing this surface can
-      // do is quote a price for something the server will refuse.
-      expect(await page.locator("main").innerText()).not.toContain(passLabel("event_pass"));
-    });
-  }
+    // Nothing on this page can start a purchase. All three selectors, because
+    // they are three different controls: the ticket is the priced card, the
+    // buy button is the checkout trigger, and `[data-pass-cta]` is what every
+    // paywall on the page answers to.
+    await expect(page.locator("[data-pass-ticket]")).toHaveCount(0);
+    await expect(page.locator("[data-pass-buy]")).toHaveCount(0);
+    await expect(page.locator("[data-pass-cta]")).toHaveCount(0);
+    // Page-wide, exactly as U1 and U6 do it: the worst thing this surface can
+    // do is quote a price for something the server will refuse.
+    expect(await page.locator("main").innerText()).not.toContain(passLabel("event_pass"));
+
+    await page.goto(`/o/${rig.orgSlug}/c/${overrun.slug}/upgrade`);
+    await expect(page.locator("[data-pass-ticket]")).toContainText(passLabel("event_pass"), { timeout: 30_000 });
+    await expect(page.locator("[data-pass-buy]")).toBeVisible();
+  });
 
   test("the closed upgrade page is usable at 375px", async ({ page }) => {
     test.setTimeout(120_000);
@@ -1452,7 +1310,7 @@ test.describe("a competition past the pass line sells nothing", () => {
     // itself. This one belongs with the rest of #376's proof.
     await page.setViewportSize({ width: 375, height: 812 });
     const rig = await seedRig("cl375");
-    const closed = await seedClosedCompetition(rig.orgId, "cl375", "terminal");
+    const closed = await seedPasslessCompetition(rig.orgId, "closed375", CLOSED_COMPETITION);
     await signIn(page, rig.ownerEmail);
 
     await page.goto(`/o/${rig.orgSlug}/c/${closed.slug}/upgrade`);
@@ -1471,5 +1329,233 @@ test.describe("a competition past the pass line sells nothing", () => {
     const box = await panel.locator("[data-pass-closed-link]").boundingBox();
     expect(box, "the closed panel's link must be laid out at 375px").not.toBeNull();
     expect(box!.height).toBeGreaterThanOrEqual(44);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The pass's dates on every screen (plan 2026-12-06 Task C2b).
+//
+// A pass row is SEEDED here, not bought: the dates are the thing under test, and four states (waiting, running, in its last days, ended)
+// cannot be reached by one real purchase inside a test. The figures come from lib/event-pass-window.ts, never typed: the 30 days, the 90
+// days and the 7 days of "the last days" move with it. Each state is asserted on the three screens that show it: the competition's own
+// page, the buy page, and Plan & Billing. The "matches have already been played" wording of the buy page needs scored matches and is
+// held by the DB-backed upgrade-page tests (competition_has_play), not repeated here.
+// ---------------------------------------------------------------------------
+
+const DAY_MS = 24 * 3_600_000;
+const ago = (days: number): Date => new Date(Date.now() - days * DAY_MS);
+
+/** "11 Jan 2027": the date as the page prints it, in the organisation's zone (UTC here: the rig sets it). */
+const dateText = (d: Date): string =>
+  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(d);
+/** "11 Jan 2027, 10:05". */
+const dateTimeText = (d: Date): string =>
+  `${dateText(d)}, ${new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" }).format(d)}`;
+
+interface SeededPass {
+  /** What the pass's own line says it ends (or ended) on; for a waiting pass, the latest date. */
+  at: Date;
+}
+
+/** One pass row for the rig's competition, and the organisation's zone pinned to UTC. `clockStartedAt` null is a pass nothing has been played under. */
+async function seedPassRow(rig: { orgId: string; compId: string }, boughtDaysAgo: number, clockStartedDaysAgo: number | null): Promise<SeededPass> {
+  const bought = ago(boughtDaysAgo);
+  const clock = clockStartedDaysAgo === null ? null : ago(clockStartedDaysAgo);
+  const stop = new Date(bought.getTime() + PASS_SAFETY_STOP_DAYS * DAY_MS);
+  await withDb(async (sql) => {
+    await sql`update organizations set timezone = 'UTC' where id = ${rig.orgId}`;
+    await sql`
+      insert into competition_passes (competition_id, org_id, pass_key, purchased_at, clock_started_at, safety_stop_at)
+      values (${rig.compId}, ${rig.orgId}, 'event_pass', ${bought}, ${clock}, ${stop})`;
+  });
+  // The rule, restated from the design (the earlier of the clock's end and the stop), only to name the date the page must print.
+  const clockEnd = clock === null ? null : new Date(clock.getTime() + PASS_WINDOW_DAYS * DAY_MS);
+  return { at: clockEnd === null ? stop : new Date(Math.min(clockEnd.getTime(), stop.getTime())) };
+}
+
+test.describe("the pass's dates on the competition page, the buy page and Plan & Billing", () => {
+  test("waiting: the clock starts at the first match and the latest end is named", async ({ page }) => {
+    test.setTimeout(120_000);
+    const rig = await seedRig("dwait");
+    const pass = await seedPassRow(rig, 5, null);
+    await signIn(page, rig.ownerEmail);
+
+    const expected = `Your ${PASS_WINDOW_DAYS} days start at the first match. The pass ends ${dateText(pass.at)} at the latest.`;
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}`);
+    const line = page.locator('[data-pass-line][data-pass-line-phase="waiting"]').first();
+    await expect(line).toBeVisible({ timeout: 30_000 });
+    await expect(line).toHaveText(expected);
+    await expect(page.locator("[data-pass-held]")).toBeVisible();
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}/upgrade`);
+    await expect(page.locator('[data-pass-line][data-pass-line-phase="waiting"]').first()).toHaveText(expected, { timeout: 30_000 });
+
+    await page.goto(`/o/${rig.orgSlug}/settings/billing`);
+    await expect(page.locator('[data-pass-purchases] [data-pass-when="waiting"]')).toHaveText("starts at the first match", { timeout: 30_000 });
+  });
+
+  test("running: the end is named, amber and reassuring only in the last days", async ({ page }) => {
+    test.setTimeout(120_000);
+    const rig = await seedRig("drun");
+    // Bought 12 days ago, first match 10 days ago: 30 - 10 = 20 days left, well outside the last days.
+    const pass = await seedPassRow(rig, 12, 10);
+    await signIn(page, rig.ownerEmail);
+    expect(pass.at.getTime() - Date.now(), "the pass is not in its last days").toBeGreaterThan(PASS_ENDING_SOON_DAYS * DAY_MS);
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}`);
+    const line = page.locator('[data-pass-line][data-pass-line-phase="running"]').first();
+    await expect(line).toHaveText(`Ends ${dateTimeText(pass.at)}`, { timeout: 30_000 });
+    await expect(line).not.toHaveAttribute("data-pass-line-soon", /.*/);
+    await expect(page.locator("main")).not.toContainText("Nothing is deleted when it ends");
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}/upgrade`);
+    await expect(page.locator('[data-pass-line][data-pass-line-phase="running"]').first()).toHaveText(`Ends ${dateTimeText(pass.at)}`, { timeout: 30_000 });
+
+    await page.goto(`/o/${rig.orgSlug}/settings/billing`);
+    await expect(page.locator('[data-pass-purchases] [data-pass-when="running"]')).toHaveText(`ends ${dateText(pass.at)}`, { timeout: 30_000 });
+  });
+
+  test("the last days: the same line, flagged, and it says nothing is deleted", async ({ page }) => {
+    test.setTimeout(120_000);
+    const rig = await seedRig("dsoon");
+    // First match PASS_WINDOW_DAYS - 3 days ago: the pass ends in 3 days, inside the last PASS_ENDING_SOON_DAYS.
+    const pass = await seedPassRow(rig, PASS_WINDOW_DAYS, PASS_WINDOW_DAYS - 3);
+    await signIn(page, rig.ownerEmail);
+    expect(pass.at.getTime() - Date.now(), "the pass is in its last days").toBeLessThan(PASS_ENDING_SOON_DAYS * DAY_MS);
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}`);
+    const line = page.locator('[data-pass-line][data-pass-line-phase="running"]').first();
+    await expect(line).toHaveText(`Ends ${dateTimeText(pass.at)}. Nothing is deleted when it ends.`, { timeout: 30_000 });
+    await expect(line).toHaveAttribute("data-pass-line-soon", "true");
+    // The date is the amber piece, nothing else is.
+    await expect(line.locator("b")).toHaveText(dateTimeText(pass.at));
+    await expect(line.locator("b")).toHaveClass(/text-amber-800/);
+  });
+
+  test("ended: nothing is deleted, the day it ended is named, and the next steps are offered", async ({ page }) => {
+    test.setTimeout(120_000);
+    const rig = await seedRig("dend");
+    // Bought 100 days ago, first match 60 days ago: the clock ended it 30 days ago, before the stop (10 days ago).
+    const pass = await seedPassRow(rig, 100, 60);
+    await signIn(page, rig.ownerEmail);
+    expect(pass.at.getTime(), "the pass has ended").toBeLessThan(Date.now());
+
+    const expected = `Nothing is deleted. The pass ended on ${dateText(pass.at)}, so your plan’s limits apply again.`;
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}`);
+    const card = page.locator("[data-pass-ended]").first();
+    await expect(card.locator('[data-pass-line][data-pass-line-phase="ended"]')).toHaveText(expected, { timeout: 30_000 });
+    await expect(card.locator("[data-pass-ended-next]")).toBeVisible();
+    await expect(card.locator("[data-pass-ended-pro]")).toBeVisible();
+    // An ended pass is never shown as held, and nothing offers to buy it again.
+    await expect(page.locator("[data-pass-held]")).toHaveCount(0);
+    await expect(page.locator("[data-pass-entry]")).toHaveCount(0);
+
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}/upgrade`);
+    await expect(page.locator('[data-pass-line][data-pass-line-phase="ended"]').first()).toHaveText(expected, { timeout: 30_000 });
+    await expect(page.locator("[data-pass-buy]")).toHaveCount(0);
+
+    await page.goto(`/o/${rig.orgSlug}/settings/billing`);
+    await expect(page.locator('[data-pass-purchases] [data-pass-when="ended"]')).toHaveText(`ended ${dateText(pass.at)}`, { timeout: 30_000 });
+  });
+
+  // Review I3, driven on 2026-12-08 against a real server. The competition layout is built once and kept while a visitor moves between the pages
+  // below it, so a line finished THERE outlived the first match: back by links with no reload, a pass that was running still read "Your 30
+  // days start at the first match". The competition page now reads the pass's row itself on every visit. This is the drive, as a test: open the
+  // page (waiting), go by links to a match, have the first match started from somewhere else (the same call another device or tab makes, with
+  // no refresh in THIS tab), come back by the link, and read the line. Then the same for Settings (fix round 2: it mounts the same entry and
+  // drew the layout's old line), and for the pass ENDING while the tab stays open (the entry's state and line are one read, never "active"
+  // over "ended"). A reload is the control: it always said what is true.
+  test("the first match is started elsewhere while this tab stays open: back by links, with no reload, the page says running", async ({ page }) => {
+    test.setTimeout(180_000);
+    const rig = await seedRig("dlive");
+    await seedPassRow(rig, 3, null);
+    await signIn(page, rig.ownerEmail);
+    const api = page.request;
+    const compPath = `/o/${rig.orgSlug}/c/${rig.compSlug}`;
+
+    // One division, two entrants and one generated match, not started. The org's zone is UTC (seedPassRow).
+    const div = await apiJson<{ id: string; slug: string }>(api, `/api/v1/competitions/${rig.compId}/divisions`, "POST", { name: "Friday", ...GENERIC });
+    expect(div.status, "the division is created").toBe(201);
+    const entrants = await addEntrantsViaApi(api, div.data!.id, ["Reds", "Blues"], "team");
+    expect(entrants.ids, "anti-vacuity: two entrants to play each other").toHaveLength(2);
+    const { fixtureIds } = await createStageAndGenerate(api, div.data!.id);
+    expect(fixtureIds, "anti-vacuity: there is a match to start").toHaveLength(1);
+    expect((await apiJson(api, `/api/v1/divisions/${div.data!.id}/start`, "POST")).status, "the division is started").toBe(200);
+    const fixtureId = fixtureIds[0]!;
+
+    // 1. The page, before any match: waiting. Mark the document so a full reload would be seen.
+    await page.goto(compPath);
+    await expect(page.locator('[data-pass-line][data-pass-line-phase="waiting"]').first()).toBeVisible({ timeout: 30_000 });
+    await page.evaluate(() => {
+      (window as unknown as { __noReload: number }).__noReload = 1;
+    });
+
+    // 2. By links, to the match's page: the division, its fixtures tab, the match.
+    await page.locator(`a[href="${compPath}/d/${div.data!.slug}"]:visible`).first().click();
+    await page.waitForURL(new RegExp(`/d/${div.data!.slug}(\\?.*)?$`), { timeout: 30_000 });
+    await page.locator('a[href*="tab=fixtures"]:visible').first().click();
+    await page.locator('a[href*="/f/"]:visible').first().click();
+    await page.waitForURL(/\/f\/[^/?]+/, { timeout: 30_000 });
+
+    // 3. The first match is started from somewhere else: the API call a scorer's own device makes, not a click in this tab, so nothing here
+    //    refreshes the page.
+    const started = await apiJson(api, `/api/v1/fixtures/${fixtureId}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} });
+    expect(started.status, "the first match is started").toBe(201);
+
+    // 4. Back by the link to the competition. No reload happened: the marker survives.
+    await page.locator(`a[href="${compPath}"]:visible`).first().click();
+    await page.waitForURL(new RegExp(`${compPath}$`), { timeout: 30_000 });
+    const running = page.locator('[data-pass-line][data-pass-line-phase="running"]').first();
+    await expect(running, "the page drew its own, fresh line").toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-pass-line][data-pass-line-phase="waiting"]')).toHaveCount(0);
+    // The first match began now, so the pass ends WINDOW days from now: the day is that day (the time is the database's clock, so only the
+    // shape of it is asserted here).
+    await expect(running).toHaveText(/^Ends \d{1,2} [A-Za-z]{3} \d{4}, \d{2}:\d{2}$/);
+    await expect(running).toContainText(dateText(new Date(Date.now() + PASS_WINDOW_DAYS * DAY_MS)));
+    expect(await page.evaluate(() => (window as unknown as { __noReload?: number }).__noReload), "no reload happened on the way").toBe(1);
+
+    // 5. Settings, by its link, with no reload: it mounts the same entry and had no read of its own (re-review I-1), so it drew what the layout
+    //    built when this tab arrived, "start at the first match". It must say what the competition page just said.
+    await page.locator(`a[href="${compPath}/settings"]:visible`).first().click();
+    await page.waitForURL(new RegExp(`${compPath}/settings$`), { timeout: 30_000 });
+    const onSettings = page.locator('[data-pass-line][data-pass-line-phase="running"]').first();
+    await expect(onSettings, "Settings drew its own, fresh line").toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-pass-line][data-pass-line-phase="waiting"]')).toHaveCount(0);
+    await expect(onSettings).toContainText(dateText(new Date(Date.now() + PASS_WINDOW_DAYS * DAY_MS)));
+
+    // 6. The pass ends while this tab stays open (its first match is moved back past the window). Nothing refreshes the layout. Settings, then the
+    //    competition page, by links: the state and the line are one read each time, so neither says "Event Pass active" over "ended".
+    await withDb(async (sql) => {
+      await sql`update competition_passes set clock_started_at = ${ago(PASS_WINDOW_DAYS + 1)} where competition_id = ${rig.compId}`;
+    });
+    await page.locator(`a[href="${compPath}"]:visible`).first().click();
+    await page.waitForURL(new RegExp(`${compPath}$`), { timeout: 30_000 });
+    await expect(page.locator("[data-pass-ended]").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-pass-ended] [data-pass-line][data-pass-line-phase="ended"]').first()).toBeVisible();
+    await expect(page.locator("[data-pass-held]")).toHaveCount(0);
+    await page.locator(`a[href="${compPath}/settings"]:visible`).first().click();
+    await page.waitForURL(new RegExp(`${compPath}/settings$`), { timeout: 30_000 });
+    await expect(page.locator('[data-pass-ended] [data-pass-line][data-pass-line-phase="ended"]').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("[data-pass-held]")).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __noReload?: number }).__noReload), "no reload happened on the way").toBe(1);
+
+    // 7. The control: a reload says the same.
+    await page.reload();
+    await expect(page.locator('[data-pass-ended] [data-pass-line][data-pass-line-phase="ended"]').first()).toBeVisible({ timeout: 30_000 });
+  });
+
+  test("a competition with no pass says what the pass would give, before any match", async ({ page }) => {
+    test.setTimeout(120_000);
+    const rig = await seedRig("dnone");
+    await signIn(page, rig.ownerEmail);
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}/upgrade`);
+    const ticket = page.locator("[data-pass-ticket]");
+    await expect(ticket).toContainText(`One payment upgrades this competition for ${PASS_WINDOW_DAYS} days, starting at its first match.`, { timeout: 30_000 });
+    await expect(ticket).toContainText(`The pass ends ${PASS_SAFETY_STOP_DAYS} days after you buy it at the latest.`);
+    await expect(page.locator("main")).toContainText("The pass comes with AI credits and Seazn credits, given once. They expire when the pass ends.");
+    // No line of dates: there is no pass.
+    await expect(page.locator("[data-pass-line]")).toHaveCount(0);
   });
 });

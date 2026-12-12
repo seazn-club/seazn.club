@@ -92,7 +92,6 @@ export const KIND_HOOKS: Record<OutboxKind, KindHook> = {
   staff_credit_pack_grant_failed: {},
   staff_size_pack_grant_failed: {},
   staff_stream_credit_grant_failed: {},
-  staff_pass_credit_reversal_incomplete: {},
   staff_pass_rung_mismatch: {},
   staff_pass_unknown_competition: {},
   staff_stream_credit_clawback: {},

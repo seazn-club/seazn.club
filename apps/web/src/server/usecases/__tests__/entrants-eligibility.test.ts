@@ -738,13 +738,22 @@ describe.skipIf(!HAS_DB)("RS011 — organiser-side eligibility gates", () => {
       expect(await storedNames(s.fixture.id, s.entrant.id)).toEqual([s.banned.id]);
     });
 
-    it("an org WITHOUT discipline.enforced is unaffected; the same org WITH it is blocked", async () => {
+    // C4b (owner, 2026-12-10): the plan is not what holds the gate shut for a division that already uses suspensions, so the two halves of
+    // the old question are asked separately. A Community org's division that NEVER used discipline has no gate (here the ban is in
+    // ANOTHER division of the org, so this one holds nothing); a Community org's division that DOES hold the ban keeps the gate. The
+    // sequence across a plan ending is discipline-after-plan-ends.test.ts.
+    it("an org WITHOUT discipline.enforced: a division that never used suspensions is unaffected; one that holds the ban is blocked; the same org WITH it is blocked", async () => {
       const free = await seedBanScenario("community");
-      await seedSuspension(free.auth, free.division.id, free.banned.id, "active");
+      const elsewhere = await seedDivision(free.auth);
+      await seedSuspension(free.auth, elsewhere.division.id, free.banned.id, "active");
       await putLineup(free.auth, free.fixture.id, free.entrant.id, {
         slots: [slot(free.banned.id, 1)],
       });
       expect(await storedNames(free.fixture.id, free.entrant.id)).toEqual([free.banned.id]);
+      await seedSuspension(free.auth, free.division.id, free.banned.id, "active");
+      await expect(
+        putLineup(free.auth, free.fixture.id, free.entrant.id, { slots: [slot(free.banned.id, 1)] }),
+      ).rejects.toMatchObject({ status: 422, code: "SUSPENDED_PLAYER" });
 
       const paid = await seedBanScenario("pro");
       await seedSuspension(paid.auth, paid.division.id, paid.banned.id, "active");

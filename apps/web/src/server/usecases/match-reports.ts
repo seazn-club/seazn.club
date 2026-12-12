@@ -10,11 +10,11 @@ import "server-only";
 import type postgres from "postgres";
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { hasFeature } from "@/lib/entitlements";
 import { reportSubmittedEmail } from "@/lib/email";
 import { deferred } from "@/lib/deferred";
 import { dispatchNow, enqueueEmailOnce, expiryWithin, onceKey, recipientLocale } from "@/server/email-outbox";
 import type { AuthCtx } from "@/server/api-v1/auth";
+import { disciplineAccessIn } from "./discipline-gate";
 
 type Tx = postgres.TransactionSql;
 const superuser = sql as unknown as Tx;
@@ -279,30 +279,11 @@ export function __setBridgeProbeForTests(fn: BridgeProbe | null): void {
   bridgeProbe = fn ?? realBridgeProbe;
 }
 
-/** The competition an Event-Pass-lifted gate must be resolved against.
- *
- *  lib/entitlements.ts only consults `competition_passes` when a competition is
- *  in scope, so a gate on a key V393 lifts (`discipline.enforced`) that omits it makes the
- *  pass INVISIBLE — the org pays $29 and is refused on the competition it
- *  bought. Same shape as usecases/officials.ts's `competitionForDivision` (T6).
- *
- *  Pooled `sql`, and deliberately OUTSIDE the any tenant transaction:
- *  `resolve` queries the pooled proxy, and issuing that from inside a pinned
- *  tenant transaction asks the pool for a second connection while the first is
- *  still held — the self-deadlock lib/db.ts guards against.
- *
- *  A missing row yields `undefined`, which resolves the gate org-wide (the
- *  pre-V393 behaviour) and the 404 is raised inside the transaction as before. */
-async function competitionForDivision(divisionId: string): Promise<string | undefined> {
-  const [row] = await superuser<{ competition_id: string }[]>`
-    select competition_id from divisions where id = ${divisionId}`;
-  return row?.competition_id;
-}
-
 /**
  * Soft bridge into SPEC-1 (V293): for each misconduct/red-card incident that
  * names a person, raise a *pending* suspension the organiser confirms/adjusts.
- * Guarded so it ships dark: (1) the org must have discipline.enforced, (2) the
+ * Guarded so it ships dark: (1) discipline must run in the division (the plan has discipline.enforced, or the division already uses
+ * suspensions: `discipline-gate.ts`), (2) the
  * suspensions table must exist at all (to_regclass probe). Idempotent under the
  * V294 suspensions_report_once partial index — rule_key = report:<foId>,
  * bucket = incident index. Never auto-confirms; never blocks the submit.
@@ -312,8 +293,8 @@ async function bridgeReportSuspensions(a: ReportAssignment, incidents: ReportInc
     .map((inc, idx) => ({ inc, idx }))
     .filter(({ inc }) => SUSPENDABLE.includes(inc.kind) && !!inc.person_id);
   if (targets.length === 0) return;
-  const competitionId = await competitionForDivision(a.division_id);
-  if (!(await hasFeature(a.org_id, "discipline.enforced", competitionId))) return;
+  // C4b: the plan, or a division that already uses suspensions after it ended (`discipline-gate.ts`); the pass is read per competition there.
+  if ((await disciplineAccessIn(a.org_id, a.division_id)) === "none") return;
   if (!(await bridgeProbe())) return;
   // Only real persons in this org — a stale picker id must not FK-fail submit.
   const personIds = [...new Set(targets.map((t) => t.inc.person_id!))];

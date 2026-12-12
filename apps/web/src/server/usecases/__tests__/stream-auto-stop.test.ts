@@ -35,7 +35,7 @@ vi.mock("@/lib/sentry", () => ({ captureError: sentry.captureError }));
 const hook = vi.hoisted(() => ({ onLockOrg: null as null | ((orgId: string) => Promise<void>), calls: 0 }));
 vi.mock("../stream-credits", async (importOriginal) => {
   const real = await importOriginal<typeof import("../stream-credits")>();
-  return { ...real, lockOrg: async (...a: Parameters<typeof real.lockOrg>) => { hook.calls++; if (hook.onLockOrg) await hook.onLockOrg(a[1]); return real.lockOrg(...a); } };
+  return { ...real, takeOrgLock: async (...a: Parameters<typeof real.takeOrgLock>) => { hook.calls++; if (hook.onLockOrg) await hook.onLockOrg(a[1]); return real.takeOrgLock(...a); } };
 });
 
 const HAS_DB = !!process.env.DATABASE_URL;

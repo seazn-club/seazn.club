@@ -117,6 +117,12 @@ describe("Community is named only for Community's own figure, on a Community vie
     expect(checked).toBe(3);
   });
 
+  it("a Community viewer whose limit is a staff limit that EQUALS Community's figure: not named (the number alone cannot tell the owners apart)", () => {
+    expect(entrantCapFor(FIGURE, "community", FIGURE, true)).toEqual({ cap: FIGURE, community: false });
+    // The pair: the same figures with no staff limit name Community.
+    expect(entrantCapFor(FIGURE, "community", FIGURE, false)).toEqual({ cap: FIGURE, community: true });
+  });
+
   it("Community's figure unread (the catalogue read failed): the limit is stated without a plan's name, never with a guessed one", () => {
     expect(entrantCapFor(FIGURE, "community", null)).toEqual({ cap: FIGURE, community: false });
   });

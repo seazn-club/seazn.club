@@ -15,6 +15,7 @@
 // are about the figures and copy a buyer actually reads.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
 
 const h = vi.hoisted(() => ({
   currency: "usd" as "usd" | "eur" | "gbp" | "inr",
@@ -55,8 +56,8 @@ vi.mock("next/navigation", () => ({
 
 import PricingPage from "../page";
 import {
-  HIDDEN_PASS_KEYS,
-  SELLABLE_PASS_KEYS,
+  PASS_KEYS,
+  RETIRED_PASS_KEYS,
   SUPPORTED_CURRENCIES,
   formatMinor,
   passPrice,
@@ -76,11 +77,10 @@ import {
 import type { MatrixData } from "@/lib/pricing-matrix";
 import type { Dict } from "@/lib/i18n-constants";
 
-/** Each rung's usd price AS THE PAGE RENDERS IT — derived, never typed. W3
- *  repriced both rungs onto charm points ("$15" became "$11.99"), and a typed
+/** The pass's usd price AS THE PAGE RENDERS IT — derived, never typed. W3
+ *  repriced onto charm points ("$15" became "$11.99"), and a typed
  *  string would have turned a legitimate reprice into a page regression. */
 const M_PRICE = formatMinor(passPrice("usd", "event_pass"), "usd");
-const L_PRICE = formatMinor(passPrice("usd", "event_pass_l"), "usd");
 
 /**
  * The keys this page's Event Pass ticket renders from: the two V341 makes the
@@ -88,8 +88,8 @@ const L_PRICE = formatMinor(passPrice("usd", "event_pass_l"), "usd");
  * pass/Pro comparator.
  *
  * NOT a mirror of the live matrix. The figures are V577's SHAPE: the pass and Pro have a NULL entrants cell (each format's own
- * maximum, never "unlimited"), the pass beats Pro on divisions, and `event_pass_l`'s hidden cells differ from M's on purpose so a
- * stub that quoted the wrong rung would show. The live figures are pinned against `plan_entitlements` by
+ * maximum, never "unlimited"), the pass beats Pro on divisions, and `event_pass_l`'s rows (still in the database until the contract migration) differ from the pass's on purpose so a
+ * stub that quoted the retired rung would show. The live figures are pinned against `plan_entitlements` by
  * lib/__tests__/pricing-cards.test.ts and lib/__tests__/pricing-crossover.test.ts, which is where that job belongs. Every
  * assertion in this file that quotes a figure reads it back out of THIS table (`cellOf`), so a number lives in one place.
  */
@@ -204,8 +204,16 @@ describe("/pricing's box office board (R14)", () => {
   });
 });
 
+/** The Event Pass answer's words about its AI credits, worked by hand: the count in its own plural, and when they expire. */
+const AI_TOP_UP: Record<string, (n: number) => string> = {
+  en: (n) => `a one-time AI credit top-up (+${n} AI credit${n === 1 ? "" : "s"}) that expires when the pass ends`,
+  es: (n) => `una recarga de créditos de IA de una sola vez (+${n} crédito${n === 1 ? "" : "s"} de IA) que caduca cuando termina el pase`,
+  fr: (n) => `une recharge ponctuelle de crédits IA (+${n} crédit${n === 1 ? "" : "s"} IA) qui expire à la fin du pass`,
+  nl: (n) => `een eenmalige AI-creditbijboeking (+${n} AI-credit${n === 1 ? "" : "s"}) die vervalt als de pass afloopt`,
+};
+
 describe("/pricing's Event Pass ticket sells only the rung that is on sale", () => {
-  it("the stub quotes the M rung's price, caps and one-time credits — never L's", async () => {
+  it("the stub quotes the pass's price, caps and one-time credits — never the retired rung's", async () => {
     const { markup, text, plain } = await render();
     const stub = textOfMarkup(elementOf(markup, 'data-pass-stub="true"'));
     expect(markup, "the stub itself").toContain("data-pass-stub");
@@ -227,25 +235,22 @@ describe("/pricing's Event Pass ticket sells only the rung that is on sale", () 
     const communityCredits = cellOf("community", "streaming.credits.monthly");
     const proCredits = cellOf("pro", "streaming.credits.monthly");
     const hiddenCredits = cellOf("event_pass_l", "streaming.credits.monthly");
-    expect(text).toContain(`+${passCredits} Seazn credits, one-time`);
+    expect(stub).toContain(`+${passCredits} Seazn credits, one-time. They expire when the pass ends.`);
     expect(text).not.toMatch(/AI credits, one-time|AI credits \/ month/);
     // Each plan's own monthly figure, singular or plural by its count.
     expect(text).toContain(`${communityCredits} Seazn credits / month`);
     expect(text).toContain(`${proCredits} Seazn credits / month`);
     expect(text).not.toContain(`+${hiddenCredits} Seazn credits`);
 
-    // The negative half, about the CAPS and the PRICE, not just the ladder
-    // markup — L's price alone could plausibly appear in unrelated FAQ prose.
-    for (const hidden of HIDDEN_PASS_KEYS) expect(markup, hidden).not.toContain(`"${hidden}"`);
-    expect(text, "L's caps are its whole sales pitch").not.toContain(
+    // The negative half, about the CAPS, not just the ladder markup: the
+    // retired rung's rows are still in the table above and must not reach the page.
+    for (const hidden of RETIRED_PASS_KEYS) expect(markup, hidden).not.toContain(`"${hidden}"`);
+    expect(text, "the retired rung's caps are not quoted").not.toContain(
       `${cellOf("event_pass_l", "divisions.per_competition.max")} divisions × ${cellOf("event_pass_l", "entrants.per_division.max")}`,
     );
-    expect(text, "the L price point").not.toContain(L_PRICE);
-    // Anti-vacuity: L's price is a real, DIFFERENT number, and something
-    // really is hidden.
-    expect(M_PRICE).not.toBe(L_PRICE);
-    expect(HIDDEN_PASS_KEYS.length).toBeGreaterThan(0);
-    expect(passCredits, "the differential: M's one-off credits are not L's").not.toBe(hiddenCredits);
+    // Anti-vacuity: a retired rung exists to be kept out, and its figures really DIFFER from the pass's.
+    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
+    expect(passCredits, "the differential: the pass's one-off credits are not the retired rung's").not.toBe(hiddenCredits);
   });
 
   it("says 'the format's maximum' for a NULL entrants cell, and prints the number once the cell has one", async () => {
@@ -376,9 +381,9 @@ describe("/pricing's comparison table has no column for a rung nobody can buy", 
     expect(markup).toContain("data-pricing-matrix");
     expect(rendered).toContain("community");
     expect(rendered).toContain("pro");
-    for (const sellable of SELLABLE_PASS_KEYS) expect(rendered).toContain(sellable);
+    for (const sellable of PASS_KEYS) expect(rendered).toContain(sellable);
     // …and the negative.
-    for (const hidden of HIDDEN_PASS_KEYS) {
+    for (const hidden of RETIRED_PASS_KEYS) {
       expect(rendered, `${hidden} has no column`).not.toContain(hidden);
       const label = (enMarketing as Record<string, string>)["pricing.table.pass"]!;
       expect(text, "no heading names the hidden rung").not.toContain(
@@ -714,7 +719,7 @@ describe("the plan cards speak the visitor's language", () => {
   it("renders every card bullet in English on /en/pricing", async () => {
     const { plain } = await render(LIVE, "en");
     const expected = bulletsIn("en");
-    expect(expected.length, "no bullets to check — the cards render nothing").toBe(22);
+    expect(expected.length, "no bullets to check — the cards render nothing").toBe(24);
     for (const bullet of expected) expect(plain, bullet).toContain(bullet);
   });
 
@@ -724,7 +729,7 @@ describe("the plan cards speak the visitor's language", () => {
       const { plain } = await render(LIVE, locale);
       const translated = bulletsIn(locale);
       const english = bulletsIn("en");
-      expect(translated.length).toBe(22);
+      expect(translated.length).toBe(24);
 
       for (const bullet of translated) {
         expect(plain, `${locale}: missing "${bullet}"`).toContain(bullet);
@@ -925,11 +930,51 @@ describe("/pricing reads every figure from its source", () => {
         const answer = plain.slice(at + question.length, at + question.length + 1200);
         expect(answer, `${locale}: the answer names +${want}`).toMatch(new RegExp(`\\(\\+${want} `));
         expect(answer, `${locale}: no other pass figure`).not.toMatch(new RegExp(`\\+${gone}\\b`));
+        expect(answer, `${locale}: and that they expire with the pass`).toContain(AI_TOP_UP[locale]!(want));
         expect(answer, `${locale}: no placeholder`).not.toMatch(/\{[a-z]\w*\}/i);
         checked += 1;
       }
     }
     expect(checked, "anti-vacuity: four locales, the live figure and a moved one").toBe(8);
+  });
+
+  it("one credit of a pass is named in the singular, on the ticket and in the Event Pass answer, in every locale", async () => {
+    const TICKET: Record<string, string> = {
+      en: "+1 Seazn credit, one-time. It expires when the pass ends.",
+      es: "+1 crédito Seazn, una sola vez. Caduca cuando termina el pase.",
+      fr: "+1 crédit Seazn, une seule fois. Il expire à la fin du pass.",
+      nl: "+1 Seazn-credit, eenmalig. Hij vervalt als de pass afloopt.",
+    };
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const ai = (await render(withCell("event_pass", "ai.credits.monthly", 1), locale)).plain;
+      expect(ai, `${locale}: the answer`).toContain(AI_TOP_UP[locale]!(1));
+      const seazn = await render(withCell("event_pass", "streaming.credits.monthly", 1), locale);
+      expect(decode(textOfMarkup(elementOf(seazn.markup, 'data-pass-stub="true"'))), `${locale}: the ticket`).toContain(TICKET[locale]!);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+  });
+
+  it("the comparison's notes on both credits say a pass's expire when the pass ends, in the table and on the phone accordion", async () => {
+    const SAYS: Record<string, string> = {
+      en: "once with an Event Pass, and those expire when the pass ends",
+      es: "una sola vez con un Event Pass, y esos caducan cuando termina el pase",
+      fr: "une seule fois avec un Event Pass, et ceux-ci expirent à la fin du pass",
+      nl: "eenmalig bij een Event Pass, en die vervallen als de pass afloopt",
+    };
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"]) {
+      const { markup } = await render(LIVE, locale);
+      const table = decode(/<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!);
+      const accordion = decode(/data-pricing-accordion[\s\S]*$/.exec(markup)![0]);
+      // The table has one row for each credit; the phone layout repeats both rows under Community, Event Pass and Pro.
+      for (const [name, where, rows] of [["table", table, 2], ["accordion", accordion, 2 * 3]] as const) {
+        expect(where.split(SAYS[locale]!).length - 1, `${locale}: the AI row and the Seazn row in the ${name}`).toBe(rows);
+        checked += 1;
+      }
+    }
+    expect(checked, "anti-vacuity: four locales, two layouts").toBe(8);
   });
 
   it("hides the Event Pass FAQ entry, not a half-written sentence, when the pass's AI-credit row cannot be read", async () => {
@@ -986,5 +1031,56 @@ describe("retired plans and rungs never reach the rendered page", () => {
     expect(markup).not.toMatch(/data-pricing-column="event_pass_l"/);
     expect(markup).not.toMatch(/data-pricing-accordion-plan="event_pass_l"/);
     expect(markup).not.toMatch(/data-pass-stub-slot="event_pass_l"/);
+  });
+});
+
+// ── plan-limits C7 (point 3): the right-hand end of Pro's longest cell read pale. The comparison table's wrapper carries `scroll-x-fade`, a
+// PERMANENT gradient over its last 24px; at 1280 the table does not overflow, so nothing was scrolling and the gradient simply sat on
+// the last column's text ("Format maximum" in the Pro column). The last column now keeps clear of the fade. Measured in a browser: before the
+// padding the text's right edge was inside the gradient's box; the test below reads the gradient's width OUT OF globals.css and the cells'
+// padding out of the rendered markup, so moving either moves the test.
+describe("/pricing's comparison table keeps its last column clear of the scroll fade (plan-limits C7)", () => {
+  /** A Tailwind spacing step is 0.25rem = 4px at the 16px root; `w-6` is 24px. */
+  const px = (step: string): number => Number(step) * 4;
+
+  const fadeWidthPx = (): number => {
+    const css = readFileSync(`${process.cwd()}/src/app/globals.css`, "utf8");
+    const rule = /\.scroll-x-fade::after\s*\{([^}]*)\}/.exec(css)?.[1];
+    expect(rule, "globals.css still declares the fade's ::after rule").toBeTruthy();
+    const w = /\bw-(\d+)\b/.exec(rule!)?.[1];
+    expect(w, "the fade rule names its width as a w-N step").toBeTruthy();
+    return px(w!);
+  };
+
+  const classOf = (tag: string): string => /class="([^"]*)"/.exec(tag)?.[1] ?? "";
+  const padRightPx = (cls: string): number => {
+    const m = /(?:^|\s)pr-(\d+)(?:\s|$)/.exec(cls)?.[1];
+    return m === undefined ? 0 : px(m);
+  };
+
+  it.each(["en", "es", "fr", "nl"])("%s: every cell of the last column clears the fade, header and body", async (locale) => {
+    const { markup } = await render(LIVE, locale);
+    const wrapper = /<div[^>]*class="([^"]*)"[^>]*>\s*<table[^>]*data-pricing-matrix/.exec(markup)?.[1];
+    expect(wrapper, "the table's wrapper").toBeTruthy();
+    // The premise: the wrapper still has the fade. If it is ever dropped the padding is harmless and this test has nothing to say.
+    expect(wrapper).toContain("scroll-x-fade");
+    const fade = fadeWidthPx();
+
+    const table = /<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!;
+    const columns = [...table.matchAll(/data-pricing-column="/g)].length;
+    expect(columns, `${locale}: the header names its plan columns`).toBeGreaterThan(1);
+    let checked = 0;
+    for (const row of table.split("<tr").slice(1)) {
+      const cells = [...row.matchAll(/<(th|td)\b([^>]*)>/g)].map((m) => m[0]);
+      // A section heading row is ONE cell spanning the table; it has no last column of its own.
+      if (cells.length !== columns + 1) continue;
+      const last = cells[cells.length - 1]!;
+      expect(padRightPx(classOf(last)), `${locale}: ${last}`).toBeGreaterThan(fade);
+      // …and only the last column is padded: the others keep the table's own 12px, so the columns stay even.
+      for (const other of cells.slice(0, -1)) expect(padRightPx(classOf(other)), `${locale}: ${other}`).toBe(0);
+      checked += 1;
+    }
+    // Anti-vacuity: the header row plus every data row, on a table of more than twenty rows. Zero checked would pass every line above.
+    expect(checked, `${locale}: rows checked`).toBeGreaterThan(20);
   });
 });

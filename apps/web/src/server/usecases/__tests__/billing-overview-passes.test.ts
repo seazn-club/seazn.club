@@ -30,7 +30,8 @@ vi.mock("@/lib/stripe", () => ({
 
 import { sql } from "@/lib/db";
 import { getPassPurchases } from "../billing-manage";
-import type { PassKey } from "@/lib/currency";
+import type { PassKey, RetiredPassKey } from "@/lib/currency";
+import { PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 12);
@@ -63,7 +64,7 @@ async function grantPass(
   orgId: string,
   intent: string | null,
   purchasedAt: string,
-  passKey: PassKey,
+  passKey: PassKey | RetiredPassKey,
 ): Promise<void> {
   await sql`
     insert into competition_passes (competition_id, org_id, stripe_payment_intent, purchased_at, pass_key)
@@ -123,33 +124,30 @@ describe.skipIf(!HAS_DB)("getPassPurchases", () => {
     expect(rows[1].purchasedIso).toBe("2026-03-01T10:00:00.000Z");
   });
 
-  it("carries the RUNG that was bought, on every row", async () => {
-    // v17 #294. Without it the billing list renders a $29 M purchase and a $59
-    // L purchase identically. `amountMinor` cannot stand in: it is null for a
-    // staff grant and null again whenever the Stripe read fails — precisely
-    // the rows where nothing else identifies the purchase.
+  it("carries the RUNG that was bought on every row, and reads a row naming the retired larger rung as the one rung", async () => {
+    // v17 #294. The billing list carries the rung on each row. `amountMinor` cannot stand in: it is null for a staff grant and null
+    // again whenever the Stripe read fails — precisely the rows where nothing else identifies the purchase.
+    //
+    // The larger rung's `plans` row stays until the contract migration (the foreign key on `competition_passes.pass_key` allows
+    // it), so a row that names it CAN exist: one the old app wrote between the migration and the deploy. The reader answers with
+    // the rung that is sold (`isPassKey`) rather than hand the page a key the dictionary no longer has a name for.
     const orgId = await seedOrg();
-    const small = await seedComp(orgId, "small-open");
-    const big = await seedComp(orgId, "big-open");
-    await grantPass(small.id, orgId, `pi_${uniq()}`, "2026-03-01T10:00:00Z", "event_pass");
-    await grantPass(big.id, orgId, `pi_${uniq()}`, "2026-09-01T10:00:00Z", "event_pass_l");
+    const current = await seedComp(orgId, "small-open");
+    const legacy = await seedComp(orgId, "big-open");
+    await grantPass(current.id, orgId, `pi_${uniq()}`, "2026-03-01T10:00:00Z", "event_pass");
+    await grantPass(legacy.id, orgId, `pi_${uniq()}`, "2026-09-01T10:00:00Z", "event_pass_l");
     stripeMock.list.mockResolvedValue(invoiceFor(2900));
 
-    const byId = Object.fromEntries(
-      (await getPassPurchases(orgId)).map((r) => [r.competitionId, r.passKey]),
-    );
+    const rows = await getPassPurchases(orgId);
+    const byId = Object.fromEntries(rows.map((r) => [r.competitionId, r.passKey]));
 
-    // Both arms: "L reads L" alone would pass against a reader hardcoded to L.
-    expect(byId[big.id]).toBe("event_pass_l");
-    expect(byId[small.id]).toBe("event_pass");
+    // Anti-vacuity: both rows came back, and the stored key really is the retired one.
+    expect(rows).toHaveLength(2);
+    const [stored] = await sql<{ pass_key: string }[]>`select pass_key from competition_passes where competition_id = ${legacy.id}`;
+    expect(stored?.pass_key).toBe("event_pass_l");
+    expect(byId[legacy.id], "the retired rung reads as the one that is sold").toBe("event_pass");
+    expect(byId[current.id]).toBe("event_pass");
   });
-
-  // Deliberately NOT tested from the database: `competition_passes.pass_key`
-  // carries an FK to `plans` (V341's own RED was that violation), so a row with
-  // an unrecognised rung cannot exist. The `isPassKey` guard in
-  // `getPassPurchases` is defence against a build predating a rung someone
-  // else's migration added, and the only way to exercise it would be to insert
-  // a bogus `plans` row — a GLOBAL table other suites read from.
 
   it("takes the amount and the hosted invoice link from the pass's own invoice", async () => {
     const orgId = await seedOrg();
@@ -250,32 +248,69 @@ describe.skipIf(!HAS_DB)("getPassPurchases", () => {
     expect(await getPassPurchases(orgId)).toEqual([]);
   });
 
-  // SPEC-4 §9: `ended` mirrors the resolver lock (isPassLocked) — the badge the
-  // billing page will render (SPEC-6 UI). A running competition's pass is
-  // active; a completed/archived one, or one whose end date passed the 7-day
-  // grace, is ended.
-  it("marks the pass ended exactly when its competition is locked", async () => {
+  // `ended` is the resolver's own question about the pass (design 2026-12-06 §4: 30 days from the first match, 90 from the purchase), so the
+  // badge and the limits agree. The competition's status and dates have no part in it.
+  it("marks a pass ended exactly when its window is over", async () => {
     const orgId = await seedOrg();
-    const live = await seedComp(orgId, "live-cup");
-    const done = await seedComp(orgId, "done-cup");
-    const shelved = await seedComp(orgId, "shelved-cup");
-    const lapsed = await seedComp(orgId, "lapsed-cup");
-    await grantPass(live.id, orgId, null, "2026-01-01T09:00:00Z", "event_pass");
-    await grantPass(done.id, orgId, null, "2026-01-02T09:00:00Z", "event_pass");
-    await grantPass(shelved.id, orgId, null, "2026-01-03T09:00:00Z", "event_pass");
-    await grantPass(lapsed.id, orgId, null, "2026-01-04T09:00:00Z", "event_pass");
-    await setCompLifecycle(live.id, "live", null);
-    await setCompLifecycle(done.id, "completed", null);
-    await setCompLifecycle(shelved.id, "archived", null);
-    // A live competition whose end date passed more than 7 days ago (grace).
-    const eightDaysAgo = new Date(Date.now() - 8 * 86_400_000).toISOString().slice(0, 10);
-    await setCompLifecycle(lapsed.id, "live", eightDaysAgo);
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const rows = [
+      { slug: "waiting", bought: 89, started: null, status: "live", endsOn: null, ended: false },
+      { slug: "playing", bought: 40, started: 29, status: "live", endsOn: null, ended: false },
+      { slug: "finished-early", bought: 40, started: 29, status: "completed", endsOn: "2020-01-01", ended: false },
+      { slug: "shelved-early", bought: 40, started: 29, status: "archived", endsOn: null, ended: false },
+      { slug: "played-out", bought: 40, started: 31, status: "live", endsOn: "2099-01-01", ended: true },
+      { slug: "never-played", bought: 91, started: null, status: "live", endsOn: null, ended: true },
+    ];
+    const want: Record<string, boolean> = {};
+    for (const row of rows) {
+      const comp = await seedComp(orgId, row.slug);
+      await grantPass(comp.id, orgId, null, daysAgo(row.bought), "event_pass");
+      if (row.started !== null) {
+        await sql`update competition_passes set clock_started_at = ${daysAgo(row.started)} where competition_id = ${comp.id}`;
+      }
+      await setCompLifecycle(comp.id, row.status, row.endsOn);
+      want[comp.id] = row.ended;
+    }
+    expect(Object.fromEntries((await getPassPurchases(orgId)).map((r) => [r.competitionId, r.ended]))).toEqual(want);
+    expect(Object.keys(want)).toHaveLength(rows.length);
+  });
 
-    const byId = Object.fromEntries((await getPassPurchases(orgId)).map((r) => [r.competitionId, r]));
-
-    expect(byId[live.id].ended).toBe(false);
-    expect(byId[done.id].ended).toBe(true);
-    expect(byId[shelved.id].ended).toBe(true);
-    expect(byId[lapsed.id].ended).toBe(true);
+  // The line beside each purchase (plan C2b): where the pass stands and the day. The expected instants are built from the inputs and the
+  // declared figures (30 days from the first match, 90 from the purchase), never from the SQL function the code reads them with.
+  it("reports where each pass stands and the instant its line is written from", async () => {
+    const orgId = await seedOrg();
+    await sql`update organizations set timezone = 'Pacific/Auckland' where id = ${orgId}`;
+    const DAY = 86_400_000;
+    const at = (daysAgo: number) => new Date(Math.floor((Date.now() - daysAgo * DAY) / 1000) * 1000);
+    const cases = [
+      // slug, bought (days ago), clock started (days ago)
+      { slug: "st-waiting", bought: 10, started: null, kind: "waiting" },
+      { slug: "st-running", bought: 40, started: 5, kind: "running" },
+      { slug: "st-ended", bought: 80, started: 40, kind: "ended" },
+      { slug: "st-stopped", bought: 100, started: null, kind: "ended" },
+    ] as const;
+    const want: Record<string, { kind: string; at: number }> = {};
+    for (const c of cases) {
+      const comp = await seedComp(orgId, c.slug);
+      const bought = at(c.bought);
+      await grantPass(comp.id, orgId, null, bought.toISOString(), "event_pass");
+      let end = bought.getTime() + PASS_SAFETY_STOP_DAYS * DAY;
+      if (c.started !== null) {
+        const started = at(c.started);
+        await sql`update competition_passes set clock_started_at = ${started.toISOString()} where competition_id = ${comp.id}`;
+        end = Math.min(started.getTime() + PASS_WINDOW_DAYS * DAY, end);
+      }
+      want[comp.id] = { kind: c.kind, at: end };
+    }
+    const rows = await getPassPurchases(orgId);
+    expect(rows).toHaveLength(cases.length);
+    for (const r of rows) {
+      const expected = want[r.competitionId]!;
+      expect(r.status.kind, r.competitionName).toBe(expected.kind);
+      const instant = r.status.kind === "waiting" ? r.status.stopsAt : r.status.kind === "running" ? r.status.endsAt : r.status.kind === "ended" ? r.status.endedAt : null;
+      expect(instant?.getTime(), r.competitionName).toBe(expected.at);
+      expect(r.ended).toBe(expected.kind === "ended");
+      expect(r.tz, "the organisation's own zone").toBe("Pacific/Auckland");
+    }
   });
 });

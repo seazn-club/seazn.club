@@ -2,10 +2,9 @@ import "server-only";
 // Fixtures written outside bulk generation: ladder challenges and ad-hoc single
 // fixtures.
 
-import { sql, withTenant } from "@/lib/db";
+import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { americanoAdhocRefusal } from "@/lib/americano-door";
-import { requireFeature } from "@/lib/entitlements";
 import { swissRefusal } from "../swiss-refusal";
 import { roundRobinRefusal } from "../roundrobin-refusal";
 import { hasActiveAbandonSql } from "../../engine-db/recorded-abandon";
@@ -34,16 +33,17 @@ import { appendMissingToStage, missingFromLadder } from "../ladder-late-entry";
  *  fallback.) */
 export const DEFAULT_LADDER_CHALLENGE_RANGE = 3;
 
+/**
+ * A challenge on a ladder that exists. The plan (`formats.advanced`) is NOT asked here (Event Pass programme C4, owner 2026-12-08):
+ * it gates CREATING a ladder or an Americano stage (`createStages`, `createFromTemplate`: usecases/format-gates.ts), so a ladder that
+ * exists was made while the plan or the pass allowed it, and that is proof enough. The pass ending, or the club leaving Pro, does not
+ * stop a ladder that is under way. A NEW ladder stays refused.
+ */
 export async function issueChallenge(
   auth: AuthCtx,
   stageId: string,
   input: { challenger_id: string; opponent_id: string },
 ): Promise<{ fixture_id: string; ladder_order: string[] }> {
-  const [ladderComp] = await sql<{ competition_id: string }[]>`
-    select d.competition_id from stages s
-    join divisions d on d.id = s.division_id
-    where s.id = ${stageId}`;
-  await requireFeature(auth.orgId, "formats.advanced", ladderComp?.competition_id);
   const write = await withTenant(auth.orgId, async (tx) => {
     const [stage] = await tx<
       { division_id: string; kind: string; config: Record<string, unknown>; competition_id: string }[]

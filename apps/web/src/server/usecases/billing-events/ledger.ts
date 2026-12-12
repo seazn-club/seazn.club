@@ -9,6 +9,7 @@ import { invoiceSubId } from "./invoices";
 import { checkoutGroupId, resolveGroupForStripeSub } from "./group-resolution";
 import { alertStuckEventParked } from "./staff-alerts";
 import { BillingGroupNotLinkedError } from "./lifecycle-mail";
+import { HANDOVER_TIDY_ID_PREFIX, STUCK_EVENT_PARKED_ATTEMPTS, handoverTidyFacts, isHandoverTidyId, sweepHandoverTidy } from "@/server/usecases/billing-group-handover";
 
 // ---------------------------------------------------------------------------
 // Ledger
@@ -20,6 +21,10 @@ export interface LedgerRow {
   org_id: string | null;
   org_name?: string | null;
   subscription_id?: string | null; // resolved group (#223)
+  /** Only on a parked hand-over tidy-up row (`stuckLedgerEvents`): the Stripe customer whose cards are still to be detached. */
+  customer_id?: string | null;
+  /** Only on a parked hand-over tidy-up row: the departing payer's payment methods (`pm_...`) still to be detached in Stripe. */
+  retire?: string[] | null;
   received_at: string;
   processed_at: string | null;
 }
@@ -145,7 +150,7 @@ export async function ledgerByIds(ids: string[]): Promise<Map<string, LedgerRow>
  * replay-idempotent by contract, so replaying a `received` row is always safe.
  *
  * A row is retried up to 3 times; on the 3rd-attempt row it is PARKED
- * (replay_attempts set to 4, which the `< 4` filter excludes from every future
+ * (replay_attempts set to STUCK_EVENT_PARKED_ATTEMPTS, 4, which the `<` filter excludes from every future
  * sweep) and staff are alerted ONCE, so the sweep stays quiet instead of
  * hammering a permanently-broken event. The park is the transition (R6): it
  * moves the row from 3 to 4 or matches nothing, so of two overlapping passes
@@ -159,6 +164,9 @@ export async function sweepStuckEvents(limit = 25): Promise<{
   alerted: number;
 }> {
   if (!process.env.STRIPE_SECRET_KEY) return { replayed: 0, failed: 0, alerted: 0 };
+  // `replay_attempts < 4` is a LITERAL on purpose, never `${STUCK_EVENT_PARKED_ATTEMPTS}`: a bound parameter is `< $1` to the planner, which cannot
+  // prove it implies the partial index `billing_events_unprocessed_idx`'s predicate (V537: "the sweep states `replay_attempts < 4` literally"), so a
+  // generic plan seq-scans the table. resolvers-plpgsql.test.ts pins that this literal equals STUCK_EVENT_PARKED_ATTEMPTS.
   const rows = await sql<{ id: string; type: string; replay_attempts: number }[]>`
     select id, type, replay_attempts from billing_events
     where processed_at is null
@@ -173,20 +181,34 @@ export async function sweepStuckEvents(limit = 25): Promise<{
     // Cap reached: park it (3 → 4, never selected again) and alert once. A pass
     // whose park matches nothing lost the row to an overlapping pass, which
     // counts and pages it.
-    if (row.replay_attempts >= 3) {
+    if (row.replay_attempts >= STUCK_EVENT_PARKED_ATTEMPTS - 1) {
       const parked = await sql`
-        update billing_events set replay_attempts = 4
-         where id = ${row.id} and replay_attempts = 3
+        update billing_events set replay_attempts = ${STUCK_EVENT_PARKED_ATTEMPTS}
+         where id = ${row.id} and replay_attempts = ${STUCK_EVENT_PARKED_ATTEMPTS - 1}
         returning id`;
       if (parked.length > 0) {
         alerted++;
-        await alertStuckEventParked({ eventId: row.id, eventType: row.type, attempts: row.replay_attempts + 1 });
+        // A parked hand-over tidy-up is not an event staff can replay: its alert names the group and the customer and says what to do.
+        const handover = isHandoverTidyId(row.id) ? await handoverTidyFacts(row.id) : null;
+        await alertStuckEventParked({
+          eventId: row.id,
+          eventType: row.type,
+          attempts: row.replay_attempts + 1,
+          ...(handover ? { handover } : {}),
+        });
       }
       continue;
     }
     try {
-      const event = await getStripe().events.retrieve(row.id);
-      await replayEvent(event);
+      if (isHandoverTidyId(row.id)) {
+        // An internal row, not a Stripe event: the tidy-up after a billing group's hand-over (billing-group-handover.ts) is recorded on
+        // this ledger so that THIS sweep is its retry. There is nothing at Stripe to fetch; it runs the recorded work, and throws if
+        // that did not finish, which counts the attempt like any other.
+        await sweepHandoverTidy(row.id);
+      } else {
+        const event = await getStripe().events.retrieve(row.id);
+        await replayEvent(event);
+      }
       replayed++;
     } catch {
       // A retrieve/handler failure leaves the row `received`; bump the counter
@@ -204,10 +226,19 @@ export async function stuckLedgerEvents(
   limit = 50,
 ): Promise<LedgerRow[]> {
   return sql<LedgerRow[]>`
-    select b.id, b.type, b.org_id, o.name as org_name, b.subscription_id, b.received_at, b.processed_at
+    select b.id, b.type, b.org_id, o.name as org_name, b.subscription_id, b.received_at, b.processed_at,
+           case when starts_with(b.id, ${HANDOVER_TIDY_ID_PREFIX}) then b.payload->>'customerId' end as customer_id,
+           case when starts_with(b.id, ${HANDOVER_TIDY_ID_PREFIX}) and jsonb_typeof(b.payload->'retire') = 'array' then b.payload->'retire' end as retire
     from billing_events b
     left join organizations o on o.id = b.org_id
     where b.processed_at is null
+      -- Stripe events, and PARKED hand-over tidy-ups. The console's "Process now" re-fetches an event from Stripe by id, so a tidy-up
+      -- (an internal row, retried by the sweep) is listed read-only, and only once the sweep has given up on it (replay_attempts 4):
+      -- while it is still being retried it needs nobody.
+      and (
+        b.id like 'evt\_%'
+        or (starts_with(b.id, ${HANDOVER_TIDY_ID_PREFIX}) and b.replay_attempts >= ${STUCK_EVENT_PARKED_ATTEMPTS})
+      )
       ${excludeIds.length ? sql`and b.id not in ${sql(excludeIds)}` : sql``}
     order by b.received_at desc
     limit ${limit}`;

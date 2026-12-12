@@ -5,7 +5,7 @@ order: 3.5
 related: scoring/device-links, sharing/slideshow, sharing/visibility
 ---
 
-A **court screen** is a link you open in a TV's browser. A **court board** follows one court: the match in play, then the next one, then the table once the day's matches are done. A **court wall** puts every court on one screen. Nobody signs in to watch. For a noticeboard that cycles standings and results, use [the TV slideshow](/help/sharing/slideshow) or [presentation mode](/help/sharing/presentation-mode).
+A **court screen** is a link you open in a TV's browser. Court screens are on every plan, Community included. A **court board** follows one court: the match in play, then the next one, then the table once the day's matches are done. A **court wall** puts every court on one screen. Nobody signs in to watch. For a noticeboard that cycles standings and results, use [the TV slideshow](/help/sharing/slideshow) or [presentation mode](/help/sharing/presentation-mode).
 
 ![A court board for Court 1 marked Live: two players on name plates, the points 14 and 11 drawn large on a badminton court, a dot marking the server, and a strip reading Game 1 21–17, Game 2 in play.](/help/sharing/court-board.webp "A court board during a badminton match.")
 
@@ -52,7 +52,7 @@ The wall shows up to nine courts in a grid. With more courts it turns the page e
 
 ## How quickly the score changes
 
-With the realtime scoreboard, a point appears on the screen as it is entered. Without it, and on a **Private** competition's screen, the screen checks for a new score every 5 seconds while a match is in play, and every 10 seconds otherwise.
+With instant updates, a point appears on the screen as it is entered. Without them, and on a **Private** competition's screen, the screen checks for a new score every 5 seconds while a match is in play, and every 10 seconds otherwise.
 
 ## Score from a phone by scanning the QR
 

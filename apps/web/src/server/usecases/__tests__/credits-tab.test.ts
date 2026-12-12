@@ -20,6 +20,7 @@ import {
 import { orgGroupId } from "@/lib/__tests__/_billing-group";
 import { seedOrg } from "./_seed";
 import { creditHistory, getCreditsTab } from "../credits-tab";
+import { beforeMonthEnd, buyPass, hoursAgo, passRowFigure, passStopsAt, secondCompetition } from "./_event-pass-credits-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -273,6 +274,28 @@ describe.skipIf(!HAS_DB)("getCreditsTab", () => {
     const view = await getCreditsTab(auth.orgId);
     expect(view.grantUsed).toBe(1); // NOT 4 — the released run was refunded
     expect(view.balance).toBe(rate.pro! - 1); // and the ledger already agrees
+  });
+
+  it("an Event Pass's credits are a part of their own, leave the month's meter alone, and are gone the moment the pass ends; the history says so", async () => {
+    const figure = await passRowFigure("ai.credits.monthly");
+    const { auth } = await seedOrg("pro");
+    const walletId = await walletIdFor(auth.orgId);
+    await grantMonthly(walletId, "pro", 1);
+    await recordPackPurchase(walletId, 5, `pack-${randomUUID()}`);
+    const comp = await secondCompetition(auth.orgId);
+    await buyPass(auth.orgId, comp);
+    await passStopsAt(comp, await beforeMonthEnd());
+    await settle(await reserve(walletId, auth.orgId, 2), randomUUID());
+    const held = await getCreditsTab(auth.orgId);
+    expect([held.balance, held.passBalance, held.packBalance, held.grantUsed]).toEqual([rate.pro! + figure - 2 + 5, figure - 2, 5, 0]);
+
+    await passStopsAt(comp, hoursAgo(1));
+    const over = await getCreditsTab(auth.orgId);
+    expect([over.balance, over.passBalance, over.packBalance, over.grantUsed]).toEqual([rate.pro! + 5, 0, 5, 0]);
+    await recordPackPurchase(walletId, 1, `pack-${randomUUID()}`); // the next write to the wallet puts the expiry on the ledger
+    const rows = await creditHistory(walletId);
+    expect(rows.filter((x) => x.action === "passExpiry").map((x) => x.delta)).toEqual([-(figure - 2)]);
+    expect(rows.filter((x) => x.action === "expiry"), "not shown as the month's reset").toEqual([]);
   });
 
   // v17 gap #285: credits that arrive because the org joined a billing group

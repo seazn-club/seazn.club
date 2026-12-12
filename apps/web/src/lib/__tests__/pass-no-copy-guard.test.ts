@@ -9,9 +9,11 @@
 // "duplicate last season" feature, copying the pass row across would look like
 // a kindness and would silently hand out a paid entitlement for free.
 //
-// `lib/billing.ts`'s recordPassPurchase is the ONE authoritative writer. If
-// this is red, a second writer appeared — find it, and either remove it or
-// route it through recordPassPurchase.
+// `insertEventPass` (server/usecases/event-pass/clock.ts) is the ONE
+// authoritative writer, and `recordPassPurchase` (lib/billing.ts) calls it: it
+// is also where a new pass gets its own safety stop and, if play has started,
+// its own clock. If this is red, a second writer appeared — find it, and either
+// remove it or route it through recordPassPurchase.
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -43,7 +45,7 @@ describe("no feature copies a competition_passes row onto a new competition", ()
     const hits = sourceFiles().filter((f) =>
       readFileSync(f, "utf8").includes("insert into competition_passes"),
     );
-    expect(hits).toEqual(["src/lib/billing.ts"]);
+    expect(hits).toEqual(["src/server/usecases/event-pass/clock.ts"]);
   });
 
   it("no source file names a clone/copy/duplicate helper against competition_passes", () => {

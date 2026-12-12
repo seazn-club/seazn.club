@@ -5,7 +5,6 @@
 import { expect } from "vitest";
 import { ALL_PLAN_KEYS, PASS_KEYS, type AnyPlanKey, type PassKey } from "@/lib/currency";
 import type { sql as Sql } from "@/lib/db";
-import { PASS_CREDIT_GRANT } from "@/lib/pricing-cards";
 
 /** Every temporary `plans` key a test inserts starts with this. retired-matrix-keys.test.ts holds every test file that
  *  inserts into `plans` to it, so the exclusion below cannot quietly stop matching. */
@@ -57,20 +56,16 @@ export async function planBool(db: typeof Sql, plan: string, feature: string): P
   return row.bool_value;
 }
 
-/** The AI credits a pass of each rung grants, as the product declares them: the rung's own `ai.credits.monthly` row, read from the
- *  table, and for the one rung with no row (the retired L, `PASS_CREDIT_GRANT`) its constant. Every rung is checked to have EXACTLY
- *  one of the two (a rung with both would have two sources, one with neither would grant nothing), and the count is asserted, so a
- *  test built on it cannot pass over an empty declaration. Never typed: this is how a test learns the figure a purchase must grant. */
+/** The AI credits a pass of each sold rung grants, as the product declares them: the rung's own `ai.credits.monthly` row, read from the
+ *  table. Every rung is checked to HAVE the row (a rung with none would grant nothing), and the count is asserted, so a test built on it
+ *  cannot pass over an empty declaration. Never typed: this is how a test learns the figure a purchase must grant. */
 export async function passGrantsByRung(db: typeof Sql): Promise<Record<PassKey, number>> {
   const out = {} as Record<PassKey, number>;
   for (const key of PASS_KEYS) {
     const [row] = await db<{ int_value: number | null }[]>`
       select int_value from plan_entitlements where plan_key = ${key} and feature_key = 'ai.credits.monthly'`;
-    const constant = (PASS_CREDIT_GRANT as Partial<Record<PassKey, number>>)[key];
-    expect([row !== undefined, constant !== undefined], `${key}: the grant has exactly one source (a catalogue row XOR a constant)`).toSatisfy(
-      ([a, b]: boolean[]) => a !== b,
-    );
-    out[key] = row ? (row.int_value as number) : (constant as number);
+    expect(row, `${key}: the grant has a catalogue row`).toBeDefined();
+    out[key] = row!.int_value as number;
     expect(Number.isInteger(out[key]) && out[key] > 0, `${key}: the declared grant is a positive whole number`).toBe(true);
   }
   expect(Object.keys(out).length, "anti-vacuity: every rung declares a grant").toBe(PASS_KEYS.length);

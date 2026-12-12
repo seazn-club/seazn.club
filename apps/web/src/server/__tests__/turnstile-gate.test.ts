@@ -440,10 +440,9 @@ describe("route-tree sweep: every write handler under app/api is gated, behind a
     expect(tree.length, "write handlers found under app/api").toBeGreaterThan(250);
     expect(files.size, "route files with a write handler").toBeGreaterThan(250);
     // Counts are floors for the big classes (the tree grows) and exact for the small ones the rules were written around.
-    // "via-usecase" is 2 now that extra organisation places are staff-only: POST /api/billing/extra-orgs was the third (its door sat inside the
-    // usecase, requireBillingOwner in setExtraOrgs) and became a staff route (requireSuperadmin in the handler), so it counts under
-    // `staff` now; the two left are billing/extra-seats and billing/size-pack-checkout.
-    const floors: Partial<Record<RouteClass, number>> = { identity: 150, staff: 15, cron: 10, billing: 5, bearer: 4, session401: 3, webhook: 2, harness: 2, "via-usecase": 2 };
+    // "via-usecase" is 1 now: POST /api/billing/extra-orgs became a staff route (requireSuperadmin in the handler) and the size-pack
+    // checkout was removed with the size pack, so the one left is billing/extra-seats.
+    const floors: Partial<Record<RouteClass, number>> = { identity: 150, staff: 15, cron: 10, billing: 5, bearer: 4, session401: 3, webhook: 2, harness: 2, "via-usecase": 1 };
     for (const [cls, floor] of Object.entries(floors) as [RouteClass, number][]) {
       expect(byClass(cls).length, `handlers classified ${cls}`).toBeGreaterThanOrEqual(floor);
     }

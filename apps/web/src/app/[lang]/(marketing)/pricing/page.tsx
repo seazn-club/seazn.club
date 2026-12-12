@@ -22,12 +22,14 @@ import {
   PRO_CARD_BULLETS,
   capsPhrase,
   cardBullets,
+  MARKETING_SPAN_KEY,
 } from "@/lib/pricing-cards";
+import { PASS_SPAN, passSpanFor } from "@/lib/event-pass-dates";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import {
   formatMinor,
   lowestOnSaleCreditPackAmount,
-  SELLABLE_PASS_KEYS,
+  PASS_KEYS,
   passPrice,
   proPrice,
   type Currency,
@@ -64,6 +66,13 @@ export const dynamic = "force-dynamic";
  *  eyebrow would have fixed the violation and left the page with two limes a
  *  shade apart, which reads as a mistake rather than a decision, so the single
  *  token moved instead. #3f6212 scores 6.24 on the cream and 7.08 on white. */
+/** The comparison table's wrapper carries `scroll-x-fade` (globals.css): a PERMANENT 24px gradient (`after:w-6`) over its right edge, which is a
+ *  scroll hint for a table that overflows. At desktop widths the table does not overflow, and the gradient sat on the last column's text, so the
+ *  right-hand end of Pro's longest cell ("Format maximum", and the same in es/fr/nl) read as pale as the fade. The last column keeps 32px (`pr-8`,
+ *  more than the fade's 24) of padding, so its text rests clear of the fade whether the table scrolls or not. Pinned by
+ *  the "keeps its last column clear of the scroll fade" describe in `__tests__/pricing-page.test.tsx`. */
+const LAST_COLUMN_CLEAR_OF_FADE = "pr-8";
+
 const CELL_TONE: Record<PricingPlanKey, string> = {
   community: "text-slate-500",
   event_pass: "text-[#3f6212]",
@@ -169,13 +178,12 @@ export default async function PricingPage({
   const proCredits = streamCredits("pro");
   const communityCreditsLine =
     communityCredits != null ? plural(d, "pricing.streams.perMonth", communityCredits, lang) : null;
-  // W2 T5 (design R9): the top-up is sized by rung. The chip used to name both
-  // rungs' grants because the card sold both; with the L rung off sale
-  // (2026-09-05) it names the grant of the rung actually being offered — the
-  // cheapest one on sale, the same rung the headline price quotes, so the two
-  // figures on this card are about the same product.
+  // W2 T5 (design R9): the top-up is sized by rung. It names the grant of the
+  // rung actually being offered — the cheapest one on sale, the same rung the
+  // headline price quotes, so the two figures on this card are about the same
+  // product.
   const offeredRung = lowestPricedRung(
-    SELLABLE_PASS_KEYS.map((key) => ({ key, amountMinor: passPrice(currency, key) })),
+    PASS_KEYS.map((key) => ({ key, amountMinor: passPrice(currency, key) })),
   );
   const passCredits = streamCredits(offeredRung.key);
   const passCreditsLine = passCredits != null ? plural(d, "pricing.streams.passGrant", passCredits, lang) : null;
@@ -185,8 +193,8 @@ export default async function PricingPage({
   const passLabel = formatMinor(passPrice(currency, "event_pass"), currency);
 
   // A3: the Event Pass is one switch (config/on-sale.json). Off sale, the ticket above the plans is not rendered at all (no empty
-  // frame, no orphaned margin), and its column leaves the comparison — the same reasoning that dropped the withdrawn L rung's:
-  // a column for an offer with no checkout behind it is a choice that cannot be taken.
+  // frame, no orphaned margin), and its column leaves the comparison: a column for an offer with no checkout behind it is a
+  // choice that cannot be taken.
   const passOnSale = onSale("event_pass");
   const planColumns = PRICING_PLAN_KEYS.filter((plan) => plan !== "event_pass" || passOnSale);
   // The add-ons strip's credits line quotes the cheapest AI pack ON SALE, and is dropped when none is.
@@ -250,8 +258,6 @@ export default async function PricingPage({
   // interpolated with the same switched amounts instead; `t()` leaves an answer
   // without placeholders untouched, so only the ones that quote a price change.
   // `plus`/`plusAnnual` dropped with the Pro Plus card (entitlements v18).
-  // `passL` dropped with the L rung's copy (2026-09-05): the Event Pass answer
-  // no longer describes two sizes, so nothing interpolates it.
   const faqVars = {
     pass: passLabel,
     pro: proMonthly,
@@ -265,7 +271,10 @@ export default async function PricingPage({
     // Read by `pricing.faq.eventPass.a`, and only rendered when `faqCaps` and `faqAiCredits` are non-null (see the FAQ_KEYS filter
     // below), so the empty string is unreachable in practice, never a rendered gap.
     caps: faqCaps ?? "",
-    credits: faqAiCredits === null ? "" : String(faqAiCredits),
+    credits: faqAiCredits === null ? "" : plural(d, "pricing.faq.eventPass.credits", faqAiCredits, lang),
+    // Read by `pricing.faq.eventPass.a`: the pass's two lengths of time, from lib/event-pass-window.ts in the page's own plural.
+    window: passSpanFor(d, lang, PASS_SPAN.window, MARKETING_SPAN_KEY),
+    stop: passSpanFor(d, lang, PASS_SPAN.stop, MARKETING_SPAN_KEY),
   };
 
   // The streams row's note ("... up to {length}") reads the relay's own cap, with its unit and plural; every other note has no placeholder, and `t()`
@@ -361,7 +370,7 @@ export default async function PricingPage({
                       {t(d, "pricing.pass.name")}
                     </p>
                     <p className="max-w-[48ch] text-[0.9375rem] leading-snug text-[#5a4b78]">
-                      {t(d, "pricing.pass.note")}
+                      {t(d, "pricing.pass.note", { window: passSpanFor(d, lang, PASS_SPAN.window, MARKETING_SPAN_KEY) })}
                     </p>
                   </div>
 
@@ -612,10 +621,6 @@ export default async function PricingPage({
                   <span aria-hidden>＋</span>
                   {t(d, "pricing.addons.org")}
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span aria-hidden>⤢</span>
-                  {t(d, "pricing.addons.sizePack")}
-                </span>
               </div>
             </div>
 
@@ -642,11 +647,11 @@ export default async function PricingPage({
                     <thead>
                       <tr>
                         <th className="py-3 text-left">{t(d, "pricing.table.feature")}</th>
-                        {planColumns.map((plan) => (
+                        {planColumns.map((plan, i) => (
                           <th
                             key={plan}
                             data-pricing-column={plan}
-                            className="py-3 text-center whitespace-nowrap"
+                            className={`py-3 text-center whitespace-nowrap ${i === planColumns.length - 1 ? LAST_COLUMN_CLEAR_OF_FADE : ""}`}
                           >
                             {t(d, PRICING_COLUMN_LABEL_KEY[plan])}
                           </th>
@@ -674,10 +679,10 @@ export default async function PricingPage({
                                   </span>
                                 )}
                               </td>
-                              {planColumns.map((plan) => (
+                              {planColumns.map((plan, i) => (
                                 <td
                                   key={plan}
-                                  className={`whitespace-nowrap text-center ${CELL_TONE[plan]}`}
+                                  className={`whitespace-nowrap text-center ${CELL_TONE[plan]} ${i === planColumns.length - 1 ? LAST_COLUMN_CLEAR_OF_FADE : ""}`}
                                 >
                                   {cellText(r.cells[plan])}
                                 </td>

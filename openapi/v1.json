@@ -1971,7 +1971,7 @@
         ]
       },
       "patch": {
-        "summary": "Update a competition. 402 when the patch brings the competition back into the `competitions.max_active` count from outside it — a status into draft/published/live from archived or completed, or an end date (alone or with a status) that ends an Event Pass's exemption — while the organisation is at its limit, as a create would be; also 402 when the competition is billing-frozen (anything but archiving or completing it) and at `dashboard.public.max` when it becomes publicly readable. `discovery` merges key by key into what is stored: a key left out keeps its value, and null clears it. 409 slug in use",
+        "summary": "Update a competition. 402 when the patch brings the competition back into the `competitions.max_active` count from outside it — a status into draft/published/live from archived or completed — while the organisation is at its limit, as a create would be; also 402 when the competition is billing-frozen (anything but archiving or completing it) and at `dashboard.public.max` when it becomes publicly readable. `discovery` merges key by key into what is stored: a key left out keeps its value, and null clears it. 409 slug in use",
         "tags": [
           "competitions"
         ],
@@ -2554,7 +2554,7 @@
         ]
       },
       "delete": {
-        "summary": "Delete a competition (no recorded play). Each division's Online Chess package goes with it: paid is refunded in full (bought credits, and included credits of the current month), unpaid is deleted, frozen (a round has opened) is left",
+        "summary": "Delete a competition (no recorded play). Each division's Online Chess package goes with it: paid is refunded in full (bought credits, credits of an Event Pass that has not ended, and included credits of the current month), unpaid is deleted, frozen (a round has opened) is left",
         "tags": [
           "competitions"
         ],
@@ -9455,6 +9455,11 @@
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
                                     },
+                                    "pass": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
                                     "monthly": {
                                       "type": "integer",
                                       "minimum": -9007199254740991,
@@ -9464,12 +9469,19 @@
                                       "type": "integer",
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
+                                    },
+                                    "passEnded": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": [
                                     "pack",
+                                    "pass",
                                     "monthly",
-                                    "forfeited"
+                                    "forfeited",
+                                    "passEnded"
                                   ],
                                   "additionalProperties": false
                                 },
@@ -9576,8 +9588,10 @@
                       "capacityLoweredTo": -9007199254740991,
                       "refunded": {
                         "pack": -9007199254740991,
+                        "pass": -9007199254740991,
                         "monthly": -9007199254740991,
-                        "forfeited": -9007199254740991
+                        "forfeited": -9007199254740991,
+                        "passEnded": -9007199254740991
                       }
                     }
                   },
@@ -10097,7 +10111,7 @@
         ]
       },
       "delete": {
-        "summary": "Delete a setup division (204) or purge a 30-day archive; started/resulted → 409 DIVISION_HAS_RESULTS {archive: true}. Its Online Chess package goes with it: paid is refunded in full (bought credits, and included credits of the current month), unpaid is deleted, frozen (a round has opened) is left; archiving keeps it",
+        "summary": "Delete a setup division (204) or purge a 30-day archive; started/resulted → 409 DIVISION_HAS_RESULTS {archive: true}. Its Online Chess package goes with it: paid is refunded in full (bought credits, credits of an Event Pass that has not ended, and included credits of the current month), unpaid is deleted, frozen (a round has opened) is left; archiving keeps it",
         "tags": [
           "divisions"
         ],
@@ -10525,7 +10539,7 @@
     },
     "/api/v1/divisions/{id}/online-package": {
       "get": {
-        "summary": "Online Chess: the receipt's quote for the division's package at `size` (16, 32, 64, 128 or 256 — the entrant limit), with the optional Fair-play camera answer `cameras` (`true` or `false`, priced as given — paying writes it to the division's camera policy; absent: the division's camera setting as it stands, never a camera price the package holds - a camera paid for and then turned off in Division settings is quoted off; 409 online_camera_set_by_stage when a stage of the division sets its own camera policy). `price` is the size's price at `cameras`; `owed` is what a payment would charge (> 0), return (< 0) or neither (0) against the package as paid; `take` splits a payable charge (this month's included credits first, then bought ones) and `shortBy` says how many credits a short balance is missing; `back` splits a return (bought credits first, then this month's included credits; an earlier month's included credits are `forfeited`, never returned); `refusal` names why the size cannot be bought (`frozen` once a round has opened, `below_held` under the places held, `plan` above the plan's entrant cap, `rounds` or `rounds_above_max` when the Swiss rounds need a bigger size); `covers` whether the PAID package covers the division as it stands. Writes nothing. Organisers only (owner or admin; 402 PAYMENT_REQUIRED `members.max` for an admin whose seat is frozen over the plan's member limit); never an API-key route",
+        "summary": "Online Chess: the receipt's quote for the division's package at `size` (16, 32, 64, 128 or 256 — the entrant limit), with the optional Fair-play camera answer `cameras` (`true` or `false`, priced as given — paying writes it to the division's camera policy; absent: the division's camera setting as it stands, never a camera price the package holds - a camera paid for and then turned off in Division settings is quoted off; 409 online_camera_set_by_stage when a stage of the division sets its own camera policy). `price` is the size's price at `cameras`; `owed` is what a payment would charge (> 0), return (< 0) or neither (0) against the package as paid; `take` splits a payable charge (this month's included credits and an Event Pass's credits, the soonest to expire first, then bought ones) and `shortBy` says how many credits a short balance is missing; `back` splits a return (bought credits first, then those of an Event Pass that has not ended and this month's included credits, the last to expire first; credits that have expired since the payment are `forfeited`, never returned); `refusal` names why the size cannot be bought (`frozen` once a round has opened, `below_held` under the places held, `plan` above the plan's entrant cap, `rounds` or `rounds_above_max` when the Swiss rounds need a bigger size); `covers` whether the PAID package covers the division as it stands. Writes nothing. Organisers only (owner or admin; 402 PAYMENT_REQUIRED `members.max` for an admin whose seat is frozen over the plan's member limit); never an API-key route",
         "tags": [
           "divisions"
         ],
@@ -10622,6 +10636,11 @@
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
                                 },
+                                "pass": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
                                 "pack": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
@@ -10630,6 +10649,7 @@
                               },
                               "required": [
                                 "monthly",
+                                "pass",
                                 "pack"
                               ],
                               "additionalProperties": false
@@ -10661,6 +10681,11 @@
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
                                 },
+                                "pass": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
                                 "monthly": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
@@ -10670,12 +10695,19 @@
                                   "type": "integer",
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
+                                },
+                                "passEnded": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
                                 }
                               },
                               "required": [
                                 "pack",
+                                "pass",
                                 "monthly",
-                                "forfeited"
+                                "forfeited",
+                                "passEnded"
                               ],
                               "additionalProperties": false
                             },
@@ -10755,13 +10787,16 @@
                     "owed": -9007199254740991,
                     "take": {
                       "monthly": -9007199254740991,
+                      "pass": -9007199254740991,
                       "pack": -9007199254740991
                     },
                     "shortBy": -9007199254740991,
                     "back": {
                       "pack": -9007199254740991,
+                      "pass": -9007199254740991,
                       "monthly": -9007199254740991,
-                      "forfeited": -9007199254740991
+                      "forfeited": -9007199254740991,
+                      "passEnded": -9007199254740991
                     },
                     "monthlyExpiresOn": "example",
                     "balance": -9007199254740991,
@@ -11006,7 +11041,7 @@
         ]
       },
       "post": {
-        "summary": "Online Chess: pay for, upgrade, turn the Fair-play camera on or off on, or move down the division's package, confirming the quote the receipt showed (`expectedOwed`; on a move down optionally `expectedForfeited`, the credits it said would not come back) and its camera answer (`cameras`). The answer is written to the division's own camera policy (the \"Camera during online play\" setting: on writes `required` unless the division is already on; off writes `off`) in the same transaction as the package, audited like a settings save (`cameraPolicy` in the answer says what was written, null when nothing was); turning the camera off on a package paid with it, before a round has opened, returns the difference like a move down. Absent, the package follows the division's camera setting as it stands (a camera paid for and then turned off in Division settings comes back) and no policy is written. Exactly once by state: a package already at the size and camera state answers `applied: false` and moves no credits, but a camera answer the division's setting does not say is still written to it (`cameraPolicy`); a refused quote there writes nothing, and when the answer meant a write (it is not the setting) it is the 409 below. A charge debits the org's Seazn credits (this month's included credits first); a move down returns them (bought credits first, then this month's included credits; an earlier month's are forfeited, counted, never returned). A stored registration capacity above the new size is lowered to it (`capacityLoweredTo`). 409 ONLINE_QUOTE_CHANGED (carrying the fresh `quote`) when the quote changed since it was shown — the total, the forfeit, or a refusal (a round opened, the rounds raised, the places held grew) — and nothing is written; 402 ONLINE_CHESS_NO_CREDITS (`owed`, `balance`) when the credits do not cover a charge, nothing written; 402 PAYMENT_REQUIRED (`competitions.max_active`) for a charge on a billing-frozen competition and 403 ONLINE_CHESS_DISABLED for a charge unless the club is offered Online Chess — a move down is never refused by either; 422 ONLINE_FORMAT_NOT_SUPPORTED (`kind`) when the division does not play online (`kind` null) or, for a charge, holds a stage kind online play does not run. The body is strict: any other field is a 400; 409 online_camera_set_by_stage when a stage of the division sets its own camera policy (no door writes one). Organisers only (owner or admin), signed in; never an API-key route",
+        "summary": "Online Chess: pay for, upgrade, turn the Fair-play camera on or off on, or move down the division's package, confirming the quote the receipt showed (`expectedOwed`; on a move down optionally `expectedForfeited`, the credits it said would not come back) and its camera answer (`cameras`). The answer is written to the division's own camera policy (the \"Camera during online play\" setting: on writes `required` unless the division is already on; off writes `off`) in the same transaction as the package, audited like a settings save (`cameraPolicy` in the answer says what was written, null when nothing was); turning the camera off on a package paid with it, before a round has opened, returns the difference like a move down. Absent, the package follows the division's camera setting as it stands (a camera paid for and then turned off in Division settings comes back) and no policy is written. Exactly once by state: a package already at the size and camera state answers `applied: false` and moves no credits, but a camera answer the division's setting does not say is still written to it (`cameraPolicy`); a refused quote there writes nothing, and when the answer meant a write (it is not the setting) it is the 409 below. A charge debits the org's Seazn credits (the soonest to expire first, bought credits last); a move down returns them (bought credits first, then those of an Event Pass that has not ended and this month's included credits; credits that have expired since the payment are forfeited, counted, never returned). A stored registration capacity above the new size is lowered to it (`capacityLoweredTo`). 409 ONLINE_QUOTE_CHANGED (carrying the fresh `quote`) when the quote changed since it was shown — the total, the forfeit, or a refusal (a round opened, the rounds raised, the places held grew) — and nothing is written; 402 ONLINE_CHESS_NO_CREDITS (`owed`, `balance`) when the credits do not cover a charge, nothing written; 402 PAYMENT_REQUIRED (`competitions.max_active`) for a charge on a billing-frozen competition and 403 ONLINE_CHESS_DISABLED for a charge unless the club is offered Online Chess — a move down is never refused by either; 422 ONLINE_FORMAT_NOT_SUPPORTED (`kind`) when the division does not play online (`kind` null) or, for a charge, holds a stage kind online play does not run. The body is strict: any other field is a 400; 409 online_camera_set_by_stage when a stage of the division sets its own camera policy (no door writes one). Organisers only (owner or admin), signed in; never an API-key route",
         "tags": [
           "divisions"
         ],
@@ -11138,6 +11173,11 @@
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
                                     },
+                                    "pass": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
                                     "pack": {
                                       "type": "integer",
                                       "minimum": -9007199254740991,
@@ -11146,6 +11186,7 @@
                                   },
                                   "required": [
                                     "monthly",
+                                    "pass",
                                     "pack"
                                   ],
                                   "additionalProperties": false
@@ -11177,6 +11218,11 @@
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
                                     },
+                                    "pass": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
                                     "monthly": {
                                       "type": "integer",
                                       "minimum": -9007199254740991,
@@ -11186,12 +11232,19 @@
                                       "type": "integer",
                                       "minimum": -9007199254740991,
                                       "maximum": 9007199254740991
+                                    },
+                                    "passEnded": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": [
                                     "pack",
+                                    "pass",
                                     "monthly",
-                                    "forfeited"
+                                    "forfeited",
+                                    "passEnded"
                                   ],
                                   "additionalProperties": false
                                 },
@@ -11462,13 +11515,16 @@
                       "owed": -9007199254740991,
                       "take": {
                         "monthly": -9007199254740991,
+                        "pass": -9007199254740991,
                         "pack": -9007199254740991
                       },
                       "shortBy": -9007199254740991,
                       "back": {
                         "pack": -9007199254740991,
+                        "pass": -9007199254740991,
                         "monthly": -9007199254740991,
-                        "forfeited": -9007199254740991
+                        "forfeited": -9007199254740991,
+                        "passEnded": -9007199254740991
                       },
                       "monthlyExpiresOn": "example",
                       "balance": -9007199254740991,
@@ -147309,7 +147365,7 @@
         ]
       },
       "post": {
-        "summary": "Create a save point at the current watermark (quota `schedule.checkpoints.max`: 2 free / 10 Pro; at the cap the oldest save point is replaced)",
+        "summary": "Create a save point at the current watermark (quota `schedule.checkpoints.max`: 2 free / 10 Pro; at or above the quota the oldest save point is replaced and nothing else is deleted, so a division that holds more than its plan keeps, after an Event Pass has ended or Pro has been left, keeps what it has: the reply's `evicted` names the one replaced and carries `limit`, what the plan keeps)",
         "tags": [
           "history"
         ],
@@ -147577,7 +147633,7 @@
     },
     "/api/v1/divisions/{id}/checkpoints/{checkpointId}": {
       "delete": {
-        "summary": "Delete a save point — frees a quota slot when the save point is manual",
+        "summary": "Delete a save point — frees a quota slot when the save point is manual and the division then holds fewer than its plan keeps",
         "tags": [
           "history"
         ],
@@ -160847,7 +160903,7 @@
     },
     "/api/v1/stages/{id}/challenges": {
       "post": {
-        "summary": "Ladder challenge: creates the fixture on demand; result reorders the ladder (Pro `formats.advanced`). 422 LADDER_ENTRANT_WITHDRAWN when either side has withdrawn or been disqualified — `config.ladder_order` keeps her rung (a withdrawal is a status flip, and she can be un-withdrawn), so presence in that array is not eligibility",
+        "summary": "Ladder challenge: creates the fixture on demand; result reorders the ladder. The plan (`formats.advanced`) is asked when the ladder stage is CREATED, never at a challenge: a ladder that exists keeps taking challenges after an Event Pass has ended or Pro has been left. 422 LADDER_ENTRANT_WITHDRAWN when either side has withdrawn or been disqualified — `config.ladder_order` keeps her rung (a withdrawal is a status flip, and she can be un-withdrawn), so presence in that array is not eligibility",
         "tags": [
           "stages"
         ],
@@ -160971,50 +161027,6 @@
           },
           "401": {
             "description": "Not authenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "ok",
-                    "error",
-                    "requestId"
-                  ],
-                  "properties": {
-                    "ok": {
-                      "const": false
-                    },
-                    "error": {
-                      "type": "object",
-                      "required": [
-                        "code",
-                        "message"
-                      ],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "current_seq": {
-                          "type": "integer",
-                          "description": "On SEQ_CONFLICT (409): the ledger tip to resync from"
-                        }
-                      },
-                      "additionalProperties": true
-                    },
-                    "requestId": {
-                      "type": "string",
-                      "format": "uuid"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "Plan upgrade required",
             "content": {
               "application/json": {
                 "schema": {
@@ -162193,7 +162205,7 @@
     },
     "/api/v1/divisions/{id}/discipline-rules": {
       "get": {
-        "summary": "Discipline rules + enabled flag (null when the sport has no card model); Pro `discipline.enforced`",
+        "summary": "Discipline rules + enabled flag (null when the sport has no card model); Pro `discipline.enforced`, or a division that already uses suspensions (an enabled rules row or any suspension) after the plan or Event Pass ended, where `locked` is true: the rules are shown and cannot be changed",
         "tags": [
           "discipline"
         ],
@@ -162325,12 +162337,16 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            },
+                            "locked": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "enabled",
                             "rules",
-                            "sportColors"
+                            "sportColors",
+                            "locked"
                           ],
                           "additionalProperties": false
                         },
@@ -162371,7 +162387,8 @@
                         "key": "example",
                         "label": "example"
                       }
-                    ]
+                    ],
+                    "locked": true
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                 }
@@ -162565,7 +162582,7 @@
         ]
       },
       "put": {
-        "summary": "Upsert discipline rules; colours validated against the sport module",
+        "summary": "Upsert discipline rules; colours validated against the sport module. Always needs the plan or an Event Pass (402 otherwise), also in a division that already uses suspensions",
         "tags": [
           "discipline"
         ],
@@ -162811,12 +162828,16 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            },
+                            "locked": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "enabled",
                             "rules",
-                            "sportColors"
+                            "sportColors",
+                            "locked"
                           ],
                           "additionalProperties": false
                         },
@@ -162857,7 +162878,8 @@
                         "key": "example",
                         "label": "example"
                       }
-                    ]
+                    ],
+                    "locked": true
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                 }
@@ -163097,7 +163119,7 @@
     },
     "/api/v1/divisions/{id}/suspensions": {
       "get": {
-        "summary": "List suspensions in the division, optional ?status= filter",
+        "summary": "List suspensions in the division, optional ?status= filter. 402 unless the plan or an Event Pass covers it or the division already uses suspensions",
         "tags": [
           "discipline"
         ],
@@ -163556,7 +163578,7 @@
         ]
       },
       "post": {
-        "summary": "Record a manual suspension (pending until confirmed)",
+        "summary": "Record a manual suspension (pending until confirmed). Same gate as the list",
         "tags": [
           "discipline"
         ],
@@ -164036,7 +164058,7 @@
     },
     "/api/v1/suspensions/{id}": {
       "patch": {
-        "summary": "Confirm (→ active), waive or adjust a suspension. Confirming one for a player on no entrant in the division → 422 SUSPENSION_NO_ENTRANT (it could never be served): add them to an entrant first, or waive it",
+        "summary": "Confirm (→ active), waive or adjust a suspension. Confirming one for a player on no entrant in the division → 422 SUSPENSION_NO_ENTRANT (it could never be served): add them to an entrant first, or waive it. Same gate as the list",
         "tags": [
           "discipline"
         ],
@@ -166215,7 +166237,7 @@
     },
     "/api/v1/me/officiating/{fixtureOfficialId}/report/submit": {
       "post": {
-        "summary": "Submit the draft (immutable thereafter, 409 on resubmit); misconduct incidents suggest pending suspensions when the org enforces discipline (session only)",
+        "summary": "Submit the draft (immutable thereafter, 409 on resubmit); misconduct incidents suggest pending suspensions on Pro or an Event Pass, or in a division that already uses suspensions (session only)",
         "tags": [
           "officials"
         ],

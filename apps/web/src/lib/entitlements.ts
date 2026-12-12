@@ -5,6 +5,7 @@ import { walletIdFor } from "@/lib/credits";
 // Leaf module, NOT lib/billing.ts: billing imports invalidateOrgEntitlements
 // from here, so importing it back would close a cycle.
 import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/subscription-status";
+import { passLiveSql } from "@/lib/event-pass-window";
 // The one place that knows which direction "better" runs in per feature (#327).
 import { betterInt } from "@/lib/pass-vs-plan";
 
@@ -118,88 +119,36 @@ export function isPlanLapsed(
   return isPaidPlan(rawPlanKey ?? "community") && !isPaidPlan(effectivePlanKey);
 }
 
-/** Grace period (days) an Event Pass keeps applying AFTER its competition's
- *  ends_on date, before the `past_ends_on` lock fires. SPEC-4 §7.2. */
-export const PASS_END_GRACE_DAYS = 7;
-
-/** Every reason an Event Pass can be locked, and the single place the set is
+/** Why an Event Pass lifts nothing on a competition, or may not be bought for it, and the single place the set is
  *  written down — `PassLockReason` is derived from it, so a third reason is one
  *  edit here.
  *
- *  Exhaustiveness insurance for the six surfaces that consume this (v17 gap
+ *  Exhaustiveness insurance for the surfaces that consume this (v17 gap
  *  #301): a surface that keys a `Record<PassLockReason, …>` off the union, or
  *  iterates this array, STOPS COMPILING until it handles a newly added reason.
  *  A surface that merely compares `=== "terminal"` gets no such protection — the
  *  compiler cannot force an `if`/`===` chain to grow. Prefer the Record or this
  *  array over ad-hoc comparisons; W8 Task 2 shipped a real regression past `tsc`
  *  exactly because its added `PassGateState` member was only ever `===`-compared. */
-export const PASS_LOCK_REASONS = ["terminal", "past_ends_on"] as const;
+export const PASS_LOCK_REASONS = ["terminal", "expired"] as const;
 
-/** Why an Event Pass has stopped applying (v17 gap #301) — see
- *  {@link passLockReason}, which is the ONE place the arms live. `null` (absent
- *  from this union) means the pass is still applying. */
+/** See {@link passLockReason}, the ONE place the arms live. `null` (absent from this union) means nothing stands in the way. */
 export type PassLockReason = (typeof PASS_LOCK_REASONS)[number];
 
 /**
- * Why is an Event Pass no longer eligible to apply because its competition is
- * over? (v17 SPEC-4 §7, the "hybrid" lifecycle rule, mapped to the real
- * competition status vocabulary.)
+ * What stands in the way of an Event Pass on this competition. Two questions, told apart by whether it holds one:
  *
- * Named so a UI can tell "this competition finished" from "this competition
- * simply ran past its end date" instead of collapsing both into a bare boolean.
- * `null` means still applying. This is the ONE place the arms live;
- * `isPassLocked` below is a thin boolean wrapper, so every existing call site is
- * untouched.
+ *  - it holds a pass: "expired" once the pass's own window is over (design 2026-12-06 §4: 30 days from the first match, 90 from the
+ *    purchase at most). The competition's status and end date have no part in it: one that is completed and opened again still has its pass.
+ *  - it holds none: "terminal" once it is completed or archived, because there is nothing left for a pass to lift and the checkout refuses
+ *    the sale (410). An end date in the past refuses nothing: dates slip while the event is still being played.
  *
- * Compute-at-read (SPEC §13.1): NO column on competition_passes, no status
- * write-back, no auto-archiving — the answer is derived from the competition's
- * live `status` and `ends_on` every time. The pass ROW is never deleted; this is
- * runtime eligibility only.
- *
- *   "terminal":      status in {completed, archived} — SPEC §7's terminal set, and
- *                    both are reachable: a finished competition is set to
- *                    'completed' (usecases/competitions.ts) and archived to
- *                    'archived'. The active set is {draft, published, live} (V270).
- *   "past_ends_on":  ends_on is set AND ends_on + PASS_END_GRACE_DAYS < today.
- *                    A date-only comparison (ends_on is a DATE), grace 7 days.
- *
- * Kept exactly in step with the SQL resolver's pass arm (org_has_feature, V328,
- * grace boundary moved to UTC in V334, function last redefined in V338 with the
- * pass arm unchanged):
- * `not (c.status in ('archived','completed') or (c.ends_on is not null and
- * c.ends_on + interval '7 days' < (now() at time zone 'utc')::date))`. Both
- * sides now compare against the UTC calendar date — the SQL used to compare
- * against bare `current_date` (the DB session's TimeZone GUC, Europe/London in
- * production), which could disagree with this function's UTC computation for
- * an up-to-1h window around UTC midnight; V334 aligned SQL to this function's
- * basis rather than the other way round. The entitlements-sql-parity suite is
- * the tie.
+ * `passLive` is the database's answer, `passLiveSql` (lib/event-pass-window.ts) in the caller's own query: null where a left join found no
+ * pass. The resolver and `org_has_feature` ask the same function, so a surface cannot call a pass live that they have stopped honouring.
  */
-export function passLockReason(
-  status: string,
-  endsOn: Date | string | null,
-): PassLockReason | null {
-  if (status === "archived" || status === "completed") return "terminal";
-  if (endsOn == null) return null;
-  // ends_on is a DATE; the postgres driver hands it back as a Date at UTC
-  // midnight, and `new Date('YYYY-MM-DD')` also parses to UTC midnight, so UTC
-  // getters give a stable day-number for either shape.
-  const end = endsOn instanceof Date ? endsOn : new Date(endsOn);
-  const endMs = end.getTime();
-  // FAIL OPEN on an unparseable date: an unreadable ends_on must not silently
-  // revoke a pass the org paid for. Unreachable from production today —
-  // competitions.ends_on is a `date` column and both call sites hand us the
-  // driver's `Date | null` — so the cost is zero now; it is a future JSON/API
-  // boundary caller that would hit it. Pinned by entitlements-pass-lock.
-  if (Number.isNaN(endMs)) return null;
-  const graceEndMs = endMs + PASS_END_GRACE_DAYS * 86_400_000;
-  const now = new Date();
-  const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  // STRICTLY less: ends_on + grace landing exactly ON today is still applying.
-  // The `<` is load-bearing and the tests that pin it MUST pass ends_on as a
-  // 'YYYY-MM-DD' string — a `new Date()`-derived Date carries a time of day and
-  // lands hours off this boundary, where `<` and `<=` are indistinguishable.
-  return graceEndMs < todayMs ? "past_ends_on" : null;
+export function passLockReason(status: string, passLive: boolean | null): PassLockReason | null {
+  if (passLive !== null) return passLive ? null : "expired";
+  return competitionIsEnded(status) ? "terminal" : null;
 }
 
 /**
@@ -207,24 +156,14 @@ export function passLockReason(
  * "no new divisions": `assertCompetitionNotEnded` (usecases/divisions.ts, the
  * 409 COMPETITION_ENDED write refusal) and every surface that would otherwise
  * offer a button that write refuses (the competition page's "Add division", the
- * /d/new wizard) read THIS, so the offer and the refusal cannot drift apart.
+ * /d/new wizard) read THIS, so the offer and the refusal cannot drift apart. So
+ * does the sale of a pass (`passLockReason` and the checkout).
  *
- * STATUS only - the pass lock's `past_ends_on` arm is a pass lapse, routinely a
- * stale end date on a competition still being played, and must never block a
- * write or hide a button.
+ * STATUS only: an end date in the past is routinely stale on a competition still
+ * being played, and must never block a write or hide a button.
  */
 export function competitionIsEnded(status: string): boolean {
-  return passLockReason(status, null) === "terminal";
-}
-
-/**
- * Is an Event Pass no longer eligible to apply because its competition is
- * over? Thin wrapper over `passLockReason` — see it for the arms. Exported so
- * the OFFER side can reuse it; `billing-manage.ts` (the pass list's `ended`
- * badge) is the one existing call site outside the resolver itself.
- */
-export function isPassLocked(status: string, endsOn: Date | string | null): boolean {
-  return passLockReason(status, endsOn) !== null;
+  return status === "completed" || status === "archived";
 }
 
 /**
@@ -377,20 +316,15 @@ async function resolveFromDb(
   // get backwards and charge a Pro organiser the higher rate instead of the
   // lower.
   if (competitionId) {
-    // Also load the competition's lifecycle so a pass on an ARCHIVED or
-    // long-ended competition stops applying (v17 SPEC-4 §7). Compute-at-read:
-    // the competitions row is joined live, never a stored flag. The lock mirrors
-    // org_has_feature (V328); entitlements-sql-parity is the tie.
-    const [pass] = await sql<
-      (Resolved & { status: string; ends_on: Date | string | null })[]
-    >`
-      select pe.bool_value, pe.int_value, c.status, c.ends_on
+    // Only while the pass applies: its window is the pass row's own (`pass_ends_at`), asked of the same function
+    // org_has_feature asks. entitlements-sql-parity is the tie.
+    const [pass] = await sql<Resolved[]>`
+      select pe.bool_value, pe.int_value
       from competition_passes cp
-      join competitions c on c.id = cp.competition_id
       join plan_entitlements pe
         on pe.plan_key = cp.pass_key and pe.feature_key = ${featureKey}
-      where cp.competition_id = ${competitionId} and cp.org_id = ${orgId}`;
-    if (pass && !isPassLocked(pass.status, pass.ends_on)) {
+      where cp.competition_id = ${competitionId} and cp.org_id = ${orgId} and ${passLiveSql(sql)}`;
+    if (pass) {
       // Overlay field by field. A null pass bool_value is no answer and falls
       // THROUGH to the plan bool, never a deny (org_has_feature, V306, does the
       // same in SQL — skipping that coalesce is what once let TS deny a feature

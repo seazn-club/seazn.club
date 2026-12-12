@@ -44,7 +44,6 @@ export function tablePassPrice(passKey: PassKey, id: string, over: Record<string
 /** The stub one-time price ids the pass suites write into `plans` (the literals the sibling suites share), and the rung each one stands for. */
 export const STUB_PASS_PRICE_IDS: Readonly<Record<string, PassKey>> = {
   price_test_pass: "event_pass",
-  price_test_pass_l: "event_pass_l",
 };
 
 /** The default `prices.retrieve` fake: a stub id answers with its rung's in-sync price. Any other id is a test error, loudly. */

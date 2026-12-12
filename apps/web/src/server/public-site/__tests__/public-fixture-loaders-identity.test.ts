@@ -34,16 +34,36 @@ vi.mock("@/lib/db", async (importOriginal) => {
       const query = Reflect.apply(target, thisArg, args) as PromiseLike<unknown>;
       const head = args[0];
       if (!(Array.isArray(head) && "raw" in head)) return query;
-      probe.texts.push((head as string[]).join("$").replace(/\s+/g, " "));
-      return (async () => {
+      const text = (head as string[]).join("$").replace(/\s+/g, " ");
+      // Counted when AWAITED, not when built: a tagged template interpolated into another one is a FRAGMENT (`passLiveSql(sql)`, the
+      // resolver's pass window; `hasActiveAbandonSql`, W2b loop-F I-2), never sent on its own. Wrapping it in a promise here ran it as a
+      // statement (a syntax error nobody awaited: 30 unhandled rejections) and handed the outer query a promise for a parameter. The query
+      // object itself is returned, so postgres.js still inlines it; public-division-loaders-identity.test.ts counts the same way.
+      const then = query.then.bind(query);
+      let sent = false;
+      (query as { then: PromiseLike<unknown>["then"] }).then = (onFulfilled, onRejected) => {
+        if (!sent) {
+          sent = true;
+          probe.texts.push(text);
+        }
         probe.inFlight += 1;
         probe.peak = Math.max(probe.peak, probe.inFlight);
-        try {
-          return await query;
-        } finally {
+        const settle = () => {
           probe.inFlight -= 1;
-        }
-      })();
+        };
+        return then(
+          (v) => {
+            settle();
+            return onFulfilled ? onFulfilled(v) : (v as never);
+          },
+          (e: unknown) => {
+            settle();
+            if (onRejected) return onRejected(e);
+            throw e;
+          },
+        );
+      };
+      return query;
     },
   });
   return { ...actual, sql: counted };
@@ -68,6 +88,7 @@ vi.mock("@/server/engine-db/fixture-cfg", async (importOriginal) => {
 import type postgres from "postgres";
 import { resolveVoids, type EventEnvelope } from "@seazn/engine/core";
 import { sql } from "@/lib/db";
+import { passLiveSql } from "@/lib/event-pass-window";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
 import { HttpError } from "@/lib/errors";
 import { getDictionary, t, toLocale } from "@/lib/i18n";
@@ -861,5 +882,26 @@ describe.skipIf(!HAS_DB)("match-centre loaders read less, and together, inside t
     expect(before.peak).toBe(1);
     expect(after.peak).toBeGreaterThan(1);
     expect(after.peak).toBeLessThanOrEqual(5);
+  });
+});
+
+// The probe at the top counts a statement when it is AWAITED and hands the query itself back, so a tagged template interpolated into another one
+// stays a fragment: `passLiveSql(sql)` is one (`pass_ends_at(...) > now()`), built from the pooled client inside the resolver's own statement. A probe
+// that awaited at build time sent every such fragment as a statement of its own (a syntax error nobody caught: 30 unhandled rejections, vitest
+// exit 1 with every test green) and gave the outer statement a Promise for a parameter.
+describe.skipIf(!HAS_DB)("the counted client composes a fragment into the statement that embeds it", () => {
+  it("passLiveSql(sql) inside a query: a pass stopping tomorrow is live, one that stopped yesterday is not, and only the two statements are sent (count reported)", async () => {
+    // pass_ends_at (the migration): a clock that has not started leaves the safety stop, so the pass applies until then.
+    const live = async (stopsIn: string): Promise<boolean> => {
+      const [row] = await sql<{ live: boolean }[]>`
+        select ${passLiveSql(sql)} as live
+          from (select now() as purchased_at, null::timestamptz as clock_started_at, now() + ${stopsIn}::interval as safety_stop_at) cp`;
+      return row!.live;
+    };
+    probe.texts = [];
+    const answers = [await live("1 day"), await live("-1 day")];
+    expect(answers, "tomorrow's stop is live, yesterday's is not").toEqual([true, false]);
+    expect(probe.texts.length, `statements sent, not fragments built:\n${probe.texts.join("\n")}`).toBe(2);
+    expect(probe.inFlight, "nothing left awaiting Postgres").toBe(0);
   });
 });

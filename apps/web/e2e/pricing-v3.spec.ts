@@ -12,14 +12,13 @@ import {
 } from "./helpers";
 // Prices from the seed, never from a literal — this file has carried a stale
 // one through two reprices already. The two RUNG lists come from here for a
-// harder reason: `SELLABLE_PASS_KEYS` in src/lib/currency.ts is the authority
-// (owner decision 2026-09-05 took the L rung off sale), but a VALUE import of
+// harder reason: `PASS_KEYS` in src/lib/currency.ts is the authority
+// (the retired L rung is no longer sold), but a VALUE import of
 // it drags the app's bare `stripe-plans.json` import into Playwright's ESM
 // loader, which refuses the JSON and makes this whole spec collect ZERO TESTS —
 // silently, in the usual runner output. See e2e/price-kit.ts's header.
 import {
-  HIDDEN_PASS_RUNGS,
-  SELLABLE_PASS_RUNGS,
+  PASS_RUNGS,
   passLabel,
   proAnnualPerMonthLabel,
   passActiveMarker,
@@ -64,9 +63,7 @@ test.describe("pricing page v3", () => {
       const columns = await matrix.locator("thead th[data-pricing-column]").evaluateAll((els) =>
         els.map((el) => el.getAttribute("data-pricing-column")!),
       );
-      expect(columns).toEqual(["community", ...SELLABLE_PASS_RUNGS, "pro"]);
-      for (const hidden of HIDDEN_PASS_RUNGS) expect(columns).not.toContain(hidden);
-      expect(HIDDEN_PASS_RUNGS.length).toBeGreaterThan(0);
+      expect(columns).toEqual(["community", ...PASS_RUNGS, "pro"]);
 
       /** One value cell, addressed by PLAN rather than by ordinal. Cell 0 of a
        *  row is the feature label (a `<td>`), so the plan columns start at 1. */
@@ -82,7 +79,7 @@ test.describe("pricing page v3", () => {
        *  Reading the rung's own row alone would expect a dash where the page
        *  correctly prints a tick. */
       const isPassColumn = (plan: string) =>
-        ([...SELLABLE_PASS_RUNGS, ...HIDDEN_PASS_RUNGS] as readonly string[]).includes(plan);
+        (PASS_RUNGS as readonly string[]).includes(plan);
 
       /** The cap as the page renders it: a number, ∞ for a null int_value
        *  (UNLIMITED), and an em dash for no row at all. Three outcomes, because

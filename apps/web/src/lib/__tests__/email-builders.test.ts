@@ -936,11 +936,10 @@ describe("email builders compose from the html templates", () => {
     expect(html).not.toMatch(/\{\{[A-Z_]+\}\}/);
   });
 
-  // v17 #294: two Event Pass rungs at different prices. The staff dispute alert
-  // names the disputed product, so the label has to distinguish them — otherwise
-  // a $59 L chargeback is triaged as the $29 M product.
-  it("staff dispute alert names the Event Pass RUNG that was disputed", () => {
-    const alert = (kind: "subscription" | "event_pass" | "event_pass_l") =>
+  // v17 #294: the staff dispute alert names the disputed product, so the label has to tell the Event Pass from a subscription — a
+  // pass chargeback is triaged as a pass, not as a plan.
+  it("staff dispute alert names the Event Pass that was disputed", () => {
+    const alert = (kind: "subscription" | "event_pass") =>
       staffDisputeAlertTemplate(
         {
           kind,
@@ -955,23 +954,15 @@ describe("email builders compose from the html templates", () => {
       );
 
     expect(alert("event_pass").subject).toContain("Event Pass");
-    expect(alert("event_pass_l").subject).toContain("Event Pass L");
-    // Distinct, and neither is the subscription label.
-    const labels = (["subscription", "event_pass", "event_pass_l"] as const).map(
-      (k) => alert(k).subject,
-    );
-    expect(new Set(labels).size).toBe(3);
-    // A lost dispute on EITHER rung revokes the pass; only a subscription is
-    // downgraded. The outcome branch keys on "is this a subscription", so it must
-    // still take the revoke arm for a rung it has never seen before.
-    expect(alert("event_pass_l").text).toContain("revoked");
-    expect(alert("event_pass_l").text).not.toContain("auto-downgraded");
+    // Distinct from the subscription label.
+    const labels = (["subscription", "event_pass"] as const).map((k) => alert(k).subject);
+    expect(new Set(labels).size).toBe(2);
+    // A lost dispute on a pass revokes it; only a subscription is downgraded.
+    expect(alert("event_pass").text).toContain("revoked");
+    expect(alert("event_pass").text).not.toContain("auto-downgraded");
     expect(alert("subscription").text).toContain("auto-downgraded");
 
-    // …and the revoke sentence — the one line that says what was taken away —
-    // names the rung too. It hardcoded "the Event Pass" for both, so a lost $59
-    // L chargeback described the $29 product in the sentence a staffer acts on.
-    expect(alert("event_pass_l").text).toContain("the Event Pass L has been revoked");
+    // …and the revoke sentence — the one line that says what was taken away — names the pass.
     expect(alert("event_pass").text).toContain("the Event Pass has been revoked");
     expect(alert("event_pass").text).not.toContain("Event Pass L");
   });
@@ -1012,10 +1003,8 @@ describe("email builders compose from the html templates", () => {
   });
 });
 
-// v17 #294 — the BUYER-facing counterpart of the staff dispute alert above.
-// `passRevokedTemplate` had no rung field at all, so an org refunded on a $59
-// Event Pass L was emailed "Your Event Pass was refunded" — the $29 product's
-// name, in the one message that tells them what they got their money back for.
+// v17 #294 — the BUYER-facing counterpart of the staff dispute alert above. `passRevokedTemplate` takes the rung, so the mail names
+// what was refunded rather than the product family.
 describe("pass-revoked names the rung that was refunded", () => {
   const revoked = (passKey: PassKey) =>
     passRevokedTemplate(
@@ -1023,34 +1012,42 @@ describe("pass-revoked names the rung that was refunded", () => {
       emailsEn as Dict,
     );
 
-  it("names the rung in the subject", () => {
-    expect(revoked("event_pass_l").subject).toContain("Event Pass L");
-    expect(revoked("event_pass").subject).toContain("Event Pass M");
+  it("names the pass plainly in the subject, and in the body, with no size letter (one pass is sold)", () => {
+    const out = revoked("event_pass");
+    // "Event Pass" is a prefix of "Event Pass M", so the positive alone cannot witness the letter returning: the pair is the point.
+    expect(out.subject).toContain("Event Pass");
+    for (const [where, text] of Object.entries({ subject: out.subject, html: out.html, text: out.text })) {
+      expect(text, where).not.toMatch(/Event Pass M\b/);
+    }
   });
 
-  it("gives the two rungs DIFFERENT subject, body and text", () => {
-    // Both arms and every part: a template that interpolated the rung into the
-    // subject alone would still tell an L buyer, in the body of the mail, that
-    // "the Event Pass" was refunded.
-    const m = revoked("event_pass");
-    const l = revoked("event_pass_l");
-    expect(l.subject).not.toBe(m.subject);
-    expect(l.html).not.toBe(m.html);
-    expect(l.text).not.toBe(m.text);
+  it("names the pass in every language as the app's own plain name for the one pass that is sold", async () => {
+    const emails: Record<string, Dict> = { en: emailsEn as Dict, es: emailsEs as Dict, fr: emailsFr as Dict, nl: emailsNl as Dict };
+    let checked = 0;
+    for (const loc of Object.keys(emails)) {
+      const ui = (await import(`@/dictionaries/${loc}/ui.json`)).default as Dict;
+      const subject = passRevokedTemplate({ orgName: "O", competitionName: "C", passKey: "event_pass" }, emails[loc]!).subject;
+      expect(subject, `${loc} subject names the app's plain pass name`).toContain(ui["upgrade.rung.plain"] as string);
+      expect(subject, `${loc} subject carries no size letter`).not.toMatch(/Event Pass M\b/);
+      checked++;
+    }
+    expect(checked, "all four languages checked").toBe(4);
   });
 
-  it("never names the other rung", () => {
-    // "contains L" is satisfied by copy that names both. This is not.
+  it("never names a rung that is not sold", () => {
     expect(revoked("event_pass").html).not.toContain("Event Pass L");
     expect(revoked("event_pass").text).not.toContain("Event Pass L");
   });
 
   it("leaves no un-substituted placeholder", () => {
+    let checked = 0;
     for (const key of PASS_KEYS) {
       const out = revoked(key);
       expect(out.subject).not.toMatch(/\{\w+\}/);
       expect(out.text).not.toMatch(/\{\w+\}/);
+      checked++;
     }
+    expect(checked, "anti-vacuity: every sold rung was rendered").toBe(PASS_KEYS.length);
   });
 });
 

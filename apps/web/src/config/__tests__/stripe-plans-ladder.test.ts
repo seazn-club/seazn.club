@@ -2,7 +2,7 @@
 // not against a table of the amounts themselves.
 //
 // `stripe-plans.test.ts` beside this one is seed-INTERNAL: unique lookup keys,
-// a point in every currency, M < L. Nothing anywhere asserted that the amounts
+// a point in every currency. Nothing anywhere asserted that the amounts
 // obey the relationships the pricing decision was actually made on, so the
 // entitlements v18 reprice (2026-09-03, every amount in the file rewritten in
 // four currencies and two graduated tiers) had no guard at all — a slipped
@@ -21,11 +21,10 @@
 //     FLOORED TO THE CHARM GRID — exactly that, not merely "at most half";
 //   * every SET point sits ON that charm grid (AI credit packs excepted, and
 //     the exception is asserted rather than assumed);
-//   * the Event Pass rungs are ordered M < L and both sit under a year of the
-//     cheapest subscription;
-//   * the M rung sits under a MONTH of it;
-//   * 3 × L >= that annual price, so a third pass is a nudge to subscribe;
-//   * 2 × L < it, so a two-tournament organiser is never pushed into one.
+//   * the Event Pass rung sits under a year of the cheapest subscription;
+//   * and under a MONTH of it (a rung dearer than a month of the plan below it needs a reason).
+// The two bounds that were written about the larger rung (three of it cost at least a year, two cost less) went with that rung: the
+// price of the one pass is the pricing task's call (plan 2026-12-06, D5), and it re-decides what bounds the pass.
 //
 // Two of those changed with the additive-fee reprice (W3, 2026-09-04):
 //
@@ -114,8 +113,8 @@ const entryAnnual = (currency: string): number =>
 const entryMonthly = (currency: string): number =>
   Math.min(...tieredPlans.map((p) => point(p.prices.monthly, currency)));
 
-/** The pass rungs ordered by their canonical (usd) price: smallest is M, the
- *  largest is the L rung every bound below is written about. */
+/** The pass rungs ordered by their canonical (usd) price, smallest first: the first is the entry rung every bound below is written
+ *  about. */
 const rungsByPrice = [...passes].sort((a, b) => a.price.unit_amount - b.price.unit_amount);
 
 // ── The charm grid ───────────────────────────────────────────────────────────
@@ -194,9 +193,9 @@ describe("stripe-plans ladder", () => {
   // ANTI-VACUITY. Every rule below is a loop, and a loop over an empty
   // collection passes while checking nothing — the failure mode that would let
   // a renamed section (or a currency list that silently emptied) read as green.
-  it("has a ladder, two pass rungs and four currencies to check", () => {
+  it("has a ladder, a pass rung and four currencies to check", () => {
     expect(tieredPlans.map((p) => p.key), "no graduated plan to check").not.toEqual([]);
-    expect(passes.length, "the pass bounds need at least two rungs").toBeGreaterThan(1);
+    expect(passes.length, "the pass bounds need a rung to bound").toBeGreaterThan(0);
     expect(SUPPORTED_CURRENCIES.length, "no currency to check").toBeGreaterThanOrEqual(4);
     for (const plan of tieredPlans) {
       for (const interval of ["monthly", "annual"] as const) {
@@ -351,9 +350,7 @@ describe("stripe-plans ladder", () => {
     // and every guard here passed, because all of them compared the rungs
     // against the ANNUAL price.
     //
-    // Written about the CHEAPEST rung rather than named as "M": the bound is a
-    // property of the smallest rung, and it does not hold for L (which is not a
-    // subset of Pro — its entrant cap is higher).
+    // Written about the CHEAPEST rung rather than named: the bound is a property of the smallest rung.
     const entry = rungsByPrice[0]!;
     const faults: string[] = [];
     for (const currency of SUPPORTED_CURRENCIES) {
@@ -364,22 +361,6 @@ describe("stripe-plans ladder", () => {
           `${entry.key} ${currency}: ${rung} is not under one month of the entry plan (${monthly}) — the rung is dominated`,
         );
       }
-    }
-    expect(faults).toEqual([]);
-  });
-
-  it("bounds the top pass rung against the annual price on BOTH sides", () => {
-    // The nudge and its limit, from design/v3/07 §3a's own prose. Two passes
-    // must stay cheaper than subscribing (an organiser running two tournaments
-    // a year is not pushed onto a plan); three must not (a third is where the
-    // subscription becomes the better buy).
-    const top = rungsByPrice[rungsByPrice.length - 1]!;
-    const faults: string[] = [];
-    for (const currency of SUPPORTED_CURRENCIES) {
-      const annual = entryAnnual(currency);
-      const l = point(top.price, currency);
-      if (3 * l < annual) faults.push(`${currency}: 3 x ${l} = ${3 * l} < annual ${annual}`);
-      if (2 * l >= annual) faults.push(`${currency}: 2 x ${l} = ${2 * l} >= annual ${annual}`);
     }
     expect(faults).toEqual([]);
   });
@@ -775,7 +756,7 @@ describe.skipIf(!HAS_DB)("the platform fee ladder — the live matrix", () => {
     const { shape, rates } = await liveShape();
     expect(shape.plans.length, "no plans").toBeGreaterThan(1);
     expect(rates.size, "registration.fee_bps has no rows").toBeGreaterThan(1);
-    expect(shape.rungs.length, "no pass rungs").toBeGreaterThan(1);
+    expect(shape.rungs.length, "no pass rungs").toBeGreaterThan(0);
   });
 
   it("carries a usable rate for every plan and keeps the ladder's order", async () => {

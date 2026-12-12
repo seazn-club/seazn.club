@@ -13,7 +13,7 @@ import {
   type Response as PwResponse,
   type TestInfo,
 } from "@playwright/test";
-import { TAG, apiJson } from "../helpers";
+import { TAG, apiJson, invalidateOrgEntitlements, setOrgPlanBySql } from "../helpers";
 import {
   dealUrl,
   releaseSettingsOrg,
@@ -931,6 +931,62 @@ test.describe("Pro + Stripe Connect: Pay by card on the invoice page, through St
     expect(session.customer_email, "addressed to the email the sheet sent").toBe(SPONSOR_EMAIL);
     expect(session.metadata, "the metadata the payment webhook reads").toMatchObject({ kind: "sponsor", order_id: dealId, org_id: org.orgId });
     expect((await dealOf(request, org.orgId, dealId)).payment_status, "visiting Checkout paid nothing").toBe("pending");
+  });
+
+  // C4 (Event Pass programme, owner ruling 2026-12-08): an invoice that was already sent can still be PAID after the plan that sold it has
+  // ended. The club leaves Pro between the send (test above) and the payment (test below). What must hold, in the browser and at Stripe:
+  //   - the sponsor's page still has Pay by card (no "Card payment isn't available"), and Pay answers 303 to Stripe, never back to the invoice;
+  //   - it is the SAME open session the club's Pro-time send minted (a fixed 5% destination charge on the club's connected account, read
+  //     back at Stripe below), so the money still goes where it was going;
+  //   - what stays refused is the club's side: Send invoice again is 402, and the refused send rotates nothing (the link still opens).
+  // The plan is put back in a finally, so the paid test below runs as the Pro club it was written for.
+  test("Pro ends after the invoice was sent: Pay by card still reaches the same Stripe session, and sending it again is refused", async ({
+    browser,
+    request,
+  }: {
+    browser: Browser;
+    request: APIRequestContext;
+  }) => {
+    test.setTimeout(budget({ navs: 4, saves: 3, stripe: 3 }));
+    expect(dealId, "the online test must have sent the invoice").not.toBe("");
+    expect(firstSessionId, "…and reached Stripe's hosted page once").not.toBe("");
+    const path = pathOf(invoiceLink);
+    const sponsorSide = await sponsorBrowser(browser);
+    const inv = sponsorSide.page;
+    await setOrgPlanBySql({ orgId: org.orgId }, "community");
+    await invalidateOrgEntitlements(request, org.orgId);
+    try {
+      await inv.goto(path);
+      await expect(inv.getByTestId("sponsor-invoice")).toBeVisible({ timeout: READ_MS });
+      await expect(inv.getByTestId("invoice-state"), "still unpaid").toHaveAttribute("data-state", "unpaid");
+      await expect(inv.getByTestId("invoice-pay"), "Pro has ended and the invoice still has Pay by card").toBeVisible();
+      await expect(inv.getByRole("button", { name: ui("sponsors.invoice.payByCard") })).toBeEnabled();
+      await expect(inv.getByTestId("invoice-card-unavailable"), "…and does not say card payment is unavailable").toHaveCount(0);
+      await inv.setViewportSize({ width: 320, height: 740 });
+      await inv.goto(path);
+      await expect(inv.getByTestId("invoice-pay")).toBeVisible({ timeout: READ_MS });
+      await expectNoSidewaysScroll(inv, 320, "the unpaid online invoice after Pro ended");
+      await inv.setViewportSize({ width: 1280, height: 900 });
+
+      // Pay: 303 to the hosted page of the session the Pro-time send made (the pay route answers 303 to the invoice for every refusal).
+      const pay = await postPay(sponsorSide.ctx.request, path);
+      expect(pay.status, "Pay answers a redirect").toBe(303);
+      expect(pay.location, "…to Stripe's hosted page, not back to the invoice").toMatch(/^https:\/\/checkout\.stripe\.com\//);
+      expect(pay.location, "…of the same open session").toContain(firstSessionId);
+      const session = await runnerStripe().checkout.sessions.retrieve(firstSessionId);
+      expect(session.status, "the session is still open: payable").toBe("open");
+      expect(session.metadata, "…and still carries the deal the webhook finds").toMatchObject({ kind: "sponsor", order_id: dealId, org_id: org.orgId });
+
+      // The club's side stays refused, and the refusal rotated nothing: the link in the sponsor's email still opens.
+      const again = await apiJson(request, `/api/v1/orgs/${org.orgId}/sponsor-deals/${dealId}/send-invoice`, "POST");
+      expect(again.status, `Send invoice again on a Community club answered ${again.status}`).toBe(402);
+      await inv.goto(path);
+      await expect(inv.getByTestId("invoice-pay"), "the refused send left the old link working").toBeVisible({ timeout: READ_MS });
+      expect((await dealOf(request, org.orgId, dealId)).payment_status, "nothing was paid by looking").toBe("pending");
+    } finally {
+      await setOrgPlanBySql({ orgId: org.orgId }, "pro");
+      await invalidateOrgEntitlements(request, org.orgId);
+    }
   });
 
   test("paid: the test card on Stripe's hosted page, a signed webhook, and the invoice reads Paid", async ({

@@ -15,8 +15,7 @@
 //   held      → never re-sell a pass the org already owns. Presence is ROW
 //               EXISTENCE, never payment: a staff-granted pass carries a null
 //               `stripe_payment_intent` and is fully active.
-//   ended     → a pass whose competition finished, or ran past its end date plus
-//               grace, has STOPPED applying (SPEC-4 §7): the resolver is back on
+//   ended     → a pass whose window is over has STOPPED applying: the resolver is back on
 //               Community caps for it. Saying "Event Pass M active" there was the
 //               literal v17 gap #301 P1 defect — and, once `usePassGateState()`
 //               learned the state, saying nothing at all would drop the org
@@ -29,9 +28,12 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompetitionPassProvider } from "@/components/competition-pass-provider";
 import { CompetitionPassEntry } from "@/components/competition-pass-entry";
-import { passActiveLabels, passEndedReasons } from "@/lib/pass-ladder";
+import { passActiveLabels } from "@/lib/pass-ladder";
 import { t } from "@/lib/i18n-runtime";
 import type { PassKey } from "@/lib/currency";
+import { passLine, passLineText, type PassLine } from "@/lib/event-pass-dates";
+import { PASS_ENDING_SOON_DAYS, PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
+import type { Dict } from "@/lib/i18n-constants";
 // Type-only: `@/lib/entitlements` is a server module (postgres + ioredis) and a
 // VALUE import of it would drag both into this suite for the sake of a union.
 import type { PassLockReason } from "@/lib/entitlements";
@@ -49,21 +51,20 @@ const ACTIVE = ACTIVE_LABELS.event_pass;
 // approved dictionary wording reaches this file instead of a literal here going
 // stale the first time the sentence is corrected.
 const ENDED = t(uiEn, "pass.entry.ended");
-const ENDED_REASONS = passEndedReasons(uiEn);
 const NEXT_EDITION_HREF = "/o/riverside/c/new";
 const NEXT_EDITION = t(uiEn, "pass.entry.ended.nextEdition");
 const GO_PRO_HREF = "/o/riverside/settings/billing";
 const GO_PRO = t(uiEn, "upgrade.proCard.cta");
-// #376 — the `closed` state's one link, per lock reason. Built the way both
-// pages build it (routes.competitionNew / routes.competitionSettings, and the
-// two dictionary keys), so the two arms lead to genuinely different places and
-// a card that hardcoded either one fails the other.
-const SETTINGS_HREF = "/o/riverside/c/summer-league/settings";
-const UPDATE_END_DATE = t(uiEn, "pass.entry.closed.updateEndDate");
-const CLOSED_LINKS: Record<PassLockReason, { href: string; label: string }> = {
-  terminal: { href: NEXT_EDITION_HREF, label: NEXT_EDITION },
-  past_ends_on: { href: SETTINGS_HREF, label: UPDATE_END_DATE },
-};
+// The pass's dates (plan C2b), finished the way the layout finishes them: the English dictionary, UTC, a fixed instant. The expected
+// sentences are typed in the cases below from the owner's approved page; only the figures come from lib/event-pass-window.ts.
+const DAY = 24 * 3_600_000;
+const ENDS = new Date("2027-01-11T10:05:00.000Z");
+const lineFor = (status: Parameters<typeof passLine>[0]["status"], now = new Date("2026-12-20T12:00:00.000Z")): PassLine =>
+  passLine({ dict: uiEn as unknown as Dict, locale: "en", tz: "UTC", status, now })!;
+const WAITING = lineFor({ kind: "waiting", stopsAt: new Date("2027-03-08T09:00:00.000Z") });
+const RUNNING = lineFor({ kind: "running", endsAt: ENDS });
+const SOON = lineFor({ kind: "running", endsAt: ENDS }, new Date(ENDS.getTime() - 3 * DAY));
+const ENDED_LINE = lineFor({ kind: "ended", endedAt: ENDS });
 
 /**
  * The rendered markup, with react-dom's text-node escaping undone.
@@ -89,29 +90,27 @@ function render({
   paidPlan = false,
   lockReason = null,
   canBuy = true,
-  closedLinks = CLOSED_LINKS,
+  line = null,
 }: {
   passKey?: PassKey | null;
   paidPlan?: boolean;
   lockReason?: PassLockReason | null;
   canBuy?: boolean;
-  closedLinks?: Record<PassLockReason, { href: string; label: string }>;
+  line?: PassLine | null;
 } = {}) {
   return decode(
     renderToStaticMarkup(
-      <CompetitionPassProvider passKey={passKey} paidPlan={paidPlan} lockReason={lockReason}>
+      <CompetitionPassProvider passKey={passKey} paidPlan={paidPlan} lockReason={lockReason} passLine={line}>
         <CompetitionPassEntry
           href={HREF}
           buyLabel={BUY}
           activeLabels={ACTIVE_LABELS}
           endedLabel={ENDED}
-          endedReasons={ENDED_REASONS}
           nextEditionHref={NEXT_EDITION_HREF}
           nextEditionLabel={NEXT_EDITION}
           goProHref={GO_PRO_HREF}
           goProLabel={GO_PRO}
           canBuy={canBuy}
-          closedLinks={closedLinks}
         />
       </CompetitionPassProvider>,
     ),
@@ -139,30 +138,23 @@ describe("CompetitionPassEntry", () => {
     expect(html).not.toContain("$29");
   });
 
-  it("names the RUNG that is held, not the product family", () => {
-    // v17 #294. This eyebrow is the only thing the competition's own chrome
-    // says about its pass, so "Event Pass active" over an `event_pass_l` row
-    // tells a $59 buyer they hold the $29 product. Both arms, because a card
-    // hardcoded the other way would satisfy either one alone.
-    const m = render({ passKey: "event_pass" });
-    expect(m).toContain(ACTIVE_LABELS.event_pass);
-    expect(m).not.toContain(ACTIVE_LABELS.event_pass_l);
-
-    const l = render({ passKey: "event_pass_l" });
-    expect(l).toContain(ACTIVE_LABELS.event_pass_l);
-    expect(l).not.toContain(ACTIVE_LABELS.event_pass);
-  });
-
-  it("carries the rung as an attribute, not only as copy", () => {
-    // Pinned to the KEY so a rename of the label cannot silently empty the
-    // assertions above, and so e2e can assert the rung without matching prose.
-    expect(render({ passKey: "event_pass_l" })).toContain('data-pass-held-rung="event_pass_l"');
-    expect(render({ passKey: "event_pass" })).toContain('data-pass-held-rung="event_pass"');
+  it("names the rung that is held, by the dictionary's own label for it", () => {
+    // This eyebrow is the only thing the competition's own chrome says about its pass. The label is the one `passActiveLabels`
+    // builds from the dictionary (one rung is sold, so it carries no size letter), and the row's key rides as an attribute so e2e
+    // can assert the rung without matching prose. A key that is not a rung we sell is read as the sold one at the layout
+    // (`isPassKey`), so what reaches this component is always a key of the labels record.
+    const labels = Object.entries(ACTIVE_LABELS);
+    expect(labels.length, "anti-vacuity: a label per rung").toBeGreaterThan(0);
+    for (const [key, label] of labels) {
+      const html = render({ passKey: key as PassKey });
+      expect(html, key).toContain(label);
+      expect(html, key).toContain(`data-pass-held-rung="${key}"`);
+    }
   });
 
   it("leaves no un-substituted placeholder in the held signal", () => {
     // `t()` renders a forgotten interpolation var as the literal `{rung}`.
-    expect(render({ passKey: "event_pass_l" })).not.toContain("{rung}");
+    expect(render({ passKey: "event_pass" })).not.toContain("{rung}");
   });
 
   it("still shows the active signal to a viewer who cannot buy", () => {
@@ -208,13 +200,11 @@ describe("CompetitionPassEntry", () => {
         buyLabel={BUY}
         activeLabels={ACTIVE_LABELS}
         endedLabel={ENDED}
-        endedReasons={ENDED_REASONS}
         nextEditionHref={NEXT_EDITION_HREF}
         nextEditionLabel={NEXT_EDITION}
         goProHref={GO_PRO_HREF}
         goProLabel={GO_PRO}
         canBuy
-        closedLinks={CLOSED_LINKS}
       />,
       ),
     );
@@ -238,14 +228,13 @@ describe("CompetitionPassEntry — ended", () => {
     const html = render({ passKey: "event_pass", lockReason: "terminal" });
     expect(html).toContain(ENDED);
     expect(html).not.toContain(ACTIVE);
-    expect(html).not.toContain(ACTIVE_LABELS.event_pass_l);
   });
 
   it("never re-offers the purchase — no price, no link, no CTA hook", () => {
     // The regression this task exists to close: `ended` falling through the
     // `held` branch lands on the buy link, which is a dead end (the checkout
     // route refuses) AND an implicit claim that the org does not already own it.
-    const html = render({ passKey: "event_pass", lockReason: "past_ends_on" });
+    const html = render({ passKey: "event_pass", lockReason: "expired" });
     expect(html).not.toContain("$29");
     expect(html).not.toContain(`href="${HREF}"`);
     expect(html).not.toContain("data-pass-cta");
@@ -253,31 +242,29 @@ describe("CompetitionPassEntry — ended", () => {
     expect(html).not.toContain(BUY);
   });
 
-  it("names the terminal reason distinctly from the past-ends-on reason", () => {
-    // Collapsing the two is how an organiser whose only problem is a stale end
-    // date gets told their competition is over.
-    const terminal = render({ passKey: "event_pass", lockReason: "terminal" });
-    const pastEnds = render({ passKey: "event_pass", lockReason: "past_ends_on" });
-    expect(terminal).toContain(ENDED_REASONS.terminal);
-    expect(pastEnds).toContain(ENDED_REASONS.past_ends_on);
-    expect(terminal).not.toContain(ENDED_REASONS.past_ends_on);
-    expect(pastEnds).not.toContain(ENDED_REASONS.terminal);
+  it("says, in the pass's own ended line, that nothing is deleted, when it ended and that the plan's limits apply again", () => {
+    const html = render({ passKey: "event_pass", lockReason: "expired", line: ENDED_LINE });
+    expect(html).toContain("data-pass-ended");
+    // The sentence the owner approved on 2026-12-08, word for word; the date is the instant the line was built from.
+    expect(html).toContain("Nothing is deleted. The pass ended on 11 Jan 2027, so your plan’s limits apply again.");
+    expect(html).toContain('data-pass-line-phase="ended"');
+    expect(html).not.toContain(`href="${HREF}"`);
   });
 
-  // EXHAUSTIVE over the reason set, not over the two arms someone remembered.
-  // `passEndedReasons` returns a `Record<PassLockReason, string>`, so a third
-  // reason added to PASS_LOCK_REASONS appears here the day it is written — and
-  // this is the assertion that would catch it rendering nothing.
-  it.each(Object.keys(ENDED_REASONS) as PassLockReason[])(
-    "renders the ended card, with its own sentence, for lock reason %s",
-    (reason) => {
-      const html = render({ passKey: "event_pass", lockReason: reason });
-      expect(html).toContain("data-pass-ended");
-      expect(ENDED_REASONS[reason].length, `${reason} has no sentence`).toBeGreaterThan(20);
-      expect(html).toContain(ENDED_REASONS[reason]);
-      expect(html).not.toContain(`href="${HREF}"`);
-    },
-  );
+  it("draws the line it was given and nothing else: a different line, a different sentence", () => {
+    // The control arm for the case above: the card does not carry the sentence in its own source.
+    const other = lineFor({ kind: "ended", endedAt: new Date("2026-02-03T08:00:00.000Z") });
+    const html = render({ passKey: "event_pass", lockReason: "expired", line: other });
+    expect(html).toContain("The pass ended on 3 Feb 2026, so your plan’s limits apply again.");
+    expect(html).not.toContain("11 Jan 2027");
+  });
+
+  it("omits the sentence rather than inventing one when no line was supplied", () => {
+    const html = render({ passKey: "event_pass", lockReason: "expired" });
+    expect(html).toContain("data-pass-ended");
+    expect(html).not.toContain("data-pass-line");
+    expect(html).not.toContain("Nothing is deleted");
+  });
 
   it("offers a fresh next-year competition, never a copy of this one", () => {
     // routes.competitionNew — the blank form. There is no copy-competition
@@ -358,41 +345,14 @@ describe("CompetitionPassEntry — closed (#376)", () => {
     expect(html).not.toContain("$29");
   });
 
-  it("points a finished competition at next season", () => {
+  it("points a finished competition at next season, and nowhere else", () => {
     const html = render({ lockReason: "terminal" });
     expect(html).toContain("data-pass-closed-link");
+    expect(html).toContain('data-pass-closed-reason="terminal"');
     expect(html).toContain(`href="${NEXT_EDITION_HREF}"`);
     expect(html).toContain(NEXT_EDITION);
-    // The Record lookup is real, not a hardcoded arm: the OTHER destination
-    // must be absent, or a card that always links to settings passes above.
-    expect(html).not.toContain(`href="${SETTINGS_HREF}"`);
-    expect(html).not.toContain(UPDATE_END_DATE);
+    expect(html.match(/href="/g)?.length, "one link, not two").toBe(1);
   });
-
-  // The recoverable arm. A stale end date is usually a typo on a competition
-  // still being played — fix it and the pass is buyable again, so pointing
-  // this organiser at NEXT season would be the wrong next step entirely.
-  it("points a past-end-date competition at its settings, not at next season", () => {
-    const html = render({ lockReason: "past_ends_on" });
-    expect(html).toContain(`href="${SETTINGS_HREF}"`);
-    expect(html).toContain(UPDATE_END_DATE);
-    expect(html).not.toContain(`href="${NEXT_EDITION_HREF}"`);
-    expect(html).not.toContain(NEXT_EDITION);
-  });
-
-  // EXHAUSTIVE over the reason set rather than over the two arms someone
-  // remembered — `closedLinks` is a `Record<PassLockReason, …>`, so a third
-  // reason appears here the day it is written, and this is the assertion that
-  // catches it rendering nothing.
-  it.each(Object.keys(CLOSED_LINKS) as PassLockReason[])(
-    "renders one link, its own, for lock reason %s",
-    (reason) => {
-      const html = render({ lockReason: reason });
-      expect(html).toContain(`data-pass-closed-reason="${reason}"`);
-      expect(html).toContain(`href="${CLOSED_LINKS[reason].href}"`);
-      expect(html).toContain(CLOSED_LINKS[reason].label);
-    },
-  );
 
   it("shows nothing to a viewer who cannot act on it", () => {
     // Editor-gated, unlike the ended card. That card shows to everyone because
@@ -400,14 +360,13 @@ describe("CompetitionPassEntry — closed (#376)", () => {
     // action link, and a lone link shown to someone who can neither create a
     // competition nor edit its dates is noise, not information.
     expect(render({ lockReason: "terminal", canBuy: false })).toBe("");
-    expect(render({ lockReason: "past_ends_on", canBuy: false })).toBe("");
   });
 
   it("says nothing about a pass, because none was ever bought", () => {
     const html = render({ lockReason: "terminal" });
     expect(html).not.toContain("data-pass-ended");
     expect(html).not.toContain(ENDED);
-    expect(html).not.toContain(ENDED_REASONS.terminal);
+    expect(html).not.toContain("data-pass-line");
     expect(html).not.toContain("data-pass-held");
     expect(html).not.toContain(ACTIVE);
   });
@@ -426,5 +385,75 @@ describe("CompetitionPassEntry — closed (#376)", () => {
     // a class list that begins with it — a shape that reads correct and fails.
     expect(html).toMatch(/class="(?:[^"]*\s)?min-h-11[\s"]/);
     expect(html).toMatch(/class="(?:[^"]*\s)?-my-1[\s"]/);
+  });
+});
+
+// ===========================================================================
+// Plan C2b — the held pass carries its dates, the owner's design A.
+//
+// The wording is the owner's, approved on 2026-12-08, typed here word for word. The figures inside it (30, 7) are the window constants.
+// The line arrives finished from the server (lib/event-pass-dates.ts); this island only draws it, so the cases hold the DRAWING: which
+// piece is emphasised, when the amber arm applies, and that no state shows a line it was not given.
+// ===========================================================================
+describe("CompetitionPassEntry — the pass's dates (C2b)", () => {
+  const strong = (html: string) => [...html.matchAll(/<b class="[^"]*">([^<]*)<\/b>/g)].map((m) => m[1]);
+  /** The text of the line as a reader gets it: tags stripped, so the cut between emphasised and plain pieces does not matter. */
+  const lineText = (html: string) => decode(html.match(/<p data-pass-line[^>]*>(.*?)<\/p>/)![1]!.replace(/<[^>]+>/g, ""));
+  const amber = (html: string) => [...html.matchAll(/<b class="[^"]*text-amber-800[^"]*">([^<]*)<\/b>/g)].map((m) => m[1]);
+
+  it("waiting: the clock starts at the first match, and the latest end is named", () => {
+    const html = render({ passKey: "event_pass", line: WAITING });
+    expect(lineText(html)).toBe(`Your ${PASS_WINDOW_DAYS} days start at the first match. The pass ends 8 Mar 2027 at the latest.`);
+    expect(html).toContain('data-pass-line-phase="waiting"');
+    expect(strong(html)).toEqual([`Your ${PASS_WINDOW_DAYS} days start at the first match.`]);
+    expect(amber(html)).toEqual([]);
+  });
+
+  it("running: Ends, then the date and the time in ink", () => {
+    const html = render({ passKey: "event_pass", line: RUNNING });
+    expect(lineText(html)).toBe("Ends 11 Jan 2027, 10:05");
+    expect(html).toContain('data-pass-line-phase="running"');
+    expect(strong(html)).toEqual(["11 Jan 2027, 10:05"]);
+    expect(amber(html)).toEqual([]);
+    expect(html).not.toContain("data-pass-line-soon");
+    expect(html).not.toContain("Nothing is deleted");
+  });
+
+  it("the last days: the same line, the date in amber, and the sentence that nothing is deleted", () => {
+    const html = render({ passKey: "event_pass", line: SOON });
+    expect(strong(html)).toEqual(["11 Jan 2027, 10:05"]);
+    expect(amber(html)).toEqual(["11 Jan 2027, 10:05"]);
+    expect(lineText(html)).toBe("Ends 11 Jan 2027, 10:05. Nothing is deleted when it ends.");
+    expect(html).toContain('data-pass-line-soon="true"');
+    // Seven days is the figure the owner chose; the instants the case uses sit inside it.
+    expect(3, "the case sits inside the last days").toBeLessThanOrEqual(PASS_ENDING_SOON_DAYS);
+  });
+
+  it("sits under the rung's signal, in the same block", () => {
+    const html = render({ passKey: "event_pass", line: RUNNING });
+    expect(html.indexOf("data-pass-held")).toBeGreaterThan(-1);
+    expect(html.indexOf("data-pass-held")).toBeLessThan(html.indexOf("data-pass-line"));
+    expect(html).toContain(ACTIVE);
+  });
+
+  it("draws no line for a pass the layout supplied none for, and keeps the signal", () => {
+    const html = render({ passKey: "event_pass" });
+    expect(html).toContain(ACTIVE);
+    expect(html).not.toContain("data-pass-line");
+  });
+
+  it("shows the line to a viewer who cannot buy: it is a fact about the competition", () => {
+    expect(lineText(render({ passKey: "event_pass", canBuy: false, line: RUNNING }))).toBe(passLineText(RUNNING));
+  });
+
+  it("draws nothing for a paid organisation, whatever line the layout supplied", () => {
+    expect(render({ passKey: "event_pass", paidPlan: true, line: RUNNING })).toBe("");
+  });
+
+  it("is the text the server finished, character for character: the island adds no formatting of its own", () => {
+    for (const line of [WAITING, RUNNING, SOON]) {
+      const html = render({ passKey: "event_pass", line });
+      expect(lineText(html)).toBe(passLineText(line));
+    }
   });
 });

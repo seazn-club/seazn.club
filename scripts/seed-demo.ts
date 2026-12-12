@@ -925,11 +925,8 @@ async function main() {
  * demo would show an empty header and prove nothing. The community account is
  * the only place the state is reachable.
  *
- * `terminal`, not `past_ends_on`: a `completed` status is the arm an organiser
- * actually arrives at, and it stays put — a `past_ends_on` seed would need a
- * date the demo has to keep moving past. `starts_on`/`ends_on` are spelled out
- * anyway because an end date is about to be mandatory, and a seed without one
- * would break then rather than now.
+ * A `completed` status is what closes the sale; an end date in the past does
+ * not. `starts_on`/`ends_on` are spelled out because an end date is mandatory.
  *
  * Resume-safe like the PLAN loop above: found by NAME before creating, and the
  * status PATCH is idempotent.

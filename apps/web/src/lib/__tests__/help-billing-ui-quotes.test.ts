@@ -44,6 +44,7 @@ const UI_PREFIXES = [
   "upgrade.", // a competition's upgrade page (Event Pass)
   "pass.", // Event Pass chips and banners
   "settings.credits.", // Settings → Credits
+  "credits.pass.", // an Event Pass's credits, on both sides of Settings → Credits
   "stream.", // going live without a Seazn credit
   "chip.", // the Read-only chip on a frozen competition
   "confirm.downgrade.", // the downgrade confirmation
@@ -61,12 +62,6 @@ const RENDERED: { quote: string; key: string; render: (value: string) => string;
     key: "ui.json:billing.status.past_due",
     render: (value) => value.replace(/(^|\s)(\p{L})/gu, (_, space: string, letter: string) => space + letter.toUpperCase()),
     where: "the status badge is `.badge`, which globals.css sets to `capitalize`",
-  },
-  {
-    quote: "Update the end date →",
-    key: "ui.json:pass.entry.closed.updateEndDate",
-    render: (value) => `${value} →`,
-    where: "o/[orgSlug]/c/[compSlug]/upgrade/page.tsx draws the arrow after the label",
   },
   {
     quote: "Active competitions 2 / 0",

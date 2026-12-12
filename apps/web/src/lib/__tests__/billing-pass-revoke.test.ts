@@ -14,6 +14,7 @@ import type Stripe from "stripe";
 vi.mock("@/server/email-outbox/transport", () => ({ deliver: vi.fn() }));
 
 import { sql, type Tx } from "@/lib/db";
+import type { PassKey, RetiredPassKey } from "@/lib/currency";
 import { revokePassForRefundedCharge } from "@/lib/billing";
 import { processStripeEvent } from "@/server/usecases/billing-events";
 import { openBody } from "@/server/email-outbox/seal";
@@ -54,7 +55,7 @@ const made = { orgIds: [] as string[], userIds: [] as string[] };
 
 /** `seedPassOrg` (the owner by membership is NOT `created_by`, which is a
  *  trap), its organisation and both accounts tracked for cleanup. */
-async function passOrg(intent: string, passKey?: "event_pass" | "event_pass_l") {
+async function passOrg(intent: string, passKey?: PassKey | RetiredPassKey) {
   const o = await seedPassOrg({ intent, passKey });
   made.orgIds.push(o.orgId);
   made.userIds.push(o.ownerId, o.trapId);
@@ -173,22 +174,21 @@ describe.skipIf(!HAS_DB)("charge.refunded dispatch → revoke + owner notice", (
     expect(openBody(notices[0]!.body_sealed!).text, "the notice names the competition").toContain(compName);
   });
 
-  it("tells an L buyer which pass was refunded, not the product family", async () => {
-    // v17 #294, and the last surface still telling the CUSTOMER the wrong
-    // thing: `revokePassForRefundedChargeAndNotify` selected the org and the
-    // competition but never `pass_key`, so an org refunded on a $59 Event Pass
-    // L was emailed about the $29 product. The row is read BEFORE the revoke
-    // deletes it, which is the only moment the rung is still available.
+  it("a row the old app wrote for the retired larger rung is refunded as the one pass, and the notice names the rung that is sold", async () => {
+    // v17 #294: `revokePassForRefundedChargeAndNotify` reads `pass_key` BEFORE the revoke deletes the row, the only moment the rung
+    // is still available. A row that names a rung we no longer sell reads as the sold one (`isPassKey`), so the notice never
+    // carries a dictionary key that has been removed.
     const intent = `pi_pass_l1_${RUN}`;
-    await passOrg(intent, "event_pass_l");
+    const { compId } = await passOrg(intent, "event_pass_l");
 
     await processStripeEvent(chargeRefundedEvent(intent));
 
+    const [still] = await sql`select 1 from competition_passes where competition_id = ${compId}`;
+    expect(still, "premise: the pass was revoked").toBeUndefined();
     const notices = await noticesFor([`ch_${intent}`]);
     expect(notices).toHaveLength(1);
-    const rungL = dictionarySubject("en", "passRevoked.rung.l", {});
-    expect(rungL, "premise: the two rungs read differently").not.toBe(dictionarySubject("en", "passRevoked.rung.m", {}));
-    expect(notices[0]!.subject).toBe(dictionarySubject("en", "passRevoked.subject", { rung: rungL }));
+    const rung = dictionarySubject("en", "passRevoked.rung.m", {});
+    expect(notices[0]!.subject).toBe(dictionarySubject("en", "passRevoked.subject", { rung }));
   });
 
   it("a partial refund through the dispatch leaves the pass and queues no notice", async () => {

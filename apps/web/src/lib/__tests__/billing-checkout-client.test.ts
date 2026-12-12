@@ -3,6 +3,7 @@
 // resolved secret — otherwise <EmbeddedCheckout> hangs on its loading spinner
 // forever, the "checkout is loading" bug.
 import { describe, expect, it, vi } from "vitest";
+import { PASS_KEYS, RETIRED_PASS_KEYS, type PassKey } from "@/lib/currency";
 import {
   fetchCheckoutClientSecret,
   fetchCreditPackCheckoutClientSecret,
@@ -67,59 +68,40 @@ describe("fetchCheckoutClientSecret", () => {
   });
 });
 
-// v17 #294 — the Event Pass ships at two rungs (M 'event_pass', L
-// 'event_pass_l'). The rung the buyer picked has to survive the trip to
-// /api/billing/pass-checkout, because the server prices the session from
-// `plans.stripe_price_id_onetime` looked up by exactly this key: a dropped
-// pass_key silently sells L's caps at M's price.
+// v17 #294 — the rung the buyer picked has to survive the trip to /api/billing/pass-checkout, because the server prices the session
+// from `plans.stripe_price_id_onetime` looked up by exactly this key: a dropped pass_key silently sells one rung's caps at
+// another's price. One rung is sold, so the sweep is over PASS_KEYS and its count is asserted.
 describe("fetchPassCheckoutClientSecret", () => {
-  it("posts pass_key \"event_pass_l\" when told to check out into the L rung", async () => {
-    const fetchFn = vi.fn().mockResolvedValue(
-      jsonResponse({ ok: true, data: { client_secret: "cs_test_l" } }),
-    );
-    const r = await fetchPassCheckoutClientSecret(
-      "comp-1",
-      "event_pass_l",
-      fetchFn as unknown as typeof fetch,
-    );
-    expect(r).toEqual({ ok: true, clientSecret: "cs_test_l" });
-    expect(fetchFn).toHaveBeenCalledWith(
-      "/api/billing/pass-checkout",
-      expect.objectContaining({ method: "POST" }),
-    );
-    const [, init] = fetchFn.mock.calls[0];
-    const body = JSON.parse(init.body);
-    // Scalar first, deliberately: `toEqual` on the whole object serialises to
-    // "expected { competition_id: 'comp-1', …(1) } to deeply equal { … }" and
-    // ELIDES the rung — the one value this test exists to protect. The scalar
-    // assertion fires first and prints "expected 'event_pass' to be
-    // 'event_pass_l'", i.e. names the mis-sale.
-    expect(body.pass_key).toBe("event_pass_l");
-    // Whole-body guard kept for the other direction: the route's schema is
-    // `.strict()`, so an extra key added here would 400 every purchase.
-    expect(body).toEqual({ competition_id: "comp-1", pass_key: "event_pass_l" });
-  });
-
-  // The M half of the same claim. `passKey` is REQUIRED (no default), so
-  // "forgot to say which rung" is a COMPILE error and has no runtime test to
-  // write — naming M gets M, which is what makes the L case above proof of a
-  // ROUTED value rather than of a constant.
-  it("posts pass_key \"event_pass\" when M is the rung named", async () => {
-    const fetchFn = vi.fn().mockResolvedValue(
-      jsonResponse({ ok: true, data: { client_secret: "cs_test_m" } }),
-    );
-    await fetchPassCheckoutClientSecret(
-      "comp-1",
-      "event_pass",
-      fetchFn as unknown as typeof fetch,
-    );
-    // Guarded before the destructure below so a helper that ignores the
-    // third-position fetchFn reds as "called 0 times", not as a TypeError.
-    expect(fetchFn).toHaveBeenCalledTimes(1);
-    const [, init] = fetchFn.mock.calls[0];
-    const body = JSON.parse(init.body);
-    expect(body.pass_key).toBe("event_pass");
-    expect(body).toEqual({ competition_id: "comp-1", pass_key: "event_pass" });
+  it("posts the pass_key it was told to check out into, and nothing else", async () => {
+    let checked = 0;
+    for (const passKey of PASS_KEYS) {
+      const fetchFn = vi.fn().mockResolvedValue(
+        jsonResponse({ ok: true, data: { client_secret: `cs_test_${passKey}` } }),
+      );
+      const r = await fetchPassCheckoutClientSecret(
+        "comp-1",
+        passKey,
+        fetchFn as unknown as typeof fetch,
+      );
+      expect(r).toEqual({ ok: true, clientSecret: `cs_test_${passKey}` });
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      expect(fetchFn).toHaveBeenCalledWith(
+        "/api/billing/pass-checkout",
+        expect.objectContaining({ method: "POST" }),
+      );
+      const [, init] = fetchFn.mock.calls[0];
+      const body = JSON.parse(init.body);
+      // Scalar first, deliberately: `toEqual` on the whole object serialises to
+      // "expected { competition_id: 'comp-1', …(1) } to deeply equal { … }" and
+      // ELIDES the rung — the one value this test exists to protect.
+      expect(body.pass_key).toBe(passKey);
+      // Whole-body guard kept for the other direction: the route's schema is
+      // `.strict()`, so an extra key added here would 400 every purchase.
+      expect(body).toEqual({ competition_id: "comp-1", pass_key: passKey });
+      checked++;
+    }
+    expect(checked, "anti-vacuity: a rung was posted").toBe(PASS_KEYS.length);
+    expect(checked).toBeGreaterThan(0);
   });
 
   // 503 is the EXPECTED state of a rung whose price id has not been written back
@@ -138,7 +120,7 @@ describe("fetchPassCheckoutClientSecret", () => {
     );
     const r = await fetchPassCheckoutClientSecret(
       "comp-1",
-      "event_pass_l",
+      "event_pass",
       fetchFn as unknown as typeof fetch,
     );
     // Same reason as the scalar assertion above: comparing the whole result
@@ -157,16 +139,16 @@ describe("fetchPassCheckoutClientSecret", () => {
     }
   });
 
-  // A rung this build knows but the SERVER does not (stale deploy, renamed key)
-  // is the route's zod `.strict()` 400 — a distinct outcome from the 503 above,
-  // and equally the server's words rather than ours.
+  // A rung this build knows but the SERVER does not (a stale browser tab still carrying the retired rung's key) is the route's zod
+  // `.strict()` 400 — a distinct outcome from the 503 above, and equally the server's words rather than ours. The key is cast: it is
+  // no longer a `PassKey`, and a stale client is the one place that can still send it.
   it("surfaces the server's 400 for a pass_key the route rejects", async () => {
     const fetchFn = vi.fn().mockResolvedValue(
       jsonResponse({ ok: false, error: "Invalid input", issues: [] }, 400),
     );
     const r = await fetchPassCheckoutClientSecret(
       "comp-1",
-      "event_pass_l",
+      RETIRED_PASS_KEYS[0] as unknown as PassKey,
       fetchFn as unknown as typeof fetch,
     );
     expect(r.ok).toBe(false);
@@ -225,7 +207,7 @@ describe("fetchPassCheckoutClientSecret", () => {
     const fetchFn = vi.fn().mockRejectedValue(new Error("offline"));
     const r = await fetchPassCheckoutClientSecret(
       "comp-1",
-      "event_pass_l",
+      "event_pass",
       fetchFn as unknown as typeof fetch,
     );
     expect(r.ok).toBe(false);

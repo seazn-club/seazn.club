@@ -50,29 +50,40 @@ function migrationFiles(): MigrationFile[] {
   return out;
 }
 
-/** V577's file and version, and the version just before it, all from the tree. Throws unless exactly one file carries the
- *  suffix and an earlier migration exists, so a renamed or duplicated file fails loudly instead of testing the wrong one. */
-export function v577Location(): { file: string; version: number; previous: number; migrations: number } {
+/** The file whose name ends with `suffix`, its version, and the version just before it, all from the tree. Throws unless exactly
+ *  one file carries the suffix and an earlier migration exists, so a renamed or duplicated file fails loudly instead of testing the
+ *  wrong one. */
+export function migrationLocation(suffix: string): { file: string; version: number; previous: number; migrations: number } {
   const all = migrationFiles();
-  const hits = all.filter((f) => f.path.endsWith(V577_SUFFIX));
-  if (hits.length !== 1) throw new Error(`expected exactly one *${V577_SUFFIX}, found ${hits.length}`);
+  const hits = all.filter((f) => f.path.endsWith(suffix));
+  if (hits.length !== 1) throw new Error(`expected exactly one *${suffix}, found ${hits.length}`);
   const { path, version } = hits[0]!;
   const earlier = all.filter((f) => f.version < version).map((f) => f.version);
   if (earlier.length === 0) throw new Error(`no migration precedes V${version}`);
   return { file: path, version, previous: Math.max(...earlier), migrations: all.length };
 }
 
-export interface V577Scratch {
+/** V577's file and version, and the version just before it. */
+export function v577Location(): { file: string; version: number; previous: number; migrations: number } {
+  return migrationLocation(V577_SUFFIX);
+}
+
+export interface MigrationScratch {
   /** The scratch schema's name. */
   schema: string;
   /** A one-connection client whose search path is the scratch schema: seeds and reads name their tables bare. */
   db: postgres.Sql;
   /** The migration version the scratch schema is at right now. */
   version(): Promise<number>;
-  /** Take the scratch schema through V577 (and nothing after it). Returns the `raise notice` lines V577 printed. */
-  applyV577(): Promise<string[]>;
+  /** Take the scratch schema through the migration under test (and nothing after it). Returns the `raise notice` lines it printed. */
+  apply(): Promise<string[]>;
   /** Drop the scratch schema and close the client. Safe to call twice. */
   close(): Promise<void>;
+}
+
+export interface V577Scratch extends MigrationScratch {
+  /** Take the scratch schema through V577 (and nothing after it). Returns the `raise notice` lines V577 printed. */
+  applyV577(): Promise<string[]>;
 }
 
 async function flyway(schema: string, target: number): Promise<string> {
@@ -87,21 +98,22 @@ async function flyway(schema: string, target: number): Promise<string> {
 }
 
 /**
- * A scratch schema at the migration before V577. Refuses a database that has Supabase's `realtime.messages`: several earlier
- * migrations (V403, V452, V537, V554-V556) create or replace policies on that SHARED table, so a scratch run there would rewrite
- * objects outside its own schema. The test databases (seazn-env, CI's Postgres service) have no such table.
+ * A scratch schema at the migration just before the one whose file name ends with `suffix`. Refuses a database that has Supabase's
+ * `realtime.messages`: several earlier migrations (V403, V452, V537, V554-V556) create or replace policies on that SHARED table, so
+ * a scratch run there would rewrite objects outside its own schema. The test databases (seazn-env, CI's Postgres service) have no
+ * such table.
  */
-export async function openV577Scratch(): Promise<V577Scratch> {
+export async function openMigrationScratch(suffix: string): Promise<MigrationScratch> {
   const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("the V577 harness needs DATABASE_URL");
-  const { version: v577, previous } = v577Location();
+  if (!url) throw new Error("the migration harness needs DATABASE_URL");
+  const { version: target, previous } = migrationLocation(suffix);
   const schema = `v577h_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const opts = connectionOptions(url);
   const db = postgres(url, { max: 1, ssl: opts.ssl, connection: { search_path: schema }, onnotice: () => {} });
   const [{ shared }] = await db<{ shared: boolean }[]>`select to_regclass('realtime.messages') is not null as shared`;
   if (shared) {
     await db.end();
-    throw new Error("the V577 harness refuses a database with realtime.messages: earlier migrations rewrite its policies");
+    throw new Error("the migration harness refuses a database with realtime.messages: earlier migrations rewrite its policies");
   }
   let closed = false;
   const close = async () => {
@@ -131,10 +143,10 @@ export async function openV577Scratch(): Promise<V577Scratch> {
     schema,
     db,
     version,
-    async applyV577() {
-      const out = await flyway(schema, v577);
+    async apply() {
+      const out = await flyway(schema, target);
       const at = await version();
-      if (at !== v577) throw new Error(`V577 did not apply: the scratch schema is at V${at}\n${out}`);
+      if (at !== target) throw new Error(`V${target} did not apply: the scratch schema is at V${at}\n${out}`);
       // Flyway prints a server notice as `DB: <message>`.
       return out
         .split("\n")
@@ -143,4 +155,10 @@ export async function openV577Scratch(): Promise<V577Scratch> {
     },
     close,
   };
+}
+
+/** A scratch schema at the migration before V577. */
+export async function openV577Scratch(): Promise<V577Scratch> {
+  const scratch = await openMigrationScratch(V577_SUFFIX);
+  return { ...scratch, applyV577: scratch.apply };
 }

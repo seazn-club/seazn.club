@@ -42,8 +42,8 @@ describe("the switch-off confirm, the refund line and the size-write races: ever
     expect(checked, "anti-vacuity: locales x keys").toBe(LOCALES.length * Object.keys(COPY).length);
   });
 
-  it("the confirm's body says what may not come back, in every locale (the English witness: 'earlier month')", () => {
-    expect(DICTS.en["onlineChess.switchOff.body.other"]).toMatch(/earlier month may not come back/);
+  it("the confirm's body says what may not come back, in every locale (the English witness: 'expired since you paid')", () => {
+    expect(DICTS.en["onlineChess.switchOff.body.other"]).toMatch(/expired since you paid do not come back/);
     for (const locale of LOCALES) {
       for (const form of ["one", "other"]) {
         const body = DICTS[locale][`onlineChess.switchOff.body.${form}`] as string;

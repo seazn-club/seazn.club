@@ -71,7 +71,7 @@ export interface PhoneTabBodyProps {
   replayActions: SeaznReplayActions;
   balance: number;
   /** Task 14b (R4): the page's split of the balance by bucket. Shown as "{m} free this month · {p} bought" under the
-   *  chip only while the org holds free credits AND the split still adds up to `balance` — once a session's projection
+   *  chip (an Event Pass's credits between them) only while more than one kind is held AND the split still adds up to `balance` — once a session's projection
    *  moves the balance, the page's split is stale and says nothing rather than something wrong. */
   split: StreamCreditSplit | null;
   /** Task 14b (R4): the plan's free match credits per month; the credits card's note names it. None below 1. */

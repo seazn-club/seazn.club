@@ -130,116 +130,53 @@ export function extraOrgPrice(
   return amountFor(tier, currency);
 }
 
-/** The Event Pass rungs (v17 #294). Same upgrade, two sizes: `event_pass` is M
- *  (10 divisions / 128 entrants), `event_pass_l` is L (20 / unlimited). These are
- *  `plans` keys AND `stripe-plans.json` pass keys — M's is literally `event_pass`,
- *  never `event_pass_m`. */
-export const PASS_KEYS = ["event_pass", "event_pass_l"] as const;
+/** The Event Pass rungs that are SOLD. There is one: `event_pass` (plan-limits C1; it was two while a larger rung existed, v17 #294).
+ *  These are `plans` keys AND `stripe-plans.json` pass keys. Whether the pass may be sold TODAY is not decided here but by the
+ *  on-sale registry (`onSale("event_pass")`, lib/on-sale.ts), asked at each door and each offer. */
+export const PASS_KEYS = ["event_pass"] as const;
 export type PassKey = (typeof PASS_KEYS)[number];
 
-/** Is this a rung we RECOGNISE? The one place that decides — used by the
- *  checkout route's request validation and by the webhook / reconcile paths that
- *  read a rung back out of Stripe session metadata (v17 #294).
- *
- *  Recognition, not sale: a rung taken off sale is still a rung a held pass can
- *  name, so this stays over `PASS_KEYS`. "May we sell it TODAY" is
- *  `isSellablePassKey` below, and the two questions are deliberately separate. */
+/** Is this a rung we SELL? The one place that decides: the checkout route's request validation and the webhook / reconcile paths
+ *  that read a rung back out of Stripe session metadata use it, and a stored key that is not one (a larger-pass row the old app
+ *  wrote) reads as the one rung. */
 export function isPassKey(value: unknown): value is PassKey {
   return typeof value === "string" && (PASS_KEYS as readonly string[]).includes(value);
 }
 
 /**
- * WHICH RUNGS ARE ON SALE — the one authority every buy surface reads.
+ * A rung that is no longer sold but still exists in the database: the larger Event Pass. Its `plans` and `plan_entitlements` rows
+ * stay until the contract migration (G1), because the app version running before a deploy still reads them and a pass that app
+ * writes in the deploy window still resolves from them. Nothing sells it, no new row names it (the one-rung migration repoints the held ones), and
+ * a checkout opened for it before the deploy is fulfilled as the one rung (lib/billing.ts `passSessionRungMatchesPrice`).
  *
- * Owner decision 2026-09-05: the L rung comes OFF SALE. Against a one-month
- * competition Pro is cheaper than L in money at every volume ($44.99 one-time
- * against $14.99/mo), and L's platform fee is the same 4% as M — so L's only
- * real edge is capacity, 512 entrants per division against Pro's 256. It
- * therefore reads as a savings product while being a capacity product, and a
- * buyer comparing on price is misled. Rather than write copy explaining that,
- * the rung is taken off sale.
- *
- * HIDDEN, NOT DELETED — the R13 precedent (design §1 R13, the extra-seat
- * add-on: "keep code and price dormant"). `PASS_KEYS` above stays COMPLETE, and
- * with it the `plans` row, the `plan_entitlements` matrix, the
- * `stripe-plans.json` seed entry, the Stripe price, `PASS_CREDIT_GRANT` and
- * every resolution path. An org that already holds an L pass goes on getting
- * exactly what it bought, and the rung can be put back on sale by adding one
- * key here.
- *
- * ONE list, not a `key !== "event_pass_l"` in each of six selling surfaces.
- * This mirrors `PUBLICLY_READABLE_VISIBILITIES`
- * (server/usecases/entitlement-freeze.ts), introduced last week for the same
- * reason and after the same class of defect: two implementations that happen to
- * agree today are what this repo keeps paying for, and the day one of them is
- * updated alone is the day a buyer is offered a rung the checkout will refuse —
- * or, worse, is quietly sold the one the owner withdrew.
- *
- * THE DECISION is this one tuple; both lists below are derived from it, so a
- * rung cannot be on sale in one place and hidden in another. `satisfies
- * readonly PassKey[]` makes a rung that is not a rung a compile error here
- * rather than a silent no-op filter.
+ * Kept as its own list rather than as a member of `PASS_KEYS`, so a `Record<PassKey, ...>` is a map of what is sold and a stored
+ * key that is not in it falls through to `event_pass` instead of to a label for a product nobody can buy.
  */
-const HIDDEN_PASS_KEY_LIST = ["event_pass_l"] as const satisfies readonly PassKey[];
-export type HiddenPassKey = (typeof HIDDEN_PASS_KEY_LIST)[number];
+export const RETIRED_PASS_KEYS = ["event_pass_l"] as const;
+export type RetiredPassKey = (typeof RETIRED_PASS_KEYS)[number];
 
-/** A rung that is no longer offered. It still resolves; nothing sells it. */
-export type SellablePassKey = Exclude<PassKey, HiddenPassKey>;
-
-/**
- * The rungs on sale, in ladder order.
- *
- * Written as a FILTER of `PASS_KEYS` rather than as its own literal, so the
- * ladder's ORDER (smallest-first — `passLadderOptions` renders in it and the
- * picker pre-selects the first element) can never diverge between the two
- * lists.
- */
-export const SELLABLE_PASS_KEYS: readonly SellablePassKey[] = PASS_KEYS.filter(
-  (key): key is SellablePassKey =>
-    !(HIDDEN_PASS_KEY_LIST as readonly string[]).includes(key),
-);
-
-/**
- * The complement: rungs that still resolve but are no longer offered.
- *
- * Derived from the same tuple, never re-typed. An empty `HIDDEN_PASS_KEYS`
- * beside a hidden rung would read as "nothing is hidden" to every guard that
- * consults it.
- */
-export const HIDDEN_PASS_KEYS: readonly HiddenPassKey[] = HIDDEN_PASS_KEY_LIST;
-
-/**
- * May we sell this rung today?
- *
- * The predicate every SELLING surface asks — the `/pricing` ladder and its
- * comparison columns, the competition upgrade page's ladder and columns, and
- * the per-org `sellablePassRungs` gate that decides whether a buy chip renders
- * at all. Resolution never asks it: `isPassKey` is the question there.
- */
-export function isSellablePassKey(value: unknown): value is SellablePassKey {
-  return typeof value === "string" && (SELLABLE_PASS_KEYS as readonly string[]).includes(value);
+export function isRetiredPassKey(value: unknown): value is RetiredPassKey {
+  return typeof value === "string" && (RETIRED_PASS_KEYS as readonly string[]).includes(value);
 }
 
-/** Union of every `plans.key` value: the subscription plans plus the pass
- *  rungs, which are also `plans` rows (`ALL_PLAN_KEYS` below is the ordered
- *  list; this is just the type). */
-export type AnyPlanKey = PlanKey | PassKey;
+/** Union of every `plans.key` value: the subscription plans, the pass rung, and the retired rung whose rows remain
+ *  (`ALL_PLAN_KEYS` below is the ordered list; this is just the type). */
+export type AnyPlanKey = PlanKey | PassKey | RetiredPassKey;
 
 /**
  * Every `plans.key` row in the database, in ONE canonical price-ascending
  * column order — the union `PRICING_PLAN_KEYS` (`lib/pricing-matrix.ts`, the
- * four purchasable columns) and `ADMIN_PLAN_KEYS` (`lib/entitlement-admin.ts`,
- * all five — `/admin/entitlements` shows staff every plan, `enterprise`
- * included) both derive from by filtering/aliasing this, rather than each
- * hand-typing its own copy (the bug this replaces: adding the L rung once
- * meant a plan could land in one list and not the other).
+ * purchasable columns) and `ADMIN_PLAN_KEYS` (`lib/entitlement-admin.ts`,
+ * all of them — `/admin/entitlements` shows staff every plan, `enterprise`
+ * and the retired rung included) both derive from by filtering/aliasing this,
+ * rather than each hand-typing its own copy.
  *
  * A `Record<AnyPlanKey, true>` object literal, not a hand-typed array,
- * decides membership: TypeScript refuses to compile this file if `PlanKey`
- * or `PassKey` ever gains a member missing here, or if a key here isn't one
- * of them. `Object.keys` then reads the column ORDER straight back out —
- * plain string keys preserve insertion order, so the object's field order
- * above is the only place that order is chosen.
+ * decides membership: TypeScript refuses to compile this file if `PlanKey`,
+ * `PassKey` or `RetiredPassKey` ever gains a member missing here, or if a key
+ * here isn't one of them. `Object.keys` then reads the column ORDER straight
+ * back out — plain string keys preserve insertion order, so the object's
+ * field order above is the only place that order is chosen.
  */
 const ALL_PLAN_KEYS_ORDER: Record<AnyPlanKey, true> = {
   community: true,
@@ -253,17 +190,14 @@ export const ALL_PLAN_KEYS: readonly AnyPlanKey[] = Object.keys(
 ) as AnyPlanKey[];
 
 /**
- * What one Event Pass rung COSTS TO ADVERTISE, in minor units, straight from
+ * What the Event Pass COSTS TO ADVERTISE, in minor units, straight from
  * stripe-plans.json — the same seed `stripe:sync` pushes to Stripe.
  *
  * Display only. The actual charge never comes from here: pass checkout resolves
  * `plans.stripe_price_id_onetime` by pass key (`api/billing/pass-checkout`) and
- * Stripe prices from that. So a wrong `passKey` here MISQUOTES — the page says
- * $29 and the customer is charged $59 — rather than mischarging. That failure
- * is invisible to every test that does not compare the two, which is why
- * `passKey` is REQUIRED (v17 #294): with two rungs live there is no longer a
- * safe default, and making callers name the rung lets `tsc` enumerate every
- * surface that has to make the choice.
+ * Stripe prices from that, after the drift guard has compared the two. `passKey`
+ * stays a REQUIRED argument so a surface that quotes a price names the rung it
+ * quotes, and `tsc` enumerates every one of them the day a rung is added.
  */
 export function passPrice(currency: Currency, passKey: PassKey): number {
   const pass = stripePlans.passes?.find((p) => p.key === passKey);

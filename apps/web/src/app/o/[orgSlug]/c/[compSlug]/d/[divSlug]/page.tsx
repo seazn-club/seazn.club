@@ -1236,7 +1236,6 @@ export default async function DivisionPage({
                     departedEntrantIds={departedEntrantIds}
                     locale={locale}
                     canEdit={editable}
-                    viewerPlan={viewerPlan}
                   />
                 </div>
               ))}
@@ -1519,19 +1518,24 @@ export default async function DivisionPage({
         )}
 
         {/* SPEC-1: Discipline tab — rules editor + pending/active/history queue.
-            Gated orgs (sport has cards but plan doesn't) see the PlusReveal. */}
+            Gated orgs (sport has cards but plan doesn't, and the division never used suspensions) see the PlusReveal. */}
         {tab === "discipline" && canEdit && (
           <div className="max-w-3xl space-y-6">
             {disciplineGated ? (
               <UpgradeGate feature="discipline.enforced" viewerPlan={viewerPlan} />
             ) : disciplineRules ? (
               <>
+                {/* C4b: no plan or Event Pass covers this competition any more, and the division already uses suspensions. The list and
+                    the decisions below keep working; the rules are shown, and changing them takes the plan back (the existing prompt). */}
+                {disciplineRules.locked && (
+                  <UpgradeGate feature="discipline.enforced" viewerPlan={viewerPlan} reason={t(dict, "disc.rules.locked")} />
+                )}
                 <RulesEditor
                   divisionId={id}
                   enabled={disciplineRules.enabled}
                   rules={disciplineRules.rules}
                   sportColors={disciplineRules.sportColors}
-                  canEdit={editable}
+                  canEdit={editable && !disciplineRules.locked}
                 />
                 {disciplineData && (
                   <DisciplinePanel

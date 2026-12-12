@@ -1,11 +1,11 @@
 ---
 title: Plans at a glance
-description: Community is free. An Event Pass lifts one competition while it runs. Pro lifts every competition in your organisation. Enterprise is for federations and platforms.
+description: Community is free. An Event Pass lifts one competition for a set time. Pro lifts every competition in your organisation. Enterprise is for federations and platforms.
 order: 1
 related: billing/change-plan, billing/event-pass, billing/downgrade, billing/groups
 ---
 
-Every plan runs the same product. Scoring, scheduling, remote scoring from any phone, Match Day and live streaming from a phone work on all of them, Community included. A plan sets your limits and adds features on top. Prices are on the [pricing page](/pricing), in your currency.
+Every plan runs the same product. Scoring, scheduling, remote scoring from any phone, Match Day, the TV slideshow and court screens, and live streaming from a phone work on all of them, Community included. A plan sets your limits and adds features on top. Prices are on the [pricing page](/pricing), in your currency.
 
 ## See your plan
 
@@ -15,7 +15,7 @@ Open **Settings** and choose **Plan & Billing**.
 - **Usage** counts your active competitions, public dashboards and team members against your plan's limits. ∞ means there is no limit.
 - On Community, the person who pays for the organisation also sees **Upgrade to Pro**, with the two plans side by side.
 
-![The Upgrade to Pro section on Plan & Billing: a Community card with ticks for what it includes and crosses for branded exports, theme colour and the realtime scoreboard, a Pro card listing what it adds, and the Start free trial button.](/help/billing/plans-upgrade.webp "What a Community organisation's payer sees on Plan & Billing.")
+![The Upgrade to Pro section on Plan & Billing: a Community card with ticks for what it includes and crosses for branded exports, theme colour and live scores updating instantly, a Pro card listing what it adds, and the Start free trial button.](/help/billing/plans-upgrade.webp "What a Community organisation's payer sees on Plan & Billing.")
 
 ## The limits
 
@@ -30,7 +30,7 @@ Open **Settings** and choose **Plan & Billing**.
 | AI credits a month | {{plan:ai.credits.monthly:community}} | {{plan:ai.credits.monthly:pro}} | {{plan:ai.credits.monthly:enterprise}} |
 | Free Seazn credits a month | {{plan:streaming.credits.monthly:community}} | {{plan:streaming.credits.monthly:pro}} | {{plan:streaming.credits.monthly:enterprise}} |
 
-A competition stops counting as active once you mark it completed or archive it. A competition covered by an [Event Pass](/help/billing/event-pass) does not count either, while the pass applies.
+A competition stops counting as active once you mark it completed or archive it. A competition covered by an [Event Pass](/help/billing/event-pass) does not count either, until the pass ends. If one of its divisions is still under way then, it stays out of the count for up to {{pass:underway}} longer.
 
 When you reach a limit, adding one more is refused. Public dashboards are the exception: a competition you create as public past that limit is created private instead. Nothing you already have is removed.
 
@@ -41,11 +41,11 @@ Community is free, with no card. It runs up to {{plan:competitions.max_active:co
 {{#onsale event_pass}}
 ## Event Pass, for one competition
 
-An Event Pass is a one-time payment that lifts **one competition** while it runs. It raises that competition to **{{plan:divisions.per_competition.max:event_pass}} divisions**, with entrants per division up to {{plan:entrants.per_division.max:event_pass}}, and adds most of Pro's features to it. There is no subscription.
+An Event Pass is a one-time payment that lifts **one competition** for {{pass:window}}, counted from its first match. It raises that competition to **{{plan:divisions.per_competition.max:event_pass}} divisions**, with entrants per division up to {{plan:entrants.per_division.max:event_pass}}, and adds most of Pro's features to it. There is no subscription.
 
-Buying a pass also adds a one-time top-up of AI credits to your organisation, and a one-time batch of Seazn credits. The amounts are on the [pricing page](/pricing). See [the Event Pass](/help/billing/event-pass).
+Buying a pass also adds a one-time top-up of AI credits to your organisation, and a one-time batch of Seazn credits. You can spend them on any competition until the pass ends. What is left then expires. The amounts are on the [pricing page](/pricing). See [the Event Pass](/help/billing/event-pass).
 
-The pass stops once the competition is completed or archived, or a week after its end date. A new competition needs its own pass. See [when an Event Pass ends](/help/billing/event-pass-ends).
+A pass ends {{pass:window}} after the competition's first match, and never later than {{pass:stop}} after you buy it. Marking the competition completed leaves it as it is. A new competition needs its own pass. See [when an Event Pass ends](/help/billing/event-pass-ends).
 
 {{/onsale}}
 ## Pro, for every competition
@@ -54,7 +54,7 @@ Pro lifts every competition in your organisation to {{plan:divisions.per_competi
 
 - your brand colour on public pages and the slideshow
 - branded PDF and spreadsheet exports, and public player profiles
-- the realtime scoreboard and slideshow
+- live scores that update instantly on the public pages, and a slideshow and court screens that update the moment a score is entered
 - advanced formats, such as ladders and americano
 - sponsor tiers and online sponsor invoices
 - automatic officials assignment, automatic suspension tracking and auto-drafted result posts
@@ -90,5 +90,5 @@ Stripe's own card processing fee is separate. Once a competition takes its first
 
 {{#onsale event_pass}}
 > **Example**
-> Riverside Racquets is on Community and runs Autumn Open and Club Championship. **Usage** shows **Active competitions 2 / {{plan:competitions.max_active:community}}**. They buy an Event Pass for Autumn Open, and the count drops to 1, because a competition with a pass does not count. They can now create more competitions until **Usage** is back at the limit. Creating one more after that is refused until they finish or archive one.
+> Riverside Racquets is on Community and runs Autumn Open and Club Championship. **Usage** shows **Active competitions 2 / {{plan:competitions.max_active:community}}**. They buy an Event Pass for Autumn Open, and the count drops to 1, because a competition with a pass does not count while the pass lasts. They can now create more competitions until **Usage** is back at the limit. Creating one more after that is refused until they finish or archive one. When the pass ends, Autumn Open counts again. If one of its divisions is still under way then, it stays out of the count for up to {{pass:underway}} longer.
 {{/onsale}}

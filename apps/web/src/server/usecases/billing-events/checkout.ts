@@ -48,8 +48,8 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
   // unique index on stripe_item_id). Handled before the generic org_id gate
   // below because it keys on its own target_org_id metadata, not org_id.
   if (session.metadata?.kind === "size_pack") {
-    // SETTLED, not merely "paid". `buildSizePackCheckoutParams` sets
-    // `allow_promotion_codes: true` (lib/size-packs.ts), so a code covering
+    // SETTLED, not merely "paid". A size-pack session opened before the
+    // sale was removed carries `allow_promotion_codes: true`, so a code covering
     // the whole price is reachable, and Stripe completes that session as
     // `no_payment_required` — never `paid`. Gating on `paid` alone let the
     // buyer redeem a valid code and granted nothing: no org_addons row, no
@@ -215,6 +215,12 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
         paymentIntent:
           typeof session.payment_intent === "string" ? session.payment_intent : null,
       });
+      // The money went back before this event ran (a parked event that staff replay
+      // after the refund): nothing was bought, so there is nothing to record or trace.
+      if (res.paymentReversed) {
+        log.info({ sessionId: session.id, orgId, competitionId }, "billing: event pass payment was already refunded or lost; nothing recorded");
+        return;
+      }
       // The competition this payment names is not a row in this database, so
       // there is nothing to record and no retry can change that. ACK the
       // webhook — the same reasoning as the mint guard above — but NEVER

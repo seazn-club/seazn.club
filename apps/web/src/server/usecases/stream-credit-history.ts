@@ -35,13 +35,14 @@ export type StreamLedgerReason = (typeof STREAM_LEDGER_REASONS)[number];
 export const STREAM_HISTORY_KINDS = [
   "packPurchase",    // purchase — a bought pack
   "monthlyGrant",    // grant, monthly bucket — the plan's free credits for the month (base grant or mid-month top-up)
-  "passGrant",       // grant, pack bucket, stream-pass:* — an Event Pass's one-off credits
+  "passGrant",       // grant, stream-pass:* — the credits that came with an Event Pass (in the pack bucket before they had their own)
   "streamUsed",      // consume — one match streamed
   "refundNoCamera",  // refund, no author — the platform returned a credit: the stream went live and its camera never did (R2008)
   "refundStaff",     // refund by Seazn support (linked to a match or goodwill)
   "packRefund",      // revoke, no author — a bought pack was refunded on the card (or lost in a dispute) and its credits taken back
   "staffAdjust",     // grant / revoke by Seazn support
-  "expired",         // expire — last month's unused free credits
+  "expired",         // expire, monthly bucket — last month's unused free credits
+  "passExpired",     // expire, pass bucket — what was left of an Event Pass's credits when the pass ended
   "onlinePackagePaid",     // consume naming a package, the one that FIRST paid it — an Online Chess division's size, in Seazn credits
   "onlinePackageResized",  // consume naming a package after its first payment (an upgrade, added cameras), or a refund of part of it (a move down)
   "onlinePackageRefunded", // refund naming a package that is now refunded in full — the division was deleted, or its package refunded
@@ -83,7 +84,8 @@ export interface HistoryClassifyInput {
  * none of them leave answer `other` (the reader reports those). The discriminators, per writer:
  *   purchase  recordPurchase                       → packPurchase
  *   consume   consumeForSession                    → streamUsed
- *   expire    rollMonthlyLocked                    → expired
+ *   expire    rollMonthlyLocked   bucket monthly   → expired
+ *             writePassExpiry     bucket pass      → passExpired
  *   grant     staffRow('grant')   created_by set   → staffAdjust
  *             rollMonthlyLocked   bucket monthly   → monthlyGrant
  *             grantPassStreamCredits key stream-pass:* → passGrant
@@ -99,7 +101,7 @@ export interface HistoryClassifyInput {
  *   revoke    revokeForReversal (the settle of a reversed pack: no author, no key, the payment intent) → packRefund
  * `refundNoCamera` is read off a SHAPE (a refund, no author, a session), not off anything the writer stamps — so it is
  * only honest while `refundConsumeForSession` is the one thing that writes that shape, and it is pinned there:
- * stream-credit-ledger-writers.test.ts holds (a) the nine insert sites in stream-credits.ts to a registry, (b) the
+ * stream-credit-ledger-writers.test.ts holds (a) the ten insert sites in stream-credits.ts to a registry, (b) the
  * `{ type: "refund_credit" }` effect to a single emitter, the domain's `camera_never_live` cell, and (c) the function to a
  * single caller (the use-case's `refund_credit` handler), under any import alias. A second refund writer fails those
  * tests until it is given its own discriminator here and its own kind.
@@ -115,7 +117,7 @@ export function streamHistoryKind(row: HistoryClassifyInput): StreamHistoryKind 
       }
       return "streamUsed";
     case "expire":
-      return "expired";
+      return row.bucket === "pass" ? "passExpired" : "expired";
     case "grant":
       if (row.byStaff) return "staffAdjust";
       if (row.bucket === "monthly") return "monthlyGrant";

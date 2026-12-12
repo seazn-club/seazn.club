@@ -10,7 +10,8 @@ import type Stripe from "stripe";
 import { PASS_KEYS, SUPPORTED_CURRENCIES, passPrice } from "@/lib/currency";
 import { passLookupKey, passPriceAmounts, passPriceDrift } from "../pass-price-drift";
 import { priceHasDrifted, type PriceSpec } from "../../../../../scripts/stripe-sync.ts";
-import { passAmounts, passSeed, tablePassPrice } from "./_pass-price-fixture";
+import stripePlans from "@/config/stripe-plans.json";
+import { passAmounts, passSeed, tablePassPrice, type LivePassPrice } from "./_pass-price-fixture";
 
 describe("the table the comparator reads", () => {
   it("quotes, for every rung and every supported currency, exactly what the pages quote (passPrice)", () => {
@@ -114,12 +115,36 @@ describe("passPriceDrift", () => {
     }
   });
 
-  it("a rung's price never passes for the other rung's: the amounts differ", () => {
-    // The guard is per rung: handing it L's price for M must read as drift in every currency, or a swapped price id charges the wrong rung.
-    const [m, l] = [PASS_KEYS[0]!, PASS_KEYS[1]!];
-    expect(PASS_KEYS.length, "premise: two rungs exist").toBeGreaterThanOrEqual(2);
-    const drift = passPriceDrift(m, tablePassPrice(l, "price_l_for_m"));
-    expect(drift.map((d) => d.at).sort()).toEqual(Object.keys(passAmounts(m)).sort());
+  it("another real one-off price never passes for the pass's: every currency where the amounts differ is reported", () => {
+    // The guard compares a live price with ITS rung's amounts, so a price id that names a different product must read as drift. With one
+    // rung sold the "other price" is another real one-off price of the table, a credit pack, read straight from the table (never through the
+    // comparator's reader); the expected currencies are those where its amount differs from the pass's, worked out here from the same table.
+    const key = PASS_KEYS[0]!;
+    const passAmts = passAmounts(key);
+    let checked = 0;
+    for (const pack of stripePlans.packs) {
+      const packAmts: Record<string, number> = { [stripePlans.currency]: pack.price.unit_amount, ...pack.price.currency_options };
+      const swapped: LivePassPrice = {
+        id: `price_${pack.key}_for_pass`,
+        currency: stripePlans.currency,
+        unit_amount: pack.price.unit_amount,
+        currency_options: Object.fromEntries(Object.entries(packAmts).map(([c, a]) => [c, { unit_amount: a }])),
+      };
+      const want = Object.keys(passAmts)
+        .filter((c) => packAmts[c] !== passAmts[c])
+        .sort();
+      expect(want.length, `premise: the ${pack.key} pack differs from the pass in at least one currency`).toBeGreaterThan(0);
+      expect(
+        passPriceDrift(key, swapped)
+          .map((d) => d.at)
+          .sort(),
+        pack.key,
+      ).toEqual(want);
+      checked++;
+    }
+    console.info(`other-price swap: ${checked} credit-pack prices read as drift against ${key}`);
+    expect(checked).toBe(stripePlans.packs.length);
+    expect(checked).toBeGreaterThan(0);
   });
 
   it("a live option the table does not declare is not drift: no checkout is ever quoted in it", () => {

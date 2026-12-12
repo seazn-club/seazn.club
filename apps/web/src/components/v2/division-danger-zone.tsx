@@ -70,7 +70,7 @@ export function DivisionDangerZone({
   const frozen = packageRefund?.frozen === true;
   const refund = packageRefund !== null && packageRefund.frozen !== true ? packageRefund : null;
   // Archive holds the package (§11), so wherever archive is offered and credits would come back, the organiser is told the
-  // door that gives them back. Nothing to get back (every credit an earlier month's) is nothing to say.
+  // door that gives them back. Nothing to get back (every credit has expired) is nothing to say.
   const switchOffBack = refund !== null && refund.back > 0 ? refund.back : null;
   const router = useRouter();
   const [dialog, setDialog] = useState<"none" | "delete" | "archive">("none");

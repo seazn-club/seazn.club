@@ -1,20 +1,17 @@
 // The dashboard card menu's Event Pass offer, rendered (v17 gap #353).
 //
 // The menu offered "Event Pass — from $29" on EVERY un-passed competition an
-// editor could see, including ones that were finished, archived, or a week past
-// their end date. The checkout route now refuses those with a 410 — but a live
-// button that leads to a refusal is still a promise the product cannot keep, and
-// before the route gate it led to a completed sale for a pass that applied to
-// nothing.
+// editor could see, including ones that were finished or archived. The checkout
+// route refuses those with a 410 — but a live button that leads to a refusal is
+// still a promise the product cannot keep.
 //
 // Rendered rather than source-scanned, deliberately. `pass-entry-points.test.ts`
 // is a source scan and it says so: a scan pins syntax rather than meaning, and
 // the task 6 review found `passLock.get(c.id) === "terminal"` satisfying every
-// assertion in that file while re-shipping #301 for the whole `past_ends_on`
-// arm. The specific hole this file exists to close is a suppression built on a
-// column the query never selected: `isPassLocked(undefined, undefined)` answers
-// "not locked" for every competition on the page, and a source scan cannot tell
-// that apart from a working gate.
+// assertion in that file while re-shipping #301 for every other reason. The
+// specific hole this file exists to close is a suppression built on a column the
+// query never selected, which answers "still running" for every competition on
+// the page: a source scan cannot tell that apart from a working gate.
 //
 // Rendered through react-dom/server — vitest runs `environment: "node"` and this
 // workspace has no jsdom (same pattern as the upgrade page's own suite).
@@ -31,6 +28,9 @@ const h = vi.hoisted(() => ({
     status: string;
     ends_on: string | null;
   }>,
+  // The held-pass rows the page's one query answers with. Empty for every case that is about the OFFER (a held pass suppresses it and
+  // would make those pass for the wrong reason); the case at the foot sets one.
+  passRows: [] as Array<{ competition_id: string; pass_key: string; status: string; pass_live: boolean }>,
 }));
 
 vi.mock("@/server/page-auth", () => ({
@@ -57,18 +57,17 @@ vi.mock("@/server/usecases/match-day", () => ({
   competitionsFixturesToday: async () => ({ day: "2026-11-08", tz: "UTC", counts: new Map(), next: new Map() }),
 }));
 
-// The only query the page issues itself is the held-pass read. Nothing here
-// holds a pass — a held pass suppresses the offer on its own and would make
-// every case below pass for the wrong reason.
+// The only query the page issues itself is the held-pass read. Nothing holds a pass unless a case sets `h.passRows` — a held pass
+// suppresses the offer on its own and would make every case about the offer pass for the wrong reason.
 vi.mock("@/lib/db", () => ({
   sql: (strings: TemplateStringsArray | unknown[], ...vals: unknown[]) => {
     void vals;
     if (!Array.isArray(strings) || !("raw" in strings)) return { __fragment: strings };
-    return Promise.resolve([]);
+    return Promise.resolve(h.passRows);
   },
 }));
 
-// PARTIAL: `isPassLocked` stays REAL. Replacing it would make this file assert
+// PARTIAL: `competitionIsEnded` and `passLockReason` stay REAL. Replacing it would make this file assert
 // that the page calls a stub, which is precisely the vacuity it exists to avoid.
 vi.mock("@/lib/entitlements", async (orig) => ({
   ...(await orig<typeof import("@/lib/entitlements")>()),
@@ -96,17 +95,6 @@ vi.mock("@/components/ui/card-menu", () => ({
 }));
 
 import Page from "../page";
-import { PASS_END_GRACE_DAYS } from "@/lib/entitlements";
-
-/** The UTC calendar date `offsetDays` from today, as 'YYYY-MM-DD'. The lock
- *  boundary is a date-only comparison against the UTC day; a local-midnight
- *  `new Date(...)` sits hours off it, exactly where `<` and `<=` stop being
- *  distinguishable. */
-const utcDay = (offsetDays: number): string => {
-  const now = new Date();
-  const dayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return new Date(dayMs + offsetDays * 86_400_000).toISOString().slice(0, 10);
-};
 
 const comp = (over: Partial<(typeof h.competitions)[number]> = {}) => ({
   id: "comp-1",
@@ -135,6 +123,7 @@ beforeEach(() => {
   h.planKey = "community";
   h.canEdit = true;
   h.competitions = [comp()];
+  h.passRows = [];
 });
 
 describe("the dashboard card menu offers the pass only while it could apply", () => {
@@ -162,20 +151,46 @@ describe("the dashboard card menu offers the pass only while it could apply", ()
     expect(offersPass(html)).toBe(false);
   });
 
-  it("drops it on a still-LIVE competition whose end date is past the grace week", async () => {
-    // The arm a status filter alone misses entirely, and the common one: nobody
-    // goes back to mark last season 'completed'.
-    h.competitions = [comp({ ends_on: utcDay(-(PASS_END_GRACE_DAYS + 1)) })];
+  it("KEEPS it on a still-LIVE competition long past its end date: the date is stale, the event is not over", async () => {
+    h.competitions = [comp({ ends_on: "2020-01-01" })];
     const html = await render();
     expect(onPage(html), "a live competition is never hidden").toBe(true);
+    expect(offersPass(html)).toBe(true);
+  });
+});
+
+// A pass row can still name the retired larger rung for a short while after the change (one the old app wrote between the migration and the
+// deploy). The card's seal answers with the rung that is sold, so no label lookup meets a key the dictionary has no name for.
+describe("the seal on a held card names a rung that is sold", () => {
+  const held = (passKey: string, over: Partial<(typeof h.passRows)[number]> = {}) => [
+    { competition_id: "comp-1", pass_key: passKey, status: "live", pass_live: true, ...over },
+  ];
+
+  it("stamps the held rung on the seal, and the offer is gone", async () => {
+    h.passRows = held("event_pass");
+    const html = await render();
+    expect(html).toContain('data-pass-held-rung="event_pass"');
     expect(offersPass(html)).toBe(false);
   });
 
-  it("KEEPS it for a competition sitting exactly on the grace boundary", async () => {
-    // ends_on + grace landing ON today is still applying. The discriminator for
-    // the case above: a gate that refused any past `ends_on` would pass it and
-    // would silently stop selling passes during every competition's final week.
-    h.competitions = [comp({ ends_on: utcDay(-PASS_END_GRACE_DAYS) })];
-    expect(offersPass(await render())).toBe(true);
+  it("is lit while the pass applies, finished competition or not, and torn once its window is over", async () => {
+    const seal = (html: string) => [html.includes('data-pass-held="true"'), html.includes('data-pass-ended="true"')];
+    h.passRows = held("event_pass");
+    expect(seal(await render()), "applies").toEqual([true, false]);
+    h.passRows = held("event_pass", { pass_live: false });
+    expect(seal(await render()), "over").toEqual([false, true]);
+    h.competitions = [comp({ status: "completed" })];
+    h.passRows = held("event_pass", { status: "completed" });
+    const finished = await render({ finished: "1" });
+    expect(onPage(finished), "the finished card is shown with the switch on").toBe(true);
+    expect(seal(finished), "a finished competition whose pass applies").toEqual([true, false]);
+  });
+
+  it("reads a row that names the retired larger rung as the one pass", async () => {
+    h.passRows = held("event_pass_l");
+    const html = await render();
+    expect(html).toContain('data-pass-held-rung="event_pass"');
+    expect(html).not.toContain("event_pass_l");
+    expect(offersPass(html)).toBe(false);
   });
 });

@@ -1,42 +1,31 @@
-// v17 gap #347 — the two ENFORCEMENT sites must ask the same question the
-// RESOLVER asks: "is this competition's Event Pass still applying?", not "does
-// a competition_passes row exist?".
+// An Event Pass takes its competition out of the active count, and how long for (#347; owner ruling I2, 2026-12-06, refined 2026-12-08).
 //
-// `competitions.ts`'s assertActiveQuota and `entitlement-freeze.ts`'s candidate
-// loader + count both exempted a competition on bare row existence. Both also
-// filter on ACTIVE_COMPETITION_STATUSES (draft/published/live), which
-// incidentally covers the lock rule's `terminal` arm — an archived/completed
-// competition is excluded anyway — but covers NOTHING of the `past_ends_on`
-// arm. Nothing retires a `live` competition past its end date, so a competition
-// still marked `live` whose ends_on passed more than PASS_END_GRACE_DAYS ago
-// kept its exemption FOR EVER: permanently outside `competitions.max_active`
-// and permanently immune to freezing, on a pass `passLockReason` (TS) and V338
-// (SQL) had both already stopped honouring. One $29 pass bought a free active
-// slot in perpetuity.
+// The count, the freeze and the create refusal ask one predicate (`liveUnpassedCompetition`), and "a pass row exists" is not it: read that way,
+// one purchase bought a free active slot for ever (#347). The bound: a competition that holds a pass is out of the count while the pass applies,
+// and after that only while a division of it is started and unfinished, so nothing freezes in the middle of an event, and only until 90 days
+// after the pass ENDED. Then it counts again, finished or not. The competition's end date has no part in it any more.
+//
+// The public-dashboard count asks the same predicate, so every case below asks both counts and the create.
 //
 // Real Postgres required; skipped without DATABASE_URL. Seeds are run-unique.
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
-import { getLimit, invalidateOrgEntitlements, PASS_END_GRACE_DAYS } from "@/lib/entitlements";
+import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
+import { PASS_UNDER_WAY_DAYS } from "@/lib/event-pass-window";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "@/server/usecases/competitions";
-import { frozenCompetitionIds } from "@/server/usecases/entitlement-freeze";
+import { countActiveCompetitions, countPublicDashboards, entersActiveQuota, frozenCompetitionIds } from "@/server/usecases/entitlement-freeze";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
 
-/** A UTC-midnight 'YYYY-MM-DD' STRING `offsetDays` from today.
- *
- *  A STRING, never a `new Date()`-derived Date: a Date carries a time of day,
- *  so "N days ago" lands ~20h off the boundary the rule compares against, and
- *  the strict `<` the rule is built on becomes indistinguishable from a buggy
- *  `<=`. That is exactly how a mutation shipped green in #346. */
-const utcDayString = (offsetDays: number): string => {
-  const now = new Date();
-  const ms = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return new Date(ms + offsetDays * 86_400_000).toISOString().slice(0, 10);
-};
+/** The design's and the ruling's hours, typed here and never imported: a pass ends 30 days after its first match (§4) or 90 after its purchase,
+ *  and a competition still being played stays out of the count for 90 days after that END. */
+const HOURS = { window: 720, stop: 2160, underWay: 2160 };
+/** First played this many hours ago: the pass applies, or ended a day ago. */
+const LIVE = 240;
+const ENDED = HOURS.window + 24;
 
 /** Community org with an explicit subscriptions row. A raw
  *  `insert into organizations` does NOT create one (only lib/auth.ts does), and
@@ -74,24 +63,39 @@ async function seedPlainActive(orgId: string, n: number): Promise<void> {
   if (n <= 0) return;
   const s = uniq();
   await sql`
-    insert into competitions (org_id, name, slug, status)
-    select ${orgId}, 'Plain ' || g || ' ' || ${s}, ${"plain-" + s + "-"} || g, 'live'
+    insert into competitions (org_id, name, slug, status, visibility)
+    select ${orgId}, 'Plain ' || g || ' ' || ${s}, ${"plain-" + s + "-"} || g, 'live', 'private'
     from generate_series(1, ${n}) g`;
 }
 
-/** One `live` competition carrying an Event Pass, with an explicit ends_on.
- *  created_at is pinned in the past so it is the LEAST recently active
- *  candidate — the one the freeze selector must pick first. */
-async function seedPassedCompetition(orgId: string, endsOn: string): Promise<string> {
+type Divisions = { status: string; archived?: boolean }[];
+/** `unplayed`: nobody has started a match, so the pass ends at its stop. */
+type Pass = { hoursAgo: number; unplayed?: boolean };
+
+/** One `live` public competition carrying an Event Pass bought (and first played, unless `unplayed`) `hoursAgo` hours ago, with one division per
+ *  status given. `created_at` is pinned in the past, so it is the LEAST recently active candidate: the one the freeze selector must pick first.
+ *  Its end date is years gone in every case: the date decides nothing. */
+async function seedPassedCompetition(orgId: string, pass: Pass, divisions: Divisions = []): Promise<string> {
   const s = uniq();
   const [{ id }] = await sql<{ id: string }[]>`
-    insert into competitions (org_id, name, slug, status, ends_on, created_at)
-    values (${orgId}, ${"Passed " + s}, ${"passed-" + s}, 'live', ${endsOn}::date,
-            timestamptz '2020-01-01 00:00:00+00')
+    insert into competitions (org_id, name, slug, status, visibility, ends_on, created_at)
+    values (${orgId}, ${"Passed " + s}, ${"passed-" + s}, 'live', 'public', '2020-02-01', timestamptz '2020-01-01 00:00:00+00')
     returning id`;
-  await sql`insert into competition_passes (competition_id, org_id) values (${id}, ${orgId})`;
+  await sql`
+    insert into competition_passes (competition_id, org_id, purchased_at, clock_started_at, safety_stop_at)
+    select ${id}, ${orgId}, t, ${pass.unplayed ? null : sql`t`}, t + make_interval(hours => ${HOURS.stop})
+      from (select now() - make_interval(hours => ${pass.hoursAgo}) as t) x`;
+  await seedDivisions(orgId, id, divisions);
   await invalidateOrgEntitlements(orgId);
   return id;
+}
+
+async function seedDivisions(orgId: string, competitionId: string, divisions: Divisions): Promise<void> {
+  for (const d of divisions) {
+    await sql`
+      insert into divisions (competition_id, org_id, name, slug, sport_key, variant_key, config, module_version, status, archived_at)
+      values (${competitionId}, ${orgId}, 'Open', ${"open-" + uniq()}, 'badminton', 'bwf', '{}', '1.0.0', ${d.status}, ${d.archived ? sql`now()` : null})`;
+  }
 }
 
 afterAll(async () => {
@@ -102,7 +106,7 @@ afterAll(async () => {
   await client?.end();
 });
 
-describe.skipIf(!HAS_DB)("an Event Pass exempts its competition only while the pass APPLIES (#347)", () => {
+describe.skipIf(!HAS_DB)("a passed competition is out of the active count while its pass applies, and for at most 90 days more while an event is under way (#347, I2)", () => {
   let orgId: string;
   let auth: AuthCtx;
   let limit: number;
@@ -120,39 +124,102 @@ describe.skipIf(!HAS_DB)("an Event Pass exempts its competition only while the p
   const create = (name: string) =>
     createCompetition(auth, { ends_on: "2030-12-31", name: `${name} ${uniq()}`, visibility: "private", branding: {} });
 
-  it("REGRESSION (#347): a pass on a LONG-ENDED live competition stops buying it out of the quota", async () => {
+  /** With the plan's ceiling one short of full, does the passed competition take the last slot? `false`: it is out of the count. */
+  const takesASlot = async (pass: Pass, divisions: Divisions = []) => {
     await seedPlainActive(orgId, limit - 1);
-    await seedPassedCompetition(orgId, utcDayString(-(PASS_END_GRACE_DAYS + 1)));
-    // The org now holds exactly `limit` active competitions, one of them a
-    // `live` row whose pass the resolver stopped honouring a day ago. It must
-    // COUNT, so the next create is one too many.
-    await expect(create("one too many")).rejects.toMatchObject({ status: 402 });
+    await seedPassedCompetition(orgId, pass, divisions);
+    const before = await countActiveCompetitions(orgId);
+    const dashboards = await countPublicDashboards(orgId);
+    const outcome = await create("the next one").then(
+      () => "created",
+      (e: { status?: number }) => e.status,
+    );
+    // Both counts and the refusal are one predicate: they must tell the same story. The passed competition is the only public one.
+    expect([before, dashboards, outcome]).toEqual(before === limit ? [limit, 1, 402] : [limit - 1, 0, "created"]);
+    return before === limit;
+  };
+
+  it.each<[string, Divisions]>([
+    ["no division", []],
+    ["one not started", [{ status: "setup" }]],
+    ["one under way", [{ status: "active" }]],
+    ["one finished", [{ status: "completed" }]],
+  ])("while the pass applies it is out, whatever its divisions are doing: %s", async (_, divisions) => {
+    expect(await takesASlot({ hoursAgo: HOURS.window - 1 }, divisions)).toBe(false);
   });
 
-  it("a pass EXACTLY on the grace boundary still buys the competition out (strict <)", async () => {
-    await seedPlainActive(orgId, limit - 1);
-    await seedPassedCompetition(orgId, utcDayString(-PASS_END_GRACE_DAYS));
-    // ends_on + grace lands exactly ON today: still applying, so the passed
-    // competition is exempt and the org is one under its ceiling. This is the
-    // guard against "fix" it by counting every passed competition.
-    await expect(create("still fine")).resolves.toBeTruthy();
+  it("REGRESSION (#347): with no division under way it counts again as soon as the pass has ended, and the next create is refused", async () => {
+    expect(await takesASlot({ hoursAgo: HOURS.window + 1 })).toBe(true);
   });
 
-  it("REGRESSION (#347): a locked pass no longer makes its competition unfreezable", async () => {
+  it("after the pass has ended, a started and unfinished division keeps it out: nothing is taken from an event in play", async () => {
+    expect(await takesASlot({ hoursAgo: ENDED }, [{ status: "completed" }, { status: "active" }])).toBe(false);
+  });
+
+  // The bound counts from the pass's END, whichever way it ended. Counted from the purchase or from the first match it would fall on another day.
+  it.each<[string, Pass, boolean]>([
+    ["ended 30 days after the first match, an hour before the 90 days are over", { hoursAgo: HOURS.window + HOURS.underWay - 1 }, false],
+    ["ended 30 days after the first match, an hour after", { hoursAgo: HOURS.window + HOURS.underWay + 1 }, true],
+    ["ended at the stop with no match started, an hour before", { hoursAgo: HOURS.stop + HOURS.underWay - 1, unplayed: true }, false],
+    ["ended at the stop with no match started, an hour after", { hoursAgo: HOURS.stop + HOURS.underWay + 1, unplayed: true }, true],
+  ])("a division still under way keeps it out only until 90 days after the pass ended: %s", async (_, pass, counts) => {
+    expect(await takesASlot(pass, [{ status: "active" }])).toBe(counts);
+  });
+
+  it("the server's figure for that bound is the ruling's", () => {
+    expect(PASS_UNDER_WAY_DAYS * 24).toBe(HOURS.underWay);
+  });
+
+  it("a division not started yet, a finished one and an archived one do not", async () => {
+    expect(await takesASlot({ hoursAgo: ENDED }, [{ status: "setup" }, { status: "scheduled" }, { status: "completed" }, { status: "active", archived: true }])).toBe(true);
+  });
+
+  it("a started division buys nothing for a competition with no pass", async () => {
     await seedPlainActive(orgId, limit);
-    const compId = await seedPassedCompetition(orgId, utcDayString(-(PASS_END_GRACE_DAYS + 1)));
-    // limit + 1 active competitions: exactly one must freeze, and the passed
-    // one is the least recently active, so it is that one.
-    expect([...(await frozenCompetitionIds(orgId))]).toContain(compId);
+    const [any] = await sql<{ id: string }[]>`select id from competitions where org_id = ${orgId} limit 1`;
+    await seedDivisions(orgId, any!.id, [{ status: "active" }]);
+    expect(await countActiveCompetitions(orgId)).toBe(limit);
   });
 
-  it("a pass ON the boundary still keeps its competition out of the freeze set", async () => {
+  /** Let `hours` pass for this competition's pass. */
+  const later = (competitionId: string, hours: number) => sql`
+    update competition_passes set purchased_at = purchased_at - make_interval(hours => ${hours}), clock_started_at = clock_started_at - make_interval(hours => ${hours}),
+           safety_stop_at = safety_stop_at - make_interval(hours => ${hours}) where competition_id = ${competitionId}`;
+
+  it("the freeze follows: never while the pass applies or an event is under way, and the competition is the first to freeze after both", async () => {
     await seedPlainActive(orgId, limit);
-    const compId = await seedPassedCompetition(orgId, utcDayString(-PASS_END_GRACE_DAYS));
-    // Still applying ⇒ neither counted nor a freeze candidate: the org sits at
-    // exactly `limit` countable competitions, so nothing freezes at all.
-    const frozen = [...(await frozenCompetitionIds(orgId))];
-    expect(frozen).not.toContain(compId);
-    expect(frozen).toEqual([]);
+    const compId = await seedPassedCompetition(orgId, { hoursAgo: LIVE }, [{ status: "active" }]);
+    expect([...(await frozenCompetitionIds(orgId))], "the pass applies").toEqual([]);
+    await later(compId, ENDED - LIVE);
+    expect([...(await frozenCompetitionIds(orgId))], "ended in the middle of the event").toEqual([]);
+    await sql`update divisions set status = 'completed' where competition_id = ${compId}`;
+    expect([...(await frozenCompetitionIds(orgId))], "ended, and the event is over").toEqual([compId]);
+  });
+
+  it("90 days after the pass ended, an event still under way freezes at the next read: nothing is deleted, and room brings it back", async () => {
+    await seedPlainActive(orgId, limit);
+    const compId = await seedPassedCompetition(orgId, { hoursAgo: HOURS.window + HOURS.underWay - 1 }, [{ status: "active" }]);
+    const held = () => sql`
+      select (select count(*)::int from competitions where org_id = ${orgId}) as competitions, (select count(*)::int from divisions where org_id = ${orgId}) as divisions,
+             (select count(*)::int from competition_passes where org_id = ${orgId}) as passes, (select visibility from competitions where id = ${compId}) as visibility`;
+    const was = await held();
+    expect([...(await frozenCompetitionIds(orgId))], "an hour before").toEqual([]);
+    await later(compId, 2);
+    // Nothing is written when the hour passes: the first read after it decides, and stores what it decided.
+    const marked = async () => (await sql<{ id: string }[]>`select id from competitions where org_id = ${orgId} and frozen_at is not null`).map((r) => r.id);
+    expect(await marked(), "no read yet").toEqual([]);
+    expect([...(await frozenCompetitionIds(orgId))], "an hour after").toEqual([compId]);
+    expect(await marked()).toEqual([compId]);
+    expect(await held()).toEqual(was);
+    await sql`update competitions set status = 'archived' where id = (select id from competitions where org_id = ${orgId} and id <> ${compId} limit 1)`;
+    expect([...(await frozenCompetitionIds(orgId))], "one other archived").toEqual([]);
+  });
+
+  it("reopening asks the same question: free inside the 90 days, a slot after them", async () => {
+    const compId = await seedPassedCompetition(orgId, { hoursAgo: HOURS.window + HOURS.underWay - 1 }, [{ status: "active" }]);
+    await sql`update competitions set status = 'completed' where id = ${compId}`;
+    expect(await entersActiveQuota(orgId, compId, "live"), "an hour before").toBe(false);
+    await later(compId, 2);
+    expect(await entersActiveQuota(orgId, compId, "live"), "an hour after").toBe(true);
   });
 });

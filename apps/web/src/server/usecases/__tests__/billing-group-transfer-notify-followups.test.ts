@@ -65,7 +65,11 @@ beforeAll(async () => {
   if (!HAS_DB) return;
   fixture = await startStripeFixtureServer(12119);
 });
+/** Groups whose hand-over recorded a tidy-up row on the shared ledger (the ones that kept a Stripe customer), removed at the end. */
+const tidyGroups: string[] = [];
+
 afterAll(async () => {
+  if (HAS_DB && tidyGroups.length) await sql`delete from billing_events where type = 'internal.group_handover_tidy' and subscription_id = any(${tidyGroups})`;
   await fixture?.close();
   const g = globalThis as { _sql?: { end(): Promise<void> } };
   const client = g._sql;
@@ -145,12 +149,16 @@ describe.skipIf(!HAS_DB)("Follow-up 2: community handover queues the transfer-co
   it("the handover's notice is queued with it, so a failing Stripe tidy-up afterwards does not lose it", async () => {
     // A community group that kept its Stripe customer: the tidy-up after the handover repoints the invoice contact at Stripe.
     const { payer, heir, groupId } = await seedCommunityGroup({ customer: `cus_fnu_${crypto.randomUUID().slice(0, 8)}` });
+    tidyGroups.push(groupId);
     const update = vi.spyOn(getStripe().customers, "update").mockRejectedValueOnce(new Error("stripe down"));
     try {
+      // The handover committed, so it succeeds; the tidy-up is recorded as still to do, and the stuck-event sweep retries it.
       await expect(
         offerGroupTransfer({ actorUserId: payer.id, subscriptionId: groupId, newOwnerUserId: heir.id }),
-      ).rejects.toThrow("stripe down");
+      ).resolves.toMatchObject({ status: "transferred" });
       expect(update, "premise: the tidy-up reached Stripe and failed there").toHaveBeenCalledTimes(1);
+      const pending = await sql`select id from billing_events where subscription_id = ${groupId} and processed_at is null`;
+      expect(pending, "the failed tidy-up is left to the sweep").toHaveLength(1);
     } finally {
       update.mockRestore();
     }

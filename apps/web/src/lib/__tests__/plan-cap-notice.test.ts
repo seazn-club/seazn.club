@@ -214,6 +214,26 @@ describe("a limit that is not the plan's own is the division's limit: said so, a
   });
 });
 
+// A limit staff set for this ORGANISATION is told as that, in its own kinds: it is not the plan's figure even when the number happens to
+// be the plan's (the server decides the owner; this is what each owner says). A plan change would not move it, so nothing is offered.
+describe("a limit staff set for this organisation: said so, no max, no saving, no offer", () => {
+  it("near and at: its own kinds, however the card fee stands", () => {
+    expect(planCapNotice(withFee({ capOwner: "staff", held: 26, paid: 10 })).limit).toEqual({ kind: "staffNear", held: 26, cap: CAP });
+    expect(planCapNotice(withFee({ capOwner: "staff", held: 32, paid: 10 })).limit).toEqual({ kind: "staffAt", cap: CAP, waiting: 0 });
+  });
+  it("below its band: nothing; the waiting count rides on the at line", () => {
+    expect(planCapNotice(input({ capOwner: "staff", held: 25 })).limit.kind).toBe("none");
+    expect(planCapNotice(input({ capOwner: "staff", held: 32, waiting: 2 })).limit).toEqual({ kind: "staffAt", cap: CAP, waiting: 2 });
+  });
+  it("the same figures under the plan's own owner offer Pro (the pair that tells the owners apart)", () => {
+    expect(planCapNotice(input({ capOwner: "plan", held: 32 })).limit).toMatchObject({ kind: "at", offer: "upgrade" });
+    expect(planCapNotice(input({ capOwner: "plan", held: 26 })).limit.kind).toBe("near");
+  });
+  it("on an online division the plan's line binding still says whose it is", () => {
+    expect(planCapNotice(input({ onlineBinder: "plan", formatMax: 1666, capOwner: "staff", held: 26 })).limit.kind).toBe("staffNear");
+  });
+});
+
 describe("no plan limit (Pro, an Event Pass): the format's maximum, with no upgrade", () => {
   const FORMAT = 100; // stand-in: a league whose draw fits 100 entrants
   // Every held place is an entrant here (`startField` follows `held`); the sign-up case is its own test above.

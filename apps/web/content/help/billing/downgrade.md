@@ -23,7 +23,7 @@ In a read-only competition:
 - **You cannot change it.** Everything else waits for room: the schedule, entrants, registrations, match formats, calling matches on Match Day, opening a round of online chess, re-sending a player's invite, adding time to a check-in with **+5 min**, and starting any new stream, whether from the stream panel, a camera phone or an automatic start. A stream already running keeps going, and you can still stop it.
 - **Everything stays visible.** Its pages, standings and history are still there, for you and for the public.
 
-A competition with an Event Pass is not counted, so it is never frozen while its pass applies.
+A competition with an Event Pass is not counted, so it is not frozen while its pass applies. After the pass ends it counts again, except that a competition with a division still under way stays out of the count for up to {{pass:underway}} longer.
 
 ## Divisions, entrants and public pages
 
@@ -38,6 +38,15 @@ Community allows {{plan:members.max:community}} team members. If you have more, 
 The freeze applies to admins. A frozen admin can still see everything, but their changes are refused. Nothing on screen marks them in advance. They find out when they try to save, and they are blocked across most of the app: the schedule board, entrants, officials and settings among them. The freeze is separate from API keys, which stop working on Community anyway.
 
 An invitation that would take you past the limit is refused.
+
+## What keeps going when Pro ends
+
+Four things carry on after Pro ends:
+
+- **A sent sponsor invoice can still be paid.** An online invoice you already sent can be paid by card from its page. You cannot make a new online sponsor deal, or send an online invoice again, until you are on Pro. An invoice you cancelled or replaced cannot be paid.
+- **A ladder you have keeps taking challenges.** You cannot add a new ladder or americano stage.
+- **Suspensions you already use keep working.** A division that has suspension rules switched on, or any suspension recorded, keeps its Discipline tab: you can confirm, waive or change a suspension and record one by hand, and the team sheet check, the pad banner and the bans to review on the competition page carry on. A submitted match report still raises its suggested ban. The rules show but cannot be changed. A division that never used suspensions asks for an upgrade. See [player discipline](/help/divisions/discipline).
+- **A new save point replaces only the oldest.** If a division holds more save points than Community keeps, a new one replaces the oldest and nothing else is deleted. Deleting one yourself makes room only once the division holds fewer than Community keeps. See [undo and save points](/help/scheduling/undo#how-many-you-can-keep).
 
 ## Features that switch off
 

@@ -55,24 +55,12 @@ function unitsOf(markdown: string): string[] {
  */
 const EXPLAINS: readonly { phrase: string; reason: string }[] = [
   {
-    phrase: "If you start Pro within 30 days of buying your most recent pass, the pass comes off your Pro invoice.",
-    reason: "billing/buy-an-event-pass, 'Starting Pro after a pass': the invoice credit for a pass already bought.",
-  },
-  {
-    phrase: "the checkout asks for a card",
-    reason: "billing/change-plan: what the Pro checkout asks of an organisation that already holds a pass.",
-  },
-  {
     phrase: "the owner gets an email",
     reason: "billing/event-pass-ends: what happens after a pass has been refunded or lost a dispute and removed.",
   },
   {
     phrase: "a competition with a pass gets whichever number is higher",
     reason: "billing/event-pass: what a pass already on a competition does for a Pro organisation, limit by limit.",
-  },
-  {
-    phrase: "starts the Pro checkout",
-    reason: "billing/groups: the Pro checkout and which of its pass the credit counts; the pass is already bought.",
   },
   {
     phrase: "keeps paying",

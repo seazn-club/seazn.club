@@ -85,7 +85,7 @@ const render = (): Island =>
 describe("HistoryPanel — the save-point eviction notice (#382)", () => {
   it("names the save point that was replaced, and how many the plan keeps", async () => {
     stubApi(
-      { ...cp("c3", "three"), evicted: { id: "c1", label: "before rain reshuffle" } },
+      { ...cp("c3", "three"), evicted: { id: "c1", label: "before rain reshuffle", limit: 2 } },
       [cp("c3", "three"), cp("c2", "two")],
     );
     const island = render();
@@ -96,10 +96,26 @@ describe("HistoryPanel — the save-point eviction notice (#382)", () => {
     // "“{name}” was replaced" satisfies a key-level assertion and tells the
     // organiser nothing.
     expect(text).toContain("“before rain reshuffle” was replaced");
-    // The count is the manual group's own length — two survivors on community.
+    // The count is what the plan keeps, as the reply says it (`evicted.limit`): two on community.
     expect(text).toContain("your plan keeps 2 save points");
     // And the reassurance, or the notice reads as data loss.
     expect(text).toContain("Undo still rewinds past it");
+  });
+
+  // Event Pass programme C4, rule 3: a division that holds MORE than its plan keeps is left as it is by a save, which replaces only the
+  // oldest. The list then holds five while the plan keeps two, and the sentence must say what the plan keeps: "keeps 5" would be false.
+  it("over the plan's quota the notice quotes what the plan keeps, never how many are held (5 held, the plan keeps 2)", async () => {
+    const five = ["c5", "c4", "c3", "c2", "c1"].map((id) => cp(id, id));
+    stubApi({ ...cp("c5", "c5"), evicted: { id: "c0", label: "oldest", limit: 2 } }, five);
+    const island = render();
+    await saveNamed(island, "c5");
+
+    const text = textOf(island.tree());
+    expect(text).toContain("“oldest” was replaced");
+    expect(text).toContain("your plan keeps 2 save points");
+    expect(text).not.toContain("keeps 5 save points");
+    // The premise that makes the assertion above mean something: the panel really does hold five.
+    expect(text).toContain("5 used");
   });
 
   it("says nothing when the save evicted nothing", async () => {
@@ -114,7 +130,7 @@ describe("HistoryPanel — the save-point eviction notice (#382)", () => {
 
   it("is a notice, not a paywall — no UpgradeGate is rendered", async () => {
     stubApi(
-      { ...cp("c3", "three"), evicted: { id: "c1", label: "one" } },
+      { ...cp("c3", "three"), evicted: { id: "c1", label: "one", limit: 2 } },
       [cp("c3", "three"), cp("c2", "two")],
     );
     const island = render();
@@ -131,7 +147,7 @@ describe("HistoryPanel — the save-point eviction notice (#382)", () => {
 
   it("clears the notice when the next action is not a save", async () => {
     stubApi(
-      { ...cp("c3", "three"), evicted: { id: "c1", label: "one" } },
+      { ...cp("c3", "three"), evicted: { id: "c1", label: "one", limit: 2 } },
       [cp("c3", "three"), cp("c2", "two")],
     );
     const island = render();

@@ -7,10 +7,11 @@ import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
 import { FEE_BPS_KEY, formatFeePercent, isFeeBps } from "@/lib/fee-rate";
 import {
   ALL_PLAN_KEYS,
-  HIDDEN_PASS_KEYS,
+  isRetiredPassKey,
   PASS_KEYS,
+  RETIRED_PASS_KEYS,
   type AnyPlanKey,
-  type HiddenPassKey,
+  type RetiredPassKey,
 } from "@/lib/currency";
 
 export interface MatrixCell {
@@ -41,20 +42,16 @@ export type MatrixData = Record<string, Record<string, MatrixCell>>;
  * `ADMIN_PLAN_KEYS` derives from the same list unfiltered, so a plan added to
  * one can't be forgotten on the other.
  *
- * Nor is a pass rung that is OFF SALE (owner decision 2026-09-05 — see
- * `SELLABLE_PASS_KEYS` in lib/currency.ts). Same reason as `enterprise`, one
- * step further: this table exists to help a reader CHOOSE between the offers,
- * and a column for an offer with no checkout behind it is a choice that cannot
- * be taken. It is not a courtesy either — the hidden rung's column is the one
- * that beats Pro on entrants, so leaving it in would keep making the exact
- * comparison the rung was withdrawn for.
+ * Nor is the retired larger pass rung (`RETIRED_PASS_KEYS` in lib/currency.ts).
+ * Same reason as `enterprise`, one step further: this table exists to help a
+ * reader CHOOSE between the offers, and a column for an offer with no checkout
+ * behind it is a choice that cannot be taken.
  *
- * `/admin/entitlements` keeps every plan, hidden rungs included: staff need to
- * see what the resolver enforces, not what the shop sells.
+ * `/admin/entitlements` keeps every plan, the retired rung included: staff need
+ * to see what the resolver enforces, not what the shop sells.
  */
 export const PRICING_PLAN_KEYS = ALL_PLAN_KEYS.filter(
-  (k): k is Exclude<AnyPlanKey, "enterprise" | HiddenPassKey> =>
-    k !== "enterprise" && !(HIDDEN_PASS_KEYS as readonly string[]).includes(k),
+  (k): k is Exclude<AnyPlanKey, "enterprise" | RetiredPassKey> => k !== "enterprise" && !isRetiredPassKey(k),
 );
 
 export type PricingPlanKey = (typeof PRICING_PLAN_KEYS)[number];
@@ -70,14 +67,12 @@ export const PRICING_COLUMN_LABEL_KEY: Record<PricingPlanKey, string> = {
 /** The rungs of the Event Pass ladder — the columns that fall through to
  *  community, because a pass grants only what it explicitly lifts.
  *
- *  Derived from `PASS_KEYS`, the FULL rung set, and deliberately not from the
- *  sellable one: this set answers "does this column fall through to community",
- *  which is a fact about how the resolver treats a pass and is true of a rung
- *  whether or not it is on sale. Filtering it by sellability would make the
- *  question accidentally right today and wrong the moment a hidden rung is
- *  rendered anywhere — the membership check below already only ever sees
- *  columns `PRICING_PLAN_KEYS` produced. */
-const PASS_PLANS: ReadonlySet<string> = new Set<string>(PASS_KEYS);
+ *  Derived from the sold rung AND the retired one: this set answers "does this
+ *  column fall through to community", which is a fact about how the resolver
+ *  treats a pass and is true of a rung whether or not it is on sale. The
+ *  membership check below already only ever sees columns `PRICING_PLAN_KEYS`
+ *  produced. */
+const PASS_PLANS: ReadonlySet<string> = new Set<string>([...PASS_KEYS, ...RETIRED_PASS_KEYS]);
 
 export interface PricingRow {
   labelKey: string;
@@ -316,7 +311,11 @@ function buildRow(data: MatrixData, feature: string, locale?: string): PricingRo
   // reusing the same noteKey mechanism `orgsRow` and `feesRow` already use,
   // never a second rendering path.
   const noteKey =
-    feature === "sponsors.monetize"
+    feature === "realtime"
+      ? // What a plan without it still gets (the screens update, a little later): a dash under "Screens update instantly" would
+        // otherwise read as "the screens do not update".
+        "pricing.matrix.realtime.note"
+      : feature === "sponsors.monetize"
       ? // The one money claim this row owes: what a sponsorship paid by card costs (SPONSOR_PLATFORM_FEE_PERCENT, a fixed
         // rate that is NOT the entry-fee rate in the row above it).
         "pricing.matrix.sponsors.monetize.note"
@@ -330,11 +329,44 @@ function buildRow(data: MatrixData, feature: string, locale?: string): PricingRo
   };
 }
 
+/**
+ * Rows that hold on EVERY plan and have no entitlement behind them, by the section they lead (plan limits C7). The slideshow and the
+ * court screens open for any organisation: nothing asks `hasFeature` for them (the pages and `server/tv/court-view.ts` ask only for
+ * `realtime`, which decides how fast the screens update, not whether they open), so there is no `plan_entitlements` row for a
+ * comparison to read. A tick here is a claim about the product, held by `screens-every-plan.test.ts`, which opens both as a Community
+ * organisation; it is not a cell of the table, so an unloaded table does not change it.
+ */
+const EVERY_PLAN_ROWS: Readonly<Record<string, readonly string[]>> = {
+  screens: ["pricing.matrix.screens.slideshow", "pricing.matrix.screens.court"],
+};
+
+function everyPlanRow(labelKey: string): PricingRow {
+  return { labelKey, cells: cellsFor(() => CHECK) };
+}
+
+/**
+ * Rows that say a second thing one entitlement decides, listed straight after the row that owns it (owner, 2026-12-11): `realtime` is how
+ * instantly the screens update AND how instantly live scores reach the public pages. The second row is read from the SAME cells, never from
+ * a list of its own, so the two cannot disagree. A stream's overlay is not named: the signed key in its URL gets realtime on every plan
+ * (server/overlay/overlay-access.ts), so what a plan changes there is nothing.
+ */
+const ALSO_SAID_BY: Readonly<Record<string, readonly { labelKey: string; noteKey: string }[]>> = {
+  realtime: [{ labelKey: "pricing.matrix.realtime.scores", noteKey: "pricing.matrix.realtime.scores.note" }],
+};
+
+function rowsOf(data: MatrixData, feature: string, locale?: string): PricingRow[] {
+  const row = buildRow(data, feature, locale);
+  return [row, ...(ALSO_SAID_BY[feature] ?? []).map((also) => ({ ...row, ...also, cells: { ...row.cells } }))];
+}
+
 /** One section per ENTITLEMENT_DOMAINS entry, in domain order. Keys not
  *  listed there (vestigial D9 keys + domains.custom) are never rendered. */
 export function buildPricingSections(data: MatrixData, locale?: string): PricingSection[] {
   return ENTITLEMENT_DOMAINS.map((domain) => ({
     labelKey: `pricing.matrix.section.${domain.slug}`,
-    rows: domain.features.map((feature) => buildRow(data, feature, locale)),
+    rows: [
+      ...(EVERY_PLAN_ROWS[domain.slug] ?? []).map(everyPlanRow),
+      ...domain.features.flatMap((feature) => rowsOf(data, feature, locale)),
+    ],
   }));
 }

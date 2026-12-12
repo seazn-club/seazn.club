@@ -20,8 +20,10 @@ export async function assertPlacementAllowed(
   }
 }
 
-/** Online invoices and payment need `sponsors.monetize` (spec §8), resolved against the deal's competition. Connect is
- *  the caller's separate check. */
+/** Making an online deal and sending (or resending) its invoice need `sponsors.monetize` (spec §8), resolved against the deal's
+ *  competition. Connect is the caller's separate check. PAYING an invoice that was already sent does not ask it (Event Pass
+ *  programme C4, owner 2026-12-08): the sponsor is a third party mid-payment, so the pass ending, or the club leaving Pro,
+ *  does not turn a promised invoice away. */
 export async function assertOnlineAllowed(orgId: string, competitionId: string | null): Promise<void> {
   await requireFeature(orgId, "sponsors.monetize", competitionId ?? undefined);
 }

@@ -1,15 +1,15 @@
 import "server-only";
 // server/usecases/online-package/events.ts - the package's analytics (spec 2026-11-23-online-chess-credits-design.md §14; plan Task 13
-// step 6): ONE PostHog event per package action, with the eight facts the metrics table is read from.
+// step 6): ONE PostHog event per package action, with the nine facts the metrics table is read from.
 //
 //   online_chess_package_bought    a first payment: the pay door, or the first open's "Pay and open"
 //   online_chess_package_resized   a later payment on a paid package: a bigger size, cameras added, a move down
 //   online_chess_package_refunded  the full refund of a paid, unfrozen package: a division delete, a competition delete, online play
 //                                  switched off (one event per package)
 //
-// Properties, exactly: `size`, `cameras`, `credits`, `monthly`, `pack`, `forfeited`, `plan`, `at_round_one`. `credits` is SIGNED, the
-// ledger's own convention: positive is a debit, negative a return, so a move down reads as one. `monthly` and `pack` are the buckets
-// the credits moved through (always magnitudes); `forfeited` the included credits given up on a return (P6). `at_round_one`: the
+// Properties, exactly: `size`, `cameras`, `credits`, `monthly`, `pass`, `pack`, `forfeited`, `plan`, `at_round_one`. `credits` is SIGNED, the
+// ledger's own convention: positive is a debit, negative a return, so a move down reads as one. `monthly`, `pass` and `pack` are the
+// buckets the credits moved through (always magnitudes); `forfeited` the credits that did not come back on a return (P6). `at_round_one`: the
 // payment was made at the open's gate rather than beforehand. Never an id, a division's name or an address.
 //
 // WHEN: AFTER the commit of the transaction that moved the money - never inside it - and never for a no-op (a payment that wrote
@@ -43,6 +43,7 @@ export type PackageEventFact = {
   cameras: boolean;
   credits: number;
   monthly: number;
+  pass: number;
   pack: number;
   forfeited: number;
   atRoundOne: boolean;
@@ -83,18 +84,16 @@ function buildPayEvent(
   if (!result.applied) return null;
   const { quote } = result;
   let monthly = 0;
+  let pass = 0;
   let pack = 0;
   let forfeited = 0;
   if (quote.owed > 0) {
     // A charge that applied was debited, so the quote the door acted on split it (a short balance throws before the write).
     if (quote.take === null) throw new Error(`Online Chess package event: a charge of ${quote.owed} credits has no bucket split`);
-    monthly = quote.take.monthly;
-    pack = quote.take.pack;
+    ({ monthly, pass, pack } = quote.take);
   } else if (quote.owed < 0) {
     if (quote.back === null) throw new Error(`Online Chess package event: a return of ${-quote.owed} credits has no bucket split`);
-    monthly = quote.back.monthly;
-    pack = quote.back.pack;
-    forfeited = quote.back.forfeited;
+    ({ monthly, pass, pack, forfeited } = quote.back);
   }
   return {
     kind: a.paidBefore ? "resized" : "bought",
@@ -105,8 +104,9 @@ function buildPayEvent(
       cameras: result.package.camerasPaid === true,
       // What the LEDGER moved: the buckets' sum, positive for a debit, negative for a return. A move down's `owed` is the whole
       // reduction in value, which also counts what was forfeited (given up, never written); that is `forfeited`, beside it.
-      credits: quote.owed > 0 ? monthly + pack : quote.owed < 0 ? returned(monthly + pack) : 0,
+      credits: quote.owed > 0 ? monthly + pass + pack : quote.owed < 0 ? returned(monthly + pass + pack) : 0,
       monthly,
+      pass,
       pack,
       forfeited,
       atRoundOne: a.atRoundOne,
@@ -122,8 +122,9 @@ export function refundEvents(refunded: readonly RefundedPackage[], a: { orgId: s
     actorId: a.actorId,
     size: r.size,
     cameras: r.cameras,
-    credits: returned(r.back.pack + r.back.monthly),
+    credits: returned(r.back.pack + r.back.pass + r.back.monthly),
     monthly: r.back.monthly,
+    pass: r.back.pass,
     pack: r.back.pack,
     forfeited: r.back.forfeited,
     atRoundOne: false,
@@ -162,6 +163,7 @@ async function send(kind: PackageEventKind, fact: PackageEventFact, plan: string
           cameras: fact.cameras,
           credits: fact.credits,
           monthly: fact.monthly,
+          pass: fact.pass,
           pack: fact.pack,
           forfeited: fact.forfeited,
           plan,

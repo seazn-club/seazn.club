@@ -19,8 +19,6 @@ import {
   getLimit,
   hasFeature,
   invalidateOrgEntitlements,
-  PASS_END_GRACE_DAYS,
-  passLockReason,
 } from "@/lib/entitlements";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -220,145 +218,36 @@ describe.skipIf(!HAS_DB)("org_has_feature parity with lib/entitlements", () => {
     expect(await sqlHasFeature(orgId, "realtime", otherId)).toBe(false);
   });
 
-  // v17 SPEC-4 §7: an Event Pass stops applying once its competition is over.
-  // Both resolvers must agree the pass is LOCKED, not just that it is honoured on
-  // a live competition — so an archived comp and a long-ended comp are proven in
-  // lockstep here, next to the honoured case above.
-  it("both resolvers drop a pass on an ARCHIVED competition", async () => {
-    const compId = await seedCompetition(orgId, "archived");
-    await sql`
-      insert into competition_passes (competition_id, org_id) values (${compId}, ${orgId})`;
-    await invalidateOrgEntitlements(orgId);
-    // Honoured while live…
-    expect(await hasFeature(orgId, "realtime", compId)).toBe(true);
-    expect(await sqlHasFeature(orgId, "realtime", compId)).toBe(true);
-    // …dropped once archived, in BOTH resolvers.
-    await sql`update competitions set status = 'archived' where id = ${compId}`;
-    await invalidateOrgEntitlements(orgId);
-    expect(await hasFeature(orgId, "realtime", compId)).toBe(false);
-    expect(await sqlHasFeature(orgId, "realtime", compId)).toBe(false);
-  });
-
-  it("both resolvers drop a pass on a COMPLETED (finished) competition", async () => {
-    const compId = await seedCompetition(orgId, "completed");
-    await sql`
-      insert into competition_passes (competition_id, org_id) values (${compId}, ${orgId})`;
-    await invalidateOrgEntitlements(orgId);
-    expect(await hasFeature(orgId, "realtime", compId)).toBe(true);
-    expect(await sqlHasFeature(orgId, "realtime", compId)).toBe(true);
-    await sql`update competitions set status = 'completed' where id = ${compId}`;
-    await invalidateOrgEntitlements(orgId);
-    expect(await hasFeature(orgId, "realtime", compId)).toBe(false);
-    expect(await sqlHasFeature(orgId, "realtime", compId)).toBe(false);
-  });
-
-  it("both resolvers drop a pass on a competition ended beyond the grace window", async () => {
-    const compId = await seedCompetition(orgId, "ended");
-    // Seeded from the UTC calendar date, NOT bare `current_date`. `current_date`
-    // is the session's TimeZone GUC (Europe/London locally and in production),
-    // and `isPassLocked` compares on the UTC date — so between 00:00 and 01:00
-    // BST the two differ by a day, "8 days ago" lands inside the 7-day grace on
-    // the TS side, and this test goes red for an hour a night with nothing
-    // wrong. That is the exact V334 divergence the NEXT test pins deliberately;
-    // this one is about the grace window, so it must not also depend on it.
-    await sql`
-      update competitions
-         set ends_on = ((now() at time zone 'utc')::date - 8)::date
-       where id = ${compId}`;
-    await sql`
-      insert into competition_passes (competition_id, org_id) values (${compId}, ${orgId})`;
-    await invalidateOrgEntitlements(orgId);
-    expect(await hasFeature(orgId, "realtime", compId)).toBe(false);
-    expect(await sqlHasFeature(orgId, "realtime", compId)).toBe(false);
-  });
-
-  // V334: the pass-lock grace boundary must be the UTC calendar date on BOTH
-  // sides, not the DB session's TimeZone GUC. Before the fix, the SQL arm
-  // compared against bare `current_date` (the session's TimeZone GUC —
-  // Europe/London in production) while the TS resolver (isPassLocked) always
-  // computes on the UTC calendar date, so around the moment the session's
-  // date rolls over the two can disagree on whether a pass is locked.
-  //
-  // Both divergence directions, EVERY run. The previous version chose one arm
-  // from the current UTC hour (`h >= 10`), and only that arm placed
-  // `ends_on + grace` exactly ON the boundary — so for 14 hours of every day a
-  // `<` → `<=` mutation in passLockReason shipped green (#346). Nightly and
-  // scheduled runs sit squarely in the blind window.
-  //
-  // Dates are UTC-midnight STRINGS on purpose: `new Date()` carries a time of
-  // day, so "N days ago" lands hours past the boundary the rule compares
-  // against, and the off-by-one becomes invisible.
-  const utcDayString = (offsetDays: number): string => {
-    const now = new Date();
-    const ms = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-    return new Date(ms + offsetDays * 86_400_000).toISOString().slice(0, 10);
-  };
-
-  for (const [label, offsetDays, expectLocked] of [
-    // ends_on + 7 lands exactly ON today: STILL APPLYING (the `<` is strict).
-    ["exactly on the grace boundary", -PASS_END_GRACE_DAYS, false],
-    // One day past: locked.
-    ["one day past the grace boundary", -PASS_END_GRACE_DAYS - 1, true],
-  ] as const) {
-    it(`agrees with the TS resolver ${label}, under a non-UTC session TZ`, async () => {
-      const compId = await seedCompetition(orgId, `tz-boundary-${offsetDays}`);
-      const endsOn = utcDayString(offsetDays);
-      await sql`update competitions set ends_on = ${endsOn}::date where id = ${compId}`;
-      await sql`
-        insert into competition_passes (competition_id, org_id) values (${compId}, ${orgId})`;
-      await invalidateOrgEntitlements(orgId);
-
-      // TS resolver: always UTC-based, unaffected by the DB session's TZ.
-      expect(passLockReason("live", endsOn) !== null).toBe(expectLocked);
-
-      // The SQL twin, forced onto a session TZ that is a guaranteed day away
-      // from the UTC date, so a session-TZ basis (the V334 bug shape) diverges
-      // visibly instead of coinciding. `set local` reverts at commit.
-      const sqlAnswer = await sql.begin(async (tx) => {
-        await tx`set local time zone 'Etc/GMT-14'`;
-        const [row] = await tx<{ v: boolean }[]>`
-          select org_has_feature(${orgId}, 'realtime', ${compId}) as v`;
-        return row.v;
-      });
-      expect(sqlAnswer).toBe(!expectLocked);
-    });
-  }
-
-  // v17 #347: V343 lifted the pass arm's predicate out of org_has_feature into
-  // `pass_applies(status, ends_on, today)`, so the two TS ENFORCEMENT sites
-  // (competitions.ts's active-comp quota, entitlement-freeze.ts's candidate
-  // loader + count) could ask the lock question instead of "does a pass row
-  // exist". That makes pass_applies a THIRD public copy of SPEC-4 §7's rule,
-  // and this suite is where copies get tied together: assert it against
-  // passLockReason directly, arm by arm, rather than only through
-  // org_has_feature — the enforcement sites call the function, not the resolver,
-  // so a drift there would not show up in any case above.
-  //
-  // `today` is passed explicitly as the UTC calendar date, the same basis
-  // passLockReason computes on (V334). Dates are UTC-midnight STRINGS: a
-  // `new Date()`-derived value carries a time of day and lands ~20h off the
-  // boundary, where the rule's strict `<` and a buggy `<=` are
-  // indistinguishable (#346).
-  it("pass_applies (V343) answers exactly what passLockReason answers", async () => {
-    const shapes: [label: string, status: string, endsOn: string | null][] = [
-      ["archived (terminal)", "archived", null],
-      ["completed (terminal)", "completed", null],
-      // Terminal wins even with a perfectly current ends_on — the arms are
-      // OR'd, and a completed competition inside its grace must still lock.
-      ["archived with a live ends_on", "archived", utcDayString(0)],
-      ["live, exactly ON the grace boundary", "live", utcDayString(-PASS_END_GRACE_DAYS)],
-      ["live, one day PAST the grace boundary", "live", utcDayString(-PASS_END_GRACE_DAYS - 1)],
-      ["live, no ends_on at all", "live", null],
+  // The two ends come from the design (2026-12-06 §4): 30 days from the first match, 90 from the purchase. A minute on each side of both,
+  // so neither resolver can round, and the same answers on a finished competition long past its end date, which ends no pass.
+  it("both resolvers end a pass at its own two ends, to the minute, and neither asks the competition", async () => {
+    const shapes = [
+      { label: "29 days 23:59 after the first match", bought: "40 days", started: "29 days 23 hours 59 minutes", applies: true },
+      { label: "30 days 00:01 after the first match", bought: "40 days", started: "30 days 1 minute", applies: false },
+      { label: "no match, 89 days 23:59 after the purchase", bought: "89 days 23 hours 59 minutes", started: null, applies: true },
+      { label: "no match, 90 days 00:01 after the purchase", bought: "90 days 1 minute", started: null, applies: false },
+      { label: "a late first match, 90 days 00:01 after the purchase", bought: "90 days 1 minute", started: "5 days", applies: false },
     ];
-    for (const [label, status, endsOn] of shapes) {
-      const [row] = await sql<{ v: boolean }[]>`
-        select pass_applies(${status}, ${endsOn}::date,
-                            (now() at time zone 'utc')::date) as v`;
-      const tsApplies = passLockReason(status, endsOn) === null;
-      expect(`${label}: sql=${row.v} ts=${tsApplies}`).toBe(
-        `${label}: sql=${tsApplies} ts=${tsApplies}`,
-      );
+    let checked = 0;
+    for (const finished of [false, true]) {
+      for (const { label, bought, started, applies } of shapes) {
+        const compId = await seedCompetition(orgId, `ends-${checked}`);
+        if (finished) await sql`update competitions set status = 'completed', ends_on = '2020-01-01' where id = ${compId}`;
+        // Seconds, not days: a day of the session's calendar is 23 or 25 hours when the clocks change.
+        await sql`
+          insert into competition_passes (competition_id, org_id, purchased_at, clock_started_at)
+          values (${compId}, ${orgId},
+                  now() - make_interval(secs => extract(epoch from ${bought}::interval)),
+                  now() - make_interval(secs => extract(epoch from ${started}::interval)))`;
+        await invalidateOrgEntitlements(orgId);
+        const where = `${label}${finished ? ", competition finished" : ""}`;
+        expect(await hasFeature(orgId, "realtime", compId), `server: ${where}`).toBe(applies);
+        expect(await sqlHasFeature(orgId, "realtime", compId), `database: ${where}`).toBe(applies);
+        checked++;
+      }
     }
+    expect(checked).toBe(shapes.length * 2);
+    console.log(`sql parity: pass ends checked=${checked}`);
   });
 
   it("coalesces a null-bool Event Pass row THROUGH to the plan, not into a deny", async () => {
@@ -559,23 +448,21 @@ describe.skipIf(!HAS_DB)("org_has_feature parity with lib/entitlements", () => {
     expect(await sqlHasFeature(orgId, "realtime", compId)).toBe(true);
   });
 
-  // Both resolvers must drop an L pass on a finished competition exactly like
-  // an M pass — org_has_feature (V328) and isPassLocked never branch on
-  // pass_key, but this pins it directly rather than trusting that by
-  // inspection. Mirrors the existing "both resolvers drop a pass on a
-  // COMPLETED" test above, with pass_key='event_pass_l'.
-  it("both resolvers drop an L pass on a COMPLETED competition, same lock as M", async () => {
-    const compId = await seedCompetition(orgId, "l-completed");
+  // Both resolvers must end an L pass exactly like an M pass — neither branches
+  // on pass_key, but this pins it directly rather than trusting that by
+  // inspection.
+  it("both resolvers end an L pass at the same 90 days as M", async () => {
+    const compId = await seedCompetition(orgId, "l-ended");
     await sql`
       insert into competition_passes (competition_id, org_id, pass_key)
       values (${compId}, ${orgId}, 'event_pass_l')`;
     await invalidateOrgEntitlements(orgId);
     expect(await hasFeature(orgId, "realtime", compId)).toBe(true);
     expect(await sqlHasFeature(orgId, "realtime", compId)).toBe(true);
-    // The numeric override lifts too, while live.
+    // The numeric override lifts too, while it applies.
     expect(await getLimit(orgId, "entrants.per_division.max", compId)).toBe(512);
 
-    await sql`update competitions set status = 'completed' where id = ${compId}`;
+    await sql`update competition_passes set purchased_at = now() - interval '91 days' where competition_id = ${compId}`;
     await invalidateOrgEntitlements(orgId);
     expect(await hasFeature(orgId, "realtime", compId)).toBe(false);
     expect(await sqlHasFeature(orgId, "realtime", compId)).toBe(false);

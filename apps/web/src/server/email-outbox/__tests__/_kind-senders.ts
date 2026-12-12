@@ -41,10 +41,10 @@ export const KINDS_BEFORE_PHASE_3: readonly OutboxKind[] = ["magic_link", "chess
 export const KINDS_BORN_ON_THE_OUTBOX: readonly OutboxKind[] = ["sponsor_deal_paid", "registration_paid", "registration_approved", "registration_expired", "registration_withdrawn", "registration_joined", "registration_rejected", "registration_promotion_lapsed", "quick_match_link", "quick_match_reminder", "registration_promotion_skipped", "trial_expired", "plan_activated", "renewal_failed", "renewal_upcoming", "renewal_paid", "subscription_changed", "renewal_action_required", "contact_request", "contact_request_ack", "staff_contact_request_unqueued", "extra_org_places_changed", "staff_billing_raise_unrecorded"];
 
 /** Phase-3 kinds RETIRED from the code after they had moved: each was one of the spec's 49 (its sender left lib/email.ts when it
- *  moved), so it still counts as moved, though KIND_DIRECT_SENDER no longer names it. Also: the extra-organisation
- *  allowance alert, retired with its one producer (the customer's purchase of extra organisation places). Strings, not OutboxKind: the
- *  kind is no longer one. */
-export const PHASE_3_KINDS_RETIRED: readonly string[] = ["staff_extra_org_allowance"];
+ *  moved), so it still counts as moved, though KIND_DIRECT_SENDER no longer names it: the extra-organisation allowance alert,
+ *  retired with its one producer (the customer's purchase of extra organisation places), and the pass credit reversal alert, retired
+ *  with its one producer (the credit of an Event Pass toward Pro). Strings, not OutboxKind: the kind is no longer one. */
+export const PHASE_3_KINDS_RETIRED: readonly string[] = ["staff_extra_org_allowance", "staff_pass_credit_reversal_incomplete"];
 
 /** The `send*` exports of lib/email.ts still to move. The spec counted 49 at the start of phase 3 wave 1; each kind task took its own
  *  with it, and wave 5's last move emptied the list (T7 also deleted the private boolean sender and its typed form, so lib/email.ts
@@ -105,7 +105,6 @@ export const KIND_DIRECT_SENDER: Readonly<Record<OutboxKind, string | null>> = {
   staff_credit_pack_grant_failed: null,
   staff_size_pack_grant_failed: null,
   staff_stream_credit_grant_failed: null,
-  staff_pass_credit_reversal_incomplete: null,
   staff_pass_rung_mismatch: null,
   staff_pass_unknown_competition: null,
   staff_stream_credit_clawback: null,

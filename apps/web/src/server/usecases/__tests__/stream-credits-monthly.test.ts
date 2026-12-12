@@ -41,7 +41,10 @@ import { describe, expect, it, vi } from "vitest";
 import { sql, statementCount } from "@/lib/db";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { streamRig } from "@/server/relay/__tests__/_session-rig";
-import { PASS_KEYS } from "@/lib/currency";
+import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
+
+// Every key V426 declares a ONE-OFF pass amount for: the rung that is sold and the retired larger one (its row stays until the contract migration).
+const ONE_OFF_PASS_KEYS: readonly string[] = [...PASS_KEYS, ...RETIRED_PASS_KEYS];
 import { declaredPlanKeys } from "@/lib/__tests__/_plan-catalogue";
 import { CREDIT_REUSE_HOURS } from "@/server/relay/config";
 import {
@@ -134,7 +137,7 @@ describe("the monthly period and its key (pure)", () => {
 
 describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
   it("every SUBSCRIPTION plan's grant equals ITS V426 row, read from the DB (a sweep over the plans table)", async () => {
-    // Every plan has a V426 row (the catalogue half of the sweep). The two pass keys' rows are ONE-OFF amounts granted
+    // Every plan has a V426 row (the catalogue half of the sweep). The pass keys' rows (the sold rung and the retired one) are ONE-OFF amounts granted
     // when a pass is bought (addendum P, lib/__tests__/billing-pass-stream-credits.test.ts), so they are swept for the
     // row and then skipped here — the monthly path refusing to read them is "addendum P: a PASS key … (p9)" below.
     // The declared catalogue, each key proven a `plans` row - never the raw table, which the billing tests' temporary rows
@@ -146,19 +149,19 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
     for (const { key: plan } of plans) {
       const want = rates.get(plan);
       expect(want, `${plan} has a V426 row`).toBeGreaterThanOrEqual(1);
-      if ((PASS_KEYS as readonly string[]).includes(plan)) { passKeys++; continue; }
+      if (ONE_OFF_PASS_KEYS.includes(plan)) { passKeys++; continue; }
       const r = await rig(plan, 1);
       expect(await streamMonthlyRate(r.orgId), plan).toBe(want);
       expect(await ensureMonthlyStreamGrant(r.orgId, JAN), plan).toBe(want);
-      expect(await creditBreakdown(sql, r.orgId), plan).toEqual({ monthly: want, pack: 0, total: want });
+      expect(await creditBreakdown(sql, r.orgId), plan).toEqual({ monthly: want, pass: 0, pack: 0, total: want });
       const [row] = await rows(r.orgId);
       expect(row, plan).toMatchObject({ reason: "grant", bucket: "monthly", delta: want, balance_after: want,
         idempotency_key: streamMonthlyGrantKey(r.orgId, "2031-01"), session_id: null });
       checked++;
     }
     expect(checked, "no plan was checked").toBeGreaterThan(0);
-    expect(passKeys, "the pass keys are in the plans table").toBe(PASS_KEYS.length);
-    expect(checked).toBe(plans.length - PASS_KEYS.length);
+    expect(passKeys, "the sold and the retired pass keys are in the plans table").toBe(ONE_OFF_PASS_KEYS.length);
+    expect(checked).toBe(plans.length - ONE_OFF_PASS_KEYS.length);
   });
 
   it("an org with NO subscription row (a fresh signup) is community, and grants community's row", async () => {
@@ -203,7 +206,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
     // or the whole grant each writes a delta of its own.
     const leftover = R - 2;
     expect(new Set([leftover, 2, R]).size, "premise: the three candidate deltas differ").toBe(3);
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: leftover, pack: 2, total: leftover + 2 });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: leftover, pass: 0, pack: 2, total: leftover + 2 });
 
     expect(await ensureMonthlyStreamGrant(r.orgId, FEB)).toBe(R);
     const all = await rows(r.orgId);
@@ -212,7 +215,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
     expect(all.filter((x) => x.reason === "expire").map((x) => [x.bucket, x.delta, x.balance_after])).toEqual([["monthly", -leftover, 2]]);
     expect(all.filter((x) => x.idempotency_key === streamMonthlyGrantKey(r.orgId, "2031-02")).map((x) => [x.reason, x.bucket, x.delta, x.balance_after]))
       .toEqual([["grant", "monthly", R, 2 + R]]);
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R, pack: 2, total: R + 2 });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R, pass: 0, pack: 2, total: R + 2 });
     // Neither ensure wrote a pack row: the only one is the purchase.
     expect(all.filter((x) => x.bucket === "pack").map((x) => x.reason)).toEqual(["purchase"]);
   });
@@ -268,7 +271,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
     expect((await creditBreakdown(sql, r.orgId)).monthly).toBe(C - 1);
     await setOrgPlan(r.orgId, "pro");
     expect(await ensureMonthlyStreamGrant(r.orgId, TENTH), "the top-up is the plan difference").toBe(P - C);
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: P - 1, pack: 0, total: P - 1 });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: P - 1, pass: 0, pack: 0, total: P - 1 });
     const top = (await rows(r.orgId)).filter((x) => x.idempotency_key === streamMonthlyDeltaKey(r.orgId, "2031-01", P));
     expect(top.map((x) => [x.reason, x.bucket, x.delta, x.balance_after])).toEqual([["grant", "monthly", P - C, P - 1]]);
 
@@ -366,8 +369,10 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
   it("addendum P: a PASS key on the subscription is never read as a monthly rate — nothing granted, and it is REPORTED (p9)", async () => {
     // "Cannot happen" as a guard: no writer puts a pass key on subscriptions.plan_key, and V426's pass rows are one-off
     // amounts (grantPassStreamCredits). Read as a monthly rate they would be granted again every month.
+    // The retired larger rung is swept too: its row is a one-off amount like the sold rung's, and an org subscription holding it (a corrupt row, or
+    // one the old app wrote) must read the same way, never as a 5-credit monthly plan.
     let checked = 0;
-    for (const passKey of PASS_KEYS) {
+    for (const passKey of ONE_OFF_PASS_KEYS) {
       const passRate = await rateOf(passKey);
       expect(passRate, `${passKey}: premise — a rate that would be granted if read`).toBeGreaterThan(0);
       const r = await rig(passKey);
@@ -380,8 +385,8 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
       expect(reports.every(([, ctx]) => ctx?.orgId === r.orgId), passKey).toBe(true);
       checked++;
     }
-    expect(checked).toBe(PASS_KEYS.length);
-    expect(checked).toBeGreaterThan(0);
+    expect(checked).toBe(ONE_OFF_PASS_KEYS.length);
+    expect(checked).toBeGreaterThan(1);
   });
 });
 
@@ -394,7 +399,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — which bucket each writer mo
     const seen: string[] = [];
     for (let i = 0; i < R + 2; i++) seen.push((await consume(r)).bucket);
     expect(seen).toEqual([...Array(R).fill("monthly"), "pack", "pack"]);
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: 0, pack: 0, total: 0 });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: 0, pass: 0, pack: 0, total: 0 });
     const s = await r.session(r.fixtureIds[1]!, "warming");
     await expect(sql.begin((tx) => consumeForSession(tx, { orgId: r.orgId, fixtureId: null, sessionId: s }))).rejects.toBeInstanceOf(NoCreditsError);
   });
@@ -408,7 +413,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — which bucket each writer mo
     for (let i = 0; i < R; i++) fromMonthly.push((await consume(r)).sessionId);
     const fromPack = await consume(r);
     expect(fromPack.bucket).toBe("pack");
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: 0, pack: 0, total: 0 });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: 0, pass: 0, pack: 0, total: 0 });
 
     await refundCredits({ ...staff(r), delta: 1, sessionId: fromMonthly[0]! });
     await refundCredits({ ...staff(r), delta: 1, sessionId: fromPack.sessionId });
@@ -418,7 +423,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — which bucket each writer mo
     expect(refunds.map((x) => [x.session_id, x.bucket])).toEqual(expect.arrayContaining([
       [fromMonthly[0]!, "monthly"], [fromPack.sessionId, "pack"], [null, "pack"],
     ]));
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: 1, pack: 2, total: 3 });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: 1, pass: 0, pack: 2, total: 3 });
 
     // The ambiguity guard: one session, two consume rows in two buckets (hand-written — no writer does this).
     const s = await r.session(r.fixtureIds[1]!, "completed");
@@ -436,11 +441,11 @@ describe.skipIf(!HAS_DB)("monthly stream credits — which bucket each writer mo
     await buy(r.orgId, 1);
     await revokeCredits({ ...staff(r), delta: 1 });
     expect((await rows(r.orgId)).filter((x) => x.reason === "revoke").map((x) => x.bucket)).toEqual(["pack"]);
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R, pack: 0, total: R });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R, pass: 0, pack: 0, total: R });
     // The total is R ≥ 1, so a TOTAL floor would admit this and drive the pack to -1 — and the next rollover's expire
     // would then write a negative balance_after (V410's CHECK) and fail every createSession for this org.
     await expect(revokeCredits({ ...staff(r), delta: 1 })).rejects.toMatchObject({ status: 422, code: "insufficient_credits" });
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R, pack: 0, total: R });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R, pass: 0, pack: 0, total: R });
   });
 
   it("a claw-back is a pack debit, attributed to PACK consumes only: monthly spending never shields a refunded pack (k9)", async () => {
@@ -457,7 +462,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — which bucket each writer mo
     expect(res).toMatchObject({ matched: true, applied: true, clawedBack: 3, purchased: 3 });
     const revoke = (await rows(r.orgId)).filter((x) => x.reason === "revoke");
     expect(revoke.map((x) => [x.bucket, x.delta])).toEqual([["pack", -3]]);
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R - 3, pack: 0, total: R - 3 });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R - 3, pass: 0, pack: 0, total: R - 3 });
   });
 
   it("a claw-back is capped by the PACK balance, not the total: a staff revoke already took part of the pack (k10)", async () => {
@@ -469,11 +474,11 @@ describe.skipIf(!HAS_DB)("monthly stream credits — which bucket each writer mo
     await ensureMonthlyStreamGrant(r.orgId, JAN);
     const { intent } = await buy(r.orgId, 3);
     await revokeCredits({ ...staff(r), delta: 2 });
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R, pack: 1, total: R + 1 });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R, pass: 0, pack: 1, total: R + 1 });
     expect(R + 1, "premise: the total would admit the whole purchase").toBeGreaterThanOrEqual(3);
     const res = await recordStreamPackRefund({ paymentIntentId: intent, via: "refund", reference: "ch_unit_2" });
     expect(res).toMatchObject({ clawedBack: 1, applied: true, purchased: 3 });
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R, pack: 0, total: R });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R, pass: 0, pack: 0, total: R });
   });
 
   it("a pack that sums below zero is refused by the claw-back, not silently written (the pack floor's own guard)", async () => {
@@ -493,7 +498,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — sequences", () => {
     const R = await rateOf("community");
     const step = async (want: { monthly: number; pack: number }) => {
       const b = await creditBreakdown(sql, r.orgId);
-      expect(b).toEqual({ ...want, total: want.monthly + want.pack });
+      expect(b).toEqual({ ...want, pass: 0, total: want.monthly + want.pack });
       expect(b.total, "one authority for the total").toBe(await creditBalance(sql, r.orgId));
     };
     await step({ monthly: 0, pack: 0 });                           // the empty ledger, explicitly
@@ -526,7 +531,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — sequences", () => {
     // February's R plus the late refund.
     const janLeft = R - 1;
     expect(expires, "March sweeps February's R plus the late refund").toEqual(janLeft > 0 ? [-janLeft, -(R + 1)] : [-(R + 1)]);
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R, pack: 0, total: R });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: R, pass: 0, pack: 0, total: R });
   });
 
   it("M6: a consume after the UTC month turns draws THIS month's grant — the rollover runs under the consume's own lock (k20, k21)", async () => {
@@ -535,12 +540,12 @@ describe.skipIf(!HAS_DB)("monthly stream credits — sequences", () => {
     await ensureMonthlyStreamGrant(r.orgId, JAN);
     for (let i = 0; i < C; i++) await consume(r);     // January's free credits spent
     await buy(r.orgId, 2);
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: 0, pack: 2, total: 2 });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: 0, pass: 0, pack: 2, total: 2 });
     // The session was created in January and goes live in February. Without the rollover the consume draws a BOUGHT
     // credit while February's free one is still ungranted.
     const c = await consume(r, { rate: C, now: FEB });
     expect(c.bucket, "February's free credit, not the pack").toBe("monthly");
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: C - 1, pack: 2, total: C - 1 + 2 });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: C - 1, pass: 0, pack: 2, total: C - 1 + 2 });
     expect((await rows(r.orgId)).filter((x) => x.idempotency_key === streamMonthlyGrantKey(r.orgId, "2031-02")).map((x) => x.delta)).toEqual([C]);
     // The next reader's ensure in February finds the month rolled: nothing more.
     expect(await ensureMonthlyStreamGrant(r.orgId, FEB)).toBe(0);
@@ -558,7 +563,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — sequences", () => {
     sentry.captureError.mockClear();
     const c = await consume(r, { rate: await rateOf("community"), now: FEB });
     expect(c.bucket, "the consume still happens, from the pack").toBe("pack");
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: -1, pack: 1, total: 0 });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: -1, pass: 0, pack: 1, total: 0 });
     expect((await rows(r.orgId)).filter((x) => x.reason === "grant"), "nothing granted on the corrupt bucket").toHaveLength(0);
     const reported = sentry.captureError.mock.calls.filter(([e, ctx]) => (e as { code?: string }).code === "ledger_negative" && (ctx as { orgId?: string }).orgId === r.orgId);
     expect(reported).toHaveLength(1);
@@ -586,7 +591,7 @@ describe.skipIf(!HAS_DB)("refundConsumeForSession — R2008: the platform return
     const sessions: { sessionId: string; bucket: string }[] = [];
     for (let i = 0; i < R + 1; i++) sessions.push(await consume(r));   // R from the free month, then the bought one
     expect([sessions[0]!.bucket, sessions.at(-1)!.bucket], "PREMISE: the two buckets the differential needs").toEqual(["monthly", "pack"]);
-    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: 0, pack: 0, total: 0 });
+    expect(await creditBreakdown(sql, r.orgId)).toEqual({ monthly: 0, pass: 0, pack: 0, total: 0 });
     let checked = 0;
     for (const [i, c] of [sessions[0]!, sessions.at(-1)!].entries()) {
       const before = await creditBreakdown(sql, r.orgId);

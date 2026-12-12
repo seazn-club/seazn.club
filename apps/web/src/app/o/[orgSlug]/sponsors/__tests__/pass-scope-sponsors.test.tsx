@@ -341,28 +341,34 @@ describe.skipIf(!HAS_DB)("the Sponsors tab reads the org's deals, packages, plan
     expect((await featureScopes(other.orgId, "sponsors.monetize")).competitionIds).toEqual([other.passedId]);
   });
 
-  it("featureScopes lists only passes that still APPLY: a competition that is completed, archived or ended past the grace stops offering Online (batch H fix round 1: m2)", async () => {
-    // The enforcement side re-resolves the pass with its lock (`hasFeature` -> `passLockReason`), so an affordance that offered Online
-    // on a competition whose pass no longer applies would be refused by the server (402) after the organiser had filled the sheet in.
+  it("featureScopes lists only passes that still APPLY: one whose 30 days or 90-day stop is over stops offering Online, and the competition's status and end date change nothing (batch H fix round 1: m2)", async () => {
+    // The enforcement side re-resolves the pass (`hasFeature`), so an affordance that offered Online on a competition whose pass no longer
+    // applies would be refused by the server (402) after the organiser had filled the sheet in.
     const rig = await seedOrg({ withPass: true });
-    const dead: { label: string; set: () => Promise<void> }[] = [
-      { label: "completed", set: async () => { await sql`update competitions set status = 'completed' where id = ${rig.plainId}`; } },
-      { label: "archived", set: async () => { await sql`update competitions set status = 'archived' where id = ${rig.plainId}`; } },
-      { label: "ended long ago", set: async () => { await sql`update competitions set status = 'published', ends_on = (now() at time zone 'utc')::date - 60 where id = ${rig.plainId}`; } },
+    const id = rig.plainId;
+    const arms: { label: string; applies: boolean; set: () => Promise<unknown> }[] = [
+      { label: "completed", applies: true, set: () => sql`update competitions set status = 'completed' where id = ${id}` },
+      { label: "archived", applies: true, set: () => sql`update competitions set status = 'archived' where id = ${id}` },
+      { label: "end date long past", applies: true, set: () => sql`update competitions set status = 'published', ends_on = (now() at time zone 'utc')::date - 60 where id = ${id}` },
+      { label: "first match 31 days ago", applies: false, set: () => sql`update competition_passes set clock_started_at = now() - interval '744 hours' where competition_id = ${id}` },
+      { label: "never played, bought 91 days ago", applies: false, set: () => sql`
+        update competition_passes set clock_started_at = null, purchased_at = now() - interval '2184 hours', safety_stop_at = now() - interval '24 hours' where competition_id = ${id}` },
     ];
-    await sql`insert into competition_passes (competition_id, org_id) values (${rig.plainId}, ${rig.orgId}) on conflict (competition_id) do nothing`;
+    await sql`insert into competition_passes (competition_id, org_id) values (${id}, ${rig.orgId}) on conflict (competition_id) do nothing`;
     await invalidateOrgEntitlements(rig.orgId);
     // The pair first: while the second pass applies, both are listed.
-    expect([...(await featureScopes(rig.orgId, "sponsors.monetize")).competitionIds].sort(), "premise: both passes apply").toEqual([rig.passedId, rig.plainId].sort());
+    expect([...(await featureScopes(rig.orgId, "sponsors.monetize")).competitionIds].sort(), "premise: both passes apply").toEqual([rig.passedId, id].sort());
     let checked = 0;
-    for (const arm of dead) {
+    for (const arm of arms) {
       await arm.set();
       await invalidateOrgEntitlements(rig.orgId);
-      expect(await hasFeature(rig.orgId, "sponsors.monetize", rig.plainId), `${arm.label}: the server no longer lifts it`).toBe(false);
-      expect((await featureScopes(rig.orgId, "sponsors.monetize")).competitionIds, `${arm.label}: so the sheet does not offer it`).toEqual([rig.passedId]);
+      expect(await hasFeature(rig.orgId, "sponsors.monetize", id), `${arm.label}: the server lifts it`).toBe(arm.applies);
+      expect([...(await featureScopes(rig.orgId, "sponsors.monetize")).competitionIds].sort(), `${arm.label}: the sheet offers exactly what the server lifts`).toEqual(
+        (arm.applies ? [rig.passedId, id] : [rig.passedId]).sort(),
+      );
       checked++;
     }
-    expect(checked).toBe(3);
+    expect(checked).toBe(5);
   });
 
   // The positive case (a competition that HAS finished) needs the division rig of sponsor-deals-sweep.test.ts, which drives

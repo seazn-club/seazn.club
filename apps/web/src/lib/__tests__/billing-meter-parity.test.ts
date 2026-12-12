@@ -6,7 +6,7 @@
 // active + 1 passed saw "6 / 5" in red while enforcement was still letting it
 // create another. That was patched by COPYING the clause across — and the copy
 // then drifted on its own terms, because it asked whether a pass ROW EXISTS,
-// which V343 retired precisely for keeping a lapsed pass exempt for ever. The
+// which keeps a lapsed pass exempt for ever (#347). The
 // public-dashboard count sitting beside it, meanwhile, never grew a status or
 // a pass clause at all, so it metered archived seasons: a Free org (cap 2) with
 // 2 live public competitions and 3 archived public ones read 5/2 in red for an
@@ -21,8 +21,8 @@
 //  1. STRUCTURALLY — no meter may carry a competition count of its own again.
 //     The billing page is a server component with no importable query, so a
 //     source scan is the only witness available for it.
-//  2. BEHAVIOURALLY — against real Postgres, that the shared count means
-//     `pass_applies` and not "a pass row exists". That is the clause the
+//  2. BEHAVIOURALLY — against real Postgres, that the shared count asks whether
+//     the pass applies and not "a pass row exists". That is the clause the
 //     previous copy got wrong, and no source scan can tell the two apart.
 import { describe, expect, it, afterAll } from "vitest";
 import { readFileSync } from "node:fs";
@@ -42,7 +42,7 @@ const PREDICATE_SOURCE = path.join(SRC, "server/usecases/entitlement-freeze.ts")
 /** The clause that takes passed competitions out of the tally. */
 const EXCLUSION = /not exists\s*\(\s*select 1 from competition_passes/i;
 /** …and the predicate it must be evaluated through, never a bare row test. */
-const APPLIES = /pass_applies\(/;
+const APPLIES = /passLiveSql\(/;
 /** Any hand-rolled count over the competitions table. */
 const OWN_COUNT = /count\(\*\)[^;]{0,200}?from competitions/is;
 
@@ -99,8 +99,8 @@ describe("competition counts have ONE implementation", () => {
     expect(EXCLUSION.test(predicate), "the pass exclusion is gone").toBe(true);
     expect(
       APPLIES.test(predicate),
-      "the exclusion is back to asking whether a pass ROW EXISTS — V343 retired " +
-        "that: a lapsed pass then keeps its exemption for ever (#347)",
+      "the exclusion is back to asking whether a pass ROW EXISTS: a lapsed pass " +
+        "then keeps its exemption for ever (#347)",
     ).toBe(true);
   });
 });
@@ -109,7 +109,7 @@ describe("competition counts have ONE implementation", () => {
 //
 // Real Postgres required; skipped without DATABASE_URL.
 async function seedOrgWith(
-  rows: { visibility: string; status: string; endsOn: string | null; passed: boolean }[],
+  rows: { visibility: string; status: string; endsOn: string | null; passed: false | "applies" | "lapsed" }[],
 ): Promise<string> {
   const suffix = randomUUID().slice(0, 8);
   const [{ id: orgId }] = await sql<{ id: string }[]>`
@@ -122,8 +122,10 @@ async function seedOrgWith(
               ${row.endsOn})
       returning id`;
     if (row.passed) {
-      await sql`insert into competition_passes (competition_id, org_id, pass_key)
-                values (${id}, ${orgId}, 'event_pass')`;
+      // 90 days after the purchase a pass is over, played or not (design 2026-12-06 §4).
+      const boughtDaysAgo = row.passed === "lapsed" ? 91 : 89;
+      await sql`insert into competition_passes (competition_id, org_id, pass_key, purchased_at)
+                values (${id}, ${orgId}, 'event_pass', now() - make_interval(days => ${boughtDaysAgo}))`;
     }
   }
   return orgId;
@@ -137,21 +139,20 @@ afterAll(async () => {
   await client?.end();
 });
 
-describe.skipIf(!HAS_DB)("the shared count means pass_applies, not 'a pass row exists'", () => {
-  // The grace boundary is ends_on + 7 days (V343). One row on each side of it,
-  // both `live`, both holding a pass row — so the ONLY thing separating them is
-  // the predicate under test.
+describe.skipIf(!HAS_DB)("the shared count means the pass applies, not 'a pass row exists'", () => {
+  // One row on each side of the pass's own end, both `live` with the same end
+  // date, both holding a pass row — so the ONLY thing separating them is the
+  // predicate under test.
   const day = 24 * 60 * 60 * 1000;
   const dateStr = (offsetDays: number): string =>
     new Date(Date.now() + offsetDays * day).toISOString().slice(0, 10);
 
   it("counts a competition whose pass has lapsed, and not one whose pass applies", async () => {
     const orgId = await seedOrgWith([
-      // Ended 30 days ago: well past ends_on + 7, so the pass no longer applies
-      // and the competition is back in the tally on both axes.
-      { visibility: "public", status: "live", endsOn: dateStr(-30), passed: true },
-      // Still running: the pass applies and buys it out of both quotas.
-      { visibility: "public", status: "live", endsOn: dateStr(30), passed: true },
+      // The pass is over: the competition is back in the tally on both axes.
+      { visibility: "public", status: "live", endsOn: dateStr(30), passed: "lapsed" },
+      // The pass applies and buys it out of both quotas.
+      { visibility: "public", status: "live", endsOn: dateStr(30), passed: "applies" },
     ]);
 
     expect(

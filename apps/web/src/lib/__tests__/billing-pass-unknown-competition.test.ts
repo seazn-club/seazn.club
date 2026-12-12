@@ -180,6 +180,7 @@ describe.skipIf(!HAS_DB)("recordPassPurchase — unknown competition", () => {
       recorded: false,
       duplicateIntent: null,
       unknownCompetition: true,
+      paymentReversed: false,
     });
   });
 

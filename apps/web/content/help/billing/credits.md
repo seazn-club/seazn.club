@@ -16,6 +16,7 @@ You see:
 
 - **Balance**: every AI credit the organisation can spend now.
 - **This month's grant**: how much of this month's grant is used, how many days until it resets, and how many are left.
+- **Event Pass credits**: what is left of the credits that came with an Event Pass, marked *expire when the pass ends*. This line is there only while some are left.
 - **Packs**: credits you bought, marked *never expire*.
 - **Auto-topup**: marked **Coming soon**. Nothing tops up on its own yet.
 - **Run history**: every grant, pack and AI run, newest first, with the change in credits. **Export** downloads it as a spreadsheet file.
@@ -36,7 +37,7 @@ The grant does not roll over. A new grant arrives at the start of each calendar 
 
 If you move to Pro partway through a month, the Pro grant starts at the next calendar month. The one exception is your organisation's first Pro subscription, which brings a one-time trial grant straight away.
 
-The one-time top-up of AI credits that an Event Pass adds goes with your packs and never expires.{{#onsale event_pass}} The size of the top-up is on the [pricing page](/pricing).{{/onsale}}
+An Event Pass adds a one-time top-up of AI credits. You can spend them on any competition. What is left of them expires when the pass ends, and the run history shows **Event Pass credits expired**. The same happens if the pass is refunded.{{#onsale event_pass}} The size of the top-up is on the [pricing page](/pricing).{{/onsale}}
 
 If your plan stops being paid for, for example after a failed renewal runs out its grace period, the grant drops to the Community amount until the plan is back in good standing.
 
@@ -44,7 +45,7 @@ If your plan stops being paid for, for example after a failed renewal runs out i
 
 A run on one division costs 1, 2 or 3 credits, and the credits buy the model a thinking budget: 1 credit → up to 32K tokens, 2 → 64K, 3 → 128K. You choose the number before the run starts. A run over several divisions is priced per division, less one credit, so it can cost more than 3. See [several divisions](/help/scheduling/ai-several-divisions).
 
-An AI run spends this month's grant first. It touches your packs only when the grant is used up, so a pack is never spent while free credits remain.
+An AI run spends the credits that expire first: this month's grant, or an Event Pass's credits if that pass ends before the month does. It touches your packs only when both are used up, so a pack is never spent while credits that expire remain.
 
 If a run fails before it gives you anything to use, you are not charged: the credits come back and the run history shows them returning. [What an AI Schedule run costs](/help/scheduling/ai-credits) explains how a run is priced before you start it.
 
@@ -60,7 +61,7 @@ Packs are priced in your billing currency. Your first purchase of any kind fixes
 
 When one subscription pays for several organisations, they share one AI wallet. Each of them sees the same balance on its own Credits page, with the note **Shared across 2 organisations in this billing group.** (the number is however many share it). Any of them can spend from it, and the run history names the organisation behind each run.
 
-When an organisation joins a group from a bill it had to itself, the AI credits it already held move into the shared wallet, grant credits as grant credits and pack credits as pack credits. If other organisations stay on the bill it came from, its credits stay there with them. When an organisation leaves a group that others stay on, the wallet stays with them and the leaving organisation starts with an empty one. The last organisation to leave takes the balance with it. See [billing groups](/help/billing/groups).
+When an organisation joins a group from a bill it had to itself, the AI credits it already held move into the shared wallet, grant credits as grant credits and pack credits as pack credits. If other organisations stay on the bill it came from, the wallet stays there with them. When an organisation leaves a group that others stay on, the wallet stays with them too. The credits of the organisation's own Event Passes are the exception: they go with it both times. The last organisation to leave takes the balance with it. See [billing groups](/help/billing/groups).
 
 > **Example**
 > Riverside Racquets is on Pro, and its subscription pays for Riverside itself and Hillside Badminton. The grant is {{plan:ai.credits.monthly:pro}} credits for each, so the meter starts the month at twice that. Hillside's owner opens Hillside's own Credits page and sees the same meter, the same balance and the note **Shared across 2 organisations in this billing group.** A run started from either organisation spends from that one wallet.

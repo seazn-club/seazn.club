@@ -131,7 +131,7 @@ describe("Event Pass checkout — the button that opens it", () => {
     // upgrade page. pricing-v3.spec.ts owns [data-pass-cta]/[data-pass-owned]
     // and task 19 added [data-pass-entry] — this one is separate from all three.
     //
-    // The M/L ladder (v17 #294) went INSIDE this button's own subtree rather
+    // The rung ladder (v17 #294) went INSIDE this button's own subtree rather
     // than in front of it, precisely so this contract survived: one click, no
     // interstitial, straight to the Stripe sheet.
     const html = renderToStaticMarkup(
@@ -139,7 +139,6 @@ describe("Event Pass checkout — the button that opens it", () => {
         competitionId="comp_1"
         options={[
           { key: "event_pass", amountMinor: 2900, entrants: 128, divisions: 10 },
-          { key: "event_pass_l", amountMinor: 5900, entrants: null, divisions: 20 },
         ]}
         currency="usd"
         dict={ui as Dict}
@@ -151,7 +150,7 @@ describe("Event Pass checkout — the button that opens it", () => {
     expect(html).not.toContain('role="dialog"');
   });
 
-  it("defaults to the smallest rung, which is the sale the e2e suite drives", () => {
+  it("defaults to the rung that is sold, which is the sale the e2e suite drives", () => {
     // event-pass.spec.ts:325/:922 click [data-pass-buy] and wait directly for
     // the Stripe iframe. It never touches the picker, so whatever is
     // pre-selected here is what that whole real-money suite buys.
@@ -160,7 +159,6 @@ describe("Event Pass checkout — the button that opens it", () => {
         competitionId="comp_1"
         options={[
           { key: "event_pass", amountMinor: 2900, entrants: 128, divisions: 10 },
-          { key: "event_pass_l", amountMinor: 5900, entrants: null, divisions: 20 },
         ]}
         currency="usd"
         dict={ui as Dict}
@@ -168,10 +166,9 @@ describe("Event Pass checkout — the button that opens it", () => {
       />,
     );
     expect(html).toContain('checked="" value="event_pass"');
-    expect(html).not.toContain('checked="" value="event_pass_l"');
-    // The button used to read "Buy the pass — M" here. The L rung came off
-    // sale on 2026-09-05 and `rungNamingRequired` now returns false, so no
-    // selling surface names a size. This test's subject is the DEFAULT
+    expect(html).not.toContain("event_pass_l");
+    // The button used to read "Buy the pass — M" here. One rung is sold
+    // and `rungNamingRequired` returns false, so no selling surface names a size. This test's subject is the DEFAULT
     // SELECTION, asserted on the radios above; the button is checked only to
     // show it renders at all, so the negative is what keeps that honest.
     expect(html).toContain("Buy the pass");

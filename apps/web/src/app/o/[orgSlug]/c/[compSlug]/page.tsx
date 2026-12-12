@@ -11,11 +11,13 @@ import { CardMenu } from "@/components/ui/card-menu";
 import { resolveLogoUrl } from "@/server/public-site/data";
 import { RegistrationHubNavEntry } from "@/components/registration-hub-nav-entry";
 import { CompetitionPassEntry } from "@/components/competition-pass-entry";
+import { CompetitionPassRowScope } from "@/components/competition-pass-provider";
+import { passScopeOf, readPassRowOnce } from "@/server/usecases/event-pass";
 import { CompetitionWrapUpPrompt } from "@/components/competition-wrap-up-prompt";
 import { needsWrapUp } from "@/lib/competition-wrapup";
 import { fmtDate, UTC } from "@/lib/format";
 import { formatMinor } from "@/lib/currency";
-import { lowestPassRung, passActiveLabels, passEndedReasons } from "@/lib/pass-ladder";
+import { lowestPassRung, passActiveLabels } from "@/lib/pass-ladder";
 import { preferredCurrency } from "@/lib/currency-server";
 import { routes, searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
@@ -62,7 +64,7 @@ export default async function CompetitionPage({
   const id = page.competition.id;
   const locale = await resolveLocale();
   const dict = await getDictionary(locale, "ui");
-  const [competition, divisions, stats, desk, currency, [subRow]] = await Promise.all([
+  const [competition, divisions, stats, desk, currency, [subRow], passRow] = await Promise.all([
     getCompetition(auth, id),
     listDivisions(auth, id),
     listDivisionCardStats(auth, id),
@@ -81,7 +83,14 @@ export default async function CompetitionPage({
       select s.trial_used_at from organizations o
       join subscriptions s on s.id = o.subscription_id
       where o.id = ${page.org.id}`,
+    // The pass's state and dates beside the title, read on EVERY visit and after the membership check above, not taken from the layout: the
+    // layout is built once and kept while a visitor moves between pages, so what it provided outlives the first match and the pass's end
+    // (review I3, driven on 2026-12-08: a waiting line still on screen after the match was started, back by links with no reload). Once per
+    // request: on a full load this is the layout's own read, on a client navigation it is the only one.
+    readPassRowOnce(page.org.id, id),
   ]);
+  // The rung, whether the pass still applies and the line are ONE read, restated below for everything on this page.
+  const passScope = passScopeOf(passRow, { dict, locale });
   const trialAvailable = checkoutTrialDays(subRow) > 0;
   // W4 T21 review I1 (ruling 273): the wrap-up prompt's "Mark completed" is a second door to `completed`, for the
   // organisers who never open settings — so it lists the open stages exactly as the settings select does. Read only
@@ -295,7 +304,7 @@ export default async function CompetitionPage({
   ];
 
   return (
-    <>
+    <CompetitionPassRowScope {...passScope}>
       <main className="mx-auto max-w-6xl px-4 py-8">
         <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
@@ -512,19 +521,8 @@ export default async function CompetitionPage({
               })}
               activeLabels={passActiveLabels(dict)}
               endedLabel={t(dict, "pass.entry.ended")}
-              endedReasons={passEndedReasons(dict)}
               nextEditionHref={routes.competitionNew(orgSlug)}
               nextEditionLabel={t(dict, "pass.entry.ended.nextEdition")}
-              closedLinks={{
-                terminal: {
-                  href: routes.competitionNew(orgSlug),
-                  label: t(dict, "pass.entry.ended.nextEdition"),
-                },
-                past_ends_on: {
-                  href: routes.competitionSettings(orgSlug, compSlug),
-                  label: t(dict, "pass.entry.closed.updateEndDate"),
-                },
-              }}
               goProHref={routes.billing(orgSlug)}
               goProLabel={t(dict, trialAvailable ? "upgrade.proCard.cta" : "upgrade.proCard.ctaNoTrial")}
               canBuy={canEdit}
@@ -616,6 +614,6 @@ export default async function CompetitionPage({
             )}
           </section>
       </main>
-    </>
+    </CompetitionPassRowScope>
   );
 }

@@ -6,7 +6,7 @@ import { getDisciplineRules, putDisciplineRules } from "@/server/usecases/discip
 type Ctx = { params: Promise<{ id: string }> };
 
 /** Discipline rules + enabled flag (null when the sport has no card model);
- *  Pro `discipline.enforced` (SPEC-1). */
+ *  Pro `discipline.enforced` (SPEC-1), or a division that already uses suspensions after the plan ended, where `locked` is true (C4b). */
 export async function GET(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;

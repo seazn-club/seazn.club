@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const reg = vi.hoisted(() => ({ registry: {} as Record<string, boolean> }));
-const h = vi.hoisted(() => ({ trialUsedAt: null as string | null }));
+const h = vi.hoisted(() => ({ trialUsedAt: null as string | null, row: undefined as undefined | Record<string, unknown> }));
 vi.mock("@/config/on-sale.json", async (importOriginal) => {
   const actual = await importOriginal<{ default: Record<string, boolean> }>();
   Object.assign(reg.registry, actual.default);
@@ -56,6 +56,12 @@ vi.mock("@/lib/entitlements", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/entitlements")>()),
   hasFeature: async () => false,
 }));
+// The pass's state and dates come from the page's OWN read of the row (fix round 2), so the row is the seam: each case below says what the pass
+// is by the row it reads, and the provider above the page carries only what is not the row's (the plan).
+vi.mock("@/server/usecases/event-pass", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/usecases/event-pass")>()),
+  readPassRowOnce: async () => h.row,
+}));
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
 // The client form itself is not what this fix touches — stubbed so its own
@@ -91,15 +97,25 @@ vi.mock("@/lib/billing", () => ({
 
 import Page from "../page";
 import { CompetitionPassProvider } from "@/components/competition-pass-provider";
+import { passRowOf, type PassRowKind } from "../../__tests__/_pass-row";
 
 beforeEach(() => {
   reg.registry.event_pass = true;
 });
 
-type ProviderProps = Omit<Parameters<typeof CompetitionPassProvider>[0], "children">;
+/** The pass a case is about, as the two facts the page reads: whether a pass is held and why it (or the sale) stopped, if it did. */
+type ProviderProps = { passKey: "event_pass" | null; lockReason?: "terminal" | null; paidPlan?: boolean };
+const kindOf = ({ passKey, lockReason }: ProviderProps): PassRowKind =>
+  passKey === null ? (lockReason ? "closed" : "none") : lockReason ? "ended" : "waiting";
 async function render(provider: ProviderProps): Promise<string> {
+  h.row = passRowOf(kindOf(provider));
   const el = await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }) });
-  return renderToStaticMarkup(<CompetitionPassProvider {...provider}>{el}</CompetitionPassProvider>);
+  // The layout's own answer is deliberately the opposite of the page's: whatever it carried, the page's read is what is drawn.
+  return renderToStaticMarkup(
+    <CompetitionPassProvider passKey={provider.passKey === null ? "event_pass" : null} paidPlan={provider.paidPlan}>
+      {el}
+    </CompetitionPassProvider>,
+  );
 }
 /** What sits between <main> and the form: the pass entry's slot. Empty means the form starts the page. */
 const slotAboveForm = (html: string): string => {

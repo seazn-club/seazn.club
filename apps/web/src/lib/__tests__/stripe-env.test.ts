@@ -87,8 +87,8 @@ describe("every Checkout Session the web creates is tagged (source sweep)", () =
       }
     }
     expect(untagged).toEqual([]);
-    // Anti-vacuity: the seven sites as of 2026-11-30. A new one raises this; a removed one lowers it in the same change.
-    expect(sites.length).toBe(7);
+    // Anti-vacuity: the six sites as of 2026-12-10 (seven on 2026-11-30; the size-pack checkout went with the one-rung change). A new one raises this; a removed one lowers it in the same change.
+    expect(sites.length).toBe(6);
   });
 
   it("the Connect account the web creates is tagged too", () => {

@@ -1,7 +1,7 @@
-// An Event Pass grants MATCH credits too — once, when it is bought (Streaming R1
-// Task 14b fix round 1, addendum P; owner decision 2026-09-29: "event passes
-// grant their stream credits ONCE, when bought: event_pass 1, event_pass_l 5.
-// Those credits never expire.").
+// An Event Pass grants Seazn credits too: once, when it is bought, into their own
+// bucket, and they expire when the pass ends (design 2026-12-06 §4, which replaces
+// "those credits never expire"). The Event Pass is one rung now, and a session
+// opened for the retired larger rung is fulfilled as the one pass.
 //
 // The amount is V426's `streaming.credits.monthly` row for the PASS key — for a
 // pass key that value is a one-off amount, not a monthly rate. Every expected
@@ -14,11 +14,11 @@
 // buyer's return render), and revoked through `processStripeEvent` on a
 // `charge.refunded` / `charge.dispute.closed` event — the paths Stripe drives.
 //
-// A revoked pass KEEPS its match credits (Task 14b fix round 2 ruling,
-// 2026-09-29): they sit in the pack beside any bought pack, so a
-// `min(grant, pack)` claw-back could take a later-bought pack's paid credits,
-// and forgiving one pass's grant (at most 5) is the better trade. The pass
-// itself and its AI credits still go back, unchanged.
+// A revoked pass takes what is left of its credits with it, on both ledgers. A
+// pack bought beside it is never touched: the pass's credits are in a bucket of
+// their own. How credits expire, are spent and come back is
+// event-pass-credits.test.ts and event-pass-credits-money.test.ts; this file is the
+// purchase and the Stripe events that end one.
 //
 // Sequences, not features: buy → replay on either path; buy → buy pack →
 // refund → refund again; buy → refund → buy again; a duplicate second charge;
@@ -29,8 +29,7 @@
 //   p2 the grant's replay check deleted                        → "a replay on either path adds nothing"
 //   p3 the grant reads the wrong rung (always event_pass)      → "buying each rung grants ITS V426 amount"
 //   p8 the org-mismatch report deleted                         → "a key already held by ANOTHER org grants nothing …"
-//   r1 the round-1 stream claw-back restored on both arms      → "every arm that revokes a pass keeps its match credits …"
-//                                                                and "a RE-purchase … grants again"
+//   r1 the revoke leaves the pass's credits                     → "every arm that revokes a pass takes what is left of its credits …"
 //
 // Real Postgres required; skipped without DATABASE_URL.
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -67,7 +66,7 @@ vi.mock("@/lib/sentry", () => ({ captureError: sentry.captureError }));
 
 import { sql } from "@/lib/db";
 import { reconcilePassCheckout, recordPassPurchase } from "@/lib/billing";
-import { PASS_KEYS, type PassKey } from "@/lib/currency";
+import { PASS_KEYS, type PassKey, type RetiredPassKey } from "@/lib/currency";
 import { processStripeEvent } from "@/server/usecases/billing-events";
 import {
   creditBalance,
@@ -126,7 +125,8 @@ async function seedPassBuyer(): Promise<{ orgId: string; compId: string }> {
 async function passSession(
   orgId: string,
   compId: string,
-  passKey: PassKey,
+  // The retired larger rung is a legitimate claim in a session opened before the change.
+  passKey: PassKey | RetiredPassKey,
   over?: { payment_intent?: string | null; payment_status?: string },
 ): Promise<Stripe.Checkout.Session> {
   return {
@@ -162,8 +162,8 @@ const rows = (orgId: string) =>
               where org_id = ${orgId} order by created_at, balance_after desc`;
 
 async function passRow(compId: string) {
-  const [row] = await sql<{ stripe_payment_intent: string | null }[]>`
-    select stripe_payment_intent from competition_passes where competition_id = ${compId}`;
+  const [row] = await sql<{ stripe_payment_intent: string | null; pass_key: string }[]>`
+    select stripe_payment_intent, pass_key from competition_passes where competition_id = ${compId}`;
   return row;
 }
 
@@ -180,14 +180,14 @@ afterAll(async () => {
 });
 
 describe.skipIf(!HAS_DB)("an Event Pass grants its match credits once, when bought", () => {
-  it("the owner's two amounts, as V426 declares them", async () => {
+  it("the owner's amount, as the catalogue declares it", async () => {
     const declared = await v426();
-    // The one literal in this file: the owner's numbers, verbatim (the Event Pass 10, design §2 / V577; the retiring L rung
-    // keeps V426's 5). Every other assertion reads the catalogue, so this line is what notices the numbers moving.
-    expect(Object.fromEntries(PASS_KEYS.map((k) => [k, declared.get(k)]))).toEqual({ event_pass: 10, event_pass_l: 5 });
+    // The one literal in this file: the owner's number, verbatim (the Event Pass 10, design §2 / V577). Every other assertion reads
+    // the catalogue, so this line is what notices the number moving.
+    expect(Object.fromEntries(PASS_KEYS.map((k) => [k, declared.get(k)]))).toEqual({ event_pass: 10 });
   });
 
-  it("buying each rung grants ITS V426 amount — one never-expiring PACK grant, keyed on the pass", async () => {
+  it("buying each rung grants ITS V426 amount: one grant in the pass bucket, keyed on the pass", async () => {
     let checked = 0;
     const granted = new Map<string, number>();
     for (const passKey of PASS_KEYS) {
@@ -198,10 +198,10 @@ describe.skipIf(!HAS_DB)("an Event Pass grants its match credits once, when boug
 
       expect((await passRow(compId))?.stripe_payment_intent, `${passKey}: premise — the pass was recorded`).toBe(session.payment_intent);
       expect(await rows(orgId), passKey).toEqual([
-        { reason: "grant", bucket: "pack", delta: amount, idempotency_key: `stream-pass:${session.payment_intent}` },
+        { reason: "grant", bucket: "pass", delta: amount, idempotency_key: `stream-pass:${session.payment_intent}` },
       ]);
-      // Pack, not monthly: it never expires, and the monthly rollover never sweeps it.
-      expect(await creditBreakdown(sql, orgId), passKey).toEqual({ monthly: 0, pack: amount, total: amount });
+      // Neither the month's nor a bought pack's: the rollover never sweeps it, and it does not outlive the pass.
+      expect(await creditBreakdown(sql, orgId), passKey).toEqual({ monthly: 0, pass: amount, pack: 0, total: amount });
       granted.set(passKey, amount);
       checked++;
     }
@@ -212,10 +212,22 @@ describe.skipIf(!HAS_DB)("an Event Pass grants its match credits once, when boug
     expect(new Set(granted.values()).size).toBe(PASS_KEYS.length);
   });
 
+  it("a session opened for the retired larger rung grants the one pass's match credits, once", async () => {
+    const { orgId, compId } = await seedPassBuyer();
+    const amount = await amountOf("event_pass");
+    const session = await passSession(orgId, compId, "event_pass_l");
+    await processStripeEvent(completed(session));
+
+    expect((await passRow(compId))?.pass_key, "premise: the pass was recorded as the one pass").toBe("event_pass");
+    expect(await rows(orgId)).toEqual([
+      { reason: "grant", bucket: "pass", delta: amount, idempotency_key: `stream-pass:${session.payment_intent}` },
+    ]);
+  });
+
   it("a replay on either path adds nothing — webhook, then reconcile-on-return, then the webhook again", async () => {
     const { orgId, compId } = await seedPassBuyer();
-    const amount = await amountOf("event_pass_l");
-    const session = await passSession(orgId, compId, "event_pass_l");
+    const amount = await amountOf("event_pass");
+    const session = await passSession(orgId, compId, "event_pass");
 
     await processStripeEvent(completed(session));
     expect(await creditBalance(sql, orgId)).toBe(amount);
@@ -224,7 +236,7 @@ describe.skipIf(!HAS_DB)("an Event Pass grants its match credits once, when boug
     expect(await reconcilePassCheckout(orgId, session.id)).toBe(true);
     await processStripeEvent(completed(session));
     // And the grant itself, called a second time for the same pass: +0.
-    expect(await grantPassStreamCredits({ orgId, passKey: "event_pass_l", anchor: session.payment_intent as string })).toBe(0);
+    expect(await grantPassStreamCredits({ orgId, competitionId: compId, passKey: "event_pass", paymentIntent: session.payment_intent as string })).toBe(0);
 
     expect(await creditBalance(sql, orgId)).toBe(amount);
     expect((await rows(orgId)).filter((r) => r.reason === "grant")).toHaveLength(1);
@@ -238,7 +250,7 @@ describe.skipIf(!HAS_DB)("an Event Pass grants its match credits once, when boug
 
     expect(await reconcilePassCheckout(orgId, session.id)).toBe(true);
     expect(await rows(orgId)).toEqual([
-      { reason: "grant", bucket: "pack", delta: amount, idempotency_key: `stream-pass:${session.payment_intent}` },
+      { reason: "grant", bucket: "pass", delta: amount, idempotency_key: `stream-pass:${session.payment_intent}` },
     ]);
   });
 
@@ -250,7 +262,7 @@ describe.skipIf(!HAS_DB)("an Event Pass grants its match credits once, when boug
     await processStripeEvent(completed(session));
     await processStripeEvent(completed(session));
     expect(await rows(orgId)).toEqual([
-      { reason: "grant", bucket: "pack", delta: amount, idempotency_key: `stream-pass:${compId}` },
+      { reason: "grant", bucket: "pass", delta: amount, idempotency_key: `stream-pass:${compId}` },
     ]);
   });
 
@@ -268,59 +280,63 @@ describe.skipIf(!HAS_DB)("an Event Pass grants its match credits once, when boug
   it("a key already held by ANOTHER org grants nothing to the second org, and is REPORTED — never answered as a quiet replay", async () => {
     const a = await seedPassBuyer();
     const b = await seedPassBuyer();
-    const anchor = "pi_shared_" + uniq();
-    expect(await grantPassStreamCredits({ orgId: a.orgId, passKey: "event_pass", anchor })).toBe(await amountOf("event_pass"));
+    const paymentIntent = "pi_shared_" + uniq();
+    const grantTo = (o: typeof a) => grantPassStreamCredits({ orgId: o.orgId, competitionId: o.compId, passKey: "event_pass", paymentIntent });
+    expect(await grantTo(a)).toBe(await amountOf("event_pass"));
     sentry.captureError.mockClear();
 
-    expect(await grantPassStreamCredits({ orgId: b.orgId, passKey: "event_pass", anchor })).toBe(0);
+    expect(await grantTo(b)).toBe(0);
     expect(await rows(b.orgId)).toEqual([]);
     expect(sentry.captureError.mock.calls.map(([, ctx]) => [ctx?.route, ctx?.orgId])).toEqual([
       ["relay.credits.pass_grant_org_mismatch", b.orgId],
     ]);
     // …while the SAME org's replay is the quiet no-op it should be.
     sentry.captureError.mockClear();
-    expect(await grantPassStreamCredits({ orgId: a.orgId, passKey: "event_pass", anchor })).toBe(0);
+    expect(await grantTo(a)).toBe(0);
     expect(sentry.captureError).not.toHaveBeenCalled();
   });
 });
 
-/** The pass's AI-credit rows (lib/credits.ts): its one-time grant, and the claw-back a revoke writes. */
-const aiPassRows = (intent: string) =>
-  sql<{ source: string; delta: number; idempotency_key: string | null }[]>`
-    select source, delta, idempotency_key from ai_credit_ledger
-     where ref = ${intent} and source in ('pass_grant', 'refund') order by created_at`;
+/** The pass's AI-credit rows (lib/credits.ts): its one-time grant, and the expiry a revoke writes. */
+const aiPassRows = (compId: string) =>
+  sql<{ source: string; delta: number }[]>`
+    select source, delta from ai_credit_ledger where pass_competition_id = ${compId} order by created_at`;
 
-describe.skipIf(!HAS_DB)("a refunded or lost-disputed Event Pass KEEPS its match credits", () => {
+describe.skipIf(!HAS_DB)("a refunded or lost-disputed Event Pass takes its credits with it", () => {
   const ARMS: { name: string; revoke: (intent: string) => Stripe.Event }[] = [
     { name: "a full refund", revoke: (intent) => refunded(intent) },
     { name: "a lost dispute", revoke: (intent) => disputeClosed(intent, "lost") },
   ];
 
-  it("every arm that revokes a pass keeps its match credits — only the pass and its AI credits go back, unchanged; a second event writes nothing, even with a bought pack to take", async () => {
+  it("every arm that revokes a pass takes what is left of its credits on both ledgers, once, and nothing of a pack bought later; a second event writes nothing", async () => {
     let checked = 0;
     for (const arm of ARMS) {
       const { orgId, compId } = await seedPassBuyer();
-      const amount = await amountOf("event_pass_l");
-      const session = await passSession(orgId, compId, "event_pass_l");
+      const amount = await amountOf("event_pass");
+      const session = await passSession(orgId, compId, "event_pass");
       const intent = session.payment_intent as string;
       await processStripeEvent(completed(session));
-      // A pack bought AFTER the pass: the credits a min(grant, pack) claw-back would have taken first.
+      // A pack bought AFTER the pass: paid credits, which the revoke must leave alone.
       await sql`
         insert into org_stream_credits (org_id, delta, reason, bucket, balance_after, stripe_event_id)
         values (${orgId}, 5, 'purchase', 'pack', ${amount + 5}, ${"cs_later_" + uniq()})`;
-      const [aiGrant] = await aiPassRows(intent);
+      const [aiGrant] = await aiPassRows(compId);
       expect(aiGrant, `${arm.name}: premise — the pass granted AI credits`).toMatchObject({ source: "pass_grant" });
       expect(aiGrant!.delta).toBeGreaterThan(0);
 
       for (let i = 0; i < 2; i++) await processStripeEvent(arm.revoke(intent));   // the second is a redelivery / later event
 
       expect(await passRow(compId), `${arm.name}: the pass itself is revoked`).toBeUndefined();
-      expect(await aiPassRows(intent), `${arm.name}: the AI claw-back is unchanged — the whole unspent grant, once`).toEqual([
-        { source: "pass_grant", delta: aiGrant!.delta, idempotency_key: aiGrant!.idempotency_key },
-        { source: "refund", delta: -aiGrant!.delta, idempotency_key: `pass_refund:${intent}` },
+      expect(await aiPassRows(compId), `${arm.name}: the AI credits expire, once`).toEqual([
+        { source: "pass_grant", delta: aiGrant!.delta },
+        { source: "expiry", delta: -aiGrant!.delta },
       ]);
-      expect((await rows(orgId)).map((r) => r.reason), `${arm.name}: no match-credit row after the grant and the pack`).toEqual(["grant", "purchase"]);
-      expect(await creditBreakdown(sql, orgId), arm.name).toEqual({ monthly: 0, pack: amount + 5, total: amount + 5 });
+      expect((await rows(orgId)).map((r) => [r.reason, r.bucket, r.delta]), `${arm.name}: so do the Seazn credits`).toEqual([
+        ["grant", "pass", amount],
+        ["purchase", "pack", 5],
+        ["expire", "pass", -amount],
+      ]);
+      expect(await creditBreakdown(sql, orgId), arm.name).toEqual({ monthly: 0, pass: 0, pack: 5, total: 5 });
       checked++;
     }
     expect(checked).toBe(ARMS.length);
@@ -338,19 +354,19 @@ describe.skipIf(!HAS_DB)("a refunded or lost-disputed Event Pass KEEPS its match
     expect((await rows(orgId)).map((r) => r.reason)).toEqual(["grant"]);
   });
 
-  it("a RE-purchase of the same competition after a refund grants again — the key is the payment, not the competition — and the refunded pass's credits are still there", async () => {
+  it("a RE-purchase of the same competition after a refund grants again (the key is the payment, not the competition), and the refunded pass's credits stay gone", async () => {
     const { orgId, compId } = await seedPassBuyer();
     const amount = await amountOf("event_pass");
     const first = await passSession(orgId, compId, "event_pass");
     await processStripeEvent(completed(first));
     await processStripeEvent(refunded(first.payment_intent as string));
     expect(await passRow(compId), "premise: the refund revoked the pass").toBeUndefined();
-    expect(await creditBalance(sql, orgId)).toBe(amount);
+    expect(await creditBalance(sql, orgId)).toBe(0);
 
     const second = await passSession(orgId, compId, "event_pass");
     await processStripeEvent(completed(second));
-    expect(await creditBalance(sql, orgId)).toBe(2 * amount);
-    expect((await rows(orgId)).map((r) => r.idempotency_key)).toEqual([
+    expect(await creditBalance(sql, orgId)).toBe(amount);
+    expect((await rows(orgId)).filter((r) => r.reason === "grant").map((r) => r.idempotency_key)).toEqual([
       `stream-pass:${first.payment_intent}`,
       `stream-pass:${second.payment_intent}`,
     ]);
@@ -368,7 +384,7 @@ describe.skipIf(!HAS_DB)("the monthly grant never reads a pass key", () => {
 
     await processStripeEvent(completed(await passSession(orgId, compId, "event_pass")));
     expect(await ensureMonthlyStreamGrant(orgId)).toBe(communityRate);
-    expect(await creditBreakdown(sql, orgId)).toEqual({ monthly: communityRate, pack: passAmount, total: communityRate + passAmount });
+    expect(await creditBreakdown(sql, orgId)).toEqual({ monthly: communityRate, pass: passAmount, pack: 0, total: communityRate + passAmount });
     // …and the pass's credits are not re-granted monthly: a second ensure this month is owed nothing.
     expect(await ensureMonthlyStreamGrant(orgId)).toBe(0);
   });
