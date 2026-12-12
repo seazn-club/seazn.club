@@ -139,6 +139,18 @@ export async function v1Suite(admin: Session, orgId: string, orgSlug: string): P
   // The smoke admin is an owner on an entitled org (V426: every plan grants streaming.overlay), so Stream must be HERE —
   // the absence check above would pass on a page that dropped the bar entirely.
   check("fixture console: the Stream panel button ships on an organiser's fixture page", streamButton);
+  // PR 4 D3: every destination in the Phone tab's picker says what it costs, and the cost is the SERVER's (`streamCostsFor`, one
+  // `streaming.own_channel_free` read) handed to the panel as `streamCosts` - so it is in the page's flight data, its quotes escaped. A
+  // null here is a loader that never read it; a table whose cells are not the design's is a UI that would draw the wrong line. This
+  // org holds no Event Pass, so BOTH an own channel and Seazn cost one credit (an own channel is free only on a pass: e2e B8).
+  const costsAt = fixturePage.body.indexOf('\\"streamCosts\\":');
+  const costsFlight = costsAt === -1 ? "" : fixturePage.body.slice(costsAt, costsAt + 1500).replaceAll('\\"', '"');
+  check("fixture page: the panel context carries a per-destination cost table, not null", costsFlight.includes('"streamCosts":{"passthrough":{'));
+  const oneCredit = (kind: string): boolean => costsFlight.includes(`"${kind}":{"credits":1,"reason":"per_match"}`);
+  check(
+    "fixture page: without an Event Pass, YouTube and Seazn both cost one credit",
+    oneCredit("youtube") && oneCredit("seazn"),
+  );
 
   // Scheduling console (doc 12, PROMPT-17): scoring is closed until the
   // explicit start; auto pass proposes without persisting; start opens scoring.
