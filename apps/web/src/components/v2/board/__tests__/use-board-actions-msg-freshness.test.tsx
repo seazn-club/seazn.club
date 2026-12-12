@@ -107,7 +107,7 @@ describe("useBoardActions reports in the copy catalog it has NOW", () => {
         : Promise.resolve({ conflicts: [] });
     await board.actions().autoRun("s1", "d1", false);
 
-    expect(board.actions().notice).toBe(msgFor("es", "board.action.nothingStage"));
+    expect(board.actions().autoIssue).toEqual({ kind: "empty", text: msgFor("es", "board.action.nothingStage") });
   });
 
   it("with no catalog change the refusal reads in the catalog it mounted with", async () => {
