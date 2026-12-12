@@ -72,6 +72,16 @@ test("cricket: a match started with no lineup - the pad's empty picker opens the
     "saving a lineup writes no event: the ledger is still just the start",
   ).toEqual(["core.start"]);
 
+  // The Striker picker opened in step 1 is still open (saving remounts nothing), and it now names the saved squad: no reload.
+  for (const name of [h1, h2]) {
+    await expect(strip.getByRole("button", { name, exact: true }), `the open picker fills from the saved rows: ${name}`).toBeVisible({
+      timeout: 10_000,
+    });
+  }
+  // Close it: the helper below opens each picker by tapping its chip, and a tap on an open picker's chip shuts it.
+  await strip.getByRole("button", { name: /^Striker(:|$)/ }).click();
+  await expect(strip.getByRole("button", { name: h1, exact: true })).toHaveCount(0);
+
   // The pad names the openers from the SAVED rows, and the first ball records (the engine refused it before).
   await pickCricketPeople(page, { striker: h1, nonStriker: h2, bowler: a1 });
   await pad(page).getByRole("button", { name: "1", exact: true }).click();

@@ -100,9 +100,11 @@ test("the browser asks before the page closes while a tap is unsent, and not onc
 
   await half(page, "home").click();
   await expect(score(page, "home")).toHaveText("1");
+  // `close({ runBeforeUnload })` does not wait for the page's handlers, so the dialog and the close are both waited for.
   await page.close({ runBeforeUnload: true });
-  expect(dialogs, "asked, while the tap was held").toEqual(["beforeunload"]);
-  expect(page.isClosed(), "dismissing the prompt keeps the page").toBe(false);
+  await expect.poll(() => dialogs, { message: "asked, while the tap was held" }).toEqual(["beforeunload"]);
+  expect(await rallies(api, fx.fixtureId), "premise: the tap was still held when the browser asked").toHaveLength(0);
+  await expect(score(page, "home"), "dismissing the prompt keeps the page").toHaveText("1");
 
   // The hold runs out and the tap goes out; the page then has nothing unsent.
   await expect
@@ -110,6 +112,7 @@ test("the browser asks before the page closes while a tap is unsent, and not onc
     .toBe(1);
   await page.waitForTimeout(1_500); // the pad has taken the answer and dropped its listener
   await page.close({ runBeforeUnload: true });
+  // A second prompt would be dismissed by the handler above, leaving the page open: closing is the proof it did not ask.
+  await expect.poll(() => page.isClosed(), { message: "closed, unasked" }).toBe(true);
   expect(dialogs, "no second prompt: nothing was unsent").toEqual(["beforeunload"]);
-  expect(page.isClosed(), "closed, unasked").toBe(true);
 });
