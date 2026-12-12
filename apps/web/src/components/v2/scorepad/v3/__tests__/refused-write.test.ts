@@ -527,4 +527,11 @@ describe("the rejection banner can be dismissed", () => {
   it("it is worded from the dictionary, not hard-coded", () => {
     expect(button).toContain('msg("scorepad.rejection.dismiss")');
   });
+
+  // The pad's own bar for a thing a thumb has to hit is 44px (the house tap-target rule; the pad's other controls set it as an inline
+  // `minHeight: 44`). The first build used `min-h-9` (36px) on the one control whose whole job is to be hit by a scorer with eyes on the court.
+  it("it is a 44px tap target, the pad's own bar, not a smaller class", () => {
+    expect(button).toContain("minHeight: 44");
+    expect(button, "a smaller min-height class would sit beside the 44").not.toMatch(/\bmin-h-(?:[0-9]|10)\b/);
+  });
 });

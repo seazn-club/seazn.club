@@ -3322,7 +3322,8 @@ export function PadHostV3(props: PadHostV3Props) {
               pipeline.dismissRejection();
               setDispatchRefusal(null);
             }}
-            className="min-h-9 shrink-0 rounded-md border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+            style={{ minHeight: 44 }}
+            className="shrink-0 rounded-md border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
           >
             {msg("scorepad.rejection.dismiss")}
           </button>
