@@ -30,7 +30,7 @@ Every match on the court has a **Stream** switch: the one playing and each one u
 
 When the scorer starts a match whose switch is on, the phone starts that match's own video on the channel. About 30 seconds after the result, the video ends, and the court shows **Video ends in** a number of seconds. If the next switched-on match starts first, it takes over. The phone does not pick a match whose switch is off.
 
-Each video needs a Seazn credit, the same as going live from the match's own page. Without one the match shows **You need a Seazn credit to go live.**
+Each video needs a Seazn credit, the same as going live from the match's own page. Without one the match shows **You need a Seazn credit to go live.** Free on an Event Pass: streaming to your own channel, like YouTube. A court linked to Seazn Hosted still spends one credit a video, and the court's **Where to stream** list says **Uses 1 Seazn credit per match.** under any destination that uses a credit. See [Seazn credits](/help/billing/match-credits).
 
 Whoever goes first wins. A match can also stream from its own phone, with a stream code of its own. If that phone is already paired to the match, the match shows **This match is paired to its own phone** and its switch stays off until that phone lets go: it is unpaired, or it has been quiet for a minute or two. If you switch the match on first, its own stream code cannot be paired while the switch is on and the court is linked. The code stays valid, and it pairs again once you switch the match off. A match that only has a code nobody has paired does not stop you.
 

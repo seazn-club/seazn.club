@@ -7,6 +7,8 @@ related: scheduling/match-day-stream, billing/credits, billing/plans
 
 A **Seazn credit** pays for two things, on every plan: streaming a match live from a phone, and running a division of [Online Chess](/help/sports/chess). Without a credit, a match shows **You need a Seazn credit to go live.**
 
+One kind of stream is free: see [Streaming on an Event Pass](#streaming-on-an-event-pass).
+
 One Seazn credit pays for one match stream, up to {{stream:length}}. An Online Chess package costs credits by size: its price table is on the [chess page](/help/sports/chess).
 
 ## Open your Seazn credits
@@ -44,6 +46,14 @@ The credits that expire first are spent first: this month's free credits, or an 
 2. Pay. When the payment clears, the page says **Payment received. Your Seazn credits are in your balance.**
 
 If the payment is still processing, the page says so, and the credits arrive as soon as it clears. Bought credits never expire.
+
+## Streaming on an Event Pass
+
+**Free on an Event Pass:** streaming to your own channel, like YouTube. On a competition with a live [Event Pass](/help/billing/event-pass), a match streamed to a YouTube channel you connected, or to a stream key you added, spends no Seazn credit. Under that destination the match's **Stream** panel reads **Free with your Event Pass**, and **Go live** is there even when your balance is 0.
+
+Nothing else changes with a pass. A match streamed to **Seazn Hosted** still spends one credit, and its destination reads **Uses 1 Seazn credit**. Without a pass, every stream spends one credit.
+
+A stream that started free stays free. If you start the match again after the pass has ended, that is a new stream and it spends one credit.
 
 ## When a credit comes back
 

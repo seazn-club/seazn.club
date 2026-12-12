@@ -41,6 +41,7 @@ The pass's lower platform fee applies to entries paid by card while the pass app
 ## What else you get
 
 - **A free slot.** A competition with a pass does not count against your active-competition limit until the pass ends. If one of its divisions is still under way then, it stays out of the count for up to {{pass:underway}} longer.
+- **Free on an Event Pass: streaming to your own channel, like YouTube.** A match on this competition that streams to a channel you connected, or to a stream key you added, spends no Seazn credit. A match streamed to Seazn Hosted still spends one credit. See [Seazn credits](/help/billing/match-credits).
 - **One-time credits.** An Event Pass adds a one-time top-up of AI credits to your organisation, and a one-time batch of Seazn credits. You can spend them on any competition until the pass ends. What is left then expires.{{#onsale event_pass}} The amounts are on the [pricing page](/pricing).{{/onsale}}
 
 ## What it does not include
