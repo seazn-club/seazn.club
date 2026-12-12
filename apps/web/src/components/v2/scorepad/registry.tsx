@@ -376,6 +376,10 @@ export function ScorePad(props: ScorePadProps) {
       skin={skin}
     />
   );
-  // Wrapped only when there is a lineup to open: every other mount's tree is exactly the host.
-  return lineupLink === null ? host : <PadLineupLinkContext.Provider value={lineupLink}>{host}</PadLineupLinkContext.Provider>;
+  // ALWAYS wrapped, `null` when there is nothing to open. The console's `onOpenLineup` comes and goes mid-match (it is
+  // offered only while a side's lineup can still be saved, and that closes at the first scored event), and React keeps a
+  // subtree's state only while the element at its position keeps its type: a root that was the bare host with no link
+  // and a provider with one remounted the whole pad when the link vanished, losing the held tap, a half-made choice and
+  // the context overrides with it.
+  return <PadLineupLinkContext.Provider value={lineupLink}>{host}</PadLineupLinkContext.Provider>;
 }
