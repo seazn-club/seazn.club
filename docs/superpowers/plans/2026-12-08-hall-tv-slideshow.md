@@ -56,7 +56,7 @@ Where the design's wording does not match the code, the plan follows this list.
 
 ## Global Constraints
 
-- TV screens are 1280x720 and up (16:9 stage). **No new phone tests for the channel.** A phone keeps today's "made for a TV" card.
+- **Owner 2026-12-12: no phone and no 720p for the kiosk or TV screens.** The channel is designed and verified at **1920x1080 only** (16:9 stage that scales; smaller sizes just scale, never tested, never a reason to shrink names). No phone or 1280x720 tests, screenshots or measurements for the channel or the public board. A phone keeps today's "made for a TV" card (no new work on it). The organiser's Screens card is a management page and keeps 320, 768 and 1280.
 - 9 s a scene, 10 s a live match, net-line change about 600 ms; reduced motion cuts.
 - **No QR of any kind and no scoring link on the channel.**
 - Refresh: signed-in and TV link with `realtime`: push plus a safety read every 60 s; without: 5 s while a match is in play, 10 s otherwise. Public Present: 45 s, page `revalidate = 30`, unchanged.
@@ -87,7 +87,7 @@ Failures a green happy path would not show. Each has a named test in its task.
 2. A cached scene list outlives a void, or shows yesterday's "Up next" after the venue's midnight (Task 3).
 3. A TV poll answers in another language than the page, or with an unmasked name (Tasks 3 and 7).
 4. A refresh removes the scene on screen and the rotation restarts, freezes or throws (Task 4).
-5. At 1280x720 a long pair name in a double elimination drops under 16 px or leaves the frame (Tasks 5 and 7).
+5. At 1920x1080 a long pair name in a double elimination drops under 16 px or leaves the frame (Tasks 5 and 7).
 
 ---
 
@@ -276,7 +276,7 @@ export function channelWords(locale: Locale): ChannelWords;
   - Words: each new key exists in 4 locales and es/fr/nl differ from en where the word is not shared.
 - [ ] **Step 2: Run, expect FAIL.**
 - [ ] **Step 3: Implement** the signatures above. "TBC" must stay true to `desk.needsYou.unscheduled.sub`.
-- [ ] **Step 4: Run, expect PASS.** Screenshot the scenes from static markup at 1280x720 for the reviewer (scratch folder, not the repo). Mutate: make `step` index-based; the vanish test must fail.
+- [ ] **Step 4: Run, expect PASS.** Screenshot the scenes from static markup at 1920x1080 for the reviewer (scratch folder, not the repo). Mutate: make `step` index-based; the vanish test must fail.
 - [ ] **Step 5: Commit** `feat(tv): channel frame, rotation and scenes`.
 
 ---
@@ -296,7 +296,7 @@ Load `frontend-design:frontend-design` (mock sections 4 and 6).
 **Interfaces — Produces:**
 
 ```ts
-export const BRACKET_NAME_FLOOR_PX = 16; // rendered, at 1280x720
+export const BRACKET_NAME_FLOOR_PX = 16; // rendered, at 1920x1080
 export type BracketSlide = Extract<Slide, { kind: "bracket" }>;
 export interface BracketTurn { key: string; lane: "all" | "winners" | "losers"; stageKind: NonNullable<BracketSlide["stageKind"]>; fixtures: BracketSlideFixture[] }
 export function bracketTurns(slide: BracketSlide): BracketTurn[];
@@ -376,12 +376,12 @@ Panel: a third card, "Slideshow": create, copy, open, regenerate, revoke, one ch
   - `the poll answers in the page's language` — page and view with `?lang=es` on an English org give the same words (Review Focus 3).
   - Panel: `all ticked sends division_ids null; unticking one sends the rest`; `no scoring switch on the slideshow card`.
   - Contract: `the view route's real JSON, handed to ChannelScreen, renders every turn of its playlist` — a seeded badminton and football competition through the real route, no hand-built data; turns rendered printed and > 0.
-  - e2e `tv/slideshow.spec.ts` at 1280x720 (badminton and football in one competition), driven by real producers (Screens page, scoring pad or API):
+  - e2e `tv/slideshow.spec.ts` at 1920x1080 (badminton and football in one competition), driven by real producers (Screens page, scoring pad or API):
     - `holding until a division starts`;
     - `table, up next and results rotate; a live match comes every other turn`;
     - `a point shows on the live scene; deciding it makes it the results headline; voiding takes it out` (proves the cache is dropped);
     - `unticking a division removes it without a reload`; `revoke shows Link replaced`;
-    - `at 1280x720 and 1920x1080 nothing leaves the frame and no name is cut` — double elimination of 8 with 43-character pair names and a set-sport score; every bracket name renders at 16 px or more; names measured printed and > 0 (Review Focus 5);
+    - `at 1920x1080 nothing leaves the frame and no name is cut` — double elimination of 8 with 43-character pair names and a set-sport score; every bracket name renders at 16 px or more; names measured printed and > 0 (Review Focus 5);
     - `no QR on any turn`; `reduced motion draws no net`.
   - Smoke: create link, view answers on air with a division, PATCH ticks, revoke answers unavailable.
 - [ ] **Step 2: Run unit tests, expect FAIL.**
@@ -427,7 +427,7 @@ Help must say: one channel at all addresses; the scenes and timings; the TV link
 - [ ] **Step 2: Move the smoke assertions**; the theme token check (`--ps-accent`) stays.
 - [ ] **Step 3: Update help, tips and screenshots**; run the help content tests that cover those files.
 - [ ] **Step 4: Orchestrator CI run** of the changed specs; fix until green; then the one full e2e run.
-- [ ] **Step 5: Owner sign-off page** on the local server (`:8765`): every scene, two sports, 1280x720 and 1920x1080, signed-in, public and TV link, plus the Screens card at 320, 768, 1280. Confirm the images exist and differ. Verdict per screen. No images in the repo beyond the two help screenshots.
+- [ ] **Step 5: Owner sign-off page** on the local server (`:8765`): every scene, two sports, 1920x1080, signed-in, public and TV link, plus the Screens card at 320, 768, 1280. Confirm the images exist and differ. Verdict per screen. No images in the repo beyond the two help screenshots.
 - [ ] **Step 6: Commit** `test(tv): move slideshow specs to the channel; docs(help): TV channel`. PR body lists "Found, not fixed" and why blog and marketing are unaffected.
 
 ---
@@ -445,10 +445,10 @@ E2E (paths under `apps/web/e2e/`):
 | `slideshow-pts-ratio.spec.ts` | Pts ratio column and its negative | step to the table scene |
 | `w3-swiss-t9.spec.ts` | Swiss tie-break columns | at a 1536 px or wider stage |
 | `w3-swiss-app-b.spec.ts` | Present prints the Buchholz headers | step to the table scene |
-| `w4-knockout-app-a-public.spec.ts` | bracket slide and overflow at 1280/768/320 | `channel-scene`; overflow at 1280 and 1920; 768/320 become "card shows, no horizontal scroll" |
+| `w4-knockout-app-a-public.spec.ts` | bracket slide and overflow at 1280/768/320 | `channel-scene`; overflow at 1920; the 768/320 parts are dropped (no phone tests for the board) |
 | `walkover-public.spec.ts` | double walkover on the board | same ids, arrow keys |
 | `w6-double-elim-app-b.spec.ts` | reset "if needed" / not needed / owed | step through both lane turns |
-| `mobile/w6-double-elim.spec.ts` | measures the reset tile at phone widths via "Show the board anyway" | owner rule: no phone tests for the TV. Move the measurement to `w6-double-elim-app-b.spec.ts` at 1280x720; say so in the PR |
+| `mobile/w6-double-elim.spec.ts` | measures the reset tile at phone widths via "Show the board anyway" | owner rule: no phone tests for the TV. Drop the measurement (no phone or 720p tests for the TV/kiosk board); say so in the PR |
 
 Link-only, run unchanged: `mobile/organiser-console`, `mobile/screens-panel`, `tv/organiser-panel` (court and wall cards must still pass with the third card), `walkthrough/{competition-desk-organiser, live-public-path, spectator-hub}`. Comment-only: `mobile/slot-labels`, `quick-match/tv`, `scorepad-a11y-kit.ts`, `v6-sports`.
 
