@@ -7915,6 +7915,8 @@
   "stream.restart.usedCredit": "Reinicios gratis usados ({used} de {limit}): este usa 1 crédito",
   "stream.error.phone_not_paired": "No hay ningún teléfono emparejado. Escanea el código con la Seazn Club Mobile App y luego emite en directo.",
   "stream.error.phone_not_responding": "El teléfono que graba no responde. Abre la Seazn Club Mobile App en el teléfono, mantenlo desbloqueado y luego emite en directo.",
+  "stream.error.courts_at_once.one": "{count} pista está emitiendo, el máximo que tu plan permite a la vez. Termina esa emisión para empezar este partido.",
+  "stream.error.courts_at_once.other": "{count} pistas están emitiendo, el máximo que tu plan permite a la vez. Termina una para empezar este partido.",
   "qr.tapToEnlarge": "Toca para ampliar",
   "qr.enlarge": "Ampliar código QR",
   "qr.enlarged.name": "Código QR ampliado",

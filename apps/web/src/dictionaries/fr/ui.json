@@ -7915,6 +7915,8 @@
   "stream.restart.usedCredit": "Relances gratuites utilisées ({used} sur {limit}) — celle-ci utilise 1 crédit",
   "stream.error.phone_not_paired": "Aucun téléphone n'est associé. Scannez le code avec la Seazn Club Mobile App, puis passez en direct.",
   "stream.error.phone_not_responding": "Le téléphone caméra ne répond pas. Ouvrez la Seazn Club Mobile App sur le téléphone et gardez-le déverrouillé, puis passez en direct.",
+  "stream.error.courts_at_once.one": "{count} terrain est en direct, le maximum que votre offre permet à la fois. Arrêtez-le pour lancer ce match.",
+  "stream.error.courts_at_once.other": "{count} terrains sont en direct, le maximum que votre offre permet à la fois. Arrêtez-en un pour lancer ce match.",
   "qr.tapToEnlarge": "Touchez pour agrandir",
   "qr.enlarge": "Agrandir le code QR",
   "qr.enlarged.name": "Code QR agrandi",

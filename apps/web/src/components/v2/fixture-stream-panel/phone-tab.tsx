@@ -28,6 +28,7 @@ import {
   createErrorCode,
   seaznRefinedCode,
   createErrorHolder,
+  createErrorLimit,
   createErrorIsNotFound,
   readyStateOf,
   youtubeRefusalOf,
@@ -574,7 +575,9 @@ export function PhoneTab({
       const removed = reread !== null && !reread.some((t) => t.id === chosen);
       // m-2: removed and NOTHING left — the empty state is the whole answer; "pick another" would point at nothing.
       if (!(removed && reread.length === 0)) {
-        setCreateError({ code: removed ? TARGET_REMOVED : code, holder: createErrorHolder(err) });
+        // D2: a courts_at_once refusal keeps its limit, for the sentence that names it; no other refusal carries one.
+        const limit = createErrorLimit(err);
+        setCreateError({ code: removed ? TARGET_REMOVED : code, holder: createErrorHolder(err), ...(limit === null ? {} : { limit }) });
         // "A": a W5 refusal is news that there was no phone — only a read asked from here on may clear it.
         presence.current = presenceAfterRefusal(presence.current, code, phoneSeq.current);
       }

@@ -615,7 +615,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
           </p>
         )}
         <p data-testid="stream-create-error" className="mt-1">
-          {createErrorText(p.createError, msg)}
+          {createErrorText(p.createError, msg, msgPlural)}
         </p>
         <p data-testid="stream-youtube-refusal-note" className="mt-1">
           {msg("stream.youtube.refused.nothing")}
@@ -781,7 +781,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
               <div id={inUseId} role="alert" className="mt-2 flex gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
                 <CircleAlert aria-hidden className="h-5 w-5 shrink-0" strokeWidth={1.8} />
                 <p className="min-w-0">
-                  <span data-testid="stream-create-error">{createErrorText(p.createError, msg)}</span>
+                  <span data-testid="stream-create-error">{createErrorText(p.createError, msg, msgPlural)}</span>
                   {inUseHolder?.href && inUseHolder.matchNo !== null && (
                     <>
                       {" "}
@@ -1106,7 +1106,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
       {/* A refused create — in whatever state the refusal left the tab. An in-use refusal at Ready is under the picker. */}
       {p.createError && !inUseBox && !ytRefusalBox && (
         <p data-testid="stream-create-error" role="alert" className="mt-3 text-xs text-red-700">
-          {createErrorText(p.createError, msg)}
+          {createErrorText(p.createError, msg, msgPlural)}
         </p>
       )}
       {/* T8: the holding match's page, when it still has one — a deleted fixture has neither a number nor a page. */}

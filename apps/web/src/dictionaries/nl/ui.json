@@ -7915,6 +7915,8 @@
   "stream.restart.usedCredit": "Gratis herstarts gebruikt ({used} van {limit}) — deze kost 1 credit",
   "stream.error.phone_not_paired": "Er is geen telefoon gekoppeld. Scan de code met de Seazn Club Mobile App en ga dan live.",
   "stream.error.phone_not_responding": "De cameratelefoon reageert niet. Open de Seazn Club Mobile App op de telefoon, houd hem ontgrendeld en ga dan live.",
+  "stream.error.courts_at_once.one": "Er streamt {count} baan, het maximum dat je abonnement tegelijk toestaat. Stop die om deze wedstrijd te starten.",
+  "stream.error.courts_at_once.other": "Er streamen {count} banen, het maximum dat je abonnement tegelijk toestaat. Stop er een om deze wedstrijd te starten.",
   "qr.tapToEnlarge": "Tik om te vergroten",
   "qr.enlarge": "QR-code vergroten",
   "qr.enlarged.name": "Vergrote QR-code",

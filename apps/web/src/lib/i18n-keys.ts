@@ -11901,6 +11901,8 @@ export type DictionaryKey =
   | "stream.error.cancel"
   | "stream.error.competition_frozen"
   | "stream.error.composed_unavailable"
+  | "stream.error.courts_at_once.one"
+  | "stream.error.courts_at_once.other"
   | "stream.error.destination_not_allowed"
   | "stream.error.failed"
   | "stream.error.ingest_unavailable"

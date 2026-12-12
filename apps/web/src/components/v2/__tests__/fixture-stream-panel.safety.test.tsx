@@ -159,12 +159,28 @@ describe("Task 16: the Phase 0 warning stays YouTube-only", () => {
     bodyOf(seazn).onGoLive();
     await settle();
     expect(bodyOf(seazn).createError?.code).toBe("seazn_composed_unavailable");
-    expect(createErrorText(bodyOf(seazn).createError!, (k) => m(k))).toBe(m("stream.error.seazn_composed_unavailable"));
+    expect(createErrorText(bodyOf(seazn).createError!, (k) => m(k), (key) => key)).toBe(m("stream.error.seazn_composed_unavailable"));
     const plain = await mount({ targets: [target("t1", null)], create: refuse });
     pick(plain);
     bodyOf(plain).onGoLive();
     await settle();
     expect(bodyOf(plain).createError?.code).toBe("composed_unavailable");
+  });
+
+  it("D2: a Go live refused courts_at_once keeps the limit off the wire, so the sentence can name it (1 court, Community's figure)", async () => {
+    const island = await mount({
+      targets: [target("t1", null)], create: () => { throw Object.assign(new Error("courts"), { code: "courts_at_once", extra: { limit: 1 } }); },
+    });
+    pick(island);
+    bodyOf(island).onGoLive();
+    await settle();
+    expect(bodyOf(island).createError).toEqual({ code: "courts_at_once", holder: null, limit: 1 });
+    // Another refusal carries no limit.
+    const other = await mount({ targets: [target("t1", null)], create: () => { throw Object.assign(new Error("x"), { code: "storage_exhausted", extra: { limit: 1 } }); } });
+    pick(other);
+    bodyOf(other).onGoLive();
+    await settle();
+    expect(bodyOf(other).createError).toEqual({ code: "storage_exhausted", holder: null });
   });
 
   it("the Seazn refusals render their own copy, never 'unknown'", async () => {
@@ -176,7 +192,7 @@ describe("Task 16: the Phase 0 warning stays YouTube-only", () => {
       await settle();
       expect(bodyOf(island).createError?.code).toBe(code);
       // The rendered sentence, from the dictionary the panel reads — never the unknown line.
-      const shown = createErrorText(bodyOf(island).createError!, (k) => m(k));
+      const shown = createErrorText(bodyOf(island).createError!, (k) => m(k), (key) => key);
       expect(shown).toBe(m(`stream.error.${code}` as MessageKey));
       expect(shown).not.toBe(m("stream.error.unknown"));
       out.push(code);
