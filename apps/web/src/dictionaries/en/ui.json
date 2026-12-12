@@ -4053,6 +4053,7 @@
   "entrants.add.selected.other": "{count} selected",
   "entrants.add.saving": "Saving…",
   "entrants.add.submit": "Add entrant",
+  "entrants.add.added": "Added {name}.",
   "entrants.add.newPlayer.label": "New player",
   "entrants.add.newPlayer.create": "Create player",
   "entrants.add.newPlayer.creating": "Creating…",

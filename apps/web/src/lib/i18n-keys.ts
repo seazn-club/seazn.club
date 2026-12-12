@@ -2811,6 +2811,7 @@ export type DictionaryKey =
   | "engineErrorReason.SETTLE_NOT_APPLICABLE.withdrawn"
   | "engineErrorReason.STAGE_SEAT_DEPARTED.seat_departed"
   | "engineErrorReason.WRONG_PHASE.division_not_started"
+  | "entrants.add.added"
   | "entrants.add.alreadyEntered"
   | "entrants.add.copyRoster"
   | "entrants.add.enroll"

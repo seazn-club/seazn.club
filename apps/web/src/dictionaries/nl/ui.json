@@ -3999,6 +3999,7 @@
   "entrants.add.selected.other": "{count} geselecteerd",
   "entrants.add.saving": "Opslaan…",
   "entrants.add.submit": "Deelnemer toevoegen",
+  "entrants.add.added": "Toegevoegd: {name}.",
   "entrants.add.newPlayer.label": "Nieuwe speler",
   "entrants.add.newPlayer.create": "Speler aanmaken",
   "entrants.add.newPlayer.creating": "Aanmaken…",
