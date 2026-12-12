@@ -494,6 +494,10 @@ export interface RejectionInfo {
   /** W2a (review M-1): the reason a refusal names (LEVEL_RESULT_IN_BRACKET: a generic draw, or a finalize of a
    *  fixture that still needs a decision) — it picks the copy. Absent on every other refusal. */
   reason?: string;
+  /** Who said it. `"fold"`: this pad's OWN optimistic fold threw on a tap - a guess made from what this device happens to know, which the
+   *  server may well contradict by recording that very tap. Absent: the server's word (a 422 on a write, or a write that can never be
+   *  sent): that entry is not recorded. Only the second is evidence; see `isSticky`. */
+  source?: "fold";
 }
 
 export interface UsePadPipelineResult {
@@ -520,8 +524,9 @@ export interface UsePadPipelineResult {
    *  anything at all. */
   throttled: boolean;
   /** The most recent permanent (422-class) refusal, if any. It stays until the scorer dismisses it (`dismissRejection`): a later tap does
-   *  not clear it (P0, 2026-12 - a tap lost among rapid ones was reported for as long as the next tap took). The one exception is the
-   *  duplicate-press notice (`DOUBLE_SUBMIT`), which the next tap takes down: nothing was lost. */
+   *  not clear it (P0, 2026-12 - a tap lost among rapid ones was reported for as long as the next tap took). Two exceptions, neither of
+   *  them a report of a lost entry: the duplicate-press notice (`DOUBLE_SUBMIT`), which the next tap takes down, and a refusal this pad's
+   *  own fold made (`source: "fold"`), which goes by itself the moment the fold stops throwing. */
   lastRejection: RejectionInfo | null;
   /** The scorer has read `lastRejection`: take it down. */
   dismissRejection: () => void;
@@ -844,12 +849,20 @@ function mergeEnvelopesIntoLedger(
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
 }
 
-/** What a new tap leaves on the pad's refusal line (P0, 2026-12). A REFUSED tap - the server's 422, the fold's own - stays reported until the
- *  scorer dismisses it (`dismissRejection`): a later tap that lands must not erase the only evidence that an earlier one did not, which is
- *  how six rapid cricket taps read as four with nothing said. The duplicate-press notice (`DOUBLE_SUBMIT`) lost nothing - the press was
- *  taken once - so the next tap takes it down, as it always has. */
+/** Whether a refusal is EVIDENCE that an entry was not recorded - the server's 422, or a write that can never be sent - and so outlives
+ *  everything but the scorer's own Dismiss. The pad's own fold's refusal is not: it is a guess from a possibly stale view, and the server
+ *  may record the very tap it refused (the help page tells the scorer to enter a not-recorded ball again, so a guess left up over a
+ *  recorded ball is a double count). The duplicate-press notice lost nothing either. Neither is sticky. */
+function isSticky(rejection: RejectionInfo): boolean {
+  return rejection.source !== "fold" && rejection.code !== "DOUBLE_SUBMIT";
+}
+
+/** What a new tap leaves on the pad's refusal line (P0, 2026-12). A refusal that is evidence - the server's 422 or a dead-lettered write -
+ *  stays reported until the scorer dismisses it (`dismissRejection`): a later tap that lands must not erase the only evidence that an
+ *  earlier one did not, which is how six rapid cricket taps read as four with nothing said. The others (`isSticky`) go with the next tap:
+ *  a fold's refusal is raised again by the render if the fold still throws, and the duplicate-press notice lost nothing. */
 function afterNextTap(prev: RejectionInfo | null): RejectionInfo | null {
-  return prev !== null && prev.code === "DOUBLE_SUBMIT" ? null : prev;
+  return prev !== null && !isSticky(prev) ? null : prev;
 }
 
 /**
@@ -1470,6 +1483,9 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       const facts = foldClientFacts(sportModule, cfg, lineups, events);
       lastGoodStateRef.current = facts.state;
       lastGoodFactsRef.current = facts;
+      // The fold is sound again, so its earlier refusal was a guess the world has since answered (a read merged the row it was missing,
+      // or the tap that poisoned it left): take it down. Only the fold's own - a server's refusal is not this memo's to clear.
+      if (lastRejection !== null && lastRejection.source === "fold") setLastRejection(null);
       return facts;
     } catch (err) {
       // A violating OPTIMISTIC guess — e.g. this hook's own local knowledge
@@ -1497,8 +1513,12 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       // `time_called_final` is the pad's own fold refusing a tap after a Time, before any request is sent.
       const reasonOf = err instanceof EngineError ? (err.data as { reason?: unknown } | undefined)?.reason : undefined;
       const reason = typeof reasonOf === "string" ? reasonOf : undefined;
-      if (lastRejection === null || lastRejection.code !== code || lastRejection.message !== message || lastRejection.reason !== reason) {
-        setLastRejection({ code, message, ...(reason === undefined ? {} : { reason }) });
+      // Never over a refusal that is evidence (`isSticky`): a guess that took the server's report down, then healed, would erase it.
+      if (
+        lastRejection === null ||
+        (!isSticky(lastRejection) && (lastRejection.code !== code || lastRejection.message !== message || lastRejection.reason !== reason))
+      ) {
+        setLastRejection({ code, message, ...(reason === undefined ? {} : { reason }), source: "fold" });
       }
       return lastGoodFactsRef.current ?? foldedFactsOf({ state: lastGoodStateRef.current ?? sportModule.init(cfg, lineups), settlement: null, timeCall: null });
     }
@@ -1567,7 +1587,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // merge (which adopts the wire's id for a row this pad holds under its own
   // key — R5), and only then is anything committed. Committing first would
   // flash a refusal: `foldedState` would throw on the dangling void and set a
-  // `lastRejection` that nothing clears but the scorer's next tap.
+  // `lastRejection` that would sit there until the fold next threw or healed.
   //
   // ONCE per dangling target (`healAttemptedRef`), never a loop: a void naming
   // a row the server does not hold stays refused, and later batches do not
@@ -1592,8 +1612,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   //
   // A heal that adopts a target also takes down the refusal that target's
   // dangling void raised (a failed first read committed it, and the fold
-  // threw) — see `clearHealedRefusal`. Nothing else would: `lastRejection`
-  // is otherwise cleared only by the scorer's next tap.
+  // threw) — see `clearHealedRefusal`, which takes it down in the same step
+  // (the fold's own heal check, in `folded`, would do so one render later).
   const healAttemptedRef = useRef<Set<string>>(new Set());
   const healInFlightRef = useRef<Promise<void> | null>(null);
   /** A dangling void's refusal names its target in the engine's own words
