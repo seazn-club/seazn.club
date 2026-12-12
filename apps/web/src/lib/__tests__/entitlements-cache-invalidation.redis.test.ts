@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { incrWindow } from "@/lib/cache";
 import { hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
-import { recordPassPurchase, revokePassForRefundedCharge } from "@/lib/billing";
+import { recordPassPurchase, revokePassForRefundedCharge, type PassPurchaseOutcome } from "@/lib/billing";
 import type Stripe from "stripe";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { processStripeEvent } from "@/server/usecases/billing-events";
@@ -112,7 +112,10 @@ describe.skipIf(!HAS_DB || !HAS_REDIS)("entitlement cache invalidation (real Red
       passKey: "event_pass",
       paymentIntent: intent,
     });
-    expect(result).toEqual({ recorded: false, duplicateIntent: null, unknownCompetition: false });
+    // The outcome is typed by the function's own declaration: a field added to PassPurchaseOutcome makes this literal fail to compile (`satisfies`)
+    // instead of failing here only where a Redis is up. A same-intent replay records nothing, is no duplicate, names a known competition, and the
+    // payment's money has not gone back.
+    expect(result).toEqual({ recorded: false, duplicateIntent: null, unknownCompetition: false, paymentReversed: false } satisfies PassPurchaseOutcome);
 
     // (4) Pre-fix the fallthrough returned WITHOUT invalidating, so the stale
     // deny warmed in (1) outlived the healed purchase for up to 5 minutes —
