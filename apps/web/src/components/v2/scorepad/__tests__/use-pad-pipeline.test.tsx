@@ -2844,7 +2844,6 @@ describe("usePadPipeline — a throwing optimistic fold degrades instead of cras
 // recorded, and the help page tells the scorer to enter that ball again.
 describe("usePadPipeline — a refusal the pad's own fold made is a guess: it goes when the guess stops failing (P0 review)", () => {
   const mod = resolveModuleClient("generic", "1.0.0");
-  const cfg = { resultMode: "win_loss", allowDraws: false, points: { w: 3, d: 1, l: 0 }, progressScore: false };
   const lineups = defaultLineupPair(mod.positions);
   const POLL = 1_000;
   const net = (n: number): AppendCallResult[] => Array.from({ length: n }, () => ({ kind: "network-error", message: "offline" }));
