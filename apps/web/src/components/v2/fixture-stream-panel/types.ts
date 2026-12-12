@@ -5,6 +5,7 @@ import type { SponsorCard } from "@/lib/sponsor-plan";
 import type { StreamPrefsRead } from "@/lib/stream-settings";
 import type { SeaznQr } from "@/lib/seazn-qr";
 import type { CreateFailureCode, CreateErrorHolder } from "@/lib/stream-session-view";
+import type { StreamCostTable } from "@/server/relay/domain/stream-cost";
 // TYPES only: `@/server/**` is server code, and a runtime import from a client island breaks the build.
 import type { StreamMode, StreamTarget } from "@/server/api-v1/schemas";
 
@@ -88,6 +89,10 @@ export interface StreamPanelContext {
   /** P1 — the currency the relay-checkout route will CHARGE (`preferredCurrency`, resolved by the page for the same
    *  org and browser), so the tiles quote the amount the checkout's line shows — never a GBP number above a USD sheet. */
   currency: Currency;
+  /** PR 4 D3 — what each destination costs in Seazn credits for THIS competition, as the server decided it (server/stream-costs.ts:
+   *  one `streaming.own_channel_free` read turned into `streamCostTable`'s cells). The picker's cost lines and the Phone tab's Go
+   *  live gate read their cell and never decide a cost. Null without the relay, where the tab draws no picker. */
+  streamCosts: StreamCostTable | null;
   /** RT (lane-close fix, ruled 2026-09-29) — each listed fixture's signed overlay key (server/overlay/overlay-key.ts),
    *  minted by the page. The OBS URL this panel copies carries its row's key, and that key is what earns a community
    *  org's overlay real-time scores at the token route. A fixture missing here (no signing secret on the server) gets a

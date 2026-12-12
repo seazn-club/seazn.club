@@ -33,6 +33,7 @@ import { streamPrefsOf } from "@/server/usecases/stream-codes";
 import { hasLiveConnection } from "@/server/youtube/connections";
 import { reconcileStreamCreditsCheckout } from "@/server/usecases/stream-credits-checkout";
 import { relayCredits } from "@/server/usecases/stream-sessions";
+import { streamCostsFor } from "@/server/stream-costs";
 
 /** The ONE decision of whether Stream is offered, and how far (M-5, final review: the org's Streaming page asks
  *  this too, so it and the fixture panel cannot disagree). `entitled` is the panel (`streaming.overlay`); `relayEntitled`
@@ -182,9 +183,12 @@ export async function loadStreamPanelContext(args: {
   // Per-sport overlay T7 (R26, I5-6): the Overlay preview card draws THIS match's sport over the gallery's three states (no
   // read: the engine folds, run once per render) and the org's REAL on-stream sponsors through the stream's own card source —
   // the one sponsor read, only with the panel. The club's default style and timing are gone: there is nothing left to default.
-  const [credits, currency, phoneCapture, storedPrefs, previewSides, onStreamSponsors] = await Promise.all([
+  // PR 4 D3: what each destination costs for THIS competition (the picker's cost lines) — one `streaming.own_channel_free` read, only
+  // with the Phone tab (`relayOn`: the tab shows no picker without it).
+  const [credits, currency, streamCosts, phoneCapture, storedPrefs, previewSides, onStreamSponsors] = await Promise.all([
     relayOn ? relayCredits(auth, auth.orgId) : null,
     relayOn ? preferredCurrency(auth.orgId) : ("gbp" as const),
+    relayOn ? streamCostsFor(auth.orgId, competitionId) : null,
     entitled ? phoneCaptureOffered(auth) : false,
     entitled ? streamPrefsOf(auth.orgId, args.fixtureIds) : NO_STORED_PREFS,
     entitled ? overlayPreviewSides(auth.orgId, args.fixtureIds) : NO_PREVIEW_SIDES,
@@ -219,6 +223,8 @@ export async function loadStreamPanelContext(args: {
     // browser (subscription → cookie → Accept-Language) — so the tiles quote the checkout's own amount. Without the
     // relay there are no tiles, and nothing reads it.
     currency,
+    // PR 4 D3: the cost of each destination for this competition, as `streamCostTable` decides it. Null without the relay, where no picker is drawn.
+    streamCosts,
     sportKey: args.sportKey,
     // Capture QR v2 (carry 2): false hides the Phone tab (the phone-camera option) and nothing else.
     phoneCapture,
