@@ -27,7 +27,7 @@ import { STREAM_POLL_MS } from "@/lib/stream-pair";
 import { StreamTargetKind } from "@/server/api-v1/schemas/streaming";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { FakeIngest, FakeRunner } from "@/server/relay/fakes";
-import { pairPresentPhone, resealTargetDestination, rigTarget, rigUser, spendMonthlyStreamGrant } from "@/server/relay/__tests__/_session-rig";
+import { pairPresentPhone, resealTargetDestination, rigTarget, rigUser, spendMonthlyStreamGrant, unlimitedCourtsAtOnce } from "@/server/relay/__tests__/_session-rig";
 import { postStart } from "../capture-phone";
 import { fixtureStreamTarget } from "../stream-codes";
 import { creditBalance, creditBreakdown, grantCredits } from "../stream-credits";
@@ -111,6 +111,7 @@ async function rig() {
   const plain = await startedDivisionWithFixture(auth, { fixtures: 2 });
   await override(auth.orgId, "streaming.overlay", true);
   await override(auth.orgId, "streaming.relay", true);
+  await unlimitedCourtsAtOnce(auth.orgId);   // several matches of this org stream at once; the courts limit is not under test here
   for (const f of [...passed.fixtureIds, ...plain.fixtureIds]) await pairPresentPhone(f);
   await spendMonthlyStreamGrant(auth.orgId);
   const P = await competitionOf(passed.divisionId);

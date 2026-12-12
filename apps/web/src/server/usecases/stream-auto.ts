@@ -39,6 +39,9 @@ export function autoStartRefusalOf(err: unknown): AutoStartRefusal | "already_ru
   switch (err.code) {
     case "overlay_required": return "not_entitled";
     case "no_credits": return "no_credit";
+    // PR 4 D2: at the organisation's courts limit. V431's closed vocabulary has no word for it; it is retried after the spacing, and the
+    // try after a court ends starts the match.
+    case "courts_at_once": return "unavailable";
     case "target_in_use": return "destination_in_use";
     case DESTINATION_NOT_ALLOWED:
     case TARGET_UNREADABLE:

@@ -36,7 +36,7 @@ import { abandonPrepared, attachPrepared, clearAutoBackoffAfterStart, prepareYou
 import { recordEvent, recordStorageSnapshot, type EventSource } from "@/server/relay/telemetry";
 import { log } from "@/server/logger";
 import { captureError } from "@/lib/sentry";
-import { creditBalance, ensureMonthlyStreamGrant, restartAllowance } from "../stream-credits";
+import { creditBalance, ensureMonthlyStreamGrant, restartAllowance, takeOrgLock } from "../stream-credits";
 import { DestinationNotAllowedError, seaznClosed } from "../stream-targets";
 import { clearLatchAfterStart, writeStreamSettings } from "../stream-codes";
 import { assertCompetitionNotFrozen } from "../entitlement-freeze";
@@ -48,6 +48,7 @@ import { storageUsageForColumns, storageHeadroomMinutes } from "./storage";
 import { targetHolderFor, tearDownPriorMachines, releasePriorOutputs, targetInUse } from "./holders";
 import { refuse, unreadableRefusal, refuseUnreadableTarget, pooledKeyRefusal, seaznUnavailable, seaznVideoUnconfigured, isSerializationFailure, refuseRaceLoss } from "./refusals";
 import { provisionSession } from "./provision";
+import { countCourtSessions, courtsAtOnceMax } from "./courts";
 import { endOtherCourtSessions } from "../court-stream-sessions";
 
 /** T11 (TEST-STRATEGY rule 4): the destination's source decides whether a broadcast was prepared, so a mismatch at the insert is
@@ -379,7 +380,7 @@ export async function startBroadcast(
     captureError(err, { orgId, route: "relay.session.monthly_grant" });
   }
 
-  const [overlay, relay, balance, restartWithinReuseWindow, relayOverride, ownChannelFree] = await Promise.all([
+  const [overlay, relay, balance, restartWithinReuseWindow, relayOverride, ownChannelFree, courtsMax, courtsEarly] = await Promise.all([
     hasFeature(orgId, "streaming.overlay", competitionId),
     hasFeature(orgId, "streaming.relay", competitionId),
     creditBalance(sql, orgId),
@@ -395,6 +396,10 @@ export async function startBroadcast(
     // PR 4 D1 (design 2026-12-06 §6): the organiser's own channel streams free while the competition holds a live Event Pass. Read
     // with the competition, so the pass answers it (`hasFeature`'s pass arm).
     hasFeature(orgId, "streaming.own_channel_free", competitionId),
+    // PR 4 D2 (design 2026-12-06 §6): the courts this organisation may stream at once (a live pass on this competition answers it),
+    // and an early count for the probes below. The count admission weighs is re-read under the organisation's lock.
+    courtsAtOnceMax(orgId, competitionId),
+    countCourtSessions(sql, orgId, opts.courtLinkId ?? null),
   ]);
   // PR 4 D1: what this stream costs, decided ONCE, here, from the one table (domain/stream-cost.ts), and stored on the session
   // below. The go-live charges what was stored and reads no pass, so a pass that ends in between changes nothing. A target this
@@ -411,6 +416,7 @@ export async function startBroadcast(
   // destination doors above still answer first (§17.10).
   const early = admit({
     overlay, relay, balance, restartWithinReuseWindow, creditCost, targetBelongsToOrg: true, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
+    courts: { streaming: courtsEarly, max: courtsMax },
     // R2004: room for every recording THIS mode makes, so the probe can never refuse on storage (it has not read it).
     headroomMinutes: reservationMinutes(body.mode, MAX_DURATION_MINUTES), maxDurationMinutes: MAX_DURATION_MINUTES,
     activeSessionId: (await activeSessionIdFor(fixtureId)) ?? priorMachineSessionId,
@@ -425,6 +431,7 @@ export async function startBroadcast(
   // skips the probe and with it the prepare below (`probed` false ⇒ `prepared` null). `admit` still weighs it in the admission.
   const probed = !seazn && await refuseUnreadableTarget(orgId, fixtureId, body.targetId, (activeSessionId) => admit({
     overlay, relay, balance, restartWithinReuseWindow, creditCost, targetBelongsToOrg: true, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
+    courts: { streaming: courtsEarly, max: courtsMax },
     headroomMinutes: reservationMinutes(body.mode, MAX_DURATION_MINUTES), maxDurationMinutes: MAX_DURATION_MINUTES,   // storage not weighed yet: it cannot refuse here (R2004: in either mode)
     activeSessionId: activeSessionId ?? priorMachineSessionId,
   }).ok);
@@ -453,6 +460,12 @@ export async function startBroadcast(
   const sessionDelayMs = body.mode === "composed" ? overlayDelayDefaultMs(opts.courtLinkId !== undefined) : 0;
 
   const sessionId = await (sql.begin(async (tx) => {
+    // PR 4 D2 — LOCK ORDER (the rule of stream-credits.ts and apply.ts: the organisation's lock FIRST, then any row): every start of
+    // this organisation queues here, so the courts it streams are counted by one start at a time and two starts can never both take
+    // the last free court. Taken before the target row and the court's settings row below, never after one of them. `takeOrgLock`,
+    // not `lockOrg`: admission writes no money, so it needs only its place in the order, not the ledger's pass expiry.
+    await takeOrgLock(tx, orgId);
+    const courtsStreaming = await countCourtSessions(tx, orgId, opts.courtLinkId ?? null);
     // Spec §5.2: the target ROW LOCK, taken inside the admission transaction and BEFORE admit reads it — Replace key and
     // Remove take the same lock, so a Remove cannot interleave with this Go live. An archived target is absent here
     // (`archived_at is null`), so `admit` answers the existing 404 target_not_found shape.
@@ -480,6 +493,7 @@ export async function startBroadcast(
       reservedMinutes: usage.totalStorageMinutesLimit - usage.totalStorageMinutes - headroom, headroomMinutes: headroom, takenAt: deps.now() };
     const verdict = admit({
       overlay, relay, balance, restartWithinReuseWindow, creditCost, targetBelongsToOrg, headroomMinutes: headroom, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
+      courts: { streaming: courtsStreaming, max: courtsMax },   // D2: counted under the organisation's lock, above
       maxDurationMinutes: MAX_DURATION_MINUTES, activeSessionId: (await activeSessionIdFor(fixtureId, tx)) ?? priorMachineSessionId,   // m2: on the tx, never a 2nd pooled connection
     });
     if (!verdict.ok) {

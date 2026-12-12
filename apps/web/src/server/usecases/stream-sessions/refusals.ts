@@ -34,6 +34,12 @@ export function refuse(refusal: Exclude<ReturnType<typeof admit>, { ok: true }>,
     case "phone_not_paired": throw new HttpError(409, "no phone is paired on this match's stream code", "phone_not_paired");
     // Owner ruling 2026-10-09 (Option 1): a phone IS paired but has gone silent (§6.9) — woken, not rescanned.
     case "phone_not_responding": throw new HttpError(409, "the phone paired on this match's stream code is not responding", "phone_not_responding");
+    // PR 4 D2 (design 2026-12-06 §6): the organisation streams as many courts as its plan allows at once — a plan limit, so 402 like
+    // no_credits. The limit rides `extra`, so the organiser's copy names the number.
+    case "courts_at_once": {
+      if (refusal.limit === undefined) throw new Error("refuse: courts_at_once came without its limit");
+      throw new HttpError(402, `This organisation is streaming ${refusal.limit} court(s) at once, the most its plan allows`, "courts_at_once", { limit: refusal.limit });
+    }
   }
 }
 

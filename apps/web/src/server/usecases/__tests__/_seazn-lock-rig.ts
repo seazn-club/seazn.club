@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 import { sql } from "@/lib/db";
 import { setRelayDriversForTest } from "@/server/relay/drivers";
 import { FakeIngest, FakeRecorder, FakeRunner } from "@/server/relay/fakes";
-import { pairPresentPhone, rigUser } from "@/server/relay/__tests__/_session-rig";
+import { pairPresentPhone, rigUser, unlimitedCourtsAtOnce } from "@/server/relay/__tests__/_session-rig";
 import { grantCredits } from "../stream-credits";
 import { type SessionDeps, createSession, currentSession, heartbeat, stopSession } from "../stream-sessions";
 import { createStreamTarget } from "../stream-targets";
@@ -58,6 +58,7 @@ export async function rig(shared?: { ingest: FakeIngest; clock: Clock; runner: F
   const { fixtureIds } = await startedDivisionWithFixture(auth, { fixtures: 2 });
   await override(auth.orgId, "streaming.overlay", true);
   await override(auth.orgId, "streaming.relay", true);
+  await unlimitedCourtsAtOnce(auth.orgId);   // several matches of this org stream at once; the courts limit is not under test here
   for (const f of fixtureIds) await pairPresentPhone(f);
   await grantCredits({ orgId: auth.orgId, delta: 5, createdBy: await rigUser(), note: "seazn lock", idempotencyKey: randomUUID() });
   const pasted = await createStreamTarget(auth, auth.orgId, { kind: "youtube", label: "Club", streamKey: `yt-${randomUUID()}` });

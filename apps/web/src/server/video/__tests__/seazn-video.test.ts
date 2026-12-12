@@ -28,7 +28,7 @@ import { RelayDriversDisabled, disabledRelayDrivers, setRelayDriversForTest } fr
 import { FakeIngest, FakeRecorder, FakeRunner } from "@/server/relay/fakes";
 import { CloudflareIngest } from "@/server/relay/ingest-cf";
 import { parseCfLiveNotification } from "@/server/relay/cf-live-notification";
-import { pairPresentPhone, rigUser } from "@/server/relay/__tests__/_session-rig";
+import { pairPresentPhone, rigUser, unlimitedCourtsAtOnce } from "@/server/relay/__tests__/_session-rig";
 import { lockSeaznRecordings } from "@/server/usecases/seazn-recordings";
 import { grantCredits } from "@/server/usecases/stream-credits";
 import { type SessionDeps, createSession, currentSession, heartbeat, recordLiveNotification, stopSession } from "@/server/usecases/stream-sessions";
@@ -99,6 +99,7 @@ async function rig() {
   const { fixtureIds } = await startedDivisionWithFixture(auth, { fixtures: 2 });
   await override(auth.orgId, "streaming.overlay", true);
   await override(auth.orgId, "streaming.relay", true);
+  await unlimitedCourtsAtOnce(auth.orgId);   // several matches of this org stream at once; the courts limit is not under test here
   for (const f of fixtureIds) await pairPresentPhone(f);
   await grantCredits({ orgId: auth.orgId, delta: 8, createdBy: await rigUser(), note: "seazn video", idempotencyKey: randomUUID() });
   const pasted = await createStreamTarget(auth, auth.orgId, { kind: "youtube", label: "Club", streamKey: `yt-${randomUUID()}` });
