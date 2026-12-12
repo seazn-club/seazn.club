@@ -2836,6 +2836,82 @@ describe("usePadPipeline — a throwing optimistic fold degrades instead of cras
   });
 });
 
+// P0 review (important 2). A refusal has two authors. The SERVER (a 422 on a write, or a write that can never be sent) states a fact:
+// that entry is not recorded, and it stays until the scorer dismisses it. The pad's OWN fold, throwing on a tap, states a GUESS made
+// from what this device happens to know ("momentarily stale, the server will correct", the comment on the render-phase catch): the
+// server may well record the very tap the fold refused. A guess made sticky leaves a red "not recorded" over a ball that IS
+// recorded, and the help page tells the scorer to enter that ball again.
+describe("usePadPipeline — a refusal the pad's own fold made is a guess: it goes when the guess stops failing (P0 review)", () => {
+  const mod = resolveModuleClient("generic", "1.0.0");
+  const cfg = { resultMode: "win_loss", allowDraws: false, points: { w: 3, d: 1, l: 0 }, progressScore: false };
+  const lineups = defaultLineupPair(mod.positions);
+  const POLL = 1_000;
+  const net = (n: number): AppendCallResult[] => Array.from({ length: n }, () => ({ kind: "network-error", message: "offline" }));
+  /** A foreign row that makes the match "done" - after it, `core.finalize` is legal where on a fresh fold it is WRONG_PHASE. */
+  const decidedRow = (): LedgerSlotEvent => ({
+    id: "foreign-result",
+    seq: 1,
+    type: "generic.result",
+    payload: { winnerId: lineups.home.entrantId },
+    recorded_at: "2026-12-12T10:00:00.000Z",
+    recorded_by: "user-2",
+    device_link_id: null,
+    voids_event_id: null,
+  });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a fold refusal the next read heals clears by itself - nothing was lost, so nothing is reported", async () => {
+    const serverLedger: LedgerSlotEvent[] = [];
+    const rig = fakeTransport({ appendResults: net(40), serverLedger });
+    const pad = mountPipeline(baseParams({ transport: rig.transport, streamConnector: neverConfirmConnector(), streamPollMs: POLL }));
+    await vi.advanceTimersByTimeAsync(0); // the stream's catch-up on subscribe
+
+    // The pad knows nothing yet (phase "pre"), so its own fold refuses a finalize.
+    await pad.current.submit("core.finalize", {});
+    expect(pad.current.lastRejection?.code, "rig: the pad's own fold refused it").toBe("WRONG_PHASE");
+    expect(pad.current.queueDepth, "rig: nothing was refused by the server: the tap is still queued").toBe(1);
+
+    // Another scorer had decided the match all along; the next read says so, and the same tap is legal.
+    serverLedger.push(decidedRow());
+    await vi.advanceTimersByTimeAsync(POLL);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect((pad.current.state as { phase: string }).phase, "rig: the read was merged and the tap now folds").toBe("final");
+    expect(pad.current.lastRejection, "the guess was wrong: the banner goes without a Dismiss").toBeNull();
+  });
+
+  it("a fold refusal never takes the place of a SERVER refusal, and healing one leaves the other up", async () => {
+    const serverLedger: LedgerSlotEvent[] = [];
+    const rig = fakeTransport({
+      appendResults: [{ kind: "rejected", code: "INVALID_EVENT", message: "boom" }, ...net(40)],
+      serverLedger,
+    });
+    const pad = mountPipeline(baseParams({ transport: rig.transport, streamConnector: neverConfirmConnector(), streamPollMs: POLL }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    await pad.current.submit("generic.score", { by: "H", points: 1 });
+    expect(pad.current.lastRejection, "rig: the server's refusal is up").toEqual({ code: "INVALID_EVENT", message: "boom" });
+
+    // A later tap the pad's own fold refuses (different words): the server's report is evidence of a lost ball, the fold's is a guess.
+    await pad.current.submit("core.finalize", {});
+    expect(pad.current.queueDepth, "rig: the second tap is queued, so its fold is the one throwing").toBe(1);
+    expect(pad.current.lastRejection, "the guess did not take the server's word down").toEqual({ code: "INVALID_EVENT", message: "boom" });
+
+    serverLedger.push(decidedRow());
+    await vi.advanceTimersByTimeAsync(POLL);
+    await vi.advanceTimersByTimeAsync(0);
+    expect((pad.current.state as { phase: string }).phase, "rig: the guess healed").toBe("final");
+    expect(pad.current.lastRejection, "and the lost ball is still reported").toEqual({ code: "INVALID_EVENT", message: "boom" });
+    pad.current.dismissRejection();
+    expect(pad.current.lastRejection, "until the scorer dismisses it").toBeNull();
+  });
+});
+
 // S12/#421 pass E, FOURTH defect (_INDEX.md decision log, 2026-08-13): the
 // console chrome's own "Start match" button lives OUTSIDE the pad section in
 // both dispatchers (registry.tsx's `<ScorePad/>` only mounts the pad; the
