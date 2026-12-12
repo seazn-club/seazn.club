@@ -48,3 +48,19 @@ export function streamCost(path: StreamPath, a: { ownChannelFree: boolean }): { 
   if (row.waivedBy === "own_channel_free" && a.ownChannelFree) return { credits: 0, reason: "event_pass" };
   return { credits: 1, reason: "per_match" };
 }
+
+/** What one destination costs, as the panels show it. The same two fields `streamCost` answers. */
+export type StreamCostShown = ReturnType<typeof streamCost>;
+
+/** The cost of every destination kind in each mode, for ONE competition (PR 4 D3). The panel's picker and the court sheet are
+ *  handed this and read their cell; neither decides a cost, so the rule above stays the only place one is decided. Asked per
+ *  mode because the mode a start uses is the caller's (the organiser's Go live names it; the court, auto and phone starts use
+ *  the server's own `startModeFor`), and a kind's path can depend on it. */
+export type StreamCostTable = Readonly<Record<Mode, Readonly<Record<DestinationKind, StreamCostShown>>>>;
+
+export function streamCostTable(a: { ownChannelFree: boolean }): StreamCostTable {
+  const kinds = Object.keys(PATH_OF_KIND) as DestinationKind[];
+  const row = (mode: Mode) =>
+    Object.fromEntries(kinds.map((targetKind) => [targetKind, streamCost(streamPathOf({ mode, targetKind }), a)])) as Record<DestinationKind, StreamCostShown>;
+  return { passthrough: row("passthrough"), composed: row("composed") };
+}

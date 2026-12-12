@@ -10,7 +10,7 @@
 // There is no OBS path: Seazn starts no session for OBS (design §6), so nothing would ever ask its cost (D1 ruling 4).
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { StreamTargetKind } from "@/server/api-v1/schemas/streaming";
-import { streamCost, streamPathOf, type DestinationKind, type StreamPath } from "../stream-cost";
+import { streamCost, streamCostTable, streamPathOf, type DestinationKind, type StreamPath } from "../stream-cost";
 
 /** The design's answer for each destination kind on a passthrough (camera) stream. Typed over the API's kinds, so a seventh kind
  *  fails to compile here until someone decides what it costs. */
@@ -89,5 +89,44 @@ describe("stream path — what a session streams through", () => {
   it("a kind outside the six is refused by name, never treated as an own channel", () => {
     expect(() => streamPathOf({ mode: "passthrough", targetKind: "linkedin" as never })).toThrow(/streamPathOf: no path for destination kind "linkedin"/);
     expect(() => streamPathOf({ mode: "composed", targetKind: "linkedin" as never })).toThrow(/streamPathOf: no path for destination kind "linkedin"/);
+  });
+});
+
+// PR 4 D3: the panel and the court sheet are TOLD what each destination costs; they never decide it. The table they are handed is
+// the one `streamCost` above, asked once for every (mode, kind). The expected cells are the design's own (`DESIGN_PATH`, `DESIGN_COST`
+// above), looked up here, so a path moved to a different row in stream-cost.ts moves the answer and this test reds.
+describe("stream cost table — what the UI is told", () => {
+  const MODES = ["passthrough", "composed"] as const;
+  const designPath = (mode: (typeof MODES)[number], kind: StreamTargetKind): StreamPath =>
+    kind === "seazn" ? "seazn" : mode === "composed" ? "composed" : DESIGN_PATH[kind];
+
+  it("every mode x kind x ownChannelFree cell is the design's answer (checked=24)", () => {
+    let checked = 0;
+    for (const ownChannelFree of [false, true]) {
+      const table = streamCostTable({ ownChannelFree });
+      for (const mode of MODES) {
+        for (const kind of StreamTargetKind.options) {
+          const row = DESIGN_COST.find(([path, free]) => path === designPath(mode, kind) && free === ownChannelFree);
+          expect(row, `premise: the design prices ${designPath(mode, kind)} with ownChannelFree ${ownChannelFree}`).toBeDefined();
+          expect(table[mode][kind], `${mode} ${kind}, ownChannelFree ${ownChannelFree}`).toEqual({ credits: row![2], reason: row![3] });
+          checked++;
+        }
+      }
+    }
+    console.log(`stream cost table: mode x kind x ownChannelFree checked=${checked}`);
+    expect(checked).toBe(24);
+  });
+
+  it("holds exactly the two modes and the six kinds - no kind is left unpriced", () => {
+    const table = streamCostTable({ ownChannelFree: true });
+    expect(Object.keys(table).sort()).toEqual([...MODES].sort());
+    for (const mode of MODES) expect(Object.keys(table[mode]).sort(), mode).toEqual([...StreamTargetKind.options].sort());
+  });
+
+  it("with a pass only the camera's own-channel kinds are free: the five of them, in the one mode (the differential case)", () => {
+    const table = streamCostTable({ ownChannelFree: true });
+    const free = MODES.flatMap((mode) => StreamTargetKind.options.filter((k) => table[mode][k].credits === 0).map((k) => `${mode}:${k}`));
+    expect(free.sort()).toEqual(["passthrough:custom_rtmp", "passthrough:facebook", "passthrough:kick", "passthrough:twitch", "passthrough:youtube"]);
+    expect(StreamTargetKind.options.filter((k) => streamCostTable({ ownChannelFree: false }).passthrough[k].credits === 0), "no pass: nothing is free").toEqual([]);
   });
 });
