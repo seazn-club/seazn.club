@@ -1260,3 +1260,72 @@ test("B7 · own channel on a competition with a live Event Pass: going live spen
   );
   expect(session).toEqual({ credit_cost: 0, waived: 1 });
 });
+
+// =====================================================================================================================
+// B8 — a passed competition at balance 0: the own channel is reachable, and says it is free (plan limits PR 4, D3)
+// =====================================================================================================================
+// B7 is the ledger half (an own-channel start on a pass spends nothing). This is the screen half it left open: at balance 0 the Phone
+// tab used to wall EVERY destination behind the buy-credits card, so a passed organiser with an own channel was told to buy a credit
+// for a stream that costs none. The organiser's Go live is TAPPED (B7 reaches live by API), so the gate the screen applies is the one
+// under test.
+
+test("B8 · balance 0 on a competition with a live Event Pass: the own channel's Go live is reachable and reads 'Free with your Event Pass' — no buy-credits card, no consume row, and the go-live spends nothing", async ({
+  page,
+}) => {
+  test.setTimeout(budget({ seeds: 1, navs: 4, acts: 16, lives: 1 }) + SLOT_WAIT_MS + TEARDOWN_MS);
+  const { rig, rate } = await planRig(page, "community");
+  expect(rate, "premise: the month grants at least one credit, so spending them all is a real balance 0").toBeGreaterThanOrEqual(1);
+  await grantCompetitionPassSql(rig.orgId, rig.competitionId, "event_pass", page.request);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openPhoneTab(page, rig);
+  await expectBalance(page, rate);
+  for (let i = 0; i < rate; i++) await spendMonthlyCredit(rig.orgId);
+  expect((await buckets(rig.orgId)).total, "premise: balance 0").toBe(0);
+  const consumedBefore = (await ledger(rig.orgId)).filter((r) => r.reason === "consume").length;
+
+  // The organiser's own channel, and a paired phone (Go live needs one answering).
+  await streamSlot();
+  liveRigs.push({ request: page.request, orgId: rig.orgId });
+  const target = await apiJson<{ id: string }>(page.request, `/api/v1/orgs/${rig.orgId}/stream-targets`, "POST", {
+    kind: "youtube",
+    label: "B8 channel",
+    streamKey: `b8-${randomBytes(6).toString("hex")}`,
+  });
+  expect(target.status, `POST stream-targets -> ${JSON.stringify(target.error)}`).toBeLessThan(300);
+  await pairPhoneOnFixture(page, await fixturePath(rig));
+  await openPhoneTab(page, rig);
+
+  const body = page.locator('[data-testid="stream-phone-gate"] [data-phone-body]');
+  // If the org's default is Seazn (offered first when the deployment has it), the forced picker is drawn above the credit tiles and the
+  // own channel is one tap away; either way the own channel is picked HERE, so the assertion is the same.
+  const picker = body.locator('[data-testid="stream-target"]');
+  await expect(picker, "the picker is on the tab at balance 0 on a pass").toBeVisible({ timeout: NAV_MS });
+  if ((await picker.getAttribute("data-value")) !== target.data!.id) {
+    await picker.click();
+    await body.locator(`[data-testid="stream-target-option"][data-target-id="${target.data!.id}"]`).click();
+  }
+  const cost = body.locator('[data-testid="stream-cost-line"]');
+  await expect(cost, "the cost line says it is free").toHaveText(en("stream.cost.freeEventPass"), { timeout: NAV_MS });
+  await expect(cost).toHaveAttribute("data-credits", "0");
+  await expect(body.locator('[data-testid="stream-go-live"]'), "Go live is reachable").toBeEnabled({ timeout: NAV_MS });
+  await expect(
+    body.locator('[data-testid^="stream-buy-pack-"]'),
+    "no buy-credits card: a credit is not what this stream costs",
+  ).toHaveCount(0);
+  await expect(body.locator('[data-testid="stream-balance"]'), "balance 0 still shows no chip").toHaveCount(0);
+
+  // Tap it: the session starts, and the ledger holds no new consume row.
+  await body.locator('[data-testid="stream-go-live"]').click();
+  await expect
+    .poll(
+      async () =>
+        (await apiJson<{ state: string }>(page.request, `/api/v1/fixtures/${rig.fixtureId}/stream-sessions/current`)).data
+          ?.state,
+      { timeout: LIVE_MS, intervals: [1_000] },
+    )
+    .toMatch(/^(provisioning|warming|live)$/);
+  expect(
+    (await ledger(rig.orgId)).filter((r) => r.reason === "consume").length,
+    "the go-live spent nothing: no consume row beyond the setup's own",
+  ).toBe(consumedBefore);
+});

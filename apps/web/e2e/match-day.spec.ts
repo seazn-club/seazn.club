@@ -2139,6 +2139,11 @@ async function linkCourtThroughSheet(page: Page, label: string): Promise<{ posts
   // The org is shared by every spec, so it may hold other channels: this one is picked by its name. (A pasted-key destination is
   // not listed at all: the unit suite pins that.)
   await sheet.getByRole("radio", { name: label }).check();
+  // PR 4 D3 (m9): the radio says what the court's stream costs. The shared e2e org holds no Event Pass, so a channel costs a credit.
+  await expect(
+    sheet.locator("label").filter({ has: page.getByRole("radio", { name: label }) }).getByTestId("md-cs-target-cost"),
+    "the chosen destination's radio carries the cost line",
+  ).toHaveText(UI_CS("costPerMatch"));
   await page.getByTestId("md-cs-link-confirm").click();
   await expect(page.getByTestId("md-cs-qr-image")).toBeVisible();
   await expect(sheet).toContainText(UI_CS("qrHint"));

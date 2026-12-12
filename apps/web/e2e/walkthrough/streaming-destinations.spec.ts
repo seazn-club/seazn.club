@@ -1007,6 +1007,14 @@ for (const width of [320, 768, 1280] as const) {
     if (SEAZN_LIVE) await expect(optionRows.nth(0).getByTestId("stream-target-kind"), "Seazn says what it is").toHaveText(en("stream.dest.seazn.sub"));
     await expect(optionRows.nth(own).getByTestId("stream-target-kind"), "a pasted key says what it is").toHaveText(en("stream.dest.kind.key", { platform: BRAND.youtube }));
     await expect(optionRows.nth(own + 1).getByTestId("stream-target-kind")).toHaveText(en("stream.dest.kind.key", { platform: BRAND.twitch }));
+    // PR 4 D3: what each costs, under its kind line. A seeded org holds no Event Pass, so EVERY row costs a credit (the pass case is
+    // walkthrough/stream-credits.spec.ts, where an own channel reads free).
+    const optionCount = await optionRows.count();
+    for (let i = 0; i < optionCount; i++) {
+      await expect(optionRows.nth(i).getByTestId("stream-target-cost"), `row ${i} says what it costs`).toHaveText(en("stream.credits.uses"));
+      await expect(optionRows.nth(i).getByTestId("stream-target-cost")).toHaveAttribute("data-credits", "1");
+    }
+    expect(optionCount, "PREMISE: the cost lines were checked on every row").toBe(own + 2);
     await expect(body.getByTestId("stream-target-add"), "D1: no inline add").toHaveCount(0);
     await expect(body.locator('input[type="password"]'), "D1: no key field on the match").toHaveCount(0);
     const link = body.getByTestId("stream-manage-destinations");
@@ -1207,6 +1215,7 @@ for (const width of [320, 768, 1280] as const) {
     await expect(targetPicker(body)).toHaveAttribute("data-value", seazn!.id);
     await expect(targetPicker(body).getByTestId("stream-target-name"), "the brand, \"Seazn Hosted\" (owner 11-23)").toHaveText(SEAZN_BRAND);
     await expect(targetPicker(body).getByTestId("stream-target-kind")).toHaveText(en("stream.dest.seazn.sub"));
+    await expect(targetPicker(body).getByTestId("stream-target-cost"), "PR 4 D3: Seazn costs a credit on every plan").toHaveText(en("stream.credits.uses"));
     await expect(body.getByTestId("stream-safety-notice"), "no YouTube safety notice for Seazn").toHaveCount(0);
     await expectNoHorizontalScroll(page);
     await shot(page.locator('[data-role="fixture-stream-body"]'), `16-${width}-picker-seazn.png`);
@@ -1219,7 +1228,12 @@ for (const width of [320, 768, 1280] as const) {
     await expect(rowOf(page, seazn!.id), "the Seazn destination is not a row").toHaveCount(0);
     await expect(rows(page), "no row at all: this org has nothing of its own, and Seazn is the card").toHaveCount(0);
     await expect(card.getByRole("heading", { name: SEAZN_NAME, exact: true })).toBeVisible();
-    await expect(card).toContainText(en("streaming.seazn.why"));
+    await expect(card).toContainText(en("streaming.seazn.why.lead"));
+    // PR 4 D3: when Seazn is the better choice - the lead-in and its three reasons, in the dictionary's order.
+    await expect(card.getByTestId("seazn-card-better")).toHaveText(en("streaming.seazn.why.better"));
+    await expect(card.getByTestId("seazn-card-reason")).toHaveText([
+      en("streaming.seazn.why.short"), en("streaming.seazn.why.newChannel"), en("streaming.seazn.why.under18"),
+    ]);
     await expect(seaznSwitch(page)).toHaveAttribute("aria-checked", "true");
     let fixedChecked = 0;
     for (const id of ["stream-dest-rename", "stream-dest-replace", "stream-dest-remove", "stream-dest-menu"]) {
