@@ -130,7 +130,7 @@ export async function broadcast(messages: readonly RealtimeMessage[], label: str
   }
 }
 
-export type FixtureUpdateReason = "event" | "finalize" | "schedule";
+export type FixtureUpdateReason = "event" | "finalize" | "schedule" | "lineup";
 export type DivisionUpdateReason = "schedule" | "publish" | "start" | "score";
 
 /** Why a capture phone is told to beat now (design §2.3). */

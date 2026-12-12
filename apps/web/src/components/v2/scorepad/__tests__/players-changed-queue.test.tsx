@@ -40,7 +40,8 @@ vi.mock("../use-pad-pipeline", async (importOriginal) => {
   };
 });
 const report = vi.hoisted(() => (what: { lost: boolean }) => void seams.reports.push(what));
-vi.mock("@/components/v2/players-changed-gate", () => ({ useReportPlayersChanged: () => report }));
+// The host also asks the gate for a reload (a lineup saved elsewhere); nothing here sends that push.
+vi.mock("@/components/v2/players-changed-gate", () => ({ useReportPlayersChanged: () => report, useReloadMatch: () => () => {} }));
 
 beforeEach(() => {
   seams.stores.clear();

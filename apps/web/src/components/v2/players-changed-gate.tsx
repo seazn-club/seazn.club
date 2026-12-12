@@ -22,6 +22,12 @@ const ReportContext = createContext<Report>(() => {});
 /** Tell the gate that this screen's players no longer play the match. A no-op outside a gate. */
 export const useReportPlayersChanged = (): Report => useContext(ReportContext);
 
+const ReloadContext = createContext<() => void>(() => {});
+/** Load the page again, for a change to what it was built from that no event carries (a lineup saved on another screen).
+ *  The screen under the gate stays mounted and no notice shows. Every call asks: a reload already under way may have read
+ *  before this change, so it is not folded into that one. A no-op outside a gate. */
+export const useReloadMatch = (): (() => void) => useContext(ReloadContext);
+
 /** Whose draft it is. The notice names them when they no longer play the match. */
 type DraftOf = { id: string; name: string };
 /** What an organiser had typed on a screen under the gate and not saved. It outlives the fresh mount, and nothing else: a screen mounted again on the same
@@ -124,40 +130,43 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
     },
     [router, key, home, away],
   );
+  const reload = useCallback(() => router.refresh(), [router]);
   return (
     <ReportContext.Provider value={report}>
-      {notice !== null && (
-        <div
-          data-testid="players-changed"
-          data-lost={notice === "pad.playersChangedLost"}
-          role="alert"
-          className="sticky top-2 z-20 mb-3 flex min-w-0 items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md"
-        >
-          <div className="min-w-0 flex-1 space-y-1 break-words">
-            <p>{words?.[notice] ?? msg(notice)}</p>
-            {dropped.map((name) => (
-              <p key={name}>{msg("pad.playersChangedLineup", { name })}</p>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={dismiss}
-            className="min-h-9 shrink-0 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
+      <ReloadContext.Provider value={reload}>
+        {notice !== null && (
+          <div
+            data-testid="players-changed"
+            data-lost={notice === "pad.playersChangedLost"}
+            role="alert"
+            className="sticky top-2 z-20 mb-3 flex min-w-0 items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md"
           >
-            {words?.["pad.rulesChangedDismiss"] ?? msg("pad.rulesChangedDismiss")}
-          </button>
-        </div>
-      )}
-      <DraftsContext.Provider value={kept}>
-        {empty ? (
-          <section data-testid="match-gone" role="alert" className="card border-dashed p-5 max-md:p-3">
-            <h1 className="text-lg font-semibold tracking-tight text-slate-700 max-md:text-base">{msg("pad.matchGone.title")}</h1>
-            <p className="mt-1 text-sm text-slate-600">{msg("pad.matchGone.body")}</p>
-          </section>
-        ) : (
-          <Fragment key={key}>{children}</Fragment>
+            <div className="min-w-0 flex-1 space-y-1 break-words">
+              <p>{words?.[notice] ?? msg(notice)}</p>
+              {dropped.map((name) => (
+                <p key={name}>{msg("pad.playersChangedLineup", { name })}</p>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={dismiss}
+              className="min-h-9 shrink-0 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
+            >
+              {words?.["pad.rulesChangedDismiss"] ?? msg("pad.rulesChangedDismiss")}
+            </button>
+          </div>
         )}
-      </DraftsContext.Provider>
+        <DraftsContext.Provider value={kept}>
+          {empty ? (
+            <section data-testid="match-gone" role="alert" className="card border-dashed p-5 max-md:p-3">
+              <h1 className="text-lg font-semibold tracking-tight text-slate-700 max-md:text-base">{msg("pad.matchGone.title")}</h1>
+              <p className="mt-1 text-sm text-slate-600">{msg("pad.matchGone.body")}</p>
+            </section>
+          ) : (
+            <Fragment key={key}>{children}</Fragment>
+          )}
+        </DraftsContext.Provider>
+      </ReloadContext.Provider>
     </ReportContext.Provider>
   );
 }

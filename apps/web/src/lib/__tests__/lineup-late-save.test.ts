@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import { FIXTURE_STATUSES } from "@/lib/fixture-status";
-import { lineupSaveRefusal, PRE_PLAY_EVENT_TYPES } from "@/lib/lineup-late-save";
+import { lineupRowsOf, lineupSaveRefusal, PRE_PLAY_EVENT_TYPES, sameLineupRows } from "@/lib/lineup-late-save";
 
 const facts = (over: Partial<Parameters<typeof lineupSaveRefusal>[0]> = {}) => ({
   status: "in_play",
@@ -86,5 +86,47 @@ describe("PRE_PLAY_EVENT_TYPES — against the engine's own declarations of ever
     const named = PRE_PLAY_EVENT_TYPES.filter((t) => t !== "core.start");
     expect(named.length).toBeGreaterThan(0);
     for (const type of named) expect(declaredTypes.has(type), type).toBe(true);
+  });
+});
+
+describe("lineupRowsOf / sameLineupRows — a repeat of the save on file", () => {
+  it("fills what a slot leaves out as the save writes it: no position, its place in the list, no roles, a player, no pair order", () => {
+    expect(lineupRowsOf([{ person_id: "a", slot: "starting" }, { person_id: "b", slot: "bench", order_no: null }])).toEqual([
+      { person_id: "a", slot: "starting", position_key: null, order_no: 1, roles: [], role: "player", pair_order: null },
+      { person_id: "b", slot: "bench", position_key: null, order_no: 2, roles: [], role: "player", pair_order: null },
+    ]);
+  });
+
+  const saved = lineupRowsOf([
+    { person_id: "a", slot: "starting", order_no: 1, position_key: "gk", roles: ["captain"], role: "player", pair_order: 1 },
+    { person_id: "b", slot: "starting", order_no: 2 },
+  ]);
+
+  it("the same rows are the same save, in whatever array order; an empty pair of lists too", () => {
+    expect(sameLineupRows(saved, [...saved].reverse())).toBe(true);
+    expect(sameLineupRows([], [])).toBe(true);
+  });
+
+  it("any one column, person or count different is a different save", () => {
+    const [a, b] = saved as [(typeof saved)[number], (typeof saved)[number]];
+    const different = {
+      person_id: [{ ...a, person_id: "c" }, b],
+      slot: [{ ...a, slot: "bench" }, b],
+      position_key: [{ ...a, position_key: null }, b],
+      order_no: [{ ...a, order_no: 3 }, b],
+      roles: [{ ...a, roles: [] }, b],
+      role: [{ ...a, role: "coach" }, b],
+      pair_order: [{ ...a, pair_order: null }, b],
+      fewer: [a],
+      more: [a, b, { ...b, person_id: "c" }],
+      twice: [a, a],
+      none: [],
+    };
+    let checked = 0;
+    for (const [what, sent] of Object.entries(different)) {
+      expect(sameLineupRows(saved, sent), what).toBe(false);
+      checked++;
+    }
+    expect(checked, "differences checked").toBe(11);
   });
 });

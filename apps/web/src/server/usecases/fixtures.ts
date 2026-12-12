@@ -38,7 +38,10 @@ import { inSeveralPoolsSql } from "./stage-table-snapshot";
 import type { Dict } from "@/lib/i18n-constants";
 import { formatLineOf } from "@/server/engine-db/rules-version";
 import { refoldMatchState } from "@/server/engine-db/rebuild";
-import { lineupSaveRefusal, type LineupSaveRefusal } from "@/lib/lineup-late-save";
+import { lineupRowsOf, lineupSaveRefusal, sameLineupRows, type LineupSaveRefusal } from "@/lib/lineup-late-save";
+import { fixtureMessage, publishFixtureUpdate } from "@/lib/realtime";
+import { broadcastWithMatchDay } from "./match-day-nudges";
+import { invalidatePublicCache } from "./scoring";
 
 /** Doc 13 §7: a device link reads its fixture's scoring surface ONLY — state, events and, since W2c Task 15, the
  *  rules its pad reloads after a correction (`GET /fixtures/{id}/rules`, `getFixtureRules`) — every other fixture
@@ -811,6 +814,19 @@ const LINEUP_LOCKED_MESSAGE: Record<LineupSaveRefusal, (status: string) => strin
   play_recorded: () => "lineup is locked: scoring has already started, so a lineup can no longer be added",
 };
 
+/** An in-play lineup save changes what every open pad folds over (the saved rows are `init`'s input) and what the public
+ *  match page lists, and it writes no event. So it goes out the way a score does (scoring.ts): the public copies dropped,
+ *  then the fixture's push, here with the reason "lineup". A pad that hears it loads its page again, because re-reading
+ *  events alone finds nothing new. Never fails the save, which has committed. */
+async function pushLineupSaved(orgId: string, fixtureId: string): Promise<void> {
+  await invalidatePublicCache(orgId, fixtureId, false, () => {
+    broadcastWithMatchDay(undefined, [fixtureMessage(fixtureId, "lineup")], "lineup");
+  }).catch((err: unknown) => {
+    log.error({ err, fixture: fixtureId }, "lineup: public cache invalidation failed (the save stands)");
+    void publishFixtureUpdate(fixtureId, "lineup");
+  });
+}
+
 /** Replace an entrant's lineup for a fixture (idempotent PUT, doc 08 §3).
  *
  *  Everything `validateLineup` finds is a WARNING on the response, with one exception: a bench row for a sport whose
@@ -823,7 +839,11 @@ const LINEUP_LOCKED_MESSAGE: Record<LineupSaveRefusal, (status: string) => strin
  *  one rule the console shares); never once it is decided, abandoned or cancelled. Every refusal is 422 `LINEUP_LOCKED`
  *  with `extra.reason`. An in-play save runs under the fixture's advisory lock (the append path's) so a ball cannot
  *  land between the check and the write, and refolds the ledger over the new rows, in the same transaction, to refresh
- *  the `match_states` cache that `/state`, the console and the pad read; a fold that refuses the new rows rolls it back. */
+ *  the `match_states` cache that `/state`, the console and the pad read; a fold that refuses the new rows rolls it back.
+ *  Once it has committed, the fixture's screens are told (`pushLineupSaved`).
+ *
+ *  A repeat of the in-play save already on file (the same rows: its answer was lost and Save was pressed again) is
+ *  answered with what is stored, not refused; it writes nothing and tells nobody. Any difference is refused as above. */
 export async function putLineup(
   auth: AuthCtx,
   fixtureId: string,
@@ -836,7 +856,7 @@ export async function putLineup(
   // callback — asking inside is the self-deadlock `lib/db.ts`'s nesting guard
   // exists to catch. The boolean rides in instead.
   const disciplineEnforced = await disciplineEnforcedForFixture(auth.orgId, fixtureId);
-  return withTenant(auth.orgId, async (tx) => {
+  const { saved, late } = await withTenant(auth.orgId, async (tx) => {
     // The append path's lock, taken BEFORE the status and the ledger are read: a ball (or a Start) committing between
     // the check below and the write would otherwise leave the cache folded under the old rows, or a squad on a played
     // ledger. Global order (MODULARIZATION/append-event): fixture: is taken alone here, nothing else is held.
@@ -867,9 +887,25 @@ export async function putLineup(
     if (fixture.home_entrant_id !== entrantId && fixture.away_entrant_id !== entrantId) {
       throw new HttpError(422, "entrant is not a side of this fixture");
     }
+    // Finding 3: read back FIRST, then validate what was actually stored.
+    const readBack = async () => {
+      const lineup = await readLineup(tx, fixtureId, entrantId);
+      const check = checkStoredLineup(
+        fixtureId,
+        entrantId,
+        { sport_key: fixture.sport_key, module_version: fixture.module_version, config: fixture.config },
+        lineup.slots,
+      );
+      return { ...lineup, ...check };
+    };
+    const rows = lineupRowsOf(input.slots);
     // Scheduled: always. In play: only a side with no rows, before anything is scored. Else refused, naming why.
     const refusal = await lineupSaveRefusalFor(tx, fixtureId, entrantId, fixture.status);
     if (refusal !== null) {
+      // The save on file, sent again: its answer was lost. Answered with what is stored; nothing is written.
+      if (refusal === "has_saved_rows" && sameLineupRows((await readLineup(tx, fixtureId, entrantId)).slots, rows)) {
+        return { saved: await readBack(), late: false };
+      }
       throw new HttpError(422, LINEUP_LOCKED_MESSAGE[refusal](fixture.status), "LINEUP_LOCKED", { reason: refusal });
     }
     // A catalog that declares no bench takes no bench row. The limit is the catalog's own `benchMax` (lineup-catalog.ts
@@ -925,27 +961,21 @@ export async function putLineup(
       actorId: auth.userId,
     });
     await tx`delete from lineups where fixture_id = ${fixtureId} and entrant_id = ${entrantId}`;
-    for (const [i, s] of input.slots.entries()) {
+    for (const r of rows) {
       await tx`
         insert into lineups (fixture_id, entrant_id, person_id, slot, position_key, order_no, roles, role, pair_order)
-        values (${fixtureId}, ${entrantId}, ${s.person_id}, ${s.slot},
-                ${s.position_key ?? null}, ${s.order_no ?? i + 1}, ${tx.json(s.roles as never)},
-                ${s.role ?? "player"}, ${s.pair_order ?? null})`;
+        values (${fixtureId}, ${entrantId}, ${r.person_id}, ${r.slot},
+                ${r.position_key}, ${r.order_no}, ${tx.json(r.roles as never)},
+                ${r.role}, ${r.pair_order})`;
     }
     // In play (only reachable for a side that had none): the cache was folded under the rows on file when it was last
     // written. Refold NOW, in this transaction, so `/state` and the pad's server read carry the new batting order / squad
     // before the first scored event instead of after it — and a ledger that cannot fold under these rows rolls back.
     if (fixture.status === "in_play") await refoldMatchState(tx, fixtureId);
-    // Finding 3: read back FIRST, then validate what was actually stored.
-    const lineup = await readLineup(tx, fixtureId, entrantId);
-    const check = checkStoredLineup(
-      fixtureId,
-      entrantId,
-      { sport_key: fixture.sport_key, module_version: fixture.module_version, config: fixture.config },
-      lineup.slots,
-    );
-    return { ...lineup, ...check };
+    return { saved: await readBack(), late: fixture.status === "in_play" };
   });
+  if (late) await pushLineupSaved(auth.orgId, fixtureId);
+  return saved;
 }
 
 /** Read an entrant's lineup for a fixture. */

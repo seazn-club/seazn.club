@@ -18,6 +18,7 @@ import { resolvePositions, validateLineup } from "@seazn/engine/sport";
 import type { StagePostBody } from "../lib/catalogue.ts";
 import type { LedgerRow } from "../../bench/lib/ledger.ts";
 import { feedsNextMatch } from "../../../apps/web/src/lib/bracket-next-match.ts";
+import { lineupRowsOf, lineupSaveRefusal, sameLineupRows } from "../../../apps/web/src/lib/lineup-late-save.ts";
 import { engineHttpStatus } from "../lib/driver/engine-http.ts";
 import { declaredPoints, foldStream, lineupsFor } from "../lib/fold.ts";
 import { liveEvents } from "../lib/scenarios/common.ts";
@@ -271,9 +272,11 @@ export class FakeLeagueDriver implements OrganiserDriver {
     });
   }
   /** fixtures.ts putLineup, in its order: the entrant must be a side of the
-   *  fixture, the fixture `scheduled`, no person twice, and every person the
-   *  entrant's member; then the lineup is replaced whole and CHECKED, warning
-   *  only: the answer is `{ checked: true, warnings }`, the warnings the
+   *  fixture; the late-save rule (the product's own lib/lineup-late-save.ts:
+   *  `scheduled`, or a first save for a side of a started fixture with nothing
+   *  played, and the saved rows sent again answered as that save); no person
+   *  twice, and every person the entrant's member; then the lineup is replaced
+   *  whole and CHECKED, warning only: the answer is `{ checked: true, warnings }`, the warnings the
    *  engine's validateLineup on the division's stored cfg. The warning TEXT is
    *  the fake's own (each issue as JSON); the product formats them in
    *  fixtures.ts formatLineupIssue. */
@@ -286,24 +289,34 @@ export class FakeLeagueDriver implements OrganiserDriver {
       const path = `/api/v1/fixtures/${fixtureId}/lineups/${entrantId}`;
       const f = this.#f(fixtureId);
       if (f.home_entrant_id !== entrantId && f.away_entrant_id !== entrantId) throw new RefusedCall("PUT", path, 422, LINEUP_REFUSAL, "entrant is not a side of this fixture");
-      if (f.status !== "scheduled") throw new RefusedCall("PUT", path, 422, LINEUP_REFUSAL, `lineup is locked once a fixture is ${f.status}`);
+      const key = `${fixtureId}|${entrantId}`;
+      const saved = this.lineups.get(key);
+      const refusal = lineupSaveRefusal({ status: f.status, sideHasSavedRows: saved !== undefined, ledgerEventTypes: f.events.map((e) => e.type) });
+      // The product answers the stored lineup's check; `check` below reads `stored` the same way.
+      const check = (stored: readonly LineupSlotWire[]): LineupChecked => {
+        let issues: ReturnType<typeof validateLineup>;
+        try {
+          issues = validateLineup(resolvePositions(sportModule(this.sport) as never, this.cfg as never), {
+            entrantId,
+            slots: stored.map((s, i) => ({ personId: s.person_id, slot: s.slot, ...(s.position_key !== undefined ? { positionKey: s.position_key } : {}), roles: [...(s.roles ?? [])], orderNo: s.order_no ?? i + 1 })),
+          });
+        } catch (err) {
+          // The product answers `checked: false, reason: <error kind>` and has
+          // already saved; HttpDriver refuses that answer as LineupUnchecked.
+          throw new LineupUnchecked(fixtureId, entrantId, err instanceof Error ? err.name : "unknown");
+        }
+        return { checked: true, warnings: issues.map((x) => JSON.stringify(x)) };
+      };
+      if (refusal !== null) {
+        if (refusal === "has_saved_rows" && sameLineupRows(lineupRowsOf(saved!), lineupRowsOf(slots))) return check(saved!);
+        throw new RefusedCall("PUT", path, 422, "LINEUP_LOCKED", `lineup is locked (${refusal}): the fixture is ${f.status}`, null, { reason: refusal });
+      }
       if (new Set(slots.map((s) => s.person_id)).size !== slots.length) throw new RefusedCall("PUT", path, 422, LINEUP_REFUSAL, "duplicate person in lineup");
       const roster = new Set((this.members.get(entrantId) ?? []).map((m) => m.person_id));
       if (slots.some((s) => !roster.has(s.person_id))) throw new RefusedCall("PUT", path, 422, LINEUP_REFUSAL, "lineup contains a person who is not a member of the entrant");
       const stored = slots.map((s) => ({ ...s, ...(s.roles !== undefined ? { roles: [...s.roles] } : {}) }));
-      this.lineups.set(`${fixtureId}|${entrantId}`, stored);
-      let issues: ReturnType<typeof validateLineup>;
-      try {
-        issues = validateLineup(resolvePositions(sportModule(this.sport) as never, this.cfg as never), {
-          entrantId,
-          slots: stored.map((s, i) => ({ personId: s.person_id, slot: s.slot, ...(s.position_key !== undefined ? { positionKey: s.position_key } : {}), roles: [...(s.roles ?? [])], orderNo: s.order_no ?? i + 1 })),
-        });
-      } catch (err) {
-        // The product answers `checked: false, reason: <error kind>` and has
-        // already saved; HttpDriver refuses that answer as LineupUnchecked.
-        throw new LineupUnchecked(fixtureId, entrantId, err instanceof Error ? err.name : "unknown");
-      }
-      return { checked: true, warnings: issues.map((x) => JSON.stringify(x)) };
+      this.lineups.set(key, stored);
+      return check(stored);
     });
   }
   /** Circle-method rounds over the entrant ids, "BYE" padding an odd field. */

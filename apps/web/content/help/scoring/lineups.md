@@ -29,11 +29,11 @@ A pair entrant, such as a doubles pair, can choose who **serves 1st** and who **
 
 ## When the lineup locks
 
-A lineup that is saved locks when the match starts. After that its panel is read-only: there is no **Save lineup** button and the **⋯** menus are gone. A save sent through the API for that side is refused, and the API says the lineup is locked. A substitution during the match is recorded on the pad as its own entry.
+A lineup that is saved locks when the match starts. After that its panel is read-only: there is no **Save lineup** button and the **⋯** menus are gone. A change sent through the API for that side is refused, and the API says the lineup is locked. A substitution during the match is recorded on the pad as its own entry.
 
 ## Started without saving
 
-If you start the match before saving a side's lineup, that side is not locked out. The pad says "No roster available yet." wherever it needs a player's name. In the match console an **Open lineup** button sits beside it and opens the **Lineup** panel; a scoring link has no **Lineup** panel, so there the message stands alone. Each side with nothing saved shows **Not saved yet** and a note that it cannot be changed once saved. Save it, and the pad offers that side's players at once.
+If you start the match before saving a side's lineup, that side is not locked out. The pad says "No roster available yet." wherever it needs a player's name. In the match console an **Open lineup** button sits beside it and opens the **Lineup** panel; a scoring link has no **Lineup** panel, so there the message stands alone. Each side with nothing saved shows **Not saved yet** and a note that it cannot be changed once saved. Save it, and the pad offers that side's players at once. Another screen already open on the match, such as a scoring link, loads them by itself where it updates live; if it does not, reload it.
 
 This works once for each side, and only while nothing but the start (and the toss, in a sport that has one) is on the match's record. A side that already has a saved lineup stays locked. Once the first ball, goal or point is recorded, a missing lineup can no longer be added: the panel is read-only and the API refuses the save. A finished or abandoned match is locked too.
 

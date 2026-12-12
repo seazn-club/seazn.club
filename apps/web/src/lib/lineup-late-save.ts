@@ -47,3 +47,53 @@ export function lineupSaveRefusal(f: LineupSaveFacts): LineupSaveRefusal | null 
   if (f.ledgerEventTypes.some((type) => !PRE_PLAY_EVENT_TYPES.includes(type))) return "play_recorded";
   return null;
 }
+
+/** One slot of a lineup save, as the request carries it. */
+export interface LineupSlotSent {
+  person_id: string;
+  slot: string;
+  position_key?: string | null;
+  order_no?: number | null;
+  roles?: readonly string[];
+  role?: string | null;
+  pair_order?: number | null;
+}
+
+/** One saved lineup row: the columns `putLineup` writes. */
+export interface LineupRow {
+  person_id: string;
+  slot: string;
+  position_key: string | null;
+  order_no: number | null;
+  roles: readonly string[];
+  role: string | null;
+  pair_order: number | null;
+}
+
+/** The rows a save writes, one per slot, with what the request left out filled in. The insert and the repeat check below
+ *  both read this, so "the same save" cannot drift from what is written. */
+export function lineupRowsOf(slots: readonly LineupSlotSent[]): LineupRow[] {
+  return slots.map((s, i) => ({
+    person_id: s.person_id,
+    slot: s.slot,
+    position_key: s.position_key ?? null,
+    order_no: s.order_no ?? i + 1,
+    roles: s.roles ?? [],
+    role: s.role ?? "player",
+    pair_order: s.pair_order ?? null,
+  }));
+}
+
+const columnsOf = (r: LineupRow) => JSON.stringify([r.slot, r.position_key, r.order_no, r.roles, r.role, r.pair_order]);
+
+/** Whether `sent` is the lineup already `saved`: the same people, each with the same columns. The list's own order is not
+ *  compared (`order_no` carries the order). Used to answer a repeated save, whose first answer was lost, as a success.
+ *  `saved` holds each person once, so equal counts and every saved person found leave no room for a double. */
+export function sameLineupRows(saved: readonly LineupRow[], sent: readonly LineupRow[]): boolean {
+  if (saved.length !== sent.length) return false;
+  const byPerson = new Map(sent.map((r) => [r.person_id, r]));
+  return saved.every((row) => {
+    const other = byPerson.get(row.person_id);
+    return other !== undefined && columnsOf(other) === columnsOf(row);
+  });
+}

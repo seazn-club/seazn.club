@@ -310,6 +310,7 @@ describe("rosters — players per side against the catalog (a W2 finding, plan r
 
 describe("rosters — the seam through the fake product (members stored, read back, PUT)", () => {
   /** A league of four team entrants in `sport`'s builder-default variant, rosters seeded inline. */
+  const goal = (by: string, minute: number) => ({ type: "football.goal", payload: { by, minute } });
   async function seeded(sport: string): Promise<{ d: FakeLeagueDriver; cfg: unknown }> {
     const d = new FakeLeagueDriver();
     await d.createCompetition({ name: "Matrix", slug: "m" });
@@ -447,7 +448,27 @@ describe("rosters — the seam through the fake product (members stored, read ba
     expect(f.status).not.toBe("scheduled");
     const locked = await d.putLineup(f.id, home, homeSlots).catch((e: unknown) => e);
     expect(locked).toBeInstanceOf(RefusedCall);
-    expect((locked as RefusedCall).message).toMatch(new RegExp(`locked once a fixture is ${f.status}`));
+    expect(locked).toMatchObject({ status: 422, code: "LINEUP_LOCKED", extra: { reason: "status" } });
     expect(d.lineups.size).toBe(0);
+  });
+
+  it("late save (lib/lineup-late-save.ts, as fixtures.ts putLineup applies it): a started fixture takes a first lineup per side until play is recorded, and the same save again succeeds", async () => {
+    const { d, cfg } = await seeded("football");
+    const f = d.fixtures[0]!;
+    const [home, away] = [f.home_entrant_id!, f.away_entrant_id!];
+    const homeSlots = lineupFor("football", cfg, await d.entrantMembers(home));
+    const awaySlots = lineupFor("football", cfg, await d.entrantMembers(away));
+    await d.postStream(f.id, [{ type: "core.start", payload: {} }], "foreign-start");
+    expect(f.status, "premise: under way").toBe("in_play");
+    await d.putLineup(f.id, home, homeSlots);
+    // A lost answer, sent again: accepted, the stored lineup unchanged.
+    await expect(d.putLineup(f.id, home, homeSlots)).resolves.toMatchObject({ checked: true });
+    const changed = await d.putLineup(f.id, home, homeSlots.slice(1)).catch((e: unknown) => e);
+    expect(changed).toMatchObject({ status: 422, code: "LINEUP_LOCKED", extra: { reason: "has_saved_rows" } });
+    expect(d.lineups.get(`${f.id}|${home}`)).toEqual(homeSlots);
+    await d.postStream(f.id, [goal(home, 5)], "foreign-goal");
+    const tooLate = await d.putLineup(f.id, away, awaySlots).catch((e: unknown) => e);
+    expect(tooLate).toMatchObject({ status: 422, code: "LINEUP_LOCKED", extra: { reason: "play_recorded" } });
+    expect(d.lineups.has(`${f.id}|${away}`)).toBe(false);
   });
 });
