@@ -11,6 +11,8 @@
 // `CartEntry.answers` — see their own doc comments below for why they land
 // on `CartEntry` rather than a parallel per-entry map.
 
+import type { LateEntryMode } from "@/lib/open-entry-stages";
+
 export type Gender = "m" | "f" | "x";
 
 /** Step 1 (WHO) contact fields, plus step 4 (CONSENT)'s guardian pair —
@@ -87,6 +89,9 @@ export interface DivisionLike {
   allow_free_agents: boolean;
   open: boolean;
   closed_reason: string | null;
+  /** What a sign-up gets now that this division has started (`PublicRegistrationDivision.late_entry`); null or absent before
+   *  it starts. Optional on this narrow type like `waitlisted`: older hand-built fixtures stay compiling. */
+  late_entry?: LateEntryMode | null;
   capacity: number | null;
   /** Places left before a new entry waitlists, against the cap submit enforces: min(capacity, plan entrant limit).
    *  null = neither caps the division. */

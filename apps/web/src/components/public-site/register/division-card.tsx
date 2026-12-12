@@ -14,6 +14,7 @@ import { BTN_GHOST, BTN_PRIMARY } from "./styles";
 import type { DivisionLike } from "./types";
 import { OnlinePlayNote } from "./online-play-note";
 import { CARD_PAYMENTS_UNAVAILABLE } from "@/lib/registration-card-payments";
+import { lateEntryNotice } from "./late-entry-notice";
 
 const CATEGORY_KEY = {
   open: "register.entries.category.open",
@@ -197,7 +198,9 @@ export function DivisionCard({
             {t("register.entries.window.opens", { date: windowDate(division.opens_at, locale) })}
           </span>
         )}
-        {windowClosed && <span className={`${BADGE} bg-zinc-200 text-ink-muted`}>{t("register.entries.badge.closed")}</span>}
+        {(windowClosed || division.closed_reason === "started") && (
+          <span className={`${BADGE} bg-zinc-200 text-ink-muted`}>{t("register.entries.badge.closed")}</span>
+        )}
         {division.open && division.closed_reason !== "full" && division.closes_at && (
           <span className={`${BADGE} bg-zinc-100 text-ink-muted`}>
             {t("register.entries.window.closes", { date: windowDate(division.closes_at, locale) })}
@@ -234,6 +237,9 @@ export function DivisionCard({
           {t("register.organiserNote", { note: division.eligibility_note })}
         </p>
       )}
+
+      {/* P0: what a sign-up gets now that play has started (or that it takes nobody), before anything is added. */}
+      {division.late_entry && lateEntryNotice(t, division.late_entry, "division-started", "mt-3")}
 
       {/* T16 (spec §5.4): online play and its camera requirement, stated HERE — before signup, not at T−10 — and
           whoever is looking (information about the division, like the organiser note above). The required duty

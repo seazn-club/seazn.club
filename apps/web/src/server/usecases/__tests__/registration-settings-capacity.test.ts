@@ -198,6 +198,9 @@ describe.skipIf(!HAS_DB).each(Object.keys(SPORTS) as SportName[])("registration 
     const r = await rigOf(sport);
     await save(r, { capacity: r.cap });
     expect(await outcomeOf(() => save(r, { capacity: r.cap + 1 })), "premise: before Start, past the limit is refused").toEqual(overPlan(r.cap));
+    // A started division has a stage (Start refuses one without); with none, nothing could take a late sign-up and the save is
+    // refused for that (registration-started-division.test.ts), which is not this case's question.
+    await sql`insert into stages (division_id, seq, kind, name, status) values (${r.division.id}, 1, 'league', 'League', 'active')`;
     await sql`update divisions set status = 'active' where id = ${r.division.id}`;
     expect(await outcomeOf(() => save(r, { capacity: r.cap + 1 })), "after Start").toMatchObject(OK);
     expect((await storedRow(r.division.id))!.capacity).toBe(r.cap + 1);

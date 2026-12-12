@@ -25,6 +25,8 @@ import {
   inviteUnclaimedMembers,
   knownCtxOf,
   divisionFormatMaxes,
+  divisionLateEntries,
+  LATE_ENTRY_CLOSED,
   type RegistrationRow,
   type KnownCart,
 } from "../registrations";
@@ -502,6 +504,8 @@ export async function submitRegistrationGroup(
         if (divisionPlaysOnline(row)) onlineDivisionIds.add(row.id);
       }
     }
+    // A started division with no stage left to take anyone: refused before anything is written (the panel closes it too).
+    const lateEntries = await divisionLateEntries(tx, [...divisionRows.values()]);
     const liveSettingsById = new Map<string, SubmitSettingsRow>();
     for (const id of distinctDivisionIds) {
       const [live] = await tx<SubmitSettingsRow[]>`
@@ -512,6 +516,9 @@ export async function submitRegistrationGroup(
         from registration_settings where division_id = ${id} for update`;
       if (!live || !windowOpen(live, now)) {
         throw new HttpError(422, "Registration is not open for this division");
+      }
+      if (lateEntries.get(id) === "closed") {
+        throw new HttpError(422, "This event has already started and is not taking new entries", LATE_ENTRY_CLOSED);
       }
       liveSettingsById.set(id, live);
     }

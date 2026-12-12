@@ -62602,7 +62602,7 @@
     },
     "/api/v1/divisions/{id}/registration-settings": {
       "get": {
-        "summary": "Division registration settings (defaults when unset)",
+        "summary": "Division registration settings (defaults when unset); `late_entry` says how a sign-up joins once the division has started",
         "tags": [
           "registration"
         ],
@@ -62825,6 +62825,23 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "late_entry": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "table",
+                                "swiss",
+                                "knockout",
+                                "open",
+                                "closed"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -62847,7 +62864,8 @@
                         "org_payment_instructions",
                         "org_default_payment_method",
                         "charges_enabled",
-                        "updated_at"
+                        "updated_at",
+                        "late_entry"
                       ],
                       "additionalProperties": false
                     },
@@ -62889,7 +62907,8 @@
                     "org_payment_instructions": "example",
                     "org_default_payment_method": "example",
                     "charges_enabled": true,
-                    "updated_at": "example"
+                    "updated_at": "example",
+                    "late_entry": "table"
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                 }
@@ -63039,7 +63058,7 @@
         ]
       },
       "put": {
-        "summary": "Upsert registration settings (entry fees are gated by `registration.paid`, free on every plan). A chess division takes individual players only: an entrant_kind other than individual, allow_free_agents, or a free_agent_fee_cents is 422 CHESS_INDIVIDUAL_ONLY. An entrant_kind the division's own entrant kinds (its sport, narrowed by config.entrants) do not include is 422 ENTRANT_KIND_NOT_ALLOWED; omitted, it is the division's default kind. A capacity above what an online chess division holds (256) is 422 ONLINE_DIVISION_FULL, and above the size the organiser chose for it (Online Chess credits) is 422 ONLINE_SIZE_FULL (`error.size`, `error.nextSize`). A capacity above the plan's own per-division entrant limit, where that is lower, answers first: 422 CAPACITY_OVER_PLAN with `error.limit` (the plan's figure). A capacity the division already holds above that limit is not a new promise: sending it again unchanged, or lowering it, saves, and only raising it is refused. A division that has started is not judged by the plan's limit",
+        "summary": "Upsert registration settings (entry fees are gated by `registration.paid`, free on every plan). A chess division takes individual players only: an entrant_kind other than individual, allow_free_agents, or a free_agent_fee_cents is 422 CHESS_INDIVIDUAL_ONLY. An entrant_kind the division's own entrant kinds (its sport, narrowed by config.entrants) do not include is 422 ENTRANT_KIND_NOT_ALLOWED; omitted, it is the division's default kind. A capacity above what an online chess division holds (256) is 422 ONLINE_DIVISION_FULL, and above the size the organiser chose for it (Online Chess credits) is 422 ONLINE_SIZE_FULL (`error.size`, `error.nextSize`). A capacity above the plan's own per-division entrant limit, where that is lower, answers first: 422 CAPACITY_OVER_PLAN with `error.limit` (the plan's figure). A capacity the division already holds above that limit is not a new promise: sending it again unchanged, or lowering it, saves, and only raising it is refused. A division that has started is not judged by the plan's limit. On a started division the answer's `late_entry` says how a sign-up now joins; where no stage can take one (a finished division, or a bracket fed by an earlier stage), a save that would keep sign-ups open is 422 LATE_ENTRY_CLOSED (turning them off, or a closing date already past, still saves)",
         "tags": [
           "registration"
         ],
@@ -63474,6 +63493,23 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "late_entry": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "table",
+                                "swiss",
+                                "knockout",
+                                "open",
+                                "closed"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -63496,7 +63532,8 @@
                         "org_payment_instructions",
                         "org_default_payment_method",
                         "charges_enabled",
-                        "updated_at"
+                        "updated_at",
+                        "late_entry"
                       ],
                       "additionalProperties": false
                     },
@@ -63538,7 +63575,8 @@
                     "org_payment_instructions": "example",
                     "org_default_payment_method": "example",
                     "charges_enabled": true,
-                    "updated_at": "example"
+                    "updated_at": "example",
+                    "late_entry": "table"
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                 }
@@ -72080,6 +72118,23 @@
                                   }
                                 ]
                               },
+                              "late_entry": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "table",
+                                      "swiss",
+                                      "knockout",
+                                      "open",
+                                      "closed"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "category": {
                                 "anyOf": [
                                   {
@@ -72238,6 +72293,7 @@
                               "waitlisted",
                               "open",
                               "closed_reason",
+                              "late_entry",
                               "category",
                               "age_min",
                               "age_max",
@@ -72303,6 +72359,7 @@
                         "waitlisted": 0,
                         "open": true,
                         "closed_reason": "example",
+                        "late_entry": "table",
                         "category": "example",
                         "age_min": -9007199254740991,
                         "age_max": -9007199254740991,

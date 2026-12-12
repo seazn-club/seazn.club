@@ -45,6 +45,7 @@ import {
   type SubmitResultShape,
 } from "./submit";
 import { StepConsent } from "./step-consent";
+import { lateEntryNotice } from "./late-entry-notice";
 import { onlineDivisionNames, registerReturnPath, type RegisterLichessState } from "./register-lichess-card";
 import { selectedCameraRequirements } from "./online-play-note";
 import { StepDetails } from "./step-details";
@@ -211,6 +212,8 @@ export function RegisterStepper({
     lichess: LichessRefusal | null;
     /** BUG 6: the team name already entered in the division (submit.ts `duplicateTeamName`). */
     duplicateTeam: string | null;
+    /** The server refused because the division finished (422 LATE_ENTRY_CLOSED): its own sentence, not "check your details". */
+    closedToLateEntry: boolean;
   } | null>(null);
   // Review finding #2 (MEDIUM) — focus management across step transitions.
   // `containerRef` scopes the DOM query the focus effect below runs
@@ -502,6 +505,8 @@ export function RegisterStepper({
         detail: isTurnstileRefusal(err) ? t("turnstile.error") : err instanceof Error ? err.message : String(err),
         lichess: err instanceof ApiV1Error ? lichessRefusalReason(err.status, err.code) : null,
         duplicateTeam: duplicateTeamName(status, err),
+        // The division finished while the form was open: nothing in the entry is wrong, so "check your details" would mislead.
+        closedToLateEntry: err instanceof ApiV1Error && err.status === 422 && err.code === "LATE_ENTRY_CLOSED",
       });
       setSubmitPhase("idle");
     }
@@ -526,6 +531,11 @@ export function RegisterStepper({
       {/* A teammate handed a CODE (not a link) has no other door; the join page decides everything past the typed code. First step
           only: past it the person is building their own entry, and the door is a collapsed line, not a card. */}
       {joinCodeDoor && clampedIndex === 0 ? <JoinCodeEntry orgSlug={orgSlug} competitionSlug={competitionSlug} /> : null}
+      {/* P0: with one open division there is no Entries step to carry the card's notice, so it leads the form. Review says
+          it on the entry itself. */}
+      {collapseEntries && currentStep !== "review" && openDivisions[0]?.late_entry
+        ? lateEntryNotice(t, openDivisions[0].late_entry, "register-started")
+        : null}
       {/* B2 T7: a finished step is a button from `md` up (the bar's own rule); `setStepIndex(i)` is exactly what Back does, to any earlier
           step — nothing typed is lost (the draft state lives here and in sessionStorage, not in the step that is left). B2 T8: not while a
           submit is in flight — the cart is already on its way, and a jump back would show a form the click has already sent. */}
@@ -668,7 +678,13 @@ export function RegisterStepper({
                     string (FIX 3: server errors are English-only by design,
                     see handleSubmit's own doc comment above). */}
                 <p className="text-sm text-red-600">
-                  {t(submitError.kind === "retry" ? "register.submit.error" : "register.submit.errorRejected")}
+                  {t(
+                    submitError.closedToLateEntry
+                      ? "register.started.closed"
+                      : submitError.kind === "retry"
+                        ? "register.submit.error"
+                        : "register.submit.errorRejected",
+                  )}
                 </p>
                 {/* Secondary — the raw detail, de-emphasized: useful context
                     (e.g. "another checkout was just started"), never the

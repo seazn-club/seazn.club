@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { EntrantKind, Uuid } from "./common.ts";
 import { CameraPolicyS } from "./divisions.ts";
+import { LATE_ENTRY_MODES } from "../../../lib/open-entry-stages.ts";
 
 // ---------------------------------------------------------------------------
 // Registration & entry fees (doc 16 §1.1, PROMPT-20a)
@@ -94,6 +95,9 @@ export const PutRegistrationSettings = z
  *  (tests, scripts) can omit them; the usecase normalises like the route. */
 export type PutRegistrationSettings = z.input<typeof PutRegistrationSettings>;
 
+/** `lib/open-entry-stages` `LateEntryMode`. */
+export const LateEntry = z.enum(LATE_ENTRY_MODES);
+
 export const RegistrationSettings = z.object({
   division_id: Uuid,
   enabled: z.boolean(),
@@ -123,6 +127,10 @@ export const RegistrationSettings = z.object({
   /** Paid registration readiness (org-level): Stripe Connect charges enabled. */
   charges_enabled: z.boolean(),
   updated_at: z.string().nullable(),
+  /** What a person signing up NOW gets, once the division has started; null before. `table`: waits for the organiser to
+   *  add them to the table; `knockout`: needs a free place in the draw; `swiss`: joins from the next round; `open`:
+   *  americano and ladder seat them; `closed`: nothing can take them (a save that keeps sign-ups open is refused). */
+  late_entry: LateEntry.nullable(),
 });
 
 /** Organiser view of one registration — a DOCUMENTED SUBSET of
@@ -393,9 +401,12 @@ export const PublicRegistrationDivision = z.object({
   /** Entries on the waiting list behind this division (PROMPT-52); 0 when nobody waits. */
   waitlisted: z.number().int().nonnegative(),
   open: z.boolean(),
-  /** 'window' | 'full' (waitlist only) | 'payments_unavailable' | 'entry_kind_unavailable' (the settings' entrant kind is
-   *  one the division's own entrant kinds do not include) | null */
+  /** 'window' | 'started' (play has started and no stage can take a late entry) | 'full' (waitlist only) |
+   *  'payments_unavailable' | 'entry_kind_unavailable' (the settings' entrant kind is one the division's own entrant kinds
+   *  do not include) | null */
   closed_reason: z.string().nullable(),
+  /** As `RegistrationSettings.late_entry`: how a sign-up joins a division that has started, null before. */
+  late_entry: LateEntry.nullable(),
   /** V364 first-class columns (RS006 W1): the ENTRIES step badges these and
    *  greys a self-ineligible division using the same category/age-band
    *  predicates the server evaluates with (@/lib/registration-rules). */

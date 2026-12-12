@@ -6,6 +6,7 @@ import { entryPaidBy, entryPriceCents, isTerminalRegistrationStatus, ownPaymentR
 import { entryReferenceOf } from "@/lib/ref-code";
 import { WITHDRAWAL_PENDING_STATUSES } from "@/lib/table-withdrawal";
 import { resolveVenueTz } from "@/lib/tz";
+import { ENTRANT_LIST_LOCKED_STATUSES, type ParkedKind } from "@/lib/open-entry-stages";
 import type { RegistrationSettingsRow, RegistrationRow, RegistrationGroupRow } from "./types";
 import { loadSettings, DUMMY_ACCESS_HASH, tokenMatchesHash, typedReference, GROUP_ID_RE } from "./lookups";
 import { type ResolvedRefundPolicy, resolveRefundPolicy } from "./refunds";
@@ -35,6 +36,10 @@ export interface GroupEntryView {
   id: string;
   division_id: string;
   division_name: string;
+  /** The entry's division has started (`ENTRANT_LIST_LOCKED_STATUSES`): the page never says play "starts on" a date then. */
+  division_started: boolean;
+  /** Why a CONFIRMED entry is not playing yet (a late arrival waiting on the organiser), else null. See `ParkedKind`. */
+  parked: ParkedKind | null;
   display_name: string;
   status: RegistrationRow["status"];
   amount_cents: number;
@@ -284,6 +289,8 @@ async function buildGroupStatusView(
   // division), since `starts_on` is this ONE competition's field.
   const refundTz = resolveVenueTz(null, comp?.org_timezone ?? null);
 
+  // The departed vocabulary (entrants.ts), imported here the way withdraw.ts does: entrants.ts reaches back into this folder.
+  const { DEPARTED_STATUSES } = await import("../entrants");
   const entries = await sql<
     (Omit<
       GroupEntryView,
@@ -333,7 +340,22 @@ async function buildGroupStatusView(
            -- awaitingTeamAssignment's doc comment.
            (select tgt.display_name from registration_players rp
              join registrations tgt on tgt.id = rp.registration_id
-             where rp.assigned_from_registration_id = r.id) as assigned_team_name
+             where rp.assigned_from_registration_id = r.id) as assigned_team_name,
+           d.status = any(${[...ENTRANT_LIST_LOCKED_STATUSES]}) as division_started,
+           -- A late arrival's waiting marker (V535 table, V494 knockout, V486/V487 Swiss), read off the entrant it became.
+           (select case
+                     when w.status = 'complete' then 'finished'
+                     when en.table_waiting_stage_id is not null then 'table'
+                     when en.knockout_waiting_stage_id is not null then 'draw'
+                     else 'round'
+                   end
+              from entrants en
+              join stages w on w.id = coalesce(en.table_waiting_stage_id, en.knockout_waiting_stage_id,
+                                               en.swiss_first_round_stage_id)
+             where en.id = r.entrant_id and r.status = 'confirmed' and not (en.status = any(${[...DEPARTED_STATUSES]}))
+               and (en.table_waiting_stage_id is not null or en.knockout_waiting_stage_id is not null
+                    -- Swiss: stamped past the last round the stage has, so only an added round seats it.
+                    or en.swiss_first_round > (w.config->>'rounds')::int)) as parked
     from registrations r join divisions d on d.id = r.division_id
     where r.group_id = ${group.id}
     order by r.created_at, r.id`;

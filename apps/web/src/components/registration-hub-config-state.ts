@@ -6,6 +6,7 @@
 // so the merge of two different resources (a division's category/age_min/
 // age_max, and its registration_settings row) into one edit surface is
 // pinned in one small, obviously-correct place.
+import type { LateEntryMode } from "@/lib/open-entry-stages";
 import type { FormField } from "@/components/registration-hub-form-builder";
 import type { DivisionCategoryValue } from "@/components/registration-hub-row-derive";
 import type { ConfigFieldKey } from "@/components/registration-hub-save-error";
@@ -62,6 +63,9 @@ export interface RegistrationSettingsResponse
     "category" | "age_min" | "age_max" | "age_cutoff_month" | "age_cutoff_day" | "eligibility_note"
   > {
   division_id: string;
+  /** What a sign-up gets now that this division has started (lib/open-entry-stages); null or absent before it starts.
+   *  Read-only: the PUT answers with it too. */
+  late_entry?: LateEntryMode | null;
   /** Org's registration currency (RS001b) — read-only echo, never sent back. */
   currency: string;
   /** Stripe Connect charges readiness — gates the card payment-method option. */

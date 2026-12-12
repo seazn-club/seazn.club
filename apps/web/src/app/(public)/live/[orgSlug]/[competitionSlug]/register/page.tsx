@@ -107,6 +107,11 @@ export default async function RegisterPage({ params, searchParams }: Props) {
             >
               {t(ui, "register.cardPaymentsUnavailable")}
             </p>
+          ) : info.divisions.length > 0 && info.divisions.every((d) => d.closed_reason === "started") ? (
+            // P0: every division has started with no room for a late entry; "not open" read as "not yet".
+            <p data-testid="register-started-closed" className="mt-4 text-sm text-zinc-500">
+              {t(ui, "register.started.closed")}
+            </p>
           ) : (
             <p className="mt-4 text-sm text-zinc-500">{t(ui, "register.notOpen")}</p>
           )}
