@@ -3999,6 +3999,7 @@
   "entrants.add.selected.other": "{count} seleccionados",
   "entrants.add.saving": "Guardando…",
   "entrants.add.submit": "Añadir participante",
+  "entrants.add.added": "Añadido: {name}.",
   "entrants.add.newPlayer.label": "Nuevo jugador",
   "entrants.add.newPlayer.create": "Crear jugador",
   "entrants.add.newPlayer.creating": "Creando…",

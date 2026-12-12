@@ -1252,6 +1252,7 @@ export function ExistingTeamFields({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [copyRoster, setCopyRoster] = useState(true);
   const [note, setNote] = useState<string | null>(null);
+  const submitInFlight = useRef(false);
 
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -1269,22 +1270,31 @@ export function ExistingTeamFields({
   const canCopy = Boolean(selected?.latest_entrant_id);
 
   async function submit() {
-    if (!selected) return;
+    // Single flight, as New entrant's submit (BUG 7).
+    if (!selected || submitInFlight.current) return;
+    submitInFlight.current = true;
     setNote(null);
-    const res = await onSubmit({
-      kind: "team",
-      team_id: selected.id,
-      // display_name is intentionally omitted — the server snapshots it from
-      // the team so a later rename never rewrites historical standings.
-      ...(copyRoster && selected.latest_entrant_id
-        ? { copy_roster_from_entrant_id: selected.latest_entrant_id }
-        : {}),
-    });
-    if (res === undefined) return; // failed — panel shows the error (incl. 409)
-    setSelectedId(null);
-    setFilter("");
-    if (res.roster_keys_dropped)
-      setNote(msgPlural("entrants.add.enrolledDropped", res.roster_keys_dropped));
+    try {
+      const res = await onSubmit({
+        kind: "team",
+        team_id: selected.id,
+        // display_name is intentionally omitted — the server snapshots it from
+        // the team so a later rename never rewrites historical standings.
+        ...(copyRoster && selected.latest_entrant_id
+          ? { copy_roster_from_entrant_id: selected.latest_entrant_id }
+          : {}),
+      });
+      if (res === undefined) return; // failed — panel shows the error (incl. 409)
+      setSelectedId(null);
+      setFilter("");
+      setNote(
+        res.roster_keys_dropped
+          ? msgPlural("entrants.add.enrolledDropped", res.roster_keys_dropped)
+          : msg("entrants.add.added", { name: selected.name }),
+      );
+    } finally {
+      submitInFlight.current = false;
+    }
   }
 
   return (
@@ -1387,6 +1397,7 @@ export function ExistingTeamFields({
         type="button"
         onClick={submit}
         disabled={busy || !selected}
+        data-testid="entrants-add-team-submit"
         className="btn btn-primary"
       >
         {busy ? msg("entrants.add.enrolling") : msg("entrants.add.enroll")}
@@ -1490,6 +1501,8 @@ export function NewEntrantFields({
   const [newNote, setNewNote] = useState<NewPlayerNote | null>(null);
   // Single flight: a fast second tap reaches the SAME handler before `creating` re-renders it disabled.
   const createInFlight = useRef(false);
+  const submitInFlight = useRef(false);
+  const [addedName, setAddedName] = useState<string | null>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const noteLine = useRef<HTMLParagraphElement>(null);
   const panelWasOpen = useRef(false);
@@ -1637,17 +1650,29 @@ export function NewEntrantFields({
   }
 
   async function submit() {
-    await onSubmit({
-      kind,
-      display_name: submitName,
-      seed: seed ? Number(seed) : null,
-      members: memberIds.map((id) => ({ person_id: id, is_captain: false, roles: [] })),
-    });
-    setName("");
-    setNameTouched(false);
-    setSeed("");
-    setMemberIds([]);
-    setNewNote(null);
+    // Single flight: a second tap reaches the SAME handler before `busy` re-renders the button disabled, and while the
+    // eligibility dialog waits on the organiser the panel is not busy at all (BUG 7).
+    if (submitInFlight.current) return;
+    submitInFlight.current = true;
+    setAddedName(null);
+    const added = submitName.trim();
+    try {
+      const res = await onSubmit({
+        kind,
+        display_name: submitName,
+        seed: seed ? Number(seed) : null,
+        members: memberIds.map((id) => ({ person_id: id, is_captain: false, roles: [] })),
+      });
+      // `undefined` is every way an add does not land (refused, cancelled): nothing to confirm.
+      if (res !== undefined) setAddedName(added);
+      setName("");
+      setNameTouched(false);
+      setSeed("");
+      setMemberIds([]);
+      setNewNote(null);
+    } finally {
+      submitInFlight.current = false;
+    }
   }
 
   return (
@@ -1846,6 +1871,13 @@ export function NewEntrantFields({
       >
         {busy ? msg("entrants.add.saving") : lateJoinNotice?.redraws ? msg("entrants.americanoLate.submit") : msg("entrants.add.submit")}
       </button>
+      <p
+        role="status"
+        data-testid={addedName !== null && submitName === "" ? "entrants-add-done" : undefined}
+        className="min-w-0 break-words text-sm text-emerald-700 empty:hidden"
+      >
+        {addedName !== null && submitName === "" ? msg("entrants.add.added", { name: addedName }) : null}
+      </p>
     </div>
   );
 }
