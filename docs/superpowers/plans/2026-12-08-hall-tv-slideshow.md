@@ -36,7 +36,7 @@ Where the design's wording does not match the code, the plan follows this list.
 | F10 | `resolveTvCode` selects the column list `COLS` **from the function `tv_link_by_code`**. | The new `division_ids` column stays out of `COLS` (Task 1). |
 | F11 | An anonymous screen of a private competition gets no realtime token. | A private competition's TV link polls, as its court screens do. |
 | F12 | Today's signed-in board orders active divisions first; "the competition's order" is `created_at, id`. | All addresses use `created_at, id`. |
-| F13 | Next free migration on `origin/main` and open PRs (#1381, #1379, #1148) is **V581**. The held branch `feat/plan-limits-event-pass` already carries a V580 that collides with main. | Use V581; re-check at rebase. |
+| F13 | Next free migration on `origin/main` and open PRs (#1381, #1379, #1148) is **V583**. The held branch `feat/plan-limits-event-pass` already carries a V580 that collides with main. | Use V583; re-check at rebase. |
 
 ## Decisions this plan takes
 
@@ -94,7 +94,7 @@ Failures a green happy path would not show. Each has a named test in its task.
 ### Task 1: A `slideshow` screen link with division ticks
 
 **Files:**
-- Create: `db/migration/deltas/V581__tv_slideshow_links.sql`
+- Create: `db/migration/deltas/V583__tv_slideshow_links.sql`
 - Modify: `apps/web/src/server/tv/links.ts`, `screens.ts`, `screens-wire.ts`, `view-endpoint.ts`, `tv-page.ts`
 - Modify: `apps/web/src/server/api-v1/schemas/tv.ts` (and its re-export in `schemas/index.ts`), `app/api/v1/competitions/[id]/tv-links/route.ts`, `.../[linkId]/route.ts`, regenerated OpenAPI file
 - Test: `apps/web/src/server/tv/__tests__/links-slideshow.test.ts` (new), `screens.test.ts`, the tv-links route tests

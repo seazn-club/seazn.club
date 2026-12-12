@@ -20,7 +20,7 @@ import "server-only";
 //  - A slideshow's DIVISION TICKS (slideshow plan 2026-12-08, D1): `division_ids` null is every division, including one added
 //    later, and a list that names every division is stored as null. They are read from the table in the link's own org
 //    (`slideshowDivisionIds`), never by the public by-code reader.
-// The table and its guards: db/migration/deltas/V578__tv_links.sql, V579__tv_scoring_links.sql, V581__tv_slideshow_links.sql.
+// The table and its guards: db/migration/deltas/V578__tv_links.sql, V579__tv_scoring_links.sql, V583__tv_slideshow_links.sql.
 import { randomBytes } from "node:crypto";
 import { sql, withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";

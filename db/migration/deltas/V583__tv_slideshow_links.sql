@@ -1,4 +1,4 @@
--- V581 — Hall TV slideshow: a third kind of screen link, `slideshow`, and the divisions it shows. (Spec
+-- V583 — Hall TV slideshow: a third kind of screen link, `slideshow`, and the divisions it shows. (Spec
 -- docs/superpowers/specs/2026-12-08-hall-tv-slideshow-design.md; plan docs/superpowers/plans/2026-12-08-hall-tv-slideshow.md
 -- Task 1.) Renumbers with the file at merge, like V578: the version on line 1 must match the file name
 -- (migration-header-truth.test.ts).
