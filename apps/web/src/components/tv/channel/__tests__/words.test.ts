@@ -9,6 +9,7 @@ import enUi from "@/dictionaries/en/ui.json";
 import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
+import { PLAY_WORD_KEYS } from "@/components/overlay/designs/clock-goal/labels";
 import { LOCALES, type Locale } from "@/lib/i18n-constants";
 import { channelWords, slideshowLabels } from "@/server/slideshow-labels";
 
@@ -78,6 +79,23 @@ describe("the channel's words", () => {
       checked++;
     }
     expect(checked).toBe(4);
+  });
+
+  // The channel's live scene draws a sport's own match clock with the stream overlay's words for a period, an interval and a
+  // shoot-out (`clock-goal/labels.ts`), so the words arrive with the rest, in the page's one language (Task 6).
+  it("carries the overlay's clock words, every key, in each language", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const { clock } = channelWords(locale);
+      expect(Object.keys(clock).sort(), locale).toEqual([...PLAY_WORD_KEYS].sort());
+      for (const key of PLAY_WORD_KEYS) {
+        expect(clock[key], `${locale} ${key}`).toBe(PUBLIC[locale][key]);
+        expect(clock[key], `${locale} ${key}`).toEqual(expect.any(String));
+        checked++;
+      }
+    }
+    expect(checked).toBe(PLAY_WORD_KEYS.length * 4);
+    expect(PLAY_WORD_KEYS.length, "premise: there are clock words to carry").toBeGreaterThan(0);
   });
 
   // `desk.needsYou.unscheduled.sub` tells the organiser what this screen shows for a match with no time.

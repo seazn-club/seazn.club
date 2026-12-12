@@ -10,11 +10,13 @@ import "server-only";
 // browser. Kept out of slideshow-data.ts so the organiser pages' tests, which
 // mock that module wholesale, keep resolving it.
 import { kioskWordsFrom, type KioskWords } from "@/components/kiosk/kiosk-words";
+import { PLAY_WORD_KEYS } from "@/components/overlay/designs/clock-goal/labels";
 import enPublic from "@/dictionaries/en/public.json";
 import esPublic from "@/dictionaries/es/public.json";
 import frPublic from "@/dictionaries/fr/public.json";
 import nlPublic from "@/dictionaries/nl/public.json";
 import { toLocale, type Locale } from "@/lib/i18n-constants";
+import { t } from "@/lib/i18n-runtime";
 import { msgFor } from "@/lib/messages-i18n";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 
@@ -161,6 +163,9 @@ export type ChannelWords = SlideshowLabels & {
   rounds: Record<"roundOf" | "quarter" | "semi" | "thirdPlace" | "losersRound" | "winnersFinal" | "losersFinal", string>;
   reconnecting: string;
   offline: string;
+  /** The stream overlay's words for a match clock's period, interval and shoot-out, templates left in (`{n}`, `{ordinal}`): the
+   *  channel's live scene says what the stream says, from the same entries (the court screens' `tvClockWordsFrom`). */
+  clock: Readonly<Record<string, string>>;
 };
 
 export function channelWords(locale: Locale): ChannelWords {
@@ -193,5 +198,6 @@ export function channelWords(locale: Locale): ChannelWords {
     },
     reconnecting: court["tv.reconnecting"],
     offline: court["tv.offline"],
+    clock: Object.fromEntries(PLAY_WORD_KEYS.map((k) => [k, t(court, k)])),
   };
 }

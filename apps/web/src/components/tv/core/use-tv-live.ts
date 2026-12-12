@@ -33,6 +33,13 @@
 //                        reads; coming back makes ONE read and re-arms.
 //   replaced          -> the screen WAS showing a view and now gets `unavailable`.
 //
+// THE SLIDESHOW CHANNEL'S THREE OPTIONS, all off unless passed (the court and the wall pass none):
+//   `safetyMs`        -> a JOINED screen also reads this often, in case a nudge was missed. Its health is still judged by the
+//                        heartbeat, and a failed read is still retried on the ladder.
+//   `minGapMs`        -> reads never START closer than this; one asked for sooner waits out the rest of the gap (any number of
+//                        asks inside it are one read).
+//   `deadlineMs`      -> how long a read may take, in place of `READ_DEADLINE_MS`: a channel read builds its decks.
+//
 // One read at a time; a change that lands while one is in flight asks for exactly one more after it.
 import { useEffect, useRef, useState } from "react";
 import type { TvScoring } from "@/server/tv/view-endpoint";
@@ -71,7 +78,7 @@ export type TvLiveDeps<V> = {
   random: () => number;
 };
 
-const BROWSER_VISIBILITY: TvVisibility = {
+export const BROWSER_VISIBILITY: TvVisibility = {
   hidden: () => typeof document !== "undefined" && document.visibilityState === "hidden",
   subscribe: (onChange) => {
     document.addEventListener("visibilitychange", onChange);
@@ -113,6 +120,12 @@ export interface TvLiveOptions<V> {
   targetOf: (view: V) => TvTarget | null;
   /** Whether a match is in play on this view: what quickens the poll of a screen without push. Module-level and pure. */
   liveOf: (view: V) => boolean;
+  /** A joined screen also reads this often. Absent: a joined screen never polls. */
+  safetyMs?: number;
+  /** Reads never start closer together than this. Absent: no gap. */
+  minGapMs?: number;
+  /** How long a read may take before it has failed. Absent: `READ_DEADLINE_MS`. */
+  deadlineMs?: number;
 }
 
 /** One timeout at a time: setting it again lets the old one go, so a slot can never stack two. */
@@ -139,7 +152,7 @@ type Latest = MidnightBasis & { state: string; live: boolean };
 const NO_OVERRIDES = {};
 
 export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiveOptions<V>, overrides: Partial<TvLiveDeps<V>> = NO_OVERRIDES): TvLive<V> {
-  const { code, realtime, targetOf, liveOf } = opts;
+  const { code, realtime, targetOf, liveOf, safetyMs, minGapMs, deadlineMs } = opts;
   const [snap, setSnap] = useState<Snap<V>>(() => ({
     view: init.view,
     scoring: init.scoring ?? null,
@@ -151,6 +164,8 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
   // Kept across an effect re-run (a new fixture on the court): when the last proof of life was, and the newest answer's clock.
   const lastProof = useRef<number | null>(null);
   const latest = useRef<Latest | null>(null);
+  // When the last read started: the gap holds across an effect re-run too.
+  const lastStart = useRef<number | null>(null);
   // Read through a ref, so an inline overrides object never resubscribes the channel.
   const overridesRef = useRef(overrides);
   useEffect(() => {
@@ -194,6 +209,7 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
     const retry = slot();
     const reconnect = slot();
     const deadline = slot();
+    const gap = slot(); // a read asked for inside `minGapMs` of the last one
     let inflight: AbortController | null = null;
 
     // ── health: one rearming timeout, evaluated against the last proof of life ─────────────────────────────────────────────
@@ -203,7 +219,8 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
       // The proof a screen can expect is as frequent as its poll (a push screen has a heartbeat, no poll: the plain thresholds). Read
       // afresh at every fire, so a cadence that changed since the timer was set (a view change always follows a read, which is proof) is judged
       // by the cadence in force.
-      const { staleMs, offlineMs } = healthThresholds(poll === null ? null : poll.ms);
+      // The safety read of a joined screen is not its proof of life: the heartbeat is.
+      const { staleMs, offlineMs } = healthThresholds(poll === null || up ? null : poll.ms);
       const silent = deps.now() - lastProof.current!;
       if (silent >= offlineMs) {
         setHealth("offline");
@@ -229,7 +246,8 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
       const cadence = latest.current!.live ? LIVE_POLL_MS : POLL_MS;
       if (!realtime) return cadence;
       if (channelTarget === null) return IDLE_POLL_MS;
-      return refused || graceOver ? cadence : null; // joined clears both (the `joined` handler), so a joined screen never polls
+      if (refused || graceOver) return cadence; // joined clears both (the `joined` handler)
+      return up && safetyMs !== undefined ? safetyMs : null; // a joined screen polls only when asked to, at the safety pace
     };
     const syncPoll = () => {
       const ms = wantedPollMs();
@@ -261,7 +279,7 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
       setSnap((prev) => ({ view: a.view, scoring: a.scoring, everShown: prev.everShown || a.view.state !== "unavailable", receivedAt, serverTime: a.serverTime }));
     };
     const scheduleRetry = () => {
-      if (poll !== null || paused || cancelled) return; // a poll reads again by itself
+      if ((poll !== null && !up) || paused || cancelled) return; // a poll reads again by itself (the safety read is too far off)
       retry.set(() => void read(), READ_RETRY_MS[Math.min(retryStep, READ_RETRY_MS.length - 1)]!);
       retryStep += 1;
     };
@@ -274,7 +292,7 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
         deadline.set(() => {
           ctl.abort();
           reject(new Error("tv: the read took too long"));
-        }, READ_DEADLINE_MS);
+        }, deadlineMs ?? READ_DEADLINE_MS);
         deps.read(code, ctl.signal).then(resolve, reject);
       });
     async function read(): Promise<void> {
@@ -284,6 +302,15 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
         again = true;
         return;
       }
+      if (minGapMs !== undefined && lastStart.current !== null) {
+        const wait = lastStart.current + minGapMs - deps.now();
+        if (wait > 0) {
+          gap.set(() => void read(), wait);
+          return;
+        }
+      }
+      gap.clear();
+      lastStart.current = deps.now();
       reading = true;
       retry.clear();
       let ok = false;
@@ -393,7 +420,7 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
       paused = hidden;
       if (paused) {
         syncPoll();
-        for (const s of [grace, watchdog, midnight, retry, reconnect]) s.clear();
+        for (const s of [grace, watchdog, midnight, retry, reconnect, gap]) s.clear();
         return;
       }
       lastProof.current = deps.now(); // a tab nobody was looking at is not a feed that went quiet
@@ -419,13 +446,13 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
       inflight?.abort();
       if (poll !== null) clearInterval(poll.id);
       poll = null;
-      for (const s of [grace, watchdog, midnight, retry, reconnect, deadline]) s.clear();
+      for (const s of [grace, watchdog, midnight, retry, reconnect, deadline, gap]) s.clear();
       unsubscribeVisibility();
       closer?.();
     };
     // `init` is the first render's and read once (the refs above hold the rest); `targetOf` and `liveOf` are module-level.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [code, realtime, targetKey]);
+  }, [code, realtime, targetKey, safetyMs, minGapMs, deadlineMs]);
 
   return { view: snap.view, scoring: snap.scoring, health, replaced: snap.everShown && snap.view.state === "unavailable", receivedAt: snap.receivedAt, serverTime: snap.serverTime };
 }

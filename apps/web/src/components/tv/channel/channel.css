@@ -1099,3 +1099,96 @@
 .tvc[data-kind="live"] .tvc-ghost {
   display: none;
 }
+
+/* ───────────── the change from one scene to the next ───────────── */
+
+/* A scene is a layer of the frame's scene box. One scene is the whole box; while one is leaving, two are, and a single vertical
+   line (the net) crosses from left to right once, in `NET_MS` (use-rotation.ts), uncovering the new scene behind it: left of the
+   line the new scene, right of it the old. The frame, rail and clock do not move. Reduced motion draws neither a line nor an old
+   scene (channel-screen.tsx), so the two layers below never exist for it. */
+.tvc .tvc-turn {
+  position: absolute;
+  inset: 0;
+}
+.tvc .tvc-turn-in {
+  animation: tvc-uncover 0.6s linear both;
+}
+.tvc .tvc-turn-out {
+  animation: tvc-cover 0.6s linear both;
+}
+@keyframes tvc-uncover {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes tvc-cover {
+  from {
+    clip-path: inset(0 0 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 100%);
+  }
+}
+.tvc .tvc-net {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 0.5cqw;
+  margin-left: -0.25cqw;
+  background: var(--sport-ink);
+  box-shadow: 0 0 0.9cqw rgb(0 0 0 / 0.55);
+  animation: tvc-net 0.6s linear both;
+}
+@keyframes tvc-net {
+  from {
+    left: 0;
+  }
+  to {
+    left: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tvc .tvc-turn-in,
+  .tvc .tvc-turn-out {
+    animation: none;
+  }
+  .tvc .tvc-net {
+    display: none;
+  }
+}
+
+/* The way back for a pointer: the screen's own, over the frame's corner like the kiosk chrome (kiosk-controls.css), up at load and
+   after any input, gone after. Escape does the same from a keyboard. */
+.tvc-back {
+  position: fixed;
+  top: 1.2vw;
+  left: 1.6vw;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.55em 1.1em;
+  border-radius: 99px;
+  font: 600 clamp(14px, 1.15vw, 26px) / 1.3 var(--font-tv, "Archivo", "Arial Narrow", system-ui, sans-serif);
+  color: white;
+  text-decoration: none;
+  background: rgb(0 0 0 / 0.72);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.32);
+  opacity: 1;
+  transition: opacity 0.35s ease;
+}
+.tvc-back:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 3px;
+}
+.tv-screen[data-revealed="false"] .tvc-back:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+.tvc-back-icon {
+  width: 1.1em;
+  height: 1.1em;
+}
