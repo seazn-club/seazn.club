@@ -22,6 +22,8 @@ import { Check, ChevronRight } from "lucide-react";
 import { useMsg } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 import type { StreamTarget } from "@/server/api-v1/schemas";
+import { COST_LINE_KEY } from "@/lib/stream-cost-line";
+import type { StreamCostShown } from "@/server/relay/domain/stream-cost";
 import { PlatformMark, STREAM_KIND_BRAND, platformName } from "./stream-platform-mark";
 import { PRIVACY_KEY, TONE, channelStatus, targetName, type Tone } from "./youtube-connect-panel";
 
@@ -39,6 +41,9 @@ export interface DestinationRow {
   /** A connected channel's health when it is NOT plain ready (fail-closed through `channelStatus`); null for a ready channel and for
    *  every pasted key (nothing is known about a key's health, so none is claimed). */
   health: { tone: Exclude<Tone, "ok">; text: string } | null;
+  /** PR 4 D3: what a stream to it costs, as a quiet line under the kind line — "Free with your Event Pass" (`free`, the house emerald) or
+   *  "Uses 1 Seazn credit" (`paid`, slate). Null when the picker was told nothing, so a mount without prices says nothing. */
+  cost: { text: string; tone: "free" | "paid"; credits: 0 | 1 } | null;
 }
 
 /** The row's second line: a connected channel names the platform and who can watch; a pasted key names the platform's key. */
@@ -50,7 +55,13 @@ function kindLine(msg: Msg, t: StreamTarget): string {
   return msg("stream.dest.kind.key", { platform: platformName(msg, t.kind) });
 }
 
-export function destinationRow(msg: Msg, t: StreamTarget): DestinationRow {
+/** The cost line's words, by the reason the SERVER gave for the cost (`COST_LINE_KEY`): this decides nothing about what a stream costs. */
+function costLine(msg: Msg, cost: StreamCostShown | null): DestinationRow["cost"] {
+  if (cost === null) return null;
+  return { text: msg(COST_LINE_KEY[cost.reason]), tone: cost.credits === 0 ? "free" : "paid", credits: cost.credits };
+}
+
+export function destinationRow(msg: Msg, t: StreamTarget, cost: StreamCostShown | null = null): DestinationRow {
   const status = t.youtube ? channelStatus(t.youtube) : null;
   return {
     id: t.id,
@@ -59,6 +70,7 @@ export function destinationRow(msg: Msg, t: StreamTarget): DestinationRow {
     name: targetName(msg, t),
     kind: kindLine(msg, t),
     health: status && status.tone !== "ok" ? { tone: status.tone, text: msg(status.pill) } : null,
+    cost: costLine(msg, cost),
   };
 }
 
@@ -83,6 +95,16 @@ function Identity({ t, row }: { t: StreamTarget; row: DestinationRow }) {
         {/* Phase 1 visual D2: the Seazn helper wraps (es/fr/nl are cut at 320, and the cut part is what it does); every other kind
             line keeps one truncated line. */}
         <span data-testid="stream-target-kind" className={`block text-xs text-slate-600${t.kind === "seazn" ? "" : " truncate"}`}>{row.kind}</span>
+        {/* PR 4 D3: the cost, a quiet line of its own. It wraps (never truncates): the words are the part an organiser needs whole. */}
+        {row.cost && (
+          <span
+            data-testid="stream-target-cost"
+            data-credits={row.cost.credits}
+            className={`block text-xs ${row.cost.tone === "free" ? "text-emerald-800" : "text-slate-600"}`}
+          >
+            {row.cost.text}
+          </span>
+        )}
         {row.health && (
           <span className="mt-1 flex">
             <HealthBadge health={row.health} />
@@ -106,9 +128,12 @@ export interface FixtureDestinationPickerProps {
   /** "Use another destination" (the refusal block) asks the picker to open: each increase opens the list and puts focus on the
    *  trigger. The first value is the baseline — mounting with a non-zero signal opens nothing. */
   openSignal?: number;
+  /** PR 4 D3: what a stream to this destination costs — the server's table read by the caller (`costOf` in lib/stream-cost-line.ts). Omitted:
+   *  no cost line is drawn. */
+  costOf?: (t: StreamTarget) => StreamCostShown | null;
 }
 
-export function FixtureDestinationPicker({ id, targets, selectedId, onSelect, invalid, describedBy, openSignal = 0 }: FixtureDestinationPickerProps) {
+export function FixtureDestinationPicker({ id, targets, selectedId, onSelect, invalid, describedBy, openSignal = 0, costOf }: FixtureDestinationPickerProps) {
   const msg = useMsg();
   const listId = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -132,7 +157,7 @@ export function FixtureDestinationPicker({ id, targets, selectedId, onSelect, in
   useEffect(() => {
     if (openSignal > baseline.current) trigger.current?.focus();
   }, [openSignal]);
-  const rows = targets.map((t) => destinationRow(msg, t));
+  const rows = targets.map((t) => destinationRow(msg, t, costOf ? costOf(t) : null));
   // The list may shrink while it is open (a poll drops a destination): `active` is read clamped, so aria-activedescendant never names
   // a row that is gone.
   const activeIndex = Math.min(active, Math.max(0, targets.length - 1));
