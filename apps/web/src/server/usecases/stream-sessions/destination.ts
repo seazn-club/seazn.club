@@ -4,6 +4,7 @@ import { sql, type Tx } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { seaznVideoOrigins } from "@/server/relay/config";
 import type { Session } from "@/server/relay/domain/session";
+import type { DestinationKind } from "@/server/relay/domain/stream-cost";
 import type { InputAccess } from "@/server/relay/ports";
 import { readPooledKey, readTargetSecret } from "@/server/relay/secret-columns";
 import { setFixtureStreamUrl } from "../fixtures";
@@ -44,11 +45,15 @@ export async function targetConnectionId(tx: Tx, orgId: string, targetId: string
  *  answers it 404 as before (no oracle). A row's kind is fixed when it is made (no code updates it), so a read before the admission's
  *  row lock answers as one under it would. `offered` is NOT fixed: `startBroadcast` reads it early (to refuse before any provider
  *  call) and again UNDER admission's row lock, where the switch's own UPDATE serialises with the start (Task 33 fix round 1, m1). An
- *  external row always reads `offered: true` (V559's check). */
-export async function isSeaznTarget(exec: Tx | typeof sql, orgId: string, targetId: string): Promise<{ seazn: boolean; offered: boolean }> {
-  const [t] = await exec<{ seazn: boolean; offered: boolean }[]>`
-    select kind = 'seazn' as seazn, offered from org_stream_targets where id = ${targetId} and org_id = ${orgId} and archived_at is null`;
-  return { seazn: t?.seazn === true, offered: t?.offered ?? true };
+ *  external row always reads `offered: true` (V559's check). `kind` (PR 4 D1) is what the start prices the stream by
+ *  (domain/stream-cost.ts), fixed for the same reason; null for a row this org cannot start on. */
+export async function isSeaznTarget(
+  exec: Tx | typeof sql, orgId: string, targetId: string,
+): Promise<{ seazn: boolean; offered: boolean; kind: DestinationKind | null }> {
+  // V541's kind check holds the column to the six kinds `DestinationKind` names.
+  const [t] = await exec<{ seazn: boolean; offered: boolean; kind: DestinationKind }[]>`
+    select kind = 'seazn' as seazn, offered, kind from org_stream_targets where id = ${targetId} and org_id = ${orgId} and archived_at is null`;
+  return { seazn: t?.seazn === true, offered: t?.offered ?? true, kind: t?.kind ?? null };
 }
 
 /** Seazn-hosted video (Task 12, G5): the signing a Seazn session's output input (`outputAccess`) is CREATED with — signed, for the deployment's
