@@ -1285,6 +1285,31 @@ test("football v3 pad: the goal dock of a match with no lineup says there is no 
   expect(box, "the line is laid out").not.toBeNull();
   expect(box!.x + box!.width, `the line fits inside the ${projectWidth}px screen`).toBeLessThanOrEqual(vp.width);
 
+  // P0 (staging match #1): the sentence now has a way out. "Open lineup" sits beside it (the match is in play, nothing is on file
+  // and only the start is on the ledger, so a lineup can still be saved): a real 44px target, inside the screen, tappable (the
+  // hit test lands on it, not on something painted over it), and it opens the Lineup panel with the editor's "Not saved yet" cue.
+  const open = dock.getByTestId("pad-open-lineup");
+  await expect(open, `the dock offers a way to the lineup at ${projectWidth}`).toHaveText("Open lineup");
+  const openBox = await open.boundingBox();
+  expect(openBox, "the button is laid out").not.toBeNull();
+  expect(openBox!.height, `the button is at least 44px tall at ${projectWidth}`).toBeGreaterThanOrEqual(43.5);
+  expect(openBox!.x, `the button starts inside the ${projectWidth}px screen`).toBeGreaterThanOrEqual(0);
+  expect(openBox!.x + openBox!.width, `the button fits inside the ${projectWidth}px screen`).toBeLessThanOrEqual(vp.width);
+  expect(
+    await open.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return hit === el || el.contains(hit);
+    }),
+    `a tap on the button lands on it at ${projectWidth}`,
+  ).toBe(true);
+  await expectNoHorizontalScroll(page);
+  await open.click();
+  await expect(page.locator("#console-panel-lineup"), "the button opens the Lineup panel").toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("lineup-unsaved").first(), "the draft says it is not saved").toBeVisible();
+  await expect(page.getByTestId("lineup-late-note").first()).toBeVisible();
+  await expectNoHorizontalScroll(page);
+
   // The negative pair: a match WITH a lineup offers its scorers and never shows the line.
   const withRoster = await seedRosteredFixture(request, { ...v3SkinSeed("football", "FBW"), emitCoreStart: true });
   await page.goto(await fixturePath(page.request, withRoster.fixtureId), { waitUntil: "load" });
@@ -1292,5 +1317,6 @@ test("football v3 pad: the goal dock of a match with no lineup says there is no 
   await expect(dock).toBeVisible({ timeout: 20_000 });
   await expect(dock.locator('[data-testid^="pad-dock-chip-scorer:"]').first(), "a rostered dock offers its scorers").toBeVisible();
   await expect(note, "and no roster message").toHaveCount(0);
+  await expect(dock.getByTestId("pad-open-lineup"), "and no way-out button either").toHaveCount(0);
   console.log(`[football no-roster dock ${projectWidth}px] scrollWidth ${await page.evaluate(() => document.documentElement.scrollWidth)}`);
 });
