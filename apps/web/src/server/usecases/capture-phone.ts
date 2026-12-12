@@ -1011,6 +1011,9 @@ export function phoneStartRefusal(err: unknown): CaptureRefusalError | { already
       return { alreadyLive: typeof sid === "string" ? sid : null };
     }
     case "no_credits": return new CaptureRefusalError(402, "no_credit", "this organisation has no Seazn credits");
+    // PR 4 D2: the organisation streams as many courts as its plan allows at once. The phone has no word of its own for it, and a court
+    // that ends frees one, so it is the retryable "try again" — never a destination to fix, never a 500.
+    case "courts_at_once": return new CaptureRefusalError(503, "unavailable", "the organisation is streaming as many courts as its plan allows");
     // The pre-pick is held by another match, refused by the allowlist, or its key will not open: the organiser picks or
     // fixes the destination (the panel names which).
     case "target_in_use": return noDestination("the picked destination is streaming another match");

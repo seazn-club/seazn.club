@@ -44,7 +44,7 @@ import type { RelayDrivers } from "@/server/relay/drivers";
 import type { ProviderCallRecorder } from "@/server/relay/ports";
 import { readPooledKey, readTargetSecret } from "@/server/relay/secret-columns";
 import { recordProviderCall } from "@/server/relay/telemetry";
-import { pairPresentPhone, rigUser } from "@/server/relay/__tests__/_session-rig";
+import { pairPresentPhone, rigUser, unlimitedCourtsAtOnce } from "@/server/relay/__tests__/_session-rig";
 import { log } from "@/server/logger";
 import { autoBackoffRefusalCode } from "@/server/youtube/auto-backoff";
 import { FakeYouTube } from "@/server/youtube/fake";
@@ -119,6 +119,7 @@ async function rig(opts: { credits?: number; recorder?: ProviderCallRecorder } =
   const { fixtureIds } = await startedDivisionWithFixture(auth, { fixtures: 2 });
   await override(auth.orgId, "streaming.overlay", true);
   await override(auth.orgId, "streaming.relay", true);
+  await unlimitedCourtsAtOnce(auth.orgId);   // several matches of this org stream at once; the courts limit is not under test here
   for (const f of fixtureIds) await pairPresentPhone(f);
   await grantCredits({ orgId: auth.orgId, delta: opts.credits ?? 5, createdBy: await rigUser(), note: "seazn admission", idempotencyKey: randomUUID() });
   const pasted = await createStreamTarget(auth, auth.orgId, { kind: "youtube", label: "Club", streamKey: `yt-${randomUUID()}` });

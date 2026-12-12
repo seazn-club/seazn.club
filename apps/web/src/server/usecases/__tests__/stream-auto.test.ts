@@ -188,6 +188,9 @@ describe("autoStartRefusalOf — the mapper from startBroadcast's refusals to th
     ["the code-less 404 stream target not found", new HttpError(404, "stream target not found"), "no_destination"],
     ["storage_exhausted", new HttpError(503, "x", "storage_exhausted", { headroomMinutes: 0 }), "unavailable"],
     ["ingest_unavailable", new HttpError(503, "x", "ingest_unavailable"), "unavailable"],
+    // PR 4 D2: at the organisation's courts limit the automatic start is retried after the spacing (V431's CHECK has no word for it):
+    // a court that ends frees one, and the next try starts the match.
+    ["courts_at_once", new HttpError(402, "x", "courts_at_once", { limit: 1 }), "unavailable"],
     ["active_session is not a refusal", new HttpError(409, "x", "active_session", { sessionId: randomUUID() }), "already_running"],
   ];
   it.each(rows)("%s", (_name, err, want) => {

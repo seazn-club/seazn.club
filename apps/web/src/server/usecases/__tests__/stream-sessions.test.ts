@@ -32,7 +32,7 @@ import { STREAM_PLATFORM_PRESETS, TARGET_UNREADABLE } from "@/lib/stream-destina
 import * as streamDestinations from "@/lib/stream-destinations";
 import { routes } from "@/lib/routes";
 import { admit, holdStateOf, type AdmitInput, type SessionState } from "@/server/relay/domain/session";
-import { apiSessionOnTarget, pairPresentPhone, resealTargetDestination, rigTarget, rigUser, sessionOnTarget, spendMonthlyStreamGrant } from "@/server/relay/__tests__/_session-rig";
+import { apiSessionOnTarget, pairPresentPhone, resealTargetDestination, rigTarget, rigUser, sessionOnTarget, spendMonthlyStreamGrant, unlimitedCourtsAtOnce } from "@/server/relay/__tests__/_session-rig";
 import { ApiBackedTargetError, KEY_HINT_CHARS, KEY_HINT_MIN_LENGTH, archiveStreamTarget, lockStreamTarget, readFirstInput, readPooledKey, readTargetSecret } from "@/server/relay/secret-columns";
 import { mintRelayToken } from "@/server/relay/tokens";
 import {
@@ -310,6 +310,7 @@ async function rig(opts: { connectAfterMs?: number; overlay?: boolean; relay?: b
   const d = await startedDivisionWithFixture(auth, opts.fixtures === 2 ? { fixtures: 2 } : {});
   await override(auth.orgId, "streaming.overlay", opts.overlay ?? true);
   await override(auth.orgId, "streaming.relay", opts.relay ?? true);
+  await unlimitedCourtsAtOnce(auth.orgId);   // several matches of this org stream at once; the courts limit is not under test here
   // A7 (capture QR v2 T6): W5 refuses an organiser start with no present phone, so every fixture is paired here — where
   // the org can hold a stream code at all (the relay plan; production refuses an org without it the code too). `phone:
   // false` is the W5 tests' fixture with no phone.
@@ -7160,14 +7161,19 @@ describe.skipIf(!HAS_DB)("T6: one start path — the present phone, startCause, 
     expect(organiser.inputs).toHaveLength(3);
     expect(operator.inputs).toHaveLength(3);
     // headroomMinutes is the ACCOUNT-WIDE pool (the C3 tests' reason): A's own reservation, and any other suite's
-    // session, moves it between the two starts. Every other field is compared.
+    // session, moves it between the two starts. The courts count (PR 4 D2) is the ORGANISATION's: A's session is the one court the
+    // operator's start finds streaming, so it is compared on its own below. Every other field is compared.
     const strip = (i: AdmitInput): Partial<AdmitInput> => {
       const rest: Partial<AdmitInput> = { ...i };
       delete rest.phone;
       delete rest.headroomMinutes;
+      delete rest.courts;
       return rest;
     };
     expect(operator.inputs.map(strip)).toEqual(organiser.inputs.map(strip));
+    // The same limit (the rig's unlimited grant) on all six asks; the organiser found no court streaming, the operator found A's.
+    expect(organiser.inputs.map((i) => i.courts)).toEqual([0, 0, 0].map((streaming) => ({ streaming, max: null })));
+    expect(operator.inputs.map((i) => i.courts)).toEqual([1, 1, 1].map((streaming) => ({ streaming, max: null })));
     // The documented difference is WHERE the phone standing comes from: read from the pairing for the organiser, the
     // caller's own word for the operator. Both present here — a present phone is paired on each fixture.
     expect(organiser.inputs.map((i) => i.phone)).toEqual(["present", "present", "present"]);
