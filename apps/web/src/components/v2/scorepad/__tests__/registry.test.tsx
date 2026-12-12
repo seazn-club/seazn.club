@@ -416,7 +416,7 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
       canOrganise: true,
     };
     const onOpenLineup = () => {};
-    const island = renderIsland(ScorePad, { ...baseProps, onOpenLineup });
+    const island = renderIsland<Parameters<typeof ScorePad>[0]>(ScorePad, { ...baseProps, onOpenLineup });
     const seen: { type: unknown; key: unknown; hostType: unknown }[] = [];
     const snap = () => {
       const [root] = island.tree();
