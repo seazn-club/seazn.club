@@ -70,13 +70,12 @@ export const phoneKey = (phone: MatchDayCourtStream["phone"]) => `matchDay.court
  *  "00:00"; "Works until 00:00 today" would read as already over, so the line names the minute before it. */
 export const lastWorkingMinute = (expiresAt: string): string => new Date(Date.parse(expiresAt) - 60_000).toISOString();
 
-/** The destinations a court may stream to (Task 37): the organisation's Seazn destination FIRST (the list only carries it while the
- *  deployment offers it and the club has not switched it off), then the connected YouTube channels in the list's own order. A pasted
- *  stream key is one match's, never a court's (`court_destination_unsupported`). */
-export const courtTargets = (list: readonly StreamTarget[]): StreamTarget[] => [
-  ...list.filter((t) => t.kind === "seazn"),
-  ...list.filter((t) => t.kind !== "seazn" && t.youtube !== null),
-];
+/** The destinations a court may stream to (Task 37): the organisation's Seazn destination (the list only carries it while the
+ *  deployment offers it and the club has not switched it off) and the connected YouTube channels, in the ORDER THE SERVER LISTS THEM -
+ *  the one authority for the order (`seaznOrder`): Seazn first, except that on a competition with a live Event Pass the club's own
+ *  channels lead it (PR 4 D3, owner 2026-12-13). A pasted stream key is one match's, never a court's (`court_destination_unsupported`). */
+export const courtTargets = (list: readonly StreamTarget[]): StreamTarget[] =>
+  list.filter((t) => t.kind === "seazn" || t.youtube !== null);
 
 /** A paused admin seat's refusal (T33e, `members.max`): the Match Day card says so, in one line, rather than the generic retry or, for a
  *  link, "streaming is switched off for this organisation" (a 402 for another reason). `err` is the `ApiV1Error` read structurally. */
