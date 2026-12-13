@@ -60,11 +60,11 @@ const DATA: MatrixData = {
   },
   "divisions.per_competition.max": {
     community: cell(4),
-    // V577: the one pass rung is 25 divisions, ABOVE Pro's 15 (the pass beats Pro here).
-    event_pass: cell(25),
-    // V341: L lifts the division headroom to 20 — dormant, left as the seed has it.
+    // Owner decision 2026-12-13 (plan-limits D8): Pro 10 (was 15), the pass 15 (was 25): still ABOVE Pro's (the pass beats Pro here).
+    event_pass: cell(15),
+    // V341: L lifts the division headroom to 20 — dormant, left as the seed has it (and now above the pass's own 15).
     event_pass_l: cell(20),
-    pro: cell(15),
+    pro: cell(10),
   },
   "entrants.per_division.max": {
     // Owner decision 2026-12-13 (plan-limits D8): Community 16, Pro 64, Event Pass 128 - every sold plan states a figure. A NULL cell would

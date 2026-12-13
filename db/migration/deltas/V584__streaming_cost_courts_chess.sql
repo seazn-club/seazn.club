@@ -13,6 +13,7 @@
 --
 -- §1  What a stream session costs, decided at its start (task D1)
 -- §2  Places per division: Community 16, Pro 64, Event Pass 128 (task D8)
+-- §3  Divisions per competition: Community 4, Pro 10, Event Pass 15 (task D8)
 -- =============================================================================
 
 -- §1  What a stream session costs.
@@ -72,5 +73,21 @@ begin
   perform pg_temp.set_plan_figure_once('community',  'entrants.per_division.max',  16);
   perform pg_temp.set_plan_figure_once('pro',        'entrants.per_division.max',  64);
   perform pg_temp.set_plan_figure_once('event_pass', 'entrants.per_division.max', 128);
+end
+$$;
+
+-- §3  Divisions per competition (owner decision 2026-12-13): Community 4 (unchanged, stated so the file is the whole decision), Pro 10 (was 15),
+-- Event Pass 15 (was 25).
+--
+-- Written by the helper of §2, so a row that is not where this file expects it fails the migration. It moves what can be CREATED: a
+-- competition that already holds more divisions than its new figure keeps every one of them, and only a NEW division is refused
+-- (the door counts at creation and nowhere else). A staff override still wins and none is written or touched. Prod's largest
+-- competition holds 9 divisions (read 2026-12-13), so nobody is above the new figures there; staging holds test data only, and the
+-- section runs over it without an error.
+do $$
+begin
+  perform pg_temp.set_plan_figure_once('community',  'divisions.per_competition.max',  4);
+  perform pg_temp.set_plan_figure_once('pro',        'divisions.per_competition.max', 10);
+  perform pg_temp.set_plan_figure_once('event_pass', 'divisions.per_competition.max', 15);
 end
 $$;

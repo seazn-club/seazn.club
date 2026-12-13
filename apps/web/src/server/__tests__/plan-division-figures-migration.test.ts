@@ -4,8 +4,8 @@
 // through the file. The file is found by its NAME SUFFIX, never its number.
 //
 // Expected values come from the owner's decision of 2026-12-13, typed ONCE here as the decision itself (it is the oracle, not the file
-// under test): places per division Community 16, Pro 64, Event Pass 128. What is held: the three places rows are exactly those
-// figures after the file; every OTHER plan row (the retired larger rung, Enterprise) is untouched; a staff override and every entrant already in a division keep
+// under test): places per division Community 16, Pro 64, Event Pass 128, and divisions per competition Community 4 (unchanged), Pro 10,
+// Event Pass 15. What is held: the rows of those two keys are exactly those figures after the file; every OTHER plan row (the retired larger rung, Enterprise) is untouched; a staff override and every entrant already in a division keep
 // their rows (a figure moves what can be ADDED, it deletes nothing); the file runs over data above the new figures without error;
 // the empty database (nothing but the catalogue) applies too; and the figures are written by a statement that raises unless it hit
 // exactly one row, so a catalogue row that is not where the file expects it fails the migration instead of doing nothing.
@@ -19,10 +19,12 @@ import { migrationLocation, openMigrationScratch, type MigrationScratch } from "
 const HAS_DB = !!process.env.DATABASE_URL;
 const MIGRATION_SUFFIX = "__streaming_cost_courts_chess.sql";
 const PLACES = "entrants.per_division.max";
+const DIVISIONS = "divisions.per_competition.max";
 
 /** The owner's decision (2026-12-13): the figure each plan holds after the migration. */
 const DECIDED: Record<string, Record<string, number | null>> = {
   [PLACES]: { community: 16, pro: 64, event_pass: 128 },
+  [DIVISIONS]: { community: 4, pro: 10, event_pass: 15 },
 };
 
 let seeded: MigrationScratch;
@@ -31,6 +33,7 @@ let empty: MigrationScratch;
 const before = new Map<string, number | null>();
 let overrideOrg = "";
 let entrantsBefore = 0;
+let divisionsBefore = 0;
 
 beforeAll(async () => {
   if (!HAS_DB) return;
@@ -52,7 +55,10 @@ beforeAll(async () => {
   for (let i = 0; i < 40; i++) {
     await db`insert into entrants (division_id, org_id, kind, display_name) values (${division}, ${org}, 'individual', ${"Seed " + i})`;
   }
+  // ...and the same competition holding 20 divisions (a competition made when the Event Pass held 25: above every new figure).
+  for (let i = 0; i < 19; i++) await division40(db, org, comp);
   [{ n: entrantsBefore }] = await db<{ n: number }[]>`select count(*)::int as n from entrants`;
+  [{ n: divisionsBefore }] = await db<{ n: number }[]>`select count(*)::int as n from divisions`;
   await seeded.apply();
   await empty.apply();
 }, 900_000);
@@ -75,6 +81,7 @@ describe.skipIf(!HAS_DB)("the plan figures of the migration", () => {
     expect(await seeded.version()).toBe(loc.version);
     expect(await empty.version()).toBe(loc.version);
     expect(entrantsBefore, "the seeded division holds more places than Community's new figure").toBeGreaterThan(DECIDED[PLACES]!.community!);
+    expect(divisionsBefore, "the seeded competition holds more divisions than the largest new figure").toBeGreaterThan(DECIDED[DIVISIONS]!.event_pass!);
     expect(before.size, "the before-figures were read: one row per plan that states the key").toBeGreaterThanOrEqual(5);
   });
 
@@ -112,6 +119,8 @@ describe.skipIf(!HAS_DB)("the plan figures of the migration", () => {
     expect(rows.map((r) => r.int_value)).toEqual([200]);
     const [{ n }] = await seeded.db<{ n: number }[]>`select count(*)::int as n from entrants`;
     expect(n).toBe(entrantsBefore);
+    const [{ d }] = await seeded.db<{ d: number }[]>`select count(*)::int as d from divisions`;
+    expect(d, "a competition above the new divisions figure keeps every division").toBe(divisionsBefore);
   });
 
   it("second call: the figure statements, taken from the file, run again on the migrated catalogue and change nothing", async () => {

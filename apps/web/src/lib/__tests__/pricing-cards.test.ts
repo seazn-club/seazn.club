@@ -103,7 +103,8 @@ const matrixOf = (rows: Record<string, Record<string, number | null>>): MatrixDa
  */
 const FIXTURE_MATRIX: MatrixData = matrixOf({
   "competitions.max_active": { community: 2, pro: null },
-  "divisions.per_competition.max": { community: 4, event_pass: 25, pro: 15 },
+  // Owner decision 2026-12-13 (plan-limits D8): Community 4, Pro 10 (was 15), Event Pass 15 (was 25).
+  "divisions.per_competition.max": { community: 4, event_pass: 15, pro: 10 },
   // Owner decision 2026-12-13 (plan-limits D8): Community 16, Pro 64, Event Pass 128.
   "entrants.per_division.max": { community: 16, event_pass: 128, pro: 64 },
   // Basis points, the key a charge reads (V577): 5%, 2.5%, 3%.
@@ -315,7 +316,7 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
     bullets: [
       // The figure is the window's constant, never a number typed here: it moves with lib/event-pass-window.ts.
       `Upgrades ONE competition for ${PASS_WINDOW_DAYS} days from its first match`,
-      "25 divisions, 128 teams or players each",
+      "15 divisions, 128 teams or players each",
       "Advanced formats — americano, ladders",
       "2.5% platform fee on entry fees taken by card, not 5%",
       "Branded exports & public player cards",
@@ -325,9 +326,9 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
   },
   {
     array: "PRO_FEATURES",
-    why: "the Pro card on /pricing (and, sliced, the home ticket stub). Pinned to the live matrix by CARD_SURFACES below: competitions.max_active is null on pro but divisions.per_competition.max is a number (15 since V577), so the one bullet that covered both rows had to split into 'Unlimited competitions, N divisions each'; entrants.per_division.max is NULL on pro (V577), worded 'up to the format's maximum' because each format has its own ceiling; registration.fee_bps is 300. The capability bullets are boolean pro grants (stats.player.career, api.access, exports, dashboard.theme for the club colours (V396 took badge removal off Pro, so the badge bullet became false, and V397 split the accent colour onto its own Pro key — that is what replaced it), officials.auto (V393 brought it down from the deleted Pro Plus), discipline.enforced, news.auto, officials.marks; scoring.device_links left the card at V488, remote scoring being free on every plan). It must NOT claim a pro_plus-only feature — crossCardExclusivityFaults judges that against the rows. W1 (entitlements v18, owner ruling 2026-08-30): bullet 4 was 'Ball-by-ball & rally scoring, player stats'. V390 deleted scoring.ball_by_ball and scoring.rally_by_rally from plan_entitlements — recording detail is free on every plan — so two thirds of that sentence pointed at no row and sold Community something it already has. Only stats.player survived of the three then. W3-A (2026-09-06, V399) split `stats.player` again: the per-division record it named is now free on every plan too (the SAME falsehood class, one wave later), so bullet 4 was rewritten a second time to name the capability that is genuinely still Pro-only, the cross-division career rollup — its own new key, `stats.player.career`. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
+    why: "the Pro card on /pricing (and, sliced, the home ticket stub). Pinned to the live matrix by CARD_SURFACES below: competitions.max_active is null on pro but divisions.per_competition.max is a number (10 since the owner's decision of 2026-12-13; 15 from V577), so the one bullet that covered both rows had to split into 'Unlimited competitions, N divisions each'; entrants.per_division.max is NULL on pro (V577), worded 'up to the format's maximum' because each format has its own ceiling; registration.fee_bps is 300. The capability bullets are boolean pro grants (stats.player.career, api.access, exports, dashboard.theme for the club colours (V396 took badge removal off Pro, so the badge bullet became false, and V397 split the accent colour onto its own Pro key — that is what replaced it), officials.auto (V393 brought it down from the deleted Pro Plus), discipline.enforced, news.auto, officials.marks; scoring.device_links left the card at V488, remote scoring being free on every plan). It must NOT claim a pro_plus-only feature — crossCardExclusivityFaults judges that against the rows. W1 (entitlements v18, owner ruling 2026-08-30): bullet 4 was 'Ball-by-ball & rally scoring, player stats'. V390 deleted scoring.ball_by_ball and scoring.rally_by_rally from plan_entitlements — recording detail is free on every plan — so two thirds of that sentence pointed at no row and sold Community something it already has. Only stats.player survived of the three then. W3-A (2026-09-06, V399) split `stats.player` again: the per-division record it named is now free on every plan too (the SAME falsehood class, one wave later), so bullet 4 was rewritten a second time to name the capability that is genuinely still Pro-only, the cross-division career rollup — its own new key, `stats.player.career`. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
     bullets: [
-      "Unlimited competitions, 15 divisions each",
+      "Unlimited competitions, 10 divisions each",
       "64 teams or players per division",
       "3% platform fee on entry fees taken by card",
       "Career stats across competitions",

@@ -214,17 +214,22 @@ describe.skipIf(!HAS_DB)("the pass that is sold lifts a competition at least as 
     expect(flags).toBeGreaterThan(0);
     expect(caps).toBeGreaterThan(0);
     expect(flags + caps).toBe(rows.length);
-    // ONE key is lower on the sold rung by the owner's decision of 2026-12-13: the pass holds 128 teams or players per division (Pro 64), and
-    // the retired larger rung keeps the 512 it was seeded with until the contract migration. Everything else must still be no worse. The
-    // exemption is itself asserted, in both directions: it is the figure the owner decided on one side and the retired row on the other.
-    const OWNER_LOWERED = "entrants.per_division.max";
-    const OWNER_DECIDED_PASS_FIGURE = 128;
-    expect(await getLimit(orgId, OWNER_LOWERED, soldComp), "the sold pass's places per division are the owner's figure").toBe(OWNER_DECIDED_PASS_FIGURE);
+    // TWO keys are lower on the sold rung by the owner's decision of 2026-12-13: the pass holds 128 teams or players per division (the retired
+    // larger rung keeps the 512 it was seeded with) and 15 divisions per competition (the retired rung's 20), until the contract migration drops
+    // the retired rung. Everything else must still be no worse. The exemption is itself asserted, in both directions: it is the figure the
+    // owner decided on one side and the retired row on the other.
+    const OWNER_LOWERED: Record<string, number> = { "entrants.per_division.max": 128, "divisions.per_competition.max": 15 };
+    for (const [key, decided] of Object.entries(OWNER_LOWERED)) {
+      expect(await getLimit(orgId, key, soldComp), `the sold pass's ${key} is the owner's figure`).toBe(decided);
+      expect(
+        worse.filter((w) => w.startsWith(`${key}:`)).length,
+        `anti-vacuity: ${key}, a lowered key, was seen, so the exemption below is exercised`,
+      ).toBe(1);
+    }
     expect(
-      worse.filter((w) => w.startsWith(`${OWNER_LOWERED}:`)).length,
-      "anti-vacuity: the one lowered key was seen, so the exemption below is exercised",
-    ).toBe(1);
-    expect(worse.filter((w) => !w.startsWith(`${OWNER_LOWERED}:`)), "keys where the pass that is sold lifts less than the retired one did").toEqual([]);
+      worse.filter((w) => !Object.keys(OWNER_LOWERED).some((k) => w.startsWith(`${k}:`))),
+      "keys where the pass that is sold lifts less than the retired one did",
+    ).toEqual([]);
   });
 
   it("the sweep's comparison is live: the two rungs answer differently on the entrants cap", async () => {
