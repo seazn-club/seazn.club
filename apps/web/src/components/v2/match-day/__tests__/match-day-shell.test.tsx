@@ -113,6 +113,31 @@ beforeEach(() => {
   poll.tick = null;
 });
 
+// PR 4 D3 (m4): the cost table the page read reaches the court sheet's radios through two hops - the shell puts it in the ctx it hands the
+// court focus, and the focus hands that ctx to the sheet it opens. Neither hop shows in the markup of a closed sheet, so each is read off
+// the props. The table is a marker object: the hops pass it on, they never build it.
+describe("PR 4 D3 - the stream cost table reaches the court sheet", () => {
+  it("the shell hands the focus a ctx carrying the table, and the real focus hands the same ctx to the sheet it opens (checked=2 hops)", () => {
+    const table = { marker: "the-table" } as unknown as NonNullable<MatchDayShellProps["streamCosts"]>;
+    const link = { link_id: "link-1", target_label: "Seazn", expires_at: "2026-11-01T00:00:00.000Z", phone: "none", paired_at: null, refusal: null, tail_ends_at: null } as unknown as NonNullable<MatchDayCourt["stream_link"]>;
+    const L1 = court("c-1", "Court 1", { stream_link: link });
+    const shell = renderIsland(MatchDayShell, { ...props(view([L1, C2], "2026-10-31T11:00:00.000Z")), orgId: "org-1", streamCosts: table });
+    type FocusProps = Parameters<typeof CourtFocus>[0];
+    const focusProps = parts(shell.tree()).focus as unknown as FocusProps;
+    let checked = 0;
+    expect(focusProps.ctx.streamCosts, "hop 1: shell -> focus").toBe(table);
+    checked++;
+    const focus = renderIsland(CourtFocus, focusProps);
+    const band = focus.tree().find((el) => el.type === CourtStreamBand);
+    (propsOf(band!).onShowQr as () => void)();
+    const sheet = focus.tree().find((el) => el.type === CourtStreamSheet);
+    expect(sheet, "PREMISE: the focus opened its sheet").toBeDefined();
+    expect((propsOf(sheet!).ctx as { streamCosts?: unknown }).streamCosts, "hop 2: focus -> sheet").toBe(table);
+    checked++;
+    expect(checked).toBe(2);
+  });
+});
+
 describe("M5b — a refusal is held through the refresh it triggers", () => {
   it("onRefused shows the notice on the court it came from, refreshes, and the notice is still there after the refresh lands", async () => {
     const island = renderIsland(MatchDayShell, props(view([C1, C2], "2026-10-31T11:00:00.000Z")));
