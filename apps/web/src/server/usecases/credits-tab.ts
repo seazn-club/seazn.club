@@ -158,6 +158,7 @@ export async function creditHistory(walletId: string, limit = HISTORY_LIMIT): Pr
       from ai_credit_ledger l
       left join organizations o on o.id::text = l.spent_by_org_id
      where l.wallet_id = ${walletId}
+       and l.delta <> 0 -- a row of 0 only holds a payment's key (recordPackRefund): not a movement of credits
      order by l.created_at desc
      limit ${limit}`;
   return rows.map((r) => ({
