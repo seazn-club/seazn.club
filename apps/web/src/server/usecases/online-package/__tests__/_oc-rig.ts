@@ -17,7 +17,7 @@ import {
   creditBreakdown, grantMonthlyStreamCredits, recordPurchase, recordStreamPackRefund, streamMonthlyGrantKey, streamMonthlyPeriod,
   streamMonthlyRate, type StreamCreditBreakdown,
 } from "@/server/usecases/stream-credits";
-import { onlinePackageQuote, payOnlinePackage, type PayResult } from "@/server/usecases/online-package";
+import { debitForPackage, onlinePackageQuote, payOnlinePackage, type PayResult } from "@/server/usecases/online-package";
 
 /** The catalogue's credits per 16 players (owner ruling 2026-12-13; V577 seeds it for community and pro): the rate a package bought or changed today is
  *  priced at. A premise, checked against `plan_entitlements` by `expectCatalogueRate`, never read from the catalogue to compute an expectation. */
@@ -273,6 +273,25 @@ export async function orgLedgerCount(orgId: string): Promise<number> {
 /** Every package row a division ever had (live or refunded), oldest first. */
 export async function packagesOf(divisionId: string): Promise<PackageState[]> {
   return sql<PackageState[]>`select ${packageCols()} from division_online_packages where division_id = ${divisionId} order by created_at, id`;
+}
+
+/** A package as the app version before the deploy left it: the real ledger writer debits `credits` at the OLD rate's table, then the row
+ *  says paid at `size` with `cameras`, rate 1 (what V584 gives every row that existed). Answers the package id. */
+export async function oldRatePackage(o: Org, divisionId: string, size: OnlineSize, cameras: boolean): Promise<string> {
+  const live = await liveOf(divisionId);
+  const credits = gcPrice(size, cameras, OLD_RATE);
+  const rate = await streamMonthlyRate(o.orgId);
+  await sql.begin((tx) => debitForPackage(tx, { orgId: o.orgId, packageId: live.id, credits, rate, size }));
+  await sql`
+    update division_online_packages
+       set size = ${size}, cameras_paid = ${cameras}, credits_paid = ${credits}, credits_per_16 = ${OLD_RATE},
+           paid_at = now(), paid_by = ${o.auth.userId}::uuid
+     where id = ${live.id}`;
+  const after = await liveOf(divisionId);
+  expect(after, "premise: the seeded package is what the old app left").toMatchObject({
+    size, cameras_paid: cameras, credits_paid: credits, credits_refunded: 0, credits_forfeited: 0, credits_per_16: OLD_RATE,
+  });
+  return live.id;
 }
 
 /** The division's one live row (refunded_at null), asserted present. */

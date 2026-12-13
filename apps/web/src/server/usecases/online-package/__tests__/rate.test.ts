@@ -29,13 +29,12 @@ import { sql, type Tx } from "@/lib/db";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { OnlineSize } from "@/lib/online-chess-package";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
-import { streamMonthlyRate } from "@/server/usecases/stream-credits";
 import {
-  assertBooks, assertRoundsFit, debitForPackage, livePackage, onlinePackageQuote, payOnlinePackage, type PackageQuote,
+  assertBooks, assertRoundsFit, livePackage, onlinePackageQuote, payOnlinePackage, type PackageQuote,
 } from "@/server/usecases/online-package";
 import {
   CATALOGUE_RATE, OLD_RATE, balance, buy, expectBooks, expectCatalogueRate, expectLeafPrices, gcPrice, liveOf, ocCompetition, ocDivision,
-  ocOrg, orgLedgerCount, packageLedger, refusal, seedSwiss, type Org,
+  ocOrg, oldRatePackage, orgLedgerCount, packageLedger, refusal, seedSwiss, type Org,
 } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -66,25 +65,6 @@ async function rig() {
   const comp = await ocCompetition(o);
   const d = await ocDivision(o, comp);
   return { o, comp, d };
-}
-
-/** A package as the app version before the deploy left it: the real ledger writer debits `credits` at the OLD rate's table, then the row
- *  says paid at `size` with `cameras`, rate 1 (what V584 gives every row that existed). Answers the package id. */
-async function oldRatePackage(o: Org, divisionId: string, size: OnlineSize, cameras: boolean): Promise<string> {
-  const live = await liveOf(divisionId);
-  const credits = gcPrice(size, cameras, OLD_RATE);
-  const rate = await streamMonthlyRate(o.orgId);
-  await inTx((tx) => debitForPackage(tx, { orgId: o.orgId, packageId: live.id, credits, rate, size }));
-  await sql`
-    update division_online_packages
-       set size = ${size}, cameras_paid = ${cameras}, credits_paid = ${credits}, credits_per_16 = ${OLD_RATE},
-           paid_at = now(), paid_by = ${o.auth.userId}::uuid
-     where id = ${live.id}`;
-  const after = await liveOf(divisionId);
-  expect(after, "premise: the seeded package is what the old app left").toMatchObject({
-    size, cameras_paid: cameras, credits_paid: credits, credits_refunded: 0, credits_forfeited: 0, credits_per_16: OLD_RATE,
-  });
-  return live.id;
 }
 
 const quoteOf = (o: Org, divisionId: string, size: OnlineSize, cameras?: boolean): Promise<PackageQuote> =>
