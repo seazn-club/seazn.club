@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import { ApiV1Error } from "@/lib/client-v1";
 import { mapSaveError } from "@/components/registration-hub-save-error";
 import { ENTRANT_KIND_NOT_ALLOWED } from "@/lib/division-entrant-kinds";
-import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
+import { ONLINE_PACKAGE_CODES, ONLINE_SIZES, type OnlineSize } from "@/lib/online-chess-package";
 import { capacityOverPlanError } from "@/lib/registration-capacity";
 import { onlineSizeFullError } from "@/server/external-play/online-entrant-cap";
 // RS004 review finding 2: api-v1/schemas/ is explicitly NOT server-only (pure
@@ -181,13 +181,16 @@ describe("mapSaveError - ENTRANT_KIND_NOT_ALLOWED", () => {
 // one up, so the mapper routes it to the capacity field AND keeps the code and the refusal's numbers for the panel to say it in the
 // organiser's language. The refusal here is the one the server really throws, converted to what the client receives.
 describe("mapSaveError - ONLINE_SIZE_FULL", () => {
-  // The ladder (spec 5.2), typed here: each size below the platform's 256 and the one above it.
-  const LADDER: [number, number][] = [[16, 32], [32, 64], [64, 128], [128, 256]];
+  // The ladder's own declaration: the sizes on sale, ascending (256 came off sale on 2026-12-13), each with the one above it - none at the
+  // largest. Read off the ladder, not off nextSize(), so a size added or taken off sale moves the table with it.
+  const LADDER: [OnlineSize, OnlineSize | null][] = ONLINE_SIZES.map((size, i): [OnlineSize, OnlineSize | null] => [size, ONLINE_SIZES[i + 1] ?? null]);
 
-  it("routes the code to capacity and carries the code and both numbers, for every size under 256", () => {
+  it("routes the code to capacity and carries the code and both numbers, for every size on sale (the largest has no next size: null)", () => {
+    expect([...ONLINE_SIZES], "premise: ascending").toEqual([...ONLINE_SIZES].sort((a, b) => a - b));
+    expect(LADDER.filter(([, next]) => next === null), "premise: exactly one size has no next, the largest").toEqual([[ONLINE_SIZES[ONLINE_SIZES.length - 1], null]]);
     let checked = 0;
     for (const [size, next] of LADDER) {
-      const refusal = onlineSizeFullError(size as 16 | 32 | 64 | 128);
+      const refusal = onlineSizeFullError(size);
       const err = new ApiV1Error(refusal.message, refusal.status, refusal.code!, refusal.extra as Record<string, unknown>);
       expect(mapSaveError(err), `size ${size}`).toEqual({
         field: "capacity",
@@ -197,7 +200,8 @@ describe("mapSaveError - ONLINE_SIZE_FULL", () => {
       });
       checked++;
     }
-    expect(checked, "anti-vacuity: four sizes checked").toBe(4);
+    expect(checked, "anti-vacuity: every size on sale checked").toBe(ONLINE_SIZES.length);
+    expect(checked, "anti-vacuity: the four sizes on sale").toBeGreaterThanOrEqual(4);
   });
 
   it("a refusal with no extra still routes to capacity (the panel then keeps the server's sentence)", () => {

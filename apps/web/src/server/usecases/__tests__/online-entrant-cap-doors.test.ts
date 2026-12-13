@@ -13,6 +13,10 @@
 // sign-ups + the online switch, Reinstate), the lock each door takes (a held `division:` lock blocks it), and two adds racing for
 // the last place on two connections.
 //
+// 256 came off sale (2026-12-13, plan limits PR 4 D4): no size on sale holds more than the largest, 128. A division holding 129 to 256 places can
+// therefore not be sized, and the switch refuses it ONLINE_SIZE_FULL (`size` the largest, `nextSize` null) - the platform's own line (256, 422
+// ONLINE_PLAY_TOO_MANY_ENTRANTS past it) is judged first. The blocks that walk the switch say so below, with the sizes read off the ladder.
+//
 // Real Postgres required (skipped without DATABASE_URL). Another sport: badminton and generic stand for "every other sport" at the
 // doors; the registry-wide sweep over every sport is in external-play/__tests__/online-entrant-cap.test.ts.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -50,6 +54,10 @@ import { seedOwner, seedPlayer, type SeedPlayer } from "./_external-play-seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const MAX = ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION;
+/** The largest Online Chess size on sale, read off the ladder (256 left it on 2026-12-13): the most places a division can hold and go online. */
+const LARGEST = ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
+/** What turning online play on is refused with for a division holding more than LARGEST places and no more than MAX: no size on sale holds it. */
+const NO_SIZE_HOLDS_IT = { status: 422, code: "ONLINE_SIZE_FULL", extra: { size: LARGEST, nextSize: null } } as const;
 const PLAN_KEY = "entrants.per_division.max";
 const BADMINTON = builtinModules.find((m) => m.key === "badminton")!;
 const FEES = { fee_cents: 0, currency: "gbp", payment_method: "offline" as const };
@@ -60,6 +68,10 @@ beforeAll(async () => {
   // Anti-vacuity: the rows below only mean "the min" while Community's own cap is under the online cap, and above 2 (a batch of two).
   expect(PLANS.community.cap, "premise: Community's cap binds under the online cap").toBeLessThan(MAX);
   expect(PLANS.community.cap, "premise: Community's cap leaves room for a batch of two").toBeGreaterThan(2);
+  // Anti-vacuity: the band the switch refuses by size is the places above the largest size on sale and up to the platform's line, so it
+  // is only a band while the ladder is ascending and its largest is under that line.
+  expect([...ONLINE_SIZES], "premise: the ladder is ascending").toEqual([...ONLINE_SIZES].sort((a, b) => a - b));
+  expect(LARGEST, "premise: the largest size on sale is under the platform's line").toBeLessThan(MAX);
 });
 
 afterAll(async () => {
@@ -173,8 +185,9 @@ async function addOne(auth: AuthCtx, kind: Kind, divisionId: string): Promise<un
   return createEntrants(auth, divisionId, [entry]);
 }
 
-type Verdict = "ok" | "plan" | "online" | "too_many";
-/** What a door's refusal IS: the plan's own 402, the online cap's own 422, the switch's own 422 - or no refusal at all. */
+type Verdict = "ok" | "plan" | "online" | "too_many" | "size_full";
+/** What a door's refusal IS: the plan's own 402, the online cap's own 422, the switch's own 422, the size's own 422 (no size on sale holds
+ *  the places) - or no refusal at all. */
 async function verdictOf(run: () => Promise<unknown>): Promise<Verdict> {
   try {
     await run();
@@ -187,6 +200,10 @@ async function verdictOf(run: () => Promise<unknown>): Promise<Verdict> {
       return "online";
     }
     if (e.code === ONLINE_PLAY_TOO_MANY_ENTRANTS) return "too_many";
+    if (e.code === "ONLINE_SIZE_FULL") {
+      expect(e.status, "the size is never the plan-limit 402").toBe(422);
+      return "size_full";
+    }
     throw err;
   }
 }
@@ -692,17 +709,28 @@ describe.skipIf(!HAS_DB)("door: turning online play on (patchDivision)", () => {
   const storedOnline = async (divisionId: string): Promise<string | null> =>
     ((await sql<{ config: { onlinePlay?: string } }[]>`select config from divisions where id = ${divisionId}`)[0]!.config.onlinePlay ?? null);
 
-  it("an empty division, then 256 entrants: both can go online; 257 is refused ONLINE_PLAY_TOO_MANY_ENTRANTS with both numbers, and stays over the board", async () => {
+  it("an empty division and one holding the largest size on sale can go online; 129 to 256 places are refused ONLINE_SIZE_FULL (no size holds them), 257 ONLINE_PLAY_TOO_MANY_ENTRANTS with both numbers; a refusal leaves it over the board", async () => {
     const { auth } = await orgOn("cap-256");
     let checked = 0;
-    for (const [n, want] of [[0, "ok"], [MAX, "ok"], [MAX + 1, "too_many"]] as const) {
+    const seen = new Set<Verdict>();
+    // The empty case first, then each side of the largest size on sale and of the platform's own line.
+    for (const [n, want] of [[0, "ok"], [LARGEST, "ok"], [LARGEST + 1, "size_full"], [MAX, "size_full"], [MAX + 1, "too_many"]] as const) {
       const { division } = await divisionOf(auth, "otb");
       await fillEntrants(division.id, n);
       expect(await verdictOf(() => turnOn(auth, division)), `${n} entrants`).toBe(want);
       expect(await storedOnline(division.id), `${n} entrants: what is stored`).toBe(want === "ok" ? "lichess" : null);
+      seen.add(want);
       checked += 1;
     }
-    expect(checked).toBe(3);
+    expect(checked).toBe(5);
+    expect([...seen].sort(), "the sweep reaches all three answers").toEqual(["ok", "size_full", "too_many"]);
+    // The size's own refusal at the platform's line, with the largest size and no next one: the organiser is told no size holds the places.
+    const full = await divisionOf(auth, "otb");
+    await fillEntrants(full.division.id, MAX);
+    await expect(turnOn(auth, full.division)).rejects.toMatchObject({
+      ...NO_SIZE_HOLDS_IT,
+      message: expect.stringContaining(String(MAX)),
+    });
     const { division } = await divisionOf(auth, "otb");
     await fillEntrants(division.id, MAX + 1);
     await expect(turnOn(auth, division)).rejects.toMatchObject({
@@ -873,16 +901,16 @@ describe.skipIf(!HAS_DB)("the online switch counts the sign-ups already let in (
   const turnOn = (auth: AuthCtx, division: { id: string; config: unknown }) =>
     patchDivision(auth, division.id, { config: { ...(division.config as Record<string, unknown>), onlinePlay: "lichess" } });
 
-  it("an empty division goes online; 256 pending sign-ups and no entrant go online; 257 do not - and the refusal names both numbers", async () => {
+  it("an empty division goes online; pending sign-ups and no entrant count: the largest size's worth go online, up to 256 are refused by size, 257 by the platform's line - and the refusal names both numbers", async () => {
     let checked = 0;
-    for (const [pending, want] of [[0, "ok"], [MAX, "ok"], [MAX + 1, "too_many"]] as const) {
+    for (const [pending, want] of [[0, "ok"], [LARGEST, "ok"], [LARGEST + 1, "size_full"], [MAX, "size_full"], [MAX + 1, "too_many"]] as const) {
       const r = await regRig("cap-256", "otb", "manual");
       await r.pendingSignUps(pending);
       expect(await entrantCount(r.division.id), "premise: no entrant exists - the old count read 0").toBe(0);
       expect(await verdictOf(() => turnOn(r.auth, r.division)), `${pending} pending sign-ups`).toBe(want);
       checked += 1;
     }
-    expect(checked).toBe(3);
+    expect(checked).toBe(5);
     const r = await regRig("cap-256", "otb", "manual");
     await r.pendingSignUps(120);
     await fillEntrants(r.division.id, 137);
@@ -893,12 +921,20 @@ describe.skipIf(!HAS_DB)("the online switch counts the sign-ups already let in (
     });
   });
 
-  it("withdrawn entrants and waitlisted sign-ups do not count: 256 live + 30 withdrawn + 30 waitlisted still goes online", async () => {
+  it("withdrawn entrants and waitlisted sign-ups do not count: the largest size's worth live + 30 withdrawn + 30 waitlisted still goes online, and the same rows with one live more are refused by size", async () => {
     const r = await regRig("cap-256", "otb", "manual");
-    await fillEntrants(r.division.id, MAX + 30);
+    await fillEntrants(r.division.id, LARGEST + 30);
     await sql`update entrants set status = 'withdrawn' where id in (select id from entrants where division_id = ${r.division.id} order by id limit 30)`;
     for (let i = 0; i < 3; i++) await r.waiting();
+    expect(await heldOf(r.division.id), "premise: the withdrawn and the waitlisted are not held").toBe(LARGEST);
     await expect(turnOn(r.auth, r.division)).resolves.toBeTruthy();
+    // The negative of the same rows: one more live entrant and the count the switch judges is over the largest size.
+    const over = await regRig("cap-256", "otb", "manual");
+    await fillEntrants(over.division.id, LARGEST + 31);
+    await sql`update entrants set status = 'withdrawn' where id in (select id from entrants where division_id = ${over.division.id} order by id limit 30)`;
+    for (let i = 0; i < 3; i++) await over.waiting();
+    expect(await heldOf(over.division.id), "premise: one live place over the largest size").toBe(LARGEST + 1);
+    await expect(turnOn(over.auth, over.division)).rejects.toMatchObject(NO_SIZE_HOLDS_IT);
   });
 });
 
@@ -1585,7 +1621,12 @@ describe.skipIf(!HAS_DB)("the 256 line, typed from the ruling, at every door (ow
       const { auth } = await orgOn(PLAN);
       const fits = await divisionOf(auth, "otb");
       await fillEntrants(fits.division.id, ACCEPTED);
-      await expect(turnOn(auth, fits.division), "switch: 256 entrants").resolves.toBeTruthy();
+      // 256 came off sale: the places the platform lets an online division hold are not all a size on sale's. The switch takes the
+      // largest size's worth, refuses the rest of the platform's 256 by size (no size holds them), and the 257th by the platform's line.
+      const sized = await divisionOf(auth, "otb");
+      await fillEntrants(sized.division.id, LARGEST);
+      await expect(turnOn(auth, sized.division), "switch: the largest size's worth").resolves.toBeTruthy();
+      await expect(turnOn(auth, fits.division), "switch: 256 entrants, no size on sale holds them").rejects.toMatchObject(NO_SIZE_HOLDS_IT);
       const over = await divisionOf(auth, "otb");
       await fillEntrants(over.division.id, REFUSED);
       await expect(turnOn(auth, over.division), "switch: 257 entrants").rejects.toMatchObject({
@@ -1692,22 +1733,26 @@ describe.skipIf(!HAS_DB)("Reinstate and the online switch judge min(plan cap, 25
   });
 
   it("every plan size: the online switch takes a division holding its line and refuses one more - the plan's 402 below 256, the switch's own 422 at and above", async () => {
-    // [plan, the line (min(plan, 256)), the refusal past it]. The state past the line is one the product reaches: over the board the
-    // plan counts entrant ROWS, so the line's rows plus a sign-up let in (no entrant yet) is a division the plan admitted.
-    const table: [PlanName, number, Verdict][] = [
-      ["community", PLANS.community.cap!, "plan"],
-      ["size-pack-96", 96, "plan"],
-      ["cap-128", 128, "plan"],
-      ["cap-256", 256, "too_many"], // the tie goes to the online cap
-      ["cap-512", 256, "too_many"],
-      ["unlimited", 256, "too_many"],
+    // [plan, the line (min(plan, 256)), what holding the line is answered with, the refusal past it]. A line above the largest size on sale
+    // (256 came off sale) is answered by the size's own 422: no size holds it. The state past the line is one the product reaches: over
+    // the board the plan counts entrant ROWS, so the line's rows plus a sign-up let in (no entrant yet) is a division the plan admitted.
+    const table: [PlanName, number, Verdict, Verdict][] = [
+      ["community", PLANS.community.cap!, "ok", "plan"],
+      ["size-pack-96", 96, "ok", "plan"],
+      ["cap-128", 128, "ok", "plan"],
+      ["cap-256", 256, "size_full", "too_many"], // the tie goes to the online cap
+      ["cap-512", 256, "size_full", "too_many"],
+      ["unlimited", 256, "size_full", "too_many"],
     ];
     let checked = 0;
-    for (const [plan, line, past] of table) {
+    const holdingTheLine = new Set<Verdict>();
+    for (const [plan, line, holds, past] of table) {
+      expect(holds, `${plan}: holding the line is answered by the size's room, read off the ladder`).toBe(line <= LARGEST ? "ok" : "size_full");
       const fits = await regRig(plan, "otb", "manual");
       await fillEntrants(fits.division.id, line);
-      expect(await verdictOf(() => turnOn(fits.auth, fits.division)), `${plan}: ${line} held`).toBe("ok");
-      expect(await storedOnline(fits.division.id)).toBe("lichess");
+      expect(await verdictOf(() => turnOn(fits.auth, fits.division)), `${plan}: ${line} held`).toBe(holds);
+      expect(await storedOnline(fits.division.id), `${plan}: ${line} held, what is stored`).toBe(holds === "ok" ? "lichess" : null);
+      holdingTheLine.add(holds);
       const over = await regRig(plan, "otb", "manual");
       await fillEntrants(over.division.id, line);
       await over.pendingSignUps(1);
@@ -1717,6 +1762,7 @@ describe.skipIf(!HAS_DB)("Reinstate and the online switch judge min(plan cap, 25
       checked += 1;
     }
     expect(checked, "plans walked").toBe(table.length);
+    expect([...holdingTheLine].sort(), "the table reaches both answers at the line").toEqual(["ok", "size_full"]);
   });
 
   it("a plan cap of 128 switching online holding 200 (rows 128 + 72 sign-ups): the plan's refusal, not the 256 that used to let it through", async () => {
