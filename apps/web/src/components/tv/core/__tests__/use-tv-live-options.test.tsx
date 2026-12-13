@@ -10,7 +10,7 @@ import { renderIsland } from "@/components/__tests__/_hook-harness";
 import type { ChannelEvents } from "@/components/overlay/live/overlay-live-transport";
 import { STALE_AFTER_MS } from "../tv-health";
 import type { TvTarget } from "../tv-transport";
-import { READ_DEADLINE_MS, READ_RETRY_MS, useTvLive, type TvLiveDeps, type TvLiveOptions } from "../use-tv-live";
+import { IDLE_POLL_MS, READ_DEADLINE_MS, READ_RETRY_MS, useTvLive, type TvLiveDeps, type TvLiveOptions } from "../use-tv-live";
 import { intervalLedger } from "./_live-rig";
 
 type View = { state: string; nextRefreshAt: string | null; n: number };
@@ -184,6 +184,21 @@ describe("safetyMs: a read while push is healthy", () => {
     await advance(STALE_AFTER_MS);
     expect(screen.health(), "no heartbeat for the stale threshold").toBe("stale");
     screen.unmount();
+  });
+});
+
+describe("idleMs: a push screen with nothing to listen to", () => {
+  it("reads at its own pace; without the option its first read is at IDLE_POLL_MS", async () => {
+    for (const [extra, every] of [[{ idleMs: 10_000 }, 10_000], [{}, IDLE_POLL_MS]] as const) {
+      const f = fakes();
+      const Idle = () => (useTvLive<View>({ view: { state: "on_air", nextRefreshAt: null, n: 0 } }, { code: "ABCDEFGH", realtime: true, targetOf: () => null, liveOf, ...extra }, f.deps), <i />);
+      const island = renderIsland(Idle, {});
+      await advance(every - 1);
+      expect(f.read, `${every}: not yet`).not.toHaveBeenCalled();
+      await advance(1);
+      expect(f.read, `${every}: now`).toHaveBeenCalledTimes(1);
+      island.unmount();
+    }
   });
 });
 

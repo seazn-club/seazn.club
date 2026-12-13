@@ -202,19 +202,25 @@ export async function publicChannel(
     themeStyle: styleOf(publicThemeStyleChain(shell.competition.branding, shell.org.branding)),
     sponsors: [],
     divisions,
-    live: await liveCourtMatches(
-      {
-        orgId: shell.org.id,
-        competitionId: shell.competition.id,
-        divisionIds: pages.map((page) => page.division.id),
-        fixtureIds: new Set(fixtureIds),
-      },
-      now,
-    ),
+    live: (
+      await liveCourtMatches(
+        {
+          orgId: shell.org.id,
+          competitionId: shell.competition.id,
+          divisionIds: pages.map((page) => page.division.id),
+          fixtureIds: new Set(fixtureIds),
+        },
+        now,
+      )
+    ).map(withoutTime),
     generatedAt: now.toISOString(),
     nextRefreshAt: null,
   };
 }
+
+/** The public screen draws no running time of any kind (`matchTime` false), so none rides its payload either: the read describes a
+ *  match as a court screen does, and a page that is cached and read by anyone has no use for the match's clock. */
+const withoutTime = (live: ChannelLive): ChannelLive => ({ ...live, match: { ...live.match, elapsed: null, clock: null } });
 
 /** The channel of a link that opens nothing: none of the organisation's data. A FRESH object each time, as the court's and the wall's
  *  neutral views are (`court-view.ts`), so a caller that adds a field never changes the next caller's answer. `generatedAt` is the
@@ -240,7 +246,7 @@ export async function tvChannel(link: TvLink, opts: { locale: Locale }, now: Dat
   // answers a revoked row too.)
   const current = await resolveTvCode(link.code);
   if (current === null || current.kind !== "slideshow" || current.competitionId === null) return unavailable();
-  // The organisation pin: nothing in the schema holds a link's competition to the link's own organisation.
+  // The link is re-checked on every read: the competition must belong to the link's own organisation, and an archived one opens nothing.
   const [competition] = await sql<{ id: string; name: string; branding: unknown; org_slug: string; timezone: string | null }[]>`
     select c.id, c.name, c.branding, o.slug as org_slug, o.timezone
       from competitions c join organizations o on o.id = c.org_id

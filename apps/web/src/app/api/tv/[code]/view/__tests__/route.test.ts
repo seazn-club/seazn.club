@@ -29,7 +29,8 @@ import { msgFor } from "@/lib/messages-i18n";
 import { resolveDeviceLinkToken } from "@/server/usecases/device-links";
 import { createSponsor } from "@/server/usecases/sponsors";
 import { between, place, seedDay, setStatus, type Day, type Fx } from "@/server/usecases/__tests__/_match-day-seed";
-import { TV_VIEW_IP_LIMIT } from "@/server/tv/view-endpoint";
+import { MIN_READ_GAP_MS, SAFETY_READ_MS } from "@/components/tv/channel/channel-clock";
+import { TV_VIEW_CODE_LIMIT, TV_VIEW_IP_LIMIT } from "@/server/tv/view-endpoint";
 import { createTvLink, generateTvCode, regenerateTvLink, revokeTvLink, setScoringQr, type TvLink } from "@/server/tv/links";
 import { GET } from "../route";
 
@@ -445,6 +446,22 @@ describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: a slideshow's poll (g)", () =
   });
 });
 
+// The limits are numbers: what they must carry comes from the channel's own pace (`channel-clock.ts`), never from the limit under test.
+describe("GET /api/tv/{code}/view: the per-code limit carries the channel's own pace", () => {
+  /** A joined channel screen reads at most once every `MIN_READ_GAP_MS` (a nudge on every change), plus a safety read a minute. */
+  const FASTEST_A_MINUTE = 60_000 / MIN_READ_GAP_MS + 60_000 / SAFETY_READ_MS;
+  const BURST = 20;
+  const SCREENS_OF_ONE_CODE = 4;
+
+  it("four channel screens of ONE code behind one address, at the channel's fastest pace plus a reconnect burst, fit under the limit; the number is 300", () => {
+    expect(FASTEST_A_MINUTE, "premise: the pace is read from the channel's constants").toBe(31);
+    const needed = SCREENS_OF_ONE_CODE * FASTEST_A_MINUTE + BURST;
+    expect(TV_VIEW_CODE_LIMIT.max).toBeGreaterThanOrEqual(needed);
+    expect(TV_VIEW_CODE_LIMIT.max, "the limit is a number a hall can be told").toBe(300);
+    expect(TV_VIEW_CODE_LIMIT.failClosed, "and the door stays open when the limiter cannot count").toBe(false);
+  });
+});
+
 describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: rate limiting (e)", () => {
   /** The reads a screen makes in a minute, beyond its poll: reconnect bursts (a join read, a nudge read, a visibility resume) and the
    *  midnight re-read. A match in play is polled every 5 s: 12 polls a minute plus 20 of those is what the limit must carry for ONE screen. */
@@ -485,6 +502,13 @@ describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: rate limiting (e)", () => {
       served++;
     }
     expect(served).toBe(116);
+  });
+
+  it("four channel screens of ONE code behind one address, each reading every 2 s at its fastest, plus a reconnect burst, are all served", async () => {
+    const { link } = await rig();
+    const ip = freshIp();
+    const READS = 4 * (60_000 / MIN_READ_GAP_MS + 60_000 / SAFETY_READ_MS) + BURST;
+    for (let i = 0; i < READS; i++) expect((await call(link.code, ip)).status, `read ${i + 1} of ${READS}`).toBe(200);
   });
 
   it("a hall of screens behind one address keeps working: nine screens, each polling twelve times in a minute (108 reads), none is refused", async () => {

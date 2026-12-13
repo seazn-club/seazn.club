@@ -1,6 +1,6 @@
 // The hall TV channel's build queue (`server/tv/channel/deck-queue.ts`): two builds at a time for the process, one a key, and no
 // build that can hold a lane or be piled on. No database and no sport: it queues whatever it is handed.
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -149,5 +149,42 @@ describe("the deck build queue", () => {
     expect(built, "the second waits for its key").toBe(1);
     held.open();
     expect([await first, await second]).toEqual([1, 2]);
+  });
+});
+
+describe("the limit timer of a build that finished in time", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("is cleared, so a later job for the same key is never refused at the old limit", async () => {
+    vi.useFakeTimers();
+    const LIMIT = 1_000;
+    // The first build of key "a" ends at once, far inside its limit.
+    expect(await queuedBuild("a", deckTicket(), async () => "a1", LIMIT)).toBe("a1");
+    expect(vi.getTimerCount(), "a finished build leaves no timer behind").toBe(0);
+    await vi.advanceTimersByTimeAsync(500);
+
+    // Both lanes taken by other keys, so the next job for "a" has to WAIT.
+    const holdB = gate();
+    const holdC = gate();
+    const b = queuedBuild("b", deckTicket(), async () => (await holdB.promise, "b"), 10_000);
+    const c = queuedBuild("c", deckTicket(), async () => (await holdC.promise, "c"), 10_000);
+    await vi.advanceTimersByTimeAsync(0);
+    let started = 0;
+    const second = queuedBuild("a", deckTicket(), async () => (++started, "a2"), LIMIT);
+    const outcome = second.then(
+      (value) => ({ value }),
+      (error: Error) => ({ error: error.message }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(started, "premise: the lanes are full, so it waits").toBe(0);
+
+    // Past where the first build's limit would have fired: a waiting job of its key must not be refused.
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    holdB.open();
+    expect(await b).toBe("b");
+    expect(await outcome, "it ran when a lane freed").toEqual({ value: "a2" });
+    expect(started).toBe(1);
+    holdC.open();
+    expect(await c).toBe("c");
   });
 });

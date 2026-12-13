@@ -79,7 +79,7 @@ const headerOf = (html: string) => [...elements(html, "tvc-colhead")[0]!.matchAl
 const rowsOf = (html: string) => elements(html, "tvc-row").map((row) => row.split('<span role="cell"').slice(1).map((c) => ({ cls: /class="([^"]*)"/.exec(c)?.[1] ?? "", text: text(`<span role="cell"${c}`) })));
 const shownBelow96rem = (cells: { cls: string }[]) => cells.filter((c) => !c.cls.split(" ").includes("tvc-tb"));
 
-const PLAIN_COLUMNS: StandingsSlideColumn[] = (["played", "won", "drawn", "lost"] as const).map((key) => ({ key, compact: true }));
+const PLAIN_COLUMNS: StandingsSlideColumn[] = (["played", "won", "drawn", "lost"] as const).map((key) => ({ key }));
 const slide = (rows: StandingsSlide["rows"], over: Partial<StandingsSlide> = {}): StandingsSlide => ({ kind: "standings", key: "table:s1:-:1", division: "Cup", caption: "League", columns: PLAIN_COLUMNS, level: false, rows, ...over });
 const played = { results: ["3", "3", "0", "0"], points: "9" };
 const entrants = (from: number, count: number): StandingsSlide["rows"] => Array.from({ length: count }, (_, i) => ({ rank: `${from + i}`, name: `Entrant ${from + i}`, ...played }));
@@ -151,7 +151,7 @@ describe("the header and every row share one template, whose only growing track 
     for (const results of [0, 3, 4, 5, 6]) {
       for (const ratio of [false, true]) {
         for (const tb of [0, 1, 2, 3]) {
-          const columns = (["played", "won", "otw", "otl", "drawn", "lost"] as const).slice(0, results).map((key) => ({ key, compact: true }));
+          const columns = (["played", "won", "otw", "otl", "drawn", "lost"] as const).slice(0, results).map((key) => ({ key }));
           const rows: StandingsSlide["rows"] = ["North Harbour Rovers", "West"].map((name, i) => ({
             rank: `${i + 1}`,
             name,
@@ -331,7 +331,7 @@ describe("at 1920 the 43-character name: whole on one line with no tie-breaks; w
     return px(cqw(varOf(html, "--tvc-room-wide"), "room"));
   }
   const SHAPES = [3, 4, 5, 6].flatMap((results) =>
-    [false, true].map((ratio) => ({ columns: (["played", "won", "otw", "otl", "drawn", "lost"] as const).slice(0, results).map((key) => ({ key, compact: true })) as StandingsSlideColumn[], ratio })),
+    [false, true].map((ratio) => ({ columns: (["played", "won", "otw", "otl", "drawn", "lost"] as const).slice(0, results).map((key) => ({ key })) as StandingsSlideColumn[], ratio })),
   );
   const needAtFloor = () => textWidth(NAME_FACE, LONG43, NAME_FLOOR * (STAGE_PX / 100));
 
@@ -470,7 +470,7 @@ describe("the scene prints the builder's columns in the public table's own order
         const bodies = rowsOf(html);
         bodies.forEach((cells, i) => expect(cells.slice(-columns.length).map((c) => c.text), `${m.key}: row ${i}`).toEqual(built.rows[i]!.tiebreaks));
         expect(bodies, `${m.key}: a row per entrant`).toHaveLength(rows.length);
-        shapes.add(`${built.columns.length}/${built.columns.filter((c) => c.compact).length}${built.rows.some((r) => r.pointRatio !== undefined) ? "+ratio" : ""}`);
+        shapes.add(`${built.columns.map((c) => c.key).join(",")}${built.rows.some((r) => r.pointRatio !== undefined) ? "+ratio" : ""}`);
         drawn++;
         withTiebreaks += columns.length;
       }

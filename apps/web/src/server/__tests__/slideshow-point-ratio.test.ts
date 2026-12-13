@@ -298,7 +298,7 @@ describe("W2d follow-up m8: the standings slide prints IIHF's W · OTW · OTL ·
   const byName = (slide: StandingsSlide) =>
     Object.fromEntries(slide.rows.map((r) => [r.name, Object.fromEntries(slide.columns.map((c, i) => [c.key, r.results[i]]))]));
 
-  it("IIHF: OT and shoot-out wins and losses in OTW/OTL, W and L regulation only (RBG §3.4); a phone keeps P and Pts", async () => {
+  it("IIHF: OT and shoot-out wins and losses in OTW/OTL, W and L regulation only (RBG §3.4)", async () => {
     const slide = await slideOf(iihfLeague(IDS));
     expect(slide.columns.map((c) => c.key), "RBG §3.4: GP · W · OTW · OTL · L, no D").toEqual(["played", "won", "otw", "otl", "lost"]);
     // RBG §3.4: Ash won in regulation, overtime and the shoot-out, and lost in overtime and the shoot-out — 3+2+2+1+1 = 9.
@@ -307,8 +307,6 @@ describe("W2d follow-up m8: the standings slide prints IIHF's W · OTW · OTL ·
     expect(cells["Dogwood"], "a shoot-out loss and a regulation loss").toEqual({ played: "2", won: "0", otw: "0", otl: "1", lost: "1" });
     expect(cells["Cedar"], "a regulation win and an overtime loss").toEqual({ played: "2", won: "1", otw: "0", otl: "1", lost: "0" });
     expect(slide.rows.find((r) => r.name === "Ash")!.points).toBe("9");
-    // The public table's phone set for a split table (P, then Pts): every other count folds below the board's cut-off.
-    expect(slide.columns.filter((c) => c.compact).map((c) => c.key)).toEqual(["played"]);
     // The pair: the same rows with no rules to read (a stage the loader refused) print W and L as folded, never a split —
     // and, as the public table, no D on a table that holds no draw.
     const plain = await slideOf(iihfLeague(IDS), { tiebreakers: iihfLeague(IDS).doc.tiebreakers });
@@ -344,7 +342,7 @@ describe("W2d follow-up m8: the standings slide prints IIHF's W · OTW · OTL ·
           const slide = await slideOf({ doc, rows: rows.map(engineRow) }, doc, { sport_key: m.key, module_version: m.version });
           const drawOnTable = rows.some((r) => r.drawn > 0);
           const keys = drawOnTable ? (["played", "won", "drawn", "lost"] as const) : (["played", "won", "lost"] as const);
-          expect(slide.columns, `${label} ${state}`).toEqual(keys.map((key) => ({ key, compact: true })));
+          expect(slide.columns, `${label} ${state}`).toEqual(keys.map((key) => ({ key })));
           expect(slide.rows.map((r) => r.results), `${label} ${state}`).toEqual(rows.map((r) => keys.map((k) => String(r[k]))));
           plain++;
           if (drawOnTable) withD++;

@@ -6,8 +6,8 @@
 //
 //   1. OVERLAY surfaces (`components/overlay/**`, `app/overlay/**`, `server/overlay/**`) keep the full ban: nothing of the TV tree
 //      and never the mint (nor the device-link usecase or the view endpoint). A stream scene draws no board of the TV's.
-//   2. BOARD surfaces (the public kiosk route group, the signed-in slideshow routes, the shared kiosk chrome, the slideshow's server
-//      files and the kiosk phone card) draw the CHANNEL, so they may import `components/tv/channel/**` and two leaves of the core
+//   2. BOARD surfaces (the public kiosk route group, the signed-in slideshow routes, the shared kiosk chrome and the slideshow's server
+//      files) draw the CHANNEL, so they may import `components/tv/channel/**` and two leaves of the core
 //      (`tv-face`, `tv-labels`) and nothing else of the TV tree, and never the mint, the device-link usecase or the view endpoint.
 //      A DIRECT-import sweep, type imports included (a type is a coupling).
 //   3. The channel itself reaches no door, however far down: the transitive VALUE imports of `components/tv/channel/**` and
@@ -64,8 +64,8 @@ const BOARDS: readonly [string, string][] = [
   // The kiosk chrome the channel shares with the TV: guarded too, or it would be the transitive way a board could reach the TV.
   ["shared kiosk chrome", join(SRC, "components/kiosk")],
 ];
-/** Single files of the same surfaces: the slideshow's score cells, its server words and builders, and the kiosk phone card live in shared folders. */
-const BOARD_FILES: readonly RegExp[] = [/components\/v2\/slideshow[^/]*\.tsx?$/, /components\/public-site\/kiosk-[^/]*\.tsx?$/, /server\/slideshow-[^/]*\.ts$/];
+/** Single files of the same surfaces: the slideshow's score cells and its server words and builders live in shared folders. */
+const BOARD_FILES: readonly RegExp[] = [/components\/v2\/slideshow[^/]*\.tsx?$/, /server\/slideshow-[^/]*\.ts$/];
 
 /** Where a specifier points, as an absolute path without extension, or null for a package. `@/` is `src/`. */
 function resolved(fromFile: string, specifier: string): string | null {
@@ -244,7 +244,6 @@ describe("the scoring QR stays on /tv/{code}", () => {
     expect(specifiers, "anti-vacuity: no specifier parsed").toBeGreaterThan(0);
     for (const [label, n] of perSurface) expect(n, `anti-vacuity: ${label} read ${n} files`).toBeGreaterThan(0);
     expect(sources.some((s) => /components\/v2\/slideshow-score\.tsx$/.test(s.path)), "the slideshow's score cells were read").toBe(true);
-    expect(sources.some((s) => /components\/public-site\/kiosk-[^/]*\.tsx?$/.test(s.path)), "a kiosk component was read").toBe(true);
     expect(sources.some((s) => /server\/slideshow-labels\.ts$/.test(s.path)), "the slideshow's words were read").toBe(true);
     expect(sources.some((s) => /app\/slideshow\/competitions\/\[id\]\/page\.tsx$/.test(s.path)), "the signed-in competition screen was read").toBe(true);
     expect(sources.some((s) => /\(kiosk\)\/\[orgSlug\]\/\[competitionSlug\]\/present\/page\.tsx$/.test(s.path)), "the public Present screen was read").toBe(true);

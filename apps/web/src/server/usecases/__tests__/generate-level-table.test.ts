@@ -843,7 +843,6 @@ describe.skipIf(!HAS_DB)("W2d follow-up (m3, m8) — the organiser export and th
       }
       for (const [who, slide] of Object.entries(await boardSlides(s))) {
         expect(slide.columns.map((k) => k.key), `${c.sport} ${who}: the result columns`).toEqual(c.keys);
-        expect(slide.columns.every((k) => k.compact), `${c.sport} ${who}: nothing folds`).toBe(true);
         for (const [name, want] of Object.entries(c.want)) {
           expect(slide.rows.find((r) => r.name === name)!.results, `${c.sport} ${who} ${name}`).toEqual(want.map(String));
           checked++;

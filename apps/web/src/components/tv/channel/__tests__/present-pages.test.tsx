@@ -395,6 +395,25 @@ describe("a match in play on court: the live turn speaks the organisation's lang
   });
 });
 
+describe("a public Present page carries no running time in its payload", () => {
+  afterEach(() => {
+    onCourtNow.matches = [];
+  });
+
+  it.each(["division", "competition"] as const)("%s: the live match keeps its names and score, and its elapsed seconds and sport clock are null", async (which) => {
+    const read = liveMatch();
+    read.match = { ...read.match, elapsed: 754, clock: { clock: null, intermission: null, shootout: null, periodPlan: ["Q1", "Q2"] } };
+    expect([read.match.elapsed, read.match.clock?.periodPlan], "premise: the read hands both over").toEqual([754, ["Q1", "Q2"]]);
+    onCourtNow.matches = [read];
+    const page = which === "division" ? await divisionPage(orgData("en")) : await competitionPage(orgData("en"));
+    expect(page.props.data.live.length, "the match in play is on the screen's data").toBe(1);
+    const [live] = page.props.data.live;
+    expect(live!.match.elapsed, "no elapsed seconds").toBeNull();
+    expect(live!.match.clock, "no sport clock").toBeNull();
+    expect([live!.match.fixtureId, live!.match.sides[0]!.name, live!.sportKey, live!.courtName]).toEqual([read.match.fixtureId, "R. Kumar / S. Lee", "badminton", "Pista 1"]);
+  });
+});
+
 // --- Owner decision 2026-12-13: a phone opening a Present address gets the TV screen, with no card in front of it -------------
 describe("a Present address draws the TV screen itself, on any device", () => {
   // The pages are server components: nothing in them reads a width or a user agent, so the markup a phone is sent is the markup a

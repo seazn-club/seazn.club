@@ -35,7 +35,7 @@ import {
   type PointsRule,
   type StandingsRow,
 } from "@seazn/engine/competition";
-import { cellText, columnHeader, compactKeysOf, resultColumnsOf, tableColumns, tableLayoutFor, type DisplayLayout } from "@/server/public-site/standings-view";
+import { cellText, columnHeader, resultColumnsOf, tableColumns, tableLayoutFor, type DisplayLayout } from "@/server/public-site/standings-view";
 import type { MetricSpecLike } from "@/lib/public-site";
 import { slideTiebreakColumns, swissOnlyKeysOf } from "@/lib/slide-tiebreak-columns";
 import type { TKey } from "@/lib/i18n-runtime";
@@ -74,11 +74,6 @@ export type StandingsSlideColumnKey = "played" | "won" | "otw" | "otl" | "drawn"
 
 export interface StandingsSlideColumn {
   key: StandingsSlideColumnKey;
-  /** Still shown below `lg`. A table that
-   *  splits its results keeps the public table's phone set (`compactKeysOf`: P, then Pts) and folds the rest, as the
-   *  public table does: its six counts do not fit a 768px board (the slideshow-tv-rows budget). A table that does not
-   *  split folds nothing — its P · W · D · L fit from 768, and its board stays as it always was. */
-  compact: boolean;
 }
 
 export interface StandingsSlideRow {
@@ -209,9 +204,7 @@ function standingsSlideRows(
   // each cell its own text — no second column list, no second W and no second rule for D: D exactly when a row of this
   // table holds a draw, as the public table.
   const results = resultColumnsOf(shown);
-  const folds = shape.layout.apart.length > 0;
-  const compact = compactKeysOf(shape.layout);
-  const columns = results.map((c) => ({ key: c.key as StandingsSlideColumnKey, compact: !folds || compact.has(c.key) }));
+  const columns = results.map((c) => ({ key: c.key as StandingsSlideColumnKey }));
   // W2d T17 (X-TB-6, RB2B-17): the public table's own helpers — a level table has no places and no leader, and the
   // points print in the stage's unit.
   const level = isLevelTable(engineRows);

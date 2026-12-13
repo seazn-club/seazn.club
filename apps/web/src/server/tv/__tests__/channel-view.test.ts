@@ -448,7 +448,7 @@ describe.skipIf(!HAS_DB)("the TV link: what it may show", () => {
     await revokeTvLink(auth, second.id);
     expectNothing(await tv(second), "revoked");
 
-    // Nothing in the schema holds a link's competition to the link's own organisation: a row that disagrees opens nothing.
+    // The link is re-checked on every read: a row whose competition is another organisation's opens nothing.
     const crossed = await slideshowLink(auth, (await competition(auth)).id);
     expect((await tv(crossed)).state, "premise: it opens").toBe("on_air");
     const stranger = await competition((await org()).auth);

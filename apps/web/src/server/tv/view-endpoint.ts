@@ -28,13 +28,17 @@ import "server-only";
 // LIMITS (owner ruling 2026-12-06: a 40-bit code unlocks a scoring credential when the QR is on, so this door is limited per
 // client; and a hall's screens sit behind ONE address, so the limits are generous per address). Two buckets, both fail-open (a Redis
 // blip must not blank a hall's screens: 2^40 codes cannot be walked at any rate this door is answered at):
-//   `TV_VIEW_IP_LIMIT`   600 a minute per address over every code: the ceiling. A screen polling a live match is 12 a minute (6
-//                        between matches), so 40 live screens still fit with their reconnect bursts (50 would take it all); a loop
-//                        over made-up codes (or garbage) stops at it.
-//   `TV_VIEW_CODE_LIMIT`  120 a minute per address and code: a screen's own poll (12 while live) plus the reads of a reconnect (a
-//                        join read, a nudge read, a visibility resume, the midnight re-read) and a scorer's burst of nudges; a
-//                        script hammering one code stops at it. Eight live TVs of one code behind one address (96) fit with their
-//                        bursts (ten would take it all).
+//   `TV_VIEW_IP_LIMIT`   600 a minute per address over every code: the ceiling. A court screen polling a live match is 12 a minute
+//                        (6 between matches). The channel's screen is the busy one: a joined (push) screen is nudged by every change
+//                        and reads at most once every 2 s (`MIN_READ_GAP_MS`), so 30 a minute at its fastest, plus a safety read a
+//                        minute, and 12 a minute when it has to poll a live match instead. A hall of 12 channel screens at that
+//                        fastest pace is 372, so a mixed hall of screens still fits with its reconnect bursts; a loop over made-up
+//                        codes (or garbage) stops at it.
+//   `TV_VIEW_CODE_LIMIT`  300 a minute per address and code: ONE code is often shown on several screens of a hall behind one address,
+//                        and every one of them keeps the channel's pace (30 a minute at the fastest, plus its safety read) plus the
+//                        reads of a reconnect (a join read, a nudge read, a visibility resume, the midnight re-read). Eight screens of
+//                        one code at the fastest pace are 248 a minute, which fits with a burst (a limit of 120 was a court
+//                        screen's pace: four channel screens already pass it); a script hammering one code still stops at it.
 // The ceiling is spent FIRST, before the code is looked at; a string that is not shaped like a code is answered neutral right after
 // and spends nothing else, so the buckets cannot grow with what a client invents.
 //
@@ -57,7 +61,7 @@ import { tvLocaleOf } from "./tv-locale";
 
 // `failClosed: false` is written out, not left to the default: this door must stay OPEN when the limiter cannot count (the header says why).
 export const TV_VIEW_IP_LIMIT: RateLimitConfig = { max: 600, windowSeconds: 60, failClosed: false };
-export const TV_VIEW_CODE_LIMIT: RateLimitConfig = { max: 120, windowSeconds: 60, failClosed: false };
+export const TV_VIEW_CODE_LIMIT: RateLimitConfig = { max: 300, windowSeconds: 60, failClosed: false };
 
 /** The one JSON of a link that opens nothing: the three screens' unavailable views in one object, so a court's hook, a wall's and the
  *  slideshow channel's all take it as their own. `CourtView & WallView & ChannelData` is exactly this object: their `state`s meet in
