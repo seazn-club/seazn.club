@@ -29,7 +29,9 @@ import "server-only";
 //         row not at the target (a smaller size bought with cameras for what a larger one cost without): the row moves, the
 //         ledger does not.
 //  * A charge (owed > 0) also passes `beforeCharge`: the door's flag, billing-freeze and format gates. A move down never does:
-//    refunds are never flag-gated, and the billing freeze keeps writes that cost nothing.
+//    refunds are never flag-gated, and the billing freeze keeps writes that cost nothing. (A move down is still a re-price at the
+//    catalogue's rate, so an unread rate refuses it by name, `online_price_unread`: only a frozen row and the answer a package already holds
+//    escape that.)
 //  * After the write, the row's books are CHECKED, both invariants of §7.1, so a corrupt row is a named 500 that rolls the whole
 //    payment back rather than a payment that compounds it.
 //  * THE CAMERA ANSWER (Task 15, owner 2026-11-25). Every receipt asks "Fair-play camera: Yes / No" and sends the answer

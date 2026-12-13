@@ -33,7 +33,7 @@ import {
   assertBooks, assertRoundsFit, livePackage, onlinePackageQuote, payOnlinePackage, type PackageQuote,
 } from "@/server/usecases/online-package";
 import {
-  CATALOGUE_RATE, OLD_RATE, balance, buy, expectBooks, expectCatalogueRate, expectLeafPrices, gcPrice, liveOf, ocCompetition, ocDivision,
+  CATALOGUE_RATE, OLD_RATE, balance, buy, expectBooks, expectCatalogueRate, expectLeafPrices, freeze, gcPrice, liveOf, ocCompetition, ocDivision,
   ocOrg, oldRatePackage, orgLedgerCount, packageLedger, refusal, seedSwiss, type Org,
 } from "./_oc-rig";
 
@@ -338,5 +338,29 @@ describe.skipIf(!HAS_DB)("an unread catalogue rate", () => {
     expect({ status: err.status, code: err.code }).toEqual({ status: 500, code: "online_price_unread" });
     expect(await orgLedgerCount(o.orgId)).toBe(rows);
     expect(await liveOf(d.id)).toMatchObject({ id, size: 32, credits_paid: 2, credits_per_16: OLD_RATE });
+  });
+
+  it("a FROZEN package answers `frozen`, never a 500, while a move down on an unfrozen one is still refused by name", async () => {
+    const frozen = await rig();
+    const frozenId = await oldRatePackage(frozen.o, frozen.d.id, 32, false);
+    await freeze(frozenId);
+    await overrideRate(frozen.o.orgId, 0);
+    let checked = 0;
+    for (const [size, cameras] of [[32, undefined], [64, undefined], [16, undefined], [32, true]] as const) {
+      const q = await quoteOf(frozen.o, frozen.d.id, size, cameras);
+      expect(q, `frozen, asked ${size}${cameras ? " with cameras" : ""}`).toMatchObject({ refusal: "frozen", take: null, shortBy: null, back: null, creditsPer16: OLD_RATE });
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: every kind of ask was made").toBe(4);
+    const { result } = await payAt(frozen.o, frozen.d.id, 32);
+    expect(result.applied, "a same-size press on a frozen row still moves nothing").toBe(false);
+    // The pair: the same unread rate, the same ask, an UNFROZEN package: the move down is a re-price at the catalogue's rate, so it is refused.
+    const open = await rig();
+    await oldRatePackage(open.o, open.d.id, 32, false);
+    await overrideRate(open.o.orgId, 0);
+    const rows = await orgLedgerCount(open.o.orgId);
+    const err = await refusal(onlinePackageQuote(open.o.auth, open.d.id, 16));
+    expect({ status: err.status, code: err.code }).toEqual({ status: 500, code: "online_price_unread" });
+    expect(await orgLedgerCount(open.o.orgId), "nothing moved").toBe(rows);
   });
 });

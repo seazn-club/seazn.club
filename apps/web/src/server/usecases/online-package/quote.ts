@@ -22,7 +22,8 @@ import "server-only";
 //    ledger row would be dated by, never from a JS Date.
 //  * THE RATE (owner ruling 2026-12-13): a package keeps the rate it was bought at. The size and camera answer a paid package already
 //    holds are valued at ITS rate (what it paid); anything else, a purchase or any paid change, is priced at the catalogue's rate
-//    (`creditsPer16`, read before the transaction, null when unreadable: only a price that needs it is refused, `online_price_unread`).
+//    (`creditsPer16`, read before the transaction, null when unreadable: only a price that needs it is refused, `online_price_unread`; a
+//    move down is a re-price at the catalogue's rate, so it is refused too, while a FROZEN row answers `frozen`).
 //    `owed` is the price less what the row's own size and camera answer cost at the row's own rate, so a move down never refunds
 //    what was not paid. The quote says the rate its price is at (`creditsPer16`): the pay door writes exactly that to the row.
 //  * A refusal carries no split: when a size is refused nothing will be written, so `take` and `back` are null; `owed` still
@@ -186,15 +187,18 @@ export async function quoteLocked(
   const paid = row !== null && row.paidAt !== null ? row : null;
   // The rate the price is at: the package it already holds is valued at what it paid (its own rate); anything else is bought or changed,
   // at the catalogue's. An unread catalogue rate refuses here, before anything is priced or split - never a price of 0.
+  // A FROZEN row refuses every change as `frozen` before any price matters, so an unread rate never turns that answer into a 500: the
+  // figures it carries are then the package's own rate (nothing can be charged or returned: the refusal carries no split). A move down on an
+  // unfrozen row IS a re-price at the catalogue's rate, so it is refused by name when that rate is unread.
+  const frozen = row !== null && row.frozenAt !== null;
   const holdsIt = paid !== null && a.size === paid.size && cameras === (paid.camerasPaid === true);
-  const creditsPer16 = holdsIt ? paid.creditsPer16 : a.creditsPer16;
+  const creditsPer16 = holdsIt || (frozen && paid !== null && a.creditsPer16 === null) ? paid!.creditsPer16 : a.creditsPer16;
   if (creditsPer16 === null) throw new OnlinePriceUnreadError();
   const price = packagePrice(a.size, cameras, creditsPer16);
   // Paid: the difference to what the row's own size and camera state cost, at the row's own rate (P13, P19). V560's CHECK ties
   // `cameras_paid` to `paid_at`: a paid row always says whether its cameras were paid.
   const owed = paid === null ? price : price - packagePrice(paid.size, paid.camerasPaid === true, paid.creditsPer16);
 
-  const frozen = row !== null && row.frozenAt !== null;
   // A size off sale is refused for a purchase or a change TO it (after frozen); a paid package of that size still reads at its own.
   const base = refusalFor(a.size, facts, frozen);
   const refusal: PackageQuote["refusal"] = base === "frozen" || isOnSaleSize(a.size) || (paid !== null && a.size === paid.size) ? base : "not_on_sale";
