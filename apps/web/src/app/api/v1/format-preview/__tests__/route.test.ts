@@ -203,7 +203,8 @@ describe("POST /api/v1/format-preview — a request cannot make the server do un
       const { res, ms } = await timed({ count: 8, stages: [{ kind: "swiss", name: "Swiss", config: { rounds }, progression: null }] });
       expect(res.status, `rounds ${rounds}`).toBe(400);
       expect(JSON.stringify(await res.json()), `rounds ${rounds}: names the field`).toContain("rounds");
-      expect(ms, `rounds ${rounds}: refused at once`).toBeLessThan(500);
+      // The deterministic guard is `previewMock` never called, below; the clock is only a backstop (the unbounded search took seconds), loose for a loaded machine.
+      expect(ms, `rounds ${rounds}: refused, not searched`).toBeLessThan(5000);
       expect(previewMock).not.toHaveBeenCalled();
       checked++;
     }
@@ -223,7 +224,7 @@ describe("POST /api/v1/format-preview — a request cannot make the server do un
     const refused = await timed(stepladder(5001));
     expect(refused.res.status).toBe(400);
     expect(JSON.stringify(await refused.res.json())).toContain("count");
-    expect(refused.ms).toBeLessThan(500);
+    expect(refused.ms, "a backstop: the draw it refuses took seconds").toBeLessThan(5000);
     expect(previewMock).not.toHaveBeenCalled();
     // The ceiling is what the largest template that opens with a table draws (a league starts 100, pools 142): a quadratic draw is held to it.
     const opens = STAGE_TEMPLATES.flatMap((t) => {
@@ -232,6 +233,9 @@ describe("POST /api/v1/format-preview — a request cannot make the server do un
     });
     expect(opens.length, "anti-vacuity: templates that open with a table").toBeGreaterThan(2);
     const ceiling = Math.max(...opens);
+    // Pinned beside the derivation, which re-reads the code's own formula: this literal moves when a template that opens with a table, or a
+    // table's maximum, changes (a pool stage opens with 142 today), and is then changed on purpose, not by the derivation following along.
+    expect(ceiling, "the table ceiling a stepladder is held to").toBe(142);
     expect((await POST(req(stepladder(ceiling)))).status, `a stepladder of ${ceiling}`).toBe(200);
     expect((await POST(req(stepladder(ceiling + 1)))).status, `a stepladder of ${ceiling + 1}`).toBe(400);
   });

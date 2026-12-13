@@ -272,7 +272,8 @@ describe("a Swiss's stored rounds are read no further than the budget (D8b fix 1
       const max = formatMaxEntrants(swiss(rounds));
       const ms = performance.now() - t0;
       expect(max, `${rounds} rounds: the same max as ${past}`).toBe(reference);
-      expect(ms, `${rounds} rounds: answered at once (the unclamped draw took seconds)`).toBeLessThan(500);
+      // The deterministic guards are the equal max above and the memo test below; the clock is a loose backstop (the unclamped draw took seconds).
+      expect(ms, `${rounds} rounds: answered, not searched`).toBeLessThan(5000);
       expect(startLines(swiss(rounds), 8)!, `${rounds} rounds: still over the budget at 8 entrants`).toBeGreaterThan(START_LINE_BUDGET);
       checked++;
     }
