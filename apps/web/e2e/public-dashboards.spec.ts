@@ -383,3 +383,56 @@ test("find your team lists only that team's matches, survives a reload and clear
     await visitor.close();
   }
 });
+
+// #239: the same search in a BIG division (over 200 matches, so its rounds are folded and the page holds only the open one). A
+// 21-team single league is 210 matches; a chosen team's 20 are read from every round and listed in place of the rounds.
+test("find your team reaches the folded rounds of a big division", async ({ page, browser }) => {
+  const org = await activeOrg(page);
+  await setEntitlementOverrideSql(org.id, "dashboard.public.max", 50);
+  await invalidateOrgEntitlements(page.request, org.id);
+
+  const comp = (await apiJson<{ id: string; slug: string }>(page.request, "/api/v1/competitions", "POST", {
+    name: `Big Search ${TAG}`,
+    ends_on: "2030-12-31",
+    visibility: "public",
+  })).data!;
+  const div = (await apiJson<{ id: string; slug: string }>(page.request, `/api/v1/competitions/${comp.id}/divisions`, "POST", {
+    name: "Open",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  })).data!;
+  const entrants = (await apiJson<{ id: string }[]>(page.request, `/api/v1/divisions/${div.id}/entrants`, "POST",
+    Array.from({ length: 21 }, (_, i) => ({ kind: "individual", display_name: `Squad ${String(i + 1).padStart(2, "0")}`, seed: i + 1 })))).data!;
+  const stage = (await apiJson<{ id: string }>(page.request, `/api/v1/divisions/${div.id}/stages`, "POST", {
+    seq: 1, kind: "league", name: "League", config: {},
+  })).data!;
+  const fixtures = (await apiJson<{ fixtures: { id: string; home_entrant_id: string | null; away_entrant_id: string | null }[] }>(
+    page.request, `/api/v1/stages/${stage.id}/generate`, "POST")).data!.fixtures;
+  expect(fixtures.length, "premise: over the paging line").toBe(210);
+  const team = entrants[0]!.id;
+  const mine = fixtures.filter((f) => f.home_entrant_id === team || f.away_entrant_id === team).map((f) => f.id);
+  expect(mine.length, "premise: it plays 20 of them").toBe(20);
+
+  const visitor = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    const hub = await visitor.newPage();
+    for (const width of [1280, 320]) {
+      await hub.setViewportSize({ width, height: 900 });
+      await hub.goto(`/live/${org.slug}/${comp.slug}?tab=matches`);
+      await expect(hub.getByTestId("mh-round").first()).toBeVisible();
+
+      await hub.getByTestId("mh-team-search").fill("squad 01");
+      await hub.getByTestId("mh-team-search").press("Enter");
+      await expect(hub).toHaveURL(new RegExp(`team=${team}`));
+      for (const id of mine) await expect(hub.getByTestId(`mh-match-${id}`)).toBeVisible();
+      await expect(hub.getByTestId("mh-round")).toHaveCount(0);
+      await expectNoHorizontalScroll(hub);
+
+      await hub.getByTestId("mh-team-clear").click();
+      await expect(hub.getByTestId("mh-round").first()).toBeVisible();
+    }
+  } finally {
+    await visitor.close();
+  }
+});

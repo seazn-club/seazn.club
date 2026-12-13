@@ -30,6 +30,55 @@ export function hubRoundsFor(pages: readonly HubRoundPage[], bucket: Bucket): Hu
 export const hubRoundsUrl = (doc: Pick<CompetitionHubDocT, "orgSlug" | "competitionSlug" | "generatedAt">, divisionSlug: string, key: string) =>
   `/live/${encodeURIComponent(doc.orgSlug)}/${encodeURIComponent(doc.competitionSlug)}/${encodeURIComponent(divisionSlug)}/hub-rounds?key=${encodeURIComponent(key)}&at=${encodeURIComponent(doc.generatedAt)}`;
 
+/** #239: where a team's matches, from every round, are read (`at` as above). */
+export const hubEntrantUrl = (doc: Pick<CompetitionHubDocT, "orgSlug" | "competitionSlug" | "generatedAt">, divisionSlug: string, entrantId: string) =>
+  `/live/${encodeURIComponent(doc.orgSlug)}/${encodeURIComponent(doc.competitionSlug)}/${encodeURIComponent(divisionSlug)}/hub-rounds?entrant=${encodeURIComponent(entrantId)}&at=${encodeURIComponent(doc.generatedAt)}`;
+
+/** The v1 envelope (`server/api-v1/http.ts`). */
+async function readHubMatches(url: string): Promise<HubMatchT[]> {
+  const res = await fetch(url, { headers: { accept: "application/json" } });
+  if (!res.ok) throw new Error(`hub-rounds ${res.status}`);
+  return ((await res.json()) as { data: HubMatchT[] }).data;
+}
+
+/**
+ * #239: a chosen team's matches in a BIG division, from every round: read when `target` is set and again on each new document
+ * build, so the cards keep their scores. `rows` is the last read of THIS team (null before one answered), `failed` says the read
+ * for this build did. Kept per team, so a slow read for an earlier pick can never show under a later one.
+ */
+export function useHubTeamMatches(
+  doc: Pick<CompetitionHubDocT, "orgSlug" | "competitionSlug" | "generatedAt">,
+  target: { divisionSlug: string; entrantId: string } | null,
+) {
+  const [loaded, setLoaded] = useState<ReadonlyMap<string, Loaded>>(() => new Map());
+  const inFlight = useRef(new Set<string>());
+  const got = target === null ? undefined : loaded.get(target.entrantId);
+  const wanted = target !== null && got?.at !== doc.generatedAt ? target.entrantId : null;
+  useEffect(() => {
+    if (wanted === null || target === null) return;
+    const at = doc.generatedAt;
+    const ticket = `${wanted}\n${at}`;
+    if (inFlight.current.has(ticket)) return;
+    inFlight.current.add(ticket);
+    readHubMatches(hubEntrantUrl(doc, target.divisionSlug, wanted))
+      .then((rows) => setLoaded((prev) => new Map(prev).set(wanted, { at, rows })))
+      .catch(() => setLoaded((prev) => new Map(prev).set(wanted, { at, rows: prev.get(wanted)?.rows, failed: true })))
+      .finally(() => inFlight.current.delete(ticket));
+    // `doc` is read only for its slugs, fixed for the page, and its build, which is in the deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, doc.generatedAt]);
+  return {
+    rows: got?.rows ?? null,
+    failed: got?.failed === true && got.at === doc.generatedAt,
+    retry: () =>
+      setLoaded((prev) => {
+        const next = new Map(prev);
+        if (target !== null) next.delete(target.entrantId);
+        return next;
+      }),
+  };
+}
+
 /** What a folded round last read: at which document build, its cards, or that the read failed (the cards before it kept). While a
  *  read for the current build is out there is no entry for that build yet, which is what "loading" is (derived, never stored). */
 type Loaded = { at: string; rows?: HubMatchT[]; failed?: true };
@@ -77,13 +126,8 @@ export function HubRounds({
       const ticket = `${key}\n${at}`;
       if (inFlight.current.has(ticket)) continue;
       inFlight.current.add(ticket);
-      fetch(hubRoundsUrl(doc, divisionSlug, key), { headers: { accept: "application/json" } })
-        .then(async (res) => {
-          if (!res.ok) throw new Error(`hub-rounds ${res.status}`);
-          // The v1 envelope (`server/api-v1/http.ts`).
-          const rows = ((await res.json()) as { data: HubMatchT[] }).data;
-          setLoaded((prev) => new Map(prev).set(key, { at, rows }));
-        })
+      readHubMatches(hubRoundsUrl(doc, divisionSlug, key))
+        .then((rows) => setLoaded((prev) => new Map(prev).set(key, { at, rows })))
         .catch(() => setLoaded((prev) => new Map(prev).set(key, { at, rows: prev.get(key)?.rows, failed: true })))
         .finally(() => inFlight.current.delete(ticket));
     }

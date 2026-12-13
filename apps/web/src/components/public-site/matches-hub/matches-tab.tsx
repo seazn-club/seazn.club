@@ -27,7 +27,7 @@ import {
 } from "@/lib/matches-hub";
 import type { CompetitionHubDocT } from "@/server/public-site/competition-hub-schema";
 import { MatchCard } from "./match-card";
-import { HubRounds, pageCount } from "./hub-rounds";
+import { HubRounds, pageCount, useHubTeamMatches } from "./hub-rounds";
 import { hubBucketTotals, hubRoundKey, type HubRoundPage } from "@/lib/hub-round-paging";
 import { HUB_RAIL_CLASS, hubChip } from "./hub-chip";
 import { writeDivisionParam, writeSearchParam } from "../use-tab-param";
@@ -212,25 +212,6 @@ export function MatchesTab({
   const filter =
     chosen !== null && counts[chosen] > 0 ? chosen : defaultMatchesFilter(counts);
 
-  // The ABSOLUTE empty case, stated first and before any rail is built —
-  // `defaultMatchesFilter`'s own rule, repeated here because it is the same
-  // rule: a competition with no fixtures has nothing to filter, and three
-  // chips reading zero above an empty list is worse than one sentence.
-  // `filter` is null exactly when every count is zero - no match served and none folded (`hubBucketTotals`), which for a document
-  // without `roundPages` is `matches.length === 0`, as before.
-  if (filter === null) {
-    return (
-      // The panel ROOT is inside this branch too — see the root's own note
-      // below. A handle that exists on one arm and not the other is not a
-      // handle.
-      <div data-testid="mh-matches" className="min-w-0">
-        <p data-testid="mh-matches-empty" className="py-8 text-center text-sm text-ink-muted">
-          {t(dict, "matchesHub.empty")}
-        </p>
-      </div>
-    );
-  }
-
   // Only divisions that actually have a fixture: a hub document carries every
   // division, including ones drawn but not scheduled, and a chip for one of
   // those is a dead end with the spectator's tap already spent. And with one
@@ -271,25 +252,53 @@ export function MatchesTab({
   // on screen (this division's entrants), so a shared link for a removed team lists every match, not nothing.
   const options = teamOptions(doc.teams, division);
   const team = options.find((o) => o.entrantId === chosenTeam) ?? null;
+  // #239: in a BIG division the served matches hold only the open rounds, so the team's matches from every round are read.
+  const card = team === null ? undefined : doc.teams.find((x) => x.entrantId === team.entrantId);
+  const teamInPaged = card !== undefined && (doc.roundPages ?? []).some((p) => p.divisionId === card.divisionId);
+  const read = useHubTeamMatches(doc, teamInPaged ? { divisionSlug: card.divisionSlug, entrantId: card.entrantId } : null);
+
+  // The ABSOLUTE empty case, stated first and before any rail is built —
+  // `defaultMatchesFilter`'s own rule, repeated here because it is the same
+  // rule: a competition with no fixtures has nothing to filter, and three
+  // chips reading zero above an empty list is worse than one sentence.
+  // `filter` is null exactly when every count is zero - no match served and none folded (`hubBucketTotals`), which for a document
+  // without `roundPages` is `matches.length === 0`, as before.
+  if (filter === null) {
+    return (
+      // The panel ROOT is inside this branch too — see the root's own note
+      // below. A handle that exists on one arm and not the other is not a
+      // handle.
+      <div data-testid="mh-matches" className="min-w-0">
+        <p data-testid="mh-matches-empty" className="py-8 text-center text-sm text-ink-muted">
+          {t(dict, "matchesHub.empty")}
+        </p>
+      </div>
+    );
+  }
 
   // W5 follow-ups C (Option A, "by round"): a big division reads by round (`HubRounds`), every other one by day as before.
   const pagesOf = new Map<string, HubRoundPage[]>();
   for (const p of doc.roundPages ?? []) pagesOf.set(p.divisionId, [...(pagesOf.get(p.divisionId) ?? []), p]);
-  const pagedInScope = divisions.filter((d) => pagesOf.has(d.id) && (division === null || d.slug === division));
+  // #239: a chosen team's matches are listed by day instead, so no round is drawn.
+  const pagedInScope = team !== null ? [] : divisions.filter((d) => pagesOf.has(d.id) && (division === null || d.slug === division));
   const pagedHasRows = pagedInScope.some((d) => pagesOf.get(d.id)!.some((p) => pageCount(p, filter) > 0));
   // A match a round page heads is drawn by `HubRounds`; every other match of a paged division - its knockout's, never paged - stays in
   // the list by day, so the chips (which count it) and the list agree.
   const pagedRounds = new Set((doc.roundPages ?? []).map((p) => p.key));
 
-  const shown = sortHubMatches(
-    doc.matches.filter(
-      (match) =>
-        match.bucket === filter &&
-        (division === null || match.divisionSlug === division) &&
-        (team === null || matchHasTeam(match, team.entrantId)) &&
-        !pagedRounds.has(hubRoundKey(match)),
-    ),
+  const served = doc.matches.filter(
+    (match) =>
+      match.bucket === filter &&
+      (division === null || match.divisionSlug === division) &&
+      (team === null || matchHasTeam(match, team.entrantId)) &&
+      (team !== null || !pagedRounds.has(hubRoundKey(match))),
   );
+  // What was read and is not served: the team's matches in the folded rounds. A served match always wins over its read copy.
+  const servedIds = new Set(doc.matches.map((match) => match.fixtureId));
+  const folded = teamInPaged ? (read.rows ?? []).filter((match) => match.bucket === filter && !servedIds.has(match.fixtureId)) : [];
+  const shown = sortHubMatches([...served, ...folded]);
+  // Only an answered read can say a team has nothing here.
+  const reading = teamInPaged && read.rows === null;
   // `sortHubMatches` reads completed newest-first and `groupByDay` then re-sorts
   // the GROUPS ascending, so the intent survives inside a day and is inverted
   // between days: a Results list opened on the competition's FIRST match day
@@ -359,7 +368,7 @@ export function MatchesTab({
 
       {options.length > 0 ? <TeamSearch options={options} selected={team} onSelect={chooseTeam} dict={dict} /> : null}
 
-      {shown.length === 0 && !pagedHasRows ? (
+      {shown.length === 0 && !pagedHasRows && !reading ? (
         team !== null ? (
           <p data-testid="mh-matches-team-empty" className="py-8 text-center text-sm text-ink-muted">
             {t(dict, "matchesHub.teamNoMatches", { name: team.label })}
@@ -429,6 +438,19 @@ export function MatchesTab({
               </section>
             );
           })}
+          {reading && !read.failed ? (
+            <p role="status" data-testid="mh-team-loading" className="text-sm text-ink-muted">
+              {t(dict, "paging.loading")}
+            </p>
+          ) : null}
+          {reading && read.failed ? (
+            <p role="alert" className="flex flex-wrap items-center gap-3 text-sm text-ink-muted">
+              {t(dict, "paging.loadFailed")}
+              <button type="button" onClick={read.retry} className="min-h-11 font-semibold text-accent-strong hover:underline">
+                {t(dict, "paging.retry")}
+              </button>
+            </p>
+          ) : null}
           {pagedInScope.map((d) => (
             <HubRounds
               key={d.id}
