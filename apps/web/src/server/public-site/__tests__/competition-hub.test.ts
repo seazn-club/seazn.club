@@ -42,6 +42,7 @@ const readLeaderRowsMock = vi.hoisted(() => vi.fn());
 const registrationMock = vi.hoisted(() => vi.fn());
 const getPublicCompetitionMock = vi.hoisted(() => vi.fn());
 const getPublicDivisionMock = vi.hoisted(() => vi.fn());
+const sessionPairsMock = vi.hoisted(() => vi.fn());
 const memberRefsMock = vi.hoisted(() => vi.fn());
 
 // SPREAD the original in every case rather than replacing the module: each of
@@ -66,6 +67,11 @@ vi.mock("../data", async (importOriginal) => ({
   getPublicCompetition: getPublicCompetitionMock,
   getPublicDivision: getPublicDivisionMock,
   readEntrantMemberRefs: memberRefsMock,
+}));
+// The session-pair read is SQL too (`competition-hub-americano-db.test.ts`); here the seam is what the builder makes of it.
+vi.mock("@/server/usecases/americano", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/usecases/americano")>()),
+  readSessionPairs: sessionPairsMock,
 }));
 // The discipline read is SQL — a real database's job
 // (`competition-hub-db.test.ts`, and `discipline.test.ts` for read-only-ness).
@@ -1319,6 +1325,51 @@ describe("loadCompetitionHub — the document", () => {
     expect(doc.matches.map((x) => x.bucket), "premise: all four are upcoming").toEqual(["upcoming", "upcoming", "upcoming", "upcoming"]);
     expect(doc.matches.filter(hiddenCard).map((x) => x.fixtureId)).toEqual(["ko-waiting"]);
     expect(hubBucketTotals(doc).upcoming).toBe(3);
+  });
+
+  // #239: an americano seats its players through minted pairs; the build links each player's card to them.
+  describe("session pairs on the team cards", () => {
+    const entrant = (id: string, kind: string, over: Record<string, unknown> = {}) => ({ id, division_id: "d1", kind, display_name: id, seed: null, status: "registered", members: [], ...over });
+    const field = [entrant("ann", "individual"), entrant("ben", "individual"), entrant("annben", "pair")];
+    const seats = [
+      { pairId: "annben", playerId: "ann" },
+      { pairId: "annben", playerId: "ben" },
+      // A pair nothing on the page names: neither in the field nor on a side.
+      { pairId: "stale", playerId: "ann" },
+      // A partner with no card of their own.
+      { pairId: "annben", playerId: null },
+    ];
+    const cards = async () => {
+      getPublicDivisionMock.mockResolvedValue(divisionDetail({ entrants: field as never, fixtures: [F({ id: "f1", home_entrant_id: "annben", away_entrant_id: null })] }));
+      const doc = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
+      return Object.fromEntries(doc.teams.map((t) => [t.entrantId, { pairIds: t.pairIds, sessionPair: t.sessionPair }]));
+    };
+
+    // Braced: a hook that RETURNS the mock has it run again as a teardown.
+    beforeEach(() => {
+      sessionPairsMock.mockReset();
+    });
+
+    it("a player's card names the pairs the document already names; a minted pair's card says it is one", async () => {
+      sessionPairsMock.mockResolvedValue(seats);
+      expect(await cards()).toEqual({
+        ann: { pairIds: ["annben"], sessionPair: undefined },
+        ben: { pairIds: ["annben"], sessionPair: undefined },
+        annben: { pairIds: undefined, sessionPair: true },
+      });
+    });
+
+    it("a field with no pair reads nothing", async () => {
+      getPublicDivisionMock.mockResolvedValue(divisionDetail({ entrants: field.slice(0, 2) as never }));
+      await loadCompetitionHub("riverside", "autumn-cup", NOW);
+      expect(sessionPairsMock).not.toHaveBeenCalled();
+    });
+
+    it("a failed read is logged and the page is still built, without the links", async () => {
+      sessionPairsMock.mockRejectedValue(new Error("down"));
+      expect(await cards()).toEqual({ ann: {}, ben: {}, annben: {} });
+      expect(logMock.warn).toHaveBeenCalledWith(expect.objectContaining({ err: "down" }), expect.stringContaining("session pair read failed"));
+    });
   });
 });
 

@@ -570,6 +570,7 @@
   "matchesHub.emptyFilter": "Geen wedstrijden voor dit filter",
   "matchesHub.findTeam": "Zoek je team…",
   "matchesHub.teamNoMatches": "Hier geen wedstrijden voor {name}.",
+  "matchesHub.awaitingTimes": "Wedstrijden verschijnen hier zodra ze een tijd hebben.",
   "matchesHub.live": "Live",
   "matchesHub.ended": "Afgelopen",
   "matchesHub.round": "Ronde {round}",

@@ -64,6 +64,7 @@ import { tableOrderOf } from "@/server/engine-db/table-rules";
 import { publicRegistrationInfo } from "@/server/usecases/registrations";
 import { fixturesStatsReading } from "@/server/usecases/player-stats";
 import { activePublicSuspensionEntries } from "@/server/usecases/discipline";
+import { readSessionPairs } from "@/server/usecases/americano";
 import { log } from "@/server/logger";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
 import type { AnySportModule } from "@seazn/engine/sport";
@@ -1136,6 +1137,21 @@ export async function loadCompetitionHub(
       if (view) knockouts.push(view);
     }
 
+    // #239: an americano or mexicano seats its players through minted pairs, so a player's matches name the pair. Read only where
+    // the field holds a pair; a failed read costs the links, never the page. A pair is linked only if the document already names it.
+    const seats = field.some((e) => e.kind === "pair")
+      ? await readSessionPairs(d.id).catch((err: unknown) => {
+          log.warn({ divisionId: d.id, err: err instanceof Error ? err.message : String(err) }, "competition-hub: the session pair read failed; players are not linked to their matches");
+          return [];
+        })
+      : [];
+    const named = new Set([...field.map((e) => e.id), ...fixtures.flatMap((f) => [f.home_entrant_id, f.away_entrant_id])]);
+    const minted = new Set(seats.map((seat) => seat.pairId));
+    const pairsOf = new Map<string, string[]>();
+    for (const { pairId, playerId } of seats) {
+      if (playerId !== null && named.has(pairId)) pairsOf.set(playerId, [...(pairsOf.get(playerId) ?? []), pairId]);
+    }
+
     for (const e of field) {
       teams.push({
         entrantId: e.id,
@@ -1157,6 +1173,8 @@ export async function loadCompetitionHub(
         // The division's own .ics route, filtered to this entrant
         // (`calendar.ics/route.ts` reads `?entrant=`).
         calendarHref: `${divHref}/calendar.ics?entrant=${encodeURIComponent(e.id)}`,
+        ...(pairsOf.has(e.id) ? { pairIds: pairsOf.get(e.id)! } : {}),
+        ...(minted.has(e.id) ? { sessionPair: true } : {}),
       });
     }
   }

@@ -4,7 +4,7 @@
 // names its fixtures and must find them, `CompetitionHubDoc`'s refinement), and its other rounds go as `roundPages` headers with their
 // counts. A folded round's cards are read from the same cached document on a tap (`[divisionSlug]/hub-rounds/route.ts`). Pure.
 import { pagesByRound, planRounds, type PlannedRound, type RoundBuckets } from "@/lib/round-paging";
-import { matchHasTeam } from "@/lib/hub-team-filter";
+import { matchHasTeam, teamEntrantIds } from "@/lib/hub-team-filter";
 import { hiddenCard } from "@/lib/matches-hub";
 import type { CompetitionHubDocT, HubMatchT } from "@/server/public-site/competition-hub-schema";
 
@@ -106,9 +106,10 @@ export function hubRoundMatches(doc: Pick<CompetitionHubDocT, "matches" | "knock
 
 /** #239: a team's round-stage matches out of the WHOLE (cached) document, every round, for the Matches tab's team search in a
  *  big division. No bracket match: those are never paged, so the served document already holds them. */
-export function hubEntrantMatches(doc: Pick<CompetitionHubDocT, "matches" | "knockouts">, divisionSlug: string, entrantId: string): HubMatchT[] {
+export function hubEntrantMatches(doc: Pick<CompetitionHubDocT, "matches" | "knockouts" | "teams">, divisionSlug: string, entrantId: string): HubMatchT[] {
   const brackets = bracketIds(doc);
-  return doc.matches.filter((m) => m.divisionSlug === divisionSlug && !brackets.has(m.fixtureId) && matchHasTeam(m, entrantId));
+  const ids = teamEntrantIds(doc.teams, entrantId);
+  return doc.matches.filter((m) => m.divisionSlug === divisionSlug && !brackets.has(m.fixtureId) && matchHasTeam(m, ids));
 }
 
 /** The chips' totals over the whole competition: the served matches plus every folded round's own counts, both without the

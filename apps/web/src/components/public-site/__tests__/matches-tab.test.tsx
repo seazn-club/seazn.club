@@ -701,10 +701,18 @@ describe("MatchesTab - untimed matches with an unknown side (#142)", () => {
     expect(listed(h, ["c1"])).toEqual(["c1"]);
   });
 
-  it("a document holding only hidden matches has nothing to filter", () => {
+  it("a document holding only hidden matches has nothing to filter, and says they come once they have a time", () => {
     const h = render(hubDoc({ matches: [waiting("gone", null)] }));
-    expect(h).toContain(`data-testid="mh-matches-empty"`);
+    expect(h).toContain(`data-testid="mh-matches-awaiting-times"`);
+    expect(h).toContain(en["matchesHub.awaitingTimes"]);
+    expect(h, "never 'No matches yet': the Knockout tab draws them").not.toContain(en["matchesHub.empty"]);
     expect(h).not.toContain(`data-testid="mh-filter-upcoming"`);
+  });
+
+  it("a document with no match at all still says there are none", () => {
+    const h = render(hubDoc({ matches: [] }));
+    expect(h).toContain(en["matchesHub.empty"]);
+    expect(h).not.toContain(`data-testid="mh-matches-awaiting-times"`);
   });
 
   it("a division whose only matches are hidden gets no chip", () => {

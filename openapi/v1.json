@@ -113891,6 +113891,15 @@
                               },
                               "datedElsewhere": {
                                 "type": "boolean"
+                              },
+                              "pairIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "sessionPair": {
+                                "type": "boolean"
                               }
                             },
                             "required": [

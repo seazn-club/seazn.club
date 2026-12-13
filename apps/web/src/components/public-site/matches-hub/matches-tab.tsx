@@ -32,7 +32,7 @@ import { HubRounds, pageCount, useHubTeamMatches } from "./hub-rounds";
 import { hubBucketTotals, hubRoundKey, type HubRoundPage } from "@/lib/hub-round-paging";
 import { HUB_RAIL_CLASS, hubChip } from "./hub-chip";
 import { writeDivisionParam, writeSearchParam } from "../use-tab-param";
-import { matchHasTeam, teamOptions } from "@/lib/hub-team-filter";
+import { matchHasTeam, teamEntrantIds, teamOptions } from "@/lib/hub-team-filter";
 import { TeamSearch } from "./team-search";
 
 export interface MatchesTabProps {
@@ -256,6 +256,7 @@ export function MatchesTab({
   // on screen (this division's entrants), so a shared link for a removed team lists every match, not nothing.
   const options = teamOptions(doc.teams, division);
   const team = options.find((o) => o.entrantId === chosenTeam) ?? null;
+  const teamIds = team === null ? [] : teamEntrantIds(doc.teams, team.entrantId);
   // #239: in a BIG division the served matches hold only the open rounds, so the team's matches from every round are read.
   const card = team === null ? undefined : doc.teams.find((x) => x.entrantId === team.entrantId);
   const teamInPaged = card !== undefined && (doc.roundPages ?? []).some((p) => p.divisionId === card.divisionId);
@@ -267,15 +268,22 @@ export function MatchesTab({
   // chips reading zero above an empty list is worse than one sentence.
   // `filter` is null exactly when every count is zero - no match served and none folded (`hubBucketTotals`), which for a document
   // without `roundPages` is `matches.length === 0`, as before.
+  // Matches that are there and counted nowhere are all untimed slots nobody is in (#142); the Knockout tab draws them.
   if (filter === null) {
     return (
       // The panel ROOT is inside this branch too — see the root's own note
       // below. A handle that exists on one arm and not the other is not a
       // handle.
       <div data-testid="mh-matches" className="min-w-0">
-        <p data-testid="mh-matches-empty" className="py-8 text-center text-sm text-ink-muted">
-          {t(dict, "matchesHub.empty")}
-        </p>
+        {doc.matches.length > 0 ? (
+          <p data-testid="mh-matches-awaiting-times" className="py-8 text-center text-sm text-ink-muted">
+            {t(dict, "matchesHub.awaitingTimes")}
+          </p>
+        ) : (
+          <p data-testid="mh-matches-empty" className="py-8 text-center text-sm text-ink-muted">
+            {t(dict, "matchesHub.empty")}
+          </p>
+        )}
       </div>
     );
   }
@@ -294,7 +302,7 @@ export function MatchesTab({
     (match) =>
       match.bucket === filter &&
       (division === null || match.divisionSlug === division) &&
-      (team === null || matchHasTeam(match, team.entrantId)) &&
+      (team === null || matchHasTeam(match, teamIds)) &&
       (team !== null || !pagedRounds.has(hubRoundKey(match))),
   );
   // What was read and is not served: the team's matches in the folded rounds. A served match always wins over its read copy.

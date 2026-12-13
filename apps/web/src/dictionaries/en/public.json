@@ -570,6 +570,7 @@
   "matchesHub.emptyFilter": "No matches for this filter",
   "matchesHub.findTeam": "Find your team…",
   "matchesHub.teamNoMatches": "No matches here for {name}.",
+  "matchesHub.awaitingTimes": "Matches appear here once they have a time.",
   "matchesHub.live": "Live",
   "matchesHub.ended": "Ended",
   "matchesHub.round": "Round {round}",

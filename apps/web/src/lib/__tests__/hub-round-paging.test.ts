@@ -20,6 +20,19 @@ describe("hubEntrantMatches", () => {
     expect(got).toEqual(Array.from({ length: 15 }, (_, i) => `P${i + 1}-0`));
   });
 
+  it("a player's matches include those seated through a session pair, folded ones too", () => {
+    const base = pagedScene();
+    // In rounds 3 and 12 the player sits as a minted pair, "pp", not as themself.
+    const paired = {
+      ...base,
+      teams: base.teams.map((t) => (t.entrantId === PAGED_TEAM ? { ...t, pairIds: ["pp"] } : t)),
+      matches: base.matches.map((x) =>
+        x.fixtureId === "P3-0" || x.fixtureId === "P12-0" ? { ...x, header: { ...x.header, sides: [koSide("Pair", "pp"), x.header.sides[1]] as typeof x.header.sides } } : x,
+      ),
+    };
+    expect(hubEntrantMatches(paired, "premier", PAGED_TEAM).map((m) => m.fixtureId)).toEqual(Array.from({ length: 15 }, (_, i) => `P${i + 1}-0`));
+  });
+
   it("either side counts; another division, another team and an empty id find nothing", () => {
     expect(hubEntrantMatches(doc, "premier", "p1").map((m) => m.fixtureId)).toHaveLength(15);
     expect(hubEntrantMatches(doc, "sunday", PAGED_TEAM)).toEqual([]);

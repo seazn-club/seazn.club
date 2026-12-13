@@ -8,7 +8,7 @@ import "server-only";
 // stages/generators.ts) — so the table, the next stage and the next round can never count different results.
 import { americanoSettingsOf, type AmericanoSettings } from "@/lib/americano-settings";
 import { ABSENCE_READ_STATUSES, AMERICANO_COURT_UNREADABLE, AMERICANO_BYES_METRIC, AMERICANO_CREDIT_METRIC, americanoRowsOf, americanoStandings, countsPoints, inFieldByPresence, joinedBeforeRoundByTime, roundIsTerminal, type StandingsFixture, type StandingsPerson, type StandingsRow } from "@/lib/americano-standings";
-import { withTenant, type Tx } from "@/lib/db";
+import { sql, withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { americanoCourtUnreadableRefusal } from "@/lib/americano-door";
 import { routes } from "@/lib/routes";
@@ -96,6 +96,22 @@ const ABSENCE_READ: ReadonlySet<string> = new Set(ABSENCE_READ_STATUSES);
 export function americanoFieldEntrantSql(tx: Tx, on = "e") {
   const e = tx(on);
   return tx`(${e}.kind <> 'pair' and (select count(*) from entrant_members fm where fm.entrant_id = ${e}.id) = 1)`;
+}
+
+/** #239: the session pairs minted in a division, each with the player entrants behind it - the public hub's read, so a player's
+ *  matches can be found through the pair they sit in. One row per member; `playerId` null when that person has no entry of their
+ *  own. A player is what the draw seats (`americanoFieldEntrantSql`). Ids only, never a name. */
+export async function readSessionPairs(divisionId: string): Promise<{ pairId: string; playerId: string | null }[]> {
+  return sql<{ pairId: string; playerId: string | null }[]>`
+    select sp.id as "pairId", player.id as "playerId"
+    from entrants sp
+    join entrant_members pm on pm.entrant_id = sp.id
+    left join lateral (
+      select e.id from entrant_members em
+      join entrants e on e.id = em.entrant_id
+      where em.person_id = pm.person_id and e.division_id = sp.division_id and ${americanoFieldEntrantSql(sql as unknown as Tx, "e")}
+    ) player on true
+    where sp.division_id = ${divisionId} and sp.session_pair`;
 }
 
 /** App PR B Task 7 (RB7-A11, E14): the field an americano's or mexicano's format max (`AMERICANO_MAX_PLAYERS`, lib/format-max-entrants.ts)

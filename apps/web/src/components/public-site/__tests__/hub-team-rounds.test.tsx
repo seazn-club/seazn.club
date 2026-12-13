@@ -157,3 +157,20 @@ describe("#142: the division rail of a paged division with only hidden matches s
     expect(byTestid(i.tree(), "mh-division-premier")).toBeDefined();
   });
 });
+
+// #239: a player seated through a session pair (americano) has those matches listed, served and folded alike.
+describe("#239: a player's matches seated through a session pair", () => {
+  it("lists the served and the folded pair matches with the player's own", async () => {
+    const paired = {
+      ...full,
+      teams: full.teams.map((t) => (t.entrantId === PAGED_TEAM ? { ...t, pairIds: ["pp"] } : t)),
+      matches: full.matches.map((x) =>
+        x.fixtureId === "P8-0" || x.fixtureId === "P12-0" ? { ...x, header: { ...x.header, sides: [koSide("Pair", "pp"), x.header.sides[1]] as typeof x.header.sides } } : x,
+      ),
+    };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ok: true, data: hubEntrantMatches(paired, "premier", PAGED_TEAM) }), { status: 200 }));
+    const i = mount({ doc: windowHubDoc(paired), initialTeam: PAGED_TEAM });
+    await settle();
+    expect(shown(i.tree())).toEqual(["P8-0", "P9-0", "P10-0", "P11-0", "P12-0", "P13-0", "P14-0", "P15-0", "F1"]);
+  });
+});

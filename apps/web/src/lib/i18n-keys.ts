@@ -4956,6 +4956,7 @@ export type DictionaryKey =
   | "matchRules.source.match"
   | "matchRules.source.stage"
   | "matchRules.title"
+  | "matchesHub.awaitingTimes"
   | "matchesHub.card.ifNeeded"
   | "matchesHub.card.label"
   | "matchesHub.division.all"

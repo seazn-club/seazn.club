@@ -860,8 +860,9 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     return { path, live: `/live/${orgSlug}/${compSlug}/${divSlug}`, page, divisionId };
   };
   /** The organiser's run sheet and bracket, then the public bracket, then the big-screen bracket slide: what each one says about the reset right now. */
-  /** `embedRows`: how many rows the embed widget must list for the reset before it is read - set by a read that comes AFTER a write to a division whose embed an earlier read already rendered (see `listedOn`). */
-  async function read(page: Page, s: Awaited<ReturnType<typeof surfaces>>, resetNo: number, resetId: string, embedRows?: number) {
+  /** `embedRows`: how many rows the embed widget must list for the reset before it is read - set by a read that comes AFTER a write to a division whose embed an earlier read already rendered (see `listedOn`).
+   *  `besideId`: another match, counted on the hub's Matches tab in the same read, so a 0 for the reset is not an empty list. */
+  async function read(page: Page, s: Awaited<ReturnType<typeof surfaces>>, resetNo: number, resetId: string, embedRows?: number, besideId?: string) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${s.path}?tab=fixtures`);
     await dismissCookieBanner(page);
@@ -898,6 +899,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
       card: await hubCard.count(),
       cardIfNeeded: await hubCard.getByTestId("mh-match-if-needed").count(),
       cardText: ((await hubCard.count()) > 0 ? await hubCard.first().innerText() : "").replace(/\s+/g, " "),
+      beside: besideId === undefined ? 0 : await page.getByTestId(`mh-match-${besideId}`).count(),
     };
     await page.goto(`${hubBase}?tab=knockout`);
     await expect(page.getByTestId("mh-tab-panel-knockout"), "the hub's Knockout tab is on the page").toBeVisible({ timeout: STEP_MS });
@@ -991,7 +993,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect([reset.status, reset.outcome ?? null, reset.home_entrant_id, reset.away_entrant_id], "premise: the reset is 'if needed' - scheduled, nobody seated").toEqual(["scheduled", null, null, null]);
     const s = await surfaces(page, request, de.divisionId);
 
-    const before = await read(page, s, reset.fixture_no, reset.id);
+    const before = await read(page, s, reset.fixture_no, reset.id, undefined, gf.id);
     expect(before.sheet.voidRow, "'if needed' is an ordinary row, not the muted void row").toBe(0);
     expect(before.sheet.rowText, "the run sheet row reads 'If needed'").toContain(say("fixture.status.ifNeeded"));
     expect(before.sheet.rowText, "and no longer 'Awaiting draw'").not.toContain(say("runsheet.sub.awaitingDraw"));
@@ -1001,7 +1003,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect([before.slide.ifNeeded, before.slide.caption], "the big screen: the dashed tile under the Reset caption").toEqual([1, 1]);
     // Fix round 1 (I1): every OTHER public surface says the word too, never the two slot labels of a match that may not be played.
     // #142: with no time and nobody seated the hub's Matches tab does not list it (with a time it does: below).
-    expect([before.hub.card, before.hub.cardIfNeeded], "an untimed, unseated reset is left off Upcoming").toEqual([0, 0]);
+    expect([before.hub.card, before.hub.cardIfNeeded, before.hub.beside], "an untimed, unseated reset is left off Upcoming; the seated grand final beside it is listed").toEqual([0, 0, 1]);
     expect(before.rail.chip, "the hub's Knockout rail chip reads 'If needed' (once)").toBe(1);
     expect([before.matchPage.status, before.matchPage.ifNeeded, before.matchPage.scheduledChip], "the match page reads 'If needed' and has no 'Scheduled' chip").toEqual([200, 1, 0]);
     // Given a time, the hub lists it and its card says the word. The time comes off again, so the later reads see the line the product made.

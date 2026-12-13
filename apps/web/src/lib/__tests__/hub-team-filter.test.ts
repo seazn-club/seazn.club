@@ -1,7 +1,7 @@
 // #239: "find your team" on the competition hub's Matches tab - the option list and the match test behind it.
 // Expected values come from the scene's own entrants, never from the helper under test.
 import { describe, expect, it } from "vitest";
-import { matchHasTeam, teamOptions } from "@/lib/hub-team-filter";
+import { matchHasTeam, teamEntrantIds, teamOptions } from "@/lib/hub-team-filter";
 import { koSide, m, team } from "@/components/public-site/__tests__/hub-fixtures";
 
 const match = (home: string | null, away: string | null) =>
@@ -10,15 +10,17 @@ const match = (home: string | null, away: string | null) =>
 describe("matchHasTeam", () => {
   it("true for the home side, true for the away side, false for anyone else", () => {
     const x = match("e1", "e2");
-    expect(matchHasTeam(x, "e1"), "home").toBe(true);
-    expect(matchHasTeam(x, "e2"), "away").toBe(true);
-    expect(matchHasTeam(x, "e3"), "neither").toBe(false);
+    expect(matchHasTeam(x, ["e1"]), "home").toBe(true);
+    expect(matchHasTeam(x, ["e2"]), "away").toBe(true);
+    expect(matchHasTeam(x, ["e3"]), "neither").toBe(false);
+    expect(matchHasTeam(x, ["e3", "e2"]), "any of the ids").toBe(true);
+    expect(matchHasTeam(x, []), "no ids").toBe(false);
   });
 
   it("an empty id matches nothing, not even a waiting side (whose entrantId is the empty string)", () => {
     const x = match(null, null);
     expect(x.header.sides.map((s) => s.entrantId), "premise: both sides are placeholders").toEqual(["", ""]);
-    expect(matchHasTeam(x, "")).toBe(false);
+    expect(matchHasTeam(x, [""])).toBe(false);
   });
 });
 
@@ -62,5 +64,24 @@ describe("teamOptions", () => {
       { entrantId: "a2", label: "Blazers" },
       { entrantId: "a3", label: "Queens" },
     ]);
+  });
+});
+
+// #239: an americano or mexicano seats a player through minted session pairs, so the player's matches name a pair.
+describe("session pairs", () => {
+  const teams = [
+    team("solo", "Alice", null, null, { divisionSlug: "premier", kind: "individual", pairIds: ["ab", "ac"] }),
+    team("ab", "Alice / Bob", null, null, { divisionSlug: "premier", kind: "pair", sessionPair: true }),
+    team("real", "Alice / Zed", null, null, { divisionSlug: "premier", kind: "pair" }),
+  ];
+
+  it("a minted pair is not an option; the player and a real doubles pair are", () => {
+    expect(teamOptions(teams, null).map((o) => o.entrantId)).toEqual(["solo", "real"]);
+  });
+
+  it("a pick stands for the player's own id and every pair they are seated in; an id with no card stands for itself", () => {
+    expect(teamEntrantIds(teams, "solo")).toEqual(["solo", "ab", "ac"]);
+    expect(teamEntrantIds(teams, "real")).toEqual(["real"]);
+    expect(teamEntrantIds([], "gone")).toEqual(["gone"]);
   });
 });

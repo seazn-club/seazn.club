@@ -570,6 +570,7 @@
   "matchesHub.emptyFilter": "Aucun match pour ce filtre",
   "matchesHub.findTeam": "Trouvez votre équipe…",
   "matchesHub.teamNoMatches": "Aucun match ici pour {name}.",
+  "matchesHub.awaitingTimes": "Les matchs apparaîtront ici dès qu'ils auront un horaire.",
   "matchesHub.live": "En direct",
   "matchesHub.ended": "Terminé",
   "matchesHub.round": "Tour {round}",
