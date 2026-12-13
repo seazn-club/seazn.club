@@ -1128,6 +1128,8 @@
   "tvScreens.court.title": "Pantalla de {court}",
   "tvScreens.none": "Aún sin pantalla",
   "tvScreens.create": "Mostrar en una tele",
+  "tvScreens.status.on": "Pantalla activa",
+  "tvScreens.status.private": "Privado",
   "tvScreens.linkLabel": "Enlace de la pantalla de {name}",
   "tvScreens.linkHint": "Ábrelo en la tele junto a la pista. No hace falta iniciar sesión.",
   "tvScreens.copy": "Copiar enlace",

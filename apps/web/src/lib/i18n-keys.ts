@@ -13067,6 +13067,8 @@ export type DictionaryKey =
   | "tvScreens.slideshow.noDivisions"
   | "tvScreens.slideshow.reach"
   | "tvScreens.slideshow.title"
+  | "tvScreens.status.on"
+  | "tvScreens.status.private"
   | "tvScreens.title"
   | "tvScreens.wall.help"
   | "tvScreens.wall.title"

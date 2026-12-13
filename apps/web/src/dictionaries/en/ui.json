@@ -1128,6 +1128,8 @@
   "tvScreens.court.title": "{court} screen",
   "tvScreens.none": "No screen yet",
   "tvScreens.create": "Show on a TV",
+  "tvScreens.status.on": "Screen on",
+  "tvScreens.status.private": "Private",
   "tvScreens.linkLabel": "Screen link for {name}",
   "tvScreens.linkHint": "Open this on the TV beside the court. No login needed.",
   "tvScreens.copy": "Copy link",

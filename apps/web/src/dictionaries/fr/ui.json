@@ -1128,6 +1128,8 @@
   "tvScreens.court.title": "Écran {court}",
   "tvScreens.none": "Pas encore d’écran",
   "tvScreens.create": "Afficher sur une télé",
+  "tvScreens.status.on": "Écran actif",
+  "tvScreens.status.private": "Privé",
   "tvScreens.linkLabel": "Lien de l’écran {name}",
   "tvScreens.linkHint": "Ouvrez-le sur la télé à côté du terrain. Aucune connexion nécessaire.",
   "tvScreens.copy": "Copier le lien",

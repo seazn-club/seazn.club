@@ -1128,6 +1128,8 @@
   "tvScreens.court.title": "Scherm {court}",
   "tvScreens.none": "Nog geen scherm",
   "tvScreens.create": "Op een tv tonen",
+  "tvScreens.status.on": "Scherm aan",
+  "tvScreens.status.private": "Privé",
   "tvScreens.linkLabel": "Schermlink voor {name}",
   "tvScreens.linkHint": "Open dit op de tv naast de baan. Inloggen is niet nodig.",
   "tvScreens.copy": "Link kopiëren",

@@ -1075,6 +1075,156 @@ describe("the slideshow card", () => {
   });
 });
 
+// ---- the list (owner, 2026-12-13: Option B, the Screens page is one list of collapsed rows) ----------------------------------------
+// A row that has a screen is a disclosure button over its details; a row that has none is a row with "Show on a TV" on it. The details
+// stay in the tree, `hidden`, while collapsed: the id `aria-controls` names always exists, and what is in them (an open QR) survives.
+const rowToggle = (i: Island, key: string) => in_(card(i, key), "tv-row-toggle");
+const rowDetails = (i: Island, key: string) => in_(card(i, key), "tv-details");
+const expanded = (i: Island, key: string) => propsOf(rowToggle(i, key))["aria-expanded"];
+const hiddenDetails = (i: Island, key: string) => propsOf(rowDetails(i, key)).hidden;
+const press = async (el: ReactElement) => {
+  click(el);
+  await flush();
+};
+const seedRows = (s: typeof server) => {
+  seedTwoCourtsAndWall(s);
+  mint("slideshow", null, false);
+};
+
+describe("the list: a collapsed row per screen, its details under it", () => {
+  it("the server's HTML: every row with a screen is a collapsed disclosure button, and the id it controls is the hidden details", () => {
+    seedRows(server);
+    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+    const toggles = [...html.matchAll(/<button[^>]*data-testid="tv-row-toggle"[^>]*>/g)].map((m) => m[0]);
+    expect(toggles, "two courts, the wall and the slideshow have a screen").toHaveLength(4);
+    let paired = 0;
+    for (const t of toggles) {
+      expect(t, t).toContain('type="button"');
+      expect(t, t).toContain('aria-expanded="false"');
+      const controls = /aria-controls="([^"]+)"/.exec(t)?.[1];
+      expect(controls, "the toggle names what it opens").toBeTruthy();
+      const details = new RegExp(`<div[^>]*id="${controls!.replace(/[:]/g, "\\:")}"[^>]*>`).exec(html)?.[0];
+      expect(details, `the id ${controls} exists in the page`).toBeDefined();
+      expect(details, "collapsed: the attribute that takes it out of the page").toMatch(/\shidden(=""|\s|>)/);
+      paired++;
+    }
+    expect(paired, "anti-vacuity: four toggles were paired with their details").toBe(4);
+  });
+
+  it("a row with no screen has no toggle and no details: Show on a TV is on the row itself, and the slideshow's reach is said there too", () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall); // Court 3 and the slideshow have none
+    for (const key of [C3, "slideshow"]) {
+      expect(has(card(i, key), "tv-row-toggle"), `${key}: nothing to open`).toBe(false);
+      expect(has(card(i, key), "tv-details"), `${key}: no details`).toBe(false);
+      expect(has(card(i, key), "tv-create"), `${key}: Show on a TV is on the row`).toBe(true);
+      expect(textOf(in_(card(i, key), "tv-row-address")), `${key}: the address slot says so`).toBe(en["tvScreens.none"]);
+    }
+    expect(textOf(in_(card(i, "slideshow"), "tv-slideshow-reach")), "said before the link exists").toBe(en["tvScreens.slideshow.reach"]);
+    // And never inside a details region: no row hides its way to a screen behind a tap.
+    let regions = 0;
+    for (const key of [C1, C2, "wall"]) {
+      const inside = walk(rowDetails(i, key));
+      expect(inside.some((el) => propsOf(el)["data-testid"] === "tv-create"), `${key}: no Show on a TV inside the details`).toBe(false);
+      regions++;
+    }
+    expect(regions, "anti-vacuity: three details regions were searched").toBe(3);
+  });
+
+  it("the collapsed row says the court, the venue, the short address and a status; Private is a status of its own", () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    const row = (key: string) => textOf(rowToggle(i, key));
+    expect(row(C1)).toContain(tRuntime(en, "tvScreens.court.title", { court: "Court 1" }));
+    expect(row(C1)).toContain("Harbour Vale SC");
+    expect(textOf(in_(card(i, C1), "tv-row-address")), "the path of the screen, not the page's origin").toBe("/tv/CODE0001");
+    expect(String(propsOf(in_(card(i, C1), "tv-row-address")).className), "an address replay never records").toMatch(/\bph-no-capture\b/);
+    expect(textOf(in_(card(i, C1), "tv-row-status"))).toBe(en["tvScreens.status.on"]);
+    expect(propsOf(in_(card(i, C1), "tv-row-status"))["data-private"]).toBe("false");
+    expect(textOf(in_(card(i, C2), "tv-row-status")), "Court 2's scoring QR is on").toBe(en["tvScreens.status.private"]);
+    expect(propsOf(in_(card(i, C2), "tv-row-status"))["data-private"]).toBe("true");
+    expect(textOf(in_(card(i, "wall"), "tv-row-status")), "a wall is never private").toBe(en["tvScreens.status.on"]);
+    expect(en["tvScreens.status.on"], "premise: the two statuses are different words").not.toBe(en["tvScreens.status.private"]);
+  });
+
+  it("a tap opens the row and the next closes it; the other rows are not touched", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    expect([C1, C2, "wall"].map((k) => expanded(i, k)), "all collapsed on first paint").toEqual([false, false, false]);
+    expect([C1, C2, "wall"].map((k) => hiddenDetails(i, k))).toEqual([true, true, true]);
+    await press(rowToggle(i, C1));
+    expect(expanded(i, C1)).toBe(true);
+    expect(hiddenDetails(i, C1), "open: the details are shown").toBe(false);
+    expect([expanded(i, C2), expanded(i, "wall")], "the others stay collapsed").toEqual([false, false]);
+    expect([hiddenDetails(i, C2), hiddenDetails(i, "wall")]).toEqual([true, true]);
+    await press(rowToggle(i, C2)); // more than one row may be open at once
+    expect([expanded(i, C1), expanded(i, C2)]).toEqual([true, true]);
+    await press(rowToggle(i, C1));
+    expect(expanded(i, C1), "the second tap closes it").toBe(false);
+    expect(hiddenDetails(i, C1)).toBe(true);
+    expect(expanded(i, C2), "and Court 2's stays open").toBe(true);
+    await press(rowToggle(i, C1));
+    expect(expanded(i, C1), "a third tap opens it again").toBe(true);
+  });
+
+  it("collapsing keeps what the details held: an open QR is still there when the row is opened again", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    await press(rowToggle(i, C1));
+    await press(in_(card(i, C1), "tv-qr-toggle"));
+    expect(has(card(i, C1), "tv-qr")).toBe(true);
+    await press(rowToggle(i, C1));
+    expect(hiddenDetails(i, C1)).toBe(true);
+    await press(rowToggle(i, C1));
+    expect(hiddenDetails(i, C1)).toBe(false);
+    expect(has(card(i, C1), "tv-qr"), "the QR was not thrown away by the collapse").toBe(true);
+  });
+
+  it("a row you have just made a screen for opens by itself, whatever kind it is; the rest stay collapsed", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    await press(in_(card(i, C3), "tv-create"));
+    expect(expanded(i, C3), "the new court screen is open").toBe(true);
+    expect(hiddenDetails(i, C3)).toBe(false);
+    expect([expanded(i, C1), expanded(i, C2), expanded(i, "wall")], "nothing else moved").toEqual([false, false, false]);
+    await press(in_(card(i, "slideshow"), "tv-create"));
+    expect(expanded(i, "slideshow"), "the new slideshow is open").toBe(true);
+    expect(has(card(i, "slideshow"), "tv-division"), "with its ticks in the details").toBe(true);
+  });
+
+  it("and so does a new wall, while the court that had its screen before stays collapsed", async () => {
+    browser();
+    const i = mount(() => {
+      mint("court", C1, false);
+    });
+    await press(in_(card(i, "wall"), "tv-create"));
+    expect(expanded(i, "wall"), "the new wall is open").toBe(true);
+    expect(expanded(i, C1)).toBe(false);
+  });
+
+  it("a sequence: revoke takes the toggle away, the next Show on a TV opens the row again, and a regenerate or a failed action leaves rows as they were", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    await press(rowToggle(i, C1));
+    await press(in_(card(i, C1), "tv-regenerate"));
+    await press(in_(card(i, C1), "tv-confirm-yes"));
+    expect(expanded(i, C1), "a regenerate keeps the row open").toBe(true);
+    expect(expanded(i, C2), "and the other row collapsed").toBe(false);
+    // A refused toggle re-reads the whole list: which rows are open is the organiser's, not the server's.
+    server.failNext = 500;
+    toggle(i, C1, true);
+    await flush();
+    expect(expanded(i, C1), "a failed action and its re-read keep the open row open").toBe(true);
+    expect(expanded(i, C2), "and the collapsed one collapsed").toBe(false);
+    await press(in_(card(i, C1), "tv-revoke"));
+    await press(in_(card(i, C1), "tv-confirm-yes"));
+    expect(has(card(i, C1), "tv-row-toggle"), "a revoked row has nothing to open").toBe(false);
+    expect(has(card(i, C1), "tv-create")).toBe(true);
+    await press(in_(card(i, C1), "tv-create"));
+    expect(expanded(i, C1), "a new screen on that court opens it again").toBe(true);
+  });
+});
+
 describe("the slideshow words", () => {
   it("every language has every slideshow card key, and the plain sentence is not the English one outside English", async () => {
     const keys = Object.keys(en).filter((k) => k.startsWith("tvScreens.slideshow."));
