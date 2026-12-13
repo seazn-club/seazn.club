@@ -100,6 +100,8 @@ import { ApiV1Error, apiV1 } from "@/lib/client-v1";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import { Modal } from "@/components/modal";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { useLimitStep } from "@/components/competition-pass-provider";
+import { limitStepKey } from "@/lib/viewer-plan";
 import { asCurrency, formatMoneyExact } from "@/lib/currency";
 import { lichessRegistrantRefusalText } from "@/components/v2/entrants-lichess-refusal";
 import { registrantKindRefusalText } from "@/lib/entrant-kind-refusal";
@@ -195,6 +197,8 @@ export function RegistrationHubRegistrantActions({
   // The two promote refusals say a NUMBER of places / entrants, so their sentence follows the count (`.one` / `.other`, Intl.PluralRules).
   const msgPlural = useMsgPlural();
   const locale = useLocaleOrDefault();
+  // Where a plan-limit refusal points the organiser: the plan (Community), the Event Pass (Pro) or a conversation (the most we sell).
+  const limitNextStep = useLimitStep();
   const router = useRouter();
   const confirmDialog = useConfirm();
   const [optimisticStatus, setOptimisticStatus] = useState<Status>(status);
@@ -283,7 +287,7 @@ export function RegistrationHubRegistrantActions({
     if (!(err instanceof ApiV1Error)) return errorText(err);
     // The plan's per-division entrant limit is met: said in the organiser's language, with the limit the server read.
     if (err.code === PROMOTE_PLAN_LIMIT_CODE && typeof err.extra.limit === "number") {
-      return msgPlural("reg.promote.planLimit", err.extra.limit, { limit: err.extra.limit });
+      return `${msgPlural("reg.promote.planLimit", err.extra.limit, { limit: err.extra.limit })} ${msg(limitStepKey(limitNextStep, "reg.promote.planLimit.stepUpgrade"))}`;
     }
     // W5 B4 review I-1 + m-8: the format's max entrants is met (the draw doors' FORMAT_TOO_MANY_ENTRANTS, which no plan and no
     // confirmation lifts) - in the organiser's language, in the promotion's own sentence, the numbers grouped their way.

@@ -289,7 +289,8 @@ describe("the registrant hub: Promote and Approve of an entry the full online di
     net.refuse.set("promote", { message: "Your plan allows 64 entrants per division", status: 422, code: "PROMOTE_PLAN_LIMIT", extra: { limit: 64, taken: 64 } });
     const island = mountActions({ status: "waitlisted", approval: "auto" });
     await click(island, "promote");
-    expect(feedback(island)?.text).toBe(pluralRuntime(EN_UI, "reg.promote.planLimit", 64, "en", { limit: 64 }));
+    // No competition layout is mounted here, so the plan is the step (what the refusal said before the Event Pass was a step).
+    expect(feedback(island)?.text).toBe(`${pluralRuntime(EN_UI, "reg.promote.planLimit", 64, "en", { limit: 64 })} ${EN_UI["reg.promote.planLimit.stepUpgrade"]}`);
     expect(feedback(island)?.text).not.toBe(FULL_WORDS());
   });
 });

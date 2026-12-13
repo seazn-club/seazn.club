@@ -30,6 +30,14 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: nav.refresh }),
 }));
 
+// The step a plan-limit refusal points at is read off the competition layout's provider, which this harness never mounts: each case says
+// the answer the layout would give (`useLimitStep` itself is proved against the real provider in competition-pass-provider.test.tsx).
+const limitStepMock = vi.hoisted(() => ({ value: "upgrade" as "upgrade" | "pass" | "contact" }));
+vi.mock("@/components/competition-pass-provider", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/competition-pass-provider")>();
+  return { ...actual, useLimitStep: () => limitStepMock.value };
+});
+
 const confirmMock = vi.hoisted(() => ({
   fn: vi.fn<(opts: { title: string; body: unknown; confirmLabel: string; tone?: string }) => Promise<boolean>>(
     async () => true,
@@ -123,6 +131,7 @@ function findAction(island: ReturnType<typeof mount>, action: string) {
 }
 
 beforeEach(() => {
+  limitStepMock.value = "upgrade";
   nav.refresh.mockClear();
   confirmMock.fn.mockReset();
   confirmMock.fn.mockImplementation(async () => true);
@@ -679,7 +688,7 @@ describe("RegistrationHubRegistrantActions - promote into a full division", () =
     expect(said[1]).toContain("2 of 2 places are taken");
   });
 
-  it("a plan limit of ONE reads '1 entrant', not '1 entrants'; 64 reads plural", async () => {
+  it("a plan limit of ONE reads '1 team or player', not '1 teams or players'; 64 reads plural", async () => {
     const said: string[] = [];
     for (const limit of [1, 64]) {
       net.next.set("promote", Promise.reject(new ApiV1Error("english", 422, PROMOTE_PLAN_LIMIT_CODE, { limit, taken: limit })));
@@ -688,8 +697,8 @@ describe("RegistrationHubRegistrantActions - promote into a full division", () =
       said.push(island.text());
     }
     expect(said[0]).toContain(t(uiEn, "reg.promote.planLimit.one", { limit: 1 }));
-    expect(said[0]).toContain("allows 1 entrant per division");
-    expect(said[0]).not.toContain("1 entrants");
+    expect(said[0]).toContain("allows 1 team or player per division");
+    expect(said[0]).not.toContain("1 teams or players");
     expect(said[1]).toContain(t(uiEn, "reg.promote.planLimit.other", { limit: 64 }));
   });
 
@@ -753,10 +762,33 @@ describe("RegistrationHubRegistrantActions - promote into a full division", () =
     expect(findAction(island, "promote")).toBeTruthy();
   });
 
+  // Plan limits PR 4, D8 fix 1 (review I1): Pro holds 64, so "Raise your plan" at 64 sent a Pro organisation to a plan it already has.
+  // The step is the layout's answer (Community: the plan; Pro: the Event Pass; a pass held or nothing on sale: a conversation).
+  it("a Pro organisation at its limit is sent to the Event Pass and never told to raise its plan; Community still is; a held pass is sent to a conversation", async () => {
+    const said: Record<string, string> = {};
+    for (const step of ["upgrade", "pass", "contact"] as const) {
+      limitStepMock.value = step;
+      net.next.set("promote", Promise.reject(new ApiV1Error("english", 422, PROMOTE_PLAN_LIMIT_CODE, { limit: 64, taken: 64 })));
+      const island = mount({ status: "waitlisted" });
+      await clickPromote(island);
+      said[step] = island.text();
+    }
+    const raise = t(uiEn, "reg.promote.planLimit.stepUpgrade");
+    expect(said.upgrade).toContain(t(uiEn, "reg.promote.planLimit.other", { limit: 64 }));
+    expect(said.upgrade, "Community: the plan").toContain(raise);
+    expect(said.pass, "Pro: the pass").toContain(t(uiEn, "limitStep.pass"));
+    expect(said.pass).not.toMatch(/raise your plan/i);
+    expect(said.contact, "a held pass: a conversation").toContain(t(uiEn, "limitStep.contact"));
+    expect(said.contact).not.toMatch(/raise your plan/i);
+    for (const step of ["pass", "contact"]) expect(said[step], `${step} still says the limit`).toContain(t(uiEn, "reg.promote.planLimit.other", { limit: 64 }));
+    expect(Object.keys(said).length, "anti-vacuity: all three steps ran").toBe(3);
+  });
+
   it("every locale carries the promote strings, translated (not the English copy), with each placeholder kept and both plural forms present", () => {
     const keys = [
       "reg.promote.overCapacity.title", "reg.promote.overCapacity.body.one", "reg.promote.overCapacity.body.other",
       "reg.promote.overCapacity.label", "reg.promote.planLimit.one", "reg.promote.planLimit.other",
+      "reg.promote.planLimit.stepUpgrade", "limitStep.pass", "limitStep.contact",
     ] as const;
     let checked = 0;
     for (const dict of [uiFr, uiEs, uiNl]) {
@@ -773,7 +805,7 @@ describe("RegistrationHubRegistrantActions - promote into a full division", () =
       expect(d["reg.promote.overCapacity.body.one"], "the singular is its own sentence, not the plural one").not.toBe(d["reg.promote.overCapacity.body.other"]);
       expect(d["reg.promote.planLimit.one"]).not.toBe(d["reg.promote.planLimit.other"]);
     }
-    expect(checked).toBe(18);
+    expect(checked).toBe(27);
     // The old single keys are gone: nothing may still read them (a key the island no longer reads is a key that goes stale).
     for (const dict of [uiEn, uiFr, uiEs, uiNl]) {
       expect(Object.keys(dict).filter((k) => k === "reg.promote.planLimit" || k === "reg.promote.overCapacity.body")).toEqual([]);

@@ -47,6 +47,7 @@ import { sellablePassRungs } from "@/lib/pass-vs-plan";
 import { preferredCurrency } from "@/lib/currency-server";
 import { orgBySlug, compBySlug } from "@/server/slug-resolve";
 import { CompetitionPassProvider } from "@/components/competition-pass-provider";
+import { viewerPlanFrom, type ViewerPlan } from "@/lib/viewer-plan";
 
 /**
  * `params` is a PROMISE in this version of Next and must be awaited —
@@ -67,7 +68,7 @@ export default async function CompetitionLayout({
   params: Promise<{ orgSlug: string; compSlug: string }>;
 }) {
   const { orgSlug, compSlug } = await params;
-  const { passKey, paidPlan, sellableRungs, currency, lockReason, passLine } = await passState(orgSlug, compSlug);
+  const { passKey, paidPlan, sellableRungs, currency, lockReason, passLine, viewerPlan } = await passState(orgSlug, compSlug);
   return (
     <CompetitionPassProvider
       passKey={passKey}
@@ -76,6 +77,7 @@ export default async function CompetitionLayout({
       currency={currency}
       lockReason={lockReason}
       passLine={passLine}
+      viewerPlan={viewerPlan}
     >
       {children}
     </CompetitionPassProvider>
@@ -144,6 +146,7 @@ async function passState(
     paidPlan: boolean;
     sellableRungs: PassKey[];
     currency: Currency;
+    viewerPlan: ViewerPlan;
   }
 > {
   const none = {
@@ -155,6 +158,7 @@ async function passState(
     currency: "usd" as Currency,
     lockReason: null,
     passLine: null,
+    viewerPlan: "unknown" as ViewerPlan,
   };
   const org = await orgBySlug(orgSlug);
   if (!org || "renamedTo" in org) return none;
@@ -199,6 +203,7 @@ async function passState(
     paidPlan: covered,
     sellableRungs,
     currency,
+    viewerPlan: viewerPlanFrom(planKey),
   };
 }
 

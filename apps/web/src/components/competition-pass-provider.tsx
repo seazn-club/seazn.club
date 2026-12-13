@@ -26,6 +26,8 @@ import type { PassLockReason } from "@/lib/entitlements";
 // Type-only: the line is finished on the server (lib/event-pass-dates.ts) and this client file only carries it, so no date is ever
 // formatted in the browser and the server's text and the browser's cannot differ.
 import type { PassLine } from "@/lib/event-pass-dates";
+import { onSale } from "@/lib/on-sale";
+import { limitStep, type LimitStep, type ViewerPlan } from "@/lib/viewer-plan";
 
 interface PassContext {
   /**
@@ -70,6 +72,13 @@ interface PassContext {
    * viewer's language and the organisation's zone, so a client island draws it and never formats a date itself.
    */
   passLine: PassLine | null;
+  /**
+   * The org's resolved plan as a paywall classes it (`viewerPlanFrom(orgPlanKey())`), resolved by the layout. Carried so a refusal that
+   * is plain text (no `UpgradeGate` to take the plan as a prop) can still name the right next step: a Pro organisation at its limit is
+   * sent to the Event Pass, never to "raise your plan". `unknown` outside a competition and where an omission leaves it: the step is
+   * then the plan, what every refusal said before.
+   */
+  viewerPlan: ViewerPlan;
 }
 
 const CompetitionPassContext = createContext<PassContext>({
@@ -79,6 +88,7 @@ const CompetitionPassContext = createContext<PassContext>({
   lockReason: null,
   sellableRungs: PASS_KEYS,
   passLine: null,
+  viewerPlan: "unknown",
 });
 
 /**
@@ -138,6 +148,8 @@ export function CompetitionPassProvider({
   sellableRungs = PASS_KEYS,
   // Null for the same reason `lockReason` defaults to null: an omission says nothing about dates rather than the wrong thing.
   passLine = null,
+  // `unknown` for the reason `lockReason` defaults to null: an omission says nothing, rather than the wrong thing.
+  viewerPlan = "unknown",
   children,
 }: {
   passKey: PassKey | null;
@@ -146,11 +158,12 @@ export function CompetitionPassProvider({
   lockReason?: PassLockReason | null;
   sellableRungs?: readonly PassKey[];
   passLine?: PassLine | null;
+  viewerPlan?: ViewerPlan;
   children: ReactNode;
 }) {
   const value = useMemo(
-    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine }),
-    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine],
+    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan }),
+    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan],
   );
   return (
     <CompetitionPassContext.Provider value={value}>{children}</CompetitionPassContext.Provider>
@@ -280,4 +293,19 @@ export function usePassGateState(): PassGateState {
   // about and what `closed` exists to preserve.
   if (passKey === null) return lockReason !== null ? "closed" : "none";
   return lockReason !== null ? "ended" : "held";
+}
+
+/**
+ * Where a refusal at a limit the Event Pass lifts sends its reader (see `limitStep`): the plan, the pass, or a conversation. Read from the
+ * competition layout's own answers, so it agrees with the gate beside it. `viewerPlan` is for a surface outside a competition that
+ * already holds the plan as a prop (the template gallery); omitted, the layout's is used.
+ */
+export function useLimitStep(viewerPlan?: ViewerPlan): LimitStep {
+  const ctx = useContext(CompetitionPassContext);
+  const gate = usePassGateState();
+  return limitStep({
+    viewerPlan: viewerPlan ?? ctx.viewerPlan,
+    passGateState: gate,
+    passOffered: ctx.sellableRungs.length > 0 && onSale("event_pass"),
+  });
 }

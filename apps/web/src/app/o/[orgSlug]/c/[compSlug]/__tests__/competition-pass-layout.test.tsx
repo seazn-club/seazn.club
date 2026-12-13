@@ -61,6 +61,7 @@ import {
   usePassLockReason,
   usePassRung,
   usePassSellableRungs,
+  useLimitStep,
 } from "@/components/competition-pass-provider";
 import CompetitionLayout from "../layout";
 
@@ -70,7 +71,7 @@ const uniq = () => randomUUID().slice(0, 8);
 function Probe() {
   return (
     <span id="p">
-      {`pass:${usePassActive()} state:${usePassGateState()} rung:${usePassRung()} currency:${usePassCurrency()} reason:${usePassLockReason()} sellable:${usePassSellableRungs().join("+") || "none"}`}
+      {`pass:${usePassActive()} state:${usePassGateState()} rung:${usePassRung()} currency:${usePassCurrency()} reason:${usePassLockReason()} sellable:${usePassSellableRungs().join("+") || "none"} step:${useLimitStep()}`}
     </span>
   );
 }
@@ -282,6 +283,32 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
     // nothing — the same "no subscription" state, now that org points at sub.
     await sql`update organizations set subscription_id = null where id = ${rig.orgId}`;
     expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("state:none");
+  });
+
+  // Plan limits PR 4, D8 fix 1 (review I1): the step a plain-text refusal at a limit the pass lifts points at, through the REAL layout.
+  // Pro holds 64 and the pass 128, so Pro's next step is the pass, never "raise your plan"; a pass held, or a plan nothing beats, is a
+  // conversation. The expected steps are the owner's rule, written here, not read back from the hook.
+  it("tells Community to raise the plan, Pro to buy the pass, and a held pass or Enterprise to talk to us", async () => {
+    const setPlan = (rig: Rig, plan: string) =>
+      sql`update subscriptions set plan_key = ${plan}, status = 'active' where id = (select subscription_id from organizations where id = ${rig.orgId})`;
+    const cases: [string, string, boolean, string][] = [
+      ["community", "community", false, "upgrade"],
+      ["pro", "pro", false, "pass"],
+      ["enterprise", "enterprise", false, "contact"],
+      ["community holding the pass", "community", true, "contact"],
+      ["pro holding the pass", "pro", true, "contact"],
+    ];
+    expect((await rungsBeating("pro")).length, "premise: a rung beats Pro, so Pro is sellable a pass").toBeGreaterThan(0);
+    const seen: string[] = [];
+    for (const [name, plan, holdsPass, want] of cases) {
+      const rig = await seed();
+      await setPlan(rig, plan);
+      if (holdsPass) await sql`insert into competition_passes (competition_id, org_id) values (${rig.compId}, ${rig.orgId})`;
+      const html = await renderLayout(rig.orgSlug, rig.compSlug);
+      expect(html, name).toContain(`step:${want}`);
+      seen.push(want);
+    }
+    expect(new Set(seen), "anti-vacuity: all three steps were reached").toEqual(new Set(["upgrade", "pass", "contact"]));
   });
 
   it("prefers the plan over a pass the org bought before upgrading", async () => {

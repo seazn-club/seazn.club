@@ -81,3 +81,30 @@ export function viewerPlanFrom(planKey: string): ViewerPlan {
 export function planAlreadyHeld(viewerPlan: ViewerPlan, passGateState: string): boolean {
   return passGateState === "paid_plan" || viewerPlan === "pro" || viewerPlan === "enterprise";
 }
+
+/**
+ * What a refusal at a limit the Event Pass lifts should send its reader to (plan limits PR 4, D8 fix 1).
+ *
+ *  - `upgrade`: a Community organisation, whose next step is Pro (the pass is offered beside it by the gate).
+ *  - `pass`: an organisation that already holds Pro and can still buy a pass here. The pass is bigger than Pro on divisions and teams or
+ *    players per division, so "raise your plan" is no step: the Event Pass is.
+ *  - `contact`: nothing self-serve is left. A pass already held (it is the most we sell: Pro holds less than it on these keys), a Pro
+ *    organisation with a pass held or none on sale, a plan above Pro.
+ *
+ * `passOffered` is "a rung is on sale and still beats the plan" (`usePassSellableRungs` non-empty and the pass on sale): the answer the
+ * competition layout already worked out, never asked again here. `unknown` degrades to `upgrade`, what every such refusal said before.
+ */
+export type LimitStep = "upgrade" | "pass" | "contact";
+
+export function limitStep(i: { viewerPlan: ViewerPlan; passGateState: string; passOffered: boolean }): LimitStep {
+  if (i.passGateState === "held") return "contact";
+  if (!planAlreadyHeld(i.viewerPlan, i.passGateState)) return "upgrade";
+  // Only Pro is below the pass on these keys; a plan above Pro has nothing the pass could add.
+  return i.viewerPlan === "pro" && i.passGateState === "none" && i.passOffered ? "pass" : "contact";
+}
+
+/** The dictionary key of the sentence that names a refusal's next step: the door's own wording for the plan (each door has its own verb,
+ *  "promote more" or "add another team"), the shared lines for the pass and for a conversation. */
+export function limitStepKey<K extends string>(step: LimitStep, upgradeKey: K): K | "limitStep.pass" | "limitStep.contact" {
+  return step === "pass" ? "limitStep.pass" : step === "contact" ? "limitStep.contact" : upgradeKey;
+}

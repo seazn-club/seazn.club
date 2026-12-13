@@ -33,6 +33,13 @@ const person = (registration_id: string, display_name: string, gender: "m" | "f"
 });
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+// The step a plan-limit refusal points at is the competition layout's answer, which this harness never mounts: each case says it
+// (`useLimitStep` itself is proved against the real provider in competition-pass-provider.test.tsx).
+const limitStepMock = vi.hoisted(() => ({ value: "upgrade" as "upgrade" | "pass" | "contact" }));
+vi.mock("@/components/competition-pass-provider", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useLimitStep: () => limitStepMock.value,
+}));
 vi.mock("@/lib/client-v1", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   apiV1: vi.fn(async (url: string, options?: { method?: string; json?: unknown }) => {
@@ -120,6 +127,7 @@ function open(over: { preselectedId?: string } = {}) {
 }
 
 beforeEach(() => {
+  limitStepMock.value = "upgrade";
   h.reads = 0;
   h.posted = [];
   h.refusal = null;
@@ -321,6 +329,30 @@ describe("create-team dialog: refusals", () => {
     await flush();
     expect(d.island.text()).toContain(said);
     expect(d.island.text()).not.toContain("SERVER ENGLISH");
+  });
+});
+
+// Plan limits PR 4, D8 fix 1 (review I1): Pro holds 64, so "Raise your plan" at 64 sent a Pro organisation to a plan it already has.
+describe("the plan-limit refusal names the right next step", () => {
+  it("Community: the plan; Pro: the Event Pass; a held pass or nothing on sale: a conversation - and never 'raise your plan' past Community", async () => {
+    const said: Record<string, string> = {};
+    for (const step of ["upgrade", "pass", "contact"] as const) {
+      limitStepMock.value = step;
+      h.refusal = { status: 422, code: "PROMOTE_PLAN_LIMIT", extra: { limit: 64, taken: 64 } };
+      const d = open();
+      await flush();
+      d.name("Refused FC");
+      d.send();
+      await flush();
+      said[step] = d.island.text();
+    }
+    const limit = t(en, "reg.hub.registrants.createTeam.planLimit.other", { limit: 64 });
+    for (const step of Object.keys(said)) expect(said[step], `${step} still says the limit`).toContain(limit);
+    expect(said.upgrade).toContain(en["reg.hub.registrants.createTeam.planLimit.stepUpgrade"]);
+    expect(said.pass).toContain(en["limitStep.pass"]);
+    expect(said.contact).toContain(en["limitStep.contact"]);
+    for (const step of ["pass", "contact"]) expect(said[step], `${step}: no plan to raise`).not.toMatch(/raise your plan/i);
+    expect(Object.keys(said).length, "anti-vacuity: all three steps ran").toBe(3);
   });
 });
 
