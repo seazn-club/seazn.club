@@ -9,6 +9,9 @@
 //   a lowercase code          -> its uppercase address, with no lookup (a TV's keyboard types lowercase; the redirect says nothing
 //                                about whether the code exists, so it is no oracle).
 //   a wall's code             -> the competition's court wall (`WallScreen`): every court, no QR, the sponsor strip.
+//   a slideshow's code        -> the competition's channel (`ChannelScreen`): the ticked divisions' tables, up next, brackets and results
+//                                in turn, a live match between them; no QR anywhere and no scoring link. Its first paint is the reader's
+//                                own data, in the language `?lang=` asks for (else the organisation's), and every poll asks in it too.
 //   a visit over its budget   -> a screen anyway (the neutral "unavailable" one, none of the org's data) that reads again on its own
 //                                slow cadence, so a screen that was only too eager comes back to its board with no reload.
 //
@@ -25,10 +28,12 @@ import { kioskWordsFrom } from "@/components/kiosk/kiosk-words";
 import { tvClockWordsFrom, tvLabelsFrom, tvReplacedLabelsFrom, tvWallWordsFrom } from "@/components/tv/core/tv-labels";
 import { TvScreen } from "@/components/tv/core/tv-screen";
 import { WallScreen } from "@/components/tv/core/wall-screen";
+import { ChannelScreen } from "@/components/tv/channel/channel-screen";
 import { baseUrlFromHeaders } from "@/lib/base-url";
 import { getDictionary } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import { routes } from "@/lib/routes";
+import { channelWords } from "@/server/slideshow-labels";
 import { unavailableCourtView } from "@/server/tv/court-view";
 import { isTvCodeShape } from "@/server/tv/links";
 import { tvPage } from "@/server/tv/tv-page";
@@ -61,6 +66,26 @@ export default async function TvScreenPage({ params, searchParams }: { params: P
   if (page.kind === "unavailable") notFound();
 
   const dict = await getDictionary(page.locale, "public");
+  if (page.kind === "slideshow") {
+    const words = channelWords(page.locale);
+    return (
+      <>
+        <HtmlLang lang={page.locale} />
+        <ChannelScreen
+          data={page.data}
+          // The read is the server's own and uncached, so the running time counts on its clock; push only where the organisation has it.
+          feed={{ kind: "tv", code, realtime: page.realtime, serverTime: page.serverTime, lang: page.locale }}
+          words={words}
+          tvLabels={tvLabelsFrom(dict)}
+          replacedLabels={tvReplacedLabelsFrom(dict)}
+          clockLocale={words.clockLocale}
+          chrome={kioskWordsFrom(dict)}
+          backHref={null}
+          matchTime
+        />
+      </>
+    );
+  }
   if (page.kind === "wall") {
     return (
       <>

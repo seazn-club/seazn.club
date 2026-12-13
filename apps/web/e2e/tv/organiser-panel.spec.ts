@@ -43,7 +43,8 @@ test.describe("organiser Screens panel", () => {
     // The two courts that hold a match are cards; the third court of the venue holds nothing and is not. One wall card.
     await expect(page.getByTestId("tv-court")).toHaveCount(2);
     await expect(page.getByTestId("tv-wall")).toHaveCount(1);
-    await expect(page.getByTestId("tv-create"), "a Show on a TV for each court and the wall").toHaveCount(3);
+    await expect(page.getByTestId("tv-slideshow")).toHaveCount(1);
+    await expect(page.getByTestId("tv-create"), "a Show on a TV for each court, the wall and the slideshow").toHaveCount(4);
     await expect(page.getByTestId("tv-link-url")).toHaveCount(0);
     expect(await linksOf(rig.competitionId), "nothing exists until the organiser asks").toEqual([]);
 

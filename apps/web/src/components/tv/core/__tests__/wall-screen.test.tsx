@@ -79,7 +79,14 @@ const wallOf = (n: number, over: Partial<WallView> = {}): WallView => ({
   ...over,
 });
 /** The neutral answer a revoked wall link gets, as the server builds it (`neutral()` in view-endpoint.ts: a court's unavailable view and a wall's spread into one). */
-const GONE = (): WallView => ({ ...unavailableCourtView(), ...unavailableWallView(), state: "unavailable" }) as unknown as WallView;
+const GONE = (): WallView =>
+  ({
+    ...unavailableCourtView(),
+    ...unavailableWallView(),
+    // The slideshow channel's own fields of the same neutral answer (`unavailableChannel`, written out).
+    ...{ locale: "en", crestUrl: null, themeStyle: null, sponsors: [], divisions: [], live: [], generatedAt: "1970-01-01T00:00:00.000Z" },
+    state: "unavailable",
+  }) as unknown as WallView;
 const SPONSOR = { name: "Northfield Sports", logoUrl: null, colour: "#ff8a5c" };
 
 /** A fake server: every read answers a FRESH copy (as a real poll does), so a shell that keys anything on the view's identity would see it change. */

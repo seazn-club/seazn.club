@@ -216,22 +216,26 @@ export async function publicChannel(
   };
 }
 
+/** The channel of a link that opens nothing: none of the organisation's data. A FRESH object each time, as the court's and the wall's
+ *  neutral views are (`court-view.ts`), so a caller that adds a field never changes the next caller's answer. `generatedAt` is the
+ *  caller's: the TV link's own read dates it, the poll's neutral JSON (`view-endpoint.ts`) holds no time at all. */
+export const unavailableChannel = (locale: Locale, generatedAt: string): ChannelData => ({
+  state: "unavailable",
+  locale,
+  competitionId: "",
+  competitionName: "",
+  crestUrl: null,
+  themeStyle: null,
+  sponsors: [],
+  divisions: [],
+  live: [],
+  generatedAt,
+  nextRefreshAt: null,
+});
+
 export async function tvChannel(link: TvLink, opts: { locale: Locale }, now: Date = new Date()): Promise<ChannelData> {
   const { locale } = opts;
-  // A fresh object each time, as the court's door answers: nothing of the organisation, whatever was wrong.
-  const unavailable = (): ChannelData => ({
-    state: "unavailable",
-    locale,
-    competitionId: "",
-    competitionName: "",
-    crestUrl: null,
-    themeStyle: null,
-    sponsors: [],
-    divisions: [],
-    live: [],
-    generatedAt: now.toISOString(),
-    nextRefreshAt: null,
-  });
+  const unavailable = (): ChannelData => unavailableChannel(locale, now.toISOString());
   // The code is the credential, so it is asked again on every read, and only the row it opens is used. (`slideshowDivisionIds`
   // answers a revoked row too.)
   const current = await resolveTvCode(link.code);

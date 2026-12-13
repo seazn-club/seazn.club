@@ -312,17 +312,36 @@ describe.skipIf(!HAS_DB)("tvPage: a court link must answer a court's view (the g
     sponsor: null,
   };
   const NEUTRAL_VIEW = { ...unavailableCourtView(), ...unavailableWallView(), state: "unavailable" };
+  // A slideshow's channel, written out: the third kind of view a link can answer, which neither a court's nor a wall's page may draw.
+  const CHANNEL_VIEW = {
+    state: "on_air",
+    locale: "en",
+    competitionId: "c",
+    competitionName: "n",
+    crestUrl: null,
+    themeStyle: null,
+    sponsors: [],
+    divisions: [],
+    live: [],
+    generatedAt: "2026-12-08T10:00:00.000Z",
+    nextRefreshAt: null,
+  };
 
-  it("a court link whose answer is a wall's view, the neutral view or an unavailable court's is REFUSED loudly, never drawn as a court; a real court's view passes (the pair)", async () => {
+  it("a court link whose answer is a wall's view, the neutral view, an unavailable court's or a slideshow's is REFUSED loudly, never drawn as a court; a real court's view passes (the pair)", async () => {
     const { link, day } = await rig();
     const courtLink = { ...link, orgId: day.orgId };
     let refused = 0;
-    for (const [name, view] of [["a wall's", WALL_VIEW], ["the neutral", NEUTRAL_VIEW], ["an unavailable court's", unavailableCourtView()]] as const) {
+    for (const [name, view] of [
+      ["a wall's", WALL_VIEW],
+      ["the neutral", NEUTRAL_VIEW],
+      ["an unavailable court's", unavailableCourtView()],
+      ["a slideshow's", CHANNEL_VIEW],
+    ] as const) {
       answerOverride.value = { answer: { view, scoring: null, serverTime: new Date().toISOString() }, link: courtLink };
       await expect(visit(link.code), name).rejects.toThrow(/not a court's view/);
       refused++;
     }
-    expect(refused, "anti-vacuity: three wrong views, each refused").toBe(3);
+    expect(refused, "anti-vacuity: four wrong views, each refused").toBe(4);
     // The pair: the real reader's answer for the same link is a court, and the page draws it.
     answerOverride.value = null;
     expect(courtOf(await visit(link.code)).view).toMatchObject({ state: "live", courtName: "Court 1" });
@@ -337,7 +356,7 @@ describe.skipIf(!HAS_DB)("tvPage: a court link must answer a court's view (the g
     expect(err!.message).not.toContain(link.code);
   });
 
-  it("and a WALL link whose answer is a court's view, the neutral view or an unavailable wall is refused the same way, naming the row and not the code; a real wall passes (the pair)", async () => {
+  it("and a WALL link whose answer is a court's view, the neutral view, an unavailable wall or a slideshow's is refused the same way, naming the row and not the code; a real wall passes (the pair)", async () => {
     const { day } = await rig();
     const wall = await createTvLink(day.auth, { kind: "wall", competitionId: day.comp.id });
     const wallLink = { ...wall, orgId: day.orgId };
@@ -348,6 +367,7 @@ describe.skipIf(!HAS_DB)("tvPage: a court link must answer a court's view (the g
       ["a court's", courtView],
       ["the neutral", NEUTRAL_VIEW],
       ["an unavailable wall's", { ...WALL_VIEW, state: "unavailable" }],
+      ["a slideshow's", CHANNEL_VIEW],
     ] as const) {
       answerOverride.value = { answer: { view, scoring: null, serverTime: new Date().toISOString() }, link: wallLink };
       const err = await visit(wall.code).then(
@@ -360,9 +380,40 @@ describe.skipIf(!HAS_DB)("tvPage: a court link must answer a court's view (the g
       expect(err!.message, name).not.toContain(wall.code);
       refused++;
     }
-    expect(refused, "anti-vacuity: three wrong views, each refused").toBe(3);
+    expect(refused, "anti-vacuity: four wrong views, each refused").toBe(4);
     answerOverride.value = null;
     expect(wallOf(await visit(wall.code)).view).toMatchObject({ state: "ready", courts: [{ courtName: "Court 1" }] });
+  });
+
+  it("and a SLIDESHOW link whose answer is a court's view, a wall's, the neutral view or an unavailable channel is refused the same way, naming the row and not the code; so is a slideshow row with no competition; a real channel passes (the pair)", async () => {
+    const { day } = await rig();
+    const show = await createTvLink(day.auth, { kind: "slideshow", competitionId: day.comp.id });
+    const showLink = { ...show, orgId: day.orgId };
+    const court = await rig();
+    const courtView = (await tvViewAnswer(new Request("http://localhost:3000/x", { headers: { "x-forwarded-for": freshIp() } }), court.link.code)).view;
+    let refused = 0;
+    for (const [name, view, link] of [
+      ["a court's", courtView, showLink],
+      ["a wall's", WALL_VIEW, showLink],
+      ["the neutral", NEUTRAL_VIEW, showLink],
+      ["an unavailable channel's", { ...CHANNEL_VIEW, state: "unavailable" }, showLink],
+      // The row itself is broken: a slideshow always belongs to a competition.
+      ["a channel's, for a row with no competition", CHANNEL_VIEW, { ...showLink, competitionId: null }],
+    ] as const) {
+      answerOverride.value = { answer: { view, scoring: null, serverTime: new Date().toISOString() }, link };
+      const err = await visit(show.code).then(
+        () => null,
+        (e: unknown) => e as Error,
+      );
+      expect(err, name).not.toBeNull();
+      expect(err!.message, name).toMatch(/not a channel's view/);
+      expect(err!.message, name).toContain(show.id);
+      expect(err!.message, name).not.toContain(show.code);
+      refused++;
+    }
+    expect(refused, "anti-vacuity: five wrong answers, each refused").toBe(5);
+    answerOverride.value = null;
+    expect((await visit(show.code)).kind, "the real reader's answer for the same link is the channel").toBe("slideshow");
   });
 });
 

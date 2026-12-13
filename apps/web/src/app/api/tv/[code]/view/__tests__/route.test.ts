@@ -13,7 +13,9 @@
 //  (d) every answer, the 429 included, is `Cache-Control: no-store`: a screen must never be handed an older answer by a cache;
 //  (e) rate limited per IP and code (one screen's poll plus a reconnect burst passes; a script does not) and by a looser ceiling per
 //      IP over every code, so a hall of screens behind one NAT keeps working and a loop over made-up codes stops;
-//  (f) the secret, the scoring path and the screen code never reach a log line, only ids.
+//  (f) the secret, the scoring path and the screen code never reach a log line, only ids;
+//  (g) a SLIDESHOW code answers the channel (hall TV slideshow, Task 7) with no scoring path, in the language `?lang=` asks for (else the
+//      organisation's), and a slideshow link that was revoked, replaced or archived answers the neutral JSON like any other.
 // A match IN PLAY shows whatever its day, so the scenarios here run on matches in play: the route reads the wall clock and the rig
 // is dated (the day gate has its own tests, `server/tv/__tests__/court-view.test.ts`).
 //
@@ -23,6 +25,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { __setRateLimitCounterForTests } from "@/lib/rate-limit";
+import { msgFor } from "@/lib/messages-i18n";
 import { resolveDeviceLinkToken } from "@/server/usecases/device-links";
 import { createSponsor } from "@/server/usecases/sponsors";
 import { between, place, seedDay, setStatus, type Day, type Fx } from "@/server/usecases/__tests__/_match-day-seed";
@@ -42,6 +45,9 @@ vi.mock("@/server/logger", () => {
   return { log };
 });
 vi.mock("@/lib/posthog-server", async (orig) => ({ ...(await orig<typeof import("@/lib/posthog-server")>()), captureServer: vi.fn() }));
+// A slideshow's decks go through `unstable_cache`, which needs a request's storages; here a passthrough (the cache is
+// `server/tv/__tests__/channel-view.test.ts`'s, over Next's real one).
+vi.mock("next/cache", async (orig) => ({ ...(await orig<typeof import("next/cache")>()), unstable_cache: ((cb: unknown) => cb) as never }));
 // The scoring mint passes through to the real one; a test can make it fail the way a database or a bug would.
 const fault = vi.hoisted(() => ({ next: null as Error | null, calls: 0 }));
 vi.mock("@/server/tv/scoring-qr", async (orig) => {
@@ -81,6 +87,14 @@ const NEUTRAL = {
   sponsor: null,
   courts: [],
   competitionName: "",
+  // The slideshow channel's own fields of the same neutral JSON: English, none of an organisation's data, and no clock (the epoch).
+  locale: "en",
+  crestUrl: null,
+  themeStyle: null,
+  sponsors: [],
+  divisions: [],
+  live: [],
+  generatedAt: "1970-01-01T00:00:00.000Z",
 };
 
 // ── the limiter, counted in memory (the repo's seam): `count > max` refuses, clearing the map is the window passing ──────────
@@ -112,12 +126,12 @@ let ipSeq = 0;
 /** A client of its own per test, so one test's polls never spend another's bucket. */
 const freshIp = (): string => `198.51.100.${++ipSeq}`;
 type Answer = { ok: boolean; data: { view: Record<string, unknown>; scoring: { fixtureId: string; path: string } | null; serverTime: string }; requestId: string };
-const call = (code: string, ip: string): Promise<Response> =>
-  GET(new Request(`http://localhost:3000/api/tv/${encodeURIComponent(code)}/view`, { headers: { "x-forwarded-for": ip } }), {
+const call = (code: string, ip: string, query = ""): Promise<Response> =>
+  GET(new Request(`http://localhost:3000/api/tv/${encodeURIComponent(code)}/view${query}`, { headers: { "x-forwarded-for": ip } }), {
     params: Promise.resolve({ code }),
   });
-async function poll(code: string, ip = freshIp()): Promise<{ res: Response; body: Answer }> {
-  const res = await call(code, ip);
+async function poll(code: string, ip = freshIp(), query = ""): Promise<{ res: Response; body: Answer }> {
+  const res = await call(code, ip, query);
   return { res, body: (await res.json()) as Answer };
 }
 const publish = (competitionId: string) => sql`update divisions set status = 'scheduled' where competition_id = ${competitionId} and status = 'setup'`;
@@ -343,8 +357,16 @@ describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: a code that opens nothing ans
     // A second competition's court + wall, then archived.
     const archived = await rig({ scoringQr: true });
     const archivedWall = await createTvLink(archived.day.auth, { kind: "wall", competitionId: archived.day.comp.id });
+    const archivedShow = await createTvLink(archived.day.auth, { kind: "slideshow", competitionId: archived.day.comp.id });
     expect((await poll(archived.link.code)).body.data.view, "premise: it opens before").toMatchObject({ state: "live" });
+    expect((await poll(archivedShow.code)).body.data.view, "premise: a slideshow opens before").toMatchObject({ state: "on_air" });
     await sql`update competitions set status = 'archived' where id = ${archived.day.comp.id}`;
+    // A slideshow of this competition, revoked, and one regenerated.
+    const goneShow = await createTvLink(day.auth, { kind: "slideshow", competitionId: day.comp.id });
+    expect((await poll(goneShow.code)).body.data.view, "premise: it opens before").toMatchObject({ state: "on_air" });
+    const replacedShow = await regenerateTvLink(day.auth, goneShow.id);
+    expect((await poll(replacedShow.code)).body.data.view, "positive pair: the NEW code opens the channel").toMatchObject({ state: "on_air" });
+    await revokeTvLink(day.auth, replacedShow.id);
 
     const unknownButWellFormed = generateTvCode();
     const cases: Record<string, string> = {
@@ -359,20 +381,67 @@ describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: a code that opens nothing ans
       regenerated: second.code,
       "archived competition's court": archived.link.code,
       "archived competition's wall": archivedWall.code,
+      "replaced slideshow": goneShow.code,
+      "revoked slideshow": replacedShow.code,
+      "archived competition's slideshow": archivedShow.code,
     };
     let checked = 0;
+    // Each, with no language and with one asked for: the neutral JSON never speaks it (nothing says whose language it would be).
     for (const [why, code] of Object.entries(cases)) {
-      const { res, body } = await poll(code);
-      expect(res.status, why).toBe(200);
-      expect(res.headers.get("cache-control"), why).toBe("no-store");
-      expect(body.data.view, why).toEqual(NEUTRAL);
-      expect(body.data.scoring, why).toBeNull();
-      expect(JSON.stringify(body), why).not.toContain(f1.id);
+      for (const query of ["", "?lang=es"]) {
+        const { res, body } = await poll(code, freshIp(), query);
+        expect(res.status, `${why} ${query}`).toBe(200);
+        expect(res.headers.get("cache-control"), why).toBe("no-store");
+        expect(body.data.view, `${why} ${query}`).toEqual(NEUTRAL);
+        expect(body.data.scoring, why).toBeNull();
+        expect(JSON.stringify(body), why).not.toContain(f1.id);
+        checked++;
+      }
+    }
+    expect(checked).toBe(Object.keys(cases).length * 2);
+    expect(Object.keys(cases).length).toBeGreaterThanOrEqual(13);
+    // A revoked screen's scoring path died with it (the T3 hook), so a poller learns nothing by trying the door either.
+  });
+});
+
+describe.skipIf(!HAS_DB)("GET /api/tv/{code}/view: a slideshow's poll (g)", () => {
+  /** A competition with one match planned for now on court 1, and a slideshow link: its division has an Up next, whose title is a word. */
+  async function show(): Promise<{ day: Day; link: TvLink }> {
+    const day = await seedDay();
+    await publish(day.comp.id);
+    const [p1, p2] = day.comp.pairs;
+    const f = between(day.comp, p1!, p2!);
+    await place(day, f.id, 0, day.courts.c1);
+    await sql`update fixtures set scheduled_at = now() where id = ${f.id}`;
+    return { day, link: await createTvLink(day.auth, { kind: "slideshow", competitionId: day.comp.id }) };
+  }
+  const titles = (view: Record<string, unknown>): string[] =>
+    (view.divisions as { slides: { kind: string; title?: string }[] }[]).flatMap((d) => d.slides.flatMap((s) => (s.kind === "fixtures" ? [s.title!] : [])));
+
+  it("answers the channel with the envelope, the server's clock, no-store and no scoring path, from the real route", async () => {
+    const { day, link } = await show();
+    const { res, body } = await poll(link.code);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(body.data.scoring, "a slideshow has no scoring link to mint").toBeNull();
+    expect(Number.isNaN(Date.parse(body.data.serverTime))).toBe(false);
+    expect(body.data.view).toMatchObject({ state: "on_air", competitionId: day.comp.id, locale: "en" });
+    expect((body.data.view.divisions as unknown[]).length, "the seeded competition's one division").toBe(1);
+    expect(JSON.stringify(body), "no scoring path of any kind").not.toMatch(/\/score\//);
+  });
+
+  it("?lang= is read off the address: the words are in that language; none, or one the product does not ship, is the organisation's own", async () => {
+    const { day, link } = await show();
+    await sql`update organizations set default_locale = 'nl' where id = ${day.orgId}`;
+    const word = (locale: "en" | "es" | "nl") => msgFor(locale, "slideshow.slide.comingUp");
+    expect(new Set([word("en"), word("es"), word("nl")]).size, "premise: three languages, three words").toBe(3);
+    let checked = 0;
+    for (const [query, locale] of [["?lang=es", "es"], ["?lang=en", "en"], ["", "nl"], ["?lang=xx", "nl"], ["?lang=es&lang=en", "es"]] as const) {
+      const { body } = await poll(link.code, freshIp(), query);
+      expect([body.data.view.locale, titles(body.data.view)], query).toEqual([locale, [word(locale)]]);
       checked++;
     }
-    expect(checked).toBe(Object.keys(cases).length);
-    expect(checked).toBeGreaterThanOrEqual(10);
-    // A revoked screen's scoring path died with it (the T3 hook), so a poller learns nothing by trying the door either.
+    expect(checked).toBe(5);
   });
 });
 

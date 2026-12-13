@@ -15,8 +15,7 @@ import {
   type OverlayChannelDeps,
   type OverlayLiveTarget,
 } from "@/components/overlay/live/overlay-live-transport";
-import type { CourtView, WallView } from "@/server/tv/court-view";
-import type { TvScoring, TvUnavailableView, TvViewAnswer } from "@/server/tv/view-endpoint";
+import type { TvScoring, TvViewAnswer } from "@/server/tv/view-endpoint";
 import { createTvCourtConnector } from "./tv-court-channel";
 import { asTvConnect, connectTvDivisions } from "./tv-division-channel";
 
@@ -38,9 +37,10 @@ export type TvAnswer<V> = { view: V; scoring: TvScoring | null; serverTime: stri
 /** `signal` is the hook's deadline: it aborts a read that has taken too long, so one hung request never holds the screen's reads. */
 export type TvRead<V> = (code: string, signal?: AbortSignal) => Promise<TvAnswer<V>>;
 
-/** The endpoint's path for a screen code (`app/api/tv/[code]/view/route.ts`). */
-export function tvViewPath(code: string): string {
-  return `/api/tv/${encodeURIComponent(code)}/view`;
+/** The endpoint's path for a screen code (`app/api/tv/[code]/view/route.ts`), asking in `lang` when given: a slideshow's words are
+ *  written into its data, so its poll answers in the language its page was drawn in (a court's and a wall's carry none). */
+export function tvViewPath(code: string, lang?: string): string {
+  return `/api/tv/${encodeURIComponent(code)}/view${lang === undefined ? "" : `?lang=${encodeURIComponent(lang)}`}`;
 }
 
 /** A well-formed scoring link: the pad's path, the only thing a screen turns into a QR. */
@@ -48,8 +48,8 @@ const SCORING_PATH = /^\/score\/[A-Za-z0-9_-]+$/;
 
 /** One read of the view endpoint. Any non-200, a body that is not the endpoint's, or a scoring path that is not the pad's is a FAILED
  *  read (the screen keeps what it has and the hook's ladder tries again), never a half-applied one. */
-export async function readTvView(code: string, signal?: AbortSignal): Promise<TvViewAnswer> {
-  const res = await fetch(tvViewPath(code), { cache: "no-store", credentials: "same-origin", headers: { accept: "application/json" }, signal });
+export async function readTvView(code: string, signal?: AbortSignal, opts: { lang?: string | undefined } = {}): Promise<TvViewAnswer> {
+  const res = await fetch(tvViewPath(code, opts.lang), { cache: "no-store", credentials: "same-origin", headers: { accept: "application/json" }, signal });
   if (!res.ok) throw new Error(`tv view ${res.status}`);
   const body = (await res.json()) as { ok?: unknown; data?: { view?: { state?: unknown }; scoring?: unknown; serverTime?: unknown } } | null;
   const data = body?.data;
@@ -61,7 +61,7 @@ export async function readTvView(code: string, signal?: AbortSignal): Promise<Tv
     if (typeof s.fixtureId !== "string" || s.fixtureId === "" || typeof s.path !== "string" || !SCORING_PATH.test(s.path)) throw new Error("tv view: a scoring link that is not the pad's");
     scoring = { fixtureId: s.fixtureId, path: s.path };
   }
-  return { view: data.view as CourtView | WallView | TvUnavailableView, scoring, serverTime: data.serverTime };
+  return { view: data.view as TvViewAnswer["view"], scoring, serverTime: data.serverTime };
 }
 
 /** The fixture channel: the overlay's connector (token keeper, replacement of a closed channel, keepalive), minting by the PUBLIC token

@@ -41,7 +41,7 @@ import { channelWords } from "@/server/slideshow-labels";
 import { designFor } from "../../designs";
 import { SCORING_URL, countOf, frameOf, keyLabels } from "../../designs/__tests__/_frame";
 import { clockText, MIN_READ_GAP_MS, SAFETY_READ_MS, PAGE_IDLE_MS, PAGE_LIVE_MS, PUBLIC_REFRESH_MS, type ChannelFeed } from "../channel-clock";
-import { ChannelScreen, ChannelShell, LiveSlot, PageFedChannel, TurnScene, TvFedChannel, type ChannelScreenProps, type PageFedProps, type TvFedProps } from "../channel-screen";
+import { ChannelScreen, ChannelShell, LiveSlot, PageFedChannel, TurnScene, TvFedChannel, UnavailableChannel, type ChannelScreenProps, type PageFedProps, type TvFedProps } from "../channel-screen";
 import { BracketScene } from "../bracket-scene";
 import { ChampionScene } from "../champion-scene";
 import { ChannelFrame } from "../frame";
@@ -516,7 +516,7 @@ describe("the feeds join the one shell", () => {
   } satisfies Omit<ChannelScreenProps, "feed">;
   const pageProps = (over: Partial<PageFedProps> = {}): PageFedProps => ({ ...base, feed: FEED_PAGE, ...over });
   const tvProps = (over: Partial<TvFedProps> = {}): TvFedProps => ({ ...base, feed: TV_FEED, ...over });
-  const TV_FEED: Extract<ChannelFeed, { kind: "tv" }> = { kind: "tv", code: "ABCDEFGH", realtime: true, serverTime: "2026-12-08T10:00:00.000Z" };
+  const TV_FEED: Extract<ChannelFeed, { kind: "tv" }> = { kind: "tv", code: "ABCDEFGH", realtime: true, serverTime: "2026-12-08T10:00:00.000Z", lang: "en" };
 
   it("a page feed mounts the page-fed screen and a tv feed the tv-fed one", () => {
     const page = renderIsland(ChannelScreen, pageProps());
@@ -654,6 +654,68 @@ describe("the feeds join the one shell", () => {
       await advance(15_000);
       expect((propsOf(island.tree().find((e) => e.type === ChannelShell)!).data as ChannelData).competitionName).toBe("slow");
       island.unmount();
+    });
+
+    // ── the language the poll asks in, and a link that stops opening (hall TV slideshow, Task 7) ─────────────────────────────────────
+    /** The deps with NO read of their own: the real `readTvView` runs, over a stubbed `fetch`. */
+    const deps = (rig: ReturnType<typeof liveRig>) => {
+      const { read: _read, ...rest } = rig.deps;
+      void _read;
+      return rest;
+    };
+    const neutral = (): ChannelData => channel([], [], { state: "unavailable", competitionId: "", competitionName: "", generatedAt: "1970-01-01T00:00:00.000Z" });
+    const REPLACED = { unavailableTitle: "⟦replacedTitle⟧", unavailableBody: "⟦replacedBody⟧" };
+
+    it("the poll asks in the language the page was drawn in: ?lang= on every read, whichever language it is", async () => {
+      let checked = 0;
+      for (const lang of ["es", "nl"]) {
+        const urls: string[] = [];
+        vi.stubGlobal("fetch", async (url: string) => {
+          urls.push(url);
+          return new Response(JSON.stringify({ ok: true, data: { view: three("read"), scoring: null, serverTime: new Date().toISOString() }, requestId: "r" }), { status: 200 });
+        });
+        const island = renderIsland(TvFedChannel, tvProps({ feed: { ...TV_FEED, realtime: false, lang }, seams: { ...SEAMS, live: deps(liveRig()) as never } }));
+        await advance(PAGE_IDLE_MS);
+        expect(urls, `${lang}: the poll read`).toEqual([`/api/tv/ABCDEFGH/view?lang=${lang}`]);
+        island.unmount();
+        checked++;
+      }
+      expect(checked, "anti-vacuity").toBe(2);
+    });
+
+    it("a link that stops opening draws the court screens' Link replaced screen in place of the shell, and the holding scene is nowhere", async () => {
+      const rig = liveRig();
+      rig.read.mockImplementation(async () => ({ view: neutral(), scoring: null, serverTime: new Date().toISOString() }));
+      const island = renderIsland(TvFedChannel, tvProps({ feed: { ...TV_FEED, realtime: false }, replacedLabels: REPLACED, seams: { ...SEAMS, live: rig.deps as never } }));
+      const drawn = () => island.tree().map((e) => e.type);
+      expect(drawn(), "premise: the first paint is the channel").toContain(ChannelShell);
+      expect(drawn()).not.toContain(UnavailableChannel);
+      await advance(PAGE_IDLE_MS);
+      expect(rig.read, "premise: the poll read").toHaveBeenCalled();
+      expect(drawn()).toContain(UnavailableChannel);
+      expect(drawn(), "the shell, whose empty channel would draw the holding scene, is gone").not.toContain(ChannelShell);
+      const gone = propsOf(island.tree().find((e) => e.type === UnavailableChannel)!);
+      expect(gone.labels, "it was a screen, so it says the link was replaced").toMatchObject(REPLACED);
+      island.unmount();
+    });
+
+    it("a screen that never opened says the plain unavailable words, not 'replaced'", () => {
+      const island = renderIsland(TvFedChannel, tvProps({ data: neutral(), replacedLabels: REPLACED, seams: { ...SEAMS, live: liveRig().deps as never } }));
+      const gone = propsOf(island.tree().find((e) => e.type === UnavailableChannel)!);
+      expect(gone.labels).toEqual(keyLabels);
+      island.unmount();
+    });
+
+    it("the Link replaced screen is the court board's own unavailable screen: the words, no QR, no holding scene, no net, in the page's language", () => {
+      const markup = renderToStaticMarkup(
+        <UnavailableChannel labels={{ ...keyLabels, ...REPLACED }} health="live" lang="es" chrome={WORDS.kiosk} seams={SEAMS} />,
+      );
+      expect(markup).toContain("⟦replacedTitle⟧");
+      expect(markup).toContain("⟦replacedBody⟧");
+      expect(markup, "the plain words are swapped, not added to").not.toContain(keyLabels.unavailableTitle);
+      expect(markup).toContain('lang="es"');
+      expect(markup).not.toContain("tvc-holding");
+      expect(markup).not.toMatch(/tv-qr|data-qr="on"/);
     });
   });
 });

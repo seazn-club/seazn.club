@@ -16,9 +16,9 @@
 //  - the pointer and the kiosk chrome: shown for a few seconds after load and after any input, hidden after.
 //  - the sponsor lockup: the view's own `sponsor` (the producer is `server/tv/sponsor.ts`), so the strip follows the feed like the score
 //    does; a view from a server a deploy behind has none, and a screen that opens nothing never draws one (`buildTvFrame`).
-//  - a code that is a WALL's: a throttled first paint reads nothing, so it cannot know its kind and is handed the neutral court-shaped
-//    screen; the read that recovers it answers a wall's view, which this shell cannot draw. It keeps drawing what it was handed and asks
-//    the page to load again (the page, no longer throttled, draws the wall: `wall-screen.tsx`).
+//  - a code that is a WALL's or a SLIDESHOW's: a throttled first paint reads nothing, so it cannot know its kind and is handed the neutral
+//    court-shaped screen; the read that recovers it answers a wall's view or a channel's, which this shell cannot draw. It keeps drawing
+//    what it was handed and asks the page to load again (the page, no longer throttled, draws it: `wall-screen.tsx`, `channel-screen.tsx`).
 //
 // The code and the scoring path are PROPS and are never drawn as text: the QR symbol carries the link (a design's `ph-no-capture` slot),
 // and nothing here puts either into an attribute, a title or a label.
@@ -84,6 +84,11 @@ export interface TvScreenProps {
 const isWallView = (view: unknown): boolean =>
   typeof view === "object" && view !== null && Array.isArray((view as { courts?: unknown }).courts) && (view as { state?: unknown }).state === "ready";
 
+/** Whether a read answered a slideshow's LIVE channel (it holds `divisions` and its state is "on_air"). The neutral answer holds `divisions: []`
+ *  too and is NOT one: the same trap as the wall's `courts`, kept out the same way, by the state. */
+const isChannelView = (view: unknown): boolean =>
+  typeof view === "object" && view !== null && Array.isArray((view as { divisions?: unknown }).divisions) && (view as { state?: unknown }).state === "on_air";
+
 const browserReload = (): void => window.location.reload();
 
 export function TvScreen({ code, init, realtime, origin, locale, labels, replacedLabels, clockWords, chrome, seams }: TvScreenProps): ReactElement {
@@ -93,12 +98,12 @@ export function TvScreen({ code, init, realtime, origin, locale, labels, replace
   // The seam the screen STARTED with (as `useIdleReveal` keeps its source): a default parameter is inlined by the production minifier as a
   // fresh function per render, which an effect keyed on it would re-run for every render.
   const [reload] = useState(() => seams?.reload ?? browserReload);
-  const walled = isWallView(live.view);
+  const elsewhere = isWallView(live.view) || isChannelView(live.view);
   useEffect(() => {
-    if (walled) reload();
-  }, [walled, reload]);
-  // A wall's view is never drawn as a court's: the screen holds what the page handed it until the page is loaded again.
-  const view = walled ? init.view : live.view;
+    if (elsewhere) reload();
+  }, [elsewhere, reload]);
+  // A wall's or a channel's view is never drawn as a court's: the screen holds what the page handed it until the page is loaded again.
+  const view = elsewhere ? init.view : live.view;
   // Only a live match runs a clock; the same device clock as the feed's.
   const clock = useMatchClock(view.state === "live" ? (view.match?.elapsed ?? null) : null, live.receivedAt, seams?.live?.now);
   const matchClock = useCourtClock({

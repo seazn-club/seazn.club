@@ -4,17 +4,21 @@
 // division added later shows; any other list stays explicit), never read from the code under test. A competition here holds two
 // sports (a generic division and a football one). Every sweep says how many items it checked.
 //
-// Until the channel ships (Task 7) a slideshow code opens nothing on the page and the poll, and never reaches the court's reader.
+// A slideshow code opens the channel at `/tv/{code}` (Task 7): the page and the poll answer one reader, the poll in the language the
+// page was drawn in; a code that opens nothing answers the same neutral view as an unknown one; and no slideshow code ever reaches the
+// court's or the wall's reader or a scoring-link mint.
 //
 // Real Postgres required (skipped without DATABASE_URL; CI runs them).
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { hasFeature } from "@/lib/entitlements";
 import { sql, withTenant } from "@/lib/db";
+import { msgFor } from "@/lib/messages-i18n";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
 import { at, place, type Day } from "@/server/usecases/__tests__/_match-day-seed";
-import { unavailableCourtView, unavailableWallView } from "../court-view";
+import type { ChannelData } from "../channel/view";
 import {
   __setTvCodeSourceForTests,
   createQuickMatchTvLink,
@@ -33,6 +37,7 @@ import { listTvScreens } from "../screens";
 import { tvPage } from "../tv-page";
 import { readTvAnswer, tvViewAnswer } from "../view-endpoint";
 import { HAS_DB, courtLink, makeQuickMatch, registerCourtViewRig, seedCompetition, seedDay, wallLink } from "./_court-view-rig";
+import { raceOnLockedRow } from "./_row-lock-race";
 
 vi.mock("@/server/logger", () => {
   const quiet: Record<string, unknown> = { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined, trace: () => undefined, fatal: () => undefined };
@@ -40,8 +45,12 @@ vi.mock("@/server/logger", () => {
   return { log: quiet };
 });
 vi.mock("@/lib/posthog-server", async (orig) => ({ ...(await orig<typeof import("@/lib/posthog-server")>()), captureServer: vi.fn() }));
-// The court's and the wall's readers, counted: a slideshow code must reach neither. Both are passed through, so the positive pair is real.
-const readers = vi.hoisted(() => ({ court: 0, wall: 0 }));
+// The channel's decks go through `unstable_cache`, which needs a request's storages; here it is a passthrough (the cache itself is
+// `channel-view.test.ts`'s, over Next's real one).
+vi.mock("next/cache", async (orig) => ({ ...(await orig<typeof import("next/cache")>()), unstable_cache: ((cb: unknown) => cb) as never }));
+// The court's and the wall's readers and the two scoring-link mints, counted: a slideshow code must reach none of them. All are passed
+// through, so the positive pair is real.
+const readers = vi.hoisted(() => ({ court: 0, wall: 0, mint: 0 }));
 vi.mock("../court-view", async (orig) => {
   const real = await orig<typeof import("../court-view")>();
   return {
@@ -50,10 +59,18 @@ vi.mock("../court-view", async (orig) => {
     getWallView: (...a: Parameters<typeof real.getWallView>) => ((readers.wall += 1), real.getWallView(...a)),
   };
 });
-// The one door the page reads through, passed through by default: one test hands it a slideshow LINK, as Task 7's reader will.
+// The one door the page reads through, passed through by default: one test hands it a wall's view for a slideshow link.
 vi.mock("../view-endpoint", async (orig) => {
   const real = await orig<typeof import("../view-endpoint")>();
   return { ...real, readTvAnswer: vi.fn(real.readTvAnswer) };
+});
+vi.mock("../scoring-qr", async (orig) => {
+  const real = await orig<typeof import("../scoring-qr")>();
+  return { ...real, getScoringQrUrl: (...a: Parameters<typeof real.getScoringQrUrl>) => ((readers.mint += 1), real.getScoringQrUrl(...a)) };
+});
+vi.mock("@/server/usecases/device-links", async (orig) => {
+  const real = await orig<typeof import("@/server/usecases/device-links")>();
+  return { ...real, provideTvScoringLink: (...a: Parameters<typeof real.provideTvScoringLink>) => ((readers.mint += 1), real.provideTvScoringLink(...a)) };
 });
 registerCourtViewRig();
 afterEach(() => __setTvCodeSourceForTests(null));
@@ -336,32 +353,159 @@ describe.skipIf(!HAS_DB)("the slideshow's division ticks", () => {
   });
 });
 
-describe.skipIf(!HAS_DB)("a slideshow code before the channel ships", () => {
-  const neutral = () => ({ ...unavailableCourtView(), ...unavailableWallView(), state: "unavailable" });
 
-  it("opens nothing on the poll and the page, and never reaches the court's or the wall's reader; a court's code does", async () => {
-    const day = await seedDay();
-    await place(day, day.comp.fixtures[0]!.id, 0, day.courts.c1);
-    const show = await slideshow(day);
+// ── the door: /tv/{code} and its poll ────────────────────────────────────────────────────────────────────────────────────────
+const poll = (code: string, o: { lang?: string; now?: Date } = {}) =>
+  tvViewAnswer(new Request("https://test.local/api/tv/x/view"), code, o.now ?? at(0), o.lang === undefined ? {} : { lang: o.lang });
+const channelOf = (view: unknown): ChannelData => view as ChannelData;
+const comingUpTitles = (data: ChannelData): string[] => data.divisions.flatMap((d) => d.slides.flatMap((s) => (s.kind === "fixtures" ? [s.title] : [])));
+
+/** The seeded day with its one match on court 1 (so the division has an Up next), and a slideshow link. */
+async function onAir(): Promise<{ day: Day; show: TvLink }> {
+  const day = await seedDay();
+  await place(day, day.comp.fixtures[0]!.id, 0, day.courts.c1);
+  return { day, show: await slideshow(day) };
+}
+
+describe.skipIf(!HAS_DB)("a slideshow code opens the channel at /tv/{code}", () => {
+  it("a slideshow code answers the channel with scoring null, on the page and the poll alike, and reaches neither the court's reader, the wall's, nor a scoring mint; a court's code does", async () => {
+    const { day, show } = await onAir();
     expect(await resolveTvCode(show.code), "premise: the code is live").toEqual(show);
     readers.court = 0;
     readers.wall = 0;
-    const poll = await tvViewAnswer(new Request("https://test.local/api/tv/x/view"), show.code, at(0));
-    expect(poll).toEqual({ view: neutral(), scoring: null, serverTime: at(0).toISOString() });
-    expect(await tvPage(new Headers(), show.code, { now: at(0) })).toEqual({ kind: "unavailable" });
-    expect(readers, "no reader was asked about a slideshow code").toEqual({ court: 0, wall: 0 });
+    readers.mint = 0;
+
+    const answer = await poll(show.code);
+    const view = channelOf(answer.view);
+    expect(answer.scoring).toBeNull();
+    expect(answer.serverTime).toBe(at(0).toISOString());
+    expect({ state: view.state, competitionId: view.competitionId, locale: view.locale }).toEqual({ state: "on_air", competitionId: day.comp.id, locale: "en" });
+    // The divisions are the seeded competition's own (the day has one), none invented.
+    expect(view.divisions.map((d) => d.divisionId)).toEqual([day.comp.divisionId]);
+
+    const page = await tvPage(new Headers(), show.code, { now: at(0) });
+    if (page.kind !== "slideshow") throw new Error(`premise: the page answered ${page.kind}, not a slideshow`);
+    expect(page.data, "the page's first paint and the poll are one reader's answer").toEqual(view);
+    expect(page.serverTime).toBe(at(0).toISOString());
+    expect(page.locale).toBe("en");
+    expect(page.realtime, "push when the organisation has it, as a court's first paint").toBe(await hasFeature(day.orgId, "realtime", day.comp.id));
+    expect(readers, "no court, wall or scoring-link reader was asked about a slideshow code").toEqual({ court: 0, wall: 0, mint: 0 });
 
     const court = await courtLink(day, day.courts.c1);
     expect((await tvPage(new Headers(), court.code, { now: at(0) })).kind).toBe("court");
     expect(readers.court, "the counter does see a court's read").toBeGreaterThan(0);
   });
 
-  // Task 7 will have the reader answer a slideshow link. Until the page draws it, the page says unavailable and does not read the link
-  // as a court's (which would throw: its view is not a court's).
-  it("the page answers unavailable even when the reader hands it a slideshow link", async () => {
+  it("a slideshow page whose answer is not the channel's is refused loudly, naming the row and never the code (a broken invariant)", async () => {
+    const { show } = await onAir();
+    const wallView = (await poll((await wallLink(await seedDay())).code)).view;
+    expect(wallView, "premise: a wall's view is not a channel's").not.toHaveProperty("divisions");
+    // The page reads the answer through the one door; a door that answered a wall's view for this link would draw a stranger's screen.
+    vi.mocked(readTvAnswer).mockResolvedValueOnce({ answer: { view: wallView, scoring: null, serverTime: at(0).toISOString() }, link: show });
+    const err = await tvPage(new Headers(), show.code, { now: at(0) }).then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(err, "it refused").not.toBeNull();
+    expect(err!.message).toMatch(/not a channel's view/);
+    expect(err!.message).toContain(show.id);
+    expect(err!.message).not.toContain(show.code);
+    expect((await tvPage(new Headers(), show.code, { now: at(0) })).kind, "the pair: the real door's answer is drawn").toBe("slideshow");
+  });
+
+  it("revoked, regenerated and archived answer the same neutral view as unknown, whatever the language asked for; the new code and the live link answer the channel (the pair)", async () => {
+    const { day, show } = await onAir();
+    const regenerated = await regenerateTvLink(day.auth, show.id);
+    expect(regenerated.code).not.toBe(show.code);
+    const revoked = await onAir();
+    await revokeTvLink(revoked.day.auth, revoked.show.id);
+    const archived = await onAir();
+    await sql`update competitions set status = 'archived' where id = ${archived.day.comp.id}`;
+    const unknown = generateTvCode();
+
+    // What a code that opens nothing holds, spelled out (never the code under test's own neutral): none of the organisation's data.
+    const NOTHING = {
+      state: "unavailable", locale: "en", competitionId: "", competitionName: "", crestUrl: null, themeStyle: null,
+      sponsors: [], divisions: [], live: [], nextRefreshAt: null,
+    };
+    const neutral = (await poll(unknown)).view;
+    expect(neutral).toMatchObject(NOTHING);
+    const cases = { "the replaced code": show.code, "a revoked link": revoked.show.code, "an archived competition's": archived.show.code, unknown };
+    let checked = 0;
+    for (const [why, code] of Object.entries(cases)) {
+      for (const lang of [undefined, "es", "nl"]) {
+        const answer = await poll(code, lang === undefined ? {} : { lang });
+        expect(answer, `${why} (lang ${lang})`).toEqual({ view: neutral, scoring: null, serverTime: at(0).toISOString() });
+        expect(await tvPage(new Headers(), code, { now: at(0), ...(lang === undefined ? {} : { lang }) }), `${why} on the page`).toEqual({ kind: "unavailable" });
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: 4 codes x 3 languages").toBe(12);
+    expect(channelOf((await poll(regenerated.code)).view).state, "the pair: the new code opens").toBe("on_air");
+    expect(channelOf((await poll(revoked.show.code)).view).state).toBe("unavailable");
+  });
+
+  it("the poll answers in the page's language: the same words for the same ?lang=, the organisation's own language without one, English-by-default never assumed", async () => {
+    const { day, show } = await onAir();
+    await sql`update organizations set default_locale = 'nl' where id = ${day.orgId}`;
+    const words = { en: msgFor("en", "slideshow.slide.comingUp"), es: msgFor("es", "slideshow.slide.comingUp"), nl: msgFor("nl", "slideshow.slide.comingUp") };
+    expect(new Set(Object.values(words)).size, "premise: the three languages say it three ways").toBe(3);
+    // [asked, the language it must answer in]: a language the product ships, one it does not (the organisation's own is then used), none.
+    const cases: [string | undefined, "en" | "es" | "nl"][] = [["es", "es"], ["en", "en"], [undefined, "nl"], ["xx", "nl"], ["nl", "nl"]];
+    let checked = 0;
+    for (const [asked, want] of cases) {
+      const page = await tvPage(new Headers(), show.code, { now: at(0), ...(asked === undefined ? {} : { lang: asked }) });
+      if (page.kind !== "slideshow") throw new Error(`premise: the page answered ${page.kind}`);
+      const answered = channelOf((await poll(show.code, asked === undefined ? {} : { lang: asked })).view);
+      expect([page.locale, page.data.locale, answered.locale], `?lang=${asked}`).toEqual([want, want, want]);
+      expect(comingUpTitles(page.data), `?lang=${asked}: the page's words`).toEqual([words[want]]);
+      expect(comingUpTitles(answered), `?lang=${asked}: the poll's words are the page's`).toEqual(comingUpTitles(page.data));
+      checked++;
+    }
+    expect(checked).toBe(5);
+  });
+});
+
+describe.skipIf(!HAS_DB)("a PATCH racing Regenerate on one slideshow row (the row lock in server/tv/links.ts)", () => {
+  it("a PATCH queued first is carried by the Regenerate behind it: the new code shows the ticks the PATCH stored", async () => {
     const day = await seedDay();
-    const show = await slideshow(day);
-    vi.mocked(readTvAnswer).mockResolvedValueOnce({ answer: { view: neutral() as never, scoring: null, serverTime: at(0).toISOString() }, link: show });
-    expect(await tvPage(new Headers(), show.code, { now: at(0) })).toEqual({ kind: "unavailable" });
+    const [, football] = await twoSports(day);
+    const link = await slideshow(day);
+    const results = await raceOnLockedRow(link.id, [() => setSlideshowDivisions(day.auth, link.id, [football]), () => regenerateTvLink(day.auth, link.id)]);
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+    const fresh = (results[1] as PromiseFulfilledResult<TvLink>).value;
+    expect(fresh.id).not.toBe(link.id);
+    expect(await storedTicks(fresh.id), "the replacement carries what the PATCH stored").toEqual([football]);
+    expect((await listTvScreens(day.auth, day.comp.id)).slideshow).toEqual({ link: fresh, divisionIds: [football] });
+  });
+
+  it("a Regenerate queued first retires the row, and the PATCH behind it finds nothing (404): the replacement keeps the ticks it had, the retired row is not written to", async () => {
+    const day = await seedDay();
+    const [alpha, football] = await twoSports(day);
+    const link = await slideshow(day);
+    await setSlideshowDivisions(day.auth, link.id, [alpha]);
+    const before = await storedTicks(link.id);
+    const results = await raceOnLockedRow(link.id, [() => regenerateTvLink(day.auth, link.id), () => setSlideshowDivisions(day.auth, link.id, [football])]);
+    expect(results[0]!.status).toBe("fulfilled");
+    expect(results[1]).toMatchObject({ status: "rejected", reason: { status: 404 } });
+    const fresh = (results[0] as PromiseFulfilledResult<TvLink>).value;
+    expect(await storedTicks(fresh.id), "the replacement keeps the ticks the old link had").toEqual([alpha]);
+    expect(await storedTicks(link.id), "the PATCH never wrote to the retired row").toEqual(before);
+    expect((await listTvScreens(day.auth, day.comp.id)).slideshow?.link.id).toBe(fresh.id);
+  });
+
+  it("a third writer's change made while both wait is what both see: the PATCH is refused as the row is gone, the Regenerate carries the writer's ticks", async () => {
+    const day = await seedDay();
+    const [alpha, football] = await twoSports(day);
+    const link = await slideshow(day);
+    // The holder (another PATCH, already past its own lock) stores [football] while a Regenerate and a PATCH of [alpha] wait.
+    const results = await raceOnLockedRow(
+      link.id,
+      [() => regenerateTvLink(day.auth, link.id), () => setSlideshowDivisions(day.auth, link.id, [alpha])],
+      async (tx) => void (await tx`update tv_links set division_ids = ${[football]}::uuid[] where id = ${link.id}`),
+    );
+    expect(results[0]!.status).toBe("fulfilled");
+    expect(results[1]).toMatchObject({ status: "rejected", reason: { status: 404 } });
+    expect(await storedTicks((results[0] as PromiseFulfilledResult<TvLink>).value.id), "the Regenerate read the row AFTER the writer committed").toEqual([football]);
   });
 });

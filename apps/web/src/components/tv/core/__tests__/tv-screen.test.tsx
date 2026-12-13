@@ -72,10 +72,22 @@ const viewOf = (over: Partial<CourtView> = {}): CourtView => ({
   sponsor: null,
   ...over,
 });
+/** The slideshow channel's own fields of that neutral answer (`unavailableChannel`, written out): it carries `divisions: []` and a `locale` too, so a
+ *  guard keyed on `divisions` alone reads it as a channel (the same trap as the wall's `courts`). */
+const CHANNEL_NEUTRAL = {
+  locale: "en",
+  crestUrl: null,
+  themeStyle: null,
+  sponsors: [],
+  divisions: [],
+  live: [],
+  generatedAt: "1970-01-01T00:00:00.000Z",
+};
 /** The neutral answer a code that opens nothing gets, built the way the server builds it (`neutral()` in view-endpoint.ts: the court's AND the
  *  wall's unavailable view spread into one). It is the one object a revoked, regenerated or archived link's poll returns, so it carries a
  *  wall's `courts: []` too: a fixture without it cannot see a guard that mistakes it for a wall (the Task 8 reload guard did). */
-const UNAVAILABLE = (): CourtView => ({ ...unavailableCourtView(), ...unavailableWallView(), state: "unavailable" }) as unknown as CourtView;
+const UNAVAILABLE = (): CourtView =>
+  ({ ...unavailableCourtView(), ...unavailableWallView(), ...CHANNEL_NEUTRAL, state: "unavailable" }) as unknown as CourtView;
 
 /** A fake server and the deps the hook is handed: a read that answers `server.view`, a channel that opens, a tab that is visible. */
 function rig() {
@@ -499,6 +511,25 @@ describe("TvScreen: the sponsor lockup (Task 8: the view's `sponsor` reaches the
     expect(s.frame().state).toBe("unavailable");
     expect(countOf(s.markup(), "tv-strip")).toBe(0);
     expect(textOf(s.markup())).not.toContain("Northfield");
+    s.unmount();
+  });
+});
+
+describe("TvScreen: a code that turns out to be a slideshow's (a throttled first paint cannot know its kind either)", () => {
+  const CHANNEL = { ...CHANNEL_NEUTRAL, state: "on_air", competitionId: "co-1", competitionName: "Spring Open", nextRefreshAt: null, generatedAt: "2026-12-08T10:00:00.000Z" };
+
+  it("a read that answers a slideshow's channel asks the page to load again, ONCE, and the screen keeps drawing the neutral screen it was handed (never a court-shaped drawing of a channel)", async () => {
+    const reload = vi.fn();
+    const r = rig();
+    const s = mount(props({ view: UNAVAILABLE(), scoring: null, deps: r.deps, seams: { live: r.deps, activity: () => () => {}, reload } }));
+    expect(reload, "nothing yet").not.toHaveBeenCalled();
+    r.server.view = CHANNEL as unknown as CourtView;
+    r.server.scoring = null;
+    await advance(IDLE_POLL_MS);
+    expect(reload, "the channel arrived").toHaveBeenCalledTimes(1);
+    expect(s.frame().state, "still the neutral screen").toBe("unavailable");
+    await advance(IDLE_POLL_MS * 3);
+    expect(reload, "asked once, not on every read").toHaveBeenCalledTimes(1);
     s.unmount();
   });
 });

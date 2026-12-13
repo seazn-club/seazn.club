@@ -79,7 +79,7 @@ test.describe("organiser Screens panel at this width", () => {
       await assertTapFloor(create, "Show on a TV");
       floors++;
     }
-    expect(floors, "a Show on a TV for each court and the wall").toBe(3);
+    expect(floors, "a Show on a TV for each court, the wall and the slideshow").toBe(4);
 
     // --- Show on a TV
     const card = courtCard(page, c1!.id);

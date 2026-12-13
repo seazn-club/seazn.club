@@ -10,6 +10,9 @@
 //      be a code once uppercased is sent to its uppercase address WITHOUT looking anything up (no oracle);
 //  (d) a visit over its budget still draws a screen (it recovers on its own), carrying none of the org's data;
 //  (f) a competition's WALL draws too (Task 8): its courts, no QR, the sponsor strip, the locale's words, and the same 404 for a code that opens nothing;
+//  (g) a competition's SLIDESHOW draws (hall TV slideshow, Task 7): the channel (its first paint is real markup), no QR and no scoring link
+//      anywhere, in the language `?lang=` or the organisation sets, handing its shell the language its poll asks in; and a slideshow
+//      link that opens nothing is the same 404;
 //  (e) the page is never cached or indexed (`force-dynamic`, noindex, no referrer), its layout carries the TV face as `--font-tv` with
 //      the width axis, and a code's scoring credential is a registered secret route the scrub suites sweep.
 // Real Postgres required for the data scenarios (skipped without DATABASE_URL; CI runs them).
@@ -35,6 +38,8 @@ import { TV_PAGE_CODE_LIMIT } from "@/server/tv/tv-page";
 import { HtmlLang } from "@/components/i18n/html-lang";
 import { partOf, textOf } from "@/components/tv/designs/__tests__/_frame";
 import { tvLabelsFrom, tvReplacedLabelsFrom } from "@/components/tv/core/tv-labels";
+import { ChannelScreen } from "@/components/tv/channel/channel-screen";
+import { channelWords } from "@/server/slideshow-labels";
 
 vi.stubEnv("DEVICE_LINK_KEK", randomBytes(32).toString("hex")); // a screen's scoring link is sealed; a throwaway key
 vi.stubEnv("OAUTH_BASE_URL", ""); // the origin is the request's, not an override
@@ -51,6 +56,8 @@ class Redirected extends Error {
 vi.mock("next/headers", () => ({ headers: async () => request.headers, cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/tv/K7M2QX9P",
+  // The channel shell reads the router (its Back key); a TV has nowhere to go back to, so nothing here is ever pushed.
+  useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {} }),
   notFound: () => {
     throw new NotFound("NEXT_NOT_FOUND");
   },
@@ -73,6 +80,8 @@ vi.mock("@/server/logger", () => {
   return { log };
 });
 vi.mock("@/lib/posthog-server", async (orig) => ({ ...(await orig<typeof import("@/lib/posthog-server")>()), captureServer: vi.fn() }));
+// A slideshow's decks go through `unstable_cache`, which needs a request's storages; here a passthrough.
+vi.mock("next/cache", async (orig) => ({ ...(await orig<typeof import("next/cache")>()), unstable_cache: ((cb: unknown) => cb) as never }));
 const cache = vi.hoisted(() => ({ configured: false }));
 vi.mock("@/lib/cache", async (orig) => ({ ...(await orig<typeof import("@/lib/cache")>()), cacheEnabled: () => cache.configured }));
 
@@ -446,6 +455,126 @@ describe.skipIf(!HAS_DB)("/tv/{code}: a competition's wall (Task 8)", () => {
     expect(textOf(over), "none of the competition's data").not.toContain(r.day.comp.name);
     buckets.clear();
     expect(await htmlOf(r.wall.code)).toContain('data-testid="tv-wall-grid"');
+  });
+});
+
+describe.skipIf(!HAS_DB)("/tv/{code}: a competition's slideshow (Task 7)", () => {
+  async function showRig() {
+    const r = await rig({ scoringQr: true });
+    const show = await createTvLink(r.day.auth, { kind: "slideshow", competitionId: r.day.comp.id });
+    return { ...r, show };
+  }
+  /** The two elements the slideshow's page returned, before they are drawn: the document-language setter and the channel's props. */
+  async function showParts(code: string, lang?: string): Promise<{ htmlLang: { type: unknown; props: Record<string, unknown> }; shell: { type: unknown; props: Record<string, unknown> } }> {
+    const element = (await TvPage({ params: Promise.resolve({ code }), searchParams: Promise.resolve(lang === undefined ? {} : { lang }) })) as {
+      props: { children: { type: unknown; props: Record<string, unknown> }[] };
+    };
+    return { htmlLang: element.props.children[0]!, shell: element.props.children[1]! };
+  }
+
+  it("a slideshow's code draws the CHANNEL in the HTML a TV is sent (a real first paint, in the org's language), never a court's board, a wall, or a QR even beside a court link whose switch is on", async () => {
+    const r = await showRig();
+    const html = await htmlOf(r.show.code);
+    expect(html).toMatch(/<div[^>]*\blang="en"[^>]*data-testid="tvc-screen"/);
+    expect(html, "the channel's frame").toContain('data-testid="tvc-frame"');
+    expect(html.includes('data-testid="tv-board"'), "a channel is not a court's board").toBe(false);
+    expect(html.includes('data-testid="tv-wall-grid"'), "nor a wall").toBe(false);
+    expect(qrOf(html), "no QR").toBeNull();
+    expect(html.includes("tv-qr"), "and no QR slot").toBe(false);
+    expect(textOf(html), "the competition's own name is on the screen").toContain(r.day.comp.name);
+    // the pair: the court link beside it, with its switch on, draws one (so the probe can see a QR on a page)
+    expect(qrOf(await htmlOf(r.link.code)), "the court's own link does").not.toBeNull();
+  });
+
+  it("hands the channel its data, its feed (code, push, the server's clock, the page's language) and no way back, in the screen's words", async () => {
+    const r = await showRig();
+    const { shell } = await showParts(r.show.code);
+    expect(shell.type).toBe(ChannelScreen);
+    const p = shell.props;
+    expect(p["backHref"], "a TV has nowhere to go back to").toBeNull();
+    expect(p["matchTime"], "the read is the server's own, so the running time counts on its clock").toBe(true);
+    expect(p["data"]).toMatchObject({ state: "on_air", competitionId: r.day.comp.id, locale: "en" });
+    expect(p["feed"]).toMatchObject({ kind: "tv", code: r.show.code, realtime: expect.any(Boolean), lang: "en" });
+    expect(Number.isNaN(Date.parse((p["feed"] as { serverTime: string }).serverTime))).toBe(false);
+    expect(p["words"], "the channel's words are the locale's own").toEqual(channelWords("en"));
+    expect(p["tvLabels"]).toEqual(tvLabelsFrom(await (await import("@/lib/i18n")).getDictionary("en", "public")));
+    expect(p["replacedLabels"], "a revoked link says so").toEqual(tvReplacedLabelsFrom(await (await import("@/lib/i18n")).getDictionary("en", "public")));
+  });
+
+  it("the DOCUMENT's language, the channel's own words and the feed's language are the screen's locale in every case, never a pinned one", async () => {
+    const r = await showRig();
+    let checked = 0;
+    for (const [orgLocale, lang, want] of [["es", undefined, "es"], ["fr", undefined, "fr"], ["nl", undefined, "nl"], ["en", "es", "es"], ["es", "nl", "nl"], ["es", "klingon", "es"], ["en", undefined, "en"]] as const) {
+      await sql`update organizations set default_locale = ${orgLocale} where id = ${r.day.orgId}`;
+      visitor();
+      const { htmlLang, shell } = await showParts(r.show.code, lang);
+      const p = shell.props;
+      expect(htmlLang.type, "the setter is on the page").toBe(HtmlLang);
+      expect(htmlLang.props["lang"], `org ${orgLocale}, ?lang=${String(lang)}`).toBe(want);
+      expect((p["feed"] as { lang: string }).lang, "the poll asks in the page's language").toBe(want);
+      expect((p["data"] as { locale: string }).locale, "the data was written in it").toBe(want);
+      expect(p["words"], "the words are that locale's own").toEqual(channelWords(want));
+      checked++;
+    }
+    expect(checked, "anti-vacuity: seven cases, three of them not English and not the default").toBe(7);
+    expect(new Set(LOCALES.map((l) => channelWords(l).live)).size, "premise: the locales' words differ, so the check above can tell them apart").toBeGreaterThan(1);
+  });
+
+  it("the org's `realtime` reaches the channel's feed as the org has it, on BOTH polarities", async () => {
+    const r = await showRig();
+    let checked = 0;
+    for (const on of [true, false, true]) {
+      await sql`
+        insert into org_entitlement_overrides (org_id, feature_key, bool_value) values (${r.day.orgId}, 'realtime', ${on})
+        on conflict (org_id, feature_key) do update set bool_value = ${on}, int_value = null`;
+      await invalidateOrgEntitlements(r.day.orgId);
+      visitor();
+      expect(((await showParts(r.show.code)).shell.props["feed"] as { realtime: boolean }).realtime, `override ${on}`).toBe(on);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: three reads, both polarities").toBe(3);
+  });
+
+  it("neither the slideshow's code nor any scoring path, nor a court's code, is text or an attribute anywhere in the markup", async () => {
+    const r = await showRig();
+    const poll = await tvViewAnswer(new Request("http://localhost:3000/x", { headers: { "x-forwarded-for": "203.0.113.248" } }), r.link.code);
+    expect(poll.scoring, "premise: the court link's switch is on, so a leak would have a path to carry").not.toBeNull();
+    const html = await htmlOf(r.show.code);
+    expect(html, "premise: the channel is drawn, so a leak would have somewhere to be").toContain('data-testid="tvc-screen"');
+    for (const secret of [r.show.code, r.link.code, poll.scoring!.path, "dl_", "/score/", ORIGIN, r.fixtureId]) expect(html, secret).not.toContain(secret);
+  });
+
+  it("a slideshow link that opens nothing is the same 404 as any other: revoked, replaced, its competition archived (the live code and the replacement open: the pair)", async () => {
+    // A competition has ONE slideshow link (creating a second answers the first), so each case is its own competition.
+    const live = await showRig();
+    const revoked = await showRig();
+    await revokeTvLink(revoked.day.auth, revoked.show.id);
+    const replaced = await showRig();
+    const next = await regenerateTvLink(replaced.day.auth, replaced.show.id);
+    const archived = await showRig();
+    expect((await open(live.show.code)).hasOwnProperty("html"), "premise: a live code opens").toBe(true);
+    expect((await open(next.code)).hasOwnProperty("html"), "the replacement opens").toBe(true);
+    expect((await open(archived.show.code)).hasOwnProperty("html"), "premise: it opens before its competition is archived").toBe(true);
+    await sql`update competitions set status = 'archived' where id = ${archived.day.comp.id}`;
+    let checked = 0;
+    for (const [why, code] of [["revoked", revoked.show.code], ["replaced", replaced.show.code], ["archived competition", archived.show.code]] as const) {
+      visitor();
+      expect(await open(code), why).toEqual({ notFound: true });
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("a slideshow visit over its budget still draws a screen with none of the org's data (the neutral screen, whose shell reloads once it knows what it is), and the next minute draws the channel (the pair)", async () => {
+    const r = await showRig();
+    visitor();
+    for (let i = 0; i < TV_PAGE_CODE_LIMIT.max; i++) await htmlOf(r.show.code);
+    const over = await htmlOf(r.show.code);
+    expect(over, "a screen, not a 404").toContain('data-testid="tv-stage"');
+    expect(partOf(over, "tv-board")).toContain('data-state="unavailable"');
+    expect(textOf(over), "none of the competition's data").not.toContain(r.day.comp.name);
+    buckets.clear();
+    expect(await htmlOf(r.show.code)).toContain('data-testid="tvc-screen"');
   });
 });
 

@@ -22,14 +22,21 @@ import "server-only";
 //
 // THE LOCALE. A hall TV has no visitor cookie and a browser language is whatever the manufacturer shipped, so the screen's language is
 // `?lang=` when it names a shipped locale, else the organisation's default (as the public kiosk board's `<html lang>` is), else English.
-// A quick match belongs to the system organisation, whose default is English.
+// A quick match belongs to the system organisation, whose default is English. One resolver (`tv-locale.ts`) serves the page and the poll;
+// a slideshow's words are written into its data, so the page takes the language from the data the reader wrote them in.
+//
+// A SLIDESHOW (the competition's channel, `slideshow` kind) is the court screens' third door: the same reader, the data of every ticked
+// division, no scoring path (a slideshow has none, and its code never reaches a scoring-link mint) and push only where the organisation
+// has `realtime`.
 import { clientIp, limiterSubject } from "@/lib/client-ip";
-import { sql } from "@/lib/db";
+import { hasFeature } from "@/lib/entitlements";
 import { HttpError } from "@/lib/errors";
-import { DEFAULT_LOCALE, hasLocale, toLocale, type Locale } from "@/lib/i18n-constants";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n-constants";
 import { rateLimit, type RateLimitConfig } from "@/lib/rate-limit";
+import type { ChannelData } from "./channel/view";
 import type { CourtView, WallView } from "./court-view";
 import { isTvCodeShape } from "./links";
+import { askedLocale, tvLocaleOf } from "./tv-locale";
 import { readTvAnswer, type TvScoring, type TvViewAnswer } from "./view-endpoint";
 
 // `failClosed: false` is written out, not left to the default: this door must stay OPEN when the limiter cannot count (the header says why).
@@ -43,25 +50,24 @@ export type TvPage =
   /** A competition's wall: its first view, the server's clock for the midnight read, and the language its words are in. A wall carries no
    *  scoring path (it has no QR), so there is none here to mint or to leak. */
   | { kind: "wall"; view: WallView; serverTime: string; locale: Locale }
+  /** A competition's slideshow channel: its first read (the same answer the poll gives), the server's clock, whether the organisation
+   *  has push (a private competition's door refuses it, and the screen then polls), and the language its words are in. A slideshow has
+   *  no scoring path and no QR, so none is carried. */
+  | { kind: "slideshow"; data: ChannelData; serverTime: string; realtime: boolean; locale: Locale }
   /** A code that opens nothing, whichever way: the page answers 404 with a neutral screen. */
   | { kind: "unavailable" }
   /** A visit over its budget: nothing was read. */
   | { kind: "throttled"; serverTime: string; locale: Locale };
 
-/** Whether an answer's view is a court's own: not a wall's (it holds `courts`) and not the neutral unavailable one. */
-const isCourtView = (view: TvViewAnswer["view"]): view is CourtView => !("courts" in view) && view.state !== "unavailable";
+/** Whether an answer's view is a court's own: not a wall's (it holds `courts`), not a slideshow's (it holds `divisions`) and not the
+ *  neutral unavailable one. */
+const isCourtView = (view: TvViewAnswer["view"]): view is CourtView => !("courts" in view) && !("divisions" in view) && view.state !== "unavailable";
 
 /** Whether an answer's view is a READY wall's: it holds `courts`, and it is not the neutral unavailable view (which holds them too). */
 const isWallView = (view: TvViewAnswer["view"]): view is WallView => "courts" in view && view.state === "ready";
 
-/** The locale a visitor asked for with `?lang=`, if it is one the product ships (the pseudolocale and anything else is not). */
-const askedLocale = (lang: string | undefined): Locale | null => (lang !== undefined && hasLocale(lang) ? lang : null);
-
-/** The organisation's default language: the one read of the organisation this page makes, and only a language leaves it. */
-async function orgLocale(orgId: string): Promise<Locale> {
-  const [row] = await sql<{ default_locale: string | null }[]>`select default_locale from organizations where id = ${orgId}`;
-  return toLocale(row?.default_locale);
-}
+/** Whether an answer's view is a LIVE channel's: the neutral view holds the channel's fields too, and is not one. */
+const isChannelView = (view: TvViewAnswer["view"]): view is ChannelData => view.state === "on_air";
 
 /** The first paint of `/tv/{code}` for the visitor behind `headers`. `now` is the clock the view is read at (tests). */
 export async function tvPage(headers: Headers, code: string, opts: { lang?: string | undefined; now?: Date } = {}): Promise<TvPage> {
@@ -76,16 +82,26 @@ export async function tvPage(headers: Headers, code: string, opts: { lang?: stri
     throw err;
   }
 
-  const { answer, link } = await readTvAnswer(code, now);
+  const { answer, link } = await readTvAnswer(code, now, { lang: opts.lang });
   if (link === null) return { kind: "unavailable" };
-  // This page draws no slideshow yet (slideshow plan 2026-12-08, Task 7): such a link opens nothing here, rather than falling to the
-  // court's checks below.
-  if (link.kind === "slideshow") return { kind: "unavailable" };
+  if (link.kind === "slideshow") {
+    // A slideshow link answers the channel (`readTvAnswer`: a competition that is gone answers `link: null`). Anything else is a broken
+    // invariant, and a stranger's screen must never be drawn as this slideshow: refuse loudly, naming the row and never the code.
+    if (!isChannelView(answer.view) || link.competitionId === null) throw new Error(`tv page: the slideshow link ${link.id} answered something that is not a channel's view`);
+    return {
+      kind: "slideshow",
+      data: answer.view,
+      serverTime: answer.serverTime,
+      realtime: await hasFeature(link.orgId, "realtime", link.competitionId),
+      // The language the data's words were written in: the reader resolved it, the page does not ask a second time.
+      locale: answer.view.locale,
+    };
+  }
   if (link.kind === "wall") {
     // A wall link answers a ready wall's view (`readTvAnswer`: a wall that is gone answers `link: null`). Anything else is a broken
     // invariant, and a stranger's screen must never be drawn as this wall: refuse loudly, naming the row and never the code.
     if (!isWallView(answer.view)) throw new Error(`tv page: the wall link ${link.id} answered something that is not a wall's view`);
-    return { kind: "wall", view: answer.view, serverTime: answer.serverTime, locale: asked ?? (await orgLocale(link.orgId)) };
+    return { kind: "wall", view: answer.view, serverTime: answer.serverTime, locale: await tvLocaleOf(link.orgId, opts.lang) };
   }
   // A court link answers a court's view (`readTvAnswer`: only a wall link answers a wall's, and a code that opens nothing answers
   // `link: null`). Anything else here is a broken invariant, and a stranger's screen must never be drawn as this court: refuse loudly.
@@ -95,6 +111,6 @@ export async function tvPage(headers: Headers, code: string, opts: { lang?: stri
     view: answer.view,
     scoring: answer.scoring,
     serverTime: answer.serverTime,
-    locale: asked ?? (await orgLocale(link.orgId)),
+    locale: await tvLocaleOf(link.orgId, opts.lang),
   };
 }

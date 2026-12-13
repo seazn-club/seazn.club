@@ -28,11 +28,15 @@ import { usePrefersReducedMotion } from "@/components/ui/use-prefers-reduced-mot
 import { t } from "@/lib/i18n-runtime";
 import "../core/design-sheets";
 import { tvFace } from "../core/tv-face";
+import type { TvReplacedWords } from "../core/tv-labels";
+import { labelsFor } from "../core/tv-screen";
+import { TvStage } from "../core/tv-stage";
 import { TvStageShell } from "../core/tv-stage-shell";
-import type { TvTarget } from "../core/tv-transport";
+import { readTvView, type TvRead, type TvTarget } from "../core/tv-transport";
 import { useCourtClock } from "../core/use-court-clock";
 import { useTvLive, type TvLiveDeps } from "../core/use-tv-live";
 import { designFor } from "../designs";
+import type { TvFrame } from "../designs/types";
 import { BracketScene } from "./bracket-scene";
 import { CHANNEL_READ_DEADLINE_MS, MIN_READ_GAP_MS, SAFETY_READ_MS, clockText, type ChannelFeed } from "./channel-clock";
 import { ChampionScene } from "./champion-scene";
@@ -66,6 +70,9 @@ export interface ChannelScreenProps {
   feed: ChannelFeed;
   words: ChannelWords;
   tvLabels: TvLabels;
+  /** The two words an unavailable screen swaps in once its link was replaced (a `tv` feed: its link can be revoked or regenerated
+   *  while it is on). Absent, the plain unavailable words. */
+  replacedLabels?: TvReplacedWords;
   /** The language's clock, `words.clockLocale`: the wall clock is written in it, never in the browser's. */
   clockLocale: string;
   chrome: KioskWords;
@@ -106,7 +113,7 @@ const targetOf = (data: ChannelData): TvTarget | null =>
   data.divisions.length === 0 ? null : { kind: "divisions", competitionId: data.competitionId, divisionIds: data.divisions.map((d) => d.divisionId) };
 const inPlay = (data: ChannelData): boolean => data.live.length > 0;
 
-export function TvFedChannel({ feed, ...rest }: TvFedProps): ReactElement {
+export function TvFedChannel({ feed, replacedLabels, ...rest }: TvFedProps): ReactElement {
   const live = useTvLive<ChannelData>(
     { view: rest.data, serverTime: feed.serverTime },
     {
@@ -118,11 +125,72 @@ export function TvFedChannel({ feed, ...rest }: TvFedProps): ReactElement {
       minGapMs: MIN_READ_GAP_MS,
       deadlineMs: CHANNEL_READ_DEADLINE_MS,
     },
-    rest.seams?.live,
+    // Every read asks in the language the page was drawn in. A seam's own `read` wins: a test hands its own.
+    { read: askingIn(feed.lang), ...rest.seams?.live },
   );
+  // A link that stops opening (revoked, replaced, its competition archived) answers the neutral view, whose empty channel would draw
+  // the holding scene as if nothing had started. The court screens' own screen says what happened instead.
+  if (live.view.state === "unavailable") {
+    const labels = replacedLabels === undefined ? rest.tvLabels : labelsFor(rest.tvLabels, replacedLabels, live.replaced);
+    return (
+      <div data-testid="kiosk-board">
+        <UnavailableChannel labels={labels} health={live.health} lang={feed.lang} chrome={rest.chrome} seams={rest.seams} />
+      </div>
+    );
+  }
   return (
     <div data-testid="kiosk-board">
       <ChannelShell {...rest} data={live.view} health={live.health} />
+    </div>
+  );
+}
+
+/** The read of a `/tv/{code}` feed: the endpoint's, in `lang`. Module-level, so a feed's seam never sees a fresh function per render. */
+const readers = new Map<string, TvRead<ChannelData>>();
+function askingIn(lang: string): TvRead<ChannelData> {
+  let read = readers.get(lang);
+  if (read === undefined) {
+    read = ((code, signal) => readTvView(code, signal, { lang })) as TvRead<ChannelData>;
+    readers.set(lang, read);
+  }
+  return read;
+}
+
+/** The screen of a link that opens nothing: the court board's own unavailable screen (`designs/generic/screens.tsx`), in the stage the
+ *  channel sits in, with the kiosk chrome and no QR. `labels` already carry the right words (plain, or the replaced ones). */
+export function UnavailableChannel({
+  labels,
+  health,
+  lang,
+  chrome,
+  seams,
+}: {
+  labels: TvLabels;
+  health: TvHealth;
+  /** The language the page was drawn in. */
+  lang: string;
+  chrome: KioskWords;
+  seams?: Pick<ChannelSeams, "activity" | "fullscreen" | "wakeLock"> | undefined;
+}): ReactElement {
+  const reducedMotion = usePrefersReducedMotion();
+  const revealed = useIdleReveal(seams?.activity);
+  const frame: TvFrame = {
+    sportKey: "generic",
+    state: "unavailable",
+    courtName: "",
+    match: null,
+    matchClock: null,
+    nextAt: null,
+    standings: null,
+    reducedMotion,
+    qr: { scoring: null },
+    health,
+    labels,
+  };
+  return (
+    <div lang={lang} className={`${tvFace.variable} tv-screen`} data-testid="tvc-unavailable" data-revealed={revealed ? "true" : "false"}>
+      <TvStage frame={frame} />
+      <KioskControls chrome={chrome} revealed={revealed} fullscreenEnv={seams?.fullscreen} wakeLockEnv={seams?.wakeLock} />
     </div>
   );
 }

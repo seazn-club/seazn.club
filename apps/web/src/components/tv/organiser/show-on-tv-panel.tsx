@@ -11,6 +11,12 @@
 //     ever: it is the one screen that shows every court, and the server refuses a wall asked ON too (422).
 //   - Regenerate (a new code; the old one answers "link replaced") and Revoke (the screen goes off), each behind an on-screen
 //     question, never a native dialog.
+//   - A SLIDESHOW (hall TV slideshow, Task 7) is the third kind: the competition's tables, brackets and results in turn. It has no scoring
+//     switch and its screen has no QR, ever. In place of the switch it has one box per division: every box is ticked while the stored
+//     ticks are null (which also takes a division added later), the LAST ticked box is locked (a slideshow with nothing to show is no
+//     screen), all ticked is sent as null, and only ids of `divisions` are ever sent. Beside the address it says, in words, who can see
+//     it: anyone with the link, every table, bracket and result of the ticked divisions, a private competition included, until the link
+//     is revoked (owner question O4). Like the switch, the boxes show the server's answer, never the tap's.
 //
 // The panel keeps the server's answer, not its own guess: every action writes the link the route returned (a toggle's read-back, a
 // regenerate's new code) into state, and a failed action re-reads the whole list so a stale card (a link revoked in another tab) heals.
@@ -18,7 +24,7 @@
 //
 // The words are the `tvScreens.*` and shared `tvScoringQr.*` keys (the quick-match sheet reuses the latter): all four locales.
 import { useId, useRef, useState } from "react";
-import { ExternalLink, Lock, QrCode, Tv } from "lucide-react";
+import { ExternalLink, Eye, Lock, QrCode, Tv } from "lucide-react";
 import Link from "@/components/ui/console-link";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { PHONE_HANDOVER_QR_MAX_PX, SeaznQrImage, SeaznQrPlaceholder } from "@/components/v2/seazn-qr-image";
@@ -26,7 +32,7 @@ import { apiV1 } from "@/lib/client-v1";
 import { routes } from "@/lib/routes";
 // TYPES only: the zod schemas never reach the browser bundle, and the encoder loads on the tap.
 import type { SeaznQr } from "@/lib/seazn-qr";
-import type { TvLink, TvScreens } from "@/server/api-v1/schemas";
+import type { TvLink, TvScreens, TvSlideshow } from "@/server/api-v1/schemas";
 import { useOrigin } from "@/lib/use-client-snapshot";
 
 export interface ShowOnTvPanelProps {
@@ -40,8 +46,11 @@ export interface ShowOnTvPanelProps {
 /** How long "Link copied" stays on the button before it reads "Copy link" again. */
 const COPIED_MS = 2000;
 
-/** A card's key: a court's id, or the wall's. */
+/** A card's key: a court's id, the wall's, or the slideshow's. */
 const WALL = "wall";
+const SLIDESHOW = "slideshow";
+
+type CardKind = "court" | "wall" | "slideshow";
 
 type Pending = { key: string; kind: "regenerate" | "revoke" };
 
@@ -55,6 +64,8 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
   const [busy, setBusy] = useState<string | null>(null);
   /** The switch the organiser just tapped, shown as tapped while the request is out (the answer, not the tap, then settles it). */
   const [tapped, setTapped] = useState<{ key: string; on: boolean } | null>(null);
+  /** The ticks the organiser just made, shown as made while the request is out (the answer then settles it, as the switch's does). */
+  const [ticking, setTicking] = useState<string[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [qrKey, setQrKey] = useState<string | null>(null);
   /** The drawn symbols, by CODE (a regenerated screen has a new code, so never a stale picture). */
@@ -85,9 +96,12 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
 
   /** Write one card's link (or none) into state. */
   function put(key: string, link: TvLink | null) {
-    setScreens((s) =>
-      key === WALL ? { ...s, wall: link } : { ...s, courts: s.courts.map((c) => (c.court_id === key ? { ...c, link } : c)) },
-    );
+    setScreens((s) => {
+      if (key === WALL) return { ...s, wall: link };
+      // A new slideshow shows every division; a regenerated one keeps the ticks it had (the server's replacement does).
+      if (key === SLIDESHOW) return { ...s, slideshow: link === null ? null : { link, division_ids: s.slideshow?.division_ids ?? null } };
+      return { ...s, courts: s.courts.map((c) => (c.court_id === key ? { ...c, link } : c)) };
+    });
   }
 
   async function resync() {
@@ -114,6 +128,7 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
       setBusy(null);
       setPending(null);
       setTapped(null);
+      setTicking(null);
     }
   }
 
@@ -121,7 +136,7 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
     act(key, async () => {
       const link = await apiV1<TvLink>(`/api/v1/competitions/${competitionId}/tv-links`, {
         method: "POST",
-        json: key === WALL ? { kind: "wall" } : { kind: "court", court_id: key },
+        json: key === WALL ? { kind: "wall" } : key === SLIDESHOW ? { kind: "slideshow" } : { kind: "court", court_id: key },
       });
       put(key, link);
     });
@@ -134,6 +149,28 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
       put(key, await apiV1<TvLink>(`/api/v1/competitions/${competitionId}/tv-links/${link.id}`, { method: "PATCH", json: { scoring_qr: on } }));
     });
   };
+
+  /** The divisions the slideshow shows now, as `divisions` has them: every one while the stored ticks are null, else those it lists
+   *  (an id since archived is no box, so it ticks nothing). */
+  const shown = (ticks: string[] | null): string[] =>
+    screens.divisions.filter((d) => (ticking !== null ? ticking.includes(d.id) : ticks === null || ticks.includes(d.id))).map((d) => d.id);
+
+  /** Tick or untick one division. The next list is built from `divisions` alone, so a stale stored id is never sent back; all ticked
+   *  is `null`; and an empty list is never sent (the last ticked box is locked, and this is the second guard behind it). */
+  function tick(show: TvSlideshow, id: string, on: boolean) {
+    const ticked = shown(show.division_ids);
+    if (ticked.includes(id) === on) return;
+    const next = screens.divisions.filter((d) => (d.id === id ? on : ticked.includes(d.id))).map((d) => d.id);
+    if (next.length === 0) return;
+    if (!inFlight.current) setTicking(next);
+    return act(SLIDESHOW, async () => {
+      const answer = await apiV1<TvSlideshow>(`/api/v1/competitions/${competitionId}/tv-links/${show.link.id}`, {
+        method: "PATCH",
+        json: { division_ids: next.length === screens.divisions.length ? null : next },
+      });
+      setScreens((s) => ({ ...s, slideshow: answer }));
+    });
+  }
 
   const regenerate = (key: string, link: TvLink) =>
     act(key, async () => {
@@ -226,25 +263,87 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
     );
   }
 
-  /** One card: a court's or the wall's. `name` is what the screen is called in the link's label and Open's name. */
-  function card(key: string, title: string, subtitle: string | null, name: string, link: TvLink | null, isWall: boolean) {
+  /** The slideshow's boxes, one per division, ticked from the server's answer. The last ticked one is locked. */
+  function divisionBoxes() {
+    const show = screens.slideshow;
+    if (show === null) return null;
+    const ticked = shown(show.division_ids);
+    const only = ticked.length === 1 ? ticked[0] : null;
+    return (
+      <fieldset data-testid="tv-divisions" className="min-w-0 space-y-2 rounded-lg border border-purple-100 bg-purple-50/40 p-3">
+        <legend className="px-1 text-sm font-medium text-slate-800">{msg("tvScreens.slideshow.divisions")}</legend>
+        {screens.divisions.length === 0 ? (
+          <p data-testid="tv-divisions-empty" className="text-xs text-slate-600">
+            {msg("tvScreens.slideshow.noDivisions")}
+          </p>
+        ) : (
+          <>
+            <p className="text-xs text-slate-600">{msg("tvScreens.slideshow.divisionsHelp")}</p>
+            <ul className="grid min-w-0 gap-1.5 sm:grid-cols-2">
+              {screens.divisions.map((d) => (
+                <li key={d.id} className="min-w-0">
+                  <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-md bg-white px-3 ring-1 ring-inset ring-purple-100">
+                    <input
+                      type="checkbox"
+                      data-testid="tv-division"
+                      data-division-id={d.id}
+                      checked={ticked.includes(d.id)}
+                      disabled={busy !== null || only === d.id}
+                      aria-describedby={only === d.id ? `${uid}-last` : undefined}
+                      onChange={(e) => tick(show, d.id, e.currentTarget.checked)}
+                      className="h-5 w-5 flex-none accent-purple-600"
+                    />
+                    <span className="min-w-0 text-sm text-slate-800 [overflow-wrap:anywhere]">{d.name}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            {only !== null ? (
+              <p id={`${uid}-last`} data-testid="tv-divisions-last" className="text-xs text-slate-600">
+                {msg("tvScreens.slideshow.last")}
+              </p>
+            ) : null}
+          </>
+        )}
+      </fieldset>
+    );
+  }
+
+  /** One card: a court's, the wall's or the slideshow's. `name` is what the screen is called in the link's label and Open's name. */
+  function card(key: string, title: string, subtitle: string | null, name: string, link: TvLink | null, kind: CardKind) {
     const symbol = link ? qrs[link.code] : undefined;
     const parts = link ? addressParts(link.code) : null;
-    const private_ = link !== null && !isWall && link.scoring_qr;
+    const private_ = link !== null && kind === "court" && link.scoring_qr;
     return (
       <li
         key={key}
-        data-testid={isWall ? "tv-wall" : "tv-court"}
-        data-court-id={isWall ? undefined : key}
+        data-testid={kind === "court" ? "tv-court" : `tv-${kind}`}
+        data-court-id={kind === "court" ? key : undefined}
         className="min-w-0 space-y-3 rounded-xl border border-purple-100 bg-white p-4 shadow-sm"
       >
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <h3 className="min-w-0 text-base font-semibold text-slate-800 [overflow-wrap:anywhere]">{title}</h3>
+            <h3
+              data-testid={kind === "slideshow" ? "tv-slideshow-title" : undefined}
+              className="min-w-0 text-base font-semibold text-slate-800 [overflow-wrap:anywhere]"
+            >
+              {title}
+            </h3>
             {subtitle ? <span className="min-w-0 text-xs text-slate-600 [overflow-wrap:anywhere]">{subtitle}</span> : null}
           </div>
-          {isWall ? <p className="mt-1 text-xs text-slate-600">{msg("tvScreens.wall.help")}</p> : null}
+          {kind === "wall" ? <p className="mt-1 text-xs text-slate-600">{msg("tvScreens.wall.help")}</p> : null}
+          {kind === "slideshow" ? <p className="mt-1 text-xs text-slate-600">{msg("tvScreens.slideshow.help")}</p> : null}
         </div>
+        {kind === "slideshow" ? (
+          // Who can see it, said before and after the link exists: the link is the whole door, and it opens more than a wall's does.
+          <p
+            data-testid="tv-slideshow-reach"
+            className="flex min-w-0 items-start gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200"
+          >
+            <Eye aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 flex-none" strokeWidth={2} />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{msg("tvScreens.slideshow.reach")}</span>
+          </p>
+        ) : null}
         {private_ ? (
           <p
             data-testid="tv-private"
@@ -334,7 +433,7 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
                 )}
               </div>
             ) : null}
-            {isWall ? null : (
+            {kind !== "court" ? null : (
               <label className="flex min-h-11 min-w-0 cursor-pointer items-start gap-3 rounded-lg border border-purple-100 bg-purple-50/40 p-3">
                 <input
                   type="checkbox"
@@ -357,6 +456,7 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
                 </span>
               </label>
             )}
+            {kind === "slideshow" ? divisionBoxes() : null}
             <div className="flex min-w-0 flex-wrap gap-2">
               <button
                 type="button"
@@ -411,12 +511,15 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
         ) : (
           <ul className="grid min-w-0 gap-3 md:grid-cols-2">
             {screens.courts.map((c) =>
-              card(c.court_id, msg("tvScreens.court.title", { court: c.court_name }), c.venue_name, courtName(c), c.link, false),
+              card(c.court_id, msg("tvScreens.court.title", { court: c.court_name }), c.venue_name, courtName(c), c.link, "court"),
             )}
           </ul>
         )}
       </div>
-      <ul className="grid min-w-0 gap-3">{card(WALL, msg("tvScreens.wall.title"), null, msg("tvScreens.wall.title"), screens.wall, true)}</ul>
+      <ul className="grid min-w-0 gap-3">
+        {card(WALL, msg("tvScreens.wall.title"), null, msg("tvScreens.wall.title"), screens.wall, "wall")}
+        {card(SLIDESHOW, msg("tvScreens.slideshow.title"), null, msg("tvScreens.slideshow.title"), screens.slideshow?.link ?? null, "slideshow")}
+      </ul>
     </section>
   );
 }

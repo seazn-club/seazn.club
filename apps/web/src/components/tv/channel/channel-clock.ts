@@ -17,9 +17,10 @@ export const PAGE_IDLE_MS = 10_000;
 export const CHANNEL_READ_DEADLINE_MS = 30_000;
 
 /** Where a channel screen's data comes from: a page that is re-rendered (the signed-in board and the public Present screen), or the
- *  `/tv/{code}` read. */
+ *  `/tv/{code}` read. A `tv` feed's `lang` is the language its page was drawn in: its words are written into the data, so every read
+ *  asks in it (`?lang=`, never the browser's). */
 export type ChannelFeed =
-  | { kind: "tv"; code: string; realtime: boolean; serverTime: string }
+  | { kind: "tv"; code: string; realtime: boolean; serverTime: string; lang: string }
   | { kind: "page"; realtime: boolean; liveMs: number; idleMs: number; safetyMs: number };
 
 /**
