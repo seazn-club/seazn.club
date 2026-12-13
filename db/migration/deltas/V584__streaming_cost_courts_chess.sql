@@ -12,6 +12,7 @@
 -- error and nothing more.
 --
 -- §1  What a stream session costs, decided at its start (task D1)
+-- §2  Places per division: Community 16, Pro 64, Event Pass 128 (task D8)
 -- =============================================================================
 
 -- §1  What a stream session costs.
@@ -35,3 +36,41 @@ create trigger fixture_stream_sessions_credit_cost_fixed
   before update of credit_cost on fixture_stream_sessions
   for each row when (new.credit_cost is distinct from old.credit_cost)
   execute function fixture_stream_sessions_credit_cost_fixed();
+
+-- §2  Places per division (owner decision 2026-12-13): Community 16 (was 32), Pro 64 (was NULL, the format's own maximum), Event Pass
+-- 128 (was NULL).
+--
+-- A place is one entrant: a team, a pair or a player each count as 1, and the members of a squad inside a team do not (that is how the
+-- cap already counts). The effective limit stays the LOWER of the plan's figure and the format's own maximum
+-- (lib/format-max-entrants.ts), so a league that tops out under 64 is still capped by the format.
+--
+-- This moves what can be ADDED to a division and nothing else: no entrant, registration or division is deleted or changed. A division
+-- already above its new figure keeps every place (a division that has started is never judged by the plan, and an organiser may
+-- withdraw or finish as before), and a staff override (`org_entitlement_overrides`) still wins over the plan's figure, so this section
+-- writes none and touches none. Prod holds no division above 14 places (read 2026-12-13), so nobody is cut off; staging holds test data
+-- only, and the section runs over it without an error.
+--
+-- Written the way V577 writes its figures: through a helper that RAISES unless exactly one row was updated, so a row that is not where
+-- this file expects it fails the migration instead of silently doing nothing. The event_pass_l row of the retired larger rung stays as
+-- it is for the app version still running before the deploy; the contract migration drops it.
+create function pg_temp.set_plan_figure_once(p_plan text, p_key text, p_value integer) returns void
+  language plpgsql as $$
+declare
+  n integer;
+begin
+  update plan_entitlements set int_value = p_value
+   where plan_key = p_plan and feature_key = p_key;
+  get diagnostics n = row_count;
+  if n <> 1 then
+    raise exception 'expected to update exactly one plan_entitlements row for % / %, updated %', p_plan, p_key, n;
+  end if;
+end
+$$;
+
+do $$
+begin
+  perform pg_temp.set_plan_figure_once('community',  'entrants.per_division.max',  16);
+  perform pg_temp.set_plan_figure_once('pro',        'entrants.per_division.max',  64);
+  perform pg_temp.set_plan_figure_once('event_pass', 'entrants.per_division.max', 128);
+end
+$$;
