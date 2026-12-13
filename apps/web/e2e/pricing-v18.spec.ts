@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { expectNoHorizontalScroll } from "./helpers";
 // Prices from the seed, never a literal — see price-kit.ts's own header for
@@ -319,5 +319,147 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     await expect(faq).toBeVisible();
     const answerCard = faq.locator("xpath=ancestor::div[contains(@class,'card')][1]");
     await expect(answerCard).toContainText("on top of");
+  });
+
+  // plan-limits D7 (owner, 2026-12-13): a row with a note is a dotted-underline label, and the note is a bubble that opens on hover and on
+  // keyboard focus, closes on Escape, and stays on the screen. The note's text is in the markup the whole time (`sr-only`, named by the
+  // button's `aria-describedby`): `data-open` says whether it is the bubble that is showing. A phone's TAP (no hover) is the unit's
+  // `hint-state.test.ts` and the capture script's; here the pointer is a mouse, whose second press also closes the bubble.
+  const COURTS_ROW = "Courts streaming at once";
+  const bubbleOf = (page: Page, trigger: Locator) =>
+    trigger.getAttribute("aria-describedby").then((id) => page.locator(`[id="${id}"]`));
+  const expectOnScreen = async (page: Page, bubble: Locator) => {
+    const box = await bubble.boundingBox();
+    expect(box, "the open bubble is laid out").not.toBeNull();
+    const vp = page.viewportSize()!;
+    expect(box!.x, "left edge").toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width, "right edge").toBeLessThanOrEqual(vp.width);
+    expect(box!.y, "top edge").toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height, "bottom edge").toBeLessThanOrEqual(vp.height);
+  };
+
+  for (const width of [1280, 768]) {
+    test(`a noted row's bubble opens on hover and closes on Escape, on screen, at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/pricing");
+      const row = page.locator("[data-pricing-matrix] tbody tr").filter({ hasText: COURTS_ROW });
+      const trigger = row.locator("[data-hint-trigger]");
+      await expect(trigger, "a real button").toHaveJSProperty("tagName", "BUTTON");
+      const bubble = await bubbleOf(page, trigger);
+      await expect(bubble, "the note is in the page before anything opens").toContainText("A stream sent from OBS does not count.");
+      await expect(bubble).toHaveAttribute("data-open", "false");
+
+      await trigger.hover();
+      await expect(bubble).toHaveAttribute("data-open", "true");
+      await expect(bubble).toBeVisible();
+      await expectOnScreen(page, bubble);
+      // Hover is the owner's way in, and the pointer can go to the bubble itself without it going away (WCAG 1.4.13).
+      await bubble.hover();
+      await expect(bubble).toHaveAttribute("data-open", "true");
+
+      await page.keyboard.press("Escape");
+      await expect(bubble).toHaveAttribute("data-open", "false");
+      // Moving the pointer away and back brings it again: Escape dismissed the one showing, not the label.
+      await page.mouse.move(0, 0);
+      await trigger.hover();
+      await expect(bubble).toHaveAttribute("data-open", "true");
+      await page.mouse.move(0, 0);
+      await expect(bubble).toHaveAttribute("data-open", "false");
+    });
+  }
+
+  test("the last row's bubble flips above the label instead of running off the bottom of the screen", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 640 });
+    await page.goto("/pricing");
+    const row = page.locator("[data-pricing-matrix] tbody tr").filter({ hasText: "Write API access" });
+    const trigger = row.locator("[data-hint-trigger]");
+    await trigger.scrollIntoViewIfNeeded();
+    // Park the label near the bottom edge of the window, where a bubble below it could not fit.
+    await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().bottom - (window.innerHeight - 24)));
+    await trigger.hover();
+    const bubble = await bubbleOf(page, trigger);
+    await expect(bubble).toHaveAttribute("data-open", "true");
+    await expect(bubble).toHaveAttribute("data-side", "above");
+    await expectOnScreen(page, bubble);
+  });
+
+  test("every noted row is reachable by keyboard: Tab opens each bubble in turn, Escape closes it, Enter brings it back", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/pricing");
+    const total = await page.locator("[data-pricing-matrix] [data-hint-trigger]").count();
+    expect(total, "anti-vacuity: the table has its noted rows").toBeGreaterThanOrEqual(10);
+    // The table's own scroll region is the stop just before the first label.
+    await page.locator('[role="region"][tabindex="0"]').filter({ has: page.locator("[data-pricing-matrix]") }).focus();
+    const focused = page.locator("[data-pricing-matrix] [data-hint-trigger]:focus");
+    let walked = 0;
+    for (let i = 0; i < total + 3; i++) {
+      await page.keyboard.press("Tab");
+      if ((await focused.count()) === 0) break;
+      const bubble = await bubbleOf(page, focused);
+      await expect(bubble, `label ${walked + 1}: opens on focus`).toHaveAttribute("data-open", "true");
+      walked++;
+    }
+    console.log(`keyboard walk: ${walked} of ${total} labels`);
+    expect(walked, "every label is in the tab order, and none is skipped").toBe(total);
+
+    // The last label is still focused: Escape closes its bubble, Enter opens it again, Enter once more closes it.
+    await page.keyboard.press("Shift+Tab");
+    const bubble = await bubbleOf(page, focused);
+    await expect(bubble).toHaveAttribute("data-open", "true");
+    await page.keyboard.press("Escape");
+    await expect(bubble).toHaveAttribute("data-open", "false");
+    await page.keyboard.press("Enter");
+    await expect(bubble).toHaveAttribute("data-open", "true");
+    await page.keyboard.press("Enter");
+    await expect(bubble).toHaveAttribute("data-open", "false");
+  });
+
+  test("at 320 a press opens the bubble inside the accordion, a second press closes it, and the page never scrolls sideways", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto("/pricing");
+    const plan = page.locator("[data-pricing-accordion-plan]").first();
+    await plan.locator("summary").click();
+    const trigger = plan.locator('[data-pricing-accordion-row="pricing.matrix.streaming.courts_at_once.max"] [data-hint-trigger]');
+    await trigger.scrollIntoViewIfNeeded();
+    const bubble = await bubbleOf(page, trigger);
+    await expect(bubble).toHaveAttribute("data-open", "false");
+
+    await trigger.click();
+    await expect(bubble).toHaveAttribute("data-open", "true");
+    await expect(bubble).toContainText("A stream sent from OBS does not count.");
+    await expectOnScreen(page, bubble);
+    await expectNoHorizontalScroll(page);
+
+    await trigger.click();
+    await expect(bubble, "the second press closes it").toHaveAttribute("data-open", "false");
+
+    // Escape, and a press outside it, both close it as well.
+    await trigger.click();
+    await expect(bubble).toHaveAttribute("data-open", "true");
+    await page.keyboard.press("Escape");
+    await expect(bubble).toHaveAttribute("data-open", "false");
+    await trigger.click();
+    await expect(bubble).toHaveAttribute("data-open", "true");
+    await page.locator("[data-pricing-every-plan]").click();
+    await expect(bubble).toHaveAttribute("data-open", "false");
+  });
+
+  // The two rows the owner added (2026-12-13). The figures are V577's, pinned against the page's own markup by the unit tests
+  // (`pricing-page.test.tsx`, which reads them out of the migration); here the SHAPE is held on a real database: one plan ticked, three
+  // different limits that rise from Community to the pass.
+  test("the streaming rows: 'Free on an Event Pass' is ticked on one plan only, and 'Courts streaming at once' rises Community, Pro, pass", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/pricing");
+    const cells = async (label: string) =>
+      (await page.locator("[data-pricing-matrix] tbody tr").filter({ hasText: label }).locator("td").allInnerTexts()).slice(1).map((c) => c.trim());
+    const own = await cells("Free on an Event Pass");
+    expect(own, "one cell per plan column").toHaveLength(PRICING_PLAN_KEYS.length);
+    expect(own.filter((c) => c === "✓")).toHaveLength(1);
+    expect(own[PRICING_PLAN_KEYS.indexOf("event_pass")], "the pass is the ticked column").toBe("✓");
+    const courts = (await cells(COURTS_ROW)).map(Number);
+    expect(courts.every(Number.isInteger), "numbers, not dashes").toBe(true);
+    const at = (plan: (typeof PRICING_PLAN_KEYS)[number]) => courts[PRICING_PLAN_KEYS.indexOf(plan)]!;
+    expect(at("community")).toBeLessThan(at("pro"));
+    expect(at("pro")).toBeLessThan(at("event_pass"));
   });
 });

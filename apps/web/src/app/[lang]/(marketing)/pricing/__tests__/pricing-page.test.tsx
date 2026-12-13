@@ -63,7 +63,8 @@ import {
   passPrice,
 } from "@/lib/currency";
 import { PRICING_RAIL_SPORTS, pricingRailKey, PRICING_RAIL_FOOTER_KEY } from "@/lib/pricing-rail";
-import { PRICING_PLAN_KEYS } from "@/lib/pricing-matrix";
+import { PRICING_PLAN_KEYS, buildPricingSections, type PricingRow } from "@/lib/pricing-matrix";
+import { v577Row } from "@/lib/__tests__/_v577-plan-rows";
 import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import enMarketing from "@/dictionaries/en/marketing.json";
 import esMarketing from "@/dictionaries/es/marketing.json";
@@ -169,7 +170,7 @@ const textOfMarkup = (html: string): string =>
     .replace(/&quot;/g, '"')
     .replace(/\s+/g, " ");
 
-const render = async (rows = LIVE, lang = "en") => {
+const render = async (rows: typeof h.rows = LIVE, lang = "en") => {
   h.rows = rows;
   const markup = renderToStaticMarkup(await PricingPage({ params: Promise.resolve({ lang }) }));
   // Tailwind ships class names like `text-2xl` and `basis-full` in every class
@@ -1141,5 +1142,202 @@ describe("/pricing's comparison table keeps its last column clear of the scroll 
     }
     // Anti-vacuity: the header row plus every data row, on a table of more than twenty rows. Zero checked would pass every line above.
     expect(checked, `${locale}: rows checked`).toBeGreaterThan(20);
+  });
+});
+
+// ── Plan limits D7 (owner, 2026-12-13): a row that has a note is a dotted-underline label, and the note is a bubble behind it. The
+// text stays in the markup (a visually hidden node a crawler and a screen reader both read), and the label names it with
+// `aria-describedby`. Two rows are new: "Free on an Event Pass" and "Courts streaming at once", both read from V577's rows.
+//
+// What a server render can prove is the markup; the opening (hover, focus, tap, Escape) is `e2e/pricing-v18.spec.ts`'s, and the placement
+// rules are `components/ui/__tests__/hint-state.test.ts`'s. Every sweep prints what it checked, and zero checked is a failure.
+describe("/pricing's rows that explain themselves: a dotted label and a bubble (D7)", () => {
+  const OWN = "streaming.own_channel_free";
+  const COURTS = "streaming.courts_at_once.max";
+  const decode = (s: string) => s.replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
+  const strip = (html: string) => decode(html.replace(/<[^>]*>/g, ""));
+
+  /** V577's own rows for the two new keys, as the table loads them, plus the enterprise cell that makes "Write API access" a routed row.
+   *  Nothing here is typed: a figure is the migration's, so a change to the plan table moves the page's expectation with it. */
+  const D7_ROWS: typeof h.rows = [
+    ...LIVE,
+    ...PRICING_PLAN_KEYS.flatMap((plan) =>
+      [OWN, COURTS].map((feature) => {
+        const row = v577Row(plan, feature);
+        return { plan_key: plan, feature_key: feature, bool_value: row.bool_value, int_value: row.int_value };
+      }),
+    ),
+    { plan_key: "enterprise", feature_key: "api.write", bool_value: true, int_value: null },
+  ];
+  const matrixOf = (rows: typeof h.rows) => {
+    const data: import("@/lib/pricing-matrix").MatrixData = {};
+    for (const r of rows) (data[r.feature_key] ??= {})[r.plan_key] = { bool_value: r.bool_value, int_value: r.int_value };
+    return data;
+  };
+  const DICT = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as Record<string, Record<string, string>>;
+  /** The note a row's bubble must say in `locale`: the dictionary's text, with the one placeholder a note carries filled as the page fills it. */
+  const noteText = (locale: string, noteKey: string): string => {
+    const length = DICT[locale]!["pricing.streams.matchHours.other"]!.replace("{count}", String(MOCK_MATCH_MINUTES / 60));
+    return decode(DICT[locale]![noteKey]!).replace("{length}", length);
+  };
+  const rowsWithNote = (rows: typeof h.rows, locale = "en"): (PricingRow & { noteKey: string })[] =>
+    buildPricingSections(matrixOf(rows), locale)
+      .flatMap((sec) => sec.rows)
+      .filter((r): r is PricingRow & { noteKey: string } => r.noteKey !== undefined);
+
+  const tableOf = (markup: string) => /<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!;
+  const dataRowsOf = (table: string) => (table.match(/<tr>[\s\S]*?<\/tr>/g) ?? []).filter((tr) => (tr.match(/<td/g) ?? []).length > 1);
+  const planDetails = (markup: string, plan: string) =>
+    new RegExp(`data-pricing-accordion-plan="${plan}"[\\s\\S]*?<\\/details>`).exec(markup)![0];
+  const accordionRows = (details: string): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const chunk of details.split('data-pricing-accordion-row="').slice(1)) out.set(chunk.slice(0, chunk.indexOf('"')), chunk);
+    return out;
+  };
+  const attr = (tag: string, name: string): string | null => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? null;
+  /** Every label button in `html` with the bubble its `aria-describedby` names: the label, the bubble's id, and the bubble's text ("" when the id names nothing). */
+  const hintsIn = (html: string) =>
+    [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].map((m) => {
+      const id = attr(`<button ${m[1]}>`, "aria-describedby");
+      const bubble = id === null ? null : new RegExp(`<span\\b[^>]*\\sid="${id.replace(/[^\w-]/g, (c) => `\\${c}`)}"[^>]*>([^<]*)`).exec(html);
+      const described = id === null ? 0 : html.split(`id="${id}"`).length - 1;
+      return { label: strip(m[2]!), id, text: bubble ? decode(bubble[1]!) : "", described };
+    });
+
+  it("the notes are the dictionary's: every `pricing.matrix.*.note` key is one row's note, and every row's note is a key (checked is printed)", async () => {
+    const keys = Object.keys(enMarketing).filter((k) => /^pricing\.matrix\..+\.note$/.test(k)).sort();
+    const rows = rowsWithNote(D7_ROWS);
+    console.log(`note keys=${keys.length} noted rows=${rows.length}`);
+    expect(keys.length, "anti-vacuity: a table of notes, not an empty one").toBeGreaterThanOrEqual(10);
+    expect(rows.map((r) => r.noteKey).sort(), "the rows' notes ARE the dictionary's note keys").toEqual(keys);
+    for (const locale of ["es", "fr", "nl"]) {
+      const own = Object.keys(DICT[locale]!).filter((k) => /^pricing\.matrix\..+\.note$/.test(k)).sort();
+      expect(own, `${locale} says every note`).toEqual(keys);
+    }
+  });
+
+  it("every row with a note is a button in the table and in each plan of the phone accordion, wired to a bubble that holds the note", async () => {
+    const { markup } = await render(D7_ROWS);
+    const noted = rowsWithNote(D7_ROWS);
+    const labelOf = (r: PricingRow) => decode(enMarketing[r.labelKey as keyof typeof enMarketing]);
+    const expected = noted.map((r) => ({ label: labelOf(r), text: noteText("en", r.noteKey) }));
+    let checked = 0;
+
+    // The table: exactly the noted rows carry a button, each with its bubble. A plain row carrying one would add a label nobody expected.
+    const table = tableOf(markup);
+    const found = hintsIn(table);
+    expect(found.map((h) => ({ label: h.label, text: h.text })).sort((a, b) => a.label.localeCompare(b.label))).toEqual(
+      [...expected].sort((a, b) => a.label.localeCompare(b.label)),
+    );
+    for (const h of found) {
+      expect(h.id, `${h.label}: aria-describedby`).toBeTruthy();
+      expect(h.described, `${h.label}: the id names exactly one element`).toBe(1);
+      checked++;
+    }
+    // Plain rows render no button at all.
+    const rows = dataRowsOf(table);
+    const plain = rows.filter((tr) => !/<button/.test(tr));
+    expect(rows.length - plain.length, "buttons live in noted rows only, one each").toBe(noted.length);
+    expect(plain.length, "anti-vacuity: most of the table is plain rows").toBeGreaterThan(20);
+    checked += plain.length;
+
+    // The phone accordion: every plan lists the same rows, so each noted row is a button under each plan, and no other row is.
+    const plans = [...markup.matchAll(/data-pricing-accordion-plan="([^"]+)"/g)].map((m) => m[1]!);
+    expect(plans, "the accordion's plans").toEqual([...PRICING_PLAN_KEYS]);
+    const sections = buildPricingSections(matrixOf(D7_ROWS), "en").flatMap((s) => s.rows);
+    for (const plan of plans) {
+      const byRow = accordionRows(planDetails(markup, plan));
+      expect(byRow.size, `${plan}: every row is listed`).toBe(sections.length);
+      for (const r of sections) {
+        const html = byRow.get(r.labelKey)!;
+        expect(html, `${plan}/${r.labelKey} is in the accordion`).toBeDefined();
+        const hints = hintsIn(html.slice(0, html.indexOf("</dd>")));
+        if (r.noteKey === undefined) {
+          expect(hints, `${plan}/${r.labelKey}: a plain row has no button`).toHaveLength(0);
+        } else {
+          expect(hints, `${plan}/${r.labelKey}: one button`).toHaveLength(1);
+          expect(hints[0]!.text, `${plan}/${r.labelKey}: its bubble holds the note`).toBe(noteText("en", r.noteKey));
+          expect(hints[0]!.described, `${plan}/${r.labelKey}: the id names exactly one element`).toBe(1);
+        }
+        checked++;
+      }
+    }
+    console.log(`hint markup checked=${checked} (noted rows ${noted.length}, plain table rows ${plain.length}, plans ${plans.length})`);
+    expect(checked, "anti-vacuity: the table's rows and every plan's rows").toBe(found.length + plain.length + plans.length * sections.length);
+    expect(noted.length, "premise: the existing notes plus the two new ones").toBeGreaterThanOrEqual(10);
+  });
+
+  it("no two bubbles on the page share an id: the table and the three plans each carry their own", async () => {
+    const { markup } = await render(D7_ROWS);
+    const ids = [...markup.matchAll(/aria-describedby="([^"]+)"/g)].map((m) => m[1]!);
+    const noted = rowsWithNote(D7_ROWS).length;
+    expect(ids.length, "one description per noted row in the table and in each plan").toBe(noted * (1 + PRICING_PLAN_KEYS.length));
+    expect(new Set(ids).size, "all different").toBe(ids.length);
+  });
+
+  describe("the two new rows", () => {
+    const labelOf = (locale: string, feature: string) => decode(DICT[locale]![`pricing.matrix.${feature}`]!);
+    const cellsOfRow = (table: string, label: string): string[] => {
+      const tr = dataRowsOf(table).find((row) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(row)![1]!).startsWith(label));
+      if (!tr) throw new Error(`no table row starts with "${label}"`);
+      return [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].slice(1).map((m) => strip(m[1]!).trim());
+    };
+
+    it("'Free on an Event Pass' is ticked for the pass column only, where V577 says so; 'Courts streaming at once' prints V577's figure for each plan", async () => {
+      const { markup } = await render(D7_ROWS);
+      const table = tableOf(markup);
+      const columns = [...table.matchAll(/data-pricing-column="([^"]+)"/g)].map((m) => m[1]!);
+      expect(columns, "premise: the columns are the plans").toEqual([...PRICING_PLAN_KEYS]);
+      const own = columns.map((plan) => (v577Row(plan, OWN).bool_value === true ? "✓" : "—"));
+      const courts = columns.map((plan) => String(v577Row(plan, COURTS).int_value));
+      expect(cellsOfRow(table, labelOf("en", OWN))).toEqual(own);
+      expect(cellsOfRow(table, labelOf("en", COURTS))).toEqual(courts);
+      // Differentials: the three columns differ in each row, so a row that said one thing everywhere cannot pass.
+      expect(own.filter((c) => c === "✓"), "only one column is ticked").toHaveLength(1);
+      expect(new Set(courts).size, "three different figures").toBe(columns.length);
+      // The phone accordion says the same under each plan.
+      for (const [i, plan] of columns.entries()) {
+        const rows = accordionRows(planDetails(markup, plan));
+        const value = (feature: string) => strip(/<dd[^>]*>([\s\S]*?)<\/dd>/.exec(rows.get(`pricing.matrix.${feature}`)!)![1]!).trim();
+        expect(value(OWN), `${plan}: own channel`).toBe(own[i]);
+        expect(value(COURTS), `${plan}: courts`).toBe(courts[i]);
+      }
+    });
+
+    it("says what the owner approved, in English, and the OBS sentence is the help paragraph's own", () => {
+      expect(enMarketing[`pricing.matrix.${OWN}` as keyof typeof enMarketing]).toBe("Free on an Event Pass");
+      expect(enMarketing[`pricing.matrix.${OWN}.note` as keyof typeof enMarketing]).toBe("Streaming to your own channel, like YouTube.");
+      expect(enMarketing[`pricing.matrix.${COURTS}` as keyof typeof enMarketing]).toBe("Courts streaming at once");
+      const courtsNote = enMarketing[`pricing.matrix.${COURTS}.note` as keyof typeof enMarketing];
+      expect(courtsNote).toBe(
+        "How many courts your organisation can stream at the same time. A stream sent from OBS does not count.",
+      );
+      const help = readFileSync(`${process.cwd()}/content/help/billing/plans.md`, "utf8");
+      const sentence = "A stream sent from OBS does not count.";
+      expect(help, "premise: the approved help paragraph says it").toContain(sentence);
+      expect(courtsNote.endsWith(sentence), "the bubble ends with that sentence").toBe(true);
+    });
+
+    it("is in all four languages, each rendered on the page: the label as the button, the note as its bubble", async () => {
+      let checked = 0;
+      for (const locale of ["en", "es", "fr", "nl"]) {
+        const { markup } = await render(D7_ROWS, locale);
+        const found = hintsIn(tableOf(markup));
+        for (const feature of [OWN, COURTS]) {
+          const label = labelOf(locale, feature);
+          const text = decode(DICT[locale]![`pricing.matrix.${feature}.note`]!);
+          expect(text.length, `${locale}/${feature}: a note`).toBeGreaterThan(20);
+          expect(found, `${locale}/${feature}: the label is a button over its note`).toContainEqual(
+            expect.objectContaining({ label, text }),
+          );
+          if (locale !== "en") {
+            expect(label, `${locale}/${feature}: translated`).not.toBe(labelOf("en", feature));
+            expect(text, `${locale}/${feature}: translated`).not.toBe(decode(DICT.en![`pricing.matrix.${feature}.note`]!));
+          }
+          checked++;
+        }
+      }
+      expect(checked, "anti-vacuity: four locales, two rows").toBe(8);
+    });
   });
 });

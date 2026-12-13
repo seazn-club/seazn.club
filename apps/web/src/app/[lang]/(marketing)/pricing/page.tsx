@@ -12,6 +12,7 @@ import {
   PRICING_COLUMN_LABEL_KEY,
   type MatrixData,
   type PricingPlanKey,
+  type PricingRow,
 } from "@/lib/pricing-matrix";
 import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { lowestPricedRung } from "@/lib/pass-ladder";
@@ -42,6 +43,7 @@ import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
 import { passCtaVariant } from "@/lib/pass-cta";
 import { onSale } from "@/lib/on-sale";
 import { CurrencySwitcher } from "@/components/currency-switcher";
+import { Hint } from "@/components/ui/hint";
 import { ProPriceCard } from "@/components/pro-price-card";
 import { getDictionary, plural, t } from "@/lib/i18n";
 import { streamLength } from "@/lib/stream-figures";
@@ -282,6 +284,11 @@ export default async function PricingPage({
   // The streams row's note ("... up to {length}") reads the relay's own cap, with its unit and plural; every other note has no placeholder, and `t()`
   // leaves it untouched.
   const noteVars = { length: streamLength(d, lang) };
+
+  // A row's label, in the table and in the phone accordion alike (ONE place, so the two cannot drift). A row with a note is a dotted label
+  // that opens its note in a bubble (components/ui/hint.tsx); a row with none is the bare label.
+  const rowLabel = (r: PricingRow) =>
+    r.noteKey ? <Hint note={t(d, r.noteKey, noteVars)}>{t(d, r.labelKey)}</Hint> : t(d, r.labelKey);
 
   // Most matrix cells are locale-free literals (numbers, ∞, ✓, —); only the
   // "passedEvent" prose cell is a real dict key (see lib/pricing-matrix).
@@ -680,14 +687,7 @@ export default async function PricingPage({
                           </tr>
                           {section.rows.map((r) => (
                             <tr key={r.labelKey}>
-                              <td className="font-medium text-slate-700">
-                                {t(d, r.labelKey)}
-                                {r.noteKey && (
-                                  <span className="mt-0.5 block text-xs font-normal text-slate-500">
-                                    {t(d, r.noteKey, noteVars)}
-                                  </span>
-                                )}
-                              </td>
+                              <td className="font-medium text-slate-700">{rowLabel(r)}</td>
                               {planColumns.map((plan, i) => (
                                 <td
                                   key={plan}
@@ -734,14 +734,7 @@ export default async function PricingPage({
                                   className="flex items-center justify-between gap-3 py-1.5"
                                   data-pricing-accordion-row={r.labelKey}
                                 >
-                                  <dt className="min-w-0 text-slate-600">
-                                    {t(d, r.labelKey)}
-                                    {r.noteKey && (
-                                      <span className="mt-0.5 block text-xs font-normal text-slate-500">
-                                        {t(d, r.noteKey, noteVars)}
-                                      </span>
-                                    )}
-                                  </dt>
+                                  <dt className="min-w-0 text-slate-600">{rowLabel(r)}</dt>
                                   <dd className={`shrink-0 font-medium ${CELL_TONE[plan]}`}>
                                     {cellText(r.cells[plan])}
                                   </dd>
