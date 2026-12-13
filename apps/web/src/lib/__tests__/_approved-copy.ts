@@ -239,7 +239,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   // RE-APPROVED 2026-12-13 (plan-limits D8, owner decision: Community 16, Pro 64, Event Pass 128): three surfaces, the third being the Pro offer paragraph (the pass now raises the teams or players per division as well: 128 against Pro's 64, both plan tokens), read against plan_entitlements' entrants.per_division.max
   // and lib/pass-comparison.ts (`upgrade.limit.entrants`): the 'pass raises its competition' sentence and the comparison table's entrants row now say 'teams or players per division'
   // (a place is one team, pair or player) and every figure is still a plan token.
-  // Re-pinned 2026-12-13 (plan-limits PR 4, final fix wave), NOT yet read by the owner: the description of the comparison picture (surface 23, the image alt text) says
+  // APPROVED 2026-12-13 by owner (plan-limits PR 4 final fix wave): the description of the comparison picture (surface 23, the image alt text) says
   // 'teams or players per division' where it said 'entrants per division' — the row label `upgrade.limit.entrants` approved just above; the picture was re-shot the same
   // day and now shows that label with the 4/15/10 and 16/128/64 figures. One phrase changed, nothing else in the sentence.
   // Owner-approved 2026-12-11 (plan-limits C7): the pass's realtime bullet, and the caption of the comparison picture (it names the three screens rows now). `realtime` governs push vs a timer on the slideshow, court screens and public hub (server/tv/court-view.ts); it does not open them.
