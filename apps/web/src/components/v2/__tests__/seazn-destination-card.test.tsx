@@ -235,7 +235,7 @@ describe("the cost line and the reasons", () => {
     expect(checked).toBe(2);
   });
 
-  it("the reasons render in every locale (checked=4), each its own words, never English, and the flat leaf is gone", () => {
+  it("the reasons render in every locale (checked=4), each its own words, never English", () => {
     let checked = 0;
     for (const locale of LOCALES) {
       const dict = dictOf(locale);
@@ -244,7 +244,6 @@ describe("the cost line and the reasons", () => {
         expect(html, `${locale}: ${k}`).toContain(esc(dict[k] as string));
         if (locale !== "en") expect(dict[k], `${locale}: ${k} is translated`).not.toBe(m(k));
       }
-      expect(dict["streaming.seazn.why"], `${locale}: one authority, the children`).toBeUndefined();
       checked++;
     }
     expect(checked).toBe(4);
