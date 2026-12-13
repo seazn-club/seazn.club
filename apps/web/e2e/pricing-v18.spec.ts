@@ -386,8 +386,16 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
   test("every noted row is reachable by keyboard: Tab opens each bubble in turn, Escape closes it, Enter brings it back", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/pricing");
+    // The count is the page's own, not a floor typed here (which would turn a legitimate removal of a note into a red): every noted row
+    // carries one bubble holding its note, so the labels that must be reachable are exactly the bubbles in the table. Zero is a failure,
+    // and a row D7 added is named, so the walk cannot be passing over a different table.
     const total = await page.locator("[data-pricing-matrix] [data-hint-trigger]").count();
-    expect(total, "anti-vacuity: the table has its noted rows").toBeGreaterThanOrEqual(10);
+    expect(total, "anti-vacuity: the table has noted rows").toBeGreaterThan(0);
+    expect(await page.locator("[data-pricing-matrix] [data-hint-bubble]").count(), "one bubble per label").toBe(total);
+    await expect(
+      page.locator("[data-pricing-matrix] tbody tr").filter({ hasText: COURTS_ROW }).locator("[data-hint-trigger]"),
+      "the courts row is one of them",
+    ).toHaveCount(1);
     // The table's own scroll region is the stop just before the first label.
     await page.locator('[role="region"][tabindex="0"]').filter({ has: page.locator("[data-pricing-matrix]") }).focus();
     const focused = page.locator("[data-pricing-matrix] [data-hint-trigger]:focus");
@@ -450,16 +458,31 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
   test("the streaming rows: 'Free on an Event Pass' is ticked on one plan only, and 'Courts streaming at once' rises Community, Pro, pass", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/pricing");
+    // Columns are found by their key, never by their position in PRICING_PLAN_KEYS: the pass column leaves the table while the pass is off
+    // sale (config/on-sale.json), and then a position would read another plan's cell.
+    const columns = await page.locator("[data-pricing-matrix] thead th[data-pricing-column]").evaluateAll((ths) =>
+      ths.map((th) => (th as HTMLElement).dataset.pricingColumn!),
+    );
+    expect(columns.length, "anti-vacuity: the table has plan columns").toBeGreaterThan(0);
     const cells = async (label: string) =>
       (await page.locator("[data-pricing-matrix] tbody tr").filter({ hasText: label }).locator("td").allInnerTexts()).slice(1).map((c) => c.trim());
+    const passAt = columns.indexOf("event_pass");
+
     const own = await cells("Free on an Event Pass");
-    expect(own, "one cell per plan column").toHaveLength(PRICING_PLAN_KEYS.length);
-    expect(own.filter((c) => c === "✓")).toHaveLength(1);
-    expect(own[PRICING_PLAN_KEYS.indexOf("event_pass")], "the pass is the ticked column").toBe("✓");
+    if (passAt === -1) {
+      // Off sale: a row that only the pass ticks would be dashes under every column left, so it is not printed at all.
+      expect(own, "the pass is off sale: its row is gone with its column").toEqual([]);
+    } else {
+      expect(own, "one cell per plan column").toHaveLength(columns.length);
+      expect(own.filter((c) => c === "✓"), "one ticked column").toHaveLength(1);
+      expect(own[passAt], "the pass is the ticked column").toBe("✓");
+    }
+
     const courts = (await cells(COURTS_ROW)).map(Number);
+    expect(courts, "one figure per plan column").toHaveLength(columns.length);
     expect(courts.every(Number.isInteger), "numbers, not dashes").toBe(true);
-    const at = (plan: (typeof PRICING_PLAN_KEYS)[number]) => courts[PRICING_PLAN_KEYS.indexOf(plan)]!;
+    const at = (plan: string) => courts[columns.indexOf(plan)]!;
     expect(at("community")).toBeLessThan(at("pro"));
-    expect(at("pro")).toBeLessThan(at("event_pass"));
+    if (passAt !== -1) expect(at("pro")).toBeLessThan(at("event_pass"));
   });
 });

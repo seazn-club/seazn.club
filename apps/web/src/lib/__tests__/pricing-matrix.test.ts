@@ -15,7 +15,11 @@ import {
   buildPricingSections,
   PRICING_PLAN_KEYS,
   PRICING_COLUMN_LABEL_KEY,
+  sectionsForColumns,
   type MatrixData,
+  type PricingPlanKey,
+  type PricingRow,
+  type PricingSection,
 } from "@/lib/pricing-matrix";
 import { ALL_PLAN_KEYS, PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
@@ -1071,6 +1075,80 @@ describe("buildPricingSections: the streaming section's two plan-limit rows (D7)
     expect(rowOf(DATA, "pricing.matrix.streaming.credits.monthly").noteKey).toBe("pricing.matrix.streaming.credits.monthly.note");
     expect(rowOf(DATA, "pricing.matrix.streaming.relay").noteKey).toBeUndefined();
     expect(rowOf(DATA, "pricing.matrix.streaming.overlay").noteKey).toBeUndefined();
+  });
+});
+
+// Plan limits D7 review (owner, 2026-12-13): the Event Pass column leaves the table while the pass is off sale (config/on-sale.json). A
+// row whose ONLY tick is in a column that left would then print dashes everywhere, and "Free on an Event Pass" with two dashes reads as
+// "not free". `sectionsForColumns` is the one rule that hides such a row (and a heading left over nothing).
+describe("sectionsForColumns: a row whose only tick is in a column that is not shown is not shown", () => {
+  const OWN_LABEL = "pricing.matrix.streaming.own_channel_free";
+  const ALL: readonly PricingPlanKey[] = PRICING_PLAN_KEYS;
+  const NO_PASS = ALL.filter((p) => p !== "event_pass");
+  const labels = (sections: PricingSection[]) => sections.flatMap((s) => s.rows.map((r) => r.labelKey));
+  const row = (labelKey: string, cells: Partial<Record<PricingPlanKey, string>>): PricingRow => ({
+    labelKey,
+    cells: { community: "—", event_pass: "—", pro: "—", ...cells },
+  });
+
+  it("keeps every row and every section when every column is shown (and checks there were some to keep)", () => {
+    const sections = buildPricingSections(DATA);
+    const total = labels(sections).length;
+    expect(total, "anti-vacuity: the fixture has rows").toBeGreaterThan(40);
+    expect(sectionsForColumns(sections, ALL)).toEqual(sections);
+    expect(labels(sectionsForColumns(sections, ALL))).toHaveLength(total);
+  });
+
+  it("drops 'Free on an Event Pass' and nothing else when the pass column is not shown", () => {
+    // Premise, from V577's own rows: the pass is the one plan that row ticks, so it is the case this rule exists for.
+    expect(v577Row("event_pass", "streaming.own_channel_free").bool_value).toBe(true);
+    expect(v577Row("community", "streaming.own_channel_free").bool_value).toBe(false);
+    expect(v577Row("pro", "streaming.own_channel_free").bool_value).toBe(false);
+
+    const sections = buildPricingSections(DATA);
+    const before = labels(sections);
+    const after = labels(sectionsForColumns(sections, NO_PASS));
+    expect(before).toContain(OWN_LABEL);
+    expect(after).not.toContain(OWN_LABEL);
+    expect(before.filter((l) => !after.includes(l)), "exactly one row left").toEqual([OWN_LABEL]);
+    expect(after.filter((l) => !before.includes(l)), "and none appeared").toEqual([]);
+    // The sections keep their order, and only the streaming one shrank.
+    expect(sectionsForColumns(sections, NO_PASS).map((s) => s.labelKey)).toEqual(sections.map((s) => s.labelKey));
+  });
+
+  it("keeps a row with a number in it (no tick anywhere): the courts row stays, whatever the columns", () => {
+    const sections = buildPricingSections(DATA);
+    for (const columns of [NO_PASS, ALL.filter((p) => p !== "pro"), ["community"] as PricingPlanKey[]]) {
+      expect(labels(sectionsForColumns(sections, columns)), columns.join("+")).toContain("pricing.matrix.streaming.courts_at_once.max");
+    }
+  });
+
+  it("keeps a row ticked in a shown column as well as a hidden one, and sees a tick that carries text (the fees row's '✓ 5%')", () => {
+    const sections: PricingSection[] = [
+      {
+        labelKey: "s",
+        rows: [
+          row("both", { community: "✓", event_pass: "✓" }),
+          row("passOnly", { event_pass: "✓" }),
+          row("passOnlyWithText", { event_pass: "✓ 3%" }),
+          row("proOnly", { pro: "✓" }),
+          row("nowhere", { community: "5", event_pass: "8", pro: "12" }),
+        ],
+      },
+    ];
+    expect(labels(sectionsForColumns(sections, NO_PASS))).toEqual(["both", "proOnly", "nowhere"]);
+    // The rule is about columns, not about the pass: with Pro hidden instead, it is the Pro-only row that goes.
+    expect(labels(sectionsForColumns(sections, ALL.filter((p) => p !== "pro")))).toEqual(["both", "passOnly", "passOnlyWithText", "nowhere"]);
+  });
+
+  it("drops a section it leaves empty, and returns nothing for nothing", () => {
+    const sections: PricingSection[] = [
+      { labelKey: "gone", rows: [row("passOnly", { event_pass: "✓" })] },
+      { labelKey: "stays", rows: [row("both", { community: "✓" })] },
+    ];
+    expect(sectionsForColumns(sections, NO_PASS).map((s) => s.labelKey)).toEqual(["stays"]);
+    expect(sectionsForColumns([], NO_PASS)).toEqual([]);
+    expect(sectionsForColumns([{ labelKey: "empty", rows: [] }], ALL)).toEqual([]);
   });
 });
 

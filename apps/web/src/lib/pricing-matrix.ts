@@ -310,12 +310,12 @@ function isEnterpriseOnlyFeature(data: MatrixData, feature: string): boolean {
  *  - `streaming.courts_at_once.max`: what counts as a court at once (a stream sent from OBS does not).
  * The credit rows, the fees row and the orgs row carry theirs from their own builders above.
  */
-const ROW_NOTE: Readonly<Record<string, string>> = {
-  realtime: "pricing.matrix.realtime.note",
-  "sponsors.monetize": "pricing.matrix.sponsors.monetize.note",
-  "streaming.own_channel_free": "pricing.matrix.streaming.own_channel_free.note",
-  "streaming.courts_at_once.max": "pricing.matrix.streaming.courts_at_once.max.note",
-};
+const ROW_NOTE: ReadonlyMap<string, string> = new Map([
+  ["realtime", "pricing.matrix.realtime.note"],
+  ["sponsors.monetize", "pricing.matrix.sponsors.monetize.note"],
+  ["streaming.own_channel_free", "pricing.matrix.streaming.own_channel_free.note"],
+  ["streaming.courts_at_once.max", "pricing.matrix.streaming.courts_at_once.max.note"],
+]);
 
 function buildRow(data: MatrixData, feature: string, locale?: string): PricingRow {
   if (isPassedEventFeature(feature)) return competitionsRow(data, feature);
@@ -331,7 +331,7 @@ function buildRow(data: MatrixData, feature: string, locale?: string): PricingRo
   // reusing the same noteKey mechanism `orgsRow` and `feesRow` already use,
   // never a second rendering path.
   const noteKey =
-    ROW_NOTE[feature] ?? (fmt === boolCell && isEnterpriseOnlyFeature(data, feature) ? "pricing.matrix.enterpriseOnly.note" : undefined);
+    ROW_NOTE.get(feature) ?? (fmt === boolCell && isEnterpriseOnlyFeature(data, feature) ? "pricing.matrix.enterpriseOnly.note" : undefined);
   return {
     labelKey: `pricing.matrix.${feature}`,
     ...(noteKey ? { noteKey } : {}),
@@ -379,4 +379,24 @@ export function buildPricingSections(data: MatrixData, locale?: string): Pricing
       ...domain.features.flatMap((feature) => rowsOf(data, feature, locale)),
     ],
   }));
+}
+
+/**
+ * The sections a table with only `columns` should print. A row whose ONLY ticks sit in a column that is not shown would print dashes
+ * under every column that is: "Free on an Event Pass" with the pass off sale reads as "not free". So that row leaves with its column,
+ * and a section left with no rows leaves with them. A row with no tick anywhere (a figure, a note) is never hidden by this: it has
+ * something to say to whoever is left. A tick is a cell that starts with the check mark, so "✓ 5%" counts as one.
+ */
+export function sectionsForColumns(sections: readonly PricingSection[], columns: readonly PricingPlanKey[]): PricingSection[] {
+  const shown = new Set<PricingPlanKey>(columns);
+  const ticked = (cell: string) => cell.startsWith(CHECK);
+  return sections
+    .map((section) => ({
+      ...section,
+      rows: section.rows.filter((row) => {
+        const tickedIn = PRICING_PLAN_KEYS.filter((plan) => ticked(row.cells[plan]));
+        return tickedIn.length === 0 || tickedIn.some((plan) => shown.has(plan));
+      }),
+    }))
+    .filter((section) => section.rows.length > 0);
 }

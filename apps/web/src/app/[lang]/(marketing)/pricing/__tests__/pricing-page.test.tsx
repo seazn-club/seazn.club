@@ -27,6 +27,11 @@ const h = vi.hoisted(() => ({
   }[],
 }));
 
+// The on-sale registry (config/on-sale.json), mutable so a test can take the Event Pass off sale. The REAL `onSale` reads it, so the switch is
+// exercised through the reader the page calls, not a stand-in for it. Every sellable stays on unless a test turns it off (and puts it back).
+const sale = vi.hoisted(() => ({ event_pass: true, stream_pack_1: true, stream_pack_5: true, stream_pack_20: true, credits_10: true, credits_25: true, credits_50: true, credits_100: true, seazn_hosted: true }));
+vi.mock("@/config/on-sale.json", () => ({ default: sale }));
+
 vi.mock("@/lib/db", () => ({ sql: () => Promise.resolve(h.rows) }));
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => h.currency }));
 vi.mock("@/lib/auth", () => ({
@@ -1338,6 +1343,65 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
         }
       }
       expect(checked, "anti-vacuity: four locales, two rows").toBe(8);
+    });
+  });
+
+  // D7 review (owner, 2026-12-13): while the pass is off sale its column leaves the table, and "Free on an Event Pass" would be left with two
+  // dashes, which reads as "not free". Such a row leaves with the column.
+  describe("while the Event Pass is off sale", () => {
+    afterEach(() => {
+      sale.event_pass = true;
+    });
+    const OWN_KEY = `pricing.matrix.${OWN}`;
+    /** The first cell of each data row, i.e. the label plus (for a noted row) its bubble's text: stable between two renders of the same row. */
+    const labelCells = (table: string) => dataRowsOf(table).map((tr) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(tr)![1]!).trim());
+    const columnsOf = (table: string) => [...table.matchAll(/data-pricing-column="([^"]+)"/g)].map((m) => m[1]!);
+    const countOf = (markup: string, needle: string) => markup.split(needle).length - 1;
+
+    it("drops the one row only the pass ticks, in the table and under every plan, and no other row (the on-sale page is the baseline)", async () => {
+      const on = await render(D7_ROWS);
+      sale.event_pass = false;
+      const off = await render(D7_ROWS);
+      const onTable = tableOf(on.markup);
+      const offTable = tableOf(off.markup);
+
+      // The two states differ the way the premise says: the column is there on sale, gone off sale.
+      expect(columnsOf(onTable), "on sale: the pass is a column").toContain("event_pass");
+      expect(columnsOf(offTable), "off sale: it is not").not.toContain("event_pass");
+
+      // The table: exactly one row went, and it is the pass's own.
+      const onRows = labelCells(onTable);
+      const offRows = labelCells(offTable);
+      const gone = onRows.filter((r) => !offRows.includes(r));
+      console.log(`rows on sale=${onRows.length} off sale=${offRows.length} dropped=${gone.length}`);
+      expect(onRows.length, "anti-vacuity: a real table").toBeGreaterThan(40);
+      expect(gone, "exactly one row left").toHaveLength(1);
+      expect(gone[0]!.startsWith(decode(DICT.en![OWN_KEY]!)), "and it is 'Free on an Event Pass'").toBe(true);
+      expect(offRows.filter((r) => !onRows.includes(r)), "and no row appeared").toEqual([]);
+      expect(offRows.length).toBe(onRows.length - 1);
+      // Its neighbour, the courts row, stays, with one figure per plan still shown (Community and Pro).
+      const courtsLabel = decode(DICT.en![`pricing.matrix.${COURTS}`]!);
+      const courtsRow = dataRowsOf(offTable).find((tr) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(tr)![1]!).trim().startsWith(courtsLabel));
+      expect(courtsRow, "the courts row is still there").toBeDefined();
+      expect([...courtsRow!.matchAll(/<td/g)].length, "label + the two plans left").toBe(3);
+
+      // The phone accordion: no pass details, and in the plans that remain the row is gone too (it was listed under all three before).
+      expect(countOf(on.markup, `data-pricing-accordion-row="${OWN_KEY}"`), "on sale: listed under every plan").toBe(PRICING_PLAN_KEYS.length);
+      expect(countOf(off.markup, `data-pricing-accordion-row="${OWN_KEY}"`), "off sale: listed under none").toBe(0);
+      expect(countOf(off.markup, 'data-pricing-accordion-plan="event_pass"')).toBe(0);
+      // Nothing else of the section left with it: each remaining plan lists one row fewer than before.
+      for (const plan of PRICING_PLAN_KEYS.filter((p) => p !== "event_pass")) {
+        expect(accordionRows(planDetails(off.markup, plan)).size, `${plan}: one row fewer`).toBe(accordionRows(planDetails(on.markup, plan)).size - 1);
+      }
+    });
+
+    it("puts the row back when the pass is on sale again (the switch, not a stale module state)", async () => {
+      sale.event_pass = false;
+      await render(D7_ROWS);
+      sale.event_pass = true;
+      const { markup } = await render(D7_ROWS);
+      expect(tableOf(markup)).toContain(decode(DICT.en![OWN_KEY]!));
+      expect(columnsOf(tableOf(markup))).toContain("event_pass");
     });
   });
 });

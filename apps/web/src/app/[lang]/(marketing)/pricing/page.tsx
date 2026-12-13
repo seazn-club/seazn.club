@@ -8,6 +8,7 @@ import { TrackOnMount } from "@/components/analytics-track-mount";
 import { EVENTS } from "@/lib/analytics-events";
 import {
   buildPricingSections,
+  sectionsForColumns,
   PRICING_PLAN_KEYS,
   PRICING_COLUMN_LABEL_KEY,
   type MatrixData,
@@ -166,7 +167,6 @@ export default async function PricingPage({
   // enforces (spec 2026-07-18 pro-plus-tier §5; v17 SPEC-6 A1 for credits). DB
   // may be unreachable at build: fail soft to an empty table.
   const matrix: MatrixData = await loadPricingMatrix().catch(() => ({}));
-  const sections = buildPricingSections(matrix, lang);
 
   // The credit chip on each card names STREAMING credits (owner, 2026-11-16: "remove AI credit and say Streaming");
   // AI credits are a row of the comparison table below. The count is the live `streaming.credits.monthly` value —
@@ -200,6 +200,9 @@ export default async function PricingPage({
   // choice that cannot be taken.
   const passOnSale = onSale("event_pass");
   const planColumns = PRICING_PLAN_KEYS.filter((plan) => plan !== "event_pass" || passOnSale);
+  // A row only the pass ticks ("Free on an Event Pass") would print dashes under every column left, which reads as "not free": it leaves with
+  // its column (lib/pricing-matrix `sectionsForColumns`).
+  const sections = sectionsForColumns(buildPricingSections(matrix, lang), planColumns);
   // The add-ons strip's credits line quotes the cheapest AI pack ON SALE, and is dropped when none is.
   const lowestCreditPrice = lowestOnSaleCreditPackAmount(currency);
 
