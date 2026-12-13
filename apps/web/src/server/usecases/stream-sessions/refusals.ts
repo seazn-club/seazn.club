@@ -35,10 +35,11 @@ export function refuse(refusal: Exclude<ReturnType<typeof admit>, { ok: true }>,
     // Owner ruling 2026-10-09 (Option 1): a phone IS paired but has gone silent (§6.9) — woken, not rescanned.
     case "phone_not_responding": throw new HttpError(409, "the phone paired on this match's stream code is not responding", "phone_not_responding");
     // PR 4 D2 (design 2026-12-06 §6): the organisation streams as many courts as its plan allows at once — a plan limit, so 402 like
-    // no_credits. The limit rides `extra`, so the organiser's copy names the number.
+    // no_credits. The limit rides `extra`, so the organiser's copy names the number. D2 fix 1 (M4): the message says the plan's LIMIT,
+    // never a count of what is streaming, so it stays true after a downgrade (a limit below what was already on air).
     case "courts_at_once": {
       if (refusal.limit === undefined) throw new Error("refuse: courts_at_once came without its limit");
-      throw new HttpError(402, `This organisation is streaming ${refusal.limit} court(s) at once, the most its plan allows`, "courts_at_once", { limit: refusal.limit });
+      throw new HttpError(402, courtsAtOnceMessage(refusal.limit), "courts_at_once", { limit: refusal.limit });
     }
   }
 }
@@ -84,6 +85,13 @@ export async function refuseUnreadableTarget(
     await readTargetSecret(tx, orgId, targetId).catch((err: unknown) => { throw unreadableRefusal(err, fixtureId, targetId); });
     return true;
   })) as boolean;
+}
+
+/** D2 fix 1 (M4): the API's sentence for the courts limit — the plan's figure, and at 0 that the plan has none. */
+function courtsAtOnceMessage(limit: number): string {
+  if (limit === 0) return "This organisation's plan has no courts streaming at once";
+  const courts = limit === 1 ? "1 court at a time" : `up to ${limit} courts at a time`;
+  return `This organisation's plan streams ${courts}; end a court's stream to start this match`;
 }
 
 /** T11, post-T2 amendment: a pooled key that will not open under a valid RELAY_KEK (`TargetSecretUnreadableError`, kind
