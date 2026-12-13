@@ -191,12 +191,13 @@ export function PhoneTab({
     const seq = ++listSeq.current;
     listInFlight.current = true;
     try {
-      // created_at order (listStreamTargets), so the first is the org's oldest destination.
-      return { seq, list: await apiV1<StreamTarget[]>(`/api/v1/orgs/${orgId}/stream-targets`) };
+      // created_at order (listStreamTargets), so the first is the org's oldest destination: Seazn first while it is offered, except
+      // that on a competition with a live Event Pass the own channels come before it (PR 4 D3), which `?fixture=` asks for.
+      return { seq, list: await apiV1<StreamTarget[]>(`/api/v1/orgs/${orgId}/stream-targets?fixture=${fixtureId}`) };
     } catch {
       return { seq, list: null };
     }
-  }, [orgId]);
+  }, [orgId, fixtureId]);
   const landTargets = useCallback(
     ({ seq, list }: { seq: number; list: StreamTarget[] | null }, loud: boolean): StreamTarget[] | null => {
       try {

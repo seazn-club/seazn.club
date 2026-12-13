@@ -51,7 +51,9 @@ If the payment is still processing, the page says so, and the credits arrive as 
 
 **Free on an Event Pass:** streaming to your own channel, like YouTube. On a competition with a live [Event Pass](/help/billing/event-pass), a match streamed to a YouTube channel you connected, or to a stream key you added, spends no Seazn credit. Under that destination the match's **Stream** panel reads **Free with your Event Pass**, and **Go live** is there even when your balance is 0.
 
-Nothing else changes with a pass. A match streamed to **Seazn Hosted** still spends one credit, and its destination reads **Uses 1 Seazn credit**. Without a pass, every stream spends one credit.
+With a live Event Pass and no destination picked on the match, your own channel is the one selected, ahead of Seazn Hosted.
+
+Beyond that, nothing changes with a pass. A match streamed to **Seazn Hosted** still spends one credit, and its destination reads **Uses 1 Seazn credit**. Without a pass, every stream spends one credit.
 
 A stream that started free stays free. If you start the match again after the pass has ended, that is a new stream and it spends one credit.
 

@@ -71,8 +71,9 @@ export type StreamTargetSource = "saved" | "default";
  * view). The phone's own start opens on it, the phone's descriptor names it, and the organiser's panel shows it — so
  * what the organiser sees is what streams (§17.13). Client-safe like the rest of this file. The rules, empty case first:
  *  - no live destination → none;
- *  - no choice made (`row: false`: no settings row, or one that chose nothing) → the OLDEST live one (`default`) —
- *    `liveOldestFirst` is ordered by `created_at, id`, the order the destination list is served in;
+ *  - no choice made (`row: false`: no settings row, or one that chose nothing) → the FIRST live one (`default`) —
+ *    `liveOldestFirst` is the order the destination list is served in: `created_at, id`, with Seazn first while it is offered, except
+ *    that on a competition with a live Event Pass the org's own channels lead it (`seaznOrder`, PR 4 D3);
  *  - a chosen target that is live → that target (`saved`);
  *  - a chosen target that was cleared, archived, or is not one of the org's → NONE (n1/T36: a choice that is gone is never
  *    swapped for another destination). Archived and another org's are one case: the target is not in the org's live
