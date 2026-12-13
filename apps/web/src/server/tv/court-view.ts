@@ -18,7 +18,10 @@ import "server-only";
 //
 // WHAT A COURT SHOWS, in order, from the court's matches (never another court's, never a ticker, never a countdown):
 //   1. the match IN PLAY. A court holds one at a time; two is bad data, and the EARLIEST KICK-OFF is shown alone (§6b). The
-//      kick-off is the match's last active `core.start` (`kickoffsOf`: `fixtures` has no such column, and `scheduled_at` is a plan);
+//      kick-off is the match's last active `core.start` (`kickoffsOf`: `fixtures` has no such column, and `scheduled_at` is a plan).
+//      A match idle for 24 hours is NOT in play here (#240, `live_stale`: the public pages' rule, asked of the same SQL, see
+//      `liveStaleSql`): it is never the live match of a court, a wall tile or the channel's list, and it hides nothing, so a court
+//      whose only match in play is stale shows what comes next, or its day-over screen, never a dead "live";
 //   2. else the NEXT match not yet played, by `scheduled_at` (a match with no time sorts last), then the stage and round order;
 //      on an organiser's court or wall, only a match planned for TODAY (THE DAY GATE, below);
 //   3. else, nothing left to play today: the standings. A court with no match at all is "up next" with nothing, not an error.
@@ -55,11 +58,13 @@ import { sql, withTenant } from "@/lib/db";
 import { hasFeature } from "@/lib/entitlements";
 import { servingSide } from "@/lib/public-site";
 import { closedGames, scoreLevels, type ClosedGame, type ScoreLevels } from "@/lib/score/levels";
+import { isLiveFixture } from "@/lib/live-staleness";
 import { countsTimeSinceStart } from "@/lib/sport-clock";
 import { resolveVenueTz } from "@/lib/tz";
 import { resolveSportPalette } from "@/components/v2/scorepad/v3/sport-theme";
 import { kickoffsOf, type Kickoff } from "@/server/engine-db/kickoff";
 import { servingSideOf, sportReadsServe } from "@/server/engine-db/serving";
+import { liveStaleSql } from "@/server/engine-db/live-stale-sql";
 import { byeLineSql, storedVoidLineSql } from "@/server/engine-db/system-bye-sql";
 import { log } from "@/server/logger";
 import { maskPublicEntrantNames } from "@/server/public-site/data";
@@ -234,6 +239,9 @@ type Row = {
   stage_id: string | null;
   pool_id: string | null;
   stage_kind: string | null;
+  /** In play, but its state row was last written over 24 hours ago (`liveStaleSql`): not live. Read with the status, so a row's
+   *  state and its staleness come from this one read. */
+  live_stale: boolean;
 };
 
 /** The competition's matches that count: matches (no bye or void line), not cancelled, in a division that is neither archived nor
@@ -254,17 +262,19 @@ async function matchesOf(
       : "placed" in filter
         ? sql`and f.court_id is not null`
         : "inPlayOf" in filter
-          ? sql`and f.status = 'in_play' and d.id = any(${[...filter.inPlayOf]}::uuid[])
+          ? sql`and f.status = 'in_play' and not ${liveStaleSql(sql, "f", "ms")} and d.id = any(${[...filter.inPlayOf]}::uuid[])
                 and exists (select 1 from competitions c where c.id = d.competition_id and c.org_id = ${scope.orgId})`
           : sql``;
   const counted = notPlayed ? sql`true` : sql`f.status <> 'cancelled'`;
   return sql<Row[]>`
     select f.id, f.division_id, f.court_id, f.status, f.home_entrant_id as home, f.away_entrant_id as away, f.scheduled_at, f.round_no, f.seq_in_round,
-           coalesce(s.seq, 0) as stage_seq, d.sport_key, d.name as division_name, f.stage_id, f.pool_id, s.kind as stage_kind
+           coalesce(s.seq, 0) as stage_seq, d.sport_key, d.name as division_name, f.stage_id, f.pool_id, s.kind as stage_kind,
+           ${liveStaleSql(sql, "f", "ms")} as live_stale
       from fixtures f
       join divisions d on d.id = f.division_id and d.competition_id = ${scope.competitionId} and d.archived_at is null
                         and d.status <> 'setup'
       left join stages s on s.id = f.stage_id
+      left join match_states ms on ms.fixture_id = f.id
      where ${counted} and not ${byeLineSql(sql, "f")} and not ${storedVoidLineSql(sql, "f")} ${where}`;
 }
 
@@ -345,7 +355,9 @@ function choose(rows: readonly Row[], kickoffs: ReadonlyMap<string, Kickoff>, to
   const live: Row[] = [];
   const queued: Row[] = [];
   for (const r of rows) {
-    if (r.status === "in_play") live.push(r);
+    // A match idle for 24 hours is in play on its row but not on a screen: it is neither the live match nor a queued one, so it hides
+    // the next match from nobody (a court left with only it is "standings", the day-over state).
+    if (isLiveFixture(r)) live.push(r);
     if (r.status === "scheduled" && (today === null || today(r))) queued.push(r);
   }
   if (live.length > 0) {
