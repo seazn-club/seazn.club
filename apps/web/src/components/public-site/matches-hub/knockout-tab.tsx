@@ -106,7 +106,8 @@ function winnerOf(match: HubMatchT | undefined) {
  *     the round the title was won in, even when a later round never settles
  *     (a bronze match nobody plays);
  *  3. the first round holding a fixture that is not finished — the round due
- *     next;
+ *     next. A "Not finished" match (#240) is filed under completed and is
+ *     still not finished, so it holds its round;
  *  4. the LAST round.
  */
 export function defaultRoundKey(view: KnockoutViewT, matches: MatchIndex): string {
@@ -119,7 +120,7 @@ export function defaultRoundKey(view: KnockoutViewT, matches: MatchIndex): strin
     const crowned = view.rounds.find((round) => round.fixtureIds.includes(championId));
     if (crowned) return crowned.key;
   }
-  const open = holding((match) => match?.bucket !== "completed");
+  const open = holding((match) => match?.bucket !== "completed" || isNotFinished(match));
   return (open ?? view.rounds[view.rounds.length - 1]!).key;
 }
 

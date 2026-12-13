@@ -56,6 +56,7 @@ import {
   revealScrollLeft,
 } from "../matches-hub/knockout-tab";
 import { hubDoc, knockoutView, koRound, koSide, m } from "./hub-fixtures";
+import { NOT_FINISHED_KEY } from "@/lib/live-staleness";
 
 const NOW = Date.parse("2026-09-05T12:00:00.000Z");
 const dict = en as Dict;
@@ -293,6 +294,24 @@ describe("KnockoutTab — which round it opens on", () => {
     expect(rule(MID)).toBe("main-1");
     expect(rule(LATER)).toBe("main-2");
     expect(rule(doneDoc(null))).toBe("main-3");
+  });
+
+  // #240: a match nobody has scored for a day is filed under completed, but it is still open - the rail must not walk past it.
+  it("a not-finished semi-final keeps the rail on the semi-finals; decided, the rail moves on", () => {
+    const semi = (idle: boolean) =>
+      hubDoc({
+        matches: [
+          ...LATER_MATCHES.slice(0, 5),
+          idle
+            ? { ...ko("s2", "completed", SF, [S("Eli"), S("Hal")]), header: { ...ko("s2", "completed", SF, [S("Eli"), S("Hal")]).header, statusLine: { key: NOT_FINISHED_KEY, label: "Not finished" } as never } }
+            : ko("s2", "completed", SF, [S("Eli"), S("Hal")], 0),
+          ko("t1", "completed", TP, [S("Ana"), S("Hal")], 0),
+          ko("f1", "upcoming", F, [S("Dev"), tbd("Winner of SF 2")]),
+        ],
+        knockouts: [knockoutView("cup", "premier", ROUNDS)],
+      });
+    expect(pressedRounds(render(semi(false)))).toEqual([`mh-knockout-round-${VIEW}-main-3`]);
+    expect(pressedRounds(render(semi(true)))).toEqual([`mh-knockout-round-${VIEW}-main-2`]);
   });
 
   // The four rungs (fix round 1, ruling 1): a LIVE round, else the round the
