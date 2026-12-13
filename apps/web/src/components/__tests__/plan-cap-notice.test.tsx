@@ -5,13 +5,15 @@
 // The expected sentences are put together from the dictionaries and the platform's formatters here, never read back from the strip.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import { CompetitionPassProvider } from "@/components/competition-pass-provider";
 import { PlanCapNotice } from "@/components/plan-cap-notice";
 import enUi from "@/dictionaries/en/ui.json";
 import esUi from "@/dictionaries/es/ui.json";
 import { formatMoneyExact } from "@/lib/format-money-exact";
+import { formatMinor } from "@/lib/currency";
+import { lowestPassRung } from "@/lib/pass-ladder";
 import type { PlanCapNotice as Notice } from "@/lib/plan-cap-notice";
 import type { Dict } from "@/lib/i18n-constants";
 import type { ViewerPlan } from "@/lib/viewer-plan";
@@ -24,13 +26,16 @@ const NONE: Notice = { limit: { kind: "none" }, waiting: { kind: "none" } };
 const CAP = 32;
 const MAX = 4096;
 
-function render(notice: Notice, opts: { locale?: "en" | "es"; viewerPlan?: ViewerPlan; pass?: boolean; waitingHref?: string | null } = {}): string {
+function render(
+  notice: Notice,
+  opts: { locale?: "en" | "es"; viewerPlan?: ViewerPlan; pass?: boolean; layout?: Partial<ComponentProps<typeof CompetitionPassProvider>>; waitingHref?: string | null } = {},
+): string {
   const node: ReactNode = (
     <DictProvider dict={(opts.locale === "es" ? esUi : enUi) as unknown as Dict} locale={opts.locale ?? "en"}>
-      {opts.pass === undefined ? (
+      {opts.pass === undefined && opts.layout === undefined ? (
         <PlanCapNotice notice={notice} viewerPlan={opts.viewerPlan ?? "community"} waitingHref={opts.waitingHref} />
       ) : (
-        <CompetitionPassProvider passKey={null} paidPlan={false} currency="usd" lockReason={null}>
+        <CompetitionPassProvider passKey={null} paidPlan={false} currency="usd" lockReason={null} {...opts.layout}>
           <PlanCapNotice notice={notice} viewerPlan={opts.viewerPlan ?? "community"} waitingHref={opts.waitingHref} />
         </CompetitionPassProvider>
       )}
@@ -99,6 +104,36 @@ describe("the limit lines", () => {
       expect(html, `${limit.kind}: no offer`).not.toContain("plan-cap-offer");
       expect(html, `${limit.kind}: no gate`).not.toContain("data-feature");
     }
+  });
+
+  // Plan limits PR 4, D8 fix 1 (review M1): Pro holds 64, so a Pro organisation AT its limit is a "specialAt" line (the figure is not
+  // Community's own) - and the Event Pass holds more, so it is offered the pass there, and only there.
+  it("a Pro organisation at its own limit is offered the Event Pass, and the pill goes to the pass, never to Pro", () => {
+    const at = { limit: { kind: "specialAt", cap: 64, waiting: 0 }, waiting: { kind: "none" } } as const;
+    const html = render(at, { viewerPlan: "pro", layout: { viewerPlan: "pro" } });
+    expect(html).toContain("plan-cap-offer");
+    expect(html).toContain('href="/o/riverside/c/summer-league/upgrade?feature=entrants.per_division.max"');
+    expect(html).toContain(EN["pass.entry.buy"]!.replace("{price}", formatMinor(lowestPassRung("usd").amountMinor, "usd")));
+    expect(html).not.toMatch(/Upgrade|Go Pro/);
+    expect(html.match(/data-feature="entrants\.per_division\.max"/g), "one gate, no second offer").toHaveLength(1);
+  });
+
+  it("the offer is the pass alone: nothing for a Pro organisation with no pass left to sell, a held pass, a plan above Pro, or the near band", () => {
+    const at = { limit: { kind: "specialAt", cap: 64, waiting: 0 }, waiting: { kind: "none" } } as const;
+    const near = { limit: { kind: "specialNear", held: 52, cap: 64 }, waiting: { kind: "none" } } as const;
+    const cases: [string, Notice, Parameters<typeof render>[1]][] = [
+      ["Pro, nothing left to sell (paid_plan)", at, { viewerPlan: "pro", layout: { viewerPlan: "pro", paidPlan: true, sellableRungs: [] } }],
+      ["a pass held, bigger than Pro", at, { viewerPlan: "community", layout: { viewerPlan: "community", passKey: "event_pass", passAbovePro: true } }],
+      ["Enterprise", at, { viewerPlan: "enterprise", layout: { viewerPlan: "enterprise", paidPlan: true, sellableRungs: [] } }],
+      ["Pro, near its limit (a line, not an offer)", near, { viewerPlan: "pro", layout: { viewerPlan: "pro" } }],
+      ["Community at a special limit (no pass offer from the plan side)", at, { viewerPlan: "community", layout: { viewerPlan: "community" } }],
+    ];
+    for (const [name, notice, opts] of cases) {
+      const html = render(notice, opts);
+      expect(html, `${name}: still says the limit`).toContain("plan-cap-limit");
+      expect(html, `${name}: no offer`).not.toContain("plan-cap-offer");
+    }
+    expect(cases.length, "anti-vacuity: every shape was drawn").toBe(5);
   });
 
   it("a field past the format's maximum is the red tone: Start will refuse it", () => {

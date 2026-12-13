@@ -13,6 +13,7 @@
 import type { ReactNode } from "react";
 import Link from "@/components/ui/console-link";
 import { UpgradeGate } from "@/components/upgrade-gate";
+import { useLimitStep } from "@/components/competition-pass-provider";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { planCapNoticeText, type PlanCapNotice } from "@/lib/plan-cap-notice";
 import type { ViewerPlan } from "@/lib/viewer-plan";
@@ -59,8 +60,14 @@ export function PlanCapNotice({ notice, viewerPlan, waitingHref = null }: Props)
   const msg = useMsg();
   const plural = useMsgPlural();
   const locale = useLocaleOrDefault();
+  const step = useLimitStep(viewerPlan);
   const text = planCapNoticeText(notice, { msg, plural, locale });
   if (text.limit === null && text.room === null) return null;
+  // A limit that is not Community's own figure carries no offer of the plan - but an organisation that already holds Pro and is at ITS
+  // limit (64) is still sold the Event Pass, which holds more (D8 fix 1). The gate below decides what is offered; this asks only whether
+  // it has anything to say, by the same step every plain-text refusal at this limit reads. A held pass, a plan above Pro and nothing on
+  // sale stay quiet, as does a limit staff set.
+  const offer = text.offer || (notice.limit.kind === "specialAt" && step === "pass");
   const tone = toneOf(notice.limit.kind);
   return (
     <div data-testid="plan-cap-notice" data-limit-kind={notice.limit.kind} data-waiting-kind={notice.waiting.kind} className="space-y-2">
@@ -75,7 +82,7 @@ export function PlanCapNotice({ notice, viewerPlan, waitingHref = null }: Props)
               </>
             )}
           </p>
-          {text.offer && (
+          {offer && (
             <div data-testid="plan-cap-offer" className="mt-2 flex">
               <UpgradeGate feature="entrants.per_division.max" compact reason={msg("planCap.raise")} viewerPlan={viewerPlan} />
             </div>
