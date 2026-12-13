@@ -1,10 +1,10 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
-import { TAG, apiJson, competitionPath, divisionPath, expectNoHorizontalScroll, grantCompetitionPassSql, planCapSql, showAllFormats, stageCardOf } from "./helpers";
+import { TAG, apiJson, competitionPath, divisionPath, expectNoHorizontalScroll, invalidateOrgEntitlements, setEntitlementOverrideSql, showAllFormats, stageCardOf } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import { STAGE_TEMPLATES, buildTemplateStages } from "../src/lib/format-templates";
 import { crossPoolDraw } from "@seazn/engine/scheduling";
 import { swissDrawSeed } from "../src/lib/swiss-draw";
-import { dictString, uiString } from "./spectator-w2-kit";
+import { dictString, mintSpectatorOrg, uiString } from "./spectator-w2-kit";
 import { rowToggle, saveRoster, seedPair, seedPlayer, storedMembers, uiEn } from "./entrant-rename-kit";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -1247,8 +1247,8 @@ test.describe("badminton doubles league", () => {
 });
 
 // W5 app PR B Task 8 (controller addition, owner discussion 2026-11-21): the public HUB at scale. One competition, 20 divisions (it was the
-// Pro plan's per-competition limit; the plan-limits re-cut made Pro's 15, so the competition holds an Event Pass, whose live ceiling the test
-// reads and checks against this count) of 30 entrants each in mixed formats, started: the page a spectator opens first. Measured, at
+// Pro plan's per-competition limit; the plan-limits re-cut took Pro's and the Event Pass's below it, so the competition's own organisation has
+// its division limit lifted by an override, the way the suites that build past a plan do) of 30 entrants each in mixed formats, started: the page a spectator opens first. Measured, at
 // 1280, 768 and 320: the document's bytes, the server's time to first byte, the DOM node count - printed, annotated on the test, and held
 // to a ceiling that was set after measuring (HUB_CEILING). A regression that grows the hub with its divisions fails here. The page must
 // also list all twenty divisions: the count is read off the hub JSON and off the page's own chip (anti-vacuity), never assumed.
@@ -1263,15 +1263,15 @@ const HUB_CEILING = { htmlBytes: 4_900_000, domNodes: 250, ttfbMs: 6_000 };
 test.describe("hub: a competition with many divisions", () => {
   test("20 divisions of 30 entrants in mixed formats: the hub lists all twenty, stays under its measured ceiling, and does not scroll sideways at 1280, 768 and 320", async ({ page, request }) => {
     test.setTimeout(300_000);
+    // The plans' division ceilings (Pro's, an Event Pass's: read live, never typed) are both below HUB_DIVISIONS now, so no plan holds this
+    // competition. It lives in a dedicated Pro org instead - its own billing group, so nothing reaches the shared org or the specs running
+    // in it - whose divisions limit is lifted to this count by an org override, written before anything reads it (the same lift the
+    // vitest suites make with `liftDivisionLimit`). A division the limit refused would name itself in the loop below (its 402 and its number).
+    const hubOrg = await mintSpectatorOrg(request, { name: `Hub ${TAG}`, plan: "pro" });
+    await setEntitlementOverrideSql(hubOrg.id, "divisions.per_competition.max", HUB_DIVISIONS);
+    await invalidateOrgEntitlements(request, hubOrg.id);
     const comp = await apiJson<{ id: string; slug: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `Hub ${TAG}`, visibility: "public" });
     expect(comp.status, JSON.stringify(comp.error)).toBe(201);
-    // The shared org is Pro, whose division ceiling (read live, never typed) no longer reaches HUB_DIVISIONS. A pass lifts THIS competition only, so
-    // nothing leaks to the org's other specs; the guard below is what makes the grant honest: the pass's own ceiling must cover the count.
-    const passCap = await planCapSql("divisions.per_competition.max", "event_pass");
-    expect(passCap === null || (typeof passCap === "number" && passCap >= HUB_DIVISIONS), `an Event Pass ceiling (${String(passCap)}) must cover ${HUB_DIVISIONS} divisions`).toBe(true);
-    const ownerOrgs = await apiJson<{ id: string }[]>(request, "/api/orgs");
-    expect(ownerOrgs.status).toBe(200);
-    await grantCompetitionPassSql(ownerOrgs.data![0]!.id, comp.data!.id, "event_pass", request);
     const formats = ["league", "groups_ko", "swiss", "knockout", "group_only"] as const;
     let started = 0;
     for (let d = 0; d < HUB_DIVISIONS; d++) {
@@ -1297,8 +1297,7 @@ test.describe("hub: a competition with many divisions", () => {
     }
     expect(started, "twenty divisions made and started").toBe(HUB_DIVISIONS);
 
-    const orgs = await apiJson<{ slug: string }[]>(request, "/api/orgs");
-    const orgSlug = (orgs.data ?? (orgs as unknown as { slug: string }[]))[0]!.slug;
+    const orgSlug = hubOrg.slug;
     const hub = await apiJson<{ divisions: { entrantCount: number }[] }>(request, `/api/v1/public/orgs/${orgSlug}/competitions/${comp.data!.slug}/hub`);
     expect(hub.status, JSON.stringify(hub.error)).toBe(200);
     expect(hub.data!.divisions, "the hub JSON lists every division").toHaveLength(HUB_DIVISIONS);

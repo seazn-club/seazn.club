@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type APIRequestContext } from "@playwright/test";
-import { TAG, apiJson, communityLimit, divisionPath, expectNoHorizontalScroll, withDb } from "./helpers";
+import { TAG, apiJson, communityLimit, divisionPath, expectNoHorizontalScroll, planCapSql, withDb } from "./helpers";
 import { dismissConsent, freshOrg } from "./directory-kit";
 import { activeOrgSlug } from "./spectator-w2-kit";
 
@@ -238,11 +238,20 @@ test.describe.serial("the organiser's desk says where the entrant limit stands",
     await expect(page.locator("#add-entrant")).toBeVisible({ timeout: 20_000 });
     await expect(strip, "under the near band: no strip").toHaveCount(0);
 
-    // At 80%: the near line, with the dictionary's figures (no stage yet, so Pro has no limit on this format).
+    // At 80%: the near line, with the dictionary's figures. No stage yet, so the format states no maximum and Pro raises the limit to ITS
+    // OWN figure (read from the catalogue; a Pro with no limit reads the other sentence, which names none).
+    const proRow = await planCapSql("entrants.per_division.max", "pro");
+    expect(proRow, "premise: Pro has a row for places per division (undefined is no row)").not.toBeUndefined();
+    const proPlaces: number | null = proRow ?? null;
+    expect(proPlaces === null || proPlaces > cap, "premise: Pro raises the limit, or no near line would offer it").toBe(true);
     expect((await addTeams(page.request, divisionId, "Near", 1)).status).toBe(201);
     await page.goto(entrantsTab);
     await expect(strip).toHaveAttribute("data-limit-kind", "near", { timeout: 20_000 });
-    await expect(page.getByTestId("plan-cap-limit")).toHaveText(fill(ui[`planCap.nearNoMax.${form(nearAt)}`]!, { n: grouped(nearAt), cap: grouped(cap) }));
+    await expect(page.getByTestId("plan-cap-limit")).toHaveText(
+      proPlaces === null
+        ? fill(ui[`planCap.nearNoMax.${form(nearAt)}`]!, { n: grouped(nearAt), cap: grouped(cap) })
+        : fill(ui[`planCap.near.${form(nearAt)}`]!, { n: grouped(nearAt), cap: grouped(cap), max: grouped(proPlaces) }),
+    );
 
     // Someone waits: registration is open and the division is about to fill; fill it, then sign two people up.
     expect(
