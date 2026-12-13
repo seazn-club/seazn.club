@@ -55,7 +55,7 @@ describe.skipIf(!HAS_DB)("a gated format's card line names no plan, for every te
       const max = formatMaxEntrants(stages[0]!);
       const view = formatPickerView({
         offer: ALL, plan: PLAN, template: key, stages, showAll: true, templateLocks: locks, carryAllowed: true, standingsCarry: "none",
-        entrantCap: { cap, community: true },
+        entrantCap: { cap, community: true, proFigure: null },
       });
       if (locks[key] !== undefined) {
         expect(view.capLine, `${key}: the Pro badge is on, so no plan is named`).toEqual(max === null ? { kind: "none" } : { kind: "format", max });
@@ -87,7 +87,7 @@ describe.skipIf(!HAS_DB)("a gated format's card line names no plan, for every te
       const max = formatMaxEntrants(stages[0]!);
       const view = formatPickerView({
         offer: ALL, plan: PLAN, template: key, stages, showAll: true, templateLocks: locks, carryAllowed: true, standingsCarry: "none",
-        entrantCap: { cap: null, community: false },
+        entrantCap: { cap: null, community: false, proFigure: null },
       });
       expect(view.capLine, key).toEqual(max === null ? { kind: "none" } : { kind: "format", max });
       checked++;
@@ -108,7 +108,7 @@ describe.skipIf(!HAS_DB)("a gated format's card line names no plan, for every te
     const mount = () => {
       const h = renderIsland(DivisionBuilder, {
         competitionId: "c1", orgSlug: "org", compSlug: "comp", sports: [BADMINTON], recentSports: ["badminton"], viewerPlan: "community",
-        templateLocks: locks, entrantCap: { cap, community: true },
+        templateLocks: locks, entrantCap: { cap, community: true, proFigure: null },
       });
       setName(h, "Gated line");
       goToStep(h, "format");
