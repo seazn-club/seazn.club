@@ -1,10 +1,12 @@
 // W5 follow-ups C (owner 2026-11-23, Option A "by round"): the competition hub's Matches tab for a BIG division. The cached hub document
 // keeps every match (it is the one source); what a page or a poll is SERVED is windowed here - a division over the paging line keeps the
-// matches of its open rounds (Option A's `planRounds`: live, next, the part-played frontier) and every bracket match (a knockout view
-// names its fixtures and must find them, `CompetitionHubDoc`'s refinement), and its other rounds go as `roundPages` headers with their
+// matches of its open rounds (Option A's `planRounds`: live, next, the part-played frontier, and any round holding a "Not finished"
+// match, #240) and every bracket match (a knockout view names its fixtures and must find them, `CompetitionHubDoc`'s refinement), and
+// its other rounds go as `roundPages` headers with their
 // counts. A folded round's cards are read from the same cached document on a tap (`[divisionSlug]/hub-rounds/route.ts`). Pure.
 import { pagesByRound, planRounds, type PlannedRound, type RoundBuckets } from "@/lib/round-paging";
 import { matchHasTeam, teamEntrantIds } from "@/lib/hub-team-filter";
+import { isNotFinished } from "@/lib/live-staleness";
 import { hiddenCard } from "@/lib/matches-hub";
 import type { CompetitionHubDocT, HubMatchT } from "@/server/public-site/competition-hub-schema";
 
@@ -74,13 +76,19 @@ export function windowHubDoc<D extends Pick<CompetitionHubDocT, "matches" | "kno
     const rounds = roundsOf(matches.filter((m) => !brackets.has(m.fixtureId)));
     if (rounds.length === 0) continue;
     // A late entrant's catch-up round never moves the frontier (review C2, `planRounds`).
-    const plan = planRounds(rounds.map((r) => ({ key: r.key, buckets: hubBuckets(r.rows), catchUp: r.rows.some((m) => m.catchUp === true) })));
+    const notFinished = rounds.map((r) => r.rows.some(isNotFinished));
+    const plan = planRounds(
+      rounds.map((r, i) => ({ key: r.key, buckets: hubBuckets(r.rows), catchUp: r.rows.some((m) => m.catchUp === true), notFinished: notFinished[i] })),
+    );
     rounds.forEach((r, i) => {
       const first = r.rows[0]!;
       // #142: the planner read every match (a hidden one is still unplayed); the header counts what Upcoming will list.
       const hidden = r.rows.filter(hiddenCard).length;
-      pages.push({ ...plan[i]!, upcoming: plan[i]!.upcoming - hidden, total: plan[i]!.total - hidden, divisionId: first.divisionId, divisionSlug: first.divisionSlug, stageName: first.stageName, roundNo: first.roundNo, label: first.roundLabel });
-      if (!plan[i]!.open) for (const m of r.rows) folded.add(m.fixtureId);
+      // #240: a round holding a "Not finished" match is served, so the landing's status line reads that match. `open` says so:
+      // a served round left closed would be counted twice by the chips (its rows, then its header).
+      const open = plan[i]!.open || notFinished[i]!;
+      pages.push({ ...plan[i]!, open, upcoming: plan[i]!.upcoming - hidden, total: plan[i]!.total - hidden, divisionId: first.divisionId, divisionSlug: first.divisionSlug, stageName: first.stageName, roundNo: first.roundNo, label: first.roundLabel });
+      if (!open) for (const m of r.rows) folded.add(m.fixtureId);
     });
   }
   if (pages.length === 0) return doc;

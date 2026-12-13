@@ -13,6 +13,8 @@ import { landingStatus } from "@/lib/matches-hub";
 import { hubRoundsFor } from "../matches-hub/hub-rounds";
 import { hubDoc, knockoutView, koRound, m, team } from "./hub-fixtures";
 import { TeamsTab } from "../matches-hub/teams-tab";
+import { OverviewTab } from "../matches-hub/overview-tab";
+import { NOT_FINISHED_KEY } from "@/lib/live-staleness";
 
 vi.mock("@/server/usecases/public", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/usecases/public")>()),
@@ -310,6 +312,53 @@ describe("N3: a postponed match behind a fully played last round stays on the hu
     const after = windowHubDoc(seasonWithPostponed(true));
     const end = landingStatus({ matches: after.matches, divisions: after.divisions.length, startsOn: null, endsOn: null, now: new Date(NOW) });
     expect(end.kind, "premise: the same season played out reads finished").toBe("finished");
+  });
+});
+
+// #240 in a paged division: a match nobody has scored for a day is filed under completed, but its round is not over. A folded round
+// reading "finished" and leaving the served document took the match, and the "not finished" mark, with it.
+describe("#240: a not-finished match in a big division keeps its round served and nothing calls it Finished", () => {
+  /** 15 rounds of 15 (225 cards), every one filed under completed; `stale` is idle and reads "Not finished". */
+  function season(stale: string | null) {
+    return hubDoc({
+      matches: Array.from({ length: 225 }, (_, i) => {
+        const id = `P${i}`;
+        const idle = id === stale ? { header: { statusLine: { key: NOT_FINISHED_KEY, label: "Not finished" } } as never } : {};
+        return m(id, "completed", "2026-09-02T10:00:00Z", "premier", { roundNo: Math.floor(i / 15) + 1, ...idle });
+      }),
+    });
+  }
+  /** The landing's own status line, as the Overview tab says it over a document. */
+  const statusKind = (doc: CompetitionHubDocT) =>
+    renderToStaticMarkup(<OverviewTab doc={doc} dict={en as Dict} locale="en" now={NOW} />).match(/data-testid="mh-status" data-kind="([^"]+)"/)?.[1];
+  const round = (served: ReturnType<typeof windowHubDoc<CompetitionHubDocT>>, roundNo: number) => served.roundPages!.find((p) => p.roundNo === roundNo)!;
+
+  it("premise: the same season with no idle match reads Finished, with round 3 folded out of the served document", () => {
+    const served = windowHubDoc(season(null));
+    expect(statusKind(served)).toBe("finished");
+    expect(round(served, 3)).toMatchObject({ state: "finished", open: false, result: 15 });
+    expect(served.matches.some((x) => x.fixtureId === "P31")).toBe(false);
+  });
+
+  it("the round with the idle match is served, open and in progress, and the landing is not Finished", () => {
+    const full = season("P31");
+    const served = windowHubDoc(full);
+    expect(served.matches.filter((x) => x.roundNo === 3).length, "the whole round is served, the idle match in it").toBe(15);
+    expect(round(served, 3)).toMatchObject({ state: "inProgress", open: true, result: 15 });
+    expect(round(served, 2), "the positive pair: a finished round stays folded").toMatchObject({ state: "finished", open: false });
+    expect(statusKind(served), "the whole document says the same").toBe(statusKind(full));
+    expect(statusKind(served)).toBe("dates");
+    // Served and open, so the chips count its matches once, not again from the header.
+    expect(hubBucketTotals(served)).toEqual({ live: 0, upcoming: 0, completed: 225 });
+    expect(CompetitionHubDoc.parse(served).roundPages!.length).toBe(15);
+  });
+
+  it("the Matches tab draws the idle match in its open round, under Completed", () => {
+    const h = renderToStaticMarkup(<MatchesTab doc={windowHubDoc(season("P31"))} dict={en as Dict} locale="en" now={NOW} />);
+    expect(h).toContain(`data-testid="mh-match-P31"`);
+    const roundThree = h.split(`data-testid="mh-round" `).find((part) => part.includes("Round 3<"))!;
+    expect(roundThree, "round 3's header").toContain(`data-state="inProgress"`);
+    expect(roundThree).toContain("In progress");
   });
 });
 

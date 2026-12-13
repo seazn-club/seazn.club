@@ -258,3 +258,31 @@ describe("a stale in-play match is filed under Results, not Live, by the paged S
     expect(drawn("result")).toEqual([stale!.id]);
   });
 });
+
+// #240: the round header of a round still holding an idle match never reads "Finished", and it does not fold into the finished line.
+describe("the header of a folded round holding a not-finished match", () => {
+  /** Round 3 (behind the last played round 7) has one match nobody has scored for a day, or none. */
+  const schedule = (idle: boolean) => {
+    const now = rows();
+    const match = now.find((f) => f.round_no === 3)!;
+    if (idle) Object.assign(match, { status: "in_play", live_stale: true });
+    stubFetch(() => now);
+    const data = dataOf(now);
+    return { data, round3: data.groups.find((g) => g.roundNo === 3)!, island: renderIsland(PagedSchedule, props(data) as never) as unknown as Island };
+  };
+  const headerText = (island: Island, key: string) => textOf(toggleOf(island, key));
+
+  it("premise: with every match played round 3 folds into the finished line, so it has no header", () => {
+    const { island, round3 } = schedule(false);
+    expect(round3).toMatchObject({ state: "finished", open: false });
+    expect(sectionAt(island, round3.key)).toBe(-1);
+  });
+
+  it("with the idle match it keeps its own header, saying In progress", () => {
+    const { island, round3 } = schedule(true);
+    expect(round3).toMatchObject({ state: "inProgress", open: false, result: 15 });
+    expect(sectionAt(island, round3.key)).toBeGreaterThan(-1);
+    expect(headerText(island, round3.key)).toContain(dict["paging.state.inProgress"]);
+    expect(headerText(island, round3.key)).not.toContain(dict["paging.state.finished"]);
+  });
+});
