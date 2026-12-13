@@ -920,6 +920,20 @@ export async function tryEarnGrant(
   }
 }
 
+/** The pack credits a wallet has spent since one of its own ledger rows (a grant or a purchase), net of the runs released after: the figure
+ *  that says how much of a payment's credits can still be there. Credits are fungible, so the oldest credits are taken to be the first spent:
+ *  everything spent since the row counts against it, whichever credits it was, which can only make the take-back smaller. A spend in the same
+ *  instant counts, and the instant is the row's own, read inside Postgres. The caller holds the wallet's lock. */
+async function packSpentSince(tx: Tx, walletId: string, rowId: string): Promise<number> {
+  const [since] = await tx<{ spent: number }[]>`
+    select coalesce(sum(-h.delta - coalesce((
+             select sum(r.delta) from ai_credit_ledger r where r.source = 'refund' and r.ref = h.id::text), 0)), 0)::int as spent
+      from ai_credit_ledger h
+     where h.wallet_id = ${walletId} and h.bucket = 'pack' and h.source = 'run_spend'
+       and h.created_at >= (select g.created_at from ai_credit_ledger g where g.id = ${rowId})`;
+  return since!.spent;
+}
+
 /**
  * Take back the AI credits of a refunded / disputed pass that was granted BEFORE a
  * pass's credits had their own bucket: they sit in `pack`, beside what the buyer paid
@@ -943,14 +957,9 @@ export async function takeBackPackPassGrant(tx: Tx, anchor: string): Promise<num
      where source = 'pass_grant' and bucket = 'pack' and ref = ${anchor}`;
   if (!grant) return 0;
   await lockWallet(tx, grant.wallet_id);
-  const [since] = await tx<{ spent: number }[]>`
-    select coalesce(sum(-h.delta - coalesce((
-             select sum(r.delta) from ai_credit_ledger r where r.source = 'refund' and r.ref = h.id::text), 0)), 0)::int as spent
-      from ai_credit_ledger h
-     where h.wallet_id = ${grant.wallet_id} and h.bucket = 'pack' and h.source = 'run_spend'
-       and h.created_at >= (select g.created_at from ai_credit_ledger g where g.id = ${grant.id})`;
+  const spent = await packSpentSince(tx, grant.wallet_id, grant.id);
   const { pack } = await walletHoldings(tx, grant.wallet_id);
-  const clawback = Math.min(grant.delta - since!.spent, pack);
+  const clawback = Math.min(grant.delta - spent, pack);
   if (clawback <= 0) return 0;
   const inserted = await appendLedgerRow(tx, {
     walletId: grant.wallet_id,
@@ -966,73 +975,82 @@ export async function takeBackPackPassGrant(tx: Tx, anchor: string): Promise<num
 /** The AI credit pack a payment bought: the wallet that was credited and what it was credited with. The `pack_purchase` row is the
  *  record of the purchase (`recordPackPurchase`), keyed by the same Stripe id a refund or a dispute names, and it never moves: the wallet
  *  is the one the credits went to, whatever has happened to the organisation since. Null for a payment that bought no pack. */
-export async function findPackPurchase(exec: Executor, stripeRef: string): Promise<{ walletId: string; credits: number } | null> {
-  const [row] = await exec<{ wallet_id: string; delta: number }[]>`
-    select wallet_id, delta from ai_credit_ledger
+export async function findPackPurchase(exec: Executor, stripeRef: string): Promise<{ id: string; walletId: string; credits: number } | null> {
+  const [row] = await exec<{ id: string; wallet_id: string; delta: number }[]>`
+    select id, wallet_id, delta from ai_credit_ledger
      where source = 'pack_purchase' and ref = ${stripeRef}`;
-  return row ? { walletId: row.wallet_id, credits: row.delta } : null;
+  return row ? { id: row.id, walletId: row.wallet_id, credits: row.delta } : null;
 }
 
 /**
  * Claw back a refunded credit pack (SPEC-2 §5, v17 Phase 3 Task 4): a Stripe
  * `charge.refunded` for a pack purchase, or a dispute on it that was lost
- * (billing-events/disputes.ts: the money went back either way), debits ONLY the credits the customer
- * has not yet spent from the `pack` bucket. `stripeRef` is the same value
- * `recordPackPurchase` stamped as `ref` (the payment_intent id) — the buy and
- * refund paths MUST agree on it or nothing matches.
+ * (billing-events/disputes.ts: the money went back either way), debits ONLY the
+ * credits of THAT purchase that the customer has not spent from the `pack` bucket.
+ * `stripeRef` is the same value `recordPackPurchase` stamped as `ref` (the
+ * payment_intent id) — the buy and refund paths MUST agree on it or nothing
+ * matches.
  *
- * **Never over-claws, never goes negative, never touches `grant`:** the debit
- * is `min(originalGrant, packBalance)` — capped so it can neither exceed what
- * the purchase granted (a customer who bought two packs and spent from one
- * keeps the other's credits) NOR drive the `pack` bucket below zero (credits
- * already spent are gone; we don't retro-charge them). Only the `pack` bucket
- * is read/written; the resetting `grant` bucket (monthly/trial) is a separate
- * pool and a refund of a paid pack must never expire free grant credits.
+ * **Never over-claws, never goes negative, never touches `grant`:** the debit is
+ * `min(originalGrant − spent since the purchase, packBalance)`. Spent credits are
+ * gone and are not charged back; and a pack bought AFTER this one is not what a
+ * refund of this one takes. A bare `min(originalGrant, packBalance)` read the whole
+ * bucket, so a pack spent in full, followed by a new purchase, paid for itself out
+ * of the new one: the attribution (`packSpentSince`: what was spent since this
+ * purchase counts against it) is what keeps a take-back to its own credits, in the
+ * conservative direction. The pack bucket is the only one read or written; the
+ * resetting `grant` bucket (monthly/trial) is a separate pool and a refund of a paid
+ * pack must never expire free grant credits.
  *
  * **Under the SAME wallet advisory lock the spend path takes** (`reserve`):
- * the `packBalance` read and the debit insert happen inside one
+ * the spent-since and `packBalance` reads and the debit insert happen inside one
  * `pg_advisory_xact_lock`'d transaction on the wallet, so a spend racing this
  * refund can't lost-update the balance — without it, a concurrent reserve and
  * this claw-back could both read the same `packBalance` and each write a
  * `balance_after` that individually satisfies `>= 0` while the true post-write
  * total oversells (the exact hazard `reserve`'s lock exists for). The
  * immutable `pack_purchase` row (its `wallet_id` never changes) is read first
- * to LEARN which wallet to lock; the balance-sensitive read+write then all sit
- * under the lock.
+ * to LEARN which wallet to lock; the balance-sensitive reads and the write then
+ * all sit under the lock.
  *
- * **Idempotent on `pack_refund:${stripeRef}`:** a replayed `charge.refunded`
- * conflicts on the unique idempotency key and no-ops (`ON CONFLICT DO
- * NOTHING`) — the pack is clawed back exactly once no matter how many times
- * Stripe redelivers the event.
+ * **Idempotent on `pack_refund:${stripeRef}`, and the key is written even when
+ * nothing is taken** (a pack spent in full writes a row of 0): a replayed
+ * `charge.refunded`, a dispute lost after the refund, or the refund after the
+ * dispute conflicts on the unique idempotency key and no-ops (`ON CONFLICT DO
+ * NOTHING`) — the payment is taken back exactly once however many events say so,
+ * and what a later event finds in the wallet is never taken for it.
  *
  * Returns `{matched:false}` when no `pack_purchase` row exists for this ref
  * (the caller decides silent-no-op vs staff-alert — a non-pack charge vs a
- * paid-but-never-granted pack). Otherwise `{matched:true, clawedBack}` where
- * `clawedBack` is the credits debited THIS call (0 if all were already spent,
- * or on a replay the earlier call already clawed).
+ * paid-but-never-granted pack). Otherwise `{matched:true, clawedBack, takenBack}`:
+ * `clawedBack` is the credits debited THIS call (0 on a replay), `takenBack` what
+ * this payment's take-back holds in total (what the first call took, on a replay).
  */
 export async function recordPackRefund(
   stripeRef: string,
-): Promise<{ clawedBack: number; matched: boolean }> {
+): Promise<{ clawedBack: number; takenBack: number; matched: boolean }> {
+  const idempotencyKey = `pack_refund:${stripeRef}`;
   return sql.begin(async (tx) => {
     const purchase = await findPackPurchase(tx, stripeRef);
-    if (!purchase) return { clawedBack: 0, matched: false };
+    if (!purchase) return { clawedBack: 0, takenBack: 0, matched: false };
 
     const walletId = purchase.walletId;
     await lockWallet(tx, walletId);
 
-    const clawback = Math.min(purchase.credits, (await walletHoldings(tx, walletId)).pack);
-    if (clawback <= 0) return { clawedBack: 0, matched: true };
+    const spent = await packSpentSince(tx, walletId, purchase.id);
+    const clawback = Math.max(0, Math.min(purchase.credits - spent, (await walletHoldings(tx, walletId)).pack));
 
     const inserted = await appendLedgerRow(tx, {
       walletId,
-      delta: -clawback,
+      delta: 0 - clawback,
       source: "refund",
       bucket: "pack",
       ref: stripeRef,
-      idempotencyKey: `pack_refund:${stripeRef}`,
+      idempotencyKey,
     });
-    return { clawedBack: inserted ? clawback : 0, matched: true };
+    if (inserted) return { clawedBack: clawback, takenBack: clawback, matched: true };
+    const [prior] = await tx<{ delta: number }[]>`select delta from ai_credit_ledger where idempotency_key = ${idempotencyKey}`;
+    return { clawedBack: 0, takenBack: 0 - (prior?.delta ?? 0), matched: true };
   });
 }
 

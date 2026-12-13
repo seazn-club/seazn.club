@@ -32,7 +32,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
-import { balance, grantBalance, packBalance, recordPackPurchase, reserve, walletIdFor } from "@/lib/credits";
+import { balance, grantBalance, packBalance, recordPackPurchase, recordPackRefund, reserve, walletIdFor } from "@/lib/credits";
 import { processStripeEvent, runEvent } from "../billing-events";
 import { creditPackGrantFailedAlertEmail } from "@/lib/email";
 import { captureError } from "@/lib/sentry";
@@ -224,6 +224,27 @@ describe.skipIf(!HAS_DB)("webhook → credit pack refund claws back unspent pack
     const rows = await sql<{ id: string }[]>`
       select id from ai_credit_ledger where wallet_id = ${walletId} and source = 'refund'`;
     expect(rows).toHaveLength(1);
+  });
+
+  it("the writer reports what this payment's take-back holds in total on every call, and a pack spent in full still marks the payment", async () => {
+    const orgId = await seedOrg();
+    const walletId = await walletIdFor(orgId);
+    const intent = `pi_${uniq()}`;
+    await recordPackPurchase(walletId, 40, intent);
+    await reserve(walletId, orgId, 12);
+
+    const first = await recordPackRefund(intent);
+    expect(first, "28 were left of the 40").toEqual({ clawedBack: 28, takenBack: 28, matched: true });
+    const second = await recordPackRefund(intent);
+    expect(second, "a replay took nothing and still says what was taken").toEqual({ clawedBack: 0, takenBack: 28, matched: true });
+
+    const spentIntent = `pi_${uniq()}`;
+    await recordPackPurchase(walletId, 7, spentIntent);
+    await reserve(walletId, orgId, 7);
+    expect(await recordPackRefund(spentIntent), "nothing left to take").toEqual({ clawedBack: 0, takenBack: 0, matched: true });
+    const marked = await sql<{ delta: number }[]>`select delta from ai_credit_ledger where idempotency_key = ${`pack_refund:${spentIntent}`}`;
+    expect(marked, "the key is written with a row of 0").toEqual([{ delta: 0 }]);
+    expect(await recordPackRefund(`pi_${uniq()}`), "a payment that bought no pack").toEqual({ clawedBack: 0, takenBack: 0, matched: false });
   });
 
   it("a refunded pack with no ledger row pages under the charge, and writes no negative balance", async () => {

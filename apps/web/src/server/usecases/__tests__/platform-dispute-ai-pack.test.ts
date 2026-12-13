@@ -1,7 +1,7 @@
 // A dispute on an AI credit pack (plan-limits PR 4, Task D6). A LOST dispute is the customer taking the money back, so the credits it bought go
-// back too, on the terms a full refund already takes them (`recordPackRefund`): at most what THIS payment granted, only from the `pack` bucket
-// and only what is still there, from the wallet that was credited, once per payment however the money came back. A dispute that is won, or still
-// open, takes nothing.
+// back too, on the terms a full refund already takes them (`recordPackRefund`): at most what THIS payment granted and has not been spent since
+// (a later pack is never what goes back), only from the `pack` bucket and only what is still there, from the wallet that was credited, once per
+// payment however the money came back. A dispute that is won, or still open, takes nothing.
 //
 // Driven through the webhook's own entry (`processStripeEvent`) with real event shapes: the pack is BOUGHT by a `checkout.session.completed` (the
 // one writer of the grant), and the dispute is a `charge.dispute.*` whose `charge` is an id string, as Stripe sends it. A Stripe key is set, as
@@ -14,6 +14,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import stripePlans from "@/config/stripe-plans.json";
+
+vi.mock("@/lib/email", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/email")>();
+  return { ...actual, staffDisputeAlertEmail: vi.fn(actual.staffDisputeAlertEmail) };
+});
 
 // Nothing in this suite may reach Stripe: the pack is recognised by its payment, which the ledger holds.
 const stripeMock = vi.hoisted(() => {
@@ -32,7 +37,8 @@ const stripeMock = vi.hoisted(() => {
 vi.mock("@/lib/stripe", () => ({ getStripe: () => stripeMock.stripe }));
 
 import { sql } from "@/lib/db";
-import { grantBalance, packBalance, reserve, walletIdFor } from "@/lib/credits";
+import { staffDisputeAlertEmail } from "@/lib/email";
+import { grantBalance, packBalance, release, reserve, walletIdFor } from "@/lib/credits";
 import { seedPassBuyer } from "@/lib/__tests__/_pass-buyer";
 import { processStripeEvent } from "@/server/usecases/billing-events";
 import { dictionarySubject } from "@/server/email-outbox/__tests__/_kind-harness";
@@ -86,7 +92,8 @@ const refunded = (intent: string): Stripe.Event =>
 
 const takenBack = (walletId: string) =>
   sql<{ delta: number; bucket: string; ref: string | null; idempotency_key: string | null }[]>`
-    select delta, bucket, ref, idempotency_key from ai_credit_ledger where wallet_id = ${walletId} and source = 'refund' order by created_at`;
+    select delta, bucket, ref, idempotency_key from ai_credit_ledger
+     where wallet_id = ${walletId} and source = 'refund' and idempotency_key like 'pack_refund:%' order by created_at`;
 /** The dispute's staff alert (kind `staff_dispute_alert`, once per phase). */
 const alertRows = async (disputeId: string, phase: "created" | "closed") =>
   (await staffRows("staff_dispute_alert", "dispute", disputeId)).filter((r) => r.ref_id === `${disputeId}:${phase}`);
@@ -97,6 +104,13 @@ const breadcrumbs = async (disputeId: string) =>
 /** The subject a staffer reads for an AI-credits dispute, from the English dictionary: never from the template under test. */
 const aiSubject = (orgName: string) =>
   dictionarySubject("en", "staffDisputeAlert.subject", { orgName, kind: dictionarySubject("en", "staffDisputeAlert.kind.aiCredits", {}) });
+
+/** What the staff alert of this dispute was built with: the credits taken and the credits the pack granted (the last build for the dispute). */
+function alertCredits(disputeId: string): { taken: number; purchased: number } | undefined {
+  const calls = vi.mocked(staffDisputeAlertEmail).mock.calls.filter(([args]) => args.disputeId === disputeId && args.phase === "closed");
+  const args = calls.at(-1)?.[0];
+  return args && args.kind === "ai_credits" ? args.credits : undefined;
+}
 
 let staffId = "";
 beforeAll(async () => {
@@ -143,6 +157,7 @@ describe.skipIf(!HAS_DB)("a lost dispute on an AI credit pack", () => {
     const [org] = await sql<{ name: string }[]>`select name from organizations where id = ${orgId}`;
     expect(await alertRows(did, "closed"), "staff are told, naming the product").toMatchObject([{ status: "queued", recipient: STAFF, subject: aiSubject(org!.name) }]);
     expect(await breadcrumbs(did)).toEqual([{ kind: "ai_credits", phase: "closed" }]);
+    expect(alertCredits(did), "the alert states the figure actually taken, and what the pack granted").toEqual({ taken: BIG.credits, purchased: BIG.credits });
   });
 
   it("the same event delivered again takes nothing more, even when the organisation has bought another pack since", async () => {
@@ -163,6 +178,23 @@ describe.skipIf(!HAS_DB)("a lost dispute on an AI credit pack", () => {
     await processStripeEvent(lost(intent, did));
     expect(await packBalance(wallet), "the handler's own key holds where the balance cap could not").toBe(SMALL.credits);
     expect(await takenBack(wallet)).toHaveLength(1);
+  });
+
+  it("a delivery that finds the credits already taken (the ACK failed after the take-back) still tells staff the figure that was taken", async () => {
+    const { orgId } = await seedPassBuyer("Ai Pack Redelivered After Take Back");
+    const wallet = await walletIdFor(orgId);
+    const intent = await buy(orgId, BIG);
+    const did = `dp_${uniq()}`;
+    await processStripeEvent(lost(intent, did));
+    expect(alertCredits(did), "premise").toEqual({ taken: BIG.credits, purchased: BIG.credits });
+    // The first delivery's alert never reached the outbox (its queue write failed): the retry must say what the first call took, not 0.
+    await sql`delete from email_outbox where kind = 'staff_dispute_alert' and ref_id = ${`${did}:closed`}`;
+    vi.mocked(staffDisputeAlertEmail).mockClear();
+
+    await processStripeEvent(lost(intent, did));
+
+    expect(alertCredits(did)).toEqual({ taken: BIG.credits, purchased: BIG.credits });
+    expect(await takenBack(wallet), "and the retry took nothing more").toHaveLength(1);
   });
 
   it("a dispute lost after the same payment was refunded takes nothing more, and a refund after the dispute takes nothing more", async () => {
@@ -210,7 +242,10 @@ describe.skipIf(!HAS_DB)("a lost dispute on an AI credit pack", () => {
 
     const asked = await deliver(lost(intent, did));
 
-    expect(await takenBack(wallet)).toEqual([]);
+    expect(await takenBack(wallet), "nothing is taken, and the payment is marked as taken back so no later event can take anything").toEqual([
+      { delta: 0, bucket: "pack", ref: intent, idempotency_key: `pack_refund:${intent}` },
+    ]);
+    expect(alertCredits(did), "the alert says nothing was taken").toEqual({ taken: 0, purchased: SMALL.credits });
     expect(await alertRows(did, "closed"), "staff still hear of the lost dispute").toHaveLength(1);
     expect(asked, "and it never fell through to the subscription's arm, which would retrieve the charge").toEqual([]);
   });
@@ -253,6 +288,69 @@ describe.skipIf(!HAS_DB)("a lost dispute on an AI credit pack", () => {
     expect((await takenBack(orgId)).map((r) => r.delta)).toEqual([-SMALL.credits]);
     const [org] = await sql<{ name: string }[]>`select name from organizations where id = ${orgId}`;
     expect(await alertRows(did, "closed")).toMatchObject([{ subject: aiSubject(org!.name) }]);
+  });
+});
+
+/** The two ways the money of a pack goes back: both end in the one writer, so they take the same credits on the same terms. */
+const ARMS: { name: string; event: (intent: string) => Stripe.Event }[] = [
+  { name: "a lost dispute", event: (intent) => lost(intent, `dp_${uniq()}`) },
+  { name: "a full refund", event: (intent) => refunded(intent) },
+];
+
+describe.skipIf(!HAS_DB)("the money of a pack goes back: a later pack is never what is taken", () => {
+  describe.each(ARMS)("$name", ({ event }) => {
+    it("a pack spent in full, then another pack: nothing is taken, the later pack stays whole, and the payment is marked so a second event takes nothing either", async () => {
+      const { orgId } = await seedPassBuyer("Ai Pack Later Pack Spent");
+      const wallet = await walletIdFor(orgId);
+      const a = await buy(orgId, SMALL);
+      await reserve(wallet, orgId, SMALL.credits);
+      await buy(orgId, BIG);
+      expect(await packBalance(wallet), "premise: only the later pack is left").toBe(BIG.credits);
+
+      await processStripeEvent(event(a));
+      expect(await packBalance(wallet), "the later pack is not the first payment's").toBe(BIG.credits);
+      expect(await takenBack(wallet)).toEqual([{ delta: 0, bucket: "pack", ref: a, idempotency_key: `pack_refund:${a}` }]);
+
+      // The same money coming back by the other route, or this one again as a new event, still takes nothing.
+      for (const again of ARMS) await processStripeEvent(again.event(a));
+      expect(await packBalance(wallet)).toBe(BIG.credits);
+      expect(await takenBack(wallet), "no second row").toHaveLength(1);
+    });
+
+    it("a pack with some left, then another pack: only what is left of the first goes, the later pack stays whole", async () => {
+      const { orgId } = await seedPassBuyer("Ai Pack Later Pack Part Spent");
+      const wallet = await walletIdFor(orgId);
+      const a = await buy(orgId, SMALL);
+      const left = 12;
+      await reserve(wallet, orgId, SMALL.credits - left);
+      await buy(orgId, BIG);
+      expect(await packBalance(wallet), "premise").toBe(left + BIG.credits);
+
+      await processStripeEvent(event(a));
+      expect((await takenBack(wallet)).map((r) => r.delta), "what the first pack still held, no more").toEqual([-left]);
+      expect(await packBalance(wallet), "the later pack is whole").toBe(BIG.credits);
+    });
+
+    it("a run that was released after the pack was spent is not spent: those credits are the pack's again", async () => {
+      const { orgId } = await seedPassBuyer("Ai Pack Released Run");
+      const wallet = await walletIdFor(orgId);
+      const a = await buy(orgId, SMALL);
+      const holdId = await reserve(wallet, orgId, SMALL.credits);
+      await release(holdId);
+      expect(await packBalance(wallet), "premise: the released run gave the credits back").toBe(SMALL.credits);
+
+      await processStripeEvent(event(a));
+      expect(await packBalance(wallet)).toBe(0);
+      expect((await takenBack(wallet)).map((r) => r.delta)).toEqual([-SMALL.credits]);
+    });
+  });
+});
+
+describe("the staff alert of an AI credit pack's dispute", () => {
+  it("is refused by name when it is asked for without the credits it must state", async () => {
+    const { notifyStaffDispute } = await import("@/server/usecases/billing-events/staff-alerts");
+    const call = notifyStaffDispute as unknown as (kind: string, org: string, d: unknown, phase: string) => Promise<void>;
+    await expect(call("ai_credits", randomUUID(), { id: `dp_${uniq()}`, status: "lost", amount: 1, currency: "gbp" }, "closed")).rejects.toThrow(/needs the credits taken/);
   });
 });
 
