@@ -10,7 +10,7 @@
 import type { ReactNode } from "react";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { useLimitStep } from "@/components/competition-pass-provider";
-import type { OnlineSize } from "@/lib/online-chess-package";
+import { includedRounds, isOnSaleSize, type OnlineSize } from "@/lib/online-chess-package";
 import type { LimitStep, ViewerPlan } from "@/lib/viewer-plan";
 import { onlineSizeOptions, type OnlineSizeOption } from "@/lib/online-size-options";
 
@@ -70,6 +70,9 @@ export function OnlineSizeSelect(p: OnlineSizeSelectProps): ReactNode {
   const step = useLimitStep(p.viewerPlan === "unknown" ? undefined : p.viewerPlan);
   const options = onlineSizeOptions({ planCap: p.planCap, held: p.held, rounds: p.rounds, cameras: p.cameras, paid: p.paid, creditsPer16: p.creditsPer16 });
   const readOnly = p.frozen === true;
+  // A package bought while 256 was on sale keeps its size (paid, or frozen at it): the select shows it, selected and not pickable, beside the
+  // sizes on sale - never an empty or a wrong size under a locked package.
+  const keptSize = p.value !== null && !isOnSaleSize(p.value) ? p.value : null;
 
   function pick(raw: string): void {
     const option = options.find((o) => String(o.size) === raw); // the empty option and a size off the ladder match nothing
@@ -93,6 +96,12 @@ export function OnlineSizeSelect(p: OnlineSizeSelectProps): ReactNode {
           data-testid="online-size-select"
         >
           {p.value === null && <option value="">{"—"}</option>}
+          {keptSize !== null && (
+            <option value={keptSize} disabled>
+              {msg("onlineChess.size.option", { size: keptSize, rounds: includedRounds(keptSize) })}
+              {` · ${msg(p.paid !== null ? "onlineChess.size.note.paid" : "onlineChess.size.note.offSale")}`}
+            </option>
+          )}
           {options.map((o) => {
             const note = noteFor(o, p, step, msg, plural);
             return (

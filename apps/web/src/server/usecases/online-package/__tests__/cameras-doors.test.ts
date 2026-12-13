@@ -39,7 +39,7 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
 });
 
 import { sql } from "@/lib/db";
-import { ONLINE_PACKAGE_CODES, type OnlineSize } from "@/lib/online-chess-package";
+import { ONLINE_PACKAGE_CODES, type OnlineSaleSize, type OnlineSize } from "@/lib/online-chess-package";
 import { patchDivision } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { onlinePackageQuote, payOnlinePackage } from "@/server/usecases/online-package";
@@ -266,7 +266,7 @@ describe.skipIf(!HAS_DB)("the competition-level judgement: divisionsNeedingCamer
     await spendTheMonth(o.orgId);
     await buy(o.orgId, 40);
     const c = await ocCompetition(o);
-    const mk = async (size: OnlineSize) => ocDivision(o, c, { size });
+    const mk = async (size: OnlineSaleSize) => ocDivision(o, c, { size });
     const paidA = await mk(16);
     const paidB = await mk(64);
     const unpaid = await mk(32);

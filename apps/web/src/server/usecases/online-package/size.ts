@@ -22,7 +22,7 @@ import "server-only";
 //    Switching it on again writes a fresh unpaid row at the default; the earlier choice is not remembered (§7.1).
 import type { Tx } from "@/lib/db";
 import { HttpError, PaymentRequiredError } from "@/lib/errors";
-import { ONLINE_PACKAGE_CODES, ONLINE_SIZES, sizeFor, type OnlineSize } from "@/lib/online-chess-package";
+import { ONLINE_PACKAGE_CODES, ONLINE_SIZES, isOnSaleSize, sizeFor, type OnlineSize } from "@/lib/online-chess-package";
 import { countOnlineHeld, lockDivisionForCap } from "@/server/external-play/online-entrant-cap";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
 import { formatNotSupported, roundsAboveMax, roundsNeedSize } from "./format";
@@ -38,6 +38,9 @@ import type { PackageFacts } from "./types";
  *  - more Swiss rounds than any size includes (P10): 422 ONLINE_ROUNDS_ABOVE_MAX;
  *  - more Swiss rounds than this size includes (P1, P15): 422 ONLINE_ROUNDS_NEED_SIZE { nextSize }, the smallest size that does. */
 export function assertSizeFits(size: OnlineSize, facts: PackageFacts): void {
+  // A size chosen for a package is a size on sale: the API schema answers 400 for 256 (off sale 2026-12-13) before a save gets here, so a
+  // 256 reaching this door is a caller's bug. Refused by name, never written (the row would then quote `not_on_sale` at its first open).
+  if (!isOnSaleSize(size)) throw new RangeError(`Online Chess size ${String(size)} is not on sale`);
   const refusal = refusalFor(size, facts, false);
   if (refusal === null) return;
   if (refusal === "below_held") {

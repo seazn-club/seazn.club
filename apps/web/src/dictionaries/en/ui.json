@@ -3901,6 +3901,7 @@
   "onlineChess.size.label": "Players, up to",
   "onlineChess.size.option": "{size} · up to {rounds} rounds",
   "onlineChess.size.note.paid": "paid",
+  "onlineChess.size.note.offSale": "no longer sold",
   "onlineChess.size.note.plan": "not on {plan}",
   "onlineChess.size.note.pass": "needs an Event Pass",
   "onlineChess.size.note.limit": "above your limit",

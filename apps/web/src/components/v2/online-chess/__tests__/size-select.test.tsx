@@ -4,6 +4,7 @@
 // leaf's (the ladder, the rounds each size includes, the price table), never typed into the component and never read back from it.
 //
 // Anti-vacuity: every sweep reports how many options it checked, and zero is a failure.
+import { CATALOGUE_RATE, OLD_RATE } from "@/lib/__tests__/_receipt-quote";
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
@@ -28,6 +29,7 @@ const BASE: OnlineSizeSelectProps = {
   held: 0,
   rounds: 0,
   cameras: false,
+  creditsPer16: OLD_RATE,
   paid: null,
   onChange: () => {},
 };
@@ -54,12 +56,12 @@ function optionsOf(markup: string): { value: string; disabled: boolean; selected
 }
 const optionText = (size: OnlineSize, rounds = includedRounds(size)) => fill(EN["onlineChess.size.option"]!, { size, rounds });
 
-describe("OnlineSizeSelect: the five sizes, each with its included rounds", () => {
+describe("OnlineSizeSelect: the four sizes on sale, each with its included rounds", () => {
   it("renders one option per size on the ladder, in order, each with the leaf's rounds, and the value selected", () => {
     const options = optionsOf(html({ value: 32 }));
     expect(options.map((o) => o.value)).toEqual(ONLINE_SIZES.map(String));
     expect(options.map((o) => o.text)).toEqual(ONLINE_SIZES.map((s) => optionText(s)));
-    expect(options.map((o) => o.text)).toEqual(["16 · up to 6 rounds", "32 · up to 7 rounds", "64 · up to 8 rounds", "128 · up to 9 rounds", "256 · up to 10 rounds"]);
+    expect(options.map((o) => o.text)).toEqual(["16 · up to 6 rounds", "32 · up to 7 rounds", "64 · up to 8 rounds", "128 · up to 9 rounds"]);
     expect(options.filter((o) => o.selected).map((o) => o.value)).toEqual(["32"]);
     expect(options.every((o) => !o.disabled)).toBe(true);
   });
@@ -75,14 +77,14 @@ describe("OnlineSizeSelect: the five sizes, each with its included rounds", () =
   it("a size above the plan is disabled and names the plan; the others stay open (P17)", () => {
     const options = optionsOf(html({ planCap: 32, viewerPlan: "community" }));
     const plan = fill(EN["onlineChess.size.note.plan"]!, { plan: EN["onlineChess.size.plan.community"]! });
-    expect(options.map((o) => o.disabled)).toEqual([false, false, true, true, true]);
+    expect(options.map((o) => o.disabled)).toEqual([false, false, true, true]);
     for (const o of options.filter((x) => x.disabled)) expect(o.text, o.value).toBe(`${optionText(Number(o.value) as OnlineSize)} · ${plan}`);
     for (const o of options.filter((x) => !x.disabled)) expect(o.text, o.value).not.toContain(plan);
     expect(plan).toBe("not on Community");
   });
 
   it("the plan reason names Community's own name, and an unknown plan says 'your plan'", () => {
-    const text = (viewerPlan: OnlineSizeSelectProps["viewerPlan"]) => optionsOf(html({ planCap: 16, viewerPlan })).find((o) => o.value === "256")!.text;
+    const text = (viewerPlan: OnlineSizeSelectProps["viewerPlan"]) => optionsOf(html({ planCap: 16, viewerPlan })).find((o) => o.value === "128")!.text;
     expect(text("community")).toContain("not on Community");
     expect(text("unknown")).toContain("not on your plan");
   });
@@ -103,26 +105,26 @@ describe("OnlineSizeSelect: the five sizes, each with its included rounds", () =
     let checked = 0;
     for (const c of cases) {
       const past = optionsOf(html({ planCap: 64, ...c.props }, c.layout)).filter((o) => o.disabled);
-      expect(past.map((o) => o.value), `${c.name}: the sizes past a cap of 64`).toEqual(["128", "256"]);
+      expect(past.map((o) => o.value), `${c.name}: the sizes past a cap of 64`).toEqual(["128"]);
       for (const o of past) {
         expect(o.text, `${c.name} / ${o.value}`).toBe(`${optionText(Number(o.value) as OnlineSize)} · ${c.want}`);
         expect(o.text).not.toContain("not on");
         checked++;
       }
     }
-    expect(checked, "anti-vacuity: every case judged both sizes").toBe(cases.length * 2);
+    expect(checked, "anti-vacuity: every case judged the size past the cap").toBe(cases.length);
   });
 
   it("a size below the places already held is disabled and says how many are held", () => {
     const options = optionsOf(html({ value: 64, held: 40 }));
-    expect(options.map((o) => o.disabled)).toEqual([true, true, false, false, false]);
+    expect(options.map((o) => o.disabled)).toEqual([true, true, false, false]);
     expect(options[0]!.text).toBe(`${optionText(16)} · ${fill(EN["onlineChess.size.note.held"]!, { held: 40 })}`);
     expect(options[0]!.text).toContain("40 already entered");
   });
 
   it("a size with fewer rounds than the division counts is disabled and says so", () => {
     const options = optionsOf(html({ value: 64, rounds: 8 }));
-    expect(options.map((o) => o.disabled)).toEqual([true, true, false, false, false]);
+    expect(options.map((o) => o.disabled)).toEqual([true, true, false, false]);
     expect(options[1]!.text).toBe(`${optionText(32)} · ${fill(EN["onlineChess.size.note.rounds"]!, { rounds: 8 })}`);
   });
 
@@ -134,13 +136,13 @@ describe("OnlineSizeSelect: the five sizes, each with its included rounds", () =
   });
 
   it("a PAID row labels each size with what moving to it costs or returns, and its own size 'paid'", () => {
-    // Paid at 32 without cameras (2 credits): 16 gives 1 back, 64 asks 2 more, 256 asks 14 more.
-    const options = optionsOf(html({ value: 32, paid: { size: 32, camerasPaid: false } }));
+    // Paid at 32 without cameras (2 credits at the old rate): 16 gives 1 back, 64 asks 2 more, 128 asks 6 more.
+    const options = optionsOf(html({ value: 32, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE } }));
     const note = (size: OnlineSize) => options.find((o) => o.value === String(size))!.text.replace(`${optionText(size)} · `, "");
     expect(note(32)).toBe("paid");
     expect(note(16)).toBe("1 credit back");
     expect(note(64)).toBe("pay 2 more credits");
-    expect(note(256)).toBe("pay 14 more credits");
+    expect(note(128)).toBe("pay 6 more credits");
     expect(options.filter((o) => o.selected).map((o) => o.value)).toEqual(["32"]);
   });
 
@@ -148,11 +150,11 @@ describe("OnlineSizeSelect: the five sizes, each with its included rounds", () =
     let checked = 0;
     for (const paid of ONLINE_SIZES) {
       for (const camerasPaid of [false, true]) {
-        const options = optionsOf(html({ value: paid, cameras: camerasPaid, paid: { size: paid, camerasPaid } }));
+        const options = optionsOf(html({ value: paid, cameras: camerasPaid, paid: { size: paid, camerasPaid, creditsPer16: OLD_RATE } }));
         expect(options).toHaveLength(ONLINE_SIZES.length);
         for (const o of options) {
           const size = Number(o.value) as OnlineSize;
-          const diff = packagePrice(size, camerasPaid) - packagePrice(paid, camerasPaid);
+          const diff = packagePrice(size, camerasPaid, OLD_RATE) - packagePrice(paid, camerasPaid, OLD_RATE);
           const expected = diff === 0 ? "paid" : diff > 0 ? `pay ${diff} more credit${diff === 1 ? "" : "s"}` : `${-diff} credit${diff === -1 ? "" : "s"} back`;
           expect(o.text, `paid ${paid}${camerasPaid ? " + cameras" : ""} → ${size}`).toBe(`${optionText(size)} · ${expected}`);
           checked += 1;
@@ -163,14 +165,42 @@ describe("OnlineSizeSelect: the five sizes, each with its included rounds", () =
   });
 
   it("a frozen package reads only: the select is disabled", () => {
-    const frozen = html({ value: 64, paid: { size: 64, camerasPaid: false }, frozen: true });
+    const frozen = html({ value: 64, paid: { size: 64, camerasPaid: false, creditsPer16: OLD_RATE }, frozen: true });
     expect(frozen).toMatch(/<select[^>]*\sdisabled=""/);
     expect(html({ value: 64 })).not.toMatch(/<select[^>]*\sdisabled=""/);
   });
 
   it("disabled (a save in flight) greys the select, and option text carries no raw key", () => {
     expect(html({ disabled: true })).toMatch(/<select[^>]*\sdisabled=""/);
-    expect(html({ planCap: 16, held: 20, rounds: 9, paid: { size: 32, camerasPaid: false } })).not.toMatch(/onlineChess\./);
+    expect(html({ planCap: 16, held: 20, rounds: 9, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE } })).not.toMatch(/onlineChess\./);
+  });
+});
+
+describe("OnlineSizeSelect: the rate and a package bought while 256 was on sale", () => {
+  it("a PAID row at the old rate shows its own value at that rate and every other size at the catalogue's (typed: 16 -> 2, 32 -> 4, 64 -> 8, 128 -> 16 at 2)", () => {
+    // 32 without cameras bought at 1 holds 2 credits (its own value, at its own rate). 64 at the catalogue rate costs 8 (6 more), 128 costs 16 (14 more).
+    const options = optionsOf(html({ value: 32, creditsPer16: CATALOGUE_RATE, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE } }));
+    const note = (size: OnlineSize) => options.find((o) => o.value === String(size))!.text.replace(`${optionText(size)} · `, "");
+    expect([note(32), note(64), note(128)]).toEqual(["paid", "pay 6 more credits", "pay 14 more credits"]);
+  });
+
+  it("a paid 256 is shown selected and not pickable, beside the four on sale, each priced against what the 256 holds", () => {
+    // 256 without cameras bought at 1 holds 16 credits: 16 gives 14 back at the catalogue rate (2), 32 gives 12, 64 gives 8, 128 costs the same.
+    const options = optionsOf(html({ value: 256, creditsPer16: CATALOGUE_RATE, paid: { size: 256, camerasPaid: false, creditsPer16: OLD_RATE } }));
+    expect(options.map((o) => o.value), "the kept size first, then the sizes on sale").toEqual(["256", "16", "32", "64", "128"]);
+    expect(options.filter((o) => o.selected).map((o) => o.value), "the kept size is the one shown").toEqual(["256"]);
+    expect(options[0]!.disabled, "and cannot be picked again").toBe(true);
+    expect(options[0]!.text).toBe(`${optionText(256)} · paid`);
+    const note = (size: number) => options.find((o) => o.value === String(size))!.text.replace(`${optionText(size as OnlineSize)} · `, "");
+    expect([note(16), note(32), note(64), note(128)]).toEqual(["14 credits back", "12 credits back", "8 credits back", "paid"]);
+  });
+
+  it("a frozen 256 with nothing paid says it is no longer sold, and a size on sale is still not pickable under a frozen package", () => {
+    const options = optionsOf(html({ value: 256, creditsPer16: CATALOGUE_RATE, paid: null, frozen: true }));
+    expect(options.map((o) => o.value)).toEqual(["256", "16", "32", "64", "128"]);
+    expect(options[0]!.text).toBe(`${optionText(256)} · ${EN["onlineChess.size.note.offSale"]}`);
+    expect(options[0]!.text).toContain("no longer sold");
+    expect(optionsOf(html({ value: 64 })).map((o) => o.value), "positive pair: a size on sale adds no extra option").toEqual(["16", "32", "64", "128"]);
   });
 });
 
@@ -191,14 +221,14 @@ describe("OnlineSizeSelect: what a pick does", () => {
   it("on a paid division a pick calls onPaidPick and NEVER onChange (the strip's save refuses a paid row)", () => {
     const onChange = vi.fn();
     const onPaidPick = vi.fn();
-    pick(renderIsland(OnlineSizeSelect, { ...BASE, value: 32, paid: { size: 32, camerasPaid: false }, onChange, onPaidPick }), 128);
+    pick(renderIsland(OnlineSizeSelect, { ...BASE, value: 32, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE }, onChange, onPaidPick }), 128);
     expect(onPaidPick).toHaveBeenCalledExactlyOnceWith(128);
     expect(onChange).not.toHaveBeenCalled();
   });
 
   it("a paid pick with no receipt callback is swallowed, never saved", () => {
     const onChange = vi.fn();
-    pick(renderIsland(OnlineSizeSelect, { ...BASE, value: 32, paid: { size: 32, camerasPaid: false }, onChange }), 128);
+    pick(renderIsland(OnlineSizeSelect, { ...BASE, value: 32, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE }, onChange }), 128);
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -225,7 +255,7 @@ describe("OnlineSizeSelect: what a pick does", () => {
   it("a paid pick of the row's own size is nothing to do", () => {
     const onChange = vi.fn();
     const onPaidPick = vi.fn();
-    pick(renderIsland(OnlineSizeSelect, { ...BASE, value: 32, paid: { size: 32, camerasPaid: false }, onChange, onPaidPick }), 32);
+    pick(renderIsland(OnlineSizeSelect, { ...BASE, value: 32, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE }, onChange, onPaidPick }), 32);
     expect(onChange).not.toHaveBeenCalled();
     expect(onPaidPick).not.toHaveBeenCalled();
   });

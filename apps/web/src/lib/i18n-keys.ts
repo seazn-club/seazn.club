@@ -5434,6 +5434,7 @@ export type DictionaryKey =
   | "onlineChess.size.note.back.other"
   | "onlineChess.size.note.held"
   | "onlineChess.size.note.limit"
+  | "onlineChess.size.note.offSale"
   | "onlineChess.size.note.paid"
   | "onlineChess.size.note.pass"
   | "onlineChess.size.note.pay.one"

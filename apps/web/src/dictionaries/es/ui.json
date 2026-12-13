@@ -3847,6 +3847,7 @@
   "onlineChess.size.label": "Jugadores, hasta",
   "onlineChess.size.option": "{size} · hasta {rounds} rondas",
   "onlineChess.size.note.paid": "pagado",
+  "onlineChess.size.note.offSale": "ya no se vende",
   "onlineChess.size.note.plan": "no incluido en {plan}",
   "onlineChess.size.note.pass": "requiere un pase de evento",
   "onlineChess.size.note.limit": "por encima de tu límite",

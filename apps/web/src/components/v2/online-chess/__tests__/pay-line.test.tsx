@@ -3,6 +3,7 @@
 // organiser SEES; the hook harness for what a press DOES. The words are the English dictionary's, the numbers are the price leaf's.
 //
 // Anti-vacuity: every sweep reports how many cells it checked and zero is a failure.
+import { OLD_RATE } from "@/lib/__tests__/_receipt-quote";
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
@@ -20,7 +21,7 @@ const render = (node: React.ReactNode, dict: Dict = enUi as Dict, locale: "en" |
   renderToStaticMarkup(<DictProvider dict={dict} locale={locale}>{node}</DictProvider>);
 const clean = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
-const LINE: OnlinePayLineProps = { held: 41, size: 64, owed: packagePrice(64, true), onChangeSize: () => {}, onPay: () => {} };
+const LINE: OnlinePayLineProps = { held: 41, size: 64, owed: packagePrice(64, true, OLD_RATE), onChangeSize: () => {}, onPay: () => {} };
 
 describe("OnlinePayLine: 'Online Chess not paid. {held} registered, up to {size}. No Online Chess round can open until it's paid.'", () => {
   it("says the sentence the spec gives, with the held count and the stored size", () => {
@@ -42,14 +43,14 @@ describe("OnlinePayLine: 'Online Chess not paid. {held} registered, up to {size}
     let checked = 0;
     for (const size of ONLINE_SIZES) {
       for (const cameras of [false, true]) {
-        const owed = packagePrice(size, cameras);
+        const owed = packagePrice(size, cameras, OLD_RATE);
         const text = clean(render(<OnlinePayLine {...LINE} size={size} owed={owed} />));
         expect(text, `${size}/${cameras}`).toContain(owed === 1 ? "Pay 1 credit" : `Pay ${owed} credits`);
         expect(text).not.toContain("Pay 1 credits");
         checked += 1;
       }
     }
-    expect(checked).toBe(10);
+    expect(checked, "four sizes on sale x two camera answers").toBe(8);
     expect(clean(render(<OnlinePayLine {...LINE} size={16} owed={1} />))).toContain("Pay 1 credit");
   });
 

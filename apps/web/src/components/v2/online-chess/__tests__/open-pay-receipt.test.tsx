@@ -9,7 +9,7 @@ import enUi from "@/dictionaries/en/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { BuyStreamCredits } from "@/components/buy-stream-credits";
 import { ONLINE_SIZES, packagePrice } from "@/lib/online-chess-package";
-import { quoteOf } from "@/lib/__tests__/_receipt-quote";
+import { quoteOf, OLD_RATE } from "@/lib/__tests__/_receipt-quote";
 import { OnlineReceipt } from "../receipt";
 import { OpenPayReceipt, type OpenPayReceiptProps } from "../open-pay-receipt";
 
@@ -37,8 +37,9 @@ describe("OpenPayReceipt: a pay-and-open receipt on the STORED size (decision 15
     expect(r.mode).toBe("payAndOpen");
     expect(r.size).toBe(64);
     expect(r.quote).toBe(BASE.ask.quote);
-    expect(r.facts).toEqual({ planCap: null, held: 41, rounds: 5, cameras: true, paid: null, storedSize: 64, viewerPlan: "community" });
-    expect(packagePrice(64, true), "premise: the camera is in the figure the quote carries").toBe(BASE.ask.quote.owed);
+    expect(r.facts).toEqual({ planCap: null, held: 41, rounds: 5, cameras: true, creditsPer16: BASE.ask.quote.creditsPer16, paid: null, storedSize: 64, viewerPlan: "community" });
+    expect(r.facts.creditsPer16, "the rate the quote was priced at, handed to the list").toBe(OLD_RATE);
+    expect(packagePrice(64, true, OLD_RATE), "premise: the camera is in the figure the quote carries").toBe(BASE.ask.quote.owed);
   });
 
   it("sweep: every stored size opens on ITSELF, never the smallest that fits (the organiser's choice stands)", () => {

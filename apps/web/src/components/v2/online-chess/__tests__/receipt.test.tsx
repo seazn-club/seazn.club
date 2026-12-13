@@ -16,7 +16,7 @@ import { ApiV1Error } from "@/lib/client-v1";
 import type { Dict } from "@/lib/i18n-constants";
 import { ONLINE_PACKAGE_CODES, ONLINE_SIZES, includedRounds, packagePrice, type OnlineSize } from "@/lib/online-chess-package";
 import type { PayBody, ReceiptMode, ReceiptQuote } from "@/lib/online-receipt";
-import { quoteOf, type QuoteSpec } from "@/lib/__tests__/_receipt-quote";
+import { quoteOf, type QuoteSpec, OLD_RATE } from "@/lib/__tests__/_receipt-quote";
 import { OnlineReceipt, type OnlineReceiptProps, type ReceiptFacts } from "../receipt";
 import { expandAll, textOfAll } from "./_receipt-tree";
 
@@ -24,7 +24,7 @@ const EN = enUi as Record<string, string>;
 const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_m, k: string) => String(v[k]));
 const clean = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
-const FACTS: ReceiptFacts = { planCap: null, held: 0, rounds: 0, cameras: false, paid: null, storedSize: 64, viewerPlan: "pro" };
+const FACTS: ReceiptFacts = { planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: OLD_RATE, paid: null, storedSize: 64, viewerPlan: "pro" };
 const flush = async () => {
   for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
 };
@@ -99,7 +99,7 @@ describe("pay mode: the receipt of the stored size (spec 8.4)", () => {
     await flush();
     await m.press("online-receipt-confirm");
     expect(m.onConfirm).toHaveBeenCalledTimes(1);
-    expect(m.onConfirm).toHaveBeenCalledWith({ size: 32, expectedOwed: packagePrice(32, false), cameras: false });
+    expect(m.onConfirm).toHaveBeenCalledWith({ size: 32, expectedOwed: packagePrice(32, false, OLD_RATE), cameras: false });
     expect(m.onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -137,10 +137,10 @@ describe("payAndOpen: Open round 1 on an unpaid division (spec 8.5, decision 15)
     const m = make({ mode: "payAndOpen", size: 64, quote: stored, facts: FACT });
     expect(m.readQuote).not.toHaveBeenCalled(); // the 402's quote is in hand
     const radios = ONLINE_SIZES.map((s) => propsOf(m.by(`online-receipt-size-${s}`)!));
-    expect(radios.map((r) => r.checked)).toEqual([false, false, true, false, false]);
-    expect(radios.map((r) => r.disabled)).toEqual([true, false, false, false, false]); // 16 holds fewer than the 30 entered
-    expect(m.text()).toContain(fill(EN["onlineChess.receipt.size.price.other"]!, { count: packagePrice(128, false) }));
-    expect(m.text()).toContain(fill(EN["onlineChess.receipt.size.price.other"]!, { count: packagePrice(32, false) }));
+    expect(radios.map((r) => r.checked)).toEqual([false, false, true, false]);
+    expect(radios.map((r) => r.disabled)).toEqual([true, false, false, false]); // 16 holds fewer than the 30 entered
+    expect(m.text()).toContain(fill(EN["onlineChess.receipt.size.price.other"]!, { count: packagePrice(128, false, OLD_RATE) }));
+    expect(m.text()).toContain(fill(EN["onlineChess.receipt.size.price.other"]!, { count: packagePrice(32, false, OLD_RATE) }));
     expect(textOfAll([m.by("online-receipt-size-32-why")!])).toBe("30 have entered. Late entry would stop at 32.");
     expect(textOfAll([m.by("online-receipt-size-16-why")!])).toBe("30 already entered");
     expect(m.has("online-receipt-size-64-why")).toBe(false); // the chosen size has no consequence
@@ -159,8 +159,8 @@ describe("payAndOpen: Open round 1 on an unpaid division (spec 8.5, decision 15)
     expect(propsOf(m.by("online-receipt-confirm")!).disabled).toBe(true);
     expect(m.readQuote).toHaveBeenCalledWith({ size: 128, cameras: false });
     await flush();
-    expect(textOfAll([m.by("online-receipt-row-total")!])).toBe(`Total ${packagePrice(128, false)} credits`);
-    expect(confirmLabel(m)).toBe(`Pay ${packagePrice(128, false)} credits and open the round`);
+    expect(textOfAll([m.by("online-receipt-row-total")!])).toBe(`Total ${packagePrice(128, false, OLD_RATE)} credits`);
+    expect(confirmLabel(m)).toBe(`Pay ${packagePrice(128, false, OLD_RATE)} credits and open the round`);
   });
 
   it("a greyed size is never picked, even by a hand-made event", () => {
@@ -171,14 +171,14 @@ describe("payAndOpen: Open round 1 on an unpaid division (spec 8.5, decision 15)
   it("every disabled size carries the reason the server's order gives: held, then plan, then rounds (sweep)", () => {
     const m = make({ mode: "payAndOpen", size: 64, quote: spec({ size: 64, monthly: 20, held: 20 }), facts: { held: 20, rounds: 8, planCap: 64, storedSize: 64 } });
     const reasons = ONLINE_SIZES.map((s) => (m.has(`online-receipt-size-${s}-why`) ? textOfAll([m.by(`online-receipt-size-${s}-why`)!]) : null));
-    expect(reasons).toEqual(["20 already entered", "fewer than your 8 rounds", null, "not on Pro", "not on Pro"]);
-    expect(reasons.filter((r) => r !== null).length).toBe(4);
+    expect(reasons).toEqual(["20 already entered", "fewer than your 8 rounds", null, "not on Pro"]);
+    expect(reasons.filter((r) => r !== null).length).toBe(3);
   });
 
   it("the server's refusal of the stored size opens on the size it offered, which is confirmed by its own price", async () => {
     const m = make({ mode: "payAndOpen", size: 32, quote: spec({ size: 32, monthly: 20, held: 30 }), facts: { ...FACT, storedSize: 16 } });
     expect(root(m)["data-size"]).toBe("32");
-    expect(confirmLabel(m)).toBe(`Pay ${packagePrice(32, false)} credits and open the round`);
+    expect(confirmLabel(m)).toBe(`Pay ${packagePrice(32, false, OLD_RATE)} credits and open the round`);
   });
 
   it("warns when nobody can be invited yet: pay now, re-open free once they link", () => {
@@ -215,13 +215,13 @@ describe("payAndOpen: Open round 1 on an unpaid division (spec 8.5, decision 15)
 });
 
 describe("change mode: a paid size moved up or down (spec 8.6)", () => {
-  const PAID = { size: 64 as OnlineSize, camerasPaid: false };
+  const PAID = { size: 64 as OnlineSize, camerasPaid: false, creditsPer16: OLD_RATE };
   const CH = { paid: PAID, storedSize: 64 as OnlineSize };
 
   it("opens on its size list with no size chosen: every other size, each with its difference, and nothing to confirm yet", () => {
     const m = make({ mode: "change", size: null, facts: CH });
     expect(m.readQuote).not.toHaveBeenCalled();
-    expect(ONLINE_SIZES.filter((s) => m.has(`online-receipt-size-${s}`))).toEqual([16, 32, 128, 256]); // not the paid one
+    expect(ONLINE_SIZES.filter((s) => m.has(`online-receipt-size-${s}`))).toEqual([16, 32, 128]); // not the paid one
     expect(m.text()).toContain("3 credits back"); // 16: 1 - 4
     expect(m.text()).toContain("pay 4 more credits"); // 128: 8 - 4
     expect(confirmLabel(m)).toBe(EN["onlineChess.receipt.confirm.choose"]);
@@ -230,8 +230,8 @@ describe("change mode: a paid size moved up or down (spec 8.6)", () => {
 
   it("a move down shows the quote's back split and sends the credits the receipt said would not come back", async () => {
     // 64 with camera paid (8) moved to 32 with camera (4): 4 return; 1 of them has expired since.
-    const down = spec({ size: 32, cameras: true, paid: { size: 64, camerasPaid: true }, forfeited: 1, backMonthly: 1, backPass: 1 });
-    const m = make({ mode: "change", size: 32, facts: { paid: { size: 64, camerasPaid: true }, storedSize: 64, cameras: true }, readQuote: vi.fn(async () => down) });
+    const down = spec({ size: 32, cameras: true, paid: { size: 64, camerasPaid: true, creditsPer16: OLD_RATE }, forfeited: 1, backMonthly: 1, backPass: 1 });
+    const m = make({ mode: "change", size: 32, facts: { paid: { size: 64, camerasPaid: true, creditsPer16: OLD_RATE }, storedSize: 64, cameras: true }, readQuote: vi.fn(async () => down) });
     await flush();
     expect(textOfAll([m.by("online-receipt-row-back-bought")!])).toBe("Back to bought credits 1");
     expect(textOfAll([m.by("online-receipt-row-back-monthly")!])).toBe("Back to this month's credits expire 30 Nov 1");
@@ -258,7 +258,7 @@ describe("change mode: a paid size moved up or down (spec 8.6)", () => {
   });
 
   it("the Not returned row is shown at 0 on a move down and carries no reason (the spec's own mock)", async () => {
-    const down = spec({ size: 32, paid: { size: 64, camerasPaid: false }, backMonthly: 1 });
+    const down = spec({ size: 32, paid: { size: 64, camerasPaid: false, creditsPer16: OLD_RATE }, backMonthly: 1 });
     const m = make({ mode: "change", size: 32, facts: CH, readQuote: vi.fn(async () => down) });
     await flush();
     expect(m.has("online-receipt-row-back-pass"), "nothing came from a pass").toBe(false);
@@ -283,13 +283,13 @@ describe("change mode: a paid size moved up or down (spec 8.6)", () => {
 // re-written, by a confirm that only meant to resize). A change still quotes against what was paid (R6). The total follows the answer; the
 // confirm sends it. Expected totals are the price leaf's.
 describe("the Fair-play camera answer, on every receipt (Task 15)", () => {
-  const PAID = { size: 64 as OnlineSize, camerasPaid: false };
+  const PAID = { size: 64 as OnlineSize, camerasPaid: false, creditsPer16: OLD_RATE };
   const CH = { paid: PAID, storedSize: 64 as OnlineSize };
-  const PAID_WITH = { size: 64 as OnlineSize, camerasPaid: true };
+  const PAID_WITH = { size: 64 as OnlineSize, camerasPaid: true, creditsPer16: OLD_RATE };
   const CH_WITH = { paid: PAID_WITH, storedSize: 64 as OnlineSize, cameras: true };
   const readAt = (paid: typeof PAID | null, money: { monthly?: number; pack?: number } = { monthly: 20 }) =>
     vi.fn(async (c: { size: OnlineSize; cameras: boolean }) => spec({ size: c.size, cameras: c.cameras, ...(paid ? { paid } : {}), ...money }));
-  const CAMERA_DIFF = packagePrice(64, true) - packagePrice(64, false);
+  const CAMERA_DIFF = packagePrice(64, true, OLD_RATE) - packagePrice(64, false, OLD_RATE);
   const answer = (m: ReturnType<typeof make>, yes: boolean) => (propsOf(m.by(yes ? "online-receipt-cameras-yes" : "online-receipt-cameras-no")!).onChange as () => void)();
   const checked = (m: ReturnType<typeof make>) => ({
     yes: propsOf(m.by("online-receipt-cameras-yes")!).checked,
@@ -324,19 +324,19 @@ describe("the Fair-play camera answer, on every receipt (Task 15)", () => {
   });
 
   it("paid 16 WITH the camera, then Off in Division settings: Change to 32 opens at No and quotes 32-without minus what was paid; Yes re-charges no camera (fix I2)", async () => {
-    const paid16 = { size: 16 as OnlineSize, camerasPaid: true };
+    const paid16 = { size: 16 as OnlineSize, camerasPaid: true, creditsPer16: OLD_RATE };
     const read = vi.fn(async (c: { size: OnlineSize; cameras: boolean }) => spec({ size: c.size, cameras: c.cameras, paid: paid16, monthly: 20 }));
     const m = make({ mode: "change", size: 32, facts: { paid: paid16, storedSize: 16, cameras: false }, readQuote: read });
     expect(checked(m), "the setting: No").toEqual({ yes: false, no: true });
     expect(read).toHaveBeenLastCalledWith({ size: 32, cameras: false });
     await flush();
-    const noOwed = packagePrice(32, false) - packagePrice(16, true);
+    const noOwed = packagePrice(32, false, OLD_RATE) - packagePrice(16, true, OLD_RATE);
     expect(noOwed, "premise: 32 without the camera costs what 16 with it did").toBe(0);
     expect(m.onConfirm).not.toHaveBeenCalled();
     answer(m, true);
     expect(read).toHaveBeenLastCalledWith({ size: 32, cameras: true });
     await flush();
-    const yesOwed = packagePrice(32, true) - packagePrice(16, true);
+    const yesOwed = packagePrice(32, true, OLD_RATE) - packagePrice(16, true, OLD_RATE);
     expect(confirmLabel(m), "Yes: the size's difference at the camera rate - the camera paid at 16 is counted").toBe(`Pay ${yesOwed} credits`);
     await m.press("online-receipt-confirm");
     expect(m.onConfirm).toHaveBeenCalledWith({ size: 32, expectedOwed: yesOwed, cameras: true });
@@ -354,7 +354,7 @@ describe("the Fair-play camera answer, on every receipt (Task 15)", () => {
       answer(m, yes);
       expect(read, label).toHaveBeenLastCalledWith({ size: 64, cameras: yes });
       await flush();
-      expect(packagePrice(64, yes) - packagePrice(64, paid.camerasPaid), `${label}: premise, the price leaf owes nothing`).toBe(0);
+      expect(packagePrice(64, yes, OLD_RATE) - packagePrice(64, paid.camerasPaid, OLD_RATE), `${label}: premise, the price leaf owes nothing`).toBe(0);
       expect(confirmLabel(m), label).toBe(EN[yes ? "onlineChess.receipt.confirm.camerasOn" : "onlineChess.receipt.confirm.camerasOff.none"]);
       expect(title(m), label).toBe(EN[yes ? "onlineChess.receipt.title.cameras" : "onlineChess.receipt.title.camerasOff"]);
       // The Yes that writes Required says what it means for players; the No says nothing.
@@ -394,7 +394,7 @@ describe("the Fair-play camera answer, on every receipt (Task 15)", () => {
       if (mode === "payAndOpen") {
         m.pick(32);
         await flush();
-        expect(confirmLabel(m), "premise: now confirmable").toBe(`Pay ${packagePrice(32, true)} credits and open the round`);
+        expect(confirmLabel(m), "premise: now confirmable").toBe(`Pay ${packagePrice(32, true, OLD_RATE)} credits and open the round`);
         expect(m.has(NOTE), "a size picked: the Yes is confirmable, so it says what it means").toBe(true);
         checked += 1;
       }
@@ -433,23 +433,23 @@ describe("the Fair-play camera answer, on every receipt (Task 15)", () => {
   it("pay: Yes reads the camera price, the total follows it, and the confirm sends cameras: true; No goes back to the price without it", async () => {
     const m = make({ size: 32 });
     await flush();
-    expect(textOfAll([m.by("online-receipt-row-total")!])).toBe(`Total ${packagePrice(32, false)} credits`);
+    expect(textOfAll([m.by("online-receipt-row-total")!])).toBe(`Total ${packagePrice(32, false, OLD_RATE)} credits`);
     expect(textOfAll([m.by("online-receipt-row-cameras")!])).toBe("Fair-play camera off");
     answer(m, true);
     expect(m.readQuote).toHaveBeenLastCalledWith({ size: 32, cameras: true });
     expect(m.has("online-receipt-row-total"), "the old total is gone at once").toBe(false);
     await flush();
     expect(checked(m)).toEqual({ yes: true, no: false });
-    expect(textOfAll([m.by("online-receipt-row-total")!])).toBe(`Total ${packagePrice(32, true)} credits`);
+    expect(textOfAll([m.by("online-receipt-row-total")!])).toBe(`Total ${packagePrice(32, true, OLD_RATE)} credits`);
     expect(textOfAll([m.by("online-receipt-row-cameras")!])).toBe("Fair-play camera on");
     answer(m, false);
     await flush();
-    expect(textOfAll([m.by("online-receipt-row-total")!])).toBe(`Total ${packagePrice(32, false)} credits`);
+    expect(textOfAll([m.by("online-receipt-row-total")!])).toBe(`Total ${packagePrice(32, false, OLD_RATE)} credits`);
     answer(m, true);
     await flush();
     await m.press("online-receipt-confirm");
     expect(m.onConfirm).toHaveBeenCalledTimes(1);
-    expect(m.onConfirm).toHaveBeenCalledWith({ size: 32, expectedOwed: packagePrice(32, true), cameras: true });
+    expect(m.onConfirm).toHaveBeenCalledWith({ size: 32, expectedOwed: packagePrice(32, true, OLD_RATE), cameras: true });
   });
 
   it("change, from the chip's state (no size chosen), paid WITHOUT the camera: Yes is quoted AT the paid size, and pays the camera difference", async () => {
@@ -501,7 +501,7 @@ describe("the Fair-play camera answer, on every receipt (Task 15)", () => {
     answer(m, true);
     expect(read).toHaveBeenLastCalledWith({ size: 128, cameras: true });
     await flush();
-    const net = packagePrice(128, true) - packagePrice(64, false);
+    const net = packagePrice(128, true, OLD_RATE) - packagePrice(64, false, OLD_RATE);
     expect(confirmLabel(m)).toBe(`Pay ${net} credits`);
     expect(title(m)).toBe("Move up to 128 players");
     await m.press("online-receipt-confirm");
@@ -510,23 +510,26 @@ describe("the Fair-play camera answer, on every receipt (Task 15)", () => {
   });
 
   it("the size list prices every size at the answer: with No over a package paid WITH the camera, a move up owes less than with Yes", async () => {
-    const m = make({ mode: "change", size: null, facts: CH_WITH, readQuote: readAt(PAID_WITH) });
-    const diff256 = (cameras: boolean) => packagePrice(256, cameras) - packagePrice(64, true);
-    expect(diff256(false), "premise: still a move up without the camera").toBeGreaterThan(0);
-    expect(m.text()).toContain(`pay ${diff256(true)} more credits`);
+    // Paid at 32 with the camera (4); 128 is two sizes up, so without the camera it still costs more than what was paid (8 against 4).
+    const paid32 = { size: 32 as OnlineSize, camerasPaid: true, creditsPer16: OLD_RATE };
+    const m = make({ mode: "change", size: null, facts: { paid: paid32, storedSize: 32, cameras: true }, readQuote: readAt(paid32) });
+    const diff128 = (cameras: boolean) => packagePrice(128, cameras, OLD_RATE) - packagePrice(32, true, OLD_RATE);
+    expect(diff128(false), "premise: still a move up without the camera").toBeGreaterThan(0);
+    expect([diff128(true), diff128(false)], "typed: 128 with the camera is 16, without 8; 32 with the camera is 4").toEqual([12, 4]);
+    expect(m.text()).toContain(`pay ${diff128(true)} more credits`);
     answer(m, false);
     await flush();
-    expect(m.text()).toContain(`pay ${diff256(false)} more credits`);
-    expect(m.text()).not.toContain(`pay ${diff256(true)} more credits`);
-    expect(diff256(false)).toBeLessThan(diff256(true));
+    expect(m.text()).toContain(`pay ${diff128(false)} more credits`);
+    expect(m.text()).not.toContain(`pay ${diff128(true)} more credits`);
+    expect(diff128(false)).toBeLessThan(diff128(true));
   });
 
   it("a size that costs exactly what was paid reads 'same price', never 'paid' - the paid size is not in the list (No over a paid camera makes one)", async () => {
     // Found by the Task 15 screenshots: No over 64-with-camera (8) prices 128-without at 8 too, and the row said "paid" although 128 was never bought.
-    expect(packagePrice(128, false), "premise: 128 without the camera costs what 64 with it did").toBe(packagePrice(64, true));
+    expect(packagePrice(128, false, OLD_RATE), "premise: 128 without the camera costs what 64 with it did").toBe(packagePrice(64, true, OLD_RATE));
     const m = make({ mode: "change", size: null, facts: CH_WITH, readQuote: readAt(PAID_WITH) });
     const note = (size: number) => textOfAll([m.by(`online-receipt-size-${size}-note`)!]);
-    expect(note(128), "Yes: 128 with the camera is a move up").toBe(`pay ${packagePrice(128, true) - packagePrice(64, true)} more credits`);
+    expect(note(128), "Yes: 128 with the camera is a move up").toBe(`pay ${packagePrice(128, true, OLD_RATE) - packagePrice(64, true, OLD_RATE)} more credits`);
     answer(m, false);
     await flush();
     expect(note(128), "No: 128 without the camera nets nothing").toBe(EN["onlineChess.receipt.size.even"]);
@@ -560,8 +563,8 @@ describe("the Fair-play camera answer, on every receipt (Task 15)", () => {
     await flush();
     await m.press("online-receipt-confirm");
     // owed 4 (128 without the camera, 8, less the paid 4) is 4 short: the 5 pack; with the camera it is 16 - 4 = 12 short: the 20 pack
-    expect(packagePrice(128, false) - packagePrice(64, false), "premise: 4 owed").toBe(4);
-    expect(packagePrice(128, true) - packagePrice(64, false), "premise: 12 owed").toBe(12);
+    expect(packagePrice(128, false, OLD_RATE) - packagePrice(64, false, OLD_RATE), "premise: 4 owed").toBe(4);
+    expect(packagePrice(128, true, OLD_RATE) - packagePrice(64, false, OLD_RATE), "premise: 12 owed").toBe(12);
     expect(renderBuy).toHaveBeenLastCalledWith({ pack: 5, size: 128, cameras: false });
     await m.press("online-receipt-back");
     answer(m, true);
@@ -647,8 +650,8 @@ describe("409 ONLINE_QUOTE_CHANGED: redraw, say so, take nothing until the organ
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(m.onClose).not.toHaveBeenCalled(); // still open
     expect(textOfAll([m.by("online-receipt-changed")!])).toBe("The price changed. Check it and confirm again.");
-    expect(textOfAll([m.by("online-receipt-row-total")!])).toBe(`Total ${packagePrice(32, true)} credits`);
-    expect(confirmLabel(m)).toBe(`Pay ${packagePrice(32, true)} credits`);
+    expect(textOfAll([m.by("online-receipt-row-total")!])).toBe(`Total ${packagePrice(32, true, OLD_RATE)} credits`);
+    expect(confirmLabel(m)).toBe(`Pay ${packagePrice(32, true, OLD_RATE)} credits`);
     expect(propsOf(m.by("online-receipt-confirm")!).disabled).toBe(false);
     expect(m.readQuote).toHaveBeenCalledTimes(1); // the 409 carried the quote: no second read
   });
@@ -666,9 +669,9 @@ describe("409 ONLINE_QUOTE_CHANGED: redraw, say so, take nothing until the organ
     await flush();
     await m.press("online-receipt-confirm");
     await flush();
-    expect(onConfirm.mock.calls.map((c) => c[0].expectedOwed)).toEqual([packagePrice(32, false)]); // nothing sent for the new figure yet
+    expect(onConfirm.mock.calls.map((c) => c[0].expectedOwed)).toEqual([packagePrice(32, false, OLD_RATE)]); // nothing sent for the new figure yet
     await m.press("online-receipt-confirm");
-    expect(onConfirm.mock.calls.map((c) => c[0].expectedOwed)).toEqual([packagePrice(32, false), packagePrice(32, true)]);
+    expect(onConfirm.mock.calls.map((c) => c[0].expectedOwed)).toEqual([packagePrice(32, false, OLD_RATE), packagePrice(32, true, OLD_RATE)]);
     expect(m.onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -696,8 +699,8 @@ describe("409 with a frozen quote: a round opened in another tab (spec 8.7)", ()
   const sizeLabel = (m: ReturnType<typeof make>, size: OnlineSize) =>
     m.els().find((e) => e.type === "label" && expandAll(propsOf(e).children as never).some((c) => propsOf(c)["data-testid"] === `online-receipt-size-${size}`));
 
-  const PAID = { size: 32 as OnlineSize, camerasPaid: false };
-  const CASES: { mode: ReceiptMode; size: OnlineSize; facts: Over["facts"]; paid?: { size: OnlineSize; camerasPaid: boolean } }[] = [
+  const PAID = { size: 32 as OnlineSize, camerasPaid: false, creditsPer16: OLD_RATE };
+  const CASES: { mode: ReceiptMode; size: OnlineSize; facts: Over["facts"]; paid?: { size: OnlineSize; camerasPaid: boolean; creditsPer16: number } }[] = [
     { mode: "pay", size: 64, facts: {} },
     { mode: "payAndOpen", size: 64, facts: { storedSize: 64 } },
     { mode: "change", size: 64, facts: { paid: PAID, storedSize: 32 }, paid: PAID },
@@ -746,7 +749,7 @@ describe("409 with a frozen quote: a round opened in another tab (spec 8.7)", ()
       checked += 1;
     }
     expect(checked, "pay, payAndOpen, change").toBe(3);
-    expect(sizeRadios, "payAndOpen and change list sizes: the sweep reached radios").toBeGreaterThanOrEqual(8);
+    expect(sizeRadios, "payAndOpen lists the four sizes, change the three others: the sweep reached radios").toBe(4 + 3);
   });
 
   it("the frozen confirm label exists in every locale, is not the 'choose a size' label, and names no round number", () => {
@@ -996,7 +999,7 @@ describe("refused sizes and view states", () => {
       ["below_held", "This size is too small: 30 have already entered."],
       ["plan", "Your plan does not include this size."],
       ["rounds", "This size includes fewer rounds than your 9."],
-      ["rounds_above_max", "Online Chess includes up to 10 Swiss rounds."],
+      ["rounds_above_max", "Online Chess includes up to 9 Swiss rounds."],
       ["frozen", "A round has opened, so the size and the camera can no longer change."],
     ];
     for (const [refusal, sentence] of cases) {
@@ -1012,7 +1015,7 @@ describe("refused sizes and view states", () => {
   it("the modes title the receipt in the organiser's words", () => {
     const titles: Record<ReceiptMode, string> = { pay: "Pay for Online Chess", payAndOpen: "Pay and open the round", change: "Change the Online Chess size" };
     for (const mode of Object.keys(titles) as ReceiptMode[]) {
-      const m = make({ mode, size: mode === "change" ? null : 64, quote: mode === "payAndOpen" ? spec({ size: 64, monthly: 20 }) : null, facts: mode === "change" ? { paid: { size: 64, camerasPaid: false }, storedSize: 64 } : {} });
+      const m = make({ mode, size: mode === "change" ? null : 64, quote: mode === "payAndOpen" ? spec({ size: 64, monthly: 20 }) : null, facts: mode === "change" ? { paid: { size: 64, camerasPaid: false, creditsPer16: OLD_RATE }, storedSize: 64 } : {} });
       expect(propsOf(m.els()[0]!).title, mode).toBe(titles[mode]);
     }
   });

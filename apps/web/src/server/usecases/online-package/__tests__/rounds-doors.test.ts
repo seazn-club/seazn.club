@@ -65,10 +65,10 @@ const roundsOf = async (stageId: string) => (await sql<{ r: number }[]>`select (
 const fixtureCount = async (stageId: string) => (await sql<{ n: number }[]>`select count(*)::int as n from fixtures where stage_id = ${stageId}`)[0]!.n;
 const shape = (e: { status: number; code?: string; extra?: Record<string, unknown> }) => ({ status: e.status, code: e.code, extra: e.extra });
 
-const needSize = (nextSize: OnlineSize) => ({ status: 422, code: ONLINE_PACKAGE_CODES.roundsNeedSize, extra: { nextSize } });
+const needSize = (nextSize: OnlineSaleSize) => ({ status: 422, code: ONLINE_PACKAGE_CODES.roundsNeedSize, extra: { nextSize } });
 
 /** An online division at `size` holding one Swiss stage of `rounds`, made through the real doors. */
-async function onlineWithSwiss(o: Org, size: OnlineSize, rounds: number): Promise<{ divisionId: string; stageId: string; packageId: string }> {
+async function onlineWithSwiss(o: Org, size: OnlineSaleSize, rounds: number): Promise<{ divisionId: string; stageId: string; packageId: string }> {
   const d = await ocDivision(o, await ocCompetition(o), { size });
   const [stage] = await createStages(o.auth, d.id, [swissAt(1, rounds)] as never);
   return { divisionId: d.id, stageId: stage!.id, packageId: (await liveOf(d.id)).id };

@@ -11,7 +11,7 @@ import type { ReactElement } from "react";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { ONLINE_SIZES, packagePrice, type OnlineSize } from "@/lib/online-chess-package";
 import type { PayBody } from "@/lib/online-receipt";
-import { quoteOf } from "@/lib/__tests__/_receipt-quote";
+import { quoteOf, OLD_RATE } from "@/lib/__tests__/_receipt-quote";
 import enUi from "@/dictionaries/en/ui.json";
 import { OnlinePaidChip } from "../paid-chip";
 import { OnlineReceipt, type OnlineReceiptProps } from "../receipt";
@@ -31,7 +31,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: refreshMock, pu
 vi.mock("@/components/buy-stream-credits", () => ({ BuyStreamCredits: () => null }));
 vi.mock("@/lib/online-package-client", () => ({ payPackage: (d: string, b: PayBody) => pay(d, b), readPackageQuote: (d: string, c: unknown) => read(d, c) }));
 
-const paidAt = (size: OnlineSize, camerasPaid: boolean) => ({ size, paid: { size, camerasPaid }, frozen: false });
+const paidAt = (size: OnlineSize, camerasPaid: boolean) => ({ size, paid: { size, camerasPaid, creditsPer16: OLD_RATE }, frozen: false });
 /** The division's camera SETTING defaults to what was paid (the two agree until Division settings turns a paid camera off: `setting`). */
 const hostProps = (size: OnlineSize, camerasPaid = false, setting = camerasPaid): OnlinePackageHostProps => ({
   divisionId: "div-1",
@@ -40,6 +40,7 @@ const hostProps = (size: OnlineSize, camerasPaid = false, setting = camerasPaid)
   held: 3,
   rounds: 2,
   cameras: setting,
+  creditsPer16: OLD_RATE,
   viewerPlan: "pro",
   canEdit: true,
   request: null,
@@ -77,7 +78,7 @@ beforeEach(() => {
   refreshMock.mockReset();
   pay.mockReset().mockResolvedValue({ applied: true, capacityLoweredTo: null, cameraPolicySetTo: null });
   read.mockReset().mockImplementation(async (_d: string, c: { size: OnlineSize; cameras: boolean }) =>
-    quoteOf({ size: c.size, cameras: c.cameras, paid: { size: current, camerasPaid: currentCameras }, monthly: 50, backMonthly: 50 }));
+    quoteOf({ size: c.size, cameras: c.cameras, paid: { size: current, camerasPaid: currentCameras, creditsPer16: OLD_RATE }, monthly: 50, backMonthly: 50 }));
 });
 let current: OnlineSize = 32;
 let currentCameras = false;
@@ -106,7 +107,7 @@ describe("the camera answer at the already-paid size, from the paid chip's Chang
     expect(r.yesChecked(), "the setting, not what was paid").toBe(false);
     expect(read).toHaveBeenCalledWith("div-1", { size: 64, cameras: false });
     await flush();
-    expect(r.label()).toBe(offText(packagePrice(64, true) - packagePrice(64, false)));
+    expect(r.label()).toBe(offText(packagePrice(64, true, OLD_RATE) - packagePrice(64, false, OLD_RATE)));
     r.answer(true);
     expect(read, "Yes at the paid size is still read: the setting says Off").toHaveBeenLastCalledWith("div-1", { size: 64, cameras: true });
     await flush();
@@ -128,7 +129,7 @@ describe("the camera answer at the already-paid size, from the paid chip's Chang
     r.answer(true);
     expect(read).toHaveBeenCalledWith("div-1", { size: 64, cameras: true });
     await flush();
-    const diff = packagePrice(64, true) - packagePrice(64, false);
+    const diff = packagePrice(64, true, OLD_RATE) - packagePrice(64, false, OLD_RATE);
     expect(diff, "premise: the leaf prices the camera at 64").toBeGreaterThan(0);
     expect(r.label()).toBe(payText(diff));
     expect(textOfAll([r.by("online-receipt-row-total")!])).toBe(`${EN["onlineChess.receipt.row.total"]} ${creditsText(diff)}`);
@@ -146,7 +147,7 @@ describe("the camera answer at the already-paid size, from the paid chip's Chang
     r.answer(false);
     expect(read).toHaveBeenCalledWith("div-1", { size: 64, cameras: false });
     await flush();
-    const back = packagePrice(64, true) - packagePrice(64, false);
+    const back = packagePrice(64, true, OLD_RATE) - packagePrice(64, false, OLD_RATE);
     expect(r.label()).toBe(offText(back));
     expect(r.title()).toBe(EN["onlineChess.receipt.title.camerasOff"]);
     await r.confirm();
@@ -164,7 +165,7 @@ describe("the camera answer at the already-paid size, from the paid chip's Chang
         const r = fromTheChip(size, camerasPaid);
         r.answer(!camerasPaid);
         await flush();
-        const owed = packagePrice(size, !camerasPaid) - packagePrice(size, camerasPaid);
+        const owed = packagePrice(size, !camerasPaid, OLD_RATE) - packagePrice(size, camerasPaid, OLD_RATE);
         expect(read, `paid ${size}/${camerasPaid}`).toHaveBeenCalledWith("div-1", { size, cameras: !camerasPaid });
         expect(r.label(), `paid ${size}/${camerasPaid}`).toBe(owed > 0 ? payText(owed) : offText(-owed));
         await r.confirm();
@@ -185,7 +186,7 @@ describe("the camera answer at the already-paid size, from the paid chip's Chang
     await flush();
     r.answer(true);
     await flush();
-    const owed = packagePrice(128, true) - packagePrice(64, false);
+    const owed = packagePrice(128, true, OLD_RATE) - packagePrice(64, false, OLD_RATE);
     expect(r.label()).toBe(payText(owed));
     expect(r.title()).toBe(EN["onlineChess.receipt.title.up"]!.replace("{size}", "128"));
     await r.confirm();
@@ -207,7 +208,7 @@ describe("a short balance for the camera: buy credits, come back to the receipt,
     for (const size of ONLINE_SIZES) {
       current = size;
       currentCameras = false;
-      const diff = packagePrice(size, true) - packagePrice(size, false);
+      const diff = packagePrice(size, true, OLD_RATE) - packagePrice(size, false, OLD_RATE);
       // 1. the organiser holds nothing: Yes is short, so the button says Buy credits
       read.mockReset().mockImplementation(SHORT_BY_HOLDING(size, 0));
       const r = fromTheChip(size);
