@@ -159,13 +159,21 @@ async function startAll(r: Rig, from: number, to: number): Promise<string[]> {
 
 // The refusal on the wire (pure): what the panel's sentence and the phone's mapping read.
 describe("courts_at_once — admission's verdict to the wire", () => {
-  it("is 402 courts_at_once carrying the limit, for every limit a plan declares (Community 1, Pro 4, Event Pass 8) and 0", () => {
+  // D2 fix 1 (M4): the message says the plan's limit, never a count of what is streaming (false after a downgrade); typed here.
+  const MESSAGE: Record<number, string> = {
+    1: "This organisation's plan streams 1 court at a time; end a court's stream to start this match",
+    4: "This organisation's plan streams up to 4 courts at a time; end a court's stream to start this match",
+    8: "This organisation's plan streams up to 8 courts at a time; end a court's stream to start this match",
+    0: "This organisation's plan has no courts streaming at once",
+  };
+  it("is 402 courts_at_once carrying the limit, for every limit a plan declares (Community 1, Pro 4, Event Pass 8) and 0, with a message that states the plan's limit", () => {
     let checked = 0;
     for (const limit of [...Object.values(DESIGN), 0]) {
       let thrown: unknown = null;
       try { refuse({ ok: false, refusal: "courts_at_once", limit }, 0); } catch (e) { thrown = e; }
       expect(thrown, `limit ${limit}`).toBeInstanceOf(HttpError);
       expect(thrown, `limit ${limit}`).toMatchObject(courtsRefusal(limit));
+      expect((thrown as HttpError).message, `limit ${limit}`).toBe(MESSAGE[limit]);
       checked++;
     }
     expect(checked).toBe(4);

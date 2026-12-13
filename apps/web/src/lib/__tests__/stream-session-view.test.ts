@@ -328,11 +328,12 @@ describe("stream-session-view — create refusals off the real wire (D1)", () =>
   });
 
   it("D2: courts_at_once names the limit off the wire, in the plural its number takes — 1 court, 4 courts — and never a hole; no limit is the generic line", async () => {
-    // The sentence, as the plan writes it (the design's figures 1 and 4: Community's and Pro's).
+    // The sentence (the design's figures: Community 1, Pro 4, Event Pass 8). D2 fix 1 (M4): it states the plan's LIMIT, never a count of
+    // what is streaming, so it stays true after a downgrade — the owner's wording, typed here.
     const ROWS: [number, string][] = [
-      [1, "1 court is streaming, the most your plan allows at once. End it to start this match."],
-      [4, "4 courts are streaming, the most your plan allows at once. End one to start this match."],
-      [8, "8 courts are streaming, the most your plan allows at once. End one to start this match."],
+      [1, "Your plan streams 1 court at a time. End a court's stream to start this match."],
+      [4, "Your plan streams up to 4 courts at a time. End a court's stream to start this match."],
+      [8, "Your plan streams up to 8 courts at a time. End a court's stream to start this match."],
     ];
     let checked = 0;
     for (const [limit, want] of ROWS) {
@@ -1243,6 +1244,8 @@ describe("PR-2 §7.4 — the automatic start's refusal (served only while it cou
       not_entitled: "stream.error.plan_lacks_relay",
       destination_in_use: "stream.error.target_in_use.unknown",
       unavailable: "stream.error.ingest_unavailable",
+      // D2 fix 1 (I1, M4): the Go live panel's own courts sentence (its `.other`; the `.one` is checked below).
+      courts_at_once: "stream.error.courts_at_once.other",
     };
     const lowerFirst = (x: string) => x.charAt(0).toLocaleLowerCase() + x.slice(1);
     let checked = 0;
@@ -1259,6 +1262,14 @@ describe("PR-2 §7.4 — the automatic start's refusal (served only while it cou
       }
     }
     expect(checked).toBe(LOCALES.length * AUTO_SERVED_REFUSALS.length);
+    // The courts limit's `.one` follows the panel's `.one` the same way.
+    for (const l of LOCALES) {
+      const d = dict(l);
+      const manual = d["stream.error.courts_at_once.one"]!;
+      expect(d[`${AUTO_COURTS_AT_ONCE_PLURAL}.one`], `${l} courts_at_once.one`).toBe(l === "en" ? manual : lowerFirst(manual));
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length * (AUTO_SERVED_REFUSALS.length + 1));
     const lead = (l: string) => dict(l as (typeof LOCALES)[number])["stream.auto.refused"];
     expect([lead("es"), lead("fr"), lead("nl")]).toEqual([
       "No se pudo iniciar automáticamente: {reason}", "Impossible de démarrer automatiquement : {reason}", "Automatisch starten lukte niet: {reason}",
