@@ -144,6 +144,17 @@ async function openMounted(page: Page, path: string) {
   await expect(clock(page)).toBeAttached();
 }
 
+/** The board is DRAWN, at a TV's width: its frame and its clock have painted boxes. `kiosk-board` is not asked to be "visible" itself:
+ *  the channel's one child is the position:fixed screen (`.tv-screen`, inset 0), so the wrapper has a width and no height, and
+ *  Playwright reads an empty box as hidden although the board fills the viewport (CI run 49120856218; the old board drew in flow).
+ *  A painted frame inside it cannot sit under the card's `max-lg:hidden` (display none), so the claim "the viewer reached a working
+ *  board" is kept, and kept on what is actually on screen. */
+async function expectBoardDrawn(page: Page) {
+  await expect(page.getByTestId("kiosk-board")).toBeAttached();
+  await expect(page.getByTestId("tvc-frame"), "the channel's frame is painted").toBeVisible();
+  await expect(clock(page), "and its clock").toBeVisible();
+}
+
 /** The painted box is at least 44x44, and a tap at its centre lands on the
  *  control itself (not on a sibling or an overlay). */
 async function expectTappable(control: Locator, what: string) {
@@ -590,7 +601,7 @@ test.describe("a renamed slug still reaches the board (K fix round, F2 + F3)", (
     await page.setViewportSize(TV);
     await openMounted(page, oldDiv);
     await expect(page).toHaveURL(new RegExp(`${escapeRegExp(newDiv)}$`));
-    await expect(page.getByTestId("kiosk-board")).toBeVisible();
+    await expectBoardDrawn(page);
     await expect(page.getByTestId("shared-not-found")).toHaveCount(0);
   });
 
@@ -633,7 +644,7 @@ test.describe("a renamed slug still reaches the board (K fix round, F2 + F3)", (
     await page.setViewportSize(TV);
     await openMounted(page, oldBoard);
     await expect(page).toHaveURL(new RegExp(`${escapeRegExp(newBoard)}$`));
-    await expect(page.getByTestId("kiosk-board")).toBeVisible();
+    await expectBoardDrawn(page);
 
     // TODAY'S behaviour, not the desired one — and the evidence behind the
     // comment in `(public)/live/[orgSlug]/[competitionSlug]/page.tsx`: the
