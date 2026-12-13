@@ -76214,11 +76214,23 @@
                                 },
                                 "targetLabel": {
                                   "type": "string"
+                                },
+                                "targetKind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "youtube",
+                                    "facebook",
+                                    "twitch",
+                                    "kick",
+                                    "custom_rtmp",
+                                    "seazn"
+                                  ]
                                 }
                               },
                               "required": [
                                 "name",
-                                "targetLabel"
+                                "targetLabel",
+                                "targetKind"
                               ],
                               "additionalProperties": false
                             },
@@ -76306,7 +76318,8 @@
                     },
                     "court": {
                       "name": "example",
-                      "targetLabel": "example"
+                      "targetLabel": "example",
+                      "targetKind": "youtube"
                     }
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
