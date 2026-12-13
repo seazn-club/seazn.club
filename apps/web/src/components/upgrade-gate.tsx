@@ -506,7 +506,9 @@ export function UpgradeGate({
       >
         <p className="flex items-center gap-2 font-medium">
           <LockIcon />
-          <PlanBadge feature={feature} />
+          {/* Not for a Pro viewer: the badge names the tier the FEATURE belongs to, and this reader already holds it. The offer here is the
+              pass alone, so a "PRO" chip beside it reads as the thing being sold (the sibling cards above say the same). */}
+          {!passBeyondPlan && <PlanBadge feature={feature} />}
           {reason}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">

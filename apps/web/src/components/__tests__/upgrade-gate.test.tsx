@@ -941,6 +941,28 @@ describe("UpgradeGate — a Pro organisation the Event Pass beats (D8)", () => {
     expect(html).toContain("data-pass-gate-note");
   });
 
+  // Final fix wave: the pass offer drew <PlanBadge> for everyone, so a Pro organisation refused at its limit read "PRO" beside the button that
+  // sells it a PASS. <PlanBadge> names the tier the FEATURE belongs to, and this reader already holds it (the sibling cards say the same).
+  // Swept over every key the pass lifts and for which a Community reader is shown a badge at all (a key Community already grants shows none to
+  // anyone, so it would pass the Pro half for the wrong reason); each key is judged on both sides.
+  it("a Pro viewer's pass offer wears no plan badge, and a Community viewer's on the same key still does (every pass-lifted key)", () => {
+    pathname = "/o/riverside/c/summer-league/d/main";
+    const judged: string[] = [];
+    for (const key of PASS_FEATURES) {
+      const badge = renderToStaticMarkup(<PlanBadge feature={key} />);
+      const community = render(<Gate feature={key} viewerPlan="community" />, { provider: true });
+      if (badge === "" || !community.includes(badge)) continue; // no badge for a Community reader: nothing for the Pro half to prove
+      const pro = render(<Gate feature={key} viewerPlan="pro" />, { provider: true });
+      expect(pro, `${key}: the pass is still offered to a Pro viewer`).toContain("data-pass-cta");
+      expect(pro, `${key}: no plan badge on a pass offer to a Pro viewer`).not.toContain(badge);
+      expect(community, `${key}: the Community card still carries the badge`).toContain(badge);
+      judged.push(key);
+    }
+    // Anti-vacuity: both of the keys a Pro organisation actually meets a limit on are judged, and so is at least one more.
+    expect(judged, `judged ${judged.length} of ${PASS_FEATURES.size} pass-lifted keys`).toEqual(expect.arrayContaining([ENTRANTS, "divisions.per_competition.max"]));
+    expect(judged.length).toBeGreaterThan(2);
+  });
+
   it("the pill links to the pass and says so, not to the contact page", () => {
     pathname = "/o/riverside/c/summer-league/d/main";
     const html = render(<Gate feature={ENTRANTS} viewerPlan="pro" compact />, { provider: true });
