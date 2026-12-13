@@ -128,11 +128,13 @@ async function renderHelp(
   matrix: MatrixData | undefined,
   options: HelpRenderOptions,
 ): Promise<{ html: string; headings: HelpHeading[] }> {
-  // Plan tokens need the plan table; Online Chess tokens come from the price leaf and always resolve (help-tokens.ts). The config
-  // tokens (prices, on-sale blocks, the stream length: help-switches.ts) need no table, so they resolve here with or without one.
+  // Plan tokens need the plan table, and so do the Online Chess prices (credits per 16 players is a plan figure); the Online Chess sizes and
+  // rounds come from the price leaf and always resolve (help-tokens.ts). The config tokens (prices, on-sale blocks, the stream length:
+  // help-switches.ts) need no table, so they resolve here with or without one.
   const switchOpts = { where: options.where, registry: options.registry };
   const resolved = resolveOnlineTokens(
     matrix ? resolveHelpTokens(markdown, matrix, switchOpts) : resolveHelpSwitches(markdown, undefined, switchOpts),
+    matrix,
   );
   const run = options.publicRoot ? buildPipeline(options.publicRoot, options.stackTables) : options.stackTables ? stackedPipeline : pipeline;
   const file = await run.process(resolved);

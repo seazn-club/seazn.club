@@ -17,7 +17,7 @@ let cached: Promise<HelpSearchRow[]> | null = null;
 
 async function build(articles: Iterable<HelpArticle>, matrix?: MatrixData): Promise<HelpSearchRow[]> {
   // `where` is the page's slug, so a token that throws names the page it is on (the build path an editor reads the error from).
-  const text = (s: string, where: string) => resolveOnlineTokens(matrix ? resolveHelpTokens(s, matrix, { where }) : stripHelpTokens(s));
+  const text = (s: string, where: string) => resolveOnlineTokens(matrix ? resolveHelpTokens(s, matrix, { where }) : stripHelpTokens(s), matrix);
   return Promise.all(
     [...articles].map(async (a) => {
       const row: HelpSearchRow = {

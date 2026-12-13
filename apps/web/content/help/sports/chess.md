@@ -43,7 +43,7 @@ Online Chess plays your division's games on Lichess, on a Seazn board. You pay f
 
 In **Division rules**, on the division's Fixtures tab, set **Online Chess** to **Lichess**. A **Players, up to** menu appears under it. The size is the most players who can enter, and it becomes the division's registration limit. A new online division opens at the smallest size that holds the players already entered.
 
-Each size includes the Swiss rounds shown, so you do not count rounds yourself. The price is the same on every plan and for every time control: classical costs what rapid and blitz cost.
+Each size includes the Swiss rounds shown, so you do not count rounds yourself. Every block of sixteen players costs {{plan:online_chess.credits_per_16:pro}} Seazn credits, so the price is the same on every plan and for every time control: classical costs what rapid and blitz cost.
 
 | Players, up to | Swiss rounds included | Seazn credits | With the Fair-play camera |
 | --- | --- | --- | --- |
@@ -51,9 +51,8 @@ Each size includes the Swiss rounds shown, so you do not count rounds yourself. 
 | {{online:row:2:size}} | {{online:row:2:rounds}} | {{online:row:2:price}} | {{online:row:2:cameras}} |
 | {{online:row:3:size}} | {{online:row:3:rounds}} | {{online:row:3:price}} | {{online:row:3:cameras}} |
 | {{online:row:4:size}} | {{online:row:4:rounds}} | {{online:row:4:price}} | {{online:row:4:cameras}} |
-| {{online:row:5:size}} | {{online:row:5:rounds}} | {{online:row:5:price}} | {{online:row:5:cameras}} |
 
-The **Fair-play camera** doubles the price. It is charged when the camera setting that applies to any stage of the division is optional or required. The nearest setting that is set wins: a stage that sets nothing takes the division's, and a division that sets nothing takes the competition's, so a division set to off has no camera even when the competition requires one. Before the division has a stage, its own setting counts. Knockout, play-off and tie-break games are always included. If the division plays more Swiss rounds than its size includes, choose the next size up. The largest size is {{online:largest}} players, and it includes up to {{online:row:5:rounds}} Swiss rounds.
+The **Fair-play camera** doubles the price. It is charged when the camera setting that applies to any stage of the division is optional or required. The nearest setting that is set wins: a stage that sets nothing takes the division's, and a division that sets nothing takes the competition's, so a division set to off has no camera even when the competition requires one. Before the division has a stage, its own setting counts. Knockout, play-off and tie-break games are always included. If the division plays more Swiss rounds than its size includes, choose the next size up. The largest size is {{online:largest}} players, and it includes up to {{online:row:4:rounds}} Swiss rounds.
 
 Under the menu, a line shows the price and says **Nothing is spent here. It is paid for before the first Online Chess round opens.** Your plan can limit which sizes you can pick, and a size that is too small for the players already entered is marked in the menu.
 
@@ -79,6 +78,7 @@ Until a round of the division opens, you can change the size from the amber line
 - Moving down returns the difference. Bought credits come back in full. Included credits come back only if their month has not ended, and an Event Pass's credits only if that pass has not ended. The receipt shows what is returned and what is **Not returned**.
 - Choosing **Yes** for the **Fair-play camera** on a package paid without it charges the difference. Choosing **No** on a package paid with it returns the difference, the same way as moving down, and the receipt shows what is **Not returned**.
 - A change of size and of camera in the same receipt is one payment of the difference between the two.
+- A package keeps the price it was bought at. If the price per block of sixteen players changes after you pay, the paid package still counts at what you paid, and the receipt shows it. A change of size or camera prices the new choice at today's price, and you pay or get back the difference to what you paid. Moving down never returns more than you paid.
 - Turning the camera off in the division's settings instead returns nothing, and turning it back on there costs nothing more.
 - The receipt always opens at the division's camera setting. If you turned the camera off in the division's settings after paying for it, the receipt opens at **No**, and paying it returns the camera's difference. To keep the camera instead, choose **Yes** and press **Turn camera on**: nothing is charged, and the setting goes back to **Required**.
 

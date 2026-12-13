@@ -249,8 +249,8 @@ describe("help articles type no plan figures", () => {
 // ---------------------------------------------------------------------------
 // The grammars are written out here (from the token specs), not imported from the code under test.
 const VALID_TOKEN = /\{\{plan:[A-Za-z0-9_.-]+:[A-Za-z0-9_]+\}\}/g;
-/** Online Chess figures (server/help-tokens.ts): the ends of the ladder, or a row's size, price, camera price or included rounds. */
-const ONLINE_TOKEN = /\{\{online:(?:largest|smallest|row:[1-9]:(?:size|price|cameras|rounds))\}\}/g;
+/** Online Chess figures (server/help-tokens.ts): the ends of the sizes on sale, the entrant cap, or a row's size, price, camera price or included rounds. */
+const ONLINE_TOKEN = /\{\{online:(?:largest|smallest|cap|row:[1-9]:(?:size|price|cameras|rounds))\}\}/g;
 /** Config tokens (server/help-switches.ts): a sellable's price, the stream length, one of the Event Pass's four lengths of time, and the two
  *  block kinds' open and close tags. */
 const SWITCH_TOKEN =
@@ -300,7 +300,7 @@ describe("strayBraces: hand-written cases", () => {
       "Fee {{plan:registration.fee_bps:pro}}% and {{plan:registration.fee_bps:community}}%.",
       "A single { brace } is fine.",
       "| {{online:row:1:size}} | {{online:row:1:rounds}} | {{online:row:1:price}} | {{online:row:1:cameras}} |",
-      "up to {{online:largest}} players, from {{online:smallest}}",
+      "up to {{online:largest}} players, from {{online:smallest}}, holding {{online:cap}}",
       "A pass costs {{price:event_pass}}, a pack {{price:stream_pack_5}}, up to {{stream:length}}.",
       "The {{pass:window}} start at the first match; it ends {{pass:stop}} after you buy it; the last {{pass:soon}}; {{pass:underway}} longer.",
       "{{#onsale event_pass}}\nOffer.\n{{/onsale}}",

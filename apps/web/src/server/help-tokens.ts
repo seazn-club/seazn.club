@@ -26,7 +26,8 @@
 //    single right rendering for them (currency, billing interval, tax), so a
 //    price stays typed until a task decides that.
 import { FEE_BPS_KEY, LEGACY_FEE_PERCENT_KEY, MAX_FEE_BPS, feeNumber, isFeeBps } from "@/lib/fee-rate";
-import { ONLINE_SIZES, includedRounds, packagePrice } from "@/lib/online-chess-package";
+import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess-cap";
+import { ONLINE_SIZES, includedRounds, isOnlineRate, packagePrice } from "@/lib/online-chess-package";
 import type { MatrixData } from "@/lib/pricing-matrix";
 import { hasFeatureBlocks, resolveHelpSwitches, type HelpSwitchOptions } from "@/server/help-switches";
 
@@ -44,9 +45,10 @@ export const NULL_CELL_PHRASES: Readonly<Record<string, string>> = {
 /** `{{plan:feature.key:plan_key}}` — the feature key is dotted/snake, the plan is snake. */
 const TOKEN_SOURCE = String.raw`\{\{plan:([A-Za-z0-9_.-]+):([A-Za-z0-9_]+)\}\}`;
 
-/** True when the page needs the plan table: it carries a plan token (or something that tries to be one) or a `{{#feature}}` block. */
+/** True when the page needs the plan table: it carries a plan token (or something that tries to be one), a `{{#feature}}` block or an Online
+ *  Chess price (a price is credits per 16 players, a plan figure: `ONLINE_PRICE_TOKEN`). */
 export function hasHelpTokens(markdown: string): boolean {
-  return markdown.includes(TOKEN_OPEN) || hasFeatureBlocks(markdown);
+  return markdown.includes(TOKEN_OPEN) || hasFeatureBlocks(markdown) || ONLINE_PRICE_TOKEN.test(markdown);
 }
 
 /** Every well-formed plan token in the Markdown, in order (a repeated token is listed each time). */
@@ -116,44 +118,85 @@ export function stripHelpTokens(text: string): string {
 // ---------------------------------------------------------------------------------------------------------------------
 // Online Chess figures: `{{online:...}}` (spec 2026-11-23-online-chess-credits-design.md §15; plan Task 13 carry (3)).
 //
-// The sizes, their prices and the Swiss rounds each includes are the price leaf's (lib/online-chess-package.ts: import-free, no
-// database), so unlike a plan token these need no plan table and resolve wherever help is rendered, prerendered pages included.
+// The sizes and the Swiss rounds each includes are the price leaf's (lib/online-chess-package.ts: import-free, no database), so
+// they resolve wherever help is rendered, prerendered pages included. A PRICE is credits per 16 players times the size, and credits
+// per 16 players is a plan figure (`plan_entitlements` `online_chess.credits_per_16`, plan-limits PR 4), so the two price fields read
+// it from the plan table the way a `{{plan:...}}` token does: pass the matrix, or those tokens stay as written (as a plan token does
+// without one - `hasHelpTokens` is what makes a page load the table for them).
 //
-//   {{online:largest}} / {{online:smallest}}                the ends of the ladder (players)
+//   {{online:largest}} / {{online:smallest}}                the ends of the sizes on sale (players)
+//   {{online:cap}}                                          the most entrants an online division holds (a limit of its own, not a size)
 //   {{online:row:<i>:<field>}}   i = 1..ONLINE_SIZES.length, counted from 1 as the help table prints its rows;
 //                                field = size | price (credits) | cameras (credits with the Fair-play camera) | rounds (Swiss rounds included)
 //
 // A token that is not exactly one of those THROWS, naming it (a hole where a price belongs is worse than a failed render), and so
 // does a leftover `{{online:` after resolving: a near miss never ships as raw text. The row index, not the size, is the argument, so a
-// table written with these tokens types no figure at all; a test pins that the table has one row per size of the ladder.
+// table written with these tokens types no figure at all; a test pins that the table has one row per size on sale.
 // ---------------------------------------------------------------------------------------------------------------------
 const ONLINE_TOKEN = /\{\{online:([a-z0-9:]+)\}\}/g;
 const ONLINE_FIELDS = ["size", "price", "cameras", "rounds"] as const;
+/** The two fields that cost credits, so need the rate (no `g` flag: `.test` keeps no position). */
+const ONLINE_PRICE_TOKEN = /\{\{online:row:[0-9]+:(?:price|cameras)\}\}/;
+/** The plan row that holds the rate, a package's credits per 16 players. */
+export const ONLINE_RATE_FEATURE = "online_chess.credits_per_16";
 
-function onlineFigure(name: string): number | null {
+/** The credits per 16 players the plan table declares: every plan that has the row must say the same whole number from 1 up, because a
+ *  help page prints ONE figure. A missing row, a null or boolean cell, an unreadable number, or two plans that disagree THROWS - never a
+ *  guess, never a hole. */
+export function onlineRateFrom(matrix: MatrixData, token: string): number {
+  const cells = Object.entries(matrix[ONLINE_RATE_FEATURE] ?? {});
+  if (cells.length === 0) {
+    throw new Error(`help token ${token}: no plan_entitlements row for feature '${ONLINE_RATE_FEATURE}' (the credits per 16 players its price is made of)`);
+  }
+  const rates = new Set<number>();
+  for (const [plan, cell] of cells) {
+    const v = cell.int_value;
+    if (v === null || v === undefined || !isOnlineRate(v)) {
+      throw new Error(`help token ${token}: '${ONLINE_RATE_FEATURE}' on plan '${plan}' is ${String(v)}, not a whole number of credits from 1 up`);
+    }
+    rates.add(v);
+  }
+  if (rates.size !== 1) {
+    throw new Error(`help token ${token}: '${ONLINE_RATE_FEATURE}' differs between plans (${cells.map(([p, c]) => `${p}=${String(c.int_value)}`).join(", ")}); a help page prints one price`);
+  }
+  return [...rates][0]!;
+}
+
+/** What a price token answers when there is no plan table to read the rate from: it stays as written. */
+const NEEDS_RATE = Symbol("needs-rate");
+
+function onlineFigure(name: string, rate: (() => number) | null): number | typeof NEEDS_RATE | null {
   if (name === "largest") return ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
   if (name === "smallest") return ONLINE_SIZES[0]!;
+  if (name === "cap") return ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION;
   const m = /^row:([0-9]+):([a-z]+)$/.exec(name);
   if (!m) return null;
   const size = ONLINE_SIZES[Number(m[1]) - 1];
   if (size === undefined) return null;
   switch (m[2] as (typeof ONLINE_FIELDS)[number]) {
     case "size": return size;
-    case "price": return packagePrice(size, false);
-    case "cameras": return packagePrice(size, true);
     case "rounds": return includedRounds(size);
+    case "price": return rate === null ? NEEDS_RATE : packagePrice(size, false, rate());
+    case "cameras": return rate === null ? NEEDS_RATE : packagePrice(size, true, rate());
     default: return null;
   }
 }
 
-/** Every `{{online:...}}` token in the Markdown rendered from the price leaf; a near miss throws naming it. */
-export function resolveOnlineTokens(markdown: string): string {
+/** Every `{{online:...}}` token in the Markdown rendered from the price leaf and, for a price, the plan table's rate (`matrix`); a near miss
+ *  throws naming it. Without a matrix a price token stays as written, like a plan token does. */
+export function resolveOnlineTokens(markdown: string, matrix?: MatrixData): string {
+  // A price token left as written must not trip the stray-token check below: it is held out as a placeholder, then put back.
+  const held: string[] = [];
   const out = markdown.replace(ONLINE_TOKEN, (token, name: string) => {
-    const figure = onlineFigure(name);
+    const figure = onlineFigure(name, matrix === undefined ? null : () => onlineRateFrom(matrix, token));
     if (figure === null) {
       throw new Error(
-        `help token ${token}: not an Online Chess figure (expected {{online:largest}}, {{online:smallest}} or {{online:row:<1-${ONLINE_SIZES.length}>:<${ONLINE_FIELDS.join("|")}>}})`,
+        `help token ${token}: not an Online Chess figure (expected {{online:largest}}, {{online:smallest}}, {{online:cap}} or {{online:row:<1-${ONLINE_SIZES.length}>:<${ONLINE_FIELDS.join("|")}>}})`,
       );
+    }
+    if (figure === NEEDS_RATE) {
+      held.push(token);
+      return `\u0001${held.length - 1}\u0001`;
     }
     return String(figure);
   });
@@ -163,5 +206,5 @@ export function resolveOnlineTokens(markdown: string): string {
   if (stray) {
     throw new Error(`help token malformed near '${out.slice(stray.index, stray.index + 60)}': expected an Online Chess token such as {{online:row:1:price}}`);
   }
-  return out;
+  return out.replace(/\u0001([0-9]+)\u0001/g, (_m, i: string) => held[Number(i)]!);
 }

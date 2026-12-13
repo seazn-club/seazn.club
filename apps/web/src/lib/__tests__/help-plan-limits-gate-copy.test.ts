@@ -152,9 +152,10 @@ describe("getting-started/add-a-division.md: the Format step's limit line (B3)",
   });
 
   it("says an Online Chess division's line never states more than the online maximum, by the token that prints the declared figure (B3 fix round)", () => {
-    expect(para, "the clause is on the page").toContain("On an Online Chess division the line never states more than {{online:largest}} entrants");
-    // The token's figure IS the online maximum the doors hold (the price leaf's largest size, the leaf constant): equal, or the clause is false.
-    expect(resolveOnlineTokens("{{online:largest}}"), "the figure the clause prints").toBe(String(ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION));
+    expect(para, "the clause is on the page").toContain("On an Online Chess division the line never states more than {{online:cap}} entrants");
+    // The token's figure IS the online maximum the doors hold (the entrant cap's own constant, not the largest size on sale - 256 left
+    // sale in plan-limits PR 4 while the doors still hold 256): equal, or the clause is false.
+    expect(resolveOnlineTokens("{{online:cap}}"), "the figure the clause prints").toBe(String(ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION));
   });
 
   it("says the line on Pro and with an Event Pass is the lower of that plan's figure and the format's maximum, each figure a plan token (D8)", () => {
