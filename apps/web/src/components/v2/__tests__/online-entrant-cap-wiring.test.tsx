@@ -78,7 +78,10 @@ beforeEach(() => {
 });
 
 const MAX = ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION;
-const FULL_WORDS = () => tRuntime(EN_UI, "onlineChess.entrantCap", { limit: MAX });
+/** The figure the two capacity sentences state: the largest size on sale, read off the ladder (256 came off sale on 2026-12-13), NOT the
+ *  platform line (MAX, 256) the refusal is judged at - which only a package stored at 256 still reaches. */
+const SHOWN_LIMIT = ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
+const FULL_WORDS = () => tRuntime(EN_UI, "onlineChess.entrantCap", { limit: SHOWN_LIMIT });
 /** The server's refusal, with only its WORDING replaced: the English dictionary sentence is deliberately the server's own, so a screen that
  *  showed `err.message` would pass a text comparison. A message that cannot be mistaken for the dictionary's proves the words come from
  *  the code. The code, status and numbers are the real ones. */
@@ -148,7 +151,8 @@ describe("EntrantsPanel: an online chess division that is full says so in the or
     const island = await addRefusedWith(refusal);
     const shown = textOf(banner(island.tree())!);
     expect(shown).toBe(FULL_WORDS());
-    expect(shown).toContain(String(MAX));
+    expect(shown).toContain(String(SHOWN_LIMIT));
+    expect(shown, "the right answer differs from the platform line it is judged at").not.toContain(String(MAX));
     expect(shown, "a capacity limit: no upsell").not.toMatch(/upgrade|plan|raise|pro\b/i);
     expect(island.tree().some((e) => e.type === UpgradeGate), "no paywall: an upgrade does not lift this").toBe(false);
   });
@@ -384,7 +388,7 @@ describe("the Division rules strip: Save match rules that turn online play on fo
     net.refuse.set("division", refusal);
     const island = stripOf("pro");
     clickSave(island);
-    const want = tRuntime(EN_UI, "onlineChess.turnOnTooMany", { entrants: MAX + 1, limit: MAX });
+    const want = tRuntime(EN_UI, "onlineChess.turnOnTooMany", { entrants: MAX + 1, limit: SHOWN_LIMIT });
     await vi.waitFor(() => expect(island.text()).toContain(want));
     expect(want).toContain(String(MAX + 1));
     expect(island.text(), "the server's sentence is never shown").not.toContain(refusal.message);
@@ -411,7 +415,7 @@ describe("the Division rules strip: Save match rules that turn online play on fo
     // The sequence: the next save is refused by the switch's own 422 (the plan raised, the cap now binds): its sentence replaces the gate.
     net.refuse.set("division", tooMany(MAX + 1));
     clickSave(island);
-    const want = tRuntime(EN_UI, "onlineChess.turnOnTooMany", { entrants: MAX + 1, limit: MAX });
+    const want = tRuntime(EN_UI, "onlineChess.turnOnTooMany", { entrants: MAX + 1, limit: SHOWN_LIMIT });
     await vi.waitFor(() => expect(island.text()).toContain(want));
     expect(gateOf(island), "the stale gate is gone").toBeUndefined();
   });
@@ -473,10 +477,11 @@ describe("onlineEntrantCapText: only the two codes, and only with the numbers it
     const say = (key: string, vars: Record<string, string | number>) => tRuntime(EN_UI, key, vars);
     expect(onlineEntrantCapText({ code: "PROMOTE_PLAN_LIMIT", extra: { limit: 64 } }, say), "another refusal").toBeNull();
     expect(onlineEntrantCapText({}, say), "no code").toBeNull();
-    expect(onlineEntrantCapText({ code: ONLINE_DIVISION_FULL }, say), "no extra: the shared constant").toBe(FULL_WORDS());
-    expect(onlineEntrantCapText({ code: ONLINE_DIVISION_FULL, extra: { limit: 7 } }, say), "the limit the server read wins").toBe(
-      tRuntime(EN_UI, "onlineChess.entrantCap", { limit: 7 }),
-    );
+    expect(onlineEntrantCapText({ code: ONLINE_DIVISION_FULL }, say), "no extra: the largest size on sale").toBe(FULL_WORDS());
+    // The platform line the server judged (extra.limit) is not what the sentence states: 256 left sale, so a new division holds the largest size.
+    expect(onlineEntrantCapText({ code: ONLINE_DIVISION_FULL, extra: { limit: MAX } }, say), "the platform line the server read is not stated").toBe(FULL_WORDS());
+    expect(FULL_WORDS(), "premise: that sentence does not carry the platform line").not.toContain(String(MAX));
+    expect(SHOWN_LIMIT, "premise: the largest size on sale is under the platform line").toBeLessThan(MAX);
     expect(onlineEntrantCapText({ code: ONLINE_PLAY_TOO_MANY_ENTRANTS, extra: { limit: MAX } }, say), "no count to name: the server's own words stay").toBeNull();
     expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull, extra: { size: 16, nextSize: 32 } }, say), "the size's sentence").toBe(SIZE_WORDS());
     expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull, extra: { size: LARGEST, nextSize: null } }, say), "no next size: the largest-size sentence").toBe(LARGEST_WORDS());
@@ -484,7 +489,7 @@ describe("onlineEntrantCapText: only the two codes, and only with the numbers it
     expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull, extra: { nextSize: null } }, say), "no size to name: the server's own words stay").toBeNull();
     expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull }, say), "no numbers at all").toBeNull();
     expect(onlineEntrantCapText({ code: ONLINE_PLAY_TOO_MANY_ENTRANTS, extra: { limit: MAX, entrants: 130 } }, say)).toBe(
-      tRuntime(EN_UI, "onlineChess.turnOnTooMany", { entrants: 130, limit: MAX }),
+      tRuntime(EN_UI, "onlineChess.turnOnTooMany", { entrants: 130, limit: SHOWN_LIMIT }),
     );
   });
 });

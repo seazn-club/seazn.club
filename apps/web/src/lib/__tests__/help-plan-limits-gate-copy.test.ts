@@ -13,6 +13,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import enUi from "@/dictionaries/en/ui.json";
 import { sql } from "@/lib/db";
 import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess-cap";
+import { ONLINE_SIZES } from "@/lib/online-chess-package";
 import { resolveOnlineTokens } from "@/server/help-tokens";
 import { OPENING_PLAN, openingKnobs } from "@/lib/division-builder/model";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
@@ -151,11 +152,13 @@ describe("getting-started/add-a-division.md: the Format step's limit line (B3)",
     expect(para).toContain("a Ladder has no maximum, so its card shows no line at all");
   });
 
-  it("says an Online Chess division's line never states more than the online maximum, by the token that prints the declared figure (B3 fix round)", () => {
-    expect(para, "the clause is on the page").toContain("On an Online Chess division the line never states more than {{online:cap}} entrants");
-    // The token's figure IS the online maximum the doors hold (the entrant cap's own constant, not the largest size on sale - 256 left
-    // sale in plan-limits PR 4 while the doors still hold 256): equal, or the clause is false.
-    expect(resolveOnlineTokens("{{online:cap}}"), "the figure the clause prints").toBe(String(ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION));
+  it("says an Online Chess division's line never states more than the largest size on sale, by the token that prints it (B3 fix round; D4: 256 left sale)", () => {
+    expect(para, "the clause is on the page").toContain("On an Online Chess division the line never states more than {{online:largest}} entrants");
+    // The token's figure IS the largest size on sale, the most the card states for an online division (`capLine`): equal, or the clause is
+    // false. It is NOT the platform line the doors still judge at (256), which only a package stored at 256 reaches.
+    expect(resolveOnlineTokens("{{online:largest}}"), "the figure the clause prints").toBe(String(ONLINE_SIZES[ONLINE_SIZES.length - 1]));
+    expect(resolveOnlineTokens("{{online:largest}}"), "the right answer differs from the platform line").not.toBe(String(ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION));
+    expect(para, "the page no longer prints the platform line as what an online division holds").not.toContain("{{online:cap}}");
   });
 
   it("says the line on Pro and with an Event Pass is the lower of that plan's figure and the format's maximum, each figure a plan token (D8)", () => {

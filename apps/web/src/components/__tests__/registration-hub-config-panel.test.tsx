@@ -116,9 +116,8 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
 });
 
 import { ApiV1Error } from "@/lib/client-v1";
-import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess";
 import { onlineDivisionFullError, onlineSizeFullError } from "@/server/external-play/online-entrant-cap";
-import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
+import { ONLINE_PACKAGE_CODES, ONLINE_SIZES } from "@/lib/online-chess-package";
 import { CAPACITY_OVER_PLAN_CODE, capacityOverPlanError } from "@/lib/registration-capacity";
 import { plural, t } from "@/lib/i18n-runtime";
 import { SECTION_IDS, type SectionId } from "@/components/registration-hub-config-panel-sections";
@@ -1718,7 +1717,7 @@ describe("RegistrationHubConfigPanel — individual-only (chess)", () => {
     await (propsOf(saveButton(island)).onClick as () => Promise<void>)();
     const shown = island.tree().find((e) => propsOf(e)["data-field-error"] === "capacity");
     expect(shown, "the refusal is shown against the capacity field").toBeTruthy();
-    expect(expandedText([shown!])).toBe(t(uiEn, "onlineChess.entrantCap", { limit: ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION }));
+    expect(expandedText([shown!])).toBe(t(uiEn, "onlineChess.entrantCap", { limit: ONLINE_SIZES[ONLINE_SIZES.length - 1]! }));
     expect(expandedText([shown!]), "never the server's wording").not.toContain("server wording");
   });
 

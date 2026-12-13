@@ -9,6 +9,9 @@
 /** The sizes an online chess division can be BOUGHT at today, smallest first. 256 came off sale (owner, 2026-12-13): the select, the
  *  receipt, the help table and the pay door offer these four, and a size outside them is refused for a new purchase. */
 export const ONLINE_SIZES = [16, 32, 64, 128] as const;
+/** The most places any package on sale holds: the figure a screen or a help page states as what an online division can hold. Not the
+ *  platform's cap (`ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION`, 256), which only a package stored at 256 still reaches. */
+export const ONLINE_LARGEST_SIZE = ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
 /** The sizes a STORED row may hold: the four on sale and 256, which V560's CHECK still allows (it is not changed, so a package bought
  *  while 256 was on sale stays valid, is valued at what it paid and can be moved down). 256 is the online cap
  *  (`ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION`, lib/online-chess-cap.ts). */

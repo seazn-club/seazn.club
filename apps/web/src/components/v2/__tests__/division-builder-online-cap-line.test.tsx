@@ -13,7 +13,8 @@ import { DivisionBuilder, type SportOption } from "@/components/v2/division-buil
 import { sportOptionsFrom } from "@/lib/sport-options";
 import { sql } from "@/lib/db";
 import { planFiniteInt } from "@/lib/__tests__/_plan-catalogue";
-import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION as ONLINE_MAX } from "@/lib/online-chess-cap";
+import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION as PLATFORM_LINE } from "@/lib/online-chess-cap";
+import { ONLINE_SIZES } from "@/lib/online-chess-package";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { buildTemplateStages } from "@/lib/format-templates";
 import { OPENING_PLAN, openingKnobs } from "@/lib/division-builder/model";
@@ -32,6 +33,11 @@ vi.mock("@/components/i18n/dict-provider", async (importOriginal) => ({
 }));
 
 const HAS_DB = !!process.env.DATABASE_URL;
+/** The most an online card states: the largest size on sale, read off the ladder. The right answer differs from the platform line (256). */
+const ONLINE_MAX = ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
+it("premise: the online maximum a card states is the largest size on sale, under the platform line (a card still stating 256 would be wrong)", () => {
+  expect(ONLINE_MAX).toBeLessThan(PLATFORM_LINE);
+});
 const KEY = "entrants.per_division.max";
 const UI = uiEn as Record<string, string>;
 const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_m, k: string) => String(v[k]));
@@ -56,7 +62,7 @@ type Cap = { cap: number | null; community: boolean };
 function mount(entrantCap: Cap) {
   const h = renderIsland(DivisionBuilder, {
     competitionId: "c1", orgSlug: "org", compSlug: "comp", sports, recentSports: ["boardgame"], constraintsAllowed: true,
-    archivedSlotsExplainRefusal: false, viewerPlan: entrantCap.community ? "community" : "pro", onlineChessOffered: true, entrantCap,
+    archivedSlotsExplainRefusal: false, viewerPlan: entrantCap.community ? "community" : "pro", onlineChessOffered: true, entrantCap: { ...entrantCap, proFigure: null },
   });
   selectSport(h, "boardgame");
   setName(h, "Online cap line");

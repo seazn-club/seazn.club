@@ -2,17 +2,27 @@
 // name Community for. Pure, no database: every input is a plain number, labelled as a stand-in where it is not a plan's figure.
 //
 // Expected values are written from the rule, never read back from `capLine`:
-//   * an ONLINE chess division is held to the online maximum on every plan (`ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION`, read from its
-//     leaf), so no line may state more than that for it - whatever the format could start;
+//   * an ONLINE chess division is held to the largest package size on sale on every plan (the last of `ONLINE_SIZES`, read off the ladder:
+//     256 came off sale, so it is 128 and no longer the platform's 256), so no line may state more than that for it - whatever the format
+//     could start;
 //   * "Community" names Community's OWN figure and the viewer on Community: a staff limit, a size pack or a retired pass is a different
 //     figure, and the line then says the smaller of that figure and the format's maximum without a plan's name.
 import { describe, expect, it } from "vitest";
-import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION as ONLINE_MAX } from "@/lib/online-chess-cap";
+import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION as PLATFORM_LINE } from "@/lib/online-chess-cap";
+import { ONLINE_SIZES } from "@/lib/online-chess-package";
 import { capLine, entrantCapFor, formatPickerView, type CapLine } from "@/lib/division-builder/format-choice";
 import { OPENING_PLAN, openingKnobs } from "@/lib/division-builder/model";
 import { buildTemplateStages, templatesForSport } from "@/lib/format-templates";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import type { ViewerPlan } from "@/lib/viewer-plan";
+
+/** The online maximum a card may state: the largest size on sale. The right answer differs from the platform line the doors judge at (256),
+ *  or a card that still stated 256 would pass. */
+const ONLINE_MAX = ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
+it("premise: the online maximum a card states is the largest size on sale, under the platform line", () => {
+  expect(ONLINE_MAX, "the largest size on sale").toBeLessThan(PLATFORM_LINE);
+  expect(ONLINE_MAX, "above Community-sized stand-ins").toBeGreaterThan(40);
+});
 
 // Stand-ins for a limit that applies, below and above the online maximum. Not a plan's figure: nothing here asks any plan.
 const BELOW = 40;

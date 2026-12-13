@@ -8,7 +8,7 @@ import { FORMAT_BOUNDS, type FormatBoundKey, withinFormatBounds } from "@/lib/fo
 import { AMERICANO_MAX_COURTS, americanoCourtsFor } from "@/lib/americano-setup-refusals";
 import { stageGraphSizeGate, type SizeRefusal } from "@/lib/format-size-gates";
 import { formatMaxEntrants, formatMaxGate, type FormatMaxGate } from "@/lib/format-max-entrants";
-import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess-cap";
+import { ONLINE_LARGEST_SIZE } from "@/lib/online-chess-package";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { cutIssue, type CutReason } from "@/lib/field-cut-gate";
 import { MIN_POOL_SIZE, poolSizeIssue } from "@/lib/pool-size-gate";
@@ -257,9 +257,10 @@ export type CapLine = { kind: "none" } | { kind: "format"; max: number } | { kin
 
 /** The format's side of every entrant line the builder draws (the picked card's, and the planner's bound, D8b): the picked format's maximum
  *  (`formatMaxEntrants`; null: it has none). An online chess division is held to the online maximum on every plan
- *  (`ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION`; no plan lifts it), so its side is the smaller of the two - whatever the format could start. */
+ *  (the largest package size on sale, `ONLINE_LARGEST_SIZE`; 256 came off sale in plan limits PR 4; no plan lifts it), so its side is the
+ *  smaller of the two - whatever the format could start. */
 export function formatSideMax(pickedMax: number | null, online: boolean): number | null {
-  return online ? Math.min(pickedMax ?? ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION) : pickedMax;
+  return online ? Math.min(pickedMax ?? ONLINE_LARGEST_SIZE, ONLINE_LARGEST_SIZE) : pickedMax;
 }
 
 /** The one rule of the line. `planCap` is the plan's limit (null: none), `pickedMax` the picked format's maximum

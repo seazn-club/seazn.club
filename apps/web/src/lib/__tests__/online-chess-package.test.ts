@@ -10,6 +10,7 @@ import {
   ONLINE_PACKAGE_CODES,
   ONLINE_REFUSED_STAGE_KINDS,
   ONLINE_CREDITS_PER_16_MAX,
+  ONLINE_LARGEST_SIZE,
   ONLINE_SIZES,
   ONLINE_SIZES_STORED,
   ONLINE_SIZE_DOORS,
@@ -57,6 +58,13 @@ const ROUNDS_TABLE: [OnlineSize, number][] = [
 describe("the sizes", () => {
   it("on sale are 16, 32, 64 and 128, in that order; 256 came off sale (owner, 2026-12-13)", () => {
     expect([...ONLINE_SIZES]).toEqual([16, 32, 64, 128]);
+  });
+
+  it("the largest size on sale is 128, and it is under the platform's 256 (the figure a screen and the help state as what an online division can hold)", () => {
+    expect(ONLINE_LARGEST_SIZE, "owner's ladder 16/32/64/128, typed").toBe(128);
+    expect(ONLINE_LARGEST_SIZE, "the last size on sale").toBe(ONLINE_SIZES[ONLINE_SIZES.length - 1]);
+    expect(isOnSaleSize(ONLINE_LARGEST_SIZE)).toBe(true);
+    expect(ONLINE_LARGEST_SIZE, "not the platform line").toBeLessThan(ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION);
   });
 
   it("a stored row may still hold 256: the ladder a row sits on is the sizes on sale and 256, the table's own CHECK (V560)", () => {
