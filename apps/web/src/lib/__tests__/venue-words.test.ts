@@ -212,7 +212,7 @@ describe("the seven keys that took {venue} carry the localised noun and no Engli
     const SHORT_NOT_COURT = [
       "clubs.form.short", "clubs.team.short", "format.swiss_playoff.tagline", "format.swiss_knockout.tagline",
       "rules.field.setType.option.short4", "import.field.clubShort", "import.field.teamShort", "variant.badminton.short",
-      "variant.tennis.fast4", "variant.tennis.shortSets", "schedule.health.explain.restSpread",
+      "variant.tennis.fast4", "variant.tennis.shortSets", "schedule.health.explain.restSpread", "streaming.seazn.why.short",
     ];
     const frErrors = (await import("@/dictionaries/fr/errors.json")).default as Dict;
     const noun = /\bcourts?\b/i;
@@ -234,6 +234,6 @@ describe("the seven keys that took {venue} carry the localised noun and no Engli
       expect((DICT.fr as unknown as Record<string, string>)[key]!.replace(/\{\w+\}/g, ""), key).toMatch(noun);
       expect((DICT.en as Dict)[key], `${key}: English does not say court`).not.toMatch(noun);
     }
-    expect(SHORT_NOT_COURT.length).toBe(11);
+    expect(SHORT_NOT_COURT.length).toBe(12);
   });
 });
