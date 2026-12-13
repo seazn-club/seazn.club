@@ -307,7 +307,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
 // RE-APPROVED 2026-12-07 (plan-limits F4): the Event Pass and Pro paragraphs say 'entrants per division up to <token>' (V577 made the cap NULL: the format's maximum).
 // RE-APPROVED 2026-12-07 (plan-limits F4 fix round 1): the Event Pass section, the pass row of the fee table, the sentence that explains that row and the Riverside example each sit
 // in their own {{#onsale event_pass}} block, so the page stops offering a pass while it is off sale (lib/on-sale.ts). Nothing else on the page moved.
-// PENDING OWNER SIGN-OFF 2026-12-13 (plan-limits PR 4 D2 fix 1, M6): one paragraph added after 'When you reach a limit': how many courts stream at once, through the plan tokens (Community, Pro, Event Pass), and that an OBS stream does not count. Read in full; nothing else on the page moved.
+// APPROVED 2026-12-13 by owner (plan-limits PR 4 D2 fix 1, M6): one paragraph added after 'When you reach a limit': how many courts stream at once, through the plan tokens (Community, Pro, Event Pass), and that an OBS stream does not count. Read in full; nothing else on the page moved.
 export const APPROVED_PLANS_INVENTORY: string[] = [
   // RE-APPROVED 2026-12-13 (plan-limits D8, owner decision: Community 16, Pro 64, Event Pass 128), four surfaces, each read against plan_entitlements' entrants.per_division.max:
   // the limits table's entrants row, the pass's opening, Pro's opening and Enterprise's "no limits" sentence now say "teams or players per division" (a place is one team, pair or
