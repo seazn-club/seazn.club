@@ -15,16 +15,16 @@ The **Add entrant** form shows the entrant kind at the top, for example **Indivi
 
 The **Seed** is a number, and it is optional. Each row also has a seed box you can fill in later. In a knockout or a double elimination, seeded players take their places first, and the rest are drawn. The stage card shows the draw's number as **Random draw**, and the same players with the same number always give the same draw. If players join or leave, building the bracket again draws the new field with the same number. Signing up early gives no better place.
 
-There is no field for several names at once: add one name per press. The form does not stop you adding the same name twice. Two rows called **Dev Patel** both register, so check the list before you move on.
+There is no field for several names at once: add one name per press. If an entrant in the division already has the name, however it is capitalised or spaced, the form asks first: **Dev Patel is already in this division. Add anyway?** Choose **Add anyway** when they are two different entrants, or **Cancel**. An entrant who has been withdrawn or disqualified does not count.
 
 ## Pick a player or a team you already have
 
 - **Players.** Under **Player**, type in **Search players…** to find someone already in your organisation's players, pick them and press **Add entrant**. A player who is already in the division shows **Already entered**. To add someone new, press **+ New player**. A panel opens with the same fields as the **Players** page: **Full name**, date of birth, gender, photo, and the two consent boxes, which start unticked. Fill in at least the name and press **Create player**, or press **Cancel** to leave the form as it was. The page says "added to Players and selected", and they are now in your organisation's players for later competitions. If Players already holds that name, that player is selected instead and no second one is made. Press **Add entrant** to put them in the division. In an [Americano or Mexicano](/help/divisions/americano-and-mexicano), **Add entrant** stays off until a player is picked or created.
-- **Teams.** In a team division, the **Existing team** tab searches your clubs and teams. Pick one and press **Enroll team**. A note first says how many players the team's squad copies to the entry. The team then shows **Already entered**. See [clubs and teams](/help/directory/clubs-and-teams).
+- **Teams.** In a team division, the **Existing team** tab searches your clubs and teams. Pick one and press **Enroll team**. A note first says how many players the team's squad copies to the entry. The team then shows **Already entered**. A team with the same name as an entrant already in the division is asked about in the same way. See [clubs and teams](/help/directory/clubs-and-teams).
 
 ## Load a spreadsheet
 
-Press **Import CSV** and choose a `.csv` file. The entrants appear in the table straight away. There is no preview step first, so check the table afterwards.
+Press **Import CSV** and choose a `.csv` file. The entrants appear in the table straight away. There is no preview step first, so check the table afterwards. A name that is already in the division does not stop the import: a note then lists the names that appear more than once, so you can check them.
 
 One name per line is enough: a file with no header row imports each line as a name. To fill more columns, start the file with a row that names them, such as `name,seed`. Only a first line that contains "name" counts as a header. A comma splits a line into columns, so a name written "Rao, Dev" is imported as "Rao". **Sample CSV** downloads a file that shows the columns the import reads: `name`, `dob`, `gender`, `seed`, `team` and `squad_number`. You can leave a cell empty.
 
@@ -34,6 +34,7 @@ One name per line is enough: a file with no header row imports each line as a na
 
 ## Change your mind
 
+- **Rename** an entrant by opening its row and editing **Name**. It saves when you leave the box. A name another entrant holds asks **Rename anyway** first.
 - **Withdraw** takes an entrant out of the competition and repairs the fixtures. See [withdrawals](/help/entrants/withdrawals).
 - **Delete** removes an entrant. It is offered while the division is a draft. Once you press **Start tournament**, the row offers **Withdraw** and **Disqualify** instead.
 

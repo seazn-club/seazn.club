@@ -15,6 +15,8 @@ On **Entries**, each division is a card with its fee. Press **Add an entry** or,
 
 ![The cart on the Entries step with a team entry and a waiting-list entry](/help/registration/entries-cart.webp "Your cart: a team entry, a waiting-list entry that is not charged, and the subtotal")
 
+A team name can be entered once in each division. If it is already entered, submitting says so: go back and give the team a different name, or ask the organiser. If you sent this entry before, use the link in its confirmation email instead of entering again.
+
 A division that is full offers **Join waiting list**. Nothing is charged for a waiting-list entry until you are offered a place. See [the waitlist](/help/registration/waitlist). A team division may also offer **Sign up solo**. You enter without a team, and the organiser places you on one.
 
 > **Example**

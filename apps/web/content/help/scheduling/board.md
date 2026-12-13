@@ -24,6 +24,8 @@ Three buttons sit side by side. Their hint reads **Rebuild → fix clashes → t
 - **Re-flow unlocked** places the matches still in the tray around everything already on the board. Nothing already placed moves, so it cannot fix a clash between two placed matches.
 - **Improve times** tightens the existing board. Pinned and locked matches keep their times. See [pinned slots and freezing](/help/scheduling/locks).
 
+If a pass has nothing it can do, the reason appears under the three buttons. With no courts to use it reads **Auto-schedule has no courts to use. Add courts, or pick them in the schedule settings, then press Auto-schedule again.** and links to **Add courts** (your sport may call them pitches or tables). With no match waiting for a time it says so, and points to **Generate fixtures** on the **Fixtures** tab.
+
 When a run finishes, a summary appears above the board and says which pass produced it. **Optimised. These are the numbers the solver settled on.** means the optimiser finished. **Scheduled quickly, without the optimiser. The board is valid.** means the quick pass produced it, and the line under the figures says what happened, for example **Time ran out — 2 of 7 targets improved before the solver stopped.** When the optimiser could not run, the summary says why: **Scheduled quickly — the optimiser was busy. Try again for a better board.**
 
 The summary shows **Total length**, **Longest gap** (a team's longest wait between matches), **Court spread** (busiest court against the quietest) and **Scheduled**.
