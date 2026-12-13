@@ -780,7 +780,9 @@
   overflow-wrap: anywhere;
   text-wrap: balance;
   font-size: clamp(4.5cqw, calc(150cqw / var(--tv-name-em, 1)), 9cqw);
-  line-height: 1;
+  /* Taller than Archivo's own line (ascender + descender, 1.088em): the clamp needs `overflow: hidden`, and a line box of 1em ended
+     above the tail of a "g" or a "p" and cut it flat. No padding stands in for it: a clamp box draws the next line into its padding. */
+  line-height: 1.12;
   font-weight: 900;
   font-stretch: 76%;
   font-variation-settings: "wdth" 76;
