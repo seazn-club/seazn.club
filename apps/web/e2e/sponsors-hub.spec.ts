@@ -584,37 +584,46 @@ test("overview + share: an editor creates a report link, sees it once, revokes i
 });
 
 // "Show until" (#141, #238): the organiser types a last day on the sponsor's own page. Past it, the console keeps the row and marks
-// it Ended, and the public competition page no longer names or links the sponsor. A second, undated sponsor is on the same page the
-// whole time: the positive beside every absence, so a page that lost every sponsor cannot pass.
-test("show until: a past date marks the sponsor Ended and takes it off the public page; clearing it brings it back; no sideways scroll at 320, 768, 1280", async ({ page, browser, request }) => {
+// it Ended, and the public competition page no longer shows the sponsor: here a Title sponsor, so its hero poster goes with it. A
+// second, undated sponsor is on the same page the whole time: the positive beside every absence, so a page that lost every sponsor
+// cannot pass.
+test("show until: a past date marks the sponsor Ended and takes its poster off the public page; a half-typed date saves nothing; clearing it brings it back; no sideways scroll at 320, 768, 1280", async ({ page, browser, request }) => {
   test.setTimeout(180_000);
   const seeded = await seedSettingsOrg(request, { plan: "pro", label: "sponsors-show-until" });
   // A visitor with NO session: a bare newContext() would inherit the signed-in state.
   const anon = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   try {
     const comp = await seedCompetition(request, seeded.orgId, { name: "Show Until Cup", visibility: "public" });
-    const mk = async (name: string): Promise<string> => {
-      const made = await apiJson<{ id: string }>(request, `/api/v1/orgs/${seeded.orgId}/sponsors`, "POST", { name, tier: "gold", url: "https://sponsor.example/offer" });
+    const mk = async (name: string, over: Record<string, unknown>): Promise<string> => {
+      const made = await apiJson<{ id: string }>(request, `/api/v1/orgs/${seeded.orgId}/sponsors`, "POST", { name, url: "https://sponsor.example/offer", ...over });
       expect(made.status, JSON.stringify(made.error)).toBe(201);
       return made.data!.id;
     };
-    const ending = await mk(LONG_SPONSOR);
-    const staying = await mk("Ridge Physiotherapy");
-    /** Which of the two the public page links, polled: the page is cached and the write busts it. It must ANSWER 200 either way. */
-    const expectPublicLinks = async (want: { ending: boolean }, why: string) => {
+    // The file's name is this run's, so it can only be on the page as this sponsor's poster. The page is read as HTML, so no
+    // picture has to exist behind the url.
+    const posterFile = `show-until-${Math.random().toString(36).slice(2, 10)}.png`;
+    const ending = await mk(LONG_SPONSOR, { tier: "title", poster_path: `https://stub.supabase.co/storage/v1/object/public/e2e/${posterFile}` });
+    const staying = await mk("Ridge Physiotherapy", { tier: "gold" });
+    /** What the public page carries, polled: the page is cached and the write busts it. It must ANSWER 200 either way. */
+    const expectPublic = async (want: { ending: boolean }, why: string) => {
       await expect
         .poll(
           async () => {
             const res = await anon.request.get(`/live/${seeded.slug}/${comp.slug}`);
             if (res.status() !== 200) return `HTTP ${res.status()}`;
             const body = await res.text();
-            return JSON.stringify({ ending: body.includes(`/s/${ending}`), staying: body.includes(`/s/${staying}`) });
+            return JSON.stringify({
+              link: body.includes(`/s/${ending}`),
+              posterPanel: body.includes('data-testid="mh-hero-poster"'),
+              posterPicture: body.includes(posterFile),
+              staying: body.includes(`/s/${staying}`),
+            });
           },
           { message: why, timeout: 40_000, intervals: [500, 1_000, 2_000, 3_000, 5_000] },
         )
-        .toBe(JSON.stringify({ ending: want.ending, staying: true }));
+        .toBe(JSON.stringify({ link: want.ending, posterPanel: want.ending, posterPicture: want.ending, staying: true }));
     };
-    await expectPublicLinks({ ending: true }, "premise: undated, both are on the public page");
+    await expectPublic({ ending: true }, "premise: undated, the Title sponsor's poster and the gold sponsor are on the public page");
 
     // The seeded org has no timezone, so the day is UTC's.
     const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
@@ -641,12 +650,27 @@ test("show until: a past date marks the sponsor Ended and takes it off the publi
       await expect(nameCell("Ridge Physiotherapy").getByTestId("sponsor-row-ended-chip")).toHaveCount(0);
       await expectNoHorizontalScroll(page);
     }
-    await expectPublicLinks({ ending: false }, "past its date, the sponsor is off the public page");
+    await expectPublic({ ending: false }, "past its date, the sponsor and its poster are off the public page");
 
     await page.setViewportSize({ width: 320, height: 640 });
+    // A half-typed date reads "" in the DOM. Save must not take it as "no end": it sends nothing. The listener stays on through the
+    // real clear below, so the one PATCH it ends with is that one.
+    const patches: unknown[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "PATCH" && r.url().endsWith(`/sponsors/${ending}`)) patches.push(r.postDataJSON());
+    });
+    await page.goto(sponsorEditHref(seeded.slug, ending));
+    const field = details.getByLabel(UI["sponsors.showUntil"] ?? "", { exact: true });
+    await expect(field).toHaveValue(yesterday);
+    await field.focus();
+    await page.keyboard.press("Backspace");
+    await expect.poll(() => field.evaluate((el: HTMLInputElement) => el.validity.badInput), { message: "premise: the field is half-typed" }).toBe(true);
+    await details.getByRole("button", { name: UI["sponsors.save"], exact: true }).click();
+
     await saveDate("");
+    expect(patches, "only the real clear was sent").toEqual([{ show_until: null }]);
     await expect(details.getByTestId("sponsor-sheet-detail-show-until"), "no date, no row").toHaveCount(0);
-    await expectPublicLinks({ ending: true }, "cleared, the sponsor is back");
+    await expectPublic({ ending: true }, "cleared, the sponsor and its poster are back");
   } finally {
     await anon.close();
     await releaseSettingsOrg(request, seeded);
