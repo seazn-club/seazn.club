@@ -62,8 +62,8 @@ export const supabaseRealtimeConnector: RealtimeConnector = {
       if (cancelled) return;
       sbChannel = sb
         .channel(channel, { config: { private: true } })
-        .on("broadcast", { event: "state_changed" }, (message: { payload?: { reason?: unknown } }) => {
-          const reason = message.payload?.reason;
+        .on("broadcast", { event: "state_changed" }, (message?: { payload?: { reason?: unknown } }) => {
+          const reason = message?.payload?.reason;
           onSignal(typeof reason === "string" ? reason : undefined);
         })
         .subscribe((status: string) => onStatus(status === "SUBSCRIBED"));
