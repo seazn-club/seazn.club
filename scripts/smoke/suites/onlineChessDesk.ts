@@ -181,7 +181,7 @@ async function onlineEntrantCap(owner: Session): Promise<void> {
   check(`online entrant cap: ${largest} entrants fit an online division at size ${largest}, 201 (got ${full.status} ${full.json.error?.code ?? ""})`, full.status === 201);
   const over = await v1(owner, `/api/v1/divisions/${online.id}/entrants`, "POST", entrants(largest + 1, 1));
   // The body spreads the refusal's `extra` into `error` (api-v1/http.ts errorResponse): `size` and `nextSize` ride as `error.size` / `error.nextSize`.
-  const overErr = over.json.error as { code?: string; size?: unknown; nextSize?: unknown } | undefined;
+  const overErr: { code?: string; size?: unknown; nextSize?: unknown } | undefined = over.json.error;
   check(
     `online entrant cap: the ${largest + 1}th is a 422 ${ONLINE_PACKAGE_CODES.sizeFull} with size ${largest} and no larger size (got ${over.status} ${overErr?.code ?? ""} size ${String(overErr?.size)} nextSize ${String(overErr?.nextSize)})`,
     over.status === 422 && overErr?.code === ONLINE_PACKAGE_CODES.sizeFull && overErr.size === largest && overErr.nextSize === null,
