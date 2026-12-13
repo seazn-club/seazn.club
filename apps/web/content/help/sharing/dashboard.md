@@ -30,6 +30,7 @@ A match in play shows as **Live** on the competition page, the division pages an
 
 - On the **Matches** tab it moves to **Completed**, marked **Not finished**. Its match page reads **Not finished** too, and no winner is shown.
 - Nothing on the match is changed. Score it again and it is live once more. Finish it to record the result. Your console still treats it as live, so you can find it.
+- For now, TV screens ([court screens](/help/sharing/court-screens), the [TV slideshow](/help/sharing/slideshow) and the **Present** board) still show such a match as live.
 
 ## Matches with no teams yet
 
