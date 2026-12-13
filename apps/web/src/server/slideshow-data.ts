@@ -11,7 +11,9 @@ import { hasFeature } from "@/lib/entitlements";
 import { anyOptedOut, resolvePersonDisplayName } from "@/lib/name-display";
 import { BRACKET_SLIDE_KINDS, bracketSlideLaysOut } from "@/lib/bracket-slide-kinds";
 import { isByeLine } from "@/lib/bye-line";
+import { isLiveFixture, isStaleFixture } from "@/lib/live-staleness";
 import { TABLE_KINDS } from "@/server/engine-db/competition/kinds";
+import { liveStaleSql } from "@/server/engine-db/live-stale-sql";
 import { resolveLogoUrl } from "@/server/public-site/data";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
@@ -256,6 +258,10 @@ export interface FixtureSlideItem {
    *  "Ended" for an abandon decided by DLS or the award policy. Read through the one reader (`statusTagOf`). Absent on
    *  a played result, a bye, and a double walkover, whose tag already stands in the score's place (`tag`). */
   statusTag?: { word: string; full: string };
+  /** #240: the match is `in_play` on its row but has been idle for 24 hours (`isStaleFixture`): it is filed with the Results and
+   *  the screen words it "Not finished" (`ChannelWords.notFinished`), never as live. `status` stays what is stored. Present only
+   *  when true; every other row is exactly what it was. */
+  notFinished?: true;
   /** W6 app PR B Task 11 fix round 1 (I1): the row is a double elimination's grand-final reset that is "if needed" (`isIfNeededReset`) - the slide draws the word where the two
    *  slot labels were. Present only when true; every other row is exactly what it was. */
   ifNeeded?: true;
@@ -318,6 +324,9 @@ export interface BracketSlideFixture {
   /** As `FixtureSlideItem.tag` (review I-1): the double walkover's tag, its `score` null. */
   tag?: string | null;
   status: string;
+  /** As `FixtureSlideItem.notFinished`: the node is a match idle for 24 hours, drawn without the live outline and worded "Not
+   *  finished". Present only when true. */
+  notFinished?: true;
   /** W6 Task 14c fix round 1 (I1): a stored void line (`isStoredVoidLine`) is no match. It stays on the wire so the client's bracket layout, which
    *  is computed from this list, keeps every other node where it is; the node itself is drawn as a blank slot. */
   noMatch?: true;
@@ -594,13 +603,17 @@ export async function readDivisionBoard(
     ids.length === 0
       ? []
       : await withTenant(auth.orgId, (tx) =>
-          tx<{ fixture_id: string; summary: unknown; finished_at: Date | null }[]>`
-            select f.id as fixture_id, m.summary, f.finished_at
+          tx<{ fixture_id: string; summary: unknown; finished_at: Date | null; live_stale: boolean }[]>`
+            select f.id as fixture_id, m.summary, f.finished_at, ${liveStaleSql(tx, "f", "m")} as live_stale
               from fixtures f
               left join match_states m on m.fixture_id = f.id
              where f.id = any(${ids})`,
         );
   const summaryOfFixture = new Map(states.map((s) => [s.fixture_id, s.summary]));
+  // #240: a match idle for 24 hours (the rule is the public view's `live_stale`, asked of the same SQL): the rows below carry it,
+  // as the public builder's rows do, so both builders read one flag.
+  const staleIds = new Set(states.flatMap((s) => (s.live_stale ? [s.fixture_id] : [])));
+  const rows = fixtures.map((f) => ({ ...f, live_stale: staleIds.has(f.id) }));
   const finishedAt = new Map(states.flatMap((s) => (s.finished_at === null ? [] : [[s.fixture_id, s.finished_at] as const])));
   // The board's own words (`boardDict` and the header locale's `ui`, as its column headers).
   const ui: SlotLabelLookup = (key, vars) => msgFor(headerLocale, key, vars);
@@ -609,7 +622,7 @@ export async function readDivisionBoard(
   const namer = opts.roundNames
     ? publicRoundNamer({ ui: lookup, dict: publicDict, fixtures, stageKind: (stageId) => stages.find((s) => s.id === stageId)?.kind })
     : null;
-  const scoreOf = (f: (typeof fixtures)[number]) => scoreFields(lookup, words, summaryOfFixture.get(f.id), f, statuses);
+  const scoreOf = (f: (typeof rows)[number]) => scoreFields(lookup, words, summaryOfFixture.get(f.id), f, statuses);
 
   // Fix round 3 (Important 4): `lookup` (this org's REAL locale, resolved
   // above from `orgLocale`) — was `msg` (client-safe English, always),
@@ -634,7 +647,7 @@ export async function readDivisionBoard(
     return namer && label !== null ? namer.seat(f.id, which, label) : resolveSlotLabel(label, lookup, bracketSeatFallbackKey(f, which));
   };
   const shortSeats = (f: (typeof fixtures)[number]) => shortSidesOf(namer, f, (which) => unseatedName(f, which) !== null);
-  const item = (f: (typeof fixtures)[number]): FixtureSlideItem => ({
+  const item = (f: (typeof rows)[number]): FixtureSlideItem => ({
     home: f.home_entrant_id
       ? (names[f.home_entrant_id] ?? resolveSlotLabel(null, lookup, "schedule.tbd"))
       : seatText(f, "home"),
@@ -646,12 +659,13 @@ export async function readDivisionBoard(
     ...scoreOf(f),
     ...whenAndWhere(f),
     ...(isIfNeededReset(f) ? { ifNeeded: true as const } : {}),
+    ...(isStaleFixture(f) ? { notFinished: true as const } : {}),
     status: f.status,
     round: f.round_no,
     ...(namer ? { roundName: namer.roundLabel(f.id) ?? "" } : {}),
   });
 
-  const ordered = matchesInDrawOrder(stages, fixtures);
+  const ordered = matchesInDrawOrder(stages, rows);
   const results = latestResults(ordered, finishedAt).map(item);
   const upcoming = upNext(ordered, opts.upNextOnly).map(item);
 
@@ -660,7 +674,7 @@ export async function readDivisionBoard(
 
   // ── Bracket — the knockout tree (v13/PROMPT-62 geometry), when it lays out ──
   for (const stage of stages.filter((s) => BRACKET_SLIDE_KINDS.has(s.kind))) {
-    const stageFixtures = fixtures.filter((f) => f.stage_id === stage.id);
+    const stageFixtures = rows.filter((f) => f.stage_id === stage.id);
     const refs = stageFixtures.map((f) => ({
       id: f.id, round_no: f.round_no, seq_in_round: f.seq_in_round,
     }));
@@ -688,6 +702,7 @@ export async function readDivisionBoard(
           ...shortSeats(f),
           ...scoreOf(f),
           status: f.status,
+          ...(isStaleFixture(f) ? { notFinished: true as const } : {}),
           ...(isStoredVoidLine(f) ? { noMatch: true as const } : {}),
           ...resetMark(f),
         })),
@@ -757,6 +772,9 @@ export interface PublicSlideInput {
     home_slot_label?: SlotLabel | null;
     away_slot_label?: SlotLabel | null;
     status: string;
+    /** #240: in play and idle for 24 hours (`public_fixtures_v.live_stale`, V585). Both /present pages and the public channel spread
+     *  `getPublicDivision`'s fixtures, which carry it. Optional: hand-built inputs predate it, and absent reads as not stale. */
+    live_stale?: boolean | null;
     /** The scheduled start and the court, which order Up next and ride each row (`getPublicDivision` carries both, redacted for
      *  a division in setup). Optional: hand-built inputs predate them, and absent reads as untimed and courtless. */
     scheduled_at?: string | null;
@@ -897,10 +915,11 @@ function matchesInDrawOrder<F extends ByeColumns & { stage_id: string; round_no:
 }
 
 /** The Results turn: newest first by finish time, at most `RESULT_ROWS`. A result with no known finish time follows the dated
- *  ones; ties and undated ones read the later match of the draw first. */
-function latestResults<F extends { id: string; status: string }>(drawn: readonly F[], finishedAt: ReadonlyMap<string, Date>): F[] {
+ *  ones; ties and undated ones read the later match of the draw first. #240: a match idle for 24 hours is filed here too, as the
+ *  public pages file it under Results: it was never finished, so it has no finish time and follows every dated result. */
+function latestResults<F extends { id: string; status: string; live_stale?: boolean | null }>(drawn: readonly F[], finishedAt: ReadonlyMap<string, Date>): F[] {
   const when = (f: F) => finishedAt.get(f.id)?.getTime() ?? 0;
-  return drawn.filter((f) => RESULT_STATUSES.has(f.status)).reverse().sort((a, b) => when(b) - when(a)).slice(0, RESULT_ROWS);
+  return drawn.filter((f) => RESULT_STATUSES.has(f.status) || isStaleFixture(f)).reverse().sort((a, b) => when(b) - when(a)).slice(0, RESULT_ROWS);
 }
 
 /** A scheduled start as ISO, whichever way the read typed it. */
@@ -949,7 +968,7 @@ function scoreFields(
   lookup: SlotLabelLookup,
   words: SlideWords,
   summary: unknown,
-  f: { status: string; outcome?: unknown; abandon_reason?: string | null; home_entrant_id: string | null; away_entrant_id: string | null },
+  f: { status: string; live_stale?: boolean | null; outcome?: unknown; abandon_reason?: string | null; home_entrant_id: string | null; away_entrant_id: string | null },
   statuses: Readonly<Record<string, string | undefined>>,
 ): { score: SlideScore | null; winner?: SlideSide; tag?: string; statusTag?: { word: string; full: string } } {
   const outcome = f.outcome ?? null;
@@ -957,7 +976,8 @@ function scoreFields(
   const won = (outcome as { winner?: unknown } | null)?.winner;
   const winner: SlideSide | null = typeof won !== "string" ? null : won === f.home_entrant_id ? 0 : won === f.away_entrant_id ? 1 : null;
   return {
-    score: slideScoreOf(summary, { homeId: f.home_entrant_id, awayId: f.away_entrant_id, inPlay: f.status === "in_play", words, outcome }),
+    // #240: only a match in play AND scored within 24 hours has a live set: a stale one reads as the stopped match it is.
+    score: slideScoreOf(summary, { homeId: f.home_entrant_id, awayId: f.away_entrant_id, inPlay: isLiveFixture(f), words, outcome }),
     ...(winner === null ? {} : { winner }),
     ...statusTagOf(lookup, { ...f, outcome }, statuses),
   };
@@ -1066,6 +1086,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     ...publicScoreOf(f),
     ...whenAndWhere(f),
     ...(isIfNeededReset(f) ? { ifNeeded: true as const } : {}),
+    ...(isStaleFixture(f) ? { notFinished: true as const } : {}),
     status: f.status,
     round: f.round_no,
     // N1d d4 — the row's round as the hub's rail names it, never the board's
@@ -1107,6 +1128,7 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
           ...shortSidesOf(namer, f, (which) => standIn(f, which) !== null),
           ...publicScoreOf(f),
           status: f.status,
+          ...(isStaleFixture(f) ? { notFinished: true as const } : {}),
           ...(isStoredVoidLine(f) ? { noMatch: true as const } : {}),
           ...resetMark(f),
         })),

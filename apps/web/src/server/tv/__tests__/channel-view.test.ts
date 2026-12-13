@@ -663,6 +663,37 @@ describe.skipIf(!HAS_DB)("the channel's live list", () => {
     expect(liveIds((await present(orgSlug, comp.slug, undefined, now))!)).toEqual(liveIds(ch));
   }, 120_000);
 
+  it("a match idle for 24 hours is live at no address: it is a Not finished Results row there, and a recent one is the only live match (#240)", async () => {
+    const { auth, orgSlug } = await org();
+    const comp = await competition(auth, "public");
+    const idle = await division(auth, comp.id, "Idle");
+    const recent = await division(auth, comp.id, "Recent");
+    const [i, r] = [idle.lines[0]!, recent.lines[0]!];
+    for (const line of [i, r]) {
+      await post(auth, line.id, "core.start");
+      await post(auth, line.id, "badminton.game.summary", { home: 21, away: 10 });
+      await post(auth, line.id, "badminton.rally", { wonBy: line.homeId });
+      expect((await sql<{ status: string }[]>`select status from fixtures where id = ${line.id}`)[0]!.status, "premise: in play").toBe("in_play");
+    }
+    // Only the state row is old: nothing about the fixture changes, which is the rule's whole point.
+    await sql`update match_states set updated_at = now() - interval '25 hours' where fixture_id = ${i.id}`;
+    const link = await slideshowLink(auth, comp.id);
+    const reads: [string, ChannelData][] = [
+      ["link", await tv(link, { now: NOW })],
+      ["signed in", await signedIn(auth, comp.id, undefined, NOW)],
+      ["public", (await present(orgSlug, comp.slug, undefined, NOW))!],
+    ];
+    for (const [who, ch] of reads) {
+      expect(liveIds(ch), `${who}: the recent match is the only live one`).toEqual([r.id]);
+      const filed = itemsOf(deckOf(ch, idle), "results");
+      expect(matchups(filed), `${who}: the idle match is a Results row`).toEqual([`${i.home} v ${i.away}`]);
+      expect(filed.map((x) => [x.status, x.notFinished]), who).toEqual([["in_play", true]]);
+      expect(matchups(itemsOf(deckOf(ch, idle), "upnext")), `${who}: never Up next`).not.toContain(`${i.home} v ${i.away}`);
+      expect(itemsOf(deckOf(ch, recent), "results"), `${who}: a recent match is on no list, the Live scene has it`).toEqual([]);
+    }
+    expect(reads.length, "anti-vacuity: three addresses read").toBe(3);
+  }, 180_000);
+
   it("its scope is taken literally: no division, no fixture, another organisation, setup and archived are each nothing", async () => {
     const { auth } = await org();
     const comp = await competition(auth);

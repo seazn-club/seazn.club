@@ -631,3 +631,137 @@ describe.skipIf(!HAS_DB)("both decks draw the same tables", () => {
     expect(tablesOf(await publicOf(r)), "public").toEqual(want);
   }, 180_000);
 });
+
+// A match idle for 24 hours (#240): `in_play`, its `match_states` row last written over 24 hours ago. The public pages file it under
+// Results as "Not finished"; the TV decks do the same, from BOTH builders: the organiser's asks the rule in SQL (`liveStaleSql`), the
+// public one takes the public view's own `live_stale`. Expected values come from the events posted and the stored rows.
+describe.skipIf(!HAS_DB)("a match idle for 24 hours is filed with the results, flagged, never live (#240)", () => {
+  /** In play for real, through the console's door: started, game 1 closed 21-10, game 2 open at 2-1 (the home side wins two rallies, the away side one). */
+  async function inPlay(r: Rig, line: Line): Promise<void> {
+    await post(r.auth, line.id, "core.start");
+    await post(r.auth, line.id, "badminton.game.summary", { home: 21, away: 10 });
+    for (const wonBy of [line.home_entrant_id, line.home_entrant_id, line.away_entrant_id]) await post(r.auth, line.id, "badminton.rally", { wonBy });
+    const [row] = await sql<{ status: string }[]>`select status from fixtures where id = ${line.id}`;
+    expect(row!.status, "premise: the match is in play").toBe("in_play");
+  }
+  const writtenAgo = (fixtureId: string, hours: number) =>
+    sql`update match_states set updated_at = now() - make_interval(hours => ${hours}) where fixture_id = ${fixtureId}`;
+  const both = async (r: Rig) => [["organiser", await organiser(r)], ["public", await publicOf(r)]] as const;
+  const kinds = (item: FixtureSlideItem) => (item.score?.kind === "board" ? item.score.columns.map((c) => c.kind) : []);
+  const cells = (item: FixtureSlideItem) => (item.score?.kind === "board" ? item.score.columns.map((c) => c.cells.map((x) => x.value)) : []);
+
+  it("the empty case first: a division with nothing played flags nothing on either deck", async () => {
+    const r = await rig();
+    for (const [who, deck] of await both(r)) {
+      const items = deck.slides.flatMap((s) => (s.kind === "fixtures" ? s.items : []));
+      expect(items.length, `${who}: premise, the up-next list is drawn`).toBeGreaterThan(0);
+      expect(items.filter((i) => i.notFinished), who).toEqual([]);
+    }
+  }, 120_000);
+
+  it("a stale match is a Results row with the stopped score, not on Up next; scored again, it is live and listed nowhere", async () => {
+    const r = await rig();
+    const [line] = await lines(r.division.id);
+    await inPlay(r, line!);
+
+    // Recently written: live. The live scene draws it, so no list does.
+    for (const [who, deck] of await both(r)) {
+      expect(itemsOf(deck.slides, "results"), `${who}: live is on no Results row`).toEqual([]);
+      expect(itemsOf(deck.slides, "upnext").map(pair), `${who}: nor on Up next`).not.toContain(pair(line!));
+    }
+
+    await writtenAgo(line!.id, 25);
+    for (const [who, deck] of await both(r)) {
+      const results = itemsOf(deck.slides, "results");
+      expect(results.map(pair), `${who}: the stale match is a Results row`).toEqual([pair(line!)]);
+      expect(results[0], who).toMatchObject({ status: "in_play", notFinished: true });
+      expect(itemsOf(deck.slides, "upnext").map(pair), `${who}: never Up next`).not.toContain(pair(line!));
+      // The score as stored: game 1 21-10, the open game 2-1, and the open game is a STOPPED game, not live points.
+      expect(cells(results[0]!), who).toEqual([["21", "10"], ["2", "1"]]);
+      expect(kinds(results[0]!), `${who}: no live column on a stale match`).toEqual(["set", "set"]);
+    }
+
+    // A second read is the same; the next score event makes it live again.
+    expect(itemsOf((await organiser(r)).slides, "results").length).toBe(1);
+    await writtenAgo(line!.id, 1);
+    for (const [who, deck] of await both(r)) expect(itemsOf(deck.slides, "results"), `${who}: scored again, live`).toEqual([]);
+  }, 180_000);
+
+  it("in play with no state row is not stale: it is live", async () => {
+    const r = await rig();
+    const [line] = await lines(r.division.id);
+    await sql`update fixtures set status = 'in_play' where id = ${line!.id}`;
+    expect((await sql`select 1 from match_states where fixture_id = ${line!.id}`).length, "premise: no state row").toBe(0);
+    for (const [who, deck] of await both(r)) expect(itemsOf(deck.slides, "results"), who).toEqual([]);
+  }, 120_000);
+
+  it("Results stay newest first: dated results, then the stale match; five dated results cut it", async () => {
+    const r = await rig({ entrants: 5 });
+    const all = await lines(r.division.id);
+    const base = Date.UTC(2030, 0, 1, 18, 0, 0);
+    // Two results (the second the newer), then a stale match.
+    for (const [i, line] of all.slice(0, 2).entries()) {
+      await playBadminton(r.auth, line.id, true);
+      await sql`update fixtures set finished_at = ${new Date(base + i * 60_000)} where id = ${line.id}`;
+    }
+    await inPlay(r, all[2]!);
+    await writtenAgo(all[2]!.id, 30);
+    for (const [who, deck] of await both(r)) {
+      expect(itemsOf(deck.slides, "results").map(pair), who).toEqual([pair(all[1]!), pair(all[0]!), pair(all[2]!)]);
+    }
+    // Five more dated results: the cap holds the five newest, and the stale one is no longer among them.
+    for (const [i, line] of all.slice(3, 8).entries()) {
+      await playBadminton(r.auth, line.id, true);
+      await sql`update fixtures set finished_at = ${new Date(base + (10 + i) * 60_000)} where id = ${line.id}`;
+    }
+    for (const [who, deck] of await both(r)) {
+      const items = itemsOf(deck.slides, "results");
+      expect(items.length, who).toBe(RESULT_ROWS);
+      expect(items.some((i) => i.notFinished), `${who}: cut like any other row`).toBe(false);
+    }
+  }, 240_000);
+
+  it("a stale match counts for no result in the table; the division still counts as started", async () => {
+    const r = await rig();
+    const [line] = await lines(r.division.id);
+    await inPlay(r, line!);
+    await writtenAgo(line!.id, 25);
+    for (const [who, deck] of await both(r)) {
+      const table = deck.slides.find((s) => s.kind === "standings");
+      expect(table, `${who}: premise, a table is drawn`).toBeDefined();
+      if (table?.kind !== "standings") throw new Error("premise");
+      expect(table.rows.every((row) => row.results.every((c) => c === "0")), `${who}: nobody has played`).toBe(true);
+      expect(deck.started, who).toBe(true);
+    }
+  }, 120_000);
+
+  it("a knockout node of a stale match is flagged and stopped; its live neighbour keeps its live points", async () => {
+    const r = await rig({ template: "knockout", entrants: 4 });
+    const semis = (await lines(r.division.id)).slice(0, 2);
+    expect(semis.length, "premise: two semi-finals").toBe(2);
+    for (const line of semis) await inPlay(r, line);
+    await writtenAgo(semis[0]!.id, 25);
+    for (const [who, deck] of await both(r)) {
+      const nodes = deck.slides.flatMap((s) => (s.kind === "bracket" ? s.fixtures : []));
+      const [stale, live] = [nodes.find((n) => n.id === semis[0]!.id)!, nodes.find((n) => n.id === semis[1]!.id)!];
+      expect([stale.status, stale.notFinished], `${who}: the stale node`).toEqual(["in_play", true]);
+      expect([live.status, live.notFinished], `${who}: the live node`).toEqual(["in_play", undefined]);
+      const columns = (n: typeof stale) => (n.score?.kind === "board" ? n.score.columns.map((c) => c.kind) : []);
+      expect(columns(stale), `${who}: stopped`).toEqual(["set", "set"]);
+      expect(columns(live), `${who}: the open game is live points`).toContain("points");
+      expect(itemsOf(deck.slides, "results").map((i) => i.notFinished), `${who}: only the stale one is on Results`).toEqual([true]);
+    }
+  }, 240_000);
+
+  it("a division whose only match in play is stale has started all the same", async () => {
+    // The division's own status says "scheduled" (an organiser's rewind), so only the fixtures say it has started.
+    const r = await rig();
+    const [line] = await lines(r.division.id);
+    await inPlay(r, line!);
+    await writtenAgo(line!.id, 25);
+    await sql`update divisions set status = 'scheduled' where id = ${r.division.id}`;
+    expect((await organiser(r)).started, "organiser").toBe(true);
+    await sql`update fixtures set status = 'scheduled' where id = ${line!.id}`;
+    expect((await organiser(r)).started, "the pair: nothing in play and a scheduled division has not").toBe(false);
+  }, 120_000);
+});

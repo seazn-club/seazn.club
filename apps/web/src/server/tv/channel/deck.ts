@@ -70,7 +70,9 @@ function withQualificationCuts(
   return withCutLines(slides, cuts);
 }
 
-/** A match that has been played, or is being played: one held level for the organiser's decision was played too. */
+/** A match that has been played, or is being played: one held level for the organiser's decision was played too. A match idle for 24
+ *  hours (#240) is still `in_play` on its row and still counts: it was started, so its division has started; it is only not LIVE,
+ *  which the channel's live list and the slides decide (`liveCourtMatches`, `isStaleFixture`). */
 const hasBeenPlayed = (status: string): boolean => status === "in_play" || status === "needs_decision" || RESULT_STATUSES.has(status);
 
 function startOf(divisionStatus: string, fixtures: readonly (ByeColumns & { scheduled_at?: string | null })[]): Pick<DivisionDeck, "started" | "firstStartsAt"> {
