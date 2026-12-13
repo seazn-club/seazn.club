@@ -9,7 +9,7 @@ import { boardgame } from "@seazn/engine/sports/boardgame";
 import { sql } from "@/lib/db";
 import { sizeFor, type OnlineSaleSize } from "@/lib/online-chess-package";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
-import { invalidateOrgEntitlements } from "@/lib/entitlements";
+import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { CameraPolicy } from "@/lib/camera-policy";
 import { createCompetition } from "../competitions";
@@ -58,6 +58,20 @@ export async function seedOwner(): Promise<AuthCtx> {
   await invalidateOrgEntitlements(orgId);
   await seedBoardgameSport();
   return { orgId, via: "session", userId, role: "owner", keyId: null } as AuthCtx;
+}
+
+/** The organisation has no divisions-per-competition limit (a staff override with no figure). A registry sweep makes one division of
+ *  every sport beside the chess division in ONE competition, and a Pro organisation's figure (owner decision 2026-12-13) is below the
+ *  number of sports the registry holds, so the sweep would be refused by the plan, not by the rule it exists to prove. The limit is
+ *  not what those sweeps are about (the plan suites own its refusal). Answers once the limit reads as none for this competition,
+ *  so a rig that stopped lifting is a failure here, not a refusal ten divisions in. */
+export async function liftDivisionLimit(orgId: string, competitionId: string): Promise<void> {
+  await sql`
+    insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+    values (${orgId}, 'divisions.per_competition.max', null, 'test - no divisions-per-competition limit')`;
+  await invalidateOrgEntitlements(orgId);
+  const limit = await getLimit(orgId, "divisions.per_competition.max", competitionId);
+  if (limit !== null) throw new Error(`liftDivisionLimit: the organisation still has a divisions-per-competition limit (${limit})`);
 }
 
 export type SeedPlayer = { personId: string; userId: string; lichessId: string };
