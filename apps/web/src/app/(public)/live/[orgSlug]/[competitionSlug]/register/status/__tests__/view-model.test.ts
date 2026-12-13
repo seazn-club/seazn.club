@@ -900,7 +900,7 @@ describe("status page outcome (B4 T15)", () => {
   // or more keeps the notice on the card that owes, or the h1 alone would not say which entry it is about.
   describe("headlineCarriesUnavailableNotice", () => {
     // Every headline kind, forced complete by the type: a new kind fails tsc here until it is listed.
-    const KINDS: Record<HeadlineKind, true> = { pay: true, payUnavailable: true, received: true, pool: true, in: true, waitlist: true, closed: true };
+    const KINDS: Record<HeadlineKind, true> = { pay: true, payUnavailable: true, received: true, pool: true, in: true, parked: true, waitlist: true, closed: true };
 
     // Round 3 (re-review m5): "one entry" counts the cart's LIVE entries. A withdrawn, expired or rejected card beside the one that owes
     // cannot be what the h1's notice is about, so it does not move the notice back onto the owing card.
@@ -923,7 +923,7 @@ describe("status page outcome (B4 T15)", () => {
           checked += 1;
         }
       }
-      expect(checked).toBe(49);
+      expect(checked).toBe(56);
       expect(carried).toEqual(["payUnavailable: one pending", "payUnavailable: pending + withdrawn", "payUnavailable: pending + expired + rejected"]);
     });
   });
@@ -1322,6 +1322,7 @@ describe("status page outcome (B4 T15)", () => {
       received: ["register.status.headline.received.one", "register.status.headline.received.other"],
       pool: ["register.status.headline.pool"],
       in: ["register.status.headline.in"],
+      parked: ["register.status.headline.parked.paid", "register.status.headline.parked.registered", "register.status.headline.parked.table.team", "register.status.headline.parked.table.you", "register.status.headline.parked.draw.team", "register.status.headline.parked.draw.you", "register.status.headline.parked.round.team", "register.status.headline.parked.round.you", "register.status.headline.parked.finished.team", "register.status.headline.parked.finished.you", "register.status.headline.parked.mixed"],
       waitlist: ["register.status.headline.waitlist"],
       closed: ["register.status.headline.closed"],
     };
@@ -1332,7 +1333,7 @@ describe("status page outcome (B4 T15)", () => {
         checked += 1;
       }
     }
-    expect(checked).toBe(8 * 4);
+    expect(checked).toBe(19 * 4);
   });
 });
 
