@@ -32,7 +32,7 @@ import { ProseEditor } from "@/components/prose-editor";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import type { MessageKey } from "@/lib/messages";
-import { publishWouldList } from "@/lib/competition-listing";
+import { publishWouldList, UNLISTED_STATUS } from "@/lib/competition-listing";
 import { OpenStagesWarning } from "@/components/v2/open-stages-warning";
 import type { OpenStageRow } from "@/lib/open-stages";
 
@@ -103,6 +103,13 @@ function statusLabel(msg: Msg, status: string): string {
   const key = `compset.status.${status}` as MessageKey;
   const label = msg(key);
   return label === key ? status : label;
+}
+
+/** An option's words in the Status select. A draft says it is not listed (#237). The first letter is raised in the text, not by
+ *  CSS `capitalize`, which raises EVERY word and would print "Draft · Not Listed". */
+function statusOptionLabel(msg: Msg, status: string): string {
+  const label = status === UNLISTED_STATUS ? msg("compset.status.draftNotListed") : statusLabel(msg, status);
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 /** Nudge shown when the derived status differs from the saved one. */
@@ -405,11 +412,11 @@ export function CompetitionSettings({
             value={form.status}
             onChange={(e) => setForm({ ...form, status: e.target.value })}
             aria-describedby={statusDescribedBy}
-            className="min-h-11 cursor-pointer appearance-none rounded-full bg-transparent py-1 pl-7 pr-8 capitalize focus:outline-none disabled:cursor-not-allowed sm:min-h-9"
+            className="min-h-11 cursor-pointer appearance-none rounded-full bg-transparent py-1 pl-7 pr-8 focus:outline-none disabled:cursor-not-allowed sm:min-h-9"
           >
             {STATUSES.map((s) => (
               <option key={s} value={s}>
-                {statusLabel(msg, s)}
+                {statusOptionLabel(msg, s)}
               </option>
             ))}
           </select>

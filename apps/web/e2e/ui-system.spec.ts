@@ -22,8 +22,8 @@ test("card grid: competition card renders match-day anatomy and navigates", asyn
     .filter({ hasText: `Card Nav ${TAG}` })
     .first();
   await expect(card).toBeVisible();
-  // Status chip vocabulary (v3/03 §1): a fresh competition reads "Draft".
-  await expect(card.getByText("Draft", { exact: true })).toBeVisible();
+  // Status chip vocabulary (v3/03 §1): a fresh competition reads as a draft that is not listed (#237).
+  await expect(card.getByText(uiEn["compset.status.draftNotListed"]!, { exact: true })).toBeVisible();
   // Nothing scheduled yet: the card ends in the Match Day C7 stub, whose own link ("Set up the draw for Card Nav …") also
   // carries the name — so the card's stretched link is asked for by its EXACT name.
   await expect(card.getByTestId("org-home-stub")).toHaveAttribute("data-stub", "no_fixtures");

@@ -3522,6 +3522,7 @@
   "compset.failedStatus": "Failed to update status",
   "compset.failed": "Failed",
   "compset.status.draft": "draft",
+  "compset.status.draftNotListed": "Draft · not listed",
   "compset.status.published": "published",
   "compset.status.live": "live",
   "compset.status.completed": "completed",

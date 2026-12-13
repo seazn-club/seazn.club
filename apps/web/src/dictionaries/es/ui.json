@@ -3522,6 +3522,7 @@
   "compset.failedStatus": "Error al actualizar el estado",
   "compset.failed": "Error",
   "compset.status.draft": "borrador",
+  "compset.status.draftNotListed": "Borrador · no listada",
   "compset.status.published": "publicada",
   "compset.status.live": "en vivo",
   "compset.status.completed": "completada",

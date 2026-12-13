@@ -1802,6 +1802,7 @@ export type DictionaryKey =
   | "compset.status.archived"
   | "compset.status.completed"
   | "compset.status.draft"
+  | "compset.status.draftNotListed"
   | "compset.status.live"
   | "compset.status.published"
   | "compset.statusHint.completed"

@@ -3522,6 +3522,7 @@
   "compset.failedStatus": "Échec de la mise à jour du statut",
   "compset.failed": "Échec",
   "compset.status.draft": "brouillon",
+  "compset.status.draftNotListed": "Brouillon · non répertorié",
   "compset.status.published": "publié",
   "compset.status.live": "en direct",
   "compset.status.completed": "terminé",

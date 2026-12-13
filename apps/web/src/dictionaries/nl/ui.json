@@ -3522,6 +3522,7 @@
   "compset.failedStatus": "Bijwerken van status mislukt",
   "compset.failed": "Mislukt",
   "compset.status.draft": "concept",
+  "compset.status.draftNotListed": "Concept · niet vermeld",
   "compset.status.published": "gepubliceerd",
   "compset.status.live": "live",
   "compset.status.completed": "voltooid",

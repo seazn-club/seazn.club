@@ -3,6 +3,7 @@
 // vocabulary is a data table, not scattered class strings.
 import { type MessageKey } from "@/lib/messages";
 import { chipShowsCount } from "@/lib/public-site";
+import { UNLISTED_STATUS } from "@/lib/competition-listing";
 import { msgFor } from "@/lib/messages-i18n";
 import type { Locale } from "@/lib/i18n-constants";
 
@@ -99,13 +100,19 @@ export function StatusChip({
   state,
   className = "",
   locale = "en",
+  competitionStatus,
 }: {
   state: ChipState;
   className?: string;
+  /** The competition's own `status`, passed by a COMPETITION's chip only; a division's chip passes nothing. A draft is on no
+   *  listing, so its "Draft" says so (#237). The state "draft" alone cannot tell: it is read off the divisions, and a quiet
+   *  PUBLISHED competition reads it too while being listed. */
+  competitionStatus?: string;
   /** Active locale for the chip vocabulary; server callers pass the resolved
    *  locale, everyone else gets English. */
   locale?: Locale;
 }) {
+  const word = state === "draft" && competitionStatus === UNLISTED_STATUS ? "compset.status.draftNotListed" : CHIP_KEY[state];
   return (
     <span
       data-chip={state}
@@ -114,7 +121,7 @@ export function StatusChip({
       {state === "live" && (
         <span aria-hidden className="chip-pulse-dot h-1.5 w-1.5 rounded-full bg-lime-400" />
       )}
-      {msgFor(locale, CHIP_KEY[state])}
+      {msgFor(locale, word)}
     </span>
   );
 }
