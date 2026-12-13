@@ -554,6 +554,7 @@ const ROWS: Row[] = [
     label: en["roundrobin.lateUnplaced.action"],
     build: async (request) => {
       const rig = await leagueOfFour(request, "unplaced");
+      expect((await apiJson(request, `/api/v1/divisions/${rig.div.id}/start`, "POST")).status, "Start").toBe(200);
       // The arrival is a sign-up made while the league is RUNNING and approved after it finishes. Not the other way round: a
       // finished division takes nobody, so opening its sign-ups is refused (422 LATE_ENTRY_CLOSED). An approval is an automatic
       // arrival, never refused (the organiser's own Add after the finish is - RR_LATE_ENTRY_STAGE_COMPLETE), so it lands in the
