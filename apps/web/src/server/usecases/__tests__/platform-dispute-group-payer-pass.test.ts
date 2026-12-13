@@ -289,7 +289,7 @@ describe.skipIf(!HAS_DB)("a dispute on a charge of the group's own subscription"
 describe.skipIf(!HAS_DB)("a dispute on a credit pack that the group's payer bought", () => {
   type Kind = { name: string; metadata: Record<string, string>; record: (p: Payer, intent: string) => Promise<void> | void; matchedByIntent: boolean };
   const KINDS: Kind[] = [
-    { name: "an AI credit pack, recorded", metadata: { kind: "credit_pack", pack_key: "small" }, matchedByIntent: false,
+    { name: "an AI credit pack, recorded", metadata: { kind: "credit_pack", pack_key: "small" }, matchedByIntent: true,
       record: async (p, intent) => { await recordPackPurchase(p.groupId, 100, intent); } },
     { name: "an AI credit pack, not recorded yet", metadata: { kind: "credit_pack", pack_key: "small" }, matchedByIntent: false, record: () => undefined },
     { name: "a relay (Seazn) credit pack, not recorded yet", metadata: { kind: "stream_credits", pack: "5" }, matchedByIntent: false, record: () => undefined },
