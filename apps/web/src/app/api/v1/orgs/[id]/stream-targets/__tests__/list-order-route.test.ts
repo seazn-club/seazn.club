@@ -19,6 +19,7 @@ vi.mock("next/headers", () => ({
 
 import { randomBytes } from "node:crypto";
 import { sql } from "@/lib/db";
+import { buildOpenApiDocument } from "@/server/api-v1/openapi";
 import { startedDivisionWithFixture } from "@/server/usecases/__tests__/_rig";
 import { seedOrg as seedSignedInOrg } from "@/server/usecases/__tests__/_seed";
 import { buyPass, closeDb } from "@/server/usecases/__tests__/_event-pass-credits-rig";
@@ -53,6 +54,21 @@ async function organiser(withPass: boolean) {
   if (withPass) await buyPass(auth.orgId, competitionId);
   return { auth, fixtureId, competitionId };
 }
+
+describe("GET stream-targets: the spec declares what the route reads", () => {
+  it("both query parameters the picker sends are declared, optional, as uuids (checked=2)", () => {
+    const op = (buildOpenApiDocument() as { paths: Record<string, { get?: { parameters?: { name: string; in: string; required?: boolean; schema?: { format?: string } }[] } }> })
+      .paths["/api/v1/orgs/{id}/stream-targets"]!.get!;
+    let checked = 0;
+    for (const name of ["fixture", "competition"]) {
+      const p = (op.parameters ?? []).find((x) => x.name === name);
+      expect(p, `${name} is declared`).toBeDefined();
+      expect(p).toMatchObject({ in: "query", required: false, schema: { format: "uuid" } });
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+});
 
 describe.skipIf(!HAS_DB)("GET stream-targets: the picker's order on a live Event Pass", () => {
   it("?competition= and ?fixture= of a passed competition list the own channel first; no query, or no pass, lists Seazn first", async () => {

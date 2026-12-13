@@ -107588,7 +107588,7 @@
     },
     "/api/v1/orgs/{id}/stream-targets": {
       "get": {
-        "summary": "The organisation's streaming destinations (never the stream key). A destination that is a connected YouTube channel carries `youtube` (its connection: channel title, default visibility, made-for-kids, status, live state, whether the consent wording moved on, open broadcasts) and has no `keyHint` or `inUse`; a pasted-key destination has `youtube: null`",
+        "summary": "The organisation's streaming destinations (never the stream key). A destination that is a connected YouTube channel carries `youtube` (its connection: channel title, default visibility, made-for-kids, status, live state, whether the consent wording moved on, open broadcasts) and has no `keyHint` or `inUse`; a pasted-key destination has `youtube: null`. The order is the one a picker shows: Seazn first while it is offered, except that when `fixture` or `competition` names a competition with a live Event Pass the organisation's own channels come first (they stream free on a pass). Neither parameter changes which destinations are listed",
         "tags": [
           "fixtures"
         ],
@@ -107602,6 +107602,26 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "fixture",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "A fixture of this organisation: its competition decides the order. Not found (404) when it is not this organisation's"
+          },
+          {
+            "name": "competition",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "A competition of this organisation: decides the order. Not found (404) when it is not this organisation's. `fixture` wins when both are sent"
           }
         ],
         "responses": {
