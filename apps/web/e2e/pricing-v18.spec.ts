@@ -429,8 +429,12 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     await plan.locator("summary").click();
     const trigger = plan.locator('[data-pricing-accordion-row="pricing.matrix.streaming.courts_at_once.max"] [data-hint-trigger]');
     await trigger.scrollIntoViewIfNeeded();
+    // The pointer is still where the summary was pressed, and the scroll has put the label under it: a mouse over a label opens its bubble
+    // (that is the hover path, proved at 1280 and 768 above), so the closed state is read with the pointer taken away. A phone has no
+    // pointer there at all; a touch never counts as hover.
+    await page.mouse.move(0, 0);
     const bubble = await bubbleOf(page, trigger);
-    await expect(bubble).toHaveAttribute("data-open", "false");
+    await expect(bubble, "closed with nothing over it").toHaveAttribute("data-open", "false");
 
     await trigger.click();
     await expect(bubble).toHaveAttribute("data-open", "true");
