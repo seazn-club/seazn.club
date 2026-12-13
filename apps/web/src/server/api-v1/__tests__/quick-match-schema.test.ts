@@ -112,3 +112,21 @@ describe("the League + Knockout constants and codes (plan 5 Task 1)", () => {
     for (const [key, code] of Object.entries(QUICK_MATCH_ERRORS)) expect(code, key).toBe(`QUICK_MATCH_${key}`);
   });
 });
+
+// BUG 6: two sides of one name would be drawn against each other as "Gold Stars vs Gold Stars".
+describe("CreateQuickMatch: each side has its own name", () => {
+  const issuesOf = (sides: string[]) => {
+    const r = CreateQuickMatch.safeParse(body({ sides }));
+    return r.success ? [] : r.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
+  };
+
+  it("refuses a repeat however it is cased or spaced, naming the second side", () => {
+    for (const repeat of ["Gold Stars", "gold  stars", " GOLD STARS "]) {
+      expect(issuesOf(["Gold Stars", "Blue Jays", repeat]), repeat).toEqual([{ path: "sides.2", message: "QUICK_MATCH_DUPLICATE_SIDES" }]);
+    }
+  });
+
+  it("names that only look alike are two sides", () => {
+    expect(issuesOf(["Gold Stars", "Gold Stars B", "GoldStars"])).toEqual([]);
+  });
+});

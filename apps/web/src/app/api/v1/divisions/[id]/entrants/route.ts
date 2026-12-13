@@ -42,7 +42,7 @@ export async function POST(req: Request, { params }: Ctx) {
       return reply(201, preview);
     }
     const body = await parseBody(req, CreateEntrants);
-    const rows = await createEntrants(auth, id, Array.isArray(body) ? body : [body]);
+    const rows = await createEntrants(auth, id, Array.isArray(body) ? body : [body], { refuseDuplicateName: true });
     return reply(201, Array.isArray(body) ? rows : rows[0]);
   });
 }

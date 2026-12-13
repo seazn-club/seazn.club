@@ -13,6 +13,8 @@ import { resolveModule } from "@/server/engine-db/registry";
 import { reviveVacantFinal } from "@/server/engine-db/fed-seats";
 import { entrantKindCap, type EffectiveEntrantModel } from "@seazn/engine/sport";
 import { assertDivisionTakesKind, loadEntrantShape } from "./entrant-shape";
+import { duplicateNameError, fieldNames, holderOf, lockEntrantNames } from "./entrant-name";
+import { entrantNameKey } from "@/lib/entrant-name-key";
 import { loadTeamSquad } from "./teams";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { z } from "zod";
@@ -184,6 +186,8 @@ export interface CreatedEntrant extends EntrantRow {
   eligibility_warnings?: EligibilityIssue[];
   /** W3 T9 (ruling 250): present only when the entrant joined a running Swiss — which case it took. */
   late_entry?: LateEntryResult;
+  /** BUG 6: added although an entrant in the field already holds the name (`allow_duplicate`, or a CSV row). */
+  duplicate_name?: boolean;
 }
 
 const COLS = [
@@ -370,6 +374,8 @@ export async function createEntrants(
   auth: AuthCtx,
   divisionId: string,
   inputs: CreateEntrant[],
+  // BUG 6: the organiser's doors (the v1 routes) pass this; seeding and quick match, which name their own sides, do not.
+  opts: { refuseDuplicateName?: boolean } = {},
 ): Promise<CreatedEntrant[]> {
   // Resolved BEFORE the transaction: the lookup queries the POOLED `sql` proxy
   // (`getLimit`), and `withTenant` pins a pooled connection for its whole
@@ -420,6 +426,8 @@ export async function createEntrants(
     // division's advisory lock, first, before any row of the division is read or locked (the global order `division:` -> rows). A
     // division takes it when something is counted - a sport that CAN play online, or a plan cap that applies before Start
     // (`takesCapLock`); an arrival into one that nothing counts never queues on it (W3 T9 review m7, swiss-late-entry.test.ts).
+    // BUG 6: the names lock comes first, before the division's (entrant-name.ts).
+    if (opts.refuseDuplicateName) await lockEntrantNames(tx, divisionId);
     const [sportOf] = await tx<{ sport_key: string; status: string }[]>`select sport_key, status from divisions where id = ${divisionId}`;
     if (sportOf && takesCapLock(sportOf, entrantCap)) await lockDivisionForCap(tx, divisionId);
     const [division] = await tx<
@@ -489,6 +497,8 @@ export async function createEntrants(
 
     const rows: CreatedEntrant[] = [];
     const tableAdmissions: TableAdmission[] = [];
+    // BUG 6: the names the field holds; this batch's own rows join it as they are written.
+    const field = opts.refuseDuplicateName ? await fieldNames(tx, divisionId) : [];
     for (const input of inputs) {
       // Snapshot the name from the team so a later rename never rewrites
       // historical standings (which read entrants.display_name / snapshots).
@@ -500,6 +510,10 @@ export async function createEntrants(
         displayName = team.name;
       }
       if (displayName == null) throw new HttpError(422, "display_name is required");
+      // BUG 6: refused before any row or person is written for this entrant. The same team entering twice is left to the
+      // unique index below, which says so in its own words.
+      const holder = opts.refuseDuplicateName ? holderOf(field, displayName, { teamId: input.team_id }) : null;
+      if (holder && !input.allow_duplicate) throw duplicateNameError(displayName);
 
       // Resolve the roster to store, in precedence order: members supplied on
       // the request → a copied prior entrant → the team's persistent squad.
@@ -594,8 +608,10 @@ export async function createEntrants(
       if (late) [row] = await tx<EntrantRow[]>`select ${tx(COLS)} from entrants where id = ${row.id}`;
       // A running ladder: the newcomer joins the bottom of its order in this same transaction (a no-op for any other format).
       await appendToLadderOrder(tx, divisionId);
+      field.push({ id: row.id, team_id: row.team_id, display_name: row.display_name });
       rows.push({
         ...row,
+        ...(holder ? { duplicate_name: true } : {}),
         ...(dropped > 0 ? { roster_keys_dropped: dropped } : {}),
         ...(warnings.length > 0 ? { eligibility_warnings: warnings } : {}),
         ...(late ? { late_entry: late } : {}),
@@ -1069,6 +1085,8 @@ export async function patchEntrant(
   auth: AuthCtx,
   id: string,
   patch: PatchEntrant,
+  // BUG 6: the v1 route passes this, so a rename onto a name in the field is refused (`writeEntrantPatch`).
+  opts: { refuseDuplicateName?: boolean } = {},
 ): Promise<EntrantWithMembers & { cascade?: WithdrawCascadeOut; late_entry?: LateEntryResult; reinstate?: ReinstateTableOut }> {
   // T15 fix round 3 (D-1): the session's own pair keeps its roster and status (a name or a seed is still written).
   if (patch.members !== undefined || patch.status !== undefined) await withTenant(auth.orgId, (tx) => refuseSessionPair(tx, id));
@@ -1086,7 +1104,7 @@ export async function patchEntrant(
     delete rest.members;
     delete rest.eligibility_override; // request metadata for the roster this patch no longer writes
     delete rest.status; // written by the cascade
-    if (Object.keys(rest).length > 0) await writeEntrantPatch(auth, id, rest);
+    if (Object.keys(rest).length > 0) await writeEntrantPatch(auth, id, rest, opts);
     const cascade = await withdrawEntrantCascade(auth, id, { as: patch.status === "disqualified" ? "disqualified" : "withdrawn" });
     return { ...(await getEntrant(auth, id)), cascade };
   }
@@ -1100,7 +1118,7 @@ export async function patchEntrant(
       // T15 review m4: the rest of the patch lands FIRST. A refusal there (a roster too big, a seat the online gate
       // refuses) then answers before any fixture surgery, so a refused PATCH changes nothing; the cascade's own final
       // write (C6) writes the status.
-      if (Object.keys(rest).length > 0) await writeEntrantPatch(auth, id, rest);
+      if (Object.keys(rest).length > 0) await writeEntrantPatch(auth, id, rest, opts);
       const cascade = await withdrawEntrantCascade(auth, id, { as: "disqualified" });
       // T15 review m3: the cascade's report rides with the entrant — `left_to_organiser` names an abandoned board that
       // holds the Swiss round until the organiser settles it (X-AB-5), which an API client otherwise never learns.
@@ -1119,7 +1137,7 @@ export async function patchEntrant(
       return withCascadeLock(auth.orgId, found.division_id, id, async () => {
         const rest: PatchEntrant = { ...patch };
         delete rest.status;
-        if (Object.keys(rest).length > 0) await writeEntrantPatch(auth, id, rest);
+        if (Object.keys(rest).length > 0) await writeEntrantPatch(auth, id, rest, opts);
         // Read again under the lock: a withdrawal that held it has recorded her leave already.
         const [current] = await withTenant(auth.orgId, (tx) => tx<{ status: string }[]>`select status from entrants where id = ${id}`);
         const stays = current !== undefined && !DEPARTED_STATUSES.has(current.status);
@@ -1140,13 +1158,13 @@ export async function patchEntrant(
   // (`withCascadeLock`), the one a live withdrawal holds. Any other write (a rename, a seed, the Withdrawn card's Save) asks
   // nothing: asked of every write, the reverse ran beside a live cascade and undid its expunges, after which the cascade wrote
   // her departed over restored lines. A Reinstate sent during a cascade waits for it, then reads her as it left her.
-  if (patch.status === undefined || !inTheField({ status: patch.status })) return writeEntrantPatch(auth, id, patch);
+  if (patch.status === undefined || !inTheField({ status: patch.status })) return writeEntrantPatch(auth, id, patch, opts);
   const [home] = await withTenant(auth.orgId, (tx) => tx<{ division_id: string }[]>`select division_id from entrants where id = ${id}`);
-  if (home === undefined) return writeEntrantPatch(auth, id, patch); // its own 404
+  if (home === undefined) return writeEntrantPatch(auth, id, patch, opts); // its own 404
   const { withCascadeLock, reinstateTableEntrant, tableReinstateOwed } = await import("./withdrawal");
   return withCascadeLock(auth.orgId, home.division_id, id, async () => {
     const [prior] = await withTenant(auth.orgId, (tx) => tx<{ status: string }[]>`select status from entrants where id = ${id}`);
-    const out = await writeEntrantPatch(auth, id, patch);
+    const out = await writeEntrantPatch(auth, id, patch, opts);
     if (prior === undefined || !DEPARTED_STATUSES.has(prior.status) || !inTheField(out)) return out;
     if (!(await tableReinstateOwed(auth, id, out.division_id))) return out;
     // B3 m-3: a reverse cut off part-way is FINISHED, never left half-done. It is idempotent (a void already written is not
@@ -1180,6 +1198,7 @@ export async function writeEntrantPatch(
   auth: AuthCtx,
   id: string,
   patch: PatchEntrant,
+  opts: { refuseDuplicateName?: boolean } = {},
 ): Promise<EntrantWithMembers & { late_entry?: LateEntryResult }> {
   // A roster replace seats people: on an online division each must hold a Lichess link that plays, as `createEntrants` demands.
   // Asked out here, before the transaction (see online-seat-gate.ts); a patch that names no roster seats nobody and asks nothing.
@@ -1203,12 +1222,26 @@ export async function writeEntrantPatch(
     // RS011: `eligibility_override` is request metadata for the gate below,
     // never an `entrants` column — destructured out alongside `members` so
     // it never reaches the `update entrants set ...` below.
-    const { members, eligibility_override, ...fields } = patch;
+    const { members, eligibility_override, allow_duplicate, ...fields } = patch;
     // Read the status BEFORE the update, so "did this patch move the entrant
     // in or out of the field?" is answerable below. A patch that re-asserts
     // the status it already had must NOT count as a field change — it would
     // stale and recompute a seed proposal for nothing.
-    const [prior] = await tx<{ status: string; division_id: string }[]>`select status, division_id from entrants where id = ${id}`;
+    const [prior] = await tx<{ status: string; division_id: string; display_name: string }[]>`
+      select status, division_id, display_name from entrants where id = ${id}`;
+    // BUG 6: a rename onto a name another entrant in the field holds. A change of case or spacing on its own name is not
+    // one, and an entrant leaving the field takes no name with it. Before the `division:` lock, as in createEntrants.
+    if (
+      opts.refuseDuplicateName &&
+      !allow_duplicate &&
+      prior !== undefined &&
+      fields.display_name !== undefined &&
+      entrantNameKey(fields.display_name) !== entrantNameKey(prior.display_name) &&
+      !DEPARTED_STATUSES.has(fields.status ?? prior.status)
+    ) {
+      await lockEntrantNames(tx, prior.division_id);
+      if (holderOf(await fieldNames(tx, prior.division_id), fields.display_name)) throw duplicateNameError(fields.display_name);
+    }
     // W3 T9 (Reinstate ruling): a departed entrant made active again is an ARRIVAL, admitted below under the
     // `division:` lock — taken here, before the row's update, so this write holds the division lock before the row
     // like every other Swiss write (the lock order `division:` → rows).

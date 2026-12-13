@@ -9,6 +9,8 @@ import type { EffectiveEntrantModel, EntrantKind } from "@seazn/engine/sport";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
 import { ENTRANT_NAME_MAX, rosterDerivedName } from "@/lib/entrant-roster-name";
+import { asDuplicateName, duplicateNameFrom, isDuplicateName, type DuplicateName } from "@/lib/entrant-name-key";
+import { DuplicateNameWarning } from "@/components/v2/duplicate-name-warning";
 import { nameFieldCommit, nameFieldEnterCommits } from "@/lib/inline-name-edit";
 import { cleanPersonName, findPersonByName } from "@/lib/person-name";
 import { NewPlayerDialog, type NewPlayerNote } from "@/components/v2/new-player-dialog";
@@ -296,6 +298,8 @@ export function EntrantsPanel({
   const [paywallFeature, setPaywallFeature] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // W3 T10 — the late-entry notice for the LAST add (replaced by the next one, cleared by a refusal).
+  /** BUG 6: the names the last CSV batch left the division holding more than once. */
+  const [csvDuplicates, setCsvDuplicates] = useState<string[]>([]);
   const [lateNotice, setLateNotice] = useState<LateEntryNoticeLine[]>([]);
   // W5 T23 (X-CU-11): the Group a late add joins — the organiser's pick, else the server's own default (the smallest pool).
   const [latePool, setLatePool] = useState<string | null>(null);
@@ -481,12 +485,18 @@ export function EntrantsPanel({
    *  were then disabled before their mouseup, and the click was silently lost
    *  (review 2026-09-22, item 3). The field shows its own pending state
    *  instead. A name-only patch carries no roster, so the eligibility gate
-   *  (`runGated`) cannot fire here. */
-  async function saveName(entrantId: string, display_name: string): Promise<void> {
+   *  (`runGated`) cannot fire here. A name another entrant holds (BUG 6) comes
+   *  back as a value the field asks about, not as the panel's error line. */
+  async function saveName(entrantId: string, display_name: string, allowDuplicate = false): Promise<DuplicateName | void> {
     try {
-      await apiV1(`/api/v1/entrants/${entrantId}`, { method: "PATCH", json: { display_name } });
+      await apiV1(`/api/v1/entrants/${entrantId}`, {
+        method: "PATCH",
+        json: allowDuplicate ? { display_name, allow_duplicate: true } : { display_name },
+      });
       router.refresh();
     } catch (err) {
+      const held = duplicateNameFrom(err);
+      if (held !== null) return { duplicateName: held };
       fail(err);
     }
   }
@@ -574,6 +584,7 @@ export function EntrantsPanel({
   /** W3 T10 — an add (one entrant or a CSV batch): any earlier late-entry notice goes first, and the answer's own
    *  `late_entry` results become the new one. Every add, late or not: an ordinary add simply answers none. */
   async function addEntrants<T>(fn: (override?: { reason: string }) => Promise<T>): Promise<T | undefined> {
+    setCsvDuplicates([]);
     setLateNotice([]);
     setDepartureNotice([]);
     setRoundAdded(null);
@@ -705,7 +716,7 @@ export function EntrantsPanel({
                     // decides at the add (the field's read may be stale by then — another late player may have joined).
                     json: withOverride(pooledLateEntry && latePool !== null && latePoolValue === latePool ? { ...payload, late_entry_pool: latePool } : payload, override),
                   },
-                ),
+                ).catch(asDuplicateName),
               )
             }
             importControls={
@@ -792,16 +803,23 @@ export function EntrantsPanel({
                     }
                   }
 
-                  await addEntrants((override) =>
-                    apiV1(`/api/v1/divisions/${divisionId}/entrants`, {
+                  // BUG 6: a CSV batch is never refused for a repeated name - it says which names repeat, after.
+                  const added = await addEntrants((override) =>
+                    apiV1<{ display_name: string; duplicate_name?: boolean }[]>(`/api/v1/divisions/${divisionId}/entrants`, {
                       method: "POST",
-                      json: entrantsPayload.map((e) => withOverride(e, override)),
+                      json: entrantsPayload.map((e) => withOverride({ ...e, allow_duplicate: true }, override)),
                     }),
                   );
+                  setCsvDuplicates((added ?? []).filter((r) => r.duplicate_name).map((r) => r.display_name));
                 }}
               />
             }
           />
+          {csvDuplicates.length > 0 && (
+            <p role="status" data-testid="entrants-duplicate-note" className="min-w-0 break-words rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {msg("entrants.duplicate.csvNote", { names: csvDuplicates.join(", ") })}
+            </p>
+          )}
           {/* W3 T10 — what the last add did to the running Swiss. A live region that is always mounted, so the lines
               are announced when they arrive; emerald for what is done, amber for what the organiser still owes. */}
           <div role="status" data-testid="entrants-late-entry-notice" className="space-y-1.5 empty:hidden">
@@ -972,7 +990,7 @@ export function EntrantsPanel({
                 suspensions={suspensions[e.id]}
                 otherTeamsFor={otherTeamsFor}
                 deletable={divisionStatus === "setup"}
-                onRename={(display_name) => saveName(e.id, display_name)}
+                onRename={(display_name, allowDuplicate) => saveName(e.id, display_name, allowDuplicate)}
                 onPatch={async (patch) => {
                   setDepartureNotice([]);
                   const res = await runGated((override) =>
@@ -1153,7 +1171,7 @@ function AddEntrantForm({
   busy: boolean;
   onSubmit: (
     payload: Record<string, unknown>,
-  ) => Promise<{ roster_keys_dropped?: number } | undefined>;
+  ) => Promise<{ roster_keys_dropped?: number } | DuplicateName | undefined>;
   /** Inline CSV-import controls rendered in the footer row. */
   importControls?: React.ReactNode;
   /** W5 T23 (X-CU-11): the late add's Group field, under the form's title, above whichever mode's fields. */
@@ -1244,7 +1262,7 @@ export function ExistingTeamFields({
   busy: boolean;
   onSubmit: (
     payload: Record<string, unknown>,
-  ) => Promise<{ roster_keys_dropped?: number } | undefined>;
+  ) => Promise<{ roster_keys_dropped?: number } | DuplicateName | undefined>;
 }) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
@@ -1253,6 +1271,8 @@ export function ExistingTeamFields({
   const [copyRoster, setCopyRoster] = useState(true);
   const [note, setNote] = useState<string | null>(null);
   const submitInFlight = useRef(false);
+  // BUG 6: the team whose name the server says is already in the division.
+  const [taken, setTaken] = useState<{ teamId: string; name: string } | null>(null);
 
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -1269,7 +1289,11 @@ export function ExistingTeamFields({
   const selected = teams.find((t) => t.id === selectedId) ?? null;
   const canCopy = Boolean(selected?.latest_entrant_id);
 
-  async function submit() {
+  function submit() {
+    return send(false);
+  }
+
+  async function send(allowDuplicate: boolean) {
     // Single flight, as New entrant's submit (BUG 7).
     if (!selected || submitInFlight.current) return;
     submitInFlight.current = true;
@@ -1283,8 +1307,14 @@ export function ExistingTeamFields({
         ...(copyRoster && selected.latest_entrant_id
           ? { copy_roster_from_entrant_id: selected.latest_entrant_id }
           : {}),
+        ...(allowDuplicate ? { allow_duplicate: true } : {}),
       });
       if (res === undefined) return; // failed — panel shows the error (incl. 409)
+      if (isDuplicateName(res)) {
+        setTaken({ teamId: selected.id, name: res.duplicateName });
+        return;
+      }
+      setTaken(null);
       setSelectedId(null);
       setFilter("");
       setNote(
@@ -1402,6 +1432,16 @@ export function ExistingTeamFields({
       >
         {busy ? msg("entrants.add.enrolling") : msg("entrants.add.enroll")}
       </button>
+      {taken !== null && taken.teamId === selectedId && (
+        <DuplicateNameWarning
+          question={msg("entrants.duplicate.addQuestion", { name: taken.name })}
+          confirmLabel={msg("entrants.duplicate.addConfirm")}
+          cancelLabel={msg("entrants.duplicate.cancel")}
+          busy={busy}
+          onConfirm={() => send(true)}
+          onCancel={() => setTaken(null)}
+        />
+      )}
     </div>
   );
 }
@@ -1503,6 +1543,8 @@ export function NewEntrantFields({
   const createInFlight = useRef(false);
   const submitInFlight = useRef(false);
   const [addedName, setAddedName] = useState<string | null>(null);
+  // BUG 6: the server's "that name is taken", with the request it answered. Asked only while the form still says the same.
+  const [taken, setTaken] = useState<{ request: string; name: string } | null>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const noteLine = useRef<HTMLParagraphElement>(null);
   const panelWasOpen = useRef(false);
@@ -1649,20 +1691,34 @@ export function NewEntrantFields({
     }
   }
 
-  async function submit() {
+  const request = () => ({
+    kind,
+    display_name: submitName,
+    seed: seed ? Number(seed) : null,
+    members: memberIds.map((id) => ({ person_id: id, is_captain: false, roles: [] })),
+  });
+  const asked = taken !== null && taken.request === JSON.stringify(request()) ? taken : null;
+
+  function submit() {
+    return send(false);
+  }
+
+  async function send(allowDuplicate: boolean) {
     // Single flight: a second tap reaches the SAME handler before `busy` re-renders the button disabled, and while the
     // eligibility dialog waits on the organiser the panel is not busy at all (BUG 7).
     if (submitInFlight.current) return;
     submitInFlight.current = true;
     setAddedName(null);
     const added = submitName.trim();
+    const body = request();
     try {
-      const res = await onSubmit({
-        kind,
-        display_name: submitName,
-        seed: seed ? Number(seed) : null,
-        members: memberIds.map((id) => ({ person_id: id, is_captain: false, roles: [] })),
-      });
+      const res = await onSubmit(allowDuplicate ? { ...body, allow_duplicate: true } : body);
+      // A taken name keeps the form as typed, under the question.
+      if (isDuplicateName(res)) {
+        setTaken({ request: JSON.stringify(body), name: res.duplicateName });
+        return;
+      }
+      setTaken(null);
       // `undefined` is every way an add does not land (refused, cancelled): nothing to confirm.
       if (res !== undefined) setAddedName(added);
       setName("");
@@ -1871,6 +1927,16 @@ export function NewEntrantFields({
       >
         {busy ? msg("entrants.add.saving") : lateJoinNotice?.redraws ? msg("entrants.americanoLate.submit") : msg("entrants.add.submit")}
       </button>
+      {asked !== null && (
+        <DuplicateNameWarning
+          question={msg("entrants.duplicate.addQuestion", { name: asked.name })}
+          confirmLabel={msg("entrants.duplicate.addConfirm")}
+          cancelLabel={msg("entrants.duplicate.cancel")}
+          busy={busy}
+          onConfirm={() => send(true)}
+          onCancel={() => setTaken(null)}
+        />
+      )}
       <p
         role="status"
         data-testid={addedName !== null && submitName === "" ? "entrants-add-done" : undefined}
@@ -2090,50 +2156,78 @@ export function EntrantNameField({
 }: {
   name: string;
   canEdit: boolean;
-  onRename: (next: string) => Promise<void> | void;
+  onRename: (next: string, allowDuplicate?: boolean) => Promise<DuplicateName | void> | void;
 }) {
   const msg = useMsg();
+  const input = useRef<HTMLInputElement>(null);
+  // BUG 6: a save the server refused because another entrant holds the name. `next` stays in the field.
+  const [taken, setTaken] = useState<{ next: string; name: string } | null>(null);
   // The field's OWN pending state, never the panel's (see `saveName`). Read-only
   // while its save is in flight, so nothing typed meanwhile is lost when the
   // saved name arrives and remounts the field.
   const [saving, setSaving] = useState(false);
   if (!canEdit) return null;
+  const save = async (next: string, allowDuplicate?: boolean) => {
+    setSaving(true);
+    try {
+      const refused = await (allowDuplicate ? onRename(next, true) : onRename(next));
+      setTaken(isDuplicateName(refused) ? { next, name: refused.duplicateName } : null);
+    } finally {
+      setSaving(false);
+    }
+  };
+  // A fragment, never a wrapper that comes and goes: the field is uncontrolled, and a remount would drop what was typed.
   return (
-    // The cell this sits in spans the whole entrants table, which is wider than
-    // a phone and scrolls inside its card. `max-w-sm` alone let the field run
-    // 384px wide off a 320px screen; the viewport term keeps it inside the
-    // card's visible box (page gutter + card border + cell padding, both sides).
-    <label className="mb-3 block min-w-0 max-w-[min(24rem,calc(100vw-4.5rem))]">
-      <span className="label">{msg("entrants.row.name")}</span>
-      <input
-        type="text"
-        defaultValue={name}
-        maxLength={ENTRANT_NAME_MAX}
-        autoComplete="off"
-        readOnly={saving}
-        aria-busy={saving}
-        onBlur={async (e) => {
-          const next = nameFieldCommit(e.currentTarget.value, name);
-          if (next === null) {
-            e.currentTarget.value = name;
-            return;
-          }
-          setSaving(true);
-          try {
-            await onRename(next);
-          } finally {
-            setSaving(false);
-          }
-        }}
-        onKeyDown={(e) => {
-          if (nameFieldEnterCommits(e.key, e.nativeEvent.isComposing, e.nativeEvent.keyCode)) {
-            e.currentTarget.blur();
-          }
-        }}
-        className="input min-h-11 w-full text-sm"
-        data-testid="entrant-name-field"
-      />
-    </label>
+    <>
+      {/* The cell this sits in spans the whole entrants table, which is wider than a phone and scrolls inside its card.
+          `max-w-sm` alone let the field run 384px wide off a 320px screen; the viewport term keeps it inside the card's
+          visible box (page gutter + card border + cell padding, both sides). */}
+      <label className="mb-3 block min-w-0 max-w-[min(24rem,calc(100vw-4.5rem))]">
+        <span className="label">{msg("entrants.row.name")}</span>
+        <input
+          ref={input}
+          type="text"
+          defaultValue={name}
+          maxLength={ENTRANT_NAME_MAX}
+          autoComplete="off"
+          readOnly={saving}
+          aria-busy={saving}
+          onBlur={async (e) => {
+            const next = nameFieldCommit(e.currentTarget.value, name);
+            if (next === null) {
+              e.currentTarget.value = name;
+              setTaken(null);
+              return;
+            }
+            // Already asked about: pressing the answer below blurs the field again.
+            if (next === taken?.next) return;
+            await save(next);
+          }}
+          onKeyDown={(e) => {
+            if (nameFieldEnterCommits(e.key, e.nativeEvent.isComposing, e.nativeEvent.keyCode)) {
+              e.currentTarget.blur();
+            }
+          }}
+          className="input min-h-11 w-full text-sm"
+          data-testid="entrant-name-field"
+        />
+      </label>
+      {taken !== null && (
+        <div className="-mt-1 mb-3 max-w-[min(24rem,calc(100vw-4.5rem))]">
+          <DuplicateNameWarning
+            question={msg("entrants.duplicate.renameQuestion", { name: taken.name })}
+            confirmLabel={msg("entrants.duplicate.renameConfirm")}
+            cancelLabel={msg("entrants.duplicate.cancel")}
+            busy={saving}
+            onConfirm={() => save(taken.next, true)}
+            onCancel={() => {
+              if (input.current) input.current.value = name;
+              setTaken(null);
+            }}
+          />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -2182,7 +2276,7 @@ export function EntrantTableRow({
    *  is the only removal path. */
   deletable: boolean;
   /** The Name field's save: its own request, never the panel-wide busy. */
-  onRename: (next: string) => Promise<void>;
+  onRename: (next: string, allowDuplicate?: boolean) => Promise<DuplicateName | void>;
   /** Resolves to the entrant the server answered with (its `members` are what a saved roster re-seeds the editor from), or
    *  undefined when the write was refused. */
   onPatch: (patch: Record<string, unknown>) => void | Promise<unknown>;

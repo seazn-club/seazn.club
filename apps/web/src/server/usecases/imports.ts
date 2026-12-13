@@ -34,6 +34,8 @@ import { parseUpload, toImportRows, type ImportField } from "./import-parse";
 import { audit } from "./audit";
 import { isLichessRosterRefusal } from "./external-accounts";
 import { openOrgSeatGate, type SeatGate } from "./online-seat-gate";
+import { fieldNames, holderOf } from "./entrant-name";
+import { DUPLICATE_ENTRANT_NAME } from "@/lib/entrant-name-key";
 import { assertImportEntrantRoom, importEntrantCaps } from "./entrant-plan-cap";
 import {
   loadEligibilityDivisions,
@@ -165,6 +167,34 @@ async function americanoRosterIssues(tx: Tx, plan: ImportPlan, snapshot: ImportS
   return issues.sort((a, b) => a.rowNo - b.rowNo);
 }
 
+/** BUG 6: a team this file would add under a name another entrant in the division already holds (or an earlier one in the same
+ *  file). A warning, never an error: two clubs can field a team of one name, and the organiser may mean it. One per entrant, on its
+ *  first row, not on every player's. */
+async function duplicateNameIssues(tx: Tx, plan: ImportPlan): Promise<ImportIssue[]> {
+  const creates = plan.ops.filter((op) => op.kind === "entrant.create");
+  const issues: ImportIssue[] = [];
+  for (const divisionId of new Set(creates.map((op) => op.divisionId))) {
+    const field = await fieldNames(tx, divisionId);
+    for (const op of creates) {
+      if (op.divisionId !== divisionId) continue;
+      const name = op.after.displayName;
+      const teamId = "id" in op.after.team ? op.after.team.id : null;
+      if (holderOf(field, name, { teamId })) {
+        issues.push({
+          rowNo: op.sourceRows[0]!,
+          column: "teamName",
+          severity: "warn",
+          code: DUPLICATE_ENTRANT_NAME,
+          message: `"${name}" is already in this division`,
+          messageArgs: { name },
+        });
+      }
+      field.push({ id: op.ref, team_id: teamId, display_name: name });
+    }
+  }
+  return issues.sort((a, b) => a.rowNo - b.rowNo);
+}
+
 /** The commit's refusal of those rows: whole, 422, by the code the late-entry writer answers, naming the file rows (`rows`). */
 function refuseAmericanoArrivals(plan: ImportPlan): void {
   const first = plan.issues.find((i) => i.code === AMERICANO_LATE_ENTRY_NEEDS_PERSON || i.code === AMERICANO_FIELD_CAP || i.code === AMERICANO_ROSTER_LOCKED);
@@ -183,7 +213,12 @@ async function planChecked(
   config: Parameters<typeof planImport>[2],
 ): Promise<ImportPlan> {
   const plan = planImport(rows, snapshot, config);
-  const ruled = [...chessEntrantIssues(plan, snapshot), ...(await americanoArrivalIssues(tx, plan, snapshot)), ...(await americanoRosterIssues(tx, plan, snapshot))];
+  const ruled = [
+    ...chessEntrantIssues(plan, snapshot),
+    ...(await americanoArrivalIssues(tx, plan, snapshot)),
+    ...(await americanoRosterIssues(tx, plan, snapshot)),
+    ...(await duplicateNameIssues(tx, plan)),
+  ];
   return ruled.length === 0 ? plan : { ...plan, issues: [...plan.issues, ...ruled] };
 }
 

@@ -100,3 +100,29 @@ describe("ImportWizard - the chess-only import issue is localized", () => {
     expect(island.text()).toContain("SOME_OTHER_CODE");
   });
 });
+
+// BUG 6: a repeated team name is a warning on the same preview, worded from the dictionary like the chess line above.
+describe("ImportWizard - the duplicate-name warning is localized", () => {
+  it("shows the dictionary line with the name and its badge, in English and Spanish", async () => {
+    const issue = {
+      rowNo: 2,
+      column: "teamName",
+      severity: "warn",
+      code: "DUPLICATE_ENTRANT_NAME",
+      message: '"Gold Stars" is already in this division',
+      messageArgs: { name: "Gold Stars" },
+    };
+    const line = (loc: "en" | "es") => msgFor(loc, "import.error.duplicateEntrantName", { name: "Gold Stars" });
+    const badge = (loc: "en" | "es") => msgFor(loc, "import.issueCode.duplicateEntrantName");
+    expect(line("es")).not.toBe(line("en"));
+    expect(line("en")).toContain("Gold Stars");
+
+    const island = await mount([issue]);
+    expect(island.text()).toContain(line("en"));
+    expect(island.text()).toContain(badge("en"));
+    expect(island.text()).not.toContain("DUPLICATE_ENTRANT_NAME");
+    h.locale = "es";
+    island.rerender({ viewerPlan: "community" });
+    expect(island.text()).toContain(line("es"));
+  });
+});

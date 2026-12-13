@@ -42,6 +42,8 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
         net.refuse.delete(key);
         throw new actual.ApiV1Error(failure.message, failure.status, failure.code, failure.extra);
       }
+      // An add of an array answers with the array of rows it made, as the route does.
+      if (url.endsWith("/entrants") && options?.method === "POST") return [];
       if (url === "/api/v1/clubs" || url === "/api/v1/teams" || url.includes("/roster")) return [];
       return {};
     }),

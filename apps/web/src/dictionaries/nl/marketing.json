@@ -400,6 +400,8 @@
   "quickMatch.errors.kindNotOffered": "Die keuze uit enkelspel, dubbelspel of team past niet bij deze sport. Kies opnieuw.",
   "quickMatch.errors.emailInvalid": "Controleer het e-mailadres, of laat het leeg.",
   "quickMatch.errors.nameBlank": "Typ een naam, niet alleen spaties.",
+  "quickMatch.errors.duplicateSides": "Twee deelnemers hebben dezelfde naam. Geef elke deelnemer een eigen naam.",
+  "quickMatch.setup.duplicateName": "{name} staat er twee keer in. Geef elke deelnemer een eigen naam.",
   "quickMatch.errors.unavailable": "Snelle wedstrijden zijn nu niet beschikbaar. Probeer het later opnieuw.",
   "quickMatch.errors.generic": "We konden je snelle wedstrijd niet starten. Probeer het opnieuw.",
   "quickMatch.setup.format": "Formaat",

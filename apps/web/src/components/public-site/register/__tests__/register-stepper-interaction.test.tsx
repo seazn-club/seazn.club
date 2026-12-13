@@ -2482,6 +2482,28 @@ describe("step 5 — submit", () => {
   };
   const alerts = (island: Awaited<ReturnType<typeof submitRefused>>) => island.tree().filter((e) => propsOf(e).role === "alert");
 
+  // BUG 6: a team name already entered. Like the Lichess reasons it stands alone: "check your details" would send a
+  // parent with correct details hunting for a mistake they have not made.
+  const duplicateBlocks = (island: Awaited<ReturnType<typeof submitRefused>>) =>
+    island.tree().filter((e) => propsOf(e)["data-testid"] === "reg-duplicate-name");
+
+  it("DUPLICATE_ENTRANT_NAME: the taken name, in the dictionary's words and alone, never the server's English", async () => {
+    const island = await submitRefused(
+      new ApiV1Error('"Gold Stars" is already in this division', 422, "DUPLICATE_ENTRANT_NAME", { name: "Gold Stars" }),
+    );
+    expect(duplicateBlocks(island)).toHaveLength(1);
+    expect(propsOf(duplicateBlocks(island)[0]!).role).toBe("alert");
+    expect(textOf(duplicateBlocks(island)[0]!)).toBe(String(EN_UI["register.submit.duplicateTeam"]).replace("{name}", "Gold Stars"));
+    expect(alerts(island)).toHaveLength(1);
+    for (const line of GENERIC_LINES()) expect(textOf(island.tree())).not.toContain(line);
+  });
+
+  it("the same code on a server fault is not this refusal (the pair)", async () => {
+    const island = await submitRefused(new ApiV1Error("boom", 500, "DUPLICATE_ENTRANT_NAME", { name: "Gold Stars" }));
+    expect(duplicateBlocks(island)).toHaveLength(0);
+    expect(textOf(island.tree())).toContain(String(EN_UI["register.submit.error"]));
+  });
+
   // Owner ruling 2026-10-25: a link the seat gate refuses is refused at registration too, as LICHESS_RECONSENT_REQUIRED.
   // The review step must say RECONNECT (its own localized sentence, from the dictionary) and offer the same start - back
   // to this registration - under the reconnect label; and it must not say "link".

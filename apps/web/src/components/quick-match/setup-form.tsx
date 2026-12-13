@@ -49,6 +49,7 @@ import {
   QUICK_MATCH_SEMIS_MIN_SIDES,
   QUICK_MATCH_SIDE_NAME_MAX,
 } from "@/lib/quick-match-constants";
+import { entrantNameKey } from "@/lib/entrant-name-key";
 import {
   effectiveShape,
   minSidesOf,
@@ -122,6 +123,7 @@ const ERROR_KEYS: Readonly<Record<string, string>> = {
   [QUICK_MATCH_ERRORS.KIND_NOT_OFFERED]: "quickMatch.errors.kindNotOffered",
   [QUICK_MATCH_ERRORS.FORMAT_NOT_OFFERED]: "quickMatch.errors.formatNotOffered",
   [QUICK_MATCH_ERRORS.EMAIL_INVALID]: "quickMatch.errors.emailInvalid",
+  [QUICK_MATCH_ERRORS.DUPLICATE_SIDES]: "quickMatch.errors.duplicateSides",
   // Semi-finals posted with fewer than four sides: an old tab, a crafted post (plan 5 T1 review C1). Reads `{min}`.
   [QUICK_MATCH_ERRORS.SEMIS_TOO_FEW_SIDES]: "quickMatch.errors.semisTooFewSides",
   // #1136's shared sentence (reload, content blocker), as every guarded form shows a refused bot check (review m2).
@@ -363,7 +365,11 @@ export function QuickMatchSetupForm({ lang, sports, table, copy, initialError, i
   const shapes = shapesOffered(rows.length, variant.knockoutAllowed);
   const shape = effectiveShape(chosenShape, shapes);
   const matches = matchCountOf(table, rows.length, plays, shape);
-  const canStart = !submitting && name.trim() !== "" && rows.every((r) => r.name.trim() !== "");
+  // BUG 6: the first side whose name an earlier row already has (cased or spaced any way); blank rows are not names.
+  const repeatedSide = rows.find(
+    (r, k) => entrantNameKey(r.name) !== "" && rows.slice(0, k).some((o) => entrantNameKey(o.name) === entrantNameKey(r.name)),
+  );
+  const canStart = !submitting && name.trim() !== "" && rows.every((r) => r.name.trim() !== "") && repeatedSide === undefined;
 
   function chooseSport(key: string) {
     const next = sports.find((s) => s.sport_key === key);
@@ -594,6 +600,15 @@ export function QuickMatchSetupForm({ lang, sports, table, copy, initialError, i
             </button>
           ) : null}
         </div>
+        {repeatedSide !== undefined ? (
+          <p
+            role="alert"
+            data-testid="qm-duplicate-side"
+            className="mt-2 break-words rounded-lg border border-[rgb(239_68_68/0.55)] bg-[rgb(239_68_68/0.14)] px-3 py-2 text-sm text-[var(--mk-cream)]"
+          >
+            {msg("quickMatch.setup.duplicateName", { name: repeatedSide.name.trim() })}
+          </p>
+        ) : null}
       </div>
 
       <fieldset role="radiogroup" className="mt-6">

@@ -95,7 +95,8 @@ function parentsCart(r: Rig, guardianForMinors: boolean | undefined, childEmail:
     privacy_consent: true,
     ...(guardianForMinors === undefined ? {} : { guardian_for_minors: guardianForMinors }),
     entries: [
-      { division_id: r.teamId, entrant_kind: "team", team_name: `Kids ${RUN}`, players: team, answers: {} },
+      // One name per cart: a second cart under the same team name is refused (BUG 6), and these tests are about consent.
+      { division_id: r.teamId, entrant_kind: "team", team_name: `Kids ${childEmail}`, players: team, answers: {} },
       { division_id: r.kidsId, entrant_kind: "individual", players: [{ full_name: "Eli Minor", dob: CHILD }], answers: {} },
     ],
   };

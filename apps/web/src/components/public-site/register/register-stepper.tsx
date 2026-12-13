@@ -36,6 +36,7 @@ import { clearRegisterState, REGISTER_STATE_VERSION, loadRegisterState, saveRegi
 import {
   buildSubmitBody,
   classifySubmitFailure,
+  duplicateTeamName,
   lichessRefusalReason,
   registrationStatusUrl,
   resolvePostSubmitNavigation,
@@ -208,6 +209,8 @@ export function RegisterStepper({
     detail: string;
     /** Which Lichess reason this was, when it was one (submit.ts `lichessRefusalReason`: 422 AND the fixed code). */
     lichess: LichessRefusal | null;
+    /** BUG 6: the team name already entered in the division (submit.ts `duplicateTeamName`). */
+    duplicateTeam: string | null;
   } | null>(null);
   // Review finding #2 (MEDIUM) — focus management across step transitions.
   // `containerRef` scopes the DOM query the focus effect below runs
@@ -498,6 +501,7 @@ export function RegisterStepper({
         // A failed bot check is not the server's English (and not "check your details"): its own translated sentence.
         detail: isTurnstileRefusal(err) ? t("turnstile.error") : err instanceof Error ? err.message : String(err),
         lichess: err instanceof ApiV1Error ? lichessRefusalReason(err.status, err.code) : null,
+        duplicateTeam: duplicateTeamName(status, err),
       });
       setSubmitPhase("idle");
     }
@@ -610,7 +614,16 @@ export function RegisterStepper({
             onEdit={submitting ? undefined : setStepIndex}
           />
           {submitError &&
-            (submitError.lichess !== null ? (
+            (submitError.duplicateTeam !== null ? (
+              // Says what is wrong and what to do, so it stands alone, as the Lichess reasons below do.
+              <div
+                role="alert"
+                data-testid="reg-duplicate-name"
+                className="min-w-0 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900"
+              >
+                <p className="m-0 min-w-0 break-words">{t("register.submit.duplicateTeam", { name: submitError.duplicateTeam })}</p>
+              </div>
+            ) : submitError.lichess !== null ? (
               // A Lichess reason says WHAT is wrong and WHAT to do, so it stands alone: the generic "check your details"
               // line would send a player with correct details hunting for a mistake they have not made. The amber is the
               // Lichess card's own "needs reconnecting" colour (register-lichess-card.tsx), the one place this is said

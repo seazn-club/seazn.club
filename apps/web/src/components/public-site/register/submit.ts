@@ -11,6 +11,7 @@ import { guardianForMinorsOffered, guardianRequired } from "./validation";
 import type { CartState, ConsentState, ContactState } from "./types";
 import { routes } from "@/lib/routes";
 import { TURNSTILE_ERROR_CODE } from "@/lib/turnstile";
+import { duplicateNameFrom } from "@/lib/entrant-name-key";
 
 /** Mirrors `PublicRegisterGroupRequest`'s wire shape (api-v1/schemas/)
  *  field-for-field. `locale` is deliberately absent: the route resolves it
@@ -163,6 +164,12 @@ export function classifySubmitFailure(status: number | undefined, code?: string)
   // your details" would be the one dishonest sentence. "Please try again" is true, a fresh check is all that is missing.
   if (status === 403 && code === TURNSTILE_ERROR_CODE) return "retry";
   return "rejected";
+}
+
+/** BUG 6: the team name a submit was refused for because the division already holds it, else null. The pair (HTTP 422, fixed
+ *  code) as for the Lichess reasons below; the name is the server's, the sentence around it is the dictionary's. */
+export function duplicateTeamName(status: number | undefined, err: unknown): string | null {
+  return status === 422 ? duplicateNameFrom(err) : null;
 }
 
 /** The Lichess reasons a registration into an online-play division is refused for (owner 2026-10-25: registration holds

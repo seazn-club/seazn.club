@@ -3,7 +3,7 @@
 // the real form handlers with the shared hook harness (no DOM here); the override path goes through the real panel.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
-import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { EntrantsPanel, ExistingTeamFields, NewEntrantFields } from "@/components/v2/entrants-panel";
 import { EligibilityOverrideDialog } from "@/components/v2/eligibility-override-dialog";
 import type { EffectiveEntrantModel } from "@seazn/engine/sport";
@@ -134,7 +134,7 @@ describe("Existing team: one submit at a time", () => {
     const gate = deferred<unknown>();
     const onSubmit = vi.fn<Submit>(() => gate.promise);
     const island = renderIsland(ExistingTeamFields, {
-      teams: [{ id: "t1", name: "Gold Stars", club_name: null, latest_entrant_id: null }],
+      teams: [{ id: "t1", name: "Gold Stars", short_name: null, club_name: null, club_short_name: null, logo_path: null, latest_entrant_id: null, squad_count: 0 }],
       enteredTeamIds: new Set<string>(),
       busy: false,
       onSubmit: onSubmit as never,

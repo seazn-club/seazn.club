@@ -272,6 +272,8 @@ describe("setupErrorKey: every refusal the create route can name has copy (T3's 
     QUICK_MATCH_TURNSTILE_FAILED: "turnstile.error",
     // Plan 5 T1 review C1: Semi-finals posted with fewer than four sides (an old tab, a crafted post).
     QUICK_MATCH_SEMIS_TOO_FEW_SIDES: "quickMatch.errors.semisTooFewSides",
+    // BUG 6: two sides of one name (the form says so before posting; this is the page without its script).
+    QUICK_MATCH_DUPLICATE_SIDES: "quickMatch.errors.duplicateSides",
   };
 
   it("maps every QUICK_MATCH_ERRORS code; the count is every code there is", () => {
@@ -1455,5 +1457,34 @@ describe("what a screen reader hears, what a thumb can hit, where the Start bar 
     expect(classOf(byTestId(i, "qm-start-zone")).split(/\s+/)).toContain("max-md:contents");
     const form = all(i).find((el) => el.type === "form")!;
     expect(walk(propsOf(form).children as ReactElement).includes(byTestId(i, "qm-start-bar")!), "inside the form").toBe(true);
+  });
+});
+
+// BUG 6: two sides of one name would be drawn against each other. Start waits, and a line says which name.
+describe("each side needs its own name", () => {
+  it("holds Start and names the repeated side; a different name frees it", () => {
+    const i = mount({}, { hydrate: true });
+    fillSides(i, ["Gold Stars", " gold  STARS "]);
+    expect(propsOf(start(i)).disabled).toBe(true);
+    const line = byTestId(i, "qm-duplicate-side")!;
+    expect(propsOf(line).role).toBe("alert");
+    expect(textOf(line)).toBe("gold  STARS is listed twice. Give each side its own name.");
+    type(sideInputs(i)[1], "Blue Jays");
+    expect(byTestId(i, "qm-duplicate-side")).toBeUndefined();
+    expect(propsOf(start(i)).disabled).toBe(false);
+  });
+
+  it("two empty rows are not a repeat", () => {
+    const i = mount({}, { hydrate: true });
+    expect(byTestId(i, "qm-duplicate-side")).toBeUndefined();
+  });
+
+  it("posts nothing while two sides share a name", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    const i = mount({}, { hydrate: true });
+    fillSides(i, ["Gold Stars", "Gold Stars"]);
+    await submit(i);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
