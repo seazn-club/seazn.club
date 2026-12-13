@@ -17,11 +17,13 @@ import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harnes
 import en from "@/dictionaries/en/public.json";
 import es from "@/dictionaries/es/public.json";
 import type { Dict } from "@/lib/i18n-constants";
-import type { CompetitionHubDocT } from "@/server/public-site/competition-hub-schema";
+import type { CompetitionHubDocT, HubMatchT } from "@/server/public-site/competition-hub-schema";
+import { hubEntrantMatches, windowHubDoc } from "@/lib/hub-round-paging";
 import { MatchesTab, showZoneCaption, type MatchesTabProps } from "../matches-hub/matches-tab";
 import { MatchCard } from "../matches-hub/match-card";
 import { TeamSearch } from "../matches-hub/team-search";
 import { division, hubDoc, koSide, m, team } from "./hub-fixtures";
+import { PAGED_NOW, PAGED_TEAM, pagedScene } from "./_hub-paged-scene";
 
 const NOW = Date.parse("2026-09-05T12:00:00Z");
 
@@ -796,5 +798,45 @@ describe("MatchesTab find your team: the chip the tab opens on", () => {
     (chip("mh-filter-live").onClick as () => void)();
     expect(shown()).toEqual([]);
     expect(i.tree().some((el) => propsOf(el)["data-testid"] === "mh-matches-team-empty")).toBe(true);
+  });
+
+  // A paged division: the team's live match ends and its round folds, while the rows read for the previous build still say live.
+  // No match is live any more, so there is no Live chip to open on.
+  it("never opens on a status with no chip while the rows read for an earlier build still hold it", async () => {
+    const scene = pagedScene();
+    const withStatus = (test: (id: string) => boolean, bucket: "live" | "completed") => ({
+      ...scene,
+      matches: scene.matches.map((x) => (test(x.fixtureId) ? { ...x, bucket } : x)),
+    });
+    const onCourt = withStatus((id) => id === `P8-0`, "live");
+    const over = { ...withStatus((id) => id.startsWith("P8-"), "completed"), generatedAt: "2026-09-05T12:05:00.000Z" };
+    let reads = 0;
+    vi.stubGlobal("fetch", async () => {
+      reads += 1;
+      // The first build's read answers; the next build's read fails, so the old rows stay.
+      if (reads > 1) return new Response("{}", { status: 500 });
+      return new Response(JSON.stringify({ ok: true, data: hubEntrantMatches(onCourt, "premier", PAGED_TEAM) }), { status: 200 });
+    });
+    const props = (doc: CompetitionHubDocT) => ({ doc, dict: en as Dict, locale: "en" as const, now: PAGED_NOW, initialTeam: PAGED_TEAM }) as MatchesTabProps;
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    const i = renderIsland(MatchesTab, props(windowHubDoc(onCourt)));
+    const cards = () => i.tree().filter((el) => el.type === MatchCard).map((el) => propsOf(el).match as HubMatchT);
+    const chips = () => i.tree().filter((el) => String(propsOf(el)["data-testid"]).startsWith("mh-filter-"));
+    const pressedChips = () => chips().filter((el) => propsOf(el)["aria-pressed"] === true).map((el) => propsOf(el)["data-testid"]);
+    await settle();
+    expect(pressedChips(), "premise: the team is on court").toEqual(["mh-filter-live"]);
+    expect(cards().map((c) => c.fixtureId)).toEqual(["P8-0"]);
+
+    const next = windowHubDoc(over);
+    expect(next.matches.some((x) => x.fixtureId === "P8-0"), "premise: the ended match's round is folded").toBe(false);
+    i.rerender(props(next));
+    for (const state of ["while the read is out", "after it fails"]) {
+      expect(chips().map((el) => propsOf(el)["data-testid"]), state).toEqual(["mh-filter-upcoming", "mh-filter-completed"]);
+      expect(pressedChips(), state).toEqual(["mh-filter-upcoming"]);
+      expect(cards().length, state).toBeGreaterThan(0);
+      expect(cards().filter((c) => c.bucket === "live"), state).toEqual([]);
+      await settle();
+    }
+    expect(reads).toBe(2);
   });
 });

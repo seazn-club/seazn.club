@@ -274,8 +274,11 @@ export function MatchesTab({
   // With a team chosen the ladder reads THAT team's matches, or a team with one match to play would open on Live (someone else's)
   // over "No matches here". A team with none at all - or none read yet - keeps the competition's answer. The chips' totals stay the
   // competition's, and a tapped chip still wins.
+  // Only a status the competition has a chip for counts: rows read for an earlier build can still call an ended match live.
   const filter =
-    chosen !== null && counts[chosen] > 0 ? chosen : (defaultMatchesFilter(hubBucketTotals({ matches: mine })) ?? defaultMatchesFilter(counts));
+    chosen !== null && counts[chosen] > 0
+      ? chosen
+      : (defaultMatchesFilter(hubBucketTotals({ matches: mine.filter((match) => counts[match.bucket] > 0) })) ?? defaultMatchesFilter(counts));
 
   // The ABSOLUTE empty case, stated first and before any rail is built —
   // `defaultMatchesFilter`'s own rule, repeated here because it is the same
