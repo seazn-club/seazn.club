@@ -2,13 +2,17 @@
 //
 // P0 (organiser report, staging, 2026-12): a score "looked lost" when the page was left during the hold. A held tap is durable (IndexedDB) but
 // its release tick is a timer in the page's memory, so after a close or a reload the tap reached the server only when that fixture's pad was
-// opened again. Leaving now commits it: `pagehide` (and a frozen page) release what is held and send it as a `keepalive` write, and the browser
-// asks before the page closes while anything is unsent.
+// opened again. Leaving now commits it: `pagehide` (and a frozen page) asks for what is held inside the event, as a `keepalive` write made from
+// memory (a page being torn down hears nothing more from IndexedDB), and the browser asks before the page closes while anything is unsent.
+//
+// The match is DOUBLES on purpose. A rally is held only while its dock has a question ("Which player won it?"); a singles rally has none, so
+// the pad sends it at once and there is no hold to leave inside. single-sport: badminton - the hold and the leave are the chassis's, and the
+// sport only supplies a tap that is held.
 //
 // Two things only a browser can show: the write really leaves a page that is going away, and the prompt really appears (and stops appearing).
 // The in-app navigation half (the pad unmounting) is use-pad-pipeline.test.tsx's: no screen of this app links away from a mounted pad in a way
 // a spec can rely on, and the unit suite drives the same unmount.
-import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
+import { test, expect, type Page, type APIRequestContext, type Request } from "@playwright/test";
 import { apiJson, fixturePath, seedRosteredFixture, TAG } from "../helpers";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 
@@ -19,6 +23,7 @@ test.beforeEach(async ({ page }) => {
 
 const pad = (page: Page) => page.locator('[data-testid="score-pad"]');
 const half = (page: Page, side: "home" | "away") => pad(page).locator(`button[data-role="v3-scorebug-half"][data-side="${side}"]`);
+const dock = (page: Page) => pad(page).locator('[data-role="v3-dock"]');
 const score = (page: Page, side: "home" | "away") => half(page, side).locator(".app-display.font-bold");
 
 type Row = { seq: number; type: string };
@@ -45,15 +50,36 @@ async function freezeClock(page: Page): Promise<void> {
 }
 
 async function seed(page: Page, label: string) {
+  const pair = (side: string) => [
+    { fullName: `Leave ${side}A ${TAG}`, pairOrder: 1 },
+    { fullName: `Leave ${side}B ${TAG}`, pairOrder: 2 },
+  ];
   return seedRosteredFixture(page.request, {
     label: `${label} ${TAG}`,
     sportKey: "badminton",
     variantKey: "bwf",
-    entrantKind: "individual",
-    home: [{ fullName: `Leave Home ${TAG}` }],
-    away: [{ fullName: `Leave Away ${TAG}` }],
+    entrantKind: "pair",
+    home: pair("Home"),
+    away: pair("Away"),
     emitCoreStart: true,
   });
+}
+
+/** Tap a rally and stop the clock with it still held. The premise is read from the screen and from the page's own requests, not only from
+ *  the ledger: a tap already on its way would pass a ledger read that beat the server's write. */
+async function tapAndHold(page: Page, api: APIRequestContext, fixtureId: string): Promise<void> {
+  const posted: string[] = [];
+  const note = (req: Request) => {
+    if (req.method() === "POST" && req.url().includes(`/fixtures/${fixtureId}/events`)) posted.push(req.url());
+  };
+  page.on("request", note);
+  await half(page, "home").click();
+  await freezeClock(page);
+  await expect(dock(page), "premise: the tap is held, with its question on screen").toBeVisible();
+  await expect(score(page, "home"), "the tap shows on the pad").toHaveText("1");
+  expect(posted, "premise: the page has asked for nothing yet").toEqual([]);
+  expect(await rallies(api, fixtureId), "premise: the tap is not on the ledger").toHaveLength(0);
+  page.off("request", note);
 }
 
 test("leaving the page inside the hold sends the held tap, once, with the hold's own timer unable to fire", async ({ page }) => {
@@ -64,10 +90,7 @@ test("leaving the page inside the hold sends the held tap, once, with the hold's
   await page.goto(url);
   await expect(pad(page), "the v3 pad must mount, or there is nothing to tap").toBeVisible({ timeout: 20_000 });
 
-  await half(page, "home").click();
-  await freezeClock(page);
-  await expect(score(page, "home"), "the tap shows on the pad").toHaveText("1");
-  expect(await rallies(api, fx.fixtureId), "premise: the tap is held, not sent").toHaveLength(0);
+  await tapAndHold(page, api, fx.fixtureId);
 
   // Leave. A navigation away fires `pagehide` on the pad; the clock is paused, so the hold cannot end by itself.
   await page.goto("about:blank");
@@ -98,12 +121,8 @@ test("the browser asks before the page closes while a tap is unsent, and not onc
     void dialog.dismiss();
   });
 
-  await half(page, "home").click();
-  // Stop the page clock, as the test above does: CI's hold is 3 s, and on a slow runner it ran out, and the tap went out, before the
-  // browser had been closed and asked. With the clock stopped the tap stays held for as long as the asking takes.
-  await freezeClock(page);
-  await expect(score(page, "home")).toHaveText("1");
-  expect(await rallies(api, fx.fixtureId), "premise: the tap is held, not sent").toHaveLength(0);
+  // The clock is stopped with the tap held, so it stays held for as long as the asking takes.
+  await tapAndHold(page, api, fx.fixtureId);
   // `close({ runBeforeUnload })` does not wait for the page's handlers, so the dialog and the close are both waited for.
   await page.close({ runBeforeUnload: true });
   await expect.poll(() => dialogs, { message: "asked, while the tap was held" }).toEqual(["beforeunload"]);

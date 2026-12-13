@@ -351,6 +351,7 @@ import type { NextMatchRef } from "@/lib/next-match-started";
 import type { ShownSides } from "@/lib/players-changed";
 import { useFixtureStream, type RealtimeConnector } from "./use-fixture-stream";
 import { PAD_FLUSH_CAP_MS, drainForNavigation, registerPadFlush } from "./pad-flush";
+import { createLeaveSends } from "./leave-send";
 
 // Review finding 2: submit() minted a fresh idempotency key/expected_seq on
 // EVERY call with no guard at all, so a courtside double-tap (or two bound
@@ -1228,6 +1229,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   const dbName = params.queueDbName ?? `scorepad-queue-${fixtureId}`;
 
   const store = useMemo(() => indexedDbQueueStore(dbName), [dbName]);
+  // What `pagehide` asked for itself, for the drain to take if the page lives (leave-send.ts).
+  const leaveSends = useMemo(() => createLeaveSends(), []);
 
   // W2c Task 15 (X-SR-7, owner P-1 "A") — the rules this pad folds under. The page loads them once; a correction
   // after that reaches the pad as a refused tap (FIXTURE_RULES_CHANGED) or an ack naming a newer version, and the pad
@@ -2072,7 +2075,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         }
 
         const outcome = await sendOne(
-          transport,
+          leaveSends.through(transport),
           store,
           fixtureId,
           eventToSend,
@@ -2304,7 +2307,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     });
     share.running = run;
     await run;
-  }, [store, share, pad, sayRefused, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, reloadRules, releaseRows, reaimBehind, dropUnlanded]);
+  }, [store, share, pad, sayRefused, transport, fixtureId, identity, refreshDepth, commitLedgerEvents, commitPendingEnvelopes, reconcileAfterAck, markOwn, reloadRules, releaseRows, reaimBehind, dropUnlanded, leaveSends]);
 
   // The timer above calls the CURRENT `runDrain`, and stops with the pad. Kept out of the mount effect below on purpose:
   // that one returns before its cleanup in a window-less environment, and this one has no such exit.
@@ -2451,6 +2454,15 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           }
         }
         commitPendingEnvelopes(seeded);
+        // P0 (2026-12): a tap held when the page left was asked for from `pagehide` (below), and no page heard the answer. So the ledger
+        // may hold it while the queue does too, and folded beside its row it counts twice until the resend is answered. A leftover
+        // held tap has the ledger read once: `onStreamEvents` retires the twin whose key is on it (the queue keeps the entry).
+        if (typeof window !== "undefined" && leftover.some((p) => p.heldUntil !== undefined)) {
+          void transport
+            .listEventsSince(fixtureId, 0)
+            .then((rows) => (cancelled ? undefined : onStreamEvents(rows)))
+            .catch(() => undefined); // offline: the resend's answer settles it, as for any lost answer
+        }
       }
       await refreshDepth();
       if (before !== null && !cancelled) await takeOver(before);
@@ -2491,8 +2503,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   // (IndexedDB) but its release tick is a timer in this page's memory, so a leave left it unsent until the pad was opened again. Leaving
   // the page now commits what is held, by whichever road the scorer left:
   //   - in-app navigation unmounts the pad, and nothing else says so: release what is held and drain at once (below);
-  //   - closing the tab or reloading fires `pagehide` (and a tab the browser freezes fires `freeze`, whose timers then never run):
-  //     attempt the same release-and-drain (`leave`); the write itself is a `keepalive` request (transport.ts), which outlives the page;
+  //   - closing the tab or reloading fires `pagehide` (and a tab the browser freezes fires `freeze`, whose timers then never run). A
+  //     document being torn down never hears from IndexedDB again, so the drain sends nothing from it: what is held is asked for first,
+  //     inside the event, as a `keepalive` request (leave-send.ts, transport.ts), and only then released and drained as above (`leave`),
+  //     which is what a page that lives goes on to do;
   //   - `beforeunload` asks the scorer to confirm, but only while something is unsent (the next effect).
   // Merely switching tab or locking the phone fires none of these as a leave (`visibilitychange` is NOT used): the hold is the scorer's
   // window to pick a name or take the tap back, and a notification glance must not close it. If the page is later frozen or killed, `freeze`
@@ -2502,13 +2516,17 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   }, [store]);
   useEffect(() => {
     if (typeof window === "undefined") return;
-    window.addEventListener("pagehide", leave);
-    if (typeof document !== "undefined") document.addEventListener("freeze", leave);
-    return () => {
-      window.removeEventListener("pagehide", leave);
-      if (typeof document !== "undefined") document.removeEventListener("freeze", leave);
+    const pageGoing = (): void => {
+      leaveSends.send(transport, store, fixtureId);
+      leave();
     };
-  }, [leave]);
+    window.addEventListener("pagehide", pageGoing);
+    if (typeof document !== "undefined") document.addEventListener("freeze", pageGoing);
+    return () => {
+      window.removeEventListener("pagehide", pageGoing);
+      if (typeof document !== "undefined") document.removeEventListener("freeze", pageGoing);
+    };
+  }, [leave, leaveSends, transport, store, fixtureId]);
   // The pad has gone from the page. Judged a microtask later - after the commit's whole effect pass, not a timer, which an unmount leaves
   // none of - so a pad that replaced it in the same commit (a remount, the players-changed gate's key: `hand-over.ts`) is found on the
   // page and takes the queue as it always has. With none there, anything still held is released and sent now rather than at the end of a

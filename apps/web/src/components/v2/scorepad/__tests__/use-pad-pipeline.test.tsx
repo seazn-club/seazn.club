@@ -6993,6 +6993,43 @@ describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12
     expect(again.current.queueDepth).toBe(0);
   });
 
+  // A document being torn down gets no further answer from IndexedDB, so a request that waits for a read of the queue is never made.
+  // The queue here never answers another read: whatever is asked for has to be asked inside the event.
+  it.each([
+    ["pagehide", () => win],
+    ["freeze", () => doc],
+  ] as const)("%s asks for the held tap inside the event, with a queue that will never answer another read", async (name, on) => {
+    const { f, dbName } = await heldPad();
+    queueStoreRegistry.get(dbName)!.list = () => new Promise<PendingEvent[]>(() => {});
+    on().dispatch(name);
+    expect(f.appendCalls.map((c) => c.body.type), "asked before anything is awaited").toEqual(["generic.score"]);
+    on().dispatch(name);
+    expect(f.appendCalls, "the same write is not asked for twice").toHaveLength(1);
+  });
+
+  // The page left with the tap held: it was asked for, it landed, and no page heard. The next pad finds it in both places.
+  it("a leftover held tap the ledger already holds is folded once, not beside its own row, and is still resent", async () => {
+    const at = "2026-12-13T12:00:00.000Z";
+    const tap = { type: "generic.score", payload: { by: "H", points: 1 } };
+    const row: LedgerSlotEvent = { ...tap, id: "srv-1", seq: 1, recorded_at: at, recorded_by: "user-1", device_link_id: null, idempotency_key: "k-left" };
+    const f = fakeTransport({ appendResults: [success(1)], serverLedger: [row] });
+    const store = memoryQueueStore();
+    await store.put({ ...tap, localId: "l-left", idempotencyKey: "k-left", expectedSeq: 0, createdAt: at, attempts: 0, heldUntil: Date.now() + HOLD_MS });
+    queueStoreRegistry.set("leave-landed", store);
+    const initial: EventEnvelope = { ...tap, id: "srv-1", fixtureId: "fx-1", seq: 1, recordedAt: at, recordedBy: "user-1" };
+    const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-landed", initialEvents: [initial] }));
+    const shown = () => pad.current.events.filter((e) => e.type === "generic.score");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.appendCalls, "rig: still held, nothing resent yet").toHaveLength(0);
+    expect(shown(), "one tap, on screen once").toHaveLength(1);
+    expect(await store.list(), "the queue keeps it: only the resend's answer retires it").toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 1_000);
+    expect(f.appendCalls.map((c) => c.body.idempotency_key), "resent under its own key, for the server to answer").toEqual(["k-left"]);
+    expect(await store.list()).toEqual([]);
+    expect(shown()).toHaveLength(1);
+  });
+
   describe("the browser's leave prompt, only while something is unsent", () => {
     const event = () => ({ preventDefault: vi.fn(), returnValue: undefined as unknown });
 

@@ -240,7 +240,7 @@ export interface ScoringTransport {
   getLastSeq(fixtureId: string): Promise<number>;
 }
 
-function toRequestBody(
+export function toRequestBody(
   event: Pick<PendingEvent, "type" | "payload" | "expectedSeq" | "idempotencyKey" | "rulesVersion" | "sides" | "replaces">,
 ): AppendEventBody {
   return {
