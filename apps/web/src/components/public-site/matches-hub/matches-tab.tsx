@@ -198,21 +198,6 @@ export function MatchesTab({
   // W5 follow-ups C: a big division's folded rounds (`roundPages`) are not in `matches`; their counts are.
   const counts: BucketCounts = hubBucketTotals(doc);
 
-  // RECONCILED against what is renderable, not merely remembered (review F1).
-  // A chip exists only while its bucket has matches, so a chosen bucket that
-  // empties took its own chip with it and left the rail with NOTHING pressed
-  // above the empty-filter sentence. Two ways in, both real: `?filter=live` on
-  // a hub with no live match, and — the common one — a live match ENDING under
-  // a spectator who tapped Live, because `use-live-competition.ts` swaps the
-  // whole document on every tick (design R10). Falling back to the ladder moves
-  // the view on its own instead of stranding it.
-  //
-  // `counts[chosen] > 0` also catches an out-of-domain `?filter=` value that a
-  // Task 11/12 caller reads off a URL: `counts["nonsense"]` is `undefined`,
-  // `undefined > 0` is false, and the ladder answers.
-  const filter =
-    chosen !== null && counts[chosen] > 0 ? chosen : defaultMatchesFilter(counts);
-
   // Only divisions that actually have a fixture: a hub document carries every
   // division, including ones drawn but not scheduled, and a chip for one of
   // those is a dead end with the spectator's tap already spent. And with one
@@ -262,6 +247,36 @@ export function MatchesTab({
   const teamInPaged = card !== undefined && (doc.roundPages ?? []).some((p) => p.divisionId === card.divisionId);
   const read = useHubTeamMatches(doc, teamInPaged ? { divisionSlug: card.divisionSlug, entrantId: card.entrantId } : null);
 
+  // The team's matches under every chip: what is served, plus what was read and is not served (its folded rounds). A served match
+  // always wins over its read copy. Empty with no team chosen.
+  const servedIds = new Set(doc.matches.map((match) => match.fixtureId));
+  const mine =
+    team === null
+      ? []
+      : [
+          ...listable.filter((match) => (division === null || match.divisionSlug === division) && matchHasTeam(match, teamIds)),
+          ...(teamInPaged ? (read.rows ?? []).filter((match) => !servedIds.has(match.fixtureId) && !hiddenCard(match)) : []),
+        ];
+
+  // RECONCILED against what is renderable, not merely remembered (review F1).
+  // A chip exists only while its bucket has matches, so a chosen bucket that
+  // empties took its own chip with it and left the rail with NOTHING pressed
+  // above the empty-filter sentence. Two ways in, both real: `?filter=live` on
+  // a hub with no live match, and — the common one — a live match ENDING under
+  // a spectator who tapped Live, because `use-live-competition.ts` swaps the
+  // whole document on every tick (design R10). Falling back to the ladder moves
+  // the view on its own instead of stranding it.
+  //
+  // `counts[chosen] > 0` also catches an out-of-domain `?filter=` value that a
+  // Task 11/12 caller reads off a URL: `counts["nonsense"]` is `undefined`,
+  // `undefined > 0` is false, and the ladder answers.
+  //
+  // With a team chosen the ladder reads THAT team's matches, or a team with one match to play would open on Live (someone else's)
+  // over "No matches here". A team with none at all - or none read yet - keeps the competition's answer. The chips' totals stay the
+  // competition's, and a tapped chip still wins.
+  const filter =
+    chosen !== null && counts[chosen] > 0 ? chosen : (defaultMatchesFilter(hubBucketTotals({ matches: mine })) ?? defaultMatchesFilter(counts));
+
   // The ABSOLUTE empty case, stated first and before any rail is built —
   // `defaultMatchesFilter`'s own rule, repeated here because it is the same
   // rule: a competition with no fixtures has nothing to filter, and three
@@ -298,17 +313,11 @@ export function MatchesTab({
   // the list by day, so the chips (which count it) and the list agree.
   const pagedRounds = new Set((doc.roundPages ?? []).map((p) => p.key));
 
-  const served = listable.filter(
-    (match) =>
-      match.bucket === filter &&
-      (division === null || match.divisionSlug === division) &&
-      (team === null || matchHasTeam(match, teamIds)) &&
-      (team !== null || !pagedRounds.has(hubRoundKey(match))),
-  );
-  // What was read and is not served: the team's matches in the folded rounds. A served match always wins over its read copy.
-  const servedIds = new Set(doc.matches.map((match) => match.fixtureId));
-  const folded = teamInPaged ? (read.rows ?? []).filter((match) => match.bucket === filter && !servedIds.has(match.fixtureId) && !hiddenCard(match)) : [];
-  const shown = sortHubMatches([...served, ...folded]);
+  const inScope =
+    team !== null
+      ? mine
+      : listable.filter((match) => (division === null || match.divisionSlug === division) && !pagedRounds.has(hubRoundKey(match)));
+  const shown = sortHubMatches(inScope.filter((match) => match.bucket === filter));
   // Only an answered read can say a team has nothing here.
   const reading = teamInPaged && read.rows === null;
   // `sortHubMatches` reads completed newest-first and `groupByDay` then re-sorts

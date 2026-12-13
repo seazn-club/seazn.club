@@ -123,6 +123,31 @@ describe("#239: a team chosen in a paged division", () => {
   });
 });
 
+// The chip a chosen team's list opens on is read off the team's matches, the ones in folded rounds included.
+describe("#239: the chip a team's list opens on, in a paged division", () => {
+  /** "pz" (in the division, drawn into nothing by the scene) takes a seat in two played rounds, both folded: it is out. */
+  const out = {
+    ...full,
+    matches: full.matches.map((x) =>
+      x.fixtureId === "P3-7" || x.fixtureId === "P5-7" ? { ...x, header: { ...x.header, sides: [koSide("Late Larks", "pz"), x.header.sides[1]] as typeof x.header.sides } } : x,
+    ),
+  };
+  const pressed = (t: Tree) =>
+    ["live", "upcoming", "completed"].filter((b) => propsOf(byTestid(t, `mh-filter-${b}`) ?? ({ props: {} } as ReactElement))["aria-pressed"] === true);
+
+  it("opens on Completed once the read answers, though the competition's own chip is Upcoming", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ok: true, data: hubEntrantMatches(out, "premier", "pz") }), { status: 200 }));
+    const doc = windowHubDoc(out);
+    expect(doc.matches.some((x) => x.header.sides.some((s) => s.entrantId === "pz")), "premise: none of its matches is served").toBe(false);
+    expect(pressed(mount({ doc }).tree()), "premise: the competition's chip").toEqual(["upcoming"]);
+    const i = mount({ doc, initialTeam: "pz" });
+    await settle();
+    expect(pressed(i.tree())).toEqual(["completed"]);
+    expect(shown(i.tree())).toEqual(["P5-7", "P3-7"]);
+    expect(byTestid(i.tree(), "mh-matches-team-empty")).toBeUndefined();
+  });
+});
+
 // #142 on the team's list: the match read from a folded round is left out when it is untimed with an unknown side.
 describe("#142: a team's folded matches with an unknown side and no time", () => {
   it("is not listed, and the Upcoming total does not count it", async () => {

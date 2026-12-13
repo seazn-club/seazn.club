@@ -732,3 +732,69 @@ describe("MatchesTab - untimed matches with an unknown side (#142)", () => {
     expect(listed(h, ["gone", "u1"])).toEqual(["u1"]);
   });
 });
+
+// With a team chosen and no chip tapped, the chip that opens is chosen from THAT team's matches. Read off the whole competition, a
+// team with an upcoming match opened on Live (another team's) over "No matches here".
+describe("MatchesTab find your team: the chip the tab opens on", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** "xs" v "ys" is live; the Kingfishers play later and played yesterday; the Zeds are out (one result). */
+  const liveDoc = hubDoc({
+    matches: [
+      vs("now", "live", "2026-09-05T11:00:00Z", "open", "xs", "ys"),
+      vs("next", "upcoming", "2026-09-05T15:00:00Z", "open", "king", "xs"),
+      vs("done", "completed", "2026-09-04T10:00:00Z", "open", "king", "ys"),
+      vs("out", "completed", "2026-09-03T10:00:00Z", "open", "zed", "ys"),
+    ],
+    teams: ["king", "xs", "ys", "zed", "idle"].map((id) => team(id, `The ${id}`, null, null, { divisionSlug: "open" })),
+  });
+  const ids = (h: string) => [...h.matchAll(/data-testid="mh-match-(now|next|done|out)"/g)].map((x) => x[1]).sort();
+  const pressed = (h: string) => [...h.matchAll(/data-testid="mh-filter-([a-z]+)"[^>]*aria-pressed="true"/g)].map((x) => x[1]);
+  const at = (initialTeam: string | null, over: Partial<MatchesTabProps> = {}) => render(liveDoc, { initialTeam, ...over });
+
+  it("premise: with no team the tab opens on Live", () => {
+    const h = at(null);
+    expect(pressed(h)).toEqual(["live"]);
+    expect(ids(h)).toEqual(["now"]);
+  });
+
+  it("a team with a match still to play opens on Upcoming, not on another team's live match; the chip totals are unfiltered", () => {
+    const h = at("king");
+    expect(pressed(h)).toEqual(["upcoming"]);
+    expect(ids(h)).toEqual(["next"]);
+    expect(h).not.toContain(`data-testid="mh-matches-team-empty"`);
+    expect(h).toMatch(/data-testid="mh-filter-live"[^>]*>Live 1</);
+    expect(h).toMatch(/data-testid="mh-filter-completed"[^>]*>Completed 2</);
+  });
+
+  it("a knocked-out team opens on Completed", () => {
+    const h = at("zed");
+    expect(pressed(h)).toEqual(["completed"]);
+    expect(ids(h)).toEqual(["out"]);
+  });
+
+  it("a team that is on court opens on Live", () => {
+    const h = at("xs");
+    expect(pressed(h)).toEqual(["live"]);
+    expect(ids(h)).toEqual(["now"]);
+  });
+
+  it("a team with no match at all keeps the competition's chip and says there are none", () => {
+    const h = at("idle");
+    expect(pressed(h)).toEqual(["live"]);
+    expect(h).toContain("No matches here for The idle.");
+  });
+
+  it("a tapped chip still wins, and so does a `?filter=` link", () => {
+    expect(at("king", { initialFilter: "live" })).toContain("No matches here for The king.");
+    const i = renderIsland(MatchesTab, { doc: liveDoc, dict: en as Dict, locale: "en" as const, now: NOW, initialTeam: "king" } as MatchesTabProps);
+    const shown = () => i.tree().filter((el) => el.type === MatchCard).map((el) => (propsOf(el).match as { fixtureId: string }).fixtureId);
+    const chip = (testid: string) => propsOf(walk(i.tree()).find((el) => propsOf(el)["data-testid"] === testid)!);
+    expect(shown(), "premise: the team's own chip first").toEqual(["next"]);
+    (chip("mh-filter-completed").onClick as () => void)();
+    expect(shown()).toEqual(["done"]);
+    (chip("mh-filter-live").onClick as () => void)();
+    expect(shown()).toEqual([]);
+    expect(i.tree().some((el) => propsOf(el)["data-testid"] === "mh-matches-team-empty")).toBe(true);
+  });
+});
