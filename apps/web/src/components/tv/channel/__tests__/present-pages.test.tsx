@@ -14,11 +14,13 @@ import { builtinModules } from "@seazn/engine/sports";
 import { defaultOrderOf } from "@seazn/engine/testkit";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-const { getPublicDivision, getPublicCompetition } = vi.hoisted(() => ({
+const { getPublicDivision, getPublicCompetition, onCourtNow } = vi.hoisted(() => ({
   getPublicDivision: vi.fn(),
   getPublicCompetition: vi.fn(),
+  /** What `liveCourtMatches` answers: nothing on court, until a test puts a match there (and takes it away again). */
+  onCourtNow: { matches: [] as unknown[] },
 }));
 
 vi.mock("next/font/google", () => ({ Archivo: () => ({ variable: "font-tv-sentinel", className: "" }) }));
@@ -33,14 +35,14 @@ vi.mock("@/server/public-site/data", async (importOriginal) => ({
   getPublicDivision,
   getPublicCompetition,
 }));
-// The channel's two reads that touch the database: nothing finished, nothing on court.
+// The channel's two reads that touch the database: nothing finished, and what is on court (nothing, unless a test says so).
 vi.mock("@/server/tv/channel/deck", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   finishTimesOf: async () => new Map(),
 }));
 vi.mock("@/server/tv/court-view", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  liveCourtMatches: async () => [],
+  liveCourtMatches: async () => onCourtNow.matches,
 }));
 
 import PresentDivisionPage from "@/app/(public)/live/(kiosk)/[orgSlug]/[competitionSlug]/[divisionSlug]/present/page";
@@ -49,6 +51,8 @@ import { getDictionary } from "@/lib/i18n";
 import { t } from "@/lib/i18n-runtime";
 import { LOCALES } from "@/lib/i18n-constants";
 import { unpinnedRulesDoc } from "@/server/engine-db/__tests__/helpers/table-rules-doc";
+import { TV_LABEL_DICT_KEYS } from "@/components/tv/core/tv-labels";
+import { matchOf } from "../../designs/__tests__/_frame";
 import { TurnScene, type ChannelScreenProps } from "../channel-screen";
 import { playlistOf } from "../playlist";
 
@@ -323,9 +327,74 @@ describe("a fixtures row names its round, not the organiser's code", () => {
     // The code an organiser's board used to print: `R` and the number.
     const code = t(ui, "slideshow.round", { round: 3 });
     expect(rows.includes(`>${code}<`), `no "${code}" code on any row`).toBe(false);
-    const named = ROUND_WORDS.map(([key, vars]) => t(ui, key, vars)).filter((word) => shows(rows, word) || rows.includes(esc(word)));
-    expect(named.length, `round names drawn: ${named.join(" | ")}`).toBeGreaterThan(1);
+    expect(turns.some((h) => h.includes(`>${code}<`)), `no "${code}" code on any turn`).toBe(false);
     for (const [key, vars] of ROUND_WORDS) expect(t(ui, key, vars).startsWith("bracket."), key).toBe(false);
+    // EVERY round the board plays is named, in the org's language, somewhere on the screen's turns (the rows and the bracket's headings).
+    const names = ROUND_WORDS.map(([key, vars]) => t(ui, key, vars));
+    expect(names.filter((name) => !turns.some((h) => shows(h, name))), `round names not drawn on any turn`).toEqual([]);
+    expect(names.length, "anti-vacuity: the rounds checked").toBe(ROUND_WORDS.length);
+  });
+
+  it("es org: no English round name is left on any turn (the en org, above, DOES show them)", async () => {
+    const [en, es] = await Promise.all([getDictionary("en", "ui"), getDictionary("es", "ui")]);
+    const { turns } = drawn(await divisionPage(orgData("es", DOUBLE_ELIM)));
+    const esNames = ROUND_WORDS.map(([key, vars]) => t(es, key, vars));
+    const englishNames = ROUND_WORDS.map(([key, vars]) => t(en, key, vars)).filter((name) => !esNames.includes(name));
+    expect(englishNames.length, "some en round name must differ from es to witness a leak").toBeGreaterThan(0);
+    expect(englishNames.filter((name) => turns.some((h) => shows(h, name)))).toEqual([]);
+  });
+});
+
+// --- a match in play on court: the live turn draws the sport's own board in the org's language ------------------------------------
+// The public screen's live scene is the same court board the signed-in screen draws, handed the org's words (`tvLabelsFrom` over its
+// `public` dictionary) and no running time. The read that finds the match needs a database and is the one seam mocked here; what is
+// pinned is what the page does with what it returns: the live turn is aired, and its words are the org's. Expected words come from the
+// dictionaries by the key each label is read from (`TV_LABEL_DICT_KEYS`), the leak probes are the English values es spells differently.
+const BADMINTON = { sides: [{ name: "R. Kumar / S. Lee", colour: null }, { name: "T. Brandt / J. Oyelaran", colour: null }] };
+const liveMatch = () => ({
+  match: matchOf({ elapsed: null, sides: BADMINTON.sides as ReturnType<typeof matchOf>["sides"] }),
+  sportKey: "badminton",
+  courtName: "Pista 1",
+  divisionName: "Open",
+});
+const labelValues = async (locale: "en" | "es") => {
+  const dict = await getDictionary(locale, "public");
+  const words = (["live", "historyInPlay", "levelMid"] as const).map((label) => t(dict, TV_LABEL_DICT_KEYS[label]));
+  for (const word of words) expect(word.startsWith("tv.") || word.startsWith("overlay."), `${word} resolves`).toBe(false);
+  return words;
+};
+
+describe("a match in play on court: the live turn speaks the organisation's language", () => {
+  afterEach(() => {
+    onCourtNow.matches = [];
+  });
+
+  it("es org: the live board's chip and level words are the es dictionary's, and none of the English ones is left", async () => {
+    onCourtNow.matches = [liveMatch()];
+    const [en, es] = [await labelValues("en"), await labelValues("es")];
+    const englishOnly = en.filter((word) => !es.includes(word));
+    expect(englishOnly.length, "anti-vacuity: es spells most of the words differently").toBeGreaterThan(1);
+
+    const page = await divisionPage(orgData("es"));
+    const live = playlistOf(page.props.data).live;
+    expect(live.length, "the screen airs the match in play as a live turn").toBe(1);
+    const html = renderToStaticMarkup(createElement(TurnScene, { turn: live[0]!, data: page.props.data, words: page.props.words, tvLabels: page.props.tvLabels, health: "live", reducedMotion: true, liveClock: NOW, matchTime: false }));
+    expect(html, "the board of the sport").toContain('data-sport="badminton"');
+    expect(html, "the match is on it").toContain("R. Kumar");
+    expect(es.filter((word) => shows(html, word)).length, `es words drawn: ${es.join(", ")}`).toBeGreaterThan(1);
+    expect(englishOnly.filter((word) => shows(html, word))).toEqual([]);
+    expect(html, "a public screen shows no running time").not.toContain('data-testid="tv-clock"');
+  });
+
+  it("en org (the positive pair): the same match draws the English words the es page does not", async () => {
+    onCourtNow.matches = [liveMatch()];
+    const [en, es] = [await labelValues("en"), await labelValues("es")];
+    const englishOnly = en.filter((word) => !es.includes(word));
+    const page = await divisionPage(orgData("en"));
+    const live = playlistOf(page.props.data).live;
+    expect(live.length).toBe(1);
+    const html = renderToStaticMarkup(createElement(TurnScene, { turn: live[0]!, data: page.props.data, words: page.props.words, tvLabels: page.props.tvLabels, health: "live", reducedMotion: true, liveClock: NOW, matchTime: false }));
+    expect(englishOnly.filter((word) => shows(html, word)).length, `English words the probes can see: ${englishOnly.join(", ")}`).toBeGreaterThan(0);
   });
 });
 

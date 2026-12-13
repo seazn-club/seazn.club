@@ -1,7 +1,7 @@
 "use client";
 // The channel's feed on the two PAGE-fed screens (hall TV slideshow, Task 6): the signed-in board and the public Present screen get
-// their data by the page being rendered again (`refresh`, in practice `router.refresh()`). This is the old board's realtime and poll
-// (`v2/slideshow.tsx`, moved here, not rewritten) plus the screen's health.
+// their data by the page being rendered again (`refresh`, in practice `router.refresh()`). This is the realtime and poll the noticeboard board
+// had before the channel replaced it (moved here, not rewritten) plus the screen's health.
 //
 // Refresh is entitlement-split (doc 09 §4 pattern, same as live-score): an org with `realtime` subscribes to `division:{id}`
 // broadcasts and refreshes on push, with a slow safety read behind it; everyone else (and any subscription failure) polls. Since

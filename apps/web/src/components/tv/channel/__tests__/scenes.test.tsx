@@ -12,8 +12,6 @@ import { declaredCfgs, defaultOrderOf } from "@seazn/engine/testkit";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { nameEm } from "@/components/kiosk/name-width";
-import { SideName } from "@/components/v2/slideshow-score";
 import { SPORTS, goldenMoments, type GoldenMoment } from "@/lib/score/__tests__/_golden";
 import { unpinnedRulesDoc } from "@/server/engine-db/__tests__/helpers/table-rules-doc";
 import { buildPublicDivisionSlides, type PublicSlideInput } from "@/server/slideshow-data";
@@ -503,12 +501,3 @@ describe("every sport draws the three list scenes", () => {
   });
 });
 
-describe("the slideshow's score takes the face's width factor", () => {
-  it("defaults to the board's condensed face, and takes the channel's own", () => {
-    const name = "Rao / Iyer";
-    const em = (factor?: number) =>
-      Number(/--ss-name-em:([\d.]+)/.exec(html(createElement(SideName, { name, winner: false, lost: false, ...(factor === undefined ? {} : { factor }) })))![1]);
-    expect(em()).toBe(Math.round(nameEm(name) * 0.75 * 100) / 100);
-    expect(em(1)).toBe(nameEm(name));
-  });
-});

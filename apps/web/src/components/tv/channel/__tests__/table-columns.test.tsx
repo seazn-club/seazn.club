@@ -312,7 +312,7 @@ describe("a header fits its track on one line, in every locale (a header is `now
 });
 
 // ---- a 43-character name on every realistic shape, at 1920 ---------------------------------------------------------------------------
-describe("at 1920 the 43-character name fits one line on every realistic table shape", () => {
+describe("at 1920 the 43-character name: whole on one line with no tie-breaks; with the two tie-breaks, on the smaller shapes, and cut (never wrapped) on the widest", () => {
   const LONG43 = "Northern Harbour Rovers Football Club U18 A";
 
   it("the estimate the sheet sizes a name by is never under the real width, so a name sized to its room is not cut", () => {

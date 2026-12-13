@@ -1,7 +1,7 @@
 // One screen of a knockout stage (design §5, Review Focus 5): court lines for connectors, winners heavy, losers standing back,
 // the live match outlined in the signal colour. The turn (`bracket-turns.ts`) says what is on it; this places it. Everything
 // is a share of the plot, so nothing is measured in the browser and nothing leaves the screen. The geometry is the
-// slideshow's own (`v2/slideshow.tsx`): the engine's layouts, the two sides facing, the lanes over one another.
+// old noticeboard's own: the engine's layouts, the two sides facing, the lanes over one another.
 import type { CSSProperties, ReactElement } from "react";
 import { doubleElimBracket, pagePlayoffBracket, twoSidedBracket } from "@seazn/engine/scheduling/bracket-layout";
 import { LineCells, ScoreTag, scoreTracks, type ScoreTracks } from "@/components/v2/slideshow-score";

@@ -10,7 +10,8 @@ import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
 import { PLAY_WORD_KEYS } from "@/components/overlay/designs/clock-goal/labels";
-import { LOCALES, type Locale } from "@/lib/i18n-constants";
+import { kioskWordsFrom } from "@/components/kiosk/kiosk-words";
+import { LOCALES, type Dict, type Locale } from "@/lib/i18n-constants";
 import { channelWords, slideshowLabels } from "@/server/slideshow-labels";
 
 const UI: Record<Locale, Record<string, string>> = { en: enUi, es: esUi, fr: frUi, nl: nlUi };
@@ -96,6 +97,31 @@ describe("the channel's words", () => {
     }
     expect(checked).toBe(PLAY_WORD_KEYS.length * 4);
     expect(PLAY_WORD_KEYS.length, "premise: there are clock words to carry").toBeGreaterThan(0);
+  });
+
+  // The kiosk chrome the signed-in and Present screens mount (full screen, the screen-awake fallback) is the hall TV's own three
+  // words, read from each language's public dictionary (the old board's `slideshow-kiosk` words claim, ported here).
+  it("the kiosk chrome's three words are the hall TV's own, in each of the four languages", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      expect(channelWords(locale).kiosk, locale).toEqual({
+        fullscreenEnter: PUBLIC[locale]["tv.fullscreen.enter"],
+        fullscreenExit: PUBLIC[locale]["tv.fullscreen.exit"],
+        wakeLockUnsupported: PUBLIC[locale]["tv.wakeLock.unsupported"],
+      });
+      // The product's own reader of the same words (the court screens use it) answers the same.
+      expect(channelWords(locale).kiosk, `${locale}: the court screens' reader`).toEqual(kioskWordsFrom(PUBLIC[locale] as unknown as Dict));
+      for (const word of Object.values(channelWords(locale).kiosk)) {
+        expect(word, locale).toEqual(expect.any(String));
+        expect(word.trim(), locale).not.toBe("");
+        // A word read from the wrong place would come back as the key itself.
+        expect(word, locale).not.toMatch(/^tv\./);
+      }
+      checked++;
+    }
+    expect(checked).toBe(4);
+    // Not English under another name: the differential the check above could not see.
+    for (const locale of ["es", "fr", "nl"] as const) expect(channelWords(locale).kiosk.fullscreenEnter, locale).not.toBe(channelWords("en").kiosk.fullscreenEnter);
   });
 
   // `desk.needsYou.unscheduled.sub` tells the organiser what this screen shows for a match with no time.

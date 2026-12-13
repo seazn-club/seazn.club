@@ -373,7 +373,6 @@ export type Slide =
       division: string;
       title: string;
       items: FixtureSlideItem[];
-      page?: SlidePage;
     }
   | {
       kind: "bracket";

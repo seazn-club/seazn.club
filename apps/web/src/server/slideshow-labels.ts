@@ -1,6 +1,6 @@
 import "server-only";
-// Every user-facing string of the noticeboard <Slideshow> (components/v2/
-// slideshow.tsx), resolved on the server in ONE locale and handed to the
+// Every user-facing string of the hall TV channel's two page-fed screens (the signed-in noticeboard and the public
+// /present kiosk: components/tv/channel), resolved on the server in ONE locale and handed to the
 // client component as a prop (R10e u1). The public /present kiosk passes the
 // org's `default_locale` — the same locale `buildPublicDivisionSlides` builds
 // its slides in (N1c) — so a board's chrome and its slides cannot disagree.
@@ -38,8 +38,6 @@ export interface SlideshowLabels {
   exit: string;
   back: string;
   live: string;
-  emptyTitle: string;
-  emptyBody: string;
   entrant: string;
   played: string;
   won: string;
@@ -57,8 +55,6 @@ export interface SlideshowLabels {
   vs: string;
   tbd: string;
   sponsors: string;
-  /** Template: `{n}`, the 1-based slide number. */
-  slide: string;
   /** Template: `{n}`, the rung number. */
   rung: string;
   final: string;
@@ -91,8 +87,6 @@ export function slideshowLabels(locale: string | null | undefined): SlideshowLab
     exit: m("slideshow.exit"),
     back: m("slideshow.back"),
     live: m("chip.live"),
-    emptyTitle: m("slideshow.empty.title"),
-    emptyBody: m("slideshow.empty.body"),
     entrant: m("slideshow.col.entrant"),
     played: m("slideshow.col.played"),
     won: m("slideshow.col.won"),
@@ -106,7 +100,6 @@ export function slideshowLabels(locale: string | null | undefined): SlideshowLab
     vs: m("schedule.vs"),
     tbd: m("bracket.tbd"),
     sponsors: m("sponsors.title"),
-    slide: m("slideshow.slideN"),
     rung: m("slideshow.rung"),
     final: m("bracket.round.final"),
     winnersBracket: m("bracket.winners"),

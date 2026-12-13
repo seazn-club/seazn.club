@@ -1,15 +1,21 @@
 // The scoring QR is shown ONLY on `/tv/{code}` and a court screen (hall TV Task 4 Step 1b, spec §5.4 and the anti-goal "the scoring QR
 // leaks onto the stream scene or the public kiosk"; re-cut in hall TV slideshow Task 8, when the channel replaced the slideshow).
-// Its two doors are the TV court screen (`components/tv/core/tv-screen`) and the minting module (`server/tv/scoring-qr`). Three rules:
+// Its doors are the TV court screen (`components/tv/core/tv-screen`), the minting module (`server/tv/scoring-qr`) and the two files that
+// module stands on or hands its answer through: the mint itself (`server/usecases/device-links`, `provideTvScoringLink`) and the view
+// endpoint (`server/tv/view-endpoint`, which puts the scoring path on a court screen's poll). Three rules:
 //
 //   1. OVERLAY surfaces (`components/overlay/**`, `app/overlay/**`, `server/overlay/**`) keep the full ban: nothing of the TV tree
-//      and never the mint. A stream scene draws no board of the TV's.
+//      and never the mint (nor the device-link usecase or the view endpoint). A stream scene draws no board of the TV's.
 //   2. BOARD surfaces (the public kiosk route group, the signed-in slideshow routes, the shared kiosk chrome, the slideshow's server
 //      files and the kiosk phone card) draw the CHANNEL, so they may import `components/tv/channel/**` and two leaves of the core
-//      (`tv-face`, `tv-labels`) and nothing else of the TV tree, and never the mint. A DIRECT-import sweep, type imports included
-//      (a type is a coupling).
-//   3. The channel itself reaches neither door, however far down: the transitive VALUE imports of `components/tv/channel/**` and
-//      `server/tv/channel/**` hold neither `server/tv/scoring-qr` nor `components/tv/core/tv-screen`. Rule 2 cannot see past one hop;
+//      (`tv-face`, `tv-labels`) and nothing else of the TV tree, and never the mint, the device-link usecase or the view endpoint.
+//      A DIRECT-import sweep, type imports included (a type is a coupling).
+//   3. The channel itself reaches no door, however far down: the transitive VALUE imports of `components/tv/channel/**` and
+//      `server/tv/channel/**` hold none of `server/tv/scoring-qr`, `server/tv/view-endpoint` nor `components/tv/core/tv-screen`, and
+//      no file of that closure names the mint's function (`provideTvScoringLink`) but its own module. The module
+//      `server/usecases/device-links` IS in the closure (the link store, `server/tv/links.ts`, revokes through it), so it is held at ONE
+//      HOP instead: the channel's own files (and every board surface above) import it, the view endpoint and the wrapper nowhere,
+//      type imports included. Rule 2 cannot see past one hop;
 //      this is the part that can. Type imports are erased at build and are not followed, which is also why a channel file may name a
 //      TV type. The files walked are printed, and none walked is a failure.
 //
@@ -30,6 +36,17 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const TV_COMPONENTS = join(SRC, "components/tv");
 const CHANNEL = join(TV_COMPONENTS, "channel");
 const SCORING_QR = join(SRC, "server/tv/scoring-qr");
+/** The mint the wrapper above stands on (`provideTvScoringLink`) and the endpoint that puts the minted path on a court screen's poll:
+ *  a surface that reached either would not need the wrapper at all. */
+const DEVICE_LINKS = join(SRC, "server/usecases/device-links");
+const VIEW_ENDPOINT = join(SRC, "server/tv/view-endpoint");
+const MINT_DOORS: readonly [string, string][] = [
+  ["the scoring-QR minting module", SCORING_QR],
+  ["the device-link usecase (the scoring link's mint)", DEVICE_LINKS],
+  ["the TV view endpoint (it hands the scoring path)", VIEW_ENDPOINT],
+];
+/** Why `to` is one of the mint's doors, or null. */
+const mintRefusal = (to: string): string | null => MINT_DOORS.find(([, door]) => within(to, door))?.[0] ?? null;
 const TV_SCREEN = join(TV_COMPONENTS, "core/tv-screen");
 /** The two leaves of the TV core a board surface may name besides the channel. */
 const CORE_LEAVES = [join(TV_COMPONENTS, "core/tv-face"), join(TV_COMPONENTS, "core/tv-labels")];
@@ -56,21 +73,28 @@ function resolved(fromFile: string, specifier: string): string | null {
   if (specifier.startsWith(".")) return resolve(dirname(fromFile), specifier);
   return null;
 }
-const within = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}/`);
+function within(path: string, folder: string): boolean {
+  return path === folder || path.startsWith(`${folder}/`);
+}
 
 /** Rule 1: why `specifier` (named by `fromFile`) is a way to the TV tree or the mint, or null. */
 function overlayRefusal(fromFile: string, specifier: string): string | null {
   const to = resolved(fromFile, specifier);
   if (to === null) return null;
   if (within(to, TV_COMPONENTS)) return "the TV components";
-  if (within(to, SCORING_QR)) return "the scoring-QR minting module";
-  return null;
+  return mintRefusal(to);
+}
+/** Rule 3's one-hop half: why a channel file may not import `specifier` (a door of the mint, whatever its kind of import), or null. */
+function channelRefusal(fromFile: string, specifier: string): string | null {
+  const to = resolved(fromFile, specifier);
+  return to === null ? null : mintRefusal(to);
 }
 /** Rule 2: why a board surface may not import `specifier`, or null. The channel and two core leaves are allowed; the rest of the TV tree is not. */
 function boardRefusal(fromFile: string, specifier: string): string | null {
   const to = resolved(fromFile, specifier);
   if (to === null) return null;
-  if (within(to, SCORING_QR)) return "the scoring-QR minting module";
+  const mint = mintRefusal(to);
+  if (mint !== null) return mint;
   if (within(to, TV_COMPONENTS) && !within(to, CHANNEL) && !CORE_LEAVES.includes(to)) return "the TV tree beyond the channel and its two core leaves";
   return null;
 }
@@ -113,6 +137,9 @@ function valueClosure(roots: readonly string[], read: Read): Set<string> {
   }
   return seen;
 }
+/** A source with its comments taken out: a mention in prose is not a call. */
+const codeOf = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+const callsTheMint = (file: string): boolean => /\bprovideTvScoringLink\b/.test(codeOf(diskRead(file) ?? ""));
 const rootsOf = (...dirs: string[]): string[] => dirs.flatMap((d) => sourcesUnder(join(SRC, d)).map((s) => s.path));
 const rel = (path: string): string => path.slice(SRC.length + 1);
 /** A walked file as the module path a specifier would name (no extension), so it compares with the doors. */
@@ -121,11 +148,13 @@ const modulePath = (file: string): string => file.replace(/\.tsx?$/, "").replace
 describe("the scoring QR stays on /tv/{code}", () => {
   it("PREMISE: rule 1 refuses the TV tree and the mint, by alias and by relative climb, and passes their neighbours", () => {
     const from = join(SRC, "components/overlay/core/overlay-core.tsx");
-    const refused = ["@/components/tv/designs", "@/components/tv/core/tv-stage", "@/components/tv/channel/channel-screen", "../../tv/core/tv-stage", "../../../components/tv", "@/server/tv/scoring-qr", "../../../server/tv/scoring-qr"];
+    const refused = ["@/components/tv/designs", "@/components/tv/core/tv-stage", "@/components/tv/channel/channel-screen", "../../tv/core/tv-stage", "../../../components/tv", "@/server/tv/scoring-qr", "../../../server/tv/scoring-qr", "@/server/usecases/device-links", "../../../server/usecases/device-links", "@/server/tv/view-endpoint"];
     const allowed = [
       "react",
       "@/server/tv/court-view",
       "@/server/tv/links",
+      "@/server/usecases/device-links-panel", // a name that merely begins with "device-links"
+      "@/server/tv/view-endpoints-note", // and one that merely begins with "view-endpoint"
       "@/components/overlay/designs",
       "@/components/v2/tv-links-panel", // a name that merely begins with "tv"
       "../designs/types",
@@ -152,6 +181,7 @@ describe("the scoring QR stays on /tv/{code}", () => {
       "../../../../components/tv/channel/channel-screen",
       "@/server/tv/channel/view", // the channel's server read is the TV tree's own server folder, not the mint
       "@/server/tv/court-view",
+      "@/server/usecases/device-links-panel", // a name that merely begins with "device-links"
       "@/lib/seazn-qr",
       "react",
     ];
@@ -166,6 +196,9 @@ describe("the scoring QR stays on /tv/{code}", () => {
       "../../../../components/tv/core/tv-screen",
       "@/server/tv/scoring-qr",
       "../../../../server/tv/scoring-qr",
+      "@/server/usecases/device-links", // the mint the wrapper stands on
+      "../../../../server/usecases/device-links",
+      "@/server/tv/view-endpoint", // the endpoint that hands the scoring path
     ];
     for (const s of allowed) expect(boardRefusal(from, s), s).toBeNull();
     for (const s of refused) expect(boardRefusal(from, s), s).not.toBeNull();
@@ -254,8 +287,33 @@ describe("the scoring QR stays on /tv/{code}", () => {
     expect(walked, "the walk followed the live scene's design lookup").toContain("components/tv/designs/index.ts");
     expect(walked, "and the shared words").toContain("components/tv/core/tv-labels.ts");
     expect(walked, "and into the server read").toContain("server/tv/court-view.ts");
-    const doors = [...closure].filter((f) => within(modulePath(f), SCORING_QR) || modulePath(f) === TV_SCREEN).map(rel);
-    expect(doors, "no value import chain from the channel reaches a door of the QR").toEqual([]);
+    const doors = [...closure].filter((f) => within(modulePath(f), SCORING_QR) || within(modulePath(f), VIEW_ENDPOINT) || modulePath(f) === TV_SCREEN).map(rel);
+    expect(doors, "no value import chain from the channel reaches the wrapper, the view endpoint or the court screen").toEqual([]);
+    // The usecase module is reached legitimately (`server/tv/links.ts` revokes through it): what must not be reached is the mint's function.
+    expect(walked, "premise: the walk does reach the usecase module (so the check below is not vacuous)").toContain("server/usecases/device-links.ts");
+    const namingTheMint = [...closure].filter((f) => within(modulePath(f), DEVICE_LINKS) === false && callsTheMint(f)).map(rel);
+    expect(namingTheMint, "no file the channel reaches calls the scoring-link mint").toEqual([]);
+  });
+
+  it("rule 3, one hop: no channel file imports the wrapper, the device-link usecase or the view endpoint, type imports included (files and specifiers counted)", () => {
+    const sources = [...sourcesUnder(join(SRC, "components/tv/channel")), ...sourcesUnder(join(SRC, "server/tv/channel"))];
+    let specifiers = 0;
+    const breaches: string[] = [];
+    for (const { path, src } of sources) {
+      for (const s of specifiersOf(path, src)) {
+        specifiers++;
+        const why = channelRefusal(path, s.from);
+        if (why !== null) breaches.push(`${rel(path)}: "${s.from}" reaches ${why}`);
+      }
+    }
+    console.log(`scoring-qr isolation, rule 3 one hop: ${sources.length} files, ${specifiers} specifiers checked`);
+    expect(sources.length, "anti-vacuity: no channel source read").toBeGreaterThan(10);
+    expect(specifiers, "anti-vacuity: no specifier parsed").toBeGreaterThan(sources.length);
+    expect(breaches).toEqual([]);
+    // The refusal can say yes: each door, by alias and by relative climb, from a channel file; and its neighbours it lets through.
+    const from = join(SRC, "server/tv/channel/view.ts");
+    for (const s of ["@/server/usecases/device-links", "../../usecases/device-links", "@/server/tv/view-endpoint", "../view-endpoint", "@/server/tv/scoring-qr", "../scoring-qr"]) expect(channelRefusal(from, s), s).not.toBeNull();
+    for (const s of ["@/server/tv/links", "../court-view", "@/server/usecases/device-links-panel", "@/server/tv/view-endpoints-note", "react"]) expect(channelRefusal(from, s), s).toBeNull();
   });
 
   // THE POSITIVE PAIR (hall TV court screens, Task 7): the sweeps above would stay green if the TV tree were imported by nobody, or if
@@ -270,10 +328,19 @@ describe("the scoring QR stays on /tv/{code}", () => {
     expect(door.length, "anti-vacuity: the view endpoint was read").toBe(1);
     const reaches = specifiersOf(door[0]!.path, door[0]!.src).filter((s) => within(resolved(door[0]!.path, s.from) ?? "", SCORING_QR));
     expect(reaches.length, "the door that hands the scoring path imports the mint").toBeGreaterThan(0);
+    // The wrapper stands on the usecase that really mints: the two files rule 3 now names are the real ones.
+    const wrapper = sourcesUnder(join(SRC, "server/tv")).filter(({ path }) => /scoring-qr\.ts$/.test(path));
+    expect(wrapper.length, "anti-vacuity: the mint wrapper was read").toBe(1);
+    expect(specifiersOf(wrapper[0]!.path, wrapper[0]!.src).some((s) => !s.typeOnly && within(resolved(wrapper[0]!.path, s.from) ?? "", DEVICE_LINKS)), "the wrapper imports the device-link usecase").toBe(true);
+    expect(readFileSync(join(SRC, "server/usecases/device-links.ts"), "utf8"), "and that usecase declares the mint").toContain("export async function provideTvScoringLink");
     // The same walker, started at the TV route, DOES find both doors.
     const fromTv = [...valueClosure(rootsOf("app/tv"), diskRead)].map(modulePath);
     expect(fromTv, "the walker sees the TV screen from the TV route").toContain(TV_SCREEN);
     expect(fromTv.some((f) => within(f, SCORING_QR)), "and the minting module").toBe(true);
+    expect(fromTv.some((f) => within(f, DEVICE_LINKS)), "and the device-link usecase under it").toBe(true);
+    expect(fromTv.some((f) => within(f, VIEW_ENDPOINT)), "and the view endpoint").toBe(true);
+    // And the mint's function is named, from the TV route, by the wrapper: the symbol check of rule 3 can find a caller.
+    expect([...valueClosure(rootsOf("app/tv"), diskRead)].filter((f) => !within(modulePath(f), DEVICE_LINKS) && callsTheMint(f)).map((f) => rel(f))).toContain("server/tv/scoring-qr.ts");
     // And the guarded surfaces really are different from the mount: none of them is under app/tv.
     for (const [label, dir] of [...OVERLAY, ...BOARDS]) expect(within(join(SRC, "app/tv"), dir), `${label} is not the TV route`).toBe(false);
   });

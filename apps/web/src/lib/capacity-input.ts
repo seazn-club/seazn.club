@@ -9,7 +9,7 @@
 // Deliberately does NOT import `@seazn/engine/scheduling` (the barrel):
 // that barrel re-exports the whole solver (see scheduling/index.ts's header;
 // before engine split D11 it also reached the @grpc stack, which now lives in
-// `@seazn/scheduler`) — `bracket-panel.tsx`/`slideshow.tsx` once shipped that
+// `@seazn/scheduler`) — `bracket-panel.tsx` and the old noticeboard board once shipped that
 // stack into the browser bundle and broke the production build until Task 11
 // found it. Every engine import here is
 // a LEAF declared in package.json: `./scheduling/capacity` (this feature's

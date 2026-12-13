@@ -1,16 +1,9 @@
-// The noticeboard's score, drawn as a TV scoreboard (owner layout A, 2026-12-08): one line per side — the name, the big match
-// figure, then one column per set or game, the columns shared by the two lines. The shaping is `lib/slide-score.ts`; this only draws
-// it, on a fixtures row and on a bracket node alike. A name shrinks to its room before it is cut, as on the hall TV
-// (`components/kiosk/name-width.ts`).
+// The noticeboard's score, drawn as a TV scoreboard (owner layout A, 2026-12-08): the match figure, then one column per set or game,
+// the columns shared by the two lines of a side. The shaping is `lib/slide-score.ts`; this only draws the cells, on a results row and on
+// a bracket node alike (the hall TV channel's two scenes, `components/tv/channel`, place them and draw the names).
 import type { CSSProperties } from "react";
-import { nameEm } from "@/components/kiosk/name-width";
 import type { SlideCell, SlideColumn, SlideFigure, SlideScore, SlideSide } from "@/lib/slide-score";
 
-/** `nameEm` is Archivo's measure; the board's face, Barlow Condensed Bold, takes under three quarters of it
- *  (slideshow-scoreboard.test.tsx holds this against the face itself). A screen drawing in another face passes its own factor. */
-const CONDENSED = 0.75;
-/** The smallest a name is drawn, in em of its line, before it is cut. */
-const NAME_FLOOR = 0.6;
 /** A character of a figure, a cell or a word, in em of its own size, rounded up. */
 const CHAR_EM = 0.52;
 /** The figure's size, in em of its line. */
@@ -46,23 +39,6 @@ export function scoreTracks(items: readonly { score: SlideScore | null; tag?: st
     return need - sets * set;
   });
   return { figure: hundredths(Math.max(1.4, ...figures, ...words)), sets, set: hundredths(set) };
-}
-
-/** A name's width on the screen's face, in em of its own size. `factor`: the face against `nameEm`'s measure. */
-export const nameWidthEm = (name: string, factor = CONDENSED): number => hundredths(nameEm(name) * factor);
-
-/** A side's name: full size while it fits its room, smaller down to a floor, and only then cut. */
-export function SideName({ name, winner, lost, factor }: { name: string; winner: boolean; lost: boolean; factor?: number }) {
-  return (
-    <span className="min-w-0 flex-1 [container-type:inline-size]">
-      <span
-        className={`block truncate ${winner ? "font-bold" : "font-semibold"}${lost ? " text-white/65" : ""}`}
-        style={{ "--ss-name-em": nameWidthEm(name, factor), fontSize: `clamp(${NAME_FLOOR}em, calc(100cqi / var(--ss-name-em)), 1em)` } as CSSProperties}
-      >
-        {name}
-      </span>
-    </span>
-  );
 }
 
 function SetCell({ column, side, place }: { column: SlideColumn; side: SlideSide; place: CSSProperties }) {
@@ -138,105 +114,5 @@ export function ScoreWords({ score, tag, empty, place }: { score: SlideScore | n
     <span className="self-center whitespace-nowrap text-center text-[0.85em] font-semibold text-court-muted" style={place}>
       {word}
     </span>
-  );
-}
-
-// ---- a bracket node ----------------------------------------------------------------------------------------------------------
-
-/** A node's text size in px (`text-xl`): the canvas is laid out in px, then scaled into the screen. */
-const NODE_FONT_PX = 20;
-const NODE_GAP_PX = 4;
-/** What a node's own width already holds for the figure. */
-const NODE_FIGURE_PX = 60;
-
-/** A bracket node's width: its own, plus the slide's set columns, plus what a long figure or tag needs over the usual. */
-export function nodeWidth(base: number, tracks: ScoreTracks): number {
-  const sets = tracks.sets * (Math.round(tracks.set * NODE_FONT_PX) + NODE_GAP_PX);
-  return base + sets + Math.max(0, Math.round(tracks.figure * NODE_FONT_PX) - NODE_FIGURE_PX);
-}
-
-/** One column of a tree, in canvas px, with the score tracks its nodes share. */
-export interface TreeColumn {
-  left: number;
-  width: number;
-  tracks: ScoreTracks;
-}
-
-/** The name room a node's own width holds, what the live dot takes from it, and the most a long name may add to a column. */
-const NODE_NAME_PX = 142;
-const NODE_DOT_PX = 16;
-const NODE_NAME_EXTRA_PX = 80;
-
-interface TreeMatch {
-  score: SlideScore | null;
-  tag?: string | null;
-  home?: string | null;
-  away?: string | null;
-  status?: string;
-}
-
-/** What a column gains so its longest name is drawn whole at the smallest size rather than cut. */
-function nameExtra(matches: readonly TreeMatch[], factor: number): number {
-  const needs = matches.flatMap((m) =>
-    [m.home, m.away].map((name, side) =>
-      name ? nameEm(name) * factor * NAME_FLOOR * NODE_FONT_PX + (side === 0 && m.status === "in_play" ? NODE_DOT_PX : 0) : 0,
-    ),
-  );
-  return Math.min(NODE_NAME_EXTRA_PX, Math.max(0, Math.ceil(Math.max(0, ...needs) - NODE_NAME_PX)));
-}
-
-/** A tree's columns, left to right, each only as wide as its OWN matches' scores need: with one width for all, five sets in the
- *  first round widened the unplayed rounds too, and a draw of eight was scaled until its names could not be read. */
-export function treeColumns(columns: readonly (readonly TreeMatch[])[], base: number, gap: number, factor = CONDENSED): TreeColumn[] {
-  let left = 0;
-  return columns.map((items) => {
-    const tracks = scoreTracks(items);
-    const column = { left, width: nodeWidth(base, tracks) + nameExtra(items, factor), tracks };
-    left += column.width + gap;
-    return column;
-  });
-}
-
-/** A bracket node's two lines. */
-export function NodeLines({
-  home,
-  away,
-  score,
-  tag,
-  winner,
-  live,
-  tracks,
-  factor,
-}: {
-  home: string;
-  away: string;
-  score: SlideScore | null;
-  tag?: string | null;
-  winner?: SlideSide;
-  live: boolean;
-  tracks: ScoreTracks;
-  factor?: number;
-}) {
-  const board = score?.kind === "board";
-  const setTracks = board && tracks.sets > 0 ? ` repeat(${tracks.sets},${Math.round(tracks.set * NODE_FONT_PX)}px)` : "";
-  const template = score === null && !tag ? "minmax(0,1fr)" : `minmax(0,1fr) auto${setTracks}`;
-  return (
-    <div
-      className="grid h-full content-center items-center font-display text-xl font-semibold leading-tight"
-      style={{ gridTemplateColumns: template, columnGap: NODE_GAP_PX }}
-    >
-      {([0, 1] as const).map((side) => (
-        <div key={side} className="contents">
-          <span className="flex min-w-0 items-center gap-2 pr-1" style={{ gridColumn: 1, gridRow: side + 1 }}>
-            <SideName name={side === 0 ? home : away} winner={winner === side} lost={winner !== undefined && winner !== side} factor={factor} />
-            {side === 0 && live && <span className="animate-live-pulse h-2 w-2 shrink-0 rounded-full bg-emerald-400" />}
-          </span>
-          <LineCells score={score} side={side} winner={winner} first={2} />
-        </div>
-      ))}
-      <ScoreWords score={score} tag={tag} place={{ gridColumn: 2, gridRow: "1 / span 2", maxWidth: TEXT_MAX_EM * NODE_FONT_PX * 0.6 }} />
-      {/* A node has no status cell: its tag sits on the node's own top edge, taking no room from the two lines. */}
-      <ScoreTag score={score} className="absolute right-3 top-0 -translate-y-1/2 rounded bg-court px-1.5 text-xs font-bold tracking-wider text-accent-line ring-1 ring-white/20" />
-    </div>
   );
 }
