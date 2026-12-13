@@ -418,13 +418,9 @@ describe.skipIf(!HAS_DB)("the money of something else goes back while Stripe can
   };
   // `state`: what the product's own handler writes; `after`: what it must say after the first delivery, and still after the second.
   const PRODUCTS: { name: string; seed: () => Promise<{ intent: string; state: () => Promise<unknown>; after: unknown }>; extra?: object; charge?: object; arms: ("refund" | "lost")[] }[] = [
-    { name: "an AI credit pack", arms: ["refund"], seed: async () => {
+    { name: "an AI credit pack", arms: ["refund", "lost"], seed: async () => {
       const w = await walletIdFor((await seedPassBuyer()).orgId);
       return { intent: await aiPack(w, 7), state: async () => (await aiRows(w)).map((x) => x.delta), after: [7, -7] };
-    } },
-    { name: "an AI credit pack in a dispute", arms: ["lost"], seed: async () => {
-      const w = await walletIdFor((await seedPassBuyer()).orgId);
-      return { intent: await aiPack(w, 7), state: async () => (await aiRows(w)).map((x) => x.delta), after: [7] }; // no handler takes it back today
     } },
     { name: "a Seazn credit pack", arms: ["refund", "lost"], seed: async () => {
       const { orgId } = await seedPassBuyer();

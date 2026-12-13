@@ -963,9 +963,20 @@ export async function takeBackPackPassGrant(tx: Tx, anchor: string): Promise<num
   return inserted ? clawback : 0;
 }
 
+/** The AI credit pack a payment bought: the wallet that was credited and what it was credited with. The `pack_purchase` row is the
+ *  record of the purchase (`recordPackPurchase`), keyed by the same Stripe id a refund or a dispute names, and it never moves: the wallet
+ *  is the one the credits went to, whatever has happened to the organisation since. Null for a payment that bought no pack. */
+export async function findPackPurchase(exec: Executor, stripeRef: string): Promise<{ walletId: string; credits: number } | null> {
+  const [row] = await exec<{ wallet_id: string; delta: number }[]>`
+    select wallet_id, delta from ai_credit_ledger
+     where source = 'pack_purchase' and ref = ${stripeRef}`;
+  return row ? { walletId: row.wallet_id, credits: row.delta } : null;
+}
+
 /**
  * Claw back a refunded credit pack (SPEC-2 §5, v17 Phase 3 Task 4): a Stripe
- * `charge.refunded` for a pack purchase debits ONLY the credits the customer
+ * `charge.refunded` for a pack purchase, or a dispute on it that was lost
+ * (billing-events/disputes.ts: the money went back either way), debits ONLY the credits the customer
  * has not yet spent from the `pack` bucket. `stripeRef` is the same value
  * `recordPackPurchase` stamped as `ref` (the payment_intent id) — the buy and
  * refund paths MUST agree on it or nothing matches.
@@ -1004,15 +1015,13 @@ export async function recordPackRefund(
   stripeRef: string,
 ): Promise<{ clawedBack: number; matched: boolean }> {
   return sql.begin(async (tx) => {
-    const [purchase] = await tx<{ wallet_id: string; delta: number }[]>`
-      select wallet_id, delta from ai_credit_ledger
-       where source = 'pack_purchase' and ref = ${stripeRef}`;
+    const purchase = await findPackPurchase(tx, stripeRef);
     if (!purchase) return { clawedBack: 0, matched: false };
 
-    const walletId = purchase.wallet_id;
+    const walletId = purchase.walletId;
     await lockWallet(tx, walletId);
 
-    const clawback = Math.min(purchase.delta, (await walletHoldings(tx, walletId)).pack);
+    const clawback = Math.min(purchase.credits, (await walletHoldings(tx, walletId)).pack);
     if (clawback <= 0) return { clawedBack: 0, matched: true };
 
     const inserted = await appendLedgerRow(tx, {
