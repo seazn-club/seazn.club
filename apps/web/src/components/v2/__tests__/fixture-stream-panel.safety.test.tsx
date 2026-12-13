@@ -277,7 +277,7 @@ describe("Go live and the channel-safety notice", () => {
   });
 
   it("a court-streamed match never asks (its stream goes to the court link's channel, which the panel does not hold)", async () => {
-    const island = await mount({ targets: [target("t1", YT)], safety: warnYes, court: { name: "Court 2", targetLabel: "Court channel" } });
+    const island = await mount({ targets: [target("t1", YT)], safety: warnYes, court: { name: "Court 2", targetLabel: "Court channel", targetKind: "youtube" } });
     pick(island);
     bodyOf(island).onGoLive();
     await settle();

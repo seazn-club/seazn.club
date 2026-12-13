@@ -314,6 +314,6 @@ export async function streamPhone(auth: AuthCtx, fixtureId: string, deps: { now:
     code, phone, destination, lastTakeover,
     auto: autoOf(fx, { phoneMode, openSession: openId !== null, stopApplies, stopAfterSeconds, stopRule, competitionFrozen }, now),
     legacy, finished: fx.finished_at !== null, session: openId === null ? null : { id: openId },
-    court: courtLink ? { name: courtLink.courtName, targetLabel: courtLink.targetLabel } : null,
+    court: courtLink ? { name: courtLink.courtName, targetLabel: courtLink.targetLabel, targetKind: courtLink.targetKind } : null,
   };
 }
