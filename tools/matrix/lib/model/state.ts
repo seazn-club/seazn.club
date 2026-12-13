@@ -244,7 +244,7 @@ export const LINEUP_WARNED_CHECK = "model-lineup-warned";
  *  routed by SIDE_SIZE_ROUTE): counted, never a stop. */
 export const LINEUP_SIDE_SIZE_FINDING = "lineup-side-size-warning";
 /** A team fixture already past scheduled when the model came to post to it:
- *  the product locks its lineups, so none is PUT (the harness's note). Counted
+ *  the model saves lineups only before a match starts, so none is PUT (the harness's note). Counted
  *  — and not a stop on its own, but not a pass either: the post still goes
  *  ahead, so the same step's model-lineups-put reds on that fixture's sides,
  *  as the harness's note is followed by life-lineups-put's red (review m-8;

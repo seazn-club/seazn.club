@@ -10,13 +10,22 @@ export async function holdingDivisionLock<T>(
   door: () => Promise<T>,
   whileWaiting?: () => Promise<void>,
 ): Promise<{ waited: boolean; outcome: PromiseSettledResult<T> }> {
+  return holdingAdvisoryLock("division:" + divisionId, door, whileWaiting);
+}
+
+/** The same, for any advisory-lock key (`fixture:<id>`, the one every ledger append takes, is the second user). */
+export async function holdingAdvisoryLock<T>(
+  lockKey: string,
+  door: () => Promise<T>,
+  whileWaiting?: () => Promise<void>,
+): Promise<{ waited: boolean; outcome: PromiseSettledResult<T> }> {
   let release!: () => void;
   const released = new Promise<void>((r) => (release = r));
   let held!: () => void;
   const holding = new Promise<void>((r) => (held = r));
   let key: { classid: string; objid: string } | undefined;
   const holder = sql.begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(hashtext(${"division:" + divisionId}))`;
+    await tx`select pg_advisory_xact_lock(hashtext(${lockKey}))`;
     const [k] = await tx<{ classid: string; objid: string }[]>`
       select classid::bigint::text as classid, objid::bigint::text as objid from pg_locks
       where locktype = 'advisory' and pid = pg_backend_pid() and granted limit 1`;

@@ -13,6 +13,7 @@ import type { CricketBallEv, CricketCfg, CricketState } from "@seazn/engine/spor
 import { renderIsland } from "@/components/__tests__/_hook-harness";
 import { foldClient, resolveModuleClient } from "../module-client";
 import type { AppendCallResult, AppendEventBody } from "../pipeline";
+import { PAD_FLUSH_CAP_MS } from "../pad-flush";
 import { HOLD_MS, enqueue, enqueueHeld, markDropped, releaseHeld, restampBehindDropped } from "../queue";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "../types";
 import type { FixtureStateResult, PadTransport } from "../transport";
@@ -443,6 +444,173 @@ describe("usePadPipeline — reconciliation on ack", () => {
   });
 });
 
+// P0 (organiser, staging): rapid taps on a cricket pad lost balls. A server-wins override is the pad's answer to "my fold and the
+// server's differ" - and it is a statement about ONE ledger tip, made from a read that may be answered long after the taps behind it. Four
+// guards keep it from ruling over taps it knows nothing about; each has its own test, because two guards covering for each other are each
+// untested. (The end-to-end proof, with the real cricket fold, is pad-rapid-cricket.test.tsx.)
+describe("usePadPipeline — a server-wins override is a statement about one ledger tip", () => {
+  const mod = resolveModuleClient("generic", "1.0.0");
+  const cfg = { resultMode: "win_loss", allowDraws: false, points: { w: 3, d: 1, l: 0 }, progressScore: false };
+  const lineups = defaultLineupPair(mod.positions);
+  const score = (seq: number, by: string, points: number): EventEnvelope => ({
+    id: `s-${seq}`,
+    fixtureId: "fx-1",
+    seq,
+    type: "generic.score",
+    payload: { by, points },
+    recordedAt: "2026-12-11T00:00:00.000Z",
+    recordedBy: "user-1",
+  });
+  const fold = (...events: EventEnvelope[]) => foldClient(mod, cfg, lineups, events);
+  const running = (s: unknown) => (s as { running: { home: number; away: number } }).running;
+  const state = (last_seq: number, ...events: EventEnvelope[]): FixtureStateResult => ({ status: "in_play", last_seq, state: fold(...events), summary: null, outcome: null });
+  // What the pad's own fold reads after H3 then A3, and the server's differing one at the first tip (H1: a concurrent scorer's view).
+  const AFTER_TWO = { home: 3, away: 3 };
+  const SERVER_AT_ONE = state(1, score(1, "H", 1));
+
+  it("a read OLDER than the ledger's tip is not a verdict", async () => {
+    // Rig: two acks (tip 2); the second read comes back as the server held it at 1 (it left before our second write landed, or a lagging
+    // copy) and differs from what the pad holds. That state lacks the tap the pad holds: it must not go over it.
+    let reads = 0;
+    const { transport } = fakeTransport({
+      appendResults: [success(1), success(2)],
+      fetchStateImpl: async () => (++reads === 1 ? state(1, score(1, "H", 3)) : SERVER_AT_ONE),
+    });
+    const pad = mountPipeline(baseParams({ module: mod, cfg, lineups, transport }));
+    await pad.current.submit("generic.score", { by: "H", points: 3 });
+    await pad.current.submit("generic.score", { by: "A", points: 3 });
+    await tick();
+    expect(reads, "rig: both reads were answered").toBe(2);
+    expect(running(pad.current.state), "the pad shows its own fold, not an older state").toEqual(AFTER_TWO);
+  });
+
+  it("the negative pair: a read AHEAD of the ledger, with nothing of ours in flight, is someone else's write and the server wins", async () => {
+    const { transport } = fakeTransport({ appendResults: [success(1)], fetchStateImpl: async () => state(2, score(1, "H", 3), score(2, "A", 3)) });
+    const pad = mountPipeline(baseParams({ module: mod, cfg, lineups, transport }));
+    await pad.current.submit("generic.score", { by: "H", points: 3 });
+    await tick();
+    expect(running(pad.current.state)).toEqual(AFTER_TWO);
+    expect(pad.current.queueDepth, "rig: nothing of ours in flight").toBe(0);
+  });
+
+  it("a read answered after the ledger MOVED ON is not a verdict, however late it comes", async () => {
+    const late = deferred<FixtureStateResult>();
+    let reads = 0;
+    const { transport } = fakeTransport({
+      appendResults: [success(1), success(2)],
+      fetchStateImpl: async () => (++reads === 1 ? late.promise : state(2, score(1, "H", 3), score(2, "A", 3))),
+    });
+    const pad = mountPipeline(baseParams({ module: mod, cfg, lineups, transport }));
+    await pad.current.submit("generic.score", { by: "H", points: 3 });
+    await pad.current.submit("generic.score", { by: "A", points: 3 }); // the ledger is at 2; the first read is still out
+    await tick();
+    expect(reads, "rig: both reads were issued").toBe(2);
+    late.resolve(SERVER_AT_ONE); // a verdict about tip 1, delivered at tip 2: it differs from the pad's fold at 1 ({3,0})
+    await tick();
+    expect(running(pad.current.state), "the late read did not overrule the newer ledger").toEqual(AFTER_TWO);
+  });
+
+  it("a late read that matches an old tip does not take down the override of a newer one", async () => {
+    // The mirror of the test above, for the verdict that CLEARS: read 1 (tip 1) is out when tap 2 lands; read 2 (tip 2) finds the server
+    // differing and wins; then read 1 comes back, agreeing with what the pad held at tip 1. That agreement is about tip 1.
+    const late = deferred<FixtureStateResult>();
+    let reads = 0;
+    const SERVER_AT_TWO = state(2, score(1, "H", 3), score(2, "A", 1));
+    const { transport } = fakeTransport({
+      appendResults: [success(1), success(2)],
+      fetchStateImpl: async () => (++reads === 1 ? late.promise : SERVER_AT_TWO),
+    });
+    const pad = mountPipeline(baseParams({ module: mod, cfg, lineups, transport }));
+    await pad.current.submit("generic.score", { by: "H", points: 3 });
+    await pad.current.submit("generic.score", { by: "A", points: 3 });
+    await tick();
+    expect(running(pad.current.state), "rig: the server's differing fold won at tip 2").toEqual({ home: 3, away: 1 });
+    late.resolve(state(1, score(1, "H", 3))); // matches the pad's fold at tip 1
+    await tick();
+    expect(running(pad.current.state), "the old tip's agreement did not take the newer override down").toEqual({ home: 3, away: 1 });
+  });
+
+  it("an override never hides a tap still in flight", async () => {
+    const gate = deferred<AppendCallResult>();
+    let appends = 0;
+    const scripted = fakeTransport({ appendResults: [success(1)], fetchStateImpl: async () => SERVER_AT_ONE });
+    const transport: PadTransport = { ...scripted.transport, appendEvent: (f, b) => (++appends === 1 ? scripted.transport.appendEvent(f, b) : gate.promise) };
+    const pad = mountPipeline(baseParams({ module: mod, cfg, lineups, transport }));
+    await pad.current.submit("generic.score", { by: "H", points: 3 });
+    await tick();
+    expect(running(pad.current.state), "rig: the server's differing fold won at tip 1").toEqual({ home: 1, away: 0 });
+
+    const second = pad.current.submit("generic.score", { by: "A", points: 3 }); // not yet acked
+    expect(running(pad.current.state), "the pad shows the tap just made, on top of the ledger").toEqual(AFTER_TWO);
+    gate.resolve(success(2));
+    await second;
+  });
+
+  it("an override belongs to the tip it was decided at: once the ledger moves, the pad shows its fold again", async () => {
+    const second = deferred<FixtureStateResult>();
+    let reads = 0;
+    const { transport } = fakeTransport({
+      appendResults: [success(1), success(2)],
+      fetchStateImpl: async () => (++reads === 1 ? SERVER_AT_ONE : second.promise),
+    });
+    const pad = mountPipeline(baseParams({ module: mod, cfg, lineups, transport }));
+    await pad.current.submit("generic.score", { by: "H", points: 3 });
+    await tick();
+    expect(running(pad.current.state), "rig: the server's differing fold won at tip 1").toEqual({ home: 1, away: 0 });
+
+    await pad.current.submit("generic.score", { by: "A", points: 3 }); // acked at 2; its own read is not yet answered
+    await tick();
+    expect(reads, "rig: the second read is out").toBe(2);
+    expect(pad.current.queueDepth, "rig: nothing in flight").toBe(0);
+    expect(running(pad.current.state), "the override of tip 1 says nothing about tip 2").toEqual(AFTER_TWO);
+    second.resolve(state(2, score(1, "H", 3), score(2, "A", 3)));
+    await tick();
+    expect(running(pad.current.state)).toEqual(AFTER_TWO);
+  });
+});
+
+describe("usePadPipeline — a refused tap stays reported until the scorer dismisses it", () => {
+  const refusal: AppendCallResult = { kind: "rejected", code: "WRONG_PHASE", message: "not decided" };
+  const running = (s: unknown) => (s as { running: { home: number; away: number } }).running;
+
+  it("an accepted tap afterwards does not erase it; dismissRejection does", async () => {
+    const { transport } = fakeTransport({ appendResults: [refusal, success(1)] });
+    const pad = mountPipeline(baseParams({ transport }));
+    await pad.current.submit("core.finalize", {});
+    expect(pad.current.lastRejection?.code, "rig: the refusal is up").toBe("WRONG_PHASE");
+    await pad.current.submit("generic.score", { by: "H", points: 2 });
+    expect(running(pad.current.state), "rig: the later tap was recorded").toEqual({ home: 2, away: 0 });
+    expect(pad.current.lastRejection?.code, "the refusal outlived the later tap").toBe("WRONG_PHASE");
+    pad.current.dismissRejection();
+    expect(pad.current.lastRejection).toBeNull();
+  });
+
+  it("a held tap afterwards does not erase it either", async () => {
+    const { transport } = fakeTransport({ appendResults: [refusal, success(1)] });
+    const pad = mountPipeline(baseParams({ transport }));
+    await pad.current.submit("core.finalize", {});
+    await pad.current.submitHeld("generic.score", { by: "H", points: 2 }, HOLD_MS, vi.fn());
+    expect(pad.current.lastRejection?.code).toBe("WRONG_PHASE");
+  });
+
+  it("a duplicate-press notice is transient: the next distinct tap takes it down", async () => {
+    const { transport } = fakeTransport({ appendResults: [success(1), success(2)] });
+    const pad = mountPipeline(baseParams({ transport }));
+    const first = pad.current.submit("generic.score", { by: "H", points: 1 });
+    const again = pad.current.submit("generic.score", { by: "H", points: 1 }); // the same press read twice
+    await Promise.all([first, again]);
+    expect(pad.current.lastRejection?.code, "rig: the duplicate was refused").toBe("DOUBLE_SUBMIT");
+    await pad.current.submit("generic.score", { by: "A", points: 1 });
+    expect(pad.current.lastRejection, "nothing was lost: the notice goes with the next tap").toBeNull();
+  });
+
+  it("dismissing with nothing up is a no-op", () => {
+    const pad = mountPipeline(baseParams());
+    pad.current.dismissRejection();
+    expect(pad.current.lastRejection).toBeNull();
+  });
+});
+
 describe("usePadPipeline — queue depth across a real multi-event drain", () => {
   it("is non-zero mid-drain (2 queued), shrinks to 1, then to 0 — not merely 0 at the end", async () => {
     const gate1 = deferred<AppendCallResult>();
@@ -572,7 +740,7 @@ describe("usePadPipeline — throttled flag", () => {
 });
 
 describe("usePadPipeline — lastRejection", () => {
-  it("captures a 422-class permanent rejection and clears it on the next submit", async () => {
+  it("captures a 422-class permanent rejection and keeps it through the next submit, until it is dismissed", async () => {
     const { transport } = fakeTransport({
       appendResults: [
         { kind: "rejected", code: "INVALID_EVENT", message: "unknown entrant" },
@@ -585,7 +753,10 @@ describe("usePadPipeline — lastRejection", () => {
     expect(pad.current.lastRejection).toEqual({ code: "INVALID_EVENT", message: "unknown entrant" });
     expect(pad.current.queueDepth).toBe(0); // poison removed, not retried forever
 
+    // P0 (2026-12): the next tap does NOT erase the report of the lost one - the scorer dismisses it.
     await pad.current.submit("generic.score", { by: "A", points: 1 });
+    expect(pad.current.lastRejection).toEqual({ code: "INVALID_EVENT", message: "unknown entrant" });
+    pad.current.dismissRejection();
     expect(pad.current.lastRejection).toBeNull();
   });
 
@@ -2305,7 +2476,8 @@ describe("usePadPipeline — live stream wiring (review finding 3)", () => {
     ]);
     const listEventsSince = vi.fn(
       async (): Promise<LedgerSlotEvent[]> => [
-        { seq: 1, type: "generic.score", payload: { by: "A", points: 7 }, recorded_by: "user-2", device_link_id: null },
+        // A whole ledger row, as `GET /events` answers: id and recorded_at are what let the pad fold it (`ledgerSlotToEnvelope`).
+        { id: "concurrent-1", seq: 1, type: "generic.score", payload: { by: "A", points: 7 }, recorded_at: "2026-08-12T00:00:00.000Z", recorded_by: "user-2", device_link_id: null },
       ],
     );
     const transport: PadTransport = {
@@ -2658,7 +2830,85 @@ describe("usePadPipeline — a throwing optimistic fold degrades instead of cras
     // Not bricked: a legitimate action submitted right after still works.
     await pad.current.submit("generic.score", { by: "H", points: 2 });
     expect((pad.current.state as { running: { home: number; away: number } }).running).toEqual({ home: 2, away: 0 });
-    expect(pad.current.lastRejection).toBeNull(); // cleared by the fresh submit
+    // P0 (2026-12): the refusal stays up until the scorer dismisses it - a later tap, accepted or not, does not erase the report of the lost one.
+    expect(pad.current.lastRejection?.code).toBe("WRONG_PHASE");
+    pad.current.dismissRejection();
+    expect(pad.current.lastRejection).toBeNull();
+  });
+});
+
+// P0 review (important 2). A refusal has two authors. The SERVER (a 422 on a write, or a write that can never be sent) states a fact:
+// that entry is not recorded, and it stays until the scorer dismisses it. The pad's OWN fold, throwing on a tap, states a GUESS made
+// from what this device happens to know ("momentarily stale, the server will correct", the comment on the render-phase catch): the
+// server may well record the very tap the fold refused. A guess made sticky leaves a red "not recorded" over a ball that IS
+// recorded, and the help page tells the scorer to enter that ball again.
+describe("usePadPipeline — a refusal the pad's own fold made is a guess: it goes when the guess stops failing (P0 review)", () => {
+  const mod = resolveModuleClient("generic", "1.0.0");
+  const lineups = defaultLineupPair(mod.positions);
+  const POLL = 1_000;
+  const net = (n: number): AppendCallResult[] => Array.from({ length: n }, () => ({ kind: "network-error", message: "offline" }));
+  /** A foreign row that makes the match "done" - after it, `core.finalize` is legal where on a fresh fold it is WRONG_PHASE. */
+  const decidedRow = (): LedgerSlotEvent => ({
+    id: "foreign-result",
+    seq: 1,
+    type: "generic.result",
+    payload: { winnerId: lineups.home.entrantId },
+    recorded_at: "2026-12-12T10:00:00.000Z",
+    recorded_by: "user-2",
+    device_link_id: null,
+    voids_event_id: null,
+  });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a fold refusal the next read heals clears by itself - nothing was lost, so nothing is reported", async () => {
+    const serverLedger: LedgerSlotEvent[] = [];
+    const rig = fakeTransport({ appendResults: net(40), serverLedger });
+    const pad = mountPipeline(baseParams({ transport: rig.transport, streamConnector: neverConfirmConnector(), streamPollMs: POLL }));
+    await vi.advanceTimersByTimeAsync(0); // the stream's catch-up on subscribe
+
+    // The pad knows nothing yet (phase "pre"), so its own fold refuses a finalize.
+    await pad.current.submit("core.finalize", {});
+    expect(pad.current.lastRejection?.code, "rig: the pad's own fold refused it").toBe("WRONG_PHASE");
+    expect(pad.current.queueDepth, "rig: nothing was refused by the server: the tap is still queued").toBe(1);
+
+    // Another scorer had decided the match all along; the next read says so, and the same tap is legal.
+    serverLedger.push(decidedRow());
+    await vi.advanceTimersByTimeAsync(POLL);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect((pad.current.state as { phase: string }).phase, "rig: the read was merged and the tap now folds").toBe("final");
+    expect(pad.current.lastRejection, "the guess was wrong: the banner goes without a Dismiss").toBeNull();
+  });
+
+  it("a fold refusal never takes the place of a SERVER refusal, and healing one leaves the other up", async () => {
+    const serverLedger: LedgerSlotEvent[] = [];
+    const rig = fakeTransport({
+      appendResults: [{ kind: "rejected", code: "INVALID_EVENT", message: "boom" }, ...net(40)],
+      serverLedger,
+    });
+    const pad = mountPipeline(baseParams({ transport: rig.transport, streamConnector: neverConfirmConnector(), streamPollMs: POLL }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    await pad.current.submit("generic.score", { by: "H", points: 1 });
+    expect(pad.current.lastRejection, "rig: the server's refusal is up").toEqual({ code: "INVALID_EVENT", message: "boom" });
+
+    // A later tap the pad's own fold refuses (different words): the server's report is evidence of a lost ball, the fold's is a guess.
+    await pad.current.submit("core.finalize", {});
+    expect(pad.current.queueDepth, "rig: the second tap is queued, so its fold is the one throwing").toBe(1);
+    expect(pad.current.lastRejection, "the guess did not take the server's word down").toEqual({ code: "INVALID_EVENT", message: "boom" });
+
+    serverLedger.push(decidedRow());
+    await vi.advanceTimersByTimeAsync(POLL);
+    await vi.advanceTimersByTimeAsync(0);
+    expect((pad.current.state as { phase: string }).phase, "rig: the guess healed").toBe("final");
+    expect(pad.current.lastRejection, "and the lost ball is still reported").toEqual({ code: "INVALID_EVENT", message: "boom" });
+    pad.current.dismissRejection();
+    expect(pad.current.lastRejection, "until the scorer dismisses it").toBeNull();
   });
 });
 
@@ -6581,4 +6831,237 @@ describe("usePadPipeline — a stalled queue retries on a bounded backoff, with 
     expect(server.appendCalls, "5s, not the 20s the old queue had doubled to").toHaveLength(afterTap + 1);
   });
 
+});
+
+// P0 (organiser, staging): a score "looked lost" when the scorer left the match page inside the soft-commit hold. A held tap is durable but its
+// release tick is a timer in the page's memory: after a reload or a close it was sent only when that fixture's pad was opened again.
+describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12)", () => {
+  class Bus {
+    private readonly on = new Map<string, Set<(event?: unknown) => void>>();
+    addEventListener(type: string, fn: (event?: unknown) => void) {
+      this.on.set(type, (this.on.get(type) ?? new Set()).add(fn));
+    }
+    removeEventListener(type: string, fn: (event?: unknown) => void) {
+      this.on.get(type)?.delete(fn);
+    }
+    count(type: string) {
+      return this.on.get(type)?.size ?? 0;
+    }
+    dispatch(type: string, event?: unknown) {
+      for (const fn of [...(this.on.get(type) ?? [])]) fn(event);
+    }
+  }
+  let win: Bus;
+  let doc: Bus;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    win = new Bus();
+    doc = new Bus();
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", doc);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const TAP = ["generic.score", { by: "H", points: 1 }] as const;
+  const quarter = () => vi.advanceTimersByTimeAsync(1); // far short of any hold
+  /** A pad with ONE tap held, nothing sent. `onDue` is the host's: the held tap's release callback drains the pad's queue. */
+  async function heldPad(opts: { dbName?: string; appendResults?: AppendCallResult[] } = {}) {
+    const f = fakeTransport({ appendResults: opts.appendResults ?? [success(1), success(2)] });
+    const dbName = opts.dbName ?? "leave-q";
+    const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: dbName }));
+    await vi.advanceTimersByTimeAsync(0);
+    const onDue = vi.fn(() => void pad.current.retryDrain());
+    const held = await pad.current.submitHeld(...TAP, HOLD_MS, onDue);
+    expect(held, "rig: the tap is held").not.toBeNull();
+    expect(f.appendCalls, "rig: nothing is sent while it is held").toHaveLength(0);
+    return { f, pad, onDue, held: held!, dbName };
+  }
+
+  it("in-app navigation: the pad unmounting sends the held tap at once, once, and the hold's own end sends nothing more", async () => {
+    const { f, pad, onDue, dbName } = await heldPad();
+    pad.unmount();
+    await quarter();
+    expect(f.appendCalls.map((c) => c.body.type), "sent at once, not at the end of the hold").toEqual(["generic.score"]);
+    expect(onDue, "its release callback fired, as a hold's end would").toHaveBeenCalledTimes(1);
+    expect(await queueStoreRegistry.get(dbName)!.list(), "nothing left in the queue").toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 1_000);
+    expect(f.appendCalls, "the hold's own tick sends nothing a second time").toHaveLength(1);
+    expect(onDue).toHaveBeenCalledTimes(1);
+  });
+
+  // P0 review (minor a). The unmount's send is judged a microtask AFTER the commit, so a drain it starts reads the retry epoch the
+  // unmount already bumped as "current", and a drain that stalls (no network on the way out) armed a retry timer for a pad that is
+  // not there - a timer the epoch exists to forbid. The entry is durable; the next mount drains it.
+  it("the send on unmount that does not go arms no retry for a pad that has left: the entry waits, durable, for the next mount", async () => {
+    const down: AppendCallResult = { kind: "network-error", message: "down" };
+    const { f, pad, dbName } = await heldPad({ appendResults: Array.from({ length: 400 }, () => down) });
+    pad.unmount();
+    // The leave itself keeps trying until its own cap (pad-flush.ts: a pass every 100 ms for PAD_FLUSH_CAP_MS) and then lets go.
+    await vi.advanceTimersByTimeAsync(PAD_FLUSH_CAP_MS + HOLD_MS + 1_000);
+    const attempts = f.appendCalls.length;
+    expect(attempts, "rig: the drain on the way out was attempted, and kept stalling on the network").toBeGreaterThan(1);
+    expect((await queueStoreRegistry.get(dbName)!.list()).length, "rig: the entry is still queued").toBe(1);
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000); // far past every backoff step
+    expect(f.appendCalls.length, "once the leave has let go, no retry runs for a pad that is no longer on the page").toBe(attempts);
+    expect((await queueStoreRegistry.get(dbName)!.list()).length, "and the entry is still there for the next mount").toBe(1);
+  });
+
+  it("the same leave with nothing held sends nothing, and leaves an offline queue to its own retry", async () => {
+    const f = fakeTransport({ appendResults: [{ kind: "network-error", message: "down" }, success(1)] });
+    const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-offline" }));
+    await vi.advanceTimersByTimeAsync(0);
+    await pad.current.submit(...TAP); // not held: sent, and stays queued - offline
+    expect(f.appendCalls, "rig: the one attempt").toHaveLength(1);
+    pad.unmount();
+    await quarter();
+    expect(f.appendCalls, "a queue with nothing held is not touched by the leave").toHaveLength(1);
+  });
+
+  it("a pad that replaced it on the page (the gate's remount) takes the queue, as it always has: no early send", async () => {
+    const f = fakeTransport({ appendResults: [success(1), success(2)] });
+    const first = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-handover" }));
+    await vi.advanceTimersByTimeAsync(0);
+    const onDue = vi.fn(() => void first.current.retryDrain());
+    await first.current.submitHeld(...TAP, HOLD_MS, onDue);
+    const second = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-handover" })); // the same store instance: one page
+    await vi.advanceTimersByTimeAsync(0);
+    first.unmount();
+    await quarter();
+    expect(f.appendCalls, "still held: the pad on the page decides, not the one that left").toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 1_000);
+    expect(f.appendCalls, "the hold ends and the queue goes out once").toHaveLength(1);
+    expect(second.current.queueDepth).toBe(0);
+  });
+
+  it("closing or reloading the tab (pagehide) attempts the send of a held tap; a second pagehide sends nothing more", async () => {
+    const { f, dbName } = await heldPad();
+    win.dispatch("pagehide");
+    await quarter();
+    expect(f.appendCalls, "sent on pagehide").toHaveLength(1);
+    expect(await queueStoreRegistry.get(dbName)!.list()).toEqual([]);
+    win.dispatch("pagehide");
+    await quarter();
+    expect(f.appendCalls, "the empty case: nothing held, nothing sent").toHaveLength(1);
+  });
+
+  it("a page the browser freezes (its timers will not run) attempts the same send", async () => {
+    const { f } = await heldPad();
+    doc.dispatch("freeze");
+    await quarter();
+    expect(f.appendCalls).toHaveLength(1);
+  });
+
+  it("merely switching tab or locking the phone (visibilitychange) does not close the hold: the scorer may still name the player or take it back", async () => {
+    const { f, held, pad } = await heldPad();
+    doc.dispatch("visibilitychange");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(f.appendCalls, "still held").toHaveLength(0);
+    expect(await pad.current.dropHeldSubmission(held.heldId), "and still takeable back").toBe(true);
+  });
+
+  it("take-back while the scorer stays on the page still removes it: a later leave sends nothing", async () => {
+    const { f, held, pad, dbName } = await heldPad();
+    expect(await pad.current.dropHeldSubmission(held.heldId)).toBe(true);
+    win.dispatch("pagehide");
+    pad.unmount();
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 1_000);
+    expect(f.appendCalls, "taken back, never sent").toHaveLength(0);
+    expect(await queueStoreRegistry.get(dbName)!.list()).toEqual([]);
+  });
+
+  it("a send whose answer is lost on the way out is resent under the SAME idempotency key when the pad is next opened", async () => {
+    const f = fakeTransport({ appendResults: [{ kind: "network-error", message: "page gone" }, success(1)] });
+    const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-lost-answer" }));
+    await vi.advanceTimersByTimeAsync(0);
+    await pad.current.submitHeld(...TAP, HOLD_MS, vi.fn());
+    win.dispatch("pagehide");
+    await quarter();
+    expect(f.appendCalls, "rig: sent once, answer lost").toHaveLength(1);
+    pad.unmount();
+
+    const again = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-lost-answer" }));
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(f.appendCalls, "resent once").toHaveLength(2);
+    expect(new Set(f.appendCalls.map((c) => c.body.idempotency_key)).size, "one tap, one key: the server answers it from the ledger").toBe(1);
+    expect(again.current.queueDepth).toBe(0);
+  });
+
+  // A document being torn down gets no further answer from IndexedDB, so a request that waits for a read of the queue is never made.
+  // The queue here never answers another read: whatever is asked for has to be asked inside the event.
+  it.each([
+    ["pagehide", () => win],
+    ["freeze", () => doc],
+  ] as const)("%s asks for the held tap inside the event, with a queue that will never answer another read", async (name, on) => {
+    const { f, dbName } = await heldPad();
+    queueStoreRegistry.get(dbName)!.list = () => new Promise<PendingEvent[]>(() => {});
+    on().dispatch(name);
+    expect(f.appendCalls.map((c) => c.body.type), "asked before anything is awaited").toEqual(["generic.score"]);
+    on().dispatch(name);
+    expect(f.appendCalls, "the same write is not asked for twice").toHaveLength(1);
+  });
+
+  // The page left with the tap held: it was asked for, it landed, and no page heard. The next pad finds it in both places.
+  it("a leftover held tap the ledger already holds is folded once, not beside its own row, and is still resent", async () => {
+    const at = "2026-12-13T12:00:00.000Z";
+    const tap = { type: "generic.score", payload: { by: "H", points: 1 } };
+    const row: LedgerSlotEvent = { ...tap, id: "srv-1", seq: 1, recorded_at: at, recorded_by: "user-1", device_link_id: null, idempotency_key: "k-left" };
+    const f = fakeTransport({ appendResults: [success(1)], serverLedger: [row] });
+    const store = memoryQueueStore();
+    await store.put({ ...tap, localId: "l-left", idempotencyKey: "k-left", expectedSeq: 0, createdAt: at, attempts: 0, heldUntil: Date.now() + HOLD_MS });
+    queueStoreRegistry.set("leave-landed", store);
+    const initial: EventEnvelope = { ...tap, id: "srv-1", fixtureId: "fx-1", seq: 1, recordedAt: at, recordedBy: "user-1" };
+    const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-landed", initialEvents: [initial] }));
+    const shown = () => pad.current.events.filter((e) => e.type === "generic.score");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.appendCalls, "rig: still held, nothing resent yet").toHaveLength(0);
+    expect(shown(), "one tap, on screen once").toHaveLength(1);
+    expect(await store.list(), "the queue keeps it: only the resend's answer retires it").toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 1_000);
+    expect(f.appendCalls.map((c) => c.body.idempotency_key), "resent under its own key, for the server to answer").toEqual(["k-left"]);
+    expect(await store.list()).toEqual([]);
+    expect(shown()).toHaveLength(1);
+  });
+
+  describe("the browser's leave prompt, only while something is unsent", () => {
+    const event = () => ({ preventDefault: vi.fn(), returnValue: undefined as unknown });
+
+    it("is not asked for on an idle pad", async () => {
+      mountPipeline(baseParams());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(win.count("beforeunload")).toBe(0);
+    });
+
+    it("is asked for while a tap is held, and stops being once it has been sent", async () => {
+      const { f } = await heldPad();
+      expect(win.count("beforeunload"), "listening while a tap is unsent").toBe(1);
+      const unsent = event();
+      win.dispatch("beforeunload", unsent);
+      expect(unsent.preventDefault).toHaveBeenCalledTimes(1);
+      expect(unsent.returnValue).toBe("");
+
+      await vi.advanceTimersByTimeAsync(HOLD_MS + 1_000);
+      expect(f.appendCalls, "rig: the hold ended and the tap went out").toHaveLength(1);
+      expect(win.count("beforeunload"), "nothing unsent: no listener").toBe(0);
+      const idle = event();
+      win.dispatch("beforeunload", idle);
+      expect(idle.preventDefault, "no prompt").not.toHaveBeenCalled();
+    });
+
+    it("is asked for while taps wait offline too: they are not on the server", async () => {
+      const f = fakeTransport({ appendResults: [{ kind: "network-error", message: "down" }] });
+      const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "leave-prompt-offline" }));
+      await vi.advanceTimersByTimeAsync(0);
+      await pad.current.submit(...TAP);
+      expect(pad.current.queueDepth, "rig: the tap waits").toBe(1);
+      expect(win.count("beforeunload")).toBe(1);
+    });
+  });
 });

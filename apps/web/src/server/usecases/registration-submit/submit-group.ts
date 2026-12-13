@@ -8,6 +8,8 @@ import { generateRefCode } from "@/lib/ref-code";
 import { rosterDerivedName } from "@/lib/entrant-roster-name";
 import { LEGAL_VERSION } from "@/lib/legal";
 import { entryPriceCents } from "@/lib/registration-status";
+import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
+import { entrantNameKey } from "@/lib/entrant-name-key";
 import { log } from "@/server/logger";
 import { timed, type StageTimer } from "@/server/timing";
 import {
@@ -23,6 +25,8 @@ import {
   inviteUnclaimedMembers,
   knownCtxOf,
   divisionFormatMaxes,
+  divisionLateEntries,
+  LATE_ENTRY_CLOSED,
   type RegistrationRow,
   type KnownCart,
 } from "../registrations";
@@ -37,6 +41,7 @@ import { assertUserHasLichessForOnlinePlay } from "../external-accounts";
 import { onlineChessOffered } from "../external-play/online-chess-flag";
 import { openRegistrationSeatGate, type RegistrationSeatGate } from "../online-seat-gate";
 import { assertDivisionTakesKind, entrantShapeOf } from "../entrant-shape";
+import { duplicateNameError } from "../entrant-name";
 import { loadEntryDivisionCtx, loadSubmitSettings, eligibilityError, type SubmitSettingsRow } from "./helpers";
 import type { SubmitGroupEntryInput, SubmitGroupPlayerInput, SubmitGroupContact, SubmitGroupInput, SubmitGroupCtx, SubmitGroupResult, SubmitGroupEntryResult } from "./types";
 
@@ -499,6 +504,8 @@ export async function submitRegistrationGroup(
         if (divisionPlaysOnline(row)) onlineDivisionIds.add(row.id);
       }
     }
+    // A started division with no stage left to take anyone: refused before anything is written (the panel closes it too).
+    const lateEntries = await divisionLateEntries(tx, [...divisionRows.values()]);
     const liveSettingsById = new Map<string, SubmitSettingsRow>();
     for (const id of distinctDivisionIds) {
       const [live] = await tx<SubmitSettingsRow[]>`
@@ -510,7 +517,32 @@ export async function submitRegistrationGroup(
       if (!live || !windowOpen(live, now)) {
         throw new HttpError(422, "Registration is not open for this division");
       }
+      if (lateEntries.get(id) === "closed") {
+        throw new HttpError(422, "This event has already started and is not taking new entries", LATE_ENTRY_CLOSED);
+      }
       liveSettingsById.set(id, live);
+    }
+
+    // BUG 6: a TEAM name already held in its division - by an entrant still in the field, by a sign-up still live and not yet
+    // seated (it becomes an entrant later, with no check there), or by an earlier entry of this cart - is refused, so no
+    // fixture is drawn "Gold Stars vs Gold Stars". Under the settings `for update` above, so two carts cannot both find the
+    // name free. Solo sign-ups, pairs and individuals are people, and two people may share a name.
+    const teamEntries = prepared.filter((p) => p.input.entrant_kind === "team" && !p.input.free_agent);
+    for (const divisionId of new Set(teamEntries.map((p) => p.input.division_id))) {
+      const held = await tx<{ display_name: string }[]>`
+        select display_name from entrants
+        where division_id = ${divisionId} and session_pair = false and status not in ${tx([...DEPARTED_STATUS_KEYS])}
+        union all
+        select display_name from registrations
+        where division_id = ${divisionId} and free_agent = false and entrant_id is null
+          and status in ${tx([...SPOT_HOLDERS, "waitlisted"])}`;
+      const taken = new Set(held.map((r) => entrantNameKey(r.display_name)));
+      for (const p of teamEntries) {
+        if (p.input.division_id !== divisionId) continue;
+        const key = entrantNameKey(p.displayName);
+        if (taken.has(key)) throw duplicateNameError(p.displayName, 422);
+        taken.add(key);
+      }
     }
 
     // The group row first (registrations FK to it) — amount_cents/payment

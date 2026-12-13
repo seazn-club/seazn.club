@@ -96,6 +96,7 @@ import { timeCallOffer } from "@/lib/time-call-offer";
 import { TIME_CALLED_EVENT } from "@/lib/time-called-policy";
 import { ForfeitDialog, forfeitBaseState, forfeitDialogModel, forfeitPlayRecorded, forfeitTimeCalled, type ForfeitDialogModel, type ForfeitResult } from "@/components/v2/forfeit-dialog";
 import { lineupPairFrom } from "@/components/v2/scorepad/registry";
+import { lineupSaveRefusal } from "@/lib/lineup-late-save";
 import { StartTossQuestion, useStartWithToss } from "@/components/v2/scorepad/v3/start-match-control";
 import { runTossThenStart } from "@/lib/start-with-toss";
 import { FIXTURE_PLAYERS_CHANGED, refusedEntry, rereadMoved } from "@/lib/players-changed";
@@ -1301,6 +1302,30 @@ export function FixtureConsole({
   // scoring: the console's `canHandOver`; Lineup: both sides known and the module declares a lineup (`lineupEditorApplies`);
   // Match rules: there is a rules block (organiser) or a read-only format line to show; Match actions: it offers any.
   const offerLineup = !!home && !!away && lineupEditorApplies(sport) && !bothSidesSinglePerson(home, away);
+  // P0 (staging match #1): a lineup is no longer shut the moment the match leaves "scheduled". A side with NOTHING on file
+  // may still save one until scoring starts, and a side that has one stays shut: the rule is lib/lineup-late-save.ts's,
+  // the same function the server's `putLineup` judges the save with, so the editor never offers what the server refuses.
+  // `events` is the ledger as this screen knows it (the pad's landings resync it), voided rows included, as the server counts.
+  const ledgerEventTypes = useMemo(() => events.map((e) => e.type), [events]);
+  const sideCanSaveLineup = (s: SideInfo | null | undefined): boolean =>
+    canEdit &&
+    !!s &&
+    lineupSaveRefusal({ status: live.status, sideHasSavedRows: s.lineup.length > 0, ledgerEventTypes }) === null;
+  const homeCanSaveLineup = sideCanSaveLineup(home);
+  const awayCanSaveLineup = sideCanSaveLineup(away);
+  // The pad's "Open lineup" button (v3/no-roster-link.tsx) exists only while there is a side it could help.
+  const padCanOpenLineup = offerLineup && (homeCanSaveLineup || awayCanSaveLineup);
+  const openLineupFromPad = useCallback(() => {
+    setLeavePending(null);
+    setOpenPanel("lineup"); // opens, never toggles: asking twice must not shut it
+    setLineupPhoneSide(homeCanSaveLineup ? "home" : "away"); // a phone shows one card: the one that can be saved
+    if (typeof window !== "undefined") {
+      // The panel sits below the pad on a phone: bring it into view once it is unhidden.
+      window.requestAnimationFrame(() =>
+        document.getElementById("console-panel-lineup")?.scrollIntoView({ block: "start", behavior: "smooth" }),
+      );
+    }
+  }, [homeCanSaveLineup]);
   const offerRules = !!matchRules || (matchFormatLine !== undefined && matchFormatLine !== "");
   const offered = offeredPanels({
     stream: !!stream,
@@ -1865,7 +1890,8 @@ export function FixtureConsole({
                     positionGroups={sport.positionGroups}
                     roles={sport.roles}
                     lineupSize={sport.lineupSize}
-                    canEdit={canEdit && live.status === "scheduled"}
+                    canEdit={sideCanSaveLineup(s)}
+                    inPlay={live.status === "in_play"}
                     onSaved={() => router.refresh()}
                     availability={availability}
                     onDirtyChange={(dirty) =>
@@ -1996,6 +2022,8 @@ export function FixtureConsole({
                   // predicate up rather than use it on a panel it no longer
                   // renders.
                   onPartialResolver={adoptPartialResolver}
+                  // P0 (staging match #1): "No roster available yet." gets a way to the editor, while one can still save.
+                  onOpenLineup={padCanOpenLineup ? openLineupFromPad : undefined}
                 />
               </ScoringErrorBoundary>
             </div>

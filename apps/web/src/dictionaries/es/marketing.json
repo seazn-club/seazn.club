@@ -400,6 +400,8 @@
   "quickMatch.errors.kindNotOffered": "Esa opción de individual, dobles o equipo no encaja con este deporte. Vuelve a elegir.",
   "quickMatch.errors.emailInvalid": "Revisa la dirección de correo electrónico o déjala en blanco.",
   "quickMatch.errors.nameBlank": "Escribe un nombre, no solo espacios.",
+  "quickMatch.errors.duplicateSides": "Dos participantes tienen el mismo nombre. Pon un nombre distinto a cada uno.",
+  "quickMatch.setup.duplicateName": "{name} aparece dos veces. Pon un nombre distinto a cada participante.",
   "quickMatch.errors.unavailable": "Los partidos rápidos no están disponibles en este momento. Vuelve a intentarlo más tarde.",
   "quickMatch.errors.generic": "No hemos podido empezar tu partido rápido. Vuelve a intentarlo.",
   "quickMatch.setup.format": "Formato",

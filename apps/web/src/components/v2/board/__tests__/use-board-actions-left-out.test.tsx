@@ -79,7 +79,9 @@ describe("autoRun says why matches were left out", () => {
     net.autoQueue = [proposal([], [outOfOrder("f1"), outOfOrder("f2")])];
     const actions = driveHook();
     await actions().autoRun("s1", "d1", false);
-    expect(actions().error).toBe(`2 matches were left out of this run. ${ORDER_SENTENCE}`);
+    // Said beside the button (BUG 8), not on the board's top error line.
+    expect(actions().autoIssue).toEqual({ kind: "empty", text: `2 matches were left out of this run. ${ORDER_SENTENCE}` });
+    expect(actions().error).toBeNull();
     expect(actions().notice).toBeNull();
     expect(net.applied).toBe(0);
   });
@@ -88,7 +90,9 @@ describe("autoRun says why matches were left out", () => {
     net.autoQueue = [proposal([], [])];
     const actions = driveHook();
     await actions().autoRun("s1", "d1", false);
-    expect(actions().notice).toBe("Nothing to schedule for this stage.");
+    const { default: en } = await import("@/dictionaries/en/ui.json");
+    expect(actions().autoIssue).toEqual({ kind: "empty", text: (en as Record<string, string>)["board.action.nothingStage"] });
+    expect(actions().notice).toBeNull();
     expect(actions().error).toBeNull();
   });
 
@@ -127,7 +131,10 @@ describe("autoRun says why matches were left out", () => {
     const { default: en } = await import("@/dictionaries/en/ui.json");
     const said = (code: string) => (en as Record<string, string>)[`board.conflictHelp.${code}`]!;
     expect(codes.slice(0, 4).map(said).every((s) => typeof s === "string" && s.length > 0)).toBe(true);
-    expect(actions().error).toBe(`5 matches were left out of this run. ${codes.slice(0, 3).map(said).join(" ")}`);
+    expect(actions().autoIssue).toEqual({
+      kind: "empty",
+      text: `5 matches were left out of this run. ${codes.slice(0, 3).map(said).join(" ")}`,
+    });
   });
 
   it("after a stale apply, reports what the proposal that was applied left out", async () => {

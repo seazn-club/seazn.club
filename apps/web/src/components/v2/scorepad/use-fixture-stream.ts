@@ -7,7 +7,7 @@
 // reimplements).
 //
 // Both transports converge on ONE fetch: the realtime channel carries no
-// payload, only a "something changed" broadcast (live-score.tsx's own
+// data, only a "something changed" broadcast (live-score.tsx's own
 // broadcast handler re-fetches rather than trusting the ping's body) — so a
 // realtime signal and a polling tick both end up calling the SAME
 // `listEventsSince`, just on a different trigger. That is deliberately the
@@ -38,7 +38,8 @@ export interface RealtimeConnector {
   connect(params: {
     token: string;
     channel: string;
-    onSignal: () => void;
+    /** `reason` is the push's own `payload.reason` (lib/realtime.ts `fixtureMessage`), when it carries one. */
+    onSignal: (reason?: string) => void;
     onStatus: (subscribed: boolean) => void;
   }): RealtimeSubscription;
 }
@@ -61,7 +62,10 @@ export const supabaseRealtimeConnector: RealtimeConnector = {
       if (cancelled) return;
       sbChannel = sb
         .channel(channel, { config: { private: true } })
-        .on("broadcast", { event: "state_changed" }, onSignal)
+        .on("broadcast", { event: "state_changed" }, (message?: { payload?: { reason?: unknown } }) => {
+          const reason = message?.payload?.reason;
+          onSignal(typeof reason === "string" ? reason : undefined);
+        })
         .subscribe((status: string) => onStatus(status === "SUBSCRIBED"));
     })();
     return {
@@ -97,6 +101,9 @@ export interface UseFixtureStreamParams {
    *  do not come round again, so they WAIT for this to settle instead.
    *  Defaults to "never writing". */
   writeInFlight?: () => Promise<unknown> | null;
+  /** A push said a lineup was saved (reason "lineup"). A lineup writes no event, so re-reading events cannot find it:
+   *  the caller loads the lineups again. Realtime only, a poll tick reads events alone. */
+  onLineupSaved?: () => void;
 }
 
 export interface UseFixtureStreamResult {
@@ -118,6 +125,11 @@ export function useFixtureStream(params: UseFixtureStreamParams): UseFixtureStre
   useEffect(() => {
     onEventsRef.current = onEvents;
   }, [onEvents]);
+
+  const onLineupSavedRef = useRef(params.onLineupSaved);
+  useEffect(() => {
+    onLineupSavedRef.current = params.onLineupSaved;
+  }, [params.onLineupSaved]);
 
   const writeRef = useRef(params.writeInFlight);
   useEffect(() => {
@@ -230,7 +242,10 @@ export function useFixtureStream(params: UseFixtureStreamParams): UseFixtureStre
       subscription = connector.connect({
         token: token.token,
         channel: token.channel,
-        onSignal: () => catchUp(),
+        onSignal: (reason) => {
+          if (reason === "lineup") onLineupSavedRef.current?.();
+          catchUp();
+        },
         onStatus: (subscribed) => {
           if (cancelled) return;
           if (subscribed) {

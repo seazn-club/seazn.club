@@ -26,6 +26,10 @@ export interface QueueStore {
   delete(idempotencyKey: string): Promise<void>;
   /** Remove every pending event. */
   clear(): Promise<void>;
+  /** What this page has written and not removed, read without waiting: a `put` or a `delete` shows here at the call, before the store has
+   *  answered. For a document that is going away, which gets no further answer from IndexedDB (leave-send.ts). Rows another page left
+   *  are not in it. Absent on a test double. */
+  peekSync?(): PendingEvent[];
 }
 
 /**
@@ -51,6 +55,7 @@ export function memoryQueueStore(): QueueStore {
     async clear() {
       events.clear();
     },
+    peekSync: () => [...events.values()],
   };
 }
 
@@ -150,8 +155,12 @@ export function indexedDbQueueStore(dbName: string): QueueStore {
   if (open !== undefined) return open;
 
   const dbPromise = openDb(dbName);
+  // Written through at the call, ahead of IndexedDB: see `QueueStore.peekSync`.
+  const written = new Map<string, PendingEvent>();
 
   const opened: QueueStore = {
+    peekSync: () => [...written.values()],
+
     async list() {
       const db = await dbPromise;
       const tx = db.transaction(STORE_NAME, "readonly");
@@ -161,6 +170,7 @@ export function indexedDbQueueStore(dbName: string): QueueStore {
     },
 
     async put(event) {
+      written.set(event.idempotencyKey, event);
       const db = await dbPromise;
       const tx = db.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
@@ -178,6 +188,7 @@ export function indexedDbQueueStore(dbName: string): QueueStore {
     },
 
     async delete(idempotencyKey) {
+      written.delete(idempotencyKey);
       const db = await dbPromise;
       const tx = db.transaction(STORE_NAME, "readwrite");
       tx.objectStore(STORE_NAME).delete(idempotencyKey);
@@ -185,6 +196,7 @@ export function indexedDbQueueStore(dbName: string): QueueStore {
     },
 
     async clear() {
+      written.clear();
       const db = await dbPromise;
       const tx = db.transaction(STORE_NAME, "readwrite");
       tx.objectStore(STORE_NAME).clear();

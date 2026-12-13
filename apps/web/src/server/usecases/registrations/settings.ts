@@ -37,6 +37,9 @@ import { placesLeft } from "./places-left";
 import { planCapIn } from "../entrant-plan-cap";
 import { divisionFormatMaxes } from "./format-max";
 import { CARD_PAYMENTS_UNAVAILABLE, cardPaymentsBroken } from "@/lib/registration-card-payments";
+import { LATE_ENTRY_CLOSED, type LateEntryMode } from "@/lib/open-entry-stages";
+import { signUpsStayOpen } from "@/lib/sign-ups-open";
+import { divisionLateEntries } from "./late-entry";
 
 // ---------------------------------------------------------------------------
 // Organiser: settings
@@ -82,21 +85,22 @@ async function orgPaymentDefaults(orgId: string): Promise<OrgPaymentDefaults> {
   return row;
 }
 
-export async function getRegistrationSettings(
-  auth: AuthCtx,
-  divisionId: string,
-): Promise<RegistrationSettingsRow & OrgPaymentDefaults> {
+/** `late_entry` is what a person signing up now would get: null before the division starts (lib/open-entry-stages). */
+export type OrganiserSettings = RegistrationSettingsRow & OrgPaymentDefaults & { late_entry: LateEntryMode | null };
+
+export async function getRegistrationSettings(auth: AuthCtx, divisionId: string): Promise<OrganiserSettings> {
   const org = await orgPaymentDefaults(auth.orgId);
   return withTenant(auth.orgId, async (tx) => {
-    const [division] = await tx<EntrantShapeSource[]>`
-      select sport_key, module_version, config from divisions where id = ${divisionId}`;
+    const [division] = await tx<(EntrantShapeSource & { status: string })[]>`
+      select sport_key, module_version, config, status from divisions where id = ${divisionId}`;
     if (!division) throw new HttpError(404, "division not found");
+    const lateEntry = (await divisionLateEntries(tx, [{ id: divisionId, status: division.status }])).get(divisionId) ?? null;
     const row = await loadSettings(tx, divisionId);
     // FU1 ruling 3: an unconfigured division registers its OWN default kind (the engine's effective model), never an
     // 'individual' the division may not take - chess always individual (fix round 1 m4). A stored row keeps what it
     // holds, allowed or not - the panel names it.
     const defaults = { ...DEFAULT_SETTINGS, entrant_kind: registrationDefaultKind(division) };
-    return { division_id: divisionId, ...defaults, ...(row ?? {}), ...org };
+    return { division_id: divisionId, ...defaults, ...(row ?? {}), ...org, late_entry: lateEntry };
   });
 }
 
@@ -104,7 +108,7 @@ export async function putRegistrationSettings(
   auth: AuthCtx,
   divisionId: string,
   input: PutRegistrationSettings,
-): Promise<RegistrationSettingsRow & OrgPaymentDefaults> {
+): Promise<OrganiserSettings> {
   await requireFeature(auth.orgId, "registration.enabled");
   const [regDiv] = await sql<({ competition_id: string; status: string } & EntrantShapeSource)[]>`
     select competition_id, status, sport_key, module_version, config from divisions where id = ${divisionId}`;
@@ -223,9 +227,19 @@ export async function putRegistrationSettings(
   }
 
   return withTenant(auth.orgId, async (tx) => {
-    const [division] = await tx<{ competition_id: string }[]>`
-      select competition_id from divisions where id = ${divisionId}`;
+    const [division] = await tx<{ competition_id: string; status: string }[]>`
+      select competition_id, status from divisions where id = ${divisionId}`;
     if (!division) throw new HttpError(404, "division not found");
+    // A started division is never blocked while its format can take a late entry: the response says how they join and the
+    // screen warns (`late_entry`). One that can take nobody refuses to stay open; closing sign-ups still saves.
+    const lateEntry = (await divisionLateEntries(tx, [{ id: divisionId, status: division.status }])).get(divisionId) ?? null;
+    if (lateEntry === "closed" && signUpsStayOpen({ enabled: input.enabled, closes_at: input.closes_at ?? null })) {
+      throw new HttpError(
+        422,
+        "This division has already started and can't take new entries. Turn sign-ups off, or set a closing date that has passed.",
+        LATE_ENTRY_CLOSED,
+      );
+    }
     // The size the organiser bought: a capacity above it promises places the division cannot hold, 422 ONLINE_SIZE_FULL (the
     // plan's and the online cap's own refusals are judged above, so only the size can answer here - and only when it is the lowest
     // line: a plan below it was refused already). The `division:` lock first (the order every door keeps: division -> settings row).
@@ -275,7 +289,7 @@ export async function putRegistrationSettings(
         free_agent_fee_cents = excluded.free_agent_fee_cents,
         updated_at           = now()
       returning ${sql(SETTINGS_COLS as unknown as string[])}`;
-    return { ...row, ...org };
+    return { ...row!, ...org, late_entry: lateEntry };
   });
 }
 
@@ -312,8 +326,11 @@ export interface PublicDivisionInfo {
   /** Spots already taken — drives the masthead capacity meter (v3/05 §2). */
   taken: number;
   open: boolean;
-  /** 'window' | 'full' | 'payments_unavailable' | 'entry_kind_unavailable' | null */
+  /** 'window' | 'started' | 'full' | 'payments_unavailable' | 'entry_kind_unavailable' | null */
   closed_reason: string | null;
+  /** What a sign-up on this division gets now that it has started (lib/open-entry-stages `LateEntryMode`); null before it
+   *  starts. `closed` closes the division (`closed_reason: "started"`). */
+  late_entry: LateEntryMode | null;
   /** V364 first-class columns (RS006 W1), alongside the derived booleans
    *  below — the ENTRIES step badges these directly and runs the SAME
    *  category/age-band predicates (@/lib/registration-rules) to grey a
@@ -444,10 +461,11 @@ export async function publicRegistrationInfo(
   // The plan's per-division entrant limit, read once for the panel with the same call submit makes before its
   // transaction (registration redesign B3 T11): places left is counted against the cap submit enforces (./places-left).
   // W5 B4 (F8): and each division's format max entrants, the third term of that cap.
-  const [paidEntitled, planLimit, formatMaxes] = await Promise.all([
+  const [paidEntitled, planLimit, formatMaxes, lateEntries] = await Promise.all([
     hasFeature(comp.org_id, "registration.paid", comp.id),
     getLimit(comp.org_id, "entrants.per_division.max", comp.id),
     divisionFormatMaxes(sql, rows.map((r) => r.division_id)),
+    divisionLateEntries(sql, rows.map((r) => ({ id: r.division_id, status: r.status }))),
   ]);
 
   // T16: online play is stated only while the club is offered online chess — asked once, and only when a division
@@ -498,7 +516,8 @@ export async function publicRegistrationInfo(
     // since) never opens to the public - submit would refuse every entry. Named first: it outlasts the window and payments.
     const kindTaken = divisionTakesKind(entrantShapeOf(r).kinds, r.entrant_kind);
     const inWindow = windowOpen(r, now);
-    const open = kindTaken && inWindow && !paymentsBroken;
+    const lateEntry = lateEntries.get(r.division_id) ?? null;
+    const open = kindTaken && inWindow && lateEntry !== "closed" && !paymentsBroken;
     // Walk-fix A review I1: a shut window (closed, or not open yet) outranks card payments. `payments_unavailable` is read
     // as "registration opens once the organiser turns them on" (lib/registration-card-payments.ts), which is true only for a division the
     // window would let in - a finished competition whose Connect charges pause must keep saying its window has closed.
@@ -508,7 +527,9 @@ export async function publicRegistrationInfo(
         ? "entry_kind_unavailable"
         : !inWindow
           ? "window"
-          : CARD_PAYMENTS_UNAVAILABLE;
+          : lateEntry === "closed"
+            ? "started"
+            : CARD_PAYMENTS_UNAVAILABLE;
     if (open && remaining === 0) reason = "full"; // still open — joins the waitlist
     return {
       division_id: r.division_id,
@@ -530,6 +551,7 @@ export async function publicRegistrationInfo(
       taken: r.active,
       open,
       closed_reason: reason,
+      late_entry: lateEntry,
       // V364 first-class columns (RS006 W1): raw values, so the ENTRIES step
       // can badge category/age and grey a self-ineligible division using the
       // SAME evaluation the server ships (@/lib/registration-rules), instead

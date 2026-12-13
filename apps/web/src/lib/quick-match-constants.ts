@@ -68,6 +68,8 @@ export const QUICK_MATCH_MAX_ADHOC = 10;
 /** Every quick match refusal's code (the third `HttpError` argument). The English message is for logs and API callers;
  *  plan 2 maps the code to copy, so a code a quick match path throws belongs here. quick-match-create.ts re-exports it. */
 export const QUICK_MATCH_ERRORS = {
+  /** Two sides of one name (BUG 6): the draw would read "Gold Stars vs Gold Stars". */
+  DUPLICATE_SIDES: "QUICK_MATCH_DUPLICATE_SIDES",
   TOO_MANY_ALIVE: "QUICK_MATCH_TOO_MANY_ALIVE",
   FORMAT_NOT_OFFERED: "QUICK_MATCH_FORMAT_NOT_OFFERED",
   SPORT_NOT_OFFERED: "QUICK_MATCH_SPORT_NOT_OFFERED",

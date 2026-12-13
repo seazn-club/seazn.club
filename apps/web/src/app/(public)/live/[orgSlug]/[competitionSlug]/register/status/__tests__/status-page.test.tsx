@@ -111,6 +111,9 @@ const BASE_ENTRY = {
   // B5 T18: the reference to quote for THIS entry (GroupEntryView.entry_ref): the cart's with its place in the cart, in a cart sent
   // with two or more entries. BASE_VIEW's cart was sent with two.
   entry_ref: "SZ-TEST-01-1" as string | null,
+  // P0: whether this entry's division has started, and why a confirmed entry is not playing yet (null = it is).
+  division_started: false,
+  parked: null as "table" | "draw" | "round" | "finished" | null,
 };
 
 const BASE_VIEW = {
@@ -1385,5 +1388,69 @@ describe("Resend confirmation email is offered only while a confirmation still m
       checked += 1;
     }
     expect(checked).toBe(cases.length);
+  });
+});
+
+// P0 (2026-12-12): a parent paid for a late place and the page said "You're in" and "starts on 20 Dec" with round 5 played.
+describe("a sign-up on a division that has already started", () => {
+  const confirmed = { ...BASE_ENTRY, status: "confirmed" as const, settled_by: "card" as const, paid_by: "card" as const };
+  const view = (entries: object[], over: object = {}) => ({
+    ...BASE_VIEW,
+    competition_starts_on: "2099-12-05",
+    cart_size: entries.length,
+    entries,
+    ...over,
+  });
+  const headlineOf = (html: string) =>
+    /data-testid="reg-status-headline" data-headline="([a-zA-Z]+)"[^>]*>([^<]*)</.exec(html);
+  const load = async (v: object) => {
+    usecaseMock.groupById.mockResolvedValueOnce(v);
+    return (await render({ rid: "g1", token: "tok" })).replaceAll("&#x27;", "'");
+  };
+
+  it("names what the registrant waits for, never 'You're in', and drops 'starts on'", async () => {
+    const cases: [string, Record<string, unknown>, string][] = [
+      ["paid team, table", {}, "You're registered and paid. The organiser will add your team to the table."],
+      ["unpaid team, table", { paid_by: null, settled_by: null, amount_cents: 0 }, "You're registered. The organiser will add your team to the table."],
+      ["one person, table", { entrant_kind: "individual" }, "You're registered and paid. The organiser will add you to the table."],
+      ["team, draw", { parked: "draw" }, "You're registered and paid. The organiser will place your team in the draw if a place is free."],
+      ["team, round", { parked: "round" }, "You're registered and paid. Your team plays if the organiser adds another round."],
+      ["team, finished", { parked: "finished" }, "You're registered and paid. This stage has finished. Ask the organiser about your team's place."],
+    ];
+    let checked = 0;
+    for (const [why, over, words] of cases) {
+      const html = await load(view([{ ...confirmed, division_started: true, parked: "table", ...over }]));
+      expect(headlineOf(html)?.slice(1), why).toEqual(["parked", words]);
+      expect(html, why).not.toContain("You're in");
+      expect(html, why).toContain("Play has already started.");
+      expect(html, why).not.toContain("starts on");
+      expect(html.match(/data-testid="reg-status-parked"/g)?.length, why).toBe(1);
+      checked++;
+    }
+    expect(checked).toBe(cases.length);
+  });
+
+  it("two entries waiting for different things get one plain sentence, and each card says its own", async () => {
+    const html = await load(
+      view([
+        { ...confirmed, division_started: true, parked: "table" },
+        { ...confirmed, id: "reg-2", division_id: "div-2", division_started: true, parked: "draw" },
+      ]),
+    );
+    expect(headlineOf(html)?.slice(1)).toEqual(["parked", "You're registered and paid. The organiser will confirm your places."]);
+    expect([...html.matchAll(/data-testid="reg-status-parked" data-parked="([a-z]+)"/g)].map((m) => m[1])).toEqual(["table", "draw"]);
+  });
+
+  it("its positive pair: added to the table it reads 'You're in', still without 'starts on'; before Start the dates line stays", async () => {
+    const added = await load(view([{ ...confirmed, division_started: true, parked: null }]));
+    expect(headlineOf(added)?.[1]).toBe("in");
+    expect(added).toContain("Play has already started.");
+    expect(added).not.toContain("starts on");
+    expect(added).not.toContain('data-testid="reg-status-parked"');
+
+    const early = await load(view([{ ...confirmed, division_started: false, parked: null }]));
+    expect(headlineOf(early)?.[1]).toBe("in");
+    expect(early).toContain("starts on");
+    expect(early).not.toContain("Play has already started.");
   });
 });

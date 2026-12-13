@@ -51,6 +51,23 @@ A cart shows one set of instructions, taken from the first entry that has a fee:
 > **Example**
 > A player enters a team in **Doubles Teams** and a singles division in one cart, both paid to the organiser. The cart reference is `SZ-X9NX-PKXX`. The two entries are `SZ-X9NX-PKXX-1` and `SZ-X9NX-PKXX-2`. Both owe money, so the instructions tell the player to quote `SZ-X9NX-PKXX`. If the singles entry were free, only the team entry would owe money, and the player would quote `SZ-X9NX-PKXX-1`.
 
+## Sign-ups after the division starts
+
+A division you have started keeps taking sign-ups while **Open for public registration** is ticked and its **Closes** time has not passed. Under **Closes** the settings then say how a late sign-up joins, and saving asks **Keep sign-ups open on a started division?** with the closing date. Choose **Keep sign-ups open**, or **Cancel** and untick the box or set the **Closes** time.
+
+What a late sign-up gets depends on the format:
+
+| Format | A sign-up after Start |
+|---|---|
+| League or group stage that is the division's first stage | Waits until you press **Add to the table**, which writes the catch-up matches |
+| Knockout, double elimination, stepladder or page playoff that is the first stage | Needs a free place in the draw, which you give with **Add to bracket**. With no free place they cannot play |
+| Swiss that is the first stage | Joins from the next round. With no round left, they play only if you add one |
+| Americano and Mexicano, and a ladder | Joins part-way through, with nothing for you to add |
+
+A division takes no new sign-ups once it is finished, or once every stage that could seat one is over or takes its places from an earlier stage. Saving with sign-ups open is then refused: "This division has already started and can't take new entries. Turn sign-ups off, or set a closing date that has passed." The sign-up page says the event has started and is not taking entries.
+
+The sign-up page tells players the event has started before they pay. Until you add them, their registration page says "You're registered and paid. The organiser will add your team to the table." (or the wording for their format) instead of "You're in". How each format takes a late player is set out in [a division's life](/help/divisions/lifecycle).
+
 ## Allow solo sign-ups
 
 On a team division, tick **Allow solo sign-ups** under **Eligibility**. Players with no team can then choose **Sign up solo**, and you place them on a team later. Two more settings appear:

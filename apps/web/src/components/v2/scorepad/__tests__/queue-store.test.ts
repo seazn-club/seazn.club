@@ -7,7 +7,7 @@
 // describe block below exercises the FALLBACK path for real, and the
 // IndexedDB-specific mechanics (real persistence across a reopened
 // connection) live in their own explicitly-skipped block further down.
-import { describe, expect, it, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, beforeEach, vi } from "vitest";
 import type { PendingEvent } from "../types";
 import { indexedDbQueueStore, memoryQueueStore, type QueueStore } from "../queue-store";
 
@@ -93,6 +93,28 @@ describeQueueStoreContract(
   "indexedDbQueueStore (this environment has no `indexedDB` global, so this exercises its documented memory fallback)",
   () => indexedDbQueueStore("scorepad-contract-shared"),
 );
+
+// P0 (2026-12): a page being torn down gets no answer from IndexedDB, and `peekSync` is what it reads instead. So the IndexedDB store is
+// driven here against a database that never answers anything, not even the open.
+describe("indexedDbQueueStore.peekSync — what the page wrote, before IndexedDB has answered", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("a put shows at the call, a replace takes its place, and a delete or a clear removes", () => {
+    vi.stubGlobal("indexedDB", { open: () => ({}) });
+    const store = indexedDbQueueStore("scorepad-peek-never-answers");
+    const keys = () => store.peekSync!().map((e) => e.idempotencyKey);
+    expect(keys()).toEqual([]);
+    void store.put(event("a"));
+    void store.put(event("b"));
+    void store.put(event("a", { attempts: 2 }));
+    expect(keys()).toEqual(["a", "b"]);
+    expect(store.peekSync!()[0]?.attempts).toBe(2);
+    void store.delete("a");
+    expect(keys()).toEqual(["b"]);
+    void store.clear();
+    expect(keys()).toEqual([]);
+  });
+});
 
 describe("indexedDbQueueStore SSR/Node fallback", () => {
   it("returns a working store when `indexedDB` is undefined, rather than throwing", async () => {

@@ -40,7 +40,8 @@ vi.mock("../use-pad-pipeline", async (importOriginal) => {
   };
 });
 const report = vi.hoisted(() => (what: { lost: boolean }) => void seams.reports.push(what));
-vi.mock("@/components/v2/players-changed-gate", () => ({ useReportPlayersChanged: () => report }));
+// The host also asks the gate for a reload (a lineup saved elsewhere); nothing here sends that push.
+vi.mock("@/components/v2/players-changed-gate", () => ({ useReportPlayersChanged: () => report, useReloadMatch: () => () => {} }));
 
 beforeEach(() => {
   seams.stores.clear();
@@ -151,7 +152,10 @@ describe("the taps of an offline queue, once the match has other players", () =>
     expect([second.current.lastRejection?.code, second.current.events.map((e) => e.type)], "said, and off the screen").toEqual(["FIXTURE_PLAYERS_CHANGED", ["core.start"]]);
     await second.current.submit("core.note", { text: "b" });
     await settle();
-    expect([w.posts.length, w.posts.at(-1)!.sides, second.current.queueDepth, second.current.lastRejection]).toEqual([3, NEW, 0, null]);
+    // P0 (2026-12): the refusal of the two dropped taps stays up through the new tap - it is the only word that they were lost - until dismissed.
+    expect([w.posts.length, w.posts.at(-1)!.sides, second.current.queueDepth, second.current.lastRejection?.code]).toEqual([3, NEW, 0, "FIXTURE_PLAYERS_CHANGED"]);
+    second.current.dismissRejection();
+    expect(second.current.lastRejection).toBeNull();
     second.unmount();
   });
 });

@@ -45,7 +45,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
         // observe what the retried closure actually does (rather than only
         // ever seeing the dialog open, which the original fix-5 test did).
         const body = options.json as Array<{ eligibility_override?: unknown }>;
-        if (body.some((e) => e.eligibility_override)) return {};
+        if (body.some((e) => e.eligibility_override)) return []; // the route answers the created rows
         throw new actual.ApiV1Error(
           "eligibility violation",
           422,

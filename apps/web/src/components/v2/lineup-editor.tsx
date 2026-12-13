@@ -61,6 +61,9 @@ interface Props {
   onSaved: () => void;
   /** Player RSVP/check-in per person (PROMPT-53). No entry → "—" chip. */
   availability?: Record<string, PersonAvailability>;
+  /** P0 (staging match #1) — the match is under way and this side's lineup is still open to its one late save
+   *  (`lineupSaveRefusal`, lib/lineup-late-save.ts): the editor says, before Save, that it cannot be changed afterwards. */
+  inPlay?: boolean;
 }
 
 // RSVP chip vocabulary: ✓ in / ✗ out / ? maybe / — no answer (or unclaimed).
@@ -560,6 +563,7 @@ export function LineupEditor({
   onSaved,
   onDirtyChange,
   availability = {},
+  inPlay = false,
 }: Props) {
   const msg = useMsg();
   // Unsaved edits: any row action or add sets it, a successful Save clears it. The auto-populated first draft is NOT an
@@ -628,6 +632,11 @@ export function LineupEditor({
     violations: EligibilityIssue[];
     additionalReasons: string[];
   } | null>(null);
+
+  // P0 (staging match #1): the auto-filled first draft shows the same "11/11 starting" a saved lineup does, and an organiser
+  // read it as "done". The pad and the engine read SAVED rows only, so say it while the draft is not what is on file: an
+  // edit since the last Save, or nothing on file and nothing saved here yet. A read-only editor holds no draft.
+  const unsaved = canEdit && (dirty || (side.lineup.length === 0 && !saved));
 
   const inLineup = new Set(slots.map((s) => s.person_id));
   // Players only: a coach or staff row never counts toward "N/M starting" (the expected total is a count of players).
@@ -729,12 +738,24 @@ export function LineupEditor({
     <section className="card min-w-0 p-4" data-testid="lineup-editor">
       <header className="mb-2 flex min-w-0 items-center justify-between gap-2">
         <h3 className="min-w-0 truncate text-sm font-semibold text-slate-700">{msg("lineup.title", { name: side.name })}</h3>
-        <span
-          className={`shrink-0 text-xs ${startingCount === expectedStarting ? "text-emerald-600" : "text-slate-400"}`}
-        >
-          {msg("lineup.starting", { n: startingCount, total: expectedStarting })}
-        </span>
+        {/* The count and, under it, the cue: stacked so a 320px header never has to find room for both beside the title. */}
+        <div className="flex shrink-0 flex-col items-end gap-0.5 text-right">
+          <span className={`text-xs ${startingCount === expectedStarting ? "text-emerald-600" : "text-slate-400"}`}>
+            {msg("lineup.starting", { n: startingCount, total: expectedStarting })}
+          </span>
+          {unsaved && (
+            <span data-testid="lineup-unsaved" className="text-[11px] font-semibold text-amber-700">
+              {msg("lineup.notSaved")}
+            </span>
+          )}
+        </div>
       </header>
+
+      {inPlay && canEdit && (
+        <p data-testid="lineup-late-note" className="mb-2 rounded-lg bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
+          {msg("lineup.lateNote")}
+        </p>
+      )}
 
       {slots.length === 0 && (
         <p className="mb-2 text-xs text-slate-400">

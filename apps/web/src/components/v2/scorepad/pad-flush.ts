@@ -6,8 +6,9 @@
 //
 // So every mounted pad registers one flush here (use-pad-pipeline.ts), and the leaving control asks for them all,
 // capped: release whatever is held, drain, and resolve when the queue is empty; or give up at the cap and leave anyway,
-// since a held tap is durable and a guest must never be stuck on a dead network. Nothing here runs unless such a control
-// asks: no pagehide hook, no timer, no change to what an ordinary pad renders.
+// since a held tap is durable and a guest must never be stuck on a dead network. Nothing in `flushMountedPads` runs unless such
+// a control asks. (P0, 2026-12: the pad's OWN leave - an in-app navigation, `pagehide`, `freeze` - reuses `drainForNavigation` below
+// from use-pad-pipeline.ts, so a held tap is committed whichever way the scorer leaves, not only through this control.)
 import { flushHeldBefore } from "./queue";
 import type { QueueStore } from "./queue-store";
 

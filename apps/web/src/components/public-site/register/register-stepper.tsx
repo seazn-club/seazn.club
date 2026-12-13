@@ -36,6 +36,7 @@ import { clearRegisterState, REGISTER_STATE_VERSION, loadRegisterState, saveRegi
 import {
   buildSubmitBody,
   classifySubmitFailure,
+  duplicateTeamName,
   lichessRefusalReason,
   registrationStatusUrl,
   resolvePostSubmitNavigation,
@@ -44,6 +45,7 @@ import {
   type SubmitResultShape,
 } from "./submit";
 import { StepConsent } from "./step-consent";
+import { lateEntryNotice } from "./late-entry-notice";
 import { onlineDivisionNames, registerReturnPath, type RegisterLichessState } from "./register-lichess-card";
 import { selectedCameraRequirements } from "./online-play-note";
 import { StepDetails } from "./step-details";
@@ -208,6 +210,10 @@ export function RegisterStepper({
     detail: string;
     /** Which Lichess reason this was, when it was one (submit.ts `lichessRefusalReason`: 422 AND the fixed code). */
     lichess: LichessRefusal | null;
+    /** BUG 6: the team name already entered in the division (submit.ts `duplicateTeamName`). */
+    duplicateTeam: string | null;
+    /** The server refused because the division finished (422 LATE_ENTRY_CLOSED): its own sentence, not "check your details". */
+    closedToLateEntry: boolean;
   } | null>(null);
   // Review finding #2 (MEDIUM) — focus management across step transitions.
   // `containerRef` scopes the DOM query the focus effect below runs
@@ -498,6 +504,9 @@ export function RegisterStepper({
         // A failed bot check is not the server's English (and not "check your details"): its own translated sentence.
         detail: isTurnstileRefusal(err) ? t("turnstile.error") : err instanceof Error ? err.message : String(err),
         lichess: err instanceof ApiV1Error ? lichessRefusalReason(err.status, err.code) : null,
+        duplicateTeam: duplicateTeamName(status, err),
+        // The division finished while the form was open: nothing in the entry is wrong, so "check your details" would mislead.
+        closedToLateEntry: err instanceof ApiV1Error && err.status === 422 && err.code === "LATE_ENTRY_CLOSED",
       });
       setSubmitPhase("idle");
     }
@@ -522,6 +531,11 @@ export function RegisterStepper({
       {/* A teammate handed a CODE (not a link) has no other door; the join page decides everything past the typed code. First step
           only: past it the person is building their own entry, and the door is a collapsed line, not a card. */}
       {joinCodeDoor && clampedIndex === 0 ? <JoinCodeEntry orgSlug={orgSlug} competitionSlug={competitionSlug} /> : null}
+      {/* P0: with one open division there is no Entries step to carry the card's notice, so it leads the form. Review says
+          it on the entry itself. */}
+      {collapseEntries && currentStep !== "review" && openDivisions[0]?.late_entry
+        ? lateEntryNotice(t, openDivisions[0].late_entry, "register-started")
+        : null}
       {/* B2 T7: a finished step is a button from `md` up (the bar's own rule); `setStepIndex(i)` is exactly what Back does, to any earlier
           step — nothing typed is lost (the draft state lives here and in sessionStorage, not in the step that is left). B2 T8: not while a
           submit is in flight — the cart is already on its way, and a jump back would show a form the click has already sent. */}
@@ -610,7 +624,16 @@ export function RegisterStepper({
             onEdit={submitting ? undefined : setStepIndex}
           />
           {submitError &&
-            (submitError.lichess !== null ? (
+            (submitError.duplicateTeam !== null ? (
+              // Says what is wrong and what to do, so it stands alone, as the Lichess reasons below do.
+              <div
+                role="alert"
+                data-testid="reg-duplicate-name"
+                className="min-w-0 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900"
+              >
+                <p className="m-0 min-w-0 break-words">{t("register.submit.duplicateTeam", { name: submitError.duplicateTeam })}</p>
+              </div>
+            ) : submitError.lichess !== null ? (
               // A Lichess reason says WHAT is wrong and WHAT to do, so it stands alone: the generic "check your details"
               // line would send a player with correct details hunting for a mistake they have not made. The amber is the
               // Lichess card's own "needs reconnecting" colour (register-lichess-card.tsx), the one place this is said
@@ -655,7 +678,13 @@ export function RegisterStepper({
                     string (FIX 3: server errors are English-only by design,
                     see handleSubmit's own doc comment above). */}
                 <p className="text-sm text-red-600">
-                  {t(submitError.kind === "retry" ? "register.submit.error" : "register.submit.errorRejected")}
+                  {t(
+                    submitError.closedToLateEntry
+                      ? "register.started.closed"
+                      : submitError.kind === "retry"
+                        ? "register.submit.error"
+                        : "register.submit.errorRejected",
+                  )}
                 </p>
                 {/* Secondary — the raw detail, de-emphasized: useful context
                     (e.g. "another checkout was just started"), never the

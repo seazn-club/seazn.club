@@ -2396,3 +2396,102 @@ test("S2-4 T8: a mid-over change from More, then the next over greys both bowler
   }
   await expect(strip.locator(`[data-candidate-id="${id("BowlerC")}"]`)).not.toHaveAttribute("data-blocked", "true");
 });
+
+// P0 (organiser report, staging, 2026-12): runs tapped quickly - 6, 4, 1, 2, 0, 6 - recorded only 6, 4, 2, 6, with two HTTP 422s and nothing said on
+// screen. A cricket ball is not held (no dock), so each tap is sent at once, numbered (over, ball in over, striker, bowler) from the state on screen.
+// The pad compared its fold with the server's jsonb state raw, read every ack as a divergence, and showed the server's older state over the taps still
+// in flight: the next ball was numbered from a state without them and the strict server fold refused it. The unit proof is
+// `scorepad/__tests__/pad-rapid-cricket.test.tsx`; this is the browser one: no pause between the taps, nothing refused, every ball on the ledger in
+// the order it was tapped, with the numbering the engine itself would give them.
+const RAPID_RUNS = [6, 4, 1, 2, 0, 6];
+test("P0: six run taps made with no pause between them all record, in order, and none is refused", async ({ page }) => {
+  test.setTimeout(120_000);
+  const fx = await seedRosteredFixture(page.request, {
+    label: `V3 Cricket Rapid ${TAG}`,
+    sportKey: "cricket",
+    variantKey: "t20",
+    home: [{ fullName: `V3 RP Striker ${TAG}` }, { fullName: `V3 RP NonStriker ${TAG}` }],
+    away: [{ fullName: `V3 RP Bowler ${TAG}` }],
+  });
+  await openLiveConsole(page, fx);
+  await pickCricketPeople(page, {
+    striker: `V3 RP Striker ${TAG}`,
+    nonStriker: `V3 RP NonStriker ${TAG}`,
+    bowler: `V3 RP Bowler ${TAG}`,
+  });
+
+  for (const runs of RAPID_RUNS) await pad(page).locator(`[data-tile-id="run${runs}"]`).click();
+
+  await expect
+    .poll(async () => (await ledger(page.request, fx.fixtureId)).filter((e) => e.type === "cricket.ball").length, { timeout: 60_000 })
+    .toBe(RAPID_RUNS.length);
+  const balls = (await ledger(page.request, fx.fixtureId)).filter((e) => e.type === "cricket.ball");
+  expect(balls.map((e) => (e.payload.runs as { bat: number }).bat), "every tap recorded, in the order tapped").toEqual(RAPID_RUNS);
+  expect(
+    balls.map((e) => [e.payload.over, e.payload.ballInOver]),
+    "numbered one after another within the over",
+  ).toEqual([1, 2, 3, 4, 5, 6].map((n) => [0, n]));
+  await expect(page.locator('[data-role="v3-rejection"]'), "no tap was refused").toHaveCount(0);
+});
+
+test("P0: a refused ball stays reported through the next tap, until the scorer dismisses it", async ({ page }) => {
+  test.setTimeout(120_000);
+  const fx = await seedRosteredFixture(page.request, {
+    label: `V3 Cricket Refused ${TAG}`,
+    sportKey: "cricket",
+    variantKey: "t20",
+    home: [{ fullName: `V3 RF Striker ${TAG}` }, { fullName: `V3 RF NonStriker ${TAG}` }],
+    away: [{ fullName: `V3 RF Bowler ${TAG}` }],
+  });
+  await openLiveConsole(page, fx);
+  await pickCricketPeople(page, {
+    striker: `V3 RF Striker ${TAG}`,
+    nonStriker: `V3 RF NonStriker ${TAG}`,
+    bowler: `V3 RF Bowler ${TAG}`,
+  });
+
+  // The first write is refused, as the strict server fold refuses a ball numbered from a stale screen; every other goes through.
+  let refused = 0;
+  await page.route(/\/api\/v1\/fixtures\/[^/]+\/events(\?.*)?$/, async (route) => {
+    if (route.request().method() === "POST" && refused === 0) {
+      refused += 1;
+      return route.fulfill({
+        status: 422,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: false, error: { code: "INVALID_EVENT", message: "over/ballInOver do not match the ledger" } }),
+      });
+    }
+    return route.continue();
+  });
+
+  await pad(page).locator('[data-tile-id="run4"]').click();
+  const banner = page.locator('[data-role="v3-rejection"]');
+  await expect(banner, "the scorer is told the ball was not recorded").toBeVisible({ timeout: 20_000 });
+
+  // The refused ball never landed, so the ledger still names nobody and the pad asks for the openers and the bowler again,
+  // as before ball 1 (the picks travelled with the ball that was refused). The scorer re-picks, and the report stays up.
+  await expect(pad(page).locator('[data-tile-id="run1"]'), "the pad waits for its openers again").toHaveAttribute(
+    "data-tile-disabled",
+    "true",
+    { timeout: 20_000 },
+  );
+  await pickCricketPeople(page, {
+    striker: `V3 RF Striker ${TAG}`,
+    nonStriker: `V3 RF NonStriker ${TAG}`,
+    bowler: `V3 RF Bowler ${TAG}`,
+  });
+  await expect(banner, "picking the people again does not erase the report").toBeVisible();
+
+  await pad(page).locator('[data-tile-id="run1"]').click();
+  await expect
+    .poll(async () => (await ledger(page.request, fx.fixtureId)).filter((e) => e.type === "cricket.ball").length, { timeout: 30_000 })
+    .toBe(1);
+  expect(
+    (await ledger(page.request, fx.fixtureId)).filter((e) => e.type === "cricket.ball").map((e) => (e.payload.runs as { bat: number }).bat),
+    "premise: the next tap was recorded; the refused 4 was not",
+  ).toEqual([1]);
+  await expect(banner, "a later tap that lands does not erase the report of the lost one").toBeVisible();
+
+  await page.getByTestId("pad-rejection-dismiss").click();
+  await expect(banner, "the scorer dismissed it").toHaveCount(0);
+});

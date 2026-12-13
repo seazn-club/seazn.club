@@ -19,7 +19,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
     const { id } = await params;
     const body = await parseBody(req, PatchEntrant);
     const auth = await requireResourceAuth(req, "entrant", id, "write");
-    return patchEntrant(auth, id, body);
+    return patchEntrant(auth, id, body, { refuseDuplicateName: true });
   });
 }
 

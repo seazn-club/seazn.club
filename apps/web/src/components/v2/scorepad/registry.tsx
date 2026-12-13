@@ -27,6 +27,7 @@ import type { RejectionInfo } from "./use-pad-pipeline";
 import { resolvePad } from "./v3/registry";
 import type { TFn } from "./v3/context-strip";
 import { PadHostV3 } from "./v3/pad-host";
+import { PadLineupLinkContext } from "./v3/no-roster-link";
 import { sideWordsFrom, withSideWords } from "./v3/side-words";
 
 // ---------------------------------------------------------------------------
@@ -260,6 +261,11 @@ export interface ScorePadProps {
   screenScan?: boolean;
   /** Task 10b — forwarded to `PadHostV3.screenEntryIds`: only the device pad passes it. */
   screenEntryIds?: ReadonlySet<string>;
+  /** P0 (staging match #1) — opens the chrome's Lineup panel. Only the fixture console passes it, and only while a side's
+   *  lineup can still be saved (`lineupSaveRefusal`, lib/lineup-late-save.ts); the pad then draws a button beside every
+   *  "No roster available yet." (v3/no-roster-link.tsx). Absent (the device pad, a viewer, every lineup locked): no
+   *  button anywhere, and no provider in the tree. */
+  onOpenLineup?: () => void;
 }
 
 type ModuleResolution = { ok: true; module: AnySportModule } | { ok: false; message: string };
@@ -300,6 +306,12 @@ export function ScorePad(props: ScorePadProps) {
     }
   }, [props.sportKey, props.moduleVersion]);
 
+  const { onOpenLineup } = props;
+  const openLineupLabel = msg("scorepad.attribution.openLineup");
+  const lineupLink = useMemo(
+    () => (onOpenLineup === undefined ? null : { label: openLineupLabel, onOpen: onOpenLineup }),
+    [onOpenLineup, openLineupLabel],
+  );
   const lineups = useMemo(() => lineupPairFrom(props.home, props.away), [props.home, props.away]);
   const personNames = useMemo(() => personNamesFrom(props.home, props.away), [props.home, props.away]);
   const transport = useMemo(
@@ -335,7 +347,7 @@ export function ScorePad(props: ScorePadProps) {
   // second check on this side).
   const skin = resolvePad(props.sportKey, t);
 
-  return (
+  const host = (
     <PadHostV3
       module={resolution.module}
       cfg={props.resolvedConfig}
@@ -364,4 +376,10 @@ export function ScorePad(props: ScorePadProps) {
       skin={skin}
     />
   );
+  // ALWAYS wrapped, `null` when there is nothing to open. The console's `onOpenLineup` comes and goes mid-match (it is
+  // offered only while a side's lineup can still be saved, and that closes at the first scored event), and React keeps a
+  // subtree's state only while the element at its position keeps its type: a root that was the bare host with no link
+  // and a provider with one remounted the whole pad when the link vanished, losing the held tap, a half-made choice and
+  // the context overrides with it.
+  return <PadLineupLinkContext.Provider value={lineupLink}>{host}</PadLineupLinkContext.Provider>;
 }

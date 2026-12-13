@@ -18,6 +18,7 @@ import { entryDisplayName, UNNAMED_KEY } from "./entry-cart";
 import { type CartLineSummary, type CartSummary, cartTotalText, lineFeeCents, lineMethod, payableDivision, reviewHeadingKey } from "./cart";
 import { reviewEditTarget, type ReviewContent, type ReviewSection } from "./review-content";
 import { BTN_TEXT } from "./styles";
+import { lateEntryNotice } from "./late-entry-notice";
 import type { StepId } from "./types";
 
 /** One explicit key per section, so a key that does not exist cannot be built by accident (same reasoning as step-who.tsx's ERROR_KEY). */
@@ -167,6 +168,8 @@ export function StepReview({
                     </p>
                   )}
                   {staleClosed && <p className="mt-1.5 text-xs text-red-700">{t("register.entries.cart.closedNote")}</p>}
+                  {/* P0: the last screen before payment says how a started division takes this entry. */}
+                  {!staleClosed && division?.late_entry && lateEntryNotice(t, division.late_entry, "reg-review-started", "mt-1.5")}
                 </li>
               );
             })}

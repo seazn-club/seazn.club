@@ -72,6 +72,11 @@ const ISSUE_I18N: Record<string, { messageKey: MessageKey; badgeKey: MessageKey 
     messageKey: "import.error.americanoFieldCap",
     badgeKey: "import.issueCode.americanoFieldCap",
   },
+  // BUG 6: a team name the division already holds (usecases/imports.ts duplicateNameIssues) - a warning, not a block.
+  DUPLICATE_ENTRANT_NAME: {
+    messageKey: "import.error.duplicateEntrantName",
+    badgeKey: "import.issueCode.duplicateEntrantName",
+  },
 };
 /** A plan target: either an existing row's id or a forward reference to
  *  another op in this same plan (`packages/engine/src/import/types.ts`). */

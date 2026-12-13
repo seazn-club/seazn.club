@@ -17,6 +17,7 @@ import type { ApiV1Error } from "@/lib/client-v1";
 import { CHESS_INDIVIDUAL_ONLY } from "@/lib/chess-individual-only";
 import { ENTRANT_KIND_NOT_ALLOWED } from "@/lib/division-entrant-kinds";
 import { CAPACITY_OVER_PLAN_CODE } from "@/lib/registration-capacity";
+import { LATE_ENTRY_CLOSED } from "@/lib/open-entry-stages";
 import { ONLINE_DIVISION_FULL } from "@/lib/online-chess";
 import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
 
@@ -146,6 +147,10 @@ export function mapSaveError(err: unknown): SaveErrorInfo {
   // organiser's sentence names the limit (and its plural form) and the server's own words are English-only.
   if ((err as Partial<ApiV1Error>)?.code === CAPACITY_OVER_PLAN_CODE) {
     return { field: "capacity", message, code: CAPACITY_OVER_PLAN_CODE, extra: (err as Partial<ApiV1Error>).extra };
+  }
+  // P0: the division has started and takes nobody. It is the open-for-sign-ups box that cannot stay on.
+  if ((err as Partial<ApiV1Error>)?.code === LATE_ENTRY_CLOSED) {
+    return { field: "enabled", message, code: LATE_ENTRY_CLOSED };
   }
   // FU1: a kind outside the division's Entrant kinds (a stale page, or kinds narrowed while the panel was open).
   if ((err as Partial<ApiV1Error>)?.code === ENTRANT_KIND_NOT_ALLOWED) {

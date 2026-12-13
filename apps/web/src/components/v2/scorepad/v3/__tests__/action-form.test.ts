@@ -27,6 +27,7 @@ import type { Dict } from "@/lib/i18n-constants";
 import fr from "@/dictionaries/fr/ui.json";
 import type { PadActionView } from "../../view-model";
 import { ActionFormList, initialActionValues, type ActionFormListProps } from "../action-form";
+import { NoRosterLink } from "../no-roster-link";
 
 // Deliberately NOT a real dictionary key — PAD_LABEL_SET (scoring-vocab.ts)
 // cannot contain it, so padLabel()'s fallback branch (the action/field's own
@@ -581,6 +582,45 @@ describe("ActionFormList — attribution items (defect 1: the seam was dropped, 
     expect(textOf(group)).not.toContain("scorepad.attribution.noRosterRequired");
     const confirm = buttonsOf(island.tree()).find((b) => textOf(b) === "scorepad.action.confirm")!;
     expect(propsOf(confirm).disabled).toBeFalsy();
+  });
+
+  // P0 (staging match #1): "Add a lineup for this fixture first" was advice with nothing to tap. The way out is a
+  // button where the console can open its Lineup panel (no-roster-link.tsx), drawn beside the sentence: for a required
+  // item and an optional one alike, and for neither once there is someone to pick.
+  it("the empty-roster sentence (required AND optional) carries the lineup link; a person item that HAS candidates does not", () => {
+    const props = (squads: SquadState, required: boolean) => ({
+      actions: [
+        action({
+          type: "cricket.review",
+          labelKey: label("Review"),
+          attribution: [{ kind: "person" as const, path: "person", ...(required ? { required: true } : {}) }],
+        }),
+      ],
+      t,
+      submittingType: null,
+      onSubmit: () => {},
+      squads,
+      lineups: NO_LINEUPS,
+      personNames: { p1: "Ada" },
+    });
+    for (const required of [true, false]) {
+      const island = renderIsland(ActionFormList, props(NO_SQUADS, required));
+      click(buttonsOf(island.tree())[0]!); // expand
+      const group = groupFor(island.tree(), "person")!;
+      expect(walk(group).some((el) => el.type === NoRosterLink), `required=${required}: empty roster carries the link`).toBe(true);
+    }
+    const withPlayer: SquadState = {
+      ...NO_SQUADS,
+      home: {
+        ...NO_SQUADS.home,
+        members: [{ personId: "p1", role: "player", provenance: "named", orderNo: 1, onField: true, started: true, timesOff: 0, timesOn: 0 }],
+      },
+    };
+    const island = renderIsland(ActionFormList, props(withPlayer, true));
+    click(buttonsOf(island.tree())[0]!);
+    const group = groupFor(island.tree(), "person")!;
+    expect(chipsOf(group).length, "premise: the player is offered").toBeGreaterThan(0);
+    expect(walk(group).some((el) => el.type === NoRosterLink), "someone to pick: no link").toBe(false);
   });
 
   it("a SIDE item always offers exactly Home/Away regardless of squads — its candidates come from lineups, not the roster", () => {

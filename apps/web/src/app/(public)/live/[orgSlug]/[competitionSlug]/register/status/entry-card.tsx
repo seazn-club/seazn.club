@@ -154,6 +154,8 @@ export interface EntryCardProps {
      *  (`GroupEntryView.promotion_skipped_at`), null otherwise. REQUIRED for the reason `waitlist_position` is: an omitted value would
      *  silently say nothing about a skip the registrant was mailed about. */
     promotion_skipped_at: string | null;
+    /** P0: why a confirmed entry is not playing yet (`GroupEntryView.parked`). Optional on the card: left out, it says nothing. */
+    parked?: "table" | "draw" | "round" | "finished" | null;
     /** W5 T8b (X-WDT-9, ruling 288): withdrawn after Start, and every match she held is settled (`GroupEntryView.matches_settled`).
      *  Optional: left out, the card says nothing about her matches — never a claim that they were settled. */
     matches_settled?: boolean;
@@ -470,6 +472,13 @@ export function EntryCard({ entry, cart, orgSlug, competitionSlug, token, locale
             {t(ui, chip.key)}
           </span>
         </div>
+
+        {/* P0: a confirmed late arrival is not playing yet; what it waits for, on its own card. */}
+        {entry.status === "confirmed" && entry.parked && (
+          <p data-testid="reg-status-parked" data-parked={entry.parked} className="text-sm text-ink">
+            {t(ui, `register.status.entry.parked.${entry.parked}`)}
+          </p>
+        )}
 
         {waitingOn && (
           <p data-testid="reg-status-waiting" data-waiting-on={waitingOn} className="text-sm text-ink">

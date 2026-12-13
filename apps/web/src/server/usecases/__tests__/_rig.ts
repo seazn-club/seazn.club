@@ -282,7 +282,7 @@ async function seedModuleCatalog(sportModule: AnySportModule): Promise<void> {
  * caller can hand it straight to `module.padSpec!(...)` without re-resolving
  * anything.
  */
-export async function makeCommunityRig(moduleKey: string): Promise<{
+export async function makeCommunityRig(moduleKey: string, opts: { lineups?: boolean } = {}): Promise<{
   auth: AuthCtx;
   fixtureId: string;
   entrantIds: [string, string];
@@ -350,7 +350,9 @@ export async function makeCommunityRig(moduleKey: string): Promise<{
   // needs at least 2 players`, both engine-level, nothing to do with
   // entitlements). `putLineup` requires the fixture still be "scheduled" —
   // called here, before `startDivision` below moves it on.
-  for (const entrantId of entrantIds) {
+  // `lineups: false` (P0 triage, a match started with no lineup saved) leaves both sides without rows, the state a
+  // fixture is in when an organiser presses Start match on an unsaved draft.
+  for (const entrantId of opts.lineups === false ? [] : entrantIds) {
     const slots = memberRows
       .filter((r) => r.entrant_id === entrantId)
       .map((r) => ({ person_id: r.person_id, slot: "starting" as const, roles: [] as string[] }));

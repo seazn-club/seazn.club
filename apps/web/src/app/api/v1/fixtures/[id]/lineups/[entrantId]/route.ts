@@ -19,7 +19,10 @@ export async function GET(req: Request, { params }: Ctx) {
  *  attaches the issues as `warnings: string[]` on this response (and logs
  *  them); a flagged lineup still saves (2xx), EXCEPT a bench row for a sport
  *  whose catalog declares `benchMax: 0` (boardgame, carrom, generic): that is a
- *  422 `LINEUP_BENCH_NOT_SUPPORTED` and nothing is written. Done inside the usecase, not
+ *  422 `LINEUP_BENCH_NOT_SUPPORTED` and nothing is written. A fixture that has left "scheduled" is 422 `LINEUP_LOCKED`
+ *  (`extra.reason`: status | has_saved_rows | play_recorded), except, while the match is in play, a side with NO saved
+ *  rows with only the start/toss on the ledger (lib/lineup-late-save.ts), and the saved rows sent again (a lost answer:
+ *  answered with what is stored, nothing written). Done inside the usecase, not
  *  here, because it already runs inside `putLineup`'s tx with the division's
  *  sport_key/module_version/config in hand — this handler stays a thin
  *  auth+parse+delegate, matching every other route in this file. */

@@ -7,6 +7,7 @@ import { anyOptedOut, resolvePersonDisplayName } from "@/lib/name-display";
 import { awaitingTeamAssignment, isTerminalRegistrationStatus, SPOT_HOLDERS, type PaidBy } from "@/lib/registration-status";
 import { joinLinkPath } from "@/lib/join-link";
 import { zonedDateInput } from "@/lib/zoned-datetime";
+import type { ParkedKind } from "@/lib/open-entry-stages";
 
 export type EntryStatus =
   | "pending"
@@ -232,17 +233,22 @@ function countsDue(entry: StatusEntry, cart: CartPayFacts): boolean {
  *  cannot take a card today, so the page leads with the card notice ("contact the organiser"), never with Pay. `pool` (B4 review I1):
  *  a confirmed solo sign-up nobody has placed on a team yet ("You're in the player pool"), where `in` would add "Nothing else to do"
  *  above the card's own "Waiting for a team". */
-export type HeadlineKind = "pay" | "payUnavailable" | "in" | "pool" | "received" | "waitlist" | "closed";
+export type HeadlineKind = "pay" | "payUnavailable" | "in" | "pool" | "parked" | "received" | "waitlist" | "closed";
 
 /** What the headline reads off one entry beyond the money: whether it is a solo sign-up still waiting for a team
  *  (`awaitingTeamAssignment`). A `GroupEntryView` is one. */
 export interface HeadlineEntry extends StatusEntry {
   free_agent: boolean;
   assigned_team_name: string | null;
+  /** Why a confirmed entry is not playing yet (`GroupEntryView.parked`); absent or null when it is. */
+  parked?: ParkedKind | null;
 }
 
 /** Most pressing first (0): the cart's headline is the most pressing kind any of its entries reads as (`entryHeadline`). A `Record`, so
  *  a kind added to `HeadlineKind` without a place here does not compile.
+ *
+ *  `parked` sits above `pool` and `in` (P0 2026-12-12): a paid sign-up on a started division waits for the organiser, so
+ *  "You're in" and "Nothing else to do" must never cover it.
  *
  *  `pool` sits above `in` (B4 review I1 ruling): beside a confirmed team entry, "You're in" and its "Nothing else to do" would be
  *  false for the solo sign-up, while "You're in the player pool" and "The organiser places you on a team" stay true for the whole
@@ -252,10 +258,11 @@ const HEADLINE_PRECEDENCE: Record<HeadlineKind, number> = {
   pay: 0,
   payUnavailable: 1,
   received: 2,
-  pool: 3,
-  in: 4,
-  waitlist: 5,
-  closed: 6,
+  parked: 3,
+  pool: 4,
+  in: 5,
+  waitlist: 6,
+  closed: 7,
 };
 
 /**
@@ -290,6 +297,7 @@ function entryHeadline(entry: HeadlineEntry, cart: CartPayFacts): HeadlineKind {
     case "paid":
       return "received";
     case "confirmed":
+      if (entry.parked) return "parked";
       return awaitingTeamAssignment(entry) ? "pool" : "in";
     case "waitlisted":
       return "waitlist";
@@ -315,6 +323,22 @@ export function cartHeadline(entries: readonly HeadlineEntry[], cart: CartPayFac
     if (HEADLINE_PRECEDENCE[kind] < HEADLINE_PRECEDENCE[headline]) headline = kind;
   }
   return headline;
+}
+
+/** The words of a `parked` headline: whether the fee is in (every parked entry has money held), what they wait for (`mixed`
+ *  when the cart's parked entries wait for different things), and whether it is a team or one person. Null when nothing is
+ *  parked. */
+export function parkedNotice(
+  entries: readonly (HeadlineEntry & { paid_by: PaidBy; entrant_kind: "team" | "individual" | "pair" })[],
+): { paid: boolean; kind: ParkedKind | "mixed"; team: boolean } | null {
+  const parked = entries.filter((e) => e.status === "confirmed" && e.parked);
+  if (parked.length === 0) return null;
+  const kinds = new Set(parked.map((e) => e.parked!));
+  return {
+    paid: parked.every((e) => e.paid_by !== null),
+    kind: kinds.size === 1 ? parked[0]!.parked! : "mixed",
+    team: parked.every((e) => e.entrant_kind === "team"),
+  };
 }
 
 /** B4 fix round 2 (controller ruling): whether the page's h1 already says the card notice for the cart's ONLY live entry, so that
@@ -408,7 +432,7 @@ export interface NextFacts extends CartPayFacts {
   venue_name: string | null;
   /** The org's own zone (`GroupStatusView.org_timezone`): what "today" is for the dates line. */
   org_timezone: string;
-  entries: readonly (HeadlineEntry & Parameters<typeof inviteLinks>[0])[];
+  entries: readonly (HeadlineEntry & Parameters<typeof inviteLinks>[0] & { division_started?: boolean })[];
 }
 
 /**
@@ -418,12 +442,18 @@ export interface NextFacts extends CartPayFacts {
  *
  * The dates line is a step still ahead (B4 review m7): it goes once the competition's last day (`ends_on`, else `starts_on`) is
  * before today, and today is the calendar day `now` falls on in the org's own zone. A competition running today keeps it.
+ *
+ * Once any live entry's division has started (P0 2026-12-12) the line says play has already started: "starts on <date>" was
+ * shown beside five played rounds.
  */
 export function whatHappensNext(view: NextFacts, headline: HeadlineKind, now: Date): NextItem[] {
   const items: NextItem[] = [];
   const start = view.competition_starts_on;
   const over = start !== null && (view.competition_ends_on ?? start) < zonedDateInput(now, view.org_timezone);
-  if (start && !over) {
+  const playStarted = view.entries.some((e) => e.division_started && !isTerminalRegistrationStatus(e.status));
+  if (playStarted && !over) {
+    items.push({ kind: "dates", key: "register.status.next.started", vars: {} });
+  } else if (start && !over) {
     const end = view.competition_ends_on;
     items.push(
       end && end !== start
@@ -453,6 +483,8 @@ function nextStep(view: NextFacts, headline: HeadlineKind): NextItem | null {
       return step("register.status.next.pool");
     case "waitlist":
       return step("register.status.next.waitlist");
+    // `parked`: the headline already says what the organiser does, so the registrant's own step is the same as `in`.
+    case "parked":
     case "in":
       // A teammate still to join is the one thing left to do. `inviteLinks` is the invite block's own gate, so this asks for
       // exactly the links the block below offers (a withdrawn entry's dead link asks for nothing).

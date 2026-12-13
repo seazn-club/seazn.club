@@ -400,6 +400,8 @@
   "quickMatch.errors.kindNotOffered": "Ce choix entre simple, double ou équipe ne convient pas à ce sport. Choisissez à nouveau.",
   "quickMatch.errors.emailInvalid": "Vérifiez l'adresse e-mail, ou laissez-la vide.",
   "quickMatch.errors.nameBlank": "Saisissez un nom, pas seulement des espaces.",
+  "quickMatch.errors.duplicateSides": "Deux participants portent le même nom. Donnez un nom différent à chacun.",
+  "quickMatch.setup.duplicateName": "{name} figure deux fois. Donnez un nom différent à chaque participant.",
   "quickMatch.errors.unavailable": "Les matchs rapides ne sont pas disponibles pour le moment. Réessayez plus tard.",
   "quickMatch.errors.generic": "Impossible de lancer votre match rapide. Réessayez.",
   "quickMatch.setup.format": "Format",

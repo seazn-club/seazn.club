@@ -1,6 +1,6 @@
 ---
 title: Setting your lineup
-description: Pick starters, bench, positions and roles before the match starts. The team sheet locks when the match starts.
+description: Pick starters, bench, positions and roles. A saved lineup locks when the match starts; a side with none can still save once play is under way.
 order: 10
 related: scoring/attribution, scoring/basics, divisions/discipline
 ---
@@ -11,7 +11,7 @@ A team or a pair has a **Lineup** panel on the fixture. A match between two sing
 
 ## Starters and bench
 
-If nobody has saved a lineup, the panel fills one in from the roster: the first names as starters (a football match: 11) and the rest on the bench. The panel header reads, for example, "Hawks lineup", with a count such as 11/11 starting beside it. You then only have to press **Save lineup**.
+If nobody has saved a lineup, the panel fills one in from the roster: the first names as starters (a football match: 11) and the rest on the bench. The panel header reads, for example, "Hawks lineup", with a count such as 11/11 starting beside it. That list is a draft until you press **Save lineup**: while it is not saved, the words **Not saved yet** sit under the count, and the scoring pad cannot see it. You then only have to press **Save lineup**.
 
 Each row has a **⋯** menu with **Move to starting** or bench, **Make captain**, **Move up**, **Move down** and **Remove from lineup**.
 
@@ -29,12 +29,20 @@ A pair entrant, such as a doubles pair, can choose who **serves 1st** and who **
 
 ## When the lineup locks
 
-The team sheet locks when the match starts. After that the panel opens read-only: there is no **Save lineup** button and the **⋯** menus are gone. A save sent through the API after the start is refused, and the API says the lineup is locked. A substitution during the match is recorded on the pad as its own entry.
+A lineup that is saved locks when the match starts. After that its panel is read-only: there is no **Save lineup** button and the **⋯** menus are gone. A change sent through the API for that side is refused, and the API says the lineup is locked. A substitution during the match is recorded on the pad as its own entry.
+
+## Started without saving
+
+If you start the match before saving a side's lineup, that side is not locked out. The pad says "No roster available yet." wherever it needs a player's name. In the match console an **Open lineup** button sits beside it and opens the **Lineup** panel; a scoring link has no **Lineup** panel, so there the message stands alone. Each side with nothing saved shows **Not saved yet** and a note that it cannot be changed once saved. Save it, and the pad offers that side's players at once. Another screen already open on the match, such as a scoring link, loads them by itself where it updates live; if it does not, reload it.
+
+This works once for each side, and only while nothing but the start (and the toss, in a sport that has one) is on the match's record. A side that already has a saved lineup stays locked. Once the first ball, goal or point is recorded, a missing lineup can no longer be added: the panel is read-only and the API refuses the save. A finished or abandoned match is locked too.
 
 > **Example**
-> A football match between Hawks and Rockets. You open **Lineup**, see 11 starters and two on the bench for Hawks, pick Goalkeeper for the first starter, move one bench player to **Coach**, and press **Save lineup**. Once the match is started, the panel is read-only and nothing can be saved.
+> A football match between Hawks and Rockets. You open **Lineup**, see 11 starters and two on the bench for Hawks, pick Goalkeeper for the first starter, move one bench player to **Coach**, and press **Save lineup**. Once the match is started, the panel is read-only for a side whose lineup was saved, and nothing more can be saved there.
 
 ## Common questions
+
+**I pressed Start match and the pad says "No roster available yet." What now?** Press **Open lineup** beside the message, check each side, and press **Save lineup** under it. Do this before the first ball or goal is recorded; after that a missing lineup can no longer be added.
 
 **Can I score without a lineup?** Football: yes, the pad still takes goals and the goal dock opens with no lineup saved. Whether a scorer can be credited depends on the players the match has, see [crediting players](/help/scoring/attribution).
 

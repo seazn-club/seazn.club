@@ -488,8 +488,8 @@ export class LineupWarned extends Error {
  *  (PF-5) — never PUT. A side outside the division on any OTHER stage kind
  *  is thrown by name (T45-R3): nothing else mints entrants. A DIVISION entrant with no recorded
  *  roster is still a harness bug, named. A fixture already past scheduled
- *  (a foreign write started it) takes no PUT — the product would refuse it —
- *  and is noted; its parity is already the unjudgeable item. */
+ *  (a foreign write started it) takes no PUT — lineups go in before the first
+ *  post — and is noted; its parity is already the unjudgeable item. */
 export async function ensureLineups(ctx: ScenarioContext, rec: Recorder, setup: DivisionSetup, f: FixtureRow): Promise<void> {
   // The rule is the shared planner's (lineup-plan.ts, T14-R3); the harness
   // supplies its division and its sinks — notes, once each, and LineupWarned.

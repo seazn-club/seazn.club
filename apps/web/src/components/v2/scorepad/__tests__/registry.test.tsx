@@ -16,7 +16,16 @@ import { ScorePad, lineupPairFrom, personNamesFrom } from "../registry";
 import { eventOutToEnvelope } from "../wire";
 import { foldClient } from "../module-client";
 import { PadHostV3 } from "../v3/pad-host";
+import { PadLineupLinkContext } from "../v3/no-roster-link";
 import type { SkinDefV3 } from "../v3/types";
+
+// The pad is always the child of the lineup-link provider (registry.tsx: a root whose type followed the console's
+// handler remounted the pad mid-match). Reading the host's props means stepping through that root, and asserting it is
+// the provider, so a root that is neither fails here rather than reading the provider's props as the host's.
+function hostOf(root: { type?: unknown; props?: unknown } | undefined): { type?: unknown; props?: Record<string, unknown> } {
+  expect(root?.type, "the root is the lineup-link provider").toBe(PadLineupLinkContext.Provider);
+  return (root?.props as { children: { type?: unknown; props?: Record<string, unknown> } }).children;
+}
 
 describe("eventOutToEnvelope", () => {
   it("maps snake_case wire fields to the engine's camelCase EventEnvelope", () => {
@@ -326,7 +335,7 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
       onRulesChanged,
       canOrganise: false,
     });
-    const [output] = island.tree();
+    const output = hostOf(island.tree()[0]);
     expect(output?.type).toBe(PadHostV3);
     // W2a Task 12 (addendum 4, the inert seam): the stage kind and the organiser flag reach the host verbatim — a
     // value that differs from either default, so a dropped prop cannot pass.
@@ -343,6 +352,90 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
     expect((output?.props as { queueDbName?: unknown }).queueDbName).toBe("scorepad-fx-1");
     // Hall TV task 10 re-review: no prop, no scan.
     expect((output?.props as { screenScan?: unknown }).screenScan).toBeUndefined();
+  });
+
+  // P0 (staging match #1): the console hands the pad a way to open its Lineup panel and the pad's "No roster available
+  // yet." sentences draw a button for it (v3/no-roster-link.tsx). The seam, by identity: the provider carries the
+  // console's own handler and the label in the reader's words; the host is still the same element inside it. With no
+  // handler (a device link's pad) the provider is STILL the root and carries null: the root's type must not depend on the
+  // handler, because the console's handler comes and goes mid-match (see the next test) and a root that changes type is
+  // a remount of the whole pad.
+  it("onOpenLineup reaches the lineup link's context by identity, wording included; without it the provider carries null", () => {
+    const baseProps = {
+      fixtureId: "fx-1",
+      sportKey: "generic",
+      moduleVersion: "1.0.0",
+      resolvedConfig: genericConfig,
+      home,
+      away,
+      initialEvents: [],
+      auth: { kind: "session" as const },
+      identity: { recordedBy: "user-1", deviceLinkId: null },
+      entitlements: {},
+      stageKind: null,
+      rulesVersion: 1,
+      canOrganise: true,
+    };
+    const onOpenLineup = () => {};
+    const [wrapped] = renderIsland(ScorePad, { ...baseProps, onOpenLineup }).tree();
+    expect(wrapped?.type).toBe(PadLineupLinkContext.Provider);
+    const value = (wrapped?.props as { value?: { label?: unknown; onOpen?: unknown } }).value;
+    expect(value?.onOpen).toBe(onOpenLineup);
+    expect(value?.label).toBe("Open lineup");
+    const inner = (wrapped?.props as { children?: { type?: unknown; props?: { fixtureId?: unknown } } }).children;
+    expect(inner?.type, "the pad host sits inside the provider").toBe(PadHostV3);
+    expect(inner?.props?.fixtureId).toBe("fx-1");
+
+    const [bare] = renderIsland(ScorePad, baseProps).tree();
+    expect(bare?.type, "no handler: the same provider, so the root is the same").toBe(PadLineupLinkContext.Provider);
+    expect((bare?.props as { value?: unknown }).value, "no handler: the link is null, so no button is drawn").toBeNull();
+    const bareInner = (bare?.props as { children?: { type?: unknown } }).children;
+    expect(bareInner?.type).toBe(PadHostV3);
+  });
+
+  // P0 review (important 1): `onOpenLineup` is not a constant. The console offers it only while a side's lineup can
+  // still be saved (fixture-console.tsx `padCanOpenLineup`), and that flips off at the first scored event of a match
+  // that had no lineup. A root whose TYPE followed the handler made that flip an unmount + mount of the whole pad
+  // mid-match: `usePadPipeline`'s held tap, a half-made choice and the context overrides were all lost. React keeps a
+  // subtree's state iff the element at that position has the same type and key, so that is what is compared, across
+  // the flip in both directions.
+  it("the pad's root keeps its type and key when the console's onOpenLineup appears and disappears (no remount mid-match)", () => {
+    const baseProps = {
+      fixtureId: "fx-1",
+      sportKey: "generic",
+      moduleVersion: "1.0.0",
+      resolvedConfig: genericConfig,
+      home,
+      away,
+      initialEvents: [],
+      auth: { kind: "session" as const },
+      identity: { recordedBy: "user-1", deviceLinkId: null },
+      entitlements: {},
+      stageKind: null,
+      rulesVersion: 1,
+      canOrganise: true,
+    };
+    const onOpenLineup = () => {};
+    const island = renderIsland<Parameters<typeof ScorePad>[0]>(ScorePad, { ...baseProps, onOpenLineup });
+    const seen: { type: unknown; key: unknown; hostType: unknown }[] = [];
+    const snap = () => {
+      const [root] = island.tree();
+      const host = (root?.props as { children?: { type?: unknown } }).children;
+      seen.push({ type: root?.type, key: root?.key, hostType: host?.type });
+    };
+    snap(); // link present
+    island.rerender(baseProps); // the first scored event: the console stops offering it
+    snap(); // link gone
+    island.rerender({ ...baseProps, onOpenLineup }); // and back (a void can reopen the window)
+    snap();
+
+    expect(seen.length, "anti-vacuity: all three states were read").toBe(3);
+    for (const s of seen) {
+      expect(s.type, "root type is the provider in every state").toBe(PadLineupLinkContext.Provider);
+      expect(s.hostType, "the pad host is the provider's child in every state").toBe(PadHostV3);
+    }
+    expect(new Set(seen.map((s) => s.type)).size, "one root type across the flip").toBe(1);
+    expect(new Set(seen.map((s) => s.key)).size, "one root key across the flip").toBe(1);
   });
 
   it("a court screen's scan reaches the host verbatim (hall TV task 10 re-review: the pad then offers no ending)", () => {
@@ -367,7 +460,7 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
       // Task 10b: the rows the ledger read marked for this link, by identity.
       screenEntryIds: marked,
     });
-    const [output] = island.tree();
+    const output = hostOf(island.tree()[0]);
     expect(output?.type).toBe(PadHostV3);
     expect((output?.props as { screenEntryIds?: unknown }).screenEntryIds).toBe(marked);
     expect((output?.props as { screenScan?: unknown }).screenScan).toBe(true);

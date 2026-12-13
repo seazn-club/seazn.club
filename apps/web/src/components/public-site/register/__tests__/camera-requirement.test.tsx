@@ -133,6 +133,7 @@ describe("the ENTRIES step states online play and the camera, before signup", ()
       eligibility_note: null,
       online_play: true,
       camera_policy: "required",
+      late_entry: null,
     };
     current.locale = "en";
     const h = renderToStaticMarkup(<DivisionCard division={wire} locale="en" selfEligibility={null} imPlaying />);

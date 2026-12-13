@@ -12,7 +12,9 @@ import {
   QUICK_MATCH_NAME_MAX,
   QUICK_MATCH_QUALIFIERS,
   QUICK_MATCH_SIDE_NAME_MAX,
+  QUICK_MATCH_ERRORS,
 } from "../../../lib/quick-match-constants.ts";
+import { entrantNameKey } from "../../../lib/entrant-name-key.ts";
 import { EntrantKind } from "./common.ts";
 
 // ---------------------------------------------------------------------------
@@ -30,6 +32,16 @@ function checkQualifiers(v: { format: string; qualifiers: number | null }, ctx: 
       message: wanted ? "league_knockout needs qualifiers (2 or 4)" : `${v.format} takes no qualifiers`,
     });
   }
+}
+
+/** BUG 6: every side has its own name, however it is cased or spaced. The issue names the second of a pair. */
+function checkSideNames(v: { sides: string[] }, ctx: z.RefinementCtx): void {
+  const seen = new Set<string>();
+  v.sides.forEach((side, k) => {
+    const key = entrantNameKey(side);
+    if (seen.has(key)) ctx.addIssue({ code: "custom", path: ["sides", k], message: QUICK_MATCH_ERRORS.DUPLICATE_SIDES });
+    seen.add(key);
+  });
 }
 
 /** The guest's setup screen, as one create (usecases/quick-match-create.ts `createQuickMatch`).
@@ -59,7 +71,8 @@ export const CreateQuickMatch = z
     locale: z.enum(LOCALES).default(DEFAULT_LOCALE),
   })
   .strict()
-  .superRefine(checkQualifiers);
+  .superRefine(checkQualifiers)
+  .superRefine(checkSideNames);
 type ParsedCreateQuickMatch = z.infer<typeof CreateQuickMatch>;
 /** What the create takes (usecases/quick-match-create.ts): the parsed body, except that `qualifiers` may be left out. The schema's
  *  `.default(null)` puts it on every PARSED body (the route's), but a caller that builds the input in code, as every test rig does,

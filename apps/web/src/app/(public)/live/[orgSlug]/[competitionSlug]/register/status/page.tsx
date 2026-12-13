@@ -43,6 +43,7 @@ import {
   contactLineKey,
   moneyLine,
   offlineInstructionsReference,
+  parkedNotice,
   receivedCount,
   whatHappensNext,
   type MoneySummary,
@@ -141,8 +142,16 @@ export default async function RegistrationStatusPage({ params, searchParams }: P
   // The money line is summed fresh from the entries this render has, never `view.amount_cents` (a submit-time snapshot that a
   // promotion never updates), and paid is counted by settlement, never by status: a fee waiver confirms an entry and keeps its fee.
   const headline = cartHeadline(view.entries, view);
-  const headlineText =
-    headline === "received"
+  // `parked` is two sentences: what is done (registered, and paid when money is held) and what the organiser does next.
+  const parked = headline === "parked" ? parkedNotice(view.entries) : null;
+  const headlineText = parked
+    ? `${t(ui, `register.status.headline.parked.${parked.paid ? "paid" : "registered"}`)} ${t(
+        ui,
+        parked.kind === "mixed"
+          ? "register.status.headline.parked.mixed"
+          : `register.status.headline.parked.${parked.kind}.${parked.team ? "team" : "you"}`,
+      )}`
+    : headline === "received"
       ? plural(ui, "register.status.headline.received", receivedCount(view.entries, view), locale)
       : // B4 review m1: the card notice the owed entry's card already carries, as the page's lead line (owner ruling: the existing
         // notice, not new copy).

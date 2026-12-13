@@ -251,6 +251,37 @@ export function tableLateEntryOffered(args: {
   );
 }
 
+/** What a person who signs up NOW gets on a division that has already started (P0, 2026-12-12: an organiser could open paid
+ *  sign-ups on a running league and nothing said so). `table`: they wait for the organiser to "Add to the table" (catch-up
+ *  matches). `swiss`: they join from the next round by themselves. `knockout`: they wait, and only a free place in the first
+ *  round (a bye, or a withdrawn player's) takes them. `open`: americano and ladder seat them by themselves. `closed`: no stage
+ *  can take them, so a sign-up would be money for a place that will never exist. */
+export const LATE_ENTRY_MODES = ["table", "swiss", "knockout", "open", "closed"] as const;
+export type LateEntryMode = (typeof LATE_ENTRY_MODES)[number];
+
+/** The refusal's code (422): a save or a sign-up on a division that has no stage left to take anyone. */
+export const LATE_ENTRY_CLOSED = "LATE_ENTRY_CLOSED";
+
+/** Why a confirmed sign-up is not playing yet. `table`: waiting for "Add to the table". `draw`: waiting for a free place in
+ *  the knockout. `round`: the Swiss has no round left, so it plays only if the organiser adds one. `finished`: the stage it
+ *  waits for is over. */
+export type ParkedKind = "table" | "draw" | "round" | "finished";
+
+/**
+ * The late-entry answer for a division, or null before it starts (an ordinary sign-up: Generate places them). Closed is the
+ * Start lock's own answer (`entrantListLocked`, which mirrors `createEntrants`), plus a finished division: whatever its
+ * stages say, a completed one takes nobody. The rest follows the order `materialise` tries the doors: Swiss, knockout, table,
+ * then the open formats.
+ */
+export function lateEntryMode(divisionStatus: string, stages: readonly (EntryStage & { status: string })[]): LateEntryMode | null {
+  if (!ENTRANT_LIST_LOCKED_STATUSES.includes(divisionStatus)) return null;
+  if (divisionStatus === "completed" || entrantListLocked(divisionStatus, stages)) return "closed";
+  if (stages.some(isRunningRootSwiss)) return "swiss";
+  if (stages.some((s) => isRunningRootKnockout(s, stages))) return "knockout";
+  if (stages.some((s) => isRunningRootTable(s, stages))) return "table";
+  return "open";
+}
+
 /**
  * W4 T19: is an add on the Entrants tab a knockout LATE add right now? A started division whose entry stage is a root
  * knockout still running: the admission (T9) seats the newcomer on a bye or a withdrawn player's place, or refuses by name.

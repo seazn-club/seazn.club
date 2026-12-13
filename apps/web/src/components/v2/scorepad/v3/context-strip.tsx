@@ -47,6 +47,7 @@
 import { useState } from "react";
 import type { SideSquad } from "@seazn/engine/core";
 import { onFieldPersons, playingSquad } from "@seazn/engine/core";
+import { NoRosterLink } from "./no-roster-link";
 import type { Blocked, CandidateMeta, ContextSlot, ContextStripSpec } from "./types";
 
 export interface PoolView {
@@ -99,7 +100,14 @@ export function renderCandidateRow(
   meta?: Readonly<Record<string, CandidateMeta>>,
 ) {
   if (ids.length === 0) {
-    return <p className="text-xs text-slate-600">{emptyText}</p>;
+    // P0 (staging match #1): the sentence is a dead end on its own. `NoRosterLink` is a SIBLING of the `<p>` (never inside
+    // it), so the sentence's element is what it always was, and it draws nothing where no Lineup panel can be opened.
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <p className="text-xs text-slate-600">{emptyText}</p>
+        <NoRosterLink />
+      </div>
+    );
   }
   return (
     <div className="flex flex-wrap gap-2">

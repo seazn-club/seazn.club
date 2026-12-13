@@ -15,6 +15,8 @@ On **Entries**, each division is a card with its fee. Press **Add an entry** or,
 
 ![The cart on the Entries step with a team entry and a waiting-list entry](/help/registration/entries-cart.webp "Your cart: a team entry, a waiting-list entry that is not charged, and the subtotal")
 
+A team name can be entered once in each division. If it is already entered, submitting says so: go back and give the team a different name, or ask the organiser. If you sent this entry before, use the link in its confirmation email instead of entering again.
+
 A division that is full offers **Join waiting list**. Nothing is charged for a waiting-list entry until you are offered a place. See [the waitlist](/help/registration/waitlist). A team division may also offer **Sign up solo**. You enter without a team, and the organiser places you on one.
 
 > **Example**
@@ -56,6 +58,10 @@ The amount on each button is the entry fee for your cart, so yours will differ. 
 Once you press it, the button says what it is doing. It reads **Saving your place…** while your entry is saved, then **Opening secure payment…** for a card entry. Wait for the next page and do not press again. If something goes wrong, the button returns to its usual words with a note on what to do. What you typed is kept.
 
 A card entry left unpaid holds your place for 48 hours. See [how card entry fees flow](/help/registration/card-payments).
+
+## Signing up after the event has started
+
+If play has already started, the sign-up page says so before you pay, for example "This event has started. The organiser will confirm your place." Your entry is taken and any fee charged as usual. Until the organiser adds you, your registration page does not say you are in: it says you are registered and what happens next, for example "You're registered and paid. The organiser will add your team to the table."
 
 ## Your registration page
 

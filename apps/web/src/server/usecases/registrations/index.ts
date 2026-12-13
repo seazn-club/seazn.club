@@ -28,6 +28,7 @@ import "server-only";
 //   mail                 registration mail: cart confirmation (submit, resend) and the payment reminder message
 //   lifecycle-mail       the registrant's lifecycle mails (payment received, approved, released, withdrawn by the organiser, joined, rejected, promotion lapsed, promotion skipped): one queue producer per kind
 //   settings             organiser settings (defaults, get / put) and the public register-panel info
+//   late-entry           what a sign-up gets on a started division (the one stages read behind lib/open-entry-stages), and its refusal code
 //   places-left          the panel's places-left count, and an organiser promotion's verdict, against submit's cap min(capacity, plan limit, format max); pure, sibling-only
 //   format-max           each division's format max entrants (its first stage's, lib/format-max-entrants.ts): the third term of that cap (submit reads it too)
 //   checkout             minting and resuming a Stripe checkout for a registration or a cart
@@ -108,7 +109,8 @@ export {
   payDeadlineOf,
 } from "./mail";
 export { getRegistrationSettings, putRegistrationSettings, publicRegistrationInfo } from "./settings";
-export type { OrgPaymentDefaults, PublicDivisionInfo, PublicRegistrationInfoResult } from "./settings";
+export type { OrgPaymentDefaults, OrganiserSettings, PublicDivisionInfo, PublicRegistrationInfoResult } from "./settings";
+export { divisionLateEntries, LATE_ENTRY_CLOSED } from "./late-entry";
 export { mintGroupCheckout, resumeRegistrationCheckout, registrationLineItems } from "./checkout";
 export type { RegistrationLineItem, RegistrationCheckoutOpts } from "./checkout";
 export { mintPayToken, recordPayToken, issuePayLink, registrationIdByPayToken } from "./pay-token";
