@@ -47,7 +47,8 @@ function Score({ item, tracks, measure, words }: { item: FixtureSlideItem; track
   const lineEm = Math.max(twoLineEm(item.home), twoLineEm(item.away));
   const inScoreEm = (cqw: number) => `${round2(cqw / measure.size)}em`;
   const across: CSSProperties = { gridColumn: `2 / span ${1 + tracks.sets}`, gridRow: "1 / span 2" };
-  const status = item.statusTag?.word ?? (words.status as Record<string, string | undefined>)[item.status] ?? item.status;
+  // #240: a match idle for 24 hours is still `in_play` on its row, and the board has no word for that: it reads "Not finished".
+  const status = item.notFinished === true ? words.notFinished : (item.statusTag?.word ?? (words.status as Record<string, string | undefined>)[item.status] ?? item.status);
   return (
     <div
       className="tvc-score"
@@ -101,6 +102,12 @@ function Meta({ item, words }: { item: FixtureSlideItem; words: ChannelWords }) 
       {item.statusTag !== undefined && item.score !== null && (
         <span role="img" aria-label={item.statusTag.full} title={item.statusTag.full}>
           {item.statusTag.word}
+        </span>
+      )}
+      {/* With a score, the word stands beside it; with none, it stands where the score would (`Score`), never twice. */}
+      {item.notFinished === true && item.score !== null && (
+        <span className="font-bold" data-testid="tvc-not-finished">
+          {words.notFinished}
         </span>
       )}
     </div>

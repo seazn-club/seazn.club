@@ -17,6 +17,7 @@ import frPublic from "@/dictionaries/fr/public.json";
 import nlPublic from "@/dictionaries/nl/public.json";
 import { toLocale, type Locale } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
+import { NOT_FINISHED_KEY } from "@/lib/live-staleness";
 import { msgFor } from "@/lib/messages-i18n";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 
@@ -130,6 +131,8 @@ export type ChannelWords = SlideshowLabels & {
   liveOf: string;
   champion: string;
   jointWinners: string;
+  /** What a match idle for 24 hours reads (#240): the public pages' own word, `matchCentre.status.not_finished`. */
+  notFinished: string;
   startsAt: string;
   /** A match with no time or court yet; the desk tells the organiser this very word (`desk.needsYou.unscheduled.sub`). */
   tbc: string;
@@ -162,6 +165,7 @@ export function channelWords(locale: Locale): ChannelWords {
     liveOf: m("slideshow.liveOf"),
     champion: court["table.champion"],
     jointWinners: court["title.joint"],
+    notFinished: t(court, NOT_FINISHED_KEY),
     startsAt: m("slideshow.startsAt"),
     tbc: m("slideshow.tbc"),
     cut: m("slideshow.cut"),

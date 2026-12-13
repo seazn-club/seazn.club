@@ -405,7 +405,7 @@ function Match({ tile, columns, size, scoreSize, dense, short, words }: { tile: 
       className="tvc-node"
       data-testid="slide-node"
       data-fixture={f.id}
-      data-live={f.status === "in_play" ? "true" : undefined}
+      data-live={f.status === "in_play" && f.notFinished !== true ? "true" : undefined}
       data-dense={dense || undefined}
       style={{ ...place, "--tvc-floor": `${Math.ceil((FLOOR / size) * 1000) / 1000}em`, "--tvc-score-size": `${scoreSize}cqw` } as CSSProperties}
       {...tile.data}
@@ -433,7 +433,14 @@ function Match({ tile, columns, size, scoreSize, dense, short, words }: { tile: 
         )}
       </div>
       {/* The match's own word ("OT", a tie-break's rung) sits on the tile's top edge, taking no room from the two lines. */}
-      <ScoreTag score={f.score} className="tvc-node-tag" />
+      {f.notFinished === true ? (
+        // #240: idle for 24 hours, so no live outline above; this is its tag, in place of the score's own word.
+        <span data-testid="slide-not-finished" className="tvc-node-tag whitespace-nowrap uppercase">
+          {words.notFinished}
+        </span>
+      ) : (
+        <ScoreTag score={f.score} className="tvc-node-tag" />
+      )}
     </div>
   );
 }

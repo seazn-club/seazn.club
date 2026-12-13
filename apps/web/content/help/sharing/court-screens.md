@@ -46,7 +46,7 @@ A court shows only **today's** matches, by the venue's clock, from a **published
 
 - A division still in **Draft** is not shown. Press **Publish schedule** on the schedule board, or **Start tournament**.
 - A match with no time is never **Up next**.
-- A match in play is shown whatever day it was planned for.
+- A match in play is shown whatever day it was planned for, unless nothing has been scored on it for 24 hours. Then it no longer counts as in play and the court shows its next match. See [when a match counts as live](/help/sharing/dashboard).
 
 ## The court wall
 
