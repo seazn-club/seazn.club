@@ -20,6 +20,7 @@ import { openingKnobs } from "@/lib/division-builder/model";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { buildTemplateStages, STAGE_TEMPLATES } from "@/lib/format-templates";
 import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess-cap";
+import { ONLINE_SIZES } from "@/lib/online-chess-package";
 import type { LimitStep } from "@/lib/viewer-plan";
 import enUi from "@/dictionaries/en/ui.json";
 import esUi from "@/dictionaries/es/ui.json";
@@ -144,10 +145,23 @@ describe("the planner's bound where nothing states a limit (D8b)", () => {
   });
 
   it("an online chess division is held to the online maximum on every plan, as its card says (the format's side is the lower of the two)", () => {
-    expect(plannerBound(null, null, true)).toEqual({ max: ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, by: "format" });
-    expect(plannerBound(null, 4096, true)).toEqual({ max: ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, by: "format" });
+    // The online maximum is the largest size ON SALE (the ladder the receipt and the pay door offer; 256 came off sale and only a package
+    // already stored at it still reaches the platform's 256), read from the ladder itself, never from the bound's own constant.
+    const onSale = Math.max(...ONLINE_SIZES);
+    expect(ONLINE_SIZES.length, "premise: the ladder on sale is not empty").toBeGreaterThan(0);
+    expect(onSale, "premise: the largest size on sale is BELOW the platform's cap, so the two cannot be mistaken for each other").toBeLessThan(
+      ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION,
+    );
+    expect(plannerBound(null, null, true)).toEqual({ max: onSale, by: "format" });
+    expect(plannerBound(null, 4096, true)).toEqual({ max: onSale, by: "format" });
+    // A format that starts more than the ladder but fewer than the platform's cap: only the ladder binds (the platform's cap is judged at the doors).
+    expect(plannerBound(null, onSale + 1, true), "one past the largest size on sale").toEqual({ max: onSale, by: "format" });
+    expect(plannerBound(null, ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, true), "at the platform's cap").toEqual({ max: onSale, by: "format" });
+    expect(plannerBound(null, onSale, true), "a format that starts exactly the largest size").toEqual({ max: onSale, by: "format" });
     expect(plannerBound(null, 100, true), "a format below the online maximum keeps its own").toEqual({ max: 100, by: "format" });
     expect(plannerBound(64, null, true), "a plan limit below the online maximum binds").toEqual({ max: 64, by: "plan" });
+    // The plan limit above the ladder: the online maximum is the lower of the two and binds, on the format's side.
+    expect(plannerBound(onSale + 64, null, true), "a plan limit above the online maximum").toEqual({ max: onSale, by: "format" });
   });
 
   it("a tie goes to the format: a bigger plan would add nothing there, so the line never offers one", () => {
