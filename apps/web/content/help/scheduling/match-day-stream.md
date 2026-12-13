@@ -43,6 +43,12 @@ A match streamed by the court's phone reads **Streamed by Court 1's phone** on i
 
 Switching a match off while its video is on air ends that video at once, with no 30-second wait, and the court does not start that match again by itself.
 
+## How many courts stream at once
+
+Your plan sets how many courts your organisation can stream at the same time: {{plan:streaming.courts_at_once.max:community}} on Community and {{plan:streaming.courts_at_once.max:pro}} on Pro. A competition with a live [Event Pass](/help/billing/event-pass) streams up to {{plan:streaming.courts_at_once.max:event_pass}} courts at once. The count is the whole organisation's, across all its competitions. Every stream Seazn runs takes a court while it starts or is on air: a court's phone, a match's own phone, or a Go live from the match's page. A free stream takes one as a paid one does, including one that is free because of an Event Pass. A stream you send from OBS with the match's **OBS overlay** does not count, because Seazn does not run it.
+
+When every court your plan allows is streaming, the next match does not start. The court on Match Day says how many courts your plan streams at a time, and Go live on the match's page is refused the same way. When a court's video ends, that court is free again. A match whose automatic start was refused tries again by itself within about a minute.
+
 ## Stop streaming a court
 
 Select **Stop streaming** with the court's name. The page asks first: **Unlink Court 1? Its phone stops following matches. A match on air finishes first.** After you confirm, the QR stops working.
