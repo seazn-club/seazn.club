@@ -331,6 +331,26 @@ describe.skipIf(!HAS_DB)("the money of a pack goes back: a later pack is never w
       expect(await packBalance(wallet), "the later pack is whole").toBe(BIG.credits);
     });
 
+    it("more was spent since the pack than the pack granted (credits of an earlier pack went too): the take-back is 0, never negative, so it mints nothing", async () => {
+      const { orgId } = await seedPassBuyer("Ai Pack Spent More Than Granted");
+      const wallet = await walletIdFor(orgId);
+      const earlier = pack("credits_25");
+      await buy(orgId, { key: "credits_25", credits: earlier });
+      const a = await buy(orgId, SMALL);
+      const spent = SMALL.credits + 60; // more than A granted: the oldest credits, the earlier pack's, went first
+      expect(spent, "premise: the spend fits in what the wallet holds").toBeLessThan(earlier + SMALL.credits);
+      await reserve(wallet, orgId, spent);
+      const held = earlier + SMALL.credits - spent;
+      expect(await packBalance(wallet), "premise").toBe(held);
+
+      await processStripeEvent(event(a));
+
+      expect(await packBalance(wallet), "a take-back that reads a negative figure would ADD credits here").toBe(held);
+      expect(await takenBack(wallet), "nothing taken, and the payment is marked").toEqual([{ delta: 0, bucket: "pack", ref: a, idempotency_key: `pack_refund:${a}` }]);
+      const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from ai_credit_ledger where wallet_id = ${wallet} and source = 'refund' and delta > 0`;
+      expect(n, "no row of the take-back adds credits").toBe(0);
+    });
+
     it("a run that was released after the pack was spent is not spent: those credits are the pack's again", async () => {
       const { orgId } = await seedPassBuyer("Ai Pack Released Run");
       const wallet = await walletIdFor(orgId);
