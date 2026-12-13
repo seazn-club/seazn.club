@@ -88,7 +88,12 @@ test.describe("a mixed-method cart is refused in the action bar, above Continue 
       await expect(page.getByTestId("reg-cart-mixed-payment"), "the cart's old copy is gone").toHaveCount(0);
       await expect(next).toHaveAttribute("aria-disabled", "true");
       await expect(next).toHaveAttribute("aria-describedby", (await notice.getAttribute("id"))!);
-      expect(Number(await next.evaluate((el) => getComputedStyle(el).opacity)), `${vp.width}: Continue looks unavailable`).toBeLessThan(1);
+      // The button dims through a CSS transition (`transition` in BTN_PRIMARY: opacity eases from 1 to 0.4), and the attribute above is set
+      // the moment the cart turns mixed, so a read taken at once can land on the first frame, still 1 (a red on the first try, green on the
+      // retry, with no change in the page). Polled: the same claim, read once the dimming has begun.
+      await expect
+        .poll(async () => Number(await next.evaluate((el) => getComputedStyle(el).opacity)), { message: `${vp.width}: Continue looks unavailable` })
+        .toBeLessThan(1);
 
       // Walk-fix B review m6: from md up the cart says it too, beside its lines, where the registrant is looking as the second division
       // goes in - measured BEFORE any scroll (the bar row may be below the fold under a long division list). Phones keep the bar alone.
