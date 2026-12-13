@@ -107,7 +107,7 @@ vi.mock("../points-adjustments", async (importOriginal) => ({
 // Seazn-hosted video T47: the camera's batched read is SQL (`hub-stream-flags-db.test.ts` drives it, and the hub through it, against a
 // real database). Here it is a double that answers no camera, so the document ASSEMBLY below is proved on every run; the T47 describe at
 // the end of this file proves what the builder does with its answer.
-const streamFlagsMock = vi.hoisted(() => vi.fn<(fixtures: readonly { id: string; status: string }[], now: Date) => Promise<Map<string, "live" | "replay">>>(async () => new Map()));
+const streamFlagsMock = vi.hoisted(() => vi.fn<(fixtures: readonly { id: string; status: string; live_stale?: boolean }[], now: Date) => Promise<Map<string, "live" | "replay">>>(async () => new Map()));
 vi.mock("../hub-stream-flags", () => ({ readHubStreamFlags: streamFlagsMock }));
 // Observed, not silenced for its own sake: a read the hub swallows must still
 // leave a warning behind, or a broken discipline query reads as "no bans".
@@ -150,6 +150,7 @@ import {
 import { MatchCentreHeader, type SideT } from "../match-centre-schema";
 import { CompetitionHubDoc } from "../competition-hub-schema";
 import { divisionTitle } from "../champion";
+import { hubDocEtag } from "../hub-doc-etag";
 
 /** The single champion's entrant id of `divisionTitle` — null for no title, a joint title or a vacant one. */
 const championIdOf = (stages: Parameters<typeof divisionTitle>[0], fixtures: Parameters<typeof divisionTitle>[1], standings: Parameters<typeof divisionTitle>[2], pools: Parameters<typeof divisionTitle>[3] = null): string | null => {
@@ -230,6 +231,15 @@ describe("hubLiveness — the ONE liveness derivation", () => {
       status: "other",
       live: false,
     });
+  });
+
+  // #240: a match idle for 24 hours (`live_stale`) is filed under Results, with no live claim anywhere.
+  it("a stale in-play match is completed, not live; a fresh one is live; the flag moves no other status", () => {
+    expect(hubLiveness("in_play", true)).toEqual({ bucket: "completed", status: "other", live: false });
+    expect(hubLiveness("in_play", false)).toEqual({ bucket: "live", status: "in_play", live: true });
+    const others = STATUSES.filter((s) => s !== "in_play");
+    expect(others.length).toBeGreaterThan(0);
+    for (const s of others) expect(hubLiveness(s, true), s).toEqual(hubLiveness(s));
   });
 });
 
@@ -729,6 +739,22 @@ describe("hubHeader — all eleven fields, from the summary alone", () => {
     },
   );
 
+  it("a stale in-play match reads 'Not finished', keeps its score lines, and nothing about it is live (#240)", () => {
+    const stale = F({ id: "f1", status: "in_play", live_stale: true, home_entrant_id: "e1", away_entrant_id: "e2", summary: { perSide: [{ entrantId: "e1", line: "11" }, { entrantId: "e2", line: "9" }], detail: { innings: [{ entrantId: "e1", closed: false }] } } });
+    const header = hubHeader(stale, SIDES(), "cricket", "T");
+    expect(header).toMatchObject({ live: false, status: "other", scoreLines: ["11", "9"], battingIndex: null, phase: null, strength: null });
+    expect(header.statusLine).toEqual({ key: "matchCentre.status.not_finished" });
+    // The positive pair: the same row still being scored is live, names its batter and has no status line.
+    const fresh = hubHeader({ ...stale, live_stale: false }, SIDES(), "cricket", "T");
+    expect(fresh).toMatchObject({ live: true, status: "in_play", battingIndex: 0, statusLine: null });
+  });
+
+  it.each(LOCALES)("'Not finished' is written in %s, never the dotted key", (locale) => {
+    const dict = JSON.parse(readFileSync(new URL(`../../../dictionaries/${locale}/public.json`, import.meta.url), "utf8")) as Record<string, string>;
+    expect(dict["matchCentre.status.not_finished"], locale).toMatch(/\S/);
+    expect(dict["matchCentre.status.not_finished"]).not.toBe(dict["matchCentre.status.in_play"]);
+  });
+
   it("updatedAt is the document's generatedAt, not a fresh clock read", () => {
     expect(hubHeader(F({ id: "f1" }), SIDES(), "football", "STAMP").updatedAt).toBe("STAMP");
   });
@@ -1082,6 +1108,41 @@ describe("loadCompetitionHub — the document", () => {
       scheduledAt: "2026-09-12T18:30:00.000Z",
       header: { status: "scheduled", statusLine: null },
     });
+  });
+
+  // #240 — the poll must not keep answering 304 with yesterday's Live badge: the bucket is part of the document, so a
+  // match going stale with NO write changes `hubDocEtag`.
+  it("a match gone stale is filed under completed as 'Not finished', with its scores, under a new ETag", async () => {
+    getPublicDivisionMock.mockResolvedValue(divisionDetail({ fixtures: [DECIDED, SCHEDULED, { ...LIVE, live_stale: false }] }));
+    const freshDoc = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
+    getPublicDivisionMock.mockResolvedValue(divisionDetail({ fixtures: [DECIDED, SCHEDULED, { ...LIVE, live_stale: true }] }));
+    const staleDoc = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
+
+    const fresh = freshDoc.matches.find((m) => m.fixtureId === "fx-live")!;
+    const stale = staleDoc.matches.find((m) => m.fixtureId === "fx-live")!;
+    expect(fresh).toMatchObject({ bucket: "live", header: { live: true, status: "in_play" } });
+    expect(stale).toMatchObject({ bucket: "completed", header: { live: false, status: "other", statusLine: { key: "matchCentre.status.not_finished" } } });
+    expect(stale.header.scoreLines).toEqual(fresh.header.scoreLines);
+    expect(stale.header.scoreLines.some((l) => l !== null), "premise: there is a score to keep").toBe(true);
+    expect(stale.resultLine).toBeNull();
+    expect(hubDocEtag(staleDoc)).not.toBe(hubDocEtag(freshDoc));
+    // Counts follow the bucket: nothing is left live.
+    expect(staleDoc.matches.filter((m) => m.bucket === "live")).toEqual([]);
+    expect(freshDoc.matches.filter((m) => m.bucket === "live")).toHaveLength(1);
+    // The camera read is told, so "Watch live" cannot survive on the card.
+    expect(streamFlagsMock.mock.calls.at(-1)![0].find((x) => x.id === "fx-live")).toEqual({ id: "fx-live", status: "in_play", live_stale: true });
+  });
+
+  // #240: the Knockout tab says a side "goes through" for a completed match with a winner. A stale match is filed under
+  // completed but never finished, so it may name no winner even when the stored row carries one.
+  it("a stale match names no winner, though the same row still in play does (#240)", async () => {
+    const row = { ...LIVE, outcome: { winner: LIVE.home_entrant_id } as PublicFixture["outcome"] };
+    getPublicDivisionMock.mockResolvedValue(divisionDetail({ fixtures: [DECIDED, SCHEDULED, { ...row, live_stale: false }] }));
+    const fresh = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!.matches.find((m) => m.fixtureId === "fx-live")!;
+    getPublicDivisionMock.mockResolvedValue(divisionDetail({ fixtures: [DECIDED, SCHEDULED, { ...row, live_stale: true }] }));
+    const stale = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!.matches.find((m) => m.fixtureId === "fx-live")!;
+    expect(fresh.winnerIndex, "premise: the stored winner reaches the document").toBe(0);
+    expect(stale.winnerIndex).toBeNull();
   });
 
   it("every match's header agrees with its bucket about being live", async () => {

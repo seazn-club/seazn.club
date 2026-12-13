@@ -230,3 +230,31 @@ describe("the team search draws only the answer for the team on screen", () => {
   });
 });
 
+
+// #240: a match idle for 24 hours (`live_stale`) is a Results row. The counts come from `pageSchedule`, the rows from the
+// chip filter, and both must agree; the fresh in-play row in the same round is the positive control.
+describe("a stale in-play match is filed under Results, not Live, by the paged Schedule's chips", () => {
+  it("Live draws only the fresh match; Results draws only the stale one", () => {
+    const now = rows();
+    const [stale, fresh] = now.filter((f) => f.round_no === 8);
+    Object.assign(stale!, { status: "in_play", live_stale: true });
+    Object.assign(fresh!, { status: "in_play", live_stale: false });
+    stubFetch(() => now);
+    const data = dataOf(now);
+    const round8 = data.groups.find((g) => g.roundNo === 8)!;
+    expect({ live: round8.live, result: round8.result }).toEqual({ live: 1, result: 1 });
+    expect(round8.open, "premise: round 8's rows are on the page").toBe(true);
+    const island = renderIsland(PagedSchedule, props(data) as never) as unknown as Island;
+    const drawn = (chip: "live" | "result") => {
+      const button = island.tree().find((el) => propsOf(el)["data-testid"] === `paged-chip-${chip}`)!;
+      (propsOf(button).onClick as () => void)();
+      return island
+        .tree()
+        .filter((el) => propsOf(el).railMode !== undefined)
+        .map((el) => (propsOf(el).fixture as PublicFixture).id)
+        .filter((id) => id === stale!.id || id === fresh!.id);
+    };
+    expect(drawn("live")).toEqual([fresh!.id]);
+    expect(drawn("result")).toEqual([stale!.id]);
+  });
+});

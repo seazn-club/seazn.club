@@ -14,6 +14,7 @@ import { join } from "node:path";
 import en from "@/dictionaries/en/public.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { HUB_DICT_KEYS, HUB_DICT_PREFIXES, SERVER_ONLY_KEYS, hubDict } from "@/lib/hub-dict";
+import { NOT_FINISHED_KEY } from "@/lib/live-staleness";
 import { STATUS_LINE_KEYS } from "@/server/public-site/competition-hub";
 import { InfoTab } from "@/components/public-site/matches-hub/info-tab";
 import { KnockoutTab } from "@/components/public-site/matches-hub/knockout-tab";
@@ -231,7 +232,8 @@ const jointTable = hubDoc({
  * round holding all six, on a view that cannot be drawn, is the one round the
  * rail can open on — so every card renders.
  */
-const CALLED_OFF = [...STATUS_LINE_KEYS, "other"];
+// #240: the stale line is not a wire status, so it is not in `STATUS_LINE_KEYS`; its word comes from the key `hubHeader` uses.
+const CALLED_OFF = [...STATUS_LINE_KEYS, "other", NOT_FINISHED_KEY.slice("matchCentre.status.".length)];
 const calledOff = hubDoc({
   matches: CALLED_OFF.map((status) =>
     m(`off-${status}`, status === "postponed" ? "upcoming" : "completed", "2026-09-05T10:00:00.000Z", "premier", {
@@ -382,7 +384,7 @@ describe("hubDict", () => {
     expect(unused, "prefixes no tab reads").toEqual([]);
   });
 
-  it("the called-off document really prints all six status sentences, and none of them raw (anti-vacuity for the renders above)", () => {
+  it("the called-off document really prints every status sentence, and none of them raw (anti-vacuity for the renders above)", () => {
     // Without this, a fixture that stopped reaching a card (a round the rail
     // does not open, a result line outranking the status) would make the
     // identical-markup test pass on a render that never asked for the key.
@@ -428,7 +430,7 @@ describe("hubDict", () => {
   it("carries EXACTLY the status keys the builder can emit — not the whole `matchCentre.` family", () => {
     // The slice exists to keep the page small; `matchCentre.` is the match
     // centre's whole vocabulary. What crosses is derived from the same set
-    // `hubHeader` keys its status line off, plus its catch-all.
+    // `hubHeader` keys its status line off, plus its catch-all and the stale line.
     // Plus the one word the marker `header.ifNeeded` (not a status) is read as.
     const emitted = [...CALLED_OFF.map((status) => `matchCentre.status.${status}`), IF_NEEDED_KEY].sort();
     expect(HUB_DICT_KEYS.filter((k) => k.startsWith("matchCentre.")).sort()).toEqual(emitted);

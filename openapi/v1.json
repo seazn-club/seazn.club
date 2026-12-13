@@ -115445,6 +115445,9 @@
                             "needs_decision"
                           ]
                         },
+                        "live_stale": {
+                          "type": "boolean"
+                        },
                         "outcome": {
                           "anyOf": [
                             {

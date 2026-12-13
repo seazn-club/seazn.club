@@ -560,12 +560,13 @@ export async function publicSchedule(
         | "is_final"
         | "third_place"
         | "joint_winners_at"
+        | "live_stale"
       >[]
     >`
       select v.id, v.stage_id, v.pool_id, v.round_no, v.seq_in_round, v.home_entrant_id,
              v.away_entrant_id, v.home_slot_label, v.away_slot_label,
              v.scheduled_at, v.venue, v.court_label, v.status, v.outcome, v.summary,
-             v.is_final, v.third_place, v.joint_winners_at
+             v.is_final, v.third_place, v.joint_winners_at, v.live_stale
       from public_fixtures_v v
       left join stages st on st.id = v.stage_id
       where v.division_id = ${division.id}
@@ -903,8 +904,9 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
     // needs only the row's own ids, so it reads alongside (T4).
     // W4 B5b (review I-2): the poll carries the final's own facts (`is_final`, `third_place`, `joint_winners_at`), or its
     // `match_centre` has no "Joint winners" line and the first settled poll wipes the one the page was served with.
-    // `ext_key` feeds the match centre's header only, and `live_stale` (V585) is handed to it only; neither is part of the poll's documented body (`PublicFixtureSummary`), so both are taken off before the body is built.
-    const { ext_key, live_stale, ...rowBody } = row;
+    // `ext_key` feeds the match centre's header only and is not part of the poll's documented body (`PublicFixtureSummary`), so it is taken off before the body is built.
+    // `live_stale` (V585) IS part of it (#240): the page's live island reads it, or a match idle for a day would turn "Live" again on the first poll.
+    const { ext_key, ...rowBody } = row;
     const [fixture, ctx] = await Promise.all([
       withCourtVenueName({ ...rowBody, joint_winners_at: rowBody.joint_winners_at == null ? null : isoDateTime(rowBody.joint_winners_at) }),
       loadFixtureMatchCentreCtx(row.division_id, row.stage_id),
@@ -913,7 +915,7 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
     // `getPublicFixture` (public-site/data.ts) uses. venue_name/court_name
     // must already be resolved on `fixture` before this call: the Info
     // tab's venue row reads them straight off the fixture object.
-    const match_centre = await loadMatchCentre(sql, { ...fixture, ext_key, live_stale }, ctx);
+    const match_centre = await loadMatchCentre(sql, { ...fixture, ext_key }, ctx);
     return { ...fixture, match_centre };
   });
 }

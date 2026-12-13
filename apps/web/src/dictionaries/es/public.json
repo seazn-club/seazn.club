@@ -181,6 +181,7 @@
   "matchCentre.bowlingFor": "{side} — al lanzamiento, innings {position}",
   "matchCentre.battingFor": "{side} — al bate, innings {position}",
   "matchCentre.status.in_play": "En juego",
+  "matchCentre.status.not_finished": "Sin terminar",
   "matchCentre.status.startsAt": "Empieza {time}",
   "matchCentre.chase.need": "{side} necesita {runs} para ganar",
   "matchCentre.chase.needFrom": "{side} necesita {runs} en {balls} bolas",

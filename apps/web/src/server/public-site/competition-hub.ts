@@ -29,6 +29,7 @@ import "server-only";
 // ---------------------------------------------------------------------------
 import { sql } from "@/lib/db";
 import { inTheField } from "@/lib/entrant-field";
+import { isStaleFixture, NOT_FINISHED_KEY } from "@/lib/live-staleness";
 import { hasFeature } from "@/lib/entitlements";
 import { toLocale } from "@/lib/i18n-constants";
 import { getDictionary, t, type TKey } from "@/lib/i18n";
@@ -159,10 +160,15 @@ export interface HubLiveness {
  * called off must find it saying so) but `other` (there is no result to show),
  * and an UNKNOWN status is `upcoming` but `other`. Neither can be derived from
  * the other's output, which is why this returns all three rather than one.
+ *
+ * #240: `stale` is the row's `live_stale` (in play, idle 24 hours). Such a match is filed under Results and has no
+ * result, so it is `completed` / `other` / not live. The bucket is part of the document, so a match going stale with no
+ * write changes `hubDocEtag` and the poll stops answering 304 with yesterday's Live badge.
  */
-export function hubLiveness(wireStatus: string): HubLiveness {
-  const bucket = bucketFixture(wireStatus);
-  return { bucket, status: statusOf(wireStatus), live: bucket === "live" };
+export function hubLiveness(wireStatus: string, stale?: boolean): HubLiveness {
+  const bucket = bucketFixture(wireStatus, stale);
+  const over = wireStatus === "in_play" && stale === true;
+  return { bucket, status: over ? "other" : statusOf(wireStatus), live: bucket === "live" };
 }
 
 /**
@@ -495,7 +501,7 @@ export function hubHeader(
   sportKey: string,
   generatedAt: string,
 ): MatchCentreHeaderT {
-  const { status, live } = hubLiveness(fixture.status);
+  const { status, live } = hubLiveness(fixture.status, fixture.live_stale);
   // Audit 3.1: a double walkover credits nobody — its summary's 0 / 0 would read as an unplayed (or a played 0–0)
   // match, so the card and the draw node show its tag alone, as the schedule does (`schedule.tsx`), through the same
   // reader (`forfeitTag`).
@@ -510,12 +516,15 @@ export function hubHeader(
     sides,
     scoreLines: [lineOf(sides[0].entrantId), lineOf(sides[1].entrantId)],
     // Credits nobody for a double walkover, as `scoreLines` above.
-    subLines: openSetSubLines(creditsNobody ? null : fixture.summary, status === "in_play"),
+    // Off the wire status, not the header's: a stale match keeps the open set's points, as part of its score (#240).
+    subLines: openSetSubLines(creditsNobody ? null : fixture.summary, fixture.status === "in_play"),
     battingIndex: live ? cricketBattingIndex(fixture.summary, sides) : null,
     statusLine:
       status === "other"
         ? {
-            key: `matchCentre.status.${STATUS_LINE_KEYS.has(fixture.status) ? fixture.status : "other"}`,
+            key: isStaleFixture(fixture)
+              ? NOT_FINISHED_KEY
+              : `matchCentre.status.${STATUS_LINE_KEYS.has(fixture.status) ? fixture.status : "other"}`,
           }
         : null,
     // Cricket's run rate needs the fold; the hub does not read the ledger, so
@@ -799,7 +808,7 @@ export async function loadCompetitionHub(
   // division (hub-stream-flags.ts), after the details it takes the ids from. A failure is no camera, never a hub-down: the icon is a hint
   // on a card, the same standing as the bans above.
   const streamByFixture = await readHubStreamFlags(
-    details.flatMap(({ detail }) => (detail ? detail.fixtures.map((x) => ({ id: x.id, status: x.status })) : [])),
+    details.flatMap(({ detail }) => (detail ? detail.fixtures.map((x) => ({ id: x.id, status: x.status, live_stale: x.live_stale })) : [])),
     now,
   ).catch((err: unknown): Map<string, HubStream> => {
     log.warn(
@@ -932,7 +941,7 @@ export async function loadCompetitionHub(
       });
       const stage = stageById.get(f.stage_id);
       if (f.venue_name) venues.add(f.venue_name);
-      const { bucket } = hubLiveness(f.status);
+      const { bucket } = hubLiveness(f.status, f.live_stale);
       const winner = f.outcome?.winner ?? null;
       const roundLabel = namer.roundLabel(f.id);
       matches.push({
@@ -958,8 +967,10 @@ export async function loadCompetitionHub(
         ...(isCatchUpRoundExtKey(f.ext_key) ? { catchUp: true } : {}),
         // T47: the card's camera, the enum only. Absent for a match with neither a live stream nor a replay.
         ...(streamByFixture.has(f.id) ? { stream: streamByFixture.get(f.id) } : {}),
+        // #240: a stale match is filed under Results but never finished, so it names no winner (the Knockout tab would say
+        // she "goes through").
         winnerIndex:
-          winner === null
+          winner === null || isStaleFixture(f)
             ? null
             : winner === f.home_entrant_id
               ? 0

@@ -763,6 +763,17 @@ describe("FixturePage — a credited result's share and search text (W2b T13 rev
     expect(text).not.toContain(t(uiEn as never, "fixture.share.live", { home: "Home XI", away: "Away XI", division: "Open", competition: "Test Comp" }));
   });
 
+  // #240: a match idle for 24 hours is not "live" to share either; a fresh one still invites the reader to follow.
+  it("a stale match's share text says it did not finish, never \"follow it live\"", async () => {
+    const live = t(uiEn as never, "fixture.share.live", { home: "Home XI", away: "Away XI", division: "Open", competition: "Test Comp" });
+    const doc = forfeitDoc({ key: "matchCentre.status.not_finished" }, ["3", "1"]);
+    const stale = await shareText({ status: "in_play", live_stale: true, summary: { headline: "3 — 1" } }, doc);
+    expect(stale).toContain(say("matchCentre.status.not_finished"));
+    expect(stale).not.toContain(live);
+    const fresh = await shareText({ status: "in_play", live_stale: false, summary: { headline: "3 — 1" } }, cricketDocFor("in_play"));
+    expect(fresh).toBe(live);
+  });
+
   it("a double walkover says so — and never prints its unplayed 0 — 0", async () => {
     const sentence = say("forfeit.sentence.doubleWalkover");
     const doc = forfeitDoc({ key: "forfeit.sentence.doubleWalkover" }, ["0", "0"]);

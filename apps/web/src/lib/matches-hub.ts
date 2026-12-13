@@ -56,8 +56,9 @@ const TERMINAL = new Set<string>(["decided", "finalized", "abandoned", "forfeite
  * sends the unknown case to `other`. That one describes one fixture; this one
  * decides which of three lists it is filed under.
  */
-export function bucketFixture(status: string): MatchBucket {
-  if (status === "in_play") return "live";
+export function bucketFixture(status: string, stale?: boolean): MatchBucket {
+  // #240: an in-play match idle for 24 hours is over as far as a visitor is concerned.
+  if (status === "in_play") return stale ? "completed" : "live";
   return TERMINAL.has(status) ? "completed" : "upcoming";
 }
 

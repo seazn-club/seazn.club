@@ -181,6 +181,7 @@
   "matchCentre.bowlingFor": "{side} — aan bowlen, innings {position}",
   "matchCentre.battingFor": "{side} — aan slag, innings {position}",
   "matchCentre.status.in_play": "Bezig",
+  "matchCentre.status.not_finished": "Niet afgerond",
   "matchCentre.status.startsAt": "Begint {time}",
   "matchCentre.chase.need": "{side} heeft {runs} nodig om te winnen",
   "matchCentre.chase.needFrom": "{side} heeft {runs} nodig van {balls} ballen",

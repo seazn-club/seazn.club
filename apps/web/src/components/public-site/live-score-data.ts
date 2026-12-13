@@ -23,6 +23,8 @@ import { overlayServerOffset } from "./overlay-server-offset";
 
 export interface LiveFixtureData {
   status: string;
+  /** #240: `in_play` and idle for 24 hours (`public_fixtures_v.live_stale`). Read through `isLiveFixture`. */
+  live_stale?: boolean;
   summary: {
     headline?: string;
     perSide?: { entrantId: string; line: string }[];

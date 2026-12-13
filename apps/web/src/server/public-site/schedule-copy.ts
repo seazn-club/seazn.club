@@ -10,6 +10,7 @@
 // `.ended`; ui `schedule.tbd`); `division.timesIn` and
 // `division.filter.showFor` were added for it.
 import type { Dict } from "@/lib/i18n-constants";
+import { NOT_FINISHED_KEY } from "@/lib/live-staleness";
 import { t } from "@/lib/i18n-runtime";
 import type { ScheduleCopy, ScheduleWatchCopy } from "@/components/public-site/schedule";
 import { DEPARTED_STATUS_CHIPS } from "@/components/public-site/standings-table";
@@ -26,6 +27,8 @@ export function publicScheduleCopy(dict: Dict, ui: (key: "schedule.tbd") => stri
     allEntrants: t(dict, "division.filter.allEntrants"),
     live: t(dict, "matchesHub.live"),
     ended: t(dict, "matchesHub.ended"),
+    // #240: a match idle for 24 hours, in the match centre's word for it.
+    notFinished: t(dict, NOT_FINISHED_KEY),
     roundOpened: t(dict, "division.roundOpened"),
     // W2a: the SAME words the match centre's status line uses for a held fixture (Task 7), so the bracket card and the
     // page it opens cannot describe one match two ways.

@@ -21,6 +21,7 @@ import { bracketForfeitWords } from "@/lib/bracket-forfeit-words";
 import { isCatchUpRoundExtKey } from "@/lib/roundrobin-late-entry";
 import { withoutVoidLines } from "@/lib/bye-line";
 import { isIfNeededReset } from "@/lib/reset-row";
+import { isLiveFixture, isStaleFixture } from "@/lib/live-staleness";
 import { scheduleRoundGroups, sharedRoundNames } from "@/lib/schedule-round-groups";
 // Every word here arrives finished, in the ORG's locale (P6 fix round 1 #2,
 // N1d d5, N1e e5). This is a Client Component ("use client" above) with no
@@ -118,6 +119,9 @@ export interface ScheduleCopy {
   live: string;
   /** Row rail: a decided match. */
   ended: string;
+  /** #240: row rail and bracket footer of a match idle for 24 hours (`live_stale`) - the public dictionary's
+   *  `matchCentre.status.not_finished`. Optional: a caller that hands none shows no word. */
+  notFinished?: string;
   /** Row rail, under the clock (V4, T17 fix round 4): an online board's round opened at that time. */
   roundOpened: string;
   /** W2a — a held bracket match (`needs_decision`): neither live nor finished. Read by the bracket card. */
@@ -295,7 +299,9 @@ export function ScorebugRow({
   /** V4: when this online board's round opened, or null (no online play, the round not open, or nothing to play). */
   roundOpenedAt: string | null;
 }) {
-  const live = f.status === "in_play";
+  const live = isLiveFixture(f);
+  // #240: in play on the row but idle for 24 hours. It keeps its score and reads "Not finished"; nothing draws it live.
+  const stale = isStaleFixture(f);
   // W2a fix round 1 (M5): a HELD bracket match (`needs_decision`) was played to a level score — only who advances is
   // owed — so it reads Ended with its score lines, as a decided one does. Nobody won, so no name is bolded.
   // W2b T13 review I-2: a FORFEITED match is over too — it read its kickoff time as if still to be played.
@@ -311,11 +317,11 @@ export function ScorebugRow({
   // counts. The organiser's division page strikes its names and says its status where the time was, with no score; this row
   // does the same, never "TBD" over a 0–0 as if it were still to come.
   const expunged = f.expunged === true;
-  const lines = (decided || live) && !doubleWalkover && !jointFinal && !expunged ? sideLines(f) : null;
+  const lines = (decided || live || stale) && !doubleWalkover && !jointFinal && !expunged ? sideLines(f) : null;
   // V4 (T17 fix round 4, as V1): an online board with no scheduled time whose round is open shows when it opened —
   // the fixture page's "Round opened HH:MM" clock — where the rail said "TBD". A real time, a live or a decided row
   // keeps its own.
-  const opened = !decided && !live && !f.scheduled_at ? roundOpenedAt : null;
+  const opened = !decided && !live && !stale && !f.scheduled_at ? roundOpenedAt : null;
   // The tag rides the winner's score (the first row when nobody won), AFTER it, as on the hub's draw node, the bracket
   // footer, the results matrix and the hub card (design audit 3.9).
   const chip =
@@ -385,7 +391,7 @@ export function ScorebugRow({
           </span>
         ) : (
           <span className="w-full break-words font-display text-sm font-semibold text-ink">
-            {expunged ? null : decided ? copy.ended : f.scheduled_at ? timeOf(f.scheduled_at, tz) : opened !== null ? timeOf(opened, tz) : copy.tbd}
+            {expunged ? null : stale ? copy.notFinished : decided ? copy.ended : f.scheduled_at ? timeOf(f.scheduled_at, tz) : opened !== null ? timeOf(opened, tz) : copy.tbd}
           </span>
         )}
         {/* A court name is free text, so this line DOES truncate — but at the
@@ -397,7 +403,7 @@ export function ScorebugRow({
           <span className="mt-0.5 w-full break-words text-[10px] uppercase tracking-wide text-ink-muted">{copy.roundOpened}</span>
         ) : (
           <span className="mt-0.5 w-full truncate text-[10px] uppercase tracking-wide text-ink-muted">
-            {!decided && !live && railMode === "date" && f.scheduled_at
+            {!decided && !live && !stale && railMode === "date" && f.scheduled_at
               ? shortDate(f.scheduled_at, tz, dateTag)
               : (f.court_name ?? "")}
           </span>

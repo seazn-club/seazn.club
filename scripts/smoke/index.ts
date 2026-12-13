@@ -31,6 +31,7 @@ import { w7AmericanoASuite } from "./suites/w7AmericanoA.ts";
 import { w7AmericanoBSuite } from "./suites/w7AmericanoB.ts";
 import { finalPlacesSuite } from "./suites/finalPlaces.ts";
 import { tvSlideshowSuite } from "./suites/tvSlideshow.ts";
+import { staleLiveSuite } from "./suites/staleLive.ts";
 import { w4KnockoutBSuite } from "./suites/w4KnockoutB.ts";
 import { divisionSettingsSuite } from "./suites/divisionSettings.ts";
 import { funnelReminderSuite } from "./suites/funnelReminder.ts";
@@ -104,6 +105,8 @@ const SELECTABLE_SUITES: Record<string, (c: SubsetCtx) => Promise<void>> = {
   finalPlaces: () => finalPlacesSuite(),
   // Hall TV slideshow (Task 7): the link, its ticks, the poll's language, Regenerate and Revoke; its own owner, nothing from SubsetCtx.
   tvSlideshow: () => tvSlideshowSuite(),
+  // #240: own org and sign-in; needs DATABASE_URL to age one match's state row.
+  staleLive: () => staleLiveSuite(),
   // W5 app PR B Task 6: the frozen-cut checks live here (X-QS-1)
   publicQualificationStandings: () => publicQualificationStandingsSuite(),
   youtubeConnect: () => youtubeConnectSuite(),

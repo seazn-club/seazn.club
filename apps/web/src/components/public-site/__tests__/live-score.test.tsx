@@ -474,6 +474,57 @@ describe("LiveScoreBody — SetScoreboard's 'Score by {unit}' heading and column
   });
 });
 
+// #240: the poll body of a match idle for 24 hours (`live_stale`) is still `status: "in_play"`; nothing on the panel may
+// claim it is live, the open set included.
+describe("LiveScoreBody — a stale in-play match is not live", () => {
+  const emptyTemplates: DecidedOutcomeTemplates = { tie: "", plain: "", shootoutPlain: "", byMethod: {} };
+  const names = { home: "Riverside FC", away: "Oakdale United" };
+  const body = (live_stale: boolean, over: Record<string, unknown> = {}) => ({
+    status: "in_play",
+    live_stale,
+    summary: {
+      headline: "1 – 0 (14–11)",
+      perSide: [{ entrantId: "home", line: "1" }, { entrantId: "away", line: "0" }],
+      detail: { sets: [{ home: 21, away: 15, closed: true }, { home: 14, away: 11, closed: false }] },
+    },
+    outcome: null,
+    ...over,
+  });
+  const render = (data: ReturnType<typeof body>, suppress = false) =>
+    renderToStaticMarkup(
+      <LiveScoreBody data={data} entrantNames={names} sportKey="volleyball" decidedTemplates={emptyTemplates} dict={fr as Dict} subscribed suppressScorebug={suppress} />,
+    );
+
+  it("says 'Not finished' with no live dot, no live score and no live set column", () => {
+    const stale = render(body(true));
+    expect(stale).toContain(fr["matchCentre.status.not_finished"]);
+    expect(stale).not.toContain(fr["matchCentre.status.live"]);
+    expect(stale).not.toContain("animate-live-pulse");
+    expect(stale).not.toContain("bg-emerald");
+    expect(stale).not.toContain("data-ls-score-live");
+    expect(stale).not.toContain("data-ls-score-mid");
+    expect(stale).toContain(">14<"); // the open set's points are kept, as a score
+    const fresh = render(body(false));
+    expect(fresh).toContain(fr["matchCentre.status.live"]);
+    expect(fresh).toContain("animate-live-pulse");
+    expect(fresh).toContain("bg-emerald");
+    expect(fresh).not.toContain(fr["matchCentre.status.not_finished"]);
+  });
+
+  it("with no headline it does not claim the match never started", () => {
+    const stale = render(body(true, { summary: null }));
+    expect(stale).toContain(fr["matchCentre.status.not_finished"]);
+    expect(stale).not.toContain(fr["matchCentre.status.notStarted"]);
+  });
+
+  it("the suppressed panel with nothing to show says nothing will appear, never that it is happening now", () => {
+    const stale = render(body(true, { summary: null }), true);
+    expect(stale).toContain(fr["matchCentre.empty.noDetail"]);
+    expect(stale).not.toContain(fr["matchCentre.empty.inPlay"]);
+    expect(render(body(false, { summary: null }), true)).toContain(fr["matchCentre.empty.inPlay"]);
+  });
+});
+
 describe("LiveScoreBody — the full DB status vocabulary, not just the generic 'Not played'", () => {
   const emptyTemplates: DecidedOutcomeTemplates = { tie: "", plain: "", shootoutPlain: "", byMethod: {} };
 

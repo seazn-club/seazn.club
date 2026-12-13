@@ -19,8 +19,7 @@ vi.mock("@/lib/cache", async (importOriginal) => ({
   cacheGet: vi.fn(async () => null),
   cacheSet: vi.fn(async () => {}),
 }));
-// A pass-through spy: what the live poll's row hands to the match centre is the only place its `live_stale` can be read,
-// since the poll's documented body does not carry it.
+// A pass-through spy: what the live poll's row hands to the match centre.
 vi.mock("@/server/public-site/match-centre-load", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/public-site/match-centre-load")>();
   return { ...actual, loadMatchCentre: vi.fn(actual.loadMatchCentre) };
@@ -30,7 +29,7 @@ import { sql } from "@/lib/db";
 import { seedBracket, type SeededBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import { fixtureRow, post } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { embedDivisionData } from "@/server/embed-data";
-import { publicFixture } from "@/server/usecases/public";
+import { publicFixture, publicSchedule } from "@/server/usecases/public";
 import { getPublicCompetition, getPublicDivision, getPublicFixture, listOrgHomeCompetitions } from "../data";
 import { getDiscoveryDirectory, getDiscoveryLiveAll } from "../discovery";
 import { loadMatchCentre } from "../match-centre-load";
@@ -202,7 +201,7 @@ describe.skipIf(!HAS_DB)("the live counts leave a stale match out", () => {
 });
 
 describe.skipIf(!HAS_DB)("every read that hands out a PublicFixture carries live_stale", () => {
-  it("division page, embed widget, match page and the match page's live poll all say the stale match is stale", async () => {
+  it("division page, embed widget, public schedule, match page and the match page's live poll all say the stale match is stale", async () => {
     const expected = { [mixed.fresh]: false, [mixed.stale]: true, [mixed.bare]: false };
     const pick = (fixtures: { id: string; live_stale?: boolean }[]) =>
       Object.fromEntries(fixtures.filter((f) => Object.hasOwn(expected, f.id)).map((f) => [f.id, f.live_stale]));
@@ -214,14 +213,17 @@ describe.skipIf(!HAS_DB)("every read that hands out a PublicFixture carries live
     if (!embed.ok) throw new Error(`rig: the embed did not resolve (${embed.reason})`);
     expect(pick(embed.data.fixtures)).toEqual(expected);
 
+    const schedule = (await publicSchedule(mixed.orgSlug, mixed.compSlug, mixed.divSlug)) as { fixtures: { id: string; live_stale?: boolean }[] };
+    expect(pick(schedule.fixtures)).toEqual(expected);
+
     let checked = 0;
     for (const [id, stale] of Object.entries(expected)) {
       const page = (await getPublicFixture(mixed.orgSlug, mixed.compSlug, mixed.divSlug, id))!;
       expect(page.fixture.live_stale, `match page ${id}`).toBe(stale);
       const body = (await publicFixture(id)) as Record<string, unknown>;
-      // The row the poll builds its match centre from carries the flag; the documented response body does not.
+      // The row the poll builds its match centre from carries the flag, and so does the body the page's live island reads.
       expect(vi.mocked(loadMatchCentre).mock.calls.at(-1)![1].live_stale, `poll ${id}`).toBe(stale);
-      expect(body, "API shape unchanged").not.toHaveProperty("live_stale");
+      expect(body.live_stale, `poll body ${id}`).toBe(stale);
       checked += 1;
     }
     expect(checked).toBe(3);

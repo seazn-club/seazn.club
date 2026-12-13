@@ -32,6 +32,7 @@ import { unseatedForfeitLoser, type ForfeitCopy, type ForfeitWords } from "@/lib
 import { bracketForfeitWords } from "@/lib/bracket-forfeit-words";
 import { bracketSeatFallbackKey, isSettledBye } from "@/lib/bracket-bye-seat";
 import { finalTitleTag } from "@/lib/final-title-tag";
+import { isLiveFixture, isStaleFixture } from "@/lib/live-staleness";
 import { isStoredVoidLine } from "@/lib/bye-line";
 import { resetDrawing } from "@/lib/reset-row";
 
@@ -92,7 +93,7 @@ interface Props {
 /** The two schedule-rail words a bracket card's footer shows — plus, W2b Task 13 (UI-2 option A), the forfeit tags
  *  and sentences (`forfeitCopyOf` over the caller's public dictionary). Optional: a caller that passes none shows no
  *  tag, exactly as before. `forfeitWords` is `Bracket`'s own, built once from `forfeit` — callers never pass it. */
-export type BracketCopy = Pick<ScheduleCopy, "live" | "tbd" | "held"> & {
+export type BracketCopy = Pick<ScheduleCopy, "live" | "tbd" | "held" | "notFinished"> & {
   forfeit?: ForfeitCopy;
   forfeitWords?: ReadonlyMap<string, ForfeitWords>;
 };
@@ -171,7 +172,9 @@ function FixtureCard({
       </span>
     );
   };
-  const live = fixture.status === "in_play";
+  const live = isLiveFixture(fixture);
+  // #240: idle for 24 hours. No live paint; the footer says it did not finish, beside the score it has.
+  const stale = isStaleFixture(fixture);
   const forfeit = copy.forfeitWords?.get(fixture.id) ?? null;
   // W4 B5b (owner pick 3A): a deciding final ruled JOINT WINNERS reads that under ONE trophy (both seats above are the pair);
   // a VACANT title (both finalists walked from it) is a muted line with no trophy. Either takes the footer's one row.
@@ -216,6 +219,13 @@ function FixtureCard({
               </span>
             ) : null}
             <ForfeitTagChip tag={forfeit.tag} sentence={forfeit.sentence} testId="bracket-forfeit-tag" />
+          </span>
+        ) : stale ? (
+          <span data-stale="true" className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 flex-1 break-words">{copy.notFinished}</span>
+            {fixture.summary?.headline ? (
+              <span className="shrink-0 whitespace-nowrap font-display text-sm font-semibold tabular-nums text-ink">{fixture.summary.headline}</span>
+            ) : null}
           </span>
         ) : held ? (
           // The held note, and the level score the board recorded beside it — the score stays; only the verdict waits.

@@ -34,8 +34,10 @@ const REPLAYABLE_STATUSES = new Set(["decided", "finalized", "needs_decision"]);
  *  link points at a broadcast that has not finished. A status added to the
  *  vocabulary must be placed here, or it lands in that bucket (W2a's held
  *  status did, until ruling D-M1). */
-export function streamLinkLabelKey(status: string): "overlay.watchLive" | "overlay.replay" | null {
+export function streamLinkLabelKey(status: string, stale?: boolean): "overlay.watchLive" | "overlay.replay" | null {
   if (OVERLAY_VOID_STATUSES.has(status)) return null;
   if (REPLAYABLE_STATUSES.has(status)) return "overlay.replay";
+  // #240: a match idle for 24 hours has no broadcast still to watch; the link the organiser saved is its replay.
+  if (status === "in_play" && stale) return "overlay.replay";
   return "overlay.watchLive";
 }

@@ -27,6 +27,7 @@ import {
 } from "@/lib/public-site";
 import { levelWords, liveLabel, scoreLineOf } from "@/lib/score/levels";
 import { type LiveFixtureData } from "./live-score-data";
+import { isLiveFixture, isStaleFixture, NOT_FINISHED_KEY } from "@/lib/live-staleness";
 import { NO_LEDGER, creditsNobody, forfeitTag, forfeitWords } from "@/lib/forfeit-tag";
 import {
   renderDecidedOutcome,
@@ -101,8 +102,9 @@ const OTHER_STATUS_KEY: Record<string, string> = {
   needs_decision: "matchCentre.status.needs_decision",
 };
 
-function statusText(dict: Dict, status: string, inPlay: boolean, decided: boolean): string {
+function statusText(dict: Dict, status: string, inPlay: boolean, decided: boolean, stale: boolean): string {
   if (inPlay) return t(dict, "matchCentre.status.live");
+  if (stale) return t(dict, NOT_FINISHED_KEY);
   if (decided) return t(dict, "matchCentre.status.decided");
   if (status === "scheduled") return t(dict, "matchCentre.status.scheduled");
   const key = OTHER_STATUS_KEY[status];
@@ -120,9 +122,11 @@ export function LiveScoreBody({
   suppressScorebug = false,
 }: LiveScoreBodyProps) {
   const activeDict = dict ?? (en as Dict);
-  const inPlay = data.status === "in_play";
+  const inPlay = isLiveFixture(data);
+  // #240: in play on the row but idle for 24 hours. It reads "Not finished"; nothing here draws it live.
+  const stale = isStaleFixture(data);
   const decided = data.status === "decided" || data.status === "finalized";
-  const statusWord = statusText(activeDict, data.status, inPlay, decided);
+  const statusWord = statusText(activeDict, data.status, inPlay, decided, stale);
   const breakdown = setBreakdown(data.summary, sportKey);
   // Kernel perSide order is [home, away]; row labels come from it.
   const sideIds = data.summary?.perSide?.map((s) => s.entrantId) ?? [];
@@ -303,6 +307,8 @@ export function LiveScoreBody({
               </>
             ) : data.summary?.headline ? (
               data.summary.headline
+            ) : stale ? (
+              "—"
             ) : (
               t(activeDict, "matchCentre.status.notStarted")
             )}
@@ -354,6 +360,7 @@ export function LiveScoreBody({
         <SetScoreboard
           breakdown={breakdown}
           dict={activeDict}
+          stale={stale}
           names={sideIds.map((id, row) => {
             const name = entrantNames[id] ?? "—";
             const hasServe = serving !== null && (row === 0 ? "home" : "away") === serving;
@@ -472,10 +479,13 @@ function SetScoreboard({
   breakdown,
   names,
   dict,
+  stale,
 }: {
   breakdown: NonNullable<ReturnType<typeof setBreakdown>>;
   names: string[];
   dict: Dict;
+  /** #240: nobody is playing the open set of a stale match, so it is not painted as the live one. */
+  stale: boolean;
 }) {
   const sides = ["home", "away"] as const;
   return (
@@ -509,11 +519,11 @@ function SetScoreboard({
                   // needs; the wrapper below is a real scroll region for the
                   // case where that no longer fits.
                   className={`min-w-14 whitespace-nowrap rounded-t-lg px-3 pb-2 text-center text-xs font-medium uppercase tracking-wide ${
-                    s.closed ? "text-zinc-400" : "bg-emerald-50 text-emerald-700"
+                    s.closed || stale ? "text-zinc-400" : "bg-emerald-50 text-emerald-700"
                   }`}
                 >
                   <span className="inline-flex items-center gap-1.5">
-                    {!s.closed && (
+                    {!s.closed && !stale && (
                       <span className="animate-live-pulse h-1.5 w-1.5 rounded-full bg-emerald-500" />
                     )}
                     {t(dict, `matchCentre.col.${breakdown.unit}`, { n: i + 1 })}
@@ -539,7 +549,7 @@ function SetScoreboard({
                   const mine = s[side];
                   const theirs = s[side === "home" ? "away" : "home"];
                   const wonSet = s.closed && mine > theirs;
-                  const liveCell = !s.closed;
+                  const liveCell = !s.closed && !stale;
                   return (
                     <td
                       key={i}

@@ -113,8 +113,9 @@ export function fixtureSubheadingLine(
 ): string | null {
   const parts = [
     fixtureSubheading(
-      // The one raw status the folded document cannot say (see HELD_STATUS); the payload carries both in one snapshot.
-      fallbackStatus === HELD_STATUS ? HELD_STATUS : (doc?.header.status ?? fallbackStatus),
+      // The raw statuses the folded document cannot say (see HELD_STATUS, and a stale `in_play` match, which folds to
+      // "other" and would read "Time TBD" of a match that was played, #240); the payload carries both in one snapshot.
+      fallbackStatus === HELD_STATUS || fallbackStatus === "in_play" ? fallbackStatus : (doc?.header.status ?? fallbackStatus),
       doc?.startTime,
       labels.timeTbd,
       labels.timeNotRecorded,

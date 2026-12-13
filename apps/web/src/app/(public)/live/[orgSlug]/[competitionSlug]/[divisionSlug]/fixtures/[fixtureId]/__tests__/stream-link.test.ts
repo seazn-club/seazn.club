@@ -43,7 +43,7 @@ describe("streamLinkLabelKey — every fixture status, not one sample", () => {
   it("covers the whole vocabulary — no status is left unasserted", () => {
     // The row list above is typed; this is the check that it is COMPLETE, so
     // adding a status reds here instead of shipping an unlabelled one.
-    const decided = new Set(EVERY_STATUS.map(streamLinkLabelKey));
+    const decided = new Set(EVERY_STATUS.map((s) => streamLinkLabelKey(s)));
     expect(decided, "all three outcomes are actually exercised").toEqual(
       new Set(["overlay.watchLive", "overlay.replay", null]),
     );
@@ -60,6 +60,16 @@ describe("streamLinkLabelKey — every fixture status, not one sample", () => {
     expect(suppressed).toEqual(VOID_STATUSES);
   });
 
+  // #240: a match idle for 24 hours has no live broadcast to watch; the organiser's link is kept as the replay. Only
+  // `in_play` can be stale, so the flag moves nothing else.
+  it("a stale in-play match reads Replay, never Watch live; the flag moves no other status", () => {
+    expect(streamLinkLabelKey("in_play", true)).toBe("overlay.replay");
+    expect(streamLinkLabelKey("in_play", false)).toBe("overlay.watchLive");
+    const others = EVERY_STATUS.filter((s) => s !== "in_play");
+    expect(others.length).toBeGreaterThan(0);
+    for (const s of others) expect(streamLinkLabelKey(s, true), s).toBe(streamLinkLabelKey(s));
+  });
+
   it("an unknown status falls into the live bucket, never into `null`", () => {
     // The vocabulary is closed (FIXTURE_STATUSES), so this is the shape of the default
     // rather than a live case — but the default matters: a status this file
@@ -73,7 +83,7 @@ describe("streamLinkLabelKey — every fixture status, not one sample", () => {
     // strings resolvable. `t()` returns the KEY ITSELF for a missing entry, so
     // a typo would render "overlay.watchLive" on the page and pass every
     // assertion above.
-    const keys = EVERY_STATUS.map(streamLinkLabelKey).filter(
+    const keys = EVERY_STATUS.map((s) => streamLinkLabelKey(s)).filter(
       (k): k is NonNullable<ReturnType<typeof streamLinkLabelKey>> => k !== null,
     );
     expect(new Set(keys).size).toBe(2);

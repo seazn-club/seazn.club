@@ -512,6 +512,8 @@ async function publicFixtureBefore(fixtureId: string): Promise<unknown> {
            away_entrant_id, home_slot_label, away_slot_label,
            scheduled_at, venue, court_label, status, outcome,
            summary, last_seq, stream_url, is_final, third_place, joint_winners_at,
+           -- #240 (V585), mirrored after the freeze: the poll body carries the view's stale-live flag, so the client badge can drop "Live".
+           live_stale,
            -- W6 app PR B Task 11 fix round 2 (I1), mirrored after the freeze: the real poll reads the key that tells the grand-final reset (isIfNeededReset) so its
            -- header keeps "If needed"; the reference reads it the same way and, like the real one, keeps it out of the body.
            -- (No backticks in here: this is inside a tagged template.)

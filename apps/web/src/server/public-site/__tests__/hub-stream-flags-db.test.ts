@@ -281,6 +281,18 @@ describe.skipIf(!HAS_DB)("the hub's camera flags: each source, the one-statement
     expect((await flags([a, b])).size, "unlisted is public to a link: shows").toBe(2);
   });
 
+  it("#240: a stale in-play match's own link reads `replay`, never `live`; the same row fresh is `live`, and its neighbour is not touched", async () => {
+    const w = await world(2);
+    const [a, b] = [w.ids[0]!, w.ids[1]!];
+    for (const id of [a, b]) {
+      await setLink(id, CLUB_LINK);
+      await setStatus(id, "in_play");
+    }
+    const ask = (staleA: boolean) => readHubStreamFlags([{ id: a, status: "in_play", live_stale: staleA }, { id: b, status: "in_play", live_stale: false }], new Date());
+    expect(await ask(false), "premise: both are live when fresh").toEqual(new Map([[a, "live"], [b, "live"]]));
+    expect(await ask(true)).toEqual(new Map([[a, "replay"], [b, "live"]]));
+  });
+
   it("ANOTHER SPORT: a cricket fixture reads the same (its own link in play is live, decided is a replay)", async () => {
     const seeded = await seedOrg();
     orgs.push(seeded.auth.orgId);

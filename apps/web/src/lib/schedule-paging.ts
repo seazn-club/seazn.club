@@ -10,7 +10,7 @@ import { isCatchUpRoundExtKey } from "@/lib/roundrobin-late-entry";
 import { bucketCounts, planRounds, type PlannedRound } from "@/lib/round-paging";
 import { scheduleRoundGroups, sharedRoundNames } from "@/lib/schedule-round-groups";
 
-type GroupedFixture = Pick<PublicFixture, "id" | "stage_id" | "round_no" | "seq_in_round" | "status" | "scheduled_at" | "ext_key">;
+type GroupedFixture = Pick<PublicFixture, "id" | "stage_id" | "round_no" | "seq_in_round" | "status" | "live_stale" | "scheduled_at" | "ext_key">;
 
 export interface PagedScheduleGroup extends PlannedRound {
   /** The round's heading, as the small schedule's round view names it (`scheduleRoundGroups`). */
@@ -41,7 +41,7 @@ export function pageSchedule<F extends GroupedFixture>(
   const rounds = scheduleRoundGroups(fixtures, { ...a, shared: sharedRoundNames(fixtures, a.roundLabels) });
   const catchUpOf = (r: (typeof rounds)[number]) => r.fixtures.some((f) => isCatchUpRoundExtKey(f.ext_key));
   // A late entrant's catch-up round never moves the frontier (review C2, `planRounds`).
-  const plan = planRounds(rounds.map((r) => ({ key: r.key, buckets: bucketCounts(r.fixtures, (f) => f.status), catchUp: catchUpOf(r) })));
+  const plan = planRounds(rounds.map((r) => ({ key: r.key, buckets: bucketCounts(r.fixtures, (f) => f.status, (f) => f.live_stale === true), catchUp: catchUpOf(r) })));
   const groups = rounds.map((r, i): PagedScheduleGroup => ({
     ...plan[i]!,
     label: r.label,

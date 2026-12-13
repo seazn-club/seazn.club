@@ -31,17 +31,18 @@ const KNOWN_STATUSES: ReadonlySet<string> = new Set(FIXTURE_STATUSES);
  * Ended) are results; everything else - only `scheduled` today - is upcoming. A status the schema does not have is refused by
  * name: filing it under a chip would put a match nobody can classify under one.
  */
-export function fixtureBucket(status: string): RoundBucket {
+export function fixtureBucket(status: string, stale?: boolean): RoundBucket {
   if (!KNOWN_STATUSES.has(status)) throw new Error(`ROUND_PAGING_UNKNOWN_STATUS: ${status}`);
-  if (status === "in_play") return "live";
+  // #240: a stale match (in play, idle 24 hours) is filed under Results, as the public rows read it.
+  if (status === "in_play") return stale ? "result" : "live";
   if (SETTLED_FIXTURE_STATUSES.has(status) || LOCKED_FIXTURE_STATUSES.has(status) || status === "needs_decision") return "result";
   return "upcoming";
 }
 
 /** Count a round's fixtures by chip. */
-export function bucketCounts<F>(fixtures: readonly F[], statusOf: (f: F) => string): RoundBuckets {
+export function bucketCounts<F>(fixtures: readonly F[], statusOf: (f: F) => string, staleOf?: (f: F) => boolean): RoundBuckets {
   const out: RoundBuckets = { live: 0, upcoming: 0, result: 0 };
-  for (const f of fixtures) out[fixtureBucket(statusOf(f))] += 1;
+  for (const f of fixtures) out[fixtureBucket(statusOf(f), staleOf?.(f))] += 1;
   return out;
 }
 

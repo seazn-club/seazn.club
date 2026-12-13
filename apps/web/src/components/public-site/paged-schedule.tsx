@@ -201,7 +201,7 @@ export function PagedSchedule({ data, entrantNames, divisionPath, tz, copy, page
     return l?.failed === true && l.from === data && l.rows === undefined;
   };
   const toggle = (g: PagedScheduleGroup) => setToggled((prev) => new Map(prev).set(g.key, !isOpen(g)));
-  const keep = (f: PublicFixture) => chip === "all" || fixtureBucket(f.status) === chip;
+  const keep = (f: PublicFixture) => chip === "all" || fixtureBucket(f.status, f.live_stale === true) === chip;
   const byKey = new Map(data.groups.map((g) => [g.key, g]));
 
   const rowList = (rows: readonly PublicFixture[], listId?: string) => (

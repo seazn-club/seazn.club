@@ -192,7 +192,8 @@ export interface MatchPosterInput {
    * W2a — the fixture is HELD (`needs_decision`: a bracket game that ended level). Said by the caller from the raw
    * fixture status, because the header folds it into "other" beside a match that never happened. A held poster shows
    * the level board under the held line, never a "Result". (A recorded abandon that decided nobody is held too, but is
-   * stored `abandoned`, so this flag — read off the status — is false for it, and its poster reads abandoned.)
+   * stored `abandoned`, so this flag — read off the status — is false for it, and its poster reads abandoned.) A stale
+   * in-play match (#240) is also held: it was played, and its header line says it did not finish.
    */
   held: boolean;
   /**

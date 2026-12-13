@@ -101,6 +101,7 @@ import { courtSubLines, scoreLevels } from "@/lib/score/levels";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import { forfeitLedgerOf, forfeitSentence, forfeitTag, type ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
 import { isIfNeededReset } from "@/lib/reset-row";
+import { isStaleFixture, NOT_FINISHED_KEY } from "@/lib/live-staleness";
 import type { PublicFixture } from "./data";
 import type { PublicPerson } from "./public-lineups";
 import { buildSets, buildTimeline } from "./timeline";
@@ -981,8 +982,10 @@ function buildHeader(
   onlineGameInPlay: boolean,
   onlineGameStarting: boolean,
 ): MatchCentreHeaderT {
+  // #240: in play on the row but idle for 24 hours. The header reads "other" with "Not finished", never live.
+  const stale = isStaleFixture(fixture);
   // R3: a scheduled fixture whose online game is being played reads live; every other status keeps its own.
-  const status = onlineGameInPlay && fixture.status === "scheduled" ? "in_play" : statusOf(fixture.status);
+  const status = stale ? "other" : onlineGameInPlay && fixture.status === "scheduled" ? "in_play" : statusOf(fixture.status);
   // W2b Task 13 (spec §5.5, UI-2): a credited result says WHICH one (the status line, below) — `forfeitTag` is the one
   // reader, answering only for a decided outcome, so a live or scheduled match is untouched.
   const tag =
@@ -999,7 +1002,7 @@ function buildHeader(
   ];
 
   const battingIndex: 0 | 1 | null =
-    card?.live == null
+    stale || card?.live == null
       ? null
       : sides[0].entrantId === card.live.battingSide
         ? 0
@@ -1065,7 +1068,7 @@ function buildHeader(
     // winner and the line was empty. It says "Joint winners" (the division banner's own `title.joint`).
     if (finalTitleTag(fixture) === "joint") statusLine = { key: "title.joint" };
   } else if (status === "other") {
-    statusLine = { key: `matchCentre.status.${fixture.status}` };
+    statusLine = { key: stale ? NOT_FINISHED_KEY : `matchCentre.status.${fixture.status}` };
   } else if (status === "in_play" && card?.live) {
     const live = card.live;
     if (live.target !== null && live.needRuns !== null && live.ballsLeft !== null) {
@@ -1197,7 +1200,8 @@ function buildHeader(
     sides,
     scoreLines,
     // A double walkover credits nobody: its summary carries no score, as `scoreLines` above.
-    subLines: liveSubLines(tag?.kind === "double_walkover" ? null : fixture.summary, status === "in_play"),
+    // A stale match keeps the open set's points, as part of its score (#240).
+    subLines: liveSubLines(tag?.kind === "double_walkover" ? null : fixture.summary, stale || status === "in_play"),
     battingIndex,
     statusLine,
     rateLine,
@@ -1395,6 +1399,8 @@ export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
       const parsedCfg = cricket.configSchema.parse(cfg);
       card = deriveCricketScorecard({ events, cfg: parsedCfg, lineups: lineupPair });
       cricketView = buildCricketView(card, sides, personOf, locale);
+      // #240: nobody is at the crease in a stale match.
+      if (isStaleFixture(fixture)) cricketView = { ...cricketView, live: null };
       // Fix round 2 — the SAME shared `effectiveBand`, never `card.band` (the
       // fold's own copy of the identical computation): one code path.
       //

@@ -761,4 +761,24 @@ describe("MatchCard", () => {
     // component's, not the helper's.
     expect(card(plain, NOW, { crestSize: 24 })).toBe(card(plain));
   });
+
+  // #240: the card a stale match gets (what `hubHeader` builds for it). It is filed under Results but it never ended,
+  // so it must not say "Ended"; its footer says "Not finished" and its score lines stay.
+  it("a stale match says 'Not finished', never 'Ended' or 'Live', and keeps its score", () => {
+    const stale = card(
+      hubMatch({
+        bucket: "completed",
+        scheduledAt: "2026-09-03T10:00:00.000Z",
+        header: { status: "other", statusLine: { key: "matchCentre.status.not_finished" }, scoreLines: ["11", "9"] },
+      }),
+    );
+    expect(stale).toContain(translate(dict, "matchCentre.status.not_finished"));
+    expect(stale).not.toContain(`>${translate(dict, "matchesHub.ended")}<`);
+    expect(stale).not.toContain("mh-match-live");
+    expect(stale).toContain(">11<");
+    expect(stale).toContain(">9<");
+    // The positive pair: a completed card that DID end says so.
+    const decided = card(hubMatch({ bucket: "completed", header: { status: "decided", scoreLines: ["11", "9"] }, winnerIndex: 0 }));
+    expect(decided).toContain(translate(dict, "matchesHub.ended"));
+  });
 });

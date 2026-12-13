@@ -329,6 +329,28 @@ describe("buildMatchCentre — cricket", () => {
     expect(doc.header.rateLine).toBe(`CRR ${fmt2(card.live!.crr!)} · RRR ${fmt2(card.live!.rrr!)}`);
   });
 
+  // #240: a match idle for 24 hours is not live: the header says "Not finished", keeps its score, and nothing about it
+  // (pill, batter, chase line, run rate) claims it is being played.
+  it("a stale in-play match: header not live, 'Not finished', score kept, no batter or chase line", () => {
+    const ledger = scriptLedger(CHASE_SCRIPT);
+    const doc = (live_stale: boolean) =>
+      buildMatchCentre(
+        input({ events: ledger.events, cfg: ledger.cfg, fixture: F({ status: "in_play", live_stale, summary: cricket.summary(ledger.state) }) }),
+      );
+    const build = (live_stale: boolean) => doc(live_stale).header;
+    // Nobody is "At the crease" in a stale match.
+    expect(doc(false).cricket?.live, "premise: the fresh document names a batter").toBeTruthy();
+    expect(doc(true).cricket?.live).toBeNull();
+    const stale = build(true);
+    expect(stale).toMatchObject({ live: false, status: "other", battingIndex: null, rateLine: null, phase: null, strength: null, pillNote: null });
+    expect(stale.statusLine).toEqual({ key: "matchCentre.status.not_finished" });
+    const fresh = build(false);
+    expect(fresh.live).toBe(true);
+    expect(fresh.battingIndex, "premise: a batter to drop").not.toBeNull();
+    expect(stale.scoreLines).toEqual(fresh.scoreLines);
+    expect(stale.scoreLines.some((l) => l !== null), "premise: a score to keep").toBe(true);
+  });
+
   it("band 2: no commentary tab; dismissal is out_unknown key; 4s/6s null", () => {
     const ledger = lineLedger();
     const doc = buildMatchCentre(input({ events: ledger.events, cfg: ledger.cfg }));

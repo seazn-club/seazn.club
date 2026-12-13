@@ -158,6 +158,15 @@ describe("bucketFixture — every status the wire schema declares has a bucket",
     expect(bucketFixture("")).toBe("upcoming");
   });
 
+  // #240: a match idle for 24 hours (`live_stale`) is filed under Results. Only `in_play` can be stale.
+  it("a stale in-play match is completed, a fresh one live, and the flag moves no other status", () => {
+    expect(bucketFixture("in_play", true)).toBe("completed");
+    expect(bucketFixture("in_play", false)).toBe("live");
+    const others = STATUSES.filter((s) => s !== "in_play");
+    expect(others.length).toBeGreaterThan(0);
+    for (const s of others) expect(bucketFixture(s, true), s).toBe(bucketFixture(s));
+  });
+
   it("every bucket it can return is a member of MATCH_BUCKETS", () => {
     const produced = new Set(STATUSES.map((s) => bucketFixture(s)));
     for (const b of produced) expect(MATCH_BUCKETS).toContain(b);

@@ -6,6 +6,7 @@ import {
   invalidateOrgEntitlements,
   setEntitlementOverrideSql,
   startBlankCompetition,
+  withDb,
 } from "./helpers";
 
 // Entitlements v18 W2 T15/F (owner ruling 2026-09-03): **competitions are
@@ -264,5 +265,60 @@ test("the TEMPLATE GALLERY at the cap shows the same note — it does not redire
   } finally {
     await setEntitlementOverrideSql(org.id, "dashboard.public.max", 50);
     await invalidateOrgEntitlements(page.request, org.id);
+  }
+});
+
+// #240: a match nobody has scored for 24 hours is not live to a visitor. It is filed under Results and reads "Not
+// finished". There is no way to wait a day, so its `match_states` row is aged directly, BEFORE the hub is first read
+// (no cached document from before can answer). The second match stays fresh: without it "no Live pill" would also
+// pass on a hub that never draws one. Needs `public_fixtures_v.live_stale` (V585).
+test("a stale in-play match shows no Live pill and reads Not finished under Results", async ({ page, browser }) => {
+  const org = await activeOrg(page);
+  await setEntitlementOverrideSql(org.id, "dashboard.public.max", 50);
+  await invalidateOrgEntitlements(page.request, org.id);
+
+  const comp = (await apiJson<{ id: string; slug: string }>(page.request, "/api/v1/competitions", "POST", {
+    name: `Stale Live ${TAG}`,
+    ends_on: "2030-12-31",
+    visibility: "public",
+  })).data!;
+  const div = (await apiJson<{ id: string }>(page.request, `/api/v1/competitions/${comp.id}/divisions`, "POST", {
+    name: "Open",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  })).data!;
+  await apiJson(page.request, `/api/v1/divisions/${div.id}/entrants`, "POST", [1, 2, 3, 4].map((seed) => (
+    { kind: "individual", display_name: `Stale Player ${seed}`, seed }
+  )));
+  const stage = (await apiJson<{ id: string }>(page.request, `/api/v1/divisions/${div.id}/stages`, "POST", {
+    seq: 1, kind: "league", name: "League", config: {},
+  })).data!;
+  const fixtures = (await apiJson<{ fixtures: { id: string }[] }>(page.request, `/api/v1/stages/${stage.id}/generate`, "POST")).data!.fixtures;
+  expect((await apiJson(page.request, `/api/v1/divisions/${div.id}/start`, "POST")).status).toBeLessThan(300);
+  const [stale, fresh] = [fixtures[0]!.id, fixtures[1]!.id];
+  for (const id of [stale, fresh]) {
+    const started = await apiJson(page.request, `/api/v1/fixtures/${id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} });
+    expect(started.status, `core.start on ${id}`).toBeLessThan(300);
+  }
+  const aged = await withDb((sql) => sql`update match_states set updated_at = now() - interval '25 hours' where fixture_id = ${stale} returning fixture_id`);
+  expect(aged.length, "the rig aged one match's state").toBe(1);
+
+  const visitor = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    const hub = await visitor.newPage();
+    await hub.goto(`/live/${org.slug}/${comp.slug}?tab=matches`);
+    await hub.getByTestId("mh-filter-live").click();
+    await expect(hub.getByTestId(`mh-match-${fresh}`).getByTestId("mh-match-live")).toBeVisible();
+    await expect(hub.getByTestId(`mh-match-${stale}`)).toHaveCount(0);
+
+    await hub.getByTestId("mh-filter-completed").click();
+    const card = hub.getByTestId(`mh-match-${stale}`);
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("Not finished");
+    await expect(card.getByTestId("mh-match-live")).toHaveCount(0);
+    await expect(card).not.toContainText("Ended");
+  } finally {
+    await visitor.close();
   }
 });

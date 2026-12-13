@@ -6,3 +6,11 @@
 export function isLiveFixture(f: { status: string; live_stale?: boolean | null }): boolean {
   return f.status === "in_play" && f.live_stale !== true;
 }
+
+/** Still `in_play` on the row, but idle for 24 hours: filed under Results and read as "Not finished", never as live. */
+export function isStaleFixture(f: { status: string; live_stale?: boolean | null }): boolean {
+  return f.status === "in_play" && f.live_stale === true;
+}
+
+/** The public dictionary key a stale match reads by. */
+export const NOT_FINISHED_KEY = "matchCentre.status.not_finished";

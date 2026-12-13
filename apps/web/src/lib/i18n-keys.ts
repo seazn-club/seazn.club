@@ -4598,6 +4598,7 @@ export type DictionaryKey =
   | "matchCentre.status.live"
   | "matchCentre.status.needs_decision"
   | "matchCentre.status.notStarted"
+  | "matchCentre.status.not_finished"
   | "matchCentre.status.other"
   | "matchCentre.status.postponed"
   | "matchCentre.status.roundOpened"

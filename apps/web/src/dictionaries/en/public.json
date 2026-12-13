@@ -181,6 +181,7 @@
   "matchCentre.bowlingFor": "{side} — bowling, innings {position}",
   "matchCentre.battingFor": "{side} — batting, innings {position}",
   "matchCentre.status.in_play": "In play",
+  "matchCentre.status.not_finished": "Not finished",
   "matchCentre.status.startsAt": "Starts {time}",
   "matchCentre.chase.need": "{side} need {runs} to win",
   "matchCentre.chase.needFrom": "{side} need {runs} from {balls} balls",

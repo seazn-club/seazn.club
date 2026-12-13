@@ -27,7 +27,7 @@ const eachStatus = (fn: (status: string, key: ReturnType<typeof streamLinkLabelK
 
 describe("hubStreamOf: the camera rule, over every fixture status", () => {
   it("PREMISE: the vocabulary has all three buckets the rule distinguishes (void, replayable, pre-match/live), so no sweep below is one-armed", () => {
-    const keys = new Set(FIXTURE_STATUSES.map(streamLinkLabelKey));
+    const keys = new Set(FIXTURE_STATUSES.map((s) => streamLinkLabelKey(s)));
     expect(keys).toEqual(new Set([null, "overlay.replay", "overlay.watchLive"]));
     expect(FIXTURE_STATUSES.length).toBeGreaterThanOrEqual(7);
   });
@@ -62,6 +62,15 @@ describe("hubStreamOf: the camera rule, over every fixture status", () => {
       expect(hubStreamOf(base(status, { streamUrl: null })), `${status}: no link`).toBeUndefined();
     });
     expect(checked).toBe(FIXTURE_STATUSES.length);
+  });
+
+  it("a stale in-play match (#240) with the club's link is REPLAY, never LIVE; an airing Seazn session still wins", () => {
+    expect(hubStreamOf(base("in_play", { stale: true, streamUrl: CLUB_LINK }))).toBe("replay");
+    expect(hubStreamOf(base("in_play", { stale: false, streamUrl: CLUB_LINK }))).toBe("live");
+    expect(hubStreamOf(base("in_play", { stale: true }))).toBeUndefined();
+    expect(hubStreamOf(base("in_play", { stale: true, youtubeParts: [part(1)], streamUrl: CLUB_LINK }))).toBe("replay");
+    // A session that is on air now is a real broadcast, whatever the score's age says.
+    expect(hubStreamOf(base("in_play", { stale: true, seaznLive: true }))).toBe("live");
   });
 
   it("YouTube parts are REPLAY in every status the page lists them (all but void), and a void match shows nothing whatever is stored", () => {
