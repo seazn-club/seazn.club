@@ -445,7 +445,7 @@ test.describe("hall TV slideshow", () => {
     return name;
   };
 
-  test("nothing leaves the frame and no name is cut: a double elimination of eight pairs with 43-character names and a set-sport score beside a football league, on every turn", async ({ browser, request }) => {
+  test("nothing leaves the frame and no name is cut but a pair's players in the results scene: a double elimination of eight pairs with 43-character names and a set-sport score beside a football league, on every turn", async ({ browser, request }) => {
     test.setTimeout(300_000);
     const comp = await newCompetition(request, "fit");
     const names = Array.from({ length: 8 }, (_, i) => pairName(i));
@@ -470,6 +470,12 @@ test.describe("hall TV slideshow", () => {
 
       let namesMeasured = 0;
       let bracketNames = 0;
+      // The one name the design cuts: in the results scene a pair's two players share one line and each is cut with an ellipsis of its own
+      // at extreme length (Task 5, `fit.test.tsx`: "each cut with an ellipsis of its own"). Every other name is held to NOT being cut.
+      let strictNames = 0;
+      let exemptNames = 0;
+      let exemptCut = 0;
+      let wrappedMeasured = 0;
       let turnsChecked = 0;
       const seen = await walk(page, async (key) => {
         const m = await page.evaluate(() => {
@@ -488,6 +494,8 @@ test.describe("hall TV slideshow", () => {
             cut: el.scrollWidth > el.clientWidth + 1,
             size: parseFloat(getComputedStyle(el).fontSize),
             inBracket: el.closest('[data-testid="tvc-bracket"]') !== null,
+            pairPlayer: el.matches(".tv-name-part") && el.closest(".tv-name-pair") !== null,
+            ellipsis: getComputedStyle(el).textOverflow === "ellipsis",
           }));
           const wrapped = Array.from(turn.querySelectorAll<HTMLElement>(".tvc-name.tv-name-pair")).map((el) => ({
             text: (el.textContent ?? "").trim(),
@@ -497,8 +505,19 @@ test.describe("hall TV slideshow", () => {
         });
         expect(m.frame, `${key}: the frame is the screen's`).toEqual({ w: FRAME.width, h: FRAME.height });
         expect(m.outside, `${key}: nothing leaves the frame`).toEqual([]);
+        const inResults = /:results\b/.test(key);
         for (const n of m.names) {
-          expect(n.cut, `${key}: "${n.text}" is cut`).toBe(false);
+          if (inResults && n.pairPlayer) {
+            exemptNames++;
+            // Cut by design, but only WITH an ellipsis: a player clipped silently, with nothing to say a name goes on, is still a defect.
+            if (n.cut) {
+              expect(n.ellipsis, `${key}: "${n.text}" is cut without an ellipsis`).toBe(true);
+              exemptCut++;
+            }
+          } else {
+            expect(n.cut, `${key}: "${n.text}" is cut`).toBe(false);
+            strictNames++;
+          }
           if (n.inBracket) {
             expect(n.size, `${key}: bracket name "${n.text}" is drawn at ${n.size}px`).toBeGreaterThanOrEqual(16);
             bracketNames++;
@@ -507,13 +526,17 @@ test.describe("hall TV slideshow", () => {
         }
         for (const n of m.wrapped) expect(n.cut, `${key}: "${n.text}" is cut`).toBe(false);
         namesMeasured += m.wrapped.length;
+        wrappedMeasured += m.wrapped.length;
         turnsChecked++;
       });
-      console.log(`slideshow fit: ${turnsChecked} turns, ${namesMeasured} names measured, ${bracketNames} in a bracket`);
+      console.log(`slideshow fit: ${turnsChecked} turns, ${namesMeasured} names measured, ${bracketNames} in a bracket, ${strictNames} held strict, ${exemptNames} pair players exempt in the results scene (${exemptCut} of them cut with an ellipsis)`);
       expect(seen.length, "the whole cycle was walked").toBeGreaterThanOrEqual(4);
       expect(turnsChecked).toBe(seen.length);
       expect(namesMeasured, "anti-vacuity: names were measured, printed above").toBeGreaterThan(0);
       expect(bracketNames, "and some of them are the bracket's").toBeGreaterThan(0);
+      expect(strictNames, "anti-vacuity: names were held to not being cut").toBeGreaterThan(0);
+      expect(exemptNames, "anti-vacuity: the results scene's pair players were reached, so the exemption is exercised").toBeGreaterThan(0);
+      expect(strictNames + exemptNames, "every name measured fell into exactly one of the two").toBe(namesMeasured - wrappedMeasured);
       expect(seen.some((k) => k.includes(":bracket")), "the bracket is a turn of the cycle").toBe(true);
       expect(seen.filter((k) => k.startsWith(`${football.id}:`)).length, "the football division's own turns were walked and measured").toBeGreaterThan(0);
     } finally {

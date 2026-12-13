@@ -205,7 +205,18 @@ test.describe("organiser Screens panel at this width", () => {
     expect(names, "the 43-character name is drawn whole").toContain(long);
     const { clipped, truncatedByDesign } = await overflowingIn(page, '[data-testid="tv-slideshow"]', "*", "the slideshow card was not in the DOM");
     expect(clipped, `${tag}: nothing in the slideshow card is clipped`).toEqual([]);
-    expect(truncatedByDesign, `${tag}: and no name is cut with an ellipsis`).toEqual([]);
+    // The ONE thing in the card cut with an ellipsis on purpose is the read-only address field: it holds the full URL for Copy and a
+    // select-all and cannot wrap, so the panel prints the same address again as wrapping text beneath it (`tv-link-text`, asserted just after).
+    // It is named here by its own measure, so a second truncated element (a division's name, the title) is still a failure.
+    const address = await show.getByTestId("tv-link-url").evaluateAll((els) => els.map((el) => `${el.tagName.toLowerCase()} ${el.scrollWidth}px content in ${el.clientWidth}px`));
+    expect(address.length, "the address field is the one exempt element, and it is there").toBe(1);
+    const others = [...truncatedByDesign];
+    for (const one of address) {
+      const at = others.indexOf(one);
+      if (at !== -1) others.splice(at, 1);
+    }
+    expect(others, `${tag}: and nothing but the address field is cut with an ellipsis`).toEqual([]);
+    await expect(show.getByTestId("tv-link-text"), "the address, in full, as wrapping text beside the field that cuts it").toBeVisible();
 
     // Untick two: the last box is locked and says why, and the page still does not scroll sideways.
     await boxes.nth(1).uncheck();
