@@ -116,7 +116,7 @@ describe.skipIf(!HAS_DB)("onlinePackageView: the strip's facts about a division'
 
   // The row-rate seam: `stored.paid.creditsPer16` is the ROW's rate and `creditsPer16` the catalogue's. Every other case here runs on an org
   // pinned to rate 1, where the two are the same number, so a read that handed the page the catalogue's rate for the row's would pass them all.
-  // This one is an org at the catalogue's 2 holding a package bought at 1 (what V584 left every existing row), and reads what the page draws from it.
+  // This one is an org at the catalogue's 2 holding a package bought at 1 (what V587 left every existing row), and reads what the page draws from it.
   it("a package bought at the old rate beside the catalogue's: the page reads the ROW's rate for the package and the catalogue's for a change", async () => {
     const o = await ocOrgAtCatalogue();
     await spendTheMonth(o.orgId, 0);

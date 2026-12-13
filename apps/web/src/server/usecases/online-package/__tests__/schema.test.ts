@@ -701,7 +701,7 @@ describe.skipIf(!HAS_DB)("V560 + V561 online chess packages: schema", () => {
       const { rows, now, checks } = await runBackfill(statement, [...seeded.map((s) => s.d.id), ...notOnline.map((d) => d.id)]);
 
       // 12 named CHECKs in V560 (size, 3 counters, paid/credits, paid/cameras, returned, refunded/paid, payer, refund in full,
-      // frozen/refunded, frozen/unpaid) and V584's credits_per_16 >= 1: the copy holds every one, so each backfill row passed all of them.
+      // frozen/refunded, frozen/unpaid) and V587's credits_per_16 >= 1: the copy holds every one, so each backfill row passed all of them.
       expect(checks.real.length, "the real table's CHECKs").toBe(13);
       expect(checks.temp, "the temp copy holds the same CHECKs").toEqual(checks.real);
 

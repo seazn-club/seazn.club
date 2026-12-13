@@ -23,7 +23,7 @@ export interface PackageRow {
   creditsRefunded: number;
   /** Included credits given up on a move down or a refund because their month had ended (P6). */
   creditsForfeited: number;
-  /** The credits per 16 players this package was priced at (V584): every row that existed before the rate was stored reads 1. A package is
+  /** The credits per 16 players this package was priced at (V587): every row that existed before the rate was stored reads 1. A package is
    *  valued at its OWN rate; a paid change re-prices it at the catalogue's and writes that here (pay.ts). */
   creditsPer16: number;
   paidAt: Date | null;

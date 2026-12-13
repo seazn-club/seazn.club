@@ -4,7 +4,7 @@ import { expect } from "vitest";
 import { sql } from "@/lib/db";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 
-/** The rate every package bought before the ruling was priced at (V584 gives each such row this value). */
+/** The rate every package bought before the ruling was priced at (V587 gives each such row this value). */
 export const OLD_RATE = 1;
 export const RATE_KEY = "online_chess.credits_per_16";
 

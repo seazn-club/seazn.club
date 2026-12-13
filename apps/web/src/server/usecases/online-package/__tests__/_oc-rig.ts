@@ -276,7 +276,7 @@ export async function packagesOf(divisionId: string): Promise<PackageState[]> {
 }
 
 /** A package as the app version before the deploy left it: the real ledger writer debits `credits` at the OLD rate's table, then the row
- *  says paid at `size` with `cameras`, rate 1 (what V584 gives every row that existed). Answers the package id. */
+ *  says paid at `size` with `cameras`, rate 1 (what V587 gives every row that existed). Answers the package id. */
 export async function oldRatePackage(
   o: Pick<Org, "orgId"> & { auth: Pick<AuthCtx, "userId"> }, divisionId: string, size: OnlineSize, cameras: boolean,
 ): Promise<string> {

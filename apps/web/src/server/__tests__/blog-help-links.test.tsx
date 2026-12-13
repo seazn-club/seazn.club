@@ -18,7 +18,7 @@ import type { ReactElement } from "react";
 const sw = vi.hoisted(() => ({ posts: null as null | readonly unknown[] }));
 // An empty matrix would make every page that carries a plan token throw. The real pages carry two: the entrant limit of Community, of Pro and
 // of an Event Pass (`registration/waitlist`, the page no real post names, used below) and the courts of one organisation that may stream at
-// once (`scheduling/match-day-stream` and `billing/plans`, D2), and the Online Chess price per sixteen players (`sports/chess`, D4). They are the cells this matrix has, with the figures migrations V584 (places per division,
+// once (`scheduling/match-day-stream` and `billing/plans`, D2), and the Online Chess price per sixteen players (`sports/chess`, D4). They are the cells this matrix has, with the figures migrations V587 (places per division,
 // the owner's decision of 2026-12-13) and V577 (courts at once) wrote; the test reads the HTML's wiring, never these figures.
 vi.mock("@/lib/pricing-matrix-server", () => ({
   loadPricingMatrix: vi.fn(async () => ({

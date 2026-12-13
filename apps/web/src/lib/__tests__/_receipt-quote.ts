@@ -9,7 +9,7 @@ import type { ReceiptQuote } from "@/lib/online-receipt";
 /** The catalogue's credits per 16 players (owner ruling 2026-12-13; V577: community 2, pro 2), typed: the figure a case names when it is about
  *  the rate itself (`rate: CATALOGUE_RATE`). */
 export const CATALOGUE_RATE = 2;
-/** What a package bought before the ruling paid per 16 players (V584 gives every row that existed this rate). The receipt's rules are about
+/** What a package bought before the ruling paid per 16 players (V587 gives every row that existed this rate). The receipt's rules are about
  *  which button a quote arms and what is sent, not about the figure, so the suites type their totals at this first table (16 -> 1, 32 -> 2 ...)
  *  by default; a case about the rate passes `rate: CATALOGUE_RATE` or a paid package's own `creditsPer16`. */
 export const OLD_RATE = 1;
