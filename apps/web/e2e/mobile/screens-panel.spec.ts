@@ -11,7 +11,7 @@ import { test, expect, type Locator } from "@playwright/test";
 import { apiJson, expectNoHorizontalScroll, overflowingIn } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { assertTapFloor, projectTag, projectViewport } from "./_shared";
-import { codeOf, courtCard, linksOf, seedBareCompetition, seedScreensRig } from "../support/tv-screens-kit";
+import { codeOf, courtCard, linksOf, openRow, seedBareCompetition, seedScreensRig } from "../support/tv-screens-kit";
 
 /** The switch's whole row is its tap target (the 20px checkbox sits inside a label that is the row). */
 const switchRow = (card: Locator): Locator => card.locator("label", { has: card.page().getByTestId("tv-scoring-qr") });
@@ -20,6 +20,7 @@ const switchRow = (card: Locator): Locator => card.locator("label", { has: card.
  *  rendered none of them is a failure and not a clean. */
 async function expectCardTapFloors(card: Locator, where: string): Promise<number> {
   const controls: [string, Locator][] = [
+    ["the row's own toggle", card.getByTestId("tv-row-toggle")],
     ["Copy link", card.getByTestId("tv-copy")],
     ["Show QR", card.getByTestId("tv-qr-toggle")],
     ["Open", card.getByTestId("tv-open")],
@@ -32,9 +33,10 @@ async function expectCardTapFloors(card: Locator, where: string): Promise<number
   return controls.length;
 }
 
-/** The slideshow card's own controls: no scoring switch (a slideshow has none), so six, each a 44px target a tap really reaches. */
+/** The slideshow card's own controls: no scoring switch (a slideshow has none), so seven with its row's toggle, each a 44px target a tap really reaches. */
 async function expectSlideshowTapFloors(card: Locator, where: string): Promise<number> {
   const controls: [string, Locator][] = [
+    ["the row's own toggle", card.getByTestId("tv-row-toggle")],
     ["Copy link", card.getByTestId("tv-copy")],
     ["Show QR", card.getByTestId("tv-qr-toggle")],
     ["Open", card.getByTestId("tv-open")],
@@ -102,7 +104,7 @@ test.describe("organiser Screens panel at this width", () => {
     const code1 = await codeOf(card);
     await expectCodeReadable(card, code1, `${tag} after create`);
     await expectNoHorizontalScroll(page);
-    expect(await expectCardTapFloors(card, `${tag} after create`), "seven controls measured").toBe(7);
+    expect(await expectCardTapFloors(card, `${tag} after create`), "eight controls measured").toBe(8);
 
     // --- The switch: named by its sentence alone, ON marks the card Private, the table and a reload agree.
     const sw = page.getByRole("switch", { name: "Score from a phone by scanning the QR", exact: true });
@@ -113,6 +115,14 @@ test.describe("organiser Screens panel at this width", () => {
     await expectNoHorizontalScroll(page);
     await page.reload({ waitUntil: "load" });
     await dismissCookieBanner(page);
+    // A page load is a list of collapsed rows: no horizontal scroll with every row shut, a floor-sized toggle on the row that has a screen,
+    // and Show on a TV on the closed row of the court that has none (a floor-sized target there too).
+    await expect(courtCard(page, c1!.id).getByTestId("tv-row-toggle")).toHaveAttribute("aria-expanded", "false");
+    await expect(courtCard(page, c1!.id).getByTestId("tv-details")).toBeHidden();
+    await assertTapFloor(courtCard(page, c1!.id).getByTestId("tv-row-toggle"), `${tag} the closed row's toggle`);
+    await assertTapFloor(courtCard(page, c2!.id).getByTestId("tv-create"), `${tag} Show on a TV on a closed row`);
+    await expectNoHorizontalScroll(page);
+    await openRow(courtCard(page, c1!.id));
     await expect(courtCard(page, c1!.id).getByTestId("tv-scoring-qr")).toBeChecked();
     await expect(courtCard(page, c2!.id).getByTestId("tv-link-url"), "the other court has no screen").toHaveCount(0);
     await expectNoHorizontalScroll(page);
@@ -186,7 +196,7 @@ test.describe("organiser Screens panel at this width", () => {
     const code = await codeOf(show);
     await expectCodeReadable(show, code, `${tag} slideshow after create`);
     await expect(show.getByTestId("tv-scoring-qr"), "a slideshow has no scoring switch").toHaveCount(0);
-    expect(await expectSlideshowTapFloors(show, `${tag} slideshow after create`), "six controls measured").toBe(6);
+    expect(await expectSlideshowTapFloors(show, `${tag} slideshow after create`), "seven controls measured").toBe(7);
 
     // One box per division (the rig's own, the 43-character one and the third), each ticked, each label a floor-sized target.
     const boxes = show.getByTestId("tv-division");
@@ -227,6 +237,7 @@ test.describe("organiser Screens panel at this width", () => {
     await expect(boxes.nth(0), "the last ticked box is locked").toBeDisabled();
     await expectNoHorizontalScroll(page);
     await page.reload({ waitUntil: "load" });
+    await openRow(page.getByTestId("tv-slideshow"));
     await expect(page.getByTestId("tv-slideshow").getByTestId("tv-division").nth(0), "the ticks survive a reload").toBeChecked();
     await expect(page.getByTestId("tv-slideshow").getByTestId("tv-division").nth(1)).not.toBeChecked();
     await expectNoHorizontalScroll(page);

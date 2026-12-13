@@ -1,6 +1,6 @@
 import { test, expect, type Browser } from "@playwright/test";
 import { expectNoHorizontalScroll } from "../helpers";
-import { codeOf, courtCard as CARD, linksOf, seedScreensRig as seedRig } from "../support/tv-screens-kit";
+import { codeOf, courtCard as CARD, linksOf, openRow, seedScreensRig as seedRig } from "../support/tv-screens-kit";
 
 /**
  * Hall TV Task 9 (plan docs/superpowers/plans/2026-12-06-hall-tv-court-screens.md): the organiser's Screens panel, in a real browser, signed in
@@ -72,6 +72,25 @@ test.describe("organiser Screens panel", () => {
     await expect(card1.getByTestId("tv-private")).toHaveText("Private: anyone with this screen can score");
     expect((await linksOf(rig.competitionId))[0]!.scoring_qr, "the switch is the link's own state").toBe(true);
     await page.reload();
+    // A page load is a list of collapsed rows: what a row says shut is its name, its short address and its status; Show on a TV is on the
+    // row of the court that has no screen, with nothing to open; and the details (the switch, the address, the buttons) are not on the page.
+    const row1 = CARD(page, c1!.id);
+    await expect(row1.getByTestId("tv-row-toggle")).toHaveAttribute("aria-expanded", "false");
+    await expect(row1.getByTestId("tv-row-address")).toHaveText(`/tv/${code1}`);
+    await expect(row1.getByTestId("tv-row-status"), "Private is a status of the row, read without opening it").toHaveText("Private");
+    await expect(row1.getByTestId("tv-details")).toBeHidden();
+    await expect(row1.getByTestId("tv-copy")).toBeHidden();
+    await expect(CARD(page, c2!.id).getByTestId("tv-row-toggle"), "a court with no screen has nothing to open").toHaveCount(0);
+    await expect(CARD(page, c2!.id).getByTestId("tv-create"), "Show on a TV is on its closed row").toBeVisible();
+    // A row is a real disclosure: the keyboard opens it (Enter) and closes it (Space).
+    await row1.getByTestId("tv-row-toggle").focus();
+    await page.keyboard.press("Enter");
+    await expect(row1.getByTestId("tv-row-toggle")).toHaveAttribute("aria-expanded", "true");
+    await expect(row1.getByTestId("tv-copy")).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(row1.getByTestId("tv-row-toggle")).toHaveAttribute("aria-expanded", "false");
+    await expect(row1.getByTestId("tv-copy")).toBeHidden();
+    await openRow(CARD(page, c1!.id));
     await expect(CARD(page, c1!.id).getByTestId("tv-scoring-qr")).toBeChecked();
     await expect(CARD(page, c1!.id).getByTestId("tv-private")).toHaveCount(1);
     await expect(CARD(page, c2!.id).getByTestId("tv-private"), "only the court whose switch is on is marked").toHaveCount(0);

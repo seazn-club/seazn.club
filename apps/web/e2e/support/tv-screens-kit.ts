@@ -74,6 +74,17 @@ export async function linksOf(competitionId: string): Promise<LinkRow[]> {
 /** One court's card on the panel. */
 export const courtCard = (page: Page, courtId: string): Locator => page.locator(`[data-testid="tv-court"][data-court-id="${courtId}"]`);
 
+/** Open a row's details if they are not open, and wait until they are. A row WITH a screen is a disclosure button, collapsed on every
+ *  page load (a row the organiser has just made a screen for is already open, so this taps only when it must). A row without a screen
+ *  has no toggle at all: asking to open it is a failure, not a no-op. */
+export async function openRow(card: Locator): Promise<void> {
+  const toggle = card.getByTestId("tv-row-toggle");
+  await expect(toggle, "a row with a screen has its toggle").toBeVisible();
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(card.getByTestId("tv-details")).toBeVisible();
+}
+
 const CODE = /\/tv\/([A-Z2-7]{8})$/;
 /** The 8-character code in a card's address field. */
 export async function codeOf(card: Locator): Promise<string> {
