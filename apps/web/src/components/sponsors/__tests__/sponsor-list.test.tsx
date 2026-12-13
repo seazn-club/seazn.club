@@ -120,7 +120,7 @@ const deal = (over: Partial<SponsorDeal>): SponsorDeal => ({
 
 const sponsor = (over: Partial<SponsorItem> & { id: string; name: string }): SponsorItem => ({
   competition_id: null, url: null, logo_path: null, poster_path: null, tier: "partner", display_order: 0, status: "active", click_count: 0,
-  on_stream: false, archived_at: null, paid_order_id: null, deal: null, locked_by_deal: false, has_open_deal: false, last_billing_email: null, ...over,
+  on_stream: false, archived_at: null, show_until: null, paid_order_id: null, deal: null, locked_by_deal: false, has_open_deal: false, last_billing_email: null, ...over,
 });
 
 /** The mockup's eight rows (screen 1), in the mockup's order. `chip` / `action` are the words in the picture. Two things are the OWNER'S
@@ -199,7 +199,7 @@ const MOCKUP_CLICKS: Record<string, number> = { s1: 41, s2: 12, s3: 7, s4: 3, s5
 const noop = () => {};
 function listProps(sponsors: SponsorItem[], over: Partial<SponsorListProps> = {}): SponsorListProps {
   return {
-    sponsors, hasTiers: true, canEdit: true, busy: false, orgSlug: SLUG, tz: "UTC", competitions: COMPS, moreOpenId: null,
+    sponsors, hasTiers: true, canEdit: true, busy: false, orgSlug: SLUG, tz: "UTC", orgTz: "UTC", now: new Date("2026-12-14T11:30:00Z"), competitions: COMPS, moreOpenId: null,
     onToggleMore: noop, onMove: noop, onRemove: noop, onAction: noop, onAddDeal: noop, ...over,
   };
 }
@@ -1829,5 +1829,41 @@ describe("an ended deal still due: 'Ended · unpaid', Mark as paid, and a new de
     expect(asked.body, "the ended deal's body, not the go-live rule's").toBe(msg("sponsors.deal.markPaid.bodyEnded"));
     expect(asked.body).not.toContain("go-live rule");
     expect(POSTS()).toEqual([`/api/v1/orgs/${ORG}/sponsor-deals/d-u1/mark-paid`]);
+  });
+});
+
+// P1 public pages Task 5 (#141, #238): the "Ended" chip on a row whose "Show until" date has passed. The list's clock is
+// 14 December 2026 11:30 UTC (`listProps.now`) on the organisation's zone (`orgTz`). An archived row keeps only "Archived".
+describe("a sponsor past its Show-until date carries an Ended chip", () => {
+  const chips = (html: string, id: string) => findAll(rowOf(html, id), "sponsor-row-ended-chip");
+  const dated = (id: string, show_until: string | null, over: Partial<SponsorItem> = {}) =>
+    sponsor({ id, name: `Dated ${id}`, show_until, ...over });
+
+  it("empty first, today and tomorrow have none; yesterday has one (4 rows checked)", () => {
+    const rows = [dated("none", null), dated("today", "2026-12-14"), dated("tomorrow", "2026-12-15"), dated("yesterday", "2026-12-13")];
+    const html = listHtml(rows);
+    const want: Record<string, number> = { none: 0, today: 0, tomorrow: 0, yesterday: 1 };
+    let checked = 0;
+    for (const [id, n] of Object.entries(want)) {
+      expect(chips(html, id), id).toHaveLength(n);
+      checked++;
+    }
+    expect(checked).toBe(4);
+    expect(textOfMarkup(chips(html, "yesterday")[0]!.outer)).toBe("Ended");
+    expect(msg("sponsors.showUntilEnded")).toBe("Ended");
+  });
+
+  it("the organisation's zone decides: the 14th has ended in Auckland and not in Los Angeles", () => {
+    const rows = [dated("d", "2026-12-14")];
+    expect(chips(listHtml(rows, { orgTz: "Pacific/Auckland" }), "d")).toHaveLength(1);
+    expect(chips(listHtml(rows, { orgTz: "America/Los_Angeles" }), "d")).toHaveLength(0);
+  });
+
+  it("an archived row keeps only Archived (the date is past)", () => {
+    const archived = dated("a1", "2026-12-01", { archived_at: "2026-12-02T09:00:00.000Z" });
+    const html = listHtml([dated("live", "2026-12-01")], { archived: [archived], showArchived: true });
+    expect(chips(html, "live"), "premise: a live row with the same date is Ended").toHaveLength(1);
+    expect(chips(html, "a1")).toHaveLength(0);
+    expect(findAll(rowOf(html, "a1"), "sponsor-row-archived-chip")).toHaveLength(1);
   });
 });

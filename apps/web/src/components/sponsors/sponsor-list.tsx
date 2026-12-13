@@ -22,6 +22,7 @@ import Link from "@/components/ui/console-link";
 import { ArrowDown, ArrowUp, ChevronRight, Pencil, Trash2 } from "lucide-react";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { DealChip } from "@/components/sponsors/deal-chip";
+import { endedChip } from "@/components/sponsors/ended-chip";
 import { dealActionKey, priceLabel } from "@/components/sponsors/deal-copy";
 import { SponsorRowMore } from "@/components/sponsors/sponsor-row-more";
 import { slimSwitch } from "@/components/sponsors/slim-switch";
@@ -31,6 +32,7 @@ import { fmtPublicDate } from "@/lib/format";
 import type { MessageKey } from "@/lib/messages";
 import { isOpenDeal, rowNextAction, type RowAction, type SponsorDeal } from "@/lib/sponsor-deals";
 import { SPONSOR_TIERS, type SponsorTier } from "@/lib/sponsor-tiers";
+import { showUntilPassed } from "@/lib/sponsor-show-until";
 import { dealHref, sponsorEditHref, sponsorHref } from "@/lib/sponsors-hub";
 
 /** The row actions that WRITE (the other two: Add deal opens the Add deal sheet, Open deal navigates to the deal). */
@@ -104,6 +106,9 @@ export interface SponsorListProps {
   orgSlug: string;
   /** The zone dates are read in (the viewer's). */
   tz: string;
+  /** The organisation's zone (none stored reads as UTC) and the page's clock: a "Show until" date (#141/#238) is a day in THAT zone. */
+  orgTz: string;
+  now: Date;
   competitions: { id: string; name: string }[];
   /** The row whose ⋯ is open (below md its tray shows). */
   moreOpenId: string | null;
@@ -195,7 +200,7 @@ const ICON_BUTTON =
 
 export function SponsorList(props: SponsorListProps) {
   const {
-    sponsors, hasTiers, canEdit, busy, orgSlug, tz, competitions, moreOpenId, onToggleMore, onMove, onRemove, onAction, onAddDeal,
+    sponsors, hasTiers, canEdit, busy, orgSlug, tz, orgTz, now, competitions, moreOpenId, onToggleMore, onMove, onRemove, onAction, onAddDeal,
     archived = [], showArchived = false, onToggleArchived,
   } = props;
   const msg = useMsg();
@@ -340,6 +345,8 @@ export function SponsorList(props: SponsorListProps) {
                 {s.name}
               </span>
               {isArchived ? archivedChip() : null}
+              {/* Past its Show-until day (the organisation's): off the public pages, still here. Archived already says it is off. */}
+              {!isArchived && showUntilPassed(s.show_until, orgTz, now) ? endedChip("sponsor-row-ended-chip", msg("sponsors.showUntilEnded")) : null}
               {badge(s)}
               {isArchived ? null : tierHint(s)}
             </p>

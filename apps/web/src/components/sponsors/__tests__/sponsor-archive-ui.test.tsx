@@ -69,7 +69,7 @@ const deal = (over: Partial<SponsorDeal>): SponsorDeal => ({ ...DEAL, ...over })
 
 const sponsor = (over: Partial<SponsorItem> & { id: string; name: string }): SponsorItem => ({
   competition_id: null, url: null, logo_path: null, poster_path: null, tier: "partner", display_order: 0, status: "active", click_count: 0,
-  on_stream: false, archived_at: null, paid_order_id: null, deal: null, locked_by_deal: false, has_open_deal: false, last_billing_email: null, ...over,
+  on_stream: false, archived_at: null, show_until: null, paid_order_id: null, deal: null, locked_by_deal: false, has_open_deal: false, last_billing_email: null, ...over,
 });
 const ARCHIVED_AT = "2026-11-03T10:30:00.000Z";
 const GOLD = sponsor({ id: "g1", name: "Ridge Gold Physiotherapy", tier: "gold" });
@@ -81,7 +81,7 @@ const OLD2 = sponsor({ id: "a2", name: "Quay Cafe", archived_at: ARCHIVED_AT, ti
 const noop = () => {};
 function listProps(live: SponsorItem[], over: Partial<SponsorListProps> = {}): SponsorListProps {
   return {
-    sponsors: live, hasTiers: true, canEdit: true, busy: false, orgSlug: SLUG, tz: "UTC", competitions: COMPS, moreOpenId: null,
+    sponsors: live, hasTiers: true, canEdit: true, busy: false, orgSlug: SLUG, tz: "UTC", orgTz: "UTC", now: new Date("2026-12-14T11:30:00Z"), competitions: COMPS, moreOpenId: null,
     onToggleMore: noop, onMove: noop, onRemove: noop, onAction: noop, onAddDeal: noop, ...over,
   };
 }

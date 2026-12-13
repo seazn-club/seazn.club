@@ -74,6 +74,7 @@ const row = (over: Partial<SponsorItem> & { id: string }): SponsorItem => ({
   click_count: 0,
   on_stream: false,
   archived_at: null,
+  show_until: null,
   paid_order_id: null,
   deal: null,
   locked_by_deal: false,
@@ -93,7 +94,7 @@ const dealOf = (id: string, payment_status: PaymentStatus, over: Partial<Sponsor
 });
 const DEAL = dealOf("d1", "none");
 
-const DRAFT = { name: "Name", url: "", file: null, preview: null };
+const DRAFT = { name: "Name", url: "", file: null, preview: null, showUntil: "" };
 
 function formMarkup(over: Record<string, unknown> = {}): string {
   return renderToStaticMarkup(
@@ -117,7 +118,7 @@ const PLACEMENT_WORDS = (): string[] => [
 ];
 
 describe("the form: a name, a link and a logo - no tier or competition control (owner, 2026-11-11)", () => {
-  it("drawn on its own it is the name and link boxes, the logo button and Save, and nothing that places the sponsor (the positive pair of the sweeps below)", () => {
+  it("drawn on its own it is the name, link and Show-until boxes, the logo button and Save, and nothing that places the sponsor (the positive pair of the sweeps below)", () => {
     const html = formMarkup();
     expect(html, "no select of any kind").not.toContain("<select");
     expect(html, "no lock note").not.toContain("sponsor-locked-note");
@@ -129,7 +130,7 @@ describe("the form: a name, a link and a logo - no tier or competition control (
     expect(flat(html)).toContain(msg("settings.org.sponsors.link"));
     expect(flat(html)).toContain(msg("sponsors.logoLabel"));
     const inputs = [...html.matchAll(/<input\b[^>]*>/g)].map((m) => m[0]).filter((tag) => !/type="file"/.test(tag));
-    expect(inputs, "name and link").toHaveLength(2);
+    expect(inputs, "name, link and Show until").toHaveLength(3);
     for (const tag of inputs) expect(isDisabled(tag), tag).toBe(false);
     expect(isDisabled(/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*Save<\/button>/.exec(html)![0].match(/^<button\b[^>]*>/)![0])).toBe(false);
   });
@@ -302,7 +303,7 @@ const HUB: SponsorsHubData = {
   reportDefaults: null,
 };
 
-function mount(rows: SponsorItem[], opts: { canEdit?: boolean; sponsorId?: string; hasTiers?: boolean; deals?: SponsorDeal[] } = {}) {
+function mount(rows: SponsorItem[], opts: { canEdit?: boolean; sponsorId?: string; hasTiers?: boolean; deals?: SponsorDeal[]; orgTimezone?: string | null } = {}) {
   const props: Parameters<typeof OrgSponsors>[0] = {
     orgId: ORG,
     initialSponsors: rows,
@@ -310,7 +311,7 @@ function mount(rows: SponsorItem[], opts: { canEdit?: boolean; sponsorId?: strin
     hasTiers: opts.hasTiers ?? true,
     billingHref: "/billing",
     canEdit: opts.canEdit ?? true,
-    hub: { ...HUB, ...(opts.sponsorId === undefined ? {} : { sponsorId: opts.sponsorId }), ...(opts.deals === undefined ? {} : { deals: opts.deals }) },
+    hub: { ...HUB, orgTimezone: opts.orgTimezone ?? null, ...(opts.sponsorId === undefined ? {} : { sponsorId: opts.sponsorId }), ...(opts.deals === undefined ? {} : { deals: opts.deals }) },
   };
   const island = renderIsland(OrgSponsors, props, expandSponsorTree);
   const byLabel = (key: MessageKey, name: string): ReactElement => {
@@ -391,11 +392,11 @@ describe("Edit opens a form that is a name, a link and a logo, whatever the plan
     expect(checked).toBe(8);
   });
 
-  it("the draft it is handed holds exactly a name, a link and a logo - the stored tier and scope are not in it", () => {
+  it("the draft it is handed holds exactly a name, a link, a logo and a Show-until date - the stored tier and scope are not in it", () => {
     const m = mount([row({ id: "a", name: "Quay Chandlers", tier: "gold", competition_id: "c1", url: "https://quay.example" })]);
     m.edit("Quay Chandlers");
     const value = propsOf(m.form()).value as Record<string, unknown>;
-    expect(Object.keys(value).sort()).toEqual(["file", "name", "preview", "url"]);
+    expect(Object.keys(value).sort()).toEqual(["file", "name", "preview", "showUntil", "url"]);
     expect(value.name).toBe("Quay Chandlers");
     expect(value.url).toBe("https://quay.example");
   });
@@ -1366,9 +1367,9 @@ describe("the poster picker: the size it refuses at is the cap the hint names (t
 });
 
 describe("sponsorEditPatch: what a save sends (pure)", () => {
-  const STORED_ROW = { name: "Quay Chandlers", url: "https://quay.example", poster_path: POSTER_STORED };
-  const BARE_ROW = { name: "Quay Chandlers", url: "https://quay.example", poster_path: null };
-  const SAME = { name: "Quay Chandlers", url: "https://quay.example" };
+  const STORED_ROW = { name: "Quay Chandlers", url: "https://quay.example", poster_path: POSTER_STORED, show_until: null };
+  const BARE_ROW = { name: "Quay Chandlers", url: "https://quay.example", poster_path: null, show_until: null };
+  const SAME = { name: "Quay Chandlers", url: "https://quay.example", showUntil: "" };
   const REMOVED: PosterDraft = { file: null, preview: null, removed: true, crop: null };
 
   it("unchanged, set, replace, removed, removed with nothing stored, name + poster, logo: each sends exactly its keys (8 checked)", () => {
@@ -1379,7 +1380,7 @@ describe("sponsorEditPatch: what a save sends (pure)", () => {
       ["uploaded.poster replaces a stored one", sponsorEditPatch(STORED_ROW, SAME, { ...POSTER_NONE, file: pngFile() }, { poster: POSTER_NEW }), { poster_path: POSTER_NEW }],
       ["removed + stored: null", sponsorEditPatch(STORED_ROW, SAME, REMOVED, {}), { poster_path: null }],
       ["removed + none stored: nothing to remove, nothing sent", sponsorEditPatch(BARE_ROW, SAME, REMOVED, {}), {}],
-      ["name + poster: both keys, and the url untouched", sponsorEditPatch(BARE_ROW, { name: " New name ", url: "https://quay.example" }, { ...POSTER_NONE, file: pngFile() }, { poster: POSTER_NEW }), { name: "New name", poster_path: POSTER_NEW }],
+      ["name + poster: both keys, and the url untouched", sponsorEditPatch(BARE_ROW, { ...SAME, name: " New name " }, { ...POSTER_NONE, file: pngFile() }, { poster: POSTER_NEW }), { name: "New name", poster_path: POSTER_NEW }],
       ["uploaded.logo: logo_path alone", sponsorEditPatch(STORED_ROW, SAME, posterDraftOf(STORED_ROW), { logo: "https://cdn.example/logo.png" }), { logo_path: "https://cdn.example/logo.png" }],
     ];
     let checked = 0;
@@ -1390,8 +1391,25 @@ describe("sponsorEditPatch: what a save sends (pure)", () => {
     expect(checked).toBe(8);
     expect(ROWS.filter(([, , want]) => Object.keys(want).length === 0).length, "premise: the empty case is exercised (three rows send nothing)").toBe(3);
     // The url keeps its own rule: a bare domain is given a scheme, a cleared box is null.
-    expect(sponsorEditPatch(BARE_ROW, { name: "Quay Chandlers", url: "new.example.com" }, posterDraftOf(BARE_ROW), {})).toEqual({ url: "https://new.example.com" });
-    expect(sponsorEditPatch(BARE_ROW, { name: "Quay Chandlers", url: "" }, posterDraftOf(BARE_ROW), {})).toEqual({ url: null });
+    expect(sponsorEditPatch(BARE_ROW, { ...SAME, url: "new.example.com" }, posterDraftOf(BARE_ROW), {})).toEqual({ url: "https://new.example.com" });
+    expect(sponsorEditPatch(BARE_ROW, { ...SAME, url: "" }, posterDraftOf(BARE_ROW), {})).toEqual({ url: null });
+  });
+
+  it("Show until: sent only when it changes - set, changed and cleared (null); untouched or still empty, no key (5 checked)", () => {
+    const DATED = { ...BARE_ROW, show_until: "2030-06-01" };
+    const ROWS: [string, Record<string, unknown>, Record<string, unknown>][] = [
+      ["empty, still empty", sponsorEditPatch(BARE_ROW, SAME, posterDraftOf(BARE_ROW), {}), {}],
+      ["dated, unchanged: not re-sent", sponsorEditPatch(DATED, { ...SAME, showUntil: "2030-06-01" }, posterDraftOf(DATED), {}), {}],
+      ["set from empty", sponsorEditPatch(BARE_ROW, { ...SAME, showUntil: "2030-06-01" }, posterDraftOf(BARE_ROW), {}), { show_until: "2030-06-01" }],
+      ["changed", sponsorEditPatch(DATED, { ...SAME, showUntil: "2030-07-01" }, posterDraftOf(DATED), {}), { show_until: "2030-07-01" }],
+      ["cleared: null", sponsorEditPatch(DATED, SAME, posterDraftOf(DATED), {}), { show_until: null }],
+    ];
+    let checked = 0;
+    for (const [label, got, want] of ROWS) {
+      expect(got, label).toEqual(want);
+      checked++;
+    }
+    expect(checked).toBe(5);
   });
 
   it("posterDraftOf: an empty form for no sponsor, the stored poster previewed for one that has it, nothing picked, nothing removed", () => {
@@ -1586,5 +1604,108 @@ describe("the poster field through the island: a save, a removal, a refusal, and
     await flush();
     m.edit("Ridge Cycles");
     expect(posterOf(m)!.value, "the next sponsor's editor starts at its own stored poster").toEqual(POSTER_NONE);
+  });
+});
+
+// P1 public pages Task 5 (#141, #238): the "Show until" field. A native date input on BOTH forms (every sponsor, with or without a
+// deal); a save sends the date only when it changed, `null` when it was cleared (`sponsorEditPatch` above), and a create sends it
+// only when one was typed.
+describe("Show until: the field on the Add and the edit form", () => {
+  const OKAY = (_url: string, method: string) =>
+    method === "GET" ? { status: 200, body: { data: [] } } : { status: 200, body: { data: {} } };
+  type Change = (fn: (p: typeof DRAFT) => typeof DRAFT) => void;
+  const typeIn = (form: ReactElement, patch: Partial<typeof DRAFT>) => (propsOf(form).onChange as Change)((p) => ({ ...p, ...patch }));
+  const submit = async (form: ReactElement) => {
+    (propsOf(form).onSubmit as () => void)();
+    await flush();
+  };
+
+  it("is a native date input holding the draft's date, labelled 'Show until' and described by its hint", () => {
+    const html = formMarkup({ value: { ...DRAFT, showUntil: "2030-06-01" } });
+    const input = /<input\b[^>]*\btype="date"[^>]*>/.exec(html)?.[0];
+    expect(input, "one date input").toBeDefined();
+    expect(attr(input!, "value")).toBe("2030-06-01");
+    // The label wraps it, as the Name and Link fields are wrapped, and holds the words only: the hint is its description.
+    expect(flat(html)).toContain(`<label class="block"><span class="label">${msg("sponsors.showUntil")}</span>${input}</label>`);
+    const hintId = attr(input!, "aria-describedby");
+    expect(hintId).toBeTruthy();
+    const hint = new RegExp(`<p id="${hintId}"[^>]*>([^<]*)</p>`).exec(html);
+    expect(hint?.[1], "the hint").toBe("Leave empty to keep showing this sponsor.");
+    // The owner's words, from the dictionary.
+    expect(msg("sponsors.showUntil")).toBe("Show until");
+    // Empty form: an empty date, no minimum (a past date is how a sponsor is taken down).
+    const empty = /<input\b[^>]*\btype="date"[^>]*>/.exec(formMarkup())![0];
+    expect(attr(empty, "value")).toBe("");
+    expect(attr(empty, "min")).toBeNull();
+  });
+
+  it("the editor opens with the stored date; a new one PATCHes show_until alone", async () => {
+    answer = OKAY;
+    const m = mount([row({ id: "a", name: "Quay Chandlers", show_until: "2030-06-01" })]);
+    m.edit("Quay Chandlers");
+    expect((propsOf(m.form()).value as { showUntil: string }).showUntil).toBe("2030-06-01");
+    typeIn(m.form(), { showUntil: "2030-07-01" });
+    await submit(m.form());
+    expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ show_until: "2030-07-01" }]);
+  });
+
+  it("clearing the date PATCHes null; an untouched date stays out of a name change", async () => {
+    answer = OKAY;
+    const cleared = mount([row({ id: "a", name: "Quay Chandlers", show_until: "2030-06-01" })]);
+    cleared.edit("Quay Chandlers");
+    typeIn(cleared.form(), { showUntil: "" });
+    await submit(cleared.form());
+    expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ show_until: null }]);
+
+    calls.length = 0;
+    const renamed = mount([row({ id: "a", name: "Quay Chandlers", show_until: "2030-06-01" })]);
+    renamed.edit("Quay Chandlers");
+    typeIn(renamed.form(), { name: "New name" });
+    await submit(renamed.form());
+    expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ name: "New name" }]);
+  });
+
+  it("a live-deal sponsor can be given a date too (the field is for every sponsor)", async () => {
+    answer = OKAY;
+    const m = mount([row({ id: "a", name: "Quay Chandlers", deal: DEAL, locked_by_deal: true })]);
+    m.edit("Quay Chandlers");
+    typeIn(m.form(), { showUntil: "2030-06-01" });
+    await submit(m.form());
+    expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ show_until: "2030-06-01" }]);
+  });
+
+  it("the Add form sends the date with the create, and leaves it out when empty", async () => {
+    answer = OKAY;
+    const bodies: unknown[] = [];
+    for (const showUntil of ["2030-06-01", ""]) {
+      calls.length = 0;
+      const m = mount([]);
+      const add = () => m.island.tree().find((e) => e.type === SponsorForm)!;
+      typeIn(add(), { name: "Quay Chandlers", showUntil });
+      await submit(add());
+      bodies.push(calls.find((c) => c.method === "POST")?.body);
+    }
+    expect(bodies).toEqual([
+      { name: "Quay Chandlers", tier: "partner", show_until: "2030-06-01" },
+      { name: "Quay Chandlers", tier: "partner" },
+    ]);
+  });
+});
+
+// The island hands the list the organisation's zone and a clock: without that wiring the chip would read in the wrong zone.
+describe("Show until: the island's list marks an ended sponsor by the ORGANISATION's zone", () => {
+  it("12:00 UTC on 14 December: the 14th has ended for a Kiritimati club (already the 15th) and not for a UTC club", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T12:00:00Z"));
+    try {
+      const chips = (orgTimezone: string | null) => {
+        const island = mount([row({ id: "a", name: "Quay Chandlers", show_until: "2026-12-14" })], { orgTimezone });
+        return island.island.tree().filter((e) => propsOf(e)["data-testid"] === "sponsor-row-ended-chip").length;
+      };
+      expect(chips("Pacific/Kiritimati")).toBe(1);
+      expect(chips(null), "no organisation zone reads as UTC").toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
