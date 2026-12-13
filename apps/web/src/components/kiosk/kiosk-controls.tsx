@@ -137,11 +137,24 @@ export interface KioskControlsProps {
   /** Test seams: the browser's full screen and wake lock. Absent, the real ones. */
   fullscreenEnv?: FullscreenEnv;
   wakeLockEnv?: () => WakeLockEnv;
+  /** Given, the screen draws the "cannot keep awake" note itself and the chrome draws none: this is told what the wake lock said (`null`
+   *  at load, until it has said anything) whenever that changes. For a screen whose frame has no free corner for a sentence (the hall TV
+   *  channel's header holds it, `channel/frame.tsx`). Absent, the chrome's own note stands beside its button. */
+  reportAwake?: (state: WakeLockState | null) => void;
 }
 
-export function KioskControls({ chrome, revealed, placement, fullscreenEnv, wakeLockEnv }: KioskControlsProps): ReactElement {
+export function KioskControls({ chrome, revealed, placement, fullscreenEnv, wakeLockEnv, reportAwake }: KioskControlsProps): ReactElement {
   const fullscreen = useFullscreen(fullscreenEnv);
   const awake = useScreenAwake(wakeLockEnv);
+  // Told once per CHANGE of what the lock said, whichever function the screen hands over on a later render (a fresh one each time would
+  // otherwise re-tell it on every render): the latest is kept in a ref, and only the state keys the telling.
+  const tell = useRef(reportAwake);
+  useEffect(() => {
+    tell.current = reportAwake;
+  });
+  useEffect(() => {
+    tell.current?.(awake.state);
+  }, [awake.state]);
   const toggle = (e: MouseEvent<HTMLButtonElement>) => {
     fullscreen.toggle();
     // A tap is a person's gesture, which some browsers want before they will hold a screen awake: ask again with it.
@@ -153,7 +166,7 @@ export function KioskControls({ chrome, revealed, placement, fullscreenEnv, wake
   };
   return (
     <div className="tv-kiosk" data-testid="tv-kiosk" data-revealed={revealed ? "true" : "false"} data-place={placement}>
-      {awake.state === "unsupported" ? (
+      {awake.state === "unsupported" && reportAwake === undefined ? (
         <p className="tv-kiosk-note" data-testid="tv-wake-note" role="status">
           {chrome.wakeLockUnsupported}
         </p>

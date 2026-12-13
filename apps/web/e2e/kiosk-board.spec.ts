@@ -151,7 +151,7 @@ test.describe("the Present board at a hall TV", () => {
     await expect(page.getByTestId("tv-kiosk")).not.toHaveAttribute("data-place", /.+/);
     await expect(button).toHaveAttribute("aria-pressed", "false");
 
-    // The button, and the wake note beside it where this browser cannot hold the screen (headless Chromium cannot).
+    // The button, and the wake note left of it where this browser cannot hold the screen (headless Chromium cannot): the frame's, not the chrome's.
     const items = [button, ...((await page.getByTestId("tv-wake-note").count()) > 0 ? [page.getByTestId("tv-wake-note")] : [])];
     const boxOf = async (loc: Locator, what: string) => {
       const box = await loc.boundingBox();
@@ -230,6 +230,61 @@ test.describe("the Present board at a hall TV", () => {
     if ((await page.getByTestId("tvc-strip").count()) > 0) others.push(["the sponsors' strip", await boxOf(page.getByTestId("tvc-strip"), "the sponsors' strip")]);
     expect(others.length, "anti-vacuity: the boxes the way back must not cover").toBeGreaterThanOrEqual(4 + items);
     for (const [what, box] of others) expect(apart(back, box), `the way back is clear of ${what}`).toBe(true);
+    await expectNoHorizontalScroll(page);
+  });
+
+  // Capture review, 2026-12-13: the keep-awake note (a browser with no wake lock) lay over the sponsors' strip. It is now the frame's: one
+  // line laid on its bottom edge, above the strip where the screen has one. Headless Chromium may or may not hold a lock, so the answer
+  // is fixed here (none), and the note is certainly drawn. The public Present draws no strip, so the strip is measured only where there
+  // is one; its offset is tied to the strip's own height token in the unit suite (channel-screen.test.tsx). What only a browser can say:
+  // the note is inside the frame, on one line, and none of the screen's own boxes lies under it.
+  test("1920: the keep-awake note, up after any input, is one line inside the frame and overlaps nothing: not the crest, the names, the rail, the clock, the way back, the full screen button or the sponsors' strip", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, "wakeLock", { configurable: true, get: () => undefined });
+    });
+    await page.setViewportSize(TV);
+    await openMounted(page, divisionKiosk());
+    await page.mouse.move(300, 300);
+    await expect(page.getByTestId("tv-kiosk")).toHaveAttribute("data-revealed", "true");
+    await expect(page.getByTestId("tv-wake-note"), "no wake lock: the screen draws the note").toHaveCount(1);
+    await expect(page.getByTestId("tv-kiosk").getByTestId("tv-wake-note"), "and the chrome draws none of its own").toHaveCount(0);
+
+    type Box = { x: number; y: number; width: number; height: number };
+    const boxOf = async (loc: Locator, what: string): Promise<Box> => {
+      const box = await loc.boundingBox();
+      expect(box, `${what} has a box`).not.toBeNull();
+      return box!;
+    };
+    const apart = (a: Box, b: Box) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+    const note = await boxOf(page.getByTestId("tv-wake-note"), "the note");
+    const frame = await boxOf(page.getByTestId("tvc-frame"), "the frame");
+    expect([note.x >= frame.x, note.x + note.width <= frame.x + frame.width, note.y >= frame.y, note.y + note.height <= frame.y + frame.height], "inside the frame").toEqual([true, true, true, true]);
+    const lines = await page.getByTestId("tv-wake-note").evaluate((el) => {
+      const style = getComputedStyle(el);
+      return Math.round((el.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / parseFloat(style.lineHeight));
+    });
+    expect(lines, "one line").toBe(1);
+    expect(note.y + note.height / 2, "on the frame's foot").toBeGreaterThan(frame.y + frame.height * 0.8);
+
+    const others: [string, Box][] = [
+      ["the crest", await boxOf(page.locator(".tvc-crest"), "the crest")],
+      ["the competition's name", await boxOf(page.locator(".tvc-competition"), "the competition's name")],
+      ["the way back", await boxOf(page.getByTestId("tvc-back"), "the way back")],
+      ["the clock", await boxOf(clock(page), "the clock")],
+      ["the full screen button", await boxOf(page.getByTestId("tv-fullscreen"), "the full screen button")],
+    ];
+    if ((await page.getByTestId("tvc-division").count()) > 0) others.push(["the division's name", await boxOf(page.getByTestId("tvc-division"), "the division's name")]);
+    const railItems = page.getByTestId("tvc-rail-item");
+    const items = await railItems.count();
+    expect(items, "anti-vacuity: the started division's scenes are on the rail").toBeGreaterThan(0);
+    for (let i = 0; i < items; i++) others.push([`rail item ${i}`, await boxOf(railItems.nth(i), `rail item ${i}`)]);
+    if ((await page.getByTestId("tvc-strip").count()) > 0) {
+      const strip = await boxOf(page.getByTestId("tvc-strip"), "the sponsors' strip");
+      others.push(["the sponsors' strip", strip]);
+      expect(note.y + note.height, "above the strip").toBeLessThanOrEqual(strip.y);
+    }
+    expect(others.length, "anti-vacuity: the boxes the note must not cover").toBeGreaterThanOrEqual(5 + items);
+    for (const [what, box] of others) expect(apart(note, box), `the note is clear of ${what}`).toBe(true);
     await expectNoHorizontalScroll(page);
   });
 

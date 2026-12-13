@@ -21,7 +21,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactElement } from "react";
 import { KioskControls, useIdleReveal, type ActivitySource, type FullscreenEnv } from "@/components/kiosk/kiosk-controls";
 import type { KioskWords } from "@/components/kiosk/kiosk-words";
-import type { WakeLockEnv } from "@/components/kiosk/wake-lock";
+import type { WakeLockEnv, WakeLockState } from "@/components/kiosk/wake-lock";
 import Link from "@/components/ui/console-link";
 import { usePrefersReducedMotion } from "@/components/ui/use-prefers-reduced-motion";
 import { t } from "@/lib/i18n-runtime";
@@ -209,6 +209,9 @@ export function ChannelShell({
   const rotation = useRotation(data, seams?.rotation);
   const liveClock = useLiveClock(data, seams?.clock);
   const [clock, setClock] = useState<string | null>(null);
+  // What the chrome's wake lock said: the keep-awake note is the frame's to draw (in its header, where it covers nothing), so the chrome
+  // reports instead of drawing one.
+  const [awake, setAwake] = useState<WakeLockState | null>(null);
 
   useEffect(() => {
     const tick = () => setClock(clockText(new Date(), clockLocale));
@@ -257,6 +260,13 @@ export function ChannelShell({
               </Link>
             )
           }
+          note={
+            awake === "unsupported" ? (
+              <p className="tvc-note" data-testid="tv-wake-note" role="status">
+                {chrome.wakeLockUnsupported}
+              </p>
+            ) : undefined
+          }
         >
           {/* The scene that is leaving keeps the key it had as the current one, so it is not rebuilt as it goes. */}
           {changing ? (
@@ -270,7 +280,7 @@ export function ChannelShell({
           {changing ? <span className="tvc-net" aria-hidden="true" data-testid="tvc-net" /> : null}
         </ChannelFrame>
       </TvStageShell>
-      <KioskControls chrome={chrome} revealed={revealed} fullscreenEnv={seams?.fullscreen} wakeLockEnv={seams?.wakeLock} />
+      <KioskControls chrome={chrome} revealed={revealed} fullscreenEnv={seams?.fullscreen} wakeLockEnv={seams?.wakeLock} reportAwake={setAwake} />
     </div>
   );
 }

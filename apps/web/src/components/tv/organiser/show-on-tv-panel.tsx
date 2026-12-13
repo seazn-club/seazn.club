@@ -46,6 +46,10 @@ export interface ShowOnTvPanelProps {
   initial: TvScreens;
   /** Where a court gets its matches: the empty state's way out (the competition's schedule board). */
   scheduleHref: string;
+  /** The competition cannot be read by anyone with its address (visibility `private`): the slideshow link then shows it ANYWAY, and the
+   *  card says so. For a public or unlisted competition the link shows nothing the public pages do not, and the card does not claim it
+   *  does. Required, no default: a forgotten prop must not quietly understate who can see a private competition. */
+  competitionPrivate: boolean;
 }
 
 /** How long "Link copied" stays on the button before it reads "Copy link" again. */
@@ -63,7 +67,7 @@ type CardKind = "court" | "wall" | "slideshow";
 
 type Pending = { key: string; kind: "regenerate" | "revoke" };
 
-export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTvPanelProps) {
+export function ShowOnTvPanel({ competitionId, initial, scheduleHref, competitionPrivate }: ShowOnTvPanelProps) {
   const msg = useMsg();
   // "" on the server and through hydration (the field holds the path until then); live from the first browser render.
   const origin = useOrigin();
@@ -365,7 +369,7 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
           className="flex min-w-0 items-start gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200"
         >
           <Eye aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 flex-none" strokeWidth={2} />
-          <span className="min-w-0 [overflow-wrap:anywhere]">{msg("tvScreens.slideshow.reach")}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{msg(competitionPrivate ? "tvScreens.slideshow.reachPrivate" : "tvScreens.slideshow.reach")}</span>
         </p>
       ) : null;
     return (

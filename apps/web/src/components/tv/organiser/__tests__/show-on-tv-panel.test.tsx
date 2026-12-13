@@ -168,11 +168,11 @@ function browser(nav: Record<string, unknown> = {}, doc: Record<string, unknown>
   vi.stubGlobal("document", doc);
 }
 /** Seed the server with some links, then mount the panel on what its listing says (as the page does). */
-function mount(seed: (s: typeof server) => void = () => {}, opts: { courts?: boolean } = {}): Island {
+function mount(seed: (s: typeof server) => void = () => {}, opts: { courts?: boolean; competitionPrivate?: boolean } = {}): Island {
   seed(server);
   const initial: TvScreens = opts.courts === false ? { ...listing(), courts: [] } : listing();
   server.calls.length = 0;
-  return renderIsland(ShowOnTvPanel, { competitionId: COMP, initial, scheduleHref: SCHEDULE }, undefined, { hydrate: true });
+  return renderIsland(ShowOnTvPanel, { competitionId: COMP, initial, scheduleHref: SCHEDULE, competitionPrivate: opts.competitionPrivate ?? false }, undefined, { hydrate: true });
 }
 
 async function flush() {
@@ -230,7 +230,7 @@ const seedTwoCourtsAndWall = (s: typeof server) => {
 describe("first paint", () => {
   it("the server's HTML: an address field replay never records, a switch per court screen, none on the wall; Private only where the switch is on", () => {
     seedTwoCourtsAndWall(server);
-    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} competitionPrivate={false} />);
     const count = (id: string) => html.split(`data-testid="${id}"`).length - 1;
     expect(count("tv-court"), "three court cards").toBe(3);
     expect(count("tv-wall"), "one wall card").toBe(1);
@@ -339,7 +339,7 @@ describe("one action at a time, and the wall is never private", () => {
     const bad = listing();
     expect(bad.wall).not.toBeNull();
     bad.wall!.scoring_qr = true;
-    const i = renderIsland(ShowOnTvPanel, { competitionId: COMP, initial: bad, scheduleHref: SCHEDULE }, undefined, { hydrate: true });
+    const i = renderIsland(ShowOnTvPanel, { competitionId: COMP, initial: bad, scheduleHref: SCHEDULE, competitionPrivate: false }, undefined, { hydrate: true });
     expect(has(card(i, "wall"), "tv-link-url")).toBe(true);
     expect(has(card(i, "wall"), "tv-scoring-qr")).toBe(false);
     expect(has(card(i, "wall"), "tv-private")).toBe(false);
@@ -579,7 +579,7 @@ describe("reading the address, and naming a screen (review I3, m4, m6)", () => {
     const spy = vi.spyOn(routes, "tv").mockImplementation((code: string) => `/tv/${code}/screen`);
     try {
       seedTwoCourtsAndWall(server);
-      const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+      const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} competitionPrivate={false} />);
       expect(html.split('data-testid="tv-link-url"').length - 1, "the three screens are drawn (no throw)").toBe(3);
       expect(html, "no address line when the code cannot be split off").not.toContain('data-testid="tv-link-text"');
       server.links.length = 0;
@@ -597,13 +597,13 @@ describe("reading the address, and naming a screen (review I3, m4, m6)", () => {
     server.links.length = 0;
     server.n = 0;
     seedTwoCourtsAndWall(server);
-    const back = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+    const back = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} competitionPrivate={false} />);
     expect(back).toContain('data-testid="tv-link-text"');
   });
 
   it("the server's HTML (no origin yet) prints the path with the bold code, and a regenerated screen prints its NEW code", async () => {
     seedTwoCourtsAndWall(server);
-    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} competitionPrivate={false} />);
     expect(html).toMatch(/data-testid="tv-link-text"[^>]*>\/tv\/<strong[^>]*>CODE0001<\/strong>/);
     server.links.length = 0;
     server.n = 0;
@@ -1030,26 +1030,53 @@ describe("the slideshow card", () => {
     expect(calls("PATCH").at(-1)!.url).toBe(`${BASE}/${latest[0]!.id}`);
   });
 
-  it("the card names who can see it, plainly, with and without a link: the brief's three facts and the dictionary's own sentence", () => {
+  // Capture review, 2026-12-13: a PUBLIC competition's card said "even if this competition is private". Only a private competition gets that
+  // clause (and the "until you revoke the link" that goes with it: revoking this link hides nothing a public competition shows anyway).
+  it("the card names who can see it, with and without a link: the plain sentence for a competition anyone can read, the private one only for a private one", () => {
     browser();
-    for (const seed of [() => {}, () => void seedSlideshow()]) {
-      server.links.length = 0;
-      server.n = 0;
-      const i = mount(seed);
-      const reach = textOf(in_(card(i, "slideshow"), "tv-slideshow-reach"));
-      expect(reach).toBe(en["tvScreens.slideshow.reach"]);
-      // The three facts (typed from the brief, not read back from the dictionary): every table, bracket and result; a private competition;
-      // and until the link is revoked.
-      expect(reach).toMatch(/every table, bracket and result/);
-      expect(reach).toMatch(/private/);
-      expect(reach).toMatch(/until you revoke/);
+    let checked = 0;
+    for (const competitionPrivate of [false, true]) {
+      for (const seed of [() => {}, () => void seedSlideshow()]) {
+        server.links.length = 0;
+        server.n = 0;
+        const i = mount(seed, { competitionPrivate });
+        const reach = textOf(in_(card(i, "slideshow"), "tv-slideshow-reach"));
+        const where = `${competitionPrivate ? "private" : "public"}, ${server.links.length === 0 ? "no link yet" : "with a link"}`;
+        expect(reach, where).toBe(en[competitionPrivate ? "tvScreens.slideshow.reachPrivate" : "tvScreens.slideshow.reach"]);
+        // The facts, typed from the brief (not read back from the dictionary): every table, bracket and result; player names follow the
+        // privacy settings. A private competition is also told it is shown anyway, and until when.
+        expect(reach, where).toMatch(/every table, bracket and result/);
+        expect(reach, where).toMatch(/privacy settings/);
+        if (competitionPrivate) {
+          expect(reach, where).toMatch(/even if this competition is private/);
+          expect(reach, where).toMatch(/until you revoke/);
+        } else {
+          expect(reach, `${where}: a public competition is not told it is private`).not.toMatch(/private/i);
+          expect(reach, `${where}: nor that revoking hides it`).not.toMatch(/revoke/i);
+        }
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: two visibilities, with and without a link").toBe(4);
+    expect(en["tvScreens.slideshow.reach"], "the two sentences are two").not.toBe(en["tvScreens.slideshow.reachPrivate"]);
+  });
+
+  it("the server's HTML carries the same sentence for each state (the first paint is the one a person reads)", () => {
+    for (const competitionPrivate of [false, true]) {
+      const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} competitionPrivate={competitionPrivate} />);
+      const mark = html.indexOf('data-testid="tv-slideshow-reach"');
+      expect(mark, "premise: the reach line is drawn").toBeGreaterThan(-1);
+      const line = html.slice(mark, html.indexOf("</p>", mark)).replace(/&#x27;/g, "'");
+      const words = en[competitionPrivate ? "tvScreens.slideshow.reachPrivate" : "tvScreens.slideshow.reach"];
+      expect(line, competitionPrivate ? "private" : "public").toContain(words);
+      expect(line.includes("even if this competition is private"), competitionPrivate ? "private" : "public").toBe(competitionPrivate);
     }
   });
 
   it("no scoring QR switch on the slideshow card in the server's HTML either, and the wall and slideshow cards sit beside the courts'", () => {
     seedSlideshow();
     mint("court", C1, true);
-    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} competitionPrivate={false} />);
     // The slideshow is the last card on the page, so its markup is everything from its own opening tag (a nested `<li>` per division
     // would end a lazy match early).
     const at = html.indexOf('data-testid="tv-slideshow"');
@@ -1069,7 +1096,7 @@ describe("the slideshow card", () => {
     browser();
     seedSlideshow();
     const initial: TvScreens = { ...listing(), divisions: [] };
-    const i = renderIsland(ShowOnTvPanel, { competitionId: COMP, initial, scheduleHref: SCHEDULE }, undefined, { hydrate: true });
+    const i = renderIsland(ShowOnTvPanel, { competitionId: COMP, initial, scheduleHref: SCHEDULE, competitionPrivate: false }, undefined, { hydrate: true });
     expect(boxes(i)).toHaveLength(0);
     expect(textOf(in_(card(i, "slideshow"), "tv-divisions-empty"))).toBe(en["tvScreens.slideshow.noDivisions"]);
   });
@@ -1094,7 +1121,7 @@ const seedRows = (s: typeof server) => {
 describe("the list: a collapsed row per screen, its details under it", () => {
   it("the server's HTML: every row with a screen is a collapsed disclosure button, and the id it controls is the hidden details", () => {
     seedRows(server);
-    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} competitionPrivate={false} />);
     const toggles = [...html.matchAll(/<button[^>]*data-testid="tv-row-toggle"[^>]*>/g)].map((m) => m[0]);
     expect(toggles, "two courts, the wall and the slideshow have a screen").toHaveLength(4);
     let paired = 0;
@@ -1121,6 +1148,10 @@ describe("the list: a collapsed row per screen, its details under it", () => {
       expect(textOf(in_(card(i, key), "tv-row-address")), `${key}: the address slot says so`).toBe(en["tvScreens.none"]);
     }
     expect(textOf(in_(card(i, "slideshow"), "tv-slideshow-reach")), "said before the link exists").toBe(en["tvScreens.slideshow.reach"]);
+    server.links.length = 0;
+    server.n = 0;
+    const hidden = mount(seedTwoCourtsAndWall, { competitionPrivate: true });
+    expect(textOf(in_(card(hidden, "slideshow"), "tv-slideshow-reach")), "and the private one, before the link exists too").toBe(en["tvScreens.slideshow.reachPrivate"]);
     // And never inside a details region: no row hides its way to a screen behind a tap.
     let regions = 0;
     for (const key of [C1, C2, "wall"]) {
@@ -1228,7 +1259,8 @@ describe("the list: a collapsed row per screen, its details under it", () => {
 describe("the slideshow words", () => {
   it("every language has every slideshow card key, and the plain sentence is not the English one outside English", async () => {
     const keys = Object.keys(en).filter((k) => k.startsWith("tvScreens.slideshow."));
-    expect(keys.length, "the keys were counted").toBeGreaterThanOrEqual(7);
+    expect(keys.length, "the keys were counted").toBeGreaterThanOrEqual(8);
+    expect(keys, "both sentences are here").toEqual(expect.arrayContaining(["tvScreens.slideshow.reach", "tvScreens.slideshow.reachPrivate"]));
     let checked = 0;
     for (const lang of ["es", "fr", "nl"]) {
       const dict = (await import(`@/dictionaries/${lang}/ui.json`)).default as Record<string, string>;
@@ -1236,7 +1268,11 @@ describe("the slideshow words", () => {
         expect(dict[k], `${lang} ${k}`).toBeTruthy();
         checked++;
       }
-      expect(dict["tvScreens.slideshow.reach"], `${lang} is translated`).not.toBe(en["tvScreens.slideshow.reach"]);
+      for (const key of ["tvScreens.slideshow.reach", "tvScreens.slideshow.reachPrivate"]) {
+        expect(dict[key], `${lang} ${key} is translated`).not.toBe(en[key as keyof typeof en]);
+      }
+      // The private sentence is the plain one with its private clause added: longer, in every language.
+      expect(dict["tvScreens.slideshow.reachPrivate"]!.length, `${lang}: the private sentence says more`).toBeGreaterThan(dict["tvScreens.slideshow.reach"]!.length);
     }
     expect(checked).toBe(keys.length * 3);
   });

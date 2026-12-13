@@ -368,7 +368,8 @@ test.describe("hall TV slideshow", () => {
     await expect(card).toBeVisible();
     // Said before the link exists, and in words: who can see it.
     await expect(card.getByTestId("tv-slideshow-reach")).toContainText("every table, bracket and result");
-    await expect(card.getByTestId("tv-slideshow-reach")).toContainText("private");
+    // This competition is private (the rig above), so the card says the link shows it anyway; a public one's card does not (panel suite).
+    await expect(card.getByTestId("tv-slideshow-reach")).toContainText("even if this competition is private");
     await expect(card.getByTestId("tv-scoring-qr"), "a slideshow has no scoring switch").toHaveCount(0);
     await card.getByTestId("tv-create").click();
     await expect(card.getByTestId("tv-link-url")).toBeVisible();
