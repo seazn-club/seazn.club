@@ -436,3 +436,48 @@ test("find your team reaches the folded rounds of a big division", async ({ page
     await visitor.close();
   }
 });
+
+// #142: an upcoming match with no time and a side nobody is in yet is not listed under Upcoming. A knockout of four, unscheduled:
+// the two semi-finals name their players and are listed; the final names nobody and is not, while the Knockout tab still draws it.
+test("an untimed match with nobody in it is left off Upcoming and stays in the bracket", async ({ page, browser }) => {
+  const org = await activeOrg(page);
+  await setEntitlementOverrideSql(org.id, "dashboard.public.max", 50);
+  await invalidateOrgEntitlements(page.request, org.id);
+
+  const comp = (await apiJson<{ id: string; slug: string }>(page.request, "/api/v1/competitions", "POST", {
+    name: `Waiting Final ${TAG}`,
+    ends_on: "2030-12-31",
+    visibility: "public",
+  })).data!;
+  const div = (await apiJson<{ id: string }>(page.request, `/api/v1/competitions/${comp.id}/divisions`, "POST", {
+    name: "Open",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  })).data!;
+  await apiJson(page.request, `/api/v1/divisions/${div.id}/entrants`, "POST",
+    ["Ash", "Birch", "Cedar", "Dogwood"].map((display_name, i) => ({ kind: "individual", display_name, seed: i + 1 })));
+  const stage = (await apiJson<{ id: string }>(page.request, `/api/v1/divisions/${div.id}/stages`, "POST", {
+    seq: 1, kind: "knockout", name: "Cup", config: {},
+  })).data!;
+  const fixtures = (await apiJson<{ fixtures: { id: string; home_entrant_id: string | null; away_entrant_id: string | null }[] }>(
+    page.request, `/api/v1/stages/${stage.id}/generate`, "POST")).data!.fixtures;
+  const semis = fixtures.filter((f) => f.home_entrant_id !== null && f.away_entrant_id !== null);
+  const waiting = fixtures.filter((f) => f.home_entrant_id === null && f.away_entrant_id === null);
+  expect([semis.length, waiting.length], "premise: two seated semi-finals and one empty final").toEqual([2, 1]);
+
+  const visitor = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    const hub = await visitor.newPage();
+    await hub.goto(`/live/${org.slug}/${comp.slug}?tab=matches`);
+    for (const f of semis) await expect(hub.getByTestId(`mh-match-${f.id}`)).toBeVisible();
+    await expect(hub.getByTestId(`mh-match-${waiting[0]!.id}`)).toHaveCount(0);
+    await expect(hub.getByTestId("mh-filter-upcoming")).toHaveText(/\b2$/);
+
+    await hub.goto(`/live/${org.slug}/${comp.slug}?tab=knockout`);
+    await hub.getByTestId(/^mh-knockout-round-.+/).last().click();
+    await expect(hub.getByTestId(`mh-match-${waiting[0]!.id}`)).toBeVisible();
+  } finally {
+    await visitor.close();
+  }
+});

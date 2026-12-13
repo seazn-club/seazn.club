@@ -21,6 +21,7 @@ import {
   UNSCHEDULED_KEY,
   defaultMatchesFilter,
   groupByDay,
+  hiddenCard,
   sortHubMatches,
   type BucketCounts,
   type MatchBucket,
@@ -217,7 +218,10 @@ export function MatchesTab({
   // those is a dead end with the spectator's tap already spent. And with one
   // division there is nothing to choose between, so the whole rail goes —
   // which also takes the redundant per-card chip with it below.
-  const withMatches = new Set(doc.matches.map((match) => match.divisionSlug));
+  // #142: what Upcoming does not list gives no division a chip either. A paged division also counts its round headers.
+  const listable = doc.matches.filter((match) => !hiddenCard(match));
+  const withMatches = new Set(listable.map((match) => match.divisionSlug));
+  for (const p of doc.roundPages ?? []) if (p.total > 0) withMatches.add(p.divisionSlug);
   const divisions = doc.divisions.filter((d) => withMatches.has(d.slug));
   // ONE expression of which chips exist, read by both the rail and the
   // reconciliation below. Writing the two conditions separately gave the
@@ -286,7 +290,7 @@ export function MatchesTab({
   // the list by day, so the chips (which count it) and the list agree.
   const pagedRounds = new Set((doc.roundPages ?? []).map((p) => p.key));
 
-  const served = doc.matches.filter(
+  const served = listable.filter(
     (match) =>
       match.bucket === filter &&
       (division === null || match.divisionSlug === division) &&
@@ -295,7 +299,7 @@ export function MatchesTab({
   );
   // What was read and is not served: the team's matches in the folded rounds. A served match always wins over its read copy.
   const servedIds = new Set(doc.matches.map((match) => match.fixtureId));
-  const folded = teamInPaged ? (read.rows ?? []).filter((match) => match.bucket === filter && !servedIds.has(match.fixtureId)) : [];
+  const folded = teamInPaged ? (read.rows ?? []).filter((match) => match.bucket === filter && !servedIds.has(match.fixtureId) && !hiddenCard(match)) : [];
   const shown = sortHubMatches([...served, ...folded]);
   // Only an answered read can say a team has nothing here.
   const reading = teamInPaged && read.rows === null;

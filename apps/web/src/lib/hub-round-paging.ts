@@ -5,6 +5,7 @@
 // counts. A folded round's cards are read from the same cached document on a tap (`[divisionSlug]/hub-rounds/route.ts`). Pure.
 import { pagesByRound, planRounds, type PlannedRound, type RoundBuckets } from "@/lib/round-paging";
 import { matchHasTeam } from "@/lib/hub-team-filter";
+import { hiddenCard } from "@/lib/matches-hub";
 import type { CompetitionHubDocT, HubMatchT } from "@/server/public-site/competition-hub-schema";
 
 /** One round of a paged division, as the Matches tab heads it. `open`: its matches are in the served document. */
@@ -76,7 +77,9 @@ export function windowHubDoc<D extends Pick<CompetitionHubDocT, "matches" | "kno
     const plan = planRounds(rounds.map((r) => ({ key: r.key, buckets: hubBuckets(r.rows), catchUp: r.rows.some((m) => m.catchUp === true) })));
     rounds.forEach((r, i) => {
       const first = r.rows[0]!;
-      pages.push({ ...plan[i]!, divisionId: first.divisionId, divisionSlug: first.divisionSlug, stageName: first.stageName, roundNo: first.roundNo, label: first.roundLabel });
+      // #142: the planner read every match (a hidden one is still unplayed); the header counts what Upcoming will list.
+      const hidden = r.rows.filter(hiddenCard).length;
+      pages.push({ ...plan[i]!, upcoming: plan[i]!.upcoming - hidden, total: plan[i]!.total - hidden, divisionId: first.divisionId, divisionSlug: first.divisionSlug, stageName: first.stageName, roundNo: first.roundNo, label: first.roundLabel });
       if (!plan[i]!.open) for (const m of r.rows) folded.add(m.fixtureId);
     });
   }
@@ -108,10 +111,11 @@ export function hubEntrantMatches(doc: Pick<CompetitionHubDocT, "matches" | "kno
   return doc.matches.filter((m) => m.divisionSlug === divisionSlug && !brackets.has(m.fixtureId) && matchHasTeam(m, entrantId));
 }
 
-/** The chips' totals over the whole competition: the served matches plus every folded round's own counts. */
-export function hubBucketTotals(doc: { matches: readonly Pick<HubMatchT, "bucket">[]; roundPages?: readonly HubRoundPage[] }) {
+/** The chips' totals over the whole competition: the served matches plus every folded round's own counts, both without the
+ *  matches Upcoming does not list (#142). */
+export function hubBucketTotals(doc: { matches: readonly Parameters<typeof hiddenCard>[0][]; roundPages?: readonly HubRoundPage[] }) {
   const counts = { live: 0, upcoming: 0, completed: 0 };
-  for (const m of doc.matches) counts[m.bucket] += 1;
+  for (const m of doc.matches) if (!hiddenCard(m)) counts[m.bucket] += 1;
   for (const p of doc.roundPages ?? []) {
     if (p.open) continue;
     counts.live += p.live;

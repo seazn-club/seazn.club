@@ -985,7 +985,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
   }
 
   test("if needed, then not needed: ONE division reads \"If needed\" before GF1 and \"Not needed\" after it, and every bracket removes the reset", async ({ page, request }) => {
-    test.setTimeout(budget(8 + 2 * 6, 80) + EMBED_SETTLE_MS); // + the one wait the embed's ISR window can ask of the `after` read
+    test.setTimeout(budget(8 + 2 * 6 + 1, 80) + EMBED_SETTLE_MS); // + the one wait the embed's ISR window can ask of the `after` read
     const { de, wb, gf } = await toGrandFinal(request, "T11 Sequence");
     const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
     expect([reset.status, reset.outcome ?? null, reset.home_entrant_id, reset.away_entrant_id], "premise: the reset is 'if needed' - scheduled, nobody seated").toEqual(["scheduled", null, null, null]);
@@ -1000,10 +1000,18 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect([before.publicBracket.ifNeeded, before.publicBracket.caption], "the public bracket: the dashed card under the Reset caption").toEqual([1, 1]);
     expect([before.slide.ifNeeded, before.slide.caption], "the big screen: the dashed tile under the Reset caption").toEqual([1, 1]);
     // Fix round 1 (I1): every OTHER public surface says the word too, never the two slot labels of a match that may not be played.
-    expect([before.hub.card, before.hub.cardIfNeeded], "the hub's Matches card reads 'If needed'").toEqual([1, 1]);
-    expect(before.hub.cardText, "and no slot label on it").not.toMatch(/Winner of|Loser of/);
+    // #142: with no time and nobody seated the hub's Matches tab does not list it (with a time it does: below).
+    expect([before.hub.card, before.hub.cardIfNeeded], "an untimed, unseated reset is left off Upcoming").toEqual([0, 0]);
     expect(before.rail.chip, "the hub's Knockout rail chip reads 'If needed' (once)").toBe(1);
     expect([before.matchPage.status, before.matchPage.ifNeeded, before.matchPage.scheduledChip], "the match page reads 'If needed' and has no 'Scheduled' chip").toEqual([200, 1, 0]);
+    // Given a time, the hub lists it and its card says the word. The time comes off again, so the later reads see the line the product made.
+    const at = (scheduled_at: string | null) => apiJson(request, `/api/v1/fixtures/${reset.id}`, "PATCH", { scheduled_at });
+    expect((await at("2030-06-01T10:00:00.000Z")).status, "the reset takes a time").toBeLessThan(300);
+    await page.goto(`${s.live.replace(/\/[^/]+$/, "")}?tab=matches`);
+    const timedCard = page.getByTestId(`mh-match-${reset.id}`);
+    await expect(timedCard.getByTestId("mh-match-if-needed"), "the hub's Matches card reads 'If needed'").toHaveCount(1, { timeout: STEP_MS });
+    await expect(timedCard, "and no slot label on it").not.toContainText(/Winner of|Loser of/);
+    expect((await at(null)).status, "and gives it back").toBeLessThan(300);
     expect(before.matchPage.h1, "its title is the word, not the two slot labels").toContain(publicDict["matchCentre.status.ifNeeded"]!);
     expect(before.comingUp, "the big screen's 'Coming up' row reads 'If needed'").toBeGreaterThanOrEqual(1);
     // Task 16 fix wave A2 (T72 / I1b): the public Schedule tab, the embed widget, the calendar, the JSON-LD and the share card say the word too.

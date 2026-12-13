@@ -54,7 +54,7 @@ import {
   overviewPlan,
   type OverviewSection,
 } from "../matches-hub/overview-tab";
-import { division, hubDoc, info, knockoutView, koRound, m, tableRow, tableView } from "./hub-fixtures";
+import { division, hubDoc, info, knockoutView, koRound, koSide, m, tableRow, tableView } from "./hub-fixtures";
 
 const dict = en as Dict;
 
@@ -1798,5 +1798,24 @@ describe("OverviewTab — the Champions panel", () => {
     const doc = docAt("finished", titledDivisions);
     expect(render(doc, SLOTS)).toBe(render(doc, SLOTS));
     expect(sections(render(doc, SLOTS))[0]).toBe("champions");
+  });
+});
+
+// #142: hiding untimed unknown matches from Upcoming changes neither what the overview says nor what it teases.
+describe("#142: untimed matches with an unknown side on the overview", () => {
+  const waiting = (id: string, at: string | null) =>
+    m(id, "upcoming", at, "premier", { header: { sides: [koSide("Blue", "e1"), koSide("Winner of match 1", null)] } });
+
+  it("is still unplayed: the overview does not say Finished", () => {
+    const done = m("c1", "completed", "2026-09-04T10:00:00Z", "premier");
+    expect(tagOf(render(hubDoc({ matches: [done] })), "mh-status"), "premise").toContain(`data-kind="finished"`);
+    const h = render(hubDoc({ matches: [done, waiting("w1", null)] }));
+    expect(h).not.toContain(`data-kind="finished"`);
+    expect(h).not.toContain(en["landing.status.finished"]);
+  });
+
+  it("is never teased by next-up; the same match with a time is", () => {
+    const matches = [waiting("untimed", null), waiting("timed", "2026-09-06T10:00:00.000Z")];
+    expect(nextUpMatches(matches, "ahead", NOW).map((x) => x.fixtureId)).toEqual(["timed"]);
   });
 });

@@ -9,6 +9,7 @@ import { ChevronRight } from "lucide-react";
 import type { Dict as PublicDict, Locale } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import { hubRoundKey, type HubRoundPage } from "@/lib/hub-round-paging";
+import { hiddenCard } from "@/lib/matches-hub";
 import { pagedCount } from "@/lib/schedule-paging";
 import type { CompetitionHubDocT, HubMatchT } from "@/server/public-site/competition-hub-schema";
 import { MatchCard } from "./match-card";
@@ -148,7 +149,7 @@ export function HubRounds({
         const open = isOpen(p);
         const listId = `mh-round-${divisionSlug}-${encodeURIComponent(p.key)}`;
         const got = loaded.get(p.key);
-        const rows = (p.open ? matches.filter((m) => hubRoundKey(m) === p.key) : (got?.rows ?? null))?.filter((m) => m.bucket === bucket) ?? null;
+        const rows = (p.open ? matches.filter((m) => hubRoundKey(m) === p.key) : (got?.rows ?? null))?.filter((m) => m.bucket === bucket && !hiddenCard(m)) ?? null;
         const failed = got?.failed === true && got.at === doc.generatedAt;
         return (
           <div key={p.key} data-testid="mh-round" data-round-key={p.key} data-state={p.state} data-open={open ? "true" : "false"}>

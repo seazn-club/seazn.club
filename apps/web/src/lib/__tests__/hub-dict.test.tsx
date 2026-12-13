@@ -262,7 +262,8 @@ const IF_NEEDED_KEY = "matchCentre.status.ifNeeded";
 const ifNeeded = hubDoc({
   matches: [
     m("gf1", "completed", "2026-09-05T10:00:00.000Z", "premier", { roundLabel: "Grand final", winnerIndex: 0 }),
-    m("reset", "upcoming", null, "premier", {
+    // With a time: an untimed card with unknown sides is not listed under Upcoming (#142).
+    m("reset", "upcoming", "2026-09-06T10:00:00.000Z", "premier", {
       roundLabel: "Grand final (reset)",
       header: { sides: [koSide("Winner of Grand final", null), koSide("Loser of Grand final", null)], ifNeeded: true },
     }),
@@ -463,7 +464,7 @@ describe("hubDict - the hub's 'If needed' (W6 T11 fix round 3: the key was missi
     expect(card, "no raw key on the card").not.toContain(IF_NEEDED_KEY);
     // What the "?" is (fix round 3): `PendingCrest`, the no-entrant avatar a waiting side of a TBD knockout card draws (owner-approved mock) - the one crest, not a second look.
     expect(card, "the avatar slot is the pending crest").toContain('data-crest="pending"');
-    const tbd = renderToStaticMarkup(<MatchesTab doc={hubDoc({ matches: [m("tbd", "upcoming", null, "premier", { header: { sides: [koSide("Winner of Semi-finals, match 1", null), koSide("Winner of Semi-finals, match 2", null)] } })] })} dict={slice} locale="en" now={NOW} />);
+    const tbd = renderToStaticMarkup(<MatchesTab doc={hubDoc({ matches: [m("tbd", "upcoming", "2026-09-06T10:00:00.000Z", "premier", { header: { sides: [koSide("Winner of Semi-finals, match 1", null), koSide("Winner of Semi-finals, match 2", null)] } })] })} dict={slice} locale="en" now={NOW} />);
     expect((tbd.match(/data-crest="pending"/g) ?? []).length, "a TBD knockout card draws the same crest for each waiting side").toBe(2);
     const rail = renderToStaticMarkup(<KnockoutTab doc={ifNeeded} dict={slice} locale="en" now={NOW} />);
     expect(rail, "the rail chip's word, anchored").toContain(`data-testid="knockout-round-if-needed"`);

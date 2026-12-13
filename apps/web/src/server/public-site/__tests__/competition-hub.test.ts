@@ -123,6 +123,8 @@ vi.mock("@/server/logger", () => ({ log: logMock }));
 
 import { msgFor } from "@/lib/messages-i18n";
 import { decidedOutcomeText } from "@/lib/scoring-vocab";
+import { hubBucketTotals } from "@/lib/hub-round-paging";
+import { hiddenCard } from "@/lib/matches-hub";
 import { roundRoleFor, roundRoleLabel } from "@/lib/round-role-label";
 import { t } from "@/lib/i18n-runtime";
 import { resolveSlotLabel, type SlotLabel as SlotLabelT } from "@/lib/slot-label";
@@ -1302,6 +1304,21 @@ describe("loadCompetitionHub — the document", () => {
     // The French label must actually differ from the English one, or this
     // asserts nothing about the locale reaching the builder.
     expect(doc.matches[0]!.roundLabel).not.toBe(msgFor("en", "bracket.round.plain", { n: 1 }));
+  });
+
+  it("#142: the builder keeps every waiting slot in the document; only the untimed one with an unknown side is off the Upcoming list", async () => {
+    const ko: PublicStage = { ...STAGE, id: "ko", kind: "knockout", name: "Knockout" };
+    const slot = { key: "slot.winner_match", params: { round: 1, seq: 1 } };
+    const waiting = F({ id: "ko-waiting", stage_id: "ko", round_no: 2, home_entrant_id: null, home_slot_label: slot, away_entrant_id: "e2" });
+    const timed = F({ ...waiting, id: "ko-timed", seq_in_round: 2, scheduled_at: "2026-09-06T10:00:00.000Z" });
+    const bye = F({ id: "ko-bye", stage_id: "ko", seq_in_round: 3, away_entrant_id: null, away_slot_label: { key: "bracket.slot.bye", params: {} } });
+    const filled = F({ id: "ko-filled", stage_id: "ko", seq_in_round: 4 });
+    getPublicDivisionMock.mockResolvedValue(divisionDetail({ stages: [ko], fixtures: [waiting, timed, bye, filled], standings: [] }));
+    const doc = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
+    expect(doc.matches.length, "nothing leaves the document").toBe(4);
+    expect(doc.matches.map((x) => x.bucket), "premise: all four are upcoming").toEqual(["upcoming", "upcoming", "upcoming", "upcoming"]);
+    expect(doc.matches.filter(hiddenCard).map((x) => x.fixtureId)).toEqual(["ko-waiting"]);
+    expect(hubBucketTotals(doc).upcoming).toBe(3);
   });
 });
 

@@ -1949,3 +1949,12 @@ describe("KnockoutTab — a match not finished is still open (#240)", () => {
     expect(node(h, "s2"), "an upcoming neighbour").not.toContain(words);
   });
 });
+
+// #142 hides a match from the Upcoming LIST only: the bracket still draws it.
+describe("#142: the Knockout tab keeps a match Upcoming does not list", () => {
+  it("an untimed final waiting on its semi-final still has its card in the bracket", () => {
+    const final = m("f1", "upcoming", null, "premier", { stageName: "Cup", header: { sides: [koSide("Blue", "e1"), tbd("Winner of match 2")] } });
+    const h = render(hubDoc({ matches: [final], knockouts: [knockoutView("cup", "premier", [koRound("final", F, ["f1"])])] }));
+    expect(h).toContain(`data-testid="mh-match-f1"`);
+  });
+});

@@ -62,6 +62,19 @@ export function bucketFixture(status: string, stale?: boolean): MatchBucket {
   return TERMINAL.has(status) ? "completed" : "upcoming";
 }
 
+/** #142 (owner 2026-12-13): an upcoming match with no time AND a side nobody is in yet is not listed under Upcoming. One rule for
+ *  every list and count; the match stays in the hub document - the Knockout tab draws it, and it is still unplayed. */
+export const hiddenFromUpcoming = (match: { bucket: MatchBucket; scheduledAt: string | null; unknownSide: boolean }): boolean =>
+  match.bucket === "upcoming" && match.scheduledAt === null && match.unknownSide;
+
+/** A side nobody is in yet: no entrant, and not a bye (`byeSides`). */
+export const hasUnknownSide = (match: { header: { sides: readonly { entrantId: string }[] }; byeSides?: readonly boolean[] }): boolean =>
+  match.header.sides.some((side, i) => side.entrantId === "" && match.byeSides?.[i] !== true);
+
+/** `hiddenFromUpcoming` asked of a hub card. */
+export const hiddenCard = (match: { bucket: MatchBucket; scheduledAt: string | null } & Parameters<typeof hasUnknownSide>[0]): boolean =>
+  hiddenFromUpcoming({ bucket: match.bucket, scheduledAt: match.scheduledAt, unknownSide: hasUnknownSide(match) });
+
 export type BucketCounts = Record<MatchBucket, number>;
 
 /**

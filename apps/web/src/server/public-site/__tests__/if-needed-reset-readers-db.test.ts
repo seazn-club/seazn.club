@@ -149,10 +149,14 @@ describe.runIf(HAS_DB)("W6 T11 fix round 1 (I1) - every public surface labels an
     expect(s.cardHtml, "no slot label").not.toMatch(/Winner of|Loser of/);
     const marked = s.hub.matches.filter((x) => x.header.ifNeeded === true).map((x) => x.fixtureId);
     expect(marked, "no other card is marked").toEqual([r.resetId]);
-    // The "Upcoming" count: counted, marked (the decision). Expected from the rows, not from the builder: every scheduled, non-void line.
+    // The "Upcoming" count: counted, marked (the decision). Expected from the rows, not from the builder: every scheduled, non-void
+    // line, less those with no time AND a seat nobody is in (#142, owner 2026-12-13; a 4-field bracket has no bye line).
     const scheduled = (await sql<{ id: string }[]>`select id from fixtures where division_id = ${r.division.id} and status = 'scheduled'`).map((x) => x.id);
-    expect(scheduled, "premise: the reset is among the scheduled lines").toContain(r.resetId);
-    expect(hubBucketTotals({ matches: s.hub.matches }).upcoming, "the reset is counted in Upcoming").toBe(scheduled.length);
+    const listed = (await sql<{ id: string }[]>`select id from fixtures where division_id = ${r.division.id} and status = 'scheduled'
+      and (scheduled_at is not null or (home_entrant_id is not null and away_entrant_id is not null))`).map((x) => x.id);
+    expect(listed, "premise: the reset has a time, so it is listed").toContain(r.resetId);
+    expect(listed.length, "premise: the untimed waiting lines are left out").toBeLessThan(scheduled.length);
+    expect(hubBucketTotals({ matches: s.hub.matches }).upcoming, "the reset is counted in Upcoming").toBe(listed.length);
     // 2. The Knockout rail chip.
     expect(has(s.railHtml, "knockout-round-if-needed"), "the rail chip reads the word").toBe(true);
     expect((s.railHtml.match(/data-testid="knockout-round-if-needed"/g) ?? []).length, "exactly one chip").toBe(1);

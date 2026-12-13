@@ -677,3 +677,50 @@ describe("MatchesTab find your team: the pick, the URL and the division chips", 
     expect(shown(i.tree())).toEqual(["ab", "bc", "ca", "de"]);
   });
 });
+
+// #142 (owner 2026-12-13): an upcoming match with no time and a side nobody is in yet is not listed under Upcoming.
+describe("MatchesTab - untimed matches with an unknown side (#142)", () => {
+  const AT = "2026-09-06T13:00:00Z";
+  const waiting = (id: string, at: string | null, division = "t8") =>
+    m(id, "upcoming", at, division, { header: { sides: [koSide("Blue Blazers", "e1"), koSide("Winner of match 1", null)] } });
+  const played = m("c1", "completed", "2026-09-04T10:00:00Z", "t8");
+  const chip = (h: string, bucket: string) => new RegExp(`data-testid="mh-filter-${bucket}"[^>]*>([^<]*)<`).exec(h)?.[1];
+  const listed = (h: string, ids: string[]) => ids.filter((id) => h.includes(`data-testid="mh-match-${id}"`));
+
+  it("lists the timed unknown, the untimed known and the bye, not the untimed unknown; the chip counts what is listed", () => {
+    const bye = m("bye", "upcoming", null, "t8", { byeSides: [false, true], header: { sides: [koSide("Blue Blazers", "e1"), koSide("Bye", null)] } });
+    const h = render(hubDoc({ matches: [waiting("gone", null), waiting("timed", AT), m("known", "upcoming", null, "t8"), bye, played] }), { initialFilter: "upcoming" });
+    expect(listed(h, ["gone", "timed", "known", "bye"])).toEqual(["timed", "known", "bye"]);
+    expect(chip(h, "upcoming")).toBe("Upcoming 3");
+  });
+
+  it("when everything upcoming is hidden there is no Upcoming chip and the ladder picks Completed", () => {
+    const h = render(hubDoc({ matches: [waiting("gone", null), played] }), { initialFilter: "upcoming" });
+    expect(h).not.toContain(`data-testid="mh-filter-upcoming"`);
+    expect(h).toMatch(/data-testid="mh-filter-completed"[^>]*aria-pressed="true"/);
+    expect(listed(h, ["c1"])).toEqual(["c1"]);
+  });
+
+  it("a document holding only hidden matches has nothing to filter", () => {
+    const h = render(hubDoc({ matches: [waiting("gone", null)] }));
+    expect(h).toContain(`data-testid="mh-matches-empty"`);
+    expect(h).not.toContain(`data-testid="mh-filter-upcoming"`);
+  });
+
+  it("a division whose only matches are hidden gets no chip", () => {
+    const matches = [m("u1", "upcoming", AT, "t8"), m("u2", "upcoming", AT, "sunday"), waiting("gone", null, "cup")];
+    const h = render(hubDoc({ matches, divisions: [division("t8"), division("sunday"), division("cup")] }));
+    expect(h).toContain(`data-testid="mh-division-t8"`);
+    expect(h).toContain(`data-testid="mh-division-sunday"`);
+    expect(h).not.toContain(`data-testid="mh-division-cup"`);
+  });
+
+  it("a team's list leaves it out too", () => {
+    const doc142 = hubDoc({
+      matches: [waiting("gone", null), m("u1", "upcoming", AT, "t8"), played],
+      teams: [team("e1", "Blue Blazers", null, null, { divisionSlug: "t8" })],
+    });
+    const h = render(doc142, { initialTeam: "e1", initialFilter: "upcoming" });
+    expect(listed(h, ["gone", "u1"])).toEqual(["u1"]);
+  });
+});

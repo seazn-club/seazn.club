@@ -142,6 +142,7 @@ const NAVIGATIONS = [
   "/live/…/fixtures/<final> — the match centre a share link lands on",
   "/embed/divisions/<id>/bracket — the same draw in somebody else's page",
   "/live/<org>/<comp>?tab=matches — the hub's own card for that match",
+  "/live/<org>/<comp>?tab=matches — again, once the final has a time",
   "?tab=fixtures — after the first semi is decided",
 ] as const;
 /** The API reaches this journey makes that cost real time: six league matches
@@ -542,9 +543,21 @@ test("an organiser builds a League + Finals draw, reads who feeds each seat, and
   // selection rather than every match.
   await visit(spectator, `/live/${orgSlug}/${compSlug}?tab=matches`);
   const hubFinal = spectator.locator(`a[href$="/fixtures/${finalRow.id}"]`).first();
+  // #142: with no time and neither seat filled the final is not listed under Upcoming; the seeded semis are.
+  await expect(
+    spectator.locator(`a[href$="/fixtures/${semi1.id}"]`).first(),
+    "the hub never showed a seeded semi",
+  ).toBeVisible({ timeout: STEP_MS });
+  await expect(hubFinal, "an untimed final with nobody in it is listed").toHaveCount(0);
+  // With a time it is listed, which is what puts its two feeders in front of this reader. The time comes off again below.
+  const timed = await apiJson(request, `/api/v1/fixtures/${finalRow.id}`, "PATCH", { scheduled_at: "2030-06-01T10:00:00.000Z" });
+  expect(timed.status, `schedule the final → ${timed.status}`).toBeLessThan(300);
+  await visit(spectator, `/live/${orgSlug}/${compSlug}?tab=matches`);
   await expect(hubFinal, "the hub never showed the final").toBeVisible({ timeout: STEP_MS });
   await expect(hubFinal, "the hub's final lost its first feeder").toContainText(publicR1_1);
   await expect(hubFinal, "the hub's final lost its second feeder").toContainText(publicR1_2);
+  const untimed = await apiJson(request, `/api/v1/fixtures/${finalRow.id}`, "PATCH", { scheduled_at: null });
+  expect(untimed.status, `unschedule the final → ${untimed.status}`).toBeLessThan(300);
 
   // The subscribed CALENDAR — the one public surface with no page to open, and
   // therefore the one most likely to be left behind. Fetched through the

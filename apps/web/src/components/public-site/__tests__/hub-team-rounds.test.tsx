@@ -12,6 +12,7 @@ import { MatchesTab, type MatchesTabProps } from "../matches-hub/matches-tab";
 import { MatchCard } from "../matches-hub/match-card";
 import { HubRounds } from "../matches-hub/hub-rounds";
 import { PAGED_NOW, PAGED_TEAM, pagedScene } from "./_hub-paged-scene";
+import { koSide } from "./hub-fixtures";
 
 const full = pagedScene();
 const served = windowHubDoc(full);
@@ -119,5 +120,40 @@ describe("#239: a team chosen in a paged division", () => {
     expect(calls.length).toBe(2);
     expect(shown(i.tree())).toHaveLength(9);
     expect(i.tree().some((el) => propsOf(el).role === "alert")).toBe(false);
+  });
+});
+
+// #142 on the team's list: the match read from a folded round is left out when it is untimed with an unknown side.
+describe("#142: a team's folded matches with an unknown side and no time", () => {
+  it("is not listed, and the Upcoming total does not count it", async () => {
+    const full142 = {
+      ...full,
+      matches: full.matches.map((x) =>
+        x.fixtureId === "P9-0" ? { ...x, scheduledAt: null, header: { ...x.header, sides: [x.header.sides[0], koSide("Winner of match 1", null)] as typeof x.header.sides } } : x,
+      ),
+    };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ok: true, data: hubEntrantMatches(full142, "premier", PAGED_TEAM) }), { status: 200 }));
+    const i = mount({ doc: windowHubDoc(full142), initialTeam: PAGED_TEAM });
+    await settle();
+    expect(shown(i.tree())).toEqual(["P8-0", "P10-0", "P11-0", "P12-0", "P13-0", "P14-0", "P15-0", "F1"]);
+    expect(textOf(byTestid(i.tree(), "mh-filter-upcoming")!)).toContain(String(8 * 15 + 1));
+  });
+});
+
+// #142: a big division whose every SERVED match is hidden still has its folded rounds, so it keeps its division chip.
+describe("#142: the division rail of a paged division with only hidden matches served", () => {
+  it("keeps the chip on the strength of the round headers", () => {
+    const full142 = {
+      ...full,
+      matches: full.matches.map((x) =>
+        x.fixtureId.startsWith("P8-") || x.fixtureId === "F1"
+          ? { ...x, scheduledAt: null, header: { ...x.header, sides: [x.header.sides[0], koSide("Winner of match 1", null)] as typeof x.header.sides } }
+          : x,
+      ),
+    };
+    const doc142 = windowHubDoc(full142);
+    expect(doc142.matches.filter((x) => x.divisionSlug === "premier" && x.fixtureId !== "F1").length, "premise: round 8 is served").toBe(15);
+    const i = mount({ doc: doc142 });
+    expect(byTestid(i.tree(), "mh-division-premier")).toBeDefined();
   });
 });
