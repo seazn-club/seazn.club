@@ -57,7 +57,7 @@ export function TeamSearch({
               pick(suggestions[0].id);
             }
           }}
-          className="min-h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-surface py-2 pl-9 pr-10 text-sm text-ink outline-none transition focus:border-accent focus:ring-2 focus:ring-accent-line"
+          className="min-h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-surface py-2 pl-9 pr-10 text-sm text-ink outline-none transition focus:border-accent focus:ring-2 focus:ring-accent-line [&::-webkit-search-cancel-button]:appearance-none"
         />
         {value !== "" ? (
           <button

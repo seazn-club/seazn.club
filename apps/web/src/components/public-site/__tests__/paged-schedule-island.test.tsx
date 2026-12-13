@@ -191,6 +191,17 @@ describe("the team search draws only the answer for the team on screen", () => {
     expect(teamRows(island), "Alpha's late answer never replaces Bravo's").toEqual(["e2-row"]);
   });
 
+  // The same double "x" as the hub's box (team-search.test.tsx): the browser draws one in a type="search" box, beside ours.
+  it("hides the browser's own clear button, so only ours shows", () => {
+    deferredFetch();
+    const island = renderIsland(PagedSchedule, props(dataOf(rows())) as never) as unknown as Island;
+    const input = () => propsOf(island.tree().find((el) => propsOf(el)["data-testid"] === "paged-team-search")!);
+    (input().onChange as (e: { target: { value: string } }) => void)({ target: { value: "Al" } });
+    expect(input().type, "premise: still a search box").toBe("search");
+    expect(island.tree().some((el) => propsOf(el)["data-testid"] === "paged-team-clear"), "premise: our own clear button is up").toBe(true);
+    expect(String(input().className)).toContain("[&::-webkit-search-cancel-button]:appearance-none");
+  });
+
   it("an answer naming another team is not drawn: the search says it failed", async () => {
     const pending = deferredFetch();
     const data = dataOf(rows());

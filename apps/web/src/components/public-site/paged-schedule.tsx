@@ -361,7 +361,7 @@ export function PagedSchedule({ data, entrantNames, divisionPath, tz, copy, page
                 chooseTeam(suggestions[0]);
               }
             }}
-            className="min-h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-surface py-2 pl-9 pr-10 text-sm text-ink outline-none transition focus:border-accent focus:ring-2 focus:ring-accent-line"
+            className="min-h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-surface py-2 pl-9 pr-10 text-sm text-ink outline-none transition focus:border-accent focus:ring-2 focus:ring-accent-line [&::-webkit-search-cancel-button]:appearance-none"
           />
           {query !== "" ? (
             <button

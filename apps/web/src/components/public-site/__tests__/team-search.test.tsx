@@ -40,6 +40,15 @@ describe("TeamSearch (#239)", () => {
     expect(h).not.toContain(`data-testid="mh-team-clear"`);
   });
 
+  // Chrome and Safari draw their own clear "x" in a type="search" box that has text, beside ours. A browser hides it only by
+  // this pseudo-element rule; the markup is all a test without a browser can see.
+  it("hides the browser's own clear button, so only ours shows", () => {
+    const { island } = mount(options[0]!);
+    expect(input(island.tree()).type, "premise: still a search box").toBe("search");
+    expect(island.tree().some((el) => propsOf(el)["data-testid"] === "mh-team-clear"), "premise: our own clear button is up").toBe(true);
+    expect(String(input(island.tree()).className)).toContain("[&::-webkit-search-cancel-button]:appearance-none");
+  });
+
   it("typing suggests the names that contain the text, ignoring case; a tap picks that team", () => {
     const { onSelect, island } = mount();
     type(island.tree(), "bLuE");
