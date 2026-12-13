@@ -9,11 +9,13 @@ import { propsOf, walk } from "@/components/__tests__/_hook-harness";
 import { ShowOnTvPanel } from "@/components/tv/organiser/show-on-tv-panel";
 import en from "@/dictionaries/en/ui.json";
 import { routes } from "@/lib/routes";
+import { Visibility } from "@/server/api-v1/schemas/common";
 
 const state = vi.hoisted(() => ({
   canEdit: true,
   list: vi.fn(),
   require: vi.fn(),
+  competition: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -24,6 +26,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
 vi.mock("@/server/page-auth", () => ({ requireCompetitionPage: state.require }));
 vi.mock("@/server/tv/screens", () => ({ listTvScreens: state.list }));
+vi.mock("@/server/usecases/competitions", () => ({ getCompetition: state.competition }));
 
 import ScreensPage from "../page";
 
@@ -45,6 +48,8 @@ beforeEach(() => {
   state.list.mockResolvedValue(LISTING);
   state.require.mockReset();
   state.require.mockImplementation(async () => ({ auth: AUTH, canEdit: state.canEdit, competition: COMP }));
+  state.competition.mockReset();
+  state.competition.mockResolvedValue({ ...COMP, visibility: "public" });
 });
 
 const render = () => ScreensPage({ params: Promise.resolve({ orgSlug: "club", compSlug: "spring-open" }) });
@@ -58,6 +63,7 @@ describe("the Screens page", () => {
     expect(propsOf(panels[0]!)).toMatchObject({
       competitionId: COMP.id,
       scheduleHref: routes.competitionSchedule("club", "spring-open"),
+      competitionPrivate: false,
       initial: {
         courts: [{ court_id: COURT, court_name: "Court 3", venue_name: "Harbour Vale SC", link: { id: LINK.id, kind: "court", code: "K7M2QX4P", court_id: COURT, scoring_qr: true } }],
         wall: null,
@@ -78,5 +84,27 @@ describe("the Screens page", () => {
     state.canEdit = false;
     await expect(render()).rejects.toThrow("404");
     expect(state.list, "nothing was read").not.toHaveBeenCalled();
+    expect(state.competition, "nor the competition's visibility").not.toHaveBeenCalled();
+  });
+
+  // The slideshow card warns "even if this competition is private" only for a competition that is. Which visibilities that is comes from
+  // the ruling in `usecases/entitlement-freeze.ts` (2026-09-05): `unlisted` withholds discoverability and nothing else, the same page to
+  // anyone holding the link, so it is not private here; only `private` is. Typed per visibility, and checked against the full enum so a
+  // visibility added later fails here until someone says which side it is on.
+  it("tells the panel the competition is private only when its visibility is private (public and unlisted are read by anyone with the address)", async () => {
+    state.canEdit = true;
+    const expected: Record<string, boolean> = { private: true, unlisted: false, public: false };
+    expect(Object.keys(expected).sort(), "every visibility the API knows is classified here").toEqual([...Visibility.options].sort());
+    let checked = 0;
+    for (const visibility of Visibility.options) {
+      state.competition.mockResolvedValue({ ...COMP, visibility });
+      const tree = (await render()) as ReactElement;
+      const panels = walk(tree).filter((el) => el.type === ShowOnTvPanel);
+      expect(panels, `${visibility}: one panel`).toHaveLength(1);
+      expect(propsOf(panels[0]!)["competitionPrivate"], visibility).toBe(expected[visibility]);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every visibility was driven").toBe(3);
+    expect(state.competition).toHaveBeenLastCalledWith(AUTH, COMP.id);
   });
 });
