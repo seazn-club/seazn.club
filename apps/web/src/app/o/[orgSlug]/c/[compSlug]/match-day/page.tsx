@@ -67,7 +67,8 @@ export default async function MatchDayPage({
   // organiser pays the read; a viewer's page carries none (the receipt is never drawn for them).
   const currency = page.canEdit ? await preferredCurrency(page.auth.orgId) : undefined;
   // PR 4 D3 (m9): what a stream costs here, for the court sheet's radios - read once, for the organiser who can link a court, never for a viewer.
-  const streamCosts = page.canEdit ? await streamCostsFor(page.auth.orgId, id) : undefined;
+  // A read that fails leaves the radios without a cost line (never a broken page), as the frozen-names read below does.
+  const streamCosts = page.canEdit ? await streamCostsFor(page.auth.orgId, id).catch(() => undefined) : undefined;
   const frozenNames =
     competition.frozen === true && page.canEdit
       ? frozenNamesFor(await listFrozenCompetitions(page.auth).catch(() => []), id)

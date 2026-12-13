@@ -65,10 +65,11 @@ vi.mock("@/lib/currency-server", () => ({
 
 // PR 4 D3: what each kind of destination costs on THIS competition (an Event Pass is competition-scoped): the server's one read, doubled here and
 // counted. The real table is `streamCostsFor` (server/__tests__/stream-costs.test.ts).
-const costRead = vi.hoisted(() => ({ calls: [] as [string, string][] }));
+const costRead = vi.hoisted(() => ({ calls: [] as [string, string][], fails: false }));
 vi.mock("@/server/stream-costs", () => ({
   streamCostsFor: async (orgId: string, competitionId: string) => {
     costRead.calls.push([orgId, competitionId]);
+    if (costRead.fails) throw new Error("the cost read failed");
     return { marker: "the-table" };
   },
 }));
@@ -191,6 +192,20 @@ describe("PR 4 D3 - the page hands the shell the stream cost table, for an organ
     const props = await shellProps();
     expect(props.streamCosts).toBeUndefined();
     expect(costRead.calls).toEqual([]);
+  });
+
+  it("fails soft: a cost read that throws leaves the sheet without a cost line, and the page still renders", async () => {
+    h.frozen = false;
+    h.canEdit = true;
+    costRead.calls.length = 0;
+    costRead.fails = true;
+    try {
+      expect((await shellProps()).streamCosts).toBeUndefined();
+      expect(costRead.calls, "the read WAS attempted - the missing table is a fallback, not a skipped call").toEqual([["org-1", "comp-1"]]);
+      expect(await render(), "the page renders the competition").toContain("Summer League");
+    } finally {
+      costRead.fails = false;
+    }
   });
 });
 
