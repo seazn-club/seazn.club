@@ -14,6 +14,7 @@
 -- §1  What a stream session costs, decided at its start (task D1)
 -- §2  Places per division: Community 16, Pro 64, Event Pass 128 (task D8)
 -- §3  Divisions per competition: Community 4, Pro 10, Event Pass 15 (task D8)
+-- §4  The rate an Online Chess package was priced at (task D4)
 -- =============================================================================
 
 -- §1  What a stream session costs.
@@ -91,3 +92,20 @@ begin
   perform pg_temp.set_plan_figure_once('event_pass', 'divisions.per_competition.max', 15);
 end
 $$;
+
+-- §4  The rate an Online Chess package was priced at (owner decisions 2026-12-13: online chess costs 2 credits per 16 players, 4 with
+-- cameras, and a package keeps the rate it was bought at).
+--
+-- The catalogue rate is `plan_entitlements` `online_chess.credits_per_16` (V577: Community 2, Pro 2). A package stores the rate it was
+-- priced at, so a package bought at the old rate is still valued at what it paid (its books balance, its receipt shows what it paid) until
+-- the organiser changes it; any paid change then re-prices at the catalogue rate and writes that rate here. EXPAND-ONLY: every row that
+-- exists now, and every row the app version running before this deploy inserts (it never names the column), gets the default 1, which
+-- is what that app charges per 16 players. The table's size CHECK is not touched: size 256 comes off sale in the app, and a row that
+-- holds it stays valid.
+--
+-- No event_pass row of `online_chess.credits_per_16` is written, on purpose (V577 §2): a competition with a live pass reads the key from the
+-- organisation's plan, and a pass row would only ever LOSE (`betterInt`, lib/pass-vs-plan.ts, takes the higher number for any key outside
+-- LOWER_IS_BETTER, which on a price is the worse one for the organiser).
+alter table division_online_packages
+  add column credits_per_16 smallint not null default 1
+    constraint division_online_packages_credits_per_16_check check (credits_per_16 >= 1);
