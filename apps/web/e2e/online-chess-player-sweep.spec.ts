@@ -26,7 +26,8 @@ import { test, expect, type Browser, type Page } from "@playwright/test";
 import { activeOrg, apiJson, setOrgLocaleSql, setOrgPlanBySql, withDb } from "./helpers";
 import { dismissConsent, freshOrg } from "./directory-kit";
 import { CLOCK, payThroughPayDoor, seedMatchRoom, seedOnlineRound } from "./match-room-kit";
-import { ONLINE_SIZES, packagePrice } from "../src/lib/online-chess-package";
+import { ONLINE_SIZES } from "../src/lib/online-chess-package";
+import { onlinePrice } from "./online-chess-rate";
 import { CONSENT_KEY, CONSENT_VERSION_KEY, COOKIE_POLICY_VERSION } from "../src/lib/consent";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -92,7 +93,7 @@ const BOUND_R = String.raw`(?![\p{L}\p{N}])`;
 const rx = (src: string): RegExp => new RegExp(`${BOUND_L}(?:${src})${BOUND_R}`, "giu");
 
 /** Every price the leaf can quote: each size, the camera off and on. A price on a page is "<n> <that locale's credit word>". */
-const PRICES = [...new Set(ONLINE_SIZES.flatMap((s) => [packagePrice(s, false), packagePrice(s, true)]))].sort((a, b) => a - b);
+const PRICES = [...new Set(ONLINE_SIZES.flatMap((s) => [onlinePrice(s, false), onlinePrice(s, true)]))].sort((a, b) => a - b);
 
 const PATTERNS = (locale: Locale): Record<Concept, RegExp> => ({
   credit: rx(WORD_SRC[locale].credit),
@@ -119,7 +120,7 @@ const countBy = (hits: Hit[], concept: Concept): number => hits.filter((h) => h.
 // ---------------------------------------------------------------------------------------------------------------------
 test.describe("the player sweep's word lists", () => {
   test("each concept is found in a sentence the dictionary says, in all four locales", () => {
-    const price = packagePrice(ONLINE_SIZES[1]!, false);
+    const price = onlinePrice(ONLINE_SIZES[1]!, false);
     let planted = 0;
     for (const locale of LOCALES) {
       const sentences: Record<Concept, string> = {

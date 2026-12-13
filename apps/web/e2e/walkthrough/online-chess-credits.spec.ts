@@ -20,7 +20,7 @@
  *   E  a division paid WITH the camera on its first receipt (Yes): the camera price, `cameras: true` in the body, the package holds the camera and the
  *      division's camera setting reads Required (Task 15).
  *
- * Where the expected numbers come from: the price table is the leaf's (`packagePrice`, checked against the spec's table by the unit suite), the
+ * Where the expected numbers come from: the price table is the leaf's (`packagePrice`, at the catalogue's credits per 16 players: `online-chess-rate.ts`, checked against the plan row by the first test), the
  * packs are the engine's own declarations (`STREAM_CREDIT_PACKS`), the words are the English dictionary's, the balance and the shortfall are read
  * from the server's quote and the ledger. Nothing is derived from the receipt's own arithmetic.
  *
@@ -35,7 +35,8 @@ import { apiJson, setOrgPlanBySql, withDb } from "../helpers";
 import { dismissConsent, freshOrg } from "../directory-kit";
 import { fill, seedOnlineRound, uiEn, fundOnlinePayment, spendOnlineMonth, type SeededRound } from "../match-room-kit";
 import { openRoundPanel, openRoundSent, focus } from "../match-day-online-kit";
-import { ONLINE_SIZES, packagePrice, type OnlineSize } from "../../src/lib/online-chess-package";
+import { ONLINE_SIZES, type OnlineSize } from "../../src/lib/online-chess-package";
+import { CATALOGUE_RATE, RATE_FEATURE_KEY, onlinePrice } from "../online-chess-rate";
 import { STREAM_CREDIT_PACKS } from "../../src/lib/stream-credit-packs";
 
 // Every scene signs in as its own brand-new organiser: the file-scope blank session (directory-kit's freshOrg contract).
@@ -49,7 +50,7 @@ const ENTRANTS = PLAYERS.length;
 const budget = (taps: number, opts: { stripe?: boolean } = {}): number => 120_000 + taps * 6_000 + (opts.stripe ? 240_000 : 0);
 
 // The leaf's price at a size, camera off (these divisions set no camera policy: the competition's default is off).
-const priceOf = (size: OnlineSize): number => packagePrice(size, false);
+const priceOf = (size: OnlineSize): number => onlinePrice(size, false);
 
 interface Quote {
   size: number; price: number; owed: number; shortBy: number | null; balance: number; refusal: string | null; covers: boolean;
@@ -192,6 +193,16 @@ const recordPays = (page: Page, divisionId: string): Record<string, unknown>[] =
 const confirm = (page: Page) => page.getByTestId("online-receipt-confirm");
 
 test.describe("Online Chess credits: the organiser pays", () => {
+  test("0: the price every scene expects is the catalogue's rate: the plan rows say 2 credits per 16 players for Community and Pro, and Event Pass has no row of its own", async () => {
+    test.setTimeout(60_000);
+    const rows = await withDb((sql) => sql<{ plan_key: string; n: number | null }[]>`
+      select plan_key, int_value as n from plan_entitlements where feature_key = ${RATE_FEATURE_KEY} order by plan_key`);
+    expect(rows.map((r) => r.plan_key), "premise: the rate is declared for Community and Pro, and nothing else reads it").toEqual(["community", "pro"]);
+    for (const r of rows) expect(r.n, `${r.plan_key}'s credits per 16 players`).toBe(CATALOGUE_RATE);
+    expect(onlinePrice(ONLINE_SIZES[0]!), "typed: 16 players cost the rate, 128 cost eight times it, and the camera doubles it").toBe(CATALOGUE_RATE);
+    expect([onlinePrice(128), onlinePrice(16, true)]).toEqual([CATALOGUE_RATE * 8, CATALOGUE_RATE * 2]);
+  });
+
   test("A: short of credits, the receipt buys a covering pack in the Stripe sandbox, lands back on itself, pays, and the round then opens free", async ({ page }) => {
     test.setTimeout(budget(30, { stripe: true }));
     const r = await unpaidDivision(page, "ocshort");
@@ -363,7 +374,7 @@ test.describe("Online Chess credits: the organiser pays", () => {
     const r = await unpaidDivision(page, "ocpayopenyes");
     await page.setViewportSize({ width: 1280, height: 900 });
     const stored = ONLINE_SIZES[0]!;
-    const withCamera = packagePrice(stored, true);
+    const withCamera = onlinePrice(stored, true);
     await fundOnlinePayment(r.divisionId, withCamera);
     const before = await balanceOf(page, r.divisionId);
     expect(await divisionCameraPolicy(r.divisionId), "premise: the division inherits the competition's camera setting (off)").toBeNull();
@@ -422,7 +433,7 @@ test.describe("Online Chess credits: the organiser pays", () => {
     await expect(cameraRadio(page, false), "the first receipt opens at the division's setting: No").toBeChecked();
     await expect(page.getByTestId("online-receipt-row-total")).toContainText(credits(priceOf(small)));
     await answerCamera(page, true);
-    await expect(page.getByTestId("online-receipt-row-total"), "Yes: the camera price").toContainText(credits(packagePrice(small, true)));
+    await expect(page.getByTestId("online-receipt-row-total"), "Yes: the camera price").toContainText(credits(onlinePrice(small, true)));
     await answerCamera(page, false);
     await expect(page.getByTestId("online-receipt-row-total"), "No: the price without it").toContainText(credits(priceOf(small)));
     await confirm(page).click();
@@ -465,7 +476,7 @@ test.describe("Online Chess credits: the organiser pays", () => {
     // Yes alone must be enough to get a quote - the camera difference at this size, as the server prices it (the receipt's total is the server's).
     expect((await packageRow(r.divisionId)).cameras_paid, "premise: paid without cameras").toBe(false);
     const camera = await quoteOf(page, r.divisionId, small, true);
-    const cameraDiff = packagePrice(small, true) - packagePrice(small, false);
+    const cameraDiff = onlinePrice(small, true) - onlinePrice(small, false);
     expect(cameraDiff, "premise: the camera costs credits at the paid size").toBeGreaterThan(0);
     expect(camera.owed, "the server's quote for (paid size, Yes) is the leaf's camera difference").toBe(cameraDiff);
     const beforeCamera = await balanceOf(page, r.divisionId);
@@ -501,7 +512,7 @@ test.describe("Online Chess credits: the organiser pays", () => {
     await expect(yesNote(page), "the camera is already on: nothing to say").toHaveCount(0);
     await answerCamera(page, false);
     // The next size up WITHOUT the camera costs what this one WITH it did: its row nets nothing and says so - never "paid" (it was never bought).
-    expect(packagePrice(mid, false), "premise: the next size without the camera is priced as the paid one with it").toBe(packagePrice(small, true));
+    expect(onlinePrice(mid, false), "premise: the next size without the camera is priced as the paid one with it").toBe(onlinePrice(small, true));
     await expect(page.getByTestId(`online-receipt-size-${mid}-note`)).toHaveText(uiEn["onlineChess.receipt.size.even"]!);
     await expect(confirm(page)).toHaveText(
       offBack === 0 ? uiEn["onlineChess.receipt.confirm.camerasOff.none"]! : fill(offBack === 1 ? "onlineChess.receipt.confirm.camerasOff.one" : "onlineChess.receipt.confirm.camerasOff.other", { count: offBack }),
@@ -522,7 +533,7 @@ test.describe("Online Chess credits: the organiser pays", () => {
     const r = await unpaidDivision(page, "occamyes");
     await page.setViewportSize({ width: 1280, height: 900 });
     const small = ONLINE_SIZES[0]!;
-    const withCamera = packagePrice(small, true);
+    const withCamera = onlinePrice(small, true);
     expect(withCamera, "premise: the camera changes the price").toBeGreaterThan(priceOf(small));
     await fundOnlinePayment(r.divisionId, withCamera);
     const start = await balanceOf(page, r.divisionId);
