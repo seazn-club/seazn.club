@@ -1003,6 +1003,33 @@ describe("email builders compose from the html templates", () => {
   });
 });
 
+// An AI credit pack is a fourth product on the staff dispute alert (plan-limits PR 4, D6): the same capped take-back as a Seazn pack, in
+// its own currency, so the label and the outcome sentence must say AI credits and never the other product's name.
+describe("staff dispute alert for an AI credit pack", () => {
+  const alert = (kind: "subscription" | "stream_credits" | "ai_credits" | "event_pass", phase: "created" | "closed", status: string) =>
+    staffDisputeAlertTemplate(
+      { kind, orgName: "Riverside Racquets", phase, status, amountCents: 2500, currency: "gbp", disputeId: "dp_test_ai" },
+      emailsEn as Dict,
+    );
+
+  it("names AI credits, distinct from the other products, and describes the capped take-back when lost", () => {
+    const lost = alert("ai_credits", "closed", "lost");
+    expect(lost.subject).toMatch(/AI credits/);
+    expect(lost.subject).not.toMatch(/Seazn credits/i);
+    expect(new Set([lost.subject, alert("stream_credits", "closed", "lost").subject, alert("subscription", "closed", "lost").subject, alert("event_pass", "closed", "lost").subject]).size).toBe(4);
+    expect(lost.text).toMatch(/AI credits bought by this charge have been revoked, capped at the pack credits left/);
+    expect(lost.text).not.toMatch(/Seazn credits/i);
+    expect(lost.text).not.toContain("auto-downgraded");
+    expect(lost.text).not.toMatch(/returns to the plan allowance/);
+  });
+
+  it("a won or still-open dispute takes nothing, so its sentence does not say credits were revoked", () => {
+    expect(alert("ai_credits", "closed", "won").text).toMatch(/dispute flag has been cleared/i);
+    expect(alert("ai_credits", "closed", "won").text).not.toMatch(/revoked/i);
+    expect(alert("ai_credits", "created", "needs_response").text).not.toMatch(/revoked/i);
+  });
+});
+
 // v17 #294 — the BUYER-facing counterpart of the staff dispute alert above. `passRevokedTemplate` takes the rung, so the mail names
 // what was refunded rather than the product family.
 describe("pass-revoked names the rung that was refunded", () => {
