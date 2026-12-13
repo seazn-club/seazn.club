@@ -7748,8 +7748,7 @@
                       16,
                       32,
                       64,
-                      128,
-                      256
+                      128
                     ]
                   }
                 },
@@ -9127,8 +9126,7 @@
                       16,
                       32,
                       64,
-                      128,
-                      256
+                      128
                     ]
                   }
                 },
@@ -10545,7 +10543,7 @@
     },
     "/api/v1/divisions/{id}/online-package": {
       "get": {
-        "summary": "Online Chess: the receipt's quote for the division's package at `size` (16, 32, 64, 128 or 256 — the entrant limit), with the optional Fair-play camera answer `cameras` (`true` or `false`, priced as given — paying writes it to the division's camera policy; absent: the division's camera setting as it stands, never a camera price the package holds - a camera paid for and then turned off in Division settings is quoted off; 409 online_camera_set_by_stage when a stage of the division sets its own camera policy). `price` is the size's price at `cameras`; `owed` is what a payment would charge (> 0), return (< 0) or neither (0) against the package as paid; `take` splits a payable charge (this month's included credits and an Event Pass's credits, the soonest to expire first, then bought ones) and `shortBy` says how many credits a short balance is missing; `back` splits a return (bought credits first, then those of an Event Pass that has not ended and this month's included credits, the last to expire first; credits that have expired since the payment are `forfeited`, never returned); `refusal` names why the size cannot be bought (`frozen` once a round has opened, `below_held` under the places held, `plan` above the plan's entrant cap, `rounds` or `rounds_above_max` when the Swiss rounds need a bigger size); `covers` whether the PAID package covers the division as it stands. Writes nothing. Organisers only (owner or admin; 402 PAYMENT_REQUIRED `members.max` for an admin whose seat is frozen over the plan's member limit); never an API-key route",
+        "summary": "Online Chess: the receipt's quote for the division's package at `size` (16, 32, 64 or 128 — the entrant limit; 256 came off sale and is a 400, though a package already bought at 256 keeps it and quotes at its own size), with the optional Fair-play camera answer `cameras` (`true` or `false`, priced as given — paying writes it to the division's camera policy; absent: the division's camera setting as it stands, never a camera price the package holds - a camera paid for and then turned off in Division settings is quoted off; 409 online_camera_set_by_stage when a stage of the division sets its own camera policy). `price` is the size's price at `cameras` and at `creditsPer16`, the credits per 16 players (the catalogue's today, 2, or 4 with cameras; a package keeps the rate it was bought at, so the size and camera answer it already holds quote at its own rate, and any paid change re-prices the package at the catalogue's); `owed` is what a payment would charge (> 0), return (< 0) or neither (0) against the package as paid; `take` splits a payable charge (this month's included credits and an Event Pass's credits, the soonest to expire first, then bought ones) and `shortBy` says how many credits a short balance is missing; `back` splits a return (bought credits first, then those of an Event Pass that has not ended and this month's included credits, the last to expire first; credits that have expired since the payment are `forfeited`, never returned); `refusal` names why the size cannot be bought (`frozen` once a round has opened, `not_on_sale` for 256 asked of a package that does not already hold it, `below_held` under the places held, `plan` above the plan's entrant cap, `rounds` or `rounds_above_max` when the Swiss rounds need a bigger size); `covers` whether the PAID package covers the division as it stands. 500 online_price_unread when a price that needs the catalogue's rate cannot be read (the plan row `online_chess.credits_per_16` is not a whole number from 1 up): nothing is quoted. Writes nothing. Organisers only (owner or admin; 402 PAYMENT_REQUIRED `members.max` for an admin whose seat is frozen over the plan's member limit); never an API-key route",
         "tags": [
           "divisions"
         ],
@@ -10570,11 +10568,10 @@
                 16,
                 32,
                 64,
-                128,
-                256
+                128
               ]
             },
-            "description": "The size asked about"
+            "description": "The size asked about (a size on sale)"
           },
           {
             "name": "cameras",
@@ -10626,6 +10623,11 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "creditsPer16": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
                         },
                         "owed": {
                           "type": "integer",
@@ -10749,7 +10751,8 @@
                                 "plan",
                                 "rounds",
                                 "rounds_above_max",
-                                "frozen"
+                                "frozen",
+                                "not_on_sale"
                               ]
                             },
                             {
@@ -10765,6 +10768,7 @@
                         "size",
                         "cameras",
                         "price",
+                        "creditsPer16",
                         "owed",
                         "take",
                         "shortBy",
@@ -10790,6 +10794,7 @@
                     "size": 16,
                     "cameras": true,
                     "price": -9007199254740991,
+                    "creditsPer16": 1,
                     "owed": -9007199254740991,
                     "take": {
                       "monthly": -9007199254740991,
@@ -11047,7 +11052,7 @@
         ]
       },
       "post": {
-        "summary": "Online Chess: pay for, upgrade, turn the Fair-play camera on or off on, or move down the division's package, confirming the quote the receipt showed (`expectedOwed`; on a move down optionally `expectedForfeited`, the credits it said would not come back) and its camera answer (`cameras`). The answer is written to the division's own camera policy (the \"Camera during online play\" setting: on writes `required` unless the division is already on; off writes `off`) in the same transaction as the package, audited like a settings save (`cameraPolicy` in the answer says what was written, null when nothing was); turning the camera off on a package paid with it, before a round has opened, returns the difference like a move down. Absent, the package follows the division's camera setting as it stands (a camera paid for and then turned off in Division settings comes back) and no policy is written. Exactly once by state: a package already at the size and camera state answers `applied: false` and moves no credits, but a camera answer the division's setting does not say is still written to it (`cameraPolicy`); a refused quote there writes nothing, and when the answer meant a write (it is not the setting) it is the 409 below. A charge debits the org's Seazn credits (the soonest to expire first, bought credits last); a move down returns them (bought credits first, then those of an Event Pass that has not ended and this month's included credits; credits that have expired since the payment are forfeited, counted, never returned). A stored registration capacity above the new size is lowered to it (`capacityLoweredTo`). 409 ONLINE_QUOTE_CHANGED (carrying the fresh `quote`) when the quote changed since it was shown — the total, the forfeit, or a refusal (a round opened, the rounds raised, the places held grew) — and nothing is written; 402 ONLINE_CHESS_NO_CREDITS (`owed`, `balance`) when the credits do not cover a charge, nothing written; 402 PAYMENT_REQUIRED (`competitions.max_active`) for a charge on a billing-frozen competition and 403 ONLINE_CHESS_DISABLED for a charge unless the club is offered Online Chess — a move down is never refused by either; 422 ONLINE_FORMAT_NOT_SUPPORTED (`kind`) when the division does not play online (`kind` null) or, for a charge, holds a stage kind online play does not run. The body is strict: any other field is a 400; 409 online_camera_set_by_stage when a stage of the division sets its own camera policy (no door writes one). Organisers only (owner or admin), signed in; never an API-key route",
+        "summary": "Online Chess: pay for, upgrade, turn the Fair-play camera on or off on, or move down the division's package, confirming the quote the receipt showed (`expectedOwed`; on a move down optionally `expectedForfeited`, the credits it said would not come back) and its camera answer (`cameras`). The answer is written to the division's own camera policy (the \"Camera during online play\" setting: on writes `required` unless the division is already on; off writes `off`) in the same transaction as the package, audited like a settings save (`cameraPolicy` in the answer says what was written, null when nothing was); turning the camera off on a package paid with it, before a round has opened, returns the difference like a move down. Absent, the package follows the division's camera setting as it stands (a camera paid for and then turned off in Division settings comes back) and no policy is written. Exactly once by state: a package already at the size and camera state answers `applied: false` and moves no credits, but a camera answer the division's setting does not say is still written to it (`cameraPolicy`); a refused quote there writes nothing, and when the answer meant a write (it is not the setting) it is the 409 below. A charge debits the org's Seazn credits (the soonest to expire first, bought credits last); a move down returns them (bought credits first, then those of an Event Pass that has not ended and this month's included credits; credits that have expired since the payment are forfeited, counted, never returned). A stored registration capacity above the new size is lowered to it (`capacityLoweredTo`). 409 ONLINE_QUOTE_CHANGED (carrying the fresh `quote`) when the quote changed since it was shown — the total, the forfeit, or a refusal (a round opened, the rounds raised, the places held grew) — and nothing is written; 402 ONLINE_CHESS_NO_CREDITS (`owed`, `balance`) when the credits do not cover a charge, nothing written; 500 online_price_unread when a charge or a change that must price at the catalogue's credits per 16 players cannot read it, nothing written (a payment at the size and camera answer the package already holds needs no catalogue price); a paid change re-prices the whole package at the catalogue's rate (`creditsPer16` on the row), and a move down returns only what the new price is below what was paid; 402 PAYMENT_REQUIRED (`competitions.max_active`) for a charge on a billing-frozen competition and 403 ONLINE_CHESS_DISABLED for a charge unless the club is offered Online Chess — a move down is never refused by either; 422 ONLINE_FORMAT_NOT_SUPPORTED (`kind`) when the division does not play online (`kind` null) or, for a charge, holds a stage kind online play does not run. The body is strict: any other field is a 400; 409 online_camera_set_by_stage when a stage of the division sets its own camera policy (no door writes one). Organisers only (owner or admin), signed in; never an API-key route",
         "tags": [
           "divisions"
         ],
@@ -11076,14 +11081,13 @@
                       16,
                       32,
                       64,
-                      128,
-                      256
+                      128
                     ]
                   },
                   "expectedOwed": {
                     "type": "integer",
-                    "minimum": -32,
-                    "maximum": 32
+                    "minimum": -3200,
+                    "maximum": 3200
                   },
                   "cameras": {
                     "type": "boolean"
@@ -11091,7 +11095,7 @@
                   "expectedForfeited": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 32
+                    "maximum": 3200
                   }
                 },
                 "required": [
@@ -11102,12 +11106,12 @@
                 "examples": [
                   {
                     "size": 16,
-                    "expectedOwed": 2,
+                    "expectedOwed": 4,
                     "cameras": true
                   },
                   {
                     "size": 16,
-                    "expectedOwed": -2,
+                    "expectedOwed": -4,
                     "cameras": true,
                     "expectedForfeited": 0
                   }
@@ -11115,7 +11119,7 @@
               },
               "example": {
                 "size": 16,
-                "expectedOwed": 2,
+                "expectedOwed": 4,
                 "cameras": true
               }
             }
@@ -11163,6 +11167,11 @@
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
+                            },
+                            "creditsPer16": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 100
                             },
                             "owed": {
                               "type": "integer",
@@ -11286,7 +11295,8 @@
                                     "plan",
                                     "rounds",
                                     "rounds_above_max",
-                                    "frozen"
+                                    "frozen",
+                                    "not_on_sale"
                                   ]
                                 },
                                 {
@@ -11302,6 +11312,7 @@
                             "size",
                             "cameras",
                             "price",
+                            "creditsPer16",
                             "owed",
                             "take",
                             "shortBy",
@@ -11378,6 +11389,11 @@
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
                             },
+                            "creditsPer16": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 100
+                            },
                             "paidAt": {
                               "anyOf": [
                                 {
@@ -11434,6 +11450,7 @@
                             "creditsPaid",
                             "creditsRefunded",
                             "creditsForfeited",
+                            "creditsPer16",
                             "paidAt",
                             "paidBy",
                             "frozenAt",
@@ -11518,6 +11535,7 @@
                       "size": 16,
                       "cameras": true,
                       "price": -9007199254740991,
+                      "creditsPer16": 1,
                       "owed": -9007199254740991,
                       "take": {
                         "monthly": -9007199254740991,
@@ -11549,6 +11567,7 @@
                       "creditsPaid": -9007199254740991,
                       "creditsRefunded": -9007199254740991,
                       "creditsForfeited": -9007199254740991,
+                      "creditsPer16": 1,
                       "paidAt": "example",
                       "paidBy": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b",
                       "frozenAt": "example",
@@ -33232,14 +33251,13 @@
                           16,
                           32,
                           64,
-                          128,
-                          256
+                          128
                         ]
                       },
                       "expectedOwed": {
                         "type": "integer",
-                        "minimum": -32,
-                        "maximum": 32
+                        "minimum": -3200,
+                        "maximum": 3200
                       },
                       "cameras": {
                         "type": "boolean"
@@ -33247,7 +33265,7 @@
                       "expectedForfeited": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 32
+                        "maximum": 3200
                       }
                     },
                     "required": [
@@ -33258,12 +33276,12 @@
                     "examples": [
                       {
                         "size": 16,
-                        "expectedOwed": 2,
+                        "expectedOwed": 4,
                         "cameras": true
                       },
                       {
                         "size": 16,
-                        "expectedOwed": -2,
+                        "expectedOwed": -4,
                         "cameras": true,
                         "expectedForfeited": 0
                       }
@@ -33279,7 +33297,7 @@
                 "roundNo": 1,
                 "pay": {
                   "size": 16,
-                  "expectedOwed": 2,
+                  "expectedOwed": 4,
                   "cameras": true
                 }
               }
