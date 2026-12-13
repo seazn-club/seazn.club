@@ -33,7 +33,7 @@ import {
   assertBooks, assertRoundsFit, livePackage, onlinePackageQuote, payOnlinePackage, type PackageQuote,
 } from "@/server/usecases/online-package";
 import {
-  CATALOGUE_RATE, OLD_RATE, balance, buy, expectBooks, expectCatalogueRate, expectLeafPrices, freeze, gcPrice, liveOf, ocCompetition, ocDivision,
+  CATALOGUE_RATE, OLD_RATE, balance, buy, backdateOrgLedger, expectBooks, expectCatalogueRate, expectLeafPrices, freeze, gcPrice, liveOf, ocCompetition, ocDivision,
   ocOrg, oldRatePackage, orgLedgerCount, packageLedger, refusal, seedSwiss, type Org,
 } from "./_oc-rig";
 
@@ -281,6 +281,44 @@ describe.skipIf(!HAS_DB)("size 256 is off sale", () => {
     expect((await balance(b.o.orgId)).total, "24 came back").toBe(before + 24);
     expect(await liveOf(b.d.id)).toMatchObject({ size: 64, cameras_paid: false, credits_paid: 32, credits_refunded: 24, credits_per_16: CATALOGUE_RATE });
     expect(await expectBooks(idB, "256 with cameras moved to 64")).toBe(2);
+  });
+});
+
+// The sequence the money rules meet in one life: bought at the old rate out of this month's included credits, the month turns (those credits
+// expire), the organiser moves DOWN at the catalogue's rate (an earlier month's included credits are forfeited, never returned), then back UP.
+// Expected values are the rulebook's: held = paid - refunded - forfeited, and what a package holds is the price of its size at the rate it
+// was last priced at (16 players = 1 unit: at 2 per unit, 16 -> 2 and 32 -> 4; at the old rate 1, 64 -> 4).
+describe.skipIf(!HAS_DB)("a package bought at the old rate, through a month turn and two re-prices", () => {
+  it("move down forfeits the expired credits and re-prices at 2; moving back up credits what it still holds toward the new price", async () => {
+    const { o, d } = await rig();
+    const id = await oldRatePackage(o, d.id, 64, false); // 4 credits paid at the rate of 1, out of this month's included credits
+    expect(await expectBooks(id, "bought at the old rate"), "both books invariants checked, at the row's rate of 1").toBe(2);
+    await backdateOrgLedger(o.orgId); // the month turns: the included credits the package was paid with have expired
+    const ledgerBefore = await orgLedgerCount(o.orgId);
+
+    // Down to 16 at the catalogue's 2: 2 credits. It was paid 4, so 2 are due back, and every one of them is an EXPIRED included credit:
+    // forfeited (counted, never written), nothing returned.
+    const down = await quoteOf(o, d.id, 16);
+    expect(down, "16 at the catalogue rate, against 4 paid at the old one").toMatchObject({
+      price: 2, creditsPer16: CATALOGUE_RATE, owed: -2, back: { pack: 0, pass: 0, monthly: 0, forfeited: 2, passEnded: 0 }, refusal: null,
+    });
+    const moved = await payOnlinePackage(o.auth, d.id, { size: 16, expectedOwed: -2, expectedForfeited: 2 });
+    expect(moved.applied).toBe(true);
+    expect(await liveOf(d.id)).toMatchObject({ size: 16, credits_paid: 4, credits_refunded: 0, credits_forfeited: 2, credits_per_16: CATALOGUE_RATE });
+    const lowered = await liveOf(d.id);
+    expect(lowered.credits_paid - lowered.credits_refunded - lowered.credits_forfeited, "held = 4 - 0 - 2 = the price of 16 at 2").toBe(2);
+    expect(await expectBooks(id, "moved down with a forfeit"), "both books invariants checked, at the new rate").toBe(2);
+    expect(await orgLedgerCount(o.orgId), "a forfeit writes no ledger row").toBe(ledgerBefore);
+
+    // Back up to 32 at 2: 4 credits, less the 2 the package holds: 2 are charged (the forfeited ones are not credited again).
+    const up = await quoteOf(o, d.id, 32);
+    expect(up, "32 at the catalogue rate, against what the 16 holds").toMatchObject({ price: 4, creditsPer16: CATALOGUE_RATE, owed: 2, refusal: null });
+    const raised = await payOnlinePackage(o.auth, d.id, { size: 32, expectedOwed: 2 });
+    expect(raised.applied).toBe(true);
+    expect(await liveOf(d.id)).toMatchObject({ size: 32, credits_paid: 6, credits_refunded: 0, credits_forfeited: 2, credits_per_16: CATALOGUE_RATE });
+    const raisedRow = await liveOf(d.id);
+    expect(raisedRow.credits_paid - raisedRow.credits_refunded - raisedRow.credits_forfeited, "held = 6 - 0 - 2 = the price of 32 at 2").toBe(4);
+    expect(await expectBooks(id, "moved back up"), "both books invariants checked").toBe(2);
   });
 });
 
