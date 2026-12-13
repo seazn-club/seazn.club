@@ -3843,6 +3843,7 @@
   "entrants.lichess.reconnectRequired.unnamed": "Algunos jugadores vincularon Lichess, pero Seazn aún no puede enviar sus movimientos con esa cuenta. Pídeles que la reconecten y vuelve a añadirlos.",
   "onlineChess.entrantCap": "Las divisiones de Ajedrez en línea admiten hasta {limit} participantes.",
   "onlineChess.sizeFull": "El tamaño {size} de Ajedrez en línea no tiene más sitio. Elige el tamaño {nextSize} o mayor para hacer sitio.",
+  "onlineChess.sizeFull.largest": "Ningún tamaño de paquete de Ajedrez en línea admite más de {size} plazas. Mantén esta división en {size} plazas o menos para jugar en línea.",
   "onlineChess.turnOnTooMany": "Esta división tiene {entrants} participantes e inscripciones, y las divisiones de Ajedrez en línea admiten hasta {limit}. Quita algunos antes de activar el juego en línea.",
   "onlineChess.size.label": "Jugadores, hasta",
   "onlineChess.size.option": "{size} · hasta {rounds} rondas",

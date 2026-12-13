@@ -14,7 +14,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LOCALES, type Dict } from "@/lib/i18n-constants";
 import { t as tRuntime } from "@/lib/i18n-runtime";
-import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
+import { ONLINE_PACKAGE_CODES, ONLINE_SIZES } from "@/lib/online-chess-package";
 import { ONLINE_ENTRANT_CAP_KEYS, onlineEntrantCapText } from "@/components/v2/online-entrant-cap-refusal";
 import { ONLINE_PACKAGE_REFUSAL_KEYS, onlinePackageRefusalText } from "@/lib/online-package-refusal";
 import enUi from "@/dictionaries/en/ui.json";
@@ -405,6 +405,24 @@ describe("Online Chess credits copy: every refusal code has words, in every loca
     }
     expect(checked, "anti-vacuity: 9 codes x 4 locales").toBe(Object.values(ONLINE_PACKAGE_CODES).length * LOCALES.length);
     expect(checked).toBe(36);
+  });
+
+  // 256 came off sale (2026-12-13), so the largest size, 128, has no size above it: ONLINE_SIZE_FULL then carries `nextSize: null` (a division
+  // turning online play on that holds more places than the largest size, and the size's own full line at it). The sentence that names a next
+  // size to choose cannot say that; its own words say no package size holds more.
+  it("ONLINE_SIZE_FULL with no size above says so in each locale, naming the largest size, never an unfilled template and never the choose-a-larger-size line", () => {
+    let checked = 0;
+    for (const loc of LOCALES) {
+      const largest = ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
+      const got = onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull, extra: { size: largest, nextSize: null } }, say(loc));
+      expect(got, `${loc}: the largest-size sentence`).toBe(tRuntime(UI[loc], "onlineChess.sizeFull.largest", { size: largest }));
+      expect(got, `${loc}: names the size`).toContain(String(largest));
+      expect(got, `${loc}: not an unfilled template`).not.toMatch(/\{\w+\}/);
+      expect(got, `${loc}: not the choose-a-larger-size sentence`).not.toBe(tRuntime(UI[loc], "onlineChess.sizeFull", { size: largest, nextSize: largest }));
+      if (loc !== "en") expect(got, `${loc}: not the English sentence`).not.toBe(tRuntime(UI.en, "onlineChess.sizeFull.largest", { size: largest }));
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: 4 locales").toBe(LOCALES.length);
   });
 
   it("the production code-to-key maps agree with the verdicts (a screen re-pointed at another sentence fails here)", () => {

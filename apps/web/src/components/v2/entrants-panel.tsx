@@ -403,7 +403,8 @@ export function EntrantsPanel({
   const fail = useCallback(
     (err: unknown) => {
       // W3 T12 Phase 2: every refusal decides the recovery afresh, so a later, different one never keeps a stale button.
-      setSizeFull(err instanceof ApiV1Error && err.code === ONLINE_PACKAGE_CODES.sizeFull);
+      // ... and a bigger size is only a way out when one exists: at the largest size (`nextSize` null) the sentence says no size holds more.
+      setSizeFull(err instanceof ApiV1Error && err.code === ONLINE_PACKAGE_CODES.sizeFull && err.extra.nextSize !== null);
       setAddRoundFor(
         err instanceof ApiV1Error &&
           err.code === "SWISS_NO_ROUND_LEFT" &&

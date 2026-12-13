@@ -67,7 +67,7 @@ import { EntrantsPanel, type EntrantsPanelEligibility } from "@/components/v2/en
 import { DivisionRulesStrip, expandRules, stripPropsOf } from "./_rules-strip";
 import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, ONLINE_DIVISION_FULL, ONLINE_PLAY_TOO_MANY_ENTRANTS } from "@/lib/online-chess";
 import { assertOnlinePlayFits, onlineDivisionFullError, onlineSizeFullError } from "@/server/external-play/online-entrant-cap";
-import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
+import { ONLINE_PACKAGE_CODES, ONLINE_SIZES } from "@/lib/online-chess-package";
 import { v1 } from "@/server/api-v1/http";
 import type { EffectiveEntrantModel } from "@seazn/engine/sport";
 
@@ -95,6 +95,10 @@ const FULL = (): Refusal => asRefusal(onlineDivisionFullError());
 /** The REAL refusal of a door that would put the division past the SIZE its organiser bought (Online Chess credits, spec §7.6): 16 here. */
 const SIZE_FULL = (): Refusal => asRefusal(onlineSizeFullError(16));
 const SIZE_WORDS = () => tRuntime(EN_UI, "onlineChess.sizeFull", { size: 16, nextSize: 32 });
+/** The largest size on sale, read off the ladder (256 came off sale on 2026-12-13): nothing above it, so its refusal carries `nextSize: null`. */
+const LARGEST = ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
+const SIZE_FULL_LARGEST = (): Refusal => asRefusal(onlineSizeFullError(LARGEST));
+const LARGEST_WORDS = () => tRuntime(EN_UI, "onlineChess.sizeFull.largest", { size: LARGEST });
 /** The REAL refusal of the online switch for a division holding `n` entrants. */
 function tooMany(n: number): Refusal {
   try {
@@ -162,6 +166,21 @@ describe("EntrantsPanel: an online chess division that is full says so in the or
     expect(island.tree().some((e) => e.type === UpgradeGate), "no paywall").toBe(false);
   });
 
+  it("ONLINE_SIZE_FULL at the largest size (no size above it): the sentence says no package size holds more, from the dictionary and not the server's English, and no UpgradeGate", async () => {
+    const refusal = SIZE_FULL_LARGEST();
+    expect(refusal.code, "premise: the real refusal carries the size's own code").toBe(ONLINE_PACKAGE_CODES.sizeFull);
+    expect(refusal.extra, "premise: the largest size, and no next one").toEqual({ size: LARGEST, nextSize: null });
+    const island = await addRefusedWith(refusal);
+    const shown = textOf(banner(island.tree())!);
+    expect(shown).toBe(LARGEST_WORDS());
+    expect(shown, "the dictionary's sentence, not the server's").not.toBe(SERVER_WORDING);
+    expect(shown, "it names the largest size").toContain(String(LARGEST));
+    expect(shown, "it says no size holds more").toMatch(/no .*size holds more than/i);
+    expect(shown, "no way out through a larger size: none is sold").not.toMatch(/choose|larger|bigger/i);
+    expect(shown, "a capacity limit, not an upsell").not.toMatch(/upgrade|plan\b|raise|pro\b/i);
+    expect(island.tree().some((e) => e.type === UpgradeGate), "no paywall").toBe(false);
+  });
+
   // Online Chess credits (plan Task 12): the size sentence names the way out - a bigger size - and the panel offers it: a "Change size" link to the
   // Fixtures tab, where the size select and the pay line are. The other full refusal (256, the most any size holds) is not lifted by a size, so it
   // offers none.
@@ -184,6 +203,16 @@ describe("EntrantsPanel: an online chess division that is full says so in the or
     expect(link, "the link is offered").toBeDefined();
     expect(propsOf(link!).href).toBe(CHANGE_SIZE);
     expect(textOf(link!).trim()).toBe(tRuntime(EN_UI, "onlineChess.sizeFull.change"));
+  });
+
+  it("ONLINE_SIZE_FULL at the largest size offers none either: there is no larger size to change to, so the link would lead nowhere", async () => {
+    const island = await addRefusedWithLink(SIZE_FULL_LARGEST());
+    expect(textOf(banner(island.tree())!), "premise: the largest-size sentence is up").toBe(LARGEST_WORDS());
+    expect(changeSize(island.tree())).toBeUndefined();
+    // ... while the same link, address and screen, is offered for a refusal that HAS a size above (the pair that makes the line above mean it).
+    net.calls.length = 0;
+    const smaller = await addRefusedWithLink(SIZE_FULL());
+    expect(changeSize(smaller.tree()), "the control: a size above 16 exists").toBeDefined();
   });
 
   it("ONLINE_DIVISION_FULL (256) offers none: no size lifts it", async () => {
@@ -399,6 +428,8 @@ describe("the two sentences exist in all four locales, each in its own words, wi
     [ONLINE_PLAY_TOO_MANY_ENTRANTS]: ["{limit}", "{entrants}"],
     [ONLINE_PACKAGE_CODES.sizeFull]: ["{size}", "{nextSize}"],
   } as const;
+  /** The fourth sentence: the size's refusal with no size above it (`nextSize` null), `ONLINE_SIZE_FULL_LARGEST_KEY`. */
+  const LARGEST_KEY = "onlineChess.sizeFull.largest";
 
   it("every locale carries every key with its placeholders, and es/fr/nl are not the English text", async () => {
     const { ONLINE_ENTRANT_CAP_KEYS } = await import("../online-entrant-cap-refusal");
@@ -414,10 +445,23 @@ describe("the two sentences exist in all four locales, each in its own words, wi
       }
     }
     expect(checked, "anti-vacuity: 4 locales x 3 keys").toBe(LOCALES.length * 3);
+    // The largest-size sentence, in each locale: its own words, the size it names, and no `{nextSize}` to leave unfilled.
+    const { ONLINE_SIZE_FULL_LARGEST_KEY } = await import("../online-entrant-cap-refusal");
+    expect(ONLINE_SIZE_FULL_LARGEST_KEY, "the production key is the one this table reads").toBe(LARGEST_KEY);
+    let largest = 0;
+    for (const loc of LOCALES) {
+      const text = DICTS[loc][LARGEST_KEY];
+      expect(typeof text === "string" && text.trim().length > 0, `${loc} ${LARGEST_KEY}`).toBe(true);
+      expect(text as string, `${loc} carries {size}`).toContain("{size}");
+      expect(text as string, `${loc} names no next size: there is none`).not.toContain("{nextSize}");
+      if (loc !== "en") expect(text, `${loc} is translated`).not.toBe(DICTS.en[LARGEST_KEY]);
+      largest += 1;
+    }
+    expect(largest, "anti-vacuity: 4 locales").toBe(LOCALES.length);
   });
 
   it("English says capacity and nothing about plans, upgrading or Pro (a capacity limit is not an upsell)", () => {
-    for (const key of ["onlineChess.entrantCap", "onlineChess.turnOnTooMany", "onlineChess.sizeFull"]) {
+    for (const key of ["onlineChess.entrantCap", "onlineChess.turnOnTooMany", "onlineChess.sizeFull", LARGEST_KEY]) {
       expect(DICTS.en[key] as string, key).not.toMatch(/upgrade|plan\b|raise|pro\b/i);
     }
   });
@@ -435,7 +479,9 @@ describe("onlineEntrantCapText: only the two codes, and only with the numbers it
     );
     expect(onlineEntrantCapText({ code: ONLINE_PLAY_TOO_MANY_ENTRANTS, extra: { limit: MAX } }, say), "no count to name: the server's own words stay").toBeNull();
     expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull, extra: { size: 16, nextSize: 32 } }, say), "the size's sentence").toBe(SIZE_WORDS());
-    expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull, extra: { size: 16, nextSize: null } }, say), "no next size to name: the server's own words stay").toBeNull();
+    expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull, extra: { size: LARGEST, nextSize: null } }, say), "no next size: the largest-size sentence").toBe(LARGEST_WORDS());
+    expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull, extra: { size: 16 } }, say), "a next size left out (not null): the server's own words stay").toBeNull();
+    expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull, extra: { nextSize: null } }, say), "no size to name: the server's own words stay").toBeNull();
     expect(onlineEntrantCapText({ code: ONLINE_PACKAGE_CODES.sizeFull }, say), "no numbers at all").toBeNull();
     expect(onlineEntrantCapText({ code: ONLINE_PLAY_TOO_MANY_ENTRANTS, extra: { limit: MAX, entrants: 130 } }, say)).toBe(
       tRuntime(EN_UI, "onlineChess.turnOnTooMany", { entrants: 130, limit: MAX }),

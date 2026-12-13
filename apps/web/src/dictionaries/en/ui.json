@@ -3897,6 +3897,7 @@
   "entrants.lichess.reconnectRequired.unnamed": "Some players linked Lichess, but Seazn can't submit their moves with it yet. Ask them to reconnect it, then add them again.",
   "onlineChess.entrantCap": "Online Chess divisions hold up to {limit} entrants.",
   "onlineChess.sizeFull": "Online Chess size {size} has no room for more. Choose size {nextSize} or larger to make room.",
+  "onlineChess.sizeFull.largest": "No Online Chess package size holds more than {size} places. Keep this division to {size} places or fewer to play online.",
   "onlineChess.turnOnTooMany": "This division has {entrants} entrants and sign-ups, and Online Chess divisions hold up to {limit}. Remove some before turning online play on.",
   "onlineChess.size.label": "Players, up to",
   "onlineChess.size.option": "{size} · up to {rounds} rounds",

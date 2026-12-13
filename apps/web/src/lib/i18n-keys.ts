@@ -5450,6 +5450,7 @@ export type DictionaryKey =
   | "onlineChess.size.plan.unknown"
   | "onlineChess.sizeFull"
   | "onlineChess.sizeFull.change"
+  | "onlineChess.sizeFull.largest"
   | "onlineChess.switchOff.body.one"
   | "onlineChess.switchOff.body.other"
   | "onlineChess.switchOff.confirm"

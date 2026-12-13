@@ -3897,6 +3897,7 @@
   "entrants.lichess.reconnectRequired.unnamed": "Certains joueurs ont lié Lichess, mais Seazn ne peut pas encore jouer leurs coups avec ce compte. Demandez-leur de le reconnecter, puis ajoutez-les à nouveau.",
   "onlineChess.entrantCap": "Les divisions d'Échecs en ligne accueillent jusqu'à {limit} participants.",
   "onlineChess.sizeFull": "La taille {size} des Échecs en ligne n'a plus de place. Choisissez la taille {nextSize} ou plus pour faire de la place.",
+  "onlineChess.sizeFull.largest": "Aucune taille de forfait d'Échecs en ligne n'accueille plus de {size} places. Gardez cette division à {size} places ou moins pour jouer en ligne.",
   "onlineChess.turnOnTooMany": "Cette division compte {entrants} participants et inscriptions, et les divisions d'Échecs en ligne en accueillent jusqu'à {limit}. Retirez-en avant d'activer le jeu en ligne.",
   "onlineChess.size.label": "Joueurs, jusqu'à",
   "onlineChess.size.option": "{size} · jusqu'à {rounds} rondes",
