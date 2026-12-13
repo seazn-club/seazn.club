@@ -107,6 +107,9 @@ export interface OnlinePackageFacts {
   rounds: number;
   /** Priced with the Fair-play camera (P9). */
   cameras: boolean;
+  /** The catalogue's credits per 16 players (the plan row `online_chess.credits_per_16`), read by the server: what a package bought or changed
+   *  today is priced at. A package already paid keeps the rate it was bought at (`stored.paid.creditsPer16`). */
+  creditsPer16: number;
   /** What the org holds (the quote's balance; the builder page's projected one). */
   balance: number;
   /** Where credits are bought (opens in a new tab). */
@@ -117,8 +120,9 @@ export interface OnlinePackageFacts {
 
 /** The saved strip's package: the facts and the live package row. */
 export interface OnlinePackageStrip extends OnlinePackageFacts {
-  /** The live package row; null while the division has none (online play off). `paid`: the paid state at the row's own size. */
-  stored: { size: OnlineSize; paid: { size: OnlineSize; camerasPaid: boolean } | null; frozen: boolean } | null;
+  /** The live package row; null while the division has none (online play off). `paid`: the paid state at the row's own size, and the rate
+   *  it was priced at. */
+  stored: { size: OnlineSize; paid: { size: OnlineSize; camerasPaid: boolean; creditsPer16: number } | null; frozen: boolean } | null;
   /** The checkout return (`?oc=pay`): the receipt reopens for it, once per arrival; null on an ordinary visit. */
   receipt: OnlineReceiptRequest | null;
   /** Who pays and in which currency, for the credits chooser a short balance opens inside the receipt. Null: the chooser is a link to the
@@ -706,6 +710,7 @@ export function DivisionRulesStrip({
             held={pkg.held}
             rounds={pkg.rounds}
             cameras={pkg.cameras}
+            creditsPer16={pkg.creditsPer16}
             paid={stored?.paid ?? null}
             onChange={(size) => pickSize?.(size)}
             onPaidPick={(size) => setPaidPick((prev) => ({ size, n: (prev?.n ?? 0) + 1 }))}
@@ -719,7 +724,7 @@ export function DivisionRulesStrip({
           )}
           {/* The money line is for a package still to be bought; a paid one has its receipt. Nothing here spends. */}
           {sizeChoice !== null && stored?.paid == null && (
-            <OnlinePriceLine quote={{ price: packagePrice(sizeChoice, pkg.cameras), balance: pkg.balance }} buyMoreHref={pkg.buyMoreHref} />
+            <OnlinePriceLine quote={{ price: packagePrice(sizeChoice, pkg.cameras, pkg.creditsPer16), balance: pkg.balance }} buyMoreHref={pkg.buyMoreHref} />
           )}
         </div>
       )}
@@ -781,6 +786,7 @@ export function DivisionRulesStrip({
             held={onlinePackage.held}
             rounds={onlinePackage.rounds}
             cameras={onlinePackage.cameras}
+            creditsPer16={onlinePackage.creditsPer16}
             viewerPlan={viewerPlan}
             canEdit={canEdit}
             request={onlinePackage.receipt}

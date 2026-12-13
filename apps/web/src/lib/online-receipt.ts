@@ -12,7 +12,7 @@
 //  * the confirm button reads the quote that is ON SCREEN (`confirmOf`), and a quote read for another size or camera choice is not it.
 import { OnlinePackageQuote } from "@/server/api-v1/schemas/online-package";
 import { ONLINE_PACKAGE_CODES, ONLINE_SIZES, includedRounds, isOnlineSize, packagePrice, type OnlineSize } from "@/lib/online-chess-package";
-import { onlineSizeOptions, type OnlineSizeDisabled } from "@/lib/online-size-options";
+import { onlineSizeOptions, sizePriceFor, type OnlineSizeDisabled } from "@/lib/online-size-options";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import type { StreamCreditPack, StreamPackSize } from "@/lib/stream-credit-packs";
 import { streamPacksOnSale } from "@/lib/stream-packs-on-sale";
@@ -177,9 +177,10 @@ export interface SizeConsequence {
 export interface ReceiptSizeRow {
   size: OnlineSize;
   rounds: number;
-  /** The leaf's price at the receipt's camera answer. */
+  /** The price at the receipt's camera answer: at the package's own rate for the size and answer it already holds, else at the
+   *  catalogue's (`sizePriceFor`: the server's quote makes the same split). */
   price: number;
-  /** On a paid row: the price less what the row's own size and camera state cost (> 0 pay, < 0 back). Null when unpaid. */
+  /** On a paid row: the price less what the row's own size and camera state cost at the row's own rate (> 0 pay, < 0 back). Null when unpaid. */
   diff: number | null;
   disabled: OnlineSizeDisabled | null;
   /** The size the package already is (paid), or the stored size the organiser chose (unpaid): the one a payment does not move. */
@@ -199,22 +200,28 @@ export function receiptSizeRows(a: {
   held: number;
   rounds: number;
   cameras: boolean;
-  paid: { size: OnlineSize; camerasPaid: boolean } | null;
+  /** The catalogue's credits per 16 players: what any size the package does not already hold is priced at. */
+  creditsPer16: number;
+  paid: { size: OnlineSize; camerasPaid: boolean; creditsPer16: number } | null;
 }): ReceiptSizeRow[] {
-  // `paid: null` so the options price at the answer alone (they would otherwise add a paid camera, as the size select does).
-  const options = onlineSizeOptions({ planCap: a.planCap, held: a.held, rounds: a.rounds, cameras: a.cameras, paid: null });
-  const holds = a.paid === null ? null : packagePrice(a.paid.size, a.paid.camerasPaid);
+  // `paid: null` so the options price at the answer alone (they would otherwise add a paid camera, as the size select does); the price
+  // of each row is then taken at the package's own rate where it is the package it already holds.
+  const options = onlineSizeOptions({ planCap: a.planCap, held: a.held, rounds: a.rounds, cameras: a.cameras, paid: null, creditsPer16: a.creditsPer16 });
+  const holds = a.paid === null ? null : packagePrice(a.paid.size, a.paid.camerasPaid, a.paid.creditsPer16);
   return options
     .filter((o) => !(a.mode === "change" && o.size === a.reference))
-    .map((o): ReceiptSizeRow => ({
-      size: o.size,
-      rounds: o.rounds,
-      price: o.price,
-      diff: holds === null ? null : o.price - holds,
-      disabled: o.disabled,
-      reference: o.size === a.reference,
-      consequence: o.disabled === null && o.size < a.reference ? { held: a.held, size: o.size } : null,
-    }));
+    .map((o): ReceiptSizeRow => {
+      const price = sizePriceFor(o.size, a.cameras, a);
+      return {
+        size: o.size,
+        rounds: o.rounds,
+        price,
+        diff: holds === null ? null : price - holds,
+        disabled: o.disabled,
+        reference: o.size === a.reference,
+        consequence: o.disabled === null && o.size < a.reference ? { held: a.held, size: o.size } : null,
+      };
+    });
 }
 
 /** The size the receipt opens on. `payAndOpen` (decision 15): the size the organiser CHOSE, i.e. the stored one - never the smallest that
@@ -243,6 +250,7 @@ export const RECEIPT_REFUSAL_KEYS = {
   rounds: "onlineChess.receipt.refused.rounds",
   rounds_above_max: "onlineChess.roundsAboveMax",
   frozen: "onlineChess.receipt.refused.frozen",
+  not_on_sale: "onlineChess.receipt.refused.offSale",
 } as const satisfies Record<NonNullable<ReceiptQuote["refusal"]>, string>;
 
 export function refusalCopyOf(quote: ReceiptQuote & { refusal: NonNullable<ReceiptQuote["refusal"]> }): { key: (typeof RECEIPT_REFUSAL_KEYS)[keyof typeof RECEIPT_REFUSAL_KEYS]; vars: Record<string, number> } {
@@ -252,7 +260,8 @@ export function refusalCopyOf(quote: ReceiptQuote & { refusal: NonNullable<Recei
     case "rounds": return { key, vars: { rounds: quote.rounds } };
     case "rounds_above_max": return { key, vars: { max: includedRounds(ONLINE_SIZES[ONLINE_SIZES.length - 1]!) } };
     case "plan":
-    case "frozen": return { key, vars: {} };
+    case "frozen":
+    case "not_on_sale": return { key, vars: {} };
   }
 }
 

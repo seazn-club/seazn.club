@@ -3996,6 +3996,7 @@
   "onlineChess.receipt.refused.plan": "Votre offre n'inclut pas cette taille.",
   "onlineChess.receipt.refused.rounds": "Cette taille inclut moins de rondes que vos {rounds}.",
   "onlineChess.receipt.refused.frozen": "Une ronde est ouverte, la taille et la caméra ne peuvent donc plus changer.",
+  "onlineChess.receipt.refused.offSale": "Cette taille n'est plus proposée. Choisissez l'une des tailles de la liste.",
   "onlineChess.receipt.confirm.payOpen.one": "Payer {count} crédit et ouvrir la ronde",
   "onlineChess.receipt.confirm.payOpen.other": "Payer {count} crédits et ouvrir la ronde",
   "onlineChess.receipt.confirm.moveDown.one": "Descendre · {count} crédit rendu",

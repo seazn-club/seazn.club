@@ -33,7 +33,9 @@ import { OnlineReceipt } from "./receipt";
 export interface OnlinePackageHostProps {
   divisionId: string;
   /** The live package row; null while the division has none (online play off): nothing is drawn. */
-  stored: { size: OnlineSize; paid: { size: OnlineSize; camerasPaid: boolean } | null; frozen: boolean } | null;
+  stored: { size: OnlineSize; paid: { size: OnlineSize; camerasPaid: boolean; creditsPer16: number } | null; frozen: boolean } | null;
+  /** The catalogue's credits per 16 players: what an unpaid package costs, and what any change to a paid one is priced at. */
+  creditsPer16: number;
   planCap: number | null;
   held: number;
   rounds: number;
@@ -151,7 +153,7 @@ export function OnlinePackageHost(p: OnlinePackageHostProps): ReactNode {
         <OnlinePayLine
           held={p.held}
           size={stored.size}
-          owed={packagePrice(stored.size, p.cameras)}
+          owed={packagePrice(stored.size, p.cameras, p.creditsPer16)}
           onChangeSize={p.onChangeSize}
           onPay={() => startOpen("pay", stored.size)}
           readOnly={!p.canEdit}
@@ -167,7 +169,7 @@ export function OnlinePackageHost(p: OnlinePackageHostProps): ReactNode {
         <OnlineReceipt
           key={open.n}
           mode={open.mode}
-          facts={{ planCap: p.planCap, held: p.held, rounds: p.rounds, cameras: p.cameras, paid: stored.paid, storedSize: stored.size, viewerPlan: p.viewerPlan }}
+          facts={{ planCap: p.planCap, held: p.held, rounds: p.rounds, cameras: p.cameras, creditsPer16: p.creditsPer16, paid: stored.paid, storedSize: stored.size, viewerPlan: p.viewerPlan }}
           size={open.size}
           cameras={open.cameras}
           quote={null}

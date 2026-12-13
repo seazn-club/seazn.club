@@ -349,7 +349,7 @@ export function DivisionBuilder({
    *  the club holds (net of what its other drafts and unpaid packages will need), and where to buy more. Absent: the strip draws no
    *  size select, but a Create still sends the size that covers the drafted rounds (a division is never made online with a size
    *  its own stages would be refused on). */
-  onlinePackage?: { planCap: number | null; balance: number; buyMoreHref: string };
+  onlinePackage?: { planCap: number | null; creditsPer16: number; balance: number; buyMoreHref: string };
   /** The public dictionary's `format.*` / `format.points.*` slices, for the rules' words (the strip and the receipt). */
   ruleDict?: Dict;
   pointsDict?: Dict;
@@ -613,7 +613,7 @@ export function DivisionBuilder({
   const onlineSize = lichess
     ? onlineSizeChoice({ planCap: onlinePackage?.planCap ?? null, held: 0, rounds: draftRounds, cameras: draftCameras, paid: null, picked: onlineSizePicked, locked: null })
     : null;
-  const onlinePrice = onlineSize === null ? 0 : packagePrice(onlineSize, draftCameras);
+  const onlinePrice = onlineSize === null || onlinePackage === undefined ? 0 : packagePrice(onlineSize, draftCameras, onlinePackage.creditsPer16);
   const onlineFormatRefused = lichess && onlineRefusedKind(draftStageKinds) !== null;
   // m8 (C9 fix round 1): an online division plays its Lichess control, so its slot is that control's length (both clocks
   // spent) - until the organiser types a length, which always stands. The seed, the estimates and Review all read this.
@@ -1433,6 +1433,7 @@ export function DivisionBuilder({
                       held: 0,
                       rounds: draftRounds,
                       cameras: draftCameras,
+                      creditsPer16: onlinePackage.creditsPer16,
                       balance: onlinePackage.balance,
                       buyMoreHref: onlinePackage.buyMoreHref,
                       stageKinds: draftStageKinds,

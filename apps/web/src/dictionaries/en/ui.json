@@ -3996,6 +3996,7 @@
   "onlineChess.receipt.refused.plan": "Your plan does not include this size.",
   "onlineChess.receipt.refused.rounds": "This size includes fewer rounds than your {rounds}.",
   "onlineChess.receipt.refused.frozen": "A round has opened, so the size and the camera can no longer change.",
+  "onlineChess.receipt.refused.offSale": "This size is no longer sold. Pick one of the sizes in the list.",
   "onlineChess.receipt.confirm.payOpen.one": "Pay {count} credit and open the round",
   "onlineChess.receipt.confirm.payOpen.other": "Pay {count} credits and open the round",
   "onlineChess.receipt.confirm.moveDown.one": "Move down · {count} credit back",

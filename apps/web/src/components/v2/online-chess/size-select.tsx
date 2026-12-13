@@ -4,8 +4,8 @@
 // One control for both homes of the choice - the Division rules strip's draft mode (the builder's step 3) and its saved mode (the
 // division page's Fixtures tab) - so the options, their greying and their words are written once.
 //
-// Every number is the price leaf's (`lib/online-chess-package`: the ladder, the rounds each size includes, the price table), reached
-// through `onlineSizeOptions`; the reasons a size is greyed are the SERVER's refusal order, one size at a time. A paid row never saves
+// Every number is the price leaf's (`lib/online-chess-package`: the sizes on sale, the rounds each size includes, the price arithmetic at the
+// rate the server read), reached through `onlineSizeOptions`; the reasons a size is greyed are the SERVER's refusal order, one size at a time. A paid row never saves
 // a size from here: a pick calls `onPaidPick` (the receipt, Task 12) and the select keeps showing the paid size.
 import type { ReactNode } from "react";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
@@ -27,8 +27,10 @@ export interface OnlineSizeSelectProps {
   rounds: number;
   /** Whether the division is priced with the Fair-play camera. */
   cameras: boolean;
-  /** The PAID package, when there is one: its size and whether its camera was paid. */
-  paid: { size: OnlineSize; camerasPaid: boolean } | null;
+  /** The catalogue's credits per 16 players: what any size the package does not already hold costs per 16 players. */
+  creditsPer16: number;
+  /** The PAID package, when there is one: its size, whether its camera was paid, and the rate it was priced at (a package keeps it). */
+  paid: { size: OnlineSize; camerasPaid: boolean; creditsPer16: number } | null;
   /** An unpaid pick. */
   onChange: (size: OnlineSize) => void;
   /** A pick on a PAID row: the receipt's door, never a save. Absent: the pick is dropped. */
@@ -66,7 +68,7 @@ export function OnlineSizeSelect(p: OnlineSizeSelectProps): ReactNode {
   const plural = useMsgPlural();
   // The plan this select is told wins; `unknown` leaves the competition layout's own answer.
   const step = useLimitStep(p.viewerPlan === "unknown" ? undefined : p.viewerPlan);
-  const options = onlineSizeOptions({ planCap: p.planCap, held: p.held, rounds: p.rounds, cameras: p.cameras, paid: p.paid });
+  const options = onlineSizeOptions({ planCap: p.planCap, held: p.held, rounds: p.rounds, cameras: p.cameras, paid: p.paid, creditsPer16: p.creditsPer16 });
   const readOnly = p.frozen === true;
 
   function pick(raw: string): void {

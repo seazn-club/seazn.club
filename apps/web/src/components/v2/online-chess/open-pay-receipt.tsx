@@ -47,7 +47,7 @@ export function OpenPayReceipt(p: OpenPayReceiptProps) {
   return (
     <OnlineReceipt
       mode="payAndOpen"
-      facts={{ planCap: null, held: q.held, rounds: q.rounds, cameras: q.cameras, paid: null, storedSize: q.size, viewerPlan: p.viewerPlan }}
+      facts={{ planCap: null, held: q.held, rounds: q.rounds, cameras: q.cameras, creditsPer16: q.creditsPer16, paid: null, storedSize: q.size, viewerPlan: p.viewerPlan }}
       size={size}
       quote={first}
       warnings={{ noInvitable: ask.invitable === 0 }}

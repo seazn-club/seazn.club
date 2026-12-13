@@ -5383,6 +5383,7 @@ export type DictionaryKey =
   | "onlineChess.receipt.offSale"
   | "onlineChess.receipt.refused.frozen"
   | "onlineChess.receipt.refused.held"
+  | "onlineChess.receipt.refused.offSale"
   | "onlineChess.receipt.refused.plan"
   | "onlineChess.receipt.refused.rounds"
   | "onlineChess.receipt.row.backBought"

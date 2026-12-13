@@ -3942,6 +3942,7 @@
   "onlineChess.receipt.refused.plan": "Je abonnement bevat dit formaat niet.",
   "onlineChess.receipt.refused.rounds": "Dit formaat bevat minder rondes dan jouw {rounds}.",
   "onlineChess.receipt.refused.frozen": "Er is een ronde geopend, dus het formaat en de camera kunnen niet meer veranderen.",
+  "onlineChess.receipt.refused.offSale": "Dit formaat wordt niet meer verkocht. Kies een van de formaten in de lijst.",
   "onlineChess.receipt.confirm.payOpen.one": "{count} credit betalen en de ronde openen",
   "onlineChess.receipt.confirm.payOpen.other": "{count} credits betalen en de ronde openen",
   "onlineChess.receipt.confirm.moveDown.one": "Afschalen · {count} credit terug",

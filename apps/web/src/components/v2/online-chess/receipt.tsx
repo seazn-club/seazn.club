@@ -41,8 +41,10 @@ export interface ReceiptFacts {
   rounds: number;
   /** The division's camera setting says the Fair-play camera is on (P9): what EVERY receipt's camera answer opens at (fix I2). */
   cameras: boolean;
-  /** The paid package, when there is one. */
-  paid: { size: OnlineSize; camerasPaid: boolean } | null;
+  /** The catalogue's credits per 16 players: what any size the package does not already hold is priced at. */
+  creditsPer16: number;
+  /** The paid package, when there is one, with the rate it was priced at (a package keeps it). */
+  paid: { size: OnlineSize; camerasPaid: boolean; creditsPer16: number } | null;
   /** The size the row stores: the one an unpaid receipt calls "your choice". */
   storedSize: OnlineSize;
   viewerPlan: ViewerPlan;
@@ -197,6 +199,7 @@ export function OnlineReceipt(props: OnlineReceiptProps): ReactNode {
         held: facts.held,
         rounds: facts.rounds,
         cameras: state.cameras,
+        creditsPer16: facts.creditsPer16,
         paid: facts.paid,
       })
     : [];
