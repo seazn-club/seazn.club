@@ -20,14 +20,19 @@ import "server-only";
 //    caller's transaction (lib/db.ts forbids a pooled read inside one).
 //  * ONE clock, the database's: "this month" and the month's last day come from the transaction's own `now()`, the instant every
 //    ledger row would be dated by, never from a JS Date.
+//  * THE RATE (owner ruling 2026-12-13): a package keeps the rate it was bought at. The size and camera answer a paid package already
+//    holds are valued at ITS rate (what it paid); anything else, a purchase or any paid change, is priced at the catalogue's rate
+//    (`creditsPer16`, read before the transaction, null when unreadable: only a price that needs it is refused, `online_price_unread`).
+//    `owed` is the price less what the row's own size and camera answer cost at the row's own rate, so a move down never refunds
+//    what was not paid. The quote says the rate its price is at (`creditsPer16`): the pay door writes exactly that to the row.
 //  * A refusal carries no split: when a size is refused nothing will be written, so `take` and `back` are null; `owed` still
 //    says the arithmetic. The refusals are decided in ONE order, the first that holds:
-//    frozen, below_held, plan, rounds_above_max, rounds.
+//    frozen, not_on_sale, below_held, plan, rounds_above_max, rounds.
 import { sql, type Tx } from "@/lib/db";
 import { getLimit } from "@/lib/entitlements";
 import { HttpError } from "@/lib/errors";
 import {
-  ONLINE_SIZES, includedRounds, isOnlineSize, packagePrice, sizeAllowedByPlan, sizeForRounds, type OnlineSize,
+  ONLINE_SIZES_STORED, includedRounds, isOnSaleSize, isOnlineSize, packagePrice, sizeAllowedByPlan, sizeForRounds, type OnlineSize,
 } from "@/lib/online-chess-package";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { countOnlineHeld } from "@/server/external-play/online-entrant-cap";
@@ -35,19 +40,23 @@ import type { CreditHoldings } from "@/server/usecases/event-pass/credits";
 import { projectMonthlyRollDelta, streamHoldings, streamMonthlyRate } from "@/server/usecases/stream-credits";
 import { CAMERA_CHOICE_ON } from "@/server/usecases/division-camera-policy";
 import { planDebit, planReturn, returnableFor, splitOf, transactionNow } from "./ledger";
+import { OnlinePriceUnreadError, readOnlineRate } from "./rate";
 import { countedRounds, derivedCameras, livePackage } from "./read";
 import type { BucketSplit, PackageFacts, PackageRow, ReturnPlan } from "./types";
 
 export type PackageQuote = {
-  /** The size asked about (not the row's: a quote can be asked about any size on the ladder). */
+  /** The size asked about (not the row's: a quote can be asked about any size on the ladder; 256 is off sale and refused for a purchase). */
   size: OnlineSize;
   /** What the price assumes: the organiser's answer (`cameras`) when one was given; otherwise the policy's cameras, or a camera price
    *  already paid. */
   cameras: boolean;
-  /** Credits to buy `size` at `cameras`. */
+  /** Credits to buy `size` at `cameras`, at `creditsPer16`. */
   price: number;
-  /** price − the price already paid for the row's own size and cameras (a paid row), else the full price. > 0 to pay, < 0 to
-   *  return, 0 nothing. */
+  /** The credits per 16 players `price` is at: the paid package's own rate when the size and camera answer asked are the ones it
+   *  already holds (it is valued at what it paid), else the catalogue's. A payment writes this to the package row. */
+  creditsPer16: number;
+  /** price − the price already paid for the row's own size and cameras at the row's own rate (a paid row), else the full price. > 0
+   *  to pay, < 0 to return, 0 nothing. */
   owed: number;
   /** When `owed` > 0, no refusal, and the balance covers it: how the debit splits (what would be lost first, P4). Null otherwise
    *  — including a SHORT balance (`owed` > 0, `take` null, no refusal: the receipt offers Buy credits, and `shortBy` says how many). */
@@ -65,7 +74,7 @@ export type PackageQuote = {
   /** Places held, and Swiss rounds counted, as the quote judged them. */
   held: number;
   rounds: number;
-  refusal: null | "below_held" | "plan" | "rounds" | "rounds_above_max" | "frozen";
+  refusal: null | "below_held" | "plan" | "rounds" | "rounds_above_max" | "frozen" | "not_on_sale";
   /** Whether the row's PAID package covers the division as it stands (spec §7.6: places held, counted rounds and cameras, and
    *  nothing else): a live paid row, not frozen, whose own size holds the places and includes the rounds, and whose camera price
    *  is paid when the policy needs cameras. A fact about the package, not about the size asked: it is the same for every `size`
@@ -99,7 +108,9 @@ export function lastDayOfUtcMonth(now: Date): string {
 }
 
 /** The first refusal that holds for `size`, in ONE order: frozen, below_held, plan, rounds_above_max, rounds. A caller that must
- *  judge the places and rounds without the plan passes `planCap: null` (the plan allows every size). */
+ *  judge the places and rounds without the plan passes `planCap: null` (the plan allows every size). Whether the size is on sale is
+ *  NOT asked here: a paid package of 256 is still judged at its own size (`covers`); `quoteLocked` adds `not_on_sale` for a size that is
+ *  bought, second in the order, after frozen. */
 export function refusalFor(size: OnlineSize, facts: PackageFacts, frozen: boolean): PackageQuote["refusal"] {
   if (frozen) return "frozen";
   if (size < facts.held) return "below_held";
@@ -142,16 +153,17 @@ export async function backFor(tx: Tx, row: PackageRow, credits: number): Promise
 
 /** The quote for `size`, under the caller's transaction (and, for a writer, its locks: the `division:` lock, the org money lock
  *  and the package row, spec §7.3 — the quote takes none of them itself). `facts` are the division's, read in the same
- *  transaction (`readPackageFacts`); `rate` is the org's plan rate, read before it. The division must belong to `orgId` (a
+ *  transaction (`readPackageFacts`); `rate` is the org's plan rate and `creditsPer16` the catalogue's price rate (`readOnlineRate`,
+ *  null when unreadable), both read before it. The division must belong to `orgId` (a
  *  foreign or unknown division is a 404) and so must its package row (a mismatch is a named 500: "cannot happen", and money
  *  must never be quoted across tenants). A size off the ladder and facts that are not counts are RangeErrors: bugs upstream,
  *  never priced. */
 export async function quoteLocked(
   tx: Tx,
-  a: { orgId: string; divisionId: string; size: OnlineSize; cameras?: boolean; rate: number },
+  a: { orgId: string; divisionId: string; size: OnlineSize; cameras?: boolean; rate: number; creditsPer16: number | null },
   facts: PackageFacts,
 ): Promise<PackageQuote> {
-  if (!isOnlineSize(a.size)) throw new RangeError(`size ${String(a.size)} is not on the ladder (${ONLINE_SIZES.join(", ")})`);
+  if (!isOnlineSize(a.size)) throw new RangeError(`size ${String(a.size)} is not on the ladder (${ONLINE_SIZES_STORED.join(", ")})`);
   assertWhole(facts.held, "places held");
   assertWhole(facts.rounds, "counted rounds");
 
@@ -170,21 +182,29 @@ export async function quoteLocked(
   // returns its price, exactly as the receipt (which opens at the setting) quotes "No".
   if (a.cameras !== undefined) await assertCameraChoiceFits(tx, a.divisionId, a.cameras);
   const cameras = a.cameras ?? facts.cameras;
-  const price = packagePrice(a.size, cameras);
   const paid = row !== null && row.paidAt !== null ? row : null;
-  // Paid: the difference to what the row's own size and camera state cost (P13, P19). V560's CHECK ties `cameras_paid` to
-  // `paid_at`: a paid row always says whether its cameras were paid.
-  const owed = paid === null ? price : price - packagePrice(paid.size, paid.camerasPaid === true);
+  // The rate the price is at: the package it already holds is valued at what it paid (its own rate); anything else is bought or changed,
+  // at the catalogue's. An unread catalogue rate refuses here, before anything is priced or split - never a price of 0.
+  const holdsIt = paid !== null && a.size === paid.size && cameras === (paid.camerasPaid === true);
+  const creditsPer16 = holdsIt ? paid.creditsPer16 : a.creditsPer16;
+  if (creditsPer16 === null) throw new OnlinePriceUnreadError();
+  const price = packagePrice(a.size, cameras, creditsPer16);
+  // Paid: the difference to what the row's own size and camera state cost, at the row's own rate (P13, P19). V560's CHECK ties
+  // `cameras_paid` to `paid_at`: a paid row always says whether its cameras were paid.
+  const owed = paid === null ? price : price - packagePrice(paid.size, paid.camerasPaid === true, paid.creditsPer16);
 
   const frozen = row !== null && row.frozenAt !== null;
-  const refusal = refusalFor(a.size, facts, frozen);
+  // A size off sale is refused for a purchase or a change TO it (after frozen); a paid package of that size still reads at its own.
+  const base = refusalFor(a.size, facts, frozen);
+  const refusal: PackageQuote["refusal"] = base === "frozen" || isOnSaleSize(a.size) || (paid !== null && a.size === paid.size) ? base : "not_on_sale";
   // Covers: the PAID package at ITS OWN size, whatever size is asked, judged without the plan and without the answer: the
   // places and rounds the size holds, and the camera price when the policy needs it (the same arithmetic as `owed`, at the row's
-  // own size and the policy's cameras alone).
+  // own size, own rate and the policy's cameras alone).
   const covers =
     paid !== null &&
     refusalFor(paid.size, { ...facts, planCap: null }, frozen) === null &&
-    packagePrice(paid.size, facts.cameras || paid.camerasPaid === true) - packagePrice(paid.size, paid.camerasPaid === true) <= 0;
+    packagePrice(paid.size, facts.cameras || paid.camerasPaid === true, paid.creditsPer16) -
+      packagePrice(paid.size, paid.camerasPaid === true, paid.creditsPer16) <= 0;
 
   const held = await projectedHoldings(tx, a.orgId, a.rate, now);
   let take: BucketSplit | null = null;
@@ -201,6 +221,7 @@ export async function quoteLocked(
     size: a.size,
     cameras,
     price,
+    creditsPer16,
     owed,
     take,
     shortBy,
@@ -227,7 +248,7 @@ export async function readPackageFacts(db: Tx | typeof sql, divisionId: string, 
 
 /** The read the price line and the receipt make: the quote for `size` on a division of the caller's org, in a READ-ONLY
  *  transaction with no lock (the database refuses a write in it). Organisers only: a device link or a Match Day code is 403, and
- *  a division of another org reads as not found. The plan cap and the plan's monthly rate are read before the transaction. */
+ *  a division of another org reads as not found. The plan cap, the plan's monthly rate and the catalogue's price rate are read before the transaction. */
 export async function onlinePackageQuote(auth: AuthCtx, divisionId: string, size: OnlineSize, cameras?: boolean): Promise<PackageQuote> {
   if (auth.via === "device_link" || auth.via === "match_day_code") {
     throw new HttpError(403, "A device link or a Match Day code cannot read an Online Chess quote");
@@ -237,7 +258,8 @@ export async function onlinePackageQuote(auth: AuthCtx, divisionId: string, size
   if (!division || division.org_id !== auth.orgId.toLowerCase()) throw new HttpError(404, "division not found");
   const planCap = await getLimit(division.org_id, "entrants.per_division.max", division.competition_id);
   const rate = await streamMonthlyRate(division.org_id, { quiet: true });
+  const creditsPer16 = await readOnlineRate(division.org_id, division.competition_id);
   return sql.begin("read only", async (tx) =>
-    quoteLocked(tx, { orgId: division.org_id, divisionId, size, cameras, rate }, await readPackageFacts(tx, divisionId, planCap)),
+    quoteLocked(tx, { orgId: division.org_id, divisionId, size, cameras, rate, creditsPer16 }, await readPackageFacts(tx, divisionId, planCap)),
   ) as Promise<PackageQuote>;
 }

@@ -61,6 +61,7 @@ import { lockOrg, streamMonthlyRate } from "@/server/usecases/stream-credits";
 import { capturePackageEvent, payEvent } from "./events";
 import { formatNotSupported } from "./format";
 import { debitForPackage, refundForPackage } from "./ledger";
+import { readOnlineRate } from "./rate";
 import { quoteLocked, readPackageFacts, type PackageQuote } from "./quote";
 import { derivedCameras, livePackage } from "./read";
 import { settleReversals } from "./settle";
@@ -87,9 +88,10 @@ export type PayResult = {
 export type PayDeps = { settle?: (tx: Tx, orgId: string) => Promise<number> };
 
 /** The money facts read BEFORE the transaction (lib/db.ts forbids a pooled read inside one): the org's plan rate
- *  (`streamMonthlyRate`), and the door's gates on a charge — thrown from `beforeCharge`, which runs only when the fresh quote
+ *  (`streamMonthlyRate`), the catalogue's credits per 16 players (`readOnlineRate`, null when unreadable: a payment that must price at it
+ *  is refused `online_price_unread`), and the door's gates on a charge — thrown from `beforeCharge`, which runs only when the fresh quote
  *  owes credits. */
-export type PayMoney = { rate: number; beforeCharge?: () => void };
+export type PayMoney = { rate: number; creditsPer16: number | null; beforeCharge?: () => void };
 
 
 /** 409 ONLINE_QUOTE_CHANGED with the fresh quote. One code for both ways the confirmed receipt went stale, and a message for
@@ -107,9 +109,10 @@ function quoteChanged(quote: PackageQuote): HttpError {
 }
 
 /** Both invariants of §7.1, on the row as it now stands: paid − refunded is the package's net ledger debit; and the VALUE
- *  (paid − refunded − forfeited) is the price of its size and camera state. Each a named 500: "cannot happen" when every
- *  writer keeps them, so a row that breaks one stops the payment (the whole transaction rolls back) instead of building on it. */
-async function assertBooks(tx: Tx, row: PackageRow): Promise<void> {
+ *  (paid − refunded − forfeited) is the price of its size and camera state AT THE ROW'S OWN RATE (a package keeps the rate it was priced at,
+ *  so one bought before the rate was stored still balances at 1). Each a named 500: "cannot happen" when every writer keeps them, so a
+ *  row that breaks one stops the payment (the whole transaction rolls back) instead of building on it. */
+export async function assertBooks(tx: Tx, row: PackageRow): Promise<void> {
   const [l] = await tx<{ net: number }[]>`
     select coalesce(-sum(delta), 0)::int as net from org_stream_credits where online_package_id = ${row.id}`;
   if (row.creditsPaid - row.creditsRefunded !== l!.net) {
@@ -120,11 +123,11 @@ async function assertBooks(tx: Tx, row: PackageRow): Promise<void> {
     );
   }
   const value = row.creditsPaid - row.creditsRefunded - row.creditsForfeited;
-  const price = packagePrice(row.size, row.camerasPaid === true);
+  const price = packagePrice(row.size, row.camerasPaid === true, row.creditsPer16);
   if (value !== price) {
     throw new HttpError(
       500,
-      `Online Chess package ${row.id} holds ${value} credits of value, but size ${row.size} ${row.camerasPaid ? "with" : "without"} cameras costs ${price}`,
+      `Online Chess package ${row.id} holds ${value} credits of value, but size ${row.size} ${row.camerasPaid ? "with" : "without"} cameras costs ${price} at ${row.creditsPer16} credits per 16 players`,
       "online_package_value_mismatch",
     );
   }
@@ -159,7 +162,7 @@ export async function payOnlinePackageInTx(
     throw new HttpError(500, `Online Chess division ${a.divisionId} has no live package; nothing was paid`, "online_package_missing");
   }
   const quote = await quoteLocked(
-    tx, { orgId: a.orgId, divisionId: a.divisionId, size: a.size, cameras: a.cameras, rate: money.rate }, facts,
+    tx, { orgId: a.orgId, divisionId: a.divisionId, size: a.size, cameras: a.cameras, rate: money.rate, creditsPer16: money.creditsPer16 }, facts,
   );
 
   // 1. Already at the target: no money to move, whatever was confirmed. The answer is still the organiser's: written when the setting
@@ -200,13 +203,16 @@ export async function payOnlinePackageInTx(
     returned = await refundForPackage(tx, { orgId: a.orgId, packageId: row.id, ...back, size: a.size });
   }
   // The row in ONE statement (V560's CHECKs hold per statement). `cameras_paid` is the quote's camera figure: the organiser's answer,
-  // or (no answer) the division's camera setting as it stands. paid_at and paid_by keep the FIRST payment. Written only while
+  // or (no answer) the division's camera setting as it stands. `credits_per_16` is the rate the quote priced at: any change that reaches
+  // here is not the package it already holds (that returned above), so it is the catalogue's - the package is re-priced, and a move down
+  // never returns what was not paid. paid_at and paid_by keep the FIRST payment. Written only while
   // the row is still writable (not frozen, not refunded) and asserted to be exactly that one row: the row is locked and the
   // quote refused a frozen one, so a miss is a writer that changed it on this transaction — a named 500, never a silent payment.
   const written = await tx`
     update division_online_packages
        set size = ${a.size},
            cameras_paid = ${quote.cameras},
+           credits_per_16 = ${quote.creditsPer16},
            credits_paid = credits_paid + ${paid},
            credits_refunded = credits_refunded + ${returned},
            credits_forfeited = credits_forfeited + ${forfeited - (quote.back?.passEnded ?? 0)},
@@ -269,11 +275,12 @@ export async function payOnlinePackage(auth: AuthCtx, divisionId: string, input:
     select org_id, competition_id from divisions where id = ${divisionId}`;
   if (!division || division.org_id !== auth.orgId.toLowerCase()) throw new HttpError(404, "division not found");
 
-  // Before the transaction: the plan cap, the plan's monthly rate, the flag and the billing freeze (all pooled reads). Whether
+  // Before the transaction: the plan cap, the plan's monthly rate, the catalogue's price rate, the flag and the billing freeze (all pooled reads). Whether
   // the division plays online is asked once, INSIDE, under the division lock: a save switching it off takes the same lock.
   const orgId = division.org_id;
   const planCap = await getLimit(orgId, "entrants.per_division.max", division.competition_id);
   const rate = await streamMonthlyRate(orgId);
+  const creditsPer16 = await readOnlineRate(orgId, division.competition_id);
   const offered = await onlineChessOffered({ orgId, userId });
   const frozen = await frozenCompetitionIds(orgId);
 
@@ -293,6 +300,7 @@ export async function payOnlinePackage(auth: AuthCtx, divisionId: string, input:
     paidBefore = live?.paidAt != null;
     return payOnlinePackageInTx(tx, { orgId, divisionId, userId, ...input }, facts, {
       rate,
+      creditsPer16,
       beforeCharge: () => {
         if (!offered) throw onlineChessDisabled();
         assertNotFrozen(frozen, division.competition_id);

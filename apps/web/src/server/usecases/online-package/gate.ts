@@ -46,9 +46,10 @@ import { quoteLocked, readPackageFacts, refusalFor, type PackageQuote } from "./
 import { livePackage } from "./read";
 import type { PackageFacts, PackageRow } from "./types";
 
-/** Read by the caller before its transaction: the org's plan rate (`streamMonthlyRate`) and the plan's per-division entrant cap
- *  (`getLimit(..., "entrants.per_division.max", competitionId)`, null = unlimited). */
-export type GateMoney = { rate: number; planCap: number | null };
+/** Read by the caller before its transaction: the org's plan rate (`streamMonthlyRate`), the plan's per-division entrant cap
+ *  (`getLimit(..., "entrants.per_division.max", competitionId)`, null = unlimited) and the catalogue's credits per 16 players
+ *  (`readOnlineRate`, null when unreadable: only a quote that must price at it is refused, never a frozen row, which asks nothing). */
+export type GateMoney = { rate: number; planCap: number | null; creditsPer16: number | null };
 
 /** What the gate did. `asked` false: the row was frozen and nothing was asked or written. `movedUp`: a payment on this open moved the
  *  size UP (P18: the caller promotes the waitlist after its commit). `payment`: what the press's `pay` did, for the answer (review
@@ -64,7 +65,7 @@ export type GateResult = {
   event: PackageEvent | null;
 };
 
-/** The largest size on the ladder: the most places Online Chess holds in one division. */
+/** The largest size ON SALE: the most places a division can be sold in one package. */
 const LARGEST: OnlineSize = ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
 
 /** The smallest size that holds the division as it stands (its places, its Swiss rounds) and the plan allows, or null when none
@@ -153,6 +154,7 @@ export async function payAtOpen(
   const refusedKind = await refusedStageKind(tx, a.divisionId);
   const paid = await payOnlinePackageInTx(tx, { orgId: a.orgId, divisionId: a.divisionId, userId: a.userId, ...a.pay }, facts, {
     rate: money.rate,
+    creditsPer16: money.creditsPer16,
     beforeCharge: () => {
       if (refusedKind !== null) throw formatNotSupported(refusedKind);
     },
@@ -204,12 +206,14 @@ export async function gateFirstOpen(
   // A payment's camera answer may have just written the division's camera policy (Task 15): the cover is asked of the division as
   // it NOW stands, after any payment. (Places held and rounds do not move here; the camera can.)
   const standing = await readPackageFacts(tx, a.divisionId, money.planCap);
-  const quote = await quoteLocked(tx, { orgId: a.orgId, divisionId: a.divisionId, size: row.size, rate: money.rate }, standing);
+  const quote = await quoteLocked(
+    tx, { orgId: a.orgId, divisionId: a.divisionId, size: row.size, rate: money.rate, creditsPer16: money.creditsPer16 }, standing,
+  );
   if (!quote.covers) {
     const fits = quote.refusal === null ? null : smallestHolding(standing);
     const next = fits === null || fits === row.size
       ? null
-      : await quoteLocked(tx, { orgId: a.orgId, divisionId: a.divisionId, size: fits, rate: money.rate }, standing);
+      : await quoteLocked(tx, { orgId: a.orgId, divisionId: a.divisionId, size: fits, rate: money.rate, creditsPer16: money.creditsPer16 }, standing);
     throw new HttpError(402, unpaidMessage(row, quote, next, standing), ONLINE_PACKAGE_CODES.unpaid, { quote, next, invitable: a.invitable });
   }
   await freezeOnlinePackage(tx, row.id);

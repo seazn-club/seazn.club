@@ -108,8 +108,8 @@ export async function assertDivisionRoundsFit(
 
 /** CAMERAS: of these divisions, the ones whose PAID, unfrozen package did not pay for the camera while the division's stages and
  *  policies now say it has cameras (P9: `derivedCameras`, read AFTER the write the caller made). Each with its name and the
- *  difference the camera column costs over the plain one at the paid size (the receipt's "Fair-play camera: Yes" at the paid size
- *  owes exactly this). An unpaid row is never listed (its quote follows the policy), nor a frozen one, nor one whose camera price was
+ *  difference the camera column costs over the plain one at the paid size and the package's own rate (the receipt's "Fair-play
+ *  camera: Yes" at the paid size owes exactly this for a package bought at today's rate). An unpaid row is never listed (its quote follows the policy), nor a frozen one, nor one whose camera price was
  *  paid (P19: the policy turned off and back on in Division settings costs nothing more; only the receipt's "No" returns it).
  *
  *  Whole and in ONE order: the ids are deduplicated and taken ascending, each division's lock first (the order every writer of
@@ -125,7 +125,10 @@ export async function divisionsNeedingCameraUpgrade(tx: Tx, divisionIds: readonl
     if (row === null || row.frozenAt !== null || row.paidAt === null || row.camerasPaid === true) continue;
     if (!(await derivedCameras(tx, id))) continue;
     const [d] = await tx<{ name: string }[]>`select name from divisions where id = ${id}`;
-    need.push({ id, name: d?.name ?? row.divisionName, owed: packagePrice(row.size, true) - packagePrice(row.size, false) });
+    // At the package's OWN rate: this is a write inside the division save's transaction, where the catalogue rate cannot be read (a pooled
+    // read). A package bought at an older rate is re-priced at the catalogue's when the camera is added through the receipt, which asks
+    // for the whole difference then.
+    need.push({ id, name: d?.name ?? row.divisionName, owed: packagePrice(row.size, true, row.creditsPer16) - packagePrice(row.size, false, row.creditsPer16) });
   }
   return need;
 }
