@@ -45,8 +45,15 @@ interface StaffDisputeAlertBase {
   disputeId: string;
 }
 
+/** What a lost dispute on an AI credit pack did to the wallet: the credits taken, and the credits the pack granted. */
+export interface AiCreditsTaken {
+  taken: number;
+  purchased: number;
+}
+
 export type StaffDisputeAlertArgs =
-  | (StaffDisputeAlertBase & { kind: PlatformDisputeKind })
+  | (StaffDisputeAlertBase & { kind: Exclude<PlatformDisputeKind, "ai_credits"> })
+  | (StaffDisputeAlertBase & { kind: "ai_credits"; credits: AiCreditsTaken })
   | (StaffDisputeAlertBase & { kind: "entry_fee"; entry: EntryFeeDisputeDetail });
 
 /** Internal staff alert (payments-hardening Task 7, decisions §6.2): a PLATFORM
@@ -71,6 +78,8 @@ export function staffDisputeAlertTemplate(
   const outcome = t(dict, outcomeKey, {
     kind: kindLabel,
     recovered: opts.kind === "entry_fee" ? money(opts.entry.recoveredCents ?? 0, opts.currency) : "",
+    taken: opts.kind === "ai_credits" ? String(opts.credits.taken) : "",
+    purchased: opts.kind === "ai_credits" ? String(opts.credits.purchased) : "",
   });
   const subject = t(dict, "staffDisputeAlert.subject", { orgName: opts.orgName, kind: kindLabel });
   const entry = opts.kind === "entry_fee" ? opts.entry : null;

@@ -170,7 +170,7 @@ describe.skipIf(!HAS_DB)("a pass's AI credits", () => {
     await reserve(r.wallet, r.orgId, r.granted + 3);
     const second = await secondCompetition(r.orgId);
     await buyPass(r.orgId, second);
-    expect(await recordPackRefund(payment)).toEqual({ clawedBack: 5 - 3, matched: true });
+    expect(await recordPackRefund(payment)).toEqual({ clawedBack: 5 - 3, takenBack: 5 - 3, matched: true });
     expect(await held("ai", r.wallet)).toEqual({ [pass(second)]: r.granted });
   });
 

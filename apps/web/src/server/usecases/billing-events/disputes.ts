@@ -145,19 +145,23 @@ export async function handlePlatformDispute(
     // payment bought a pass, leaving the credits with the organisation that took its money back.
     //
     // A lost dispute takes the credits back on the terms of a full refund, by the same writer and the same key (`pack_refund:${intent}`), so a
-    // dispute after a refund, or the other way round, takes nothing twice: at most what this payment granted, only from the `pack` bucket
-    // (never the monthly allowance), only what is left of it, from the wallet that was credited, which for a billing group is the group's.
-    // A dispute that is won, or still open, takes nothing.
+    // dispute after a refund, or the other way round, takes nothing twice: at most what this payment granted and has not been spent since (a
+    // pack bought later is never what goes back), only from the `pack` bucket (never the monthly allowance), from the wallet that was
+    // credited, which for a billing group is the group's. A dispute that is won, or still open, takes nothing.
     const aiPack = await findPackPurchase(sql, intent);
     if (aiPack) {
+      let taken = 0;
       if (phase === "closed" && dispute.status === "lost") {
         const res = await recordPackRefund(intent);
+        // What this payment's take-back holds in total, not this call's: a redelivery after a failed ACK finds the key taken and writes
+        // nothing, and the alert must still say what the first call took.
+        taken = res.takenBack;
         log.info(
-          { disputeId: dispute.id, intent, walletId: aiPack.walletId, purchased: aiPack.credits, clawedBack: res.clawedBack },
+          { disputeId: dispute.id, intent, walletId: aiPack.walletId, purchased: aiPack.credits, takenBack: res.takenBack },
           "billing: AI credit pack clawed back on a lost dispute",
         );
       }
-      await notifyStaffDispute("ai_credits", (await orgOfWallet(aiPack.walletId)) ?? aiPack.walletId, dispute, phase);
+      await notifyStaffDispute("ai_credits", (await orgOfWallet(aiPack.walletId)) ?? aiPack.walletId, dispute, phase, { taken, purchased: aiPack.credits });
       return true;
     }
   }

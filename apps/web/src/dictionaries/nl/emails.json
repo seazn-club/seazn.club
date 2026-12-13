@@ -423,7 +423,7 @@
   "staffDisputeAlert.outcome.downgraded": "Verloren — de organisatie is automatisch gedegradeerd naar Community. Bij een platformbetaling is er geen overboeking om terug te draaien.",
   "staffDisputeAlert.outcome.revoked": "Verloren — de {kind} is ingetrokken en de competitie telt weer mee voor het abonnement.",
   "staffDisputeAlert.outcome.creditsClawedBack": "Verloren — de Seazn-credits die met deze betaling zijn gekocht, zijn ingetrokken tot het resterende saldo. Credits die al zijn besteed, kunnen niet worden teruggedraaid.",
-  "staffDisputeAlert.outcome.aiCreditsClawedBack": "Verloren — de AI-credits die met deze betaling zijn gekocht, zijn ingetrokken tot het resterende pakketsaldo. Credits die al zijn besteed, kunnen niet worden teruggedraaid.",
+  "staffDisputeAlert.outcome.aiCreditsClawedBack": "Verloren — {taken} AI-credits zijn ingetrokken; deze betaling kocht er {purchased}. Wat al is besteed, kan niet worden teruggedraaid en de maandelijkse toelage blijft ongemoeid.",
   "staffDisputeAlert.outcome.closed": "Gesloten — bekijk het geschil in Stripe.",
   "staffDisputeAlert.kind.entryFee": "inschrijfgeld",
   "staffDisputeAlert.entry.title": "Inschrijfgeld betwist",
