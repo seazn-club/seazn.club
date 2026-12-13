@@ -9,15 +9,15 @@
 // court's or the wall's reader or a scoring-link mint.
 //
 // Real Postgres required (skipped without DATABASE_URL; CI runs them).
-import { randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { randomBytes, randomUUID } from "node:crypto";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { hasFeature } from "@/lib/entitlements";
 import { sql, withTenant } from "@/lib/db";
 import { msgFor } from "@/lib/messages-i18n";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
-import { at, place, type Day } from "@/server/usecases/__tests__/_match-day-seed";
+import { at, place, setStatus, type Day } from "@/server/usecases/__tests__/_match-day-seed";
 import type { ChannelData } from "../channel/view";
 import {
   __setTvCodeSourceForTests,
@@ -72,8 +72,11 @@ vi.mock("@/server/usecases/device-links", async (orig) => {
   const real = await orig<typeof import("@/server/usecases/device-links")>();
   return { ...real, provideTvScoringLink: (...a: Parameters<typeof real.provideTvScoringLink>) => ((readers.mint += 1), real.provideTvScoringLink(...a)) };
 });
+// A court screen's scoring link is sealed: a throwaway key, so the positive pair below can reach the mint for real.
+vi.stubEnv("DEVICE_LINK_KEK", randomBytes(32).toString("hex"));
 registerCourtViewRig();
 afterEach(() => __setTvCodeSourceForTests(null));
+afterAll(() => vi.unstubAllEnvs());
 
 const slideshow = (day: Day): Promise<TvLink> => createTvLink(day.auth, { kind: "slideshow", competitionId: day.comp.id });
 
@@ -391,9 +394,18 @@ describe.skipIf(!HAS_DB)("a slideshow code opens the channel at /tv/{code}", () 
     expect(page.realtime, "push when the organisation has it, as a court's first paint").toBe(await hasFeature(day.orgId, "realtime", day.comp.id));
     expect(readers, "no court, wall or scoring-link reader was asked about a slideshow code").toEqual({ court: 0, wall: 0, mint: 0 });
 
+    // The pairs: each counter DOES move for the code that owns the reader it counts (a counter nothing moves would prove nothing).
     const court = await courtLink(day, day.courts.c1);
     expect((await tvPage(new Headers(), court.code, { now: at(0) })).kind).toBe("court");
     expect(readers.court, "the counter does see a court's read").toBeGreaterThan(0);
+    const wall = await wallLink(day);
+    expect((await tvPage(new Headers(), wall.code, { now: at(0) })).kind).toBe("wall");
+    expect(readers.wall, "the counter does see a wall's read").toBeGreaterThan(0);
+    await setStatus(day.comp.fixtures[0]!.id, "in_play");
+    await setScoringQr(day.auth, court.id, true);
+    const mintsBefore = readers.mint;
+    expect((await tvPage(new Headers(), court.code, { now: at(0) })).kind).toBe("court");
+    expect(readers.mint, "the counter does see a court with its switch on ask the mint").toBeGreaterThan(mintsBefore);
   });
 
   it("a slideshow page whose answer is not the channel's is refused loudly, naming the row and never the code (a broken invariant)", async () => {

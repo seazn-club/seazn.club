@@ -16,8 +16,10 @@ import { TAG, addEntrantsViaApi, apiJson, createStageAndGenerate, expectNoHorizo
  * how a spec lands on a turn of a given kind without waiting out the cycle. The one test that proves the rotation's own rhythm does not press
  * a key.
  *
- * BADMINTON only, on purpose: the screen's scenes read the engine's own structured score, and badminton is the set sport; the sport-specific
- * live board is the court screens' own (`tv/court-board.spec.ts`).
+ * TWO SPORTS. Badminton is the set sport (a score of games, the match played to a win in straight games or three) and football the
+ * goal sport (one figure a side, a draw possible), so the scenes are drawn from two different score shapes: the fit test puts a football
+ * league on the same screen as the badminton bracket and measures both. The sport-specific live board is the court screens' own
+ * (`tv/court-board.spec.ts`).
  */
 
 const FRAME = { width: 1920, height: 1080 } as const;
@@ -56,12 +58,13 @@ async function division(
   competitionId: string,
   name: string,
   names: string[],
-  o: { kind?: "league" | "knockout" | "double_elim"; entrantKind?: "individual" | "pair"; start?: boolean } = {},
+  o: { kind?: "league" | "knockout" | "double_elim"; entrantKind?: "individual" | "pair"; start?: boolean; sport?: "badminton" | "football" } = {},
 ): Promise<Div> {
+  const sport = o.sport ?? "badminton";
   const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${competitionId}/divisions`, "POST", {
     name,
-    sport_key: "badminton",
-    variant_key: "bwf",
+    sport_key: sport,
+    variant_key: sport === "football" ? "11-a-side" : "bwf",
     config: {},
   });
   if (div.status >= 300 || !div.data) throw new Error(`division → ${div.status} ${JSON.stringify(div.error)}`);
@@ -109,6 +112,15 @@ const nameOf = async (entrantId: string): Promise<string> =>
 async function playOut(request: APIRequestContext, fixtureId: string, games: [number, number][] = [[21, 10], [21, 12]]): Promise<void> {
   await post(request, fixtureId, "core.start");
   for (const [home, away] of games) await post(request, fixtureId, "badminton.game.summary", { home, away });
+}
+
+/** A football match played out to a 1-0 for the home side: the stream `bracket-finish.spec.ts` uses (start, a goal, half time, full time). */
+async function playFootball(request: APIRequestContext, fixtureId: string): Promise<void> {
+  const sides = await sidesOf(request, fixtureId);
+  await post(request, fixtureId, "core.start");
+  await post(request, fixtureId, "football.goal", { by: sides.home });
+  await post(request, fixtureId, "football.period", { phase: "HT" });
+  await post(request, fixtureId, "football.period", { phase: "FT" });
 }
 
 /** Rallies won by `wonBy`, one event each (the same door the scoring pad uses). A game is 21 and the match two games, so 42 straight rallies
@@ -425,7 +437,7 @@ test.describe("hall TV slideshow", () => {
     return name;
   };
 
-  test("nothing leaves the frame and no name is cut: a double elimination of eight pairs with 43-character names and a set-sport score, on every turn", async ({ browser, request }) => {
+  test("nothing leaves the frame and no name is cut: a double elimination of eight pairs with 43-character names and a set-sport score beside a football league, on every turn", async ({ browser, request }) => {
     test.setTimeout(300_000);
     const comp = await newCompetition(request, "fit");
     const names = Array.from({ length: 8 }, (_, i) => pairName(i));
@@ -435,6 +447,11 @@ test.describe("hall TV slideshow", () => {
     expect(first && second, "a first round with seated pairs").toBeTruthy();
     await playOut(request, first!, [[21, 19], [17, 21], [21, 18]]);
     await post(request, second!, "core.start");
+    // The second sport on the same screen: a football league of four with one result in it (a goal sport's table and score shape).
+    const football = await division(request, comp.id, "Football", ["Lysander", "Katarina", "Jedediah", "Ignatius"].map((n) => `${n} Featherstonehaugh-${nonce()}`), { sport: "football", start: true });
+    const [kickoff] = await playable(request, football.id);
+    expect(kickoff, "a football fixture with both sides seated").toBeTruthy();
+    await playFootball(request, kickoff!);
     const link = await slideshowLink(request, comp.id);
 
     const { page, close } = await anonymous(browser);
@@ -490,6 +507,7 @@ test.describe("hall TV slideshow", () => {
       expect(namesMeasured, "anti-vacuity: names were measured, printed above").toBeGreaterThan(0);
       expect(bracketNames, "and some of them are the bracket's").toBeGreaterThan(0);
       expect(seen.some((k) => k.includes(":bracket")), "the bracket is a turn of the cycle").toBe(true);
+      expect(seen.filter((k) => k.startsWith(`${football.id}:`)).length, "the football division's own turns were walked and measured").toBeGreaterThan(0);
     } finally {
       await close();
     }

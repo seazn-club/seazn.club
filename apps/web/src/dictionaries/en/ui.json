@@ -1151,6 +1151,7 @@
   "tvScreens.slideshow.reach": "Anyone who has this link can see every table, bracket and result of the divisions ticked below, even if this competition is private, until you revoke the link. Player names are shown as your privacy settings allow.",
   "tvScreens.slideshow.divisions": "Divisions shown",
   "tvScreens.slideshow.divisionsHelp": "A division added later is shown too while every box is ticked.",
+  "tvScreens.slideshow.divisionsFixed": "A division added later is not shown until you tick it.",
   "tvScreens.slideshow.last": "At least one division stays ticked.",
   "tvScreens.slideshow.noDivisions": "No division yet. The screen says so until one is set up.",
   "tvScoringQr.label": "Score from a phone by scanning the QR",

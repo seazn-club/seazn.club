@@ -1151,6 +1151,7 @@
   "tvScreens.slideshow.reach": "Iedereen met deze link ziet elke stand, elk schema en elke uitslag van de hieronder aangevinkte divisies, ook als deze competitie privé is, tot je de link intrekt. Namen van spelers worden getoond zoals je privacyinstellingen toestaan.",
   "tvScreens.slideshow.divisions": "Getoonde divisies",
   "tvScreens.slideshow.divisionsHelp": "Een divisie die je later toevoegt, wordt ook getoond zolang elk vakje is aangevinkt.",
+  "tvScreens.slideshow.divisionsFixed": "Een divisie die je later toevoegt, wordt pas getoond als je hem aanvinkt.",
   "tvScreens.slideshow.last": "Minstens één divisie blijft aangevinkt.",
   "tvScreens.slideshow.noDivisions": "Nog geen divisie. Het scherm zegt dat tot er een is.",
   "tvScoringQr.label": "Score invoeren vanaf een telefoon door de QR te scannen",

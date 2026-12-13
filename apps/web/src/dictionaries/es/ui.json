@@ -1151,6 +1151,7 @@
   "tvScreens.slideshow.reach": "Quien tenga este enlace puede ver todas las tablas, cuadros y resultados de las divisiones marcadas abajo, aunque esta competición sea privada, hasta que revoques el enlace. Los nombres de los jugadores se muestran según tu configuración de privacidad.",
   "tvScreens.slideshow.divisions": "Divisiones que se muestran",
   "tvScreens.slideshow.divisionsHelp": "Una división añadida más tarde también se muestra mientras todas las casillas estén marcadas.",
+  "tvScreens.slideshow.divisionsFixed": "Una división añadida más tarde no se muestra hasta que la marques.",
   "tvScreens.slideshow.last": "Al menos una división se queda marcada.",
   "tvScreens.slideshow.noDivisions": "Aún no hay divisiones. La pantalla lo dice hasta que haya una.",
   "tvScoringQr.label": "Puntuar desde un móvil escaneando el QR",

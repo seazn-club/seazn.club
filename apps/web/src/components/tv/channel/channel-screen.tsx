@@ -28,8 +28,7 @@ import { usePrefersReducedMotion } from "@/components/ui/use-prefers-reduced-mot
 import { t } from "@/lib/i18n-runtime";
 import "../core/design-sheets";
 import { tvFace } from "../core/tv-face";
-import type { TvReplacedWords } from "../core/tv-labels";
-import { labelsFor } from "../core/tv-screen";
+import { labelsFor, type TvReplacedWords } from "../core/tv-labels";
 import { TvStage } from "../core/tv-stage";
 import { TvStageShell } from "../core/tv-stage-shell";
 import { readTvView, type TvRead, type TvTarget } from "../core/tv-transport";

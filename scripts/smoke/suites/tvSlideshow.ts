@@ -7,7 +7,7 @@ import { BASE, check, newSession, signIn, tag, v1, v1data } from "../harness.ts"
  *
  *  1. Show on a TV: a slideshow link is made (201), idempotent (a second create answers the same link, 200), and its address answers the
  *     CHANNEL to a TV with no cookie: on air, both divisions, no scoring path anywhere in the answer.
- *  2. The ticks: one division ticked is the only deck the TV reads next; an empty list is refused (422) and changes nothing; every division
+ *  2. The ticks: one division ticked is the only deck the TV reads next; an empty list is refused (400) and changes nothing; every division
  *     ticked is stored as all (`null`), which also shows a division added later.
  *  3. The language: `?lang=es` on the poll answers in Spanish, with none the organisation's own (English), and a language the product does
  *     not ship is the organisation's own, not an error.
@@ -30,10 +30,23 @@ export async function tvSlideshowSuite(): Promise<void> {
   const comp = v1data<{ id: string }>(
     await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `TV Slideshow ${tag}`, visibility: "private" }),
   );
-  const division = async (name: string) =>
-    v1data<{ id: string }>(
+  /** A badminton league of four, generated and STARTED: a division that is still being set up is not on air, so the channel would leave it out. */
+  const division = async (name: string) => {
+    const id = v1data<{ id: string }>(
       await v1(owner, `/api/v1/competitions/${comp.id}/divisions`, "POST", { name, sport_key: "badminton", variant_key: "bwf", config: {} }),
     ).id;
+    await v1(
+      owner,
+      `/api/v1/divisions/${id}/entrants`,
+      "POST",
+      Array.from({ length: 4 }, (_, i) => ({ kind: "individual", display_name: `${name} P${i + 1}`, seed: i + 1 })),
+    );
+    const stage = v1data<{ id: string }>(await v1(owner, `/api/v1/divisions/${id}/stages`, "POST", { seq: 1, kind: "league", name: "League", config: {} }));
+    await v1(owner, `/api/v1/stages/${stage.id}/generate`, "POST");
+    const started = await v1(owner, `/api/v1/divisions/${id}/start`, "POST");
+    if (started.status >= 300) throw new Error(`tv slideshow: division ${name} did not start (${started.status})`);
+    return id;
+  };
   const a = await division(`Alpha ${tag}`);
   const b = await division(`Bravo ${tag}`);
 
@@ -67,8 +80,8 @@ export async function tvSlideshowSuite(): Promise<void> {
   tvCheck("tv slideshow: the TV's next read holds only the ticked division", deckIds((await poll(link.code)).body).join() === a);
   const empty = await v1(owner, `/api/v1/competitions/${comp.id}/tv-links/${link.id}`, "PATCH", { division_ids: [] });
   tvCheck(
-    "tv slideshow: an empty list is refused (422) and the ticks stay as they were",
-    empty.status === 422 && deckIds((await poll(link.code)).body).join() === a,
+    "tv slideshow: an empty list is refused (400) and the ticks stay as they were",
+    empty.status === 400 && deckIds((await poll(link.code)).body).join() === a,
   );
   const all = await v1(owner, `/api/v1/competitions/${comp.id}/tv-links/${link.id}`, "PATCH", { division_ids: [a, b] });
   tvCheck(
@@ -92,7 +105,7 @@ export async function tvSlideshowSuite(): Promise<void> {
   const replaced = await poll(link.code);
   tvCheck(
     "tv slideshow: Regenerate retires the old code, which answers the neutral screen byte for byte (a code that never existed), and the new code opens the channel",
-    regenerated.status === 200 &&
+    regenerated.status === 201 &&
       replaced.body.data?.view.state === "unavailable" &&
       JSON.stringify(replaced.body.data.view) === JSON.stringify(stranger.body.data?.view) &&
       (await poll(next.code)).body.data?.view.state === "on_air",

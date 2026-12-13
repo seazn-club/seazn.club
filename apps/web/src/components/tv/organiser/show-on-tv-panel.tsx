@@ -139,6 +139,8 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
         json: key === WALL ? { kind: "wall" } : key === SLIDESHOW ? { kind: "slideshow" } : { kind: "court", court_id: key },
       });
       put(key, link);
+      // Creating is idempotent: a tab that was stale gets the competition's existing slideshow back, with ticks this tab never saw.
+      if (key === SLIDESHOW) await resync();
     });
 
   const setScoring = (key: string, link: TvLink, on: boolean) => {
@@ -278,7 +280,11 @@ export function ShowOnTvPanel({ competitionId, initial, scheduleHref }: ShowOnTv
           </p>
         ) : (
           <>
-            <p className="text-xs text-slate-600">{msg("tvScreens.slideshow.divisionsHelp")}</p>
+            {/* Said by what the server STORES: null is every division, later ones included; a list that happens to name every current
+                division (one it listed was archived since) shows a later division only once it is ticked. */}
+            <p data-testid="tv-divisions-help" className="text-xs text-slate-600">
+              {msg(show.division_ids === null ? "tvScreens.slideshow.divisionsHelp" : "tvScreens.slideshow.divisionsFixed")}
+            </p>
             <ul className="grid min-w-0 gap-1.5 sm:grid-cols-2">
               {screens.divisions.map((d) => (
                 <li key={d.id} className="min-w-0">

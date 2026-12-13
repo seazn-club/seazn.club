@@ -32,7 +32,7 @@ import type { TvLabels } from "../designs/types";
 import { buildTvFrame, type TvScoringLink } from "./build-tv-frame";
 import { KioskControls, useIdleReveal, type ActivitySource, type FullscreenEnv } from "@/components/kiosk/kiosk-controls";
 import type { KioskWords } from "@/components/kiosk/kiosk-words";
-import type { TvClockWords, TvReplacedWords } from "./tv-labels";
+import { labelsFor, type TvClockWords, type TvReplacedWords } from "./tv-labels";
 import { TvStage } from "./tv-stage";
 import { useCourtClock } from "./use-court-clock";
 import { useCourtLive } from "./use-court-live";
@@ -44,11 +44,6 @@ import type { WakeLockEnv } from "@/components/kiosk/wake-lock";
 export function scoringUrlOf(origin: string, scoring: TvScoring | null): TvScoringLink | null {
   if (scoring === null || !scoring.path.startsWith("/") || scoring.path.startsWith("//")) return null;
   return { fixtureId: scoring.fixtureId, url: `${origin.replace(/\/+$/, "")}${scoring.path}` };
-}
-
-/** The labels a screen draws: the plain words, or, once the link was replaced, the two unavailable words swapped for the replaced ones. */
-export function labelsFor(labels: TvLabels, replacedLabels: TvReplacedWords, replaced: boolean): TvLabels {
-  return replaced ? { ...labels, ...replacedLabels } : labels;
 }
 
 export interface TvScreenProps {

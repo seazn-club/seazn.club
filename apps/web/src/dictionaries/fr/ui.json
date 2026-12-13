@@ -1151,6 +1151,7 @@
   "tvScreens.slideshow.reach": "Toute personne qui a ce lien voit chaque classement, tableau et résultat des divisions cochées ci-dessous, même si cette compétition est privée, jusqu’à ce que vous révoquiez le lien. Les noms des joueurs s’affichent selon vos réglages de confidentialité.",
   "tvScreens.slideshow.divisions": "Divisions affichées",
   "tvScreens.slideshow.divisionsHelp": "Une division ajoutée plus tard est affichée aussi tant que toutes les cases sont cochées.",
+  "tvScreens.slideshow.divisionsFixed": "Une division ajoutée plus tard n’est pas affichée tant que vous ne la cochez pas.",
   "tvScreens.slideshow.last": "Au moins une division reste cochée.",
   "tvScreens.slideshow.noDivisions": "Pas encore de division. L’écran le dit jusqu’à ce qu’il y en ait une.",
   "tvScoringQr.label": "Saisir le score depuis un téléphone en scannant le QR",

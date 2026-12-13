@@ -13063,6 +13063,7 @@ export type DictionaryKey =
   | "tvScreens.revoke.warn"
   | "tvScreens.showQr"
   | "tvScreens.slideshow.divisions"
+  | "tvScreens.slideshow.divisionsFixed"
   | "tvScreens.slideshow.divisionsHelp"
   | "tvScreens.slideshow.help"
   | "tvScreens.slideshow.last"

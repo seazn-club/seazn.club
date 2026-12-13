@@ -107,6 +107,9 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
       if (method === "GET") return listing();
       if (method === "POST" && url === BASE) {
         const body = options?.json as { kind: "court" | "wall" | "slideshow"; court_id?: string };
+        // As the route does: a competition has ONE slideshow, and a second create answers it (200) instead of minting another.
+        const have = body.kind === "slideshow" ? server.links.find((l) => l.kind === "slideshow" && !l.revoked) : undefined;
+        if (have) return wire(have);
         return wire(mint(body.kind, body.kind === "court" ? (body.court_id ?? null) : null, false));
       }
       const regen = /^\/api\/v1\/competitions\/[^/]+\/tv-links\/([^/]+)\/regenerate$/.exec(url);
@@ -892,6 +895,50 @@ describe("the slideshow card", () => {
     browser();
     const i = mount(() => void seedSlideshow([D3, D1]));
     expect(checkedOf(i)).toEqual([true, false, true]);
+  });
+
+  it("a tab that was stale at Show on a TV gets the slideshow that already exists WITH its ticks, not a fresh all-ticked one (the create is idempotent, so the answer alone cannot say)", async () => {
+    browser();
+    const i = mount(); // the page was drawn before anyone made a slideshow
+    expect(has(card(i, "slideshow"), "tv-division"), "premise: no boxes yet").toBe(false);
+    mint("slideshow", null, false, [D1, D2]); // another tab made it and ticked two divisions
+    click(in_(card(i, "slideshow"), "tv-create"));
+    await flush();
+    expect(calls("POST")).toHaveLength(1);
+    expect(checkedOf(i), "the boxes are the server's ticks").toEqual([true, true, false]);
+    expect(patches(), "and nothing was written to get there").toEqual([]);
+    expect(fieldValue(i, "slideshow"), "the link is the existing one").toBe(`${ORIGIN}/tv/CODE0001`);
+  });
+
+  it("the help line is true of what is STORED: null says a later division is shown too; a list, even one that names every current division, says it is not until ticked", async () => {
+    browser();
+    const help = (i: Island) => textOf(in_(card(i, "slideshow"), "tv-divisions-help"));
+    const shownToo = en["tvScreens.slideshow.divisionsHelp"];
+    const notShown = en["tvScreens.slideshow.divisionsFixed"];
+    expect(shownToo, "premise: the two sentences differ").not.toBe(notShown);
+    let checked = 0;
+    for (const [name, ticks, boxesTicked, want] of [
+      ["every division, as null", null, [true, true, true], shownToo],
+      ["a list of some", [D1, D2], [true, true, false], notShown],
+      ["a list naming every current division", [D1, D2, D3], [true, true, true], notShown],
+      ["a list naming every current division and one archived since", [D1, D2, D3, GONE], [true, true, true], notShown],
+    ] as const) {
+      server.links.length = 0;
+      const i = mount(() => void seedSlideshow(ticks as string[] | null));
+      expect(checkedOf(i), name).toEqual(boxesTicked);
+      expect(help(i), name).toBe(want);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four stored shapes checked").toBe(4);
+    // The sequence: from a list that names everything, a tap that leaves every box ticked stores null, and the line follows the store.
+    server.links.length = 0;
+    const i = mount(() => void seedSlideshow([D1, D2, D3]));
+    flip(boxes(i)[0]!, false);
+    await flush();
+    flip(boxes(i)[0]!, true);
+    await flush();
+    expect(patches().at(-1)).toEqual({ division_ids: null });
+    expect(help(i), "back to null: the later division is shown again").toBe(shownToo);
   });
 
   it("the LAST ticked box is locked: it is disabled, and a change on it sends nothing (the two guards, each on its own)", async () => {

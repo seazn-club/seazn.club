@@ -40,6 +40,7 @@ import {
   setScoringQr,
   type TvLink,
 } from "../links";
+import { backendPidOf, waitForParked } from "./_row-lock-race";
 
 vi.stubEnv("DEVICE_LINK_KEK", kekBytes(32).toString("hex"));   // a quick match's create seals a device-link secret
 // The service and every usecase it drives log a line per write (and the seed helpers do): a green run prints none of them.
@@ -106,20 +107,6 @@ function holdBeforeInsert(): { arrivals: () => number } {
   return { arrivals: () => arrivals };
 }
 
-/** The pooled `sql` rows of a backend parked on a row lock over `tv_links`: the test's own proof that a call has reached the
- *  lock and is waiting, so no race below depends on a sleep. */
-async function waitForParked(count: number): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  for (;;) {
-    const [r] = await sql<{ n: number }[]>`
-      select count(*)::int as n from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock' and pid <> pg_backend_pid() and query ilike '%tv_links%'`;
-    if (r!.n >= count) return;
-    if (Date.now() > deadline) throw new Error(`precondition: ${count} call(s) never parked on the tv_links row lock (saw ${r!.n})`);
-    await new Promise<void>((resolve) => setTimeout(resolve, 20));
-  }
-}
-
 /**
  * Race `calls` for one link's row, deterministically: the test holds the row's lock, starts the calls one at a time, waits until
  * each is parked behind that lock, then lets go. The first call is queued first, so it is the one that runs first. `marks[i]` is
@@ -131,14 +118,14 @@ async function raceOnLockedRow(
 ): Promise<{ results: PromiseSettledResult<unknown>[]; marks: string[] }> {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
-  let locked!: () => void;
-  const hasLock = new Promise<void>((resolve) => { locked = resolve; });
+  let locked!: (pid: number) => void;
+  const hasLock = new Promise<number>((resolve) => { locked = resolve; });
   const holder = sql.begin(async (tx) => {
     await tx`select id from tv_links where id = ${linkId} for update`;
-    locked();
+    locked(await backendPidOf(tx));
     await gate;
   });
-  await hasLock;
+  const holderPid = await hasLock;
   const running: Promise<PromiseSettledResult<unknown>>[] = [];
   const marks: string[] = [];
   try {
@@ -146,7 +133,7 @@ async function raceOnLockedRow(
       const [t] = await sql<{ t: string }[]>`select clock_timestamp()::text as t`;
       marks.push(t!.t);
       running.push(call().then((value) => ({ status: "fulfilled", value }) as const, (reason: unknown) => ({ status: "rejected", reason }) as const));
-      await waitForParked(running.length);
+      await waitForParked(running.length, holderPid);
     }
   } finally {
     release();
