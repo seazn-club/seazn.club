@@ -29,6 +29,8 @@ import { GET } from "../route";
 const HAS_DB = !!process.env.DATABASE_URL;
 beforeEach(() => {
   vi.stubEnv("SEAZN_HOSTED_LIVE", "true");
+  // `createStreamTarget` seals the destination with this key (relay/crypto.ts): a fresh one per test, never the machine's own.
+  vi.stubEnv("RELAY_KEK", randomBytes(32).toString("hex"));
 });
 afterEach(() => {
   vi.unstubAllEnvs();
