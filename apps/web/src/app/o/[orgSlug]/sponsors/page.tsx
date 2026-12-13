@@ -227,7 +227,10 @@ export default async function SponsorsHubPage({
             on_stream: s.on_stream,
             // F24: this map names the tab's fields one by one, so a field left out never reaches the tick.
             locked_by_deal: s.locked_by_deal,
+            show_until: s.show_until,
           }))}
+          orgTz={active.timezone ?? "UTC"}
+          now={new Date()}
           competitions={competitions}
           scope={scope}
           hasTiers={hasTiers}

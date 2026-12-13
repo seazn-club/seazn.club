@@ -56,8 +56,11 @@ const sponsor = (over: Partial<OnStreamSponsor> & { id: string }): OnStreamSpons
   competition_id: null,
   on_stream: false,
   locked_by_deal: false,
+  show_until: null,
   ...over,
 });
+/** The page's clock, 14 December 2026 11:30 UTC, and an organisation on UTC unless a case says otherwise. */
+const DAY = { orgTz: "UTC", now: new Date("2026-12-14T11:30:00Z") };
 const SPONSORS: OnStreamSponsor[] = [
   sponsor({ id: "s1", name: "Harbour Bank", tier: "title", on_stream: true }),
   sponsor({ id: "s2", name: "Ridge Cycles", tier: "gold" }),
@@ -93,6 +96,7 @@ const sportWithout = (sportKey: string): SportPreviewSource => ({ sportKey, kind
 const base = (over: Partial<OnStreamTabProps> = {}): OnStreamTabProps => ({
   orgId: ORG,
   orgSlug: "riverside",
+  ...DAY,
   sponsors: SPONSORS,
   competitions: COMPETITIONS,
   scope: null,
@@ -593,15 +597,15 @@ describe("the preview - the planner's count over a real match's breaks (R11)", (
 
   it("a parked sponsor is not a card: ticked but inactive/pending draws no card (the rotation never airs it)", () => {
     const rows = [sponsor({ id: "a", on_stream: true }), sponsor({ id: "b", on_stream: true, status: "pending" }), sponsor({ id: "c", on_stream: true, status: "inactive" }), sponsor({ id: "d" })];
-    expect(previewCards(rows, true).map((c) => c.id)).toEqual(["a"]);
+    expect(previewCards(rows, true, DAY).map((c) => c.id)).toEqual(["a"]);
     const onlyParked = mount({ sponsors: [rows[1]!, rows[2]!] });
     expect(onlyParked.text("on-stream-preview-count-cricket")).toBe("≈0 cards over that match");
   });
 
   it("tiers: without the feature every card is a partner; with it, the sponsor's own tier", () => {
     const rows = [sponsor({ id: "a", on_stream: true, tier: "title" })];
-    expect(previewCards(rows, false).map((c) => c.tier)).toEqual(["partner"]);
-    expect(previewCards(rows, true).map((c) => c.tier)).toEqual(["title"]);
+    expect(previewCards(rows, false, DAY).map((c) => c.tier)).toEqual(["partner"]);
+    expect(previewCards(rows, true, DAY).map((c) => c.tier)).toEqual(["title"]);
   });
 
   // Final review S12: the overlay's card source (resolveSponsors, onStream) keeps ONE card per name - the competition's own
@@ -615,7 +619,7 @@ describe("the preview - the planner's count over a real match's breaks (R11)", (
       sponsor({ id: "unticked", name: "Mill Lane", on_stream: false }),
       sponsor({ id: "ticked", name: "Mill Lane", on_stream: true }),
     ];
-    expect(previewCards(rows, true).map((c) => [c.id, c.name, c.tier])).toEqual([
+    expect(previewCards(rows, true, DAY).map((c) => [c.id, c.name, c.tier])).toEqual([
       ["comp-silver", "Harbour Bank", "silver"],
       ["org-title", "Quay Cafe", "title"],
       ["ticked", "Mill Lane", "partner"],
@@ -726,5 +730,56 @@ describe("the copy - every break kind the engine declares has a label, in every 
     }
     expect(checked).toBe(keys.length * 4);
     for (const f of SPONSOR_FREQUENCIES) expect(FREQ_MSG[f]).toBe(`sponsors.onStream.freq.${f}`);
+  });
+});
+
+// P1 public pages (#141/#238), review finding I2: a sponsor past its "Show until" date does not air (`resolveSponsors` drops it),
+// so the tab must not preview it, and must say why on its row. The page's clock is 14 December 2026 11:30 UTC (`DAY`).
+describe("a sponsor past its Show-until date on the On stream tab", () => {
+  const ticked = (id: string, show_until: string | null, over: Partial<OnStreamSponsor> = {}) =>
+    sponsor({ id, on_stream: true, show_until, ...over });
+
+  it("previewCards drops the ended one and keeps no date, today and tomorrow (4 rows checked)", () => {
+    const rows = [ticked("none", null), ticked("today", "2026-12-14"), ticked("tomorrow", "2026-12-15"), ticked("yesterday", "2026-12-13")];
+    const got = previewCards(rows, true, DAY).map((c) => c.id);
+    expect(rows).toHaveLength(4);
+    expect(got).toEqual(["none", "today", "tomorrow"]);
+  });
+
+  it("an ended competition row does not shadow the current org-wide row of the same name", () => {
+    const rows = [
+      ticked("org", null, { name: "Harbour Bank" }),
+      ticked("comp", "2026-12-13", { name: "Harbour Bank", competition_id: "c1" }),
+    ];
+    expect(previewCards(rows, true, DAY).map((c) => c.id)).toEqual(["org"]);
+    // The positive pair: while it still shows, the competition's own row is the one card.
+    const current = [rows[0]!, { ...rows[1]!, show_until: "2026-12-14" }];
+    expect(previewCards(current, true, DAY).map((c) => c.id)).toEqual(["comp"]);
+  });
+
+  it("the organisation's zone decides: the 14th has ended in Auckland and not in Los Angeles", () => {
+    const rows = [ticked("d", "2026-12-14")];
+    expect(previewCards(rows, true, { ...DAY, orgTz: "Pacific/Auckland" })).toHaveLength(0);
+    expect(previewCards(rows, true, { ...DAY, orgTz: "America/Los_Angeles" })).toHaveLength(1);
+  });
+
+  it("the row says Ended, stays ticked, and the preview draws no card for it; a current row says nothing", () => {
+    const m = mount({ sponsors: [ticked("old", "2026-12-13"), ticked("new", "2026-12-20")] });
+    expect(m.has("on-stream-ended-old")).toBe(true);
+    expect(m.text("on-stream-ended-old")).toBe(msg("sponsors.showUntilEnded"));
+    expect(m.has("on-stream-ended-new")).toBe(false);
+    expect(propsOf(m.find("on-stream-tick-old")).checked, "the tick is the club's setting and stays").toBe(true);
+    // The preview counts cards over the match, so it cannot tell one sponsor from two: the island's wiring is read on a tab whose
+    // ONLY ticked sponsor has ended (no card at all), beside the same sponsor with no date (cards).
+    const none = msg("sponsors.onStream.previewCards.other", { count: 0 });
+    expect(mount({ sponsors: [ticked("old", "2026-12-13")] }).text("on-stream-preview-count-cricket")).toBe(none);
+    expect(mount({ sponsors: [ticked("old", null)] }).text("on-stream-preview-count-cricket"), "premise: it airs with no date").not.toBe(none);
+  });
+
+  it("the zone reaches the island's chip and preview", () => {
+    const rows = [ticked("d", "2026-12-14")];
+    expect(mount({ sponsors: rows, orgTz: "Pacific/Auckland" }).has("on-stream-ended-d")).toBe(true);
+    expect(mount({ sponsors: rows, orgTz: "Pacific/Auckland" }).text("on-stream-preview-count-cricket")).toBe(msg("sponsors.onStream.previewCards.other", { count: 0 }));
+    expect(mount({ sponsors: rows, orgTz: "America/Los_Angeles" }).has("on-stream-ended-d")).toBe(false);
   });
 });

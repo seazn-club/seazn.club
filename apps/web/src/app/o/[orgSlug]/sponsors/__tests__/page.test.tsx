@@ -152,7 +152,9 @@ vi.mock("@/components/sponsors/on-stream-tab", () => ({
   OnStreamTab: (p: {
     orgId: string;
     orgSlug: string;
-    sponsors: { id: string; on_stream: boolean; locked_by_deal: boolean }[];
+    sponsors: { id: string; on_stream: boolean; locked_by_deal: boolean; show_until: string | null }[];
+    orgTz: string;
+    now: Date;
     competitions: unknown[];
     scope: string | null;
     hasTiers: boolean;
@@ -167,6 +169,9 @@ vi.mock("@/components/sponsors/on-stream-tab", () => ({
       data-sponsors={p.sponsors.map((s) => `${s.id}:${s.on_stream}`).join(",")}
       data-locked={p.sponsors.filter((s) => s.locked_by_deal).map((s) => s.id).join(",")}
       data-locked-flags={p.sponsors.map((s) => String(s.locked_by_deal)).join(",")}
+      data-show-until={p.sponsors.map((s) => String(s.show_until)).join(",")}
+      data-org-tz={p.orgTz}
+      data-now={p.now instanceof Date ? "date" : typeof p.now}
       data-competitions={p.competitions.length}
       data-scope={p.scope ?? "org"}
       data-has-tiers={String(p.hasTiers)}
@@ -321,8 +326,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.resolveLocale.mockResolvedValue("en");
   h.listSponsorRows.mockResolvedValue([
-    { id: "s1", name: "Harbour", tier: "gold", status: "active", competition_id: null, on_stream: true, display_order: 3, locked_by_deal: false },
-    { id: "s2", name: "Ridge", tier: "partner", status: "active", competition_id: "c1", on_stream: false, display_order: 0, locked_by_deal: true },
+    { id: "s1", name: "Harbour", tier: "gold", status: "active", competition_id: null, on_stream: true, display_order: 3, locked_by_deal: false, show_until: "2030-01-31" },
+    { id: "s2", name: "Ridge", tier: "partner", status: "active", competition_id: "c1", on_stream: false, display_order: 0, locked_by_deal: true, show_until: null },
   ]);
   h.listDeals.mockResolvedValue([
     { id: "d1", sponsor_id: "s1" },
@@ -1553,6 +1558,10 @@ describe("the On stream tab (S12)", () => {
     // F24: the page maps the tab's fields ONE BY ONE, so a field it does not name never reaches the tick.
     expect(attr(html, "on-stream-island", "data-locked-flags"), "locked_by_deal crosses the page's map, per sponsor").toBe("false,true");
     expect(attr(html, "on-stream-island", "data-locked")).toBe("s2");
+    // #141/#238: the date of each sponsor, the organisation's zone and the page's clock, for the Ended chip and the preview.
+    expect(attr(html, "on-stream-island", "data-show-until")).toBe("2030-01-31,null");
+    expect(attr(html, "on-stream-island", "data-org-tz")).toBe(ORG.timezone);
+    expect(attr(html, "on-stream-island", "data-now")).toBe("date");
     expect(attr(html, "on-stream-island", "data-competitions")).toBe("3");
     expect(attr(html, "on-stream-island", "data-has-tiers")).toBe("true");
     expect(attr(html, "on-stream-island", "data-settings")).toBe("true/busy");
