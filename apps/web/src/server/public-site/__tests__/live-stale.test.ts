@@ -45,9 +45,14 @@ interface Published {
   suffix: string;
 }
 
+/** Every competition this file made discoverable, so `afterAll` can take each one off the shared /live wall again: a
+ *  never-scored match is never stale, and would sit on the wall of a long-lived database for good. */
+const seededCompetitions: string[] = [];
+
 /** A started league, public, published and discoverable, with an email-verified owner (discovery's quality floor). */
 async function publishedLeague(entrants: number): Promise<Published> {
   const bracket = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "league", entrants });
+  seededCompetitions.push(bracket.competitionId);
   const suffix = randomUUID().slice(0, 8);
   const [{ id: ownerId }] = await sql<{ id: string }[]>`
     insert into users (email, display_name, email_verified)
@@ -124,6 +129,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!HAS_DB) return;
+  if (seededCompetitions.length > 0) {
+    await sql`update competitions set discoverable = false where id in ${sql(seededCompetitions)}`;
+  }
   const globalForDb = globalThis as { _sql?: { end(): Promise<void> } };
   const client = globalForDb._sql;
   globalForDb._sql = undefined;
