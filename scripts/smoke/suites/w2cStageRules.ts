@@ -7,7 +7,7 @@ import { hockey } from "@seazn/engine/sports/hockey";
 import { builtinModules } from "@seazn/engine/sports";
 import { stageDefaultsFor, stageTopKeysFor, type AnySportModule } from "@seazn/engine/sport";
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { type Session, newSession, call, check, signIn, tag, html, v1, v1data, setPlan } from "../harness.ts";
+import { type Session, newSession, call, check, signIn, tag, html, v1, v1data, setPlan, insertEntitlementOverride } from "../harness.ts";
 
 /**
  * Format matrix W2c (spec 2026-10-13, stage-level rules) — the one smoke suite every W2c task appends its named
@@ -23,8 +23,11 @@ export async function w2cStageRulesSuite(): Promise<void> {
   const owner = newSession();
   const who = await signIn(owner, `delivered+w2c_${tag}@resend.dev`);
   // Task 11's every-sport check needs more divisions than the free plan allows in one competition (4); the Pro bump is
-  // the suite's own, after the seed-independent sign-in, and affects no check below it.
+  // the suite's own, after the seed-independent sign-in, and affects no check below it. It also seats more than Pro's own
+  // figure (one division per registered sport, and the two stages' hockey and chess ones), so the limit is lifted for this
+  // organisation only, the way w4KnockoutA lifts its own: nothing checked here is plan-gated.
   await setPlan(who.org_id, "pro", owner);
+  await insertEntitlementOverride(owner, who.org_id, "divisions.per_competition.max", builtinModules.length + 2);
   // Task 2's owed check (X-SR-4), as W2d Task 10 reads it (spec §5.4, §11 item 4): a division's tie-break order no longer
   // locks a started stage — Pool A is pinned (generated, then started) and ranks by its pin — so the save answers 200, refuses
   // nothing, and names the pinned stage it kept in `stagesKeptPinned`. The order must pass `validateCascade` on the write
