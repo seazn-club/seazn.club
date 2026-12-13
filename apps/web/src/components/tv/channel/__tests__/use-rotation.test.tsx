@@ -107,6 +107,26 @@ describe("how long a turn holds", () => {
     screen.island.unmount();
     expect([vi.getTimerCount(), screen.listeners()]).toEqual([0, 0]);
   });
+
+  it("the device's clock being set (an hour forward, a day back) neither ends a turn early nor holds it: the turn is timed on a monotonic clock", async () => {
+    let checked = 0;
+    for (const step of [3_600_000, -86_400_000]) {
+      const screen = mount(three());
+      await advance(3_000);
+      // The TV's clock is corrected (NTP, a person) in the middle of the turn, then the tab is hidden and comes back.
+      vi.setSystemTime(Date.now() + step);
+      screen.setHidden(true);
+      await advance(1_000);
+      screen.setHidden(false);
+      await advance(5_999);
+      expect(screen.key(), `clock moved ${step} ms: 3 s seen, 6 s left`).toBe(TABLE);
+      await advance(1);
+      expect(screen.key(), `clock moved ${step} ms: the turn ends when its 9 s are up`).toBe(UPNEXT);
+      screen.island.unmount();
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
 });
 
 describe("a refresh that takes away what is on screen", () => {

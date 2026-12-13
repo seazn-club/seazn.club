@@ -4,10 +4,12 @@
 // view, the scoring link that came with it, how the feed is doing, and whether the link stopped opening; it knows no sport or layout.
 // Its I/O edges are ACCEPTED, not created (`TvLiveDeps`, the overlay hook's seam), so a test hands it a fake read and a fake channel.
 //
-//   push healthy      -> NO interval timer. One subscription to what the view shows (`targetOf`: a court's current fixture, a wall's
-//                        divisions), resubscribed when that changes. A nudge makes ONE read; a join makes one (the gap since the page
-//                        was rendered); a heartbeat reply is proof of life. The only timers are the health watchdog (a rearming
-//                        timeout), the venue's midnight, and the retry/reconnect backoffs below, each a timeout, none an interval.
+//   push healthy      -> NO interval timer, unless the screen passes `safetyMs` (the slideshow channel; the court and the wall pass
+//                        none): then ONE interval, the safety read below. One subscription to what the view shows (`targetOf`: a
+//                        court's current fixture, a wall's divisions), resubscribed when that changes. A nudge makes ONE read; a join
+//                        makes one (the gap since the page was rendered); a heartbeat reply is proof of life. The other timers are the
+//                        health watchdog (a rearming timeout), the venue's midnight, and the retry/reconnect backoffs below, each a
+//                        timeout, none an interval.
 //   push off          -> no subscription and an interval (spec §6c ruling 1): `LIVE_POLL_MS` (5 s) while the view has a match in play
 //                        (`liveOf`: a court's own, any court of a wall), `POLL_MS` (10 s) otherwise (owner, 2026-12-07). The interval is
 //                        rebuilt only when an answer changes which of the two it is.
@@ -216,10 +218,10 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
     const arm = () => {
       watchdog.clear();
       if (paused || cancelled) return;
-      // The proof a screen can expect is as frequent as its poll (a push screen has a heartbeat, no poll: the plain thresholds). Read
-      // afresh at every fire, so a cadence that changed since the timer was set (a view change always follows a read, which is proof) is judged
-      // by the cadence in force.
-      // The safety read of a joined screen is not its proof of life: the heartbeat is.
+      // The proof a screen can expect is as frequent as its poll, so a polling screen is judged by the poll's cadence. A JOINED screen is
+      // judged by the plain thresholds (`null`): its proof is the heartbeat, and the safety read that may run beside it (`safetyMs`) is
+      // too far apart to be one. Read afresh at every fire, so a cadence that changed since the timer was set (a view change always
+      // follows a read, which is proof) is judged by the cadence in force.
       const { staleMs, offlineMs } = healthThresholds(poll === null || up ? null : poll.ms);
       const silent = deps.now() - lastProof.current!;
       if (silent >= offlineMs) {

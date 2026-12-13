@@ -155,7 +155,7 @@ describe("the kiosk chrome and the root", () => {
         },
       },
     });
-    const root = () => propsOf(screen.tree().find((e) => e.type === "main")!);
+    const root = () => propsOf(screen.byId("tvc-screen")[0]!);
     const controls = () => propsOf(screen.tree().find((e) => e.type === KioskControls)!);
     expect([controls().revealed, root()["data-revealed"]]).toEqual([true, "true"]);
     vi.advanceTimersByTime(REVEAL_MS);
@@ -166,10 +166,21 @@ describe("the kiosk chrome and the root", () => {
 
   it("puts the TV face on its root, in the screen's language, so every address gets Archivo", () => {
     const screen = shell(channel([deck("a", [table("s1")])], [], { locale: "fr" }));
-    const root = propsOf(screen.tree().find((e) => e.type === "main")!);
+    const root = propsOf(screen.byId("tvc-screen")[0]!);
     expect(String(root.className).split(" ")).toEqual(expect.arrayContaining(["font-tv-sentinel", "tv-screen"]));
     expect(root.lang).toBe("fr");
     screen.unmount();
+  });
+
+  it("has ONE main landmark: the root is a plain div around the frame's own main (axe fails a nested one)", () => {
+    const screen = shell(three());
+    const root = screen.byId("tvc-screen");
+    expect(root, "premise: the root was found").toHaveLength(1);
+    expect(root[0]!.type).toBe("div");
+    screen.unmount();
+    const markup = renderToStaticMarkup(<ChannelShell {...shellProps(three())} />);
+    expect(markup.match(/<main[\s>]/g) ?? [], "main landmarks in the whole screen").toHaveLength(1);
+    expect(markup).toMatch(/^<div [^>]*data-testid="tvc-screen"/);
   });
 
   it("a way back for a pointer, only where there is a place to go back to", () => {

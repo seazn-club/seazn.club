@@ -90,11 +90,12 @@ export function useRotation(data: ChannelData, seams?: RotationSeams): Rotation 
     if (hidden) return;
     if (seen.current.seq !== seq) seen.current = { seq, ms: 0 };
     const turn = seen.current;
-    const startedAt = Date.now();
+    // A monotonic clock: a TV whose own clock is set mid-turn must not shorten or hold the turn.
+    const startedAt = performance.now();
     const timer = setTimeout(() => move(1), Math.max(0, turnMs - turn.ms));
     return () => {
       clearTimeout(timer);
-      turn.ms += Date.now() - startedAt;
+      turn.ms += performance.now() - startedAt;
     };
   }, [seq, turnMs, hidden, move]);
 

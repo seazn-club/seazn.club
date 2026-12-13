@@ -175,7 +175,8 @@ export function ChannelShell({
     <TurnScene turn={of} data={from} words={words} tvLabels={tvLabels} health={health} reducedMotion={reducedMotion} liveClock={liveClock} matchTime={matchTime} />
   );
   return (
-    <main lang={data.locale} className={`${tvFace.variable} tv-screen`} data-testid="tvc-screen" data-revealed={revealed ? "true" : "false"}>
+    // A div: the frame holds the screen's one `main` (a landmark inside a landmark fails axe).
+    <div lang={data.locale} className={`${tvFace.variable} tv-screen`} data-testid="tvc-screen" data-revealed={revealed ? "true" : "false"}>
       <TvStageShell>
         <ChannelFrame data={rotation.data} turn={turn} rail={railOf(turn, rotation.list)} words={words} clock={clock} health={health} reducedMotion={reducedMotion}>
           {/* The scene that is leaving keeps the key it had as the current one, so it is not rebuilt as it goes. */}
@@ -197,7 +198,7 @@ export function ChannelShell({
         </Link>
       ) : null}
       <KioskControls chrome={chrome} revealed={revealed} fullscreenEnv={seams?.fullscreen} wakeLockEnv={seams?.wakeLock} />
-    </main>
+    </div>
   );
 }
 
