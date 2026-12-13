@@ -122,6 +122,35 @@ describe("the builder's view carries the picked format's max entrants (W5 B4, F8
     // The control, so the sweep proves more than the pair: a card other than the rotations is past its max inside the box, and gated there.
     expect(pastOther, "a card other than the rotations is past its max somewhere in the box").toBeGreaterThan(0);
   });
+
+  // D8b fix 1 (M3): the guard above asks the PICKED card, whose stages are the ones the view was built from. Every OTHER card is read at its
+  // opening knobs (`maxGate`'s unpicked branch), and a field past a league's maximum is exactly what the box now lets an organiser type
+  // while a different card is picked. The expected maximum is the engine's own, read for the same card at the same opening knobs.
+  it("GUARD (unpicked): with another card picked, every card the typed field is past is gated at its opening knobs, with its own maximum", () => {
+    const ceiling = Number(/<input[^>]*max="(\d+)"[^>]*data-testid="division-builder-plan-entrants"/.exec(builderHtml())![1]);
+    const picked = "league";
+    const leagueMax = formatMaxEntrants(buildTemplateStages(picked, openingKnobs(16))[0]!)!;
+    expect(leagueMax, "premise: the box reaches past a league's maximum").toBeLessThan(ceiling);
+    let checked = 0;
+    let gated = 0;
+    let gatedNonRotation = 0;
+    for (const entrants of [leagueMax + 1, Math.floor((leagueMax + ceiling) / 2), ceiling]) {
+      const view = formatPickerView({ ...viewInput(picked, entrants), stages: buildTemplateStages(picked, openingKnobs(entrants)) });
+      for (const key of OFFER.filter((k) => k !== picked)) {
+        const max = formatMaxEntrants(buildTemplateStages(key, openingKnobs(entrants))[0]!);
+        const want = max !== null && entrants > max ? { max, entrants } : null;
+        expect(view.maxGate(key), `${key} unpicked at ${entrants} (picked ${picked}, its max ${max})`).toEqual(want);
+        checked++;
+        if (want !== null) {
+          gated++;
+          if (!PAIR_ROTATION.includes(key)) gatedNonRotation++;
+        }
+      }
+    }
+    expect(checked, "anti-vacuity: three fields x every other offered card").toBe(3 * (OFFER.length - 1));
+    expect(gated, "some unpicked card is gated").toBeGreaterThan(0);
+    expect(gatedNonRotation, "and one that is not Americano or Mexicano (the mutant that spares every card but the pair)").toBeGreaterThan(0);
+  });
 });
 
 const PAIR_ROTATION = ["americano", "mexicano"];
