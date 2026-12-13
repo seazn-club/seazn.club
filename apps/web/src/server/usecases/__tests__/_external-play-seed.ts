@@ -22,6 +22,7 @@ import { PLAY_SCOPES, upsertLichessLink } from "../external-accounts";
 import { lockDivisionForCap } from "@/server/external-play/online-entrant-cap";
 import { livePackage, payOnlinePackageInTx, quoteLocked, readOnlineRate, readPackageFacts, writeOnlineSize } from "../online-package";
 import { creditBreakdown, lockOrg, streamMonthlyRate } from "../stream-credits";
+import { pinCatalogueRate } from "./_catalogue-rate";
 
 // A linked seed now seals a REAL token (T2), so `upsertLichessLink` needs
 // LICHESS_TOKEN_KEK in the process. Set here, once, rather than in each of the
@@ -556,10 +557,14 @@ export async function seedOnlineSwiss(opts: {
   onlineSize?: OnlineSaleSize;
   /** Online Chess credits: the division's package, PAID by default (`paySeededPackage`). */
   onlinePackage?: SeedPackage;
+  /** Online Chess credits: pin the org's catalogue rate (`pinCatalogueRate`) before anything is paid, for a suite that types its figures at
+   *  the table of a package bought before the rate was stored. Absent: the plan's own rate. */
+  catalogueRate?: number;
 }): Promise<SeedOnlineSwissResult> {
   const owner = await seedOwner();
   const ownerUserId = owner.userId;
   if (!ownerUserId) throw new Error("seedOwner returned a session with no userId");
+  if (opts.catalogueRate !== undefined) await pinCatalogueRate(owner.orgId, opts.catalogueRate);
   const competition = await createCompetition(owner, {
     name: "T19 Swiss",
     visibility: "public",

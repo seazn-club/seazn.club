@@ -68,6 +68,11 @@ export type GateResult = {
 /** The largest size ON SALE: the most places a division can be sold in one package. */
 const LARGEST: OnlineSize = ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
 
+/** The most places and Swiss rounds this row can hold: the largest size on sale, or - for a package PAID while a larger one was on sale
+ *  (256, off sale 2026-12-13) - its own size, which it keeps. An unpaid row of a size off sale cannot be bought, so it is held to the
+ *  largest on sale. Read before saying that "no size" can hold the division: a paid 256 whose only gap is a camera is not that. */
+const ceilingOf = (row: PackageRow): OnlineSize => (row.paidAt !== null && row.size > LARGEST ? row.size : LARGEST);
+
 /** The smallest size that holds the division as it stands (its places, its Swiss rounds) and the plan allows, or null when none
  *  does. Offered beside a refused stored size, never charged: the organiser confirms it with its own receipt. */
 function smallestHolding(facts: PackageFacts): OnlineSize | null {
@@ -96,10 +101,11 @@ function refusalReason(size: OnlineSize, refusal: PackageQuote["refusal"], facts
  *  the reason given); then the unpaid one, whose stored size cannot be bought for the reason the quote refused it. `next` is the
  *  size offered beside a refused stored size: what it costs MORE on a paid row, what it costs on an unpaid one. */
 function unpaidMessage(row: PackageRow, quote: PackageQuote, next: PackageQuote | null, facts: PackageFacts): string {
-  if (facts.held > LARGEST) {
-    return `${facts.held} places are held, more than Online Chess holds in one division (${LARGEST}): ${facts.held - LARGEST} must leave before the first round can open`;
+  const ceiling = ceilingOf(row);
+  if (facts.held > ceiling) {
+    return `${facts.held} places are held, more than Online Chess holds in one division (${ceiling}): ${facts.held - ceiling} must leave before the first round can open`;
   }
-  const maxRounds = includedRounds(LARGEST);
+  const maxRounds = includedRounds(ceiling);
   if (facts.rounds > maxRounds) {
     return `${facts.rounds} Swiss rounds are more than Online Chess includes in one division (${maxRounds}): lower the rounds before the first round can open`;
   }

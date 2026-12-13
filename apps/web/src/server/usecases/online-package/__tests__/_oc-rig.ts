@@ -22,8 +22,8 @@ import { onlinePackageQuote, payOnlinePackage, type PayResult } from "@/server/u
 /** The catalogue's credits per 16 players (owner ruling 2026-12-13; V577 seeds it for community and pro): the rate a package bought or changed today is
  *  priced at. A premise, checked against `plan_entitlements` by `expectCatalogueRate`, never read from the catalogue to compute an expectation. */
 export const CATALOGUE_RATE = 2;
-/** The rate every package bought before the ruling was priced at (V584 gives each such row this value). */
-export const OLD_RATE = 1;
+import { OLD_RATE, pinCatalogueRate } from "@/server/usecases/__tests__/_catalogue-rate";
+export { OLD_RATE, pinCatalogueRate };
 
 /** Credits per size, [without cameras, with the Fair-play camera], at each rate a package can hold. Typed from the ruling, one table per
  *  rate (16 players = 1 unit): at 2 it is "16→2/4, 32→4/8, 64→8/16, 128→16/32", at the old rate 1 it is half of that. 256 is still priced: a package
@@ -85,20 +85,6 @@ export async function ocOrg(plan?: "community" | "pro"): Promise<Org> {
 }
 
 /** The plan row the catalogue's rate lives in (read here only to pin or assert it; the code under test reads it through `readOnlineRate`). */
-const RATE_KEY = "online_chess.credits_per_16";
-
-/** Pin an org's catalogue rate by a staff override, and assert the resolver now answers it. The suites that test the money MECHANICS (debit
- *  and return splits, forfeits, the books, locks) type their figures at the table of a package bought before the ruling (rate `OLD_RATE`:
- *  16 -> 1, 32 -> 2 ...), so they run on an org pinned there and every figure they type still holds; the catalogue's own rate of 2, and what
- *  a package bought at the old rate does beside it, are `rate.test.ts`'s. */
-export async function pinCatalogueRate(orgId: string, rate: number): Promise<void> {
-  await sql`
-    insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
-    values (${orgId}, ${RATE_KEY}, ${rate}, 'test - the mechanics suites price at the old table')`;
-  await invalidateOrgEntitlements(orgId);
-  expect(await getLimit(orgId, RATE_KEY), "premise: the org's catalogue rate is pinned").toBe(rate);
-}
-
 /** `ocOrg` on an org pinned to the old rate (`pinCatalogueRate`): for the mechanics suites typed at the old table. */
 export async function ocOrgAtOldRate(plan?: "community" | "pro"): Promise<Org> {
   const o = await ocOrg(plan);
