@@ -6856,6 +6856,7 @@ export type DictionaryKey =
   | "player.result.drawn"
   | "player.result.live"
   | "player.result.lost"
+  | "player.result.not_finished"
   | "player.result.won"
   | "player.stats"
   | "player.upcoming"

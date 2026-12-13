@@ -308,6 +308,18 @@ describe("OverviewTab — the status line", () => {
     expect(h).toContain(en["landing.status.finished"]);
   });
 
+  // #240: the document marks a stale match only by its status line. "Finished" must not be said over a match that reads "Not finished".
+  it("NOT FINISHED: a stale match among completed ones never reads Finished", () => {
+    const done = m("c1", "completed", "2026-09-01T10:00:00.000Z", "premier");
+    const stale = m("c2", "completed", "2026-09-02T10:00:00.000Z", "premier", {
+      header: { status: "other", live: false, statusLine: { key: "matchCentre.status.not_finished" } },
+    });
+    expect(tagOf(render(hubDoc({ matches: [done] })), "mh-status"), "premise: finished without it").toContain(`data-kind="finished"`);
+    const h = render(hubDoc({ matches: [done, stale] }));
+    expect(tagOf(h, "mh-status")).toContain(`data-kind="dates"`);
+    expect(h).not.toContain(en["landing.status.finished"]);
+  });
+
   it("DATES: both dates, formatted in UTC — a calendar date is a DAY, not an instant", () => {
     // `HubInfo.startsOn` is a pg `date`, so `new Date("2026-09-01")` is UTC
     // midnight and ANY zone behind UTC prints the day before. The division here

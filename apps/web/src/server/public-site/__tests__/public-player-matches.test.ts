@@ -1161,14 +1161,14 @@ describe.skipIf(!HAS_DB)("readPlayerMatchLines against real Postgres", () => {
     expect(won.line).not.toBe("—");
   });
 
-  it("STALE (#240): the same in-play line loses its live chip once nobody has scored it for a day", async () => {
+  it("STALE (#240): the same in-play line reads not finished once nobody has scored it for a day", async () => {
     const id = scene.unfoldableFixtureId;
     const lineOf = async () => (await linesFor(scene.persons.r1)).find((l) => l.fixtureId === id)!;
     expect((await lineOf()).result, "premise: live while it is being scored").toBe("live");
     const [row] = await sql<{ updated_at: Date }[]>`select updated_at from match_states where fixture_id = ${id}`;
     try {
       await sql`update match_states set updated_at = now() - interval '25 hours' where fixture_id = ${id}`;
-      expect((await lineOf()).result).toBeNull();
+      expect((await lineOf()).result).toBe("not_finished");
     } finally {
       await sql`update match_states set updated_at = ${row!.updated_at} where fixture_id = ${id}`;
     }
@@ -1596,8 +1596,8 @@ describe("playerMatchResult — every outcome kind", () => {
   it("in play → live", () => {
     expect(playerMatchResult("in_play", null, "e1")).toBe("live");
   });
-  it("a stale in-play match (#240) has no live chip and no verdict; a fresh one is live", () => {
-    expect(playerMatchResult("in_play", null, "e1", true)).toBeNull();
+  it("a stale in-play match (#240) is not finished, never live and never a verdict; a fresh one is live", () => {
+    expect(playerMatchResult("in_play", null, "e1", true)).toBe("not_finished");
     expect(playerMatchResult("in_play", null, "e1", false)).toBe("live");
   });
   it("a win for the person's entrant → won; for the other side → lost", () => {

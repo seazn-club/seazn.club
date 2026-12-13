@@ -273,7 +273,8 @@ export type LandingStatus =
   | { kind: "dates"; startsOn: string | null; endsOn: string | null };
 
 export interface LandingStatusInput {
-  matches: readonly { bucket: MatchBucket; scheduledAt: string | null; tz: string }[];
+  /** `notFinished` (#240): a stale match, filed under `completed` but never finished. */
+  matches: readonly { bucket: MatchBucket; scheduledAt: string | null; tz: string; notFinished?: boolean }[];
   /** How many divisions the competition has — NOT how many have fixtures. */
   divisions: number;
   startsOn: string | null;
@@ -298,6 +299,8 @@ export interface LandingStatusInput {
  * `next`, so there is no one-millisecond hole in which the status line has
  * nothing to say. `finished` needs every fixture completed AND at least one to
  * exist, so an overdue fixture cannot be mistaken for a finished competition.
+ * A `notFinished` match (#240) holds `finished` off too: it reads "Not
+ * finished" and can still come back, so the ladder falls to `dates`.
  *
  * `match_day` sits BELOW `next` and ABOVE `finished`, and both placements are
  * load-bearing:
@@ -344,7 +347,7 @@ export function landingStatus(a: LandingStatusInput): LandingStatus {
   });
   if (isMatchDay) return { kind: "match_day" };
 
-  if (a.matches.length > 0 && a.matches.every((m) => m.bucket === "completed")) {
+  if (a.matches.length > 0 && a.matches.every((m) => m.bucket === "completed" && m.notFinished !== true)) {
     return { kind: "finished" };
   }
   return { kind: "dates", startsOn: a.startsOn, endsOn: a.endsOn };

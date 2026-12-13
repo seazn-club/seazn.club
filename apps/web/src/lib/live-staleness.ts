@@ -14,3 +14,9 @@ export function isStaleFixture(f: { status: string; live_stale?: boolean | null 
 
 /** The public dictionary key a stale match reads by. */
 export const NOT_FINISHED_KEY = "matchCentre.status.not_finished";
+
+/** A hub document's stale match: filed under `completed` and marked only by its status line. It can still be scored again,
+ *  so nothing may treat it as finished. */
+export function isNotFinished(m: { header: { statusLine: { key: string } | null } }): boolean {
+  return m.header.statusLine?.key === NOT_FINISHED_KEY;
+}

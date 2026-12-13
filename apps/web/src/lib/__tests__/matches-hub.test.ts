@@ -514,6 +514,16 @@ describe("landingStatus — the Overview status line ladder (empty → live → 
       kind: "finished",
     });
   });
+  // #240: a stale match is filed under `completed` but can still be scored again, so it cannot make the competition "Finished".
+  it("a match not finished keeps the ladder off `finished`: it falls to dates; the same matches without the marker are finished", () => {
+    const done = [m("completed", "2026-09-03T10:00:00Z"), m("completed", "2026-09-04T10:00:00Z")];
+    expect(landingStatus({ ...base, matches: done }), "premise: finished without the marker").toEqual({ kind: "finished" });
+    expect(landingStatus({ ...base, matches: [done[0]!, { ...done[1]!, notFinished: true }] })).toEqual({
+      kind: "dates",
+      startsOn: "2026-09-01",
+      endsOn: "2026-10-31",
+    });
+  });
   it("a fixture starting at EXACTLY now is still 'next' — the boundary is inclusive", () => {
     // Decided deliberately, and stated in `landingStatus`'s own doc comment: a
     // fixture whose start instant equals `now` has not started, so it is next

@@ -114354,7 +114354,8 @@
                                       "won",
                                       "lost",
                                       "drawn",
-                                      "live"
+                                      "live",
+                                      "not_finished"
                                     ]
                                   },
                                   {

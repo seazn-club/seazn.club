@@ -1904,3 +1904,48 @@ describe("KnockoutTab — the title banner: joint winners and a vacant title", (
     expect(checked).toBe(3);
   });
 });
+
+// #240: a stale match is filed under `completed` but never finished: it can still be scored again. The tab counts it as open, keeps the
+// "A or B" wait on the slot it feeds, and says so on the Draw node (which shows a score and, at lg, no card).
+describe("KnockoutTab — a match not finished is still open (#240)", () => {
+  const stale = (match: HubMatchT): HubMatchT => ({
+    ...match,
+    bucket: "completed",
+    winnerIndex: null,
+    header: { ...match.header, live: false, status: "other", statusLine: { key: "matchCentre.status.not_finished" } },
+  });
+  const docWith = (base: HubMatchT[], id: string) =>
+    hubDoc({ matches: base.map((x) => (x.fixtureId === id ? stale(x) : x)), knockouts: [knockoutView("cup", "premier", ROUNDS)] });
+  const node = (h: string, id: string) => {
+    const at = h.indexOf(`data-testid="mh-knockout-node-${id}"`);
+    expect(at, `node ${id} is drawn`).toBeGreaterThan(-1);
+    return h.slice(h.lastIndexOf("<a", at), h.indexOf("</a>", at));
+  };
+  const badge = (h: string, key: string) => h.match(new RegExp(`data-testid="mh-knockout-round-${VIEW}-${key}"[^>]*>.*?(\\d+/\\d+)</span></button>`))?.[1];
+
+  it("the round badge does not count it as done", () => {
+    expect(badge(render(LATER), "main-2"), "premise: one semi decided").toBe("1/2");
+    expect(badge(render(docWith(LATER_MATCHES, "s1")), "main-2")).toBe("0/2");
+  });
+
+  it("the slot it feeds still says who it waits for", () => {
+    const decided = hubDoc({
+      matches: MID_MATCHES.map((x) => (x.fixtureId === "q2" ? ko("q2", "completed", QF, [S("Cara"), S("Dev")]) : x)),
+      knockouts: [knockoutView("cup", "premier", ROUNDS)],
+    });
+    const index = (doc: CompetitionHubDocT) => new Map(doc.matches.map((x) => [x.fixtureId, x]));
+    expect(pendingSide(decided.knockouts[0]!, "s1", 1, index(decided)), "premise: a finished feeder never pairs").toBeNull();
+    const doc = docWith(MID_MATCHES, "q2");
+    expect(pendingSide(doc.knockouts[0]!, "s1", 1, index(doc))).toEqual({ key: "knockout.pendingPair", vars: { a: "Cara", b: "Dev" } });
+  });
+
+  it("its Draw node reads Not finished, described to a screen reader, and no other node does", () => {
+    url.view = "draw";
+    const h = render(docWith(LATER_MATCHES, "s1"));
+    const words = (en as Record<string, string>)["matchCentre.status.not_finished"]!;
+    expect(node(h, "s1")).toMatch(new RegExp(`id="mh-knockout-stale-s1"[^>]*>${words}<`));
+    expect(node(h, "s1")).toContain('aria-describedby="mh-knockout-stale-s1"');
+    expect(node(h, "q1"), "a finished neighbour").not.toContain(words);
+    expect(node(h, "s2"), "an upcoming neighbour").not.toContain(words);
+  });
+});

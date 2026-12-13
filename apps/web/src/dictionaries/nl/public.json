@@ -732,6 +732,7 @@
   "player.result.lost": "Verloren",
   "player.result.drawn": "Gelijkspel",
   "player.result.live": "Live",
+  "player.result.not_finished": "Niet afgerond",
   "player.opponent": "tegen {opponent}",
   "player.upcoming": "Binnenkort",
   "player.upcoming.timeTbd": "Tijd NNB",

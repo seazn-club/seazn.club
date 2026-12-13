@@ -732,6 +732,7 @@
   "player.result.lost": "Perdido",
   "player.result.drawn": "Empatado",
   "player.result.live": "En vivo",
+  "player.result.not_finished": "Sin terminar",
   "player.opponent": "vs. {opponent}",
   "player.upcoming": "Próximos",
   "player.upcoming.timeTbd": "Hora por confirmar",

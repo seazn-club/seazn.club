@@ -1,4 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
+import { courtCard } from "../court-status-line.ts";
 import { newSession, call, check, signIn, smokeDb, tag, html, v1, v1data } from "../harness.ts";
 
 /**
@@ -71,9 +72,19 @@ export async function staleLiveSuite(): Promise<void> {
   const poll = v1data<{ live_stale?: boolean }>(await v1(newSession(), `/api/v1/public/fixtures/${stale}`));
   check("stale live: the public match poll says live_stale", poll.live_stale === true);
 
-  const page = await html(newSession(), `/live/${org.slug}/${comp.slug}/${div.slug}/fixtures/${stale}`);
+  // The server-rendered match page, read from the court card's status line: the body as a whole always holds "Not finished" (the dictionary
+  // travels in a script). The fresh match's page is the pair: its card is drawn and does not read it.
+  const pageOf = async (id: string) => {
+    const page = await html(newSession(), `/live/${org.slug}/${comp.slug}/${div.slug}/fixtures/${id}`);
+    return { status: page.status, ...courtCard(page.body) };
+  };
+  const [stalePage, freshPage] = [await pageOf(stale), await pageOf(fresh)];
   check(
-    "stale live: the public match page reads Not finished",
-    page.status === 200 && page.body.includes("Not finished"),
+    `stale live: the idle match's page reads Not finished on its court card (${stalePage.status}, ${stalePage.statusLine})`,
+    stalePage.status === 200 && stalePage.statusLine === "Not finished",
+  );
+  check(
+    `stale live: the fresh match's court card is drawn without it (${freshPage.status}, ${freshPage.statusLine})`,
+    freshPage.status === 200 && freshPage.drawn && freshPage.statusLine !== "Not finished",
   );
 }

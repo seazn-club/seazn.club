@@ -90,7 +90,7 @@ export type Sql = ReturnType<typeof postgres>;
 // The appearance rule's figures half moved to `@/server/appearances` (ruling 122, round 1), shared with the career count.
 export { benchRowIsAppearance, figuresByPerson, figuresFor, type FixtureFigures, type PersonFigures } from "@/server/appearances";
 
-export type PlayerMatchResult = "won" | "lost" | "drawn" | "live";
+export type PlayerMatchResult = "won" | "lost" | "drawn" | "live" | "not_finished";
 
 export interface PlayerMatchLine {
   fixtureId: string;
@@ -141,8 +141,8 @@ const APPEARANCE_STATUSES: readonly string[] = [...STATS_MATCH_STATUSES, "in_pla
  * no outcome at all has no verdict to show: both are null.
  */
 export function playerMatchResult(status: string, outcome: unknown, myEntrantId: string, stale?: boolean): PlayerMatchResult | null {
-  // #240: idle for 24 hours is not live, and nothing has been decided, so there is no chip at all.
-  if (status === "in_play") return stale ? null : "live";
+  // #240: idle for 24 hours is not live, and nothing has been decided: it reads "Not finished".
+  if (status === "in_play") return stale ? "not_finished" : "live";
   if (outcome === null || typeof outcome !== "object") return null;
   const { kind, winner } = outcome as { kind?: unknown; winner?: unknown };
   if (typeof winner === "string") return winner === myEntrantId ? "won" : "lost";

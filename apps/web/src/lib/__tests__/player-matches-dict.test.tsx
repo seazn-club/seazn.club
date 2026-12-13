@@ -46,6 +46,11 @@ const STATES: Record<string, PublicPlayerMatchesT> = {
       line("f1", { result: null, scheduledAt: null }),
     ],
   },
+  // #240: a match idle for 24 hours, leading and as a row.
+  "stale slab and row": {
+    generatedAt: "2026-09-05T12:00:00.000Z",
+    matches: [line("f2", { result: "not_finished" }), line("f1", { result: "not_finished" })],
+  },
   "settled slab": {
     generatedAt: "2026-09-05T12:00:00.000Z",
     matches: [line("f2", { result: "drawn" }), line("f1", { result: "lost" })],
@@ -80,6 +85,16 @@ describe("playerMatchesDict — the slice renders what the full dictionary rende
   it("the slice is a slice — it drops what the island never reads", () => {
     expect(Object.keys(slice).length).toBeLessThan(15);
     expect(Object.hasOwn(slice, "landing.tab.overview")).toBe(false);
+  });
+
+  it("a stale match reads Not finished on the slab and on the row, with no live pill (#240)", () => {
+    const h = render(STATES["stale slab and row"]!, slice);
+    const words = full["player.result.not_finished"] as string;
+    expect(h).toMatch(new RegExp(`data-testid="mh-player-slab-result-not_finished"[^>]*>${words}<`));
+    expect(h).toMatch(new RegExp(`data-testid="mh-player-result-not_finished"[^>]*>${words}<`));
+    expect(h).not.toContain("mh-player-slab-live");
+    expect(h).not.toContain("mh-player-row-live");
+    expect(h).not.toContain("player.result.");
   });
 
   // The positive pair for the equality above: markup that rendered no copy at
