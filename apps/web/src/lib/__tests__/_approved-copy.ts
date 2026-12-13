@@ -239,6 +239,9 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   // RE-APPROVED 2026-12-13 (plan-limits D8, owner decision: Community 16, Pro 64, Event Pass 128): three surfaces, the third being the Pro offer paragraph (the pass now raises the teams or players per division as well: 128 against Pro's 64, both plan tokens), read against plan_entitlements' entrants.per_division.max
   // and lib/pass-comparison.ts (`upgrade.limit.entrants`): the 'pass raises its competition' sentence and the comparison table's entrants row now say 'teams or players per division'
   // (a place is one team, pair or player) and every figure is still a plan token.
+  // Re-pinned 2026-12-13 (plan-limits PR 4, final fix wave), NOT yet read by the owner: the description of the comparison picture (surface 23, the image alt text) says
+  // 'teams or players per division' where it said 'entrants per division' — the row label `upgrade.limit.entrants` approved just above; the picture was re-shot the same
+  // day and now shows that label with the 4/15/10 and 16/128/64 figures. One phrase changed, nothing else in the sentence.
   // Owner-approved 2026-12-11 (plan-limits C7): the pass's realtime bullet, and the caption of the comparison picture (it names the three screens rows now). `realtime` governs push vs a timer on the slideshow, court screens and public hub (server/tv/court-view.ts); it does not open them.
   // Owner-approved 2026-12-11, second page (changed after the first approval; plan-limits gate-fix point 5, the new "Live scores update instantly" row): the bullet says "live scores that update instantly on the public pages" where it said "the realtime scoreboard", and the caption lists the fourth row.
   // C3 (2026-12-08): the one-time-credits bullet says until when the credits can be spent. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
@@ -266,7 +269,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "fb9eba15c72d7d99",
   "09ae4cd5cfabd421",
   "ddb295ebbe24002f",
-  "af50351e37d89e42",
+  "c264a8e8765f73f4",
   "47575ba7b53d0edb",
   "30d5c541b4a2dd45",
   // APPROVED 2026-12-13 by owner (plan-limits PR 4 D3): the streaming bullet. Read against lib/stream-cost-line.ts + server/relay/domain/stream-cost.ts (own channel free on the event_pass row, Seazn and composed cost 1; V577).
