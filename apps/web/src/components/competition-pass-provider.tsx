@@ -82,7 +82,7 @@ interface PassContext {
   /**
    * The pass this competition holds is bigger than Pro on the divisions a competition can hold AND the teams or players a division can
    * hold (`passOutgrowsProIn`, read by the layout from the plan table, only for a competition that holds a pass). False where no pass is
-   * held, and where it could not be read. It decides one thing: whether a gate at a pass's own ceiling may still say "Go Pro". It may
+   * held; TRUE where the table could not be read (fails closed: the reader is sent to us, never to a plan that may hold less). It decides one thing: whether a gate at a pass's own ceiling may still say "Go Pro". It may
    * not, when the pass holds more than Pro does.
    */
   passAbovePro: boolean;

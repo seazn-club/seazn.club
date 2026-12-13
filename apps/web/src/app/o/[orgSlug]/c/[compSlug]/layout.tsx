@@ -205,13 +205,16 @@ async function passState(
       : ((await sellablePassRungs(PASS_KEYS, planKey, paid)) as PassKey[]);
   const covered = paid && sellableRungs.length === 0;
   // Is the pass this competition holds bigger than Pro on the limits it is bought for? Asked only for a competition that holds one, so
-  // every other page under /c pays for no read. A table that cannot be read says no: the gate then keeps offering the plan, as it did.
+  // every other page under /c pays for no read. A table that cannot be read says YES, which fails CLOSED: the reader of a limit is then sent
+  // to us ("contact"), where a "no" would tell them Pro is the step up from a pass that may well hold more than Pro does (D8b, M-c). The
+  // one thing a guess may not do is send a customer to buy a plan that holds less than they already have.
   let passAbovePro = false;
   if (scope.passKey !== null) {
     try {
       passAbovePro = passOutgrowsProIn(await loadPricingMatrix(), scope.passKey);
     } catch (err) {
-      log.warn({ err, orgId: org.id, competitionId: comp.id }, "the plan table for the held pass could not be read");
+      passAbovePro = true;
+      log.warn({ err, orgId: org.id, competitionId: comp.id }, "the plan table for the held pass could not be read; the gate sends the reader to us");
     }
   }
   return {
