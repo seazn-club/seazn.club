@@ -6,6 +6,7 @@
 // Pure and client-safe: the limit is read by the page (`readBuilderEntrantLimit`, `getLimit`: a staff limit or a pass counts) and
 // handed down; nothing here is typed.
 import type { CompetitionTemplate } from "@/server/templates/schema";
+import type { LimitStep } from "@/lib/viewer-plan";
 
 /** The field a division is drawn for, and the plan's limit it exceeds. */
 export interface TemplateOverLimit {
@@ -22,4 +23,11 @@ export function templateOverLimit(divisions: readonly Pick<CompetitionTemplate["
   if (cap === null) return null;
   const draw = divisions.reduce((most, d) => Math.max(most, d.entrantCount), 0);
   return draw > cap ? { draw, cap } : null;
+}
+
+/** The sentence key that follows `templates.gallery.overLimit` and names the next step (the one rule every refusal at this limit reads,
+ *  `limitStep`): Community is told what holds more, Pro the Event Pass, and a held pass or nothing on sale the shared "contact us" line.
+ *  The pass sentence here is not `limitStep.pass`: a card on /c/new belongs to no competition yet, so it cannot say "this competition". */
+export function overLimitStepKey(step: LimitStep): "templates.gallery.overLimit.stepUpgrade" | "templates.gallery.overLimit.stepPass" | "limitStep.contact" {
+  return step === "pass" ? "templates.gallery.overLimit.stepPass" : step === "contact" ? "limitStep.contact" : "templates.gallery.overLimit.stepUpgrade";
 }

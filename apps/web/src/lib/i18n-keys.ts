@@ -12717,6 +12717,8 @@ export type DictionaryKey =
   | "templates.gallery.cta"
   | "templates.gallery.entrantCount"
   | "templates.gallery.overLimit"
+  | "templates.gallery.overLimit.stepPass"
+  | "templates.gallery.overLimit.stepUpgrade"
   | "templates.gallery.startBlank.desc"
   | "templates.gallery.startBlank.title"
   | "templates.gallery.subtitle"

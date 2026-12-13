@@ -2686,6 +2686,8 @@
   "templates.gallery.entrantCount": "{count} deelnemers",
   "templates.gallery.cta": "Bekijk details",
   "templates.gallery.overLimit": "Jouw abonnement biedt plaats aan {cap} teams of spelers per divisie. Dit schema is bedoeld voor {draw}.",
+  "templates.gallery.overLimit.stepUpgrade": "Pro en de Event Pass bieden meer plaats.",
+  "templates.gallery.overLimit.stepPass": "Een Event Pass biedt meer plaats.",
   "templates.detail.useTemplate": "Gebruik dit format",
   "templates.detail.structureTitle": "Structuur",
   "templates.stageKind.knockout": "Knock-out",

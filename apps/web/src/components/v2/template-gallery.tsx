@@ -26,7 +26,7 @@ import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { Modal } from "@/components/modal";
 import { CompetitionWizard } from "@/components/v2/competition-wizard";
 import { UpgradeGate } from "@/components/upgrade-gate";
-import type { ViewerPlan } from "@/lib/viewer-plan";
+import type { LimitStep, ViewerPlan } from "@/lib/viewer-plan";
 import {
   publicDashboardGain,
   PUBLIC_DASHBOARD_FEATURE,
@@ -40,7 +40,8 @@ import { ordinalText, type OrdinalKeys } from "@/lib/bestnth-basis-note";
 import { stageKindLabel } from "@/lib/stage-kind-label";
 import type { CompetitionTemplate, TemplateStage } from "@/server/templates/schema";
 import { templateEntrantTotal } from "@/server/templates/summary";
-import { templateOverLimit } from "@/lib/template-entrant-limit";
+import { overLimitStepKey, templateOverLimit } from "@/lib/template-entrant-limit";
+import { useLimitStep } from "@/components/competition-pass-provider";
 import { isAnyDivision, resolveTemplate, stageShapes } from "@/server/templates/resolve";
 import type { SportOption } from "@/components/v2/division-builder";
 import { CATCH_ALL_SPORT } from "@/lib/division-builder/model";
@@ -351,12 +352,15 @@ export function TemplateCard({
   msg,
   onSelect,
   entrantCap = null,
+  limitNextStep = "upgrade",
 }: {
   template: CompetitionTemplate;
   msg: Msg;
   onSelect: () => void;
   /** The plan's places per division for this organisation (`getLimit`; null: no limit, or not read). A draw above it is said on the card. */
   entrantCap?: number | null;
+  /** Where a limit the draw passes points the organiser (`useLimitStep`): the gallery reads it once for every card. */
+  limitNextStep?: LimitStep;
 }) {
   // Reuses templateStructureChain — the SAME per-division composition
   // helper TemplateDetailSheet's Structure line uses below — one call per
@@ -384,7 +388,7 @@ export function TemplateCard({
       </span>
       {over && (
         <span data-testid="template-card-over-limit" className="min-w-0 text-xs font-medium text-amber-800 [overflow-wrap:anywhere]">
-          {msg("templates.gallery.overLimit", { cap: over.cap, draw: over.draw })}
+          {msg("templates.gallery.overLimit", { cap: over.cap, draw: over.draw })} {msg(overLimitStepKey(limitNextStep))}
         </span>
       )}
       <span className="text-xs font-medium text-purple-500 underline underline-offset-2">
@@ -442,6 +446,7 @@ export function TemplateDetailSheet({
   const shown = resolved?.ok ? resolved.template : template;
   const progressionLines = templateProgressionLines(msg, shown, locale);
   const over = templateOverLimit(shown.divisions.filter((division) => !isAnyDivision(division)), entrantCap);
+  const limitNextStep = useLimitStep(viewerPlan);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -664,7 +669,7 @@ export function TemplateDetailSheet({
             data-testid="template-detail-over-limit"
             className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 [overflow-wrap:anywhere]"
           >
-            {msg("templates.gallery.overLimit", { cap: over.cap, draw: over.draw })}
+            {msg("templates.gallery.overLimit", { cap: over.cap, draw: over.draw })} {msg(overLimitStepKey(limitNextStep))}
           </p>
         )}
 
@@ -732,6 +737,8 @@ export function TemplateGallery({
   const msg = useT();
   const [mode, setMode] = useState<"gallery" | "blank">("gallery");
   const [detailKey, setDetailKey] = useState<string | null>(null);
+  // One read for every card: where a draw the plan cannot hold sends the organiser (the same rule every refusal at this limit reads).
+  const limitNextStep = useLimitStep(viewerPlan);
 
   if (mode === "blank")
     return (
@@ -779,6 +786,7 @@ export function TemplateGallery({
             msg={msg}
             onSelect={() => setDetailKey(template.key)}
             entrantCap={entrantCap}
+            limitNextStep={limitNextStep}
           />
         ))}
       </div>

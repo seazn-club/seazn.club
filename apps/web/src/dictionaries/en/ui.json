@@ -2686,6 +2686,8 @@
   "templates.gallery.entrantCount": "{count} entrants",
   "templates.gallery.cta": "View details",
   "templates.gallery.overLimit": "Your plan holds {cap} teams or players per division. This draw is for {draw}.",
+  "templates.gallery.overLimit.stepUpgrade": "Pro and the Event Pass hold more.",
+  "templates.gallery.overLimit.stepPass": "An Event Pass holds more.",
   "templates.detail.useTemplate": "Use this template",
   "templates.detail.structureTitle": "Structure",
   "templates.stageKind.knockout": "Knockout",

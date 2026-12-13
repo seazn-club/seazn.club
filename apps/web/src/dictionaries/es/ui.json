@@ -2686,6 +2686,8 @@
   "templates.gallery.entrantCount": "{count} participantes",
   "templates.gallery.cta": "Ver detalles",
   "templates.gallery.overLimit": "Tu plan admite {cap} equipos o jugadores por división. Este cuadro es de {draw}.",
+  "templates.gallery.overLimit.stepUpgrade": "Pro y el pase de evento admiten más.",
+  "templates.gallery.overLimit.stepPass": "Un pase de evento admite más.",
   "templates.detail.useTemplate": "Usar esta plantilla",
   "templates.detail.structureTitle": "Estructura",
   "templates.stageKind.knockout": "Eliminatoria",

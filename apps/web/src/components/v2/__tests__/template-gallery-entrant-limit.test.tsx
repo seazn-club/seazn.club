@@ -12,6 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import enUi from "@/dictionaries/en/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
+import type { ViewerPlan } from "@/lib/viewer-plan";
 import { TEMPLATE_CATALOG } from "@/server/templates/catalog";
 import { TemplateDetailSheet, TemplateGallery } from "../template-gallery";
 
@@ -37,7 +38,7 @@ for (const file of readdirSync(CATALOGUE_DIR).filter((f) => f.endsWith(".json"))
   fixedDraw.set(raw.key, fixed.length === 0 ? null : Math.max(...fixed.map((d) => d.entrantCount)));
 }
 
-function gallery(entrantCap: number | null): string {
+function gallery(entrantCap: number | null, viewerPlan: ViewerPlan = "community"): string {
   return renderToStaticMarkup(
     <DictProvider locale="en" dict={enUi as unknown as Dict}>
       <TemplateGallery
@@ -48,7 +49,7 @@ function gallery(entrantCap: number | null): string {
         entrantCap={entrantCap}
         publicDashboardUpgrade={null}
         publicSlots={null}
-        viewerPlan="community"
+        viewerPlan={viewerPlan}
       />
     </DictProvider>,
   );
@@ -117,7 +118,7 @@ describe("the template cards say a draw the plan cannot hold, before it is picke
 
 describe("the sheet repeats it where the template is created", () => {
   const slam = TEMPLATE_CATALOG.find((t) => t.key === "slam128")!;
-  const sheet = (entrantCap: number | null) =>
+  const sheet = (entrantCap: number | null, viewerPlan: ViewerPlan = "community") =>
     renderToStaticMarkup(
       <DictProvider locale="en" dict={enUi as unknown as Dict}>
         <TemplateDetailSheet
@@ -127,7 +128,7 @@ describe("the sheet repeats it where the template is created", () => {
           entrantCap={entrantCap}
           onClose={() => undefined}
           publicDashboardUpgrade={null}
-          viewerPlan="community"
+          viewerPlan={viewerPlan}
         />
       </DictProvider>,
     );
@@ -142,5 +143,48 @@ describe("the sheet repeats it where the template is created", () => {
     }
     expect(sheet(LIMITS.event_pass)).not.toContain("template-detail-over-limit");
     expect(sheet(null)).not.toContain("template-detail-over-limit");
+  });
+});
+
+// Plan limits PR 4, D8 fix 1 (review M3): the line named the limit and the draw and stopped, so a Pro organisation read a refusal with no
+// next step (and Community's would have been "Go Pro" had it named one). It now ends in the one rule every refusal at this limit reads
+// (`limitStep`): Community is pointed at what holds more, Pro at the Event Pass (a pass is bought per competition, so it is still the way
+// on from here), and an organisation with nothing above it at the "contact us" line. The sentences are read from the dictionary, never typed.
+describe("the line ends in the next step for the viewer's plan", () => {
+  const ui = enUi as Record<string, string>;
+  const slam = TEMPLATE_CATALOG.find((t) => t.key === "slam128")!;
+  const sheet = (cap: number | null, viewerPlan: ViewerPlan) =>
+    renderToStaticMarkup(
+      <DictProvider locale="en" dict={enUi as unknown as Dict}>
+        <TemplateDetailSheet orgSlug="org" template={slam} sports={[]} entrantCap={cap} onClose={() => undefined} publicDashboardUpgrade={null} viewerPlan={viewerPlan} />
+      </DictProvider>,
+    );
+  const cases: [ViewerPlan, number, string][] = [
+    ["community", LIMITS.community, ui["templates.gallery.overLimit.stepUpgrade"]!],
+    ["pro", LIMITS.pro, ui["templates.gallery.overLimit.stepPass"]!],
+    ["enterprise", LIMITS.pro, ui["limitStep.contact"]!],
+  ];
+
+  it("the card and the sheet both end in it: Community the plan, Pro the Event Pass, Enterprise a conversation, never the other plan's step", () => {
+    const every = new Set(cases.map(([, , step]) => step));
+    expect(every.size, "premise: three different sentences").toBe(3);
+    let checked = 0;
+    for (const [plan, cap, step] of cases) {
+      const card = cardOf(gallery(cap, plan), "slam128");
+      const sheetHtml = sheet(cap, plan);
+      for (const [where, html] of [["card", card], ["sheet", sheetHtml]] as const) {
+        expect(html, `${plan} ${where}: ends in its own step`).toContain(step);
+        for (const other of every) if (other !== step) expect(html, `${plan} ${where}: not another plan's step`).not.toContain(other);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: three plans, card and sheet").toBe(6);
+  });
+
+  it("a card that fits (or no limit) says no step at all", () => {
+    const html = gallery(LIMITS.event_pass, "pro");
+    expect(html).not.toContain(ui["templates.gallery.overLimit.stepPass"]!);
+    expect(html).not.toContain(ui["templates.gallery.overLimit.stepUpgrade"]!);
+    expect(gallery(null, "pro")).not.toContain(ui["templates.gallery.overLimit.stepPass"]!);
   });
 });

@@ -2686,6 +2686,8 @@
   "templates.gallery.entrantCount": "{count} participants",
   "templates.gallery.cta": "Voir les détails",
   "templates.gallery.overLimit": "Votre offre accepte {cap} équipes ou joueurs par division. Ce tableau est prévu pour {draw}.",
+  "templates.gallery.overLimit.stepUpgrade": "Pro et l'Event Pass en acceptent davantage.",
+  "templates.gallery.overLimit.stepPass": "Un Event Pass en accepte davantage.",
   "templates.detail.useTemplate": "Utiliser ce modèle",
   "templates.detail.structureTitle": "Structure",
   "templates.stageKind.knockout": "Élimination directe",
