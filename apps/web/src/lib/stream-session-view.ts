@@ -583,7 +583,7 @@ export type PhoneStrip = {
   tone: "slate" | "amber";
   icon: "phone" | "alert" | "clock" | "pause";
   lead: MessageKey | null;
-  leadVars?: { s: number } | { n: number } | { reason: MessageKey };
+  leadVars?: { s: number } | { n: number } | { reason: MessageKey } | { reasonPlural: string; count: number };
   body: { key: MessageKey; elapsedMs?: number; remainingMs?: number } | null;
   line?: PhoneLinePart[];
   remedy?: AutoRefusalRemedy;
@@ -641,7 +641,14 @@ export const AUTO_REFUSAL_KEYS: Record<AutoRefusal, MessageKey> = {
   unavailable: "stream.auto.refusal.unavailable",
   // PB2 re-review 1, m10: served (never stored) while the competition is billing-frozen — the manual Go live's own reason (m5).
   competition_frozen: "stream.auto.refusal.competition_frozen",
+  // D2 fix 1 (I1): served (never stored) while the organisation's courts are all streaming. A plural family counted by the served
+  // limit (AUTO_COURTS_AT_ONCE_PLURAL, `autoRefusalStrip`); this entry is its `.other`, the form the map can name.
+  courts_at_once: "stream.auto.refusal.courts_at_once.other",
 };
+
+/** D2 fix 1 (I1): the plural family of the automatic start's courts-at-once reason, counted by `auto.courtsLimit` — the Go live
+ *  panel's sentence, opened as the other reasons open after "…couldn't begin:". */
+export const AUTO_COURTS_AT_ONCE_PLURAL = "stream.auto.refusal.courts_at_once";
 
 /** B4 fix round 1, I-2: the destination an automatic start tried, as far as the strip needs it — whether it is a connected YouTube
  *  channel and, if so, the channel's own state. `youtube: null` is a pasted key. */
@@ -685,6 +692,7 @@ export const AUTO_REFUSAL_REMEDY: Record<AutoRefusal, AutoRefusalRemedy | undefi
   destination_in_use: undefined,
   unavailable: undefined,
   competition_frozen: undefined,
+  courts_at_once: undefined,
 };
 
 /** §7.4: "Phone · 78% charging · 2.4 Mbps · heard 4 s ago" — the read model's readings and the server's `elapsedMs`. */
@@ -712,8 +720,14 @@ export function autoRefusalStrip(phone: StreamPhone | null, destination?: AutoDe
   const refusal = phone?.auto?.refusal ?? null;
   if (refusal === null) return null;
   const remedy = AUTO_REFUSAL_REMEDY[refusal];
+  // D2 fix 1 (I1): the courts limit is said with its number. The server serves the number with the word; without it (a guard, not a
+  // path) the strip says the generic line rather than render a hole.
+  const limit = phone?.auto?.courtsLimit;
+  const leadVars: PhoneStrip["leadVars"] = refusal !== "courts_at_once" ? { reason: autoReasonKey(refusal, destination) }
+    : typeof limit === "number" ? { reasonPlural: AUTO_COURTS_AT_ONCE_PLURAL, count: limit }
+    : { reason: "stream.auto.refusal.retry" };
   return {
-    tone: "amber", icon: "alert", lead: "stream.auto.refused", leadVars: { reason: autoReasonKey(refusal, destination) }, body: null,
+    tone: "amber", icon: "alert", lead: "stream.auto.refused", leadVars, body: null,
     ...(remedy ? { remedy } : {}),
   };
 }

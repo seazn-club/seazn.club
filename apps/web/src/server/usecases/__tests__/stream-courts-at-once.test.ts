@@ -34,17 +34,22 @@ import { FakeIngest, FakeRunner } from "@/server/relay/fakes";
 import { pairPresentPhone, resealTargetDestination, rigTarget, rigUser, spendMonthlyStreamGrant } from "@/server/relay/__tests__/_session-rig";
 import { connect } from "@/server/youtube/__tests__/_connect-rig";
 import { FakeYouTube } from "@/server/youtube/fake";
+import { MatchDayCourtStream } from "@/server/api-v1/schemas/fixtures";
+import { StreamPhone } from "@/server/api-v1/schemas/streaming";
+import { AUTO_START_RETRY_SECONDS } from "@/server/relay/config";
 import { postBeat } from "../capture-phone";
-import { linkCourtStream, setCourtStream } from "../court-streams";
+import { courtStreamsForDay, linkCourtStream, setCourtStream } from "../court-streams";
+import { saveStreamSettings } from "../stream-codes";
+import { streamPhone } from "../stream-phone";
 import { creditBalance, creditBreakdown, grantCredits } from "../stream-credits";
 import { type SessionDeps, createSession as organiserStart, heartbeat, stopSession } from "../stream-sessions";
 import { refuse } from "../stream-sessions/refusals";
 import { HttpError } from "@/lib/errors";
-import { override, phoneId } from "./_capture-rig";
+import { captureRig, override, phoneId } from "./_capture-rig";
 import { buyPass, closeDb } from "./_event-pass-credits-rig";
 import { at, place, seedDay, setStatus } from "./_match-day-seed";
 import { seedLiveGroupTwoOrgs } from "./_money-fixtures";
-import { divisionRig, seedOrg } from "./_rig";
+import { divisionRig, seedOrg, startedDivisionWithFixture } from "./_rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const ROOMY_STORAGE_MINUTES = 100_000_000;
@@ -444,5 +449,138 @@ describe.skipIf(!HAS_DB)("courts streaming at once — a court moving to its nex
     // Start first, then end: A, the court's older session, is handed over and holds the court no longer.
     expect(HOLDING).not.toContain(await stateOf(sidA));
     expect(await holding(day.orgId)).toBe(limit);
+  });
+
+  // D2 fix 1 (I1): the court's automatic start meets the limit, and the column's closed list stores it as `unavailable` (the word the
+  // phone's wire also carries). The desk's court card serves the limit's own word with its number while the organisation's courts are
+  // all streaming; the court phone is still told `unavailable` (old builds parse a closed list). Freed, the card stops claiming the
+  // limit: it asks the courts now, never the stored word alone. (A court-streamed match's own panel serves no automatic-start refusal:
+  // its switch is the court's, and the panel says the court's phone streams it.)
+  it("a court's automatic start refused at the limit reads courts_at_once with the limit on the desk's court card; the court phone's wire keeps unavailable; freed, the card no longer claims the limit", async () => {
+    const day = await seedDay();
+    const limit = await catalogueLimit("community");
+    await sql`insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+              values (${day.orgId}, ${KEY}, ${limit}, 'courts at once: one court')`;
+    await invalidateOrgEntitlements(day.orgId);
+    const [A, B, C] = day.comp.fixtures.map((f) => f.id) as [string, string, string];
+    await override(day.orgId, "streaming.relay", true);
+    await override(day.orgId, "streaming.overlay", true);
+    await grant(day.orgId, 5);
+    const c = await connect({ auth: day.auth, orgId: day.orgId, userId: day.auth.userId! });
+    const now = at(0).getTime();
+    const ingest = new FakeIngest({ clock: () => now, connectAfterMs: 0 });
+    ingest.storage = { totalStorageMinutes: 0, totalStorageMinutesLimit: ROOMY_STORAGE_MINUTES, videoCount: 0 };
+    const deps: SessionDeps = {
+      drivers: { ingest, runner: new FakeRunner() }, now: () => new Date(now), appUrl: "http://app.test",
+      youtube: new FakeYouTube({ now: () => new Date(now) }),
+    };
+    const shown = await linkCourtStream(day.auth, day.comp.id, { courtId: day.courts.c2, targetId: c.targetId, day: DAY }, at(0));
+    const qr = { code: shown.qr!.code, tok: shown.qr!.tok };
+    await place(day, A, 0, day.courts.c2);
+    await place(day, B, 30, day.courts.c2);
+    await place(day, C, 60, day.courts.c1);
+    const P = phoneId("court");
+    const beat = async (over: Partial<CaptureBeat> = {}) => {
+      const a = await postBeat(qr.code, qr.tok, CaptureBeat.parse({
+        code: qr.code, slot: 0, phone: P, claim: null, device: null, sid: null, at: new Date(now).toISOString(), state: "paired",
+        cause: null, notReady: null, startFailed: null, stopped: null, mode: "automatic", transport: null, bitrateKbps: null,
+        delivery: "unknown", deliveredLagS: null, audioOk: null, battery: null, thermal: null, dataUsedMB: null,
+        appVersion: COURT_BUILD, ...over,
+      }), deps, new Date(now));
+      expect(CaptureBeatAnswer.parse(a)).toEqual(a);
+      await runTails();
+      return a;
+    };
+    await beat({ claim: "new" });
+    // C, on the other court with its own phone and destination, takes the organisation's one court.
+    await pairPresentPhone(C, { at: new Date(now) });
+    const own = await rigTarget(day.orgId, "Court 1 channel", "youtube");
+    await resealTargetDestination(own, { url: STREAM_PLATFORM_PRESETS.youtube, streamKey: `k-${randomUUID()}` });
+    const { sessionId: sidC } = await organiserStart(day.auth, C, CreateStreamSession.parse({ mode: "passthrough", targetId: own }), deps);
+    expect(await holding(day.orgId), "premise: the organisation is at its limit").toBe(limit);
+    // A, switched on, kicked off and in play on court 2: the court phone's beat tries its automatic start.
+    await setCourtStream(day.auth, A, true, new Date(now));
+    await sql`insert into score_events (fixture_id, org_id, seq, type, payload, recorded_at) values (${A}, ${day.orgId}, 1, 'core.start', '{}', ${at(0)})`;
+    await setStatus(A, "in_play");
+    await beat();
+    const told = await beat();
+    expect(await sessionsOn(A), "premise: the limit refused A's start").toBe(0);
+    const [stored] = await sql<{ auto_start_refusal: string | null }[]>`select auto_start_refusal from fixture_stream_settings where fixture_id = ${A}`;
+    expect(stored?.auto_start_refusal, "premise: the column's closed list stores the limit as unavailable").toBe("unavailable");
+
+    // The court phone: its wire's closed list, unchanged for old builds.
+    expect(told.state === "waiting" ? told.autoRefusal : told.state, "the court phone is told unavailable").toBe("unavailable");
+    // The desk's court card: the limit's word and its number, through the contract's own schema.
+    const desk = async () => {
+      const link = (await courtStreamsForDay(day.orgId, [day.courts.c2], [A, B, C], new Date(now))).links.get(day.courts.c2);
+      expect(link, "premise: court 2's link is on the desk").toBeDefined();
+      expect(MatchDayCourtStream.parse(link)).toEqual(link);
+      return link!;
+    };
+    const atLimit = await desk();
+    expect([atLimit.refusal, atLimit.courts_limit]).toEqual(["courts_at_once", limit]);
+    expect((await desk()).refusal, "a second read agrees").toBe("courts_at_once");
+
+    // C's stream ends: the court is free, and the desk no longer claims the limit.
+    await stopSession(day.auth, C, sidC, deps);
+    expect(await holding(day.orgId), "premise: no court is held").toBe(0);
+    const freed = await desk();
+    expect([freed.refusal, freed.courts_limit]).toEqual(["unavailable", undefined]);
+    expect(freed).not.toHaveProperty("courts_limit");
+  });
+});
+
+// D2 fix 1 (I1): a match's own phone in automatic mode, its start refused at the limit by the REAL `maybeAutoStart` (the phone's beat).
+// The panel serves the limit's word and number while the organisation's courts are all streaming; freed, it stops claiming the limit,
+// and the retry after the spacing starts the match and clears the refusal.
+describe.skipIf(!HAS_DB)("courts streaming at once — a refused automatic start, as the panel reads it", () => {
+  it("served courts_at_once with the limit while every court streams; freed, the stored word; the retry then starts the match", async () => {
+    const limit = await catalogueLimit("community");
+    const r = await captureRig({ credits: 3 });
+    // Another match of the same Community organisation takes its one court, on a destination of its own.
+    const other = (await startedDivisionWithFixture(r.auth)).fixtureId;
+    const otherTarget = await rigTarget(r.auth.orgId, "Court 2 channel", "youtube");
+    await resealTargetDestination(otherTarget, { url: STREAM_PLATFORM_PRESETS.youtube, streamKey: `k-${randomUUID()}` });
+    await pairPresentPhone(other, { at: r.now() });
+    const { sessionId: sidOther } = await organiserStart(r.auth, other, CreateStreamSession.parse({ mode: "passthrough", targetId: otherTarget }), r.deps);
+    expect(await holding(r.auth.orgId), "premise: the organisation is at its limit").toBe(limit);
+
+    const phone = phoneId("auto");
+    const beat = (mode: "automatic" | "operator", claim: "new" | null = null) =>
+      postBeat(r.code, r.tok, CaptureBeat.parse({
+        code: r.code, slot: 0, phone, claim, device: null, sid: null, at: r.now().toISOString(), state: "paired",
+        cause: null, notReady: null, startFailed: null, stopped: null, mode, transport: null, bitrateKbps: null,
+        delivery: "unknown", deliveredLagS: null, audioOk: null, battery: null, thermal: null, dataUsedMB: null,
+        appVersion: "capture-test/1",
+      }), r.deps, r.now());
+    await beat("operator", "new");
+    await saveStreamSettings(r.auth, r.fixtureId, { autoStream: true });
+    await setStatus(r.fixtureId, "in_play");
+    await beat("automatic");
+    expect(await sessionsOn(r.fixtureId), "premise: the limit refused the automatic start").toBe(0);
+    const [stored] = await sql<{ auto_start_refusal: string | null }[]>`
+      select auto_start_refusal from fixture_stream_settings where fixture_id = ${r.fixtureId}`;
+    expect(stored?.auto_start_refusal, "premise: the column's closed list stores the limit as unavailable").toBe("unavailable");
+
+    const read = async () => {
+      const v = await streamPhone(r.auth, r.fixtureId, { now: r.now });
+      expect(StreamPhone.parse(v)).toEqual(v);
+      return v.auto;
+    };
+    const atLimit = { enabled: true, refusal: "courts_at_once", wontStart: null, stopApplies: null, stopAfterSeconds: null, stopRule: null, courtsLimit: limit };
+    expect(await read()).toEqual(atLimit);
+    expect(await read(), "a second read agrees").toEqual(atLimit);
+
+    await stopSession(r.auth, other, sidOther, r.deps);
+    expect(await holding(r.auth.orgId), "premise: no court is held").toBe(0);
+    const freed = await read();
+    expect(freed).toEqual({ ...atLimit, refusal: "unavailable", courtsLimit: undefined });
+    expect(freed).not.toHaveProperty("courtsLimit");
+
+    // The retry, after the spacing the read neutralises: the court is free, so the match starts and the refusal is gone.
+    r.tick((AUTO_START_RETRY_SECONDS + 1) * 1000);
+    await beat("automatic");
+    expect(await sessionsOn(r.fixtureId), "the retry started the match").toBe(1);
+    expect((await read())?.refusal ?? null).toBeNull();
   });
 });

@@ -4116,13 +4116,19 @@
                                               "not_entitled",
                                               "destination_in_use",
                                               "unavailable",
-                                              "competition_frozen"
+                                              "competition_frozen",
+                                              "courts_at_once"
                                             ]
                                           },
                                           {
                                             "type": "null"
                                           }
                                         ]
+                                      },
+                                      "courts_limit": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
                                       },
                                       "tail_ends_at": {
                                         "anyOf": [
@@ -76355,7 +76361,8 @@
                                         "not_entitled",
                                         "destination_in_use",
                                         "unavailable",
-                                        "competition_frozen"
+                                        "competition_frozen",
+                                        "courts_at_once"
                                       ]
                                     },
                                     {
@@ -76413,6 +76420,11 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "courtsLimit": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
                                 }
                               },
                               "required": [

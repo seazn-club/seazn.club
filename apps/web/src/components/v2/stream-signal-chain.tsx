@@ -4,7 +4,7 @@
 // that one mapping, so this file decides nothing about a session. Lime is a ring or a line, never text (D5); the words
 // use ink and muted colours. The walkthrough reads the chain by its data attributes, never by its colours.
 import type { ReactNode } from "react";
-import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { platformName } from "@/components/v2/stream-platform-mark";
 import type { Chain, ChainNode, ChainWord, LinkStyle, NodeTone } from "@/lib/stream-chain";
 import type { MessageKey } from "@/lib/messages";
@@ -299,9 +299,13 @@ function timedSentence(
 /** A message with ONE value set as its own run (PR-2's lead values): seconds that move every poll are `aria-live="off"`
  *  (m-5 — the region announces a new sentence, not a ticking count); a percent is a plain number; a reason is its own
  *  sentence in the viewer's locale. Split on a sentinel, so each locale owns the word order around the value. */
-function valueSentence(msg: ReturnType<typeof useMsg>, key: MessageKey, vars: PhoneStrip["leadVars"]): ReactNode {
+function valueSentence(
+  msg: ReturnType<typeof useMsg>, msgPlural: ReturnType<typeof useMsgPlural>, key: MessageKey, vars: PhoneStrip["leadVars"],
+): ReactNode {
   if (!vars) return msg(key);
   if ("reason" in vars) return msg(key, { reason: msg(vars.reason) });
+  // D2 fix 1 (I1): a reason counted by a number (the courts limit), in the locale's own plural form.
+  if ("reasonPlural" in vars) return msg(key, { reason: msgPlural(vars.reasonPlural, vars.count) });
   if ("n" in vars) return msg(key, { n: vars.n });
   const S = String.fromCharCode(1);
   return msg(key, { s: S }).split(S).map((part, i) =>
@@ -348,6 +352,7 @@ const REMEDY_LINK =
  *  only when the panel hands a handler (`onBuy`), Manage destinations a new-tab link to the Streaming page. */
 export function PhoneStripView({ id, strip, caret, onBuy, buyDisabled }: { id: string; strip: PhoneStrip; caret: boolean; onBuy?: () => void; buyDisabled?: boolean }) {
   const msg = useMsg();
+  const msgPlural = useMsgPlural();
   const streamingHref = useStreamingHref();
   const locale = useLocaleOrDefault();
   const tone = STRIP_TONE[strip.tone];
@@ -407,7 +412,7 @@ export function PhoneStripView({ id, strip, caret, onBuy, buyDisabled }: { id: s
         <div className="min-w-0">
           {strip.lead ? (
             <>
-              <p className="font-medium">{valueSentence(msg, strip.lead, strip.leadVars)}</p>
+              <p className="font-medium">{valueSentence(msg, msgPlural, strip.lead, strip.leadVars)}</p>
               {sentence && <p className="mt-0.5">{sentence}</p>}
             </>
           ) : (

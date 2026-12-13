@@ -173,7 +173,10 @@ export const MatchDayCourtStream = z.object({
   // T35 review m1: when the court phone's current pairing was claimed — with the link, the pairing's identity (a replacement phone
   // is a later claim). Null exactly when `phone` is unpaired.
   paired_at: z.iso.datetime({ offset: true }).nullable(),
-  refusal: z.enum(["no_destination", "no_credit", "not_entitled", "destination_in_use", "unavailable", "competition_frozen"]).nullable(),
+  refusal: z.enum(["no_destination", "no_credit", "not_entitled", "destination_in_use", "unavailable", "competition_frozen", "courts_at_once"]).nullable(),
+  // Plan limits PR 4, D2 fix 1 (I1): the organisation's courts-at-once limit, read now, so the card can say it. Present exactly when
+  // `refusal` is `courts_at_once`; absent otherwise, never null.
+  courts_limit: z.number().int().min(0).optional(),
   // O16: when the court's video stops by itself, while that is still to come (the tail after its last match's result); else null.
   tail_ends_at: z.iso.datetime({ offset: true }).nullable(),
 });

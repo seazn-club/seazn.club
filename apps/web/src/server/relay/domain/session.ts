@@ -140,6 +140,13 @@ function assertCourts(c: AdmitInput["courts"]): void {
   }
 }
 
+/** D2: the organisation already streams as many courts as its limit allows (null is unlimited). The ONE comparison: admission asks
+ *  it, and so does the read that names a refused automatic start (D2 fix 1, I1: `courtsAtOnceHeld`), so the two never disagree. */
+export function courtsFull(c: AdmitInput["courts"]): boolean {
+  assertCourts(c);
+  return c.max !== null && c.streaming >= c.max;
+}
+
 /** R2001: the mode gate, FIRST on admit's ladder. Before this, a composed start on a deployment with no compositor image
  *  was admitted, wrote its session row, opened its Cloudflare input and only then failed at the runner's constructor. A
  *  configuration fact about the whole deployment, so it outranks every per-org and per-match gate: whatever the plan, the
@@ -172,7 +179,7 @@ export function admit(i: AdmitInput): { ok: true } | { ok: false; refusal: Admit
   // D2: the organisation already streams as many courts as its plan allows at once. After the phone (nothing to stream from comes
   // first) and before credits: buying a credit would not let this start through, and a free stream holds a court as a paid one does.
   // No free restart waives it. The limit rides the refusal, so the organiser is told the number.
-  if (i.courts.max !== null && i.courts.streaming >= i.courts.max) return { ok: false, refusal: "courts_at_once", limit: i.courts.max };
+  if (courtsFull(i.courts)) return { ok: false, refusal: "courts_at_once", limit: i.courts.max! };
   // I2: a free restart waives ONLY this gate; D1: so does a stream that costs nothing.
   if (i.creditCost === 1 && i.balance < 1 && !i.restartWithinReuseWindow) return { ok: false, refusal: "no_credits" };
   if (!i.targetBelongsToOrg) return { ok: false, refusal: "target_not_found" };

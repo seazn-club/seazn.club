@@ -7938,6 +7938,8 @@
   "stream.auto.refusal.youtube_live_not_enabled": "les directs ne sont pas encore activés sur cette chaîne. YouTube peut mettre jusqu’à 24 heures.",
   "stream.auto.refusal.youtube_live_blocked": "YouTube a restreint les directs sur cette chaîne.",
   "stream.auto.refusal.retry": "la diffusion n'a pas pu démarrer pour le moment. Le démarrage automatique réessaiera plus tard ; vous pouvez aussi passer en direct manuellement.",
+  "stream.auto.refusal.courts_at_once.one": "votre offre diffuse {count} terrain à la fois. Arrêtez la diffusion d'un terrain pour lancer ce match.",
+  "stream.auto.refusal.courts_at_once.other": "votre offre diffuse jusqu'à {count} terrains à la fois. Arrêtez la diffusion d'un terrain pour lancer ce match.",
   "stream.auto.buyCredits": "Acheter des crédits",
   "stream.phone.mode.automatic": "Automatique",
   "stream.phone.mode.operator": "Opérateur",
