@@ -282,6 +282,36 @@ describe.skipIf(!HAS_DB)("size 256 is off sale", () => {
     expect(await liveOf(b.d.id)).toMatchObject({ size: 64, cameras_paid: false, credits_paid: 32, credits_refunded: 24, credits_per_16: CATALOGUE_RATE });
     expect(await expectBooks(idB, "256 with cameras moved to 64")).toBe(2);
   });
+
+  // The gate against a NEW 256 is `not_on_sale` in the quote, and the quote is the only judge the pay door asks. A package that is already PAID
+  // reads at its own size, but that exemption is for its own size alone: a paid package at a size on sale asking for 256 is a new 256 (a
+  // purchase of a size nobody sells), whatever it paid and whichever camera answer it asks. Every size on sale x both camera states it may be
+  // paid at x both camera answers asked, each over the real doors, with the stored row and the org's ledger read back after the refusal.
+  it("a package PAID at any size on sale cannot move UP to 256: the quote refuses it by name and the pay door is 409 writing nothing; its own size is not refused", async () => {
+    let checked = 0;
+    for (const size of ON_SALE) {
+      for (const paidCameras of [false, true]) {
+        const { o, d } = await rig();
+        await payAt(o, d.id, size, paidCameras);
+        const held = await liveOf(d.id);
+        expect(held, `premise: paid at ${size} ${paidCameras ? "with" : "without"} cameras, at the catalogue rate`).toMatchObject({ size, cameras_paid: paidCameras, credits_per_16: CATALOGUE_RATE });
+        expect(held.paid_at, "premise: it is paid").not.toBeNull();
+        expect(await quoteOf(o, d.id, size, paidCameras), `its own size and camera answer is no refusal (${size})`).toMatchObject({ size, refusal: null, owed: 0 });
+        for (const asked of [false, true]) {
+          const label = `paid ${size} cameras ${paidCameras} asks 256 cameras ${asked}`;
+          const q = await quoteOf(o, d.id, 256, asked);
+          expect(q, label).toMatchObject({ size: 256, cameras: asked, refusal: "not_on_sale", take: null, back: null });
+          const rows = await orgLedgerCount(o.orgId);
+          const err = await refusal(payOnlinePackage(o.auth, d.id, { size: 256, cameras: asked, expectedOwed: q.owed }));
+          expect({ status: err.status, code: err.code }, label).toEqual({ status: 409, code: "ONLINE_QUOTE_CHANGED" });
+          expect(await orgLedgerCount(o.orgId), `${label}: nothing debited`).toBe(rows);
+          expect(await liveOf(d.id), `${label}: the row is as it was`).toEqual(held);
+          checked += 1;
+        }
+      }
+    }
+    expect(checked, "refusals judged: 4 sizes x 2 paid camera states x 2 asked").toBe(ON_SALE.length * 2 * 2);
+  });
 });
 
 // The sequence the money rules meet in one life: bought at the old rate out of this month's included credits, the month turns (those credits

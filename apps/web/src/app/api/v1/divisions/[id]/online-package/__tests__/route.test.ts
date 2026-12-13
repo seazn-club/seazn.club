@@ -207,6 +207,28 @@ describe.skipIf(!HAS_DB)("GET and POST /divisions/{id}/online-package", () => {
     expect(OnlinePackagePayResult.parse(paid.body.data)).toMatchObject({ applied: true, package: { id: r.packageId, size: 256, camerasPaid: true, creditsPaid: 64, creditsPer16: CATALOGUE_RATE } });
   });
 
+  // The paid package's exemption from `not_on_sale` is for its OWN size only: a package paid at 128 asking for 256 is a new 256, refused as one,
+  // over the wire, with the row and the ledger as they were. The figures are typed from the ruling at the catalogue's 2: 128 is 8 units of 16
+  // players, 16 credits; 256 would be 16 units, 32 credits, so 16 more than paid.
+  it("a package PAID at 128 asking for 256 quotes `not_on_sale` and its payment is 409 writing nothing; its own 128 still quotes clean", async () => {
+    const r = await rig(100);
+    authState.userId = r.ownerId;
+    const bought = await read(await post(r.divisionId, { size: 128, expectedOwed: 16 }));
+    expect(bought.status, JSON.stringify(bought.body.error)).toBe(200);
+    expect(OnlinePackagePayResult.parse(bought.body.data)).toMatchObject({ applied: true, package: { size: 128, creditsPaid: 16, creditsPer16: CATALOGUE_RATE } });
+    const before = await written(r);
+    expect(before.row, "premise: paid at 128").toMatchObject({ size: 128, credits_paid: 16 });
+    expect(before.row.paid_at, "premise: paid").not.toBeNull();
+    expect(OnlinePackageQuote.parse((await read(await get(r.divisionId, "size=128"))).body.data), "its own size").toMatchObject({ size: 128, owed: 0, refusal: null });
+    const asked = OnlinePackageQuote.parse((await read(await get(r.divisionId, "size=256"))).body.data);
+    expect(asked, "a paid 128 asking 256 is refused by name, with the arithmetic still said").toMatchObject({ size: 256, owed: 16, refusal: "not_on_sale", take: null, back: null });
+    const refused = await read(await post(r.divisionId, { size: 256, expectedOwed: asked.owed }));
+    expect(refused.status).toBe(409);
+    expect(refused.body.error?.code).toBe("ONLINE_QUOTE_CHANGED");
+    expect(OnlinePackageQuote.parse(refused.body.error?.quote)).toMatchObject({ size: 256, refusal: "not_on_sale" });
+    expect(await written(r), "nothing debited, the row still 128").toEqual(before);
+  });
+
   it("a stale total is 409 ONLINE_QUOTE_CHANGED carrying the fresh quote; a short balance is 402 ONLINE_CHESS_NO_CREDITS with owed and balance", async () => {
     const r = await rig();
     authState.userId = r.ownerId;
