@@ -6,9 +6,10 @@ import "server-only";
 //     archived (a division's own address shows it even when archived, as the signed-in board does), English and round codes;
 //   * `publicChannel`, Present on the public site: whatever the public reads answer (visibility, consent and redaction are
 //     theirs), and no sponsor strip;
-//   * `tvChannel`, a slideshow link (`/tv/{code}`): the code is resolved on EVERY read; only ticked divisions that are neither
-//     in setup nor archived (a link may show a private competition); Up next holds today's matches in the venue's zone; the
-//     language asked for.
+//   * `tvChannel`, a slideshow link (`/tv/{code}`): the code is resolved on EVERY read; only ticked divisions that are not
+//     archived (a link may show a private competition); Up next holds today's matches in the venue's zone; the language asked for.
+// A division still in setup goes on none of them (`./on-air.ts`: one rule, applied where each address lists its divisions). An
+// address that is left with no division, or a division's own address while it is in setup, is still on air and holds.
 // Names are masked by each division's own policy at all three. Nothing here carries a QR code or a scoring link.
 //
 // COST. A warm read is a fixed handful of queries (the link and its ticks, the competition, the divisions, their days, the frame
@@ -46,6 +47,7 @@ import { liveCourtMatches, tvTodayOf, type ChannelLive, type TvToday } from "../
 import { resolveTvCode, slideshowDivisionIds, type TvLink } from "../links";
 import { finishTimesOf, organiserDeck, publicDeck, type DivisionDeck, type PublicDivisionData } from "./deck";
 import { deckTicket, queuedBuild } from "./deck-queue";
+import { isOnAir } from "./on-air";
 
 export interface ChannelData {
   /** `unavailable`: a TV link that opens nothing. It carries none of the organisation's data. */
@@ -147,8 +149,10 @@ export async function signedInChannel(
 ): Promise<ChannelData> {
   const competition = await getCompetition(auth, target.competitionId);
   const listed = await listDivisions(auth, competition.id, { includeArchived: target.divisionId !== undefined });
-  const shown = target.divisionId === undefined ? listed : listed.filter((d) => d.id === target.divisionId);
-  if (target.divisionId !== undefined && shown.length === 0) throw new HttpError(404, "division not found");
+  const asked = target.divisionId === undefined ? listed : listed.filter((d) => d.id === target.divisionId);
+  if (target.divisionId !== undefined && asked.length === 0) throw new HttpError(404, "division not found");
+  // After the 404 above, which is about whether the division exists: one in setup exists, and its address holds.
+  const shown = asked.filter(isOnAir);
 
   const [org] = await sql<{ slug: string; timezone: string | null }[]>`
     select slug, timezone from organizations where id = ${auth.orgId}`;
@@ -178,8 +182,10 @@ export async function publicChannel(
     divisionSlug === undefined
       ? await readEveryPublicDivision(orgSlug, competitionSlug, shell.divisions)
       : [await getPublicDivision(orgSlug, competitionSlug, divisionSlug)];
-  const pages = read.filter((page): page is PublicDivisionData => page !== null);
-  if (divisionSlug !== undefined && pages.length === 0) return null;
+  const found = read.filter((page): page is PublicDivisionData => page !== null);
+  if (divisionSlug !== undefined && found.length === 0) return null;
+  // After the null above, which is about whether the division exists: one in setup exists, and its address holds.
+  const pages = found.filter((page) => isOnAir(page.division));
 
   const locale = toLocale(shell.org.default_locale);
   // What the public read returned is what may be shown: the live list is narrowed to these.
@@ -253,13 +259,14 @@ export async function tvChannel(link: TvLink, opts: { locale: Locale }, now: Dat
      where c.id = ${current.competitionId} and c.org_id = ${current.orgId} and c.status <> 'archived'`;
   if (!competition) return unavailable();
 
-  const { ticks, published } = await withTenant(current.orgId, async (tx) => ({
+  const { ticks, listed } = await withTenant(current.orgId, async (tx) => ({
     ticks: await slideshowDivisionIds(tx, current.id),
-    published: await tx<DivisionRef[]>`
+    listed: await tx<DivisionRef[]>`
       select id, name, sport_key, status from divisions
-       where competition_id = ${competition.id} and archived_at is null and status <> 'setup'
+       where competition_id = ${competition.id} and archived_at is null
        order by created_at, id`,
   }));
+  const published = listed.filter(isOnAir);
   // Null is every division. A stored choice may name one since archived or deleted: what is left of it is the answer, and
   // nothing left is no division, never all of them.
   const shown = ticks === null ? published : published.filter((d) => ticks.includes(d.id));

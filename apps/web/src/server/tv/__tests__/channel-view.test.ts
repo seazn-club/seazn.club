@@ -109,6 +109,7 @@ import { createSponsor } from "@/server/usecases/sponsors";
 import { completeStage, createStages, generateStageFixtures } from "@/server/usecases/stages";
 import { createCourt, createVenue } from "@/server/usecases/venues";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
+import { playlistOf } from "@/components/tv/channel/playlist";
 import type { DivisionDeck } from "../channel/deck";
 import { publicChannel, signedInChannel, tvChannel, type ChannelData } from "../channel/view";
 import { liveCourtMatches } from "../court-view";
@@ -817,6 +818,54 @@ describe.skipIf(!HAS_DB)("the three addresses", () => {
     await sql`update divisions set archived_at = now() where id = ${alpha.id}`;
     expect(ids(await signedIn(auth, comp.id))).toEqual(order.filter((id) => id !== alpha.id));
     expect(ids(await signedIn(auth, comp.id, alpha.id))).toEqual([alpha.id]);
+  }, 120_000);
+
+  it("a division still in setup goes on none of the three addresses; one that is published and not started does; its own address holds, on air with nothing in rotation", async () => {
+    const { auth, orgSlug } = await org();
+    const comp = await competition(auth, "public");
+    const running = await division(auth, comp.id, "Alpha");
+    await post(auth, running.lines[0]!.id, "core.start");
+    const waiting = await division(auth, comp.id, "Bravo", { status: "scheduled" });
+    const setup = await division(auth, comp.id, "Cobalt", { status: "setup" });
+    expect(await sql`select status from divisions where id = ${setup.id}`, "premise: it really is in setup").toEqual([{ status: "setup" }]);
+    const link = await slideshowLink(auth, comp.id);
+
+    const answers = { "signed-in": await signedIn(auth, comp.id), present: (await present(orgSlug, comp.slug))!, "TV link": await tv(link, { now: NOW }) };
+    let checked = 0;
+    for (const [address, ch] of Object.entries(answers)) {
+      expect(ids(ch), `${address}: the running and the published-and-waiting division air, the one in setup does not`).toEqual([running.id, waiting.id]);
+      expect(mentions(ch, setup.name), `${address}: nothing of the division in setup`).toEqual([]);
+      expect(mentions(ch, waiting.name).length, `${address}: the pair, the waiting division is on the screen`).toBeGreaterThan(0);
+      checked++;
+    }
+    expect(checked).toBe(3);
+
+    // Its own address is not a 404: the division exists. It holds: on air, no deck, nothing live, the competition's name.
+    const own = [await signedIn(auth, comp.id, setup.id), (await present(orgSlug, comp.slug, setup.slug))!];
+    for (const ch of own) expect(ch).toMatchObject({ state: "on_air", competitionName: comp.name, divisions: [], live: [] });
+    expect(own).toHaveLength(2);
+    expect(ids(await signedIn(auth, comp.id, waiting.id)), "the pair: a published division's own address airs it").toEqual([waiting.id]);
+    // And a division that is not there at all is still refused, not held.
+    expect(await present(orgSlug, comp.slug, "no-such-division")).toBeNull();
+    await expect(signedIn(auth, comp.id, randomUUID())).rejects.toMatchObject({ status: 404 });
+  }, 120_000);
+
+  it("a competition whose only division is in setup is on air with none, at all three addresses, and the screen holds on its holding scene", async () => {
+    const { auth, orgSlug } = await org();
+    const comp = await competition(auth, "public");
+    const setup = await division(auth, comp.id, "Cobalt", { status: "setup" });
+    const answers = [
+      await signedIn(auth, comp.id),
+      (await present(orgSlug, comp.slug))!,
+      await tv(await slideshowLink(auth, comp.id), { now: NOW }),
+    ];
+    for (const ch of answers) {
+      expect(ch, "on air with nothing to rotate").toMatchObject({ state: "on_air", competitionId: comp.id, competitionName: comp.name, divisions: [], live: [] });
+      expect(mentions(ch, setup.name)).toEqual([]);
+      // Through the real playlist: one holding turn, never an empty list or a blank screen.
+      expect(playlistOf(ch as never).main.map((t) => t.kind)).toEqual(["holding"]);
+    }
+    expect(answers).toHaveLength(3);
   }, 120_000);
 
   it("the TV link answers in the language it is asked in, with round names; the signed-in screen keeps English and round codes", async () => {

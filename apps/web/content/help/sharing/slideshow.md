@@ -8,7 +8,7 @@ related: sharing/presentation-mode, sharing/court-screens, sharing/sponsors, sha
 
 The slideshow is a channel for a TV or a projector at the venue. It cycles a competition's tables, what is up next, brackets, results and live matches by itself. The frame around them never moves: the competition's name, a rail naming the scenes, the clock and your sponsors. It is the same channel at every address. For a board anyone can open with no sign-in and no sponsors, see [presentation mode](/help/sharing/presentation-mode).
 
-![The slideshow on its Table scene: the competition's name and a clock above, a rail naming the scenes, a standings table of four entrants and a Sponsors strip along the bottom.](/help/sharing/slideshow.webp "The slideshow on a Table scene, with the Sponsors strip.")
+![The slideshow on its Table scene: along the top the crest, the competition's name and division, a rail naming the scenes (Table, Up next, Results, Live) and the clock; below it a standings table of eight entrants, and a Sponsors strip along the bottom.](/help/sharing/slideshow.webp "The slideshow on a Table scene, with the Sponsors strip.")
 
 ## Open it
 
@@ -24,7 +24,7 @@ A division's address shows that division only. A competition's address and its T
 
 The **Slideshow** card lists **Divisions shown**, one box per division, all ticked at first. Untick a division to leave it off the TV link. At least one division stays ticked. While every box is ticked, a division you add later is shown too. Once you have unticked one, a division added later is not shown until you tick it.
 
-A division still in setup is not shown on the TV link. **Regenerate** makes a new link and keeps the ticks. **Revoke** turns the screen off.
+A division still in setup has no table yet, so it is left off every address of the slideshow: the TV link, the console slideshow and **Present**. If that leaves nothing to show, the screen holds on the competition's name. **Regenerate** makes a new link and keeps the ticks. **Revoke** turns the screen off.
 
 Anyone who has the TV link can see every table, bracket and result of the divisions ticked on it, even if the competition is **Private**, until you revoke the link. Player names are shown as your privacy settings allow. The link carries no scoring link and no QR code. See [who can see what](/help/sharing/visibility).
 

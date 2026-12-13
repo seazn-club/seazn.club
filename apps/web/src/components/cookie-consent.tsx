@@ -75,6 +75,18 @@ function isTvScreen(pathname: string | null | undefined): boolean {
 }
 
 /**
+ * The signed-in slideshow, `/slideshow/divisions/<id>` and `/slideshow/competitions/<id>`: the same channel as `/tv/<code>` and a Present
+ * board, put on a venue TV by an organiser who opens it from the console. A banner would sit over the board's table until someone
+ * dismissed it, and there is nothing to consent to for the reasons on `isTvScreen`.
+ *
+ * Matched on the SHAPE of the path (`slideshow`, one of the two kinds, then exactly one id), not a bare prefix.
+ */
+function isSlideshowScreen(pathname: string | null | undefined): boolean {
+  const parts = pathname?.split("/").filter(Boolean) ?? [];
+  return parts.length === 3 && parts[0] === "slideshow" && (parts[1] === "divisions" || parts[1] === "competitions");
+}
+
+/**
  * Set on `<html>` while the banner is on screen, and removed when it goes. The one signal a page has that the banner
  * covers the bottom of the viewport: a docked control there un-docks while it is set, so it neither hides under the
  * banner nor covers its buttons (the quick match Start bar, components/quick-match/setup-form.tsx, which names this
@@ -149,7 +161,7 @@ export function CookieConsent() {
   const locale = useSyncExternalStore(localeNeverNotifies, readActiveLocale, defaultLocaleOnServer);
   const pathname = usePathname();
   // Whether the banner is actually painted: the overlay, the kiosk board and the scoring pad never show it.
-  const showing = visible && !pathname?.startsWith(OVERLAY_SEGMENT) && !isKioskBoard(pathname) && !isScorePad(pathname) && !isTvScreen(pathname);
+  const showing = visible && !pathname?.startsWith(OVERLAY_SEGMENT) && !isKioskBoard(pathname) && !isScorePad(pathname) && !isTvScreen(pathname) && !isSlideshowScreen(pathname);
 
   useEffect(() => {
     // `document` is always there in a browser; the node test harnesses run effects without one.
@@ -196,6 +208,8 @@ export function CookieConsent() {
   if (isScorePad(pathname)) return null;
   // A hall TV screen, for the reasons on isTvScreen above; here for the same root-layout reason.
   if (isTvScreen(pathname)) return null;
+  // The signed-in slideshow, for the reasons on isSlideshowScreen above; here for the same root-layout reason.
+  if (isSlideshowScreen(pathname)) return null;
 
   if (!showing) return null;
 

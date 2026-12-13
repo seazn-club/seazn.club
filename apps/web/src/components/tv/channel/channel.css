@@ -1169,18 +1169,21 @@
   }
 }
 
-/* The way back for a pointer: the screen's own, over the frame's corner like the kiosk chrome (kiosk-controls.css), up at load and
-   after any input, gone after. Escape does the same from a keyboard. */
-.tvc-back {
-  position: fixed;
-  top: 1.2vw;
-  left: 1.6vw;
+/* The way back for a pointer: the screen's own, up at load and after any input, gone after (Escape does the same from a keyboard).
+   It is an item of the frame's header row, between the names and the rail (`frame.tsx`), so it has a place of its own: it is not laid
+   over the crest or the competition's name as the old fixed corner pill was, and where the screen is letterboxed it moves with the
+   frame instead of staying in the viewport's corner. Hidden, it keeps its room, so nothing in the header moves when it comes and goes.
+   The names give way (an ellipsis) before the rail does, so it costs the rail nothing. */
+.tvc .tvc-back {
+  flex: none;
+  align-self: center;
   display: inline-flex;
   align-items: center;
   gap: 0.6em;
+  margin: 0 0.8cqw;
   padding: 0.55em 1.1em;
   border-radius: 99px;
-  font: 600 clamp(14px, 1.15vw, 26px) / 1.3 var(--font-tv, "Archivo", "Arial Narrow", system-ui, sans-serif);
+  font: 600 clamp(14px, 1.15cqw, 26px) / 1.3 var(--font-tv, "Archivo", "Arial Narrow", system-ui, sans-serif);
   color: white;
   text-decoration: none;
   background: rgb(0 0 0 / 0.72);
@@ -1188,15 +1191,15 @@
   opacity: 1;
   transition: opacity 0.35s ease;
 }
-.tvc-back:focus-visible {
+.tvc .tvc-back:focus-visible {
   outline: 3px solid white;
   outline-offset: 3px;
 }
-.tv-screen[data-revealed="false"] .tvc-back:not(:focus-visible) {
+.tv-screen[data-revealed="false"] .tvc .tvc-back:not(:focus-visible) {
   opacity: 0;
   pointer-events: none;
 }
-.tvc-back-icon {
+.tvc .tvc-back-icon {
   width: 1.1em;
   height: 1.1em;
 }

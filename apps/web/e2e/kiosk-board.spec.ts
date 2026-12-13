@@ -29,7 +29,7 @@ import { TV_VIEWPORT } from "./support/channel-kit";
 const API_CALL_MS = 1_500;
 const FLOOR_MS = 60_000;
 /** Active org slug; competition create; then division create + read, entrants, stage create + generate. */
-const SEED_CALLS = 1 + 1 + (2 + 1 + 2);
+const SEED_CALLS = 1 + 1 + (2 + 1 + 2 + 1);
 const SEED_BUDGET_MS = FLOOR_MS + SEED_CALLS * API_CALL_MS;
 
 /** A hall TV: where the board is drawn and checked (the old 1280x800 laptop is not a TV size). */
@@ -59,6 +59,10 @@ async function seedLeagueDivision(request: APIRequestContext, competitionId: str
   expect(entrants.ids).toHaveLength(4);
   const league = await createStageAndGenerate(request, division.data!.id);
   expect(league.fixtureIds.length).toBeGreaterThan(0);
+  // Started: a division still in setup is on no channel address (it would show a table of zeros), so an unstarted one would hold on
+  // the holding scene and the board's table, rail and way back would not be there to be measured.
+  const started = await apiJson(request, `/api/v1/divisions/${division.data!.id}/start`, "POST");
+  expect(started.status, JSON.stringify(started.error)).toBeLessThan(300);
   return { id: division.data!.id, slug: division.data!.slug, fixtureIds: league.fixtureIds };
 }
 
@@ -180,6 +184,53 @@ test.describe("the Present board at a hall TV", () => {
     await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
     await expect(button).toHaveAttribute("aria-pressed", "true");
     expect(await button.evaluate((el) => document.activeElement === el), "a pressed button must not pin the chrome on the board").toBe(false);
+  });
+
+  // Capture review, 2026-12-13: the way back, up for about six seconds after any input, lay over the crest and the competition's name.
+  // It is now an item of the frame's header between the names and the rail. What only a browser can say: that no box of the frame
+  // under it overlaps its own, at a hall TV's size, with the chrome up.
+  test("1920: the way back, up after any input, overlaps nothing: not the crest, the name, the rail, the clock, the sponsors, the full screen button or its note", async ({ page }) => {
+    await page.setViewportSize(TV);
+    await openMounted(page, divisionKiosk());
+    await page.mouse.move(300, 300);
+    await expect(page.getByTestId("tv-kiosk")).toHaveAttribute("data-revealed", "true");
+    await expect(page.getByTestId("tvc-back")).toBeVisible();
+
+    type Box = { x: number; y: number; width: number; height: number };
+    const boxOf = async (loc: Locator, what: string): Promise<Box> => {
+      const box = await loc.boundingBox();
+      expect(box, `${what} has a box`).not.toBeNull();
+      return box!;
+    };
+    const apart = (a: Box, b: Box) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+
+    const back = await boxOf(page.getByTestId("tvc-back"), "the way back");
+    const header = await boxOf(page.locator(".tvc-bar"), "the header");
+    const bug = await boxOf(page.locator(".tvc-bug"), "the names' box");
+    const railItems = page.getByTestId("tvc-rail-item");
+    const rail = await boxOf(page.locator(".tvc-rail"), "the rail");
+    // Its place in the frame's own grid: inside the header band, right of the names' box, left of the rail's.
+    expect([back.y >= header.y, back.y + back.height <= header.y + header.height], "inside the header's height").toEqual([true, true]);
+    expect(back.x, "right of the names' box").toBeGreaterThanOrEqual(bug.x + bug.width - 1);
+    expect(back.x + back.width, "left of the rail's box").toBeLessThanOrEqual(rail.x + 1);
+
+    const others: [string, Box][] = [
+      ["the crest", await boxOf(page.locator(".tvc-crest"), "the crest")],
+      ["the competition's name", await boxOf(page.locator(".tvc-competition"), "the competition's name")],
+      ["the clock", await boxOf(clock(page), "the clock")],
+      ["the full screen button", await boxOf(page.getByTestId("tv-fullscreen"), "the full screen button")],
+    ];
+    if ((await page.getByTestId("tv-wake-note").count()) > 0) others.push(["the wake note", await boxOf(page.getByTestId("tv-wake-note"), "the wake note")]);
+    // The division's own name under the competition's, when the frame draws one.
+    if ((await page.getByTestId("tvc-division").count()) > 0) others.push(["the division's name", await boxOf(page.getByTestId("tvc-division"), "the division's name")]);
+    const items = await railItems.count();
+    expect(items, "anti-vacuity: the started division's scenes are on the rail").toBeGreaterThan(0);
+    for (let i = 0; i < items; i++) others.push([`rail item ${i}`, await boxOf(railItems.nth(i), `rail item ${i}`)]);
+    // The sponsors' strip: the public Present draws none, and a screen that does is measured too.
+    if ((await page.getByTestId("tvc-strip").count()) > 0) others.push(["the sponsors' strip", await boxOf(page.getByTestId("tvc-strip"), "the sponsors' strip")]);
+    expect(others.length, "anti-vacuity: the boxes the way back must not cover").toBeGreaterThanOrEqual(4 + items);
+    for (const [what, box] of others) expect(apart(back, box), `the way back is clear of ${what}`).toBe(true);
+    await expectNoHorizontalScroll(page);
   });
 
   // Owner 2026-12-13: a phone does not load the board at all. It is shown a short note that the screen is made for a TV, with this

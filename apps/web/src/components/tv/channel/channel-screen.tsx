@@ -241,7 +241,23 @@ export function ChannelShell({
     // A div: the frame holds the screen's one `main` (a landmark inside a landmark fails axe).
     <div lang={data.locale} className={`${tvFace.variable} tv-screen tvc-root`} data-testid="tvc-screen" data-revealed={revealed ? "true" : "false"}>
       <TvStageShell>
-        <ChannelFrame data={rotation.data} turn={turn} rail={railOf(turn, rotation.list)} words={words} clock={clock} health={health} reducedMotion={reducedMotion}>
+        <ChannelFrame
+          data={rotation.data}
+          turn={turn}
+          rail={railOf(turn, rotation.list)}
+          words={words}
+          clock={clock}
+          health={health}
+          reducedMotion={reducedMotion}
+          back={
+            backHref === null ? undefined : (
+              <Link href={backHref} aria-label={words.exit} className="tvc-back" data-testid="tvc-back">
+                <ArrowLeft aria-hidden="true" className="tvc-back-icon" strokeWidth={2} />
+                <span>{words.back}</span>
+              </Link>
+            )
+          }
+        >
           {/* The scene that is leaving keeps the key it had as the current one, so it is not rebuilt as it goes. */}
           {changing ? (
             <div key={`s${leaving.scene}`} className="tvc-turn tvc-turn-out" aria-hidden="true" data-testid="tvc-turn-out" data-turn={leaving.turn.key}>
@@ -254,12 +270,6 @@ export function ChannelShell({
           {changing ? <span className="tvc-net" aria-hidden="true" data-testid="tvc-net" /> : null}
         </ChannelFrame>
       </TvStageShell>
-      {backHref !== null ? (
-        <Link href={backHref} aria-label={words.exit} className="tvc-back" data-testid="tvc-back">
-          <ArrowLeft aria-hidden="true" className="tvc-back-icon" strokeWidth={2} />
-          <span>{words.back}</span>
-        </Link>
-      ) : null}
       <KioskControls chrome={chrome} revealed={revealed} fullscreenEnv={seams?.fullscreen} wakeLockEnv={seams?.wakeLock} />
     </div>
   );

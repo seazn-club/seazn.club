@@ -110,6 +110,7 @@ export function ChannelFrame({
   clock,
   health,
   reducedMotion,
+  back,
   children,
 }: {
   data: ChannelData;
@@ -120,6 +121,9 @@ export function ChannelFrame({
   clock: string | null;
   health: TvHealth;
   reducedMotion: boolean;
+  /** The way back, when there is one to go back to: a flow item of the header, between the names and the rail. In flow, so it
+   *  has a place of its own and covers nothing, and it keeps that place while it is hidden, so nothing moves when it is shown. */
+  back?: ReactNode;
   children: ReactNode;
 }): ReactElement {
   const deck = data.divisions.find((d) => d.divisionId === turn.divisionId);
@@ -159,6 +163,7 @@ export function ChannelFrame({
             )}
           </span>
         </div>
+        {back}
         <Rail turn={turn} rail={rail} words={words} reducedMotion={reducedMotion} />
         {clock === null ? (
           <span className="tvc-clock-room" />

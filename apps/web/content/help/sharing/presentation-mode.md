@@ -8,7 +8,7 @@ related: sharing/slideshow, sharing/visibility, sharing/languages
 
 **Present** is a public board for a venue TV or a projector. It is the same channel as [the TV slideshow](/help/sharing/slideshow), written from your public pages. It cycles tables, results and the next matches, and needs no sign-in. Open the address on the TV, or cast it, and leave it.
 
-![The Present board on its Table scene: the competition's name and a clock above, a rail naming the scenes and a standings table of four entrants.](/help/sharing/present-board.webp "The Present board on a Table scene.")
+![The Present board on its Table scene: along the top the crest, the competition's name and division, a rail naming the scenes (Table, Up next, Results, Live) and the clock; below it a standings table of eight entrants, and no Sponsors strip.](/help/sharing/present-board.webp "The Present board on a Table scene.")
 
 ## Open it
 
@@ -16,7 +16,7 @@ related: sharing/slideshow, sharing/visibility, sharing/languages
 - On a competition's public page, select **Present ▸** next to the share controls. It is hidden on a phone's top row. On a phone, open the **Info** tab and use its link.
 - Or go straight to `/live/<club>/<competition>/present`. Add `/<division>` for one division.
 
-A division's address shows that division only. A competition's address takes its divisions in the competition's order and names the division on screen.
+A division's address shows that division only. A competition's address takes its divisions in the competition's order and names the division on screen. A division still in setup has no table yet and is left off; if none is left, the board holds on the competition's name.
 
 The board has a **Back** link, the competition's name, a rail naming the scenes and a clock. Move the mouse or press a key and a **Full screen** button shows in the bottom corner for a few seconds. The right and left arrow keys step to the next and the previous scene. The board also asks the browser not to sleep, and says so where the browser cannot: then turn off the screen timeout in the TV or browser settings.
 

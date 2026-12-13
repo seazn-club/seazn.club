@@ -7,6 +7,8 @@
 // and nothing here measures a size (owner, 2026-12-12).
 // Sports: badminton (a count of minutes) and football (a sport clock with facts) for the live slot; the shell itself is sport-free.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("next/font/google", () => ({ Archivo: () => ({ variable: "font-tv-sentinel", className: "" }) }));
@@ -185,13 +187,60 @@ describe("the kiosk chrome and the root", () => {
 
   it("a way back for a pointer, only where there is a place to go back to", () => {
     const withBack = shell(three());
-    const link = withBack.byId("tvc-back");
-    expect(link).toHaveLength(1);
-    expect(propsOf(link[0]!)).toMatchObject({ href: "/back", "aria-label": WORDS.exit });
+    // It is the frame's own header item (`back`), not a sibling of the screen's frame.
+    expect(withBack.byId("tvc-back"), "not a loose child of the screen").toHaveLength(0);
+    const link = (withBack.frame() as { back?: ReactElement }).back;
+    expect(link, "premise: the frame was handed a way back").toBeDefined();
+    expect(propsOf(link!)).toMatchObject({ href: "/back", "aria-label": WORDS.exit, "data-testid": "tvc-back" });
     withBack.unmount();
     const none = shell(three(), { backHref: null });
-    expect(none.byId("tvc-back")).toHaveLength(0);
+    expect((none.frame() as { back?: unknown }).back, "no place to go back to, no way back").toBeUndefined();
     none.unmount();
+  });
+});
+
+// The way back is up for a few seconds after any input, over a screen a hall reads from a distance. It once lay over the crest and the
+// competition's name (capture review, 2026-12-13). It is now a flow item of the header, between the names and the rail, so it has a
+// room of its own. Pinned two ways: the markup puts it in that place, and the stylesheet gives it no way to leave it (no position of
+// its own, no offsets). A browser's own measure of the boxes (none overlaps) is `e2e/kiosk-board.spec.ts`.
+describe("the way back has a place of its own in the frame's header", () => {
+  const css = readFileSync(new URL("../channel.css", import.meta.url), "utf8");
+  /** The declarations of the rule whose selector is exactly `selector`. */
+  const ruleOf = (selector: string): string => {
+    const start = css.split("\n").findIndex((line) => line === `${selector} {`);
+    expect(start, `channel.css has a rule for ${selector}`).toBeGreaterThanOrEqual(0);
+    const rest = css.split("\n").slice(start + 1);
+    return rest.slice(0, rest.indexOf("}")).join("\n");
+  };
+
+  it("in the markup: inside the header, after the names and before the rail", () => {
+    const markup = renderToStaticMarkup(<ChannelShell {...shellProps(three())} />);
+    const header = markup.slice(markup.indexOf('<header class="tvc-bar">'), markup.indexOf("</header>"));
+    expect(header.length, "premise: the header was found").toBeGreaterThan(0);
+    const at = (needle: string) => header.indexOf(needle);
+    expect(at('class="tvc-bug"'), "the names").toBeGreaterThanOrEqual(0);
+    expect(at('data-testid="tvc-back"'), "the way back is in the header").toBeGreaterThan(at('class="tvc-bug"'));
+    expect(at('class="tvc-rail"'), "and the rail follows it").toBeGreaterThan(at('data-testid="tvc-back"'));
+    expect(markup.match(/data-testid="tvc-back"/g) ?? [], "one way back in the whole screen").toHaveLength(1);
+    const without = renderToStaticMarkup(<ChannelShell {...shellProps(three(), { backHref: null })} />);
+    expect(without, "the pair: no place to go back to, no way back").not.toContain('data-testid="tvc-back"');
+  });
+
+  it("in the stylesheet: a flex item of the header's row with no position and no offsets, so it cannot lie over anything", () => {
+    const back = ruleOf(".tvc .tvc-back");
+    const bar = ruleOf(".tvc .tvc-bar");
+    expect(bar, "the header is a row it is an item of").toMatch(/display:\s*flex;/);
+    expect(back).toMatch(/flex:\s*none;/);
+    // A declared property, not a word: `position`, and every offset that would move it out of its place.
+    const properties = [...back.matchAll(/^\s*([a-z-]+):/gm)].map((m) => m[1]!);
+    expect(properties.length, "anti-vacuity: the rule's properties were read").toBeGreaterThan(8);
+    for (const forbidden of ["position", "top", "left", "right", "bottom", "inset", "translate", "transform"]) {
+      expect(properties, `the way back declares no ${forbidden}`).not.toContain(forbidden);
+    }
+    // Not hidden away with `display: none` either: it keeps its room, so the header does not move as it comes and goes.
+    const hidden = ruleOf('.tv-screen[data-revealed="false"] .tvc .tvc-back:not(:focus-visible)');
+    expect(hidden, "hidden by opacity").toMatch(/opacity:\s*0;/);
+    expect(hidden, "never taken out of the flow").not.toMatch(/display:|visibility:|position:/);
   });
 });
 
