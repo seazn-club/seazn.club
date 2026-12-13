@@ -90,3 +90,95 @@ describe("POST /api/v1/format-preview — Body forwards progression, not qualifi
     expect(JSON.stringify(await res.json())).toContain("seeding");
   });
 });
+
+// Plan limits PR 4, D8b (walkthrough #290): the route held `count` to a typed 64, and the use case behind it cut the draw to 64 again, so a
+// pass holder (128 per division) previewed a field the builder had said it could plan. The preview is not a door: it takes up to the first
+// stage's own maximum (`formatMaxEntrants`, the figure Start enforces) and never refuses a field the planner allows (`plannerBound`).
+// Expected values: the format maxima come from the engine's generators through `formatMaxEntrants`; the plan figures are plain
+// numbers that straddle them (16, 64, 128 and no limit - the rows of the plan table, D8).
+import { formatStagesFor } from "@/lib/division-builder/format-choice";
+import { openingKnobs } from "@/lib/division-builder/model";
+import { plannerBound, plannerCeiling } from "@/lib/division-builder/planner-bound";
+import { formatMaxEntrants } from "@/lib/format-max-entrants";
+import { STAGE_TEMPLATES } from "@/lib/format-templates";
+import { formatKnobs } from "./_planner-drafts";
+
+describe("POST /api/v1/format-preview — the field is held to the format's own maximum, not to 64 (D8b)", () => {
+  it("accepts a field above 64 that the first stage can start, and forwards it whole", async () => {
+    previewMock.mockClear();
+    const league = formatMaxEntrants({ kind: "league" })!;
+    expect(league, "premise: a league starts more than 64").toBeGreaterThan(64);
+    for (const count of [65, league]) {
+      previewMock.mockClear();
+      const res = await POST(req({ count, stages: [{ kind: "league", name: "League", config: {}, progression: null }] }));
+      expect(res.status, `league at ${count}`).toBe(200);
+      expect(previewMock.mock.calls[0]![1], `league at ${count}`).toBe(count);
+    }
+  });
+
+  it("refuses one past the first stage's maximum, naming the count and the maximum, and draws nothing", async () => {
+    previewMock.mockClear();
+    const league = formatMaxEntrants({ kind: "league" })!;
+    const res = await POST(req({ count: league + 1, stages: [{ kind: "league", name: "League", config: {}, progression: null }] }));
+    expect(res.status).toBe(400);
+    const body = JSON.stringify(await res.json());
+    expect(body).toContain("count");
+    expect(body).toContain(String(league));
+    expect(previewMock).not.toHaveBeenCalled();
+  });
+
+  it("a stage's own knobs move its maximum: two legs start fewer than one", async () => {
+    previewMock.mockClear();
+    const one = formatMaxEntrants({ kind: "league", config: { legs: 1 } })!;
+    const two = formatMaxEntrants({ kind: "league", config: { legs: 2 } })!;
+    expect(two, "premise: a second leg lowers the maximum").toBeLessThan(one);
+    const stages = (legs: number) => [{ kind: "league", name: "League", config: { legs }, progression: null }];
+    expect((await POST(req({ count: two, stages: stages(2) }))).status).toBe(200);
+    expect((await POST(req({ count: two + 1, stages: stages(2) }))).status, "one past the two-leg maximum").toBe(400);
+    expect((await POST(req({ count: two + 1, stages: stages(1) }))).status, "the same count on one leg is fine").toBe(200);
+  });
+
+  it("a format with no maximum (a ladder) takes up to the largest field any format starts", async () => {
+    previewMock.mockClear();
+    expect(formatMaxEntrants({ kind: "ladder" }), "premise: a ladder has no maximum").toBeNull();
+    const ceiling = plannerCeiling();
+    const stages = [{ kind: "ladder", name: "Ladder", config: {}, progression: null }];
+    expect((await POST(req({ count: ceiling, stages }))).status).toBe(200);
+    expect((await POST(req({ count: ceiling + 1, stages }))).status).toBe(400);
+  });
+
+  it("keeps its floor: fewer than two, or a fraction, is still refused", async () => {
+    previewMock.mockClear();
+    const stages = [{ kind: "league", name: "League", config: {}, progression: null }];
+    expect((await POST(req({ count: 1, stages }))).status).toBe(400);
+    expect((await POST(req({ count: 2.5, stages }))).status).toBe(400);
+    expect((await POST(req({ stages }))).status, "an absent count is the default").toBe(200);
+    expect(previewMock.mock.calls.at(-1)![1]).toBe(8);
+  });
+
+  it("never refuses what the planner allows: every template, at the planner's bound under every plan limit, with the drafts the builder itself sends", async () => {
+    // The builder's own producer (`formatStagesFor`) and its own bound (`plannerBound`): a field the box takes is a field this route answers.
+    const caps: (number | null)[] = [16, 64, 128, null];
+    let checked = 0;
+    let beyond64 = 0;
+    for (const t of STAGE_TEMPLATES) {
+      for (const cap of caps) {
+        // As the builder reads a number typed past everything: the format's maximum at the field TYPED (a Swiss's rounds follow it), the
+        // bound from that, then the draft the example is sent for - at the field the box reads, the bound held to the typed number.
+        const typed = plannerCeiling() + 1;
+        const probe = formatStagesFor(t.key, formatKnobs(openingKnobs(typed)), typed);
+        const bound = plannerBound(cap, probe[0] === undefined ? null : formatMaxEntrants(probe[0]), false);
+        const count = Math.min(typed, bound.max);
+        const stages = formatStagesFor(t.key, formatKnobs(openingKnobs(count)), count);
+        previewMock.mockClear();
+        const res = await POST(req({ count, stages }));
+        expect(res.status, `${t.key} at the planner's bound ${count} (cap ${cap})`).toBe(200);
+        expect(previewMock.mock.calls[0]![1], `${t.key}`).toBe(count);
+        if (count > 64) beyond64++;
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: template x limit").toBe(STAGE_TEMPLATES.length * caps.length);
+    expect(beyond64, "and many of them past the old 64").toBeGreaterThan(STAGE_TEMPLATES.length);
+  });
+});
