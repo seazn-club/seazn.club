@@ -3942,6 +3942,7 @@
   "onlineChess.review.label": "Online Chess",
   "onlineChess.review.value.one": "Up to {size} players · {count} credit, paid before the first Online Chess round",
   "onlineChess.review.value.other": "Up to {size} players · {count} credits, paid before the first Online Chess round",
+  "onlineChess.review.valueUnpriced": "Up to {size} players · price not shown just now, paid before the first Online Chess round",
   "onlineChess.payLine.text": "Online Chess not paid. {held} registered, up to {size}. No Online Chess round can open until it's paid.",
   "onlineChess.payLine.change": "Change size",
   "onlineChess.payLine.pay.one": "Pay {count} credit",

@@ -613,7 +613,8 @@ export function DivisionBuilder({
   const onlineSize = lichess
     ? onlineSizeChoice({ planCap: onlinePackage?.planCap ?? null, held: 0, rounds: draftRounds, cameras: draftCameras, paid: null, picked: onlineSizePicked, locked: null })
     : null;
-  const onlinePrice = onlineSize === null || onlinePackage === undefined ? 0 : packagePrice(onlineSize, draftCameras, onlinePackage.creditsPer16);
+  // No rate read (the page drew no package: the rate, the limit or the balance could not be read) means NO price, never a price of 0.
+  const onlinePrice = onlineSize === null || onlinePackage === undefined ? null : packagePrice(onlineSize, draftCameras, onlinePackage.creditsPer16);
   const onlineFormatRefused = lichess && onlineRefusedKind(draftStageKinds) !== null;
   // m8 (C9 fix round 1): an online division plays its Lichess control, so its slot is that control's length (both clocks
   // spent) - until the organiser types a length, which always stands. The seed, the estimates and Review all read this.
@@ -958,7 +959,7 @@ export function DivisionBuilder({
             id: "online",
             step: "rules" as const,
             label: msg("onlineChess.review.label"),
-            value: msgPlural("onlineChess.review.value", onlinePrice, { size: onlineSize, count: onlinePrice }),
+            value: onlinePrice === null ? msg("onlineChess.review.valueUnpriced", { size: onlineSize }) : msgPlural("onlineChess.review.value", onlinePrice, { size: onlineSize, count: onlinePrice }),
             later: msg("divBuilder.review.later.rules"),
           },
         ]

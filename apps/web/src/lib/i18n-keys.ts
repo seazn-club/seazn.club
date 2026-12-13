@@ -5426,6 +5426,7 @@ export type DictionaryKey =
   | "onlineChess.review.label"
   | "onlineChess.review.value.one"
   | "onlineChess.review.value.other"
+  | "onlineChess.review.valueUnpriced"
   | "onlineChess.roundsAboveMax"
   | "onlineChess.roundsNeedSize"
   | "onlineChess.size.help"

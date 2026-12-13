@@ -3888,6 +3888,7 @@
   "onlineChess.review.label": "Ajedrez en línea",
   "onlineChess.review.value.one": "Hasta {size} jugadores · {count} crédito, se paga antes de la primera ronda de Ajedrez en línea",
   "onlineChess.review.value.other": "Hasta {size} jugadores · {count} créditos, se paga antes de la primera ronda de Ajedrez en línea",
+  "onlineChess.review.valueUnpriced": "Hasta {size} jugadores · el precio no se muestra ahora, se paga antes de la primera ronda de Ajedrez en línea",
   "onlineChess.payLine.text": "Ajedrez en línea sin pagar. {held} inscritos, hasta {size}. Ninguna ronda de Ajedrez en línea puede abrir hasta que se pague.",
   "onlineChess.payLine.change": "Cambiar tamaño",
   "onlineChess.payLine.pay.one": "Pagar {count} crédito",

@@ -3942,6 +3942,7 @@
   "onlineChess.review.label": "Échecs en ligne",
   "onlineChess.review.value.one": "Jusqu'à {size} joueurs · {count} crédit, payé avant la première ronde d'Échecs en ligne",
   "onlineChess.review.value.other": "Jusqu'à {size} joueurs · {count} crédits, payé avant la première ronde d'Échecs en ligne",
+  "onlineChess.review.valueUnpriced": "Jusqu'à {size} joueurs · prix non affiché pour le moment, payé avant la première ronde d'Échecs en ligne",
   "onlineChess.payLine.text": "Échecs en ligne non payés. {held} inscrits, jusqu'à {size}. Aucune ronde d'Échecs en ligne ne peut ouvrir tant que ce n'est pas payé.",
   "onlineChess.payLine.change": "Changer la taille",
   "onlineChess.payLine.pay.one": "Payer {count} crédit",

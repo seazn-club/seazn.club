@@ -3888,6 +3888,7 @@
   "onlineChess.review.label": "Online schaken",
   "onlineChess.review.value.one": "Tot {size} spelers · {count} credit, betaald vóór de eerste Online schaken-ronde",
   "onlineChess.review.value.other": "Tot {size} spelers · {count} credits, betaald vóór de eerste Online schaken-ronde",
+  "onlineChess.review.valueUnpriced": "Tot {size} spelers · prijs nu niet te zien, betaald vóór de eerste Online schaken-ronde",
   "onlineChess.payLine.text": "Online schaken is niet betaald. {held} ingeschreven, tot {size}. Er kan geen Online schaken-ronde open tot het betaald is.",
   "onlineChess.payLine.change": "Formaat wijzigen",
   "onlineChess.payLine.pay.one": "{count} credit betalen",
