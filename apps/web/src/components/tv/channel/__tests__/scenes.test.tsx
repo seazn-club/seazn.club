@@ -178,7 +178,7 @@ describe("the table scene", () => {
     expect(rowsOf(none).some((r) => attrOf(r, "data-cut") !== undefined || attrOf(r, "data-out") !== undefined)).toBe(false);
   });
 
-  it("marks the leader on page 1 alone, nobody on a level table, and page 2 carries its number", async () => {
+  it("X-TB-6 marks the leader on page 1 alone, nobody on a level table, and page 2 carries its number", async () => {
     const pages = await tableSlides({ sport: "badminton", kind: "league", count: 10 });
     expect(pages.length, "premise: ten rows are two pages").toBe(2);
     const [one, two] = pages.map((slide) => html(createElement(TableScene, { slide, words: WORDS })));
@@ -298,7 +298,7 @@ describe("the up next scene", () => {
     expect(elements(upNext(upnext), "tvc-up-time").map(text)[0]).toBe("14:50");
   });
 
-  it("a venue with no courts draws no court column, and a reset not yet owed says so instead of two sides", async () => {
+  it("a venue with no courts draws no court column, and X-DE-11 a reset not yet owed says so instead of two sides", async () => {
     const { upnext } = await matchSlides("badminton", 1);
     const bare: FixturesSlide = { ...upnext, items: upnext.items.map((i) => ({ ...i, court: undefined })) };
     expect(elements(upNext(bare), "tvc-up-court")).toEqual([]);

@@ -106,8 +106,22 @@ export const isMatrixCase = (p: string): boolean => p.startsWith("matrix:");
  *  `api-v1/schemas/` split will add one). That table is another repo's, so this half resolves the old name to the folder that
  *  replaced it instead of failing every row. Retire this fallback, and the folder branch of `fileExists`/`readRepoFile`, when
  *  the engine's `enforcedAt` paths name the modules or the folders. */
+/** Proving tests this repo has moved or replaced, which the installed engine's table (a read-only package, so not editable here)
+ *  still names under the old path: old path -> the test that now proves the same claim. The exact path always wins, so an entry
+ *  whose old file is back is stale; scripts/__tests__/rules-reference.test.ts holds the map to the installed table, so an entry the
+ *  table no longer names fails there and is deleted. Retire the map when an engine release repoints these rows.
+ *  Hall TV slideshow (PR #1397): the channel replaced the slideshow, and the tests that proved these two rows on it went with it. */
+export const MOVED_PROOFS: ReadonlyMap<string, string> = new Map<string, string>([
+  // X-DE-11: the grand-final reset reads "If needed" before the grand final and is gone once it is not needed
+  ["apps/web/src/components/v2/__tests__/slideshow-reset.test.tsx", "apps/web/src/components/tv/channel/__tests__/bracket-scene.test.tsx"],
+  // X-TB-6: a table with no counted fixture has no leader
+  ["apps/web/src/components/v2/__tests__/slideshow-tv-rows.test.tsx", "apps/web/src/components/tv/channel/__tests__/scenes.test.tsx"],
+]);
+
 export function modulesAt(root: string, p: string): string[] | undefined {
   if (existsSync(join(root, p))) return [p];
+  const moved = MOVED_PROOFS.get(p);
+  if (moved !== undefined) return existsSync(join(root, moved)) ? [moved] : undefined;
   if (!p.endsWith(".ts")) return undefined;
   const dir = p.slice(0, -".ts".length);
   let names: string[];

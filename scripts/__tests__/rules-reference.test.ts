@@ -11,12 +11,12 @@
 // scripts/lib/rules-reference.ts, the shared W2b pins in scripts/lib/w2b-rows.ts, and the spawn budget below. The engine checker's
 // ci.yml step left too (A2), so the CI-wiring describe pins the root step, which is now the only rules checker step in ci.yml.
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { allRows, type RuleRow } from "@seazn/engine/testkit";
 import { describe, expect, it } from "vitest";
-import { AWAITING_PROOF, REPO, fileExists, inEngine, isMatrixCase, proofBudget, proofProblems, readRepoFile, type ReadRepoFile } from "../lib/rules-reference.ts";
+import { AWAITING_PROOF, MOVED_PROOFS, REPO, fileExists, inEngine, isMatrixCase, proofBudget, proofProblems, readRepoFile, type ReadRepoFile } from "../lib/rules-reference.ts";
 import { readAppendixA, w2bIds, w2bProblems, type AppendixA } from "../lib/w2b-rows.ts";
 
 /** One spawned process's own cap, and the budget derived from it: the engine's test/stryker-spawn.ts pair, copied with its values
@@ -223,6 +223,24 @@ describe("rules reference (ruling 75, spec §6)", () => {
     const w5 = [...AWAITING_PROOF].filter(([, by]) => by.startsWith("W5 ")).map(([id]) => id);
     expect(w5.sort(), "the W5 ids still awaiting proof").toEqual([]);
     expect(new Set([...AWAITING_PROOF.values()].map((by) => by.replace(/ \(.*$/, ""))), "the PRs the map still waits on").toEqual(new Set(["W4 app PR A"]));
+  });
+
+  // Hall TV slideshow (PR #1397): the channel replaced the slideshow and its old tests were deleted, but the installed engine's table
+  // still names two of them. Like AWAITING_PROOF, the map is held to the installed table, so a stale entry is a failure, not a quiet skip.
+  it("MOVED_PROOFS: each entry's old path is gone, the table still names it, its replacement exists, and reading the old path reads the replacement", () => {
+    const named = new Set(allRows().flatMap((r) => r.provedBy));
+    let checked = 0;
+    for (const [old, now] of MOVED_PROOFS) {
+      expect(existsSync(join(REPO, old)), `${old}: the old file is gone (an entry for a file that is back is stale)`).toBe(false);
+      expect(named.has(old), `${old}: the installed table still names it (else delete the entry)`).toBe(true);
+      expect(existsSync(join(REPO, now)), `${now}: the replacement exists`).toBe(true);
+      expect(readRepoFile(old), `${old}: read through the seam`).toBe(readFileSync(join(REPO, now), "utf8"));
+      expect(fileExists(old), old).toBe(true);
+      checked++;
+    }
+    expect(checked, "moved proofs checked (zero is a failure)").toBe(2);
+    // the exact path always wins: a path the map does not name still reads as nothing
+    expect(readRepoFile("apps/web/src/components/v2/__tests__/slideshow-no-such.test.tsx")).toBeUndefined();
   });
 });
 

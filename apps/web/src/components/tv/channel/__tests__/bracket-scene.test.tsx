@@ -41,7 +41,7 @@ async function withReset(n: number, form: Form) {
   return { slide, html: draw(finalsTurn(slide)) };
 }
 
-describe("the grand-final reset: \"If needed\" before the grand final, nothing once it is not needed", () => {
+describe("X-DE-11 the grand-final reset: \"If needed\" before the grand final, nothing once it is not needed", () => {
   // Four entrants draw as one tree, sixteen as the winners' own screen: both paths.
   const SIZES = [4, 16];
 
