@@ -14,6 +14,7 @@ vi.mock("next/cache", () => ({
 }));
 
 import { sql } from "@/lib/db";
+import type { AuthCtx } from "@/server/api-v1/auth";
 import { declaredVariant, seedBracket } from "@/server/engine-db/__tests__/helpers/seed-bracket";
 import { fixtureRow, playBadminton, post, rowsOf, type FixtureRow } from "@/server/engine-db/__tests__/helpers/w2b-rig";
 import { divisionTitle } from "@/server/public-site/champion";
@@ -54,7 +55,7 @@ async function finalOf(stageId: string): Promise<FixtureRow> {
 }
 
 /** The ranks the stage's stored placement holds, by entrant. */
-async function ranksOf(auth: Parameters<typeof getStandings>[0], stageId: string): Promise<Map<string, number>> {
+async function ranksOf(auth: AuthCtx, stageId: string): Promise<Map<string, number>> {
   const snap = await getStandings(auth, stageId);
   const rows = snap.rows as { entrantId: string; rank: number }[];
   expect(rows.length, "anti-vacuity: the snapshot has rows").toBeGreaterThan(0);
@@ -63,7 +64,7 @@ async function ranksOf(auth: Parameters<typeof getStandings>[0], stageId: string
 
 /** Out by the bare flip (no cascade), then out by the cascade: the second departure is the trigger. */
 async function bothOut(
-  s: { auth: Parameters<typeof getStandings>[0] },
+  s: { auth: AuthCtx },
   first: string,
   second: string,
   secondAs: "withdrawn" | "disqualified" = "withdrawn",
@@ -315,7 +316,7 @@ describe.skipIf(!HAS_DB)("W4 T16 fix 1: two sequential Withdraws of both finalis
   afterAll(() => {
     if (HAS_DB) expect(checked, "anti-vacuity: the sequential-withdraw cases ran").toBeGreaterThan(0);
   });
-  const twice = async (s: { auth: Parameters<typeof getStandings>[0] }, first: string, second: string) => {
+  const twice = async (s: { auth: AuthCtx }, first: string, second: string) => {
     await withdrawEntrantCascade(s.auth, first);
     await withdrawEntrantCascade(s.auth, second);
   };
@@ -358,7 +359,7 @@ describe.skipIf(!HAS_DB)("W4 T16 fix 1: two sequential Withdraws of both finalis
     checked++;
   });
 
-  const footballWins = async (auth: Parameters<typeof getStandings>[0], id: string) => {
+  const footballWins = async (auth: AuthCtx, id: string) => {
     await post(auth, id, "core.start");
     await post(auth, id, "football.goal", { by: (await fixtureRow(id)).home_entrant_id, minute: 12 });
     await post(auth, id, "football.period", { phase: "HT" });
@@ -367,7 +368,7 @@ describe.skipIf(!HAS_DB)("W4 T16 fix 1: two sequential Withdraws of both finalis
     if (r.status !== "decided") throw new Error(`rig: ${r.ext_key} did not decide (${r.status})`);
   };
   const bronzeSports = [
-    { sport: "badminton", variant: declaredVariant("badminton", "bwf"), extra: {}, play: async (auth: Parameters<typeof getStandings>[0], id: string) => void (await playBadminton(auth, id, true)) },
+    { sport: "badminton", variant: declaredVariant("badminton", "bwf"), extra: {}, play: async (auth: AuthCtx, id: string) => void (await playBadminton(auth, id, true)) },
     { sport: "football", variant: declaredVariant("football", "11-a-side"), extra: { stageRules: {} }, play: footballWins },
   ] as const;
   for (const sp of bronzeSports) {
