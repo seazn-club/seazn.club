@@ -209,11 +209,12 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   const matchOver = state === "idle" && ready === "code_ended";
   const targetList = p.targets.status === "ok" ? p.targets.list : [];
   const selected = targetList.find((t) => t.id === p.selectedTargetId);
-  // PR 4 D3: what Go live would spend, read from the server's table for the destination CHOSEN here — which until the organiser picks
-  // is the server's own default (`selectedTargetId` follows it). A court-streamed match goes to its court link's channel, whose kind
-  // this body is not told, so it reads as unknown (a credit), exactly as before this task. Nothing chosen, a list not yet loaded, or no
-  // table: unknown, so a credit.
-  const chosenCost = court || !selected ? null : costCell(p.costs, scoreMode, selected.kind);
+  // PR 4 D3: what Go live would spend, read from the server's table for the destination it will stream to. A court-streamed match goes to
+  // its court link's channel, whose platform the read model names (`court.targetKind`), so that cell is read; otherwise it is the
+  // destination CHOSEN here, which until the organiser picks is the server's own default (`selectedTargetId` follows it). Nothing
+  // chosen, a list not yet loaded, or no table: unknown, so a credit.
+  const chosenKind = court ? court.targetKind : selected?.kind;
+  const chosenCost = chosenKind === undefined ? null : costCell(p.costs, scoreMode, chosenKind);
   // The gate: balance 0 forces the buy card only when the chosen destination would COST a credit. An own channel on an Event Pass
   // costs none, so Go live stays reachable (a passed competition at balance 0 was walled behind "Buy credits" before).
   const forced = state === "idle" && p.balance < 1 && !p.restart?.free && !matchOver && creditsToSpend(chosenCost) > 0;
@@ -221,7 +222,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   // B3: an idle org with no credits sees the heading and the credits card ONLY — a "Ready" pill and a three-step
   // stepper promise a stream it cannot start.
   const creditsOnly = forced && !p.planGate;
-  // PR 4 D3: forced by a paid destination (Seazn is the default when offered) while another listed destination is free: the way to it
+  // PR 4 D3: forced by a paid destination while another listed destination is free (an own channel on a live pass): the way to it
   // stays on screen above the credit tiles, or the free own channel would be unreachable from here. Not for a court-streamed match
   // (no pick is offered there) and not when nothing listed is free (no pass, no table, the list loading or empty).
   const freeWayOut = creditsOnly && !court && targetList.some((t) => creditsToSpend(costCell(p.costs, scoreMode, t.kind)) === 0);

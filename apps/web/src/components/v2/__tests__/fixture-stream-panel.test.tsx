@@ -1526,7 +1526,7 @@ describe("PhoneTabBody — every §8a state, from the projection alone", () => {
 
   // Court stream (plan Task 13, spec 2026-11-14 §5.2): a match the court's phone streams names it, in place of the code.
   describe("a court-streamed match (read model `court`)", () => {
-    const COURT = { name: "Court 2", targetLabel: "Court channel" };
+    const COURT = { name: "Court 2", targetLabel: "Court channel", targetKind: "youtube" } as const;
     const idle = (phone: StreamPhone) => body({ view: null, balance: 2, targets: TARGETS, selectedTargetId: "t1", phone });
 
     it("Ready: ONE line names the court's phone — the dictionary's words, the court as typed — and no code card, fold, QR or reissue is drawn; Go live stays", () => {
@@ -3369,7 +3369,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
   // made — Go live must not wait for one. It starts, and the server streams to the court's channel whatever the body names (O9).
   it("finding B: a latched court match with its phone in Automatic and NO destination of its own — Go live is enabled and POSTs; the same without a court is held", async () => {
     const latchedCourt = readModel({
-      court: { name: "Court 2", targetLabel: "Court channel" }, code: null, phone: facts({ mode: "automatic", model: "NE2211" }),
+      court: { name: "Court 2", targetLabel: "Court channel", targetKind: "youtube" }, code: null, phone: facts({ mode: "automatic", model: "NE2211" }),
       auto: { enabled: false, refusal: null, wontStart: "stopped", stopApplies: null, stopAfterSeconds: null },
     });
     const s = serve({ current: null, targets: TARGETS, saved: { row: true, targetId: null }, phone: latchedCourt });
@@ -3498,7 +3498,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
   });
 
   it("Task 13: a court-streamed match never asks for a code — no ensure at mount (no phone to show one for), none on the fold, none on Retry, none from a poll — and mints nothing", async () => {
-    const courtRead = readModel({ court: { name: "Court 2", targetLabel: "Court channel" }, code: null, phone: null });
+    const courtRead = readModel({ court: { name: "Court 2", targetLabel: "Court channel", targetKind: "youtube" }, code: null, phone: null });
     const island = track(await mount({ current: null, targets: TARGETS, phone: courtRead }));
     expect(ensures(), "at mount: the court's line, not a code").toBe(0);
     bodyOf(island).onToggleCode(true);
@@ -3508,7 +3508,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
     await settle();
     expect(ensures(), "after the fold, Retry and two polls").toBe(0);
     expect(calls().filter((c) => c === ENSURE || c === REISSUE), "no mint and no reissue on the wire").toEqual([]);
-    expect(bodyOf(island).phone?.court).toEqual({ name: "Court 2", targetLabel: "Court channel" });
+    expect(bodyOf(island).phone?.court).toEqual({ name: "Court 2", targetLabel: "Court channel", targetKind: "youtube" });
     expect(byTestId(island.tree(), "stream-loading")).toBeUndefined();
     // The same read with its switch off is today's: a phoneless match asks at once.
     apiV1.mockClear();
@@ -7148,6 +7148,48 @@ describe("PhoneTabBody — PR 4 D3: the cost of each destination, and the balanc
       checked++;
     }
     expect(checked).toBe(6);
+  });
+
+  // A court-streamed match goes to its court link's channel, whatever the panel picked, so the read model names that channel's platform
+  // (`court.targetKind`) and the body prices THAT cell. The picked destination below is deliberately the OPPOSITE of the court's, so a body
+  // that priced the picked one (or called the court's cost unknown) is told apart from one that reads the court link.
+  const onCourt = (targetKind: StreamTarget["kind"]) => readModel({ court: { name: "Court 2", targetLabel: "Court channel", targetKind }, code: null, phone: facts() });
+
+  it("a court-streamed match on a pass at balance 0: a court linked to an own channel is free - Go live, no buy card, the free line - for each of the five own kinds, whatever is picked (checked=5)", () => {
+    let checked = 0;
+    for (const kind of OWN) {
+      const tree = body({ ...IDLE, selectedTargetId: "t-seazn", costs: table(true), phone: onCourt(kind) });
+      expect(byTestId(tree, "stream-court-line"), `${kind}: premise: the court is named`).toBeDefined();
+      expect(hasBuyCard(tree), `${kind}: no buy card`).toBe(false);
+      expect(propsOf(goLive(tree)!).disabled, `${kind}: Go live is reachable`).toBe(false);
+      expect(textAt(tree, "stream-cost-line"), kind).toBe(m("stream.cost.freeEventPass"));
+      checked++;
+    }
+    expect(checked).toBe(5);
+  });
+
+  it("a court-streamed match at balance 0 is forced behind the buy card wherever the COURT's channel costs a credit: Seazn on a pass (even with a free channel picked), an own channel with no pass, no table (checked=3)", () => {
+    let checked = 0;
+    for (const [what, tree] of [
+      ["the court is on Seazn, on a pass, an own channel picked", body({ ...IDLE, selectedTargetId: "t-yt", costs: table(true), phone: onCourt("seazn") })],
+      ["an own channel, no pass", body({ ...IDLE, selectedTargetId: "t-seazn", costs: table(false), phone: onCourt("youtube") })],
+      ["no table handed down", body({ ...IDLE, selectedTargetId: "t-seazn", costs: null, phone: onCourt("youtube") })],
+    ] as const) {
+      expect(hasBuyCard(tree), `${what}: the buy card`).toBe(true);
+      expect(goLive(tree), `${what}: no Go live`).toBeUndefined();
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("forced by a court on Seazn, no picker is drawn above the buy card even though a listed own channel is free - the court's channel is not the organiser's to pick (the pair: the same tab with no court draws it)", () => {
+    const court = body({ ...IDLE, selectedTargetId: "t-seazn", costs: table(true), phone: onCourt("seazn") });
+    expect(hasBuyCard(court), "premise: forced").toBe(true);
+    expect(LIST.some((t) => t.kind !== "seazn"), "premise: a free own channel is listed").toBe(true);
+    expect(destPicker(court), "a court-streamed match offers no pick").toBeUndefined();
+    const plain = body({ ...IDLE, selectedTargetId: "t-seazn", costs: table(true) });
+    expect(hasBuyCard(plain), "the pair: forced too").toBe(true);
+    expect(destPicker(plain), "the pair: the picker is drawn").toBeDefined();
   });
 
   it("the words follow the locale: es, fr and nl each read their own dictionary's lines, not the English one (checked=3)", () => {
