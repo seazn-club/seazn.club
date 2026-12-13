@@ -8,10 +8,12 @@ import { ONLINE_CREDITS_PER_16_MAX, ONLINE_SIZES, ONLINE_SIZES_STORED, packagePr
 import { CAMERA_POLICIES } from "../../../lib/camera-policy.ts";
 import { Uuid } from "./common.ts";
 
-/** A size on sale (16, 32, 64, 128): the entrant limit an Online Chess package buys. Anything else is a 400, 256 included: it came off sale
- *  (owner, 2026-12-13). */
+/** A size on sale (16, 32, 64, 128): the entrant limit a division SAVE chooses for a package. Anything else is a 400, 256 included: it came
+ *  off sale (owner, 2026-12-13). */
 export const OnlineSizeS = z.literal(ONLINE_SIZES);
-/** A size a package ROW may hold, as the answers carry it: the four on sale and 256, which a package bought while it was on sale keeps. */
+/** A size a package ROW may hold: the four on sale and 256, which a package bought while it was on sale keeps. The answers carry it, and the
+ *  quote and pay inputs take it: a package paid at 256 must reach its own size (to add the Fair-play camera, say). BUYING a new 256 is not
+ *  a 400 here but the quote's `not_on_sale` refusal, which writes and debits nothing (owner ruling, 2026-12-13, D4 fix round 1). */
 export const OnlineStoredSizeS = z.literal(ONLINE_SIZES_STORED);
 
 /** The most a payment can charge or return, from the leaf's price arithmetic: the dearest package a row can hold (the largest size, with
@@ -27,7 +29,7 @@ const EXAMPLE_RATE = 2;
  *  receipt's Yes or No, priced as given (paying writes it to the division's camera policy). Absent: the division's camera SETTING as
  *  it stands, never a camera price the package holds (Task 15 fix I2). Query values are strings: `size` is coerced to the ladder, `cameras` is `true` or `false` (absent stays absent). */
 export const OnlinePackageQuoteQuery = z.object({
-  size: z.coerce.number().pipe(OnlineSizeS),
+  size: z.coerce.number().pipe(OnlineStoredSizeS),
   cameras: z.enum(["true", "false"]).optional().transform((v) => (v === undefined ? undefined : v === "true")),
 });
 export type OnlinePackageQuoteQuery = z.infer<typeof OnlinePackageQuoteQuery>;
@@ -45,7 +47,7 @@ export const ONLINE_PAY_EXAMPLES = [
 ] as const;
 export const OnlinePackagePayInput = z
   .object({
-    size: OnlineSizeS,
+    size: OnlineStoredSizeS,
     expectedOwed: z.number().int().min(-ONLINE_MAX_OWED).max(ONLINE_MAX_OWED),
     cameras: z.boolean().optional(),
     /** A forfeit is included credits a package held, so never more than its price: bounded by the dearest one, as `owed` is. Sent

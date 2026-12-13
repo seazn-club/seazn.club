@@ -34,7 +34,7 @@ import { ONLINE_MAX_OWED, OnlinePackagePayInput, OnlinePackagePayResult, OnlineP
 import { createApiKey } from "@/server/usecases/api-keys";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { recordPurchase } from "@/server/usecases/stream-credits";
-import { liftEntrantLimit } from "@/server/usecases/online-package/__tests__/_oc-rig";
+import { liftEntrantLimit, oldRatePackage } from "@/server/usecases/online-package/__tests__/_oc-rig";
 import { GET as quoteRoute, POST as payRoute } from "@/app/api/v1/divisions/[id]/online-package/route";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -179,6 +179,34 @@ describe.skipIf(!HAS_DB)("GET and POST /divisions/{id}/online-package", () => {
     expect(OnlinePackageQuote.parse(no.body.data)).toMatchObject({ cameras: false, owed: 0 });
   });
 
+  // 256 came off sale (2026-12-13) but a package bought while it was on sale keeps it, and the owner's ruling (D4 fix round 1) is that the quote
+  // and pay inputs take the STORED sizes: a paid 256 must reach its own size over HTTP (to add the camera), and a NEW 256 is the quote's
+  // `not_on_sale` refusal, not a 400. Expected figures are typed from the ruling: 256 is 16 units of 16 players, so 16 credits at the old
+  // rate of 1 without cameras, and 16 x 2 x 2 = 64 with them at the catalogue's 2.
+  it("256: a NEW one quotes `not_on_sale` and its payment is 409 writing nothing; a package PAID at 256 quotes at its own size and takes the camera at the catalogue's rate", async () => {
+    const fresh = await rig();
+    authState.userId = fresh.ownerId;
+    const before = await written(fresh);
+    const asked = OnlinePackageQuote.parse((await read(await get(fresh.divisionId, "size=256"))).body.data);
+    expect(asked, "a new 256 is a quote that refuses, not a 400").toMatchObject({ size: 256, refusal: "not_on_sale" });
+    const refused = await read(await post(fresh.divisionId, { size: 256, expectedOwed: asked.owed }));
+    expect(refused.status).toBe(409);
+    expect(refused.body.error?.code).toBe("ONLINE_QUOTE_CHANGED");
+    expect(OnlinePackageQuote.parse(refused.body.error?.quote)).toMatchObject({ size: 256, refusal: "not_on_sale" });
+    expect(await written(fresh), "nothing debited, nothing written").toEqual(before);
+
+    const r = await rig(100);
+    authState.userId = r.ownerId;
+    await oldRatePackage({ orgId: r.orgId, auth: { userId: r.ownerId } }, r.divisionId, 256, false); // 16 credits paid, at the rate of 1
+    const own = OnlinePackageQuote.parse((await read(await get(r.divisionId, "size=256"))).body.data);
+    expect(own, "its own size and camera answer: its own rate, nothing owed, nothing refused").toMatchObject({ size: 256, cameras: false, creditsPer16: 1, price: 16, owed: 0, refusal: null });
+    const cams = OnlinePackageQuote.parse((await read(await get(r.divisionId, "size=256&cameras=true"))).body.data);
+    expect(cams, "the camera is a change: priced at the catalogue's 2").toMatchObject({ size: 256, cameras: true, creditsPer16: CATALOGUE_RATE, price: 64, owed: 48, refusal: null });
+    const paid = await read(await post(r.divisionId, { size: 256, expectedOwed: 48, cameras: true }));
+    expect(paid.status, JSON.stringify(paid.body.error)).toBe(200);
+    expect(OnlinePackagePayResult.parse(paid.body.data)).toMatchObject({ applied: true, package: { id: r.packageId, size: 256, camerasPaid: true, creditsPaid: 64, creditsPer16: CATALOGUE_RATE } });
+  });
+
   it("a stale total is 409 ONLINE_QUOTE_CHANGED carrying the fresh quote; a short balance is 402 ONLINE_CHESS_NO_CREDITS with owed and balance", async () => {
     const r = await rig();
     authState.userId = r.ownerId;
@@ -216,7 +244,6 @@ describe.skipIf(!HAS_DB)("GET and POST /divisions/{id}/online-package", () => {
     const bodies: [string, unknown][] = [
       ["a body carrying the retired `addCameras`", { size: 32, expectedOwed: PRICE[32], addCameras: true }],
       ["an off-ladder size", { size: 20, expectedOwed: PRICE[32] }],
-      ["256, which came off sale", { size: 256, expectedOwed: PRICE[32] }],
       ["a size as a string", { size: "32", expectedOwed: PRICE[32] }],
       ["a negative expectedForfeited", { size: 32, expectedOwed: PRICE[32], expectedForfeited: -1 }],
       ["a fractional expectedOwed", { size: 32, expectedOwed: 1.5 }],
@@ -230,10 +257,10 @@ describe.skipIf(!HAS_DB)("GET and POST /divisions/{id}/online-package", () => {
       expect(res.status, label).toBe(400);
       expect(res.body.error?.code, label).toBe("VALIDATION");
     }
-    const queries = ["size=20", "size=256", "", "size=abc", "size=32&cameras=yes"];
+    const queries = ["size=20", "size=512", "", "size=abc", "size=32&cameras=yes"];
     for (const q of queries) expect((await get(r.divisionId, q)).status, `?${q}`).toBe(400);
     expect(await written(r)).toMatchObject({ ledger: 1, row: { credits_paid: 0, paid_at: null } });
-    expect(bodies.length + queries.length, "bad requests").toBe(15);
+    expect(bodies.length + queries.length, "bad requests").toBe(14);
     // The positive pair: the same body with the answer as a boolean pays.
     expect((await post(r.divisionId, { size: 32, expectedOwed: PRICE[32], cameras: false })).status).toBe(200);
   });
