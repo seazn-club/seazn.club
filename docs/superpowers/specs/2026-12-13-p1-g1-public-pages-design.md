@@ -17,8 +17,9 @@ or an old sponsor offer, and they should be able to find their own team.
 | #237 | Draft wording says people with the link can see it | owner |
 | #141, #238 | Sponsors get a "Show until" date | owner |
 | #239 | Team search on the event page | owner |
+| #142 | Hide untimed matches with unknown sides from Upcoming | owner |
 
-Out of scope: #142 (not reproduced on staging), #143 (idea), #236 (by design;
+Out of scope: #143 (idea), #236 (by design;
 publishing is handled with group 2), #241 (not reproduced), following a team
 with notifications, a per-event switch to hide organisation sponsors.
 
@@ -60,6 +61,12 @@ with notifications, a per-event switch to hide organisation sponsors.
   one shows only their matches and combines with the status and division chips.
 - The choice is kept in the URL, so the link can be shared.
 - Divisions that load by rounds reuse the existing per-entrant read.
+
+### #142 Unknown matches
+
+- Event page only: an upcoming match with an unfilled side and no time is left
+  out of the Upcoming list, the next-up list and their counts.
+- A timed one stays. The Knockout tab shows the full bracket.
 
 ## Approaches
 

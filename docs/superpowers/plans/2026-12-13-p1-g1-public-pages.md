@@ -189,7 +189,23 @@ DB test: `resolveSponsors` keeps rows with `show_until` null, today and tomorrow
 - [ ] **Step 4:** Run; expect PASS.
 - [ ] **Step 5:** Commit `feat(public): team search covers large divisions`.
 
-### Task 8: Docs, screens and PR
+### Task 8: Hide unknown matches that have no time (#142)
+
+Owner ruling 2026-12-13: hide only unknown matches without a time.
+
+**Files:**
+- Modify: `server/public-site/competition-hub.ts` (card build, ~935), `lib/hub-round-paging.ts` (`hubBucketTotals`) and the folded-round counts that feed it, `components/public-site/matches-hub/overview-tab.tsx` (next-up list), `matches-tab.tsx`
+- Test: `lib/__tests__/matches-hub.test.ts`, `server/public-site/__tests__/competition-hub.test.ts`, `e2e/public-dashboards.spec.ts`
+
+**Interfaces - Produces:** `hiddenFromUpcoming(match: { bucket: MatchBucket; scheduledAt: string | null; unknownSide: boolean }): boolean` in `lib/matches-hub.ts`, true only for `upcoming` + no `scheduledAt` + at least one unfilled side. A bye is not an unfilled side (`byeSides`).
+
+- [ ] **Step 1:** Failing tests: unknown + no time is hidden; unknown + time is shown; both sides known + no time is shown; a bye is shown; the Upcoming chip count equals the number of listed matches, also with a folded round; the Knockout tab still has every match.
+- [ ] **Step 2:** Run; expect FAIL.
+- [ ] **Step 3:** Apply the one predicate to the Matches tab Upcoming list, the next-up list and the counts. Do not drop matches from the document the Knockout tab reads. Division schedule pages are unchanged. If Upcoming becomes empty, the existing empty-bucket fallback must still pick a filter. Update the test that pins the old count (`competition-hub.ts` ~543 comment).
+- [ ] **Step 4:** Run; expect PASS. Add one E2E assertion.
+- [ ] **Step 5:** Commit `fix(public): hide untimed matches with unknown sides from Upcoming`.
+
+### Task 9: Docs, screens and PR
 
 **Files:** `apps/web/content/help/sharing/sponsors.md`, `visibility.md`, affected `content/blog` pages
 
