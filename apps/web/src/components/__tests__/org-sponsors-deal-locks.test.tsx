@@ -1709,3 +1709,64 @@ describe("Show until: the island's list marks an ended sponsor by the ORGANISATI
     }
   });
 });
+
+// Review finding I3. A half-typed date, or 30 February, reads "" from a native date input, and "" means "no end": saving it would put
+// an ended sponsor back in public (and on Add, drop the date without a word). The buttons sit in no <form>, so the browser checks
+// the field only when asked. The harness has no DOM: the test hands the form's ref a stand-in for the input React would attach, and
+// drives the REAL form with the props the island gave it.
+describe("Show until: Save asks the browser about the date first", () => {
+  const OKAY = (_url: string, method: string) =>
+    method === "GET" ? { status: 200, body: { data: [] } } : { status: 200, body: { data: {} } };
+  type Change = (fn: (p: typeof DRAFT) => typeof DRAFT) => void;
+  const press = async (props: Record<string, unknown>, valid: boolean) => {
+    const form = renderIsland(SponsorForm, props as Parameters<typeof SponsorForm>[0]);
+    const input = form.tree().find((e) => e.type === "input" && propsOf(e).type === "date")!;
+    const reportValidity = vi.fn(() => valid);
+    const ref = propsOf(input).ref as { current: unknown } | undefined;
+    expect(ref, "the date input is held by a ref").toBeDefined();
+    ref!.current = { reportValidity };
+    const save = form.tree().find((e) => e.type === "button" && String(propsOf(e).className).includes("btn-primary"))!;
+    (propsOf(save).onClick as () => void)();
+    await flush();
+    return reportValidity;
+  };
+  const writes = () => calls.filter((c) => c.method !== "GET").map((c) => c.method);
+
+  it("on the Add form and on the editor, an unreadable date sends nothing; a good one saves (2 forms x 2 checked)", async () => {
+    answer = OKAY;
+    let checked = 0;
+    const forms: { name: string; method: string; open: () => Record<string, unknown> }[] = [
+      {
+        name: "add",
+        method: "POST",
+        open: () => {
+          const m = mount([]);
+          const add = () => m.island.tree().find((e) => e.type === SponsorForm)!;
+          (propsOf(add()).onChange as Change)((p) => ({ ...p, name: "Quay Chandlers" }));
+          return propsOf(add());
+        },
+      },
+      {
+        name: "edit",
+        method: "PATCH",
+        open: () => {
+          const m = mount([row({ id: "a", name: "Quay Chandlers", show_until: "2030-06-01" })]);
+          m.edit("Quay Chandlers");
+          // What a half-typed date leaves in the draft.
+          (propsOf(m.form()).onChange as Change)((p) => ({ ...p, showUntil: "" }));
+          return propsOf(m.form());
+        },
+      },
+    ];
+    for (const f of forms) {
+      for (const valid of [false, true]) {
+        calls.length = 0;
+        const asked = await press(f.open(), valid);
+        expect(asked, `${f.name} valid=${valid}: the browser is asked, once`).toHaveBeenCalledTimes(1);
+        expect(writes(), `${f.name} valid=${valid}`).toEqual(valid ? [f.method] : []);
+        checked++;
+      }
+    }
+    expect(checked).toBe(4);
+  });
+});

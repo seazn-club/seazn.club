@@ -333,8 +333,15 @@ export function SponsorForm({
   const hintId = useId();
   const inputId = useId();
   const dateHintId = useId();
+  const dateRef = useRef<HTMLInputElement>(null);
   const formats = acceptedFormats(locale);
   const urlInvalid = value.url.trim() !== "" && !isValidSponsorUrl(value.url);
+  /** Save / Add. A half-typed date, or 30 February, reads "" - which means "no end", and would put an ended sponsor back in
+   *  public. The button is in no <form>, so the browser checks the field only when asked: it then says what is wrong itself. */
+  function submit() {
+    if (dateRef.current !== null && !dateRef.current.reportValidity()) return;
+    onSubmit();
+  }
   return (
     <div className="grid min-w-0 gap-3">
       {/* The logo, named (owner, 2026-11-11, option B: "what two image upload?"): its own label - a real <label> for its file input -
@@ -411,6 +418,7 @@ export function SponsorForm({
           <label className="block">
             <span className="label">{msg("sponsors.showUntil")}</span>
             <input
+              ref={dateRef}
               type="date"
               max="9999-12-31"
               value={value.showUntil}
@@ -430,7 +438,7 @@ export function SponsorForm({
         <button
           type="button"
           disabled={busy || !value.name.trim() || urlInvalid}
-          onClick={onSubmit}
+          onClick={submit}
           className="btn btn-primary"
         >
           {busy ? "…" : submitLabel}
