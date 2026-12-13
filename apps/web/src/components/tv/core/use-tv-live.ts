@@ -35,12 +35,15 @@
 //                        reads; coming back makes ONE read and re-arms.
 //   replaced          -> the screen WAS showing a view and now gets `unavailable`.
 //
-// THE SLIDESHOW CHANNEL'S THREE OPTIONS, all off unless passed (the court and the wall pass none):
+// THE SLIDESHOW CHANNEL'S FOUR OPTIONS, all off unless passed (the court and the wall pass none):
 //   `safetyMs`        -> a JOINED screen also reads this often, in case a nudge was missed. Its health is still judged by the
 //                        heartbeat, and a failed read is still retried on the ladder.
 //   `minGapMs`        -> reads never START closer than this; one asked for sooner waits out the rest of the gap (any number of
 //                        asks inside it are one read).
 //   `deadlineMs`      -> how long a read may take, in place of `READ_DEADLINE_MS`: a channel read builds its decks.
+//   `idleMs`          -> how often a push screen with nothing to subscribe to reads, in place of `IDLE_POLL_MS`: a channel with no started
+//                        division (the holding scene) has no topic to hear a start on, so the poll is its only way to find one, and
+//                        the signed-in channel reads it every ten seconds (`use-page-feed.ts`). A link that stopped opening keeps the slow one.
 //
 // One read at a time; a change that lands while one is in flight asks for exactly one more after it.
 import { useEffect, useRef, useState } from "react";
@@ -128,6 +131,8 @@ export interface TvLiveOptions<V> {
   minGapMs?: number;
   /** How long a read may take before it has failed. Absent: `READ_DEADLINE_MS`. */
   deadlineMs?: number;
+  /** A push screen with nothing to listen to reads this often. Absent: `IDLE_POLL_MS`. */
+  idleMs?: number;
 }
 
 /** One timeout at a time: setting it again lets the old one go, so a slot can never stack two. */
@@ -154,7 +159,7 @@ type Latest = MidnightBasis & { state: string; live: boolean };
 const NO_OVERRIDES = {};
 
 export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiveOptions<V>, overrides: Partial<TvLiveDeps<V>> = NO_OVERRIDES): TvLive<V> {
-  const { code, realtime, targetOf, liveOf, safetyMs, minGapMs, deadlineMs } = opts;
+  const { code, realtime, targetOf, liveOf, safetyMs, minGapMs, deadlineMs, idleMs } = opts;
   const [snap, setSnap] = useState<Snap<V>>(() => ({
     view: init.view,
     scoring: init.scoring ?? null,
@@ -247,7 +252,7 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
       if (latest.current!.state === "unavailable") return IDLE_POLL_MS;
       const cadence = latest.current!.live ? LIVE_POLL_MS : POLL_MS;
       if (!realtime) return cadence;
-      if (channelTarget === null) return IDLE_POLL_MS;
+      if (channelTarget === null) return idleMs ?? IDLE_POLL_MS;
       if (refused || graceOver) return cadence; // joined clears both (the `joined` handler)
       return up && safetyMs !== undefined ? safetyMs : null; // a joined screen polls only when asked to, at the safety pace
     };
@@ -454,7 +459,7 @@ export function useTvLive<V extends TvLiveView>(init: TvLiveInit<V>, opts: TvLiv
     };
     // `init` is the first render's and read once (the refs above hold the rest); `targetOf` and `liveOf` are module-level.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [code, realtime, targetKey, safetyMs, minGapMs, deadlineMs]);
+  }, [code, realtime, targetKey, safetyMs, minGapMs, deadlineMs, idleMs]);
 
   return { view: snap.view, scoring: snap.scoring, health, replaced: snap.everShown && snap.view.state === "unavailable", receivedAt: snap.receivedAt, serverTime: snap.serverTime };
 }

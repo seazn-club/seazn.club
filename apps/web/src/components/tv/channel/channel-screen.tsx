@@ -37,7 +37,7 @@ import { useTvLive, type TvLiveDeps } from "../core/use-tv-live";
 import { designFor } from "../designs";
 import type { TvFrame } from "../designs/types";
 import { BracketScene } from "./bracket-scene";
-import { CHANNEL_READ_DEADLINE_MS, MIN_READ_GAP_MS, SAFETY_READ_MS, clockText, type ChannelFeed } from "./channel-clock";
+import { CHANNEL_READ_DEADLINE_MS, MIN_READ_GAP_MS, PAGE_IDLE_MS, SAFETY_READ_MS, clockText, type ChannelFeed } from "./channel-clock";
 import { ChampionScene } from "./champion-scene";
 import "./channel.css";
 import { ChannelFrame } from "./frame";
@@ -123,6 +123,8 @@ export function TvFedChannel({ feed, replacedLabels, ...rest }: TvFedProps): Rea
       safetyMs: SAFETY_READ_MS,
       minGapMs: MIN_READ_GAP_MS,
       deadlineMs: CHANNEL_READ_DEADLINE_MS,
+      // Nothing started means no division to hear a start on: the holding scene reads as often as the signed-in channel's does.
+      idleMs: PAGE_IDLE_MS,
     },
     // Every read asks in the language the page was drawn in. A seam's own `read` wins: a test hands its own.
     { read: askingIn(feed.lang), ...rest.seams?.live },

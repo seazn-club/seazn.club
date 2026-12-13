@@ -38,6 +38,7 @@ import { _resetDivisionRealtimeAuth, _setDivisionAuthRandom } from "@/lib/divisi
 import { LOCALES } from "@/lib/i18n-constants";
 import { tvClockFactsOf } from "@/server/tv/match-clock";
 import { channelWords } from "@/server/slideshow-labels";
+import { IDLE_POLL_MS } from "../../core/use-tv-live";
 import { designFor } from "../../designs";
 import { SCORING_URL, countOf, frameOf, keyLabels } from "../../designs/__tests__/_frame";
 import { clockText, MIN_READ_GAP_MS, SAFETY_READ_MS, PAGE_IDLE_MS, PAGE_LIVE_MS, PUBLIC_REFRESH_MS, type ChannelFeed } from "../channel-clock";
@@ -638,6 +639,27 @@ describe("the feeds join the one shell", () => {
       expect(rig.read.mock.calls.length - before).toBeGreaterThanOrEqual(1);
       const shown = propsOf(island.tree().find((e) => e.type === ChannelShell)!).data as ChannelData;
       expect(shown.competitionName, "the newest read is what the shell draws").toBe(`read ${rig.read.mock.calls.length}`);
+      island.unmount();
+    });
+
+    it("a holding screen on push has no division to listen to, so it reads every PAGE_IDLE_MS like the signed-in one, not once a minute: a division the hall starts shows within ten seconds", async () => {
+      expect(IDLE_POLL_MS, "premise: the court screens' idle cadence is slower than the channel's").toBeGreaterThan(PAGE_IDLE_MS);
+      const rig = liveRig();
+      const holding = channel([], [], { competitionName: "Holding" });
+      let begun = false;
+      rig.read.mockImplementation(async () => ({ view: begun ? three("Started") : holding, scoring: null, serverTime: new Date().toISOString() }));
+      const island = renderIsland(TvFedChannel, tvProps({ data: holding, seams: { ...SEAMS, live: rig.deps as never } }));
+      await advance(0);
+      expect(rig.connect, "premise: a channel with no division has nothing to listen to").not.toHaveBeenCalled();
+      begun = true;
+      await advance(PAGE_IDLE_MS - 1);
+      expect(rig.read, "not before its cadence").not.toHaveBeenCalled();
+      await advance(1);
+      expect(rig.read, "the read that finds the started division").toHaveBeenCalledTimes(1);
+      const shown = propsOf(island.tree().find((e) => e.type === ChannelShell)!).data as ChannelData;
+      expect(shown.competitionName, "and what it read is what the shell draws").toBe("Started");
+      expect(rig.connect, "now it has divisions: it listens to them, and the idle read is done with").toHaveBeenCalledTimes(1);
+      expect(rig.channels[0]!.target).toEqual({ kind: "divisions", competitionId: "c1", divisionIds: ["a"] });
       island.unmount();
     });
 
