@@ -29,17 +29,20 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { sql } from "@/lib/db";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
-import { ONLINE_SIZES, packagePrice } from "@/lib/online-chess-package";
+import { ONLINE_SIZES, ONLINE_SIZES_STORED, packagePrice } from "@/lib/online-chess-package";
 import { ONLINE_MAX_OWED, OnlinePackagePayInput, OnlinePackagePayResult, OnlinePackageQuote } from "@/server/api-v1/schemas";
 import { createApiKey } from "@/server/usecases/api-keys";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { recordPurchase } from "@/server/usecases/stream-credits";
+import { liftEntrantLimit } from "@/server/usecases/online-package/__tests__/_oc-rig";
 import { GET as quoteRoute, POST as payRoute } from "@/app/api/v1/divisions/[id]/online-package/route";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const ALWAYS = process.env.ONLINE_CHESS_ALWAYS;
-/** Global Constraints: 32 → 2 credits and 64 → 4 without cameras; 32 → 4 with. */
-const PRICE = { 32: 2, 64: 4, cams32: 4 } as const;
+/** The catalogue's credits per 16 players for the Pro plan the rig's org is on (V577: community 2, pro 2). */
+const CATALOGUE_RATE = 2;
+/** Global Constraints' table (at one credit per 16: 32 → 2 and 64 → 4 without cameras, 32 → 4 with) times the catalogue's rate. */
+const PRICE = { 32: 2 * CATALOGUE_RATE, 64: 4 * CATALOGUE_RATE, cams32: 4 * CATALOGUE_RATE } as const;
 
 beforeAll(() => {
   process.env.ONLINE_CHESS_ALWAYS = "1";
@@ -82,6 +85,7 @@ async function rig(pack = 10): Promise<Rig> {
     insert into users (email, display_name, email_verified, locale) values (${`owner-${s}@t.local`}, 'Owner', true, 'en') returning id`;
   await sql`insert into org_members (org_id, user_id, role) values (${org!.id}, ${user!.id}, 'owner')`;
   await setOrgPlan(org!.id, "pro");
+  await liftEntrantLimit(org!.id); // Pro's own limit (64) is below the 128 the short-balance case prices: the plan is not what the route cases are about
   const [c] = await sql<{ id: string }[]>`
     insert into competitions (org_id, name, slug, visibility) values (${org!.id}, ${"OC Route " + s}, ${"oc-route-" + s}, 'private') returning id`;
   const name = `Open ${s}`;
@@ -116,32 +120,37 @@ async function written(r: Rig) {
   return { ledger: l!.n, row: p! };
 }
 
-/** Global Constraints' price table (without / with cameras), typed here: the bound's oracle. */
+/** Global Constraints' price table at one credit per 16 (without / with cameras), typed here: the bound's oracle. */
 const GC_PRICE: Record<number, readonly [number, number]> = { 16: [1, 2], 32: [2, 4], 64: [4, 8], 128: [8, 16], 256: [16, 32] };
+/** The ruling's ceiling for a catalogue rate (a rate above it is unread), typed here. The rates a package can hold are 1 (every row bought
+ *  before the rate was stored) through it. */
+const RATE_CEILING = 100;
+const RATES = [1, CATALOGUE_RATE, RATE_CEILING] as const;
 
 describe("OnlinePackagePayInput: the expectedOwed bound", () => {
-  it("is the dearest package's price, and every total a payment can owe — any first payment, any change between two states — is inside it", () => {
-    expect(ONLINE_MAX_OWED, "256 with cameras, the Global Constraints' dearest cell").toBe(32);
-    const states = Object.entries(GC_PRICE).flatMap(([size, [without, withCams]]) => [
-      { size: Number(size), cameras: false, price: without },
-      { size: Number(size), cameras: true, price: withCams },
-    ]);
+  it("is the dearest package's price at the highest rate, and every total a payment can owe — any first payment, any change between two states, at any rate — is inside it", () => {
+    expect(ONLINE_MAX_OWED, "256 with cameras at the rate ceiling, the dearest cell").toBe(GC_PRICE[256]![1] * RATE_CEILING);
+    // A held package: any size a row may hold (256 included), either camera answer, at the rate it was bought at.
+    const held = ONLINE_SIZES_STORED.flatMap((size) => RATES.flatMap((rate) => [false, true].map((cameras) => ({ size, cameras, rate, price: GC_PRICE[size]![cameras ? 1 : 0] * rate }))));
+    // A target: a size on sale, at the catalogue's rate when the change is made.
+    const targets = ONLINE_SIZES.flatMap((size) => RATES.flatMap((rate) => [false, true].map((cameras) => ({ size, cameras, rate }))));
     let checked = 0;
-    for (const to of states) {
+    for (const to of targets) {
       // A first payment owes the whole price.
-      expect(OnlinePackagePayInput.safeParse({ size: to.size, expectedOwed: to.price }).success, `first payment ${to.size}/${to.cameras}`).toBe(true);
+      const price = GC_PRICE[to.size]![to.cameras ? 1 : 0] * to.rate;
+      expect(OnlinePackagePayInput.safeParse({ size: to.size, expectedOwed: price }).success, `first payment ${to.size}/${to.cameras}@${to.rate}`).toBe(true);
       checked += 1;
       // A paid package holds its own price of value (§7.1); a change owes the difference, cameras never lowered (P19).
-      for (const from of states) {
-        const target = GC_PRICE[to.size]![from.cameras || to.cameras ? 1 : 0]!;
+      for (const from of held) {
+        const target = GC_PRICE[to.size]![from.cameras || to.cameras ? 1 : 0] * to.rate;
         const owed = target - from.price;
-        expect(OnlinePackagePayInput.safeParse({ size: to.size, expectedOwed: owed }).success, `${from.size}/${from.cameras} → ${to.size}/${to.cameras}: ${owed}`).toBe(true);
+        expect(OnlinePackagePayInput.safeParse({ size: to.size, expectedOwed: owed }).success, `${from.size}/${from.cameras}@${from.rate} → ${to.size}/${to.cameras}@${to.rate}: ${owed}`).toBe(true);
         checked += 1;
       }
     }
-    expect(checked, "first payments and changes").toBe(10 + 100);
+    expect(checked, "first payments and changes: 24 targets, each with 30 held states").toBe(24 + 24 * 30);
     for (const outside of [ONLINE_MAX_OWED + 1, -ONLINE_MAX_OWED - 1]) {
-      expect(OnlinePackagePayInput.safeParse({ size: 256, expectedOwed: outside }).success, `${outside}`).toBe(false);
+      expect(OnlinePackagePayInput.safeParse({ size: 128, expectedOwed: outside }).success, `${outside}`).toBe(false);
     }
   });
 });
@@ -153,11 +162,11 @@ describe.skipIf(!HAS_DB)("GET and POST /divisions/{id}/online-package", () => {
     const q = await read(await get(r.divisionId, "size=32"));
     expect(q.status).toBe(200);
     const quote = OnlinePackageQuote.parse(q.body.data);
-    expect(quote).toMatchObject({ size: 32, cameras: false, price: PRICE[32], owed: PRICE[32], refusal: null });
+    expect(quote).toMatchObject({ size: 32, cameras: false, price: PRICE[32], creditsPer16: CATALOGUE_RATE, owed: PRICE[32], refusal: null });
     const paid = await read(await post(r.divisionId, { size: 32, expectedOwed: quote.owed }));
     expect(paid.status).toBe(200);
     const result = OnlinePackagePayResult.parse(paid.body.data);
-    expect(result).toMatchObject({ applied: true, capacityLoweredTo: null, package: { id: r.packageId, size: 32, creditsPaid: PRICE[32], paidBy: r.ownerId } });
+    expect(result).toMatchObject({ applied: true, capacityLoweredTo: null, package: { id: r.packageId, size: 32, creditsPaid: PRICE[32], creditsPer16: CATALOGUE_RATE, paidBy: r.ownerId } });
     expect(result.package.paidAt, "a timestamp on the wire").toMatch(/^\d{4}-\d{2}-\d{2}T/);
     const again = await read(await post(r.divisionId, { size: 32, expectedOwed: quote.owed }));
     expect(again.status).toBe(200);
@@ -186,13 +195,13 @@ describe.skipIf(!HAS_DB)("GET and POST /divisions/{id}/online-package", () => {
     expect(month?.n, "premise: the Pro catalogue row declares a month of included credits").toBeGreaterThan(0);
     const included = month!.n!;
     const cells = ONLINE_SIZES.flatMap((s) => [[s, false], [s, true]] as const);
-    const cell = cells.filter(([s, c]) => packagePrice(s, c) > included).sort(([a, ac], [b, bc]) => packagePrice(a, ac) - packagePrice(b, bc))[0];
+    const cell = cells.filter(([s, c]) => packagePrice(s, c, CATALOGUE_RATE) > included).sort(([a, ac], [b, bc]) => packagePrice(a, ac, CATALOGUE_RATE) - packagePrice(b, bc, CATALOGUE_RATE))[0];
     expect(cell, `premise: some package costs more than ${included} included credits`).toBeDefined();
     const [size, cameras] = cell!;
     const poor = await rig(0);
     authState.userId = poor.ownerId;
     const owed = OnlinePackageQuote.parse((await read(await get(poor.divisionId, `size=${size}&cameras=${cameras}`))).body.data);
-    expect(owed.owed, "the whole price: nothing is paid yet").toBe(packagePrice(size, cameras));
+    expect(owed.owed, "the whole price: nothing is paid yet").toBe(packagePrice(size, cameras, CATALOGUE_RATE));
     expect(owed.balance, "the month alone: no pack was bought").toBe(included);
     const short = await read(await post(poor.divisionId, { size, expectedOwed: owed.owed, cameras }));
     expect(short.status).toBe(402);
@@ -207,23 +216,24 @@ describe.skipIf(!HAS_DB)("GET and POST /divisions/{id}/online-package", () => {
     const bodies: [string, unknown][] = [
       ["a body carrying the retired `addCameras`", { size: 32, expectedOwed: PRICE[32], addCameras: true }],
       ["an off-ladder size", { size: 20, expectedOwed: PRICE[32] }],
+      ["256, which came off sale", { size: 256, expectedOwed: PRICE[32] }],
       ["a size as a string", { size: "32", expectedOwed: PRICE[32] }],
       ["a negative expectedForfeited", { size: 32, expectedOwed: PRICE[32], expectedForfeited: -1 }],
       ["a fractional expectedOwed", { size: 32, expectedOwed: 1.5 }],
       ["no expectedOwed", { size: 32 }],
       ["cameras not a boolean", { size: 32, expectedOwed: PRICE[32], cameras: "yes" }],
-      ["an expectedOwed above the dearest package", { size: 256, expectedOwed: 33 }],
-      ["an expectedOwed below minus the dearest package", { size: 16, expectedOwed: -33 }],
+      ["an expectedOwed above the dearest package", { size: 128, expectedOwed: ONLINE_MAX_OWED + 1 }],
+      ["an expectedOwed below minus the dearest package", { size: 16, expectedOwed: -ONLINE_MAX_OWED - 1 }],
     ];
     for (const [label, body] of bodies) {
       const res = await read(await post(r.divisionId, body));
       expect(res.status, label).toBe(400);
       expect(res.body.error?.code, label).toBe("VALIDATION");
     }
-    const queries = ["size=20", "", "size=abc", "size=32&cameras=yes"];
+    const queries = ["size=20", "size=256", "", "size=abc", "size=32&cameras=yes"];
     for (const q of queries) expect((await get(r.divisionId, q)).status, `?${q}`).toBe(400);
     expect(await written(r)).toMatchObject({ ledger: 1, row: { credits_paid: 0, paid_at: null } });
-    expect(bodies.length + queries.length, "bad requests").toBe(13);
+    expect(bodies.length + queries.length, "bad requests").toBe(15);
     // The positive pair: the same body with the answer as a boolean pays.
     expect((await post(r.divisionId, { size: 32, expectedOwed: PRICE[32], cameras: false })).status).toBe(200);
   });

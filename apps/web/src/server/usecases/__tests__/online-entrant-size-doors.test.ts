@@ -42,7 +42,7 @@ vi.mock("@/lib/sentry", async (importOriginal) => {
 });
 
 import { sql } from "@/lib/db";
-import { ONLINE_SIZES, ONLINE_SIZE_DOORS, type OnlineSize } from "@/lib/online-chess-package";
+import { ONLINE_SIZES, ONLINE_SIZES_STORED, ONLINE_SIZE_DOORS, type OnlineSaleSize } from "@/lib/online-chess-package";
 import { log } from "@/server/logger";
 import { ONLINE_PACKAGE_MISSING } from "@/server/external-play/online-entrant-cap";
 import { patchDivision } from "../divisions";
@@ -60,9 +60,13 @@ import {
 const HAS_DB = !!process.env.DATABASE_URL;
 const ALWAYS = process.env.ONLINE_CHESS_ALWAYS;
 
-/** The ladder and the size above each rung: the spec's (§5.2), typed here. 256 has no next size. */
+/** The sizes a package row may hold and the size above each rung: the spec's (§5.2), typed here. 256 came off sale on 2026-12-13 (a row bought
+ *  before keeps it), so 128 is the largest size sold and nothing is above it. */
 const LADDER = [16, 32, 64, 128, 256] as const;
-const NEXT: Record<number, number> = { 16: 32, 32: 64, 64: 128, 128: 256 };
+const NEXT: Record<number, number | null> = { 16: 32, 32: 64, 64: 128, 128: null };
+/** A rig at a size a package row may hold: 256 is a row bought while it was on sale. */
+const rigAt = (size: (typeof LADDER)[number], opts: { approval?: "auto" | "manual" } = {}) =>
+  size === 256 ? sizeRig({ ...opts, size: 128, stored256: true }) : sizeRig({ ...opts, size });
 
 beforeAll(() => {
   process.env.ONLINE_CHESS_ALWAYS = "1";
@@ -75,7 +79,7 @@ afterAll(async () => {
 });
 
 /** The refusal a door answers when the SIZE is the lowest line: 422 ONLINE_SIZE_FULL carrying the size and the next one up. */
-const sizeFull = (size: number) => ({ kind: "refused", status: 422, code: "ONLINE_SIZE_FULL", extra: { size, nextSize: NEXT[size] } });
+const sizeFull = (size: number) => ({ kind: "refused", status: 422, code: "ONLINE_SIZE_FULL", extra: { size, nextSize: NEXT[size] ?? null } });
 /** The refusal where 256 is the lowest line (a size of 256 IS the online cap): 422 ONLINE_DIVISION_FULL carrying the limit. */
 const onlineFull = { kind: "refused", status: 422, code: "ONLINE_DIVISION_FULL", extra: { limit: 256 } };
 
@@ -93,7 +97,7 @@ const DRIVERS: Record<string, Driver> = {
   add_entrants: async () => {
     let checks = 0;
     for (const size of LADDER) {
-      const r = await sizeRig({ size });
+      const r = await rigAt(size);
       await fillEntrants(r.division.id, size - 2);
       expect(await outcomeOf(() => addOne(r)), `size ${size}: the ${size - 1}th`).toMatchObject(OK);
       expect(await outcomeOf(() => addOne(r)), `size ${size}: the ${size}th is the last allowed`).toMatchObject(OK);
@@ -133,7 +137,7 @@ const DRIVERS: Record<string, Driver> = {
   sign_up: async () => {
     let checks = 0;
     for (const size of [16, 32]) {
-      const r = await sizeRig({ size: size as OnlineSize, approval: "auto" });
+      const r = await sizeRig({ size: size as OnlineSaleSize, approval: "auto" });
       await fillEntrants(r.division.id, size - 1);
       const last = await signUp(r);
       expect(last.status, `size ${size}: the ${size}th is confirmed`).toBe("confirmed");
@@ -307,7 +311,7 @@ const DRIVERS: Record<string, Driver> = {
       (await publicRegistrationInfo(r.orgSlug, r.competition.slug)).divisions.find((d) => d.division_id === r.division.id)!;
     let checks = 0;
     for (const [size, held, left] of [[16, 5, 11], [32, 5, 27], [64, 60, 4], [256, 100, 156]] as const) {
-      const r = await sizeRig({ size });
+      const r = await rigAt(size);
       await fillEntrants(r.division.id, held);
       expect((await placesOf(r)).remaining, `size ${size}, ${held} held`).toBe(left);
       checks += 1;
@@ -355,7 +359,8 @@ describe.skipIf(!HAS_DB)("the door sweep: every door of ONLINE_SIZE_DOORS reads 
     );
     expect(ONLINE_SIZE_DOORS.length).toBeGreaterThan(0);
     expect(Object.keys(DRIVERS).sort(), "one driver per door").toEqual([...ONLINE_SIZE_DOORS].sort());
-    expect([...ONLINE_SIZES], "premise: the ladder is the spec's").toEqual([...LADDER]);
+    expect([...ONLINE_SIZES_STORED], "premise: the sizes a row may hold are the spec's").toEqual([...LADDER]);
+    expect([...ONLINE_SIZES], "premise: on sale are all of them but 256").toEqual(LADDER.filter((s) => s !== 256));
   });
 
   it.each([...ONLINE_SIZE_DOORS])("door %s: the last place in, the next out, nothing written by the refusal", async (door) => {
@@ -420,7 +425,7 @@ describe.skipIf(!HAS_DB)("a frozen or paid package still caps at its size, and a
   }, 120_000);
 
   it("a backfilled row that holds more than its size (256 with 257, 16 with 20) reads as full: nothing is added, and nobody is kicked out", async () => {
-    const big = await sizeRig({ size: 256 });
+    const big = await rigAt(256);
     await fillEntrants(big.division.id, 257);
     expect(await outcomeOf(() => addOne(big)), "257 held at 256: the online cap's own refusal").toEqual(onlineFull);
     expect(await heldOf(big.division.id), "nobody kicked out").toBe(257);

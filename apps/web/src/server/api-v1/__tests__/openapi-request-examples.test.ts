@@ -12,7 +12,12 @@
 import { describe, expect, it } from "vitest";
 import { REQUEST_EXAMPLE_PATCHES, ROUTES, buildOpenApiDocument, exampleOf, requestExampleOf } from "../openapi";
 import { ONLINE_PAY_EXAMPLES, OnlinePackagePayInput } from "../schemas/online-package";
-import { packagePrice, type OnlineSize } from "@/lib/online-chess-package";
+
+/** Global Constraints' price table at one credit per 16 (without / with cameras), typed here, times the catalogue's rate of 2 the published
+ *  examples are priced at (V577: Community and Pro). Never read from the price leaf the examples are built with. */
+const GC_PRICE: Record<number, readonly [number, number]> = { 16: [1, 2], 32: [2, 4], 64: [4, 8], 128: [8, 16] };
+const EXAMPLE_RATE = 2;
+const typedPrice = (size: number, cameras: boolean): number => GC_PRICE[size]![cameras ? 1 : 0]! * EXAMPLE_RATE;
 
 type Op = { requestBody?: { content: Record<string, { example?: unknown }> } };
 
@@ -141,19 +146,19 @@ describe("OpenAPI — the Online Chess pay bodies are bodies a receipt shows (re
     ]);
     for (const { key, pay } of pays) {
       if (pay.expectedForfeited !== undefined) expect(pay.expectedOwed, `${key}: a forfeit beside a positive total`).toBeLessThan(0);
-      expect(pay.expectedOwed, `${key}: the payment example is the leaf's price`).toBe(packagePrice(pay.size as OnlineSize, pay.cameras === true));
+      expect(pay.expectedOwed, `${key}: the payment example is the leaf's price`).toBe(typedPrice(pay.size, pay.cameras === true));
     }
   });
 
-  it("the declared examples: a payment and a move down, each priced from the leaf and accepted by the schema; the forfeit only on the return", () => {
+  it("the declared examples: a payment and a move down, each priced at the catalogue rate and accepted by the schema; the forfeit only on the return", () => {
     let checked = 0;
     for (const ex of ONLINE_PAY_EXAMPLES) {
       expect(OnlinePackagePayInput.safeParse(ex).success, JSON.stringify(ex)).toBe(true);
       if ("expectedForfeited" in ex) {
         expect(ex.expectedOwed, "a move down returns").toBeLessThan(0);
-        expect(ex.expectedOwed, "32 with cameras moved to 16 with cameras").toBe(packagePrice(16, true) - packagePrice(32, true));
+        expect(ex.expectedOwed, "32 with cameras moved to 16 with cameras").toBe(typedPrice(16, true) - typedPrice(32, true));
       } else {
-        expect(ex.expectedOwed, "a payment pays the price").toBe(packagePrice(ex.size, ex.cameras));
+        expect(ex.expectedOwed, "a payment pays the price").toBe(typedPrice(ex.size, ex.cameras));
       }
       checked++;
     }

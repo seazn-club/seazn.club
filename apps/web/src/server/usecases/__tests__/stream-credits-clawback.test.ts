@@ -37,7 +37,7 @@ import { log } from "@/server/logger";
 import { staffAlertDrops, staffRows } from "./_money-fixtures";
 import { deleteDivision } from "../divisions";
 import { forgetOnlineChessFlagCache } from "../external-play/online-chess-flag";
-import { balance, liveOf, ocCompetition, ocDivision, ocOrg, pay, packageById, spendTheMonth } from "../online-package/__tests__/_oc-rig";
+import { balance, liveOf, ocCompetition, ocDivision, ocOrgAtOldRate as ocOrg, pay, packageById, spendTheMonth } from "../online-package/__tests__/_oc-rig";
 
 // The claw-back alert is queued on the email outbox (phase 3 wave 5, kind
 // `staff_stream_credit_clawback`, once per incident: `<charge>:partial:<amount
@@ -872,8 +872,8 @@ describe.skipIf(!HAS_DB)("charge.dispute.* → match-credit claw-back", () => {
 // its card payment is refunded; they come back when the package is refunded or moved down. The claw-back nets those returns
 // (item 1) and records the reversal on EVERY matched call (item 2), so the package refund's settle step takes what the claw-back
 // could not, in either order. Driven through the REAL webhook (`processStripeEvent`) and the REAL doors (`createDivision`,
-// `payOnlinePackage`, `deleteDivision`). Expected numbers: the Global Constraints' 256 package costs 16 (online-package suites
-// hold the leaf to the table); the month is spent to 0, so it draws bought credits only.
+// `payOnlinePackage`, `deleteDivision`). Expected numbers: the Global Constraints' package of 128 with cameras costs 16 at the old rate the orgs are
+// pinned to (256 came off sale; online-package suites hold the leaf to the table); the month is spent to 0, so it draws bought credits only.
 //
 // Mutant table (each run once by hand; results in the commit message):
 //   C1 the marker written only when something is clawed           -> "a zero claw-back writes the reversal marker …"
@@ -928,7 +928,7 @@ describe.skipIf(!HAS_DB)("Online Chess packages and the claw-back (§7.5)", () =
     await spendTheMonth(o.orgId);
     const { intent } = await buyPack(o.orgId, 20);
     const d = await ocDivision(o, await ocCompetition(o));
-    await pay(o, d.id, 256);
+    await pay(o, d.id, 128, true);
     await deleteDivision(o.auth, d.id);
     expect((await balance(o.orgId)).pack, "premise: the package returned its 16").toBe(20);
     await processStripeEvent(refundEvent({ paymentIntent: intent }));
@@ -941,7 +941,7 @@ describe.skipIf(!HAS_DB)("Online Chess packages and the claw-back (§7.5)", () =
     await spendTheMonth(o.orgId);
     const { intent } = await buyPack(o.orgId, 20);
     const d = await ocDivision(o, await ocCompetition(o));
-    await pay(o, d.id, 256);
+    await pay(o, d.id, 128, true);
     const pkg = await liveOf(d.id);
     await processStripeEvent(refundEvent({ paymentIntent: intent }));
     expect((await revokeRows(o.orgId)).map((r) => r.delta), "the webhook takes the 4 left").toEqual([-4]);
@@ -962,7 +962,7 @@ describe.skipIf(!HAS_DB)("Online Chess packages and the claw-back (§7.5)", () =
     await spendTheMonth(o.orgId);
     const { intent } = await buyPack(o.orgId, 20);
     const d = await ocDivision(o, await ocCompetition(o));
-    await pay(o, d.id, 256);
+    await pay(o, d.id, 128, true);
     const chargeId = `ch_${RUN}_${uniq()}`;
     const ev = refundEvent({ paymentIntent: intent, chargeId });
     clawbackAlert.mockClear();

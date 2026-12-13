@@ -5,7 +5,7 @@ import {
 } from "../harness.ts";
 // The cap and its refusal code from their import-free leaf (lib/online-chess.ts imports `@/`, which this runner cannot resolve): the
 // probe below follows the constant the server enforces.
-import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION as CAP, ONLINE_DIVISION_FULL } from "../../../apps/web/src/lib/online-chess-cap.ts";
+import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION as CAP } from "../../../apps/web/src/lib/online-chess-cap.ts";
 // The size ladder and the size's refusal code from the price leaf (also import-free): the size is the third line of that cap
 // (Online Chess credits, spec §7.6), so the probe below chooses sizes off the ladder the server enforces.
 import { ONLINE_PACKAGE_CODES, ONLINE_SIZES } from "../../../apps/web/src/lib/online-chess-package.ts";
@@ -127,14 +127,14 @@ export async function onlineChessDeskSuite(): Promise<void> {
 }
 
 /**
- * The entrant cap of an online chess division (owner ruling 2026-11-21 at 128, raised to 256 on 2026-11-23), through the REAL v1
- * route. The organiser's plan is lifted to 1,000 entrants a division (and 50 active competitions: the suite's owner has built three by
- * here) so the PLAN is not what refuses: an online division takes CAP (256) in one bulk POST (the route takes up to 500), the next is
- * a 422 ONLINE_DIVISION_FULL carrying the limit, and an over-the-board division on the same plan takes CAP + 1 - so the refusal is the
- * online cap's own. That division is CHOSEN at size 256 (a new online division opens at the smallest size, 16, and the size is a third
- * line below the cap: Online Chess credits, spec §7.6); a second one, chosen at 16 through the API, takes 16 entrants and answers the
- * 17th with 422 ONLINE_SIZE_FULL (`size`, `nextSize`) - and takes it once the size is moved to 32 (the SEQUENCE: full, refused, moved up,
- * admitted). (The sign-up, promote, Reinstate and online-switch doors, the lock and the race are
+ * The entrant limit of an online chess division, through the REAL v1 route. The organiser's plan is lifted to 1,000 entrants a division
+ * (and 50 active competitions: the suite's owner has built three by here) so the PLAN is not what refuses: an online division chosen at
+ * the largest size on sale (128: 256 came off sale on 2026-12-13) takes 128 in one bulk POST (the route takes up to 500), the next is a
+ * 422 ONLINE_SIZE_FULL (`size` 128, `nextSize` null: nothing larger is sold), and an over-the-board division on the same plan takes
+ * CAP + 1 (257) - so the refusal is the online size's own. A size of 256 is refused at creation. A second online division, chosen at 16
+ * through the API (a new online division opens at the smallest size, 16, and the size is a third line below the cap: Online Chess
+ * credits, spec §7.6), takes 16 entrants and answers the 17th with 422 ONLINE_SIZE_FULL (`size`, `nextSize`) - and takes it once the
+ * size is moved to 32 (the SEQUENCE: full, refused, moved up, admitted). (The sign-up, promote, Reinstate and online-switch doors, the lock and the race are
  * usecases/__tests__/online-entrant-cap-doors.test.ts and online-entrant-size-doors.test.ts.)
  */
 async function onlineEntrantCap(owner: Session): Promise<void> {
@@ -161,29 +161,33 @@ async function onlineEntrantCap(owner: Session): Promise<void> {
     });
   const entrants = (from: number, n: number) =>
     Array.from({ length: n }, (_, i) => ({ kind: "individual", display_name: `Cap ${from + i} ${tag}` }));
-  // The premise: the ladder the probe picks from is the server's (the leaf), and 256 and 16 are its ends.
+  // The premise: the ladder the probe picks from is the server's (the leaf), and 16 and 128 are its ends: 256 is not on it.
   const smallest = ONLINE_SIZES[0];
   const nextUp = ONLINE_SIZES[1];
-  check(`online entrant cap: the size ladder runs ${smallest} .. ${CAP} (got ${ONLINE_SIZES.join(", ")})`, smallest === 16 && nextUp === 32 && ONLINE_SIZES[ONLINE_SIZES.length - 1] === CAP);
-  const made = { online: await divisionIn(`Cap online ${tag}`, true, CAP), otb: await divisionIn(`Cap otb ${tag}`, false) };
+  const largest = ONLINE_SIZES[ONLINE_SIZES.length - 1];
+  check(`online entrant cap: the size ladder runs ${smallest} .. ${largest} (got ${ONLINE_SIZES.join(", ")})`, smallest === 16 && nextUp === 32 && largest === 128);
+  // 256 came off sale: a new division cannot be chosen at it (the size is not on the ladder), and nothing is written.
+  const offSale = await divisionIn(`Cap 256 ${tag}`, true, 256);
+  check(`online entrant cap: a division chosen at 256 is refused, 400 VALIDATION (got ${offSale.status} ${offSale.json.error?.code ?? ""})`, offSale.status === 400 && offSale.json.error?.code === "VALIDATION");
+  const made = { online: await divisionIn(`Cap online ${tag}`, true, largest), otb: await divisionIn(`Cap otb ${tag}`, false) };
   const online = v1data<{ id: string }>(made.online);
   const otb = v1data<{ id: string }>(made.otb);
   check(`online entrant cap: both divisions made (got ${made.online.status} and ${made.otb.status})`, made.online.status === 201 && made.otb.status === 201 && !!online?.id && !!otb?.id);
   if (!online?.id || !otb?.id) return;
 
-  // The premise: the ruling's 256, and a plan override above both numbers the probe writes.
+  // The premise: the ruling's 256 is the over-the-board probe's size (past the online limit), and a plan override above both numbers the probe writes.
   check(`online entrant cap: the cap is the ruling's 256 (got ${CAP})`, CAP === 256);
-  const full = await v1(owner, `/api/v1/divisions/${online.id}/entrants`, "POST", entrants(1, CAP));
-  check(`online entrant cap: ${CAP} entrants fit an online division, 201 (got ${full.status} ${full.json.error?.code ?? ""})`, full.status === 201);
-  const over = await v1(owner, `/api/v1/divisions/${online.id}/entrants`, "POST", entrants(CAP + 1, 1));
-  // The body spreads the refusal's `extra` into `error` (api-v1/http.ts errorResponse): the limit rides as `error.limit`.
-  const overLimit = (over.json.error as { limit?: unknown } | undefined)?.limit;
+  const full = await v1(owner, `/api/v1/divisions/${online.id}/entrants`, "POST", entrants(1, largest));
+  check(`online entrant cap: ${largest} entrants fit an online division at size ${largest}, 201 (got ${full.status} ${full.json.error?.code ?? ""})`, full.status === 201);
+  const over = await v1(owner, `/api/v1/divisions/${online.id}/entrants`, "POST", entrants(largest + 1, 1));
+  // The body spreads the refusal's `extra` into `error` (api-v1/http.ts errorResponse): `size` and `nextSize` ride as `error.size` / `error.nextSize`.
+  const overErr = over.json.error as { code?: string; size?: unknown; nextSize?: unknown } | undefined;
   check(
-    `online entrant cap: the ${CAP + 1}th is a 422 ${ONLINE_DIVISION_FULL} with limit ${CAP} (got ${over.status} ${over.json.error?.code ?? ""} limit ${String(overLimit)})`,
-    over.status === 422 && over.json.error?.code === ONLINE_DIVISION_FULL && overLimit === CAP,
+    `online entrant cap: the ${largest + 1}th is a 422 ${ONLINE_PACKAGE_CODES.sizeFull} with size ${largest} and no larger size (got ${over.status} ${overErr?.code ?? ""} size ${String(overErr?.size)} nextSize ${String(overErr?.nextSize)})`,
+    over.status === 422 && overErr?.code === ONLINE_PACKAGE_CODES.sizeFull && overErr.size === largest && overErr.nextSize === null,
   );
   const listed = v1data<unknown[]>(await v1(owner, `/api/v1/divisions/${online.id}/entrants`));
-  check(`online entrant cap: the refusal wrote nothing, ${CAP} entrants stand (got ${Array.isArray(listed) ? listed.length : "?"})`, Array.isArray(listed) && listed.length === CAP);
+  check(`online entrant cap: the refusal wrote nothing, ${largest} entrants stand (got ${Array.isArray(listed) ? listed.length : "?"})`, Array.isArray(listed) && listed.length === largest);
   const sameSizeOtb = await v1(owner, `/api/v1/divisions/${otb.id}/entrants`, "POST", entrants(1, CAP + 1));
   check(`online entrant cap: ${CAP + 1} fit an over-the-board division on the same plan, 201 (got ${sameSizeOtb.status} ${sameSizeOtb.json.error?.code ?? ""})`, sameSizeOtb.status === 201);
 

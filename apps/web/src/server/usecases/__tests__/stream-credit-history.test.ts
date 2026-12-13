@@ -44,7 +44,7 @@ import {
 } from "@/server/usecases/stream-credits";
 import { deleteDivision } from "@/server/usecases/divisions";
 import { revokePassForPayment } from "@/server/usecases/event-pass/revoke";
-import { buy, cardRefund, ocCompetition, ocDivision, ocOrg, pay, spendTheMonth } from "@/server/usecases/online-package/__tests__/_oc-rig";
+import { buy, cardRefund, ocCompetition, ocDivision, ocOrgAtOldRate as ocOrg, pay, spendTheMonth } from "@/server/usecases/online-package/__tests__/_oc-rig";
 import { buyPass, passRowFigure } from "./_event-pass-credits-rig";
 import { LEDGER_WRITER_SITES, PACKAGE_WRITER_FILE, STREAM_WRITER_FILE } from "./_ledger-writer-sites";
 
@@ -357,7 +357,7 @@ describe.skipIf(!HAS_DB)("listStreamCreditHistory — every writer's row, throug
 
     /** One org's story, told step by step: after each real door, the rows it wrote are exactly the ones the step lists (reason,
      *  bucket, signed change, the kind an organiser reads, and — for a package row — the writer site). The expected kinds are the
-     *  spec's §8.8 words, the sizes and prices its decision-5 table (16 → 1, 32 → 2, 64 → 4, 256 → 16), typed here. */
+     *  spec's §8.8 words, the sizes and prices its decision-5 table (16 → 1, 32 → 2, 64 → 4, 128 with cameras → 16: 256 came off sale), typed here, at the old rate the orgs are pinned to. */
     async function story(orgId: string, auth: AuthCtx) {
       const seen = new Set<string>();
       const expected = new Map<string, { kind: StreamHistoryKind; site: string | null; reason: string; size: number | null }>();
@@ -461,17 +461,17 @@ describe.skipIf(!HAS_DB)("listStreamCreditHistory — every writer's row, throug
     await sp.step("P the month spent", [["grant", "monthly", rate, "monthlyGrant"], ["consume", "monthly", -rate, "streamUsed"]]);
     const intent = await buy(p.orgId, 20);
     await sp.step("P a bought pack", [["purchase", "pack", 20, "packPurchase"]]);
-    await pay(p, pDiv.id, 256);   // 256 players: 16 credits, all from the pack (the month is spent)
-    await sp.step("P first payment", [["consume", "pack", -16, "onlinePackagePaid", "package-debit", 256]]);
+    await pay(p, pDiv.id, 128, true);   // 128 players with the camera: 16 credits, all from the pack (the month is spent)
+    await sp.step("P first payment", [["consume", "pack", -16, "onlinePackagePaid", "package-debit", 128]]);
     expect(await cardRefund(intent)).toMatchObject({ matched: true, clawedBack: 4, applied: true });
     await sp.step("P card refund", [["revoke", "pack", -4, "packRefund"]]);
     await deleteDivision(p.auth, pDiv.id);
-    await sp.step("P delete", [["refund", "pack", 16, "onlinePackageRefunded", "package-return", 256], ["revoke", "pack", -16, "packRefund", "package-settle"]]);
+    await sp.step("P delete", [["refund", "pack", 16, "onlinePackageRefunded", "package-return", 128], ["revoke", "pack", -16, "packRefund", "package-settle"]]);
     const pPage = await sp.judge("P, after the delete", { name: "Matrix Open P", competition: null });
     const settle = pPage.rows.find((r) => r.kind === "packRefund" && r.delta === -16)!;
     expect(settle, "the settle row is shown as a pack refunded").toBeDefined();
     expect(settle.onlinePackage, "…and names no package: it is the card's claw-back finishing, not a division's row").toBeNull();
-    expect(pPage.rows.find((r) => r.kind === "onlinePackageRefunded")!.onlinePackage).toEqual({ divisionName: "Matrix Open P", size: 256, competitionName: null });
+    expect(pPage.rows.find((r) => r.kind === "onlinePackageRefunded")!.onlinePackage).toEqual({ divisionName: "Matrix Open P", size: 128, competitionName: null });
     expect(sizesChecked, "anti-vacuity: every package row's size was judged (3 of A live, 4 of A after the delete, 2 of P)").toBe(9);
 
     // The three package sites were all driven, every kind they can wear was seen, nothing was left unmapped, and the wire holds no
