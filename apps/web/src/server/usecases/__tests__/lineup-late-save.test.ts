@@ -10,6 +10,8 @@ import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { foldFixture } from "@/server/engine-db/fold";
 import { loadLineupPair } from "@/server/engine-db/lineups";
+import { publicFixtureCacheKey } from "@/server/public-site/fixture-doc-cache-key";
+import { playerMatchesGenKey } from "@/server/public-site/player-matches-cache-keys";
 import { getFixtureState, getLineup, putLineup } from "../fixtures";
 import { scoreEvent } from "../scoring";
 import { makeCommunityRig } from "./_rig";
@@ -25,6 +27,28 @@ vi.mock("@/lib/realtime", async (load) => ({
     sends.messages.push(...messages);
   },
 }));
+/** Every Redis key dropped by name and every page-tag expiry a score would fire, recorded on their way to the real thing. */
+const drops = vi.hoisted(() => ({ keys: [] as string[], tags: [] as [string, string][] }));
+vi.mock("@/lib/cache", async (load) => {
+  const real = await load<typeof import("@/lib/cache")>();
+  return { ...real, cacheDel: (...keys: string[]) => (drops.keys.push(...keys), real.cacheDel(...keys)) };
+});
+vi.mock("@/server/public-site/revalidate", async (load) => {
+  const real = await load<typeof import("@/server/public-site/revalidate")>();
+  return { ...real, fireScoreRevalidate: (division: string, competition: string) => (drops.tags.push([division, competition]), real.fireScoreRevalidate(division, competition)) };
+});
+/** Forget what the setup dropped (entrant writes and the start both do), so only the next save is counted. */
+const forgetDrops = () => void ((drops.keys.length = 0), (drops.tags.length = 0));
+/** What was dropped since for this fixture: its public document, its competition's player-matches generation, its page tags. */
+async function droppedFor(fixtureId: string) {
+  const [row] = await sql<{ division_id: string; competition_id: string }[]>`
+    select f.division_id, d.competition_id from fixtures f join divisions d on d.id = f.division_id where f.id = ${fixtureId}`;
+  return {
+    document: drops.keys.filter((k) => k === publicFixtureCacheKey(fixtureId)).length,
+    matches: drops.keys.filter((k) => k === playerMatchesGenKey(row!.competition_id)).length,
+    tags: drops.tags.filter(([d, c]) => d === row!.division_id && c === row!.competition_id).length,
+  };
+}
 /** The lineup pushes sent for one fixture. */
 const lineupPushes = (fixtureId: string) => sends.messages.filter((m) => m.topic === `fixture:${fixtureId}` && m.payload.reason === "lineup");
 
@@ -294,16 +318,20 @@ describe.skipIf(!HAS_DB)("putLineup while a fixture is in play — the cricket m
     expect((await put([...base].reverse())).slots, "array order is not the lineup's order: order_no is").toEqual(first.slots);
   });
 
-  it("an in-play save pushes the fixture once, privately, with reason lineup; a scheduled save pushes none", async () => {
+  it("an in-play save drops the public copies that hold a lineup and pushes the fixture once, privately, with reason lineup; a scheduled save does neither", async () => {
     // single-sport: the push depends on the fixture's status alone, never on the sport.
     const scheduled = await makeCommunityRig("cricket", { lineups: false });
+    forgetDrops();
     await putLineup(scheduled.auth, scheduled.fixtureId, scheduled.entrantIds[0], startingSlots(scheduled.personIdsBySide[0]));
+    expect(await droppedFor(scheduled.fixtureId)).toEqual({ document: 0, matches: 0, tags: 0 });
     // The in-play save below is the control: once its push has arrived, the scheduled one has had its chance.
     const { rig } = await startedWithNoLineup("cricket");
+    forgetDrops();
     await putLineup(rig.auth, rig.fixtureId, rig.entrantIds[0], startingSlots(rig.personIdsBySide[0]));
     await vi.waitFor(() => expect(lineupPushes(rig.fixtureId)).toHaveLength(1));
     expect(lineupPushes(rig.fixtureId)[0]).toMatchObject({ event: "state_changed", private: true });
     expect(lineupPushes(scheduled.fixtureId)).toEqual([]);
+    expect(await droppedFor(rig.fixtureId)).toEqual({ document: 1, matches: 1, tags: 1 });
   });
 
   it("EVERY registered sport: started with no lineup, both sides save in play, the rows are read back, and the cache is the fold", async () => {

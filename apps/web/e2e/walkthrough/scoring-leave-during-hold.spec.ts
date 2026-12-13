@@ -99,14 +99,19 @@ test("the browser asks before the page closes while a tap is unsent, and not onc
   });
 
   await half(page, "home").click();
+  // Stop the page clock, as the test above does: CI's hold is 3 s, and on a slow runner it ran out, and the tap went out, before the
+  // browser had been closed and asked. With the clock stopped the tap stays held for as long as the asking takes.
+  await freezeClock(page);
   await expect(score(page, "home")).toHaveText("1");
+  expect(await rallies(api, fx.fixtureId), "premise: the tap is held, not sent").toHaveLength(0);
   // `close({ runBeforeUnload })` does not wait for the page's handlers, so the dialog and the close are both waited for.
   await page.close({ runBeforeUnload: true });
   await expect.poll(() => dialogs, { message: "asked, while the tap was held" }).toEqual(["beforeunload"]);
   expect(await rallies(api, fx.fixtureId), "premise: the tap was still held when the browser asked").toHaveLength(0);
   await expect(score(page, "home"), "dismissing the prompt keeps the page").toHaveText("1");
 
-  // The hold runs out and the tap goes out; the page then has nothing unsent.
+  // The clock runs again: the hold runs out and the tap goes out; the page then has nothing unsent.
+  await page.clock.resume();
   await expect
     .poll(async () => (await rallies(api, fx.fixtureId)).length, { timeout: HOLD_MS + 60_000, message: "the held tap never reached the ledger" })
     .toBe(1);
