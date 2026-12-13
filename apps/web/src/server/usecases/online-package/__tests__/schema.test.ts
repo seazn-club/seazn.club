@@ -10,7 +10,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql, withTenant } from "@/lib/db";
-import { ONLINE_SIZES, sizeFor } from "@/lib/online-chess-package";
+import { ONLINE_SIZES_STORED, sizeFor } from "@/lib/online-chess-package";
 import { countOnlineHeld } from "@/server/external-play/online-entrant-cap";
 import { seedBoardgameSport } from "@/server/usecases/__tests__/_external-play-seed";
 import { seedRegistration } from "@/server/usecases/__tests__/_registration-fixtures";
@@ -302,7 +302,7 @@ describe.skipIf(!HAS_DB)("V560 + V561 online chess packages: schema", () => {
     });
 
     it("a size off the ladder is refused (a stored 0 or 48 is impossible), and each ladder size is accepted", async () => {
-      expect([...ONLINE_SIZES], "the DB ladder and the price leaf's are one list").toEqual([...LADDER]);
+      expect([...ONLINE_SIZES_STORED], "the DB ladder and the sizes a row may hold are one list (the table's CHECK still allows 256: a row bought before it left sale stays valid)").toEqual([...LADDER]);
       const org = await seedOrg();
       const OFF_LADDER = [0, 48, 15, 17, 255, 257, 512, -16];
       let refused = 0;
@@ -701,8 +701,8 @@ describe.skipIf(!HAS_DB)("V560 + V561 online chess packages: schema", () => {
       const { rows, now, checks } = await runBackfill(statement, [...seeded.map((s) => s.d.id), ...notOnline.map((d) => d.id)]);
 
       // 12 named CHECKs in V560 (size, 3 counters, paid/credits, paid/cameras, returned, refunded/paid, payer, refund in full,
-      // frozen/refunded, frozen/unpaid): the copy holds every one, so each backfill row passed all of them.
-      expect(checks.real.length, "the real table's CHECKs").toBe(12);
+      // frozen/refunded, frozen/unpaid) and V584's credits_per_16 >= 1: the copy holds every one, so each backfill row passed all of them.
+      expect(checks.real.length, "the real table's CHECKs").toBe(13);
       expect(checks.temp, "the temp copy holds the same CHECKs").toEqual(checks.real);
 
       let checked = 0;

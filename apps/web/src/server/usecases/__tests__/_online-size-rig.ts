@@ -12,7 +12,7 @@ import { sql } from "@/lib/db";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { PaymentRequiredError } from "@/lib/errors";
-import type { OnlineSize } from "@/lib/online-chess-package";
+import type { OnlineSaleSize } from "@/lib/online-chess-package";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { CreateEntrant } from "@/server/api-v1/schemas";
 import { createCompetition } from "@/server/usecases/competitions";
@@ -35,7 +35,7 @@ export type PlanCap = undefined | number | null | "community";
 
 export interface SizeRigOpts {
   /** The package size chosen at creation; `null` = a division that does NOT play online (over the board). */
-  size?: OnlineSize | null;
+  size?: OnlineSaleSize | null;
   approval?: Approval;
   plan?: PlanCap;
   /** "badminton": another sport altogether (never online). */

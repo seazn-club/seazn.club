@@ -19,7 +19,7 @@ import { patchDivision } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { onlinePackageView } from "../view";
 import {
-  balance, buy, catalogue, expectLeafPrices, freeze, gcPrice, liveOf, ocCompetition, ocDivision, ocOrg, pay, seedEntrants, seedStageKind,
+  balance, buy, catalogue, expectLeafPrices, freeze, gcPriceOld as gcPrice, liveOf, ocCompetition, ocDivision, ocOrgAtOldRate as ocOrg, pay, seedEntrants, seedStageKind,
   seedSwiss, spendTheMonth, type Org,
 } from "./_oc-rig";
 
@@ -105,7 +105,9 @@ describe.skipIf(!HAS_DB)("onlinePackageView: the strip's facts about a division'
     const s = await setup(9);
     await pay(s.o, s.divisionId, 32);
     const v = await view(s);
-    expect(v.stored).toEqual({ size: 32, paid: { size: 32, camerasPaid: false }, frozen: false });
+    // `creditsPer16`: the rate the org is pinned to, which the payment stored on the row (a package keeps the rate it was bought at).
+    expect(v.stored).toEqual({ size: 32, paid: { size: 32, camerasPaid: false, creditsPer16: 1 }, frozen: false });
+    expect(v.creditsPer16, "the catalogue's rate, for what a change is priced at").toBe(1);
     expect(v.balance).toBe(9 - gcPrice(32));
     expect((await balance(s.o.orgId)).total).toBe(9 - gcPrice(32)); // premise: the real ledger agrees
   });
@@ -114,7 +116,7 @@ describe.skipIf(!HAS_DB)("onlinePackageView: the strip's facts about a division'
     const s = await setup(9);
     await pay(s.o, s.divisionId, 16);
     await freeze((await liveOf(s.divisionId)).id);
-    expect((await view(s)).stored).toEqual({ size: 16, paid: { size: 16, camerasPaid: false }, frozen: true });
+    expect((await view(s)).stored).toEqual({ size: 16, paid: { size: 16, camerasPaid: false, creditsPer16: 1 }, frozen: true });
   });
 
   it("cameras follow the division's effective camera policy (P9), never the paid state", async () => {

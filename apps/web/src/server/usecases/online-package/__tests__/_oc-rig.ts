@@ -38,6 +38,9 @@ export const gcPrice = (size: OnlineSize, cameras = false, rate: number = CATALO
   return table[size][cameras ? 1 : 0];
 };
 
+/** `gcPrice` at the old rate: what the mechanics suites (`ocOrgAtOldRate`) type their figures at (16 -> 1/2, 32 -> 2/4 ...). */
+export const gcPriceOld = (size: OnlineSize, cameras = false): number => gcPrice(size, cameras, OLD_RATE);
+
 /** Premise: the leaf charges the typed table at the catalogue rate, every cell of the five sizes a row can hold. Answers the cells checked (10). */
 export function expectLeafPrices(): number {
   let cells = 0;
@@ -79,6 +82,28 @@ export async function ocOrg(plan?: "community" | "pro"): Promise<Org> {
     await liftEntrantLimit(auth.orgId);
   }
   return { orgId: auth.orgId, auth };
+}
+
+/** The plan row the catalogue's rate lives in (read here only to pin or assert it; the code under test reads it through `readOnlineRate`). */
+const RATE_KEY = "online_chess.credits_per_16";
+
+/** Pin an org's catalogue rate by a staff override, and assert the resolver now answers it. The suites that test the money MECHANICS (debit
+ *  and return splits, forfeits, the books, locks) type their figures at the table of a package bought before the ruling (rate `OLD_RATE`:
+ *  16 -> 1, 32 -> 2 ...), so they run on an org pinned there and every figure they type still holds; the catalogue's own rate of 2, and what
+ *  a package bought at the old rate does beside it, are `rate.test.ts`'s. */
+export async function pinCatalogueRate(orgId: string, rate: number): Promise<void> {
+  await sql`
+    insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+    values (${orgId}, ${RATE_KEY}, ${rate}, 'test - the mechanics suites price at the old table')`;
+  await invalidateOrgEntitlements(orgId);
+  expect(await getLimit(orgId, RATE_KEY), "premise: the org's catalogue rate is pinned").toBe(rate);
+}
+
+/** `ocOrg` on an org pinned to the old rate (`pinCatalogueRate`): for the mechanics suites typed at the old table. */
+export async function ocOrgAtOldRate(plan?: "community" | "pro"): Promise<Org> {
+  const o = await ocOrg(plan);
+  await pinCatalogueRate(o.orgId, OLD_RATE);
+  return o;
 }
 
 /** The default rig org (no plan named) is a Pro organisation whose places-per-division limit staff lifted (an override with no figure). Pro's own figure
@@ -218,10 +243,12 @@ export async function streamSpend(orgId: string, n: number): Promise<void> {
 
 /** The organiser opens the receipt for `size` and confirms the total it shows, and on a move down the credits it said would
  *  not come back (the route's usecase, no deps). */
-export async function pay(o: Org, divisionId: string, size: OnlineSize): Promise<PayResult> {
-  const shown = await onlinePackageQuote(o.auth, divisionId, size);
+export async function pay(o: Org, divisionId: string, size: OnlineSize, cameras?: boolean): Promise<PayResult> {
+  const shown = await onlinePackageQuote(o.auth, divisionId, size, cameras);
   const forfeited = shown.back?.forfeited ?? 0;
-  return payOnlinePackage(o.auth, divisionId, { size, expectedOwed: shown.owed, ...(forfeited > 0 ? { expectedForfeited: forfeited } : {}) });
+  return payOnlinePackage(o.auth, divisionId, {
+    size, expectedOwed: shown.owed, ...(cameras !== undefined ? { cameras } : {}), ...(forfeited > 0 ? { expectedForfeited: forfeited } : {}),
+  });
 }
 
 /** A card refund of the pack bought with `intent`, as the webhook's refund arm calls the writer. */

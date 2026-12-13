@@ -31,11 +31,11 @@ import type { OnlineSize } from "@/lib/online-chess-package";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { streamMonthlyRate } from "@/server/usecases/stream-credits";
 import {
-  assertBooks, debitForPackage, livePackage, onlinePackageQuote, payOnlinePackage, type PackageQuote,
+  assertBooks, assertRoundsFit, debitForPackage, livePackage, onlinePackageQuote, payOnlinePackage, type PackageQuote,
 } from "@/server/usecases/online-package";
 import {
   CATALOGUE_RATE, OLD_RATE, balance, buy, expectBooks, expectCatalogueRate, expectLeafPrices, gcPrice, liveOf, ocCompetition, ocDivision,
-  ocOrg, orgLedgerCount, packageLedger, refusal, type Org,
+  ocOrg, orgLedgerCount, packageLedger, refusal, seedSwiss, type Org,
 } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -301,6 +301,26 @@ describe.skipIf(!HAS_DB)("size 256 is off sale", () => {
     expect((await balance(b.o.orgId)).total, "24 came back").toBe(before + 24);
     expect(await liveOf(b.d.id)).toMatchObject({ size: 64, cameras_paid: false, credits_paid: 32, credits_refunded: 24, credits_per_16: CATALOGUE_RATE });
     expect(await expectBooks(idB, "256 with cameras moved to 64")).toBe(2);
+  });
+});
+
+describe.skipIf(!HAS_DB)("a package of 256 holds the rounds it was bought with", () => {
+  it("10 Swiss rounds are still covered and accepted on a stored 256 (its own size includes them); 11 are above any size, and 10 on a 128 is too", async () => {
+    const a = await rig();
+    await oldRatePackage(a.o, a.d.id, 256, false);
+    await seedSwiss(a.o.orgId, a.d.id, 10);
+    // The read the receipt and the open-round gate make: judged at the row's own size, so 10 rounds are not "above the most any size sells".
+    expect(await quoteOf(a.o, a.d.id, 256), "a 256 row with 10 rounds").toMatchObject({ size: 256, rounds: 10, refusal: null, covers: true });
+    const row = (await livePackage(sql, a.d.id))!;
+    expect(() => assertRoundsFit(10, row), "the stage door accepts what the row includes").not.toThrow();
+    expect(() => assertRoundsFit(11, row), "11 is above every size").toThrowError(expect.objectContaining({ code: "ONLINE_ROUNDS_ABOVE_MAX" }));
+    // A 128 row (the largest on sale) includes 9: 10 is above the most any size on sale includes.
+    const b = await rig();
+    await oldRatePackage(b.o, b.d.id, 128, false);
+    await seedSwiss(b.o.orgId, b.d.id, 10);
+    expect(await quoteOf(b.o, b.d.id, 128), "a 128 row with 10 rounds").toMatchObject({ rounds: 10, refusal: "rounds_above_max", covers: false });
+    const rowB = (await livePackage(sql, b.d.id))!;
+    expect(() => assertRoundsFit(10, rowB)).toThrowError(expect.objectContaining({ code: "ONLINE_ROUNDS_ABOVE_MAX" }));
   });
 });
 

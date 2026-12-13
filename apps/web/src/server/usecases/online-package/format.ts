@@ -85,12 +85,13 @@ export function assertOnlineFormat(kinds: readonly string[]): void {
 }
 
 /** ROUNDS: `rounds` Swiss rounds against the live row. No row (not online) and a FROZEN row (a round has opened: a round added
- *  mid-event is free, P11) are never asked. Above 10 is ABOVE_MAX whatever the size (P10); above what the row's size includes is
+ *  mid-event is free, P11) are never asked. Above the most any size on sale includes (9) is ABOVE_MAX whatever the size (P10); above what the row's size includes is
  *  NEED_SIZE with the size that covers them. A paid row is judged exactly like an unpaid one: the size it paid for. */
 export function assertRoundsFit(rounds: number, row: PackageRow | null): void {
   if (row === null || row.frozenAt !== null) return;
-  if (sizeForRounds(rounds) === null) throw roundsAboveMax(rounds);
-  if (rounds > includedRounds(row.size)) throw roundsNeedSize(row.size, rounds);
+  // Past what the row's own size includes: above what any size on sale includes is ABOVE_MAX, else the size that covers them is NEED_SIZE. A stored
+  // 256 (off sale) still holds the 10 it includes.
+  if (rounds > includedRounds(row.size)) throw sizeForRounds(rounds) === null ? roundsAboveMax(rounds) : roundsNeedSize(row.size, rounds);
 }
 
 /** ROUNDS in the caller's transaction (the division lock held): reads the live row, and the Swiss rounds the division's stages

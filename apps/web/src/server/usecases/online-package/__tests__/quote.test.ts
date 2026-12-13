@@ -74,7 +74,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, statementTexts, type Tx } from "@/lib/db";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
-import { ONLINE_SIZES, includedRounds, packagePrice, type OnlineSize } from "@/lib/online-chess-package";
+import { ONLINE_SIZES, ONLINE_SIZES_STORED, includedRounds, packagePrice, type OnlineSize } from "@/lib/online-chess-package";
+import { pinCatalogueRate } from "./_oc-rig";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import {
   creditBalance, creditBreakdown, grantMonthlyStreamCredits, recordPurchase, streamMonthlyGrantKey, streamMonthlyPeriod,
@@ -88,7 +89,8 @@ const HAS_DB = !!process.env.DATABASE_URL;
 
 /** Global Constraints: "Included rounds: 16→6, 32→7, 64→8, 128→9, 256→10". */
 const INCLUDED: Record<OnlineSize, number> = { 16: 6, 32: 7, 64: 8, 128: 9, 256: 10 };
-const MOST_ROUNDS = 10;
+/** The most rounds any size ON SALE includes: 128's 9. A 256 row (off sale since plan-limits PR 4) still includes its 10 (`INCLUDED`), but nothing new is bought for more. */
+const MOST_ROUNDS = 9;
 
 /** The database's clock at the start of the file, and the UTC months either side of it (set in beforeAll). */
 let DB_NOW: Date;
@@ -108,7 +110,7 @@ beforeAll(async () => {
   const lastMonth = new Date(Date.UTC(DB_NOW.getUTCFullYear(), DB_NOW.getUTCMonth() - 1, 15, 12));
   LAST_PERIOD = streamMonthlyPeriod(lastMonth);
   expect(LAST_PERIOD, "premise: two different months").not.toBe(THIS_PERIOD);
-  for (const s of ONLINE_SIZES) expect(includedRounds(s), `premise: the leaf's rounds for ${s} are the Global Constraints'`).toBe(INCLUDED[s]);
+  for (const s of ONLINE_SIZES_STORED) expect(includedRounds(s), `premise: the leaf's rounds for ${s} are the Global Constraints'`).toBe(INCLUDED[s]);
 });
 
 afterAll(async () => {
@@ -148,6 +150,11 @@ describe("lastDayOfUtcMonth: the last day of the UTC month, as an ISO date", () 
 });
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The catalogue's credits per 16 players this suite's typed figures are made at: the table of a package bought before the ruling (1: 16→1/2,
+ *  32→2/4 ...). The quote's RULES (refusals, splits, the camera, the plan cap) do not depend on the rate, so the suite keeps its figures; the
+ *  catalogue's rate of 2, and a package kept at the old one beside it, are `rate.test.ts`'s. */
+const Q16 = 1;
 
 type Policy = "off" | "optional" | "required";
 const POLICIES: readonly Policy[] = ["off", "optional", "required"];
@@ -248,7 +255,7 @@ const pay = (r: Rig, credits: number, rate = r.rate) =>
 
 /** A paid package: the debit as Task 5 writes it (the real writer), then the row. */
 async function paidRig(o: { size: OnlineSize; cameras: boolean; monthly?: number; pack?: number; lastMonth?: boolean }): Promise<Rig & { credits: number }> {
-  const credits = packagePrice(o.size, o.cameras);
+  const credits = packagePrice(o.size, o.cameras, Q16);
   const r = await rig({ monthly: o.monthly ?? 0, pack: o.pack ?? credits + 40, size: o.size });
   await pay(r, credits);
   await settlePackage(r.packageId, { size: o.size, cameras: o.cameras, paid: credits, refunded: 0, forfeited: 0 });
@@ -271,7 +278,7 @@ function expectSplitInvariant(q: PackageQuote): void {
 const quote = async (
   r: Rig, size: OnlineSize, o: { cameras?: boolean; facts?: Partial<PackageFacts>; rate?: number } = {},
 ): Promise<PackageQuote> => {
-  const q = await inTx((tx) => quoteLocked(tx, { orgId: r.orgId, divisionId: r.divisionId, size, cameras: o.cameras, rate: o.rate ?? r.rate }, { ...FACTS0, ...o.facts }));
+  const q = await inTx((tx) => quoteLocked(tx, { orgId: r.orgId, divisionId: r.divisionId, size, cameras: o.cameras, rate: o.rate ?? r.rate, creditsPer16: Q16 }, { ...FACTS0, ...o.facts }));
   expectSplitInvariant(q);
   return q;
 };
@@ -458,7 +465,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
             const q = await quote(r, size, { facts: { cameras }, cameras: answer });
             // Task 15: an answer is what the package will be; no answer, the division as it stands.
             const wantCameras = answer ?? cameras;
-            const want = packagePrice(size, wantCameras);
+            const want = packagePrice(size, wantCameras, Q16);
             const label = `row ${r === withRow} size ${size} cameras ${cameras} answer ${answer}`;
             expect(q, label).toMatchObject({ size, cameras: wantCameras, price: want, owed: want, take: { monthly: 0, pass: 0, pack: want }, back: null, balance: 100, refusal: null });
             checked += 1;
@@ -466,10 +473,10 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
         }
       }
     }
-    expect(checked, "unpaid cases judged").toBe(2 * 5 * 2 * 3);
+    expect(checked, "unpaid cases judged: with and without a row x the four sizes on sale x 2 camera facts x 3 answers").toBe(2 * 4 * 2 * 3);
     // The Global Constraints' own table, typed: the sweep's oracle is the leaf, these pin the leaf's numbers.
-    expect([16, 32, 64, 128, 256].map((s) => packagePrice(s as OnlineSize, false))).toEqual([1, 2, 4, 8, 16]);
-    expect([16, 32, 64, 128, 256].map((s) => packagePrice(s as OnlineSize, true))).toEqual([2, 4, 8, 16, 32]);
+    expect([16, 32, 64, 128, 256].map((s) => packagePrice(s as OnlineSize, false, Q16))).toEqual([1, 2, 4, 8, 16]);
+    expect([16, 32, 64, 128, 256].map((s) => packagePrice(s as OnlineSize, true, Q16))).toEqual([2, 4, 8, 16, 32]);
   });
 
   it("paid sweep: paid at every size × camera state, quoted at every size × camera fact × camera answer — owed = price − price already paid", async () => {
@@ -477,10 +484,10 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
     let down = 0;
     let up = 0;
     let same = 0;
-    for (const paidSize of ONLINE_SIZES) {
+    for (const paidSize of ONLINE_SIZES_STORED) { // a row can still HOLD the size that left sale
       for (const paidCameras of [false, true]) {
         const r = await paidRig({ size: paidSize, cameras: paidCameras, pack: 100 });
-        const balance = 100 - packagePrice(paidSize, paidCameras);
+        const balance = 100 - packagePrice(paidSize, paidCameras, Q16);
         for (const size of ONLINE_SIZES) {
           for (const cameras of [false, true]) {
             for (const answer of [undefined, false, true]) {
@@ -488,8 +495,8 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
               // Task 15 fix I2: the answer is what the package will be (No returns the camera price, Yes charges it); with no answer the
               // quote is at the division's SETTING as it stands - never the camera a paid row holds - exactly as the receipt opens.
               const wantCameras = answer ?? cameras;
-              const price = packagePrice(size, wantCameras);
-              const owed = price - packagePrice(paidSize, paidCameras);
+              const price = packagePrice(size, wantCameras, Q16);
+              const owed = price - packagePrice(paidSize, paidCameras, Q16);
               const label = `paid ${paidSize}/${paidCameras} → ${size} cameras ${cameras} answer ${answer}`;
               expect(q.cameras, label).toBe(wantCameras);
               expect(q.price, label).toBe(price);
@@ -508,7 +515,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
         }
       }
     }
-    expect(checked, "paid cases judged").toBe(5 * 2 * 5 * 2 * 3);
+    expect(checked, "paid cases judged: 5 sizes a row can hold x 2 camera states, each quoted at the 4 sizes on sale x 2 facts x 3 answers").toBe(5 * 2 * 4 * 2 * 3);
     // Anti-vacuity: the sweep reaches all three outcomes.
     expect(down, "move downs").toBeGreaterThan(20);
     expect(up, "pays").toBeGreaterThan(20);
@@ -554,17 +561,17 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
 
   it("paid 16 WITH the camera, then the setting turned Off: a change to 32 is quoted at the setting (No) against what was paid; Yes re-charges no camera already paid (fix I2)", async () => {
     const r = await paidRig({ size: 16, cameras: true, pack: 20 });
-    const paid = packagePrice(16, true);
+    const paid = packagePrice(16, true, Q16);
     // The setting is off (every rig's competition, the division storing nothing): the answer the receipt opens at is No.
-    expect(await quote(r, 32), "no answer = the setting = No").toMatchObject({ cameras: false, owed: packagePrice(32, false) - paid });
-    expect(await quote(r, 32, { cameras: false }), "the receipt's No: the same quote").toMatchObject({ cameras: false, owed: packagePrice(32, false) - paid });
-    expect(packagePrice(32, false) - paid, "premise: 32 without the camera costs what 16 with it did").toBe(0);
+    expect(await quote(r, 32), "no answer = the setting = No").toMatchObject({ cameras: false, owed: packagePrice(32, false, Q16) - paid });
+    expect(await quote(r, 32, { cameras: false }), "the receipt's No: the same quote").toMatchObject({ cameras: false, owed: packagePrice(32, false, Q16) - paid });
+    expect(packagePrice(32, false, Q16) - paid, "premise: 32 without the camera costs what 16 with it did").toBe(0);
     // Yes at 32: the size's difference at the camera rate, the camera paid at 16 counted - not the camera again on top.
-    expect(await quote(r, 32, { cameras: true }), "Yes").toMatchObject({ cameras: true, owed: packagePrice(32, true) - paid });
-    expect(packagePrice(32, true) - paid, "Yes adds only the size, not a second camera").toBeLessThan(packagePrice(32, true) - packagePrice(16, false));
+    expect(await quote(r, 32, { cameras: true }), "Yes").toMatchObject({ cameras: true, owed: packagePrice(32, true, Q16) - paid });
+    expect(packagePrice(32, true, Q16) - paid, "Yes adds only the size, not a second camera").toBeLessThan(packagePrice(32, true, Q16) - packagePrice(16, false, Q16));
     // At the paid size: Yes is no change at all (0); the setting (No) is the camera refund.
     expect(await quote(r, 16, { cameras: true }), "Yes at the paid size").toMatchObject({ owed: 0, take: null, back: null });
-    expect(await quote(r, 16), "the setting at the paid size").toMatchObject({ cameras: false, owed: packagePrice(16, false) - paid });
+    expect(await quote(r, 16), "the setting at the paid size").toMatchObject({ cameras: false, owed: packagePrice(16, false, Q16) - paid });
   });
 
   it("an answer a stage's own policy contradicts is refused by name (the division setting cannot carry it); no answer is never refused", async () => {
@@ -573,7 +580,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: price and what is owed", () => {
     for (const [stagePolicy, contradicted] of [["off", true], ["required", false]] as const) {
       const r = await rig({ pack: 20 });
       await seedStage(r.orgId, r.divisionId, "swiss", { rounds: 3 }, stagePolicy);
-      const e = await inTx((tx) => quoteLocked(tx, { orgId: r.orgId, divisionId: r.divisionId, size: 64, cameras: contradicted, rate: 0 }, FACTS0)).catch((x: unknown) => x);
+      const e = await inTx((tx) => quoteLocked(tx, { orgId: r.orgId, divisionId: r.divisionId, size: 64, cameras: contradicted, rate: 0, creditsPer16: Q16 }, FACTS0)).catch((x: unknown) => x);
       expect(e, `stage ${stagePolicy}`).toMatchObject({ status: 409, code: "online_camera_set_by_stage" });
       // the answer the stage already gives is quoted
       expect(await quote(r, 64, { cameras: !contradicted }), `stage ${stagePolicy}: its own answer`).toMatchObject({ cameras: !contradicted, refusal: null });
@@ -737,7 +744,7 @@ function oraclePlanAllows(size: number, cap: number | null): boolean {
 }
 
 describe.skipIf(!HAS_DB)("quoteLocked: refusals", () => {
-  it("below_held sweep: every size × held (0, size−1, size, size+1) — refused only above the size, a full division is not refused; 256 with 257 held is refused", async () => {
+  it("below_held sweep: every size on sale × held (0, size−1, size, size+1) — refused only above the size, a full division is not refused; a 256 row is off sale first", async () => {
     const r = await rig({ pack: 100 });
     let checked = 0;
     let refused = 0;
@@ -750,14 +757,15 @@ describe.skipIf(!HAS_DB)("quoteLocked: refusals", () => {
         if (q.refusal !== null) refused += 1;
       }
     }
-    expect(checked, "cases judged").toBe(5 * 4);
-    expect(refused, "one refused case per size").toBe(5);
-    // The backfilled division (Task 2): it holds more than 256 (stored before the cap) and the migration gave it size 256.
-    expect((await quote(r, 256, { facts: { held: 257 } })).refusal).toBe("below_held");
-    expect((await quote(r, 256, { facts: { held: 256 } })).refusal).toBeNull();
+    expect(checked, "cases judged").toBe(4 * 4);
+    expect(refused, "one refused case per size").toBe(4);
+    // The backfilled division (Task 2): it holds more than 256 (stored before the cap) and the migration gave it size 256. 256 is off sale
+    // now, so what a new payment at it is refused for is that, before it counts the places (the order: frozen, not_on_sale, below_held ...).
+    expect((await quote(r, 256, { facts: { held: 257 } })).refusal).toBe("not_on_sale");
+    expect((await quote(r, 256, { facts: { held: 256 } })).refusal).toBe("not_on_sale");
   });
 
-  it("plan sweep: every size × plan cap (none, ladder values, 48, 96, 192, 512) — P17", async () => {
+  it("plan sweep: every size on sale × plan cap (none, ladder values, 48, 96, 192, 512) — P17", async () => {
     const r = await rig({ pack: 100 });
     const caps: (number | null)[] = [null, 16, 32, 48, 64, 96, 128, 192, 256, 512];
     let checked = 0;
@@ -770,15 +778,19 @@ describe.skipIf(!HAS_DB)("quoteLocked: refusals", () => {
         if (q.refusal !== null) refused += 1;
       }
     }
-    expect(checked, "cases judged").toBe(5 * caps.length);
-    expect(refused, "refused cases").toBeGreaterThan(10);
-    // P17's worked example, typed: a plan of 96 may buy 128 but not 256, and 64 as ever.
+    expect(checked, "cases judged").toBe(4 * caps.length);
+    // P17's sentence over the four sizes on sale: cap 16 refuses 32, 64 and 128 (3); cap 32 refuses 64 and 128 (2); cap 48 allows the 64 above it and
+    // refuses 128 (1); cap 64 refuses 128 (1); caps 96 and over, and none, refuse nothing (0) - typed from the rule, not counted from the code.
+    expect(refused, "refused cases").toBe(3 + 2 + 1 + 1);
+    // P17's worked example, typed: a plan of 96 may buy 128 (the smallest size at or above it), and 64 as ever; a plan of 64 may not buy 128.
     expect((await quote(r, 128, { facts: { planCap: 96 } })).refusal).toBeNull();
-    expect((await quote(r, 256, { facts: { planCap: 96 } })).refusal).toBe("plan");
+    expect((await quote(r, 128, { facts: { planCap: 64 } })).refusal).toBe("plan");
     expect((await quote(r, 64, { facts: { planCap: 96 } })).refusal).toBeNull();
+    // 256 is off sale: that comes before the plan is asked.
+    expect((await quote(r, 256, { facts: { planCap: 96 } })).refusal).toBe("not_on_sale");
   });
 
-  it("rounds sweep: every size × counted rounds 0..12 — over the size's included rounds is `rounds`, over 10 is `rounds_above_max` (P10)", async () => {
+  it("rounds sweep: every size on sale × counted rounds 0..12 — over the size's included rounds is `rounds`, over 9 (128's) is `rounds_above_max` (P10)", async () => {
     const r = await rig({ pack: 100 });
     let checked = 0;
     const seen = new Set<string>();
@@ -792,12 +804,12 @@ describe.skipIf(!HAS_DB)("quoteLocked: refusals", () => {
         checked += 1;
       }
     }
-    expect(checked, "cases judged").toBe(5 * 13);
+    expect(checked, "cases judged").toBe(4 * 13);
     expect([...seen].sort(), "the sweep reaches all three answers").toEqual(["null", "rounds", "rounds_above_max"]);
-    // The brief's own cases: 7 rounds on a 16 is refused for the size, 11 for every size.
+    // The brief's own cases: 7 rounds on a 16 is refused for the size, 10 for every size (256 left sale: 128's 9 is the most one buys).
     expect((await quote(r, 16, { facts: { rounds: 7 } })).refusal).toBe("rounds");
-    expect((await quote(r, 256, { facts: { rounds: 11 } })).refusal).toBe("rounds_above_max");
-    expect((await quote(r, 256, { facts: { rounds: 10 } })).refusal).toBeNull();
+    expect((await quote(r, 128, { facts: { rounds: 10 } })).refusal).toBe("rounds_above_max");
+    expect((await quote(r, 128, { facts: { rounds: 9 } })).refusal).toBeNull();
   });
 
   it("refusals: a frozen row — paid and grandfathered-unpaid alike — whatever else is true", async () => {
@@ -812,12 +824,15 @@ describe.skipIf(!HAS_DB)("quoteLocked: refusals", () => {
     const old = await rig({ pack: 100, size: 256 });
     await sql`update division_online_packages set frozen_at = created_at where id = ${old.packageId}`;
     expect(await quote(old, 256)).toMatchObject({ refusal: "frozen", take: null, back: null });
-    // An unfrozen row of the same shape is not refused (the premise that the refusal is the freeze's).
+    // An unfrozen row of the same shape is refused for what it is (the premise that the refusal above is the freeze's, and wins): 256 is off sale.
     const fresh = await rig({ pack: 100, size: 256 });
-    expect((await quote(fresh, 256)).refusal).toBeNull();
+    expect((await quote(fresh, 256)).refusal).toBe("not_on_sale");
+    // ... and an unfrozen row at a size on sale is not refused at all.
+    const onSale = await rig({ pack: 100, size: 128 });
+    expect((await quote(onSale, 128)).refusal).toBeNull();
   });
 
-  it("refusal precedence: frozen, then below_held, then plan, then rounds_above_max, then rounds", async () => {
+  it("refusal precedence: frozen, then not_on_sale, then below_held, then plan, then rounds_above_max, then rounds", async () => {
     const r = await rig({ pack: 100, size: 32 });
     const frozen = await rig({ pack: 100, size: 32 });
     await sql`update division_online_packages set frozen_at = created_at where id = ${frozen.packageId}`;
@@ -825,6 +840,10 @@ describe.skipIf(!HAS_DB)("quoteLocked: refusals", () => {
       ["frozen + below_held", frozen, 16, { held: 40 }, "frozen"],
       ["frozen + plan", frozen, 64, { planCap: 32 }, "frozen"],
       ["frozen + rounds", frozen, 16, { rounds: 11 }, "frozen"],
+      ["frozen + not_on_sale", frozen, 256, { held: 300, planCap: 32, rounds: 11 }, "frozen"],
+      ["not_on_sale + below_held", r, 256, { held: 300 }, "not_on_sale"],
+      ["not_on_sale + plan", r, 256, { planCap: 32 }, "not_on_sale"],
+      ["not_on_sale + rounds_above_max", r, 256, { rounds: 11 }, "not_on_sale"],
       ["below_held + plan", r, 32, { held: 40, planCap: 16 }, "below_held"],
       ["below_held + rounds", r, 16, { held: 20, rounds: 7 }, "below_held"],
       ["below_held + rounds_above_max", r, 16, { held: 20, rounds: 11 }, "below_held"],
@@ -835,7 +854,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: refusals", () => {
     for (const [label, rg, size, facts, want] of cases) {
       expect((await quote(rg, size, { facts })).refusal, label).toBe(want);
     }
-    expect(cases.length, "cases judged").toBe(9);
+    expect(cases.length, "cases judged").toBe(13);
   });
 
   it("a refusal carries no split: owed still says the arithmetic, take and back are null", async () => {
@@ -863,10 +882,10 @@ describe.skipIf(!HAS_DB)("quoteLocked: refusals", () => {
     const mine = await rig({ pack: 10 });
     const theirs = await rig({ pack: 10 });
     await expect(
-      inTx((tx) => quoteLocked(tx, { orgId: mine.orgId, divisionId: theirs.divisionId, size: 16, rate: 0 }, FACTS0)),
+      inTx((tx) => quoteLocked(tx, { orgId: mine.orgId, divisionId: theirs.divisionId, size: 16, rate: 0, creditsPer16: Q16 }, FACTS0)),
     ).rejects.toMatchObject({ status: 404 });
     await expect(
-      inTx((tx) => quoteLocked(tx, { orgId: mine.orgId, divisionId: randomUUID(), size: 16, rate: 0 }, FACTS0)),
+      inTx((tx) => quoteLocked(tx, { orgId: mine.orgId, divisionId: randomUUID(), size: 16, rate: 0, creditsPer16: Q16 }, FACTS0)),
     ).rejects.toMatchObject({ status: 404 });
     // A package row naming the division of one org and the org of another ("cannot happen"; the row's own FKs do not tie them).
     await sql`update division_online_packages set org_id = ${theirs.orgId} where id = ${mine.packageId}`;
@@ -1035,7 +1054,7 @@ describe.skipIf(!HAS_DB)("quoteLocked: covers — the paid package covers the di
     let checked = 0;
     let covered = 0;
     let uncovered = 0;
-    for (const size of ONLINE_SIZES) {
+    for (const size of ONLINE_SIZES_STORED) { // a paid row at the size that left sale still covers what it holds
       for (const camerasPaid of [false, true]) {
         const r = await paidRig({ size, cameras: camerasPaid, pack: 100 });
         const other: OnlineSize = size === 16 ? 32 : 16;
@@ -1171,6 +1190,7 @@ describe.skipIf(!HAS_DB)("onlinePackageQuote: the read the price line and the re
     const CAMERA_PRICE: Record<number, number> = { 16: 2, 32: 4, 64: 8, 128: 16, 256: 32 }; // the leaf's priced table, as pinned above
 
     const r = await rig({ pack: 50, size: SIZE, division: { competition: "required", division: null } });
+    await pinCatalogueRate(r.orgId, Q16); // this read prices at the org's catalogue rate: the suite's typed figures are at `Q16`
     await sql`insert into org_entitlement_overrides (org_id, feature_key, int_value, reason) values (${r.orgId}, 'entrants.per_division.max', ${proCap!}, 'test - the limit Pro holds')`;
     await invalidateOrgEntitlements(r.orgId);
     await seedStage(r.orgId, r.divisionId, "swiss", { rounds: COUNTED_ROUNDS - 3 });
@@ -1238,6 +1258,7 @@ describe.skipIf(!HAS_DB)("onlinePackageQuote: the read the price line and the re
 
   it("a paid, frozen package answers `frozen` on the read too, and the camera answer rides through - either way, it is fixed like the size", async () => {
     const paid = await paidRig({ size: 32, cameras: false, pack: 10 });
+    await pinCatalogueRate(paid.orgId, Q16);
     expect(await onlinePackageQuote(authFor(paid.orgId), paid.divisionId, 32, true)).toMatchObject({ cameras: true, price: 4, owed: 2 });
     expect(await onlinePackageQuote(authFor(paid.orgId), paid.divisionId, 32, false)).toMatchObject({ cameras: false, price: 2, owed: 0 });
     await sql`update division_online_packages set frozen_at = now() where id = ${paid.packageId}`;

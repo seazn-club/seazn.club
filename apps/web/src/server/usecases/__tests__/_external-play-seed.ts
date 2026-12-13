@@ -7,7 +7,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { boardgame } from "@seazn/engine/sports/boardgame";
 import { sql } from "@/lib/db";
-import { sizeFor, type OnlineSize } from "@/lib/online-chess-package";
+import { sizeFor, type OnlineSaleSize } from "@/lib/online-chess-package";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -20,7 +20,7 @@ import { startDivision } from "../schedule";
 import { createStagesOnLegacyOnline } from "./_legacy-online-stage";
 import { PLAY_SCOPES, upsertLichessLink } from "../external-accounts";
 import { lockDivisionForCap } from "@/server/external-play/online-entrant-cap";
-import { livePackage, payOnlinePackageInTx, quoteLocked, readPackageFacts, writeOnlineSize } from "../online-package";
+import { livePackage, payOnlinePackageInTx, quoteLocked, readOnlineRate, readPackageFacts, writeOnlineSize } from "../online-package";
 import { creditBreakdown, lockOrg, streamMonthlyRate } from "../stream-credits";
 
 // A linked seed now seals a REAL token (T2), so `upsertLichessLink` needs
@@ -80,6 +80,9 @@ export async function paySeededPackage(owner: AuthCtx, divisionId: string): Prom
   if (!owner.userId) throw new Error("paySeededPackage: the owner has no user to name as the payer");
   const userId = owner.userId;
   const rate = await streamMonthlyRate(owner.orgId);
+  // The catalogue's credits per 16 players, read before the transaction as the pay door does (a pooled read cannot run inside one).
+  const [{ competition_id: competitionId }] = await sql<{ competition_id: string }[]>`select competition_id from divisions where id = ${divisionId}`;
+  const creditsPer16 = await readOnlineRate(owner.orgId, competitionId);
   await sql.begin(async (tx) => {
     await lockDivisionForCap(tx, divisionId);
     // Priced as if the division's policy said "camera on" (`cameras: true`): the camera price without the answer's write (see above).
@@ -90,7 +93,7 @@ export async function paySeededPackage(owner: AuthCtx, divisionId: string): Prom
       await writeOnlineSize(tx, { orgId: owner.orgId, divisionId, divisionName: d!.name, size: sizeFor(facts.held)! });
       row = (await livePackage(tx, divisionId))!;
     }
-    const quote = await quoteLocked(tx, { orgId: owner.orgId, divisionId, size: row.size, rate }, facts);
+    const quote = await quoteLocked(tx, { orgId: owner.orgId, divisionId, size: row.size, rate, creditsPer16 }, facts);
     if (quote.shortBy !== null) {
       await lockOrg(tx, owner.orgId);
       const { total } = await creditBreakdown(tx, owner.orgId);
@@ -99,7 +102,7 @@ export async function paySeededPackage(owner: AuthCtx, divisionId: string): Prom
         values (${owner.orgId}, ${quote.shortBy}, 'grant', 'pack', ${total + quote.shortBy}, 'test seed: an online division paid for')`;
     }
     await payOnlinePackageInTx(
-      tx, { orgId: owner.orgId, divisionId, userId, size: row.size, expectedOwed: quote.owed }, facts, { rate },
+      tx, { orgId: owner.orgId, divisionId, userId, size: row.size, expectedOwed: quote.owed }, facts, { rate, creditsPer16 },
     );
   });
 }
@@ -550,7 +553,7 @@ export async function seedOnlineSwiss(opts: {
    *  generator leaves before Start (check-in capacity R3: the pre-mint job serves that paired board). */
   divisionStarted?: boolean;
   /** Online Chess credits: the package size chosen at creation (the create door's default, P14, when omitted). */
-  onlineSize?: OnlineSize;
+  onlineSize?: OnlineSaleSize;
   /** Online Chess credits: the division's package, PAID by default (`paySeededPackage`). */
   onlinePackage?: SeedPackage;
 }): Promise<SeedOnlineSwissResult> {

@@ -66,7 +66,7 @@ beforeEach(() => {
 /** A package row as the pay door leaves it: only what the builders read. */
 const row = (size: OnlineSize, cameras: boolean): PackageRow => ({
   id: "pkg", orgId: ORG, divisionId: "div", divisionName: "Open", size, camerasPaid: cameras, creditsPaid: price(size, cameras),
-  creditsRefunded: 0, creditsForfeited: 0, paidAt: new Date(), paidBy: USER, frozenAt: null, refundedAt: null, createdAt: new Date(),
+  creditsRefunded: 0, creditsForfeited: 0, creditsPer16: 1, paidAt: new Date(), paidBy: USER, frozenAt: null, refundedAt: null, createdAt: new Date(),
 });
 
 /** A pay door's answer for a payment of `owed` credits, the quote the door acted on. */
@@ -281,7 +281,7 @@ describe("payEvent: the pay door's own result, as an event", () => {
     expect(payEvent(paid({ size: 64, cameras: false, owed: 4, take: { monthly: 0, pass: 0, pack: 4 }, applied: false }), { ...CTX, paidBefore: true })).toBeNull();
   });
 
-  it("every size of the ladder, with and without cameras: the first payment's credits are the price table's cell (anti-vacuity: 10 cells)", () => {
+  it("every size on sale, with and without cameras: the first payment's credits are the price table's cell (anti-vacuity: 8 cells)", () => {
     let cells = 0;
     for (const size of ONLINE_SIZES) {
       for (const cameras of [false, true]) {
@@ -293,7 +293,7 @@ describe("payEvent: the pay door's own result, as an event", () => {
         cells += 1;
       }
     }
-    expect(cells).toBe(10);
+    expect(cells, "the four sizes on sale x 2 camera answers").toBe(8);
   });
 
   it("a charge the door did not split cannot be made into an event: it is LOGGED and skipped (null), never a throw and never a silent zero", () => {

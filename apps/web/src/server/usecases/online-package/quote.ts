@@ -115,8 +115,9 @@ export function refusalFor(size: OnlineSize, facts: PackageFacts, frozen: boolea
   if (frozen) return "frozen";
   if (size < facts.held) return "below_held";
   if (!sizeAllowedByPlan(size, facts.planCap)) return "plan";
-  if (sizeForRounds(facts.rounds) === null) return "rounds_above_max";
-  if (facts.rounds > includedRounds(size)) return "rounds";
+  // Rounds the size does not include: above what any size on sale includes there is no size to move to (`rounds_above_max`); a size that is
+  // not on sale (a stored 256, which includes 10) still holds the rounds it was bought with.
+  if (facts.rounds > includedRounds(size)) return sizeForRounds(facts.rounds) === null ? "rounds_above_max" : "rounds";
   return null;
 }
 

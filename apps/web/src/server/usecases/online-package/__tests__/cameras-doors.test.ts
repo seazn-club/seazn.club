@@ -46,7 +46,7 @@ import { onlinePackageQuote, payOnlinePackage } from "@/server/usecases/online-p
 import { assertCamerasPaidFor, divisionsNeedingCameraUpgrade } from "@/server/usecases/online-package/format";
 import { CAMERA_POLICY_CHANGED } from "@/server/external-play/camera-policy";
 import {
-  balance, buy, CLOCK, freeze, gcPrice, liveOf, ocCompetition, ocDivision, ocOrg, packagesOf, pay, refusal, spendTheMonth, suffix, type Org,
+  balance, buy, CLOCK, freeze, gcPriceOld as gcPrice, liveOf, ocCompetition, ocDivision, ocOrgAtOldRate as ocOrg, packagesOf, pay, refusal, spendTheMonth, suffix, type Org,
 } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;

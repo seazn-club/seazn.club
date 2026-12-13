@@ -64,7 +64,7 @@ import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/onli
 import { applyPackageDelete, onlinePackageQuote, payOnlinePackage, type RefundedPackage } from "@/server/usecases/online-package";
 import { livePackageById } from "@/server/usecases/online-package/read";
 import {
-  buy, CLOCK, expectLeafPrices, freeze, gcPrice, liveOf, ocCompetition, ocDivision, ocOrg, pay, refusal, spendTheMonth, type Org,
+  buy, CLOCK, expectLeafPrices, freeze, gcPriceOld as gcPrice, liveOf, ocCompetition, ocDivision, ocOrgAtOldRate as ocOrg, pay, refusal, spendTheMonth, type Org,
 } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -171,9 +171,9 @@ describe.skipIf(!HAS_DB)("the pay door sends its events after the commit", () =>
     const stale = await refusal(payOnlinePackage(o.auth, d.id, { size: 64, expectedOwed: 1 }));
     expect(stale.code, "premise: a stale total is refused").toBe(ONLINE_PACKAGE_CODES.quoteChanged);
     const poor = await ocOrg();
-    await spendTheMonth(poor.orgId); // the month spent, nothing bought: a 256 cannot be paid
+    await spendTheMonth(poor.orgId); // the month spent, nothing bought: a 128 with the camera (16 credits) cannot be paid
     const pd = await ocDivision(poor, await ocCompetition(poor));
-    const short = await refusal(payOnlinePackage(poor.auth, pd.id, { size: 256, expectedOwed: gcPrice(256) }));
+    const short = await refusal(payOnlinePackage(poor.auth, pd.id, { size: 128, cameras: true, expectedOwed: gcPrice(128, true) }));
     expect(short.status, "premise: a short balance is refused").toBe(402);
     expect(eventsOf(o.orgId), "refused payments are no event").toHaveLength(1);
     expect(eventsOf(poor.orgId)).toHaveLength(0);

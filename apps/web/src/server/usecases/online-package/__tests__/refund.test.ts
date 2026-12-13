@@ -4,7 +4,7 @@
 // the unpaid refusals) and through the division delete (the door every organiser reaches).
 //
 // Where the expected numbers come from — never from refund.ts, quote.ts or ledger.ts:
-//   * the price is the Global Constraints' table (`gcPrice`: 256 without cameras = 16, 64 = 4, 32 = 2), held against the leaf;
+//   * the price is the Global Constraints' table (`gcPrice` at the old rate the org is pinned to: 128 WITH cameras = 16 - 256 without them left sale, and costs the same - 64 = 4, 32 = 2), held against the leaf;
 //   * the split of a debit (included first, then bought, P4) and of a return (bought first, then included of this month, then
 //     forfeited, P21) is the spec's, over buckets the case PUT there: 4 included credits left this month, a 20 pack.
 //
@@ -27,13 +27,13 @@ import { deleteDivision } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { livePackageById, refundOnlinePackageLocked } from "@/server/usecases/online-package";
 import {
-  backdateOrgLedger, balance, buy, expectBooks, expectLeafPrices, freeze, gcPrice, liveOf, ocCompetition, ocDivision, ocOrg,
+  backdateOrgLedger, balance, buy, expectBooks, expectLeafPrices, freeze, gcPriceOld as gcPrice, liveOf, ocCompetition, ocDivision, ocOrgAtOldRate as ocOrg,
   orgLedgerCount, packageById, packageLedger, pay, refusal, spendTheMonth,
 } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const ALWAYS = process.env.ONLINE_CHESS_ALWAYS;
-/** The case's buckets: 4 included credits left this month, a 20 pack; the package is 256 without cameras (16). */
+/** The case's buckets: 4 included credits left this month, a 20 pack; the package is 128 with cameras (16: 256 without them left sale, the figures are the same). */
 const INCLUDED = 4;
 const PACK = 20;
 const PAID = 16;
@@ -43,7 +43,7 @@ beforeAll(() => {
   process.env.ONLINE_CHESS_ALWAYS = "1";
   forgetOnlineChessFlagCache();
   expectLeafPrices();
-  expect(gcPrice(256)).toBe(PAID);
+  expect(gcPrice(128, true)).toBe(PAID);
 });
 afterAll(async () => {
   if (ALWAYS === undefined) delete process.env.ONLINE_CHESS_ALWAYS;
@@ -53,13 +53,13 @@ afterAll(async () => {
 
 const inTx = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> => sql.begin(fn) as unknown as Promise<T>;
 
-/** An org with 4 included credits left and a 20 pack, an online division, its package PAID at 256 (4 included + 12 bought). */
+/** An org with 4 included credits left and a 20 pack, an online division, its package PAID at 128 with cameras (4 included + 12 bought). */
 async function paidRig() {
   const o = await ocOrg();
   await spendTheMonth(o.orgId, INCLUDED);
   await buy(o.orgId, PACK);
   const d = await ocDivision(o, await ocCompetition(o));
-  await pay(o, d.id, 256);
+  await pay(o, d.id, 128, true);
   const pkg = await liveOf(d.id);
   expect(await packageLedger(pkg.id), "premise: included first, then bought (P4)").toEqual([
     { reason: "consume", bucket: "monthly", delta: -INCLUDED },
@@ -125,21 +125,21 @@ describe.skipIf(!HAS_DB)("the full refund of a package (§7.4 item 4)", () => {
   });
 
   it("move down then full refund never return more than was paid — inside the month, and across it with a forfeit", async () => {
-    // Inside the month: 256 → 64 returns 12 (bought first, P21), the refund the last 4 (included, this month).
+    // Inside the month: 128 with cameras → 64 returns 12 (bought first, P21), the refund the last 4 (included, this month).
     const a = await paidRig();
-    const down = await pay(a.o, a.d.id, 64);
-    expect(down.quote.owed).toBe(-(gcPrice(256) - gcPrice(64)));
+    const down = await pay(a.o, a.d.id, 64, false);
+    expect(down.quote.owed).toBe(-(gcPrice(128, true) - gcPrice(64)));
     expect(await refundNow(a.pkg.id), "the move down took the bought first: the last 4 are included").toEqual({ pack: 0, pass: 0, monthly: gcPrice(64), forfeited: 0, passEnded: 0 });
     const p = (await packageById(a.pkg.id))!;
     expect(p.credits_refunded + p.credits_forfeited, "refunded + forfeited = paid").toBe(PAID);
     expect(p.credits_refunded).toBe(PAID);
     expect(await balance(a.o.orgId)).toEqual({ monthly: INCLUDED, pass: 0, pack: PACK, total: INCLUDED + PACK });
 
-    // Across the month: 256 → 32 after the month turned returns the 12 bought and forfeits 2 of the 4 expired included
+    // Across the month: 128 with cameras → 32 after the month turned returns the 12 bought and forfeits 2 of the 4 expired included
     // credits; the refund then forfeits the other 2 (never the same 2 twice) and returns nothing.
     const b = await paidRig();
     await backdateOrgLedger(b.o.orgId);
-    const d2 = await pay(b.o, b.d.id, 32);
+    const d2 = await pay(b.o, b.d.id, 32, false);
     expect(d2.quote.back, "the receipt's split").toEqual({ pack: PAID - INCLUDED, pass: 0, monthly: 0, forfeited: INCLUDED - gcPrice(32), passEnded: 0 });
     expect(await refundNow(b.pkg.id)).toEqual({ pack: 0, pass: 0, monthly: 0, forfeited: gcPrice(32), passEnded: 0 });
     const q = (await packageById(b.pkg.id))!;
