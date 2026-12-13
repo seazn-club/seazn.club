@@ -411,8 +411,8 @@ export async function startBroadcast(
   // W5 BEFORE the storage read (controller ruling, B4 fix round): a Go live with no phone to stream from asks Cloudflare
   // nothing. The probe is `admit` itself on everything it can weigh without storage, so the plan gates and
   // `active_session` (F-A5) still outrank W5 in admit's own order; only W5's answers are taken here — `phone_not_paired`
-  // and, since the owner's 2026-10-09 split, `phone_not_responding` — and every other refusal is left to the admission
-  // below, measurement included (ruling 13). Nothing was measured, so this refusal records no storage snapshot. The
+  // and, since the owner's 2026-10-09 split, `phone_not_responding` — and the courts limit (D2 fix 1, M1, below); every other
+  // refusal is left to the admission below, measurement included (ruling 13). Nothing was measured, so this refusal records no storage snapshot. The
   // destination doors above still answer first (§17.10).
   const early = admit({
     overlay, relay, balance, restartWithinReuseWindow, creditCost, targetBelongsToOrg: true, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
@@ -421,7 +421,11 @@ export async function startBroadcast(
     headroomMinutes: reservationMinutes(body.mode, MAX_DURATION_MINUTES), maxDurationMinutes: MAX_DURATION_MINUTES,
     activeSessionId: (await activeSessionIdFor(fixtureId)) ?? priorMachineSessionId,
   });
-  if (!early.ok && (early.refusal === "phone_not_paired" || early.refusal === "phone_not_responding")) refuse(early, 0);
+  // D2 fix 1 (M1): the courts limit is taken here too. Left to the admission, a start this count refused had no broadcast prepared
+  // (the probe below fails), and a court freed before the transaction's count (the storage read sits between them) admitted it onto
+  // an API-backed destination with none: a PreparedMismatchError, a 500. It outranks nothing: `admit` answered it in its own order,
+  // with everything above the courts passed, and the transaction's count, under the organisation's lock, stays the authority on a pass.
+  if (!early.ok && (early.refusal === "phone_not_paired" || early.refusal === "phone_not_responding" || early.refusal === "courts_at_once")) refuse(early, 0);
   // M1 (B2 review): a saved key that will not open is refused BEFORE the storage read below — the first provider call a
   // create makes for itself — so an unreadable Go live asks Cloudflare nothing at all. A PROBE only: it answers solely for
   // this org's ACTIVE row (an archived or foreign id falls through to `admit`'s 404, never an oracle), only when `admit`
