@@ -233,6 +233,9 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // lines and says the comparison lists every row: `PASS_COMPARE_ROWS.map` is unfiltered, only the pass COLUMNS are), 'one pass, one competition' ("a second cannot be
 // added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
+  // Owner-approved 2026-12-13 (plan-limits D8): the sentence "An Event Pass is built for one big event: more divisions and bigger draws than Pro, for {{pass:window}}."
+  // (surface 7), the same line the pricing page prints beside the ticket. Read against the plan table: the pass holds more divisions and more teams or players per
+  // division than Pro (pass-comparison.test.ts asserts it on the live catalogue), and the window is the same token the opening paragraph uses.
   // RE-APPROVED 2026-12-13 (plan-limits D8, owner decision: Community 16, Pro 64, Event Pass 128): three surfaces, the third being the Pro offer paragraph (the pass now raises the teams or players per division as well: 128 against Pro's 64, both plan tokens), read against plan_entitlements' entrants.per_division.max
   // and lib/pass-comparison.ts (`upgrade.limit.entrants`): the 'pass raises its competition' sentence and the comparison table's entrants row now say 'teams or players per division'
   // (a place is one team, pair or player) and every figure is still a plan token.
@@ -247,6 +250,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "8ea5b3a5f33cba51",
   "f7b07ebbc2cb7f07",
   "c27678f55e74fd41",
+  "a56736ce6a60ceba",
   "198b83a447e2ab00",
   "72d25d5c1ac4d390",
   "7bc95c0f047118eb",

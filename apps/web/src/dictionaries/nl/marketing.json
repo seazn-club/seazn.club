@@ -105,6 +105,7 @@
   "pricing.pass.per": " / evenement",
   "pricing.pass.from": "vanaf",
   "pricing.pass.note": "Eenmalig. Geen abonnement. {window} vanaf je eerste wedstrijd.",
+  "pricing.pass.vsPro": "Een Event Pass is gemaakt voor één groot evenement: meer divisies en grotere velden dan Pro, gedurende {window}.",
   "pricing.pass.span.days.one": "{count} dag",
   "pricing.pass.span.days.other": "{count} dagen",
   "pricing.pass.rung.m": "M",

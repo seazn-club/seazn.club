@@ -64,6 +64,7 @@ import {
 } from "@/lib/currency";
 import { PRICING_RAIL_SPORTS, pricingRailKey, PRICING_RAIL_FOOTER_KEY } from "@/lib/pricing-rail";
 import { PRICING_PLAN_KEYS } from "@/lib/pricing-matrix";
+import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import enMarketing from "@/dictionaries/en/marketing.json";
 import esMarketing from "@/dictionaries/es/marketing.json";
 import frMarketing from "@/dictionaries/fr/marketing.json";
@@ -87,19 +88,21 @@ const M_PRICE = formatMinor(passPrice("usd", "event_pass"), "usd");
  * rungs differ on, plus `registration.fee_bps` for the fee pills and the
  * pass/Pro comparator.
  *
- * NOT a mirror of the live matrix. The figures are V577's SHAPE: the pass and Pro have a NULL entrants cell (each format's own
- * maximum, never "unlimited"), the pass beats Pro on divisions, and `event_pass_l`'s rows (still in the database until the contract migration) differ from the pass's on purpose so a
+ * NOT a mirror of the live matrix. The figures are the SHAPE of the owner's decision of 2026-12-13: every sold plan states a
+ * teams-or-players figure (Community 16, Pro 64, the pass 128), the pass beats Pro on divisions (15 against 10) and on places per
+ * division, and `event_pass_l`'s rows (still in the database until the contract migration) differ from the pass's on purpose so a
  * stub that quoted the retired rung would show. The live figures are pinned against `plan_entitlements` by
  * lib/__tests__/pricing-cards.test.ts and lib/__tests__/pricing-crossover.test.ts, which is where that job belongs. Every
  * assertion in this file that quotes a figure reads it back out of THIS table (`cellOf`), so a number lives in one place.
  */
 const LIVE = [
   { plan_key: "community", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 4 },
-  { plan_key: "event_pass", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 25 },
+  { plan_key: "event_pass", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 15 },
   { plan_key: "event_pass_l", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 20 },
-  { plan_key: "community", feature_key: "entrants.per_division.max", bool_value: null, int_value: 32 },
-  // null int_value on a PRESENT row = no plan ceiling: the format's own maximum applies.
-  { plan_key: "event_pass", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
+  { plan_key: "community", feature_key: "entrants.per_division.max", bool_value: null, int_value: 16 },
+  // Owner decision 2026-12-13: the pass 128, Pro 64, Community 16. (A null int_value on a PRESENT row would be no plan ceiling: the format's
+  // own maximum applies - the cases below that move a cell to null drive that wording.)
+  { plan_key: "event_pass", feature_key: "entrants.per_division.max", bool_value: null, int_value: 128 },
   { plan_key: "event_pass_l", feature_key: "entrants.per_division.max", bool_value: null, int_value: 512 },
   // The fee ladder the fee pills and the comparator are derived from, in BASIS POINTS (the key a charge reads): community 5%,
   // pass 2.5%, pro 3%. The pass's decimal is the case an integer-percent column could not say.
@@ -109,8 +112,8 @@ const LIVE = [
   { plan_key: "pro", feature_key: "registration.fee_bps", bool_value: null, int_value: 300 },
   { plan_key: "community", feature_key: "competitions.max_active", bool_value: null, int_value: 2 },
   { plan_key: "pro", feature_key: "competitions.max_active", bool_value: null, int_value: null },
-  { plan_key: "pro", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 15 },
-  { plan_key: "pro", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
+  { plan_key: "pro", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 10 },
+  { plan_key: "pro", feature_key: "entrants.per_division.max", bool_value: null, int_value: 64 },
   // The streaming-credit chips. The L rung's figure differs from M's on purpose: the stub must quote M's.
   { plan_key: "community", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 5 },
   { plan_key: "event_pass", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 10 },
@@ -135,6 +138,12 @@ const withCell = (plan: string, feature: string, int_value: number | null): type
   ...LIVE.filter((r) => !(r.plan_key === plan && r.feature_key === feature)),
   { plan_key: plan, feature_key: feature, bool_value: null, int_value },
 ];
+
+/** The table with the pass's places per division NULL (no plan ceiling: the format's own maximum applies), and with Pro's NULL as well. The
+ *  fixture itself holds figures for every plan (the owner's decision of 2026-12-13); the NULL wording is a state a cell can still be in, and
+ *  the cases that drive it start from these. */
+const NULL_PASS = withCell("event_pass", "entrants.per_division.max", null);
+const NULL_BOTH: typeof LIVE = [...NULL_PASS.filter((r) => !(r.plan_key === "pro" && r.feature_key === "entrants.per_division.max")), { plan_key: "pro", feature_key: "entrants.per_division.max", bool_value: null, int_value: null }];
 
 /** The markup of ONE element, found by an attribute on its opening tag and closed by counting nested `<div>`s. Scoping a copy
  *  assertion to the element it is about stops a sentence the page prints ELSEWHERE (the card bullet says the same words as the
@@ -204,6 +213,56 @@ describe("/pricing's box office board (R14)", () => {
   });
 });
 
+// Owner-approved 2026-12-13: one line beside the Event Pass ticket says what the pass is for. Its "for 30 days" is the window the ticket's own
+// note prints (one source, `passSpanFor`), and the line is shown only while the plan table backs "more divisions and bigger draws than Pro".
+describe("/pricing's line on what the Event Pass is for (owner-approved 12-13)", () => {
+  const lineOf = (markup: string): string | null => {
+    const m = /<p[^>]*data-pass-vs-pro[^>]*>[\s\S]*?<\/p>/.exec(markup);
+    return m === null ? null : textOfMarkup(m[0]).trim();
+  };
+  const DICTS: Record<string, Record<string, string>> = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing };
+
+  it("says the owner's sentence in English, with the window the ticket's note prints", async () => {
+    const { markup, plain } = await render();
+    expect(lineOf(markup)).toBe(`An Event Pass is built for one big event: more divisions and bigger draws than Pro, for ${PASS_WINDOW_DAYS} days.`);
+    expect(plain, "the note on the same ticket names the same window").toContain(`${PASS_WINDOW_DAYS} days from your first match`);
+  });
+
+  it("is there in all four locales, the window filled in from the same constant and no placeholder left", async () => {
+    let checked = 0;
+    for (const [lang, dict] of Object.entries(DICTS)) {
+      const [before, after] = dict["pricing.pass.vsPro"]!.split("{window}") as [string, string];
+      expect(after, `${lang}: the sentence has exactly one window slot`).toBeDefined();
+      const line = lineOf((await render(LIVE, lang)).markup);
+      expect(line, `${lang}: the line is on the ticket`).not.toBeNull();
+      expect(line!.startsWith(before), `${lang}: the sentence before the window`).toBe(true);
+      expect(line!.endsWith(after), `${lang}: the sentence after the window`).toBe(true);
+      const window = line!.slice(before.length, line!.length - after.length);
+      expect(window, `${lang}: the window is the pass's own number of days`).toContain(String(PASS_WINDOW_DAYS));
+      expect(line, `${lang}: no placeholder left`).not.toMatch(/[{}]/);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+    expect(new Set(Object.values(DICTS).map((d) => d["pricing.pass.vsPro"])).size, "four different sentences, not one copied").toBe(4);
+  });
+
+  it("is shown only while the pass is bigger than Pro on both sizes: a tie, a NULL cell or a Pro with no cap each take it off", async () => {
+    expect(lineOf((await render()).markup), "the positive pair: the fixture's pass is bigger on both").not.toBeNull();
+    const cases: [string, typeof LIVE][] = [
+      ["divisions tied", withCell("event_pass", "divisions.per_competition.max", cellOf("pro", "divisions.per_competition.max"))],
+      ["places per division tied", withCell("event_pass", "entrants.per_division.max", cellOf("pro", "entrants.per_division.max"))],
+      ["the pass's places NULL (the format's own maximum)", withCell("event_pass", "entrants.per_division.max", null)],
+      ["Pro's places NULL (no plan cap)", withCell("pro", "entrants.per_division.max", null)],
+    ];
+    let checked = 0;
+    for (const [name, rows] of cases) {
+      expect(lineOf((await render(rows)).markup), name).toBeNull();
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every way to lose the claim was driven").toBe(4);
+  });
+});
+
 /** The Event Pass answer's words about its AI credits, worked by hand: the count in its own plural, and when they expire. */
 const AI_TOP_UP: Record<string, (n: number) => string> = {
   en: (n) => `a one-time AI credit top-up (+${n} AI credit${n === 1 ? "" : "s"}) that expires when the pass ends`,
@@ -214,7 +273,7 @@ const AI_TOP_UP: Record<string, (n: number) => string> = {
 
 describe("/pricing's Event Pass ticket sells only the rung that is on sale", () => {
   it("the stub quotes the pass's price, caps and one-time credits — never the retired rung's", async () => {
-    const { markup, text, plain } = await render();
+    const { markup, text, plain } = await render(NULL_PASS);
     const stub = textOfMarkup(elementOf(markup, 'data-pass-stub="true"'));
     expect(markup, "the stub itself").toContain("data-pass-stub");
     expect(markup, 'the M slot').toContain('data-pass-stub-slot="m"');
@@ -287,7 +346,7 @@ describe("/pricing's Event Pass ticket sells only the rung that is on sale", () 
     // The dormancy half: the stub must not consult a rung it does not
     // render. It reads `event_pass` alone, so `event_pass_l`'s rows going
     // missing must be invisible to it.
-    const { markup, plain } = await render(LIVE.filter((r) => r.plan_key !== "event_pass_l"));
+    const { markup, plain } = await render(NULL_PASS.filter((r) => r.plan_key !== "event_pass_l"));
     expect(plain).toContain(M_PRICE);
     expect(textOfMarkup(elementOf(markup, 'data-pass-stub="true"'))).toContain(
       enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(cellOf("event_pass", "divisions.per_competition.max"))),
@@ -836,7 +895,7 @@ describe("/pricing reads every figure from its source", () => {
   });
 
   it("a NULL entrants cell reads 'Format maximum' in the comparison table, twice, and never as an infinity", async () => {
-    const { markup } = await render();
+    const { markup } = await render(NULL_BOTH);
     const table = /<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)?.[1];
     expect(table, "the table itself").toBeTruthy();
     const label = decode(enMarketing["pricing.matrix.entrants.per_division.max"]);
@@ -855,8 +914,8 @@ describe("/pricing reads every figure from its source", () => {
   it("a MISSING entrants row is a dash in the table and no bullet on the card, never 'Format maximum'", async () => {
     // The other half of the NULL special case: only a PRESENT NULL cell is the format's own maximum. A row that is not there (a
     // table that failed to load for Pro) says nothing about a ceiling, so the table prints a dash and the Pro card drops its bullet.
-    const rows = LIVE.filter((r) => !(r.plan_key === "pro" && r.feature_key === "entrants.per_division.max"));
-    expect(rows.length, "premise: exactly one row was dropped").toBe(LIVE.length - 1);
+    const rows = NULL_PASS.filter((r) => !(r.plan_key === "pro" && r.feature_key === "entrants.per_division.max"));
+    expect(rows.length, "premise: exactly one row was dropped").toBe(NULL_PASS.length - 1);
     const { markup, plain } = await render(rows);
     const table = /<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!;
     const label = decode(enMarketing["pricing.matrix.entrants.per_division.max"]);
@@ -885,7 +944,7 @@ describe("/pricing reads every figure from its source", () => {
     let checked = 0;
     for (const locale of ["en", "es", "fr", "nl"]) {
       const d = DICT[locale]!;
-      const { plain } = await render(LIVE, locale);
+      const { plain } = await render(NULL_PASS, locale);
       const question = decode(d["pricing.faq.eventPass.q"]!);
       const at = plain.indexOf(question);
       expect(at, `${locale}: the question is on the page`).toBeGreaterThanOrEqual(0);

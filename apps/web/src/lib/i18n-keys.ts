@@ -7022,6 +7022,7 @@ export type DictionaryKey =
   | "pricing.pass.stub.caps"
   | "pricing.pass.stub.capsFormatMax"
   | "pricing.pass.stub.label"
+  | "pricing.pass.vsPro"
   | "pricing.pro.annualBilled"
   | "pricing.pro.annualSaving"
   | "pricing.pro.annualToggle"

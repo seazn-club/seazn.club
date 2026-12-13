@@ -105,6 +105,7 @@
   "pricing.pass.per": " / event",
   "pricing.pass.from": "from",
   "pricing.pass.note": "One-time. No subscription. {window} from your first match.",
+  "pricing.pass.vsPro": "An Event Pass is built for one big event: more divisions and bigger draws than Pro, for {window}.",
   "pricing.pass.span.days.one": "{count} day",
   "pricing.pass.span.days.other": "{count} days",
   "pricing.pass.rung.m": "M",

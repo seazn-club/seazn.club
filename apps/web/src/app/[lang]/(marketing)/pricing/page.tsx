@@ -25,6 +25,7 @@ import {
   MARKETING_SPAN_KEY,
 } from "@/lib/pricing-cards";
 import { PASS_SPAN, passSpanFor } from "@/lib/event-pass-dates";
+import { passOutgrowsPro } from "@/lib/pass-comparison";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import {
   formatMinor,
@@ -242,6 +243,12 @@ export default async function PricingPage({
   // page already resolves the viewer this way (MarketingNav → /dashboard).
   // Fail soft to the anonymous column — a marketing page must render even if
   // the session or the plan read is unavailable.
+  const passBiggerThanPro = passOutgrowsPro({
+    passDivisions: matrix["divisions.per_competition.max"]?.[offeredRung.key]?.int_value,
+    proDivisions: matrix["divisions.per_competition.max"]?.pro?.int_value,
+    passEntrants: matrix["entrants.per_division.max"]?.[offeredRung.key]?.int_value,
+    proEntrants: matrix["entrants.per_division.max"]?.pro?.int_value,
+  });
   const passCta = await passColumnCta().catch(() => "signup" as const);
   const proMonthly = formatMinor(proPrice("monthly", currency), currency);
 
@@ -372,6 +379,13 @@ export default async function PricingPage({
                     <p className="max-w-[48ch] text-[0.9375rem] leading-snug text-[#5a4b78]">
                       {t(d, "pricing.pass.note", { window: passSpanFor(d, lang, PASS_SPAN.window, MARKETING_SPAN_KEY) })}
                     </p>
+                    {/* Owner-approved 2026-12-13: what the pass is FOR, said beside the ticket. Shown only while the plan table backs it
+                        (`passOutgrowsPro`), and its "for 30 days" is the same window the note above prints. */}
+                    {passBiggerThanPro && (
+                      <p className="mt-2 max-w-[48ch] text-[0.9375rem] font-medium leading-snug text-night" data-pass-vs-pro>
+                        {t(d, "pricing.pass.vsPro", { window: passSpanFor(d, lang, PASS_SPAN.window, MARKETING_SPAN_KEY) })}
+                      </p>
+                    )}
                   </div>
 
                   {/* the lit tear-off stub: serial, ADMIT ONE, the M rung and

@@ -13,6 +13,8 @@ A pass costs {{price:event_pass}} in dollars, euros, pounds and rupees, and you 
 
 ## What changes for the competition
 
+An Event Pass is built for one big event: more divisions and bigger draws than Pro, for {{pass:window}}.
+
 The pass raises its competition to **{{plan:divisions.per_competition.max:event_pass}} divisions**, with teams or players per division up to {{plan:entrants.per_division.max:event_pass}}.
 
 | | Community | Event Pass | Pro |

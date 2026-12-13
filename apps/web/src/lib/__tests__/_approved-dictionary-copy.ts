@@ -63,6 +63,17 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   },
   {
     file: "marketing",
+    key: "pricing.pass.vsPro",
+    why: "what the pass is FOR, one line beside the ticket on the public pricing page (owner-approved 2026-12-13). Two claims, both read from the plan table: 'more divisions' (the pass holds more per competition than Pro) and 'bigger draws' (the pass holds more teams or players per division than Pro), and a window, the same {window} the ticket's note prints (lib/event-pass-dates.ts passSpanFor). The page shows the line only while passOutgrowsPro (lib/pass-comparison.ts) says both claims hold.",
+    text: {
+      en: "An Event Pass is built for one big event: more divisions and bigger draws than Pro, for {window}.",
+      es: "Un Pase de Evento está hecho para un gran evento: más divisiones y cuadros más grandes que Pro, durante {window}.",
+      fr: "Un Pass Événement est fait pour un grand événement : plus de divisions et des tableaux plus grands que Pro, pendant {window}.",
+      nl: "Een Event Pass is gemaakt voor één groot evenement: meer divisies en grotere velden dan Pro, gedurende {window}.",
+    },
+  },
+  {
+    file: "marketing",
     key: "pricing.faq.eventPass.a",
     why: "what the pass buys, for how long, and the size of the one-time credit grant. REWRITTEN 2026-09-05 (owner decision: the L rung comes off sale): the answer described two sizes and told the reader to 'pick the size at checkout', and there is one size on sale, so both halves were describing a purchase that cannot be made. It now describes the rung a buyer can actually reach. Every figure re-read against the code before this text was pinned: caps from plan_entitlements through `capsPhrase` in lib/pricing-cards.ts (event_pass = 25 divisions and a NULL entrants cell since V577, so the answer reads the format-maximum wording from `pricing.faq.eventPass.capsFormatMax`; a numeric cap reads `pricing.faq.eventPass.caps`; the entry is hidden when the caps do not read), the grant as the `{credits}` placeholder, filled by the pricing page from the offered rung's own `ai.credits.monthly` row (the same row lib/pass-ai-credits.ts pays at purchase; the entry is hidden when that row does not read, like the caps), the fee pair, which is `{passFee}` against `{communityFee}` since A2b (filled by the pricing page from registration.fee_bps on event_pass and on community through feeNumber, so a reprice or a decimal rate cannot leave it typed; the entry is hidden when a rate does not read), the duration from V328/V334. Pinned per locale by 'the Event Pass answer quotes the live caps of every rung on sale' in dictionary-copy-truth, which reads SELLABLE_PASS_KEYS and additionally forbids the HIDDEN rung's numbers appearing here — the L rung said 'no entrant limit at all' in all four locales for a whole wave after V393 gave it a real 512-entrant cap, so no rule anywhere lets a cap go back to a word. The rung's own matrix is still checked (pricing-matrix.test.ts, entitlements-sql-parity.test.ts): dormant, not deleted. C2b (2026-12-08): the duration sentence is the owner-approved one (30 days from the first match, buy early if you like, ends 90 days after the purchase at the latest); the figures are the {window} and {stop} slots from lib/event-pass-window.ts, and the free slot is stated as lasting until the pass ends. C3 (2026-12-08): the count is a phrase of its own with a plural (`pricing.faq.eventPass.credits`), and the answer says the credits expire when the pass ends (event-pass/credits.ts).",
     text: {

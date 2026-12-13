@@ -105,6 +105,7 @@
   "pricing.pass.per": " / evento",
   "pricing.pass.from": "desde",
   "pricing.pass.note": "Pago único. Sin suscripción. {window} desde tu primer partido.",
+  "pricing.pass.vsPro": "Un Pase de Evento está hecho para un gran evento: más divisiones y cuadros más grandes que Pro, durante {window}.",
   "pricing.pass.span.days.one": "{count} día",
   "pricing.pass.span.days.other": "{count} días",
   "pricing.pass.rung.m": "M",

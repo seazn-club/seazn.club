@@ -105,6 +105,7 @@
   "pricing.pass.per": " / événement",
   "pricing.pass.from": "à partir de",
   "pricing.pass.note": "Ponctuel. Sans abonnement. {window} à compter de votre premier match.",
+  "pricing.pass.vsPro": "Un Pass Événement est fait pour un grand événement : plus de divisions et des tableaux plus grands que Pro, pendant {window}.",
   "pricing.pass.span.days.one": "{count} jour",
   "pricing.pass.span.days.other": "{count} jours",
   "pricing.pass.rung.m": "M",

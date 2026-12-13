@@ -21,6 +21,7 @@ import {
   PASS_COMPARE_FEATURES,
   PASS_COMPARE_ROWS,
   compareCell,
+  passOutgrowsPro,
   rowCovers,
 } from "@/lib/pass-comparison";
 
@@ -345,5 +346,51 @@ describe.skipIf(!HAS_DB)("the table's rows against the live matrix", () => {
     expect(free!.int_value, "community's entrants ceiling is finite").toBeTypeOf("number");
     expect(pass!.int_value === null || pass!.int_value > free!.int_value!, "the pass lifts it").toBe(true);
     expect(seen.has("pro|entrants.per_division.max"), "pro has an entrants row").toBe(true);
+  });
+});
+
+// The sentence "An Event Pass is built for one big event: more divisions and bigger draws than Pro" (owner-approved 2026-12-13) is on the
+// pricing page and in the pass help page. It is true only while the pass holds more of both than Pro does; `passOutgrowsPro` is the page's guard.
+describe("passOutgrowsPro", () => {
+  const base = { passDivisions: 15, proDivisions: 10, passEntrants: 128, proEntrants: 64 };
+  it("is yes when the pass holds more divisions and more places than Pro, and no when either is level or lower (each side moved alone)", () => {
+    expect(passOutgrowsPro(base)).toBe(true);
+    const cases: [string, Partial<typeof base>][] = [
+      ["divisions level", { passDivisions: 10 }],
+      ["divisions lower", { passDivisions: 9 }],
+      ["places level", { passEntrants: 64 }],
+      ["places lower", { passEntrants: 63 }],
+    ];
+    for (const [name, change] of cases) expect(passOutgrowsPro({ ...base, ...change }), name).toBe(false);
+    expect(cases.length, "anti-vacuity: every way to lose the claim was driven").toBe(4);
+  });
+  it("is no for a cell that is not a whole number: a missing row, the NULL that means the format's own maximum, a fraction", () => {
+    const cases: [string, Partial<Record<keyof typeof base, number | null | undefined>>][] = [
+      ["pass divisions missing", { passDivisions: undefined }],
+      ["pro divisions NULL", { proDivisions: null }],
+      ["pass places NULL", { passEntrants: null }],
+      ["pro places NULL", { proEntrants: null }],
+      ["pass places a fraction", { passEntrants: 128.5 }],
+    ];
+    for (const [name, change] of cases) expect(passOutgrowsPro({ ...base, ...change } as typeof base), name).toBe(false);
+    expect(cases.length).toBe(5);
+  });
+});
+
+describe.skipIf(!HAS_DB)("the pass is bigger than Pro on the live catalogue, so the sentence that says so is true", () => {
+  it("reads the four cells the pricing page reads: more divisions and more places per division with a pass than on Pro", async () => {
+    const rows = await sql<{ plan_key: string; feature_key: string; int_value: number | null }[]>`
+      select plan_key, feature_key, int_value from plan_entitlements
+      where plan_key in ('event_pass', 'pro') and feature_key in ('divisions.per_competition.max', 'entrants.per_division.max')`;
+    expect(rows.length, "anti-vacuity: both plans state both keys").toBe(4);
+    const at = (plan: string, key: string) => rows.find((r) => r.plan_key === plan && r.feature_key === key)?.int_value;
+    expect(
+      passOutgrowsPro({
+        passDivisions: at("event_pass", "divisions.per_competition.max"),
+        proDivisions: at("pro", "divisions.per_competition.max"),
+        passEntrants: at("event_pass", "entrants.per_division.max"),
+        proEntrants: at("pro", "entrants.per_division.max"),
+      }),
+    ).toBe(true);
   });
 });
