@@ -40,6 +40,7 @@ import { ordinalText, type OrdinalKeys } from "@/lib/bestnth-basis-note";
 import { stageKindLabel } from "@/lib/stage-kind-label";
 import type { CompetitionTemplate, TemplateStage } from "@/server/templates/schema";
 import { templateEntrantTotal } from "@/server/templates/summary";
+import { templateOverLimit } from "@/lib/template-entrant-limit";
 import { isAnyDivision, resolveTemplate, stageShapes } from "@/server/templates/resolve";
 import type { SportOption } from "@/components/v2/division-builder";
 import { CATCH_ALL_SPORT } from "@/lib/division-builder/model";
@@ -349,10 +350,13 @@ export function TemplateCard({
   template,
   msg,
   onSelect,
+  entrantCap = null,
 }: {
   template: CompetitionTemplate;
   msg: Msg;
   onSelect: () => void;
+  /** The plan's places per division for this organisation (`getLimit`; null: no limit, or not read). A draw above it is said on the card. */
+  entrantCap?: number | null;
 }) {
   // Reuses templateStructureChain — the SAME per-division composition
   // helper TemplateDetailSheet's Structure line uses below — one call per
@@ -361,6 +365,8 @@ export function TemplateCard({
   // so this is byte-identical to calling it once; a future multi-division
   // template gets the same disambiguation automatically instead of drifting.
   const structure = template.divisions.map((division) => templateStructureChain(msg, division)).join(" → ");
+  // A field the template fixes (an any-sport template's is chosen in its sheet) that the plan cannot hold: said BEFORE the card is picked.
+  const over = templateOverLimit(template.divisions.filter((division) => !isAnyDivision(division)), entrantCap);
   return (
     <button
       type="button"
@@ -376,6 +382,11 @@ export function TemplateCard({
           ? structure
           : `${structure} · ${msg("templates.gallery.entrantCount", { count: templateEntrantTotal(template) })}`}
       </span>
+      {over && (
+        <span data-testid="template-card-over-limit" className="min-w-0 text-xs font-medium text-amber-800 [overflow-wrap:anywhere]">
+          {msg("templates.gallery.overLimit", { cap: over.cap, draw: over.draw })}
+        </span>
+      )}
       <span className="text-xs font-medium text-purple-500 underline underline-offset-2">
         {msg("templates.gallery.cta")}
       </span>
@@ -390,9 +401,12 @@ export function TemplateDetailSheet({
   publicDashboardUpgrade,
   viewerPlan,
   sports,
+  entrantCap = null,
 }: {
   orgSlug: string;
   template: CompetitionTemplate;
+  /** The plan's places per division (`getLimit`; null: none, or not read): said under the Structure when the draw is above it. */
+  entrantCap?: number | null;
   /** The sports an any-sport template (X-BD-3) can be built on, with their variants and entrant models: the page reads them
    *  as the new-division page does. Unused by a template with a sport of its own. */
   sports: SportOption[];
@@ -427,6 +441,7 @@ export function TemplateDetailSheet({
   const resolved = choice ? resolveTemplate(template, toChoice(choice)) : null;
   const shown = resolved?.ok ? resolved.template : template;
   const progressionLines = templateProgressionLines(msg, shown, locale);
+  const over = templateOverLimit(shown.divisions.filter((division) => !isAnyDivision(division)), entrantCap);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -643,6 +658,16 @@ export function TemplateDetailSheet({
         </div>
         )}
 
+        {over && !(anyDivision && choice === null) && (
+          <p
+            role="status"
+            data-testid="template-detail-over-limit"
+            className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 [overflow-wrap:anywhere]"
+          >
+            {msg("templates.gallery.overLimit", { cap: over.cap, draw: over.draw })}
+          </p>
+        )}
+
         {progressionLines.length > 0 && !(anyDivision && choice === null) && (
           <div>
             <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
@@ -681,8 +706,12 @@ export function TemplateGallery({
   publicSlots,
   viewerPlan,
   sports,
+  entrantCap = null,
 }: {
   orgSlug: string;
+  /** The plan's places per division for this organisation, from `getLimit` (null: no limit, or not read). Each card and the sheet say
+   *  when a template's draw is above it. */
+  entrantCap?: number | null;
   /** The org the blank form's description editor uploads images to. */
   orgId: string;
   /** The sport catalogue for an any-sport template's sheet (X-BD-3), as the new-division page reads it. */
@@ -749,6 +778,7 @@ export function TemplateGallery({
             template={template}
             msg={msg}
             onSelect={() => setDetailKey(template.key)}
+            entrantCap={entrantCap}
           />
         ))}
       </div>
@@ -760,6 +790,7 @@ export function TemplateGallery({
           onClose={() => setDetailKey(null)}
           publicDashboardUpgrade={publicDashboardUpgrade}
           viewerPlan={viewerPlan}
+          entrantCap={entrantCap}
         />
       )}
     </div>

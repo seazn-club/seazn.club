@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { apiJson, type OrgInfo } from "./helpers";
+import { apiJson, planCapSql, type OrgInfo } from "./helpers";
 
 // D1a (P4): create-competition wizard step 0 — template gallery + detail
 // sheet. Pins the acceptance criterion verbatim: pick template -> structure
@@ -38,9 +38,17 @@ test("pick a template, land on the competition page with its structure, see entr
   // entrant guidance BEFORE commit (design doc: "placeholder counts as
   // guidance") — 128 entrants, a single knockout stage, never a fake entrant
   // row.
+  // D8: the draw is larger than this plan's teams-or-players limit (Pro holds 64, owner decision 2026-12-13), so the CARD says so BEFORE it is
+  // picked, with the figure the plan table holds, and the cards whose draw fits (wc32, 32 places) say nothing.
+  const proLimit = await planCapSql("entrants.per_division.max", "pro");
+  expect(proLimit, "premise: Pro holds a finite figure the 128 draw passes").toEqual(expect.any(Number));
+  expect(proLimit as number, "premise: and the 32 draw does not pass it").toBeGreaterThanOrEqual(32);
+  await expect(page.getByTestId("template-card-slam128").getByTestId("template-card-over-limit")).toContainText(String(proLimit));
+  await expect(page.getByTestId("template-card-wc32").getByTestId("template-card-over-limit")).toHaveCount(0);
   await page.getByTestId("template-card-slam128").click();
   const sheet = page.getByRole("dialog");
   await expect(sheet).toBeVisible();
+  await expect(sheet.getByTestId("template-detail-over-limit"), "and the sheet says it again before the form").toContainText(String(proLimit));
   const structure = page.getByTestId("template-detail-structure");
   await expect(structure).toContainText("Knockout");
   await expect(structure).toContainText("128");

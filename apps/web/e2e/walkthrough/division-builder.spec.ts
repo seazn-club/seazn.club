@@ -491,8 +491,8 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   await expect(groups.locator("input")).toBeChecked();
   await page.getByLabel(L["wizard.pools"]!, { exact: true }).fill("3");
   await page.getByTestId("legs-choice").getByText(L["wizard.legsHomeAway"]!, { exact: true }).click();
-  // Plan limits PR 2 (B3): this account is on Pro, which sets no entrant limit, so the picked card says the format's maximum alone - on
-  // the picked card only, never naming Community.
+  // Plan limits PR 2 (B3), D8: this account is on Pro, whose own figure (64, owner decision 2026-12-13) is the lower of the two here, so the picked
+  // card states the number it holds - the plan's figure or the format's maximum, whichever is lower - on the picked card only, never naming Community.
   const proLine = page.getByTestId("division-builder-max-entrants");
   await expect(proLine, "one cap line, on the picked card").toHaveCount(1);
   await expect(proLine).toHaveAttribute("data-cap-line", "format");

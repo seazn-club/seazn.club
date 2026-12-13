@@ -141,9 +141,9 @@ export async function passGrantsSuite(): Promise<void> {
   }
 
   // === entrants.per_division.max — community's cap, lifted on the passed competition =======
-  // Read, never typed. Community's cap comes off the table. The pass states NO cap of its own (a NULL row), so the only ceiling left on
-  // the passed side is the format's: its field is one past what a single league can START, from the engine's own declaration, which
-  // is also what the stage create below needs (a league cannot open that field, and says so with the format's 422, not a plan's 402).
+  // Read, never typed. Community's cap comes off the table and the pass holds its own, higher figure (128, owner decision 2026-12-13). The field
+  // is one past what a single league can START, from the engine's own declaration, which is under the pass's figure (the premise check below
+  // reads both) and is also what the stage create below needs (a league cannot open that field, and says so with the format's 422, not a plan's 402).
   const communityEntrantCap = await planCap("community", "entrants.per_division.max");
   const passEntrantCap = await planFigure("event_pass", "entrants.per_division.max");
   const leagueMax = formatMaxEntrants({ kind: "league" });

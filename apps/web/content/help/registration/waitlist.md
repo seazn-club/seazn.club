@@ -12,7 +12,7 @@ Two things sit outside the queue. **Promote from waitlist** does not check the c
 
 ## Where your plan's limit shows
 
-Only you see where a plan limit stands, never your players. They see **Full · join the waiting list** and nothing about plans. On Community the limit is {{plan:entrants.per_division.max:community}} entrants in one division. It counts entrants, plus sign-ups that were let in and are not entrants yet. A capacity counts differently: it counts the entries that hold a place, so an entrant you added yourself counts towards the plan's limit but not towards a capacity. The meter on a division's row in **Registration** counts the limit's places ("32 of 32 places taken"), including entrants you added yourself.
+Only you see where a plan limit stands, never your players. They see **Full · join the waiting list** and nothing about plans. On Community the limit is {{plan:entrants.per_division.max:community}} teams or players in one division, {{plan:entrants.per_division.max:pro}} on Pro and {{plan:entrants.per_division.max:event_pass}} with an Event Pass. It counts entrants, plus sign-ups that were let in and are not entrants yet. A capacity counts differently: it counts the entries that hold a place, so an entrant you added yourself counts towards the plan's limit but not towards a capacity. The meter on a division's row in **Registration** counts the limit's places ("{{plan:entrants.per_division.max:community}} of {{plan:entrants.per_division.max:community}} places taken" on Community), including entrants you added yourself.
 
 The **Entrants** tab of a division, and the division's row on **Registration**, show a line when the division is close to its limit:
 

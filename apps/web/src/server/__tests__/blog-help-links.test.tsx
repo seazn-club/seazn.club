@@ -17,9 +17,15 @@ import type { ReactElement } from "react";
 
 const sw = vi.hoisted(() => ({ posts: null as null | readonly unknown[] }));
 // An empty matrix would make every page that carries a plan token throw; `registration/waitlist` (the page no real post names, used below)
-// carries one - Community's entrant limit - so that cell is the one the matrix has.
+// carries them - the entrant limit of Community, of Pro and of an Event Pass - so those cells are the ones the matrix has.
 vi.mock("@/lib/pricing-matrix-server", () => ({
-  loadPricingMatrix: vi.fn(async () => ({ "entrants.per_division.max": { community: { bool_value: null, int_value: 32 } } })),
+  loadPricingMatrix: vi.fn(async () => ({
+    "entrants.per_division.max": {
+      community: { bool_value: null, int_value: 32 },
+      pro: { bool_value: null, int_value: 64 },
+      event_pass: { bool_value: null, int_value: 128 },
+    },
+  })),
 }));
 // The article page's serif (components/reading/reading-serif.ts) is next/font, which only exists inside a Next build.
 vi.mock("next/font/google", () => ({ Source_Serif_4: () => ({ variable: "--reading-serif", className: "" }) }));

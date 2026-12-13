@@ -3974,6 +3974,9 @@ export interface PlanCapAxis {
  * anticipated — it was two of the three faults the first sweep of this tree
  * reported, and both were the rule mis-reading correct prose.
  *
+ * It is also NEGATIVE-LOOKAHEAD'd against "teams or players", the visible name of the places-per-division limit since the owner's decision of
+ * 2026-12-13 ("128 teams or players per division" is an entrants claim, not a claim about the number of teams a plan may keep).
+ *
  * `entrants.per_division.max` and `divisions.per_competition.max` are NOT here.
  * They are already guarded, by name and by cell, in the Event Pass block of
  * `help-copy-truth.test.ts`; a second rule over the same claim would make each
@@ -3982,7 +3985,7 @@ export interface PlanCapAxis {
  */
 export const PLAN_CAP_AXES: readonly PlanCapAxis[] = [
   { feature: "clubs.max", column: /^clubs$/i, noun: /\bclubs?\b/i },
-  { feature: "teams.max", column: /^teams$/i, noun: /\bteams?(?!\s+members?\b)\b/i },
+  { feature: "teams.max", column: /^teams$/i, noun: /\bteams?(?!\s+(?:members?|or\s+players?)\b)\b/i },
   { feature: "teams.squad_max", column: /^squad(\s+size)?$/i, noun: /\bsquads?\b/i },
   { feature: "members.max", column: /^(team\s+)?(members|seats)$/i, noun: /\b(members?|seats?)\b/i },
 ];

@@ -325,9 +325,10 @@ describe.skipIf(!HAS_DB)("the catalogue readers refuse what is not there", () =>
     // No event_pass row for the chess price: deliberate (design §6), so the missing-row guard of both readers is reached.
     await expect(planIntFrom(sql, "event_pass", CHESS_PER_16)).rejects.toThrow(/no plan_entitlements row event_pass/);
     await expect(planBool(sql, "event_pass", CHESS_PER_16)).rejects.toThrow(/no plan_entitlements row event_pass/);
-    // Pro's per-division entrants are NULL (unlimited): a real answer for planInt, a refusal for planFiniteInt.
-    expect(await planIntFrom(sql, "pro", "entrants.per_division.max")).toBeNull();
-    await expect(planFiniteInt(sql, "pro", "entrants.per_division.max")).rejects.toThrow(/unlimited/);
+    // Pro's active competitions are NULL (unlimited; Pro's per-division entrants held NULL until the owner's 64 of 2026-12-13): a real answer for
+    // planInt, a refusal for planFiniteInt.
+    expect(await planIntFrom(sql, "pro", "competitions.max_active")).toBeNull();
+    await expect(planFiniteInt(sql, "pro", "competitions.max_active")).rejects.toThrow(/unlimited/);
     // An int row has no bool answer.
     await expect(planBool(sql, "community", COURTS_AT_ONCE)).rejects.toThrow(/no bool_value/);
     // The positive pair: rows that exist read back.

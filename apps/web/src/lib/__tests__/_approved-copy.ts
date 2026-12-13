@@ -77,8 +77,8 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
   {
     id: "plans.md#event-pass-opening",
     find: /^An Event Pass is a one-time payment that lifts one competition/,
-    why: "the pass's scope again, on the page most readers meet first. It said 'for that event's lifetime' until this wave, which V328/V334 contradict. Source of truth: lib/entitlements.ts. RE-APPROVED 2026-09-05 (owner decision: the L rung off sale): the trailing 'it comes in two sizes, and the only difference between them is how big that one event may get' went with the size ladder it introduced. The load-bearing half — 'while that competition is still running' — is untouched, which is the clause this fixture exists to hold. RE-APPROVED 2026-11-22 (Task 14a rewrite): 'lifts one competition while it runs' carries the same clause; the caps are tokens (proseBlocks drops their underscores, which is why the text reads 'percompetition'). RE-APPROVED 2026-12-07 (plan-limits F4): entrants per division is no longer a number on the pass (V577 made it NULL, the format's maximum), so the sentence says 'with entrants per division up to <token>' and the token prints the phrase; the load-bearing clause 'while it runs' is untouched. RE-APPROVED 2026-12-08 (plan-limits C2b): \"while it runs\" became the counted window of `pass_ends_at` (V582), through the `{{pass:window}}` help token.",
-    text: "An Event Pass is a one-time payment that lifts one competition for 30 days, counted from its first match. It raises that competition to {{plan:divisions.percompetition.max:eventpass}} divisions, with entrants per division up to {{plan:entrants.perdivision.max:eventpass}}, and adds most of Pro's features to it. There is no subscription.",
+    why: "the pass's scope again, on the page most readers meet first. It said 'for that event's lifetime' until this wave, which V328/V334 contradict. Source of truth: lib/entitlements.ts. RE-APPROVED 2026-09-05 (owner decision: the L rung off sale): the trailing 'it comes in two sizes, and the only difference between them is how big that one event may get' went with the size ladder it introduced. The load-bearing half — 'while that competition is still running' — is untouched, which is the clause this fixture exists to hold. RE-APPROVED 2026-11-22 (Task 14a rewrite): 'lifts one competition while it runs' carries the same clause; the caps are tokens (proseBlocks drops their underscores, which is why the text reads 'percompetition'). RE-APPROVED 2026-12-07 (plan-limits F4): entrants per division is no longer a number on the pass (V577 made it NULL, the format's maximum), so the sentence says 'with entrants per division up to <token>' and the token prints the phrase; the load-bearing clause 'while it runs' is untouched. RE-APPROVED 2026-12-08 (plan-limits C2b): \"while it runs\" became the counted window of `pass_ends_at` (V582), through the `{{pass:window}}` help token. RE-APPROVED 2026-12-13 (plan-limits D8, owner decision: Community 16, Pro 64, Event Pass 128): the pass now holds a number of its own, 128, and the limit is named 'teams or players per division' (a place is one team, pair or player); the figure is still the token, read against plan_entitlements.",
+    text: "An Event Pass is a one-time payment that lifts one competition for 30 days, counted from its first match. It raises that competition to {{plan:divisions.percompetition.max:eventpass}} divisions, with teams or players per division up to {{plan:entrants.perdivision.max:eventpass}}, and adds most of Pro's features to it. There is no subscription.",
   },
 ];
 
@@ -233,6 +233,9 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // lines and says the comparison lists every row: `PASS_COMPARE_ROWS.map` is unfiltered, only the pass COLUMNS are), 'one pass, one competition' ("a second cannot be
 // added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
+  // RE-APPROVED 2026-12-13 (plan-limits D8, owner decision: Community 16, Pro 64, Event Pass 128): three surfaces, the third being the Pro offer paragraph (the pass now raises the teams or players per division as well: 128 against Pro's 64, both plan tokens), read against plan_entitlements' entrants.per_division.max
+  // and lib/pass-comparison.ts (`upgrade.limit.entrants`): the 'pass raises its competition' sentence and the comparison table's entrants row now say 'teams or players per division'
+  // (a place is one team, pair or player) and every figure is still a plan token.
   // Owner-approved 2026-12-11 (plan-limits C7): the pass's realtime bullet, and the caption of the comparison picture (it names the three screens rows now). `realtime` governs push vs a timer on the slideshow, court screens and public hub (server/tv/court-view.ts); it does not open them.
   // Owner-approved 2026-12-11, second page (changed after the first approval; plan-limits gate-fix point 5, the new "Live scores update instantly" row): the bullet says "live scores that update instantly on the public pages" where it said "the realtime scoreboard", and the caption lists the fourth row.
   // C3 (2026-12-08): the one-time-credits bullet says until when the credits can be spent. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
@@ -244,11 +247,11 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "8ea5b3a5f33cba51",
   "f7b07ebbc2cb7f07",
   "c27678f55e74fd41",
-  "2757b9d63988141a",
+  "198b83a447e2ab00",
   "72d25d5c1ac4d390",
   "7bc95c0f047118eb",
   "dc6c0d1b03ea81a7",
-  "82eb863bafe621ef",
+  "706d0321ece8f9fd",
   "ab2e2ae12553a3ed",
   "cc04b97bd05b9257",
   "38814ac79213129b",
@@ -274,7 +277,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "a0aa3d50e6ac79e4",
   "267ed8149cbec988",
   "0f47d78e0a57fb52",
-  "a5db65ae8b0b9922",
+  "093c16c51b470171",
   "5ca9255bef66b31f",
   "45a84a443dd08718",
   "f0524d4cbc061210",
@@ -300,6 +303,9 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
 // in their own {{#onsale event_pass}} block, so the page stops offering a pass while it is off sale (lib/on-sale.ts). Nothing else on the page moved.
 // PENDING OWNER SIGN-OFF 2026-12-13 (plan-limits PR 4 D2 fix 1, M6): one paragraph added after 'When you reach a limit': how many courts stream at once, through the plan tokens (Community, Pro, Event Pass), and that an OBS stream does not count. Read in full; nothing else on the page moved.
 export const APPROVED_PLANS_INVENTORY: string[] = [
+  // RE-APPROVED 2026-12-13 (plan-limits D8, owner decision: Community 16, Pro 64, Event Pass 128), four surfaces, each read against plan_entitlements' entrants.per_division.max:
+  // the limits table's entrants row, the pass's opening, Pro's opening and Enterprise's "no limits" sentence now say "teams or players per division" (a place is one team, pair or
+  // player); every figure is still a plan token, and Enterprise keeps its typed "No limit".
   // Owner-approved 2026-12-11 (plan-limits C7), two surfaces: the opening paragraph (the slideshow and court screens are on every plan, Community included: `server/tv/__tests__/screens-every-plan.test.ts` opens both as a Community organisation) and the Pro list's realtime bullet (what `realtime` changes is how fast they update).
   // Owner-approved 2026-12-11, second page (changed after the first approval; plan-limits gate-fix point 5): the Pro list's realtime bullet ("live scores that update instantly on the public pages" for "the realtime scoreboard"), and the caption of the Upgrade-to-Pro picture ("live scores updating instantly" for "the realtime scoreboard": the card line says the new row's words).
   // C3 (2026-12-08): the pass paragraph says until when its credits can be spent. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
@@ -320,7 +326,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "7bc95c0f047118eb",
   "b217a47301620eaf",
   "8bfb40fcd8ffe0f8",
-  "527ba306d1edf38a",
+  "36401e883f7dc234",
   "6f9ac73dcaa3d891",
   "898f66f1950b3f2d",
   "bd2d0324288ca7d0",
@@ -330,15 +336,15 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "b3d6a35eb89bf4aa",
   "24b56aca3896efce",
   "8d492ed84863d364",
-  "f5efc5625de91596",
+  "33ab85e02777059c",
   "2a074af93f4c9265",
   "a07947b88760f99c",
-  "61c5fe4c109f83d8",
+  "24e84b06c5058fca",
   "1da46ed0536d69c4",
   "89ef41b18d0a9ebd",
   "e5d08ca88472b094",
   "631d2073630b49af",
-  "a61de7c0f309fb94",
+  "9dab01ca4e2d1286",
   "3051b1364a98c37a",
   "466b9af18f9265c5",
   "d030ba3a1d7ff0ae",
@@ -348,7 +354,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "de40e564e0c514b0",
   "85507f8c30071ee8",
   "1335362aa1c1d4ae",
-  "fcfdfee6d9ddaac2",
+  "dd27df0879d298dc",
   "64292216a6fb9bd2",
   "781ff1aa18a168a6",
   "f8caf2ade16bbe59",

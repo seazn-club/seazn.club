@@ -42,14 +42,21 @@ const HAS_DB = !!process.env.DATABASE_URL;
 const FEE_KEY = "registration.fee_bps";
 
 let CAP = 0;
+/** Pro's and the Event Pass's own figures (owner decision 2026-12-13: 64 and 128), read from the catalogue. */
+let PRO_CAP = 0;
+let PASS_CAP = 0;
 let COMMUNITY_BPS = 0;
 let PRO_BPS = 0;
 beforeAll(async () => {
   if (!HAS_DB) return;
   CAP = await planFiniteInt(sql, "community", ENTRANT_CAP_KEY);
+  PRO_CAP = await planFiniteInt(sql, "pro", ENTRANT_CAP_KEY);
+  PASS_CAP = await planFiniteInt(sql, "event_pass", ENTRANT_CAP_KEY);
   COMMUNITY_BPS = await planFiniteInt(sql, "community", FEE_KEY);
   PRO_BPS = await planFiniteInt(sql, "pro", FEE_KEY);
   expect(CAP, "premise: Community's limit leaves a near band under it").toBeGreaterThan(4);
+  expect(PRO_CAP, "premise: Pro holds more than Community, so an upgrade raises the limit").toBeGreaterThan(CAP);
+  expect(PASS_CAP, "premise: the pass holds more than Pro").toBeGreaterThan(PRO_CAP);
   expect(COMMUNITY_BPS, "premise: Pro's card rate is below Community's, so an upgrade has a saving to tell").toBeGreaterThan(PRO_BPS);
 });
 afterAll(async () => {
@@ -62,10 +69,15 @@ const KIND: Record<Sport, "team" | "individual"> = { football: "team", chess: "i
 
 interface Scene { auth: AuthCtx; competitionId: string; divisionId: string; sport: Sport; plan: ViewerPlan; online: boolean }
 
-/** A fresh organisation on `plan`, one competition, one division. `online`: a chess division that plays online (its package opens at the smallest size). */
-async function scene(sport: Sport, plan: "community" | "pro", opts: { online?: boolean } = {}): Promise<Scene> {
+/** A fresh organisation on `plan`, one competition, one division. `online`: a chess division that plays online (its package opens at the smallest size).
+ *  `unlimited` is a Pro organisation whose limit staff lifted (an override with no figure: null is the answer "no limit"), the one shape with no plan
+ *  limit since Pro itself holds a figure; its viewer plan is Pro. */
+async function scene(sport: Sport, plan: "community" | "pro" | "unlimited", opts: { online?: boolean } = {}): Promise<Scene> {
   const auth = await seedOwner(); // a Pro organisation, with the boardgame sport seeded
   if (plan === "community") await setOrgPlan(auth.orgId, "community");
+  if (plan === "unlimited") {
+    await sql`insert into org_entitlement_overrides (org_id, feature_key, int_value, reason) values (${auth.orgId}, ${ENTRANT_CAP_KEY}, null, 'test - no entrant limit')`;
+  }
   await invalidateOrgEntitlements(auth.orgId);
   const competition = await createCompetition(auth, { name: "Notice Cup " + randomUUID().slice(0, 6), visibility: "public", branding: {}, starts_on: "2030-11-01", ends_on: "2030-11-02" });
   const division =
@@ -75,8 +87,8 @@ async function scene(sport: Sport, plan: "community" | "pro", opts: { online?: b
           name: "Open", slug: "open", sport_key: "boardgame", variant_key: "classical",
           config: { variant: "classical", ...(opts.online ? { onlinePlay: "lichess" } : {}), clock: { base: 600, increment: 5 } },
         } as never);
-  expect(await getLimit(auth.orgId, ENTRANT_CAP_KEY, competition.id), `premise: ${plan} reads back its limit`).toBe(plan === "community" ? CAP : null);
-  return { auth, competitionId: competition.id, divisionId: division.id, sport, plan, online: opts.online === true };
+  expect(await getLimit(auth.orgId, ENTRANT_CAP_KEY, competition.id), `premise: ${plan} reads back its limit`).toBe(plan === "community" ? CAP : plan === "pro" ? PRO_CAP : null);
+  return { auth, competitionId: competition.id, divisionId: division.id, sport, plan: plan === "community" ? "community" : "pro", online: opts.online === true };
 }
 
 /** `n` live entrants, inserted directly (the notice's subject is the line, not thirty round trips through the add door). */
@@ -232,9 +244,9 @@ describe.skipIf(!HAS_DB)("the waiting list: an upgrade promotes nobody", () => {
     const upgraded = await noticeOf({ ...s, plan: "pro" });
     const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from registrations where division_id = ${s.divisionId} and status = 'waitlisted'`;
     expect(n, "an upgrade promotes nobody: the three are still on the waiting list").toBe(3);
-    expect(upgraded?.notice.limit, "no plan limit now, and no format yet: no limit line").toEqual({ kind: "none" });
+    expect(upgraded?.notice.limit, "Pro's figure leaves room under it, and no format yet: no limit line").toEqual({ kind: "none" });
     expect(upgraded?.notice.waiting, "room again, people still waiting").toEqual({ kind: "room", waiting: 3 });
-    expect(upgraded?.doorCap).toBeNull();
+    expect(upgraded?.doorCap, "the doors now judge by Pro's own figure, not by none").toBe(PRO_CAP);
   });
 
   it("nobody waiting: neither line, on Pro as on Community", async () => {
@@ -244,9 +256,9 @@ describe.skipIf(!HAS_DB)("the waiting list: an upgrade promotes nobody", () => {
   });
 });
 
-describe.skipIf(!HAS_DB)("no plan limit (Pro): the format's maximum, with no upgrade", () => {
+describe.skipIf(!HAS_DB)("no plan limit (a staff-lifted Pro): the format's maximum, with no upgrade", () => {
   it("a league's maximum, near / at / over, read from the stage's own declaration", async () => {
-    const s = await scene("football", "pro");
+    const s = await scene("football", "unlimited");
     const stage = { kind: "league", config: { legs: 1 } };
     await createStages(s.auth, s.divisionId, { seq: 1, kind: "league", name: "League", config: { legs: 1 }, progression: null } as never);
     const MAX = formatMaxEntrants(stage as never);
@@ -265,11 +277,55 @@ describe.skipIf(!HAS_DB)("no plan limit (Pro): the format's maximum, with no upg
   });
 
   it("no stage yet means no format and so no maximum: no line however many are held (a ladder, which has none, reads the same in the pure model)", async () => {
-    const s = await scene("football", "pro");
+    const s = await scene("football", "unlimited");
     const [stages] = await sql<{ n: number }[]>`select count(*)::int as n from stages where division_id = ${s.divisionId}`;
     expect(stages!.n, "premise: the division has no stage").toBe(0);
     await fill(s, 500);
     expect((await noticeOf(s))?.notice.limit.kind).toBe("none");
+  });
+});
+
+describe.skipIf(!HAS_DB)("Pro holds a figure of its own (64): the notice tells the limit and never sells Pro back to a Pro organisation (D8)", () => {
+  it("none, near, at, in that order, against Pro's own figure, for both entrant kinds; no line offers an upgrade", async () => {
+    // near: held x 5 >= limit x 4, so the first near count is ceil(limit x 4 / 5); at: the limit itself.
+    const nearFrom = Math.ceil((PRO_CAP * 4) / 5);
+    const rows: [number, string][] = [[nearFrom - 1, "none"], [nearFrom, "specialNear"], [PRO_CAP, "specialAt"]];
+    let checked = 0;
+    for (const sport of SPORTS) {
+      const s = await scene(sport, "pro");
+      let have = 0;
+      for (const [n, kind] of rows) {
+        await fill(s, n - have);
+        have = n;
+        const facts = await noticeOf(s);
+        expect(facts?.notice.limit.kind, `${sport}: ${n} of ${PRO_CAP}`).toBe(kind);
+        expect(facts?.doorCap, `${sport}: the doors judge by Pro's own figure`).toBe(PRO_CAP);
+        expect(JSON.stringify(facts?.notice.limit), `${sport}: Pro is not offered Pro`).not.toContain("upgrade");
+        checked++;
+      }
+      expect((await noticeOf(s))?.notice.limit, `${sport}: at the limit the figure is told`).toEqual({ kind: "specialAt", cap: PRO_CAP, waiting: 0 });
+    }
+    expect(checked, "anti-vacuity: every row on every sport was read").toBe(rows.length * SPORTS.length);
+  });
+
+  it("a format that starts fewer than Pro's figure binds first: the format's line, at the format's maximum (an eight-leg league)", async () => {
+    const s = await scene("football", "pro");
+    const config = { legs: 8 };
+    const MAX = formatMaxEntrants({ kind: "league", config } as never);
+    expect(MAX, "premise: this format declares a maximum").not.toBeNull();
+    expect(MAX!, "premise: and it is below Pro's figure").toBeLessThan(PRO_CAP);
+    await createStages(s.auth, s.divisionId, { seq: 1, kind: "league", name: "League", config, progression: null } as never);
+    await fill(s, MAX!);
+    expect((await noticeOf(s))?.notice.limit).toEqual({ kind: "formatAt", max: MAX, waiting: 0 });
+  });
+
+  it("a format that starts MORE than Pro's figure does not move it: the plan's figure binds, said as such", async () => {
+    const s = await scene("football", "pro");
+    await createStages(s.auth, s.divisionId, { seq: 1, kind: "league", name: "League", config: { legs: 1 }, progression: null } as never);
+    const MAX = formatMaxEntrants({ kind: "league", config: { legs: 1 } } as never);
+    expect(MAX!, "premise: a one-leg league starts more than Pro's figure").toBeGreaterThan(PRO_CAP);
+    await fill(s, PRO_CAP);
+    expect((await noticeOf(s))?.notice.limit).toEqual({ kind: "specialAt", cap: PRO_CAP, waiting: 0 });
   });
 });
 
@@ -362,9 +418,11 @@ describe.skipIf(!HAS_DB)("online chess: the doors' three lines", () => {
   };
 
   it("the bought size binds: no plan line (the size prompt already exists)", async () => {
-    const s = await scene("chess", "community", { online: true });
+    // Community's limit (16) is the smallest size on the ladder, so a bought size can only sit BELOW a plan's limit on a plan that holds more:
+    // a Pro organisation (64) whose division opens at the smallest size.
+    const s = await scene("chess", "pro", { online: true });
     const [{ size }] = await sql<{ size: number }[]>`select size from division_online_packages where division_id = ${s.divisionId} and refunded_at is null`;
-    expect(size, "premise: a new online division opens below Community's limit").toBeLessThan(CAP);
+    expect(size, "premise: a new online division opens below Pro's limit").toBeLessThan(PRO_CAP);
     await fill(s, size);
     const facts = await noticeOf(s);
     expect(facts?.notice.limit, "at the size: the size's own prompt speaks, not the plan").toEqual({ kind: "none" });
@@ -403,8 +461,9 @@ describe.skipIf(!HAS_DB)("online chess: the doors' three lines", () => {
     expect((await noticeOf({ ...s, plan: "pro" }))?.doorCap, "Pro's door cap on this division").toBe(CAP);
   });
 
-  it("the online maximum binds (Pro, size 256): the maximum is said, nothing is offered", async () => {
-    const s = await scene("chess", "pro", { online: true });
+  it("the online maximum binds (a staff-lifted Pro, size 256): the maximum is said, nothing is offered", async () => {
+    // Pro's own 64 would bind before the online maximum (256), so only a limit staff lifted reaches it.
+    const s = await scene("chess", "unlimited", { online: true });
     await setSize(s.divisionId, ONLINE_MAX);
     await fill(s, Math.ceil((ONLINE_MAX * 4) / 5));
     const near = await noticeOf(s);
@@ -447,15 +506,17 @@ describe.skipIf(!HAS_DB)("the card fee: the saving is on the places still to be 
   });
 
   it("sign-ups let in but not yet charged hold a place and are not paid: they stay to be paid for", async () => {
-    const charged = 4;
+    const charged = 2;
+    const unpaid = 2;
     const s = await feeScene(charged);
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < unpaid; i++) {
       await seedRegistration(s.competitionId, s.divisionId, { fee_cents: FEE, currency: "gbp", payment_method: "stripe" }, { status: "pending", displayName: `Unpaid ${i}` });
     }
     const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from registrations where division_id = ${s.divisionId} and charged_at is not null`;
-    expect(n, "premise: only the four were charged").toBe(charged);
+    expect(n, "premise: only the two were charged").toBe(charged);
+    expect(await held(s.divisionId), "premise: still under the limit, so the near line (and its saving) is the one asked").toBeLessThan(CAP);
     const want = Math.round((FEE * (CAP - charged) * (COMMUNITY_BPS - PRO_BPS)) / 10_000);
-    const ifAllCounted = Math.round((FEE * (CAP - charged - 3) * (COMMUNITY_BPS - PRO_BPS)) / 10_000);
+    const ifAllCounted = Math.round((FEE * (CAP - charged - unpaid) * (COMMUNITY_BPS - PRO_BPS)) / 10_000);
     expect(want, "premise: counting the unpaid as paid would say less").not.toBe(ifAllCounted);
     expect(savingOf(await noticeOf(s))).toMatchObject({ savingMinor: want });
   });
@@ -483,7 +544,7 @@ describe.skipIf(!HAS_DB)("the card fee: the saving is on the places still to be 
     const s = await feeScene(0);
     await sql`insert into competition_passes (competition_id, org_id, pass_key) values (${s.competitionId}, ${s.auth.orgId}, 'event_pass')`;
     await invalidateOrgEntitlements(s.auth.orgId);
-    expect(await getLimit(s.auth.orgId, ENTRANT_CAP_KEY, s.competitionId), "premise: the pass lifts the limit").toBeNull();
+    expect(await getLimit(s.auth.orgId, ENTRANT_CAP_KEY, s.competitionId), "premise: the pass lifts the limit to its own figure").toBe(PASS_CAP);
     expect((await noticeOf(s))?.notice.limit.kind).toBe("none");
   });
 });
@@ -561,9 +622,11 @@ describe.skipIf(!HAS_DB)("the room line agrees with Promote", () => {
     expect(bAnswer, "refused by asking to confirm, not by a plan").not.toBe("ok");
 
     // C. The format's maximum: as many confirmed registrations as a league starts, one entrant withdrawn at the table, one waiting.
+    // (An eight-leg league starts fewer than Pro's figure, so on Pro the format is the line that binds.)
     const c = await scene("football", "pro");
-    await createStages(c.auth, c.divisionId, { seq: 1, kind: "league", name: "League", config: { legs: 1 }, progression: null } as never);
-    const MAX = formatMaxEntrants({ kind: "league", config: { legs: 1 } } as never)!;
+    await createStages(c.auth, c.divisionId, { seq: 1, kind: "league", name: "League", config: { legs: 8 }, progression: null } as never);
+    const MAX = formatMaxEntrants({ kind: "league", config: { legs: 8 } } as never)!;
+    expect(MAX, "premise: the format starts fewer than Pro's figure").toBeLessThan(PRO_CAP);
     await confirmedWithEntrants(c, MAX, 1);
     await waitFor(c, 1);
     expect(await held(c.divisionId), "premise: held is under the format's maximum").toBe(MAX - 1);
@@ -618,8 +681,9 @@ describe.skipIf(!HAS_DB)("the room line agrees with Promote", () => {
 describe.skipIf(!HAS_DB)("the entrants to remove are the ones Start counts", () => {
   it("sign-ups let in take the places to the maximum without being entrants: at the maximum, not over; only entrants past it are to be removed", async () => {
     const s = await scene("football", "pro");
-    await createStages(s.auth, s.divisionId, { seq: 1, kind: "league", name: "League", config: { legs: 1 }, progression: null } as never);
-    const MAX = formatMaxEntrants({ kind: "league", config: { legs: 1 } } as never)!;
+    await createStages(s.auth, s.divisionId, { seq: 1, kind: "league", name: "League", config: { legs: 8 }, progression: null } as never);
+    const MAX = formatMaxEntrants({ kind: "league", config: { legs: 8 } } as never)!;
+    expect(MAX, "premise: the format starts fewer than Pro's figure, so the format is the line that binds").toBeLessThan(PRO_CAP);
     await fill(s, MAX);
     for (let i = 0; i < 3; i++) {
       await seedRegistration(s.competitionId, s.divisionId, { fee_cents: 0, currency: "gbp", payment_method: "offline" }, { status: "pending", displayName: `Let in ${i}` });
@@ -702,13 +766,15 @@ describe.skipIf(!HAS_DB)("the hub meter leaves the room the public places left l
       checked++;
     };
 
-    // A. Capacity 20, 10 registrations, 10 entrants added by hand (20 held under Community's limit): the capacity leaves less room.
+    // A capacity may not exceed the plan's limit, so every capacity below is built from it: CAPACITY leaves 4 below Community's limit.
+    const CAPACITY = CAP - 4;
+    // A. A capacity under the limit, 8 registrations, 2 entrants added by hand (10 held): the capacity leaves 4 places, the limit 6.
     const a = await scene("football", "community");
-    await capacityOf(a, 20);
-    await confirmedWithEntrants(a, 10);
-    await fill(a, 10);
-    expect(await held(a.divisionId), "A premise: held differs from registrations").toBe(20);
-    await check("A capacity binds", a, "registered 10/20", 10);
+    await capacityOf(a, CAPACITY);
+    await confirmedWithEntrants(a, 8);
+    await fill(a, 2);
+    expect(await held(a.divisionId), "A premise: held differs from registrations").toBe(10);
+    await check("A capacity binds", a, `registered 8/${CAPACITY}`, CAPACITY - 8);
 
     // B. Capacity at the plan's limit (a capacity may not exceed it), 6 registrations, the rest added by hand: held = the limit, so the
     //    plan leaves no room while the capacity still counts 26 free by registrations.
@@ -718,38 +784,44 @@ describe.skipIf(!HAS_DB)("the hub meter leaves the room the public places left l
     await fill(b, CAP - 6);
     await check("B the plan's limit binds", b, `places ${CAP}/${CAP}`, 0);
 
-    // C. No capacity, 20 added by hand: the plan's limit is the only one.
+    // C. No capacity, 10 added by hand: the plan's limit is the only one.
     const c = await scene("football", "community");
     await capacityOf(c, null); // registration open (the public panel lists only divisions with settings), no capacity
-    await fill(c, 20);
-    await check("C no capacity", c, `places 20/${CAP}`, CAP - 20);
+    await fill(c, 10);
+    await check("C no capacity", c, `places 10/${CAP}`, CAP - 10);
 
     // D. A started division: the plan no longer judges it; the capacity (counted by registrations) is the only limit.
     const d = await scene("football", "community");
-    await capacityOf(d, 20);
-    await confirmedWithEntrants(d, 10);
-    await fill(d, 10);
+    await capacityOf(d, CAPACITY);
+    await confirmedWithEntrants(d, 5);
+    await fill(d, 5);
     await createStages(d.auth, d.divisionId, { seq: 1, kind: "league", name: "League", config: { legs: 1 }, progression: null } as never);
     await startDivision(d.auth, d.divisionId);
-    await check("D started", d, "registered 10/20", 10);
+    await check("D started", d, `registered 5/${CAPACITY}`, CAPACITY - 5);
 
-    // E. A tie in room: capacity 20 with 10 registrations leaves 10; held is chosen so the plan's limit leaves 10 too (CAP - held = 20 - taken).
+    // E. A tie in room: the capacity with 4 registrations leaves CAPACITY - 4; held is chosen so the plan's limit leaves the same (CAP - held = CAPACITY - taken).
     const e = await scene("football", "community");
-    const taken = 10;
-    const heldHere = CAP - (20 - taken);
-    await capacityOf(e, 20);
+    const taken = 4;
+    const heldHere = CAP - (CAPACITY - taken);
+    await capacityOf(e, CAPACITY);
     await confirmedWithEntrants(e, taken);
     await fill(e, heldHere - taken);
-    expect(CAP - heldHere, "E premise: the two rooms are equal").toBe(20 - taken);
-    await check("E a tie", e, `places ${heldHere}/${CAP}`, 20 - taken);
+    expect(CAP - heldHere, "E premise: the two rooms are equal").toBe(CAPACITY - taken);
+    await check("E a tie", e, `places ${heldHere}/${CAP}`, CAPACITY - taken);
 
-    // F. On Pro there is no plan limit and no door cap: the capacity alone, by registrations, with hand-added entrants beside them.
+    // F. On Pro (64) a capacity of 20 is the nearer line: the capacity alone, by registrations, with hand-added entrants beside them.
     const f = await scene("football", "pro");
     await capacityOf(f, 20);
     await confirmedWithEntrants(f, 10);
     await fill(f, 10);
-    await check("F no plan limit", f, "registered 10/20", 10);
+    await check("F the capacity is nearer than Pro's figure", f, "registered 10/20", 10);
 
-    expect(checked, "anti-vacuity: every scene was read").toBe(6);
+    // G. On Pro with no capacity, 40 added by hand: Pro's own figure is the only limit.
+    const g = await scene("football", "pro");
+    await capacityOf(g, null);
+    await fill(g, 40);
+    await check("G Pro's own figure", g, `places 40/${PRO_CAP}`, PRO_CAP - 40);
+
+    expect(checked, "anti-vacuity: every scene was read").toBe(7);
   });
 });

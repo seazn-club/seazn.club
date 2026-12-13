@@ -52,8 +52,10 @@ beforeAll(async () => {
   const within = ([16, 32, 64, 128, 256] as const).filter((s) => s <= communityCap!).at(-1);
   expect(within, "premise: the ladder has a size within community's cap").toBeDefined();
   COMMUNITY_WITHIN = within!;
+  // The default rig org holds every size through a staff lift (`ocOrg`), because Pro's own figure is below the two largest: say so here, so a
+  // catalogue that raised it to the ladder's top makes the lift redundant on purpose and not by accident.
   const pro = await catalogue("pro", "entrants.per_division.max");
-  expect(pro === null || pro >= 256, "premise: pro allows every size").toBe(true);
+  expect(pro === null || pro < 256, "premise: Pro's own figure is below the ladder's top, which is why the rig org's limit is lifted").toBe(true);
 });
 afterAll(async () => {
   if (ALWAYS === undefined) delete process.env.ONLINE_CHESS_ALWAYS;

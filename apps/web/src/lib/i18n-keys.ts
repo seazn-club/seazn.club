@@ -12709,6 +12709,7 @@ export type DictionaryKey =
   | "templates.euro24.name"
   | "templates.gallery.cta"
   | "templates.gallery.entrantCount"
+  | "templates.gallery.overLimit"
   | "templates.gallery.startBlank.desc"
   | "templates.gallery.startBlank.title"
   | "templates.gallery.subtitle"

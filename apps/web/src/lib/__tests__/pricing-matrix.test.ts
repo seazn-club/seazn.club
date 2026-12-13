@@ -67,13 +67,13 @@ const DATA: MatrixData = {
     pro: cell(15),
   },
   "entrants.per_division.max": {
-    community: cell(32),
-    // V577: NULL on the pass and on Pro. NULL here does NOT mean "no limit": every format has its own maximum
-    // (design 2026-11-21 §3.2), so the table says "Format maximum" and never ∞.
-    event_pass: cell(null),
+    // Owner decision 2026-12-13 (plan-limits D8): Community 16, Pro 64, Event Pass 128 - every sold plan states a figure. A NULL cell would
+    // still print "Format maximum" and never ∞ (design 2026-11-21 §3.2): the cases below drive that branch through a fixture of their own.
+    community: cell(16),
+    event_pass: cell(128),
     // V393: L's ∞ becomes a FINITE 512. Dormant, left as the seed has it.
     event_pass_l: cell(512),
-    pro: cell(null),
+    pro: cell(64),
   },
   "schedule.checkpoints.max": {
     // V393 gave BOTH pass rungs their own row (5), where they used to fall
@@ -302,7 +302,7 @@ describe("buildPricingSections — the /pricing pivot", () => {
     expect(rendered).toContain("∞");
   });
 
-  it("renders the divisions ladder as numbers and the entrants ladder as 'Format maximum' where the cell is NULL", () => {
+  it("renders the divisions ladder and the entrants ladder as numbers (16, 64, 128), and a NULL entrants cell as 'Format maximum'", () => {
     expect(cells("pricing.matrix.divisions.per_competition.max")).toEqual({
       community: fixtureCount("divisions.per_competition.max", "community"),
       event_pass: fixtureCount("divisions.per_competition.max", "event_pass"),
@@ -317,10 +317,21 @@ describe("buildPricingSections — the /pricing pivot", () => {
     const entrants = cells("pricing.matrix.entrants.per_division.max");
     expect(entrants).toEqual({
       community: fixtureCount("entrants.per_division.max", "community"),
-      event_pass: "pricing.matrix.formatMax",
-      pro: "pricing.matrix.formatMax",
+      event_pass: fixtureCount("entrants.per_division.max", "event_pass"),
+      pro: fixtureCount("entrants.per_division.max", "pro"),
     });
-    for (const plan of ["event_pass", "pro"] as const) expect(entrants[plan], plan).not.toBe("∞");
+    // The entrants ladder rises: Pro holds more than Community and the pass more than Pro, so no column reads another's number.
+    expect(Number(entrants.event_pass)).toBeGreaterThan(Number(entrants.pro));
+    expect(Number(entrants.pro)).toBeGreaterThan(Number(entrants.community));
+    // A cell nobody set (NULL) is still the format's own ceiling, never "unlimited": the branch, driven through a fixture.
+    const nulled = buildPricingSections({
+      ...DATA,
+      "entrants.per_division.max": { ...DATA["entrants.per_division.max"], event_pass: cell(null), pro: cell(null) },
+    })
+      .flatMap((s) => s.rows)
+      .find((r) => r.labelKey === "pricing.matrix.entrants.per_division.max")!.cells;
+    expect(nulled).toEqual({ community: entrants.community, event_pass: "pricing.matrix.formatMax", pro: "pricing.matrix.formatMax" });
+    for (const plan of ["event_pass", "pro"] as const) expect(nulled[plan], plan).not.toBe("∞");
   });
 
   it("a MISSING entrants cell is a dash, never 'Format maximum': only a PRESENT NULL cell is the format's maximum", () => {
@@ -333,13 +344,15 @@ describe("buildPricingSections — the /pricing pivot", () => {
         .find((r) => r.labelKey === "pricing.matrix.entrants.per_division.max")!.cells;
     const without = <T extends object>(obj: T, key: string): T =>
       Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key)) as T;
-    const withoutPro = without(DATA["entrants.per_division.max"]!, "pro");
+    // The fixture's entrants cells for Pro and the pass are NULL here: a PRESENT NULL cell is what says the words.
+    const NULL_ENTRANTS = { ...DATA["entrants.per_division.max"]!, event_pass: cell(null), pro: cell(null) };
+    const withoutPro = without(NULL_ENTRANTS, "pro");
     // Pro's row gone: Pro is a dash, the pass (a PRESENT NULL cell) still says the words.
     const noPro = entrantsOf({ "entrants.per_division.max": withoutPro });
     expect(noPro.pro).toBe("—");
     expect(noPro.event_pass).toBe("pricing.matrix.formatMax");
     // A pass column with no row of its own reads community's cell (the resolver's fall-through), a number here, not the words.
-    const withoutPass = without(DATA["entrants.per_division.max"]!, "event_pass");
+    const withoutPass = without(NULL_ENTRANTS, "event_pass");
     const noPass = entrantsOf({ "entrants.per_division.max": withoutPass });
     expect(noPass.event_pass).toBe(fixtureCount("entrants.per_division.max", "community"));
     // The whole feature gone (the table failed to load for this key): a dash in every column, the words in none.
@@ -349,7 +362,7 @@ describe("buildPricingSections — the /pricing pivot", () => {
       .find((r) => r.labelKey === "pricing.matrix.entrants.per_division.max")!.cells;
     expect(none).toEqual({ community: "—", event_pass: "—", pro: "—" });
     // Anti-vacuity: the same fixture, with the cell present, DOES say the words for Pro (so the dash above is the guard's doing).
-    expect(entrantsOf({}).pro).toBe("pricing.matrix.formatMax");
+    expect(entrantsOf({ "entrants.per_division.max": NULL_ENTRANTS }).pro).toBe("pricing.matrix.formatMax");
   });
 
   it("reads 'Format maximum' only for entrants: every other NULL int stays ∞, and a finite entrant cap stays a number", () => {
@@ -368,8 +381,15 @@ describe("buildPricingSections — the /pricing pivot", () => {
       "teams.max": { ...DATA["teams.max"], pro: cell(null) },
     }).flatMap((s) => s.rows);
     expect(nullTeams.find((r) => r.labelKey === "pricing.matrix.teams.max")!.cells.pro).toBe("∞");
-    const formatMaxCells = allRows.flatMap((r) => Object.values(r.cells)).filter((v) => v === "pricing.matrix.formatMax");
-    expect(formatMaxCells.length, "anti-vacuity: the entrants row prints it for the pass and Pro, nowhere else").toBe(2);
+    // The live-shaped fixture (a number on every plan) prints the words nowhere; a fixture with NULL entrants cells for the pass and Pro prints
+    // them for those two cells of the entrants row and nowhere else.
+    const formatMax = (rows: { cells: Record<string, string> }[]) => rows.flatMap((r) => Object.values(r.cells)).filter((v) => v === "pricing.matrix.formatMax");
+    expect(formatMax(allRows).length, "the numbers-everywhere fixture prints the words nowhere").toBe(0);
+    const nulledRows = buildPricingSections({
+      ...DATA,
+      "entrants.per_division.max": { ...DATA["entrants.per_division.max"], event_pass: cell(null), pro: cell(null) },
+    }).flatMap((s) => s.rows);
+    expect(formatMax(nulledRows).length, "anti-vacuity: the entrants row prints it for the pass and Pro, nowhere else").toBe(2);
   });
 
   it("renders the clubs/teams/squad caps as numbers, never a bare tick", () => {
@@ -761,18 +781,20 @@ describe.skipIf(!HAS_DB)("scale caps: the shape of the free, pass and Pro ladder
     return (plan: string) => rows.find((r) => r.plan_key === plan);
   };
 
-  it("ladders entrants.per_division.max: community is finite, the pass and Pro are the format's maximum", async () => {
+  it("ladders entrants.per_division.max: Community 16, Pro 64 and the pass 128 (owner decision 2026-12-13), all finite and rising", async () => {
     const get = await load("entrants.per_division.max");
     // A missing row resolves to 0 (`const base = row ? row.int_value : 0`): Community needs a real, finite, positive one.
     expect(get("community"), "community must keep a row — a missing one denies, it does not free").toBeDefined();
     expect(get("community")?.int_value).toEqual(expect.any(Number));
     expect(get("community")!.int_value!).toBeGreaterThan(0);
-    // The pass MUST rise above community, or it lifts nothing and the key drops out of the pass-lifted set. NULL is the lift
-    // (each format's own maximum), and is what the table prints as "Format maximum".
+    // The pass MUST rise above community, or it lifts nothing and the key drops out of the pass-lifted set.
     expect(get("event_pass"), "the pass keeps a row; a missing one would fall through to community").toBeDefined();
-    expect(get("event_pass")?.int_value, "null int_value is the format's maximum").toBeNull();
     expect(get("pro"), "pro must keep a row").toBeDefined();
-    expect(get("pro")?.int_value, "null int_value is the format's maximum").toBeNull();
+    expect({ community: get("community")?.int_value, pro: get("pro")?.int_value, event_pass: get("event_pass")?.int_value }, "the owner's three figures").toEqual({
+      community: 16,
+      pro: 64,
+      event_pass: 128,
+    });
     // V393: the dormant L rung is a FINITE 512, never the old ∞.
     expect(get("event_pass_l")?.int_value).toEqual(expect.any(Number));
     expect(get("enterprise"), "enterprise must keep a row").toBeDefined();
@@ -869,8 +891,8 @@ describe.skipIf(!HAS_DB)("the hidden L rung: out of the table, intact in the mat
     expect(divisions?.int_value, "the pass has a finite division cap").toEqual(expect.any(Number));
     expect(cells("pricing.matrix.divisions.per_competition.max").event_pass).toBe(String(divisions!.int_value));
     expect(entrants, "the pass has an entrants row").toBeDefined();
-    expect(entrants!.int_value, "premise: the pass's entrants cell is NULL, so the table says 'Format maximum'").toBeNull();
-    expect(cells("pricing.matrix.entrants.per_division.max").event_pass).toBe("pricing.matrix.formatMax");
+    expect(entrants!.int_value, "premise: the pass's entrants cell is the owner's figure (2026-12-13), so the table says that number").toBe(128);
+    expect(cells("pricing.matrix.entrants.per_division.max").event_pass).toBe(String(entrants!.int_value));
   });
 
   // THE DORMANCY GUARD, moved off the rendered table and onto the matrix.

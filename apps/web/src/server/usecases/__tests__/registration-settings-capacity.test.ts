@@ -253,6 +253,9 @@ describe.skipIf(!HAS_DB)("registration capacity against the plan's limit: concur
     // The size-64 package is bought while the plan is wide (a package larger than the plan's cap is refused at creation); the plan then
     // drops to Community's, which leaves the division with a promise above its limit: the shape the rule keeps and does not widen.
     const r = await sizeRig({ size: 64, approval: "auto" });
+    // The rig lifts the limit by staff override (an override wins over any plan); this case is about the PLAN's own limit, so it drops the override
+    // before the plan drops to Community's.
+    await sql`delete from org_entitlement_overrides where org_id = ${r.auth.orgId} and feature_key = ${KEY}`;
     await setOrgPlan(r.auth.orgId, "community");
     await invalidateOrgEntitlements(r.auth.orgId);
     const cap = await planFiniteInt(sql, "community", KEY);

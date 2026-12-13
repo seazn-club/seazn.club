@@ -157,9 +157,18 @@ describe("getting-started/add-a-division.md: the Format step's limit line (B3)",
     expect(resolveOnlineTokens("{{online:largest}}"), "the figure the clause prints").toBe(String(ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION));
   });
 
-  it.skipIf(!HAS_DB)("says no plan limit applies on Pro and with an Event Pass: both plans' entrant cells are NULL, and Community's is a figure", async () => {
-    expect(await planInt(sql, "pro", "entrants.per_division.max"), "Pro sets no entrants figure").toBeNull();
-    expect(await planInt(sql, "event_pass", "entrants.per_division.max"), "an Event Pass sets none").toBeNull();
-    expect(await planInt(sql, "community", "entrants.per_division.max"), "Community states one").not.toBeNull();
+  it("says the line on Pro and with an Event Pass is the lower of that plan's figure and the format's maximum, each figure a plan token (D8)", () => {
+    expect(para, "Pro's figure is the token").toContain("the lower of {{plan:entrants.per_division.max:pro}} and the format's own maximum");
+    expect(para, "the Event Pass's figure is the token").toContain("the lower of {{plan:entrants.per_division.max:event_pass}} and the format's maximum");
+    expect(para, "the page no longer says no plan limit applies").not.toMatch(/no plan limit applies/i);
+  });
+
+  // The owner's decision, 2026-12-13: Community 16, Pro 64, Event Pass 128. Every plan states a figure of its own, so no sentence on the page may
+  // read a NULL cell as "the format's maximum" for Pro or the pass. Typed here ONCE, as the decision; the page itself quotes tokens.
+  it.skipIf(!HAS_DB)("every plan's entrants cell is the owner's figure, so Pro's and the pass's line is a number, never 'no plan limit'", async () => {
+    const decided = { community: 16, pro: 64, event_pass: 128 };
+    const read: Record<string, number | null> = {};
+    for (const plan of Object.keys(decided)) read[plan] = await planInt(sql, plan, "entrants.per_division.max");
+    expect(read, "plan_entitlements, per plan").toEqual(decided);
   });
 });

@@ -104,7 +104,7 @@ test.describe("pricing page v3", () => {
         return value === true ? "✓" : "—";
       };
 
-      await expect(matrix.locator("tbody")).toContainText("Entrants per division");
+      await expect(matrix.locator("tbody")).toContainText("Teams or players per division");
 
       // Every figure below is READ FROM plan_entitlements. They were literals,
       // and the literals had already gone stale twice on this branch alone —
@@ -116,7 +116,7 @@ test.describe("pricing page v3", () => {
         await expect(cell("Divisions per competition", plan), `divisions/${plan}`).toHaveText(
           await capText("divisions.per_competition.max", plan),
         );
-        await expect(cell("Entrants per division", plan), `entrants/${plan}`).toHaveText(
+        await expect(cell("Teams or players per division", plan), `entrants/${plan}`).toHaveText(
           await capText("entrants.per_division.max", plan),
         );
         // The fee row is stored in basis points and printed as a percent: the pass's 250 reads "2.5%".

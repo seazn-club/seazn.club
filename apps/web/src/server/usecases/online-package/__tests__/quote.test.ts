@@ -73,7 +73,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, statementTexts, type Tx } from "@/lib/db";
-import { getLimit } from "@/lib/entitlements";
+import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { ONLINE_SIZES, includedRounds, packagePrice, type OnlineSize } from "@/lib/online-chess-package";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import {
@@ -1155,12 +1155,14 @@ async function seedEntrant(orgId: string, divisionId: string, status = "register
 
 describe.skipIf(!HAS_DB)("onlinePackageQuote: the read the price line and the receipt make", () => {
   it("derives every fact from the division itself: cameras from the policy, rounds from the Swiss stages, held from the live entrants, the plan cap from the plan", async () => {
-    // The size under test is the largest the community plan's cap allows (read from the catalogue): its own included rounds are
-    // the counted ones, so the quote is not refused for the plan or for rounds, and the smaller size below it is refused for rounds.
-    const [{ cap: communityCap }] = await sql<{ cap: number | null }[]>`
-      select int_value as cap from plan_entitlements where plan_key = 'community' and feature_key = 'entrants.per_division.max'`;
-    expect(communityCap, "premise: the community plan has a finite entrants cap").not.toBeNull();
-    const allowed = ONLINE_SIZES.filter((s) => s <= communityCap!);
+    // The size under test is the largest the org's limit allows: its own included rounds are the counted ones, so the quote is not refused for
+    // the plan or for rounds, and the smaller size below it is refused for rounds. Community's own limit (16, owner decision 2026-12-13) is the
+    // smallest size on the ladder, so there is no smaller size to refuse for rounds: the org here holds Pro's figure (read from the catalogue)
+    // as a staff limit, which leaves three sizes under it and the larger two to refuse for the plan.
+    const [{ cap: proCap }] = await sql<{ cap: number | null }[]>`
+      select int_value as cap from plan_entitlements where plan_key = 'pro' and feature_key = 'entrants.per_division.max'`;
+    expect(proCap, "premise: Pro has a finite entrants figure").not.toBeNull();
+    const allowed = ONLINE_SIZES.filter((s) => s <= proCap!);
     const SIZE = allowed.at(-1)!;
     expect(allowed.length, "premise: the cap leaves a size below SIZE to refuse for rounds").toBeGreaterThan(1);
     const SMALLER = allowed.at(-2)!;
@@ -1169,6 +1171,8 @@ describe.skipIf(!HAS_DB)("onlinePackageQuote: the read the price line and the re
     const CAMERA_PRICE: Record<number, number> = { 16: 2, 32: 4, 64: 8, 128: 16, 256: 32 }; // the leaf's priced table, as pinned above
 
     const r = await rig({ pack: 50, size: SIZE, division: { competition: "required", division: null } });
+    await sql`insert into org_entitlement_overrides (org_id, feature_key, int_value, reason) values (${r.orgId}, 'entrants.per_division.max', ${proCap!}, 'test - the limit Pro holds')`;
+    await invalidateOrgEntitlements(r.orgId);
     await seedStage(r.orgId, r.divisionId, "swiss", { rounds: COUNTED_ROUNDS - 3 });
     await seedStage(r.orgId, r.divisionId, "swiss", { rounds: 3 });
     await seedStage(r.orgId, r.divisionId, "knockout", {});
@@ -1190,21 +1194,23 @@ describe.skipIf(!HAS_DB)("onlinePackageQuote: the read the price line and the re
     expect(q.monthlyExpiresOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     // A size whose included rounds are below the counted ones: refused for rounds, with the counts the screen needs.
     expect(await onlinePackageQuote(authFor(r.orgId), r.divisionId, SMALLER)).toMatchObject({ refusal: "rounds", rounds: COUNTED_ROUNDS, held: 3 });
-    // The plan: the size the community plan's cap does not allow (the entitlement table is the authority, read here directly).
+    // The plan: the size the limit does not allow (the entitlement table is the authority, read here directly).
     const cap = await getLimit(r.orgId, "entrants.per_division.max", r.division.competitionId);
+    expect(cap, "premise: the limit the resolver gives is the one set above").toBe(proCap);
     const blocked = ONLINE_SIZES.filter((s) => !oraclePlanAllows(s, cap));
-    expect(blocked.length, `premise: the community plan's cap (${cap}) refuses some size, or the plan refusal is unreached`).toBeGreaterThan(0);
+    expect(blocked.length, `premise: the cap (${cap}) refuses some size, or the plan refusal is unreached`).toBeGreaterThan(0);
     for (const size of blocked) {
       expect((await onlinePackageQuote(authFor(r.orgId), r.divisionId, size)).refusal, `size ${size}, plan cap ${cap}`).toBe("plan");
     }
   });
 
   it("a quote writes and locks nothing: no row, no grant, no advisory lock, no lock on the package row", async () => {
-    const r = await rig({ pack: 10, size: 32 });
+    // Size 16: the one size a Community organisation's limit (16) allows, so the quote is a clean read and not a refusal.
+    const r = await rig({ pack: 10, size: 16 });
     const ledgerBefore = await ledgerCount(r.orgId);
     const [pkgBefore] = await sql`select * from division_online_packages where id = ${r.packageId}`;
     const mark = statementTexts().length;
-    const q = await onlinePackageQuote(authFor(r.orgId), r.divisionId, 32);
+    const q = await onlinePackageQuote(authFor(r.orgId), r.divisionId, 16);
     const issued = statementTexts().slice(mark);
     expect(q.refusal).toBeNull();
     expect(issued.length, "anti-vacuity: the census saw the quote's statements").toBeGreaterThan(3);

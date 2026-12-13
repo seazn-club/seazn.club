@@ -30,7 +30,9 @@ afterAll(async () => {
 });
 
 const FEES = { fee_cents: 0, currency: "gbp", payment_method: "offline" as const };
-const LEAGUE = { kind: "league", config: { legs: 1 } };
+// Eight legs: every pair meets eight times, so the format's maximum sits BELOW Pro's own figure (64, owner decision 2026-12-13) and is the line
+// that binds on the Pro organisation the rig seeds. A one-leg league starts more than 64, where the plan would bind first.
+const LEAGUE = { kind: "league", config: { legs: 8 } };
 /** A free entry holds its place as `pending` (manual approval) or `confirmed` (auto); either is not the waiting list. */
 const PLACE_HOLDING = ["pending", "confirmed"];
 
@@ -62,8 +64,8 @@ async function setup(capacity: number | null, stage: { kind: string; config: Rec
 describe("premise: the league's max is the engine's", () => {
   it("the largest field whose round robin fits the Start line budget", () => {
     const max = formatMaxEntrants(LEAGUE)!;
-    expect(roundRobinFixtureCount(max, 1)).toBeLessThanOrEqual(START_LINE_BUDGET);
-    expect(roundRobinFixtureCount(max + 1, 1)).toBeGreaterThan(START_LINE_BUDGET);
+    expect(roundRobinFixtureCount(max, LEAGUE.config.legs)).toBeLessThanOrEqual(START_LINE_BUDGET);
+    expect(roundRobinFixtureCount(max + 1, LEAGUE.config.legs)).toBeGreaterThan(START_LINE_BUDGET);
   });
 });
 
@@ -80,7 +82,7 @@ describe.skipIf(!HAS_DB)("sign-up closes at the format's max entrants (W5 B4, F8
 
   it("a capacity above the format's max is clamped to it; one below it still binds first", async () => {
     const max = formatMaxEntrants(LEAGUE)!;
-    const above = await setup(max + 50);
+    const above = await setup(max + 5); // a capacity may not exceed the plan's own limit, so it is only just above the format's max
     await above.fill(max);
     expect(await above.remaining()).toBe(0);
     expect(await above.signUp(), "past the format's max, under the organiser's capacity").toBe("waitlisted");

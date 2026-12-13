@@ -267,6 +267,19 @@ export function UpgradeGate({
   // …and only while the pass is ON SALE (A3): off sale there is no pass offer, so the gate falls through to the plan card below —
   // which is a sale of a different sellable, not this one.
   const passHref = liftable && gate === "none" && onSale("event_pass") ? passHrefFromPath(pathname, feature) : null;
+  // "from", and the FLOOR of the ladder: the floor of what is ACTUALLY for sale to THIS org, not of the ladder (#327): a rung the checkout
+  // refuses must not set the quoted price. Derived, never typed, so a discount or a second rung moves it (lib/pass-ladder.ts).
+  const passFrom = (): string =>
+    formatMinor(
+      sellable.length > 0
+        ? lowestPricedRung(sellable.map((key) => ({ key, amountMinor: passPrice(currency, key) }))).amountMinor
+        : lowestPassRung(currency).amountMinor,
+      currency,
+    );
+  // A viewer who already holds the plan this key would otherwise sell them (Pro) and still has a pass on offer: the pass beats the plan
+  // on this key (the pass is judged by `sellablePassRungs`, which offers a rung only when it exceeds the plan on some axis, as Pro's 64
+  // entrants against the pass's 128). The offer is the pass alone: "Go Pro" to a Pro organisation is no offer.
+  const passBeyondPlan = planCovers && passHref !== null;
 
   // V471 review item 2 — a key Community already grants outright
   // (`stages.per_division.max`, `standings.carry_over`, and every other key in
@@ -305,7 +318,7 @@ export function UpgradeGate({
   }
 
   if (compact) {
-    const compactCta = planCovers ? paidPlan(feature, currency, href, true) : null;
+    const compactCta = planCovers && !passBeyondPlan ? paidPlan(feature, currency, href, true) : null;
     return (
       <Link
         // A pill for an org already on a paid plan points at the conversation,
@@ -330,7 +343,7 @@ export function UpgradeGate({
         {!planCovers && <PlanBadge feature={feature} />}
         {reason}{" "}
         <span className="font-semibold underline">
-          {planCovers ? msg("upgrade.contactUs") : "Upgrade →"}
+          {passBeyondPlan ? msg("pass.entry.buy", { price: passFrom() }) : planCovers ? msg("upgrade.contactUs") : "Upgrade →"}
         </span>
       </Link>
     );
@@ -474,17 +487,7 @@ export function UpgradeGate({
   }
 
   if (passHref) {
-    // "from", and the FLOOR of the ladder. The rung is derived, never typed, so
-    // a discount or a second rung moves this number with it (lib/pass-ladder.ts).
-    // The floor of what is ACTUALLY for sale to THIS org, not the floor of the
-    // ladder (#327): a rung the checkout refuses must not set the quoted price.
-    const passLabel = formatMinor(
-      sellable.length > 0
-        ? lowestPricedRung(sellable.map((key) => ({ key, amountMinor: passPrice(currency, key) })))
-            .amountMinor
-        : lowestPassRung(currency).amountMinor,
-      currency,
-    );
+    const passLabel = passFrom();
     const proLabel = `${formatMinor(proPrice("monthly", currency), currency)}/mo`;
     return (
       <div
@@ -509,16 +512,21 @@ export function UpgradeGate({
                 rule — pre-existing, and not this task's to rewrite. */}
             {msg("pass.gate.buy", { price: passLabel })}
           </Link>
-          <Link href={href} className="btn btn-ghost px-4 py-2 text-sm">
-            Go Pro — {proLabel}
-          </Link>
+          {!passBeyondPlan && (
+            <Link href={href} className="btn btn-ghost px-4 py-2 text-sm">
+              Go Pro — {proLabel}
+            </Link>
+          )}
         </div>
         {/* How long the pass lasts, from the window constants and in this language (never typed into the sentence). One sentence, true before
             and after play: when the days start is the buy page's to say, one tap further, where it asks the database whether anything has been
             played. Replaces "for its lifetime", false since C2. */}
-        <p className="mt-2 text-xs text-purple-700" data-pass-gate-note>
-          {t(dict, "pass.gate.note", { window: passWindowSpan(dict, locale) })}
-        </p>
+        {/* Not for a Pro viewer: its second sentence, "Pro covers every competition", is the very claim the offer above contradicts. */}
+        {!passBeyondPlan && (
+          <p className="mt-2 text-xs text-purple-700" data-pass-gate-note>
+            {t(dict, "pass.gate.note", { window: passWindowSpan(dict, locale) })}
+          </p>
+        )}
       </div>
     );
   }

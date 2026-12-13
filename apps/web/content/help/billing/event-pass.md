@@ -13,12 +13,12 @@ A pass costs {{price:event_pass}} in dollars, euros, pounds and rupees, and you 
 
 ## What changes for the competition
 
-The pass raises its competition to **{{plan:divisions.per_competition.max:event_pass}} divisions**, with entrants per division up to {{plan:entrants.per_division.max:event_pass}}.
+The pass raises its competition to **{{plan:divisions.per_competition.max:event_pass}} divisions**, with teams or players per division up to {{plan:entrants.per_division.max:event_pass}}.
 
 | | Community | Event Pass | Pro |
 | --- | --- | --- | --- |
 | Divisions in this competition | {{plan:divisions.per_competition.max:community}} | {{plan:divisions.per_competition.max:event_pass}} | {{plan:divisions.per_competition.max:pro}} |
-| Entrants per division | {{plan:entrants.per_division.max:community}} | {{plan:entrants.per_division.max:event_pass}} | {{plan:entrants.per_division.max:pro}} |
+| Teams or players per division | {{plan:entrants.per_division.max:community}} | {{plan:entrants.per_division.max:event_pass}} | {{plan:entrants.per_division.max:pro}} |
 | Platform fee on card entry fees | {{plan:registration.fee_bps:community}}% | {{plan:registration.fee_bps:event_pass}}% | {{plan:registration.fee_bps:pro}}% |
 | Applies to | Every competition | This competition | Every competition |
 
@@ -62,7 +62,7 @@ Once a competition holds a pass, its overview shows **Event Pass active** with t
 On Pro, a competition with a pass gets whichever number is higher, the pass's or your plan's, on each limit. A pass never lowers a limit your plan already gives you.
 
 {{#onsale event_pass}}
-On Pro, the pass is offered for one competition when it raises something Pro caps: the divisions a competition can hold ({{plan:divisions.per_competition.max:event_pass}} with a pass, {{plan:divisions.per_competition.max:pro}} on Pro) and the platform fee on card entries ({{plan:registration.fee_bps:event_pass}}% with a pass, {{plan:registration.fee_bps:pro}}% on Pro). The upgrade page then says **Your Pro plan already covers this competition, apart from the limits it caps — the Event Pass below raises those.** Its comparison still lists every row, with your plan's column beside the pass's, and under it the page says **Where your plan is already higher, your plan's number applies — buying a pass never lowers a limit you have.** On Enterprise, the pass is not offered, because nothing it raises is above what Enterprise already has. The upgrade page says **Your plan already includes every Event Pass feature, on every competition in** your organisation's name **— not just this one.**
+On Pro, the pass is offered for one competition when it raises something Pro caps: the divisions a competition can hold ({{plan:divisions.per_competition.max:event_pass}} with a pass, {{plan:divisions.per_competition.max:pro}} on Pro), the teams or players per division ({{plan:entrants.per_division.max:event_pass}} with a pass, {{plan:entrants.per_division.max:pro}} on Pro) and the platform fee on card entries ({{plan:registration.fee_bps:event_pass}}% with a pass, {{plan:registration.fee_bps:pro}}% on Pro). The upgrade page then says **Your Pro plan already covers this competition, apart from the limits it caps — the Event Pass below raises those.** Its comparison still lists every row, with your plan's column beside the pass's, and under it the page says **Where your plan is already higher, your plan's number applies — buying a pass never lowers a limit you have.** On Enterprise, the pass is not offered, because nothing it raises is above what Enterprise already has. The upgrade page says **Your plan already includes every Event Pass feature, on every competition in** your organisation's name **— not just this one.**
 {{/onsale}}
 
 ## One pass, one competition

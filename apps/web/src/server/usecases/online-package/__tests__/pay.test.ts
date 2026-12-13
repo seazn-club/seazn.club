@@ -54,6 +54,7 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
 });
 
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { liftEntrantLimit } from "./_oc-rig";
 import { sql, type Tx } from "@/lib/db";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { HttpError, PaymentRequiredError } from "@/lib/errors";
@@ -119,9 +120,7 @@ beforeAll(async () => {
     RATE[plan] = (await catalogue(plan, "streaming.credits.monthly")) ?? 0;
     expect(RATE[plan], `premise: ${plan} includes at least one Seazn credit a month`).toBeGreaterThanOrEqual(1);
   }
-  // The rigs need pro to allow every size (the 256 sweep) and to include at least 4 credits a month (the included-credit cases).
-  const proCap = await catalogue("pro", "entrants.per_division.max");
-  expect(proCap === null || proCap >= 256, "premise: pro allows a 256 package").toBe(true);
+  // The rigs need pro to include at least 4 credits a month (the included-credit cases). (Every size is allowed to a rig org by `liftEntrantLimit`.)
   expect(RATE.pro, "premise: pro includes at least 4 credits a month (the included-credit rigs spend down to 4)").toBeGreaterThanOrEqual(4);
 });
 
@@ -199,6 +198,7 @@ async function rig(o: { plan?: Plan; size?: OnlineSize; pack?: number; monthly?:
   await sql`insert into org_members (org_id, user_id, role) values (${orgId}, ${user!.id}, 'owner')`;
   await setOrgPlan(orgId, plan);
   await invalidateOrgEntitlements(orgId);
+  if (plan === "pro") await liftEntrantLimit(orgId); // Pro's own 64 refuses the two largest sizes; the 256 sweep is not about the plan's limit
   expect(await streamMonthlyRate(orgId), `premise: the org resolves to ${plan}'s catalogue rate`).toBe(RATE[plan]);
   const [c] = await sql<{ id: string }[]>`
     insert into competitions (org_id, name, slug, visibility, camera_policy)
@@ -848,6 +848,8 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: who may pay, where, and when", () =>
 
   it("pay is refused on a billing-frozen competition; move down still works", async () => {
     const r = await rig({ plan: "community", size: 32, pack: 10, monthly: 0 });
+    // Community's own limit (16) refuses the sizes this case buys: the plan's places limit is not what it is about, the active-competition freeze is.
+    await liftEntrantLimit(r.orgId);
     await confirm(r, 32);
     const limit = await getLimit(r.orgId, "competitions.max_active");
     expect(limit, "premise: community has an active-competition limit").not.toBeNull();

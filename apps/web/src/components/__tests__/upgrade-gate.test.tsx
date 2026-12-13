@@ -910,3 +910,52 @@ describe("the contact arm's destination (Task 6b)", () => {
     expect(html).not.toContain("data-beyond-plan");
   });
 });
+
+// Plan limits PR 4, D8 (owner decision 2026-12-13: Pro holds 64 places per division, the Event Pass 128). A Pro organisation at its limit is
+// no longer past everything self-serve: the pass beats its plan there, and the layout leaves the pass on offer (`sellablePassRungs`: the gate
+// state stays "none", not "paid_plan"). The gate used to answer such a viewer "Go Pro", or "Contact us" in the pill. It offers the pass alone.
+describe("UpgradeGate — a Pro organisation the Event Pass beats (D8)", () => {
+  const ENTRANTS = "entrants.per_division.max";
+  const PASS_HREF = `/o/riverside/c/summer-league/upgrade?feature=${ENTRANTS}`;
+  const FROM = t(uiEn as unknown as Dict, "pass.entry.buy", { price: FLOOR_USD });
+
+  it("the card offers the pass and not Pro, and drops the note whose second sentence says Pro covers it", () => {
+    pathname = "/o/riverside/c/summer-league/d/main";
+    const html = render(<Gate feature={ENTRANTS} viewerPlan="pro" />, { provider: true });
+    expect(html).toContain("data-pass-cta");
+    expect(html).toContain(`href="${PASS_HREF}"`);
+    expect(html).not.toMatch(/Go Pro/);
+    expect(html).not.toContain("data-pass-gate-note");
+    expect(html).not.toContain("data-beyond-plan");
+  });
+
+  it("the control: a Community viewer on the same gate is still offered both, Go Pro included, with the note", () => {
+    pathname = "/o/riverside/c/summer-league/d/main";
+    const html = render(<Gate feature={ENTRANTS} viewerPlan="community" />, { provider: true });
+    expect(html).toContain("data-pass-cta");
+    expect(html).toMatch(/Go Pro/);
+    expect(html).toContain("data-pass-gate-note");
+  });
+
+  it("the pill links to the pass and says so, not to the contact page", () => {
+    pathname = "/o/riverside/c/summer-league/d/main";
+    const html = render(<Gate feature={ENTRANTS} viewerPlan="pro" compact />, { provider: true });
+    expect(html).toContain(`href="${PASS_HREF}"`);
+    expect(html).toContain(FROM);
+    expect(html).not.toContain("/contact?topic=");
+    expect(html).not.toContain(t(uiEn as unknown as Dict, "upgrade.contactUs"));
+  });
+
+  it("with no pass on offer (the layout says the plan covers it: paid_plan) a Pro pill still goes to the conversation", () => {
+    pathname = "/o/riverside/c/summer-league/d/main";
+    const html = render(<Gate feature={ENTRANTS} viewerPlan="pro" compact />, { paidPlan: true });
+    expect(html).toContain('href="/contact?topic=other"');
+    expect(html).not.toContain(PASS_HREF);
+  });
+
+  it("outside a competition (no pass href) a Pro pill goes to the conversation too: nothing there can sell a pass", () => {
+    pathname = "/o/riverside/settings/billing";
+    const html = render(<Gate feature={ENTRANTS} viewerPlan="pro" compact />, { provider: true });
+    expect(html).toContain('href="/contact?topic=other"');
+  });
+});

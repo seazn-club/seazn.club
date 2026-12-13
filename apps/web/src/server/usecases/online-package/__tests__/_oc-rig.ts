@@ -12,7 +12,7 @@ import { createCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
 import { seedOwner } from "@/server/usecases/__tests__/_external-play-seed";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
-import { invalidateOrgEntitlements } from "@/lib/entitlements";
+import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import {
   creditBreakdown, grantMonthlyStreamCredits, recordPurchase, recordStreamPackRefund, streamMonthlyGrantKey, streamMonthlyPeriod,
   streamMonthlyRate, type StreamCreditBreakdown,
@@ -52,8 +52,22 @@ export async function ocOrg(plan?: "community" | "pro"): Promise<Org> {
   if (plan !== undefined && plan !== "pro") {
     await setOrgPlan(auth.orgId, plan);
     await invalidateOrgEntitlements(auth.orgId);
+  } else if (plan === undefined) {
+    await liftEntrantLimit(auth.orgId);
   }
   return { orgId: auth.orgId, auth };
+}
+
+/** The default rig org (no plan named) is a Pro organisation whose places-per-division limit staff lifted (an override with no figure). Pro's own figure
+ *  (64, owner decision 2026-12-13) sits below the two largest sizes, and these suites buy every size on the ladder: the plan's limit is
+ *  not what they are about (the refusals that ARE about it use a Community org, or set the figure on purpose). Answers once the limit
+ *  resolves to none, so a rig that stopped lifting is a failure here, not a refusal three tests later. */
+export async function liftEntrantLimit(orgId: string): Promise<void> {
+  await sql`
+    insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+    values (${orgId}, 'entrants.per_division.max', null, 'test - no places-per-division limit')`;
+  await invalidateOrgEntitlements(orgId);
+  expect(await getLimit(orgId, "entrants.per_division.max"), "premise: the rig org has no places-per-division limit").toBeNull();
 }
 
 /** A plan's catalogue value (premises only: the expected numbers are the spec's, the catalogue says which plan reaches them). */

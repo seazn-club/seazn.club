@@ -62,7 +62,21 @@ describe.skipIf(!HAS_DB)("onlinePackageView: the strip's facts about a division'
     expect(v.stageKinds).toEqual(["swiss"]);
     expect(v.cameras).toBe(false);
     expect(v.balance).toBe(7);
-    expect(v.planCap).toBe(await catalogue("pro", "entrants.per_division.max"));
+    expect(v.planCap, "the rig org's places limit is lifted by staff: no plan limit").toBeNull();
+  });
+
+  it("the plan's own figure is what the strip reads when nobody lifted it: a Pro organisation reads Pro's, a Community one Community's", async () => {
+    let checked = 0;
+    for (const plan of ["pro", "community"] as const) {
+      const o = await ocOrg(plan);
+      const competitionId = await ocCompetition(o);
+      const d = await ocDivision(o, competitionId);
+      const figure = await catalogue(plan, "entrants.per_division.max");
+      expect(figure, `premise: ${plan} holds a figure`).not.toBeNull();
+      expect((await view({ o, competitionId, divisionId: d.id })).planCap, plan).toBe(figure);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both plans were read").toBe(2);
   });
 
   it("the empty case: a division with no stage and no entrant reads zero places, zero rounds and no stage kind", async () => {

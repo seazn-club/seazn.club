@@ -51,12 +51,14 @@ const FEES = { fee_cents: 0, currency: "gbp", payment_method: "offline" as const
 /** The server source tree, for the scans that name where a door applies the format maximum. */
 const SERVER = join(import.meta.dirname, "..", "..");
 
-/** Community's per-division cap, read from the plan catalogue in `beforeAll`: never typed here. */
+/** Community's and Pro's per-division caps, read from the plan catalogue in `beforeAll`: never typed here. */
 let CAP = 0;
+let PRO_CAP = 0;
 
 beforeAll(async () => {
   if (!HAS_DB) return;
   CAP = await planFiniteInt(sql, "community", ENTRANT_CAP_KEY);
+  PRO_CAP = await planFiniteInt(sql, "pro", ENTRANT_CAP_KEY);
   // Anti-vacuity: every case below needs room for a batch of two under the cap, and a cap that a handful of entrants can reach.
   expect(CAP, "premise: Community's cap leaves room for a batch of two").toBeGreaterThan(4);
 });
@@ -84,10 +86,15 @@ interface Scene {
 }
 
 /** A fresh organisation on `plan`, one competition, one division of `sport`. A Community org holds two live competitions, so a scene
- *  that needs a second division asks for a second scene. The cap the resolver reads back for it is the premise of every case. */
-async function scene(sport: Sport, plan: "community" | "pro"): Promise<Scene> {
+ *  that needs a second division asks for a second scene. The cap the resolver reads back for it is the premise of every case.
+ *  `unlimited` is a Pro organisation whose limit staff lifted (an override row with no figure: a null `int_value` is the answer "no limit"),
+ *  the one shape with no plan cap since Pro itself holds a figure (owner decision 2026-12-13). */
+async function scene(sport: Sport, plan: "community" | "pro" | "unlimited"): Promise<Scene> {
   const auth = await seedOwner(); // a Pro organisation, with the boardgame sport seeded
   if (plan === "community") await setOrgPlan(auth.orgId, "community");
+  if (plan === "unlimited") {
+    await sql`insert into org_entitlement_overrides (org_id, feature_key, int_value, reason) values (${auth.orgId}, ${ENTRANT_CAP_KEY}, null, 'test - no entrant limit')`;
+  }
   await invalidateOrgEntitlements(auth.orgId);
   const competition = await createCompetition(auth, {
     name: "Cap Cup " + randomUUID().slice(0, 6),
@@ -108,7 +115,7 @@ async function scene(sport: Sport, plan: "community" | "pro"): Promise<Scene> {
             variant_key: "classical",
             config: { variant: "classical", clock: { base: 600, increment: 5 } },
           } as never);
-  expect(await getLimit(auth.orgId, ENTRANT_CAP_KEY, competition.id), `premise: ${plan} reads back its per-division cap`).toBe(plan === "community" ? CAP : null);
+  expect(await getLimit(auth.orgId, ENTRANT_CAP_KEY, competition.id), `premise: ${plan} reads back its per-division cap`).toBe(plan === "community" ? CAP : plan === "pro" ? PRO_CAP : null);
   const [org] = await sql<{ slug: string }[]>`select slug from organizations where id = ${auth.orgId}`;
   return { auth, sport, competitionId: competition.id, compSlug: competition.slug, orgSlug: org!.slug, divisionId: division.id };
 }
@@ -353,7 +360,7 @@ describe.skipIf(!HAS_DB)("late entry: a started division takes the add past the 
   it("a started league at the format's maximum refuses the next entrant by name, on a plan with no cap", async () => {
     const max = formatMaxEntrants({ kind: "league", config: { legs: 1 } });
     expect(max, "premise: a league declares a maximum").not.toBeNull();
-    const s = await scene("football", "pro");
+    const s = await scene("football", "unlimited");
     await fill(s, max!);
     await startLeague(s);
     await expect(addOne(s), "the field is at the maximum").rejects.toMatchObject({ code: "FORMAT_TOO_MANY_ENTRANTS" });
@@ -498,8 +505,8 @@ describe.skipIf(!HAS_DB)("Start never refuses on the plan cap; a division alread
 // ─── 9: a mixed roster, entrants added directly plus sign-ups ───────────────────────────────────────────────────
 
 describe.skipIf(!HAS_DB)("a mixed roster - direct entrants plus sign-ups - never holds more than the cap", () => {
-  it("20 direct + 12 sign-ups hold the cap: the next sign-up waits (football team and chess individual)", async () => {
-    const DIRECT = 20;
+  it("direct entrants plus 4 sign-ups hold the cap: the next sign-up waits (football team and chess individual)", async () => {
+    const DIRECT = CAP - 4;
     let checked = 0;
     for (const sport of SPORTS) {
       const s = await scene(sport, "community");
@@ -537,11 +544,12 @@ describe.skipIf(!HAS_DB)("a mixed roster - direct entrants plus sign-ups - never
     for (const sport of SPORTS) {
       const s = await scene(sport, "community");
       await openRegistration(s, "manual");
-      await fill(s, 20);
+      const DIRECT = CAP - 12; // Community's figure is small now: leave room for the five sign-ups and places still free
+      await fill(s, DIRECT);
       for (let i = 0; i < 5; i++) await seedRegistration(s.competitionId, s.divisionId, FEES, { status: "pending", displayName: `Pending ${i + 1}` });
       const info = await publicRegistrationInfo(s.orgSlug, s.compSlug);
       const d = info.divisions.find((x) => x.division_id === s.divisionId)!;
-      expect(d.remaining, `${sport}: places left`).toBe(CAP - 25);
+      expect(d.remaining, `${sport}: places left`).toBe(CAP - DIRECT - 5);
       checked += 1;
     }
     expect(checked).toBe(SPORTS.length);
@@ -552,8 +560,9 @@ describe.skipIf(!HAS_DB)("a mixed roster - direct entrants plus sign-ups - never
     for (const sport of SPORTS) {
       const s = await scene(sport, "community");
       await openRegistration(s, "manual");
-      const direct = await fill(s, 20);
-      for (let i = 0; i < CAP - 20; i++) await seedRegistration(s.competitionId, s.divisionId, FEES, { status: "pending", displayName: `Pending ${i + 1}` });
+      const DIRECT = CAP - 12;
+      const direct = await fill(s, DIRECT);
+      for (let i = 0; i < CAP - DIRECT; i++) await seedRegistration(s.competitionId, s.divisionId, FEES, { status: "pending", displayName: `Pending ${i + 1}` });
       const { registration } = await seedRegistration(s.competitionId, s.divisionId, FEES, { status: "waitlisted", displayName: "Waiting" });
       expect(await held(s.divisionId), `${sport}: premise - the division holds the cap`).toBe(CAP);
       await expect(promoteFromWaitlist(s.auth, s.divisionId, { registrationId: registration.id }), `${sport}: promote at the cap`).rejects.toMatchObject({
@@ -655,7 +664,7 @@ describe("a plan cap of NULL: the format's maximum is the bound, and the doors t
         checked += 1;
         continue;
       }
-      const s = await scene("football", "pro");
+      const s = await scene("football", "unlimited");
       // Stage first (a stage over an already-too-large field is refused when it is created), then the field one past the maximum.
       await createStages(s.auth, s.divisionId, { seq: 1, kind: o.stages[0]!.kind, name: "First", config: o.stages[0]!.config, progression: null } as never);
       await fill(s, o.max! + 1, "registered");
@@ -670,7 +679,7 @@ describe("a plan cap of NULL: the format's maximum is the bound, and the doors t
   it.skipIf(!HAS_DB)("with no plan cap the add door never refuses on the plan, however many the division already holds (football and chess)", async () => {
     let checked = 0;
     for (const sport of SPORTS) {
-      const s = await scene(sport, "pro");
+      const s = await scene(sport, "unlimited");
       await fill(s, CAP + 8);
       expect(await verdictOf(() => addOne(s)), `${sport}: past Community's figure on a plan with none`).toBe("ok");
       expect(await held(s.divisionId)).toBe(CAP + 9);
@@ -774,7 +783,7 @@ describe.skipIf(!HAS_DB)("automatic promotion judges the plan's cap for every sp
   }, 600_000);
 
   it("the organiser takes a sign-up's entrant out and refills its place, then the registrant withdraws: the place is not freed twice (real doors; football and chess)", async () => {
-    const DIRECT = 20;
+    const DIRECT = CAP - 4;
     let checked = 0;
     for (const sport of SPORTS) {
       const sequence = async (refill: boolean) => {

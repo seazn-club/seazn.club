@@ -14,7 +14,7 @@ import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/onli
 import { onlinePackageQuote, packageRefundPreview, payOnlinePackage } from "@/server/usecases/online-package";
 import { refundForPackage } from "@/server/usecases/online-package/ledger";
 import { revokePassForReversedPayment } from "@/lib/billing";
-import { buy, expectBooks, gcPrice, liveOf, ocCompetition, ocDivision, ocOrg, packageById, packageLedger, pay, refusal, spendTheMonth } from "./_oc-rig";
+import { buy, expectBooks, gcPrice, liveOf, ocCompetition, ocDivision, liftEntrantLimit, ocOrg, packageById, packageLedger, pay, refusal, spendTheMonth } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const ALWAYS = process.env.ONLINE_CHESS_ALWAYS;
@@ -34,6 +34,7 @@ afterAll(() => {
 /** An organisation with `monthly` of this month's credits left, a live pass that ends `passEnds`, and `pack` bought credits. */
 async function rig(a: { monthly: number; pack: number; passEnds: Date | Promise<Date> }) {
   const o = await ocOrg("pro");
+  await liftEntrantLimit(o.orgId); // Pro's own 64 and the pass's 128 are below the 256 these cases buy: the plan's limit is not what they are about
   const compId = await ocCompetition(o);
   await spendTheMonth(o.orgId, a.monthly);
   if (a.pack > 0) await buy(o.orgId, a.pack);

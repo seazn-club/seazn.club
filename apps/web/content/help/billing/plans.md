@@ -23,7 +23,7 @@ Open **Settings** and choose **Plan & Billing**.
 | --- | --- | --- | --- |
 | Active competitions | {{plan:competitions.max_active:community}} | No limit | No limit |
 | Divisions in a competition | {{plan:divisions.per_competition.max:community}} | {{plan:divisions.per_competition.max:pro}} | No limit |
-| Entrants per division | {{plan:entrants.per_division.max:community}} | {{plan:entrants.per_division.max:pro}} | No limit |
+| Teams or players per division | {{plan:entrants.per_division.max:community}} | {{plan:entrants.per_division.max:pro}} | No limit |
 | Team members | {{plan:members.max:community}} | {{plan:members.max:pro}} | No limit |
 | Public dashboards | {{plan:dashboard.public.max:community}} | {{plan:dashboard.public.max:pro}} | No limit |
 | Organisations on one bill | {{plan:orgs.max_owned:community}} | {{plan:orgs.max_owned:pro}} | No limit |
@@ -38,12 +38,12 @@ Streaming has one more limit: how many courts your organisation can stream at th
 
 ## Community, the free plan
 
-Community is free, with no card. It runs up to {{plan:competitions.max_active:community}} active competitions, each with up to {{plan:divisions.per_competition.max:community}} divisions and {{plan:entrants.per_division.max:community}} entrants per division, and up to {{plan:members.max:community}} team members. You can run real competitions on it, take entry fees by card or offline, put your logo on your public pages and export plain PDF and spreadsheet files.
+Community is free, with no card. It runs up to {{plan:competitions.max_active:community}} active competitions, each with up to {{plan:divisions.per_competition.max:community}} divisions and {{plan:entrants.per_division.max:community}} teams or players per division, and up to {{plan:members.max:community}} team members. You can run real competitions on it, take entry fees by card or offline, put your logo on your public pages and export plain PDF and spreadsheet files.
 
 {{#onsale event_pass}}
 ## Event Pass, for one competition
 
-An Event Pass is a one-time payment that lifts **one competition** for {{pass:window}}, counted from its first match. It raises that competition to **{{plan:divisions.per_competition.max:event_pass}} divisions**, with entrants per division up to {{plan:entrants.per_division.max:event_pass}}, and adds most of Pro's features to it. There is no subscription.
+An Event Pass is a one-time payment that lifts **one competition** for {{pass:window}}, counted from its first match. It raises that competition to **{{plan:divisions.per_competition.max:event_pass}} divisions**, with teams or players per division up to {{plan:entrants.per_division.max:event_pass}}, and adds most of Pro's features to it. There is no subscription.
 
 Buying a pass also adds a one-time top-up of AI credits to your organisation, and a one-time batch of Seazn credits. You can spend them on any competition until the pass ends. What is left then expires. The amounts are on the [pricing page](/pricing). See [the Event Pass](/help/billing/event-pass).
 
@@ -52,7 +52,7 @@ A pass ends {{pass:window}} after the competition's first match, and never later
 {{/onsale}}
 ## Pro, for every competition
 
-Pro lifts every competition in your organisation to {{plan:divisions.per_competition.max:pro}} divisions, with entrants per division up to {{plan:entrants.per_division.max:pro}}. It has no limit on active competitions and allows up to {{plan:members.max:pro}} team members. It adds:
+Pro lifts every competition in your organisation to {{plan:divisions.per_competition.max:pro}} divisions, with teams or players per division up to {{plan:entrants.per_division.max:pro}}. It has no limit on active competitions and allows up to {{plan:members.max:pro}} team members. It adds:
 
 - your brand colour on public pages and the slideshow
 - branded PDF and spreadsheet exports, and public player profiles
@@ -66,7 +66,7 @@ An organisation that has not had a trial starts Pro with a 14-day free trial. Se
 
 ## Enterprise for federations and platforms
 
-Enterprise is everything in Pro with no limits on size, including unlimited entrants per division and unlimited team members, plus an API key that can write, and no "Powered by Seazn Club" badge on your public pages. It is not sold on the pricing page. The page has a **Talk to us** link below the plans instead.
+Enterprise is everything in Pro with no limits on size, including unlimited teams or players per division and unlimited team members, plus an API key that can write, and no "Powered by Seazn Club" badge on your public pages. It is not sold on the pricing page. The page has a **Talk to us** link below the plans instead.
 
 ## Several organisations on one bill
 

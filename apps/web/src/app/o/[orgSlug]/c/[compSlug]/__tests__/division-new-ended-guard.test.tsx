@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   online: false,
   /** The catalogue read: Community's figure as the matrix carries it; `matrixFails` makes the read itself reject. */
   communityFigure: 30 as number | null,
+  /** Pro's figure as the same matrix carries it (a stand-in the page must pass through); null leaves Pro's row out. */
+  proFigure: 90 as number | null,
   matrixFails: false,
   /** The organisation's own staff limit on the entrant key (`overrideRow`): null = none; `overrideFails` makes the read reject. */
   override: null as { bool_value: boolean | null; int_value: number | null } | null,
@@ -24,7 +26,7 @@ const h = vi.hoisted(() => ({
   /** How many times the page asked for the catalogue. */
   matrixReads: 0,
   errors: [] as unknown[][],
-  seen: [] as Array<{ entrantCap?: { cap: number | null; community: boolean }; onlinePackage?: { planCap: number | null } }>,
+  seen: [] as Array<{ entrantCap?: { cap: number | null; community: boolean; proFigure: number | null }; onlinePackage?: { planCap: number | null } }>,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -53,7 +55,14 @@ vi.mock("@/lib/pricing-matrix-server", () => ({
   loadPricingMatrix: async () => {
     h.matrixReads++;
     if (h.matrixFails) throw new Error("the catalogue read failed");
-    return h.communityFigure === null ? {} : { "entrants.per_division.max": { community: { bool_value: null, int_value: h.communityFigure } } };
+    return h.communityFigure === null
+      ? {}
+      : {
+          "entrants.per_division.max": {
+            community: { bool_value: null, int_value: h.communityFigure },
+            ...(h.proFigure === null ? {} : { pro: { bool_value: null, int_value: h.proFigure } }),
+          },
+        };
   },
 }));
 vi.mock("@/server/logger", () => ({
@@ -88,7 +97,7 @@ vi.mock("@/lib/entitlements", async (importOriginal) => ({
   },
 }));
 vi.mock("@/components/v2/division-builder", () => ({
-  DivisionBuilder: (props: { entrantCap?: { cap: number | null; community: boolean }; onlinePackage?: { planCap: number | null } }) => {
+  DivisionBuilder: (props: { entrantCap?: { cap: number | null; community: boolean; proFigure: number | null }; onlinePackage?: { planCap: number | null } }) => {
     h.builderRendered++;
     h.seen.push({ entrantCap: props.entrantCap, onlinePackage: props.onlinePackage });
     return null;
@@ -123,6 +132,7 @@ beforeEach(() => {
   h.planKey = "community";
   h.online = false;
   h.communityFigure = 30;
+  h.proFigure = 90;
   h.matrixFails = false;
   h.override = null;
   h.overrideFails = false;
@@ -170,13 +180,25 @@ describe("/d/new tells the builder the entrant limit this competition has", () =
     h.cap = null;
     h.seen = [];
     await run();
-    expect(h.seen[0]!.entrantCap, "null stays null (not undefined, not the earlier 7)").toEqual({ cap: null, community: false });
+    expect(h.seen[0]!.entrantCap, "null stays null (not undefined, not the earlier 7)").toEqual({ cap: null, community: false, proFigure: null });
   });
 
   it("a Community organisation whose limit IS Community's figure is shown Community's name", async () => {
     h.cap = h.communityFigure;
     await run();
-    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: true });
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: true, proFigure: h.proFigure });
+  });
+
+  it("a catalogue that does not state Pro's row names neither plan: Community's figure alone is not enough to say what Pro raises it to", async () => {
+    h.cap = h.communityFigure;
+    h.proFigure = null;
+    await run();
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false, proFigure: null });
+    // The pair: with Pro's row stated the same limit is Community's.
+    h.proFigure = 90;
+    h.seen = [];
+    await run();
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: true, proFigure: 90 });
   });
 
   it("a Community organisation with a different limit (a staff limit, a size pack, a retired pass) is not: the figure stands, no plan named", async () => {
@@ -185,7 +207,7 @@ describe("/d/new tells the builder the entrant limit this competition has", () =
       h.cap = other;
       h.seen = [];
       await run();
-      expect(h.seen[0]!.entrantCap, `limit ${other}`).toEqual({ cap: other, community: false });
+      expect(h.seen[0]!.entrantCap, `limit ${other}`).toEqual({ cap: other, community: false, proFigure: h.proFigure });
       checked++;
     }
     expect(checked, "anti-vacuity: three other figures").toBe(3);
@@ -195,19 +217,19 @@ describe("/d/new tells the builder the entrant limit this competition has", () =
     h.cap = h.communityFigure;
     h.override = { bool_value: null, int_value: h.communityFigure };
     await run();
-    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false });
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false, proFigure: h.proFigure });
     // The pair, with the same page and figures: no staff limit names Community (the test above).
     h.override = null;
     h.seen = [];
     await run();
-    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: true });
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: true, proFigure: h.proFigure });
   });
 
   it("the staff-limit read fails: the limit is still stated, with no plan's name (a plan that cannot be confirmed is never named)", async () => {
     h.cap = h.communityFigure;
     h.overrideFails = true;
     expect(await run()).toBe("RENDERED");
-    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false });
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false, proFigure: null });
     expect(h.errors.length, "the miss is logged").toBeGreaterThan(0);
   });
 
@@ -215,14 +237,14 @@ describe("/d/new tells the builder the entrant limit this competition has", () =
     h.cap = h.communityFigure;
     h.planKey = "pro";
     await run();
-    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false });
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false, proFigure: h.proFigure });
   });
 
   it("the catalogue cannot be read: the limit is still stated, with no plan's name", async () => {
     h.cap = h.communityFigure;
     h.matrixFails = true;
     expect(await run()).toBe("RENDERED");
-    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false });
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: h.communityFigure, community: false, proFigure: null });
     expect(h.errors.length, "the miss is logged").toBeGreaterThan(0);
   });
 
@@ -238,7 +260,7 @@ describe("/d/new tells the builder the entrant limit this competition has", () =
     expect(await run()).toBe("RENDERED");
     expect(h.matrixReads, "no limit: the catalogue is not asked").toBe(0);
     expect(h.errors, "and nothing is logged for a read that was never made").toEqual([]);
-    expect(h.seen[0]!.entrantCap).toEqual({ cap: null, community: false });
+    expect(h.seen[0]!.entrantCap).toEqual({ cap: null, community: false, proFigure: null });
   });
 
   it("the log lines say what could not be read, in neutral words (they are read by operators, not by the card)", async () => {

@@ -99,10 +99,10 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
     key: "pricing.faq.eventPass.caps",
     why: "the two caps clause of the Event Pass FAQ answer, when both cells are numbers: `{divisions}` and `{entrants}` are the pass's `divisions.per_competition.max` and `entrants.per_division.max` rows, filled by `capsPhrase` in lib/pricing-cards.ts. The words around them say the entrants cap is PER DIVISION.",
     text: {
-      en: "{divisions} divisions and {entrants} entrants per division",
-      es: "{divisions} divisiones y {entrants} participantes por división",
-      fr: "{divisions} divisions et {entrants} participants par division",
-      nl: "{divisions} divisies en {entrants} deelnemers per divisie",
+      en: "{divisions} divisions and {entrants} teams or players per division",
+      es: "{divisions} divisiones y {entrants} equipos o jugadores por división",
+      fr: "{divisions} divisions et {entrants} équipes ou joueurs par division",
+      nl: "{divisions} divisies en {entrants} teams of spelers per divisie",
     },
   },
   {
@@ -456,10 +456,10 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
     key: "pricing.pass.stub.caps",
     why: "the Event Pass ticket's stub, slot 1 (R14). Both numbers are interpolated live from plan_entitlements (divisions.per_competition.max / entrants.per_division.max on event_pass) — the SAME caps line the retired ladder printed, now on the ticket. \"×\" is what makes the two figures read as one ceiling, not two unrelated counts.",
     text: {
-      en: "{divisions} divisions × {entrants} entrants",
-      es: "{divisions} divisiones × {entrants} participantes",
-      fr: "{divisions} divisions × {entrants} participants",
-      nl: "{divisions} divisies × {entrants} deelnemers",
+      en: "{divisions} divisions × {entrants} teams or players",
+      es: "{divisions} divisiones × {entrants} equipos o jugadores",
+      fr: "{divisions} divisions × {entrants} équipes ou joueurs",
+      nl: "{divisions} divisies × {entrants} teams of spelers",
     },
   },
   {
@@ -512,10 +512,10 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
     key: "billing.community.f2",
     why: "Community’s division and entrant caps, same panel, ✓ row. Source of truth: plan_entitlements divisions.per_competition.max and entrants.per_division.max on community. Both digits are asserted against those rows, as WHOLE TOKENS, in all four locales — but only since fix round 5: the divisions digit was asserted by nothing while this sentence already claimed it was, and the entrants digit used toContain, which passed “640 entrants” for a cap of 64. If you are re-approving this row, the check behind it is pricing-cards.test.ts ‘billing.community.f1/f2 carry the live caps’. F2 (plan-limits): the figure is no longer typed here — the row carries a placeholder the billing page fills from plan_entitlements (lib/billing-plan-rows.ts), so this pin guards the WORDS and pricing-cards.test.ts proves the rendered figure.",
     text: {
-      en: "{divisions} divisions, {entrants} entrants each",
-      es: "{divisions} divisiones, {entrants} participantes cada una",
-      fr: "{divisions} divisions, {entrants} participants chacune",
-      nl: "{divisions} divisies, elk {entrants} deelnemers",
+      en: "{divisions} divisions, {entrants} teams or players each",
+      es: "{divisions} divisiones, {entrants} equipos o jugadores cada una",
+      fr: "{divisions} divisions, {entrants} équipes ou joueurs chacune",
+      nl: "{divisions} divisies, elk {entrants} teams of spelers",
     },
   },
   {
@@ -611,10 +611,10 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
     key: "billing.pro.f2",
     why: "Pro’s entrant cap, ✓ row. Source of truth: plan_entitlements entrants.per_division.max on pro; the digit is asserted against that row in all four locales. F2 (plan-limits): the figure is no longer typed here — the row carries a placeholder the billing page fills from plan_entitlements (lib/billing-plan-rows.ts), so this pin guards the WORDS and pricing-cards.test.ts proves the rendered figure.",
     text: {
-      en: "{entrants} entrants per division",
-      es: "{entrants} participantes por división",
-      fr: "{entrants} participants par division",
-      nl: "{entrants} deelnemers per divisie",
+      en: "{entrants} teams or players per division",
+      es: "{entrants} equipos o jugadores por división",
+      fr: "{entrants} équipes ou joueurs par division",
+      nl: "{entrants} teams of spelers per divisie",
     },
   },
   {
@@ -1045,10 +1045,10 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
     key: "pricing.community.f2",
     why: "Community's entrant ceiling. entrants.per_division.max on 'community' (live 64), interpolated. The words pinned here scope it PER DIVISION — dropping that qualifier turns a per-division cap into an org-wide one, which is the same class of error the plans article shipped when it gave the pass Community's number.",
     text: {
-      en: "{entrants} entrants per division",
-      es: "{entrants} participantes por división",
-      fr: "{entrants} participants par division",
-      nl: "{entrants} deelnemers per divisie",
+      en: "{entrants} teams or players per division",
+      es: "{entrants} equipos o jugadores por división",
+      fr: "{entrants} équipes ou joueurs par division",
+      nl: "{entrants} teams of spelers per divisie",
     },
   },
   {
@@ -1144,10 +1144,10 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
     key: "pricing.pass.f2",
     why: "the size a pass buys. divisions.per_competition.max and entrants.per_division.max on 'event_pass' (25 divisions and a NULL entrants cell since V577; a number prints through this key, NULL through `pricing.pass.f2.formatMax`), both interpolated. It named BOTH rungs' ceilings until the owner took the L rung off sale on 2026-09-05; the second half then advertised 512 entrants with no checkout behind it, so it went. 'the pass bullet names the division cap of every rung on sale, and no other' in lib/__tests__/pricing-cards.test.ts reads SELLABLE_PASS_KEYS and reds if a withdrawn rung's numbers come back.",
     text: {
-      en: "{divisions} divisions, {entrants} entrants each",
-      es: "{divisions} divisiones, {entrants} participantes cada una",
-      fr: "{divisions} divisions, {entrants} participants chacune",
-      nl: "{divisions} divisies, elk {entrants} deelnemers",
+      en: "{divisions} divisions, {entrants} teams or players each",
+      es: "{divisions} divisiones, {entrants} equipos o jugadores cada una",
+      fr: "{divisions} divisions, {entrants} équipes ou joueurs chacune",
+      nl: "{divisions} divisies, elk {entrants} teams of spelers",
     },
   },
   {
@@ -1232,10 +1232,10 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
     key: "pricing.pro.f2",
     why: "Pro's entrant ceiling. entrants.per_division.max on 'pro' (NULL since V577, which prints through `pricing.pro.f2.formatMax`; a number prints through this key), interpolated, per division for the same reason Community's is.",
     text: {
-      en: "{entrants} entrants per division",
-      es: "{entrants} participantes por división",
-      fr: "{entrants} participants par division",
-      nl: "{entrants} deelnemers per divisie",
+      en: "{entrants} teams or players per division",
+      es: "{entrants} equipos o jugadores por división",
+      fr: "{entrants} équipes ou joueurs par division",
+      nl: "{entrants} teams of spelers per divisie",
     },
   },
   {

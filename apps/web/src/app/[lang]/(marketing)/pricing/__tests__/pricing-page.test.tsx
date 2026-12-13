@@ -263,7 +263,7 @@ describe("/pricing's Event Pass ticket sells only the rung that is on sale", () 
       enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(divisions)),
     );
     const finite = await stubOf(withCell("event_pass", "entrants.per_division.max", 99));
-    expect(finite, "the stub's own line").toContain(`${divisions} divisions × 99 entrants`);
+    expect(finite, "the stub's own line").toContain(`${divisions} divisions × 99 teams or players`);
     expect(finite).not.toContain(enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(divisions)));
   });
 
@@ -816,19 +816,19 @@ describe("/pricing reads every figure from its source", () => {
     const claims: [string, string][] = [
       ["Community competitions", "9 active competitions"],
       ["Community divisions", "6 divisions"],
-      ["Community entrants", "41 entrants per division"],
-      ["pass card", "7 divisions, 99 entrants each"],
-      ["pass stub", "7 divisions × 99 entrants"],
-      ["pass FAQ", "7 divisions and 99 entrants per division"],
+      ["Community entrants", "41 teams or players per division"],
+      ["pass card", "7 divisions, 99 teams or players each"],
+      ["pass stub", "7 divisions × 99 teams or players"],
+      ["pass FAQ", "7 divisions and 99 teams or players per division"],
       ["Pro divisions", "8 divisions each"],
-      ["Pro entrants", "111 entrants per division"],
+      ["Pro entrants", "111 teams or players per division"],
     ];
     for (const [where, phrase] of claims) expect(plain, where).toContain(phrase);
     // The old figures are gone from the sentences that carried them (the fixture's own numbers, read from LIVE).
     const stale: [string, string][] = [
       ["pass card", `${cellOf("event_pass", "divisions.per_competition.max")} divisions, `],
       ["Pro divisions", `${cellOf("pro", "divisions.per_competition.max")} divisions each`],
-      ["Community entrants", `${cellOf("community", "entrants.per_division.max")} entrants per division`],
+      ["Community entrants", `${cellOf("community", "entrants.per_division.max")} teams or players per division`],
       ["Community competitions", `${cellOf("community", "competitions.max_active")} active competitions`],
     ];
     for (const [where, phrase] of stale) expect(plain, `${where}: ${phrase}`).not.toContain(phrase);

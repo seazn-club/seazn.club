@@ -228,6 +228,9 @@ export function formatStagesFor(template: string, knobs: FormatKnobValues, entra
 export interface EntrantCap {
   cap: number | null;
   community: boolean;
+  /** Pro's own `entrants.per_division.max` (the catalogue's; null: none stated or unread): what Pro raises Community's limit to, held
+   *  below the format's own maximum (D8: Pro holds 64, not "whatever the format allows"). Read only on the Community line. */
+  proFigure: number | null;
 }
 
 /** The limit the builder is told, and whether the line may name Community. "Community" names Community's OWN figure, and only to a viewer on
@@ -235,14 +238,21 @@ export interface EntrantCap {
  *  not on Community. A limit staff set for this organisation (`staffLimit`) is not Community's even when its number is: the override
  *  outranks the plan, and the number alone cannot say whose it is. `communityFigure` is Community's `entrants.per_division.max` row from the
  *  catalogue (null: unread, so no limit is ever named after a plan that cannot be confirmed). */
-export function entrantCapFor(cap: number | null, viewerPlan: ViewerPlan, communityFigure: number | null, staffLimit = false): EntrantCap {
-  return { cap, community: !staffLimit && viewerPlan === "community" && cap !== null && communityFigure !== null && cap === communityFigure };
+export function entrantCapFor(
+  cap: number | null,
+  viewerPlan: ViewerPlan,
+  communityFigure: number | null,
+  staffLimit = false,
+  proFigure: number | null = null,
+): EntrantCap {
+  return { cap, community: !staffLimit && viewerPlan === "community" && cap !== null && communityFigure !== null && cap === communityFigure, proFigure };
 }
 
 /** The line on the picked card about how many entrants the division can hold (plan limits PR 2, B3), stated before the wall:
  *  - `none`: no plan limit and the format has no maximum (a ladder) - nothing to say;
  *  - `format`: the most the division can have, no plan named - the format's maximum where the plan's limit is not lower;
- *  - `plan`: Community's limit beside what the format allows on Pro (`max`; null: the format's own maximum, whatever it is). */
+ *  - `plan`: Community's limit beside what Pro allows for this format (`max`: the lower of Pro's own figure and the format's maximum;
+ *    null: neither states one). */
 export type CapLine = { kind: "none" } | { kind: "format"; max: number } | { kind: "plan"; cap: number; max: number | null };
 
 /** The one rule of the line. `planCap` is the plan's limit (null: none), `pickedMax` the picked format's maximum
@@ -250,7 +260,14 @@ export type CapLine = { kind: "none" } | { kind: "format"; max: number } | { kin
  *  allows (`max === null || max > planCap`): below that, Pro adds nothing for this format and the line is the format's maximum alone.
  *  A viewer who has a finite limit but is not Community (a staff cap, a size pack) is never shown the Community line: the lower
  *  of the two is what binds. `notIncluded`: the picked format needs a feature the plan lacks (the card's Pro badge), so no plan is named. */
-export function capLine(planCap: number | null, pickedMax: number | null, community: boolean, online: boolean, notIncluded = false): CapLine {
+export function capLine(
+  planCap: number | null,
+  pickedMax: number | null,
+  community: boolean,
+  online: boolean,
+  notIncluded = false,
+  proFigure: number | null = null,
+): CapLine {
   // An online chess division is held to the online maximum on every plan (`ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION`; no plan lifts it), so
   // the format's side of the line is the smaller of its maximum and that one - whatever the format could start.
   const max = online ? Math.min(pickedMax ?? ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION) : pickedMax;
@@ -259,7 +276,11 @@ export function capLine(planCap: number | null, pickedMax: number | null, commun
   if (notIncluded) return max === null ? { kind: "none" } : { kind: "format", max };
   if (planCap === null) return max === null ? { kind: "none" } : { kind: "format", max };
   if (!community) return { kind: "format", max: max === null ? planCap : Math.min(planCap, max) };
-  return max === null || max > planCap ? { kind: "plan", cap: planCap, max } : { kind: "format", max };
+  // What Pro reaches for THIS format: its own figure, held to the format's maximum (the lower binds, as it does at every door).
+  const proMax = proFigure === null ? max : Math.min(proFigure, max ?? Number.POSITIVE_INFINITY);
+  if (proMax === null || proMax > planCap) return { kind: "plan", cap: planCap, max: proMax };
+  // Pro adds nothing for this format: the lower of Community's limit and the format's maximum is what binds.
+  return { kind: "format", max: max === null ? planCap : Math.min(planCap, max) };
 }
 
 /** The sentence a cap line is shown as, in the reader's language, with its figures grouped as that language groups them; null for
@@ -384,6 +405,7 @@ export function formatPickerView(input: {
             input.onlineChess ?? false,
             // The very test that draws the card's Pro badge (`templateLocks[key] !== undefined`), asked of the picked card.
             input.templateLocks[input.template] !== undefined,
+            input.entrantCap?.proFigure ?? null,
           ),
     // The picked card at its knobs as they stand, every other at its opening knobs (as `sizeGate` reads them).
     maxGate: (key) =>

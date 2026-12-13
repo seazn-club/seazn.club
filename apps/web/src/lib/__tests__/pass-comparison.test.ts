@@ -310,26 +310,27 @@ describe.skipIf(!HAS_DB)("the table's rows against the live matrix", () => {
     expect(row!.labelKey).toBe("upgrade.limit.profiles");
   });
 
-  it("renders each live entrants cell as its number, or as the format's maximum when the row holds NULL (both branches run)", async () => {
-    // Every cell is read from `plan_entitlements`; none is typed here. V577 left Pro and the pass at NULL and Community at a number, so
-    // both branches have a live witness, and the count says so: a move of the data that left one branch unrun would be a failure.
+  it("renders each live entrants cell as its number (the owner's 16, 64 and 128), and a NULL cell as the format's maximum (both branches run)", async () => {
+    // Every live cell is read from `plan_entitlements`; the figures are the owner's decision of 2026-12-13, typed once in `decided`. Since that
+    // decision no live cell is NULL, so the format-maximum branch has no live witness: a fixture cell drives it, and the count says both ran.
+    const decided: Record<string, number> = { community: 16, event_pass: 128, pro: 64 };
     const seen = await cells();
     let numbers = 0;
     let formatMax = 0;
-    for (const plan of ["community", "event_pass", "pro"]) {
+    for (const plan of Object.keys(decided)) {
       const row = seen.get(`${plan}|entrants.per_division.max`);
       expect(row, `${plan} has an entrants row`).toBeDefined();
+      expect(row!.int_value, `${plan}: the owner's figure`).toBe(decided[plan]);
       const cell = compareCell("entrants", { bool: row!.bool_value, int: row!.int_value });
-      if (row!.int_value === null) {
-        expect(cell, `${plan}: NULL`).toEqual({ type: "formatMax" });
-        formatMax++;
-      } else {
-        expect(cell, `${plan}: ${row!.int_value}`).toEqual({ type: "value", text: String(row!.int_value) });
-        numbers++;
-      }
+      expect(cell, `${plan}: ${row!.int_value}`).toEqual({ type: "value", text: String(decided[plan]) });
+      numbers++;
     }
-    expect(numbers, "a live plan with a finite entrants cap").toBeGreaterThan(0);
-    expect(formatMax, "a live plan with NULL entrants (Pro and the pass since V577)").toBeGreaterThan(0);
+    // The NULL branch: a cell nobody set reads as the format's own maximum, never as "unlimited" or an empty cell.
+    const nullCell = compareCell("entrants", { bool: null, int: null });
+    expect(nullCell, "a NULL cell").toEqual({ type: "formatMax" });
+    formatMax++;
+    expect(numbers, "every live plan has a finite entrants cap").toBe(3);
+    expect(formatMax, "the NULL branch ran").toBe(1);
   });
 
   it("keeps the entrants row honest — the claim this table was built to fix", async () => {

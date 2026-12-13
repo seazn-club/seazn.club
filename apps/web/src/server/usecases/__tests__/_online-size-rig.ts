@@ -28,7 +28,9 @@ const FEES = { fee_cents: 0, currency: "gbp", payment_method: "offline" as const
 const CLOCK = { base: 600, increment: 5 };
 
 export type Approval = "auto" | "manual";
-/** The org's per-division entrant plan cap: left alone (Pro's 256), or an override row (a number, or null for unlimited). */
+/** The org's per-division entrant plan cap: left to the rig (a Pro organisation whose limit staff lifted, because Pro's own figure of 64 is
+ *  below the two largest sizes and these suites are about the SIZE doors, not the plan's), or an override row (a number, or null for
+ *  unlimited), or Community's own. */
 export type PlanCap = undefined | number | null | "community";
 
 export interface SizeRigOpts {
@@ -80,10 +82,10 @@ export async function sizeRig(opts: SizeRigOpts = {}) {
   const sport = opts.sport ?? "boardgame";
   const auth = await seedOwner(); // a Pro organisation (session auth) with the boardgame sport seeded
   if (opts.plan === "community") await setOrgPlan(auth.orgId, "community");
-  if (typeof opts.plan === "number" || opts.plan === null) {
+  if (typeof opts.plan === "number" || opts.plan === null || opts.plan === undefined) {
     await sql`
       insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
-      values (${auth.orgId}, 'entrants.per_division.max', ${opts.plan}, 'test - online entrant size doors')`;
+      values (${auth.orgId}, 'entrants.per_division.max', ${opts.plan ?? null}, 'test - online entrant size doors')`;
   }
   await invalidateOrgEntitlements(auth.orgId);
   const competition = await createCompetition(auth, {
