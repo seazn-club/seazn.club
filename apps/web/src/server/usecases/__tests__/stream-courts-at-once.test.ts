@@ -536,6 +536,52 @@ describe.skipIf(!HAS_DB)("courts streaming at once — a court moving to its nex
     expect([freed.refusal, freed.courts_limit]).toEqual(["unavailable", undefined]);
     expect(freed).not.toHaveProperty("courts_limit");
   });
+
+  // D2 fix 1 (M1): the early admit weighs the courts counted outside the transaction; the transaction counts them again under the
+  // organisation's lock. Before this fix only the phone's early refusals were taken, so a start the early count refused fell through
+  // with no broadcast prepared (the probe failed), and a court freed before the transaction's count (the storage read sits between
+  // them) admitted it onto an API-backed destination with no broadcast: a PreparedMismatchError, a 500. The early courts refusal is
+  // taken at once now. It outranks nothing (it is admission's own verdict, in admission's own order). The other way round, admitted
+  // early and refused in the transaction, the refusal already throws before the mismatch check (start.ts).
+  it("a court freed between the early count and the transaction's: refused courts_at_once at once, never a 500; the storage is never read and no session is written", async () => {
+    const day = await seedDay();
+    const limit = await catalogueLimit("community");
+    await sql`insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+              values (${day.orgId}, ${KEY}, ${limit}, 'courts at once: one court')`;
+    await invalidateOrgEntitlements(day.orgId);
+    const [A, , C] = day.comp.fixtures.map((f) => f.id) as [string, string, string];
+    await override(day.orgId, "streaming.relay", true);
+    await override(day.orgId, "streaming.overlay", true);
+    await grant(day.orgId, 5);
+    const c = await connect({ auth: day.auth, orgId: day.orgId, userId: day.auth.userId! });
+    const now = at(0).getTime();
+    const ingest = new FakeIngest({ clock: () => now, connectAfterMs: 0 });
+    ingest.storage = { totalStorageMinutes: 0, totalStorageMinutesLimit: ROOMY_STORAGE_MINUTES, videoCount: 0 };
+    const deps: SessionDeps = {
+      drivers: { ingest, runner: new FakeRunner() }, now: () => new Date(now), appUrl: "http://app.test",
+      youtube: new FakeYouTube({ now: () => new Date(now) }),
+    };
+    // C takes the organisation's one court, on a pasted destination of its own.
+    await pairPresentPhone(C, { at: new Date(now) });
+    const own = await rigTarget(day.orgId, "Court 1 channel", "youtube");
+    await resealTargetDestination(own, { url: STREAM_PLATFORM_PRESETS.youtube, streamKey: `k-${randomUUID()}` });
+    const { sessionId: sidC } = await organiserStart(day.auth, C, CreateStreamSession.parse({ mode: "passthrough", targetId: own }), deps);
+    expect(await holding(day.orgId), "premise: the organisation is at its limit").toBe(limit);
+    // The storage read is the provider call between the early count and the transaction's: there, C's stream ends.
+    let reads = 0;
+    const storageUsage = ingest.storageUsage.bind(ingest);
+    ingest.storageUsage = async () => {
+      reads++;
+      if (reads === 1) await stopSession(day.auth, C, sidC, deps);
+      return storageUsage();
+    };
+    // A, on the connected channel (an API-backed destination, which a broadcast is prepared for).
+    await pairPresentPhone(A, { at: new Date(now) });
+    const err = await refusalOf(organiserStart(day.auth, A, CreateStreamSession.parse({ mode: "passthrough", targetId: c.targetId }), deps));
+    expect(err, "the limit, said by name").toMatchObject(courtsRefusal(limit));
+    expect(reads, "refused before the storage read").toBe(0);
+    expect(await sessionsOn(A)).toBe(0);
+  });
 });
 
 // D2 fix 1 (I1): a match's own phone in automatic mode, its start refused at the limit by the REAL `maybeAutoStart` (the phone's beat).
