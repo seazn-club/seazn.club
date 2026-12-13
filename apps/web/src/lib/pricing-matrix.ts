@@ -167,6 +167,8 @@ const INT_FEATURES = new Set([
   "dashboard.public.max",
   "import.bulk",
   "schedule.checkpoints.max",
+  // How many courts one organisation may stream at once (V577: Community 1, Pro 4, the pass 8). NULL is "no limit" and prints ∞.
+  "streaming.courts_at_once.max",
   // scheduling.ai.runs_per_division.max retired (v17 Phase 2 Task 5, V322):
   // the graded per-division run cap is gone, replaced by the AI credit
   // wallet, which meters spend rather than a plan-graded count — there is no
@@ -297,6 +299,24 @@ function isEnterpriseOnlyFeature(data: MatrixData, feature: string): boolean {
   return PRICING_PLAN_KEYS.every((plan) => cellAt(data, feature, plan)?.bool_value !== true);
 }
 
+/**
+ * The note a row carries for its own sake, by the feature it reads: what the page shows in the bubble behind the label. A table, not a
+ * chain of `feature === …` tests, because the rows that explain themselves are a list that grows (plan limits D7 added two).
+ *  - `realtime`: what a plan without it still gets (the screens update, a little later): a dash under "Screens update instantly" would
+ *    otherwise read as "the screens do not update".
+ *  - `sponsors.monetize`: the one money claim this row owes: what a sponsorship paid by card costs (SPONSOR_PLATFORM_FEE_PERCENT, a fixed
+ *    rate that is NOT the entry-fee rate in the row above it).
+ *  - `streaming.own_channel_free`: which stream is free ("Free on an Event Pass" alone does not say).
+ *  - `streaming.courts_at_once.max`: what counts as a court at once (a stream sent from OBS does not).
+ * The credit rows, the fees row and the orgs row carry theirs from their own builders above.
+ */
+const ROW_NOTE: Readonly<Record<string, string>> = {
+  realtime: "pricing.matrix.realtime.note",
+  "sponsors.monetize": "pricing.matrix.sponsors.monetize.note",
+  "streaming.own_channel_free": "pricing.matrix.streaming.own_channel_free.note",
+  "streaming.courts_at_once.max": "pricing.matrix.streaming.courts_at_once.max.note",
+};
+
 function buildRow(data: MatrixData, feature: string, locale?: string): PricingRow {
   if (isPassedEventFeature(feature)) return competitionsRow(data, feature);
   if (feature === "orgs.max_owned") return orgsRow(data);
@@ -311,17 +331,7 @@ function buildRow(data: MatrixData, feature: string, locale?: string): PricingRo
   // reusing the same noteKey mechanism `orgsRow` and `feesRow` already use,
   // never a second rendering path.
   const noteKey =
-    feature === "realtime"
-      ? // What a plan without it still gets (the screens update, a little later): a dash under "Screens update instantly" would
-        // otherwise read as "the screens do not update".
-        "pricing.matrix.realtime.note"
-      : feature === "sponsors.monetize"
-      ? // The one money claim this row owes: what a sponsorship paid by card costs (SPONSOR_PLATFORM_FEE_PERCENT, a fixed
-        // rate that is NOT the entry-fee rate in the row above it).
-        "pricing.matrix.sponsors.monetize.note"
-      : fmt === boolCell && isEnterpriseOnlyFeature(data, feature)
-        ? "pricing.matrix.enterpriseOnly.note"
-        : undefined;
+    ROW_NOTE[feature] ?? (fmt === boolCell && isEnterpriseOnlyFeature(data, feature) ? "pricing.matrix.enterpriseOnly.note" : undefined);
   return {
     labelKey: `pricing.matrix.${feature}`,
     ...(noteKey ? { noteKey } : {}),

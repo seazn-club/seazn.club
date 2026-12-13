@@ -20,6 +20,7 @@ import {
 import { ALL_PLAN_KEYS, PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
 import { sql } from "@/lib/db";
+import { v577Matrix, v577Row } from "./_v577-plan-rows";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -197,6 +198,10 @@ const DATA: MatrixData = {
     pro: cell(null, false),
     enterprise: cell(null, true),
   },
+  // Plan limits D7: the two streaming rows /pricing prints beside the free-streams row. Read out of V577's own inserts rather than typed,
+  // so a figure in this fixture is the plan table's and not a second copy of it; the live-matrix mirror at the foot of this file holds
+  // the same cells against `plan_entitlements`.
+  ...v577Matrix(["streaming.own_channel_free", "streaming.courts_at_once.max"], ["community", "event_pass", "pro"]),
 };
 
 // Keys with NO pass row in the fixture above — competitions.max_active,
@@ -1002,6 +1007,70 @@ describe("buildPricingSections: the Screens section", () => {
     // The key is in this section only: the row is rendered once, by the section that owns `realtime`.
     const every = buildPricingSections(DATA).flatMap((s) => s.rows.map((r) => r.labelKey));
     expect(every.filter((k) => k === "pricing.matrix.realtime.scores")).toHaveLength(1);
+  });
+});
+
+// Plan limits D7 (owner, 2026-12-13): the streaming section gains two rows, "Free on an Event Pass" and "Courts streaming at once", straight
+// after the free-streams row. Both read `plan_entitlements` like every other row; what V577 declared for them is the oracle here.
+describe("buildPricingSections: the streaming section's two plan-limit rows (D7)", () => {
+  const SECTION = "pricing.matrix.section.streaming";
+  const OWN = "streaming.own_channel_free";
+  const COURTS = "streaming.courts_at_once.max";
+  const OWN_LABEL = `pricing.matrix.${OWN}`;
+  const COURTS_LABEL = `pricing.matrix.${COURTS}`;
+  const rowsOf = (data: MatrixData) => buildPricingSections(data).find((s) => s.labelKey === SECTION)!.rows;
+  const rowOf = (data: MatrixData, labelKey: string) => rowsOf(data).find((r) => r.labelKey === labelKey)!;
+
+  it("lists both after the free-streams row, in that order, and in no other section", () => {
+    expect(rowsOf(DATA).map((r) => r.labelKey)).toEqual([
+      "pricing.matrix.streaming.relay",
+      "pricing.matrix.streaming.overlay",
+      "pricing.matrix.streaming.credits.monthly",
+      OWN_LABEL,
+      COURTS_LABEL,
+    ]);
+    for (const key of [OWN, COURTS]) {
+      expect(ENTITLEMENT_DOMAINS.filter((d) => d.features.includes(key)).map((d) => d.slug), key).toEqual(["streaming"]);
+    }
+  });
+
+  it("ticks 'Free on an Event Pass' for the plans V577 grants it to, and dashes the rest: the pass column only", () => {
+    const expected = Object.fromEntries(PRICING_PLAN_KEYS.map((p) => [p, v577Row(p, OWN).bool_value === true ? "✓" : "—"]));
+    expect(rowOf(DATA, OWN_LABEL).cells).toEqual(expected);
+    // The differential: the three columns do not all say the same, so a row that ticked (or dashed) every column cannot pass.
+    expect(Object.values(expected).filter((c) => c === "✓")).toEqual(["✓"]);
+    expect(expected.event_pass, "the pass is the one ticked column").toBe("✓");
+    // The cell is READ: flipping the pass off and Community on flips both columns.
+    const flipped = { ...DATA, [OWN]: { ...DATA[OWN], event_pass: cell(null, false), community: cell(null, true) } };
+    expect(rowOf(flipped, OWN_LABEL).cells).toMatchObject({ community: "✓", event_pass: "—", pro: "—" });
+    // An unloaded table never ticks it.
+    expect(rowOf({} as MatrixData, OWN_LABEL).cells).toEqual({ community: "—", event_pass: "—", pro: "—" });
+  });
+
+  it("prints the courts figure of each plan from V577's rows, never a number of its own", () => {
+    const expected = Object.fromEntries(PRICING_PLAN_KEYS.map((p) => [p, String(v577Row(p, COURTS).int_value)]));
+    expect(rowOf(DATA, COURTS_LABEL).cells).toEqual(expected);
+    // The three columns differ, so a row that printed one plan's figure everywhere cannot pass.
+    expect(new Set(Object.values(expected)).size, "premise: the plans' figures differ").toBe(PRICING_PLAN_KEYS.length);
+    // A staff-set cell moves its column and nothing else; NULL is "no limit" (the catalogue's word), printed as the infinity every int row uses.
+    const moved = { ...DATA, [COURTS]: { ...DATA[COURTS], pro: cell(37) } };
+    expect(rowOf(moved, COURTS_LABEL).cells).toEqual({ ...expected, pro: "37" });
+    const unlimited = { ...DATA, [COURTS]: { ...DATA[COURTS], pro: cell(null) } };
+    expect(rowOf(unlimited, COURTS_LABEL).cells.pro).toBe("∞");
+    // A missing row is a dash for a subscription, and a pass with no row of its own takes the Community figure (the resolver's own fall-through).
+    const bare = { ...DATA, [COURTS]: { pro: DATA[COURTS]!.pro! } };
+    expect(rowOf(bare, COURTS_LABEL).cells).toEqual({ community: "—", event_pass: "—", pro: expected.pro });
+    const passless = { ...DATA, [COURTS]: { community: DATA[COURTS]!.community!, pro: DATA[COURTS]!.pro! } };
+    expect(rowOf(passless, COURTS_LABEL).cells.event_pass).toBe(expected.community);
+  });
+
+  it("gives each its note, under its own key (the bubble's text)", () => {
+    expect(rowOf(DATA, OWN_LABEL).noteKey).toBe(`${OWN_LABEL}.note`);
+    expect(rowOf(DATA, COURTS_LABEL).noteKey).toBe(`${COURTS_LABEL}.note`);
+    // ...and the rows beside them keep theirs: the free-streams row its note, the two with nothing to qualify none.
+    expect(rowOf(DATA, "pricing.matrix.streaming.credits.monthly").noteKey).toBe("pricing.matrix.streaming.credits.monthly.note");
+    expect(rowOf(DATA, "pricing.matrix.streaming.relay").noteKey).toBeUndefined();
+    expect(rowOf(DATA, "pricing.matrix.streaming.overlay").noteKey).toBeUndefined();
   });
 });
 
