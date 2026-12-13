@@ -462,7 +462,7 @@ test("court stream: link Court 2, claim it, A then B then C — A starts, B star
   await putCourtSwitch(page, A, true);
   await putCourtSwitch(page, B, true);
   const readA = await readPhone(page, A);
-  expect(readA.court, "A's read names the court whose phone streams it and the channel it streams to (final review I-1)").toEqual({ name: rig.court2Name, targetLabel: channelTitle });
+  expect(readA.court, "A's read names the court whose phone streams it and the channel it streams to (final review I-1)").toEqual({ name: rig.court2Name, targetLabel: channelTitle, targetKind: "youtube" });
   expect(readA.phone, "…and the court's phone is A's phone").toMatchObject({ present: true, mode: "automatic" });
   expect(readA.code, "…and A has no code of its own").toBeNull();
   expect((await readPhone(page, C)).court, "C's switch was never touched: its read is today's").toBeNull();
