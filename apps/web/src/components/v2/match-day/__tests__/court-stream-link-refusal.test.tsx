@@ -140,7 +140,7 @@ describe("Task 37: a court may stream to Seazn", () => {
     await vi.waitFor(() => expect((propsOf(picker(island)!).state as { status: string }).status).toBe("ok"));
     expect(propsOf(picker(island)!).value, "two choices: none preselected").toBeNull();
     expect(propsOf(byTestId(parts(island.tree()).footer, "md-cs-link-confirm")!).disabled).toBe(true);
-    // The picker is the one place that orders and filters (courtTargets): it is handed the list as the server gave it.
+    // The picker is the one place that filters (courtTargets): it keeps the list in the order the server gave it.
     expect(((propsOf(picker(island)!).state as { list: { id: string }[] }).list).map((t) => t.id)).toEqual(["t-1", "t-seazn"]);
 
     apiV1.mockReset().mockImplementation(async (url) => (url.includes("stream-targets") ? [SEAZN] : {}));
@@ -156,7 +156,7 @@ describe("Task 37: a court may stream to Seazn", () => {
 });
 
 describe("PR 4 D3: the sheet asks for the destinations in the competition's own order", () => {
-  it("the list is read with ?competition=<this competition>, so an own channel leads Seazn on a live Event Pass (the picker lists in the order the server returns)", async () => {
+  it("the list is read with ?competition=<this competition>, so the server answers in that competition's order: an own channel leads Seazn on a live Event Pass (the picker keeps the server's order, court-stream-ssr.test.tsx)", async () => {
     const ctx = { dict: en as Dict, orgId: "org-1", competitionId: "comp-7", locale: "en", tz: "Europe/London" } as MatchDayCtx;
     const island = renderIsland(CourtStreamSheet, { ctx, court: { court_id: "ct-1", court_name: "Court 2" }, linkId: null, onClose: () => {}, onChanged: () => {} });
     await vi.waitFor(() => expect(byTestId(parts(island.tree()).footer, "md-cs-link-confirm")).toBeDefined());
