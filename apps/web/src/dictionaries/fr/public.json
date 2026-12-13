@@ -568,6 +568,8 @@
   "matchesHub.unscheduled": "Non programmé",
   "matchesHub.empty": "Pas encore de matchs",
   "matchesHub.emptyFilter": "Aucun match pour ce filtre",
+  "matchesHub.findTeam": "Trouvez votre équipe…",
+  "matchesHub.teamNoMatches": "Aucun match ici pour {name}.",
   "matchesHub.live": "En direct",
   "matchesHub.ended": "Terminé",
   "matchesHub.round": "Tour {round}",

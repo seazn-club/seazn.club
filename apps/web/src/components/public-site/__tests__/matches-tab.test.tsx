@@ -10,14 +10,18 @@
 // `useEffect`, so the zone-caption guard's post-mount arm is unwitnessable
 // here — what the markup proves is the DEFAULT, which is "caption shown",
 // exactly the arm a server render must produce.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import en from "@/dictionaries/en/public.json";
 import es from "@/dictionaries/es/public.json";
 import type { Dict } from "@/lib/i18n-constants";
 import type { CompetitionHubDocT } from "@/server/public-site/competition-hub-schema";
 import { MatchesTab, showZoneCaption, type MatchesTabProps } from "../matches-hub/matches-tab";
-import { division, hubDoc, m } from "./hub-fixtures";
+import { MatchCard } from "../matches-hub/match-card";
+import { TeamSearch } from "../matches-hub/team-search";
+import { division, hubDoc, koSide, m, team } from "./hub-fixtures";
 
 const NOW = Date.parse("2026-09-05T12:00:00Z");
 
@@ -545,5 +549,131 @@ describe("MatchesTab", () => {
     expect(chip, "the Live chip's class attribute").toBeTruthy();
     expect(chip!.split(" ")).toContain("min-h-11");
     expect(chip!.split(" ")).toContain("shrink-0");
+  });
+});
+
+// ------------------------------------------------------------ #239 find your team
+
+/** One match between two named entrants, by id. */
+const vs = (id: string, bucket: "live" | "upcoming" | "completed", at: string, div: string, home: string, away: string) =>
+  m(id, bucket, at, div, { header: { sides: [koSide(home, home), koSide(away, away)] } });
+
+/** Premier: Ants play on Saturday and Sunday, Bees v Cats is Sunday only; Sunday division: Dogs v Eels. */
+const teamDoc = hubDoc({
+  matches: [
+    vs("ab", "upcoming", "2026-09-06T10:00:00Z", "premier", "ants", "bees"),
+    vs("bc", "upcoming", "2026-09-06T11:00:00Z", "premier", "bees", "cats"),
+    vs("ca", "upcoming", "2026-09-07T10:00:00Z", "premier", "cats", "ants"),
+    vs("de", "upcoming", "2026-09-06T12:00:00Z", "sunday", "dogs", "eels"),
+    vs("bd", "completed", "2026-09-04T10:00:00Z", "premier", "bees", "cats"),
+  ],
+  teams: ["ants", "bees", "cats"]
+    .map((id) => team(id, `The ${id}`, null, null, { divisionSlug: "premier" }))
+    .concat(["dogs", "eels"].map((id) => team(id, `The ${id}`, null, null, { divisionSlug: "sunday" }))),
+});
+const cardIds = (h: string) => [...h.matchAll(/data-testid="mh-match-(ab|bc|ca|de|bd)"/g)].map((x) => x[1]).sort();
+
+describe("MatchesTab find your team (#239)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("a `?team=` seed lists only that team's matches, names it in the box, and leaves the chip totals alone", () => {
+    const h = render(teamDoc, { initialTeam: "ants" });
+    expect(cardIds(h)).toEqual(["ab", "ca"]);
+    expect(h).toMatch(/data-testid="mh-team-search"[^>]*value="The ants"/);
+    // The totals are the competition's, not the team's: 4 upcoming, 1 completed.
+    expect(h).toMatch(/data-testid="mh-filter-upcoming"[^>]*>Upcoming 4</);
+    expect(h).toMatch(/data-testid="mh-filter-completed"[^>]*>Completed 1</);
+    // The positive pair: with no team every upcoming match is listed.
+    expect(cardIds(render(teamDoc))).toEqual(["ab", "bc", "ca", "de"]);
+  });
+
+  it("an unknown team - a shared link for one that was removed - renders every match and leaves the box empty", () => {
+    for (const initialTeam of ["ghost", ""]) {
+      const h = render(teamDoc, { initialTeam });
+      expect(cardIds(h), JSON.stringify(initialTeam)).toEqual(["ab", "bc", "ca", "de"]);
+      expect(h).toMatch(/data-testid="mh-team-search"[^>]*value=""/);
+      expect(h).not.toContain(`data-testid="mh-matches-team-empty"`);
+    }
+  });
+
+  it("a team with nothing under this chip says so by name, with the search still there", () => {
+    // "dogs" play upcoming only; asked for Completed, which holds one other match.
+    const h = render(teamDoc, { initialTeam: "dogs", initialFilter: "completed" });
+    expect(cardIds(h)).toEqual([]);
+    expect(h).toContain(`data-testid="mh-matches-team-empty"`);
+    expect(h).toContain("No matches here for The dogs.");
+    expect(h).toContain(`data-testid="mh-team-search"`);
+    // Not the filter's generic sentence.
+    expect(h).not.toContain(`data-testid="mh-matches-empty-filter"`);
+  });
+
+  it("a team outside the chosen division is ignored: the division's matches, all of them", () => {
+    const h = render(teamDoc, { initialTeam: "dogs", initialDivision: "premier" });
+    expect(cardIds(h)).toEqual(["ab", "bc", "ca"]);
+    expect(h).toMatch(/data-testid="mh-team-search"[^>]*value=""/);
+  });
+
+  it("no teams in the document: no search box", () => {
+    expect(render(doc)).not.toContain(`data-testid="mh-team-search"`);
+    expect(render(teamDoc)).toContain(`data-testid="mh-team-search"`);
+  });
+
+  it("it sits under the chip rails", () => {
+    const h = render(teamDoc);
+    expect(h.indexOf(`data-testid="mh-divisions"`)).toBeGreaterThan(-1);
+    expect(h.indexOf(`data-testid="mh-team-search"`)).toBeGreaterThan(h.indexOf(`data-testid="mh-divisions"`));
+    expect(h.indexOf(`data-testid="mh-team-search"`)).toBeLessThan(h.indexOf(`data-testid="mh-day-`));
+  });
+});
+
+describe("MatchesTab find your team: the pick, the URL and the division chips", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A window whose URL `history.replaceState` really rewrites. */
+  function stubUrl(search: string) {
+    const loc = { href: `https://seazn.club/live/riverside/autumn-cup${search}`, search };
+    vi.stubGlobal("window", {
+      location: loc,
+      history: {
+        replaceState: (_s: unknown, _t: unknown, next: string) => {
+          const u = new URL(next);
+          loc.href = u.toString();
+          loc.search = u.search;
+        },
+      },
+    });
+    return loc;
+  }
+  const island = (over: Partial<MatchesTabProps> = {}) =>
+    renderIsland(MatchesTab, { doc: teamDoc, dict: en as Dict, locale: "en" as const, now: NOW, ...over } as MatchesTabProps);
+  const shown = (t: ReactElement[]) => t.filter((el) => el.type === MatchCard).map((el) => (propsOf(el).match as { fixtureId: string }).fixtureId).sort();
+  const search = (t: ReactElement[]) => propsOf(t.find((el) => el.type === TeamSearch)!);
+  const chip = (t: ReactElement[], testid: string) => propsOf(walk(t).find((el) => propsOf(el)["data-testid"] === testid)!);
+
+  it("picking narrows the list and writes `team=`; clearing puts every match back and takes it out", () => {
+    const loc = stubUrl("?tab=matches");
+    const i = island();
+    expect(shown(i.tree()), "premise: everyone before a pick").toEqual(["ab", "bc", "ca", "de"]);
+    (search(i.tree()).onSelect as (id: string | null) => void)("cats");
+    expect(shown(i.tree())).toEqual(["bc", "ca"]);
+    expect(new URL(loc.href).searchParams.get("team")).toBe("cats");
+    expect(new URL(loc.href).searchParams.get("tab")).toBe("matches");
+    (search(i.tree()).onSelect as (id: string | null) => void)(null);
+    expect(shown(i.tree())).toEqual(["ab", "bc", "ca", "de"]);
+    expect(new URL(loc.href).searchParams.has("team")).toBe(false);
+  });
+
+  it("choosing a division that does not hold the team drops it, in the URL too; one that does keeps it", () => {
+    const loc = stubUrl("?tab=matches&team=ants");
+    const i = island({ initialTeam: "ants" });
+    (chip(i.tree(), "mh-division-premier").onClick as () => void)();
+    expect(shown(i.tree()), "Ants are a Premier side").toEqual(["ab", "ca"]);
+    expect(new URL(loc.href).searchParams.get("team")).toBe("ants");
+    (chip(i.tree(), "mh-division-sunday").onClick as () => void)();
+    expect(shown(i.tree())).toEqual(["de"]);
+    expect(new URL(loc.href).searchParams.has("team")).toBe(false);
+    // And back to All: the dropped team does not come back on its own.
+    (chip(i.tree(), "mh-division-all").onClick as () => void)();
+    expect(shown(i.tree())).toEqual(["ab", "bc", "ca", "de"]);
   });
 });

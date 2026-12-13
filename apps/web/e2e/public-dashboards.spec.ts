@@ -3,6 +3,7 @@ import {
   TAG,
   activeOrg,
   apiJson,
+  expectNoHorizontalScroll,
   invalidateOrgEntitlements,
   setEntitlementOverrideSql,
   startBlankCompetition,
@@ -318,6 +319,66 @@ test("a stale in-play match shows no Live pill and reads Not finished under Resu
     await expect(card).toContainText("Not finished");
     await expect(card.getByTestId("mh-match-live")).toHaveCount(0);
     await expect(card).not.toContainText("Ended");
+  } finally {
+    await visitor.close();
+  }
+});
+
+// #239: "find your team" on the event page's Matches tab. A 4-team league: each entrant plays 3 of the 6 matches, so "only
+// its matches" is 3 cards shown and 3 gone, and clearing brings all 6 back. The pick is in the URL, so a reload keeps it.
+test("find your team lists only that team's matches, survives a reload and clears", async ({ page, browser }) => {
+  const org = await activeOrg(page);
+  await setEntitlementOverrideSql(org.id, "dashboard.public.max", 50);
+  await invalidateOrgEntitlements(page.request, org.id);
+
+  const comp = (await apiJson<{ id: string; slug: string }>(page.request, "/api/v1/competitions", "POST", {
+    name: `Find Team ${TAG}`,
+    ends_on: "2030-12-31",
+    visibility: "public",
+  })).data!;
+  const div = (await apiJson<{ id: string }>(page.request, `/api/v1/competitions/${comp.id}/divisions`, "POST", {
+    name: "Open",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  })).data!;
+  const names = ["Kingfishers", "Ospreys", "Herons", "Swifts"];
+  const entrants = (await apiJson<{ id: string; display_name: string }[]>(page.request, `/api/v1/divisions/${div.id}/entrants`, "POST",
+    names.map((display_name, i) => ({ kind: "individual", display_name, seed: i + 1 })))).data!;
+  const stage = (await apiJson<{ id: string }>(page.request, `/api/v1/divisions/${div.id}/stages`, "POST", {
+    seq: 1, kind: "league", name: "League", config: {},
+  })).data!;
+  const fixtures = (await apiJson<{ fixtures: { id: string; home_entrant_id: string | null; away_entrant_id: string | null }[] }>(
+    page.request, `/api/v1/stages/${stage.id}/generate`, "POST")).data!.fixtures;
+  const king = entrants.find((e) => e.display_name === "Kingfishers")!.id;
+  const mine = fixtures.filter((f) => f.home_entrant_id === king || f.away_entrant_id === king).map((f) => f.id);
+  const theirs = fixtures.filter((f) => !mine.includes(f.id)).map((f) => f.id);
+  expect([mine.length, theirs.length], "premise: 3 of the 6 are the Kingfishers'").toEqual([3, 3]);
+
+  const visitor = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    const hub = await visitor.newPage();
+    for (const width of [1280, 320]) {
+      await hub.setViewportSize({ width, height: 900 });
+      await hub.goto(`/live/${org.slug}/${comp.slug}?tab=matches`);
+      for (const id of [...mine, ...theirs]) await expect(hub.getByTestId(`mh-match-${id}`)).toBeVisible();
+
+      await hub.getByTestId("mh-team-search").fill("king");
+      await hub.getByTestId("mh-team-suggestions").getByRole("button", { name: "Kingfishers" }).click();
+      await expect(hub).toHaveURL(new RegExp(`team=${king}`));
+      for (const id of mine) await expect(hub.getByTestId(`mh-match-${id}`)).toBeVisible();
+      for (const id of theirs) await expect(hub.getByTestId(`mh-match-${id}`)).toHaveCount(0);
+      await expectNoHorizontalScroll(hub);
+
+      await hub.reload();
+      await expect(hub.getByTestId("mh-team-search")).toHaveValue("Kingfishers");
+      for (const id of theirs) await expect(hub.getByTestId(`mh-match-${id}`)).toHaveCount(0);
+      for (const id of mine) await expect(hub.getByTestId(`mh-match-${id}`)).toBeVisible();
+
+      await hub.getByTestId("mh-team-clear").click();
+      await expect(hub).not.toHaveURL(/team=/);
+      for (const id of [...mine, ...theirs]) await expect(hub.getByTestId(`mh-match-${id}`)).toBeVisible();
+    }
   } finally {
     await visitor.close();
   }

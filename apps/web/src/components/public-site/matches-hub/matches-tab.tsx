@@ -30,7 +30,9 @@ import { MatchCard } from "./match-card";
 import { HubRounds, pageCount } from "./hub-rounds";
 import { hubBucketTotals, hubRoundKey, type HubRoundPage } from "@/lib/hub-round-paging";
 import { HUB_RAIL_CLASS, hubChip } from "./hub-chip";
-import { writeDivisionParam } from "../use-tab-param";
+import { writeDivisionParam, writeSearchParam } from "../use-tab-param";
+import { matchHasTeam, teamOptions } from "@/lib/hub-team-filter";
+import { TeamSearch } from "./team-search";
 
 export interface MatchesTabProps {
   doc: CompetitionHubDocT;
@@ -56,6 +58,9 @@ export interface MatchesTabProps {
    *  `useDivisionParam` and written back by this tab's own chips.
    *  `null`/absent means All. A SEED, like `initialFilter`. */
   initialDivision?: string | null;
+  /** #239: a `?team=` deep link (an entrant id). A SEED, like `initialDivision`; an id with no team behind it (one that was
+   *  removed, or a bare `?team=`) is ignored and every match is listed. */
+  initialTeam?: string | null;
 }
 
 // The rail and chip classes, the 44px tap target and the attribute-order
@@ -145,6 +150,7 @@ export function MatchesTab({
   now,
   initialFilter,
   initialDivision,
+  initialTeam,
 }: MatchesTabProps) {
   // `null` here means "the spectator has not chosen", NOT "no filter" — the
   // ladder answers for them until they do. Storing the CHOICE rather than the
@@ -154,6 +160,11 @@ export function MatchesTab({
   // `null` and show the empty-filter state beside a full rail.
   const [chosen, setChosen] = useState<MatchBucket | null>(initialFilter ?? null);
   const [chosenDivision, setDivision] = useState<string | null>(initialDivision ?? null);
+  const [chosenTeam, setTeam] = useState<string | null>(initialTeam ?? null);
+  const chooseTeam = (entrantId: string | null) => {
+    setTeam(entrantId);
+    writeSearchParam("team", entrantId);
+  };
   // A tap goes back into the URL, so the link a spectator copies opens on the
   // division they were looking at. The filter chips do NOT do the same:
   // live/upcoming/results is a fact about this minute, and a link shared
@@ -161,6 +172,8 @@ export function MatchesTab({
   const chooseDivision = (slug: string | null) => {
     setDivision(slug);
     writeDivisionParam(slug);
+    // #239: a team the new division does not hold is let go, so the URL never names a filter the list is not applying.
+    if (slug !== null && chosenTeam !== null && !teamOptions(doc.teams, slug).some((o) => o.entrantId === chosenTeam)) chooseTeam(null);
   };
 
   // The zone caption is DROPPED when the venue's zone is the viewer's own —
@@ -254,6 +267,11 @@ export function MatchesTab({
   // for exactly this caller.
   const showDivisionOnCards = showDivisionRail && division === null;
 
+  // #239: the team search. RECONCILED like the two rails above: a chosen id is honoured only while it is one of the options
+  // on screen (this division's entrants), so a shared link for a removed team lists every match, not nothing.
+  const options = teamOptions(doc.teams, division);
+  const team = options.find((o) => o.entrantId === chosenTeam) ?? null;
+
   // W5 follow-ups C (Option A, "by round"): a big division reads by round (`HubRounds`), every other one by day as before.
   const pagesOf = new Map<string, HubRoundPage[]>();
   for (const p of doc.roundPages ?? []) pagesOf.set(p.divisionId, [...(pagesOf.get(p.divisionId) ?? []), p]);
@@ -268,6 +286,7 @@ export function MatchesTab({
       (match) =>
         match.bucket === filter &&
         (division === null || match.divisionSlug === division) &&
+        (team === null || matchHasTeam(match, team.entrantId)) &&
         !pagedRounds.has(hubRoundKey(match)),
     ),
   );
@@ -338,13 +357,21 @@ export function MatchesTab({
         </div>
       ) : null}
 
+      {options.length > 0 ? <TeamSearch options={options} selected={team} onSelect={chooseTeam} dict={dict} /> : null}
+
       {shown.length === 0 && !pagedHasRows ? (
-        <p
-          data-testid="mh-matches-empty-filter"
-          className="py-8 text-center text-sm text-ink-muted"
-        >
-          {t(dict, "matchesHub.emptyFilter")}
-        </p>
+        team !== null ? (
+          <p data-testid="mh-matches-team-empty" className="py-8 text-center text-sm text-ink-muted">
+            {t(dict, "matchesHub.teamNoMatches", { name: team.label })}
+          </p>
+        ) : (
+          <p
+            data-testid="mh-matches-empty-filter"
+            className="py-8 text-center text-sm text-ink-muted"
+          >
+            {t(dict, "matchesHub.emptyFilter")}
+          </p>
+        )
       ) : (
         <div className="space-y-5">
           {groups.map((g) => {

@@ -568,6 +568,8 @@
   "matchesHub.unscheduled": "Nog niet gepland",
   "matchesHub.empty": "Nog geen wedstrijden",
   "matchesHub.emptyFilter": "Geen wedstrijden voor dit filter",
+  "matchesHub.findTeam": "Zoek je team…",
+  "matchesHub.teamNoMatches": "Hier geen wedstrijden voor {name}.",
   "matchesHub.live": "Live",
   "matchesHub.ended": "Afgelopen",
   "matchesHub.round": "Ronde {round}",

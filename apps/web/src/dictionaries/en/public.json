@@ -568,6 +568,8 @@
   "matchesHub.unscheduled": "Unscheduled",
   "matchesHub.empty": "No matches yet",
   "matchesHub.emptyFilter": "No matches for this filter",
+  "matchesHub.findTeam": "Find your team…",
+  "matchesHub.teamNoMatches": "No matches here for {name}.",
   "matchesHub.live": "Live",
   "matchesHub.ended": "Ended",
   "matchesHub.round": "Round {round}",
