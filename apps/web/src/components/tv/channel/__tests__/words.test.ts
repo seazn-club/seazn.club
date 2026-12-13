@@ -18,7 +18,7 @@ const UI: Record<Locale, Record<string, string>> = { en: enUi, es: esUi, fr: frU
 const PUBLIC: Record<Locale, Record<string, string>> = { en: enPublic, es: esPublic, fr: frPublic, nl: nlPublic };
 
 /** The keys this screen added, and those whose word one language happens to share with English. */
-const NEW_KEYS = ["slideshow.scene.table", "slideshow.scene.results", "slideshow.liveOf", "slideshow.startsAt", "slideshow.tbc", "slideshow.cut"] as const;
+const NEW_KEYS = ["slideshow.scene.table", "slideshow.scene.results", "slideshow.liveOf", "slideshow.startsAt", "slideshow.tbc", "slideshow.cut", "slideshow.phoneNote.title", "slideshow.phoneNote.body", "slideshow.phoneNote.copy", "slideshow.phoneNote.copied"] as const;
 const SHARED: ReadonlySet<string> = new Set([]);
 
 describe("the channel's words", () => {
@@ -61,6 +61,13 @@ describe("the channel's words", () => {
         PUBLIC[locale]["tv.reconnecting"],
         PUBLIC[locale]["tv.offline"],
       ]);
+      // The phone note's four words, each from its own key.
+      expect(words.phoneNote).toEqual({
+        title: UI[locale]["slideshow.phoneNote.title"],
+        body: UI[locale]["slideshow.phoneNote.body"],
+        copy: UI[locale]["slideshow.phoneNote.copy"],
+        copied: UI[locale]["slideshow.phoneNote.copied"],
+      });
       expect(words.liveOf).toContain("{index}");
       expect(words.liveOf).toContain("{of}");
       // The bracket's headings are the console's own round names.

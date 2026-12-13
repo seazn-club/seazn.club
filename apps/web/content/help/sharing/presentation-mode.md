@@ -24,7 +24,7 @@ The board has a **Back** link, the competition's name, a rail naming the scenes 
 
 The scenes are a **Table**, **Up next**, a **Bracket** for a knockout stage, **Results** and, while matches are in play, **Live**. Each scene stays for 9 seconds and a live match for 10. While any match is live, a live match comes round every other scene. A division with a champion opens with a **Champion** scene. The scenes are the ones the console slideshow draws, and what each shows is on [the TV slideshow](/help/sharing/slideshow).
 
-Sponsors do not appear on it. It shows no running time on a live match. It refreshes about every 45 seconds, so it is not instant: for a screen that updates the moment a score is entered, use the slideshow from your console or its TV link. Opened on a phone or a tablet, it draws the same TV screen scaled to fit.
+Sponsors do not appear on it. It shows no running time on a live match. It refreshes about every 45 seconds, so it is not instant: for a screen that updates the moment a score is entered, use the slideshow from your console or its TV link. Opened on a phone or a small tablet, it shows a note that the screen is made for a TV, with its address to copy, instead of the board.
 
 The board wears your public branding: on Pro your brand colour tints it. It is written in your organisation's **Public language**. See [languages](/help/sharing/languages).
 

@@ -182,10 +182,11 @@ describe("every TV design stylesheet is loaded by the stage core through core/de
 
 // The hall TV channel's frame and scenes are drawn the same way (hall TV slideshow, Task 4): from what the screen hands them, with
 // no server module, database, request API or live transport. The screen and its hooks (`channel-screen.tsx`, `use-*.ts`) own the
-// feed and are the only files let out.
+// feed, and the phone note (`phone-note.tsx`, which replaces the screen on a phone and owns only its "copied" state and the viewport
+// read, never a feed) is the one other file let out.
 describe("the hall TV channel's scenes import nothing but what draws", () => {
   const CHANNEL_DIR = join(DESIGNS_DIR, "../channel");
-  const OWNS_THE_FEED = /^(channel-screen\.tsx|use-[a-z-]+\.tsx?)$/;
+  const OWNS_THE_FEED = /^(channel-screen\.tsx|phone-note\.tsx|use-[a-z-]+\.tsx?)$/;
   // The health marker and the TV face may be drawn with; what carries or owns a feed may not.
   const REFUSED_HERE: readonly [why: string, test: RegExp][] = [
     ...REFUSED.filter(([why]) => why !== "the TV core"),
@@ -213,7 +214,7 @@ describe("the hall TV channel's scenes import nothing but what draws", () => {
     const allowed = ["react", "../core/health-marker", "../designs/shared/side-name", "@/components/v2/slideshow-score", "@/lib/public-date-locale", "./playlist"];
     for (const x of refused) expect(refusedHere(x), x).not.toBeNull();
     for (const x of allowed) expect(refusedHere(x), x).toBeNull();
-    expect(["channel-screen.tsx", "use-channel.ts", "use-channel-turns.ts"].filter((f) => OWNS_THE_FEED.test(f))).toHaveLength(3);
+    expect(["channel-screen.tsx", "phone-note.tsx", "use-channel.ts", "use-channel-turns.ts"].filter((f) => OWNS_THE_FEED.test(f))).toHaveLength(4);
     expect(["frame.tsx", "playlist.ts", "types.ts", "user-card.tsx"].filter((f) => OWNS_THE_FEED.test(f))).toEqual([]);
   });
 

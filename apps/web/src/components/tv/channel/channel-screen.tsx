@@ -14,8 +14,8 @@
 //   no scoring link -> the live scene hands the court board a frame with none (`live-scene.tsx`), and nothing here asks for one.
 //
 // The kiosk chrome is the hall TV's own (`components/kiosk`: Full screen, keep awake). Left and Right step the turns; Escape goes
-// back, except in full screen where it means leave full screen. Every address draws the same screen on every device: a phone that
-// opens one is shown the TV screen (owner, 2026-12-13), with nothing in front of it.
+// back, except in full screen where it means leave full screen. A phone (a narrow, touch viewport) is shown a short note with this
+// page's address instead (`phone-note.tsx`, owner 2026-12-13), and none of the screen below is mounted for it, so no feed starts.
 import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactElement } from "react";
@@ -42,6 +42,7 @@ import "./channel.css";
 import { ChannelFrame } from "./frame";
 import { HoldingScene } from "./holding-scene";
 import { LiveScene } from "./live-scene";
+import { PhoneNote, useIsPhone } from "./phone-note";
 import { bracketTurnOf, holdingStartsAt, railOf, slideOfTurn, type Turn } from "./playlist";
 import { ResultsScene } from "./results-scene";
 import { TableScene } from "./table-scene";
@@ -85,6 +86,10 @@ export type PageFedProps = ChannelScreenProps & { feed: Extract<ChannelFeed, { k
 export type TvFedProps = ChannelScreenProps & { feed: Extract<ChannelFeed, { kind: "tv" }> };
 
 export function ChannelScreen(props: ChannelScreenProps): ReactElement {
+  // Not known on the server or while hydrating, so the server's markup is the screen (hidden from a phone by `channel.css`); on a phone
+  // the note replaces it the moment the browser has been asked. Both feeds live below this line, so a phone mounts neither.
+  const phone = useIsPhone();
+  if (phone) return <PhoneNote words={props.words.phoneNote} lang={props.data.locale} />;
   return props.feed.kind === "page" ? <PageFedChannel {...props} feed={props.feed} /> : <TvFedChannel {...props} feed={props.feed} />;
 }
 
@@ -234,7 +239,7 @@ export function ChannelShell({
   );
   return (
     // A div: the frame holds the screen's one `main` (a landmark inside a landmark fails axe).
-    <div lang={data.locale} className={`${tvFace.variable} tv-screen`} data-testid="tvc-screen" data-revealed={revealed ? "true" : "false"}>
+    <div lang={data.locale} className={`${tvFace.variable} tv-screen tvc-root`} data-testid="tvc-screen" data-revealed={revealed ? "true" : "false"}>
       <TvStageShell>
         <ChannelFrame data={rotation.data} turn={turn} rail={railOf(turn, rotation.list)} words={words} clock={clock} health={health} reducedMotion={reducedMotion}>
           {/* The scene that is leaving keeps the key it had as the current one, so it is not rebuilt as it goes. */}

@@ -60,7 +60,7 @@ The slideshow you open from your console is always in English. The TV link and t
 
 ## On a phone or tablet
 
-The channel is made for a TV, and every device gets the same screen: opened on a phone or a tablet, the console slideshow and the **Present** board draw the TV screen scaled to fit, with black bars where the shape does not match. There is no separate phone view. To follow a competition on a phone, open its public page.
+The channel is made for a TV. Opened on a phone or a small tablet, the console slideshow, the **Present** board and the TV link show a short note instead of the screen: this screen is made for a TV, with the page's own address and a **Copy address** button, so you can open it in the TV's browser. Nothing of the screen loads on the phone. A laptop or desktop browser shows the screen however narrow its window is. The console slideshow's address needs you signed in, so for a TV use the TV link. To follow a competition on a phone, open its public page.
 
 ## Full screen, and keeping the TV awake
 

@@ -4,6 +4,14 @@
    (`--font-tv`): condensed black numerals, width 80 for titles and plates, normal width for names in a list.
    Draw-only; `channel-screen.tsx` imports it. */
 
+/* A phone is shown the phone note, not this screen (`phone-note.tsx`, whose `PHONE_QUERY` this repeats). The note replaces the screen
+   once the page has hydrated; until then the server's markup of the screen is kept off a phone, so the board never flashes. */
+@media (max-width: 1023.98px) and (pointer: coarse) {
+  .tv-screen.tvc-root {
+    display: none;
+  }
+}
+
 .tvc {
   position: relative;
   width: 100%;

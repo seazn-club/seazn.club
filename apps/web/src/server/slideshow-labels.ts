@@ -139,6 +139,8 @@ export type ChannelWords = SlideshowLabels & {
   rounds: Record<"roundOf" | "quarter" | "semi" | "thirdPlace" | "losersRound" | "winnersFinal" | "losersFinal", string>;
   reconnecting: string;
   offline: string;
+  /** The note a phone is shown instead of the screen (`components/tv/channel/phone-note.tsx`). */
+  phoneNote: { title: string; body: string; copy: string; copied: string };
   /** The stream overlay's words for a match clock's period, interval and shoot-out, templates left in (`{n}`, `{ordinal}`): the
    *  channel's live scene says what the stream says, from the same entries (the court screens' `tvClockWordsFrom`). */
   clock: Readonly<Record<string, string>>;
@@ -174,6 +176,12 @@ export function channelWords(locale: Locale): ChannelWords {
     },
     reconnecting: court["tv.reconnecting"],
     offline: court["tv.offline"],
+    phoneNote: {
+      title: m("slideshow.phoneNote.title"),
+      body: m("slideshow.phoneNote.body"),
+      copy: m("slideshow.phoneNote.copy"),
+      copied: m("slideshow.phoneNote.copied"),
+    },
     clock: Object.fromEntries(PLAY_WORD_KEYS.map((k) => [k, t(court, k)])),
   };
 }

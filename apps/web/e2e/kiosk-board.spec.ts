@@ -10,8 +10,9 @@ import { TAG, apiJson, addEntrantsViaApi, createStageAndGenerate, expectNoHorizo
 import { TV_VIEWPORT } from "./support/channel-kit";
 
 // The public Present board, in a real browser (hall TV slideshow). The board is the CHANNEL (`components/tv/channel`), a TV screen, and
-// every address draws the same screen on every device (owner, 2026-12-13: the kiosk phone card is gone, a phone gets the TV screen).
-// Its checks run at a hall TV's size (1920x1080) and nowhere else (owner, 2026-12-12: no phone width and no 720p for a TV screen).
+// every address draws the same screen on a desktop, a laptop and a TV; a phone is shown a short note instead (owner, 2026-12-13).
+// The board's checks run at a hall TV's size (1920x1080) and nowhere else (owner, 2026-12-12: no phone width and no 720p for a TV
+// screen); the one phone check is the note's.
 // The channel's own clock (`tvc-clock`), competition name (`.tvc-competition`) and way back (`tvc-back`) are what this file reads.
 //
 // The unit suites (channel-screen.test.tsx, present-pages.test.tsx) pin what each page hands the screen. What only a browser can show:
@@ -179,6 +180,45 @@ test.describe("the Present board at a hall TV", () => {
     await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
     await expect(button).toHaveAttribute("aria-pressed", "true");
     expect(await button.evaluate((el) => document.activeElement === el), "a pressed button must not pin the chrome on the board").toBe(false);
+  });
+
+  // Owner 2026-12-13: a phone does not load the board at all. It is shown a short note that the screen is made for a TV, with this
+  // page's own address to open on one. This is the one phone check in this file: a deliberate exception to the 1080p-only rule for TV
+  // screens, because the note is not the board; no other phone width is checked. A touch context is what a phone is here: a narrow
+  // viewport with a coarse pointer (components/tv/channel/phone-note.tsx).
+  test.describe("on a phone", () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    test("a phone is shown the note and this page's address, never the board; the query is not carried", async ({ page }) => {
+      const path = divisionKiosk();
+      await page.goto(`${path}?lang=es&token=secret-abc`);
+      await expect(page.getByTestId("tvc-phone-note")).toBeVisible();
+      expect(await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches), "the context is a touch one, or this proves nothing").toBe(true);
+
+      const here = new URL(page.url());
+      await expect(page.getByTestId("tvc-phone-note-address")).toHaveText(`${here.origin}${path}`);
+      await expect(page.getByTestId("tvc-phone-note-address")).not.toContainText("secret-abc");
+      await expect(page.getByTestId("tvc-phone-note-title")).not.toBeEmpty();
+      await expect(page.getByTestId("tvc-phone-note-body")).not.toBeEmpty();
+
+      // None of the board is on the page: no screen, no frame, no clock, and no way on to the live page.
+      for (const id of ["tvc-screen", "tvc-frame", "tvc-clock", "tvc-back"]) {
+        await expect(page.getByTestId(id), `${id} is not drawn`).toHaveCount(0);
+      }
+      await expectNoHorizontalScroll(page);
+    });
+
+    test("Copy address puts the page's address on the clipboard and says so", async ({ page, context }) => {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.goto(divisionKiosk());
+      const button = page.getByTestId("tvc-phone-note-copy");
+      await expect(button).toBeVisible();
+      await expect(button).toHaveAttribute("data-copied", "false");
+      await button.click();
+      await expect(button).toHaveAttribute("data-copied", "true");
+      const address = await page.getByTestId("tvc-phone-note-address").innerText();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
+    });
   });
 
   test("no cookie banner on a board link, and the hub it links to still has one", async ({ page }) => {
