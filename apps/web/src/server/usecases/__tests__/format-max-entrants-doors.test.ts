@@ -12,6 +12,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { AMERICANO_MAX_PLAYERS, generateAmericano, roundRobinFixtureCount } from "@seazn/engine/scheduling";
 import { sql } from "@/lib/db";
+import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { formatMaxEntrants, START_LINE_BUDGET } from "@/lib/format-max-entrants";
 import { v1 } from "@/server/api-v1/http";
 import { readAmericanoFieldSize } from "../americano";
@@ -42,6 +43,12 @@ const FOUR_POOLS = { kind: "group", config: { legs: 1, pools: { count: 4 } } };
 
 async function rig(entrants: number, stage?: { kind: string; config: Record<string, unknown> }, withPersons = false) {
   const { auth } = await seedOrg("pro");
+  // Pro holds 64 places per division since D8, and these rigs sign 72 to 200 up to reach a FORMAT's maximum. The plan's own limit is not
+  // under test (the format's is), so the organisation's limit is lifted: a staff override with no figure reads unlimited.
+  await sql`
+    insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+    values (${auth.orgId}, 'entrants.per_division.max', null, 'format max rig')`;
+  await invalidateOrgEntitlements(auth.orgId);
   const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "F8 " + randomUUID().slice(0, 6), visibility: "private", branding: {} });
   const d = await createDivision(auth, comp.id, { name: "Open", slug: "f8-" + randomUUID().slice(0, 6), sport_key: "badminton", variant_key: "bwf", config: {} } as never);
   // The format first, then the sign-ups, as a division fills: the create door sees an empty field, and the draw doors the full one.
