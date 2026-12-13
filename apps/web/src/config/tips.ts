@@ -151,7 +151,7 @@ export const TIPS = {
   },
   "slideshow.url": {
     title: "The slideshow URL",
-    body: "Open it on any TV or projector browser — it cycles standings and matchups by itself and keeps itself up to date.",
+    body: "Open it on any TV or projector browser — it cycles tables, what is up next, brackets, results and live matches by itself and keeps itself up to date. It needs you signed in; for a TV with no sign-in, use Show on a TV under Screens.",
     helpSlug: "sharing/slideshow",
   },
   "register.youth": {

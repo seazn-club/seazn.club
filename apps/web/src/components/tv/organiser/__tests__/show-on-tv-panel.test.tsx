@@ -13,6 +13,10 @@
 //   - Open is a new tab on the screen's address; Copy says "Link copied" only when the clipboard took it, else selects the field;
 //     the QR is the SCREEN's address (never a score link), drawn sensitive, and closes when the code is replaced.
 //
+//   - The SLIDESHOW card (hall TV slideshow, Task 7): the competition's third card. Create, copy, open, regenerate, revoke like the wall's;
+//     one box per division (every one ticked while `division_ids` is null, the LAST ticked one locked); all ticked sends null, fewer
+//     sends the rest, and only ids of `divisions` are ever sent; the plain sentence about who can see it; no scoring switch, ever.
+//
 // Expected words are the dictionary's (and the brief's verbatim sentences); the copy-pin test below types those three from the brief.
 // Sport: not applicable (the panel knows courts and a wall, no sport); the card key is a court id, so a court of any sport is a row.
 import type { ReactElement } from "react";
@@ -30,6 +34,16 @@ const COMP = "11111111-1111-4111-8111-111111111111";
 const C1 = "c0000001-0000-4000-8000-000000000001";
 const C2 = "c0000002-0000-4000-8000-000000000002";
 const C3 = "c0000003-0000-4000-8000-000000000003";
+const D1 = "d0000001-0000-4000-8000-000000000001";
+const D2 = "d0000002-0000-4000-8000-000000000002";
+const D3 = "d0000003-0000-4000-8000-000000000003";
+/** A division the organiser archived since the ticks were stored: in a stored list, but not one of `divisions`. */
+const GONE = "d00000ff-0000-4000-8000-0000000000ff";
+const DIVISIONS = [
+  { id: D1, name: "Open Singles" },
+  { id: D2, name: "Women\u2019s Doubles" },
+  { id: D3, name: "Under 14 Mixed" },
+];
 const BASE = `/api/v1/competitions/${COMP}/tv-links`;
 const ORIGIN = "https://play.seazn.example";
 const SCHEDULE = "/o/club/c/spring/schedule";
@@ -39,18 +53,29 @@ const SYMBOL = { src: "data:image/svg+xml;charset=utf-8,TV-SCREEN", modules: 49 
 type Call = { method: string; url: string; json: unknown };
 const server = vi.hoisted(() => ({
   calls: [] as { method: string; url: string; json: unknown }[],
-  links: [] as { id: string; kind: "court" | "wall"; code: string; court_id: string | null; scoring_qr: boolean; revoked: boolean }[],
+  links: [] as {
+    id: string;
+    kind: "court" | "wall" | "slideshow";
+    code: string;
+    court_id: string | null;
+    scoring_qr: boolean;
+    revoked: boolean;
+    /** A slideshow's ticks as the server stores them: null is every division. */
+    ticks: string[] | null;
+  }[],
   n: 0,
   /** When set, the next mutating call rejects with this status (a 404 is "revoked in another tab"). */
   failNext: null as number | null,
   /** When true a PATCH answers OFF whatever was asked: the panel must show the SERVER's answer. */
   forceOff: false,
+  /** When true a ticks PATCH leaves the stored ticks as they were and answers them: the panel must show the SERVER's answer. */
+  holdTicks: false,
 }));
 type Row = (typeof server.links)[number];
 const wire = (l: Row): TvLink => ({ id: l.id, kind: l.kind, code: l.code, court_id: l.court_id, scoring_qr: l.scoring_qr });
-const mint = (kind: "court" | "wall", courtId: string | null, qr: boolean): Row => {
+const mint = (kind: "court" | "wall" | "slideshow", courtId: string | null, qr: boolean, ticks: string[] | null = null): Row => {
   server.n += 1;
-  const row = { id: `a000000${server.n}-0000-4000-8000-00000000000${server.n}`, kind, code: `CODE000${server.n}`, court_id: courtId, scoring_qr: qr, revoked: false };
+  const row = { id: `a000000${server.n}-0000-4000-8000-00000000000${server.n}`, kind, code: `CODE000${server.n}`, court_id: courtId, scoring_qr: qr, revoked: false, ticks };
   server.links.push(row);
   return row;
 };
@@ -58,6 +83,8 @@ const live = (id: string): Row | undefined => server.links.find((l) => l.id === 
 const listing = (): TvScreens => ({
   courts: COURTS.map((c) => ({ ...c, link: ((l) => (l ? wire(l) : null))(server.links.find((x) => x.court_id === c.court_id && !x.revoked)) })),
   wall: ((l) => (l ? wire(l) : null))(server.links.find((x) => x.kind === "wall" && !x.revoked)),
+  slideshow: ((l) => (l ? { link: wire(l), division_ids: l.ticks } : null))(server.links.find((x) => x.kind === "slideshow" && !x.revoked)),
+  divisions: DIVISIONS,
 });
 const COURTS = [
   { court_id: C1, court_name: "Court 1", venue_name: "Harbour Vale SC" },
@@ -79,7 +106,10 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
       }
       if (method === "GET") return listing();
       if (method === "POST" && url === BASE) {
-        const body = options?.json as { kind: "court" | "wall"; court_id?: string };
+        const body = options?.json as { kind: "court" | "wall" | "slideshow"; court_id?: string };
+        // As the route does: a competition has ONE slideshow, and a second create answers it (200) instead of minting another.
+        const have = body.kind === "slideshow" ? server.links.find((l) => l.kind === "slideshow" && !l.revoked) : undefined;
+        if (have) return wire(have);
         return wire(mint(body.kind, body.kind === "court" ? (body.court_id ?? null) : null, false));
       }
       const regen = /^\/api\/v1\/competitions\/[^/]+\/tv-links\/([^/]+)\/regenerate$/.exec(url);
@@ -87,13 +117,22 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
         const old = live(regen[1]!);
         if (!old) throw new actual.ApiV1Error("tv link not found", 404, "NOT_FOUND");
         old.revoked = true;
-        return wire(mint(old.kind, old.court_id, old.scoring_qr));
+        return wire(mint(old.kind, old.court_id, old.scoring_qr, old.ticks));
       }
       const one = /^\/api\/v1\/competitions\/[^/]+\/tv-links\/([^/]+)$/.exec(url);
       if (method === "PATCH" && one) {
         const row = live(one[1]!);
         if (!row) throw new actual.ApiV1Error("tv link not found", 404, "NOT_FOUND");
-        row.scoring_qr = server.forceOff ? false : (options?.json as { scoring_qr: boolean }).scoring_qr;
+        const body = options?.json as { scoring_qr?: boolean; division_ids?: string[] | null };
+        if ("division_ids" in body) {
+          // The route's own refusals: a slideshow only, never an empty list, and only a division of this competition.
+          if (row.kind !== "slideshow") throw new actual.ApiV1Error("only a slideshow has division ticks", 422, "ERR");
+          const ids = body.division_ids ?? null;
+          if (ids !== null && (ids.length === 0 || ids.some((id) => !DIVISIONS.some((d) => d.id === id)))) throw new actual.ApiV1Error("bad ticks", 422, "ERR");
+          row.ticks = server.holdTicks ? row.ticks : ids;
+          return { link: wire(row), division_ids: row.ticks };
+        }
+        row.scoring_qr = server.forceOff ? false : body.scoring_qr!;
         return wire(row);
       }
       if (method === "DELETE" && one) {
@@ -131,7 +170,7 @@ function browser(nav: Record<string, unknown> = {}, doc: Record<string, unknown>
 /** Seed the server with some links, then mount the panel on what its listing says (as the page does). */
 function mount(seed: (s: typeof server) => void = () => {}, opts: { courts?: boolean } = {}): Island {
   seed(server);
-  const initial: TvScreens = opts.courts === false ? { courts: [], wall: listing().wall } : listing();
+  const initial: TvScreens = opts.courts === false ? { ...listing(), courts: [] } : listing();
   server.calls.length = 0;
   return renderIsland(ShowOnTvPanel, { competitionId: COMP, initial, scheduleHref: SCHEDULE }, undefined, { hydrate: true });
 }
@@ -144,7 +183,9 @@ const click = (el: ReactElement) => (propsOf(el).onClick as () => unknown)();
 const classOf = (el: ReactElement) => String(propsOf(el).className ?? "").split(/\s+/);
 /** One card's elements: a court's by id, or the wall's. */
 function card(i: Island, key: string): ReactElement[] {
-  const root = i.tree().find((el) => (key === "wall" ? propsOf(el)["data-testid"] === "tv-wall" : propsOf(el)["data-court-id"] === key));
+  const root = i
+    .tree()
+    .find((el) => (key === "wall" || key === "slideshow" ? propsOf(el)["data-testid"] === `tv-${key}` : propsOf(el)["data-court-id"] === key));
   expect(root, `a card for ${key}`).toBeDefined();
   return walk(root);
 }
@@ -165,6 +206,7 @@ beforeEach(() => {
   server.n = 0;
   server.failNext = null;
   server.forceOff = false;
+  server.holdTicks = false;
   seaznQr.renderSeaznQr.mockReset();
   seaznQr.renderSeaznQr.mockImplementation(async () => SYMBOL);
   realDraws.mockClear();
@@ -193,8 +235,9 @@ describe("first paint", () => {
     expect(count("tv-court"), "three court cards").toBe(3);
     expect(count("tv-wall"), "one wall card").toBe(1);
     expect(count("tv-link-url"), "two courts and the wall have a screen").toBe(3);
-    expect(count("tv-create"), "Court 3 has none: the one Show on a TV").toBe(1);
-    expect(count("tv-scoring-qr"), "a switch on each COURT screen and never the wall's").toBe(2);
+    expect(count("tv-create"), "Court 3 and the slideshow have none: two Show on a TV").toBe(2);
+    expect(count("tv-slideshow"), "one slideshow card").toBe(1);
+    expect(count("tv-scoring-qr"), "a switch on each COURT screen and never the wall's or the slideshow's").toBe(2);
     expect(count("tv-private"), "only Court 2's switch is on").toBe(1);
     expect(html).toContain(en["tvScoringQr.private"]);
     // Every address is in a field replay blocks, on the path (the server has no trusted origin).
@@ -767,5 +810,434 @@ describe("the words", () => {
     expect(en["tvScoringQr.label"]).toBe("Score from a phone by scanning the QR");
     expect(en["tvScoringQr.help"]).toBe("The TV shows a QR code. Anyone who can see the screen can scan it and score this match. Untick to show the score only.");
     expect(en["tvScoringQr.private"]).toBe("Private: anyone with this screen can score");
+  });
+});
+
+// ---- the slideshow card (hall TV slideshow, Task 7) ------------------------------------------------------------------------------
+describe("the slideshow card", () => {
+  const seedSlideshow = (ticks: string[] | null = null) => {
+    mint("wall", null, false);
+    return mint("slideshow", null, false, ticks);
+  };
+  /** The boxes of the slideshow card, in the order the page shows them. */
+  const boxes = (i: Island): ReactElement[] => byId(card(i, "slideshow"), "tv-division");
+  const checkedOf = (i: Island): boolean[] => boxes(i).map((b) => Boolean(propsOf(b).checked));
+  const flip = (box: ReactElement, on: boolean) =>
+    (propsOf(box).onChange as (e: { currentTarget: { checked: boolean } }) => unknown)({ currentTarget: { checked: on } });
+  const patches = () => calls("PATCH").map((c) => c.json);
+
+  it("with no link: the card, its words and one Show on a TV, and no box, no switch, no address", () => {
+    browser();
+    const i = mount();
+    const els = card(i, "slideshow");
+    expect(textOf(walk(in_(els, "tv-slideshow-title")))).toBe(en["tvScreens.slideshow.title"]);
+    expect(has(els, "tv-create")).toBe(true);
+    for (const id of ["tv-division", "tv-scoring-qr", "tv-link-url", "tv-regenerate", "tv-revoke", "tv-private"]) expect(has(els, id), id).toBe(false);
+  });
+
+  it("Show on a TV posts a slideshow (no court); the card then shows its address with EVERY division ticked, in the order the panel was given, and no switch", async () => {
+    browser();
+    const i = mount((s) => {
+      mint("wall", null, false);
+      expect(s.links).toHaveLength(1);
+    });
+    click(in_(card(i, "slideshow"), "tv-create"));
+    await flush();
+    expect(calls("POST")).toEqual([{ method: "POST", url: BASE, json: { kind: "slideshow" } }]);
+    expect(fieldValue(i, "slideshow")).toBe(`${ORIGIN}/tv/CODE0002`);
+    expect(boxes(i)).toHaveLength(DIVISIONS.length);
+    expect(checkedOf(i), "a new slideshow shows every division").toEqual([true, true, true]);
+    expect(boxes(i).map((b) => String(propsOf(b)["data-division-id"])), "the order of `divisions`").toEqual(DIVISIONS.map((d) => d.id));
+    const els = card(i, "slideshow");
+    expect(has(els, "tv-scoring-qr"), "no scoring switch on a slideshow").toBe(false);
+    expect(has(els, "tv-private"), "and nothing to mark private").toBe(false);
+  });
+
+  it("every box is named by its division: a label wrapping the box and the division's own name", () => {
+    browser();
+    seedSlideshow();
+    const i = mount((s) => {
+      expect(s.links.length).toBeGreaterThan(0);
+    });
+    const els = card(i, "slideshow");
+    const labels = els.filter((el) => el.type === "label" && walk(el).some((c) => propsOf(c)["data-testid"] === "tv-division"));
+    expect(labels, "one label per box").toHaveLength(DIVISIONS.length);
+    expect(labels.map((l) => textOf(l))).toEqual(DIVISIONS.map((d) => d.name));
+    const fieldset = els.find((el) => el.type === "fieldset");
+    expect(fieldset, "the boxes are one group").toBeDefined();
+    expect(textOf(walk(fieldset).find((el) => el.type === "legend"))).toBe(en["tvScreens.slideshow.divisions"]);
+  });
+
+  it("all ticked sends null; unticking one sends the REST; ticking it back is all ticked again and sends null (the sequence, not one tap)", async () => {
+    browser();
+    const i = mount(() => void seedSlideshow());
+    const id = server.links.find((l) => l.kind === "slideshow")!.id;
+    flip(boxes(i)[1]!, false);
+    await flush();
+    expect(calls("PATCH")).toEqual([{ method: "PATCH", url: `${BASE}/${id}`, json: { division_ids: [D1, D3] } }]);
+    expect(checkedOf(i), "the server's answer is what is drawn").toEqual([true, false, true]);
+    flip(boxes(i)[0]!, false);
+    await flush();
+    expect(patches()).toEqual([{ division_ids: [D1, D3] }, { division_ids: [D3] }]);
+    expect(checkedOf(i)).toEqual([false, false, true]);
+    flip(boxes(i)[0]!, true);
+    flip(boxes(i)[0]!, true); // a second tap while the first is out is nothing
+    await flush();
+    expect(patches()).toEqual([{ division_ids: [D1, D3] }, { division_ids: [D3] }, { division_ids: [D1, D3] }]);
+    flip(boxes(i)[1]!, true);
+    await flush();
+    expect(patches().at(-1), "every box ticked is `null`, which also shows a division added later").toEqual({ division_ids: null });
+    expect(checkedOf(i)).toEqual([true, true, true]);
+    expect(server.links.find((l) => l.kind === "slideshow")!.ticks, "the server holds null").toBeNull();
+  });
+
+  it("the ticks are read back from the link: a stored list shows exactly those boxes ticked", () => {
+    browser();
+    const i = mount(() => void seedSlideshow([D3, D1]));
+    expect(checkedOf(i)).toEqual([true, false, true]);
+  });
+
+  it("a tab that was stale at Show on a TV gets the slideshow that already exists WITH its ticks, not a fresh all-ticked one (the create is idempotent, so the answer alone cannot say)", async () => {
+    browser();
+    const i = mount(); // the page was drawn before anyone made a slideshow
+    expect(has(card(i, "slideshow"), "tv-division"), "premise: no boxes yet").toBe(false);
+    mint("slideshow", null, false, [D1, D2]); // another tab made it and ticked two divisions
+    click(in_(card(i, "slideshow"), "tv-create"));
+    await flush();
+    expect(calls("POST")).toHaveLength(1);
+    expect(checkedOf(i), "the boxes are the server's ticks").toEqual([true, true, false]);
+    expect(patches(), "and nothing was written to get there").toEqual([]);
+    expect(fieldValue(i, "slideshow"), "the link is the existing one").toBe(`${ORIGIN}/tv/CODE0001`);
+  });
+
+  it("the help line is true of what is STORED: null says a later division is shown too; a list, even one that names every current division, says it is not until ticked", async () => {
+    browser();
+    const help = (i: Island) => textOf(in_(card(i, "slideshow"), "tv-divisions-help"));
+    const shownToo = en["tvScreens.slideshow.divisionsHelp"];
+    const notShown = en["tvScreens.slideshow.divisionsFixed"];
+    expect(shownToo, "premise: the two sentences differ").not.toBe(notShown);
+    let checked = 0;
+    for (const [name, ticks, boxesTicked, want] of [
+      ["every division, as null", null, [true, true, true], shownToo],
+      ["a list of some", [D1, D2], [true, true, false], notShown],
+      ["a list naming every current division", [D1, D2, D3], [true, true, true], notShown],
+      ["a list naming every current division and one archived since", [D1, D2, D3, GONE], [true, true, true], notShown],
+    ] as const) {
+      server.links.length = 0;
+      const i = mount(() => void seedSlideshow(ticks as string[] | null));
+      expect(checkedOf(i), name).toEqual(boxesTicked);
+      expect(help(i), name).toBe(want);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four stored shapes checked").toBe(4);
+    // The sequence: from a list that names everything, a tap that leaves every box ticked stores null, and the line follows the store.
+    server.links.length = 0;
+    const i = mount(() => void seedSlideshow([D1, D2, D3]));
+    flip(boxes(i)[0]!, false);
+    await flush();
+    flip(boxes(i)[0]!, true);
+    await flush();
+    expect(patches().at(-1)).toEqual({ division_ids: null });
+    expect(help(i), "back to null: the later division is shown again").toBe(shownToo);
+  });
+
+  it("the LAST ticked box is locked: it is disabled, and a change on it sends nothing (the two guards, each on its own)", async () => {
+    browser();
+    const i = mount(() => void seedSlideshow([D2]));
+    expect(checkedOf(i)).toEqual([false, true, false]);
+    expect(boxes(i).map((b) => Boolean(propsOf(b).disabled)), "only the lone ticked box is locked").toEqual([false, true, false]);
+    expect(textOf(in_(card(i, "slideshow"), "tv-divisions-last")), "and it says why").toBe(en["tvScreens.slideshow.last"]);
+    flip(boxes(i)[1]!, false); // a handler reached some other way than a click
+    await flush();
+    expect(calls("PATCH"), "nothing was sent for it").toHaveLength(0);
+    expect(checkedOf(i)).toEqual([false, true, false]);
+    // Pair: with two ticked, neither is locked and no hint is drawn.
+    flip(boxes(i)[0]!, true);
+    await flush();
+    expect(patches()).toEqual([{ division_ids: [D1, D2] }]);
+    expect(boxes(i).map((b) => Boolean(propsOf(b).disabled))).toEqual([false, false, false]);
+    expect(has(card(i, "slideshow"), "tv-divisions-last")).toBe(false);
+  });
+
+  it("only ids of `divisions` are ever sent: a stored id for a division since archived is dropped, not echoed", async () => {
+    browser();
+    const i = mount(() => void seedSlideshow([D1, D2, GONE]));
+    expect(checkedOf(i), "the archived id is no box, so it ticks nothing").toEqual([true, true, false]);
+    flip(boxes(i)[1]!, false);
+    await flush();
+    expect(patches()).toEqual([{ division_ids: [D1] }]);
+    expect(JSON.stringify(patches())).not.toContain(GONE);
+  });
+
+  it("a stored list that holds ONLY archived divisions ticks nothing and locks nothing; ticking one sends just that one", async () => {
+    browser();
+    const i = mount(() => void seedSlideshow([GONE]));
+    expect(checkedOf(i)).toEqual([false, false, false]);
+    expect(boxes(i).every((b) => propsOf(b).disabled === false)).toBe(true);
+    flip(boxes(i)[2]!, true);
+    await flush();
+    expect(patches()).toEqual([{ division_ids: [D3] }]);
+  });
+
+  it("shows what the SERVER holds, not what was tapped: a refused untick snaps back, and a failed one re-reads the list", async () => {
+    browser();
+    const i = mount(() => void seedSlideshow());
+    server.holdTicks = true;
+    flip(boxes(i)[0]!, false);
+    await flush();
+    expect(checkedOf(i), "the server kept every division: so does the card").toEqual([true, true, true]);
+    server.holdTicks = false;
+    server.failNext = 422;
+    flip(boxes(i)[0]!, false);
+    await flush();
+    expect(has(i.tree(), "tv-error")).toBe(true);
+    expect(calls("GET").length, "a failed action re-reads the list").toBeGreaterThanOrEqual(1);
+    expect(checkedOf(i)).toEqual([true, true, true]);
+  });
+
+  it("while a request is out every box waits with the rest of the controls, and the tapped box answers at once", async () => {
+    browser();
+    const i = mount(() => void seedSlideshow());
+    flip(boxes(i)[0]!, false);
+    expect(boxes(i).map((b) => Boolean(propsOf(b).disabled)), "every box waits").toEqual([true, true, true]);
+    expect(checkedOf(i), "the tapped box shows as tapped before the answer").toEqual([false, true, true]);
+    await flush();
+    expect(boxes(i).every((b) => propsOf(b).disabled === false)).toBe(true);
+    expect(checkedOf(i)).toEqual([false, true, true]);
+  });
+
+  it("Regenerate keeps the ticks on the NEW link; Revoke takes the boxes away; a fresh Show on a TV starts with every division ticked again", async () => {
+    browser();
+    const i = mount(() => void seedSlideshow([D1, D3]));
+    click(in_(card(i, "slideshow"), "tv-regenerate"));
+    click(in_(card(i, "slideshow"), "tv-confirm-yes"));
+    await flush();
+    expect(fieldValue(i, "slideshow"), "a new code").toBe(`${ORIGIN}/tv/CODE0003`);
+    expect(checkedOf(i), "the new link carries the ticks").toEqual([true, false, true]);
+    click(in_(card(i, "slideshow"), "tv-revoke"));
+    click(in_(card(i, "slideshow"), "tv-confirm-yes"));
+    await flush();
+    expect(has(card(i, "slideshow"), "tv-create")).toBe(true);
+    expect(boxes(i)).toHaveLength(0);
+    click(in_(card(i, "slideshow"), "tv-create"));
+    await flush();
+    expect(checkedOf(i), "a new slideshow shows every division").toEqual([true, true, true]);
+    // The patches that follow act on the NEW link, not the retired one.
+    flip(boxes(i)[0]!, false);
+    await flush();
+    const latest = server.links.filter((l) => l.kind === "slideshow" && !l.revoked);
+    expect(latest).toHaveLength(1);
+    expect(calls("PATCH").at(-1)!.url).toBe(`${BASE}/${latest[0]!.id}`);
+  });
+
+  it("the card names who can see it, plainly, with and without a link: the brief's three facts and the dictionary's own sentence", () => {
+    browser();
+    for (const seed of [() => {}, () => void seedSlideshow()]) {
+      server.links.length = 0;
+      server.n = 0;
+      const i = mount(seed);
+      const reach = textOf(in_(card(i, "slideshow"), "tv-slideshow-reach"));
+      expect(reach).toBe(en["tvScreens.slideshow.reach"]);
+      // The three facts (typed from the brief, not read back from the dictionary): every table, bracket and result; a private competition;
+      // and until the link is revoked.
+      expect(reach).toMatch(/every table, bracket and result/);
+      expect(reach).toMatch(/private/);
+      expect(reach).toMatch(/until you revoke/);
+    }
+  });
+
+  it("no scoring QR switch on the slideshow card in the server's HTML either, and the wall and slideshow cards sit beside the courts'", () => {
+    seedSlideshow();
+    mint("court", C1, true);
+    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+    // The slideshow is the last card on the page, so its markup is everything from its own opening tag (a nested `<li>` per division
+    // would end a lazy match early).
+    const at = html.indexOf('data-testid="tv-slideshow"');
+    expect(at, "the slideshow card is drawn").toBeGreaterThan(-1);
+    const slideshow = html.slice(at);
+    expect(html.indexOf('data-testid="tv-court"', at), "and no court card follows it").toBe(-1);
+    expect(slideshow).not.toContain('data-testid="tv-scoring-qr"');
+    expect(slideshow).not.toContain(en["tvScoringQr.label"]);
+    expect(slideshow).toContain('data-testid="tv-division"');
+    expect((slideshow!.match(/data-testid="tv-division"/g) ?? []).length).toBe(DIVISIONS.length);
+    expect(html, "positive pair: the court's own card does carry the switch").toContain('data-testid="tv-scoring-qr"');
+    // Its address is in a field replay never records, like every screen's.
+    expect(/<input[^>]*data-testid="tv-link-url"[^>]*>/.exec(slideshow!)?.[0]).toMatch(/class="[^"]*\bph-no-capture\b/);
+  });
+
+  it("a competition with no division yet says so in the card and offers no box", () => {
+    browser();
+    seedSlideshow();
+    const initial: TvScreens = { ...listing(), divisions: [] };
+    const i = renderIsland(ShowOnTvPanel, { competitionId: COMP, initial, scheduleHref: SCHEDULE }, undefined, { hydrate: true });
+    expect(boxes(i)).toHaveLength(0);
+    expect(textOf(in_(card(i, "slideshow"), "tv-divisions-empty"))).toBe(en["tvScreens.slideshow.noDivisions"]);
+  });
+});
+
+// ---- the list (owner, 2026-12-13: Option B, the Screens page is one list of collapsed rows) ----------------------------------------
+// A row that has a screen is a disclosure button over its details; a row that has none is a row with "Show on a TV" on it. The details
+// stay in the tree, `hidden`, while collapsed: the id `aria-controls` names always exists, and what is in them (an open QR) survives.
+const rowToggle = (i: Island, key: string) => in_(card(i, key), "tv-row-toggle");
+const rowDetails = (i: Island, key: string) => in_(card(i, key), "tv-details");
+const expanded = (i: Island, key: string) => propsOf(rowToggle(i, key))["aria-expanded"];
+const hiddenDetails = (i: Island, key: string) => propsOf(rowDetails(i, key)).hidden;
+const press = async (el: ReactElement) => {
+  click(el);
+  await flush();
+};
+const seedRows = (s: typeof server) => {
+  seedTwoCourtsAndWall(s);
+  mint("slideshow", null, false);
+};
+
+describe("the list: a collapsed row per screen, its details under it", () => {
+  it("the server's HTML: every row with a screen is a collapsed disclosure button, and the id it controls is the hidden details", () => {
+    seedRows(server);
+    const html = renderToStaticMarkup(<ShowOnTvPanel competitionId={COMP} initial={listing()} scheduleHref={SCHEDULE} />);
+    const toggles = [...html.matchAll(/<button[^>]*data-testid="tv-row-toggle"[^>]*>/g)].map((m) => m[0]);
+    expect(toggles, "two courts, the wall and the slideshow have a screen").toHaveLength(4);
+    let paired = 0;
+    for (const t of toggles) {
+      expect(t, t).toContain('type="button"');
+      expect(t, t).toContain('aria-expanded="false"');
+      const controls = /aria-controls="([^"]+)"/.exec(t)?.[1];
+      expect(controls, "the toggle names what it opens").toBeTruthy();
+      const details = new RegExp(`<div[^>]*id="${controls!.replace(/[:]/g, "\\:")}"[^>]*>`).exec(html)?.[0];
+      expect(details, `the id ${controls} exists in the page`).toBeDefined();
+      expect(details, "collapsed: the attribute that takes it out of the page").toMatch(/\shidden(=""|\s|>)/);
+      paired++;
+    }
+    expect(paired, "anti-vacuity: four toggles were paired with their details").toBe(4);
+  });
+
+  it("a row with no screen has no toggle and no details: Show on a TV is on the row itself, and the slideshow's reach is said there too", () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall); // Court 3 and the slideshow have none
+    for (const key of [C3, "slideshow"]) {
+      expect(has(card(i, key), "tv-row-toggle"), `${key}: nothing to open`).toBe(false);
+      expect(has(card(i, key), "tv-details"), `${key}: no details`).toBe(false);
+      expect(has(card(i, key), "tv-create"), `${key}: Show on a TV is on the row`).toBe(true);
+      expect(textOf(in_(card(i, key), "tv-row-address")), `${key}: the address slot says so`).toBe(en["tvScreens.none"]);
+    }
+    expect(textOf(in_(card(i, "slideshow"), "tv-slideshow-reach")), "said before the link exists").toBe(en["tvScreens.slideshow.reach"]);
+    // And never inside a details region: no row hides its way to a screen behind a tap.
+    let regions = 0;
+    for (const key of [C1, C2, "wall"]) {
+      const inside = walk(rowDetails(i, key));
+      expect(inside.some((el) => propsOf(el)["data-testid"] === "tv-create"), `${key}: no Show on a TV inside the details`).toBe(false);
+      regions++;
+    }
+    expect(regions, "anti-vacuity: three details regions were searched").toBe(3);
+  });
+
+  it("the collapsed row says the court, the venue, the short address and a status; Private is a status of its own", () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    const row = (key: string) => textOf(rowToggle(i, key));
+    expect(row(C1)).toContain(tRuntime(en, "tvScreens.court.title", { court: "Court 1" }));
+    expect(row(C1)).toContain("Harbour Vale SC");
+    expect(textOf(in_(card(i, C1), "tv-row-address")), "the path of the screen, not the page's origin").toBe("/tv/CODE0001");
+    expect(String(propsOf(in_(card(i, C1), "tv-row-address")).className), "an address replay never records").toMatch(/\bph-no-capture\b/);
+    expect(textOf(in_(card(i, C1), "tv-row-status"))).toBe(en["tvScreens.status.on"]);
+    expect(propsOf(in_(card(i, C1), "tv-row-status"))["data-private"]).toBe("false");
+    expect(textOf(in_(card(i, C2), "tv-row-status")), "Court 2's scoring QR is on").toBe(en["tvScreens.status.private"]);
+    expect(propsOf(in_(card(i, C2), "tv-row-status"))["data-private"]).toBe("true");
+    expect(textOf(in_(card(i, "wall"), "tv-row-status")), "a wall is never private").toBe(en["tvScreens.status.on"]);
+    expect(en["tvScreens.status.on"], "premise: the two statuses are different words").not.toBe(en["tvScreens.status.private"]);
+  });
+
+  it("a tap opens the row and the next closes it; the other rows are not touched", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    expect([C1, C2, "wall"].map((k) => expanded(i, k)), "all collapsed on first paint").toEqual([false, false, false]);
+    expect([C1, C2, "wall"].map((k) => hiddenDetails(i, k))).toEqual([true, true, true]);
+    await press(rowToggle(i, C1));
+    expect(expanded(i, C1)).toBe(true);
+    expect(hiddenDetails(i, C1), "open: the details are shown").toBe(false);
+    expect([expanded(i, C2), expanded(i, "wall")], "the others stay collapsed").toEqual([false, false]);
+    expect([hiddenDetails(i, C2), hiddenDetails(i, "wall")]).toEqual([true, true]);
+    await press(rowToggle(i, C2)); // more than one row may be open at once
+    expect([expanded(i, C1), expanded(i, C2)]).toEqual([true, true]);
+    await press(rowToggle(i, C1));
+    expect(expanded(i, C1), "the second tap closes it").toBe(false);
+    expect(hiddenDetails(i, C1)).toBe(true);
+    expect(expanded(i, C2), "and Court 2's stays open").toBe(true);
+    await press(rowToggle(i, C1));
+    expect(expanded(i, C1), "a third tap opens it again").toBe(true);
+  });
+
+  it("collapsing keeps what the details held: an open QR is still there when the row is opened again", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    await press(rowToggle(i, C1));
+    await press(in_(card(i, C1), "tv-qr-toggle"));
+    expect(has(card(i, C1), "tv-qr")).toBe(true);
+    await press(rowToggle(i, C1));
+    expect(hiddenDetails(i, C1)).toBe(true);
+    await press(rowToggle(i, C1));
+    expect(hiddenDetails(i, C1)).toBe(false);
+    expect(has(card(i, C1), "tv-qr"), "the QR was not thrown away by the collapse").toBe(true);
+  });
+
+  it("a row you have just made a screen for opens by itself, whatever kind it is; the rest stay collapsed", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    await press(in_(card(i, C3), "tv-create"));
+    expect(expanded(i, C3), "the new court screen is open").toBe(true);
+    expect(hiddenDetails(i, C3)).toBe(false);
+    expect([expanded(i, C1), expanded(i, C2), expanded(i, "wall")], "nothing else moved").toEqual([false, false, false]);
+    await press(in_(card(i, "slideshow"), "tv-create"));
+    expect(expanded(i, "slideshow"), "the new slideshow is open").toBe(true);
+    expect(has(card(i, "slideshow"), "tv-division"), "with its ticks in the details").toBe(true);
+  });
+
+  it("and so does a new wall, while the court that had its screen before stays collapsed", async () => {
+    browser();
+    const i = mount(() => {
+      mint("court", C1, false);
+    });
+    await press(in_(card(i, "wall"), "tv-create"));
+    expect(expanded(i, "wall"), "the new wall is open").toBe(true);
+    expect(expanded(i, C1)).toBe(false);
+  });
+
+  it("a sequence: revoke takes the toggle away, the next Show on a TV opens the row again, and a regenerate or a failed action leaves rows as they were", async () => {
+    browser();
+    const i = mount(seedTwoCourtsAndWall);
+    await press(rowToggle(i, C1));
+    await press(in_(card(i, C1), "tv-regenerate"));
+    await press(in_(card(i, C1), "tv-confirm-yes"));
+    expect(expanded(i, C1), "a regenerate keeps the row open").toBe(true);
+    expect(expanded(i, C2), "and the other row collapsed").toBe(false);
+    // A refused toggle re-reads the whole list: which rows are open is the organiser's, not the server's.
+    server.failNext = 500;
+    toggle(i, C1, true);
+    await flush();
+    expect(expanded(i, C1), "a failed action and its re-read keep the open row open").toBe(true);
+    expect(expanded(i, C2), "and the collapsed one collapsed").toBe(false);
+    await press(in_(card(i, C1), "tv-revoke"));
+    await press(in_(card(i, C1), "tv-confirm-yes"));
+    expect(has(card(i, C1), "tv-row-toggle"), "a revoked row has nothing to open").toBe(false);
+    expect(has(card(i, C1), "tv-create")).toBe(true);
+    await press(in_(card(i, C1), "tv-create"));
+    expect(expanded(i, C1), "a new screen on that court opens it again").toBe(true);
+  });
+});
+
+describe("the slideshow words", () => {
+  it("every language has every slideshow card key, and the plain sentence is not the English one outside English", async () => {
+    const keys = Object.keys(en).filter((k) => k.startsWith("tvScreens.slideshow."));
+    expect(keys.length, "the keys were counted").toBeGreaterThanOrEqual(7);
+    let checked = 0;
+    for (const lang of ["es", "fr", "nl"]) {
+      const dict = (await import(`@/dictionaries/${lang}/ui.json`)).default as Record<string, string>;
+      for (const k of keys) {
+        expect(dict[k], `${lang} ${k}`).toBeTruthy();
+        checked++;
+      }
+      expect(dict["tvScreens.slideshow.reach"], `${lang} is translated`).not.toBe(en["tvScreens.slideshow.reach"]);
+    }
+    expect(checked).toBe(keys.length * 3);
   });
 });

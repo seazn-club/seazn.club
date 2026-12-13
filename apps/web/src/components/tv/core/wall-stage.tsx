@@ -19,7 +19,8 @@ import { SeaznMark } from "../designs/shared/seazn-mark";
 import type { TvHealth, TvLabels } from "../designs/types";
 import { buildTvFrame } from "./build-tv-frame";
 import type { TvWallWords } from "./tv-labels";
-import { HealthMarker, TvStageShell } from "./tv-stage";
+import { HealthMarker } from "./health-marker";
+import { TvStageShell } from "./tv-stage";
 import { wallGridOf, wallPagesOf } from "./wall-layout";
 import "./wall-stage.css";
 

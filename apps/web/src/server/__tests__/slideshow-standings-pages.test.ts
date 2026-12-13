@@ -72,7 +72,7 @@ describe("a standings table is split into pages of eight", () => {
         expect(rows.map((r) => r.name), `${label}: entrants`).toEqual(Array.from({ length: n }, (_, i) => `Entrant e${i + 1}`));
         if (rows.every((r) => r.pointRatio !== undefined)) seen.ratio++;
         if ((pages[0]!.tiebreakColumns ?? []).length > 0) seen.tiebreaks++;
-        if (pages[0]!.columns.some((c) => !c.compact)) seen.split++;
+        if (pages[0]!.columns.some((c) => c.key === "otw")) seen.split++;
         checked++;
       }
     }

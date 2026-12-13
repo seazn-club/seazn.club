@@ -4,7 +4,7 @@
 // Postgres, then the real renderers over what they emitted (the seam is proven by the builders' own output, never a typed header):
 //   - the hub: the Matches card (`loadCompetitionHub` -> `MatchCard`), the "Upcoming" count, the Knockout rail chip (`KnockoutTab`);
 //   - the public match page's document (`getPublicFixture` -> `matchCentre.header` -> `CourtCard`);
-//   - /present's "Coming up" list, both builders (`buildPublicDivisionSlides`, `buildDivisionSlides` -> `Slideshow`);
+//   - /present's "Coming up" list, both builders (`buildPublicDivisionSlides`, `buildDivisionSlides` -> the channel's `UpNextScene`);
 //   - the competition poster's draw model (`buildDrawModel`).
 // The time the organiser sets on the reset (RB6-G8) is set by SQL and must survive on the card; the sequence flips the same row through its other forms (owed, not needed, and back to
 // "if needed") and each reader must follow it - a marker that stuck, or one that never came back, fails here.
@@ -35,8 +35,9 @@ import { loadCompetitionHub } from "../competition-hub";
 import { getPublicDivision, getPublicFixture } from "../data";
 import { publicFixture } from "@/server/usecases/public";
 import { buildDivisionSlides, buildPublicDivisionSlides } from "@/server/slideshow-data";
-import { Slideshow } from "@/components/v2/slideshow";
-import { slideshowLabels } from "@/server/slideshow-labels";
+import { UpNextScene } from "@/components/tv/channel/up-next-scene";
+import { elements } from "@/components/tv/channel/__tests__/_markup";
+import { channelWords } from "@/server/slideshow-labels";
 import { CourtCard } from "@/components/public-site/match-centre/court-card";
 import { MatchCard } from "@/components/public-site/matches-hub/match-card";
 import { KnockoutTab } from "@/components/public-site/matches-hub/knockout-tab";
@@ -100,8 +101,12 @@ async function read(r: Rig) {
   const courtHtml = page === null ? null : renderToStaticMarkup(createElement(CourtCard, { header: page.matchCentre.header, dict }));
 
   const data = await getPublicDivision(r.orgSlug, r.comp.slug, r.division.slug);
+  // The screen: every Up next scene the builder made, drawn by the channel's own scene in the English words.
   const slideHtml = (slides: Awaited<ReturnType<typeof buildPublicDivisionSlides>>) =>
-    renderToStaticMarkup(createElement(Slideshow, { competitionId: "c1", title: "Cup", slides, backHref: "/", liveHref: "/x", labels: slideshowLabels("en") }));
+    slides
+      .flatMap((slide) => (slide.kind === "fixtures" && slide.scene === "upnext" ? [slide] : []))
+      .map((slide) => renderToStaticMarkup(createElement(UpNextScene, { slide, words: channelWords("en"), locale: "en", timeZone: "UTC" })))
+      .join("");
   const publicSlides = await buildPublicDivisionSlides({ ...data!, orgLocale: data!.org.default_locale });
   const boardSlides = await buildDivisionSlides(r.auth, r.division.id, "Open");
   const comingUp = (slides: typeof publicSlides) => slides.filter((s) => s.kind === "fixtures" && s.title.toLowerCase().includes("coming"));
@@ -164,10 +169,10 @@ describe.runIf(HAS_DB)("W6 T11 fix round 1 (I1) - every public surface labels an
       expect(items.filter((x) => x.ifNeeded === true).length, `${which}: exactly the reset's row is marked`).toBe(1);
       expect(has(html, "slide-row-if-needed"), `${which}: the slide reads the word`).toBe(true);
       // The list holds other waiting lines (GF1's own slot labels read "Winner of ..."), so the reset's ROW is the unit: no slot label in it.
-      const resetRow = html.split("<li ").find((li) => li.includes('data-testid="slide-row-if-needed"'));
+      const resetRow = elements(html, "tvc-up-row").find((row) => row.includes('data-testid="slide-row-if-needed"'));
       expect(resetRow, `${which}: the marked row is in the markup`).toBeDefined();
       expect(resetRow, `${which}: no slot label in the reset's row`).not.toMatch(/Winner of|Loser of/);
-      expect(resetRow, `${which}: no 'Scheduled' word in it`).not.toContain(slideshowLabels("en").status["scheduled"]!);
+      expect(resetRow, `${which}: no 'Scheduled' word in it`).not.toContain(channelWords("en").status.scheduled);
     }
     // 5. The poster's draw model.
     expect(s.drawRow, "the reset has a row in the draw").not.toBeNull();
@@ -177,8 +182,11 @@ describe.runIf(HAS_DB)("W6 T11 fix round 1 (I1) - every public surface labels an
 
   it("the sequence: owed -> an ordinary match everywhere; not needed -> no card at all; back to if needed -> the marker returns on every surface", async () => {
     const r = await rig();
+    // "Coming up" holds six of this draw's seven lines, earliest first: the reset's time puts it among them, in every form.
+    await sql`update fixtures set scheduled_at = ${new Date(Date.UTC(2030, 5, 1, 15, 30)).toISOString()} where id = ${r.resetId}`;
     await FORMS.owed(r.resetId, r);
     const owed = await read(r);
+    expect([owed.publicItems, owed.boardItems].map((l) => l.filter((x) => x.round === 10).length), "premise: both lists hold the reset's row").toEqual([1, 1]);
     expect(owed.card, "premise: an owed reset is a card").not.toBeNull();
     expect(owed.card!.header.ifNeeded, "owed: no marker").toBeUndefined();
     expect(has(owed.cardHtml, "mh-match-if-needed"), "owed: the card is ordinary").toBe(false);

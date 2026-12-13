@@ -262,8 +262,8 @@ export function useLiveCompetition({
   // A stable STRING key, not the array itself — `doc.matches` gets a fresh
   // identity on every poll tick even when the live set is unchanged, and
   // keying the realtime effect on the array would tear the channels down
-  // and resubscribe them every tick (the same reasoning `slideshow.tsx`'s
-  // own `divisionKey` documents).
+  // and resubscribe them every tick (the same reasoning the hall TV channel's
+  // `usePageFeed` documents for its own `divisionKey`).
   const liveDivisionKey = Array.from(new Set([...liveDivisionIds(doc), ...lingering]))
     .sort()
     .join(",");

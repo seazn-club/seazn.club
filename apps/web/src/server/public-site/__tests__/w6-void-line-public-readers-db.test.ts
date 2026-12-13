@@ -33,8 +33,10 @@ import { CompetitionHubDoc } from "../competition-hub-schema";
 import { loadCompetitionHub } from "../competition-hub";
 import { getPublicDivision } from "../data";
 import { buildDivisionSlides, buildPublicDivisionSlides } from "@/server/slideshow-data";
-import { Slideshow } from "@/components/v2/slideshow";
-import { slideshowLabels } from "@/server/slideshow-labels";
+import { BracketScene } from "@/components/tv/channel/bracket-scene";
+import { bracketTurns } from "@/components/tv/channel/bracket-turns";
+import { attr, tilesOf } from "@/components/tv/channel/__tests__/_markup";
+import { channelWords } from "@/server/slideshow-labels";
 import { buildDrawModel } from "@/lib/poster-draw";
 import { GET as calendar } from "@/app/(public)/live/[orgSlug]/[competitionSlug]/[divisionSlug]/calendar.ics/route";
 
@@ -198,16 +200,24 @@ describe.runIf(HAS_DB)("W6 every public reader leaves a stored void line out", (
     expect(boardNodes.length, "board geometry: every line is on the slide").toBe(all.length);
     expect(boardNodes.filter((n) => n.noMatch === true).map((n) => n.id).sort(), "board: exactly the void lines are marked").toEqual([...voidIds].sort());
 
-    // The screen: the slot is blank, every other node is drawn (the board's node is the `slide-node` card).
-    const html = renderToStaticMarkup(
-      createElement(Slideshow, { competitionId: "c1", title: "Cup", slides: [bracket!], backHref: "/", liveHref: "/x", labels: slideshowLabels("en") }),
-    );
+    // The screen: the slot is blank, every other node is drawn (a node is the `slide-node` card; the reset "if needed" is its own tile).
+    // The channel airs a double elimination as more than one turn, so the nodes are counted across the turns, one draw each: a line drawn
+    // twice (or a void line drawn once) would move the count, which a set of the ids would hide.
+    const words = channelWords("en");
+    const turns = bracketTurns(bracket as Parameters<typeof bracketTurns>[0]);
+    expect(turns.length, "premise: the slide airs at least one turn").toBeGreaterThan(0);
+    const html = turns.map((turn) => renderToStaticMarkup(createElement(BracketScene, { turn, words }))).join("");
+    const tiles = tilesOf(html);
+    const drawnIds = tiles.map((tile) => attr(tile, "data-fixture"));
     const cards = (html.match(/data-testid="slide-node"/g) ?? []).length;
     // W6 app PR B Task 11: this division's grand-final reset is "if needed" (reset on, GF1 unplayed), which the slide draws as its own dashed tile (`slide-reset-if-needed`), not as an
     // ordinary node card - so the lines on screen are the node cards plus that one tile. The positive pair: the tile is there (the reset is not silently dropped).
     const ifNeededTiles = (html.match(/data-testid="slide-reset-if-needed"/g) ?? []).length;
     expect(ifNeededTiles, "the reset's place is drawn once, as the 'If needed' tile").toBe(1);
-    expect(cards + ifNeededTiles, "the slide draws every line but the void one").toBe(all.length - voidIds.size);
+    expect(cards, "anti-vacuity: node cards are drawn").toBeGreaterThan(0);
+    expect(drawnIds.filter((id) => voidIds.has(id as string)), "no void line is drawn").toEqual([]);
+    expect(cards + ifNeededTiles, "the slide draws every line but the void one, once each").toBe(all.length - voidIds.size);
+    expect(new Set(drawnIds).size, "and no line twice").toBe(drawnIds.length);
 
     const stages = buildDrawModel(
       { stages: data.stages, pools: data.pools, fixtures: data.fixtures, entrantNames: Object.fromEntries(data.entrants.map((e) => [e.id, e.display_name])), poolText: (key) => key },

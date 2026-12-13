@@ -28,7 +28,9 @@ function constFrom(relative: string, name: string): number {
   return Number(match[1]!.replaceAll("_", ""));
 }
 const HUB_POLL_MS = constFrom("components/public-site/use-live-competition.ts", "HUB_POLL_MS");
-const SLIDESHOW_POLL_MS = constFrom("components/v2/slideshow.tsx", "SLIDESHOW_POLL_MS");
+// The signed-in channel screen polls every `PAGE_LIVE_MS` while a match is in play and every `PAGE_IDLE_MS` otherwise (use-page-feed.ts):
+// the slower of the two is the bound a refused door must land a refresh inside.
+const SLIDESHOW_POLL_MS = constFrom("components/tv/channel/channel-clock.ts", "PAGE_IDLE_MS");
 const BOARD_POLL_MS = constFrom("components/v2/board/use-board-actions.ts", "BOARD_POLL_MS");
 
 /** On top of one poll interval: the refetch, React's render, a busy runner. */
@@ -228,7 +230,7 @@ test.describe("division realtime door: the hub, the slideshow and the board ask 
   });
 
   test("organiser slideshow asks the door; refused (403), it still refreshes on its poll", async ({ page }) => {
-    expect(Number.isFinite(SLIDESHOW_POLL_MS), "SLIDESHOW_POLL_MS read out of slideshow.tsx").toBe(true);
+    expect(Number.isFinite(SLIDESHOW_POLL_MS), "PAGE_IDLE_MS read out of channel-clock.ts").toBe(true);
     test.setTimeout(Math.max(FLOOR_MS, SLIDESHOW_POLL_MS + 2 * LAND_SLACK_MS));
     const path = `/slideshow/competitions/${competition.id}`;
     const refused = await refuseDoor(page, competition.id);

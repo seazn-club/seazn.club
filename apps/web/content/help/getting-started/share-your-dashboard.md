@@ -35,7 +35,7 @@ A division has its own address. **View Public Page ↗** in a division's header 
 
 ## At the venue and on your own website
 
-- **Slideshow ↗** opens a full-screen board for a TV. It needs you to be signed in, so open it from your console. See [the slideshow](/help/sharing/slideshow).
+- **Slideshow ↗** opens a full-screen board for a TV. It needs you to be signed in, so open it from your console. For a TV with no sign-in, press **Show on a TV** on the **Slideshow** card under **Screens**. See [the slideshow](/help/sharing/slideshow).
 - **Present ▸** opens a board that anyone with the link can open. It sits under the competition title on a wide screen, and on the **Info** tab on a phone. See [presentation mode](/help/sharing/presentation-mode).
 - **Screens**, in the competition's **Open** menu, puts one court, or every court, on a TV with a link that needs no sign-in. See [put a court on a TV](/help/sharing/court-screens).
 - To show standings or a schedule on your own website, see [embeds](/help/sharing/embeds).

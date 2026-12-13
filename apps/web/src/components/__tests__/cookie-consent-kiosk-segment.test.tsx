@@ -1,7 +1,6 @@
 // OWNER RULING (2026-09-16): the /present board renders no consent banner. A
-// venue TV has nobody to dismiss it, so it sat over the board all day, and
-// below the TV cut-off the same route shows the "made for a TV" card, where the
-// banner covered "Open the live page" at 320 — the card's only real control.
+// venue TV has nobody to dismiss it, so it sat over the board all day. A phone
+// that opens the same route is shown the same board.
 // Nothing is withheld by hiding it: PostHog inits opt_out_capturing_by_default
 // and opts in only on an explicit Accept (instrumentation-client.ts), so a
 // banner-free page captures nothing.
@@ -61,5 +60,24 @@ describe("CookieConsent on the kiosk board", () => {
     // this case, dropping the `isPublicHubPath` test kills nothing —
     // every other path here is under /live, so the check is free to be wrong.
     expect(shown("/orgs/acme/summer-cup/present"), "an organiser route of the same shape").toBe(true);
+  });
+});
+
+// The signed-in slideshow is the same channel on a venue TV (a first visit on the organiser's own browser showed the banner over the
+// table: capture review, 2026-12-13).
+describe("CookieConsent on the signed-in slideshow", () => {
+  it("renders nothing on a division's or a competition's slideshow", () => {
+    expect(shown("/slideshow/divisions/0b8f6a52-1c2e-4f57-9d3a-6a1f0c2d7e11"), "a division's slideshow").toBe(false);
+    expect(shown("/slideshow/competitions/7c1d9e30-5a44-4b0e-8f21-3e9b6d4a5c02"), "a competition's slideshow").toBe(false);
+  });
+
+  it("still renders on the pages around it, and on a path that only resembles one — the positive pair", () => {
+    expect(shown("/o/acme/c/summer-cup"), "the console page the slideshow opens from").toBe(true);
+    expect(shown("/slideshow"), "/slideshow alone is not a screen").toBe(true);
+    expect(shown("/slideshow/divisions"), "a kind with no id").toBe(true);
+    expect(shown("/slideshow/divisions/abc/extra"), "a deeper path").toBe(true);
+    expect(shown("/slideshow/other/abc"), "a kind that is not one of the two").toBe(true);
+    expect(shown("/slideshows/divisions/abc"), "a different first segment").toBe(true);
+    expect(shown("/live/acme/slideshow/divisions/abc"), "a hub page with a slideshow segment").toBe(true);
   });
 });

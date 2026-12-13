@@ -52,6 +52,23 @@ describe("readTvView", () => {
     expect(tvViewPath("a/b c")).toBe("/api/tv/a%2Fb%20c/view");
   });
 
+  it("asks in the language it is given: ?lang= encoded on the address, and the plain address with none", async () => {
+    const seen = stubFetch(answer());
+    await readTvView("ABCDEFGH", undefined, { lang: "es" });
+    await readTvView("ABCDEFGH", undefined, {});
+    await readTvView("ABCDEFGH");
+    expect(seen.map((r) => r.url)).toEqual(["/api/tv/ABCDEFGH/view?lang=es", "/api/tv/ABCDEFGH/view", "/api/tv/ABCDEFGH/view"]);
+    expect(tvViewPath("ABCDEFGH", "pt-BR")).toBe("/api/tv/ABCDEFGH/view?lang=pt-BR");
+    expect(tvViewPath("ABCDEFGH", "a b&c")).toBe("/api/tv/ABCDEFGH/view?lang=a%20b%26c");
+  });
+
+  it("a slideshow's channel view is the endpoint's answer too (it carries a state like the others), with no scoring link", async () => {
+    stubFetch(answer({ view: { ...viewJson, state: "on_air", divisions: [], live: [] } }));
+    const got = await readTvView("ABCDEFGH");
+    expect(got.view.state).toBe("on_air");
+    expect(got.scoring).toBeNull();
+  });
+
   it("hands the caller's abort signal to the request, and an abort FAILS the read (the hook's deadline is what ends a request that hangs)", async () => {
     const seen: { signal: AbortSignal | undefined }[] = [];
     vi.stubGlobal(

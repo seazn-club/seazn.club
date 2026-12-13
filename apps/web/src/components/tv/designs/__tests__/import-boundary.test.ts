@@ -5,8 +5,8 @@
 // (`apps/web/eslint.config.mjs`, "hall TV designs") is the first guard; this is the second, because `rtk` hides lint output
 // (AGENTS.md) and a lint red nobody saw is no guard.
 import { describe, expect, it } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sourcesUnder, specifiersOf } from "../../__tests__/_specifiers";
 import { designSheetPaths, sheetImports } from "./_design-sheets";
@@ -28,6 +28,11 @@ const REFUSED: readonly [why: string, test: RegExp][] = [
 ];
 
 const refusedBy = (specifier: string): string | null => REFUSED.find(([, re]) => re.test(specifier))?.[0] ?? null;
+
+/** A hook, named in code: `use` + a capital, or React 19's bare `use(`. */
+const HOOK = /\buse[A-Z]\w*|\buse\(/;
+/** Source with its comments and strings emptied, so a word in either is not read as code. */
+const strip = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1").replace(/(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g, '""');
 
 describe("hall TV designs import nothing the frame does not carry", () => {
   it("PREMISE: the matcher refuses each kind and passes the design's own neighbours", () => {
@@ -104,8 +109,6 @@ describe("hall TV designs import nothing the frame does not carry", () => {
   // `use[A-Z]…` shape, and no bare `use(` (React 19's `use(promise)` / `use(context)` suspends or reads a context, which a design
   // must not), is named in code (comments and strings stripped first), so a hook moved into a helper is caught too.
   it("no source under designs/ names a hook (use + capital, or a bare use()): hookless by scan as well as by call (counted)", () => {
-    const HOOK = /\buse[A-Z]\w*|\buse\(/;
-    const strip = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1").replace(/(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g, '""');
     // PREMISE: the scanner sees a hook and ignores a comment, a string and a plain word.
     expect(HOOK.test(strip("const [a] = useState(0);"))).toBe(true);
     expect(HOOK.test(strip("import { useRef } from 'react';")), "an imported hook is code").toBe(true);
@@ -174,5 +177,113 @@ describe("every TV design stylesheet is loaded by the stage core through core/de
   it("the stage core is what loads design-sheets.ts: the seam has a real consumer, not only a producer", () => {
     const stage = readFileSync(join(CORE, "tv-stage.tsx"), "utf8");
     expect(stage, "tv-stage.tsx imports ./design-sheets for its side effect").toMatch(/^import\s+["']\.\/design-sheets["']\s*;/m);
+  });
+});
+
+// The hall TV channel's frame and scenes are drawn the same way (hall TV slideshow, Task 4): from what the screen hands them, with
+// no server module, database, request API or live transport. The screen and its hooks (`channel-screen.tsx`, `use-*.ts`) own the
+// feed, and the phone note (`phone-note.tsx`, which replaces the screen on a phone and owns only its "copied" state and the viewport
+// read, never a feed) is the one other file let out.
+describe("the hall TV channel's scenes import nothing but what draws", () => {
+  const CHANNEL_DIR = join(DESIGNS_DIR, "../channel");
+  const OWNS_THE_FEED = /^(channel-screen\.tsx|phone-note\.tsx|use-[a-z-]+\.tsx?)$/;
+  // The health marker and the TV face may be drawn with; what carries or owns a feed may not.
+  const REFUSED_HERE: readonly [why: string, test: RegExp][] = [
+    ...REFUSED.filter(([why]) => why !== "the TV core"),
+    ["the TV live transport", /^(@\/components\/tv\/|(\.\.\/)+)core\/(use-|tv-transport|tv-[a-z]+-channel|tv-screen|wall-screen)/],
+  ];
+  const refusedHere = (specifier: string): string | null => REFUSED_HERE.find(([, re]) => re.test(specifier))?.[0] ?? null;
+  const drawing = () =>
+    sourcesUnder(CHANNEL_DIR)
+      .map(({ path, src }) => ({ file: path.slice(CHANNEL_DIR.length + 1), src }))
+      .filter(({ file }) => !OWNS_THE_FEED.test(file));
+
+  it("PREMISE: the matcher refuses a feed and a server, passes what draws, and lets out only the screen and its hooks", () => {
+    const refused = [
+      "@/server/slideshow-data",
+      "server-only",
+      "@/lib/db",
+      "next/headers",
+      "next/cache",
+      "../core/use-tv-live",
+      "../core/tv-transport",
+      "@/components/tv/core/tv-court-channel",
+      "../core/tv-screen",
+      "@/components/overlay/live/use-overlay-live",
+    ];
+    const allowed = ["react", "../core/health-marker", "../designs/shared/side-name", "@/components/v2/slideshow-score", "@/lib/public-date-locale", "./playlist"];
+    for (const x of refused) expect(refusedHere(x), x).not.toBeNull();
+    for (const x of allowed) expect(refusedHere(x), x).toBeNull();
+    expect(["channel-screen.tsx", "phone-note.tsx", "use-channel.ts", "use-channel-turns.ts"].filter((f) => OWNS_THE_FEED.test(f))).toHaveLength(4);
+    expect(["frame.tsx", "playlist.ts", "types.ts", "user-card.tsx"].filter((f) => OWNS_THE_FEED.test(f))).toEqual([]);
+  });
+
+  it("every value import is outside the refused set, and only types.ts names a server module, as a type (counted)", () => {
+    const sources = drawing();
+    const specifiers = sources.flatMap(({ file, src }) => specifiersOf(file, src));
+    const breaches = specifiers.flatMap((x) => {
+      const why = refusedHere(x.from);
+      return why !== null && !x.typeOnly ? [`${x.file}: "${x.from}" is ${why}`] : [];
+    });
+    const server = specifiers.filter((x) => /^@\/server(\/|$)/.test(x.from));
+    console.log(`tv channel/: ${sources.length} files, ${specifiers.length} specifiers, ${server.length} server types checked`);
+    expect(sources.length, "anti-vacuity: no channel source read").toBeGreaterThan(0);
+    expect(specifiers.length, "anti-vacuity: no specifier parsed").toBeGreaterThan(0);
+    expect(server.length, "anti-vacuity: types.ts names the server's shapes").toBeGreaterThan(0);
+    expect(breaches).toEqual([]);
+    expect(server.filter((x) => x.file !== "types.ts" || !x.typeOnly)).toEqual([]);
+  });
+
+  // A direct import is only the first step: what a bundle carries is everything reached from it. The channel draws with a few
+  // leaf helpers of the court screens, and must not drag in their stage, their design table or the scoring QR behind them.
+  it("reaches no court stage, design table or QR code through anything it imports (every module followed, counted)", () => {
+    const SRC = join(DESIGNS_DIR, "../../..");
+    const fileAt = (base: string): string | null =>
+      [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")].find((f) => existsSync(f) && statSync(f).isFile()) ?? null;
+    const seen = new Set<string>();
+    const packages = new Set<string>();
+    const unresolved: string[] = [];
+    const follow = (file: string): void => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      if (!/\.tsx?$/.test(file)) return;
+      for (const x of specifiersOf(file, readFileSync(file, "utf8"))) {
+        if (x.typeOnly) continue;
+        const base = x.from.startsWith("@/") ? join(SRC, x.from.slice(2)) : x.from.startsWith(".") ? resolve(dirname(file), x.from) : null;
+        if (base === null) {
+          packages.add(x.from);
+          continue;
+        }
+        const target = fileAt(base);
+        if (target === null) unresolved.push(`${relative(SRC, file)}: ${x.from}`);
+        else follow(target);
+      }
+    };
+    const roots = drawing().map(({ file }) => join(CHANNEL_DIR, file)).filter((f) => /\.tsx?$/.test(f));
+    roots.forEach(follow);
+    const reached = [...seen].map((f) => relative(SRC, f)).sort();
+    console.log(`tv channel closure: ${roots.length} roots, ${reached.length} modules, ${packages.size} packages followed`);
+    expect(roots.length, "anti-vacuity: no channel source read").toBeGreaterThan(0);
+    expect(reached.length, "anti-vacuity: nothing followed past the channel's own files").toBeGreaterThan(roots.length);
+    expect(unresolved).toEqual([]);
+    expect(reached.filter((f) => /^components\/tv\/core\/(tv-stage|design-sheets|wall-stage|tv-screen|wall-screen)\b|qr/i.test(f))).toEqual([]);
+    expect([...packages].filter((p) => /qr|^@\/server|supabase|^postgres$/i.test(p))).toEqual([]);
+    // The only court-screen drawing helpers it may share: a name's lines and widths, and the two court outlines.
+    expect(reached.filter((f) => f.startsWith("components/tv/designs/"))).toEqual([
+      "components/tv/designs/badminton/court.tsx",
+      "components/tv/designs/generic/court-glyph.tsx",
+      "components/tv/designs/shared/names.ts",
+      "components/tv/designs/shared/side-name.tsx",
+    ]);
+  });
+
+  it("no scene names a hook: the screen owns the clock and the turns (counted)", () => {
+    const sources = drawing();
+    const hits = sources.flatMap(({ file, src }) => {
+      const m = HOOK.exec(strip(src));
+      return m === null ? [] : [`${file}: ${m[0]}`];
+    });
+    expect(sources.length, "anti-vacuity: no channel source read").toBeGreaterThan(0);
+    expect(hits).toEqual([]);
   });
 });

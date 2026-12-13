@@ -62,7 +62,7 @@ import { countedRounds, livePackage } from "../online-package/read";
 import { STAGE_COLS, type Tx, type StageInput, type StageRow } from "./types";
 import { lockBoardsRefusingOnlineGames, lockSwissBoardAppends } from "./swiss-boards";
 
-export async function listStages(auth: AuthCtx, divisionId: string): Promise<StageRow[]> {
+export async function listStages(auth: Pick<AuthCtx, "orgId">, divisionId: string): Promise<StageRow[]> {
   return withTenant(auth.orgId, async (tx) => {
     const [division] = await tx`select 1 from divisions where id = ${divisionId}`;
     if (!division) throw new HttpError(404, "division not found");

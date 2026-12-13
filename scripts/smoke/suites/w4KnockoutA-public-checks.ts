@@ -84,7 +84,8 @@ export async function w4KnockoutAPublicStandingsOrderSmoke(): Promise<void> {
   );
 
   // The board's captions, from the en dictionary's "table.poolLabel" ("Group {key}") under the stage's name. Read off
-  // the page as served — its server-rendered slide and its payload alike — in either spelling of the em dash.
+  // the page as served — its server-rendered scene and its payload alike — in either spelling of the em dash.
+  // Hall TV slideshow (Task 9): the board is the TV channel; the captions are its table scenes' titles, one per slide in the payload.
   const board = await html(newSession(), `/live/${orgSlug}/${compRow.slug}/${divRow.slug}/present`);
   const at = (key: string) => {
     const spellings = [`Groups — Group ${key}`, `Groups \\u2014 Group ${key}`];

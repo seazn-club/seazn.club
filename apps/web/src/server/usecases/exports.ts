@@ -712,7 +712,7 @@ export async function buildDivisionDocModel(
             // label — same fallback chain as toExportFixture/the scoresheet
             // loop, but "bracket.tbd" is THIS surface's own established
             // fallback key: bracket-panel.tsx, public-site/bracket.tsx and
-            // slideshow.tsx already resolve every other bracket-shaped view
+            // the hall TV channel's bracket scene already resolve every other bracket-shaped view
             // through it, never schedule.tbd. `nameById.get(...) ?? null`
             // (entrant_id set but the name lookup somehow missed) is left as
             // a bare null on purpose — that is a data-integrity edge case,

@@ -228,7 +228,7 @@ export default async function CompetitionHomePage({ params }: Props) {
   // layout means `headers()`, which costs the `revalidate = 30` cache" — is not
   // one. The kiosk fix moved the decision DOWN into the page, which already
   // holds every param and stays static; that is the shape a fix here takes.
-  // Both halves are driven against real renames in `kiosk-phone-card.spec.ts`,
+  // Both halves are driven against real renames in `kiosk-board.spec.ts`,
   // including the org-hub landing above, so a fix moves a red test.
   const sharePath = routes.publicHub(org.slug, competition.slug);
 

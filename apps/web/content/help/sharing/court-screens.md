@@ -5,7 +5,7 @@ order: 3.5
 related: scoring/device-links, sharing/slideshow, sharing/visibility
 ---
 
-A **court screen** is a link you open in a TV's browser. Court screens are on every plan, Community included. A **court board** follows one court: the match in play, then the next one, then the table once the day's matches are done. A **court wall** puts every court on one screen. Nobody signs in to watch. For a noticeboard that cycles standings and results, use [the TV slideshow](/help/sharing/slideshow) or [presentation mode](/help/sharing/presentation-mode).
+A **court screen** is a link you open in a TV's browser. Court screens are on every plan, Community included. A **court board** follows one court: the match in play, then the next one, then the table once the day's matches are done. A **court wall** puts every court on one screen. Nobody signs in to watch. For a noticeboard that cycles tables, brackets and results, use [the TV slideshow](/help/sharing/slideshow), which has its own link on the same **Screens** page, or [presentation mode](/help/sharing/presentation-mode).
 
 ![A court board for Court 1 marked Live: two players on name plates, the points 14 and 11 drawn large on a badminton court, a dot marking the server, and a strip reading Game 1 21–17, Game 2 in play.](/help/sharing/court-board.webp "A court board during a badminton match.")
 
@@ -14,10 +14,12 @@ A **court screen** is a link you open in a TV's browser. Court screens are on ev
 Owners and admins can do this.
 
 1. Open the competition, then its **Open** menu, then **Screens**. On a phone, **Screens** is under **More**.
-2. Each court that has a match gets a card, and **Court wall** has its own. Press **Show on a TV** on the one you want.
+2. Each court that has a match gets a row in the list, and **Court wall** has its own. Press **Show on a TV** on the one you want. The row opens with its link, **Copy link**, **Show QR**, **Open**, **Regenerate** and **Revoke**. After a reload the rows are closed: tap a row to open it.
 3. Open the link in the TV's browser.
 
 Anyone who has the link can watch, whatever the competition's visibility, a **Private** one too. See [who can see what](/help/sharing/visibility).
+
+The same page has a **Slideshow** row: one link for the whole competition, with a box for each division you want on it. It cycles tables, brackets and results with a live match between them, and never carries a scoring QR. See [the TV slideshow](/help/sharing/slideshow).
 
 If no court has a match yet, the panel says so and offers **Open the schedule board**. Put matches on courts there first.
 
@@ -56,7 +58,7 @@ With instant updates, a point appears on the screen as it is entered. Without th
 
 ## Score from a phone by scanning the QR
 
-Each court board has a switch, **Score from a phone by scanning the QR**. It starts **off** for your courts. While it is on, the card reads **Private: anyone with this screen can score**.
+Each court board has a switch, **Score from a phone by scanning the QR**. It starts **off** for your courts. While it is on, the row reads **Private**, and its details read **Private: anyone with this screen can score**.
 
 With it on, the board shows a QR code, **Score this match**, while a match is in play, or is up next with both sides known.
 

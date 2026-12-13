@@ -1,14 +1,15 @@
 import "server-only";
 // Hall TV court screens (plan docs/superpowers/plans/2026-12-06-hall-tv-court-screens.md Task 1; spec
 // docs/superpowers/specs/2026-12-06-hall-tv-court-screens-and-slideshow-design.md §5.3, §5.5): the link service behind
-// `seazn.club/tv/{code}`. A link is one court of a competition, a competition's wall, or a quick match's one implicit court.
+// `seazn.club/tv/{code}`. A link is one court of a competition, a competition's wall, a competition's slideshow, or a quick
+// match's one implicit court.
 //
 //  - The code is a LOOKUP KEY, not a credential: 8 base32 characters, no login, nothing it opens can score. Revoke and
 //    Regenerate are how an organiser retires one. Codes are unique across every row, revoked included, so a retired code is
 //    never handed out again.
 //  - `resolveTvCode` is the one public reader: no org session, answers null for an unknown code and a revoked one alike.
-//  - The managing doors (create, setScoringQr, regenerate, revoke) take an organiser session (owner or admin) and run in that
-//    org's tenant, so another org's competition, court or link is a 404 (RLS), never a distinction.
+//  - The managing doors (create, setScoringQr, setSlideshowDivisions, regenerate, revoke) take an organiser session (owner or
+//    admin) and run in that org's tenant, so another org's competition, court or link is a 404 (RLS), never a distinction.
 //  - A quick match's link has no session behind it: the caller has resolved the quick match from its home token (the
 //    credential, quick-match spec §7.4), as `ensureGuestDeviceLink` does. It lives in the quick match system org and dies with
 //    the quick match (`on delete cascade`).
@@ -16,7 +17,10 @@ import "server-only";
 //    (`scoring_qr_by`, V579: the session's user; a quick match's, the quick match system user). Turning it OFF, Revoke and
 //    Regenerate stamp every scoring link the screen minted, in their own transaction (`revokeTvScoringLinks`), after the row
 //    update that takes this link's row lock, so a mint racing them either sees the change or is stamped by it.
-// The table and its guards: db/migration/deltas/V578__tv_links.sql, V579__tv_scoring_links.sql.
+//  - A slideshow's DIVISION TICKS (slideshow plan 2026-12-08, D1): `division_ids` null is every division, including one added
+//    later, and a list that names every division is stored as null. They are read from the table in the link's own org
+//    (`slideshowDivisionIds`), never by the public by-code reader.
+// The table and its guards: db/migration/deltas/V578__tv_links.sql, V579__tv_scoring_links.sql, V583__tv_slideshow_links.sql.
 import { randomBytes } from "node:crypto";
 import { sql, withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
@@ -27,7 +31,7 @@ import { log } from "@/server/logger";
 import { revokeTvScoringLinks } from "@/server/usecases/device-links";
 import type { QuickMatchRow } from "@/server/usecases/quick-match-row";
 
-export type TvLinkKind = "court" | "wall";
+export type TvLinkKind = "court" | "wall" | "slideshow";
 
 export type TvLink = {
   id: string;
@@ -106,6 +110,8 @@ interface TvLinkRow {
   revoked_at: Date | null;
 }
 
+/** The columns of a `TvLink`. `resolveTvCode` selects them FROM `tv_link_by_code`, which returns these and no other: naming a column
+ *  that function does not return (`division_ids` is one) stops every code opening. */
 const COLS = ["id", "code", "kind", "org_id", "competition_id", "court_id", "quick_match_id", "scoring_qr", "revoked_at"] as const;
 
 const toLink = (r: TvLinkRow): TvLink => ({
@@ -130,8 +136,8 @@ export function requireManager(auth: AuthCtx): void {
   }
 }
 
-/** Serialise every create for one slot (a court of a competition, a wall, a quick match). Two taps at once then both see "no
- *  live link" one after the other, and the second returns the first's. The partial unique indexes are the backstop. */
+/** Serialise every create for one slot (a court of a competition, a wall, a slideshow, a quick match). Two taps at once then
+ *  both see "no live link" one after the other, and the second returns the first's. The partial unique indexes are the backstop. */
 async function lockSlot(tx: Tx, slot: string): Promise<void> {
   await tx`select pg_advisory_xact_lock(hashtext(${"tv_link:" + slot}))`;
 }
@@ -145,6 +151,8 @@ interface NewLink {
   scoringQr: boolean;
   /** Who vouches for the screen's scoring links: set exactly when `scoringQr` is. */
   scoringQrBy: string | null;
+  /** A slideshow's ticks (null: every division). Null for every other kind. */
+  divisionIds: string[] | null;
 }
 
 /** Insert a link under a code that is free. A taken code (live OR revoked: the column is unique across every row) is skipped
@@ -154,9 +162,9 @@ async function insertWithFreshCode(tx: Tx, link: NewLink): Promise<TvLink> {
   for (let attempt = 1; attempt <= CODE_ATTEMPTS; attempt += 1) {
     const code = await codeSource();
     const [row] = await tx<TvLinkRow[]>`
-      insert into tv_links (code, kind, org_id, competition_id, court_id, quick_match_id, scoring_qr, scoring_qr_by)
+      insert into tv_links (code, kind, org_id, competition_id, court_id, quick_match_id, scoring_qr, scoring_qr_by, division_ids)
       values (${code}, ${link.kind}, ${link.orgId}, ${link.competitionId}, ${link.courtId}, ${link.quickMatchId}, ${link.scoringQr},
-              ${link.scoringQrBy})
+              ${link.scoringQrBy}, ${link.divisionIds}::uuid[])
       on conflict (code) do nothing
       returning ${tx(COLS)}`;
     if (row) return toLink(row);
@@ -181,7 +189,8 @@ export async function resolveTvCode(code: string): Promise<TvLink | null> {
 
 // ── readers for the organiser's panel ───────────────────────────────────────────────────────────────────────────────────────
 
-/** Every LIVE link of one competition (its courts' and its wall), on the caller's open tenant transaction: the panel's read. */
+/** Every LIVE link of one competition (its courts', its wall and its slideshow), on the caller's open tenant transaction: the
+ *  panel's read. */
 export async function liveTvLinksOfCompetition(tx: Tx, competitionId: string): Promise<TvLink[]> {
   const rows = await tx<TvLinkRow[]>`
     select ${tx(COLS)} from tv_links where competition_id = ${competitionId} and revoked_at is null`;
@@ -206,12 +215,23 @@ export async function tvLinkInQuickMatch(tx: Tx, quickMatchId: string, linkId: s
   return row ? toLink(row) : null;
 }
 
+/** The divisions a slideshow link shows, or null for EVERY one. On the caller's open tenant transaction. Only a slideshow link has
+ *  ticks, so any other id (a court's, a wall's, unknown, another org's) is a 404 and never reads as "all". The list is the stored
+ *  choice: a division archived or deleted since is still in it, so a reader intersects it with the divisions it can draw. */
+export async function slideshowDivisionIds(tx: Tx, linkId: string): Promise<string[] | null> {
+  const [row] = await tx<{ division_ids: string[] | null }[]>`
+    select division_ids from tv_links where id = ${linkId} and kind = 'slideshow'`;
+  if (!row) throw linkNotFound();
+  return row.division_ids;
+}
+
 // ── the managing doors ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * A court's link, or a competition's wall (spec §5.3: "one link per court; one for the competition wall"). IDEMPOTENT: a court
- * or wall that already has a live link answers THAT link, unchanged (a second tap, a second tab); `scoringQr` is applied only
- * to a link this call creates, `setScoringQr` is the way to change a live one. After a revoke the slot is free and the next
+ * A court's link, a competition's wall, or its slideshow (spec §5.3: "one link per court; one for the competition wall"; the
+ * slideshow is one a competition too). IDEMPOTENT: a court, wall or slideshow that already has a live link answers THAT link,
+ * unchanged (a second tap, a second tab); `scoringQr` is applied only to a link this call creates (never to a slideshow, which
+ * is refused it, 422), `setScoringQr` is the way to change a live one. After a revoke the slot is free and the next
  * create mints a new code. An ARCHIVED court is not found (404): it is out of every picker and the Screens list, so a link
  * made for it could never be shown or revoked.
  */
@@ -229,9 +249,10 @@ export async function ensureTvLink(
 ): Promise<{ link: TvLink; minted: boolean }> {
   requireManager(auth);
   const { kind, competitionId, courtId } = input;
-  if (kind !== "court" && kind !== "wall") throw new HttpError(422, "a screen link is a court or a wall");
+  if (kind !== "court" && kind !== "wall" && kind !== "slideshow") throw new HttpError(422, "a screen link is a court, a wall or a slideshow");
   if (kind === "court" && courtId === undefined) throw new HttpError(422, "a court link needs a court");
-  if (kind === "wall" && courtId !== undefined) throw new HttpError(422, "a wall link has no court");
+  if (kind !== "court" && courtId !== undefined) throw new HttpError(422, `a ${kind} link has no court`);
+  if (kind === "slideshow" && input.scoringQr === true) throw new HttpError(422, "A slideshow screen has no scoring QR");
   assertUuid(competitionId, "competition");
   if (courtId !== undefined) assertUuid(courtId, "court");
   const made = await withTenant(auth.orgId, async (tx) => {
@@ -241,10 +262,10 @@ export async function ensureTvLink(
       const [court] = await tx<{ id: string }[]>`select id from courts where id = ${courtId} and archived_at is null`;
       if (!court) throw new HttpError(404, "court not found");
     }
-    await lockSlot(tx, courtId === undefined ? `wall:${competitionId}` : `court:${competitionId}:${courtId}`);
+    await lockSlot(tx, courtId === undefined ? `${kind}:${competitionId}` : `court:${competitionId}:${courtId}`);
     const [live] = courtId === undefined
       ? await tx<TvLinkRow[]>`
-          select ${tx(COLS)} from tv_links where competition_id = ${competitionId} and kind = 'wall' and revoked_at is null`
+          select ${tx(COLS)} from tv_links where competition_id = ${competitionId} and kind = ${kind} and revoked_at is null`
       : await tx<TvLinkRow[]>`
           select ${tx(COLS)} from tv_links where competition_id = ${competitionId} and court_id = ${courtId} and revoked_at is null`;
     if (live) return { link: toLink(live), minted: false };
@@ -256,6 +277,7 @@ export async function ensureTvLink(
       quickMatchId: null,
       scoringQr: input.scoringQr ?? false,
       scoringQrBy: input.scoringQr === true ? auth.userId : null,
+      divisionIds: null,
     });
     return { link, minted: true };
   });
@@ -287,6 +309,7 @@ export async function createQuickMatchTvLink(qm: QuickMatchCtx): Promise<TvLink>
       quickMatchId: qm.id,
       scoringQr: true,
       scoringQrBy: QUICK_MATCH_SYSTEM_USER_ID,
+      divisionIds: null,
     });
   });
   log.info({ linkId: link.id, quickMatchId: qm.id }, "tv_link_ready");
@@ -296,18 +319,20 @@ export async function createQuickMatchTvLink(qm: QuickMatchCtx): Promise<TvLink>
 /** Turn the scoring QR on or off for a LIVE link (404 for a revoked, unknown or other org's one). The code does not move. ON:
  *  this session's user vouches for the screen's scoring links from now on (`scoring_qr_by`). OFF: every scoring link the screen
  *  minted is stamped revoked, in this transaction; the voucher is left as it was (the switch alone says off). A competition's WALL
- *  has no switch (spec §5.4: the wall never carries a scoring QR), so turning one ON is refused 422 and the row is left as it was. */
+ *  and its SLIDESHOW have no switch (spec §5.4: neither ever carries a scoring QR), so turning one ON is refused 422 and the row
+ *  is left as it was. */
 export async function setScoringQr(auth: AuthCtx, linkId: string, on: boolean): Promise<TvLink> {
   requireManager(auth);
   assertUuid(linkId, "tv link");
   return withTenant(auth.orgId, async (tx) => {
     const [row] = await tx<TvLinkRow[]>`
       update tv_links set scoring_qr = ${on} ${on ? tx`, scoring_qr_by = ${auth.userId}` : tx``}
-       where id = ${linkId} and revoked_at is null and not (kind = 'wall' and ${on}) returning ${tx(COLS)}`;
+       where id = ${linkId} and revoked_at is null and not (kind in ('wall', 'slideshow') and ${on}) returning ${tx(COLS)}`;
     if (!row) {
       if (on) {
-        const [wall] = await tx<{ id: string }[]>`select id from tv_links where id = ${linkId} and revoked_at is null and kind = 'wall'`;
-        if (wall) throw new HttpError(422, "A court wall has no scoring QR");
+        const [other] = await tx<{ kind: TvLinkKind }[]>`
+          select kind from tv_links where id = ${linkId} and revoked_at is null and kind in ('wall', 'slideshow')`;
+        if (other) throw new HttpError(422, other.kind === "wall" ? "A court wall has no scoring QR" : "A slideshow screen has no scoring QR");
       }
       throw linkNotFound();
     }
@@ -317,9 +342,44 @@ export async function setScoringQr(auth: AuthCtx, linkId: string, on: boolean): 
 }
 
 /**
+ * Choose which divisions a LIVE slideshow screen shows. `null` is all of them, and so is a list that names every division the
+ * competition has now (archived ones are not counted): both are stored as null, so a division added later shows (plan D1). Any
+ * other list stays exactly that list, each division once, in the competition's order (created, then id). 422 with the row left
+ * as it was: an empty list, a division that is not this competition's or is archived, a link that is not a slideshow. A
+ * revoked, unknown or other org's link is a 404.
+ */
+export async function setSlideshowDivisions(
+  auth: AuthCtx,
+  linkId: string,
+  divisionIds: string[] | null,
+): Promise<{ link: TvLink; divisionIds: string[] | null }> {
+  requireManager(auth);
+  assertUuid(linkId, "tv link");
+  return withTenant(auth.orgId, async (tx) => {
+    // The row lock: a Regenerate racing this either carries the choice or retires the row first (then this finds nothing, 404).
+    const [row] = await tx<TvLinkRow[]>`select ${tx(COLS)} from tv_links where id = ${linkId} and revoked_at is null for update`;
+    if (!row) throw linkNotFound();
+    if (row.kind !== "slideshow") throw new HttpError(422, "only a slideshow screen has division ticks");
+    let stored: string[] | null = null;
+    if (divisionIds !== null) {
+      if (divisionIds.length === 0) throw new HttpError(422, "a slideshow needs at least one division ticked");
+      const every = await tx<{ id: string }[]>`
+        select id from divisions where competition_id = ${row.competition_id} and archived_at is null order by created_at, id`;
+      // Compared as sets, in the database's lower case: a repeated id must not pass for covering every division.
+      const asked = new Set(divisionIds.map((id) => id.toLowerCase()));
+      const picked = every.map((d) => d.id).filter((id) => asked.has(id));
+      if (picked.length !== asked.size) throw new HttpError(422, "a ticked division is not one of this competition's");
+      stored = picked.length === every.length ? null : picked;
+    }
+    await tx`update tv_links set division_ids = ${stored}::uuid[] where id = ${row.id}`;
+    return { link: toLink(row), divisionIds: stored };
+  });
+}
+
+/**
  * Retire a live link and mint its replacement under a NEW code, in one transaction (the old code answers null from the
- * moment this commits). The replacement keeps the kind, the target and the scoring QR setting. With the switch on, the session
- * that regenerates vouches for the new screen's scoring links (`scoring_qr_by`), as if it had turned the switch on; a quick
+ * moment this commits). The replacement keeps the kind, the target, the scoring QR setting and a slideshow's division ticks.
+ * With the switch on, the session that regenerates vouches for the new screen's scoring links (`scoring_qr_by`), as if it had turned the switch on; a quick
  * match's only actor is the quick match system user (`systemAuth`), so its screen stays vouched for by that user. With the switch
  * off the voucher is carried as it was. A revoked, unknown or other org's link is a 404. Two Regenerates of one link serialise
  * on its row: the second finds it revoked and gets the 404.
@@ -328,8 +388,8 @@ export async function regenerateTvLink(auth: AuthCtx, linkId: string): Promise<T
   requireManager(auth);
   assertUuid(linkId, "tv link");
   const fresh = await withTenant(auth.orgId, async (tx) => {
-    const [old] = await tx<(TvLinkRow & { scoring_qr_by: string | null })[]>`
-      select ${tx(COLS)}, scoring_qr_by from tv_links where id = ${linkId} and revoked_at is null for update`;
+    const [old] = await tx<(TvLinkRow & { scoring_qr_by: string | null; division_ids: string[] | null })[]>`
+      select ${tx(COLS)}, scoring_qr_by, division_ids from tv_links where id = ${linkId} and revoked_at is null for update`;
     if (!old) throw linkNotFound();
     await tx`update tv_links set revoked_at = now() where id = ${old.id}`;
     // The old code's scoring links die with it; the new screen mints its own.
@@ -342,6 +402,7 @@ export async function regenerateTvLink(auth: AuthCtx, linkId: string): Promise<T
       quickMatchId: old.quick_match_id,
       scoringQr: old.scoring_qr,
       scoringQrBy: old.scoring_qr ? auth.userId : old.scoring_qr_by,
+      divisionIds: old.division_ids,
     });
   });
   log.info({ orgId: auth.orgId, linkId: fresh.id, replaced: linkId }, "tv_link_regenerated");

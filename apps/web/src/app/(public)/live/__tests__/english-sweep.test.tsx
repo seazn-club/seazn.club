@@ -73,6 +73,8 @@ const images = vi.hoisted(() => ({ drawn: [] as unknown[] }));
 
 vi.mock("next/font/google", () => ({
   Barlow_Condensed: () => ({ variable: "--ps-font-display", className: "" }),
+  // The hall TV channel's face (components/tv/core/tv-face.ts), imported by the Present boards.
+  Archivo: () => ({ variable: "font-tv-sentinel", className: "" }),
   // The root layout's, imported for the metadata every page inherits.
   Geist: () => ({ variable: "--font-geist-sans", className: "" }),
   Geist_Mono: () => ({ variable: "--font-geist-mono", className: "" }),
@@ -106,6 +108,16 @@ vi.mock("@/server/public-site/data", async (importOriginal) => ({
   getPublicPlayer: stub.getPublicPlayer,
   getPublicPlayerUpcoming: stub.getPublicPlayerUpcoming,
   readEntrantMemberRefs: stub.readEntrantMemberRefs,
+}));
+// The Present boards' channel read touches the database twice (what finished when, and what is on court): this sweep has none, so
+// nothing finished and nothing on court. The page, `publicChannel` and every scene are the real ones.
+vi.mock("@/server/tv/channel/deck", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/tv/channel/deck")>()),
+  finishTimesOf: async () => new Map(),
+}));
+vi.mock("@/server/tv/court-view", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/tv/court-view")>()),
+  liveCourtMatches: async () => [],
 }));
 vi.mock("@/server/public-site/public-leaders", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/public-site/public-leaders")>()),
@@ -248,7 +260,8 @@ import FixtureCard from "../[orgSlug]/[competitionSlug]/[divisionSlug]/fixtures/
 import { GET as fixturePoster } from "../[orgSlug]/[competitionSlug]/[divisionSlug]/fixtures/[fixtureId]/poster.png/route";
 import EmbedLayout from "@/app/embed/layout";
 import EmbedWidget from "@/app/embed/divisions/[id]/[widget]/page";
-import { Slideshow } from "@/components/v2/slideshow";
+import { ChannelScreen, TurnScene, type ChannelScreenProps } from "@/components/tv/channel/channel-screen";
+import { playlistOf } from "@/components/tv/channel/playlist";
 import { buildMatchCentre } from "@/server/public-site/match-centre";
 import type { MatchCentreDocT, SideT } from "@/server/public-site/match-centre-schema";
 import type { PublicPerson } from "@/server/public-site/public-lineups";
@@ -1090,31 +1103,36 @@ async function renderDivisions(): Promise<Segment[]> {
   return out;
 }
 
-// ---------------------------------------------- the kiosk boards, every slide
+// ---------------------------------------------- the kiosk boards, every turn
 
-// A board shows one slide at a time, so a static render draws only the first.
-// Each slide the page built is rendered on its own, inside the kiosk layout,
-// with every other prop exactly as the page set it.
+// A board airs one turn at a time, so a static render draws only the first paint. Each turn the page's data would air (the
+// playlist's main list and its live list) is rendered on its own by the real scene, inside the kiosk layout, with every other prop
+// exactly as the page set it; the screen's own first paint (the chrome) is swept as well.
 async function renderBoards(): Promise<Segment[]> {
   seedHub("live");
   stub.getPublicOrg.mockResolvedValue({ org: org(), competitions: [] });
   const competitionBoard = params({ orgSlug: ORG_SLUG, competitionSlug: COMP_SLUG });
   const divisionBoard = params({ orgSlug: ORG_SLUG, competitionSlug: COMP_SLUG, divisionSlug: DIV_A.slug });
   const boards = [
-    (await PresentCompetition.default(competitionBoard)) as ReactElement<Parameters<typeof Slideshow>[0]>,
-    (await PresentDivision.default(divisionBoard)) as ReactElement<Parameters<typeof Slideshow>[0]>,
+    (await PresentCompetition.default(competitionBoard)) as ReactElement<ChannelScreenProps>,
+    (await PresentDivision.default(divisionBoard)) as ReactElement<ChannelScreenProps>,
   ];
   // A board's tab title and description, as a browser or a cast list shows them.
   const out: Segment[] = [
     ...(await served(PresentCompetition, competitionBoard)),
     ...(await served(PresentDivision, divisionBoard)),
   ];
+  const now = { lead: 0, kickoffs: {}, now: () => Date.now() };
   for (const board of boards) {
-    expect(board.type, "the page returns the board").toBe(Slideshow);
-    const kinds = new Set(board.props.slides.map((slide) => slide.kind));
-    expect(kinds.size, `the board has more than one kind of slide (${[...kinds].join(", ")})`).toBeGreaterThan(1);
-    for (const slide of board.props.slides) {
-      const one = createElement(Slideshow, { ...board.props, slides: [slide] });
+    expect(board.type, "the page returns the channel's screen").toBe(ChannelScreen);
+    const { data, words, tvLabels, matchTime } = board.props;
+    const list = playlistOf(data);
+    const turns = [...list.main, ...list.live];
+    const kinds = new Set(turns.map((turn) => turn.kind));
+    expect(kinds.size, `the board has more than one kind of scene (${[...kinds].join(", ")})`).toBeGreaterThan(1);
+    out.push(...(await html(await KioskOrgLayout({ children: board, ...params({ orgSlug: ORG_SLUG }) }))));
+    for (const turn of turns) {
+      const one = createElement(TurnScene, { turn, data, words, tvLabels, health: "live", reducedMotion: true, liveClock: now, matchTime });
       out.push(...(await html(await KioskOrgLayout({ children: one, ...params({ orgSlug: ORG_SLUG }) }))));
     }
   }
@@ -1510,7 +1528,7 @@ const SCENES: Scene[] = [
     },
   },
   {
-    name: "kiosk boards (competition and division, every slide, in the kiosk layout)",
+    name: "kiosk boards (competition and division, every turn, in the kiosk layout)",
     files: [
       "(kiosk)/[orgSlug]/layout.tsx",
       "(kiosk)/[orgSlug]/[competitionSlug]/present/page.tsx",

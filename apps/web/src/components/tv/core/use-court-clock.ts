@@ -17,10 +17,11 @@ import type { TvClockFacts } from "@/server/tv/match-clock";
 import type { TvMatchClock } from "../designs/types";
 import { READ_DEADLINE_MS } from "./use-tv-live";
 
-/** The lead to hold, given the one held and the one the newest answer measured. PURE. */
-export function heldLead(held: number | null, measured: number | null): number | null {
+/** The lead to hold, given the one held and the one the newest answer measured. PURE. `readMaxMs` is the longest a read of this screen
+ *  may take (a court's 8 s; the channel passes its own, longer one): a lead lower by more than that is a moved clock, not a late answer. */
+export function heldLead(held: number | null, measured: number | null, readMaxMs: number = READ_DEADLINE_MS): number | null {
   if (measured === null) return held;
-  if (held === null || measured > held || held - measured > READ_DEADLINE_MS) return measured;
+  if (held === null || measured > held || held - measured > readMaxMs) return measured;
   return held;
 }
 

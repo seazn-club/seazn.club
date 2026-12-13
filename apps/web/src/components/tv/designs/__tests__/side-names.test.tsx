@@ -27,8 +27,9 @@ const upNext = (a: string, b: string) => frameOf({ state: "upnext", match: match
 
 /** Every `--tv-name-em` a markup string carries, in document order. */
 const emsOf = (markup: string): number[] => [...markup.matchAll(/--tv-name-em:\s*([\d.]+)/g)].map((m) => Number(m[1]));
-/** The player lines a part draws as elements of their own. */
-const playersIn = (markup: string): string[] => [...markup.matchAll(/<span class="tv-name-part">([^<]*)<\/span>/g)].map((m) => m[1]!.replace(/&amp;/g, "&"));
+/** The player lines a part draws as elements of their own: each line's words, the separator with the first. */
+const LINE = /<span class="tv-name-line"><span class="tv-name-part">([^<]*)<\/span>(?:<span class="tv-name-sep">([^<]*)<\/span>)?<\/span>/g;
+const playersIn = (markup: string): string[] => [...markup.matchAll(LINE)].map((m) => `${m[1]!}${m[2] ?? ""}`.replace(/&amp;/g, "&"));
 
 describe("playerLines: a pair is two players, each a line of its own", () => {
   it("splits on a spaced '/' or '&' and keeps the separator with the first; anything else is one line (counted)", () => {
@@ -316,5 +317,55 @@ describe("what the sheet does with the width", () => {
     expect(decls(".tv-cell .tv-cell-na")["max-width"]).toBe("100%");
     expect(decls(".tv-cell .tv-cell-nb")["max-width"]).toBe("100%");
     expect(decls(".tv-cell .tv-cell-nb")["margin-left"], "the away side stays at the right on a row of its own").toBe("auto");
+  });
+});
+
+// A player's name too long for its line is cut with an ellipsis. The "/" was inside the box that was cut, so a cut pair read as one
+// person ("Rosenthal-Whit… Featherstonehaugh"). It stands outside now, in every place a pair is named.
+describe("the separator of a pair is never what gets cut", () => {
+  it("it stands outside the box that takes the ellipsis, on the first player's line (every design and place, counted)", () => {
+    let parts = 0;
+    let separators = 0;
+    for (const d of DESIGNS) {
+      const places = [
+        board(d, live(LONG, "Ann & Bo")),
+        cell(d, live(LONG, "Ann & Bo")),
+        board(d, upNext(LONG, "Ann & Bo")),
+        cell(d, upNext(LONG, "Ann & Bo")),
+        board(d, standingsFrame()),
+      ];
+      for (const markup of places) {
+        const names = [...markup.matchAll(/<span class="tv-name-part">([^<]*)<\/span>/g)].map((m) => m[1]!);
+        const marks = [...markup.matchAll(/<span class="tv-name-sep">([^<]*)<\/span>/g)].map((m) => m[1]!);
+        expect(names.length).toBeGreaterThan(0);
+        for (const name of names) expect(name).not.toMatch(/ (\/|&amp;)/);
+        for (const mark of marks) expect([" /", " &amp;"]).toContain(mark);
+        // two players, one separator
+        expect(marks.length * 2).toBe(names.length);
+        parts += names.length;
+        separators += marks.length;
+      }
+    }
+    expect(parts).toBeGreaterThan(20);
+    expect(separators).toBeGreaterThan(10);
+  });
+
+  it("the sheet lets the name shrink and never the separator (counted)", () => {
+    const css = cssRules(designSheetPaths().map((path) => readFileSync(path, "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//g, ""));
+    const decls = (selector: string): Record<string, string> =>
+      Object.assign(
+        {},
+        ...css.filter((r) => r.selector.split(",").map((x) => x.trim()).includes(selector)).map((r) => Object.fromEntries([...r.body.matchAll(/([\w-]+)\s*:\s*([^;]+)/g)].map((m) => [m[1]!.trim(), m[2]!.trim()]))),
+      );
+    let checked = 0;
+    for (const root of [".tv-board", ".tv-cell"]) {
+      const line = decls(`${root} .tv-name-line`);
+      expect([line.display, line["max-width"], line["min-width"]], root).toEqual(["inline-flex", "100%", "0"]);
+      expect(decls(`${root} .tv-name-part`)["min-width"], root).toBe("0");
+      const sep = decls(`${root} .tv-name-sep`);
+      expect([sep.flex, sep["white-space"]], root).toEqual(["none", "pre"]);
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 });

@@ -81,7 +81,7 @@ const FIXTURES: NamedFixture[] = [
 
 const KIND: Record<string, string> = { [LEAGUE]: "league", [KO]: "knockout" };
 
-async function namer(locale: "en" | "fr" = "en") {
+async function namer(locale: "en" | "es" | "fr" | "nl" = "en") {
   const ui = (k: MessageKey, v?: Record<string, string | number>) => msgFor(locale, k, v);
   return {
     ui,
@@ -156,5 +156,38 @@ describe("publicRoundNamer — a cross-stage feed edge never names a seat", () =
     );
     expect(n.seat(FINAL, "home", null)).toBe(expected);
     expect(n.seat(SEMI_1, "home", null)).toBe(msgFor("fr", "schedule.tbd"));
+  });
+});
+
+// The short form a screen too narrow for the sentence uses (the hall TV bracket): the product's round code and the match number.
+describe("publicRoundNamer — a waiting seat's short form", () => {
+  it("is the feeder round's code and the match number, in every language (counted)", async () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const { n } = await namer(locale);
+      for (const [which, seq] of [
+        ["home", 1],
+        ["away", 2],
+      ] as const) {
+        expect(n.short(FINAL, which, null), `${locale} ${which}`).toBe(
+          msgFor(locale, "slot.winner_match", { ext: `${msgFor(locale, "bracket.roundShort.semi")}·${seq}` }),
+        );
+        checked++;
+      }
+      expect(n.short(FINAL, "home", { key: "slot.loser_match", params: { round: 1, seq: 2 } }), locale).toBe(
+        msgFor(locale, "slot.loser_match", { ext: `${msgFor(locale, "bracket.roundShort.semi")}·2` }),
+      );
+      checked++;
+    }
+    expect(checked).toBe(12);
+  });
+
+  it("is null where there is no number to keep: no feeder, a round of one match, a match that is not there, another stage's edge", async () => {
+    const { n } = await namer();
+    expect(n.short(SEMI_2, "home", null), "no feeder").toBeNull();
+    expect(n.short(SEMI_1, "away", { key: "slot.winner_match", params: { round: 2, seq: 1 } }), "the final is one match").toBeNull();
+    expect(n.short(FINAL, "home", { key: "slot.winner_match", params: { round: 7, seq: 1 } }), "no such match").toBeNull();
+    expect(n.short(SEMI_1, "home", null), "fed by the league").toBeNull();
+    expect(n.short("nobody", "home", { key: "slot.winner_match", params: { round: 1, seq: 1 } }), "unknown fixture").toBeNull();
   });
 });

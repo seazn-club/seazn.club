@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 import { sql } from "@/lib/db";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { BYE_SLOT_LABEL } from "@/lib/bye-line";
+import { createDivision } from "@/server/usecases/divisions";
 import { place, iso } from "@/server/usecases/__tests__/_match-day-seed";
 import { createQuickMatchTvLink, createTvLink, regenerateTvLink, revokeTvLink, setScoringQr } from "../links";
 import { listTvScreens, tvLinkOfCompetition } from "../screens";
@@ -29,11 +30,41 @@ registerCourtViewRig();
 const DAY_MIN = 24 * 60;
 /** The board's own court order: venue sort (Hall A, then Hall B), then court sort. */
 const names = (s: { courts: { courtName: string }[] }): string[] => s.courts.map((c) => c.courtName);
+/** The seeded competition's one live division, as the seed names it. */
+const doubles = (day: { comp: { divisionId: string } }) => [{ id: day.comp.divisionId, name: "Doubles" }];
 
 describe.skipIf(!HAS_DB)("listTvScreens", () => {
-  it("EMPTY FIRST: a competition with no match on a court lists no court and no wall (and says so as data, not an error)", async () => {
+  it("EMPTY FIRST: a competition with no match on a court lists no court, no wall and no slideshow (and says so as data, not an error)", async () => {
     const day = await seedDay();
-    expect(await listTvScreens(day.auth, day.comp.id)).toEqual({ courts: [], wall: null });
+    expect(await listTvScreens(day.auth, day.comp.id)).toEqual({ courts: [], wall: null, slideshow: null, divisions: doubles(day) });
+  });
+
+  it("the divisions a slideshow can tick: every one that is not archived, oldest first and by id when two are as old", async () => {
+    const day = await seedDay();
+    const add = async (name: string) => (await createDivision(day.auth, day.comp.id, { name, sport_key: "football", variant_key: "11-a-side", config: {} })).id;
+    const [late, early, archived] = [await add("Late"), await add("Early"), await add("Archived")];
+    // Bend the sort key itself, so neither the order they were made in nor their names can pass for it: the seeded division is the
+    // youngest, the two added ones are exactly as old as each other.
+    await sql`update divisions set created_at = '2026-01-01T00:00:00Z' where id in ${sql([late, early, archived])}`;
+    await sql`update divisions set created_at = '2026-02-01T00:00:00Z' where id = ${day.comp.divisionId}`;
+    await sql`update divisions set archived_at = now() where id = ${archived}`;
+    const tied = [late, early].sort().map((id) => ({ id, name: id === late ? "Late" : "Early" }));
+    const screens = await listTvScreens(day.auth, day.comp.id);
+    expect(screens.divisions).toEqual([...tied, ...doubles(day)]);
+    expect(screens.divisions.length, "three listed of four").toBe(3);
+  });
+
+  it("the slideshow row: none until created, the one live link and its ticks after, gone after the Revoke; it is no court row and no wall", async () => {
+    const day = await seedDay();
+    await place(day, day.comp.fixtures[0]!.id, 0, day.courts.c1);
+    expect((await listTvScreens(day.auth, day.comp.id)).slideshow).toBeNull();
+    const show = await createTvLink(day.auth, { kind: "slideshow", competitionId: day.comp.id });
+    const screens = await listTvScreens(day.auth, day.comp.id);
+    expect(screens.slideshow).toEqual({ link: show, divisionIds: null });
+    expect(screens.wall, "not the wall").toBeNull();
+    expect(screens.courts.map((c) => c.link), "on no court's row").toEqual([null]);
+    await revokeTvLink(day.auth, show.id);
+    expect((await listTvScreens(day.auth, day.comp.id)).slideshow).toBeNull();
   });
 
   it("lists exactly the courts that hold one of its matches, in venue then court order, each with no screen yet; positive pair: three matches, two courts", async () => {
@@ -108,7 +139,7 @@ describe.skipIf(!HAS_DB)("listTvScreens", () => {
     await place(day, other.fixtures[0]!.id, 0, day.courts.c1);
     expect(other.id, "premise: a different competition").not.toBe(day.comp.id);
 
-    expect(await listTvScreens(day.auth, day.comp.id)).toEqual({ courts: [], wall: null });
+    expect(await listTvScreens(day.auth, day.comp.id)).toEqual({ courts: [], wall: null, slideshow: null, divisions: doubles(day) });
     // Positive pair: the other competition lists its own court.
     expect(names(await listTvScreens(day.auth, other.id))).toEqual(["Court 1"]);
   });
@@ -133,7 +164,7 @@ describe.skipIf(!HAS_DB)("listTvScreens", () => {
     const screen = await courtLink(day, day.courts.c2);
     expect(names(await listTvScreens(day.auth, day.comp.id)), "premise: both listed first").toEqual(["Court 1", "Court 2"]);
     await sql`update courts set archived_at = now() where id in ${sql([day.courts.c1, day.courts.c2])}`;
-    expect(await listTvScreens(day.auth, day.comp.id)).toEqual({ courts: [], wall: null });
+    expect(await listTvScreens(day.auth, day.comp.id)).toEqual({ courts: [], wall: null, slideshow: null, divisions: doubles(day) });
     expect(screen.id, "the link row is untouched; it just has no court to sit on").toBeTruthy();
   });
 

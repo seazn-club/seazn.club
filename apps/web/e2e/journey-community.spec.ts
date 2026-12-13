@@ -11,6 +11,7 @@ import {
   divisionPath,
   startBlankCompetition,
 } from "./helpers";
+import { TV_VIEWPORT, onAir } from "./support/channel-kit";
 
 // The free tier runs a real (small) tournament end-to-end, and every plan
 // ceiling bites with the contextual UpgradeGate (`data-feature` carries the
@@ -116,11 +117,12 @@ test.describe.serial("community lifecycle", () => {
       );
     }
 
-    // Slideshow page renders (live updates are Pro; the noticeboard is not).
+    // Slideshow page renders (live updates are Pro; the noticeboard is not). Hall TV slideshow (Task 9): the board is the channel,
+    // a TV screen (1920x1080: no phone width for it), and its frame names the division it shows.
+    await page.setViewportSize(TV_VIEWPORT);
     await page.goto(`/slideshow/divisions/${divisionId}`);
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Village", {
-      timeout: 20_000,
-    });
+    await onAir(page);
+    await expect(page.getByTestId("tvc-division")).toContainText("Village", { timeout: 20_000 });
 
     // Public site + JSON — community gets its public dashboard. The division
     // page defaults to the schedule tab; names as bare text hide in a filter

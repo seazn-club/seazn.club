@@ -4,8 +4,8 @@
 //
 //   * the court screen and the wall: `getCourtView` / `getWallView` answer "ready" with the placed match, and `realtime` is false (the
 //     one thing a plan changes: how fast the screen updates, which the third row of the table reads);
-//   * both noticeboard slideshow pages: the page builds its slides from the organisation's own data and hands them to the board, and the
-//     only entitlement it asks is `realtime`;
+//   * both noticeboard slideshow pages: the page reads the organisation's own channel (its divisions' slides) and hands it to the screen,
+//     and the only entitlement it asks is `realtime`;
 //   * the source: no gate on any of those doors asks an entitlement outside a closed list, so a plan gate added to a screen reddens
 //     here, where the pricing ticks are, instead of silently making "every plan" untrue.
 //
@@ -22,6 +22,7 @@ import { getCourtView, getWallView } from "../court-view";
 import { HAS_DB, courtLink, pairsOf, registerCourtViewRig, seedDay, wallLink } from "./_court-view-rig";
 
 const h = vi.hoisted(() => ({ page: null as null | { auth: unknown; org: { id: string; slug: string; role: string } } }));
+vi.mock("next/font/google", () => ({ Archivo: () => ({ variable: "font-tv-sentinel", className: "" }) }));
 vi.mock("@/server/logger", () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock("next/cache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/cache")>()),
@@ -71,18 +72,21 @@ describe.skipIf(!HAS_DB)("the screens open on Community", () => {
     expect(w.realtime).toBe(false);
   });
 
-  it("both slideshow pages open for a Community organisation: slides built, the board asked to poll (realtime off)", async () => {
+  it("both slideshow pages open for a Community organisation: slides built, the screen asked to poll (realtime off)", async () => {
     const day = await communityDay();
     const [org] = await sql<{ id: string; slug: string }[]>`select id, slug from organizations where id = ${day.orgId}`;
     h.page = { auth: day.auth, org: { id: org!.id, slug: org!.slug, role: "owner" } };
 
-    const division = (await CompetitionSlideshowPage({ params: Promise.resolve({ id: day.comp.id }) })) as { props: { slides: unknown[]; realtime: boolean } };
-    expect(division.props.slides.length, "the competition board has slides to cycle").toBeGreaterThan(0);
-    expect(division.props.realtime, "competition board: poll").toBe(false);
+    type Screen = { props: { data: { divisions: { slides: unknown[] }[] }; feed: { kind: string; realtime: boolean } } };
+    const slidesOf = (page: Screen) => page.props.data.divisions.flatMap((d) => d.slides);
 
-    const board = (await DivisionSlideshowPage({ params: Promise.resolve({ id: day.comp.divisionId }) })) as { props: { slides: unknown[]; realtime: boolean } };
-    expect(board.props.slides.length, "the division board has slides to cycle").toBeGreaterThan(0);
-    expect(board.props.realtime, "division board: poll").toBe(false);
+    const competition = (await CompetitionSlideshowPage({ params: Promise.resolve({ id: day.comp.id }) })) as unknown as Screen;
+    expect(slidesOf(competition).length, "the competition screen has slides to cycle").toBeGreaterThan(0);
+    expect(competition.props.feed, "competition screen: poll").toMatchObject({ kind: "page", realtime: false });
+
+    const board = (await DivisionSlideshowPage({ params: Promise.resolve({ id: day.comp.divisionId }) })) as unknown as Screen;
+    expect(slidesOf(board).length, "the division screen has slides to cycle").toBeGreaterThan(0);
+    expect(board.props.feed, "division screen: poll").toMatchObject({ kind: "page", realtime: false });
   });
 });
 

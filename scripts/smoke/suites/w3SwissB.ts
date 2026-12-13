@@ -37,7 +37,7 @@ import { SWISS_REFUSALS } from "../../../apps/web/src/lib/swiss-refusals.ts";
  * T9 (ST-G21; rulebook-W3 §8 T9): the TV board shows the Swiss tie-break columns. The same football Swiss shape as T3 (round 1
  * paired, nothing played), read from the anonymous division board `/live/{org}/{comp}/{div}/present` - the page that builds the
  * slides from the public read models and hands them to the client as RSC props (there is no HTTP slides document; this payload is
- * the wire a venue screen reads). The standings slide carries `tiebreakColumns` with exactly two keys, in the stage's cascade
+ * the wire a venue screen reads; hall TV slideshow, Task 9: the board is the TV channel, whose data carries the same slides). The standings slide carries `tiebreakColumns` with exactly two keys, in the stage's cascade
  * order: football's Swiss chain (FB-TB-5) is points, diff, for, wins, buchholz, opp_diff, direct, lots, so the two are buchholz
  * then opp_diff. Their header words are not asserted here (T3 owns the words); the pairing of header to key is.
  * T4 (SW-H1 on the desk; X-SW-3, X-SW-26): the refusal of check 1 carries the recovery the desk offers inside its notice - exactly

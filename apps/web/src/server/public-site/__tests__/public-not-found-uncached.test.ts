@@ -515,6 +515,11 @@ const CACHE_SITES: Record<string, { via: "cachedIfFound" | "unstable_cache"; fil
     file: "server/tv/match-clock.ts",
     why: "a match already found on the court; null = no clock started yet; a failed or partial fold throws, and the key moves with last_seq and the format",
   },
+  "tv-channel-deck-v1": {
+    via: "unstable_cache",
+    file: "server/tv/channel/view.ts",
+    why: "the deck of a division listed afresh before it; never null (nothing to show is a deck with no slides), and a failed read throws",
+  },
 };
 
 function sourceFiles(dir: string): string[] {
@@ -559,6 +564,6 @@ describe("every cached read under src/ is classified: routed through the not-fou
     expect(byKey(found)).toEqual(
       byKey(Object.entries(CACHE_SITES).map(([key, { via, file }]) => ({ key, via, file }))),
     );
-    expect(found).toHaveLength(15);
+    expect(found).toHaveLength(16);
   });
 });

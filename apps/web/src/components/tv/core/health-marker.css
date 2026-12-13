@@ -1,0 +1,24 @@
+/* A feed that is not live: the last known score stays up and this small line says it is old (the overlay's stale marker, in the
+   caller's words). It is the stage's, drawn after the design so no layer of the design hides it, and it sits in the top bar where the Live chip would be (a stale feed shows no Live chip). */
+.tv-health {
+  position: absolute;
+  top: 1cqw;
+  right: 12cqw;
+  display: flex;
+  align-items: center;
+  gap: 0.8cqw;
+  padding: 0.5cqw 1.4cqw;
+  border-radius: 99px;
+  font: 600 1.5cqw/1.2 var(--font-tv, "Archivo", "Arial Narrow", system-ui, sans-serif);
+  color: white;
+  background: rgb(0 0 0 / 0.62);
+}
+.tv-health-dot {
+  width: 0.9cqw;
+  height: 0.9cqw;
+  border-radius: 50%;
+  background: currentColor;
+}
+.tv-health[data-health="offline"] .tv-health-dot {
+  opacity: 0.45;
+}

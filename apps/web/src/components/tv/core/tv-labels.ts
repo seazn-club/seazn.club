@@ -78,6 +78,12 @@ export function tvReplacedLabelsFrom(dict: Dict): TvReplacedWords {
   return { unavailableTitle: t(dict, TV_REPLACED_DICT_KEYS.unavailableTitle), unavailableBody: t(dict, TV_REPLACED_DICT_KEYS.unavailableBody) };
 }
 
+/** The labels a screen draws: the plain words, or, once the link was replaced, the two unavailable words swapped for the replaced ones.
+ *  One function for the court, wall and slideshow screens, so none of them imports another screen's module for it. */
+export function labelsFor(labels: TvLabels, replacedLabels: TvReplacedWords, replaced: boolean): TvLabels {
+  return replaced ? { ...labels, ...replacedLabels } : labels;
+}
+
 /** The wall's words, in the dictionary's language. `page` comes back with its `{n}` and `{total}` still in, for the wall to fill. */
 export function tvWallWordsFrom(dict: Dict): TvWallWords {
   return { page: t(dict, TV_WALL_DICT_KEYS.page), emptyTitle: t(dict, TV_WALL_DICT_KEYS.emptyTitle), emptyBody: t(dict, TV_WALL_DICT_KEYS.emptyBody) };

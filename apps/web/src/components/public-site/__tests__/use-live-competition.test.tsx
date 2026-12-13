@@ -9,8 +9,8 @@
 //     unlike a single fixture, the hub's poll is never switched off entirely,
 //     because an UPCOMING match can start between ticks;
 //   - realtime subscribes one channel PER DIVISION with a live match
-//     (`division:{id}`, no token) — the slideshow's shape
-//     (`v2/slideshow.tsx:105-140`), not W1's private per-fixture channel.
+//     (`division:{id}`, no token) — the channel's shape
+//     (`tv/channel/use-page-feed.ts`), not W1's private per-fixture channel.
 //
 // Driven the same way `use-live-fixture.test.ts` drives its hook: the shared
 // `_hook-harness` (`renderIsland`) with fake timers and the data module

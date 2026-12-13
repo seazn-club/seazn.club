@@ -8,10 +8,10 @@
 // projects running at once never meet each other's rows).
 
 import { test, expect, type Locator } from "@playwright/test";
-import { expectNoHorizontalScroll } from "../helpers";
+import { apiJson, expectNoHorizontalScroll, overflowingIn } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { assertTapFloor, projectTag, projectViewport } from "./_shared";
-import { codeOf, courtCard, linksOf, seedBareCompetition, seedScreensRig } from "../support/tv-screens-kit";
+import { codeOf, courtCard, linksOf, openRow, seedBareCompetition, seedScreensRig } from "../support/tv-screens-kit";
 
 /** The switch's whole row is its tap target (the 20px checkbox sits inside a label that is the row). */
 const switchRow = (card: Locator): Locator => card.locator("label", { has: card.page().getByTestId("tv-scoring-qr") });
@@ -20,11 +20,27 @@ const switchRow = (card: Locator): Locator => card.locator("label", { has: card.
  *  rendered none of them is a failure and not a clean. */
 async function expectCardTapFloors(card: Locator, where: string): Promise<number> {
   const controls: [string, Locator][] = [
+    ["the row's own toggle", card.getByTestId("tv-row-toggle")],
     ["Copy link", card.getByTestId("tv-copy")],
     ["Show QR", card.getByTestId("tv-qr-toggle")],
     ["Open", card.getByTestId("tv-open")],
     ["the address field", card.getByTestId("tv-link-url")],
     ["the scoring switch's row", switchRow(card)],
+    ["Regenerate", card.getByTestId("tv-regenerate")],
+    ["Revoke", card.getByTestId("tv-revoke")],
+  ];
+  for (const [name, locator] of controls) await assertTapFloor(locator, `${where}: ${name}`);
+  return controls.length;
+}
+
+/** The slideshow card's own controls: no scoring switch (a slideshow has none), so seven with its row's toggle, each a 44px target a tap really reaches. */
+async function expectSlideshowTapFloors(card: Locator, where: string): Promise<number> {
+  const controls: [string, Locator][] = [
+    ["the row's own toggle", card.getByTestId("tv-row-toggle")],
+    ["Copy link", card.getByTestId("tv-copy")],
+    ["Show QR", card.getByTestId("tv-qr-toggle")],
+    ["Open", card.getByTestId("tv-open")],
+    ["the address field", card.getByTestId("tv-link-url")],
     ["Regenerate", card.getByTestId("tv-regenerate")],
     ["Revoke", card.getByTestId("tv-revoke")],
   ];
@@ -79,7 +95,7 @@ test.describe("organiser Screens panel at this width", () => {
       await assertTapFloor(create, "Show on a TV");
       floors++;
     }
-    expect(floors, "a Show on a TV for each court and the wall").toBe(3);
+    expect(floors, "a Show on a TV for each court, the wall and the slideshow").toBe(4);
 
     // --- Show on a TV
     const card = courtCard(page, c1!.id);
@@ -88,7 +104,7 @@ test.describe("organiser Screens panel at this width", () => {
     const code1 = await codeOf(card);
     await expectCodeReadable(card, code1, `${tag} after create`);
     await expectNoHorizontalScroll(page);
-    expect(await expectCardTapFloors(card, `${tag} after create`), "seven controls measured").toBe(7);
+    expect(await expectCardTapFloors(card, `${tag} after create`), "eight controls measured").toBe(8);
 
     // --- The switch: named by its sentence alone, ON marks the card Private, the table and a reload agree.
     const sw = page.getByRole("switch", { name: "Score from a phone by scanning the QR", exact: true });
@@ -99,6 +115,14 @@ test.describe("organiser Screens panel at this width", () => {
     await expectNoHorizontalScroll(page);
     await page.reload({ waitUntil: "load" });
     await dismissCookieBanner(page);
+    // A page load is a list of collapsed rows: no horizontal scroll with every row shut, a floor-sized toggle on the row that has a screen,
+    // and Show on a TV on the closed row of the court that has none (a floor-sized target there too).
+    await expect(courtCard(page, c1!.id).getByTestId("tv-row-toggle")).toHaveAttribute("aria-expanded", "false");
+    await expect(courtCard(page, c1!.id).getByTestId("tv-details")).toBeHidden();
+    await assertTapFloor(courtCard(page, c1!.id).getByTestId("tv-row-toggle"), `${tag} the closed row's toggle`);
+    await assertTapFloor(courtCard(page, c2!.id).getByTestId("tv-create"), `${tag} Show on a TV on a closed row`);
+    await expectNoHorizontalScroll(page);
+    await openRow(courtCard(page, c1!.id));
     await expect(courtCard(page, c1!.id).getByTestId("tv-scoring-qr")).toBeChecked();
     await expect(courtCard(page, c2!.id).getByTestId("tv-link-url"), "the other court has no screen").toHaveCount(0);
     await expectNoHorizontalScroll(page);
@@ -146,6 +170,76 @@ test.describe("organiser Screens panel at this width", () => {
     await expect(card.getByTestId("tv-link-text"), "no address text on a card with no screen").toHaveCount(0);
     expect((await linksOf(rig.competitionId)).filter((r) => r.kind === "court" && !r.revoked), "no live court link remains").toEqual([]);
     await assertTapFloor(card.getByTestId("tv-create"), `${tag} Show on a TV after revoke`);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("the slideshow card: a floor-sized tap target on every division's box, a 43-character division name wraps inside its box, nothing clipped, no horizontal scroll at any step", async ({ page, request }) => {
+    test.setTimeout(240_000);
+    const tag = projectTag();
+    const rig = await seedScreensRig(page, request, `ss-${tag}`, 1);
+    const long = "Mixed Doubles Under Fourteen Championship A";
+    expect(long.length, "premise: the division name is 43 characters").toBe(43);
+    for (const name of [long, `Veterans ${tag}`]) {
+      const made = await apiJson(request, `/api/v1/competitions/${rig.competitionId}/divisions`, "POST", { name, sport_key: "badminton", variant_key: "bwf" });
+      expect(made.status, `division ${name}: ${JSON.stringify(made.error)}`).toBeLessThan(300);
+    }
+    await page.goto(`/o/${rig.orgSlug}/c/${rig.compSlug}/screens`, { waitUntil: "load" });
+    await dismissCookieBanner(page);
+    await expect(page.getByRole("heading", { level: 1, name: "Screens" })).toBeVisible();
+    const show = page.getByTestId("tv-slideshow");
+    await expect(show.getByTestId("tv-slideshow-reach"), "who can see it is said before the link exists").toBeVisible();
+    await assertTapFloor(show.getByTestId("tv-create"), `${tag} the slideshow's Show on a TV`);
+    await expectNoHorizontalScroll(page);
+
+    await show.getByTestId("tv-create").click();
+    await expect(show.getByTestId("tv-link-url")).toBeVisible();
+    const code = await codeOf(show);
+    await expectCodeReadable(show, code, `${tag} slideshow after create`);
+    await expect(show.getByTestId("tv-scoring-qr"), "a slideshow has no scoring switch").toHaveCount(0);
+    expect(await expectSlideshowTapFloors(show, `${tag} slideshow after create`), "seven controls measured").toBe(7);
+
+    // One box per division (the rig's own, the 43-character one and the third), each ticked, each label a floor-sized target.
+    const boxes = show.getByTestId("tv-division");
+    await expect(boxes).toHaveCount(3);
+    let labels = 0;
+    for (let i = 0; i < 3; i++) {
+      await expect(boxes.nth(i), "every division starts ticked").toBeChecked();
+      await assertTapFloor(boxes.nth(i).locator("xpath=ancestor::label"), `${tag} division box ${i + 1}`);
+      labels++;
+    }
+    expect(labels, "three division labels measured").toBe(3);
+    await expectNoHorizontalScroll(page);
+
+    // The no-clip scan over the whole card: the long name wraps (overflow-wrap) inside its box, so nothing of it is cut off.
+    const names = await show.getByTestId("tv-division").evaluateAll((els) => els.map((el) => (el.closest("label")?.textContent ?? "").trim()));
+    expect(names, "the 43-character name is drawn whole").toContain(long);
+    const { clipped, truncatedByDesign } = await overflowingIn(page, '[data-testid="tv-slideshow"]', "*", "the slideshow card was not in the DOM");
+    expect(clipped, `${tag}: nothing in the slideshow card is clipped`).toEqual([]);
+    // The ONE thing in the card cut with an ellipsis on purpose is the read-only address field: it holds the full URL for Copy and a
+    // select-all and cannot wrap, so the panel prints the same address again as wrapping text beneath it (`tv-link-text`, asserted just after).
+    // It is named here by its own measure, so a second truncated element (a division's name, the title) is still a failure.
+    const address = await show.getByTestId("tv-link-url").evaluateAll((els) => els.map((el) => `${el.tagName.toLowerCase()} ${el.scrollWidth}px content in ${el.clientWidth}px`));
+    expect(address.length, "the address field is the one exempt element, and it is there").toBe(1);
+    const others = [...truncatedByDesign];
+    for (const one of address) {
+      const at = others.indexOf(one);
+      if (at !== -1) others.splice(at, 1);
+    }
+    expect(others, `${tag}: and nothing but the address field is cut with an ellipsis`).toEqual([]);
+    await expect(show.getByTestId("tv-link-text"), "the address, in full, as wrapping text beside the field that cuts it").toBeVisible();
+
+    // Untick two: the last box is locked and says why, and the page still does not scroll sideways.
+    await boxes.nth(1).uncheck();
+    await expect(boxes.nth(1)).not.toBeChecked();
+    await boxes.nth(2).uncheck();
+    await expect(boxes.nth(2)).not.toBeChecked();
+    await expect(show.getByTestId("tv-divisions-last")).toBeVisible();
+    await expect(boxes.nth(0), "the last ticked box is locked").toBeDisabled();
+    await expectNoHorizontalScroll(page);
+    await page.reload({ waitUntil: "load" });
+    await openRow(page.getByTestId("tv-slideshow"));
+    await expect(page.getByTestId("tv-slideshow").getByTestId("tv-division").nth(0), "the ticks survive a reload").toBeChecked();
+    await expect(page.getByTestId("tv-slideshow").getByTestId("tv-division").nth(1)).not.toBeChecked();
     await expectNoHorizontalScroll(page);
   });
 

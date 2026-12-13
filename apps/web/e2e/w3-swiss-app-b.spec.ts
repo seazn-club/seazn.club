@@ -4,6 +4,7 @@ import { fill, uiEn } from "./match-room-kit";
 import { closeOpenContexts } from "./spectator-public-helpers";
 import { API_CALL_MS, FLOOR_MS, STEP_MS, spectator } from "./spectator-w2-kit";
 import { routes } from "../src/lib/routes";
+import { onAir, readTable } from "./support/channel-kit";
 import {
   BADMINTON_GAME,
   LATE_SPORTS,
@@ -45,7 +46,7 @@ import {
 //
 // Task 10 (SW-L10) adds the whole-flow describes below. What they deliberately do NOT re-prove, because a sibling file owns it:
 //   - `w3-swiss-t4.spec.ts`  - X-SW-3 / X-SW-26: an unpairable round is refused by name, and Finish after the last full round;
-//   - `w3-swiss-t9.spec.ts`  - ST-G21: the organiser's TV board folds the ladders below 2xl (1536px), and the public table's
+//   - `w3-swiss-t9.spec.ts`  - ST-G21: the organiser's TV board folds the ladders below a 1536px stage, and the public table's
 //                              tie-break headers; here the ladders are read at 1920 only, for their VALUES;
 //   - `w3-swiss-t9b.spec.ts` - X-SW-31: Auto-schedule keeps round 2 after round 1 ends;
 //   - `w3-swiss-app-a.spec.ts` X-SW-12 - each late-entry case alone, its full notice and the New player / doubles paths; here
@@ -166,28 +167,11 @@ interface PresentSlide {
   header: string[];
   rows: { name: string; cells: string[] }[];
 }
-/** The anonymous division board's standings slide captioned `caption` (the stage's name), read in ONE evaluate: the board
- *  rotates, so nothing is asserted across slides (t9's reader). */
+/** The anonymous division board's table scene titled `caption` (the stage's name), read in ONE evaluate: the channel rotates, so
+ *  nothing is asserted across scenes (`readTable` steps it there with the arrow key). Hall TV slideshow (Task 9): the board is the channel. */
 async function readPresent(page: Page, caption: string): Promise<PresentSlide> {
-  let slide: PresentSlide | null = null;
-  await expect
-    .poll(
-      async () => {
-        slide = await page.evaluate((wanted) => {
-          if (document.querySelector("main h2")?.textContent?.trim() !== wanted) return null;
-          const grids = [...document.querySelectorAll("main div.grid")];
-          const cells = (g: Element) => [...g.children].filter((c) => !c.hasAttribute("aria-hidden")).map((c) => (c.textContent ?? "").trim());
-          const header = grids.find((g) => !g.classList.contains("relative"));
-          if (!header) return null;
-          return { header: cells(header), rows: grids.filter((g) => g.classList.contains("relative")).map((g) => ({ name: cells(g)[1] ?? "", cells: cells(g) })) };
-        }, caption);
-        if (slide === null) await page.keyboard.press("ArrowRight");
-        return slide !== null;
-      },
-      { timeout: 30_000, intervals: [250] },
-    )
-    .toBe(true);
-  return slide!;
+  const table = await readTable(page, caption);
+  return { header: table.header, rows: Object.entries(table.rows).map(([name, row]) => ({ name, cells: row.texts })) };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -532,12 +516,16 @@ test.describe("SW-L10 an odd Swiss with three late players and a Buchholz cut in
     // (8) ST-G21: the anonymous division board at a TV width prints the same two ladders for the cut pair (t9 owns the fold).
     const tv = await spectator(browser, { width: 1920, height: 1080 });
     await tv.goto(routes.publicPresent(slugs.org, slugs.comp, divisionSlug));
+    await onAir(tv);
     await expect
       .poll(
         async () => {
           const slide = await readPresent(tv, swiss.name);
           const cut = cutPair.map((id) => slide.rows.find((r) => r.name.includes(names.get(id)!))?.cells.slice(-2).map(num) ?? null);
-          if (cut.some((c) => c === null)) await tv.reload();
+          if (cut.some((c) => c === null)) {
+            await tv.reload();
+            await onAir(tv);
+          }
           return { header: slide.header.slice(-2), cut };
         },
         { timeout: 60_000, intervals: [2_000], message: "/present prints the cut pair's Buchholz Cut-1 and Buchholz" },

@@ -85,24 +85,6 @@ body {
 }
 
 /* ---- Slideshow / projector animations ---- */
-@keyframes slide-fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(18px) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-@keyframes slide-progress {
-  from {
-    width: 0%;
-  }
-  to {
-    width: 100%;
-  }
-}
 @keyframes float-blob {
   0%,
   100% {
@@ -136,14 +118,8 @@ body {
     opacity: 1;
   }
 }
-.animate-slide-in {
-  animation: slide-fade-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
 .animate-trophy {
   animation: trophy-pop 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.animate-slide-progress {
-  animation: slide-progress linear both;
 }
 .animate-blob {
   animation: float-blob 14s ease-in-out infinite;
@@ -201,9 +177,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-slide-in,
   .animate-trophy,
-  .animate-slide-progress,
   .animate-blob,
   .animate-live-pulse,
   .animate-stream-pulse,

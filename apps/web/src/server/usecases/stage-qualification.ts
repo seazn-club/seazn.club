@@ -37,7 +37,7 @@ export type StageQualMetaRow = Omit<QualStage, "id" | "kind">;
 /** stage id → its V414 meta, for the given stages of the caller's org. Ids of
  *  another org's stages are absent from the map. */
 export async function listStageQualificationMeta(
-  auth: AuthCtx,
+  auth: Pick<AuthCtx, "orgId">,
   stageIds: readonly string[],
 ): Promise<Map<string, StageQualMetaRow>> {
   if (stageIds.length === 0) return new Map();

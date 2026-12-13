@@ -564,11 +564,12 @@ describe("W2d follow-up — the export's and the kiosk's result columns are the 
     expect(withoutD, "anti-vacuity: tables holding none").toBeGreaterThan(0);
   });
 
-  it("a split table never ranks on point_ratio: every sport, cfg and kind whose OT pays apart refuses it in the cascade (the kiosk has no split-with-ratio grid)", () => {
-    // The kiosk's split template has no ratio twin (slideshow.tsx `standingsTemplate` refuses that shape by name). That
-    // is only sound if no table that splits can carry the column: the column shows when the stage's order ranks on
-    // point_ratio, and an order is `validateCascade`d before it is stored (stage create and save). So for every layout
-    // that splits, the engine must refuse point_ratio — and, the positive pair, accept it somewhere, or this proves nothing.
+  it("a split table never ranks on point_ratio: every sport, cfg and kind whose OT pays apart refuses it in the cascade", () => {
+    // The old board's split template had no ratio twin and refused that shape by name; the channel's table scene (hall TV slideshow)
+    // lays out whatever columns it is handed, so no screen depends on this any more. It stays the product's rule: the ratio column
+    // shows when the stage's order ranks on point_ratio, and an order is `validateCascade`d before it is stored (stage create and
+    // save). So for every layout that splits, the engine must refuse point_ratio — and, the positive pair, accept it somewhere, or
+    // this proves nothing.
     let split = 0;
     let refused = 0;
     let acceptedElsewhere = 0;

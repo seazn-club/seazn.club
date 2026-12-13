@@ -1,0 +1,1205 @@
+/* The hall TV channel (design 2026-12-08, §5 and §8): the frame and its scenes. Everything is measured in `cqw` of the
+   16:9 stage, so one drawing serves a 1280x720 screen and a 4K wall, and nothing is smaller than 1.5cqw. Colour is the sport's
+   own palette (`--sport-*`, sport-theme.ts); the organisation's colour is on the frame alone, its crest and the top edge. The face is the court screens'
+   (`--font-tv`): condensed black numerals, width 80 for titles and plates, normal width for names in a list.
+   Draw-only; `channel-screen.tsx` imports it. */
+
+/* A phone is shown the phone note, not this screen (`phone-note.tsx`, whose `PHONE_QUERY` this repeats). The note replaces the screen
+   once the page has hydrated; until then the server's markup of the screen is kept off a phone, so the board never flashes. */
+@media (max-width: 1023.98px) and (pointer: coarse) {
+  .tv-screen.tvc-root {
+    display: none;
+  }
+}
+
+.tvc {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  container: tvc / inline-size;
+  font-family: var(--font-tv, "Archivo", "Arial Narrow", system-ui, sans-serif);
+  color: var(--sport-ink);
+  line-height: 1.2;
+  -webkit-font-smoothing: antialiased;
+  --tvc-dim: color-mix(in srgb, var(--sport-ink) 66%, transparent);
+  /* Second-rank words a hall still has to read: courts, rounds, how a match ended. */
+  --tvc-soft: color-mix(in srgb, var(--sport-ink) 86%, transparent);
+  --tvc-line: color-mix(in srgb, var(--sport-ink) 13%, transparent);
+}
+
+.tvc .tvc-floor {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 90% at 50% 45%, transparent 55%, rgb(0 0 0 / 0.35) 100%),
+    repeating-linear-gradient(90deg, rgb(255 255 255 / 0.028) 0 6.2cqw, transparent 6.2cqw 12.4cqw),
+    var(--sport-board);
+}
+.tvc .tvc-ghost {
+  position: absolute;
+  left: -8cqw;
+  top: 4cqw;
+  width: 116cqw;
+  aspect-ratio: 134 / 61;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.32;
+  opacity: 0.055;
+}
+
+/* ───────────── the frame ───────────── */
+
+.tvc .tvc-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5cqw;
+  display: flex;
+  align-items: stretch;
+  background: var(--sport-board-2);
+}
+/* A paid organisation's colour, with its crest or without one. */
+.tvc[data-brand="on"] .tvc-bar {
+  box-shadow: inset 0 0.45cqw 0 var(--ps-accent);
+}
+/* The names give way (with an ellipsis) before the rail does. */
+.tvc .tvc-bug {
+  display: flex;
+  align-items: center;
+  gap: 1cqw;
+  flex: 0 100 29cqw;
+  box-sizing: border-box;
+  min-width: 20cqw;
+  padding-left: 1.6cqw;
+}
+.tvc .tvc-crest {
+  flex: none;
+  width: 3.4cqw;
+  height: 3.4cqw;
+  border-radius: 0.5cqw;
+  object-fit: contain;
+}
+.tvc .tvc-initials {
+  display: grid;
+  place-items: center;
+  background: var(--ps-accent, var(--sport-board));
+  color: var(--ps-accent-ink, var(--sport-ink));
+  font-size: 1.5cqw;
+  font-weight: 800;
+}
+.tvc .tvc-names {
+  min-width: 0;
+}
+.tvc .tvc-competition,
+.tvc .tvc-division {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 1.15;
+}
+.tvc .tvc-competition {
+  font-size: 1.7cqw;
+  font-weight: 800;
+  font-stretch: 80%;
+  font-variation-settings: "wdth" 80;
+}
+.tvc .tvc-division {
+  font-size: 1.5cqw;
+  color: var(--tvc-dim);
+}
+
+/* Never squeezed: even a pixel of it would end a label in an ellipsis, and the names beside it have the pixels to give. */
+.tvc .tvc-rail {
+  flex: 1 0 auto;
+  display: flex;
+  justify-content: center;
+  gap: 0.4cqw;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tvc .tvc-rail-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.6cqw;
+  padding: 0 0.9cqw;
+  white-space: nowrap;
+  font-size: 1.55cqw;
+  font-weight: 700;
+  font-stretch: 80%;
+  font-variation-settings: "wdth" 80;
+  color: var(--tvc-dim);
+}
+.tvc .tvc-rail-item::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0.45cqw;
+  background: var(--tvc-line);
+}
+.tvc .tvc-rail-item[data-state="done"]::after {
+  background: var(--tvc-dim);
+}
+.tvc .tvc-rail-item[data-state="on"] {
+  color: var(--sport-ink);
+}
+.tvc .tvc-rail-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  height: 0.45cqw;
+  background: var(--sport-ink);
+  transform-origin: left;
+  animation: tvc-fill linear infinite;
+}
+.tvc .tvc-rail-item[data-kind="live"] .tvc-rail-fill {
+  background: var(--sport-led);
+}
+.tvc .tvc-live-dot {
+  flex: none;
+  width: 0.8cqw;
+  height: 0.8cqw;
+  border-radius: 50%;
+  background: var(--sport-led);
+}
+.tvc .tvc-countdown {
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+  color: var(--tvc-dim);
+  line-height: 1.2;
+}
+.tvc .tvc-countdown-window {
+  display: block;
+  height: 1.2em;
+  overflow: hidden;
+  text-align: right;
+}
+.tvc .tvc-countdown-stack {
+  display: flex;
+  flex-direction: column;
+  animation-name: tvc-step;
+  animation-iteration-count: infinite;
+}
+@keyframes tvc-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes tvc-step {
+  to {
+    transform: translateY(-100%);
+  }
+}
+.tvc[data-motion="off"] .tvc-rail-fill {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tvc .tvc-rail-fill {
+    animation: none;
+  }
+  .tvc .tvc-countdown {
+    display: none;
+  }
+}
+.tvc .tvc-clock {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: none;
+  box-sizing: border-box;
+  width: 11cqw;
+  padding-right: 1.6cqw;
+  font-size: 2.5cqw;
+  font-weight: 800;
+  font-stretch: 75%;
+  font-variation-settings: "wdth" 75;
+  font-variant-numeric: tabular-nums;
+}
+/* A rail with no clock keeps its place: the clock's room stays empty. */
+.tvc .tvc-clock-room {
+  flex: none;
+  width: 11cqw;
+}
+
+.tvc .tvc-scene {
+  position: absolute;
+  top: 5cqw;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+.tvc[data-strip="on"] .tvc-scene {
+  bottom: 5.6cqw;
+}
+.tvc .tvc-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5.6cqw;
+  display: flex;
+  align-items: center;
+  gap: 2cqw;
+  box-sizing: border-box;
+  padding: 0 3.5cqw;
+  overflow: hidden;
+  background: rgb(0 0 0 / 0.28);
+}
+.tvc .tvc-strip-label {
+  flex: none;
+  white-space: nowrap;
+  font-size: 1.5cqw;
+  color: var(--tvc-dim);
+}
+/* One page shows; the rest wait under it and step up in turn. A step is a cut, not a movement, so reduced motion keeps it:
+   a sponsor that never turned up would be one that is not shown. */
+.tvc .tvc-strip-window {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.tvc .tvc-strip-pages[data-turning] {
+  animation-name: tvc-step;
+  animation-iteration-count: infinite;
+}
+.tvc .tvc-strip-page {
+  display: flex;
+  align-items: center;
+  gap: 2cqw;
+  height: 5.6cqw;
+}
+.tvc .tvc-sponsor-cell {
+  display: flex;
+  flex: 0 1 auto;
+}
+.tvc .tvc-sponsor {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  font-size: 1.8cqw;
+  line-height: 1.15;
+  font-weight: 800;
+  font-stretch: 80%;
+  font-variation-settings: "wdth" 80;
+}
+.tvc .tvc-sponsor-logo {
+  height: 3.6cqw;
+  max-width: 100%;
+  width: 12cqw;
+  box-sizing: border-box;
+  padding: 0.3cqw 0.6cqw;
+  border-radius: 0.5cqw;
+  object-fit: contain;
+  background: rgb(255 255 255 / 0.92);
+}
+/* The feed's marker is the court screens'; here it sits at the foot, in the sponsor strip's own room or under the scene. */
+.tvc .tv-health {
+  top: auto;
+  right: 1.6cqw;
+  bottom: 1.2cqw;
+}
+.tvc .tvc-strip .tv-health {
+  position: static;
+  flex: none;
+  white-space: nowrap;
+}
+
+/* ───────────── what the scenes share ───────────── */
+
+.tvc .tvc-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 1.5cqw 3.5cqw 0;
+  box-sizing: border-box;
+}
+.tvc .tvc-head {
+  display: flex;
+  align-items: baseline;
+  gap: 1.8cqw;
+  min-width: 0;
+  margin: 0 0 1cqw;
+}
+.tvc .tvc-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 3.1cqw;
+  line-height: 1.15;
+  font-weight: 800;
+  font-stretch: 80%;
+  font-variation-settings: "wdth" 80;
+}
+.tvc .tvc-meta {
+  font-size: 1.9cqw;
+  color: var(--tvc-soft);
+}
+
+/* a pair's player: a box of its own, so a line breaks between the two and nowhere else; cut only when no line can hold it */
+.tvc .tvc-name {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 1.1;
+}
+.tvc .tvc-name.tv-name-pair {
+  white-space: normal;
+}
+/* A player is a line of the pair's: the name is what is cut, the separator beside it never. */
+.tvc .tvc-name .tv-name-line {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: top;
+}
+.tvc .tvc-name .tv-name-sep {
+  flex: none;
+  white-space: pre;
+}
+.tvc .tvc-name .tv-name-part {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+/* ───────────── table ───────────── */
+
+.tvc .tvc-page {
+  font-size: 2cqw;
+  font-weight: 700;
+  font-stretch: 75%;
+  font-variation-settings: "wdth" 75;
+  color: var(--tvc-dim);
+}
+.tvc .tvc-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.8cqw;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.tvc .tvc-legend::before {
+  content: "";
+  width: 2.6cqw;
+  height: 0.55cqw;
+  background: var(--sport-ink);
+}
+.tvc .tvc-colhead,
+.tvc .tvc-row {
+  display: grid;
+  grid-template-columns: var(--tvc-cols);
+  align-items: center;
+  column-gap: 1cqw;
+}
+.tvc .tvc-colhead {
+  min-height: 2.6cqw;
+  font-size: 1.5cqw;
+  line-height: 1.1;
+  white-space: nowrap;
+  color: var(--tvc-dim);
+}
+.tvc .tvc-row {
+  box-sizing: border-box;
+  height: 4.45cqw;
+  border-bottom: 1px solid var(--tvc-line);
+}
+.tvc .tvc-num {
+  text-align: right;
+}
+.tvc .tvc-colhead .tvc-rank-head {
+  text-align: center;
+}
+.tvc .tvc-row .tvc-num {
+  font-size: 2.3cqw;
+  font-weight: 600;
+  font-stretch: 75%;
+  font-variation-settings: "wdth" 75;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tvc .tvc-row .tvc-points {
+  font-size: 3cqw;
+  font-weight: 900;
+}
+.tvc .tvc-rank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 3.5cqw;
+  font-size: 2.7cqw;
+  font-weight: 900;
+  font-stretch: 68%;
+  font-variation-settings: "wdth" 68;
+  font-variant-numeric: tabular-nums;
+}
+.tvc .tvc-row[data-leads="true"] .tvc-rank {
+  background: var(--sport-ink);
+  color: var(--sport-board);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 0.9cqw) 100%, 0 100%);
+}
+.tvc .tvc-who {
+  min-width: 0;
+  font-weight: 700;
+}
+.tvc .tvc-who .tvc-name {
+  font-size: clamp(1.5cqw, calc(var(--tvc-room) / var(--tv-name-em, 1)), 2.4cqw);
+}
+/* The qualification line: a court line, heavy, and what is below it stands back. */
+.tvc .tvc-row[data-cut] {
+  height: 5cqw;
+}
+.tvc .tvc-row[data-cut="above"] {
+  border-top: 0.55cqw solid var(--sport-ink);
+}
+.tvc .tvc-row[data-cut="under"] {
+  border-bottom: 0.55cqw solid var(--sport-ink);
+}
+.tvc .tvc-row[data-out="true"] {
+  color: var(--tvc-dim);
+}
+/* Tie-break columns: only where the stage is 1536px or wider (the owner's rule for the slideshow table). */
+.tvc .tvc-tb {
+  display: none;
+}
+@container tvc (min-width: 96rem) {
+  .tvc .tvc-colhead,
+  .tvc .tvc-row {
+    grid-template-columns: var(--tvc-cols-wide);
+  }
+  .tvc .tvc-tb {
+    display: block;
+  }
+  .tvc .tvc-who .tvc-name {
+    font-size: clamp(1.5cqw, calc(var(--tvc-room-wide) / var(--tv-name-em, 1)), 2.4cqw);
+  }
+}
+
+/* ───────────── up next ───────────── */
+
+.tvc .tvc-up-row {
+  display: grid;
+  grid-template-columns: 12cqw 12cqw minmax(0, 1fr) 14cqw;
+  align-items: center;
+  column-gap: 2cqw;
+  box-sizing: border-box;
+  height: 6.5cqw;
+  border-bottom: 1px solid var(--tvc-line);
+}
+.tvc .tvc-up[data-courts="off"] .tvc-up-row {
+  grid-template-columns: 12cqw minmax(0, 1fr) 14cqw;
+}
+.tvc .tvc-up-time,
+.tvc .tvc-up-court {
+  display: flex;
+  min-width: 0;
+  font-stretch: 68%;
+  font-variation-settings: "wdth" 68;
+  font-variant-numeric: tabular-nums;
+}
+.tvc .tvc-up-time {
+  flex-direction: column;
+  font-size: 4.5cqw;
+  font-weight: 900;
+  line-height: 0.95;
+}
+.tvc .tvc-up-court {
+  align-items: baseline;
+  gap: 0.6cqw;
+  line-height: 0.95;
+}
+.tvc .tvc-up-court > span {
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  /* A word too wide even at the smallest size breaks onto the next line, where it can be seen; it is never just clipped. */
+  overflow-wrap: break-word;
+  font-size: clamp(1.5cqw, calc(10cqw / var(--tv-name-em, 1)), 1.9cqw);
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--tvc-soft);
+}
+.tvc .tvc-up-court > b {
+  font-size: 4.5cqw;
+  font-weight: 900;
+}
+/* A court with no number is its name, as large as its longest word and two lines allow. */
+.tvc .tvc-up-court[data-plain] > span {
+  font-size: clamp(1.7cqw, calc(14cqw / var(--tv-name-em, 1)), 2.4cqw);
+  font-weight: 800;
+  color: var(--sport-ink);
+}
+.tvc .tvc-day {
+  font-size: 1.8cqw;
+  font-weight: 600;
+  font-stretch: 100%;
+  font-variation-settings: "wdth" 100;
+  line-height: 1.15;
+  color: var(--tvc-soft);
+}
+/* "To be confirmed" is a word, and in some languages a long one: never at the figures' size. */
+.tvc .tvc-up-time[data-tbc],
+.tvc .tvc-up-court[data-tbc] > span {
+  font-size: 2cqw;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--tvc-soft);
+}
+.tvc .tvc-up-sides {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 1cqw;
+  min-width: 0;
+  font-weight: 700;
+}
+.tvc .tvc-up-sides[data-stacked] {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+.tvc .tvc-up-away {
+  display: flex;
+  align-items: baseline;
+  gap: 1cqw;
+  min-width: 0;
+  max-width: 100%;
+}
+/* A side is one line, so a row is never more than two. A pair's players share it, each cut with an ellipsis of its own, so
+   both are still there to be recognised. */
+.tvc .tvc-up-sides .tvc-name {
+  white-space: nowrap;
+  font-size: clamp(1.7cqw, calc(var(--tvc-room) / var(--tv-name-em, 1)), 2.5cqw);
+}
+.tvc .tvc-up-sides .tvc-name.tv-name-pair {
+  display: flex;
+  gap: 0.28em;
+}
+.tvc .tvc-up-sides .tv-name-line {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.tvc .tvc-vs {
+  font-size: 1.6cqw;
+  font-weight: 600;
+  color: var(--tvc-dim);
+}
+.tvc .tvc-if-needed {
+  font-size: 2.2cqw;
+  font-style: italic;
+  color: var(--tvc-dim);
+}
+/* Three lines: what a feeder's label needs ("Winner of Semi-finals, match 1"), and the row's height holds them. */
+.tvc .tvc-up-round {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  text-align: right;
+  line-height: 1.08;
+}
+
+/* ───────────── results ───────────── */
+
+.tvc .tvc-results {
+  display: grid;
+  grid-template-columns: minmax(0, 46cqw) minmax(0, 1fr);
+  column-gap: 3cqw;
+  flex: 1;
+  min-height: 0;
+}
+.tvc .tvc-headline {
+  align-self: center;
+  min-width: 0;
+  padding-bottom: 3cqw;
+}
+.tvc .tvc-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 0 2.4cqw;
+  list-style: none;
+  border-left: 1px solid var(--tvc-line);
+}
+.tvc .tvc-result {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 9.8cqw;
+  min-width: 0;
+  border-bottom: 1px solid var(--tvc-line);
+}
+.tvc .tvc-result:last-child {
+  border-bottom: 0;
+}
+.tvc .tvc-result-meta {
+  display: flex;
+  gap: 1.4cqw;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.tvc .tvc-result-meta > * {
+  flex: none;
+}
+.tvc .tvc-result-meta > .tvc-place {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tvc .tvc-headline .tvc-result-meta {
+  font-size: 2.1cqw;
+  margin-bottom: 1.6cqw;
+}
+/* The list's four are two lines of name a side at most, inside their own height. */
+.tvc .tvc-result .tvc-name {
+  line-height: 1.05;
+}
+.tvc .tvc-result .tvc-side[data-won="true"] .tvc-name {
+  padding-top: 0.08em;
+  padding-bottom: 0.08em;
+}
+/* The score is the slideshow's own scoreboard cells (`slideshow-score.tsx`); its tones are re-pointed at the sport's palette. */
+.tvc .tvc-score {
+  --ps-court-ink: var(--sport-ink);
+  --ps-court-muted: var(--tvc-soft);
+  --ps-accent-line: var(--sport-ink);
+  --color-emerald-300: var(--sport-led);
+  --color-emerald-400: var(--sport-led);
+  display: grid;
+  align-items: center;
+  row-gap: 0.12em;
+}
+/* The scoreboard's small print (a tie-break's points, a figure's note, a column's label) is no smaller than the rest of the screen's. */
+.tvc .tvc-score sup,
+.tvc .tvc-score [data-line] > span {
+  font-size: max(1.5cqw, 0.55em);
+}
+.tvc .tvc-score [data-line] {
+  font-stretch: 72%;
+  font-variation-settings: "wdth" 72;
+}
+.tvc .tvc-headline [data-testid="slide-figure"] {
+  font-size: 2em;
+  font-weight: 900;
+}
+.tvc .tvc-headline [data-testid="slide-set"] {
+  font-size: 1.2em;
+}
+/* A headline of many sets draws them at the line's own size, so the names keep their room. */
+.tvc .tvc-headline[data-long] [data-testid="slide-set"] {
+  font-size: 1em;
+}
+/* A side's cell is its own measure: the name is sized from the width the score actually leaves it (the plate's padding
+   counted), shrinks, then takes a second line, and only then is cut. */
+.tvc .tvc-side {
+  display: flex;
+  min-width: 0;
+  padding-right: 0.5em;
+  font-weight: 700;
+  container-type: inline-size;
+}
+/* One line while it can be drawn no smaller than `--tvc-name-wrap`; under that, two lines at up to that size. */
+.tvc .tvc-side .tvc-name {
+  font-size: clamp(
+    var(--tvc-name-min),
+    max(calc(100cqi / (var(--tv-name-em, 1) + 1.1)), min(var(--tvc-name-wrap), calc(100cqi / (var(--tvc-line-em, 1) + 1.1)))),
+    var(--tvc-name-max)
+  );
+}
+.tvc .tvc-side .tvc-name:not(.tv-name-pair) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.tvc .tvc-side[data-won="true"] .tvc-name {
+  padding: 0.18em 0.6em 0.18em 0.35em;
+  background: var(--sport-ink);
+  color: var(--sport-board);
+  font-weight: 800;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 0.5em) 100%, 0 100%);
+}
+.tvc .tvc-side[data-lost="true"] {
+  color: var(--tvc-soft);
+}
+.tvc .tvc-score-words {
+  align-self: center;
+  justify-self: end;
+  white-space: nowrap;
+  font-size: max(2cqw, 0.9em);
+  font-weight: 700;
+  color: var(--tvc-soft);
+}
+
+/* ───────────── holding ───────────── */
+
+.tvc .tvc-holding {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0 6cqw 2cqw;
+}
+.tvc .tvc-holding-name {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  font-size: clamp(4.5cqw, calc(150cqw / var(--tv-name-em, 1)), 9cqw);
+  line-height: 1;
+  font-weight: 900;
+  font-stretch: 76%;
+  font-variation-settings: "wdth" 76;
+}
+.tvc .tvc-holding-start {
+  display: flex;
+  align-items: baseline;
+  gap: 2.4cqw;
+  margin: 3cqw 0 0;
+  border-top: 0.55cqw solid var(--sport-ink);
+  padding-top: 1.6cqw;
+}
+.tvc .tvc-holding-label {
+  font-size: 2.6cqw;
+  color: var(--tvc-dim);
+}
+.tvc .tvc-holding-time {
+  font-size: 13cqw;
+  line-height: 0.85;
+  font-weight: 900;
+  font-stretch: 65%;
+  font-variation-settings: "wdth" 65;
+  font-variant-numeric: tabular-nums;
+}
+.tvc .tvc-holding-date {
+  font-size: 2.6cqw;
+  font-weight: 700;
+}
+
+/* ───────────── champion ───────────── */
+
+.tvc .tvc-champion {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.4cqw;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0 6cqw 2cqw;
+  text-align: center;
+}
+.tvc .tvc-champion-division {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 3cqw;
+  color: var(--tvc-dim);
+}
+.tvc .tvc-champion-word {
+  margin: 0 0 1.4cqw;
+  font-size: 5cqw;
+  line-height: 1;
+  font-weight: 800;
+  font-stretch: 80%;
+  font-variation-settings: "wdth" 80;
+}
+.tvc .tvc-champion-name {
+  box-sizing: border-box;
+  min-width: 52cqw;
+  max-width: 100%;
+  padding: 1.6cqw 5cqw;
+  background: var(--sport-ink);
+  color: var(--sport-board);
+  clip-path: polygon(2cqw 0, 100% 0, calc(100% - 2cqw) 100%, 0 100%);
+  font-weight: 900;
+  font-stretch: 76%;
+  font-variation-settings: "wdth" 76;
+}
+.tvc .tvc-champion-name .tvc-name {
+  font-size: clamp(3.4cqw, calc(76cqw / var(--tv-name-em, 1)), 7.4cqw);
+}
+.tvc .tvc-champion[data-joint="true"] .tvc-champion-name .tvc-name {
+  font-size: clamp(3cqw, calc(76cqw / var(--tv-name-em, 1)), 5.6cqw);
+}
+
+/* ───────────── bracket ───────────── */
+
+/* Wider than the other scenes: the columns need the room, and the heading stays on their line. */
+.tvc .tvc-bracket {
+  padding-left: 2cqw;
+  padding-right: 2cqw;
+}
+.tvc .tvc-bracket .tvc-head {
+  padding: 0 1.5cqw;
+}
+.tvc .tvc-lane {
+  flex: none;
+  white-space: nowrap;
+  font-size: 2.2cqw;
+  font-weight: 700;
+  color: var(--tvc-soft);
+}
+.tvc .tvc-tree {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  margin-bottom: 0.8cqw;
+}
+.tvc .tvc-caps {
+  position: relative;
+  flex: none;
+  height: 3.2cqw;
+}
+/* A round's name over its column: smaller where the column is narrow, then two lines. */
+.tvc .tvc-cap {
+  position: absolute;
+  bottom: 0.5cqw;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  text-align: center;
+  font-size: clamp(1.25cqw, calc(var(--tvc-cap-room) / var(--tv-name-em, 1)), 1.55cqw);
+  line-height: 1.05;
+  font-weight: 700;
+  font-stretch: 80%;
+  font-variation-settings: "wdth" 80;
+  color: var(--tvc-soft);
+}
+.tvc .tvc-plot {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+/* The connectors are court lines. One opacity for the whole drawing, so a joint is no brighter than a line. */
+.tvc .tvc-court-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: 0.5;
+}
+.tvc .tvc-court-lines line {
+  stroke: var(--sport-ink);
+  stroke-width: 0.2cqw;
+  stroke-linecap: square;
+}
+.tvc .tvc-court-lines line.tvc-drop {
+  stroke-linecap: butt;
+  stroke-dasharray: 0.6cqw 0.5cqw;
+}
+.tvc .tvc-lane-note {
+  position: absolute;
+  left: 0;
+  font-size: 1.6cqw;
+  font-weight: 800;
+  font-stretch: 80%;
+  font-variation-settings: "wdth" 80;
+  color: var(--tvc-soft);
+}
+/* A tile's middle is its match's place; it is as tall as its words, and never taller than its share of the column. */
+.tvc .tvc-node {
+  position: absolute;
+  transform: translateY(-50%);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0.25cqw 0.5cqw;
+  background: var(--sport-board-2);
+  line-height: 1.1;
+}
+.tvc .tvc-node[data-live="true"] {
+  box-shadow: 0 0 0 0.3cqw var(--sport-led);
+}
+.tvc .tvc-node-over {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 0.6cqw);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+  font-size: 1.55cqw;
+  font-style: normal;
+  font-weight: 700;
+  font-stretch: 80%;
+  font-variation-settings: "wdth" 80;
+  color: var(--tvc-soft);
+}
+.tvc .tvc-node-cap {
+  flex: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-bottom: 0.15cqw;
+  font-size: max(1.25cqw, 0.75em);
+  font-weight: 700;
+  color: var(--tvc-soft);
+}
+.tvc .tvc-node .tvc-score {
+  min-height: 0;
+  overflow: hidden;
+  column-gap: calc(var(--tvc-score-size) * 0.25);
+}
+.tvc .tvc-node [data-testid="slide-set"] {
+  font-size: var(--tvc-score-size);
+}
+.tvc .tvc-node [data-line] {
+  line-height: 1.1;
+}
+.tvc .tvc-node [data-testid="slide-figure"] {
+  font-size: calc(var(--tvc-score-size) * 1.2);
+  line-height: 1;
+  font-weight: 900;
+}
+/* Eight in a column: the two lines and nothing more. */
+.tvc .tvc-node[data-dense] {
+  padding-top: 0.1cqw;
+  padding-bottom: 0.1cqw;
+}
+.tvc .tvc-node[data-dense] .tvc-score {
+  row-gap: 0;
+}
+.tvc .tvc-node .tvc-score sup,
+.tvc .tvc-node [data-line] > span {
+  font-size: max(1.25cqw, 0.6em);
+}
+.tvc .tvc-node-side {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-weight: 700;
+  container-type: inline-size;
+}
+/* A name is as large as its tile, shrinks to its room, and stops at 16px of a 1280 screen (`--tvc-floor`). */
+.tvc .tvc-node-side .tvc-name {
+  flex: 1;
+  font-size: clamp(var(--tvc-floor), calc(100cqi / (var(--tv-name-em, 1) + 0.3)), 1em);
+  line-height: 1.05;
+}
+/* With room for it, a pair is a line a player and a long name takes a second line before it shrinks to the floor. */
+.tvc .tvc-node:not([data-dense]) .tvc-node-side .tvc-name:not(.tv-name-pair) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tvc .tvc-node[data-dense] .tvc-name.tv-name-pair {
+  display: flex;
+  gap: 0.28em;
+  white-space: nowrap;
+}
+.tvc .tvc-node[data-dense] .tvc-name .tv-name-line {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.tvc .tvc-node-side[data-won="true"] {
+  font-weight: 900;
+}
+.tvc .tvc-node-side[data-lost="true"] {
+  font-weight: 500;
+  color: color-mix(in srgb, var(--sport-ink) 72%, transparent);
+}
+.tvc .tvc-node-words {
+  align-self: center;
+  justify-self: end;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  text-align: right;
+  font-size: max(1.25cqw, 0.85em);
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--tvc-soft);
+}
+.tvc .tvc-node-tag {
+  position: absolute;
+  top: 0;
+  right: 0.5cqw;
+  transform: translateY(-50%);
+  padding: 0 0.4cqw;
+  font-size: 1.25cqw;
+  line-height: 1.2;
+  font-weight: 800;
+  background: var(--sport-board);
+}
+.tvc .tvc-node.tvc-if-needed-tile {
+  align-items: center;
+  padding: 0.6cqw;
+  border: 0.15cqw dashed color-mix(in srgb, var(--sport-ink) 55%, transparent);
+  background: transparent;
+  text-align: center;
+  font-style: italic;
+  font-weight: 700;
+  color: var(--tvc-soft);
+}
+
+/* ───────────── live ───────────── */
+
+/* The court screens' board, whole, as large as 16:9 fits under the frame. */
+.tvc .tvc-live {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  container-type: size;
+  /* The court screens inherit the page's line height; the channel's own is tighter. */
+  line-height: 1.5;
+}
+.tvc .tvc-live-box {
+  width: min(100cqw, calc(100cqh * 16 / 9));
+  aspect-ratio: 16 / 9;
+}
+/* The frame has the product's mark, the floor and the sponsor strip, so the board's own mark and floor are off, and its court
+   name takes the corner the mark left. */
+.tvc .tvc-live .tv-mark {
+  display: none;
+}
+.tvc .tvc-live .tv-ctx {
+  left: 3cqw;
+}
+.tvc .tvc-live .tv-floor {
+  background: none;
+}
+.tvc[data-kind="live"] .tvc-ghost {
+  display: none;
+}
+
+/* ───────────── the change from one scene to the next ───────────── */
+
+/* A scene is a layer of the frame's scene box. One scene is the whole box; while one is leaving, two are, and a single vertical
+   line (the net) crosses from left to right once, in `NET_MS` (use-rotation.ts), uncovering the new scene behind it: left of the
+   line the new scene, right of it the old. The frame, rail and clock do not move. Reduced motion draws neither a line nor an old
+   scene (channel-screen.tsx), so the two layers below never exist for it. */
+.tvc .tvc-turn {
+  position: absolute;
+  inset: 0;
+}
+.tvc .tvc-turn-in {
+  animation: tvc-uncover 0.6s linear both;
+}
+.tvc .tvc-turn-out {
+  animation: tvc-cover 0.6s linear both;
+}
+@keyframes tvc-uncover {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes tvc-cover {
+  from {
+    clip-path: inset(0 0 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 100%);
+  }
+}
+.tvc .tvc-net {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 0.5cqw;
+  margin-left: -0.25cqw;
+  background: var(--sport-ink);
+  box-shadow: 0 0 0.9cqw rgb(0 0 0 / 0.55);
+  animation: tvc-net 0.6s linear both;
+}
+@keyframes tvc-net {
+  from {
+    left: 0;
+  }
+  to {
+    left: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tvc .tvc-turn-in,
+  .tvc .tvc-turn-out {
+    animation: none;
+  }
+  .tvc .tvc-net {
+    display: none;
+  }
+}
+
+/* The way back for a pointer: the screen's own, up at load and after any input, gone after (Escape does the same from a keyboard).
+   It is an item of the frame's header row, between the names and the rail (`frame.tsx`), so it has a place of its own: it is not laid
+   over the crest or the competition's name as the old fixed corner pill was, and where the screen is letterboxed it moves with the
+   frame instead of staying in the viewport's corner. Hidden, it keeps its room, so nothing in the header moves when it comes and goes.
+   The names give way (an ellipsis) before the rail does, so it costs the rail nothing. */
+.tvc .tvc-back {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+  margin: 0 0.8cqw;
+  padding: 0.55em 1.1em;
+  border-radius: 99px;
+  font: 600 clamp(14px, 1.15cqw, 26px) / 1.3 var(--font-tv, "Archivo", "Arial Narrow", system-ui, sans-serif);
+  color: white;
+  text-decoration: none;
+  background: rgb(0 0 0 / 0.72);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.32);
+  opacity: 1;
+  transition: opacity 0.35s ease;
+}
+.tvc .tvc-back:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 3px;
+}
+.tv-screen[data-revealed="false"] .tvc .tvc-back:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+.tvc .tvc-back-icon {
+  width: 1.1em;
+  height: 1.1em;
+}

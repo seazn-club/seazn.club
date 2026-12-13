@@ -33,9 +33,9 @@ const KIOSK_SEGMENT = "present";
  * only opts in on an explicit Accept (`instrumentation-client.ts`), which a
  * banner-free page can never collect. Essential cookies are unaffected.
  *
- * Below the TV cut-off the same route shows the "made for a TV" card, where the
- * banner covered the card's only real control at 320 — the defect this closes.
- * A visitor who taps through to the hub gets the banner there, as before.
+ * A phone that opens the same route is shown the same board, where a banner
+ * would sit over it just as it would on the TV. A visitor who goes on to the hub
+ * gets the banner there, as before.
  *
  * Matched on the SHAPE of the path, not a bare suffix: a competition slugged
  * "present" is `/live/<org>/present`, a hub page that must keep its banner.
@@ -72,6 +72,18 @@ function isScorePad(pathname: string | null | undefined): boolean {
 function isTvScreen(pathname: string | null | undefined): boolean {
   const parts = pathname?.split("/").filter(Boolean) ?? [];
   return parts.length === 2 && parts[0] === "tv";
+}
+
+/**
+ * The signed-in slideshow, `/slideshow/divisions/<id>` and `/slideshow/competitions/<id>`: the same channel as `/tv/<code>` and a Present
+ * board, put on a venue TV by an organiser who opens it from the console. A banner would sit over the board's table until someone
+ * dismissed it, and there is nothing to consent to for the reasons on `isTvScreen`.
+ *
+ * Matched on the SHAPE of the path (`slideshow`, one of the two kinds, then exactly one id), not a bare prefix.
+ */
+function isSlideshowScreen(pathname: string | null | undefined): boolean {
+  const parts = pathname?.split("/").filter(Boolean) ?? [];
+  return parts.length === 3 && parts[0] === "slideshow" && (parts[1] === "divisions" || parts[1] === "competitions");
 }
 
 /**
@@ -149,7 +161,7 @@ export function CookieConsent() {
   const locale = useSyncExternalStore(localeNeverNotifies, readActiveLocale, defaultLocaleOnServer);
   const pathname = usePathname();
   // Whether the banner is actually painted: the overlay, the kiosk board and the scoring pad never show it.
-  const showing = visible && !pathname?.startsWith(OVERLAY_SEGMENT) && !isKioskBoard(pathname) && !isScorePad(pathname) && !isTvScreen(pathname);
+  const showing = visible && !pathname?.startsWith(OVERLAY_SEGMENT) && !isKioskBoard(pathname) && !isScorePad(pathname) && !isTvScreen(pathname) && !isSlideshowScreen(pathname);
 
   useEffect(() => {
     // `document` is always there in a browser; the node test harnesses run effects without one.
@@ -196,6 +208,8 @@ export function CookieConsent() {
   if (isScorePad(pathname)) return null;
   // A hall TV screen, for the reasons on isTvScreen above; here for the same root-layout reason.
   if (isTvScreen(pathname)) return null;
+  // The signed-in slideshow, for the reasons on isSlideshowScreen above; here for the same root-layout reason.
+  if (isSlideshowScreen(pathname)) return null;
 
   if (!showing) return null;
 

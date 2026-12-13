@@ -46,6 +46,7 @@ import { w6DoubleElimBSuite } from "./suites/w6DoubleElimB.ts";
 import { w7AmericanoASuite } from "./suites/w7AmericanoA.ts";
 import { w7AmericanoBSuite } from "./suites/w7AmericanoB.ts";
 import { finalPlacesSuite } from "./suites/finalPlaces.ts";
+import { tvSlideshowSuite } from "./suites/tvSlideshow.ts";
 import { w4KnockoutBSuite } from "./suites/w4KnockoutB.ts";
 import { w3SwissBSuite } from "./suites/w3SwissB.ts";
 import { w4aTimeModelSuite } from "./suites/w4aTimeModel.ts";
@@ -1148,6 +1149,9 @@ export async function main() {
   // line, a vacant title; the suite's own header lists each check. After w6DoubleElimB. Own fresh Pro owner; keyless; every read and write a v1 route
   // or a page fetch.
   await suite("finalPlaces", () => finalPlacesSuite());
+  // Hall TV slideshow (plan 2026-12-08, Task 7): the slideshow link, its division ticks, the poll in the asked language, and Regenerate/Revoke
+  // answering the one neutral screen; the suite's own header lists each check. Own fresh Community owner; keyless; v1 routes and the public poll.
+  await suite("tvSlideshow", () => tvSlideshowSuite());
 }
 
 async function smokePlanMatrix(): Promise<void> {

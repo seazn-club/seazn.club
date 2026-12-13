@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 // Screens (hall TV court screens, plan Task 9; spec docs/superpowers/specs/2026-12-06-hall-tv-court-screens-and-slideshow-design.md §5.3):
-// the organiser's panel of TV links for one competition, a screen per court and one wall. A page of its own, not a tab: the competition
+// the organiser's panel of TV links for one competition, a screen per court, one wall and one slideshow (Task 7: the competition's
+// channel, with a tick for each division it shows). A page of its own, not a tab: the competition
 // page has no tabs, and its Open menu and the phone's tools fold take links only, so "Screens" is a link in both (competition `page.tsx`).
 //
 // Who: an owner or admin (`canEdit`), the people the link routes admit (`requireManager`). A viewer gets the 404 every console page

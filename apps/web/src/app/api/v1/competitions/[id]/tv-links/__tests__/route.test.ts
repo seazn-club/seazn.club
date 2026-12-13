@@ -66,6 +66,7 @@ vi.mock("@/server/tv/links", async (orig) => {
     ...real,
     ensureTvLink: (...a: Parameters<typeof real.ensureTvLink>) => (reached.calls++, real.ensureTvLink(...a)),
     setScoringQr: (...a: Parameters<typeof real.setScoringQr>) => (reached.calls++, real.setScoringQr(...a)),
+    setSlideshowDivisions: (...a: Parameters<typeof real.setSlideshowDivisions>) => (reached.calls++, real.setSlideshowDivisions(...a)),
     revokeTvLink: (...a: Parameters<typeof real.revokeTvLink>) => (reached.calls++, real.revokeTvLink(...a)),
     regenerateTvLink: (...a: Parameters<typeof real.regenerateTvLink>) => (reached.calls++, real.regenerateTvLink(...a)),
   };
@@ -75,7 +76,7 @@ import { sql } from "@/lib/db";
 import { DEVICE_LINK_MINT_LIMIT } from "@/lib/rate-limit";
 import { buildOpenApiDocument } from "@/server/api-v1/openapi";
 import { NEVER_KEY_ROUTES, matchKeyRoute } from "@/server/api-v1/key-scopes";
-import { TvLink, TvScreens } from "@/server/api-v1/schemas";
+import { TvLink, TvScreens, TvSlideshow } from "@/server/api-v1/schemas";
 import { isTvCodeShape } from "@/server/tv/links";
 import { createTvLink } from "@/server/tv/links";
 import { makeUser } from "@/server/usecases/__tests__/_seed";
@@ -99,6 +100,9 @@ const json = (method: string, body?: unknown): Request =>
     method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 const NO_STORE = "private, no-store";
+
+/** The seeded competition's one live division, as the wire names it. */
+const doubles = (day: { comp: { divisionId: string } }) => [{ id: day.comp.divisionId, name: "Doubles" }];
 
 async function dataOf<T>(res: Response): Promise<T> {
   return ((await res.json()) as Envelope<T>).data as T;
@@ -124,6 +128,8 @@ describe.skipIf(!HAS_DB)("tv-links routes", () => {
     expect(TvScreens.parse(await dataOf(first))).toEqual({
       courts: [{ court_id: day.courts.c1, court_name: "Court 1", venue_name: "Hall A", link: null }],
       wall: null,
+      slideshow: null,
+      divisions: doubles(day),
     });
 
     const created = await createPost(json("POST", { kind: "court", court_id: day.courts.c1 }), ctx(day.comp.id));
@@ -265,6 +271,55 @@ describe.skipIf(!HAS_DB)("tv-links routes", () => {
     expect(TvScreens.parse(await dataOf(await listGet(json("GET"), ctx(day.comp.id)))).wall).toBeNull();
   });
 
+  it("the slideshow: create answers its link (201, then 200); PATCH {division_ids} answers 200 and GET reads it back; a full list reads back as all; it never takes the scoring switch", async () => {
+    const day = await seedDay();
+    authState.userId = day.auth.userId!;
+    const sibling = await seedCompetition(day.auth, "Football", [], { courts: [day.courts.c1], teams: ["Fb A", "Fb B"], competitionId: day.comp.id });
+    const listed = async () => TvScreens.parse(await dataOf(await listGet(json("GET"), ctx(day.comp.id))));
+    const created = await createPost(json("POST", { kind: "slideshow" }), ctx(day.comp.id));
+    expect(created.status).toBe(201);
+    const link = TvLink.parse(await dataOf(created));
+    expect(link).toMatchObject({ kind: "slideshow", court_id: null, scoring_qr: false });
+    expect((await createPost(json("POST", { kind: "slideshow" }), ctx(day.comp.id))).status, "re-shown: 200").toBe(200);
+    expect((await listed()).slideshow).toEqual({ link, division_ids: null });
+    expect((await listed()).divisions).toEqual([...doubles(day), { id: sibling.divisionId, name: "Teams" }]);
+
+    const ticked = await togglePatch(json("PATCH", { division_ids: [sibling.divisionId] }), ctx(day.comp.id, link.id));
+    expect(ticked.status).toBe(200);
+    expect(ticked.headers.get("cache-control")).toBe(NO_STORE);
+    expect(TvSlideshow.parse(await dataOf(ticked))).toEqual({ link, division_ids: [sibling.divisionId] });
+    expect((await listed()).slideshow).toEqual({ link, division_ids: [sibling.divisionId] });
+
+    // Every division ticked is stored as all, and the answer says so.
+    const every = await togglePatch(json("PATCH", { division_ids: [day.comp.divisionId, sibling.divisionId] }), ctx(day.comp.id, link.id));
+    expect(TvSlideshow.parse(await dataOf(every))).toEqual({ link, division_ids: null });
+    expect((await listed()).slideshow!.division_ids).toBeNull();
+
+    await togglePatch(json("PATCH", { division_ids: [day.comp.divisionId] }), ctx(day.comp.id, link.id));
+    const back = await togglePatch(json("PATCH", { division_ids: null }), ctx(day.comp.id, link.id));
+    expect(back.status).toBe(200);
+    expect((await listed()).slideshow!.division_ids).toBeNull();
+
+    // Refusals leave the ticks as they were: the schema's 400s (both keys at once, neither, an empty list, not an id) and the
+    // service's 422s (a division that is not this competition's; the scoring switch on a slideshow).
+    await togglePatch(json("PATCH", { division_ids: [sibling.divisionId] }), ctx(day.comp.id, link.id));
+    const refused: [unknown, number][] = [
+      [{ scoring_qr: false, division_ids: null }, 400],
+      [{}, 400],
+      [{ division_ids: [] }, 400],
+      [{ division_ids: ["not-a-uuid"] }, 400],
+      [{ division_ids: [(await seedDay()).comp.divisionId] }, 422],
+      [{ scoring_qr: true }, 422],
+    ];
+    let checked = 0;
+    for (const [body, status] of refused) {
+      expect((await togglePatch(json("PATCH", body), ctx(day.comp.id, link.id))).status, JSON.stringify(body)).toBe(status);
+      checked++;
+    }
+    expect(checked).toBe(6);
+    expect((await listed()).slideshow).toEqual({ link, division_ids: [sibling.divisionId] });
+  });
+
   it("answers a malformed body 400 (a court without a court, a wall with one, an extra field, a switch that is not a boolean) and another organisation's court 404", async () => {
     const day = await seedDay();
     const other = await seedDay();
@@ -274,14 +329,15 @@ describe.skipIf(!HAS_DB)("tv-links routes", () => {
       json("POST", { kind: "court" }),
       json("POST", { kind: "wall", court_id: day.courts.c1 }),
       json("POST", { kind: "court", court_id: day.courts.c1, scoring_qr: true }),
-      json("POST", { kind: "slideshow" }),
+      json("POST", { kind: "poster" }),
+      json("POST", { kind: "slideshow", court_id: day.courts.c1 }),
       json("POST", { kind: "court", court_id: "not-a-uuid" }),
     ];
     for (const req of bad) expect((await createPost(req, ctx(day.comp.id))).status).toBe(400);
     for (const body of [{ scoring_qr: "yes" }, {}, { scoring_qr: true, extra: 1 }]) {
       expect((await togglePatch(json("PATCH", body), ctx(day.comp.id, link.id))).status, JSON.stringify(body)).toBe(400);
     }
-    expect(bad.length + 3, "eight malformed bodies checked").toBe(8);
+    expect(bad.length + 3, "nine malformed bodies checked").toBe(9);
     expect((await createPost(json("POST", { kind: "court", court_id: other.courts.c1 }), ctx(day.comp.id))).status).toBe(404);
     // Nothing was written by any of them: the one court link is still the only live link, and still off.
     const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from tv_links where competition_id = ${day.comp.id}`;
@@ -337,6 +393,17 @@ describe.skipIf(!HAS_DB)("tv-links routes", () => {
       await reachesTheService(() => togglePatch(json("PATCH", { scoring_qr: true }), ctx(day.comp.id, link.id)), 200);
     });
 
+    it("PATCH division ticks", async () => {
+      const { day, viewer } = await rig();
+      authState.userId = day.auth.userId!;
+      const show = TvLink.parse(await dataOf(await createPost(json("POST", { kind: "slideshow" }), ctx(day.comp.id))));
+      const patch = () => togglePatch(json("PATCH", { division_ids: [day.comp.divisionId] }), ctx(day.comp.id, show.id));
+      authState.userId = viewer;
+      await refusedAtTheDoor(patch);
+      authState.userId = day.auth.userId!;
+      await reachesTheService(patch, 200);
+    });
+
     it("DELETE revoke", async () => {
       const { day, link, viewer } = await rig();
       authState.userId = viewer;
@@ -366,6 +433,7 @@ describe.skipIf(!HAS_DB)("tv-links routes", () => {
       const before = (await sql<{ id: string; scoring_qr: boolean; revoked_at: Date | null }[]>`select id, scoring_qr, revoked_at from tv_links where competition_id = ${day.comp.id}`);
 
       expect((await togglePatch(json("PATCH", { scoring_qr: true }), ctx(sibling.id, mine.id))).status).toBe(404);
+      expect((await togglePatch(json("PATCH", { division_ids: null }), ctx(sibling.id, mine.id))).status).toBe(404);
       expect((await revokeDelete(json("DELETE"), ctx(sibling.id, mine.id))).status).toBe(404);
       expect((await regeneratePost(json("POST"), ctx(sibling.id, mine.id))).status).toBe(404);
       const after = (await sql<{ id: string; scoring_qr: boolean; revoked_at: Date | null }[]>`select id, scoring_qr, revoked_at from tv_links where competition_id = ${day.comp.id}`);
@@ -417,7 +485,7 @@ describe.skipIf(!HAS_DB)("tv-links routes", () => {
     authState.userId = day.auth.userId!;
     const sibling = await seedCompetition(day.auth, "Sibling", [], { courts: [day.courts.c1], teams: ["Sib A", "Sib B"] });
     await createTvLink(day.auth, { kind: "wall", competitionId: sibling.id });
-    expect(TvScreens.parse(await dataOf(await listGet(json("GET"), ctx(day.comp.id))))).toEqual({ courts: [], wall: null });
+    expect(TvScreens.parse(await dataOf(await listGet(json("GET"), ctx(day.comp.id))))).toEqual({ courts: [], wall: null, slideshow: null, divisions: doubles(day) });
   });
 });
 
@@ -453,6 +521,12 @@ describe("the screen-link routes are documented and never key-reachable (no DB)"
     const regenerate = doc.paths["/api/v1/competitions/{id}/tv-links/{linkId}/regenerate"]!.post!;
     expect(Object.keys(regenerate.responses)).toEqual(expect.arrayContaining(["201", "403", "404", "429"]));
     expect(Object.keys(doc.paths["/api/v1/competitions/{id}/tv-links/{linkId}"]!.delete!.responses)).toContain("204");
+    // PATCH takes the switch or the ticks, and says so; a body that is neither is its documented 400, a refused choice its 422.
+    const patch = doc.paths["/api/v1/competitions/{id}/tv-links/{linkId}"]!.patch!;
+    expect(JSON.stringify(patch.requestBody)).toContain("scoring_qr");
+    expect(JSON.stringify(patch.requestBody)).toContain("division_ids");
+    expect(JSON.stringify(patch.responses["200"])).toContain("division_ids");
+    expect(Object.keys(patch.responses)).toEqual(expect.arrayContaining(["200", "400", "403", "404", "422"]));
   });
 
   it("all five are NEVER_KEY_ROUTES, and a key is refused at the matcher (a screen link is the organiser's session decision)", () => {
