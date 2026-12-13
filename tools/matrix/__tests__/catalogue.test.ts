@@ -447,7 +447,10 @@ describe("catalogue — builder parity (text pins; a builder change reds here)",
     // and the expected count comes from the helper the builder calls, never a number typed here.
     expect(PICKER).toContain("const [swissRoundsPicked, setSwissRoundsPicked] = useState<number | null>(init.swissRounds ?? null);");
     expect(BUILDER).toContain("const swissRounds = swissRoundsPicked ?? swissRoundsDefault(planEntrantCount);");
-    expect(BUILDER).toContain("const planEntrantCount = planNumber(planEntrants, PLAN_BOUNDS.entrants);");
+    // Plan limits PR 4 (D8b): the entrants box is read unbounded, then held to the planner bound (min of plan figure and
+    // format maximum). The opening value sits at or under every plan's bound, so the rounds still follow it.
+    expect(BUILDER).toContain("const typedEntrants = planNumber(planEntrants, { min: PLAN_ENTRANTS_MIN, max: Number.POSITIVE_INFINITY, whole: true });");
+    expect(BUILDER).toContain("const planEntrantCount = Math.min(typedEntrants, entrantBound.max);");
     expect(BUILDER).toContain("const [planEntrants, setPlanEntrants] = useState(String(OPENING_PLAN.entrants));");
     const opening = Number(/export const OPENING_PLAN = \{ entrants: (\d+),/.exec(MODEL)?.[1]);
     expect(opening, "model.ts OPENING_PLAN.entrants").toBeGreaterThan(1);
