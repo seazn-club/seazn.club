@@ -63,9 +63,9 @@ const STATES: State[] = [
   { name: "enterprise, pass held", viewer: "enterprise", passKey: PASS, paidPlan: true, lockReason: null, sellable: [], passAbovePro: true, step: "contact" },
 ];
 
-function Step({ out }: { out: { step?: LimitStep } }) {
-  out.step = useLimitStep();
-  return null;
+/** The refusal's reader, written into the markup so the test reads it back the way a page would show it. */
+function Step() {
+  return <span data-step={useLimitStep()} />;
 }
 
 /** What the pill says to do, from its destination and its own wording: the three outcomes carry three different links. */
@@ -87,7 +87,6 @@ function pillStep(html: string, key: string): LimitStep {
 }
 
 function both(s: State, key: string): { gate: LimitStep; hook: LimitStep } {
-  const out: { step?: LimitStep } = {};
   const provider = (children: React.ReactNode) => (
     <CompetitionPassProvider
       passKey={s.passKey}
@@ -100,9 +99,10 @@ function both(s: State, key: string): { gate: LimitStep; hook: LimitStep } {
       {children}
     </CompetitionPassProvider>
   );
-  renderToStaticMarkup(provider(<Step out={out} />));
+  const read = /data-step="([a-z]+)"/.exec(renderToStaticMarkup(provider(<Step />)))?.[1];
+  if (read !== "upgrade" && read !== "pass" && read !== "contact") throw new Error(`the refusal's reader rendered no step: ${String(read)}`);
   const html = renderToStaticMarkup(provider(<UpgradeGate feature={key} viewerPlan={s.viewer} compact />));
-  return { gate: pillStep(html, key), hook: out.step! };
+  return { gate: pillStep(html, key), hook: read };
 }
 
 describe("UpgradeGate and limitStep read one provider state and agree (D8b, M-b)", () => {

@@ -22,7 +22,7 @@ On the **Competition created** panel, press **Add division**. Later, open the co
 
 ## Format
 
-The step starts with a plan for your numbers. It asks for **Entrants**, **Courts** and **Hours**, and uses them for the estimates. The plan itself is not saved.
+The step starts with a plan for your numbers. It asks for **Entrants**, **Courts** and **Hours**, and uses them for the estimates. The plan itself is not saved. The **Entrants** box takes up to the lower of your plan's limit for this competition and the most the picked format can start. A number typed above that is cut to it, and a line under the box says which limit applied and what comes next: Pro, an [Event Pass](/help/billing/event-pass), or a message to us when neither is left.
 
 Below it, **Suggested formats** lists formats with the matches and the time each one needs for your numbers. For 16 entrants in badminton it starts with **Knockout**, then **Qualifying + Main draw**, **Knockout + Plate**, **Double elimination** and **Swiss**, and a button shows 11 more. **How this works →** and **Show example fixtures** sit below the list. The [format guides](/help/formats) explain each format. A knockout also asks how **Third place** is decided: **Shared** or **Play-off match**. A double elimination asks about the **Grand final**: **Reset if needed** or **Single match**. It opens at **Reset if needed**, and you can change it on the stage card until the first grand final has a result.
 

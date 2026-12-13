@@ -223,7 +223,7 @@ type CapInput = { entrantCap?: number | null; viewerPlan?: ViewerPlan };
 const viewWith = (template: string, entrants: number, cap: CapInput) =>
   formatPickerView({
     ...viewInput(template, entrants),
-    ...(cap.entrantCap !== undefined ? { entrantCap: { cap: cap.entrantCap, community: cap.viewerPlan === "community" } } : {}),
+    ...(cap.entrantCap !== undefined ? { entrantCap: { cap: cap.entrantCap, community: cap.viewerPlan === "community", proFigure: null } } : {}),
   });
 
 /** The builder as the page renders it, for a plan cap and a language. */
@@ -237,7 +237,7 @@ function renderBuilder(cap: CapInput, locale: (typeof LOCALES)[number]): string 
         sports={[BADMINTON]}
         recentSports={["badminton"]}
         viewerPlan={cap.viewerPlan ?? "community"}
-        {...(cap.entrantCap !== undefined ? { entrantCap: { cap: cap.entrantCap, community: cap.viewerPlan === "community" } } : {})}
+        {...(cap.entrantCap !== undefined ? { entrantCap: { cap: cap.entrantCap, community: cap.viewerPlan === "community", proFigure: null } } : {})}
       />
     </DictProvider>,
   );
@@ -392,7 +392,7 @@ describe.skipIf(!HAS_DB)("the builder states the plan and format entrant limits 
     const cap = await planFiniteInt(sql, "community", KEY);
     expect(capLine(null, null, true, false), "no plan cap and no maximum").toEqual({ kind: "none" });
     expect(capLineText({ kind: "none" }, (() => "should not be asked") as never, "en"), "nothing to say is no text, so the card prints no line").toBeNull();
-    expect(formatPickerView({ ...viewInput("league", 16), stages: [], entrantCap: { cap, community: true } }).capLine, "no drafts picked").toEqual({ kind: "none" });
+    expect(formatPickerView({ ...viewInput("league", 16), stages: [], entrantCap: { cap, community: true, proFigure: null } }).capLine, "no drafts picked").toEqual({ kind: "none" });
     expect(formatPickerView({ ...viewInput("league", 16), stages: [] }).capLine, "no drafts picked, no cap").toEqual({ kind: "none" });
     // Below, at and above the plan's figure: the plan variant only where the format can start MORE than the plan allows.
     expect(capLine(cap, cap - 1, true, false), "a format that starts fewer than the plan allows").toEqual({ kind: "format", max: cap - 1 });

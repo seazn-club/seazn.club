@@ -235,7 +235,7 @@ describe.skipIf(!HAS_DB)("a cut is never silent: every card, every limit (D8b)",
 });
 
 describe.skipIf(!HAS_DB)("the same wiring through the real provider: a held pass is sent to a conversation, never to Pro (D8b)", () => {
-  const render = (provider: React.ComponentProps<typeof CompetitionPassProvider>, viewerPlan: ViewerPlan, cap: number) =>
+  const render = (provider: Omit<React.ComponentProps<typeof CompetitionPassProvider>, "children">, viewerPlan: ViewerPlan, cap: number) =>
     renderToStaticMarkup(
       <DictProvider dict={uiEn as unknown as Dict} locale="en">
         <CompetitionPassProvider {...provider}>
