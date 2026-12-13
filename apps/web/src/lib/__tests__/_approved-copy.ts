@@ -269,7 +269,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "af50351e37d89e42",
   "47575ba7b53d0edb",
   "30d5c541b4a2dd45",
-  // PENDING the owner's sign-off (plan-limits PR 4 D3, 2026-12-13): the streaming bullet. Read against lib/stream-cost-line.ts + server/relay/domain/stream-cost.ts (own channel free on the event_pass row, Seazn and composed cost 1; V577).
+  // APPROVED 2026-12-13 by owner (plan-limits PR 4 D3): the streaming bullet. Read against lib/stream-cost-line.ts + server/relay/domain/stream-cost.ts (own channel free on the event_pass row, Seazn and composed cost 1; V577).
   "3402866c22833288",
   "df08806a9a15530e",
   "b90d6ce033e2aacc",
