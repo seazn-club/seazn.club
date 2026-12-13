@@ -58,7 +58,7 @@ async function division(
   competitionId: string,
   name: string,
   names: string[],
-  o: { kind?: "league" | "knockout" | "double_elim"; entrantKind?: "individual" | "pair"; start?: boolean; sport?: "badminton" | "football" } = {},
+  o: { kind?: "league" | "knockout" | "double_elim"; entrantKind?: "individual" | "pair" | "team"; start?: boolean; sport?: "badminton" | "football" } = {},
 ): Promise<Div> {
   const sport = o.sport ?? "badminton";
   const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${competitionId}/divisions`, "POST", {
@@ -68,7 +68,8 @@ async function division(
     config: {},
   });
   if (div.status >= 300 || !div.data) throw new Error(`division → ${div.status} ${JSON.stringify(div.error)}`);
-  const ents = await addEntrantsViaApi(request, div.data.id, names, o.entrantKind ?? "individual");
+  // A team sport takes teams: the entrants route refuses an individual football entrant with a 422 (`assertRosterFits`; `bracket-finish.spec.ts` seeds football the same way).
+  const ents = await addEntrantsViaApi(request, div.data.id, names, o.entrantKind ?? (sport === "football" ? "team" : "individual"));
   if (ents.status >= 300 || ents.ids.length !== names.length) throw new Error(`entrants → ${ents.status}`);
   const kind = o.kind ?? "league";
   const { stageId, fixtureIds } = await createStageAndGenerate(request, div.data.id, {
@@ -167,19 +168,25 @@ async function stepUntil(page: Page, where: () => Promise<boolean>, max = 16): P
   return false;
 }
 
-/** Every distinct turn of the cycle once, by hand, calling `visit` on each as it stands. Returns the keys it saw. */
+const isLive = (key: string): boolean => key.startsWith("live:");
+
+/** Every distinct turn of the cycle once, by hand, calling `visit` on each as it stands. Returns the keys it saw. A live match comes
+ *  round between every two scenes, so the SAME live key turning up again is no sign the cycle is over (stopping there walked three
+ *  scenes of a cycle of five): it ends when a scene comes round again, or at once when the screen has nothing but live turns. */
 async function walk(page: Page, visit: (key: string) => Promise<void>, max = 40): Promise<string[]> {
   const seen: string[] = [];
   let key = await turnOf(page);
-  for (let i = 0; i < max && key !== null && !seen.includes(key); i++) {
-    seen.push(key);
-    await visit(key);
+  for (let i = 0; i < max && key !== null; i++) {
+    if (seen.includes(key)) {
+      if (!isLive(key) || seen.every(isLive)) break;
+    } else {
+      seen.push(key);
+      await visit(key);
+    }
     key = await next(page);
   }
   return seen;
 }
-
-const isLive = (key: string): boolean => key.startsWith("live:");
 
 /** The names of the divisions the screen draws in a whole cycle: the division line of the frame on each turn. */
 async function divisionsOnScreen(page: Page): Promise<Set<string>> {
@@ -216,7 +223,8 @@ test.describe("hall TV slideshow", () => {
       await mark(page);
 
       expect((await start(request, div.id)).status).toBeLessThan(300);
-      // The screen's own poll (ten seconds with nothing in play) finds it: no reload.
+      // The screen's own poll finds it: no reload. A holding screen has no division to hear a start on, so it reads every ten seconds (PAGE_IDLE_MS,
+      // not the court screens' minute), and the holding turn gives way after its own nine.
       await expect(page.getByTestId("tvc-holding")).toHaveCount(0, { timeout: 45_000 });
       await expect(page.getByTestId("tvc-frame")).toBeVisible();
       expect(await kept(page), "the page was not reloaded").toBe(1);
@@ -517,9 +525,14 @@ test.describe("hall TV slideshow", () => {
     test.setTimeout(240_000);
     const comp = await newCompetition(request, "noqr");
     const div = await division(request, comp.id, "Open", ["Hana", "Arun", "Mei", "Joost"].map((n) => `${n} ${nonce()}`), { start: true });
-    const { courts } = await seedVenueWithCourts(request, [`Show Court ${nonce()}`]);
-    await plan(request, div.fixtureIds[0]!, courts[0]!.id);
-    await post(request, div.fixtureIds[0]!, "core.start");
+    const { courts } = await seedVenueWithCourts(request, [`Show Court ${nonce()}`, `Side Court ${nonce()}`]);
+    // A channel only has the scenes it has content for: a match in play on the court the QR belongs to, plus a result and an up next,
+    // so the cycle is a table, up next, results and the live match between them, and not the table and the live match alone.
+    const [live, done, upNext] = div.fixtureIds;
+    await plan(request, live!, courts[0]!.id);
+    await post(request, live!, "core.start");
+    await playOut(request, done!);
+    await plan(request, upNext!, courts[1]!.id);
     // The pair: a court screen of the same match with its scoring QR on, which DOES draw one.
     const court = await apiJson<{ id: string; code: string }>(request, `/api/v1/competitions/${comp.id}/tv-links`, "POST", { kind: "court", court_id: courts[0]!.id });
     expect(court.status, JSON.stringify(court.error)).toBeLessThan(300);
@@ -534,7 +547,7 @@ test.describe("hall TV slideshow", () => {
       await page.goto(`/tv/${link.code}`);
       await expect(page.getByTestId("tvc-turn")).toBeAttached();
       let checked = 0;
-      await walk(page, async (key) => {
+      const seen = await walk(page, async (key) => {
         expect(await page.locator('[data-testid^="tv-qr"], [data-testid*="qr"]').count(), `${key}: no QR`).toBe(0);
         expect(await page.locator("svg[role='img'][aria-label*='QR' i]").count(), `${key}: no QR image`).toBe(0);
         const html = await page.content();
@@ -542,6 +555,9 @@ test.describe("hall TV slideshow", () => {
         checked++;
       });
       expect(checked, "anti-vacuity: turns were checked").toBeGreaterThanOrEqual(3);
+      expect(checked, "every turn the walk reached was checked").toBe(seen.length);
+      expect(seen.some(isLive), "the live scene, which embeds the court's board and so could draw its QR, was one of them").toBe(true);
+      expect(seen.some((k) => !isLive(k)), "and so were scenes of the division").toBe(true);
     } finally {
       await close();
     }
@@ -550,7 +566,13 @@ test.describe("hall TV slideshow", () => {
   test("reduced motion draws no net line on a change of scene; the same change with motion on does draw it", async ({ browser, request }) => {
     test.setTimeout(150_000);
     const comp = await newCompetition(request, "motion");
-    await division(request, comp.id, "Open", ["Hana", "Arun", "Mei", "Joost"].map((n) => `${n} ${nonce()}`), { start: true });
+    const div = await division(request, comp.id, "Open", ["Hana", "Arun", "Mei", "Joost"].map((n) => `${n} ${nonce()}`), { start: true });
+    // A channel with ONE scene has nowhere for a key press to go (a started league nobody has played or planned is a table alone): a result
+    // and an up next make three, so every press is a change of scene.
+    const { courts } = await seedVenueWithCourts(request, [`Show Court ${nonce()}`]);
+    const [done, upNext] = div.fixtureIds;
+    await playOut(request, done!);
+    await plan(request, upNext!, courts[0]!.id);
     const link = await slideshowLink(request, comp.id);
 
     const reduced = await anonymous(browser, { reducedMotion: "reduce" });
