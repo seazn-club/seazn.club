@@ -40,14 +40,14 @@ const input = {
 };
 
 describe("buildPublicDivisionSlides", () => {
-  it("builds standings + pinned in-play + upcoming + bracket slides", async () => {
+  it("builds standings + upcoming + bracket slides (a match in play is no slide: the channel reads those live)", async () => {
     const slides = await buildPublicDivisionSlides(input);
     const kinds = slides.map((s) => s.kind);
-    expect(kinds).toEqual(["standings", "fixtures", "fixtures", "bracket"]);
+    expect(kinds).toEqual(["standings", "fixtures", "bracket"]);
     // X-BD-7 (owner R24): a group stage of ONE pool is headed by the stage's name alone — never "Groups — Group A".
     expect(slides[0]).toMatchObject({ caption: input.stages[0]!.name });
-    expect(slides[1]).toMatchObject({ title: "In play", pinned: true });
-    const bracket = slides[3] as { fixtures: { home: string | null }[] };
+    expect(slides[1]).toMatchObject({ scene: "upnext", title: "Coming up" });
+    const bracket = slides[2] as { fixtures: { home: string | null }[] };
     // A summary with a headline and nothing structured keeps it, as text.
     expect(bracket.fixtures[0]).toMatchObject({ home: "Mexico", score: { kind: "text", text: "1–0" } });
   });
@@ -63,44 +63,6 @@ describe("buildPublicDivisionSlides", () => {
       })),
     });
     expect(slides.some((s) => s.kind === "bracket")).toBe(false);
-  });
-
-  it("no live matches ⇒ no pinned slide", async () => {
-    const slides = await buildPublicDivisionSlides({
-      ...input,
-      fixtures: input.fixtures.map((f) => ({ ...f, status: "scheduled", summary: null })),
-    });
-    expect(slides.every((s) => !("pinned" in s) || s.pinned !== true)).toBe(true);
-  });
-});
-
-// Review 2026-12-08: "In play" was the one uncapped score list — 24 live matches ran into the sponsor strip on a 720px screen.
-describe("buildPublicDivisionSlides — more live matches than a slide holds are split over pages", () => {
-  const liveSlides = async (count: number) => {
-    const slides = await buildPublicDivisionSlides({
-      ...input,
-      fixtures: Array.from({ length: count }, (_, i) => ({
-        id: `m${i}`, stage_id: "sg", round_no: 0, seq_in_round: i + 1,
-        home_entrant_id: "e1", away_entrant_id: "e2", status: "in_play", summary: null,
-      })),
-    });
-    return slides.filter((s) => s.kind === "fixtures");
-  };
-
-  it("empty case, one match, a full slide and one over: pages of at most sixteen, none lost (6 counts)", async () => {
-    const want: [number, number[]][] = [[0, []], [1, [1]], [16, [16]], [17, [16, 1]], [24, [16, 8]], [40, [16, 16, 8]]];
-    let checked = 0;
-    for (const [count, sizes] of want) {
-      const pages = await liveSlides(count);
-      expect(pages.map((p) => p.items.length), `${count} live`).toEqual(sizes);
-      expect(pages.every((p) => p.pinned === true), `${count} live: every page pins`).toBe(true);
-      expect(pages.map((p) => p.page), `${count} live: page of pages`).toEqual(
-        sizes.length > 1 ? sizes.map((_, i) => ({ n: i + 1, of: sizes.length })) : sizes.map(() => undefined),
-      );
-      expect(new Set(pages.map((p) => p.pinGroup)).size, `${count} live: one group`).toBe(sizes.length === 0 ? 0 : 1);
-      checked++;
-    }
-    expect(checked).toBe(6);
   });
 });
 
@@ -262,7 +224,7 @@ describe("buildPublicDivisionSlides — consent masking (RS008 review fix #2)", 
 
 // N1c c3 — the public kiosk (/present) printed the organiser board's "Winner of
 // R1·2" for a knockout side still waiting on a match, and English slide titles
-// ("In play" / "Latest results" / "Coming up") whatever the org's language. A
+// ("Latest results" / "Coming up") whatever the org's language. A
 // venue screen now reads the waiting side through the public round namer, the
 // same words the hub, the match centre and the division page use, and every
 // fixtures-slide title from the dictionary in the org's locale. Expectations
@@ -288,7 +250,7 @@ describe("buildPublicDivisionSlides — waiting sides name their feeder's ROUND;
       },
     ],
   };
-  const TITLE_KEYS = ["slideshow.slide.inPlay", "slideshow.slide.latestResults", "slideshow.slide.comingUp"] as const;
+  const TITLE_KEYS = ["slideshow.slide.latestResults", "slideshow.slide.comingUp"] as const;
 
   for (const locale of ["en", "fr"] as const) {
     it(`${locale}: the fixtures slide AND the bracket slide name the final's waiting sides by the semi-finals' round, never an R·code`, async () => {
@@ -377,7 +339,7 @@ describe("buildPublicDivisionSlides — waiting sides name their feeder's ROUND;
     expect([final.home, final.away], "the fixtures slide still shows an unfed seat").toEqual(expected);
   });
 
-  it("fr: the in-play, latest-results and coming-up slides take their titles from the dictionary in the org's locale", async () => {
+  it("fr: the latest-results and coming-up slides take their titles from the dictionary in the org's locale", async () => {
     const slides = await buildPublicDivisionSlides({ ...knockout, orgLocale: "fr" });
     for (const k of TITLE_KEYS) expect(msgFor("fr", k), `the premise: fr ${k} differs from en`).not.toBe(msgFor("en", k));
     const titles = slides.filter((s) => s.kind === "fixtures").map((s) => (s as { title: string }).title);

@@ -28,6 +28,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("next/font/google", () => ({
   Barlow_Condensed: () => ({ variable: "(display-font-variable)", className: "" }),
+  // The hall TV channel's face (components/tv/core/tv-face.ts), imported by the boards' screen.
+  Archivo: () => ({ variable: "(tv-font-variable)", className: "" }),
 }));
 
 // Sentinels rather than Next's own control-flow errors: three branches here end
@@ -63,9 +65,16 @@ vi.mock("@/server/public-site/data", async (importOriginal) => ({
   getPublicDivision: stub.getPublicDivision,
 }));
 vi.mock("@/server/slug-resolve", () => ({ sharedRenameTarget: stub.sharedRenameTarget }));
-// The board's slides are not what this file is about; building them for real
-// would drag the whole read model in.
-vi.mock("@/server/slideshow-data", () => ({ buildPublicDivisionSlides: async () => [] }));
+// The board's turns are not what this file is about: the channel's two reads that touch the database (what finished when, and what
+// is on court) answer "nothing", and the divisions here hold no matches, so no deck has anything to build for real.
+vi.mock("@/server/tv/channel/deck", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  finishTimesOf: async () => new Map(),
+}));
+vi.mock("@/server/tv/court-view", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  liveCourtMatches: async () => [],
+}));
 
 import KioskOrgLayout from "../layout";
 import PresentCompetitionPage from "../[competitionSlug]/present/page";

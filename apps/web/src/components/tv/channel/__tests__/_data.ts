@@ -13,8 +13,6 @@ export const table = (stage: string, page = 1, of = 1): Slide => ({
   ...(of > 1 ? { page: { n: page, of } } : {}),
 });
 export const list = (scene: "results" | "upnext"): Slide => ({ kind: "fixtures", key: scene, scene, division: "x", title: scene, items: [] });
-/** The deck's own cached "in play" slide: as old as the deck, so the channel never rotates it. */
-export const staleLive = (): Slide => ({ kind: "fixtures", key: "live:1", scene: "live", division: "x", title: "In play", items: [] });
 /** A knockout of two: one final, so one turn under the slide's own key. A slide with no match is no turn at all. */
 export const bracket = (stage: string): Slide => ({
   kind: "bracket",

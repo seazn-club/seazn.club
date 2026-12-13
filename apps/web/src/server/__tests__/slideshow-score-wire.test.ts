@@ -1,6 +1,7 @@
 // Owner layout A (2026-12-08): a slide row carries the score as the TV scoreboard's parts (`lib/slide-score.ts`), never as the
 // engine's headline string ("3 — 2 · 6–3 4–6 7–6(5) 2–6 7–6(9)" ran off the screen). The builder's own output over the engine's
-// real fold, for both of its surfaces' rows: the fixtures slides and the bracket slide. (The shaping itself, every sport, is
+// real fold, for both of its surfaces' rows: the fixtures slides and the bracket slide. A match in play is on the bracket slide only
+// (the hall TV channel draws it from its own live read, not from a slide). (The shaping itself, every sport, is
 // `lib/__tests__/slide-score.test.ts`.)
 import { describe, expect, it } from "vitest";
 import { foldMatchWithStoppage, outcomeOf, summaryOf, type EventEnvelope } from "@seazn/engine/core";
@@ -82,12 +83,13 @@ describe("a slide row's score is the scoreboard's parts, never the headline stri
     expect(checked).toBe(2);
   });
 
-  it("the live match: the set in play and the game's points are live columns; nobody has won", async () => {
+  it("the live match, on its bracket node: the set in play and the game's points are live columns; nobody has won", async () => {
     const slides = await buildPublicDivisionSlides(input());
-    const row = rowsOf(slides).find((r) => r.status === "in_play")!;
-    expect(columnsOf(row.score)).toEqual([["0", "0"], ["15", "40"]]);
-    expect(row.score).toMatchObject({ columns: [{ kind: "current" }, { kind: "points" }] });
-    expect(row.winner).toBeUndefined();
+    expect(rowsOf(slides).filter((r) => r.status === "in_play"), "premise: a match in play is on no fixtures slide").toEqual([]);
+    const node = nodesOf(slides).find((n) => n.id === "k2")!;
+    expect(columnsOf(node.score)).toEqual([["0", "0"], ["15", "40"]]);
+    expect(node.score).toMatchObject({ columns: [{ kind: "current" }, { kind: "points" }] });
+    expect(node.winner).toBeUndefined();
   });
 
   it("an unplayed match carries no score and no winner", async () => {
@@ -102,12 +104,12 @@ describe("a slide row's score is the scoreboard's parts, never the headline stri
     const base = input("fr");
     const slides = await buildPublicDivisionSlides({
       ...base,
-      fixtures: [{ ...base.fixtures[1]!, summary: adv.summary }],
+      fixtures: base.fixtures.map((f) => (f.id === "k2" ? { ...f, summary: adv.summary } : f)),
     });
     const fr = await getDictionary("fr", "public");
     const word = t(fr, "matchCentre.level.advantage");
     expect(word, "premise: the key resolves").not.toContain("matchCentre.");
-    expect(columnsOf(rowsOf(slides)[0]!.score).at(-1)).toEqual([word, "40"]);
+    expect(columnsOf(nodesOf(slides).find((n) => n.id === "k2")!.score).at(-1)).toEqual([word, "40"]);
   });
 });
 
@@ -123,7 +125,8 @@ async function oneRow(locale: string, key: string, variant: string, overrides: o
   const outcome = outcomeOf(mod as never, folded);
   const slides = await buildPublicDivisionSlides({
     division: { id: "d1", name: "Open", sport_key: key, module_version: mod.version },
-    stages: [{ id: "sk", kind: "league", name: "League" }],
+    // A knockout of one: a decided match is on a results row AND on its node, a match in play on its node alone.
+    stages: [{ id: "sk", kind: "knockout", name: "Final" }],
     pools: [],
     standings: [],
     entrants: [
@@ -135,7 +138,9 @@ async function oneRow(locale: string, key: string, variant: string, overrides: o
     ],
     orgLocale: locale,
   });
-  const score = rowsOf(slides)[0]!.score;
+  const item = rowsOf(slides)[0] ?? nodesOf(slides).find((n) => n.id === "m1");
+  if (item === undefined) throw new Error("the match is on neither a row nor a node");
+  const score = item.score;
   if (score === null || score.kind !== "board") throw new Error(`not a scoreboard: ${JSON.stringify(score)}`);
   return score;
 }

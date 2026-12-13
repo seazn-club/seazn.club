@@ -288,7 +288,7 @@ const deckOf = (ch: ChannelData, d: Div): DivisionDeck => {
   if (!found) throw new Error(`no deck for ${d.name}`);
   return found;
 };
-const itemsOf = (deck: DivisionDeck, scene: "results" | "upnext" | "live"): FixtureSlideItem[] =>
+const itemsOf = (deck: DivisionDeck, scene: "results" | "upnext"): FixtureSlideItem[] =>
   deck.slides.flatMap((s) => (s.kind === "fixtures" && s.scene === scene ? s.items : []));
 const matchups = (items: readonly { home: string; away: string }[]) => items.map((i) => `${i.home} v ${i.away}`);
 const liveIds = (ch: ChannelData) => ch.live.map((l) => l.match.fixtureId);
@@ -737,14 +737,13 @@ describe.skipIf(!HAS_DB)("the names on a venue screen", () => {
       table: adults.slides.filter((s) => s.kind === "standings"),
       results: itemsOf(adults, "results"),
       upNext: itemsOf(adults, "upnext"),
-      liveSlide: itemsOf(adults, "live"),
       live: ch.live,
     };
     for (const [surface, value] of Object.entries(surfaces)) {
       const masked = ["bracket", "crown"].includes(surface) ? ["Zorana Q.", "Piet M.", "Ines T.", "Olu P."] : ["Miles G."];
       expect(masked.flatMap((m) => mentions(value, m)).length, `${surface} names a masked player`).toBeGreaterThan(0);
     }
-    expect(Object.keys(surfaces)).toHaveLength(7);
+    expect(Object.keys(surfaces)).toHaveLength(6);
     expect(mentions(ch, "Ada Brackenridge").length, "the pair: nobody else is cut").toBeGreaterThan(0);
 
     // An opt-out after the deck is stored: the next read is masked.

@@ -1,17 +1,18 @@
 export const revalidate = 30;
-// Public presentation mode — competition (v13/PROMPT-64): rotates every
-// division's slides (standings / fixtures / live-pinned / bracket) on one
-// no-login kiosk URL. Public read models only; private competitions 404.
+// Public presentation mode — competition (v13/PROMPT-64): the hall TV channel (tables, up next, results and brackets of every
+// division in turn, a match on court between them) on one no-login kiosk URL. Public read models only; private competitions 404.
+// Hall TV slideshow, Task 8: the channel's own screen (`ChannelScreen`) replaces the old board; this address keeps its cached
+// 45 s refresh, shows no running time and carries no sponsors (the public read has none to give).
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { getPublicCompetition } from "@/server/public-site/data";
-import { readEveryPublicDivision } from "@/server/public-site/read-every-division";
 import { sharedRenameTarget } from "@/server/slug-resolve";
-import { buildPublicDivisionSlides, type Slide } from "@/server/slideshow-data";
-import { slideshowLabels } from "@/server/slideshow-labels";
-import { Slideshow } from "@/components/v2/slideshow";
+import { channelWords } from "@/server/slideshow-labels";
+import { publicChannel } from "@/server/tv/channel/view";
+import { ChannelScreen } from "@/components/tv/channel/channel-screen";
+import { PUBLIC_REFRESH_MS, SAFETY_READ_MS } from "@/components/tv/channel/channel-clock";
+import { tvLabelsFrom } from "@/components/tv/core/tv-labels";
 import { kioskHubHref } from "@/components/public-site/kiosk-phone-card-logic";
-import { publicThemeStyle } from "@/lib/public-theme";
 import { toLocale } from "@/lib/i18n-constants";
 import { getDictionary, t } from "@/lib/i18n";
 import { routes } from "@/lib/routes";
@@ -45,8 +46,9 @@ export default async function PresentCompetitionPage({
   params: Promise<{ orgSlug: string; competitionSlug: string }>;
 }) {
   const { orgSlug, competitionSlug } = await params;
-  const shell = await getPublicCompetition(orgSlug, competitionSlug);
-  if (!shell) {
+  // One read answers the gate and the screen: null is what `getPublicCompetition` says for an unknown or private competition.
+  const data = await publicChannel({ orgSlug, competitionSlug });
+  if (data === null) {
     // K fix round, F2 + F3: a kiosk URL gets printed on a poster and stuck to a
     // wall, so it has to survive a rename that the hub link already survives.
     // The whole path is passed, not just the org slug — `sharedRenameTarget`
@@ -63,31 +65,23 @@ export default async function PresentCompetitionPage({
     if (renamed) permanentRedirect(`${renamed}/present`);
     notFound();
   }
-  // Every division at once, each one query at a time (see `readEveryPublicDivision`).
-  const divisions = await readEveryPublicDivision(orgSlug, competitionSlug, shell.divisions);
-  const decks = await Promise.all(
-    divisions.map(async (data) =>
-      // P6 fix round 1, finding #2 (CRITICAL) — org.default_locale, not
-      // English by construction: the builder has no request scope, and since
-      // N1c c3 it loads the org-locale dictionaries itself (async, no database).
-      data === null ? [] : await buildPublicDivisionSlides({ ...data, orgLocale: data.org.default_locale }),
-    ),
-  );
-  const slides: Slide[] = decks.flat();
+  // R10e u1: the screen's own strings (the phone card's too) in the org's locale, the one every division deck is built in.
+  const words = channelWords(data.locale);
   return (
-    <Slideshow
-      title={shell.competition.name}
-      slides={slides}
+    <ChannelScreen
+      data={data}
+      // The public kiosk polls the cached page (no push, no `divisionIds`): the old board's own cadence, 45 s.
+      feed={{ kind: "page", realtime: false, liveMs: PUBLIC_REFRESH_MS, idleMs: PUBLIC_REFRESH_MS, safetyMs: SAFETY_READ_MS }}
+      words={words}
+      tvLabels={tvLabelsFrom(await getDictionary(data.locale, "public"))}
+      clockLocale={words.clockLocale}
+      chrome={words.kiosk}
       backHref={routes.publicHub(orgSlug, competitionSlug)}
-      // The public kiosk passes no `divisionIds` and no `realtime`, so it polls (unchanged by realtime push nudges).
-      competitionId={shell.competition.id}
+      // The public screen shows no running time or sport clock: the cached page cannot keep one honest.
+      matchTime={false}
       // C1 (OWNER RULING 2026-09-15): a phone gets a "made for a TV" card whose
       // Open the live page goes to the competition's hub.
       liveHref={kioskHubHref(orgSlug, competitionSlug)}
-      themeStyle={publicThemeStyle(shell.competition.branding)}
-      // R10e u1: the board's own strings (the card's too) in the org's locale,
-      // the same one every division deck above is built in.
-      labels={slideshowLabels(shell.org.default_locale)}
     />
   );
 }

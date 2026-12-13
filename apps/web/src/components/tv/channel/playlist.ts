@@ -39,11 +39,11 @@ const rankOf = (kind: SceneKind): number => {
 /** Sorts before every division, so whatever follows a holding screen starts at the first scene. */
 const HOLDING: Turn = { kind: "holding", key: "holding", order: [-1, -1, -1], divisionId: null, ms: SCENE_MS };
 
-/** The scene a deck's slide is. A cached "in play" slide is none: live matches come from the read's own list, which is current. */
-function kindOf(slide: Slide): "table" | "upnext" | "bracket" | "results" | null {
+/** The scene a deck's slide is. A match in play is no slide of a deck: live matches come from the read's own list, which is current. */
+function kindOf(slide: Slide): "table" | "upnext" | "bracket" | "results" {
   if (slide.kind === "standings") return "table";
   if (slide.kind === "bracket") return "bracket";
-  return slide.scene === "live" ? null : slide.scene;
+  return slide.scene;
 }
 
 function divisionTurns(deck: DivisionDeck, index: number): Turn[] {

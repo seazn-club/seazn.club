@@ -9,7 +9,7 @@ import { listEntrants } from "@/server/usecases/entrants";
 import { listEntrantLogoUrls } from "@/server/usecases/teams";
 import { hasFeature } from "@/lib/entitlements";
 import { anyOptedOut, resolvePersonDisplayName } from "@/lib/name-display";
-import { BRACKET_SLIDE_KINDS, bracketSlideLaysOut } from "@/components/v2/slideshow-rotation";
+import { BRACKET_SLIDE_KINDS, bracketSlideLaysOut } from "@/lib/bracket-slide-kinds";
 import { isByeLine } from "@/lib/bye-line";
 import { TABLE_KINDS } from "@/server/engine-db/competition/kinds";
 import { resolveLogoUrl } from "@/server/public-site/data";
@@ -367,17 +367,12 @@ export type Slide =
     }
   | {
       kind: "fixtures";
-      /** `results`, `upnext` or `live:{page}`. */
+      /** `results` or `upnext`. A match in play is no slide: the channel draws it from the live read (`ChannelData.live`). */
       key: string;
-      scene: "results" | "upnext" | "live";
+      scene: "results" | "upnext";
       division: string;
       title: string;
       items: FixtureSlideItem[];
-      /** v13: the live slide pins — the rotation returns to it every other
-       *  step while matches are in play (slideshow-rotation.ts). */
-      pinned?: boolean;
-      /** A live list longer than a slide (`SLIDE_ROWS`) is split: the pages share a group, and each says which it is. */
-      pinGroup?: string;
       page?: SlidePage;
     }
   | {
@@ -665,11 +660,9 @@ export async function readDivisionBoard(
   });
 
   const ordered = matchesInDrawOrder(stages, fixtures);
-  const live = fixtures.filter((f) => f.status === "in_play").map(item);
   const results = latestResults(ordered, finishedAt).map(item);
   const upcoming = upNext(ordered, opts.upNextOnly).map(item);
 
-  slides.push(...inPlaySlides(divisionId, divisionName, ui("slideshow.slide.inPlay"), live));
   slides.push(...listSlides(divisionName, "results", ui("slideshow.slide.latestResults"), results));
   slides.push(...listSlides(divisionName, "upnext", ui("slideshow.slide.comingUp"), upcoming));
 
@@ -861,10 +854,6 @@ function statusTagOf(
   return words === null ? {} : { statusTag: words };
 }
 
-/** The most matches one fixtures slide holds: two columns of eight, which a 720px screen still reads. The other score lists are
- *  already shorter (`RESULT_ROWS`, `UP_NEXT_ROWS`). */
-const SLIDE_ROWS = 16;
-
 /** The most rows one standings slide holds: what a 720px screen shows at the board's own sizes. */
 const STANDINGS_ROWS = 8;
 
@@ -872,11 +861,6 @@ const STANDINGS_ROWS = 8;
 function pagesOf<T>(list: readonly T[], size: number): { items: T[]; page?: SlidePage }[] {
   const of = Math.ceil(list.length / size);
   return Array.from({ length: of }, (_, i) => ({ items: list.slice(i * size, (i + 1) * size), ...(of > 1 ? { page: { n: i + 1, of } } : {}) }));
-}
-
-/** The "In play" slides: none, one, or as many pages as the live matches need — nothing runs off a kiosk, which cannot scroll. */
-function inPlaySlides(divisionId: string, division: string, title: string, live: FixtureSlideItem[]): Slide[] {
-  return pagesOf(live, SLIDE_ROWS).map((page, i) => ({ kind: "fixtures", key: `live:${i + 1}`, scene: "live", division, title, ...page, pinned: true, pinGroup: `live:${divisionId}` }));
 }
 
 /** The Results or Up next slide: none for an empty list. */
@@ -1097,10 +1081,8 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     roundName: namer.roundLabel(f.id) ?? "",
   });
   const ordered = matchesInDrawOrder(data.stages, data.fixtures);
-  const live = data.fixtures.filter((f) => f.status === "in_play").map(item);
   const results = latestResults(ordered, data.finishedAt ?? new Map()).map(item);
   const upcoming = upNext(ordered).map(item);
-  slides.push(...inPlaySlides(data.division.id, data.division.name, lookup("slideshow.slide.inPlay"), live));
   slides.push(...listSlides(data.division.name, "results", lookup("slideshow.slide.latestResults"), results));
   slides.push(...listSlides(data.division.name, "upnext", lookup("slideshow.slide.comingUp"), upcoming));
 

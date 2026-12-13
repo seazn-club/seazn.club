@@ -19,7 +19,7 @@ import {
 } from "../playlist";
 import type { ChannelData, DivisionDeck } from "../types";
 import { bracketSlide } from "./_bracket";
-import { bracket, channel, deck, list, onCourt, staleLive, table } from "./_data";
+import { bracket, channel, deck, list, onCourt, table } from "./_data";
 
 /** `n` turns forward from `from`: the turns in order, and the cursor after the last. */
 function walk(playlist: Playlist, n: number, from: Cursor = START): { turns: Turn[]; cursor: Cursor } {
@@ -60,9 +60,7 @@ describe("the playlist: the empty cases", () => {
   });
 
   it("a started channel with nothing to show is also the holding turn, never an empty playlist", () => {
-    for (const data of [channel([deck("d1", [])]), channel([deck("d1", [staleLive()])])]) {
-      expect(keys(playlistOf(data).main)).toEqual(["holding"]);
-    }
+    expect(keys(playlistOf(channel([deck("d1", [])])).main)).toEqual(["holding"]);
   });
 
   it("stepping a playlist with no turn at all is refused by name, never a made-up turn", () => {
@@ -96,9 +94,9 @@ describe("the playlist: order and rail", () => {
   const rail = (playlist: Playlist, key: string) => railOf([...playlist.main, ...playlist.live].find((t) => t.key === key)!, playlist);
 
   it("rail order is Table, Up next, Bracket, Results; a scene with nothing is not on it", () => {
-    // The deck's own slide order is the builder's (tables, live, results, up next, bracket), never the rail's.
+    // The deck's own slide order is the builder's (tables, results, up next, bracket), never the rail's.
     const data = channel([
-      deck("d1", [table("g"), staleLive(), list("results"), list("upnext"), bracket("k")]),
+      deck("d1", [table("g"), list("results"), list("upnext"), bracket("k")]),
       deck("d2", [table("g2"), list("results")]),
     ]);
     const playlist = playlistOf(data);
@@ -254,12 +252,6 @@ describe("the playlist: live matches", () => {
     expect(playlist.main.every((t) => t.ms === 9_000)).toBe(true);
     expect(playlist.live.every((t) => t.ms === 10_000 && t.kind === "live")).toBe(true);
     expect(playlist.live.map((t) => t.divisionId)).toEqual(["d1", "d2", "d1"]);
-  });
-
-  it("the deck's own cached in-play slide is never a turn: live is the read's own list", () => {
-    const playlist = playlistOf(channel([deck("d1", [staleLive(), list("results")])]));
-    expect(keys(playlist.main)).toEqual(["d1:results"]);
-    expect(playlist.live).toEqual([]);
   });
 });
 

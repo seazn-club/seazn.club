@@ -1,17 +1,18 @@
 export const revalidate = 30;
 // Public presentation mode — division (v13/PROMPT-64): a no-login, shareable
-// kiosk URL an organiser points a venue screen at. Reuses the noticeboard
-// <Slideshow> with slides built from the PUBLIC read models (consent and
-// visibility enforced by the public_* views); a private competition 404s.
+// kiosk URL an organiser points a venue screen at. The hall TV channel (`ChannelScreen`, Task 8) with decks built from the PUBLIC
+// read models (consent and visibility enforced by the public_* views); a private competition 404s. It keeps its cached 45 s
+// refresh, shows no running time and carries no sponsors.
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { getPublicDivision } from "@/server/public-site/data";
 import { sharedRenameTarget } from "@/server/slug-resolve";
-import { buildPublicDivisionSlides } from "@/server/slideshow-data";
-import { slideshowLabels } from "@/server/slideshow-labels";
-import { Slideshow } from "@/components/v2/slideshow";
+import { channelWords } from "@/server/slideshow-labels";
+import { publicChannel } from "@/server/tv/channel/view";
+import { ChannelScreen } from "@/components/tv/channel/channel-screen";
+import { PUBLIC_REFRESH_MS, SAFETY_READ_MS } from "@/components/tv/channel/channel-clock";
+import { tvLabelsFrom } from "@/components/tv/core/tv-labels";
 import { kioskHubHref } from "@/components/public-site/kiosk-phone-card-logic";
-import { publicThemeStyle } from "@/lib/public-theme";
 import { toLocale } from "@/lib/i18n-constants";
 import { getDictionary, t } from "@/lib/i18n";
 import { routes } from "@/lib/routes";
@@ -46,8 +47,9 @@ export default async function PresentDivisionPage({
   params: Promise<{ orgSlug: string; competitionSlug: string; divisionSlug: string }>;
 }) {
   const { orgSlug, competitionSlug, divisionSlug } = await params;
-  const data = await getPublicDivision(orgSlug, competitionSlug, divisionSlug);
-  if (!data) {
+  // One read answers the gate and the screen: null is what `getPublicDivision` says for an unknown or private division.
+  const data = await publicChannel({ orgSlug, competitionSlug, divisionSlug });
+  if (data === null) {
     // K fix round, F2 + F3 — same rule as the competition board beside this
     // one, one level deeper: the full path goes in, so a renamed org keeps
     // `/{comp}/{div}` and a renamed competition keeps `/{div}`, and the
@@ -57,24 +59,22 @@ export default async function PresentDivisionPage({
     if (renamed) permanentRedirect(`${renamed}/present`);
     notFound();
   }
-  // P6 fix round 1, finding #2 (CRITICAL) — org.default_locale, not English
-  // by construction: the builder has no request scope, and since N1c c3 it
-  // loads the org-locale dictionaries itself (async, no database).
-  const slides = await buildPublicDivisionSlides({ ...data, orgLocale: data.org.default_locale });
+  // R10e u1: the screen's own strings (the phone card's too) in the same locale as its slides.
+  const words = channelWords(data.locale);
   return (
-    <Slideshow
-      title={`${data.competition.name} · ${data.division.name}`}
-      slides={slides}
+    <ChannelScreen
+      data={data}
+      // The public kiosk polls the cached page (no push): the old board's own cadence, 45 s.
+      feed={{ kind: "page", realtime: false, liveMs: PUBLIC_REFRESH_MS, idleMs: PUBLIC_REFRESH_MS, safetyMs: SAFETY_READ_MS }}
+      words={words}
+      tvLabels={tvLabelsFrom(await getDictionary(data.locale, "public"))}
+      clockLocale={words.clockLocale}
+      chrome={words.kiosk}
       backHref={routes.publicHub(orgSlug, competitionSlug, divisionSlug)}
-      // The public kiosk passes no `divisionIds` and no `realtime`, so it polls (unchanged by realtime push nudges).
-      competitionId={data.competition.id}
+      matchTime={false}
       // C1 (OWNER RULING 2026-09-15): a phone gets a "made for a TV" card whose
       // Open the live page goes to the hub, filtered to this division.
       liveHref={kioskHubHref(orgSlug, competitionSlug, divisionSlug)}
-      themeStyle={publicThemeStyle(data.competition.branding)}
-      // R10e u1: the board's own strings (the card's too) in the same locale
-      // as its slides.
-      labels={slideshowLabels(data.org.default_locale)}
     />
   );
 }

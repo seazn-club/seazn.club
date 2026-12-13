@@ -12,33 +12,30 @@
 // so each case asserts BOTH directions: the passed competition's board pushes
 // live, and a second, unpassed competition in the SAME org does not.
 //
-// The page's data seams (auth, division/competition reads, slide building,
-// sponsors) are stubbed — the resolver and the database are NOT, because the
-// pass overlay is the thing under test. The pages return the <Slideshow>
-// element directly, so the prop is read off it without rendering.
+// The page's data seams (auth, division/competition reads, the channel read)
+// are stubbed — the resolver and the database are NOT, because the pass
+// overlay is the thing under test. The pages return the <ChannelScreen>
+// element directly, so its feed is read off it without rendering. (Hall TV
+// slideshow, Task 8: the channel replaced the old board; `realtime` now rides
+// in the `page` feed, and the competition the screen asks the division door
+// for is the channel data's own.)
 //
 // Real Postgres required; skipped without DATABASE_URL. Seeds are run-unique.
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-const {
-  requireResourcePageAuth, getCompetition, listDivisions, getDivision,
-  buildDivisionSlides, orgBoardChrome, resolveSponsors,
-} = vi.hoisted(() => ({
+const { requireResourcePageAuth, getCompetition, getDivision, signedInChannel } = vi.hoisted(() => ({
   requireResourcePageAuth: vi.fn(),
   getCompetition: vi.fn(),
-  listDivisions: vi.fn(),
   getDivision: vi.fn(),
-  buildDivisionSlides: vi.fn(),
-  orgBoardChrome: vi.fn(),
-  resolveSponsors: vi.fn(),
+  signedInChannel: vi.fn(),
 }));
 
 vi.mock("@/server/page-auth", () => ({ requireResourcePageAuth }));
 vi.mock("@/server/usecases/competitions", () => ({ getCompetition }));
-vi.mock("@/server/usecases/divisions", () => ({ listDivisions, getDivision }));
-vi.mock("@/server/slideshow-data", () => ({ buildDivisionSlides, orgBoardChrome }));
-vi.mock("@/server/usecases/sponsors", () => ({ resolveSponsors }));
+vi.mock("@/server/usecases/divisions", () => ({ getDivision }));
+vi.mock("@/server/tv/channel/view", () => ({ signedInChannel }));
+vi.mock("next/font/google", () => ({ Archivo: () => ({ variable: "font-tv-sentinel", className: "" }) }));
 
 import { sql } from "@/lib/db";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
@@ -91,10 +88,14 @@ function arm(orgId: string, orgSlug: string): void {
     canScore: true,
   }));
   getCompetition.mockResolvedValue({ id: "c", name: "Cup", slug: "cup", branding: {} });
-  listDivisions.mockResolvedValue([]);
-  buildDivisionSlides.mockResolvedValue([]);
-  orgBoardChrome.mockResolvedValue({ branding: null, logo: null, themed: false });
-  resolveSponsors.mockResolvedValue([]);
+  // The channel read is the one seam stubbed: it answers with the competition it was ASKED for, so a page that asked for the wrong one
+  // shows in the data it hands the screen.
+  signedInChannel.mockImplementation(async (_auth: unknown, target: { competitionId: string; divisionId?: string }) => ({
+    state: "on_air",
+    competitionId: target.competitionId,
+    divisions: [],
+    live: [],
+  }));
 }
 
 afterAll(async () => {
@@ -120,12 +121,14 @@ describe.skipIf(!HAS_DB)("noticeboard slideshows resolve `realtime` against thei
 
     // RED before the fix: `realtime` was resolved org-wide, so the pass was
     // invisible and BOTH boards came back false.
-    expect(passed.props.realtime).toBe(true);
+    expect(passed.props.feed.realtime).toBe(true);
     // The pass lifts ONE competition — a sibling board must stay static.
-    expect(plain.props.realtime).toBe(false);
-    // Realtime push nudges (Task 13): the board asks THIS competition's division door for its private topics.
-    expect(passed.props.competitionId).toBe(passedId);
-    expect(plain.props.competitionId).toBe(plainId);
+    expect(plain.props.feed.realtime).toBe(false);
+    // Realtime push nudges (Task 13): the screen asks THIS competition's division door for its private topics, from the data it was given.
+    expect(passed.props.data.competitionId).toBe(passedId);
+    expect(plain.props.data.competitionId).toBe(plainId);
+    // Both asked the channel for the whole competition, never a division.
+    expect(signedInChannel.mock.calls.map(([, target]) => target)).toEqual([{ competitionId: passedId }, { competitionId: plainId }]);
     // C1 (OWNER RULING 2026-09-15): an organiser board opened on a phone shows
     // the same "made for a TV" card as the public kiosk. Its Open the live
     // page goes to the board's own console page, where its back link goes.
@@ -149,11 +152,15 @@ describe.skipIf(!HAS_DB)("noticeboard slideshows resolve `realtime` against thei
     });
     const plain = await DivisionSlideshowPage({ params: Promise.resolve({ id: "d2" }) });
 
-    expect(passed.props.realtime).toBe(true);
-    expect(plain.props.realtime).toBe(false);
-    // Realtime push nudges (Task 13): the division's OWN competition's door, not the division id.
-    expect(passed.props.competitionId).toBe(passedId);
-    expect(plain.props.competitionId).toBe(plainId);
+    expect(passed.props.feed.realtime).toBe(true);
+    expect(plain.props.feed.realtime).toBe(false);
+    // Realtime push nudges (Task 13): the division's OWN competition's door, not the division id; and the one division is the target.
+    expect(passed.props.data.competitionId).toBe(passedId);
+    expect(plain.props.data.competitionId).toBe(plainId);
+    expect(signedInChannel.mock.calls.map(([, target]) => target)).toEqual([
+      { competitionId: passedId, divisionId: "d1" },
+      { competitionId: plainId, divisionId: "d2" },
+    ]);
     // C1 (OWNER RULING 2026-09-15): an organiser board opened on a phone shows
     // the same "made for a TV" card as the public kiosk. Its Open the live
     // page goes to the board's own console page, where its back link goes.

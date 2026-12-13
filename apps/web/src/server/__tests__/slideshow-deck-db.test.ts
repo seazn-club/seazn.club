@@ -126,7 +126,7 @@ const lines = (divisionId: string) =>
 
 const pair = (x: { home: string; away: string }) => `${x.home} v ${x.away}`;
 
-const itemsOf = (slides: readonly Slide[], scene: "results" | "upnext" | "live"): FixtureSlideItem[] =>
+const itemsOf = (slides: readonly Slide[], scene: "results" | "upnext"): FixtureSlideItem[] =>
   slides.flatMap((s) => (s.kind === "fixtures" && s.scene === scene ? s.items : []));
 
 const keysOf = (slides: readonly Slide[]) => slides.map((s) => s.key);
@@ -277,15 +277,6 @@ describe.skipIf(!HAS_DB)("results and up next", () => {
     }
   }, 180_000);
 
-  it("a match in play is the live turn, keyed by page", async () => {
-    const r = await rig({ entrants: 4 });
-    const target = (await lines(r.division.id))[0]!;
-    await post(r.auth, target.id, "core.start");
-    for (const [who, deck] of [["organiser", await organiser(r)], ["public", await publicOf(r)]] as const) {
-      expect(itemsOf(deck.slides, "live").map(pair), who).toEqual([pair(target)]);
-      expect(keysOf(deck.slides), who).toContain("live:1");
-    }
-  }, 120_000);
 });
 
 describe.skipIf(!HAS_DB)("has the division started, and when is its first match", () => {
@@ -425,14 +416,14 @@ describe.skipIf(!HAS_DB)("a locale option writes every builder word in that lang
     await post(r.auth, all[3]!.id, "core.start");
 
     const deck = await organiser(r, { locale: "es", roundNames: true });
-    expect(keysOf(deck.slides).filter((k) => k === "results" || k === "upnext" || k === "live:1").length, "premise: all three match turns").toBe(3);
+    expect(keysOf(deck.slides).filter((k) => k === "results" || k === "upnext").length, "premise: both match turns").toBe(2);
     expect(deck.slides.some((s) => s.kind === "bracket"), "premise: a bracket turn").toBe(true);
 
     const publicWords = async (locale: "en" | "es" | "fr") => {
       const dict = await getDictionary(locale, "public");
       const ui = (key: MessageKey, vars?: Record<string, string | number>) => msgFor(locale, key, vars);
       return [
-        ui("slideshow.slide.inPlay"), ui("slideshow.slide.latestResults"), ui("slideshow.slide.comingUp"),
+        ui("slideshow.slide.latestResults"), ui("slideshow.slide.comingUp"),
         ui("forfeit.tag.walkover"), ui("forfeit.tagFull.walkover"), ui("forfeit.tag.doubleWalkover"),
         ui("schedule.tbd"), ui("slot.winner_group", { g: "A" }), t(dict, "table.poolLabel", { key: "A" }),
       ];
@@ -452,7 +443,7 @@ describe.skipIf(!HAS_DB)("a locale option writes every builder word in that lang
         }
       }
       // The positive pair: the Spanish words are what the board says.
-      for (const key of ["slideshow.slide.inPlay", "slideshow.slide.latestResults", "slideshow.slide.comingUp"] as const) {
+      for (const key of ["slideshow.slide.latestResults", "slideshow.slide.comingUp"] as const) {
         expect(found, `${who}: ${key}`).toContain(msgFor("es", key));
       }
       expect(found.some((s) => s.endsWith(t(dict, "table.poolLabel", { key: "A" }))), `${who}: a Spanish pool caption`).toBe(true);
@@ -460,7 +451,7 @@ describe.skipIf(!HAS_DB)("a locale option writes every builder word in that lang
         [msgFor("es", "forfeit.tag.doubleWalkover"), msgFor("es", "forfeit.tag.walkover")].sort(),
       );
       // Round names, not codes: every match row names its round.
-      const rowsShown = [...itemsOf(one.slides, "results"), ...itemsOf(one.slides, "upnext"), ...itemsOf(one.slides, "live")];
+      const rowsShown = [...itemsOf(one.slides, "results"), ...itemsOf(one.slides, "upnext")];
       expect(rowsShown.length, `${who}: match rows checked`).toBeGreaterThan(0);
       for (const row of rowsShown) expect(row.roundName, `${who}: ${pair(row)}`).toBeTruthy();
       decks++;
@@ -469,7 +460,7 @@ describe.skipIf(!HAS_DB)("a locale option writes every builder word in that lang
 
     // Without the option the board keeps the words it had: English titles, the org's own captions and tags, no round name.
     const plain = await organiser(r);
-    expect(plain.slides.flatMap((s) => (s.kind === "fixtures" ? [s.title] : []))).toEqual(["In play", "Latest results", "Coming up"]);
+    expect(plain.slides.flatMap((s) => (s.kind === "fixtures" ? [s.title] : []))).toEqual(["Latest results", "Coming up"]);
     const french = await getDictionary("fr", "public");
     expect(strings(plain.slides).some((s) => s.endsWith(t(french, "table.poolLabel", { key: "A" }))), "the org's captions").toBe(true);
     expect(itemsOf(plain.slides, "upnext").filter((i) => i.roundName !== undefined)).toEqual([]);
