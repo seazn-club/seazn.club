@@ -40,6 +40,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { EntityLogo } from "@/components/ui/entity-logo";
 import type { Dict as PublicDict, Locale } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
+import { isNotFinished, NOT_FINISHED_KEY } from "@/lib/live-staleness";
 import { finalUnplayed } from "@/lib/matches-hub";
 import type {
   CompetitionHubDocT,
@@ -105,7 +106,8 @@ function winnerOf(match: HubMatchT | undefined) {
  *     the round the title was won in, even when a later round never settles
  *     (a bronze match nobody plays);
  *  3. the first round holding a fixture that is not finished — the round due
- *     next;
+ *     next. A "Not finished" match (#240) is filed under completed and is
+ *     still not finished, so it holds its round;
  *  4. the LAST round.
  */
 export function defaultRoundKey(view: KnockoutViewT, matches: MatchIndex): string {
@@ -118,7 +120,7 @@ export function defaultRoundKey(view: KnockoutViewT, matches: MatchIndex): strin
     const crowned = view.rounds.find((round) => round.fixtureIds.includes(championId));
     if (crowned) return crowned.key;
   }
-  const open = holding((match) => match?.bucket !== "completed");
+  const open = holding((match) => match?.bucket !== "completed" || isNotFinished(match));
   return (open ?? view.rounds[view.rounds.length - 1]!).key;
 }
 
@@ -269,7 +271,8 @@ export function pendingSide(
   }
 
   const feeder = feederId === undefined ? undefined : matches.get(feederId);
-  if (feeder === undefined || feeder.bucket === "completed") return null;
+  // #240: a match not finished sits in `completed` but has decided nothing, so its slot still waits on it.
+  if (feeder === undefined || (feeder.bucket === "completed" && !isNotFinished(feeder))) return null;
   const [a, b] = feeder.header.sides;
   if (a.entrantId === "" || b.entrantId === "") return null;
   return { key, vars: { a: a.name, b: b.name } };
@@ -411,7 +414,8 @@ function roundBadge(
       </span>
     );
   }
-  const done = fixtures.filter((match) => match?.bucket === "completed").length;
+  // #240: a match not finished is still open, whatever bucket files it.
+  const done = fixtures.filter((match) => match?.bucket === "completed" && !isNotFinished(match)).length;
   // One string, not `{done}/{total}`: React separates adjacent text children
   // with comment nodes in server markup.
   return <span className="ml-2 text-xs opacity-80">{`${done}/${round.fixtureIds.length}`}</span>;
@@ -539,6 +543,8 @@ function championBanner(view: KnockoutViewT, matches: MatchIndex, dict: PublicDi
 
 function drawNode(match: HubMatchT, dict: PublicDict): ReactNode {
   const live = match.bucket === "live";
+  const notFinished = isNotFinished(match);
+  const notFinishedId = `mh-knockout-stale-${match.fixtureId}`;
   return (
     <Link
       href={match.href}
@@ -547,7 +553,7 @@ function drawNode(match: HubMatchT, dict: PublicDict): ReactNode {
         home: match.header.sides[0].name,
         away: match.header.sides[1].name,
       })}
-      aria-describedby={match.forfeit ? `mh-knockout-forfeit-${match.fixtureId}` : undefined}
+      aria-describedby={notFinished ? notFinishedId : match.forfeit ? `mh-knockout-forfeit-${match.fixtureId}` : undefined}
       className={`relative z-10 block w-full min-w-0 rounded-lg border bg-surface px-2 py-1 shadow-sm transition hover:border-accent-line ${live ? "border-emerald-400" : "border-zinc-200"}`}
     >
       {([0, 1] as const).map((i) => {
@@ -583,6 +589,12 @@ function drawNode(match: HubMatchT, dict: PublicDict): ReactNode {
             <span className="shrink-0 font-display text-[15px] tabular-nums text-ink">
               {match.header.scoreLines[i] ?? ""}
             </span>
+            {/* #240: the node shows a score and no card, so it says the match is not finished. On the first row, so the tile keeps its height. */}
+            {notFinished && i === 0 ? (
+              <span id={notFinishedId} data-testid="mh-knockout-node-not-finished" className="shrink-0 text-[10px] font-semibold text-ink-muted">
+                {t(dict, NOT_FINISHED_KEY)}
+              </span>
+            ) : null}
             {/* W2b Task 13 (UI-2 option A): the tag rides the winner's row (the first, when nobody won — a double
                 walkover), beside the score, so the tile never grows a line. */}
             {match.forfeit && i === (match.winnerIndex ?? 0) ? (

@@ -32,6 +32,7 @@ import { StreamCamera, streamDescriptionId } from "./stream-camera";
 import type { Dict as PublicDict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import { fmtPublicDate, fmtPublicTime } from "@/lib/format";
+import { isNotFinished } from "@/lib/live-staleness";
 import type { HubMatchT } from "@/server/public-site/competition-hub-schema";
 
 /** Design audit 3.7: the abandon tags that carry the result's method ("Aband. · DLS", "Aband. · NR"). Beside a result
@@ -306,7 +307,8 @@ export function MatchCard({
             // W2b loop H F4: an abandon that left no winner — flagged for replay, held for a settle, level, no result —
             // is not "Ended". Read from the card's own tag (`hubForfeit` → `forfeitTag`: the outcome and the LEDGER,
             // never the status, X-AB-2), in the match centre's word for it; an abandon that decided a winner ended.
-            m.forfeit?.kind.startsWith("abandoned") && m.winnerIndex === null ? (
+            // #240: a stale match is filed here but never ended; its footer says "Not finished", so this slot says nothing.
+            isNotFinished(m) ? null : m.forfeit?.kind.startsWith("abandoned") && m.winnerIndex === null ? (
               t(dict, "matchCentre.status.abandoned")
             ) : (
               t(dict, "matchesHub.ended")

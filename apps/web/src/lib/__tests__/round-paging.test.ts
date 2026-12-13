@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { FIXTURE_STATUSES, LOCKED_FIXTURE_STATUSES, SETTLED_FIXTURE_STATUSES } from "../fixture-status";
 import { ROUND_PAGING_MIN_FIXTURES, fixtureBucket, pagesByRound, planRounds, type RoundBuckets } from "../round-paging";
+import { pageSchedule } from "../schedule-paging";
 
 const g = (key: string, live: number, upcoming: number, result: number): { key: string; buckets: RoundBuckets } => ({
   key,
@@ -87,6 +88,35 @@ describe("planRounds (Option A: live and next open, the rest folded)", () => {
   });
 });
 
+// #240: a round holding a match idle for 24 hours is all "results" by its counts, and is still not finished.
+describe("planRounds: a round with a not-finished match is never finished", () => {
+  const idle = (key: string, result: number) => ({ ...g(key, 0, 0, result), notFinished: true });
+
+  it("behind the last played round it is in progress and folded; the schedule's ending still opens", () => {
+    const plan = planRounds([g("r1", 0, 0, 10), idle("r2", 10), g("r3", 0, 0, 10)]);
+    expect(states(plan)).toEqual({ r1: "finished", r2: "inProgress", r3: "finished" });
+    expect(openKeys(plan)).toEqual(["r3"]);
+  });
+
+  it("as the last played round it is the current round: open beside the next one", () => {
+    const plan = planRounds([g("r1", 0, 0, 10), idle("r2", 10), g("r3", 0, 10, 0)]);
+    expect(states(plan)).toEqual({ r1: "finished", r2: "inProgress", r3: "next" });
+    expect(openKeys(plan)).toEqual(["r2", "r3"]);
+  });
+
+  it("the last round of all: in progress and open, never the finished ending", () => {
+    const plan = planRounds([g("r1", 0, 0, 10), idle("r2", 10)]);
+    expect(states(plan)).toEqual({ r1: "finished", r2: "inProgress" });
+    expect(openKeys(plan)).toEqual(["r2"]);
+  });
+
+  it("a live match still says live, a postponed round behind still says next", () => {
+    expect(states(planRounds([{ ...g("r1", 1, 0, 9), notFinished: true }])).r1).toBe("live");
+    const postponed = planRounds([{ ...g("r1", 0, 1, 9), notFinished: true }, g("r2", 0, 0, 10)]);
+    expect(states(postponed)).toEqual({ r1: "next", r2: "finished" });
+  });
+});
+
 describe("fixtureBucket (which chip a match sits under)", () => {
   it("classifies every fixture status the schema has (anti-vacuity: the whole vocabulary, 8 statuses)", () => {
     const seen = FIXTURE_STATUSES.map((s) => [s, fixtureBucket(s)] as const);
@@ -103,6 +133,41 @@ describe("fixtureBucket (which chip a match sits under)", () => {
 
   it("a status the schema does not have is refused by name, never filed under a chip", () => {
     expect(() => fixtureBucket("postponed")).toThrow(/ROUND_PAGING_UNKNOWN_STATUS/);
+  });
+
+  // #240: a match idle for 24 hours (`live_stale`) is not live, so it files under Results. Only `in_play` can be stale
+  // (the view's own definition), so the flag moves no other status.
+  it("a stale in-play match is a result; a fresh one stays live; the flag moves no other status", () => {
+    expect(fixtureBucket("in_play", true)).toBe("result");
+    expect(fixtureBucket("in_play", false)).toBe("live");
+    const others = FIXTURE_STATUSES.filter((s) => s !== "in_play");
+    expect(others.length).toBeGreaterThan(0);
+    for (const s of others) expect(fixtureBucket(s, true), s).toBe(fixtureBucket(s));
+  });
+
+  it("a folded round's counts file the stale match under result, never live (chip totals follow)", () => {
+    type M = { id: string; stage_id: string; round_no: number; seq_in_round: number; status: string; scheduled_at: null; ext_key: null; live_stale?: boolean };
+    const m = (id: string, round: number, status: string, live_stale?: boolean): M => ({ id, stage_id: "s1", round_no: round, seq_in_round: Number(id.slice(1)), status, scheduled_at: null, ext_key: null, live_stale });
+    // Round 1 is over but for one match nobody has scored for a day; round 2 has not started.
+    const fixtures = [m("m1", 1, "decided"), m("m2", 1, "in_play", true), m("m3", 2, "scheduled"), m("m4", 2, "scheduled")];
+    const { groups } = pageSchedule(fixtures, { roundLabels: {}, stageOrder: { s1: 1 }, stageNames: { s1: "League" } });
+    // Filed under Results, but the round is not over: the match can still be scored. It is the last round anything happened in,
+    // so it opens beside the next one, as a part-played round does.
+    expect(groups.map((g) => [g.roundNo, g.live, g.upcoming, g.result, g.state, g.open])).toEqual([
+      [1, 0, 0, 2, "inProgress", true],
+      [2, 0, 2, 0, "next", true],
+    ]);
+    expect(groups.length).toBe(2);
+    // With the match decided the round is finished and folded.
+    const decided = fixtures.map((f) => (f.id === "m2" ? { ...f, status: "decided", live_stale: false } : f));
+    expect(pageSchedule(decided, { roundLabels: {}, stageOrder: { s1: 1 }, stageNames: { s1: "League" } }).groups.map((g) => [g.roundNo, g.state, g.open])).toEqual([
+      [1, "finished", false],
+      [2, "next", true],
+    ]);
+    // The positive pair: the same schedule with the match still being scored has a live round, open.
+    const fresh = fixtures.map((f) => (f.id === "m2" ? { ...f, live_stale: false } : f));
+    const freshGroups = pageSchedule(fresh, { roundLabels: {}, stageOrder: { s1: 1 }, stageNames: { s1: "League" } }).groups;
+    expect(freshGroups.map((g) => [g.roundNo, g.live, g.state, g.open])).toEqual([[1, 1, "live", true], [2, 0, "next", true]]);
   });
 });
 

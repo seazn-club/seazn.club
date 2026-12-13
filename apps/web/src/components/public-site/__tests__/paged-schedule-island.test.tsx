@@ -191,6 +191,17 @@ describe("the team search draws only the answer for the team on screen", () => {
     expect(teamRows(island), "Alpha's late answer never replaces Bravo's").toEqual(["e2-row"]);
   });
 
+  // The same double "x" as the hub's box (team-search.test.tsx): the browser draws one in a type="search" box, beside ours.
+  it("hides the browser's own clear button, so only ours shows", () => {
+    deferredFetch();
+    const island = renderIsland(PagedSchedule, props(dataOf(rows())) as never) as unknown as Island;
+    const input = () => propsOf(island.tree().find((el) => propsOf(el)["data-testid"] === "paged-team-search")!);
+    (input().onChange as (e: { target: { value: string } }) => void)({ target: { value: "Al" } });
+    expect(input().type, "premise: still a search box").toBe("search");
+    expect(island.tree().some((el) => propsOf(el)["data-testid"] === "paged-team-clear"), "premise: our own clear button is up").toBe(true);
+    expect(String(input().className)).toContain("[&::-webkit-search-cancel-button]:appearance-none");
+  });
+
   it("an answer naming another team is not drawn: the search says it failed", async () => {
     const pending = deferredFetch();
     const data = dataOf(rows());
@@ -230,3 +241,59 @@ describe("the team search draws only the answer for the team on screen", () => {
   });
 });
 
+
+// #240: a match idle for 24 hours (`live_stale`) is a Results row. The counts come from `pageSchedule`, the rows from the
+// chip filter, and both must agree; the fresh in-play row in the same round is the positive control.
+describe("a stale in-play match is filed under Results, not Live, by the paged Schedule's chips", () => {
+  it("Live draws only the fresh match; Results draws only the stale one", () => {
+    const now = rows();
+    const [stale, fresh] = now.filter((f) => f.round_no === 8);
+    Object.assign(stale!, { status: "in_play", live_stale: true });
+    Object.assign(fresh!, { status: "in_play", live_stale: false });
+    stubFetch(() => now);
+    const data = dataOf(now);
+    const round8 = data.groups.find((g) => g.roundNo === 8)!;
+    expect({ live: round8.live, result: round8.result }).toEqual({ live: 1, result: 1 });
+    expect(round8.open, "premise: round 8's rows are on the page").toBe(true);
+    const island = renderIsland(PagedSchedule, props(data) as never) as unknown as Island;
+    const drawn = (chip: "live" | "result") => {
+      const button = island.tree().find((el) => propsOf(el)["data-testid"] === `paged-chip-${chip}`)!;
+      (propsOf(button).onClick as () => void)();
+      return island
+        .tree()
+        .filter((el) => propsOf(el).railMode !== undefined)
+        .map((el) => (propsOf(el).fixture as PublicFixture).id)
+        .filter((id) => id === stale!.id || id === fresh!.id);
+    };
+    expect(drawn("live")).toEqual([fresh!.id]);
+    expect(drawn("result")).toEqual([stale!.id]);
+  });
+});
+
+// #240: the round header of a round still holding an idle match never reads "Finished", and it does not fold into the finished line.
+describe("the header of a folded round holding a not-finished match", () => {
+  /** Round 3 (behind the last played round 7) has one match nobody has scored for a day, or none. */
+  const schedule = (idle: boolean) => {
+    const now = rows();
+    const match = now.find((f) => f.round_no === 3)!;
+    if (idle) Object.assign(match, { status: "in_play", live_stale: true });
+    stubFetch(() => now);
+    const data = dataOf(now);
+    return { data, round3: data.groups.find((g) => g.roundNo === 3)!, island: renderIsland(PagedSchedule, props(data) as never) as unknown as Island };
+  };
+  const headerText = (island: Island, key: string) => textOf(toggleOf(island, key));
+
+  it("premise: with every match played round 3 folds into the finished line, so it has no header", () => {
+    const { island, round3 } = schedule(false);
+    expect(round3).toMatchObject({ state: "finished", open: false });
+    expect(sectionAt(island, round3.key)).toBe(-1);
+  });
+
+  it("with the idle match it keeps its own header, saying In progress", () => {
+    const { island, round3 } = schedule(true);
+    expect(round3).toMatchObject({ state: "inProgress", open: false, result: 15 });
+    expect(sectionAt(island, round3.key)).toBeGreaterThan(-1);
+    expect(headerText(island, round3.key)).toContain(dict["paging.state.inProgress"]);
+    expect(headerText(island, round3.key)).not.toContain(dict["paging.state.finished"]);
+  });
+});

@@ -1673,6 +1673,10 @@ export async function cleanup(tag: string): Promise<void> {
     // suite leaves an organisation and a user behind on EVERY smoke run —
     // silently, because nothing in the suite asserts on them.
     `delivered+wd_board_${tag}@resend.dev`,
+    // staleLiveSuite's own free org (#240).
+    `delivered+stalelive_${tag}@resend.dev`,
+    // hubTeamSearchSuite's own free org (#239).
+    `delivered+teamsearch_${tag}@resend.dev`,
     // entrantRenameSuite's own free org (same reason as the line above).
     `delivered+rename_${tag}@resend.dev`,
     // sitemapSuite's own org — and with it a PUBLIC, PUBLISHED competition,

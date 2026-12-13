@@ -574,7 +574,7 @@ test("sponsor page: phones get their own page with back; desktop a side sheet ov
 });
 
 test("sponsor page: a live deal's tier and stream are read-only; name and link save", async ({ page, request }) => {
-  // Seeding plus two page loads and three writes.
+  // Seeding plus two page loads and four writes.
   test.setTimeout(150_000);
   const org = await seedSettingsOrg(request, { plan: "pro", label: "sheet-details" });
   seeded.push(org);
@@ -583,6 +583,11 @@ test("sponsor page: a live deal's tier and stream are read-only; name and link s
   const freeId = await newSponsor(request, org.orgId, "Plain Sponsor");
   const liveDeal = await newDeal(request, org.orgId, liveId, { package_id: gold, payment_method: "complimentary", go_live: "immediate" });
   expect(await dealStatus(request, org.orgId, liveDeal), "premise: live").toBe("live");
+  // "Show until" is the SPONSOR's date, not the deal's (#141/#238: "for every sponsor, with or without a deal"), so a live deal does
+  // not lock it. Stored here, so that "an untouched date is not cleared" below has something to clear.
+  const UNTIL = "2099-12-31";
+  const dated = await apiJson(request, `/api/v1/orgs/${org.orgId}/sponsors/${liveId}`, "PATCH", { show_until: UNTIL });
+  expect(dated.status, `PATCH show_until answered ${dated.status}: ${JSON.stringify(dated.error)}`).toBe(200);
   await page.setViewportSize({ width: 1280, height: 900 });
 
   // --- The live-deal sponsor: the deal's tier is read-only, with the reason; the stream box is disabled; the editor has no tier or competition.
@@ -598,8 +603,11 @@ test("sponsor page: a live deal's tier and stream are read-only; name and link s
   const editor = dialog.getByTestId("sponsor-sheet-editor");
   await tapUntil(edit, editor, "Edit opens the editor");
   await expect(editor.locator("select"), "no tier or competition control while the deal is live").toHaveCount(0);
+  const showUntil = editor.getByLabel(ui("sponsors.showUntil"), { exact: true });
+  await expect(showUntil, "the date stays editable under a live deal").toBeEditable();
+  await expect(showUntil, "and opens on the stored date").toHaveValue(UNTIL);
 
-  // Name and link save: exactly the two fields, nothing about the tier.
+  // Name and link save: exactly the two fields, nothing about the tier, and nothing about the date nobody touched.
   const NEW_NAME = "Ridge Gold Physio & Sports";
   await editor.getByRole("textbox").nth(0).fill(NEW_NAME);
   await editor.getByRole("textbox").nth(1).fill("ridge-gold.example.com");
@@ -611,10 +619,10 @@ test("sponsor page: a live deal's tier and stream are read-only; name and link s
   expect(JSON.parse(saved.request().postData() ?? "null"), "only what changed").toEqual({ name: NEW_NAME, url: "https://ridge-gold.example.com" });
   await expect(editor, "saved: the editor closes").toHaveCount(0);
   await expect(dialog.getByTestId("sponsor-sheet-name")).toHaveText(NEW_NAME);
-  const readBack = await apiJson<{ id: string; name: string; url: string | null; tier: string }[]>(request, `/api/v1/orgs/${org.orgId}/sponsors`);
+  const readBack = await apiJson<{ id: string; name: string; url: string | null; tier: string; show_until: string | null }[]>(request, `/api/v1/orgs/${org.orgId}/sponsors`);
   const row = readBack.data!.find((s) => s.id === liveId)!;
-  expect({ name: row.name, url: row.url, tier: row.tier }, "the server agrees, and the deal's tier is untouched").toEqual({
-    name: NEW_NAME, url: "https://ridge-gold.example.com", tier: "gold",
+  expect({ name: row.name, url: row.url, tier: row.tier, show_until: row.show_until }, "the server agrees, and the deal's tier and the untouched date are kept").toEqual({
+    name: NEW_NAME, url: "https://ridge-gold.example.com", tier: "gold", show_until: UNTIL,
   });
 
   // --- The pair: a sponsor with NO deal is a plain Partner for the whole organisation, read-only, with the note that a deal sets it
@@ -629,7 +637,9 @@ test("sponsor page: a live deal's tier and stream are read-only; name and link s
   const stream = dialog.getByTestId("sponsor-sheet-stream");
   await expect(stream).toBeEnabled();
   await tapUntil(dialog.getByTestId("sponsor-sheet-edit"), dialog.getByTestId("sponsor-sheet-editor"), "Edit opens the editor");
-  await expect(dialog.getByTestId("sponsor-sheet-editor").getByRole("textbox"), "the editor holds the name and the link").toHaveCount(2);
+  // Three text boxes to Playwright (a date input has that role): the name, the link and the "Show until" date, empty here.
+  await expect(dialog.getByTestId("sponsor-sheet-editor").getByRole("textbox"), "the editor holds the name, the link and the date").toHaveCount(3);
+  await expect(dialog.getByTestId("sponsor-sheet-editor").getByLabel(ui("sponsors.showUntil"), { exact: true }), "no date stored, none shown").toHaveValue("");
   await expect(dialog.getByTestId("sponsor-sheet-editor").locator("select"), "no tier or competition control: a deal sets them").toHaveCount(0);
   await dialog.getByTestId("sponsor-sheet-editor").getByRole("button", { name: ui("confirm.cancel"), exact: true }).click();
   await expect(dialog.getByTestId("sponsor-sheet-editor")).toHaveCount(0);

@@ -463,6 +463,7 @@ describe("activeTab — which tab wins, and what happens when its data disappear
       descriptionSlot: <p>ABOUT THIS CUP</p>,
       shareSlot: <p>SHARE BAR</p>,
       initialDivision: "sunday-league",
+      initialTeam: "e2",
     };
     // Which props each arm owes. The lists differ, which is the reason this is
     // a switch and not a uniform `TAB_PANELS` table — and pinning them here is
@@ -472,7 +473,8 @@ describe("activeTab — which tab wins, and what happens when its data disappear
       // `initialDivision` is the `?division=` deep link. It was declared on
       // `MatchesTab` and tested there for a whole wave while this arm never
       // passed it, so a shared division link opened on All.
-      ["matches", MatchesTab, ["doc", "dict", "locale", "now", "initialDivision"]],
+      // `initialTeam` is the `?team=` deep link (#239), seeded the same way.
+      ["matches", MatchesTab, ["doc", "dict", "locale", "now", "initialDivision", "initialTeam"]],
       // Table and Teams FILTER by `?division=` since the division-page parity
       // ruling (2026-09-16) — the redirect lands a division on
       // `?tab=table&division={slug}` / `?tab=teams&division={slug}`.
@@ -501,6 +503,33 @@ describe("activeTab — which tab wins, and what happens when its data disappear
       ((panelFor("overview", args) as ReactElement).props as Record<string, unknown>).shareSlot,
     ).toBeUndefined();
     expect(() => panelFor("gallery" as LandingTabId, args)).toThrow(/gallery/);
+  });
+
+  it("a `?team=` link reaches the Matches tab: the root reads the URL and seeds the search (#239)", () => {
+    // The seam this exists for: `MatchesTab` took an `initialDivision` for a whole wave that nothing ever passed. So the
+    // mount is driven the way the browser drives it (server snapshot, then the live URL), and the tab's own element is read.
+    vi.stubGlobal("window", {
+      location: { href: "https://seazn.club/live/riverside/autumn-cup?tab=matches&team=e2", search: "?tab=matches&team=e2" },
+      history: { replaceState: () => {} },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    tabParam.value = "matches";
+    try {
+      const island = renderIsland(
+        CompetitionLanding,
+        { initial: hubDoc({ realtime: false, matches: [m("u1", "upcoming", "2026-09-06T13:00:00Z", "premier")] }), dict, locale: "en" as const },
+        undefined,
+        { hydrate: true },
+      );
+      const panel = island.tree().find((el) => el.type === MatchesTab);
+      expect(panel, "premise: the Matches tab is the active one").toBeDefined();
+      expect(propsOf(panel!).initialTeam).toBe("e2");
+      island.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+      tabParam.value = null;
+    }
   });
 
   it("a tap's own URL write is NOT an arrival — the real round trip, not a stub of it", () => {

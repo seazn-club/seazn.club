@@ -114,7 +114,7 @@ export async function embedDivisionData(divisionId: string): Promise<EmbedResolu
              v.home_entrant_id, v.away_entrant_id, v.home_slot_label, v.away_slot_label,
              v.scheduled_at, v.venue, v.court_label,
              v.status, v.outcome, v.summary, v.last_seq,
-             v.lane, v.is_final, v.third_place, v.conditional,
+             v.lane, v.is_final, v.third_place, v.conditional, v.live_stale,
              -- N1 fix round 1, M8: the generator's stable id, which alone tells a
              -- page playoff's rounds apart for the widget's round namer. The view
              -- has no such column; read it off the view row's own fixture, as

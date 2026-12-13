@@ -90931,6 +90931,18 @@
                               }
                             ]
                           },
+                          "show_until": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "paid_order_id": {
                             "anyOf": [
                               {
@@ -91303,6 +91315,7 @@
                           "created_at",
                           "on_stream",
                           "archived_at",
+                          "show_until",
                           "deal",
                           "locked_by_deal",
                           "has_open_deal",
@@ -91334,6 +91347,7 @@
                       "created_at": "example",
                       "on_stream": true,
                       "archived_at": "example",
+                      "show_until": "2026-08-01",
                       "deal": {
                         "id": "example",
                         "sponsor_id": "example",
@@ -91615,6 +91629,18 @@
                       "pending",
                       "inactive"
                     ]
+                  },
+                  "show_until": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -91737,6 +91763,18 @@
                           "anyOf": [
                             {
                               "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "show_until": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                             },
                             {
                               "type": "null"
@@ -92115,6 +92153,7 @@
                         "created_at",
                         "on_stream",
                         "archived_at",
+                        "show_until",
                         "deal",
                         "locked_by_deal",
                         "has_open_deal",
@@ -92144,6 +92183,7 @@
                     "created_at": "example",
                     "on_stream": true,
                     "archived_at": "example",
+                    "show_until": "2026-08-01",
                     "deal": {
                       "id": "example",
                       "sponsor_id": "example",
@@ -92478,6 +92518,18 @@
                       "inactive"
                     ]
                   },
+                  "show_until": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "on_stream": {
                     "type": "boolean"
                   }
@@ -92595,6 +92647,18 @@
                           "anyOf": [
                             {
                               "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "show_until": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                             },
                             {
                               "type": "null"
@@ -92973,6 +93037,7 @@
                         "created_at",
                         "on_stream",
                         "archived_at",
+                        "show_until",
                         "deal",
                         "locked_by_deal",
                         "has_open_deal",
@@ -93002,6 +93067,7 @@
                     "created_at": "example",
                     "on_stream": true,
                     "archived_at": "example",
+                    "show_until": "2026-08-01",
                     "deal": {
                       "id": "example",
                       "sponsor_id": "example",
@@ -93655,6 +93721,18 @@
                             }
                           ]
                         },
+                        "show_until": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "paid_order_id": {
                           "anyOf": [
                             {
@@ -94027,6 +94105,7 @@
                         "created_at",
                         "on_stream",
                         "archived_at",
+                        "show_until",
                         "deal",
                         "locked_by_deal",
                         "has_open_deal",
@@ -94056,6 +94135,7 @@
                     "created_at": "example",
                     "on_stream": true,
                     "archived_at": "example",
+                    "show_until": "2026-08-01",
                     "deal": {
                       "id": "example",
                       "sponsor_id": "example",
@@ -94464,6 +94544,18 @@
                             }
                           ]
                         },
+                        "show_until": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "paid_order_id": {
                           "anyOf": [
                             {
@@ -94836,6 +94928,7 @@
                         "created_at",
                         "on_stream",
                         "archived_at",
+                        "show_until",
                         "deal",
                         "locked_by_deal",
                         "has_open_deal",
@@ -94865,6 +94958,7 @@
                     "created_at": "example",
                     "on_stream": true,
                     "archived_at": "example",
+                    "show_until": "2026-08-01",
                     "deal": {
                       "id": "example",
                       "sponsor_id": "example",
@@ -113797,6 +113891,15 @@
                               },
                               "datedElsewhere": {
                                 "type": "boolean"
+                              },
+                              "pairIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "sessionPair": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -114354,7 +114457,8 @@
                                       "won",
                                       "lost",
                                       "drawn",
-                                      "live"
+                                      "live",
+                                      "not_finished"
                                     ]
                                   },
                                   {
@@ -115444,6 +115548,9 @@
                             "cancelled",
                             "needs_decision"
                           ]
+                        },
+                        "live_stale": {
+                          "type": "boolean"
                         },
                         "outcome": {
                           "anyOf": [

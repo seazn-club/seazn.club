@@ -38,6 +38,7 @@ import { readOnlinePlay, supportsOnlinePlay } from "@/server/external-play/onlin
 import { assertTimeControl } from "@/server/external-play/time-controls";
 import type { BoardgameClockInput } from "@/server/external-play/clock";
 import { shareTextFor } from "./share-text";
+import { isStaleFixture, NOT_FINISHED_KEY } from "@/lib/live-staleness";
 import { streamLinkLabelKey } from "./stream-link";
 import { replayPlan } from "./replay-plan";
 import { resolveSlotLabel } from "@/lib/slot-label";
@@ -313,6 +314,7 @@ export default async function FixturePage({ params }: Props) {
   // after it are one shape, never two.
   const initial: LiveFixtureData = {
     status: fixture.status,
+    live_stale: fixture.live_stale,
     summary: fixture.summary,
     outcome: fixture.outcome,
     match_centre: data.matchCentre,
@@ -396,12 +398,16 @@ export default async function FixturePage({ params }: Props) {
               ifNeededWord !== null
                 ? t(ui, "fixture.meta.titleIfNeeded", { division: `${division.name}, ${competition.name}` })
                 : shareTextFor(
-                    RESULT_STATUSES.has(fixture.status),
+                    // #240: a stale match is shared as one that did not finish, never "follow it live".
+                    RESULT_STATUSES.has(fixture.status) || isStaleFixture(fixture),
                     home,
                     away,
                     division.name,
                     competition.name,
-                    withDecidedLine(creditsNobody(fixture) ? undefined : fixture.summary?.headline, decidedLine),
+                    withDecidedLine(
+                      creditsNobody(fixture) ? undefined : fixture.summary?.headline,
+                      isStaleFixture(fixture) ? t(dict, NOT_FINISHED_KEY) : decidedLine,
+                    ),
                     ui,
                   )
             }
@@ -456,7 +462,7 @@ export default async function FixturePage({ params }: Props) {
             the YouTube replay parts become the player inside the court card below, and this pill stays for the club's own link
             only - never a second link to a video the player already carries. With no parts it is exactly what it always was. */}
         {(() => {
-          const labelKey = streamLinkLabelKey(fixture.status);
+          const labelKey = streamLinkLabelKey(fixture.status, fixture.live_stale);
           return fixture.stream_url && labelKey && plan.showOwnLink ? (
             <p className="mb-4">
               <a

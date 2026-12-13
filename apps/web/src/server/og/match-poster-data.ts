@@ -15,6 +15,7 @@ import "server-only";
 import { getPublicFixture } from "@/server/public-site/data";
 import { getDictionary, t } from "@/lib/i18n";
 import { toLocale } from "@/lib/i18n-constants";
+import { isStaleFixture } from "@/lib/live-staleness";
 import { servingSide } from "@/lib/public-site";
 import { matchPosterModel, type MatchPosterModel } from "./match-poster";
 import { posterImageDataUrl } from "./poster-image";
@@ -98,8 +99,9 @@ export async function loadMatchPosterModel(
     divisionName: division.name,
     stageName: stageName ?? null,
     header,
-    // W2a: the raw status, which the header folds away (see `MatchPosterInput.held`).
-    held: fixture.status === "needs_decision",
+    // W2a: the raw status, which the header folds away (see `MatchPosterInput.held`). #240: a stale match too, or its
+    // poster would read as the upcoming one and drop the score.
+    held: fixture.status === "needs_decision" || isStaleFixture(fixture),
     activeIndex,
     setLine: setLineOf(matchCentre.sets),
     topPerformers: matchCentre.cricket?.topPerformers ?? null,

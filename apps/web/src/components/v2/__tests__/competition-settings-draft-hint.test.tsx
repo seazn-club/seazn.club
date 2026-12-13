@@ -121,3 +121,32 @@ describe("CompetitionSettings — the hint DESCRIBES the Status select, it is no
     expect(propsOf(statusSelect(tree))["aria-describedby"]).toBeUndefined();
   });
 });
+
+// #237: the option itself says a draft is not listed, for every draft (public, private or unlisted - none is on a listing).
+// The words are drawn as written: a CSS `capitalize` on the select would print "Draft · Not Listed", so the first letter is
+// raised in the text instead.
+describe("CompetitionSettings — the Status select names a draft as not listed", () => {
+  const options = (tree: ReactElement[]) => walk(statusSelect(tree)).filter((el) => el.type === "option");
+  const labelOf = (tree: ReactElement[], value: string) => textOf(options(tree).find((el) => propsOf(el).value === value)!);
+
+  it("the draft option reads 'Draft · not listed', whatever the visibility", () => {
+    let checked = 0;
+    for (const visibility of ["public", "private", "unlisted"]) {
+      expect(labelOf(mount({ visibility, status: "draft" }).tree(), "draft"), visibility).toBe("Draft · not listed");
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("the other statuses keep one capital letter, and no CSS capitalize re-cases the draft label", () => {
+    const tree = mount({ visibility: "public", status: "draft" }).tree();
+    expect(["published", "live", "completed", "archived"].map((v) => labelOf(tree, v))).toEqual([
+      "Published",
+      "Live",
+      "Completed",
+      "Archived",
+    ]);
+    expect(options(tree)).toHaveLength(5);
+    expect(String(propsOf(statusSelect(tree)).className)).not.toContain("capitalize");
+  });
+});

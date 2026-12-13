@@ -11,6 +11,7 @@ import { fmtPublicZoneAbbrev } from "@/lib/format";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import { unpackRows } from "@/lib/packed-rows";
 import { fixtureBucket, type RoundBucket } from "@/lib/round-paging";
+import { teamSuggestions } from "@/lib/team-suggestions";
 import {
   pagedCount,
   type PagedScheduleCopy,
@@ -20,6 +21,8 @@ import {
   type ScheduleRowExtras,
 } from "@/lib/schedule-paging";
 import { ScorebugRow, type ScheduleCopy, type ScheduleWatchCopy } from "./schedule";
+
+export { teamSuggestions };
 
 export type PagedChip = "all" | RoundBucket;
 const CHIPS: readonly PagedChip[] = ["all", "live", "upcoming", "result"];
@@ -70,18 +73,6 @@ export function roundsForChip(groups: readonly PagedScheduleGroup[], chip: Paged
   if (chip === "all") return [...groups];
   const holding = groups.filter((g) => g[chip] > 0);
   return chip === "result" ? holding.reverse() : holding;
-}
-
-/** Team-search suggestions: entrants whose name contains the query, ignoring case and accents, at most `limit`. */
-export function teamSuggestions(entrantNames: Record<string, string>, query: string, limit = 8): { id: string; name: string }[] {
-  const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase();
-  const q = fold(query.trim());
-  if (q === "") return [];
-  return Object.entries(entrantNames)
-    .filter(([, name]) => fold(name).includes(q))
-    .sort(([, a], [, b]) => a.localeCompare(b))
-    .slice(0, limit)
-    .map(([id, name]) => ({ id, name }));
 }
 
 async function fetchRounds(url: string): Promise<ScheduleRoundsAnswer> {
@@ -201,7 +192,7 @@ export function PagedSchedule({ data, entrantNames, divisionPath, tz, copy, page
     return l?.failed === true && l.from === data && l.rows === undefined;
   };
   const toggle = (g: PagedScheduleGroup) => setToggled((prev) => new Map(prev).set(g.key, !isOpen(g)));
-  const keep = (f: PublicFixture) => chip === "all" || fixtureBucket(f.status) === chip;
+  const keep = (f: PublicFixture) => chip === "all" || fixtureBucket(f.status, f.live_stale === true) === chip;
   const byKey = new Map(data.groups.map((g) => [g.key, g]));
 
   const rowList = (rows: readonly PublicFixture[], listId?: string) => (
@@ -370,7 +361,7 @@ export function PagedSchedule({ data, entrantNames, divisionPath, tz, copy, page
                 chooseTeam(suggestions[0]);
               }
             }}
-            className="min-h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-surface py-2 pl-9 pr-10 text-sm text-ink outline-none transition focus:border-accent focus:ring-2 focus:ring-accent-line"
+            className="min-h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-surface py-2 pl-9 pr-10 text-sm text-ink outline-none transition focus:border-accent focus:ring-2 focus:ring-accent-line [&::-webkit-search-cancel-button]:appearance-none"
           />
           {query !== "" ? (
             <button

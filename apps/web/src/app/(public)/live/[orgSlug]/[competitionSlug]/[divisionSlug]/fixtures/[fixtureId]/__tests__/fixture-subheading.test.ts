@@ -271,6 +271,18 @@ describe("fixtureSubheading — a held fixture (W2a)", () => {
       "20 Jul 2026, 14:30 · Riverside Sports Hall · Court 3",
     );
   });
+
+  // #240: a stale match's document folds to "other" (the header says "Not finished"), but it was played and is still
+  // `in_play` in the payload, so the line must not promise a future match with "Time TBD".
+  it("a stale in-play fixture with no start time says nothing rather than Time TBD", () => {
+    const doc = docFor({ status: "in_play", live_stale: true, scheduled_at: null, venue_name: null, court_name: null });
+    expect(doc.header.status).toBe("other");
+    expect(fixtureSubheadingLine(doc, "in_play", LABELS)).toBeNull();
+    // The positive pair: with a start time it shows the time like any other.
+    expect(fixtureSubheadingLine(docFor({ status: "in_play", live_stale: true }), "in_play", LABELS)).toBe(
+      "20 Jul 2026, 14:30 · Riverside Sports Hall · Court 3",
+    );
+  });
 });
 
 // T17 fix round 2, V1 — an online board whose round is open. It carries no start time, so the line said "Time TBD"

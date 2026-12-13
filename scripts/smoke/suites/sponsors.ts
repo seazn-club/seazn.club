@@ -408,6 +408,31 @@ export async function sponsorsSuite(admin: Session, proOrgId: string, proOrgSlug
     await v1(admin, `${aBase}/${scopedId}/archive`, "DELETE").catch(() => undefined);
   }
 
+  // --- "Show until" (#141, #238): a sponsor past its date leaves the public page and its /s/ link, and comes back when the date is
+  // cleared. The title sponsor, which has no date, is still on the same page while the gold one is gone, so a page that lost every
+  // sponsor (or a failed render) cannot pass. The organiser's write expires the cached public page inside the request.
+  try {
+    const ended = await v1(admin, `${aBase}/${goldId}`, "PATCH", { show_until: "2000-01-01" });
+    check(
+      "sp show-until: PATCH sets the date and answers it as YYYY-MM-DD",
+      ended.status === 200 && v1data<{ show_until: string | null }>(ended).show_until === "2000-01-01",
+    );
+    const past = await pageNames();
+    check(
+      "sp show-until: past the date, the public page has no gold sponsor and no /s/ link, and still has the undated title sponsor",
+      past.status === 200 && !past.gold && !past.goldLink && past.title,
+    );
+    const goneLink = await pageRedirect(newSession(), `/s/${goldId}`);
+    check("sp show-until: /s/<id> answers 404 past the date", goneLink.status === 404 && goneLink.location === null);
+    const badDate = await v1(admin, `${aBase}/${goldId}`, "PATCH", { show_until: "2030-02-30" });
+    check("sp show-until: a date that does not exist is refused (400)", badDate.status === 400);
+  } finally {
+    const cleared = await v1(admin, `${aBase}/${goldId}`, "PATCH", { show_until: null });
+    check("sp show-until: PATCH null clears it", cleared.status === 200 && v1data<{ show_until: string | null }>(cleared).show_until === null);
+  }
+  const undated = await pageNames();
+  check("sp show-until: cleared, the public page carries the gold sponsor and its link again", undated.status === 200 && undated.gold && undated.goldLink);
+
   // A sponsor that a deal still holds is refused (and archives once the deal ends): the positive pair of the 409.
   const holdPkg = v1data<{ id: string }>(
     await v1(admin, `/api/v1/orgs/${proOrgId}/sponsor-packages`, "POST", { name: `Archive Hold ${tag}`, price_cents: 1_000, currency: "gbp", tier: "partner" }),

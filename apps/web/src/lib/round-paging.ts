@@ -31,26 +31,27 @@ const KNOWN_STATUSES: ReadonlySet<string> = new Set(FIXTURE_STATUSES);
  * Ended) are results; everything else - only `scheduled` today - is upcoming. A status the schema does not have is refused by
  * name: filing it under a chip would put a match nobody can classify under one.
  */
-export function fixtureBucket(status: string): RoundBucket {
+export function fixtureBucket(status: string, stale?: boolean): RoundBucket {
   if (!KNOWN_STATUSES.has(status)) throw new Error(`ROUND_PAGING_UNKNOWN_STATUS: ${status}`);
-  if (status === "in_play") return "live";
+  // #240: a stale match (in play, idle 24 hours) is filed under Results, as the public rows read it.
+  if (status === "in_play") return stale ? "result" : "live";
   if (SETTLED_FIXTURE_STATUSES.has(status) || LOCKED_FIXTURE_STATUSES.has(status) || status === "needs_decision") return "result";
   return "upcoming";
 }
 
 /** Count a round's fixtures by chip. */
-export function bucketCounts<F>(fixtures: readonly F[], statusOf: (f: F) => string): RoundBuckets {
+export function bucketCounts<F>(fixtures: readonly F[], statusOf: (f: F) => string, staleOf?: (f: F) => boolean): RoundBuckets {
   const out: RoundBuckets = { live: 0, upcoming: 0, result: 0 };
-  for (const f of fixtures) out[fixtureBucket(statusOf(f))] += 1;
+  for (const f of fixtures) out[fixtureBucket(statusOf(f), staleOf?.(f))] += 1;
   return out;
 }
 
 /**
  * A round's state, as its header says it:
- * - `finished`: every match a result;
+ * - `finished`: every match a result, none of them "Not finished";
  * - `live`: a match in play;
- * - `inProgress`: some played, some still to play, none in play (the current round between matches, or a round with a
- *   postponed match behind the live one);
+ * - `inProgress`: some played, some still to play, none in play (the current round between matches, a round with a
+ *   postponed match behind the live one, or a round holding a match idle for 24 hours, #240);
  * - `next`: the first round still to play after the last round anything has happened in;
  * - `upcoming`: any later round.
  */
@@ -77,8 +78,11 @@ export interface PlannedRound extends RoundBuckets {
  * played alongside the season) never marks how far the season has come (review C2): the frontier, "next" and the finished
  * schedule's ending are read off the draw's own rounds. A catch-up round opens only while it is live or part-played, and is
  * "next" only once its stage's drawn rounds have nothing left to play.
+ *
+ * `notFinished` (#240): the round holds a match nobody has scored for 24 hours. It counts under `result`, and can still be scored
+ * again, so the round is never `finished`.
  */
-export function planRounds(rounds: readonly { key: string; buckets: RoundBuckets; catchUp?: boolean }[]): PlannedRound[] {
+export function planRounds(rounds: readonly { key: string; buckets: RoundBuckets; catchUp?: boolean; notFinished?: boolean }[]): PlannedRound[] {
   if (rounds.length === 0) return [];
   for (const r of rounds) {
     if (r.buckets.live + r.buckets.upcoming + r.buckets.result === 0) throw new Error(`ROUND_PAGING_EMPTY_ROUND: ${r.key}`);
@@ -103,10 +107,10 @@ export function planRounds(rounds: readonly { key: string; buckets: RoundBuckets
   // is the next thing the season plays - the earliest such round is "next" and opens, before the finished ending is considered. Only
   // BEHIND it: the frontier round itself, part-played, is the current round ("inProgress", opened as such), never "next".
   if (next === -1) next = rounds.findIndex((r, i) => i < frontier && r.buckets.upcoming > 0);
-  const stateOf = (r: { buckets: RoundBuckets }, i: number): RoundState => {
+  const stateOf = (r: { buckets: RoundBuckets; notFinished?: boolean }, i: number): RoundState => {
     const b = r.buckets;
     if (b.live > 0) return "live";
-    if (b.upcoming === 0) return "finished";
+    if (b.upcoming === 0 && r.notFinished !== true) return "finished";
     if (i === next) return "next";
     if (b.result > 0) return "inProgress";
     return "upcoming";

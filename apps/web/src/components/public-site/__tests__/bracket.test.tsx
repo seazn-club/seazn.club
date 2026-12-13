@@ -666,6 +666,34 @@ describe("public Bracket — a card footer's Live / TBD are the org locale's wor
     );
   };
 
+  // #240: a match idle for 24 hours is not live on the draw either: its footer says "Not finished" and no card is drawn
+  // as the live one.
+  it.each(LOCALES)("%s: a stale in-play card reads 'Not finished', never the live word", async (locale) => {
+    const lookup = (k: Parameters<typeof msgFor>[1], v?: Record<string, string | number>) => msgFor(locale, k, v);
+    const dict = await getDictionary(locale, "public");
+    const render = async (live_stale: boolean) =>
+      renderToStaticMarkup(
+        createElement(Bracket, {
+          kind: "knockout",
+          fixtures: cards.map((c) => (c.id === "live" ? { ...c, live_stale } : c)) as never,
+          entrantNames: names,
+          fixtureHref: href,
+          lookup,
+          slotText: (_stageId: string, label: SlotLabel | null) => resolveSlotLabel(label, lookup, "schedule.tbd"),
+          copy: publicScheduleCopy(dict, lookup),
+          tz: "UTC", locale: "en",
+        }),
+      );
+    const stale = await render(true);
+    expect(footersOf(stale)["/f/live"]).toContain(esc(t(dict, "matchCentre.status.not_finished")));
+    expect(footersOf(stale)["/f/live"]).not.toContain(esc(t(dict, "matchesHub.live")));
+    expect(stale).not.toContain("animate-live-pulse");
+    expect(stale).not.toContain("border-emerald-300");
+    const fresh = await render(false);
+    expect(footersOf(fresh)["/f/live"]).toBe(esc(t(dict, "matchesHub.live")));
+    expect(fresh).toContain("animate-live-pulse");
+  });
+
   it("the premise: some locale says each word differently from en, so a leaked English word has a witness", async () => {
     const en = await wordsFor("en");
     const others = await Promise.all(LOCALES.filter((l) => l !== "en").map(wordsFor));

@@ -27,7 +27,7 @@ export const PlayerMatchLineSchema = z.object({
   opponentName: z.string(),
   /** Pre-formatted figures in the org's locale; "—" when there are none. */
   line: z.string(),
-  result: z.enum(["won", "lost", "drawn", "live"]).nullable(),
+  result: z.enum(["won", "lost", "drawn", "live", "not_finished"]).nullable(),
 });
 export type PlayerMatchLineT = z.infer<typeof PlayerMatchLineSchema>;
 

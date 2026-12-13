@@ -73,6 +73,8 @@ export interface SponsorItem {
   logo_path: string | null;
   /** The optional 4:5 poster a Title sponsor shows in the public competition hero (V501); null shows the logo card. */
   poster_path: string | null;
+  /** "Show until" (#141/#238, V586): the last day, in the ORGANISATION's zone, the sponsor shows in public; null is no end. */
+  show_until: string | null;
   tier: SponsorTier;
   display_order: number;
   status: string;
@@ -156,16 +158,18 @@ interface Draft {
   file: File | null;
   /** Object URL preview for the picked file, else the stored logo. */
   preview: string | null;
+  /** The native date input's value: `YYYY-MM-DD`, or "" for no end. */
+  showUntil: string;
 }
-const EMPTY_DRAFT: Draft = { name: "", url: "", file: null, preview: null };
+const EMPTY_DRAFT: Draft = { name: "", url: "", file: null, preview: null, showUntil: "" };
 
-/** What the editor opens with: the sponsor's own name, link and logo (an empty form for no sponsor). */
+/** What the editor opens with: the sponsor's own name, link, logo and Show-until date (an empty form for no sponsor). */
 function draftOf(s: SponsorItem | undefined): Draft {
-  return s === undefined ? EMPTY_DRAFT : { name: s.name, url: s.url ?? "", file: null, preview: s.logo_path };
+  return s === undefined ? EMPTY_DRAFT : { name: s.name, url: s.url ?? "", file: null, preview: s.logo_path, showUntil: s.show_until ?? "" };
 }
 
 /** What the poster field holds while the sponsor page's editor is open (Title-sponsor hero poster, spec §8). Its own state, not a key on
- *  `Draft`: the logo draft stays a name, a link and a logo. `file` is a picked, not yet uploaded, picture and `preview` what the tile shows
+ *  `Draft`: the draft stays a name, a link, a logo and a date. `file` is a picked, not yet uploaded, picture and `preview` what the tile shows
  *  (its object URL, else the stored poster). `removed` says the stored poster is to go; it never holds together with a `file` (picking
  *  clears it, Remove clears the file). `crop` is what the 4:5 tile will cut off the PICKED picture, or null when there is no pick or the
  *  browser could not measure it. */
@@ -200,10 +204,11 @@ export interface PosterFieldWire {
 
 /** The PATCH body of a save from the sponsor page's editor: only what changed, never the tier or the scope (a deal sets those). `uploaded`
  *  holds the public URL of each picture the save has just uploaded. A poster is removed only when there is one stored to remove (`removed`
- *  with nothing stored sends nothing), and a stored poster that was not touched is not re-sent. Pure: the island does the uploads. */
+ *  with nothing stored sends nothing), and a stored poster that was not touched is not re-sent. The Show-until date is sent only when
+ *  it changed, `null` when it was cleared. Pure: the island does the uploads. */
 export function sponsorEditPatch(
-  s: Pick<SponsorItem, "name" | "url" | "poster_path">,
-  edit: { name: string; url: string },
+  s: Pick<SponsorItem, "name" | "url" | "poster_path" | "show_until">,
+  edit: { name: string; url: string; showUntil: string },
   poster: PosterDraft,
   uploaded: { logo?: string; poster?: string },
 ): Record<string, unknown> {
@@ -211,6 +216,8 @@ export function sponsorEditPatch(
   if (edit.name.trim() && edit.name.trim() !== s.name) patch.name = edit.name.trim();
   const url = normalizeUrl(edit.url) || null;
   if (url !== s.url) patch.url = url;
+  const showUntil = edit.showUntil || null;
+  if (showUntil !== s.show_until) patch.show_until = showUntil;
   if (uploaded.logo) patch.logo_path = uploaded.logo;
   // A removed draft has no file (so nothing was uploaded for it): the two arms cannot both apply.
   if (uploaded.poster) patch.poster_path = uploaded.poster;
@@ -325,8 +332,16 @@ export function SponsorForm({
   const fileRef = useRef<HTMLInputElement>(null);
   const hintId = useId();
   const inputId = useId();
+  const dateHintId = useId();
+  const dateRef = useRef<HTMLInputElement>(null);
   const formats = acceptedFormats(locale);
   const urlInvalid = value.url.trim() !== "" && !isValidSponsorUrl(value.url);
+  /** Save / Add. A half-typed date, or 30 February, reads "" - which means "no end", and would put an ended sponsor back in
+   *  public. The button is in no <form>, so the browser checks the field only when asked: it then says what is wrong itself. */
+  function submit() {
+    if (dateRef.current !== null && !dateRef.current.reportValidity()) return;
+    onSubmit();
+  }
   return (
     <div className="grid min-w-0 gap-3">
       {/* The logo, named (owner, 2026-11-11, option B: "what two image upload?"): its own label - a real <label> for its file input -
@@ -371,7 +386,7 @@ export function SponsorForm({
           </p>
         </div>
       </div>
-      {/* Name and link side by side from sm; a single stack on mobile (and always, when compact). */}
+      {/* Name and link side by side from sm, the date under the name; a single stack on mobile (and always, when compact). */}
       <div className={`grid gap-3 ${compact ? "" : "sm:grid-cols-2"}`}>
         <label className="block">
           <span className="label">{msg("settings.org.sponsors.name")}</span>
@@ -397,13 +412,33 @@ export function SponsorForm({
             </span>
           ) : null}
         </label>
+        {/* "Show until" (#141/#238): for every sponsor, with or without a deal. Empty is no end; a past date takes the sponsor off the
+            public pages, so there is no `min`. `max` keeps a typed year to four digits, which is what the API takes. */}
+        <div className="min-w-0">
+          <label className="block">
+            <span className="label">{msg("sponsors.showUntil")}</span>
+            <input
+              ref={dateRef}
+              type="date"
+              max="9999-12-31"
+              value={value.showUntil}
+              onChange={(e) => onChange((prev) => ({ ...prev, showUntil: e.target.value }))}
+              aria-describedby={dateHintId}
+              className="input w-full min-w-0 max-md:min-h-11"
+            />
+          </label>
+          {/* Outside the label, so the field's name stays "Show until" and this is its description. */}
+          <p id={dateHintId} className="mt-1 text-xs text-slate-500">
+            {msg("sponsors.showUntilHint")}
+          </p>
+        </div>
       </div>
       {poster ? <PosterFold {...poster} /> : null}
       <div className="flex items-center gap-2">
         <button
           type="button"
           disabled={busy || !value.name.trim() || urlInvalid}
-          onClick={onSubmit}
+          onClick={submit}
           className="btn btn-primary"
         >
           {busy ? "…" : submitLabel}
@@ -556,6 +591,8 @@ export function OrgSponsors({
   const locale = useLocaleOrDefault();
   const router = useRouter();
   const tz = useViewerTz();
+  // The clock the "Ended" chips compare a Show-until day with, read once per visit to the page.
+  const [now] = useState(() => new Date());
   const [sponsors, setSponsors] = useState<SponsorItem[]>(initialSponsors);
   // The Sponsors tab holds every row, archived ones too (archive spec §7.1): the list draws the live ones, and the archived ones only
   // while its "Show archived (N)" switch is on. The switch is local (never in the URL) and is off whenever nothing is archived, so the
@@ -740,7 +777,7 @@ export function OrgSponsors({
     void run(async () => {
       const logo_path = draft.file ? await uploadLogo(draft.file) : null;
       const url = normalizeUrl(draft.url);
-      // A new sponsor is a name, a logo and a link: its tier and where it shows come from its first deal (spec §6.1), so it
+      // A new sponsor is a name, a logo, a link and maybe a last day: its tier and where it shows come from its first deal (spec §6.1), so it
       // starts a partner for the whole organisation - the server's own defaults, said out loud.
       await api("", {
         method: "POST",
@@ -748,6 +785,7 @@ export function OrgSponsors({
           name: draft.name.trim(),
           ...(url ? { url } : {}),
           ...(logo_path ? { logo_path } : {}),
+          ...(draft.showUntil ? { show_until: draft.showUntil } : {}),
           tier: "partner",
         }),
       });
@@ -1088,6 +1126,7 @@ export function OrgSponsors({
             busy={busy}
             tz={tz}
             orgTz={hub.orgTimezone ?? "UTC"}
+            now={now}
             competitions={competitions}
             // An archived sponsor's page is read-only (D24): the body draws no editor for it, whatever `?edit=1` asked.
             editing={editingId === selected.id}
@@ -1173,6 +1212,8 @@ export function OrgSponsors({
           busy={busy}
           orgSlug={hub.orgSlug}
           tz={tz}
+          orgTz={hub.orgTimezone ?? "UTC"}
+          now={now}
           competitions={competitions}
           moreOpenId={moreOpenId}
           onToggleMore={(id) => setMoreOpenId((open) => (open === id ? null : id))}

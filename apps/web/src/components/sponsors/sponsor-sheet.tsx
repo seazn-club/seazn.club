@@ -23,6 +23,7 @@ import { useMdUp } from "@/components/ui/use-md-up";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { DealChip } from "@/components/sponsors/deal-chip";
 import { dealActionKey } from "@/components/sponsors/deal-copy";
+import { endedChip } from "@/components/sponsors/ended-chip";
 import { PayLinkBanner } from "@/components/sponsors/pay-link-banner";
 import { ShareReport } from "@/components/sponsors/share-report";
 import { TIER_MSG } from "@/components/sponsors/tier-labels";
@@ -33,6 +34,7 @@ import type { MessageKey } from "@/lib/messages";
 import { allowedActions, blocksArchive, DEAL_ACTIONS, formatInvoiceNumber, isLiveDeal, isOpenDeal, type DealAction, type SponsorDeal } from "@/lib/sponsor-deals";
 import { consoleInvoicePdfPath } from "@/lib/sponsor-invoice";
 import type { ReportLinkDefaults, ReportLinkSummary } from "@/lib/sponsor-report";
+import { showUntilPassed } from "@/lib/sponsor-show-until";
 import { dealHref } from "@/lib/sponsors-hub";
 
 /** The deal actions this page can run. Refund is not among them: it asks about the money and lives on the deal's own page. Write off
@@ -151,6 +153,8 @@ export interface SponsorSheetBodyProps {
   tz: string;
   /** The org's zone: the archived banner reads its date in it (archive spec §7.3), as the deal page reads its own. Omitted: the viewer's. */
   orgTz?: string;
+  /** The page's clock, for the Show-until "Ended" chip: the day is read in `orgTz` (UTC when omitted, as the public pages read it). */
+  now: Date;
   competitions: { id: string; name: string }[];
   /** The Details editor is open: `renderEditor()` replaces the read-only rows. */
   editing: boolean;
@@ -176,7 +180,7 @@ export interface SponsorSheetBodyProps {
 export function SponsorSheetBody(props: SponsorSheetBodyProps) {
   const {
     sponsor, deals, orgId, orgSlug, hasTiers, canEdit, busy, tz, competitions, editing, renderEditor, onEdit, onToggleStream,
-    onShowAgain, onAddDeal, onArchive, onUnarchive, onDealAction, error, notice, payLink, reportLinks, reportDefaults, orgTz,
+    onShowAgain, onAddDeal, onArchive, onUnarchive, onDealAction, error, notice, payLink, reportLinks, reportDefaults, orgTz, now,
   } = props;
   const msg = useMsg();
   const plural = useMsgPlural();
@@ -399,6 +403,18 @@ export function SponsorSheetBody(props: SponsorSheetBodyProps) {
                   <span className="text-slate-500">{msg("sponsors.sheet.noLink")}</span>
                 )}
               </dd>
+              {/* "Show until" (#141/#238), only when set: a calendar day, so it is formatted at UTC midnight in UTC and never shifts. */}
+              {sponsor.show_until ? (
+                <>
+                  <dt className="text-slate-500">{msg("sponsors.showUntil")}</dt>
+                  <dd data-testid="sponsor-sheet-detail-show-until" className="flex min-w-0 flex-wrap items-center gap-2 text-slate-800">
+                    {fmtPublicDate(locale, "UTC", `${sponsor.show_until}T00:00:00Z`, { day: "numeric", month: "long", year: "numeric" })}
+                    {!archived && showUntilPassed(sponsor.show_until, orgTz ?? "UTC", now)
+                      ? endedChip("sponsor-sheet-ended-chip", msg("sponsors.showUntilEnded"))
+                      : null}
+                  </dd>
+                </>
+              ) : null}
               {hasTiers ? (
                 <>
                   {/* The Title poster (spec §8), read-only like the tier below it and only where the plan can place a Title sponsor: a 4:5

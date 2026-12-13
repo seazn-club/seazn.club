@@ -107,6 +107,9 @@ import {
   UNSCHEDULED_KEY,
   type MatchBucket,
   finalUnplayed,
+  hasUnknownSide,
+  hiddenCard,
+  hiddenFromUpcoming,
 } from "@/lib/matches-hub";
 import {
   CompetitionHubTabId,
@@ -156,6 +159,15 @@ describe("bucketFixture — every status the wire schema declares has a bucket",
   it("an unknown status is LISTED, never dropped — it buckets as upcoming", () => {
     expect(bucketFixture("postponed")).toBe("upcoming");
     expect(bucketFixture("")).toBe("upcoming");
+  });
+
+  // #240: a match idle for 24 hours (`live_stale`) is filed under Results. Only `in_play` can be stale.
+  it("a stale in-play match is completed, a fresh one live, and the flag moves no other status", () => {
+    expect(bucketFixture("in_play", true)).toBe("completed");
+    expect(bucketFixture("in_play", false)).toBe("live");
+    const others = STATUSES.filter((s) => s !== "in_play");
+    expect(others.length).toBeGreaterThan(0);
+    for (const s of others) expect(bucketFixture(s, true), s).toBe(bucketFixture(s));
   });
 
   it("every bucket it can return is a member of MATCH_BUCKETS", () => {
@@ -505,6 +517,16 @@ describe("landingStatus — the Overview status line ladder (empty → live → 
       kind: "finished",
     });
   });
+  // #240: a stale match is filed under `completed` but can still be scored again, so it cannot make the competition "Finished".
+  it("a match not finished keeps the ladder off `finished`: it falls to dates; the same matches without the marker are finished", () => {
+    const done = [m("completed", "2026-09-03T10:00:00Z"), m("completed", "2026-09-04T10:00:00Z")];
+    expect(landingStatus({ ...base, matches: done }), "premise: finished without the marker").toEqual({ kind: "finished" });
+    expect(landingStatus({ ...base, matches: [done[0]!, { ...done[1]!, notFinished: true }] })).toEqual({
+      kind: "dates",
+      startsOn: "2026-09-01",
+      endsOn: "2026-10-31",
+    });
+  });
   it("a fixture starting at EXACTLY now is still 'next' — the boundary is inclusive", () => {
     // Decided deliberately, and stated in `landingStatus`'s own doc comment: a
     // fixture whose start instant equals `now` has not started, so it is next
@@ -692,5 +714,53 @@ describe("finalUnplayed - only an explicit `played: false` claims the walkover l
     ];
     for (const [label, m, expected] of cases) expect(finalUnplayed(m), label).toBe(expected);
     expect(cases.length).toBe(5);
+  });
+});
+
+// #142 (owner 2026-12-13): an upcoming match with no time AND a side nobody is in yet is not listed under Upcoming.
+describe("hiddenFromUpcoming - only the untimed unknown upcoming match is hidden", () => {
+  const AT = "2026-09-06T13:00:00Z";
+  it("over the bucket x time x side table", () => {
+    const rows: [MatchBucket, string | null, boolean, boolean][] = [
+      ["upcoming", null, true, true],
+      ["upcoming", AT, true, false],
+      ["upcoming", null, false, false],
+      ["upcoming", AT, false, false],
+      ["live", null, true, false],
+      ["completed", null, true, false],
+    ];
+    let checked = 0;
+    for (const [bucket, scheduledAt, unknownSide, hidden] of rows) {
+      expect(hiddenFromUpcoming({ bucket, scheduledAt, unknownSide }), `${bucket} ${scheduledAt} ${unknownSide}`).toBe(hidden);
+      checked++;
+    }
+    expect(checked).toBe(6);
+    expect(new Set(rows.map((r) => r[0])), "every bucket has a row").toEqual(new Set(MATCH_BUCKETS));
+  });
+
+  it("an unknown side is one with no entrant that is not a bye", () => {
+    const rows: [string, string, [boolean, boolean] | undefined, boolean][] = [
+      ["a", "b", undefined, false],
+      ["", "b", undefined, true],
+      ["a", "", [false, false], true],
+      ["a", "", [false, true], false],
+      ["", "b", [true, false], false],
+      ["", "", [false, true], true],
+    ];
+    let checked = 0;
+    for (const [home, away, byeSides, unknown] of rows) {
+      const match = { header: { sides: [{ entrantId: home }, { entrantId: away }] }, byeSides };
+      expect(hasUnknownSide(match), `${home}/${away}/${byeSides}`).toBe(unknown);
+      expect(hiddenCard({ ...match, bucket: "upcoming", scheduledAt: null }), "the card form agrees").toBe(unknown);
+      checked++;
+    }
+    expect(checked).toBe(6);
+  });
+
+  it("a hidden match is still unplayed: beside finished matches it keeps the ladder off `finished`", () => {
+    const base = { divisions: 1, startsOn: "2026-09-01", endsOn: "2026-10-31", now: new Date("2026-09-05T12:00:00Z") };
+    const done = { bucket: "completed" as const, scheduledAt: "2026-09-04T10:00:00Z", tz: "Europe/London" };
+    expect(landingStatus({ ...base, matches: [done] }), "premise: finished without it").toEqual({ kind: "finished" });
+    expect(landingStatus({ ...base, matches: [done, { bucket: "upcoming", scheduledAt: null, tz: "Europe/London" }] }).kind).toBe("dates");
   });
 });

@@ -860,8 +860,9 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     return { path, live: `/live/${orgSlug}/${compSlug}/${divSlug}`, page, divisionId };
   };
   /** The organiser's run sheet and bracket, then the public bracket, then the big-screen bracket slide: what each one says about the reset right now. */
-  /** `embedRows`: how many rows the embed widget must list for the reset before it is read - set by a read that comes AFTER a write to a division whose embed an earlier read already rendered (see `listedOn`). */
-  async function read(page: Page, s: Awaited<ReturnType<typeof surfaces>>, resetNo: number, resetId: string, embedRows?: number) {
+  /** `embedRows`: how many rows the embed widget must list for the reset before it is read - set by a read that comes AFTER a write to a division whose embed an earlier read already rendered (see `listedOn`).
+   *  `besideId`: another match, counted on the hub's Matches tab in the same read, so a 0 for the reset is not an empty list. */
+  async function read(page: Page, s: Awaited<ReturnType<typeof surfaces>>, resetNo: number, resetId: string, embedRows?: number, besideId?: string) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${s.path}?tab=fixtures`);
     await dismissCookieBanner(page);
@@ -898,6 +899,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
       card: await hubCard.count(),
       cardIfNeeded: await hubCard.getByTestId("mh-match-if-needed").count(),
       cardText: ((await hubCard.count()) > 0 ? await hubCard.first().innerText() : "").replace(/\s+/g, " "),
+      beside: besideId === undefined ? 0 : await page.getByTestId(`mh-match-${besideId}`).count(),
     };
     await page.goto(`${hubBase}?tab=knockout`);
     await expect(page.getByTestId("mh-tab-panel-knockout"), "the hub's Knockout tab is on the page").toBeVisible({ timeout: STEP_MS });
@@ -985,13 +987,13 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
   }
 
   test("if needed, then not needed: ONE division reads \"If needed\" before GF1 and \"Not needed\" after it, and every bracket removes the reset", async ({ page, request }) => {
-    test.setTimeout(budget(8 + 2 * 6, 80) + EMBED_SETTLE_MS); // + the one wait the embed's ISR window can ask of the `after` read
+    test.setTimeout(budget(8 + 2 * 6 + 1, 80) + EMBED_SETTLE_MS); // + the one wait the embed's ISR window can ask of the `after` read
     const { de, wb, gf } = await toGrandFinal(request, "T11 Sequence");
     const reset = (await de.rows()).find((l) => l.ext_key === "gf-reset")!;
     expect([reset.status, reset.outcome ?? null, reset.home_entrant_id, reset.away_entrant_id], "premise: the reset is 'if needed' - scheduled, nobody seated").toEqual(["scheduled", null, null, null]);
     const s = await surfaces(page, request, de.divisionId);
 
-    const before = await read(page, s, reset.fixture_no, reset.id);
+    const before = await read(page, s, reset.fixture_no, reset.id, undefined, gf.id);
     expect(before.sheet.voidRow, "'if needed' is an ordinary row, not the muted void row").toBe(0);
     expect(before.sheet.rowText, "the run sheet row reads 'If needed'").toContain(say("fixture.status.ifNeeded"));
     expect(before.sheet.rowText, "and no longer 'Awaiting draw'").not.toContain(say("runsheet.sub.awaitingDraw"));
@@ -1000,10 +1002,18 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     expect([before.publicBracket.ifNeeded, before.publicBracket.caption], "the public bracket: the dashed card under the Reset caption").toEqual([1, 1]);
     expect([before.slide.ifNeeded, before.slide.caption], "the big screen: the dashed tile under the Reset caption").toEqual([1, 1]);
     // Fix round 1 (I1): every OTHER public surface says the word too, never the two slot labels of a match that may not be played.
-    expect([before.hub.card, before.hub.cardIfNeeded], "the hub's Matches card reads 'If needed'").toEqual([1, 1]);
-    expect(before.hub.cardText, "and no slot label on it").not.toMatch(/Winner of|Loser of/);
+    // #142: with no time and nobody seated the hub's Matches tab does not list it (with a time it does: below).
+    expect([before.hub.card, before.hub.cardIfNeeded, before.hub.beside], "an untimed, unseated reset is left off Upcoming; the seated grand final beside it is listed").toEqual([0, 0, 1]);
     expect(before.rail.chip, "the hub's Knockout rail chip reads 'If needed' (once)").toBe(1);
     expect([before.matchPage.status, before.matchPage.ifNeeded, before.matchPage.scheduledChip], "the match page reads 'If needed' and has no 'Scheduled' chip").toEqual([200, 1, 0]);
+    // Given a time, the hub lists it and its card says the word. The time comes off again, so the later reads see the line the product made.
+    const at = (scheduled_at: string | null) => apiJson(request, `/api/v1/fixtures/${reset.id}`, "PATCH", { scheduled_at });
+    expect((await at("2030-06-01T10:00:00.000Z")).status, "the reset takes a time").toBeLessThan(300);
+    await page.goto(`${s.live.replace(/\/[^/]+$/, "")}?tab=matches`);
+    const timedCard = page.getByTestId(`mh-match-${reset.id}`);
+    await expect(timedCard.getByTestId("mh-match-if-needed"), "the hub's Matches card reads 'If needed'").toHaveCount(1, { timeout: STEP_MS });
+    await expect(timedCard, "and no slot label on it").not.toContainText(/Winner of|Loser of/);
+    expect((await at(null)).status, "and gives it back").toBeLessThan(300);
     expect(before.matchPage.h1, "its title is the word, not the two slot labels").toContain(publicDict["matchCentre.status.ifNeeded"]!);
     expect(before.comingUp, "the big screen's 'Coming up' row reads 'If needed'").toBeGreaterThanOrEqual(1);
     // Task 16 fix wave A2 (T72 / I1b): the public Schedule tab, the embed widget, the calendar, the JSON-LD and the share card say the word too.

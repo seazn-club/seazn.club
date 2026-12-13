@@ -4,14 +4,14 @@
 // a failed read says so and Try again reads again. Node env: driven through the hook harness (effects run on commit).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
-import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
+import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import en from "@/dictionaries/en/public.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { hubRoundMatches, windowHubDoc } from "@/lib/hub-round-paging";
 import type { HubMatchT } from "@/server/public-site/competition-hub-schema";
 import { HubRounds } from "../matches-hub/hub-rounds";
 import { MatchCard } from "../matches-hub/match-card";
-import { hubDoc, m } from "./hub-fixtures";
+import { hubDoc, koSide, m } from "./hub-fixtures";
 
 const NOW = Date.parse("2026-09-05T12:00:00Z");
 /** 15 rounds of 15 (225 cards, over the paging line): rounds 1-7 played, 8-15 to come. */
@@ -133,5 +133,33 @@ describe("C: a folded hub round loads when opened and keeps up with the poll", (
     await settle();
     expect(calls.length).toBe(2);
     expect(cardsOf(island).filter((id) => id.startsWith("P9-")).length).toBe(15);
+  });
+});
+
+// #142: an untimed match with an unknown side is listed in no round, open or read on a tap, and each header counts what it lists.
+describe("#142: a round leaves out its untimed matches with an unknown side", () => {
+  const gone = new Set(["P8-0", "P9-0", "P9-1"]);
+  const full142 = {
+    ...full,
+    matches: full.matches.map((x) =>
+      gone.has(x.fixtureId) ? { ...x, scheduledAt: null, header: { ...x.header, sides: [x.header.sides[0], koSide("Winner of match 1", null)] as typeof x.header.sides } } : x,
+    ),
+  };
+  const served142 = windowHubDoc(full142);
+
+  it("the open round and the tapped one draw what their headers say", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      const key = new URL(url, "http://x").searchParams.get("key")!;
+      return new Response(JSON.stringify({ ok: true, data: hubRoundMatches(full142, "premier", key) }), { status: 200 });
+    });
+    const island = renderIsland(HubRounds, { ...props("g1"), pages: served142.roundPages!, matches: served142.matches } as never) as unknown as Island;
+    (propsOf(toggleOf(island, served142.roundPages!.find((p) => p.roundNo === 9)!.key)).onClick as () => void)();
+    await settle();
+    const drawn = cardsOf(island);
+    expect(drawn.filter((id) => id.startsWith("P8-")).length).toBe(14);
+    expect(drawn.filter((id) => id.startsWith("P9-")).length).toBe(13);
+    expect(drawn.filter((id) => gone.has(id))).toEqual([]);
+    const counts = island.tree().filter((el) => propsOf(el)["data-testid"] === "mh-round-count").map((el) => textOf(el));
+    expect(counts.slice(0, 2)).toEqual(["14 matches", "13 matches"]);
   });
 });

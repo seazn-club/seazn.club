@@ -100,13 +100,24 @@ describe("W6 T11 fix round 1 (I1) - the hub card of an 'if needed' reset", () =>
     expect(html).toContain(SLOT_AWAY);
   });
 
-  it("it stays an UPCOMING match: the Matches tab's 'Upcoming' counts it, beside an ordinary upcoming one (the decision: counted, marked)", () => {
+  it("with a time it stays an UPCOMING match: the Matches tab's 'Upcoming' counts it, beside an ordinary upcoming one (the decision: counted, marked)", () => {
     const doc = hubDoc({
-      matches: [resetCard(), m("other", "upcoming", "2026-09-05T18:00:00.000Z", "premier", { stageName: "Finals" })],
+      matches: [resetCard({ scheduledAt: "2026-09-05T19:00:00.000Z" }), m("other", "upcoming", "2026-09-05T18:00:00.000Z", "premier", { stageName: "Finals" })],
     });
     expect(hubBucketTotals(doc).upcoming, "both upcoming matches are counted").toBe(2);
     const html = renderToStaticMarkup(<MatchesTab doc={doc} dict={dict} locale="en" now={NOW} />);
     expect(html, "premise: the Matches tab draws the reset's card").toContain('data-testid="mh-match-if-needed"');
+    expect(html).toContain('data-testid="mh-match-other"');
+  });
+
+  // #142 (owner 2026-12-13): no time and nobody known to play it, so Upcoming does not list it either.
+  it("with no time it is neither counted nor listed under 'Upcoming'", () => {
+    const doc = hubDoc({
+      matches: [resetCard(), m("other", "upcoming", "2026-09-05T18:00:00.000Z", "premier", { stageName: "Finals" })],
+    });
+    expect(hubBucketTotals(doc).upcoming).toBe(1);
+    const html = renderToStaticMarkup(<MatchesTab doc={doc} dict={dict} locale="en" now={NOW} />);
+    expect(html).not.toContain('data-testid="mh-match-if-needed"');
     expect(html).toContain('data-testid="mh-match-other"');
   });
 });

@@ -56,6 +56,7 @@ import {
   revealScrollLeft,
 } from "../matches-hub/knockout-tab";
 import { hubDoc, knockoutView, koRound, koSide, m } from "./hub-fixtures";
+import { NOT_FINISHED_KEY } from "@/lib/live-staleness";
 
 const NOW = Date.parse("2026-09-05T12:00:00.000Z");
 const dict = en as Dict;
@@ -293,6 +294,24 @@ describe("KnockoutTab — which round it opens on", () => {
     expect(rule(MID)).toBe("main-1");
     expect(rule(LATER)).toBe("main-2");
     expect(rule(doneDoc(null))).toBe("main-3");
+  });
+
+  // #240: a match nobody has scored for a day is filed under completed, but it is still open - the rail must not walk past it.
+  it("a not-finished semi-final keeps the rail on the semi-finals; decided, the rail moves on", () => {
+    const semi = (idle: boolean) =>
+      hubDoc({
+        matches: [
+          ...LATER_MATCHES.slice(0, 5),
+          idle
+            ? { ...ko("s2", "completed", SF, [S("Eli"), S("Hal")]), header: { ...ko("s2", "completed", SF, [S("Eli"), S("Hal")]).header, statusLine: { key: NOT_FINISHED_KEY, label: "Not finished" } as never } }
+            : ko("s2", "completed", SF, [S("Eli"), S("Hal")], 0),
+          ko("t1", "completed", TP, [S("Ana"), S("Hal")], 0),
+          ko("f1", "upcoming", F, [S("Dev"), tbd("Winner of SF 2")]),
+        ],
+        knockouts: [knockoutView("cup", "premier", ROUNDS)],
+      });
+    expect(pressedRounds(render(semi(false)))).toEqual([`mh-knockout-round-${VIEW}-main-3`]);
+    expect(pressedRounds(render(semi(true)))).toEqual([`mh-knockout-round-${VIEW}-main-2`]);
   });
 
   // The four rungs (fix round 1, ruling 1): a LIVE round, else the round the
@@ -1902,5 +1921,59 @@ describe("KnockoutTab — the title banner: joint winners and a vacant title", (
       checked++;
     }
     expect(checked).toBe(3);
+  });
+});
+
+// #240: a stale match is filed under `completed` but never finished: it can still be scored again. The tab counts it as open, keeps the
+// "A or B" wait on the slot it feeds, and says so on the Draw node (which shows a score and, at lg, no card).
+describe("KnockoutTab — a match not finished is still open (#240)", () => {
+  const stale = (match: HubMatchT): HubMatchT => ({
+    ...match,
+    bucket: "completed",
+    winnerIndex: null,
+    header: { ...match.header, live: false, status: "other", statusLine: { key: "matchCentre.status.not_finished" } },
+  });
+  const docWith = (base: HubMatchT[], id: string) =>
+    hubDoc({ matches: base.map((x) => (x.fixtureId === id ? stale(x) : x)), knockouts: [knockoutView("cup", "premier", ROUNDS)] });
+  const node = (h: string, id: string) => {
+    const at = h.indexOf(`data-testid="mh-knockout-node-${id}"`);
+    expect(at, `node ${id} is drawn`).toBeGreaterThan(-1);
+    return h.slice(h.lastIndexOf("<a", at), h.indexOf("</a>", at));
+  };
+  const badge = (h: string, key: string) => h.match(new RegExp(`data-testid="mh-knockout-round-${VIEW}-${key}"[^>]*>.*?(\\d+/\\d+)</span></button>`))?.[1];
+
+  it("the round badge does not count it as done", () => {
+    expect(badge(render(LATER), "main-2"), "premise: one semi decided").toBe("1/2");
+    expect(badge(render(docWith(LATER_MATCHES, "s1")), "main-2")).toBe("0/2");
+  });
+
+  it("the slot it feeds still says who it waits for", () => {
+    const decided = hubDoc({
+      matches: MID_MATCHES.map((x) => (x.fixtureId === "q2" ? ko("q2", "completed", QF, [S("Cara"), S("Dev")]) : x)),
+      knockouts: [knockoutView("cup", "premier", ROUNDS)],
+    });
+    const index = (doc: CompetitionHubDocT) => new Map(doc.matches.map((x) => [x.fixtureId, x]));
+    expect(pendingSide(decided.knockouts[0]!, "s1", 1, index(decided)), "premise: a finished feeder never pairs").toBeNull();
+    const doc = docWith(MID_MATCHES, "q2");
+    expect(pendingSide(doc.knockouts[0]!, "s1", 1, index(doc))).toEqual({ key: "knockout.pendingPair", vars: { a: "Cara", b: "Dev" } });
+  });
+
+  it("its Draw node reads Not finished, described to a screen reader, and no other node does", () => {
+    url.view = "draw";
+    const h = render(docWith(LATER_MATCHES, "s1"));
+    const words = (en as Record<string, string>)["matchCentre.status.not_finished"]!;
+    expect(node(h, "s1")).toMatch(new RegExp(`id="mh-knockout-stale-s1"[^>]*>${words}<`));
+    expect(node(h, "s1")).toContain('aria-describedby="mh-knockout-stale-s1"');
+    expect(node(h, "q1"), "a finished neighbour").not.toContain(words);
+    expect(node(h, "s2"), "an upcoming neighbour").not.toContain(words);
+  });
+});
+
+// #142 hides a match from the Upcoming LIST only: the bracket still draws it.
+describe("#142: the Knockout tab keeps a match Upcoming does not list", () => {
+  it("an untimed final waiting on its semi-final still has its card in the bracket", () => {
+    const final = m("f1", "upcoming", null, "premier", { stageName: "Cup", header: { sides: [koSide("Blue", "e1"), tbd("Winner of match 2")] } });
+    const h = render(hubDoc({ matches: [final], knockouts: [knockoutView("cup", "premier", [koRound("final", F, ["f1"])])] }));
+    expect(h).toContain(`data-testid="mh-match-f1"`);
   });
 });

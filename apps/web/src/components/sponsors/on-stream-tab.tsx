@@ -22,6 +22,7 @@ import { useRouter } from "next/navigation";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import Link from "@/components/ui/console-link";
 import { TIER_BADGE, TIER_MSG } from "@/components/sponsors/tier-labels";
+import { endedChip } from "@/components/sponsors/ended-chip";
 import { breakMsgKey } from "@/components/sponsors/break-labels";
 import { sponsorSaveErrorKey } from "@/components/sponsors/save-error";
 import { slimSwitch } from "@/components/sponsors/slim-switch";
@@ -30,6 +31,7 @@ import { sportLabel } from "@/lib/scoring-vocab";
 import type { MessageKey } from "@/lib/messages";
 import { SPONSOR_FREQUENCIES, SPONSOR_HOLD_MS_BY_SIZE, sponsorMomentId, type SponsorCard, type SponsorFrequency } from "@/lib/sponsor-plan";
 import { previewForSport, type SportPreviewSource } from "@/lib/sponsor-preview";
+import { showUntilPassed } from "@/lib/sponsor-show-until";
 import { SPONSOR_TIERS, type SponsorTier } from "@/lib/sponsor-tiers";
 import { onStreamHref, sponsorsHref } from "@/lib/sponsors-hub";
 
@@ -58,9 +60,17 @@ export interface OnStreamSponsor {
   /** A live deal owns this sponsor's stream flag (`includes_on_stream`, sponsor deals D9): a PATCH of `on_stream` answers 409
    *  `sponsor_locked_by_deal`, so the tick is not offered. */
   locked_by_deal: boolean;
+  /** "Show until" (#141/#238): past this day, in the organisation's zone, the sponsor does not air; null is no end. */
+  show_until: string | null;
 }
 
-export interface OnStreamTabProps {
+/** What reads a "Show until" date: the organisation's zone (none stored reads as UTC) and the page's clock. */
+export interface ShowUntilDay {
+  orgTz: string;
+  now: Date;
+}
+
+export interface OnStreamTabProps extends ShowUntilDay {
   orgId: string;
   orgSlug: string;
   sponsors: OnStreamSponsor[];
@@ -81,14 +91,15 @@ export function sponsorsInScope(sponsors: readonly OnStreamSponsor[], scope: str
   return scope === null ? [...sponsors] : sponsors.filter((s) => s.competition_id === null || s.competition_id === scope);
 }
 
-/** The cards the rotation would draw on: ticked and ACTIVE (a parked or inactive sponsor never airs - card-source.ts), ONE
- *  per name like the overlay's source (`resolveSponsors`, final review S12): the competition's own row before an org-wide one,
- *  then the higher tier, then the list's own order. */
-export function previewCards(sponsors: readonly OnStreamSponsor[], hasTiers: boolean): SponsorCard[] {
+/** The cards the rotation would draw on: ticked, ACTIVE and not past its Show-until day (a parked, inactive or ended sponsor
+ *  never airs - card-source.ts), ONE per name like the overlay's source (`resolveSponsors`, final review S12): the competition's
+ *  own row before an org-wide one, then the higher tier, then the list's own order. Filtered BEFORE the name dedupe, so an ended
+ *  row never takes a current one's place. */
+export function previewCards(sponsors: readonly OnStreamSponsor[], hasTiers: boolean, day: ShowUntilDay): SponsorCard[] {
   const rank = (s: OnStreamSponsor) => (s.competition_id === null ? SPONSOR_TIERS.length : 0) + SPONSOR_TIERS.indexOf(s.tier);
   const seen = new Set<string>();
   return sponsors
-    .filter((s) => s.on_stream && s.status === "active")
+    .filter((s) => s.on_stream && s.status === "active" && !showUntilPassed(s.show_until, day.orgTz, day.now))
     .map((s, i) => ({ s, i }))
     .sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i)
     .filter(({ s }) => !seen.has(s.name) && seen.add(s.name))
@@ -96,7 +107,7 @@ export function previewCards(sponsors: readonly OnStreamSponsor[], hasTiers: boo
 }
 
 export function OnStreamTab(props: OnStreamTabProps) {
-  const { orgId, orgSlug, sponsors, competitions, scope, hasTiers, settings, ownRow, sports } = props;
+  const { orgId, orgSlug, sponsors, competitions, scope, hasTiers, settings, ownRow, sports, orgTz, now } = props;
   const msg = useMsg();
   const router = useRouter();
 
@@ -119,7 +130,7 @@ export function OnStreamTab(props: OnStreamTabProps) {
   const inScope = useMemo(() => sponsorsInScope(withTicks, scope), [withTicks, scope]);
   const frequency = dial ?? settings?.frequency ?? DEFAULT_FREQUENCY;
   const on = enabled ?? settings?.enabled ?? false;
-  const cards = useMemo(() => previewCards(inScope, hasTiers), [inScope, hasTiers]);
+  const cards = useMemo(() => previewCards(inScope, hasTiers, { orgTz, now }), [inScope, hasTiers, orgTz, now]);
   const msgPlural = useMsgPlural();
 
   /** One write through the v1 envelope: a refusal throws `ApiV1Error` with the envelope's code (shown via save-error.ts).
@@ -310,6 +321,10 @@ export function OnStreamTab(props: OnStreamTabProps) {
                             {msg("sponsors.deal.lockedNote")}
                           </span>
                         )}
+                        {/* Past its Show-until day: ticked or not, it will not air. Under the name, as the note above is. */}
+                        {showUntilPassed(s.show_until, orgTz, now) && (
+                          <span className="mt-0.5 flex min-w-0">{endedChip(`on-stream-ended-${s.id}`, msg("sponsors.showUntilEnded"))}</span>
+                        )}
                       </span>
                       {parked && <span className="shrink-0 text-xs text-slate-500">{msg("sponsors.onStream.notActive")}</span>}
                       {hasTiers && (
@@ -357,7 +372,7 @@ export function OnStreamTab(props: OnStreamTabProps) {
                 renderSportPreview({
                   src,
                   frequency,
-                  cards: previewCards(sponsorsInScope(withTicks, src.sampleCompetitionId ?? scope), src.sampleTiered ?? hasTiers),
+                  cards: previewCards(sponsorsInScope(withTicks, src.sampleCompetitionId ?? scope), src.sampleTiered ?? hasTiers, { orgTz, now }),
                   msg,
                   msgPlural,
                 }),

@@ -95,7 +95,8 @@ const deal = (over: Partial<SponsorDeal>): SponsorDeal => ({
 
 const sponsor = (over: Partial<SponsorItem> = {}): SponsorItem => ({
   id: "a", name: "Ridge Gold Physiotherapy", competition_id: null, url: "https://ridgegoldphysio.co.uk/", logo_path: null, poster_path: null,
-  tier: "partner", display_order: 0, status: "active", click_count: 12, on_stream: false, archived_at: null, paid_order_id: null, deal: null,
+  tier: "partner", display_order: 0, status: "active", click_count: 12, on_stream: false, archived_at: null, show_until: null,
+  paid_order_id: null, deal: null,
   locked_by_deal: false, has_open_deal: false, last_billing_email: null, ...over,
 });
 
@@ -110,7 +111,7 @@ function bodyProps(over: Partial<SponsorSheetBodyProps> = {}): SponsorSheetBodyP
   return {
     sponsor: sponsor(), deals: [], orgId: ORG, orgSlug: SLUG, hasTiers: true, canEdit: true, busy: false, tz: "UTC", competitions: COMPS,
     editing: false, renderEditor: () => <p data-testid="editor-stub">editor</p>, onEdit: noop, onToggleStream: noop, onShowAgain: noop,
-    onAddDeal: noop, onArchive: noop, onUnarchive: noop, onDealAction: noop, error: null, notice: null, payLink: null, reportLinks: [], reportDefaults: DEFAULTS, ...over,
+    onAddDeal: noop, onArchive: noop, onUnarchive: noop, onDealAction: noop, now: new Date("2026-12-14T11:30:00Z"), error: null, notice: null, payLink: null, reportLinks: [], reportDefaults: DEFAULTS, ...over,
   };
 }
 const bodyHtml = (over: Partial<SponsorSheetBodyProps> = {}) => renderToStaticMarkup(<SponsorSheetBody {...bodyProps(over)} />);
@@ -1274,5 +1275,43 @@ describe("every new word exists in all four dictionaries, and the placeholders m
     const words = KEYS.map((k) => msg(k, { name: "X", package: "P", action: "A", count: 1, now: "N", next: "M" })).join(" | ");
     expect(words).not.toMatch(/\border\b/i);
     expect(words).toMatch(/deal/i);
+  });
+});
+
+// P1 public pages Task 5 (#141, #238): "Show until" in the sponsor page's Details. The page's clock is 14 December 2026 11:30 UTC
+// (`bodyProps.now`): in the organisation's zone that date is today in Los Angeles and already over in Auckland.
+describe("Details: the Show-until date and its Ended chip", () => {
+  const detail = (over: Partial<SponsorSheetBodyProps>) => findAll(bodyHtml(over), "sponsor-sheet-detail-show-until");
+  const ended = (over: Partial<SponsorSheetBodyProps>) => findAll(bodyHtml(over), "sponsor-sheet-ended-chip");
+
+  it("empty first: no date, no row and no chip", () => {
+    expect(detail({})).toHaveLength(0);
+    expect(ended({})).toHaveLength(0);
+    expect(bodyHtml({})).not.toContain(msg("sponsors.showUntil"));
+  });
+
+  it("the date reads in words; today's still shows, yesterday's carries Ended", () => {
+    const today = detail({ sponsor: sponsor({ show_until: "2026-12-14" }) });
+    expect(today).toHaveLength(1);
+    expect(textOfMarkup(today[0]!.outer)).toBe("14 December 2026");
+    expect(bodyHtml({ sponsor: sponsor({ show_until: "2026-12-14" }) })).toContain(msg("sponsors.showUntil"));
+    expect(ended({ sponsor: sponsor({ show_until: "2026-12-14" }) })).toHaveLength(0);
+
+    const past = ended({ sponsor: sponsor({ show_until: "2026-12-13" }) });
+    expect(past).toHaveLength(1);
+    expect(textOfMarkup(past[0]!.outer)).toBe("Ended");
+  });
+
+  it("the organisation's zone decides: the 14th has ended in Auckland and not in Los Angeles", () => {
+    const s = sponsor({ show_until: "2026-12-14" });
+    expect(ended({ sponsor: s, orgTz: "Pacific/Auckland" })).toHaveLength(1);
+    expect(ended({ sponsor: s, orgTz: "America/Los_Angeles" })).toHaveLength(0);
+  });
+
+  it("an archived sponsor keeps its date and takes no Ended chip (Archived says it)", () => {
+    const s = sponsor({ show_until: "2026-12-01", archived_at: "2026-12-02T09:00:00.000Z" });
+    expect(detail({ sponsor: s })).toHaveLength(1);
+    expect(ended({ sponsor: s })).toHaveLength(0);
+    expect(bodyHtml({ sponsor: s })).toContain("sponsor-sheet-archived");
   });
 });

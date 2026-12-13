@@ -56773,6 +56773,15 @@
                               },
                               "datedElsewhere": {
                                 "type": "boolean"
+                              },
+                              "pairIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "sessionPair": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -57330,7 +57339,8 @@
                                       "won",
                                       "lost",
                                       "drawn",
-                                      "live"
+                                      "live",
+                                      "not_finished"
                                     ]
                                   },
                                   {
@@ -58420,6 +58430,9 @@
                             "cancelled",
                             "needs_decision"
                           ]
+                        },
+                        "live_stale": {
+                          "type": "boolean"
                         },
                         "outcome": {
                           "anyOf": [

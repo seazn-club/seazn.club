@@ -560,12 +560,13 @@ export async function publicSchedule(
         | "is_final"
         | "third_place"
         | "joint_winners_at"
+        | "live_stale"
       >[]
     >`
       select v.id, v.stage_id, v.pool_id, v.round_no, v.seq_in_round, v.home_entrant_id,
              v.away_entrant_id, v.home_slot_label, v.away_slot_label,
              v.scheduled_at, v.venue, v.court_label, v.status, v.outcome, v.summary,
-             v.is_final, v.third_place, v.joint_winners_at
+             v.is_final, v.third_place, v.joint_winners_at, v.live_stale
       from public_fixtures_v v
       left join stages st on st.id = v.stage_id
       where v.division_id = ${division.id}
@@ -883,13 +884,14 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
         | "is_final"
         | "third_place"
         | "joint_winners_at"
+        | "live_stale"
         | "ext_key"
       >[]
     >`
       select id, division_id, stage_id, pool_id, round_no, seq_in_round, home_entrant_id,
              away_entrant_id, home_slot_label, away_slot_label,
              scheduled_at, venue, court_label, status, outcome,
-             summary, last_seq, stream_url, is_final, third_place, joint_winners_at,
+             summary, last_seq, stream_url, is_final, third_place, joint_winners_at, live_stale,
              -- W6 T11 fix round 2 (I1): the key that tells the grand-final reset (isIfNeededReset), which puts "If needed" on the match page's header. Not a column
              -- of the view, so it rides a fenced probe; without it every 15 s poll replaces the first paint with a header that has no marker.
              -- (No backticks in here: this is inside a tagged template.)
@@ -902,7 +904,8 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
     // needs only the row's own ids, so it reads alongside (T4).
     // W4 B5b (review I-2): the poll carries the final's own facts (`is_final`, `third_place`, `joint_winners_at`), or its
     // `match_centre` has no "Joint winners" line and the first settled poll wipes the one the page was served with.
-    // `ext_key` feeds the match centre's header only; it is not part of the poll's documented body (`PublicFixtureSummary`), so it is taken off before the body is built.
+    // `ext_key` feeds the match centre's header only and is not part of the poll's documented body (`PublicFixtureSummary`), so it is taken off before the body is built.
+    // `live_stale` (V585) IS part of it (#240): the page's live island reads it, or a match idle for a day would turn "Live" again on the first poll.
     const { ext_key, ...rowBody } = row;
     const [fixture, ctx] = await Promise.all([
       withCourtVenueName({ ...rowBody, joint_winners_at: rowBody.joint_winners_at == null ? null : isoDateTime(rowBody.joint_winners_at) }),

@@ -65,6 +65,8 @@ import { stageProgressionSuite } from "./suites/stageProgression.ts";
 import { swissKnockoutSuite } from "./suites/swissKnockout.ts";
 import { stageRosterDriftSuite } from "./suites/stageRosterDrift.ts";
 import { publicWithdrawnStandingsSuite } from "./suites/publicWithdrawnStandings.ts";
+import { staleLiveSuite } from "./suites/staleLive.ts";
+import { hubTeamSearchSuite } from "./suites/hubTeamSearch.ts";
 import { publicQualificationStandingsSuite } from "./suites/publicQualificationStandings.ts";
 import { entrantRenameSuite } from "./suites/entrantRename.ts";
 import { scheduleHealthSuite } from "./suites/scheduleHealth.ts";
@@ -807,6 +809,14 @@ export async function main() {
   // view, the page and the table's `?? row.entrantId` fall-through proved
   // together over real HTTP (own fresh free session — not an entitlement gate).
   await suite("publicWithdrawnStandings", () => publicWithdrawnStandingsSuite());
+
+  // --- #240 (2026-12-13): a match nobody has scored for 24 hours is not live on the public hub; it is filed under
+  // Results as "Not finished" (own fresh free session).
+  await suite("staleLive", () => staleLiveSuite());
+
+  // --- #239 (2026-12-13): a team chosen on the public event page reads its matches from every round through
+  // `hub-rounds?entrant=` (own fresh free session).
+  await suite("hubTeamSearch", () => hubTeamSearchSuite());
 
   // --- 2026-09-22 standings qualification status: the public division page
   // marks each row's status, draws the cut line after place N and keys the

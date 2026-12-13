@@ -3,7 +3,8 @@
 // and .tsx (review M3: a route handler or a server component could hold SQL too; no database), and finds each
 // SQL template that touches the `sponsors` table (`from` / `join` / `update sponsors`, pre-flight P1: `recordClick` UPDATEs) and
 // filters `status = 'active'`. Each of those decides what the public, the stream or the redirect sees, so each must also carry
-// `archived_at is null`. A new reader that copies the old filter goes red here until it adds the archive one.
+// `archived_at is null`. A new reader that copies the old filter goes red here until it adds the archive one. It must also
+// carry `${stillShowing(…)}` (server/sponsors/show-until.ts, #141/#238): a sponsor past its "Show until" date is hidden too.
 //
 // The inventory is spec §11's, typed here: `resolveSponsors` (usecases/sponsors.ts), the two `resolveSponsorLink` arms and
 // `recordClick` (sponsors/clicks.ts), `activeSponsorCards` (sponsors/card-source.ts). Five. The count is reported, and zero found
@@ -94,6 +95,8 @@ const isVisibilityRead = (sqlText: string): boolean =>
   /\b(from|join|update)\s+sponsors\b/i.test(sqlText) && /\bstatus\s*=\s*'active'/i.test(sqlText);
 /** …and the archive half of the rule. */
 const hidesArchived = (sqlText: string): boolean => /\barchived_at\s+is\s+null\b/i.test(sqlText);
+/** …and the "Show until" half (#141/#238): the shared predicate, never a copy of its SQL. */
+const hidesEnded = (sqlText: string): boolean => /\$\{stillShowing\(/.test(sqlText);
 
 const lineOf = (src: string, at: number): number => src.slice(0, at).split("\n").length;
 
@@ -101,6 +104,7 @@ interface Found {
   where: string;
   file: string;
   hidesArchived: boolean;
+  hidesEnded: boolean;
 }
 
 function sweep(): { scanned: number; perRoot: Record<string, number>; tsx: number; found: Found[] } {
@@ -117,7 +121,12 @@ function sweep(): { scanned: number; perRoot: Record<string, number>; tsx: numbe
     const src = readFileSync(abs, "utf8");
     for (const t of templatesOf(src)) {
       if (!isVisibilityRead(t.text)) continue;
-      found.push({ where: `${rel(abs)}:${lineOf(src, t.at)}`, file: rel(abs), hidesArchived: hidesArchived(t.text) });
+      found.push({
+        where: `${rel(abs)}:${lineOf(src, t.at)}`,
+        file: rel(abs),
+        hidesArchived: hidesArchived(t.text),
+        hidesEnded: hidesEnded(t.text),
+      });
     }
   }
   return { scanned: files.length, perRoot, tsx: files.filter((f) => f.endsWith(".tsx")).length, found };
@@ -131,6 +140,13 @@ describe("the matcher and the lexer, on planted sources", () => {
     const [b] = templatesOf(without);
     expect([isVisibilityRead(a!.text), hidesArchived(a!.text)]).toEqual([true, true]);
     expect([isVisibilityRead(b!.text), hidesArchived(b!.text)]).toEqual([true, false]);
+  });
+
+  it("the Show-until predicate is found only where the statement carries it", () => {
+    const withIt = "const r = await sql`select id from sponsors where status = 'active' and ${stillShowing(sql)}`;";
+    const copied = "const r = await sql`select id from sponsors where status = 'active' and show_until >= now()`;";
+    expect(hidesEnded(templatesOf(withIt)[0]!.text)).toBe(true);
+    expect(hidesEnded(templatesOf(copied)[0]!.text)).toBe(false);
   });
 
   it("join and update forms are visibility reads too; another table, or no status filter, is not", () => {
@@ -175,7 +191,7 @@ describe("the matcher and the lexer, on planted sources", () => {
 });
 
 describe("D27: every sponsors visibility read in apps/web/src/server and src/app also hides the archived", () => {
-  it("finds spec §11's five, and each carries `archived_at is null`", () => {
+  it("finds spec §11's five, and each carries `archived_at is null` and the Show-until predicate", () => {
     const { scanned, perRoot, tsx, found } = sweep();
     // Reported, so a reviewer sees the inventory, not just a count.
     console.info(
@@ -196,5 +212,6 @@ describe("D27: every sponsors visibility read in apps/web/src/server and src/app
     });
     expect(found.length).toBe(5);
     expect(found.filter((f) => !f.hidesArchived).map((f) => f.where), "visibility reads without the archive filter").toEqual([]);
+    expect(found.filter((f) => !f.hidesEnded).map((f) => f.where), "visibility reads without the Show-until filter").toEqual([]);
   });
 });

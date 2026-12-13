@@ -50,6 +50,7 @@ const COPY: ScheduleCopy = {
   ended: "(ended)",
   tbd: "(tbd)",
   held: "(held)",
+  notFinished: "(not finished)",
   filterLabel: "(filter)",
   viewLabel: "(view)",
   viewDay: "(day)",
@@ -383,6 +384,20 @@ describe("public Schedule — a held match reads Ended with its score (W2a fix r
     expect(scheduled).not.toContain("(ended)");
     expect(scheduled).toContain("09:00");
     expect(scoreCells(scheduled)).toBe(0);
+  });
+
+  // #240: a match idle for 24 hours reads "Not finished" with its score, never "Live" and never a kick-off time.
+  it("a stale match: the rail says Not finished and both score lines show; a fresh one still says Live", () => {
+    const stale = render({ status: "in_play", live_stale: true });
+    expect(stale).toContain("(not finished)");
+    expect(stale).not.toContain("(live)");
+    expect(stale).not.toContain("(ended)");
+    expect(stale).not.toContain("09:00");
+    expect(stale).not.toContain("animate-live-pulse");
+    expect(scoreCells(stale)).toBe(2);
+    const fresh = render({ status: "in_play", live_stale: false });
+    expect(fresh).toContain("(live)");
+    expect(fresh).not.toContain("(not finished)");
   });
 });
 

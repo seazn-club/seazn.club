@@ -90,7 +90,7 @@ export type Sql = ReturnType<typeof postgres>;
 // The appearance rule's figures half moved to `@/server/appearances` (ruling 122, round 1), shared with the career count.
 export { benchRowIsAppearance, figuresByPerson, figuresFor, type FixtureFigures, type PersonFigures } from "@/server/appearances";
 
-export type PlayerMatchResult = "won" | "lost" | "drawn" | "live";
+export type PlayerMatchResult = "won" | "lost" | "drawn" | "live" | "not_finished";
 
 export interface PlayerMatchLine {
   fixtureId: string;
@@ -140,8 +140,9 @@ const APPEARANCE_STATUSES: readonly string[] = [...STATS_MATCH_STATUSES, "in_pla
  * `no_result` is not a draw (nothing was decided), and a settled fixture with
  * no outcome at all has no verdict to show: both are null.
  */
-export function playerMatchResult(status: string, outcome: unknown, myEntrantId: string): PlayerMatchResult | null {
-  if (status === "in_play") return "live";
+export function playerMatchResult(status: string, outcome: unknown, myEntrantId: string, stale?: boolean): PlayerMatchResult | null {
+  // #240: idle for 24 hours is not live, and nothing has been decided: it reads "Not finished".
+  if (status === "in_play") return stale ? "not_finished" : "live";
   if (outcome === null || typeof outcome !== "object") return null;
   const { kind, winner } = outcome as { kind?: unknown; winner?: unknown };
   if (typeof winner === "string") return winner === myEntrantId ? "won" : "lost";
@@ -283,6 +284,7 @@ export function cricketLineFor(card: CricketScorecard, personId: string, dict: D
 interface MatchRow {
   id: string;
   status: string;
+  live_stale: boolean;
   outcome: unknown;
   scheduled_at: unknown;
   home_entrant_id: string | null;
@@ -333,7 +335,7 @@ export async function readPlayerMatchSeeds(sql: Sql, args: MatchArgs): Promise<P
   // when its ledger was last written (`match_states.updated_at`, stamped by
   // every append; the digest's "happened this week" reads the same column).
   const rows = await sql<MatchRow[]>`
-    select f.id, f.status, f.outcome, f.scheduled_at, f.home_entrant_id, f.away_entrant_id,
+    select f.id, f.status, f.live_stale, f.outcome, f.scheduled_at, f.home_entrant_id, f.away_entrant_id,
            f.summary, f.last_seq, fx.config_snapshot_at::text as snapshot_at,
            d.id as division_id, d.name as division_name, d.slug as division_slug, d.sport_key, dv.module_version,
            dv.youth, dv.player_name_display,
@@ -374,7 +376,7 @@ export async function readPlayerMatchSeeds(sql: Sql, args: MatchArgs): Promise<P
       scheduledAt: isoDateTime(r.scheduled_at),
       tz: resolveVenueTz(r.division_tz, r.org_tz),
       opponentName: (opponentId !== null ? opponentNames.get(opponentId) : undefined) ?? NO_FIGURES,
-      result: abandonedCourtResult(r) ?? (r.status === "in_play" || reading.get(r.id)?.result === true ? playerMatchResult(r.status, r.outcome, r.my_entrant_id) : null),
+      result: abandonedCourtResult(r) ?? (r.status === "in_play" || reading.get(r.id)?.result === true ? playerMatchResult(r.status, r.outcome, r.my_entrant_id, r.live_stale) : null),
       sportKey: r.sport_key,
       status: r.status,
       lastSeq: r.last_seq,

@@ -47,6 +47,20 @@ describe("loadMatchPosterModel — held comes from the raw status (W2a)", () => 
     expect(m.hero, "D-H3's spectator wording, not the organiser's").not.toBe("Needs a decision");
   });
 
+  // #240: a stale match's header folds to "other" too. It was played and has a score, so its poster keeps the board
+  // (never the "upcoming" one, which hides the scores), with the header's "Not finished" line as the hero.
+  it("a stale in-play fixture keeps its scores and says Not finished", async () => {
+    const stale = data("in_play", "other");
+    (stale.fixture as Record<string, unknown>).live_stale = true;
+    stale.matchCentre.header.statusLine = { key: "matchCentre.status.not_finished" };
+    getPublicFixture.mockResolvedValue(stale);
+    const { loadMatchPosterModel } = await import("../match-poster-data");
+    const m = (await loadMatchPosterModel("o", "c", "d", "f"))!;
+    expect(m.variant).toBe("held");
+    expect([m.sides[0].score, m.sides[1].score]).toEqual(["½", "½"]);
+    expect(m.hero).toBe((publicEn as Record<string, string>)["matchCentre.status.not_finished"]);
+  });
+
   it("the positive pair: an abandoned fixture on the same folded header stays the upcoming poster", async () => {
     getPublicFixture.mockResolvedValue(data("abandoned", "other"));
     const { loadMatchPosterModel } = await import("../match-poster-data");

@@ -3,9 +3,11 @@ import {
   TAG,
   activeOrg,
   apiJson,
+  expectNoHorizontalScroll,
   invalidateOrgEntitlements,
   setEntitlementOverrideSql,
   startBlankCompetition,
+  withDb,
 } from "./helpers";
 
 // Entitlements v18 W2 T15/F (owner ruling 2026-09-03): **competitions are
@@ -264,5 +266,218 @@ test("the TEMPLATE GALLERY at the cap shows the same note — it does not redire
   } finally {
     await setEntitlementOverrideSql(org.id, "dashboard.public.max", 50);
     await invalidateOrgEntitlements(page.request, org.id);
+  }
+});
+
+// #240: a match nobody has scored for 24 hours is not live to a visitor. It is filed under Results and reads "Not
+// finished". There is no way to wait a day, so its `match_states` row is aged directly, BEFORE the hub is first read
+// (no cached document from before can answer). The second match stays fresh: without it "no Live pill" would also
+// pass on a hub that never draws one. Needs `public_fixtures_v.live_stale` (V585).
+test("a stale in-play match shows no Live pill and reads Not finished under Results", async ({ page, browser }) => {
+  const org = await activeOrg(page);
+  await setEntitlementOverrideSql(org.id, "dashboard.public.max", 50);
+  await invalidateOrgEntitlements(page.request, org.id);
+
+  const comp = (await apiJson<{ id: string; slug: string }>(page.request, "/api/v1/competitions", "POST", {
+    name: `Stale Live ${TAG}`,
+    ends_on: "2030-12-31",
+    visibility: "public",
+  })).data!;
+  const div = (await apiJson<{ id: string }>(page.request, `/api/v1/competitions/${comp.id}/divisions`, "POST", {
+    name: "Open",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  })).data!;
+  await apiJson(page.request, `/api/v1/divisions/${div.id}/entrants`, "POST", [1, 2, 3, 4].map((seed) => (
+    { kind: "individual", display_name: `Stale Player ${seed}`, seed }
+  )));
+  const stage = (await apiJson<{ id: string }>(page.request, `/api/v1/divisions/${div.id}/stages`, "POST", {
+    seq: 1, kind: "league", name: "League", config: {},
+  })).data!;
+  const fixtures = (await apiJson<{ fixtures: { id: string }[] }>(page.request, `/api/v1/stages/${stage.id}/generate`, "POST")).data!.fixtures;
+  expect((await apiJson(page.request, `/api/v1/divisions/${div.id}/start`, "POST")).status).toBeLessThan(300);
+  const [stale, fresh] = [fixtures[0]!.id, fixtures[1]!.id];
+  for (const id of [stale, fresh]) {
+    const started = await apiJson(page.request, `/api/v1/fixtures/${id}/events`, "POST", { expected_seq: 0, type: "core.start", payload: {} });
+    expect(started.status, `core.start on ${id}`).toBeLessThan(300);
+  }
+  const aged = await withDb((sql) => sql`update match_states set updated_at = now() - interval '25 hours' where fixture_id = ${stale} returning fixture_id`);
+  expect(aged.length, "the rig aged one match's state").toBe(1);
+
+  const visitor = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    const hub = await visitor.newPage();
+    await hub.goto(`/live/${org.slug}/${comp.slug}?tab=matches`);
+    await hub.getByTestId("mh-filter-live").click();
+    await expect(hub.getByTestId(`mh-match-${fresh}`).getByTestId("mh-match-live")).toBeVisible();
+    await expect(hub.getByTestId(`mh-match-${stale}`)).toHaveCount(0);
+
+    await hub.getByTestId("mh-filter-completed").click();
+    const card = hub.getByTestId(`mh-match-${stale}`);
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("Not finished");
+    await expect(card.getByTestId("mh-match-live")).toHaveCount(0);
+    await expect(card).not.toContainText("Ended");
+  } finally {
+    await visitor.close();
+  }
+});
+
+// #239: "find your team" on the event page's Matches tab. A 4-team league: each entrant plays 3 of the 6 matches, so "only
+// its matches" is 3 cards shown and 3 gone, and clearing brings all 6 back. The pick is in the URL, so a reload keeps it.
+test("find your team lists only that team's matches, survives a reload and clears", async ({ page, browser }) => {
+  const org = await activeOrg(page);
+  await setEntitlementOverrideSql(org.id, "dashboard.public.max", 50);
+  await invalidateOrgEntitlements(page.request, org.id);
+
+  const comp = (await apiJson<{ id: string; slug: string }>(page.request, "/api/v1/competitions", "POST", {
+    name: `Find Team ${TAG}`,
+    ends_on: "2030-12-31",
+    visibility: "public",
+  })).data!;
+  const div = (await apiJson<{ id: string }>(page.request, `/api/v1/competitions/${comp.id}/divisions`, "POST", {
+    name: "Open",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  })).data!;
+  const names = ["Kingfishers", "Ospreys", "Herons", "Swifts"];
+  const entrants = (await apiJson<{ id: string; display_name: string }[]>(page.request, `/api/v1/divisions/${div.id}/entrants`, "POST",
+    names.map((display_name, i) => ({ kind: "individual", display_name, seed: i + 1 })))).data!;
+  const stage = (await apiJson<{ id: string }>(page.request, `/api/v1/divisions/${div.id}/stages`, "POST", {
+    seq: 1, kind: "league", name: "League", config: {},
+  })).data!;
+  const fixtures = (await apiJson<{ fixtures: { id: string; home_entrant_id: string | null; away_entrant_id: string | null }[] }>(
+    page.request, `/api/v1/stages/${stage.id}/generate`, "POST")).data!.fixtures;
+  const king = entrants.find((e) => e.display_name === "Kingfishers")!.id;
+  const mine = fixtures.filter((f) => f.home_entrant_id === king || f.away_entrant_id === king).map((f) => f.id);
+  const theirs = fixtures.filter((f) => !mine.includes(f.id)).map((f) => f.id);
+  expect([mine.length, theirs.length], "premise: 3 of the 6 are the Kingfishers'").toEqual([3, 3]);
+
+  const visitor = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    const hub = await visitor.newPage();
+    for (const width of [1280, 320]) {
+      await hub.setViewportSize({ width, height: 900 });
+      await hub.goto(`/live/${org.slug}/${comp.slug}?tab=matches`);
+      for (const id of [...mine, ...theirs]) await expect(hub.getByTestId(`mh-match-${id}`)).toBeVisible();
+
+      await hub.getByTestId("mh-team-search").fill("king");
+      await hub.getByTestId("mh-team-suggestions").getByRole("button", { name: "Kingfishers" }).click();
+      await expect(hub).toHaveURL(new RegExp(`team=${king}`));
+      for (const id of mine) await expect(hub.getByTestId(`mh-match-${id}`)).toBeVisible();
+      for (const id of theirs) await expect(hub.getByTestId(`mh-match-${id}`)).toHaveCount(0);
+      await expectNoHorizontalScroll(hub);
+
+      await hub.reload();
+      await expect(hub.getByTestId("mh-team-search")).toHaveValue("Kingfishers");
+      for (const id of theirs) await expect(hub.getByTestId(`mh-match-${id}`)).toHaveCount(0);
+      for (const id of mine) await expect(hub.getByTestId(`mh-match-${id}`)).toBeVisible();
+
+      await hub.getByTestId("mh-team-clear").click();
+      await expect(hub).not.toHaveURL(/team=/);
+      for (const id of [...mine, ...theirs]) await expect(hub.getByTestId(`mh-match-${id}`)).toBeVisible();
+    }
+  } finally {
+    await visitor.close();
+  }
+});
+
+// #239: the same search in a BIG division (over 200 matches, so its rounds are folded and the page holds only the open one). A
+// 21-team single league is 210 matches; a chosen team's 20 are read from every round and listed in place of the rounds.
+test("find your team reaches the folded rounds of a big division", async ({ page, browser }) => {
+  const org = await activeOrg(page);
+  await setEntitlementOverrideSql(org.id, "dashboard.public.max", 50);
+  await invalidateOrgEntitlements(page.request, org.id);
+
+  const comp = (await apiJson<{ id: string; slug: string }>(page.request, "/api/v1/competitions", "POST", {
+    name: `Big Search ${TAG}`,
+    ends_on: "2030-12-31",
+    visibility: "public",
+  })).data!;
+  const div = (await apiJson<{ id: string; slug: string }>(page.request, `/api/v1/competitions/${comp.id}/divisions`, "POST", {
+    name: "Open",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  })).data!;
+  const entrants = (await apiJson<{ id: string }[]>(page.request, `/api/v1/divisions/${div.id}/entrants`, "POST",
+    Array.from({ length: 21 }, (_, i) => ({ kind: "individual", display_name: `Squad ${String(i + 1).padStart(2, "0")}`, seed: i + 1 })))).data!;
+  const stage = (await apiJson<{ id: string }>(page.request, `/api/v1/divisions/${div.id}/stages`, "POST", {
+    seq: 1, kind: "league", name: "League", config: {},
+  })).data!;
+  const fixtures = (await apiJson<{ fixtures: { id: string; home_entrant_id: string | null; away_entrant_id: string | null }[] }>(
+    page.request, `/api/v1/stages/${stage.id}/generate`, "POST")).data!.fixtures;
+  expect(fixtures.length, "premise: over the paging line").toBe(210);
+  const team = entrants[0]!.id;
+  const mine = fixtures.filter((f) => f.home_entrant_id === team || f.away_entrant_id === team).map((f) => f.id);
+  expect(mine.length, "premise: it plays 20 of them").toBe(20);
+
+  const visitor = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    const hub = await visitor.newPage();
+    for (const width of [1280, 320]) {
+      await hub.setViewportSize({ width, height: 900 });
+      await hub.goto(`/live/${org.slug}/${comp.slug}?tab=matches`);
+      await expect(hub.getByTestId("mh-round").first()).toBeVisible();
+
+      await hub.getByTestId("mh-team-search").fill("squad 01");
+      await hub.getByTestId("mh-team-search").press("Enter");
+      await expect(hub).toHaveURL(new RegExp(`team=${team}`));
+      for (const id of mine) await expect(hub.getByTestId(`mh-match-${id}`)).toBeVisible();
+      await expect(hub.getByTestId("mh-round")).toHaveCount(0);
+      await expectNoHorizontalScroll(hub);
+
+      await hub.getByTestId("mh-team-clear").click();
+      await expect(hub.getByTestId("mh-round").first()).toBeVisible();
+    }
+  } finally {
+    await visitor.close();
+  }
+});
+
+// #142: an upcoming match with no time and a side nobody is in yet is not listed under Upcoming. A knockout of four, unscheduled:
+// the two semi-finals name their players and are listed; the final names nobody and is not, while the Knockout tab still draws it.
+test("an untimed match with nobody in it is left off Upcoming and stays in the bracket", async ({ page, browser }) => {
+  const org = await activeOrg(page);
+  await setEntitlementOverrideSql(org.id, "dashboard.public.max", 50);
+  await invalidateOrgEntitlements(page.request, org.id);
+
+  const comp = (await apiJson<{ id: string; slug: string }>(page.request, "/api/v1/competitions", "POST", {
+    name: `Waiting Final ${TAG}`,
+    ends_on: "2030-12-31",
+    visibility: "public",
+  })).data!;
+  const div = (await apiJson<{ id: string }>(page.request, `/api/v1/competitions/${comp.id}/divisions`, "POST", {
+    name: "Open",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  })).data!;
+  await apiJson(page.request, `/api/v1/divisions/${div.id}/entrants`, "POST",
+    ["Ash", "Birch", "Cedar", "Dogwood"].map((display_name, i) => ({ kind: "individual", display_name, seed: i + 1 })));
+  const stage = (await apiJson<{ id: string }>(page.request, `/api/v1/divisions/${div.id}/stages`, "POST", {
+    seq: 1, kind: "knockout", name: "Cup", config: {},
+  })).data!;
+  const fixtures = (await apiJson<{ fixtures: { id: string; home_entrant_id: string | null; away_entrant_id: string | null }[] }>(
+    page.request, `/api/v1/stages/${stage.id}/generate`, "POST")).data!.fixtures;
+  const semis = fixtures.filter((f) => f.home_entrant_id !== null && f.away_entrant_id !== null);
+  const waiting = fixtures.filter((f) => f.home_entrant_id === null && f.away_entrant_id === null);
+  expect([semis.length, waiting.length], "premise: two seated semi-finals and one empty final").toEqual([2, 1]);
+
+  const visitor = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    const hub = await visitor.newPage();
+    await hub.goto(`/live/${org.slug}/${comp.slug}?tab=matches`);
+    for (const f of semis) await expect(hub.getByTestId(`mh-match-${f.id}`)).toBeVisible();
+    await expect(hub.getByTestId(`mh-match-${waiting[0]!.id}`)).toHaveCount(0);
+    await expect(hub.getByTestId("mh-filter-upcoming")).toHaveText(/\b2$/);
+
+    await hub.goto(`/live/${org.slug}/${comp.slug}?tab=knockout`);
+    await hub.getByTestId(/^mh-knockout-round-.+/).last().click();
+    await expect(hub.getByTestId(`mh-match-${waiting[0]!.id}`)).toBeVisible();
+  } finally {
+    await visitor.close();
   }
 });

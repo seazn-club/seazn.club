@@ -113,6 +113,9 @@ export const Sponsor = z.object({
    *  stream, keeps every record, and is listed only with `GET …/sponsors?archived=1`. Written only by the archive routes, never
    *  by a PATCH. */
   archived_at: z.string().nullable(),
+  /** "Show until" (#141/#238), YYYY-MM-DD, or null for no end: the sponsor is hidden from every public surface and the stream
+   *  after the whole of that date on the organisation's clock. */
+  show_until: z.iso.date().nullable(),
   /** Set on list reads when a paid package order activated this placement. */
   paid_order_id: z.string().nullable().optional(),
   /** List reads: true while a payment dispute has the placement parked — that
@@ -147,6 +150,8 @@ export const CreateSponsor = z.object({
   tier: SponsorTier.default("partner"),
   competition_id: Uuid.nullish(),
   status: SponsorStatus.default("active"),
+  // "Show until" (#141/#238), as the runtime twin: a real calendar date, null to clear it.
+  show_until: z.iso.date().nullish(),
 });
 
 // `patchOf`, not `.partial()`: a partial still fills `tier` and `status` from their defaults, rewriting both on a PATCH that

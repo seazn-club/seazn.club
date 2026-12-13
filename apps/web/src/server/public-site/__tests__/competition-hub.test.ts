@@ -42,6 +42,7 @@ const readLeaderRowsMock = vi.hoisted(() => vi.fn());
 const registrationMock = vi.hoisted(() => vi.fn());
 const getPublicCompetitionMock = vi.hoisted(() => vi.fn());
 const getPublicDivisionMock = vi.hoisted(() => vi.fn());
+const sessionPairsMock = vi.hoisted(() => vi.fn());
 const memberRefsMock = vi.hoisted(() => vi.fn());
 
 // SPREAD the original in every case rather than replacing the module: each of
@@ -66,6 +67,11 @@ vi.mock("../data", async (importOriginal) => ({
   getPublicCompetition: getPublicCompetitionMock,
   getPublicDivision: getPublicDivisionMock,
   readEntrantMemberRefs: memberRefsMock,
+}));
+// The session-pair read is SQL too (`competition-hub-americano-db.test.ts`); here the seam is what the builder makes of it.
+vi.mock("@/server/usecases/americano", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/usecases/americano")>()),
+  readSessionPairs: sessionPairsMock,
 }));
 // The discipline read is SQL — a real database's job
 // (`competition-hub-db.test.ts`, and `discipline.test.ts` for read-only-ness).
@@ -107,7 +113,7 @@ vi.mock("../points-adjustments", async (importOriginal) => ({
 // Seazn-hosted video T47: the camera's batched read is SQL (`hub-stream-flags-db.test.ts` drives it, and the hub through it, against a
 // real database). Here it is a double that answers no camera, so the document ASSEMBLY below is proved on every run; the T47 describe at
 // the end of this file proves what the builder does with its answer.
-const streamFlagsMock = vi.hoisted(() => vi.fn<(fixtures: readonly { id: string; status: string }[], now: Date) => Promise<Map<string, "live" | "replay">>>(async () => new Map()));
+const streamFlagsMock = vi.hoisted(() => vi.fn<(fixtures: readonly { id: string; status: string; live_stale?: boolean }[], now: Date) => Promise<Map<string, "live" | "replay">>>(async () => new Map()));
 vi.mock("../hub-stream-flags", () => ({ readHubStreamFlags: streamFlagsMock }));
 // Observed, not silenced for its own sake: a read the hub swallows must still
 // leave a warning behind, or a broken discipline query reads as "no bans".
@@ -123,6 +129,8 @@ vi.mock("@/server/logger", () => ({ log: logMock }));
 
 import { msgFor } from "@/lib/messages-i18n";
 import { decidedOutcomeText } from "@/lib/scoring-vocab";
+import { hubBucketTotals } from "@/lib/hub-round-paging";
+import { hiddenCard } from "@/lib/matches-hub";
 import { roundRoleFor, roundRoleLabel } from "@/lib/round-role-label";
 import { t } from "@/lib/i18n-runtime";
 import { resolveSlotLabel, type SlotLabel as SlotLabelT } from "@/lib/slot-label";
@@ -150,6 +158,7 @@ import {
 import { MatchCentreHeader, type SideT } from "../match-centre-schema";
 import { CompetitionHubDoc } from "../competition-hub-schema";
 import { divisionTitle } from "../champion";
+import { hubDocEtag } from "../hub-doc-etag";
 
 /** The single champion's entrant id of `divisionTitle` — null for no title, a joint title or a vacant one. */
 const championIdOf = (stages: Parameters<typeof divisionTitle>[0], fixtures: Parameters<typeof divisionTitle>[1], standings: Parameters<typeof divisionTitle>[2], pools: Parameters<typeof divisionTitle>[3] = null): string | null => {
@@ -230,6 +239,15 @@ describe("hubLiveness — the ONE liveness derivation", () => {
       status: "other",
       live: false,
     });
+  });
+
+  // #240: a match idle for 24 hours (`live_stale`) is filed under Results, with no live claim anywhere.
+  it("a stale in-play match is completed, not live; a fresh one is live; the flag moves no other status", () => {
+    expect(hubLiveness("in_play", true)).toEqual({ bucket: "completed", status: "other", live: false });
+    expect(hubLiveness("in_play", false)).toEqual({ bucket: "live", status: "in_play", live: true });
+    const others = STATUSES.filter((s) => s !== "in_play");
+    expect(others.length).toBeGreaterThan(0);
+    for (const s of others) expect(hubLiveness(s, true), s).toEqual(hubLiveness(s));
   });
 });
 
@@ -729,6 +747,22 @@ describe("hubHeader — all eleven fields, from the summary alone", () => {
     },
   );
 
+  it("a stale in-play match reads 'Not finished', keeps its score lines, and nothing about it is live (#240)", () => {
+    const stale = F({ id: "f1", status: "in_play", live_stale: true, home_entrant_id: "e1", away_entrant_id: "e2", summary: { perSide: [{ entrantId: "e1", line: "11" }, { entrantId: "e2", line: "9" }], detail: { innings: [{ entrantId: "e1", closed: false }] } } });
+    const header = hubHeader(stale, SIDES(), "cricket", "T");
+    expect(header).toMatchObject({ live: false, status: "other", scoreLines: ["11", "9"], battingIndex: null, phase: null, strength: null });
+    expect(header.statusLine).toEqual({ key: "matchCentre.status.not_finished" });
+    // The positive pair: the same row still being scored is live, names its batter and has no status line.
+    const fresh = hubHeader({ ...stale, live_stale: false }, SIDES(), "cricket", "T");
+    expect(fresh).toMatchObject({ live: true, status: "in_play", battingIndex: 0, statusLine: null });
+  });
+
+  it.each(LOCALES)("'Not finished' is written in %s, never the dotted key", (locale) => {
+    const dict = JSON.parse(readFileSync(new URL(`../../../dictionaries/${locale}/public.json`, import.meta.url), "utf8")) as Record<string, string>;
+    expect(dict["matchCentre.status.not_finished"], locale).toMatch(/\S/);
+    expect(dict["matchCentre.status.not_finished"]).not.toBe(dict["matchCentre.status.in_play"]);
+  });
+
   it("updatedAt is the document's generatedAt, not a fresh clock read", () => {
     expect(hubHeader(F({ id: "f1" }), SIDES(), "football", "STAMP").updatedAt).toBe("STAMP");
   });
@@ -1084,6 +1118,41 @@ describe("loadCompetitionHub — the document", () => {
     });
   });
 
+  // #240 — the poll must not keep answering 304 with yesterday's Live badge: the bucket is part of the document, so a
+  // match going stale with NO write changes `hubDocEtag`.
+  it("a match gone stale is filed under completed as 'Not finished', with its scores, under a new ETag", async () => {
+    getPublicDivisionMock.mockResolvedValue(divisionDetail({ fixtures: [DECIDED, SCHEDULED, { ...LIVE, live_stale: false }] }));
+    const freshDoc = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
+    getPublicDivisionMock.mockResolvedValue(divisionDetail({ fixtures: [DECIDED, SCHEDULED, { ...LIVE, live_stale: true }] }));
+    const staleDoc = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
+
+    const fresh = freshDoc.matches.find((m) => m.fixtureId === "fx-live")!;
+    const stale = staleDoc.matches.find((m) => m.fixtureId === "fx-live")!;
+    expect(fresh).toMatchObject({ bucket: "live", header: { live: true, status: "in_play" } });
+    expect(stale).toMatchObject({ bucket: "completed", header: { live: false, status: "other", statusLine: { key: "matchCentre.status.not_finished" } } });
+    expect(stale.header.scoreLines).toEqual(fresh.header.scoreLines);
+    expect(stale.header.scoreLines.some((l) => l !== null), "premise: there is a score to keep").toBe(true);
+    expect(stale.resultLine).toBeNull();
+    expect(hubDocEtag(staleDoc)).not.toBe(hubDocEtag(freshDoc));
+    // Counts follow the bucket: nothing is left live.
+    expect(staleDoc.matches.filter((m) => m.bucket === "live")).toEqual([]);
+    expect(freshDoc.matches.filter((m) => m.bucket === "live")).toHaveLength(1);
+    // The camera read is told, so "Watch live" cannot survive on the card.
+    expect(streamFlagsMock.mock.calls.at(-1)![0].find((x) => x.id === "fx-live")).toEqual({ id: "fx-live", status: "in_play", live_stale: true });
+  });
+
+  // #240: the Knockout tab says a side "goes through" for a completed match with a winner. A stale match is filed under
+  // completed but never finished, so it may name no winner even when the stored row carries one.
+  it("a stale match names no winner, though the same row still in play does (#240)", async () => {
+    const row = { ...LIVE, outcome: { winner: LIVE.home_entrant_id } as PublicFixture["outcome"] };
+    getPublicDivisionMock.mockResolvedValue(divisionDetail({ fixtures: [DECIDED, SCHEDULED, { ...row, live_stale: false }] }));
+    const fresh = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!.matches.find((m) => m.fixtureId === "fx-live")!;
+    getPublicDivisionMock.mockResolvedValue(divisionDetail({ fixtures: [DECIDED, SCHEDULED, { ...row, live_stale: true }] }));
+    const stale = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!.matches.find((m) => m.fixtureId === "fx-live")!;
+    expect(fresh.winnerIndex, "premise: the stored winner reaches the document").toBe(0);
+    expect(stale.winnerIndex).toBeNull();
+  });
+
   it("every match's header agrees with its bucket about being live", async () => {
     const doc = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
     expect(doc.matches.length).toBeGreaterThan(0);
@@ -1241,6 +1310,66 @@ describe("loadCompetitionHub — the document", () => {
     // The French label must actually differ from the English one, or this
     // asserts nothing about the locale reaching the builder.
     expect(doc.matches[0]!.roundLabel).not.toBe(msgFor("en", "bracket.round.plain", { n: 1 }));
+  });
+
+  it("#142: the builder keeps every waiting slot in the document; only the untimed one with an unknown side is off the Upcoming list", async () => {
+    const ko: PublicStage = { ...STAGE, id: "ko", kind: "knockout", name: "Knockout" };
+    const slot = { key: "slot.winner_match", params: { round: 1, seq: 1 } };
+    const waiting = F({ id: "ko-waiting", stage_id: "ko", round_no: 2, home_entrant_id: null, home_slot_label: slot, away_entrant_id: "e2" });
+    const timed = F({ ...waiting, id: "ko-timed", seq_in_round: 2, scheduled_at: "2026-09-06T10:00:00.000Z" });
+    const bye = F({ id: "ko-bye", stage_id: "ko", seq_in_round: 3, away_entrant_id: null, away_slot_label: { key: "bracket.slot.bye", params: {} } });
+    const filled = F({ id: "ko-filled", stage_id: "ko", seq_in_round: 4 });
+    getPublicDivisionMock.mockResolvedValue(divisionDetail({ stages: [ko], fixtures: [waiting, timed, bye, filled], standings: [] }));
+    const doc = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
+    expect(doc.matches.length, "nothing leaves the document").toBe(4);
+    expect(doc.matches.map((x) => x.bucket), "premise: all four are upcoming").toEqual(["upcoming", "upcoming", "upcoming", "upcoming"]);
+    expect(doc.matches.filter(hiddenCard).map((x) => x.fixtureId)).toEqual(["ko-waiting"]);
+    expect(hubBucketTotals(doc).upcoming).toBe(3);
+  });
+
+  // #239: an americano seats its players through minted pairs; the build links each player's card to them.
+  describe("session pairs on the team cards", () => {
+    const entrant = (id: string, kind: string, over: Record<string, unknown> = {}) => ({ id, division_id: "d1", kind, display_name: id, seed: null, status: "registered", members: [], ...over });
+    const field = [entrant("ann", "individual"), entrant("ben", "individual"), entrant("annben", "pair")];
+    const seats = [
+      { pairId: "annben", playerId: "ann" },
+      { pairId: "annben", playerId: "ben" },
+      // A pair nothing on the page names: neither in the field nor on a side.
+      { pairId: "stale", playerId: "ann" },
+      // A partner with no card of their own.
+      { pairId: "annben", playerId: null },
+    ];
+    const cards = async () => {
+      getPublicDivisionMock.mockResolvedValue(divisionDetail({ entrants: field as never, fixtures: [F({ id: "f1", home_entrant_id: "annben", away_entrant_id: null })] }));
+      const doc = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
+      return Object.fromEntries(doc.teams.map((t) => [t.entrantId, { pairIds: t.pairIds, sessionPair: t.sessionPair }]));
+    };
+
+    // Braced: a hook that RETURNS the mock has it run again as a teardown.
+    beforeEach(() => {
+      sessionPairsMock.mockReset();
+    });
+
+    it("a player's card names the pairs the document already names; a minted pair's card says it is one", async () => {
+      sessionPairsMock.mockResolvedValue(seats);
+      expect(await cards()).toEqual({
+        ann: { pairIds: ["annben"], sessionPair: undefined },
+        ben: { pairIds: ["annben"], sessionPair: undefined },
+        annben: { pairIds: undefined, sessionPair: true },
+      });
+    });
+
+    it("a field with no pair reads nothing", async () => {
+      getPublicDivisionMock.mockResolvedValue(divisionDetail({ entrants: field.slice(0, 2) as never }));
+      await loadCompetitionHub("riverside", "autumn-cup", NOW);
+      expect(sessionPairsMock).not.toHaveBeenCalled();
+    });
+
+    it("a failed read is logged and the page is still built, without the links", async () => {
+      sessionPairsMock.mockRejectedValue(new Error("down"));
+      expect(await cards()).toEqual({ ann: {}, ben: {}, annben: {} });
+      expect(logMock.warn).toHaveBeenCalledWith(expect.objectContaining({ err: "down" }), expect.stringContaining("session pair read failed"));
+    });
   });
 });
 

@@ -78,6 +78,8 @@ export const PublicFixtureSummary = z.object({
   venue_name: z.string().nullable(),
   court_name: z.string().nullable(),
   status: Fixture.shape.status,
+  /** V585: `in_play` but not scored for 24 hours. The public pages file such a match under Results as "Not finished". */
+  live_stale: z.boolean().optional(),
   outcome: PublicFixtureOutcome,
   summary: PublicFixtureSummarySchema,
   last_seq: z.number().int().nullable(),

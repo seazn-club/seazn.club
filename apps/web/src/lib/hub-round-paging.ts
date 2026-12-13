@@ -1,9 +1,13 @@
 // W5 follow-ups C (owner 2026-11-23, Option A "by round"): the competition hub's Matches tab for a BIG division. The cached hub document
 // keeps every match (it is the one source); what a page or a poll is SERVED is windowed here - a division over the paging line keeps the
-// matches of its open rounds (Option A's `planRounds`: live, next, the part-played frontier) and every bracket match (a knockout view
-// names its fixtures and must find them, `CompetitionHubDoc`'s refinement), and its other rounds go as `roundPages` headers with their
+// matches of its open rounds (Option A's `planRounds`: live, next, the part-played frontier, and any round holding a "Not finished"
+// match, #240) and every bracket match (a knockout view names its fixtures and must find them, `CompetitionHubDoc`'s refinement), and
+// its other rounds go as `roundPages` headers with their
 // counts. A folded round's cards are read from the same cached document on a tap (`[divisionSlug]/hub-rounds/route.ts`). Pure.
 import { pagesByRound, planRounds, type PlannedRound, type RoundBuckets } from "@/lib/round-paging";
+import { matchHasTeam, teamEntrantIds } from "@/lib/hub-team-filter";
+import { isNotFinished } from "@/lib/live-staleness";
+import { hiddenCard } from "@/lib/matches-hub";
 import type { CompetitionHubDocT, HubMatchT } from "@/server/public-site/competition-hub-schema";
 
 /** One round of a paged division, as the Matches tab heads it. `open`: its matches are in the served document. */
@@ -72,11 +76,19 @@ export function windowHubDoc<D extends Pick<CompetitionHubDocT, "matches" | "kno
     const rounds = roundsOf(matches.filter((m) => !brackets.has(m.fixtureId)));
     if (rounds.length === 0) continue;
     // A late entrant's catch-up round never moves the frontier (review C2, `planRounds`).
-    const plan = planRounds(rounds.map((r) => ({ key: r.key, buckets: hubBuckets(r.rows), catchUp: r.rows.some((m) => m.catchUp === true) })));
+    const notFinished = rounds.map((r) => r.rows.some(isNotFinished));
+    const plan = planRounds(
+      rounds.map((r, i) => ({ key: r.key, buckets: hubBuckets(r.rows), catchUp: r.rows.some((m) => m.catchUp === true), notFinished: notFinished[i] })),
+    );
     rounds.forEach((r, i) => {
       const first = r.rows[0]!;
-      pages.push({ ...plan[i]!, divisionId: first.divisionId, divisionSlug: first.divisionSlug, stageName: first.stageName, roundNo: first.roundNo, label: first.roundLabel });
-      if (!plan[i]!.open) for (const m of r.rows) folded.add(m.fixtureId);
+      // #142: the planner read every match (a hidden one is still unplayed); the header counts what Upcoming will list.
+      const hidden = r.rows.filter(hiddenCard).length;
+      // #240: a round holding a "Not finished" match is served, so the landing's status line reads that match. `open` says so:
+      // a served round left closed would be counted twice by the chips (its rows, then its header).
+      const open = plan[i]!.open || notFinished[i]!;
+      pages.push({ ...plan[i]!, open, upcoming: plan[i]!.upcoming - hidden, total: plan[i]!.total - hidden, divisionId: first.divisionId, divisionSlug: first.divisionSlug, stageName: first.stageName, roundNo: first.roundNo, label: first.roundLabel });
+      if (!open) for (const m of r.rows) folded.add(m.fixtureId);
     });
   }
   if (pages.length === 0) return doc;
@@ -100,10 +112,19 @@ export function hubRoundMatches(doc: Pick<CompetitionHubDocT, "matches" | "knock
   return rows.length === 0 ? null : rows;
 }
 
-/** The chips' totals over the whole competition: the served matches plus every folded round's own counts. */
-export function hubBucketTotals(doc: { matches: readonly Pick<HubMatchT, "bucket">[]; roundPages?: readonly HubRoundPage[] }) {
+/** #239: a team's round-stage matches out of the WHOLE (cached) document, every round, for the Matches tab's team search in a
+ *  big division. No bracket match: those are never paged, so the served document already holds them. */
+export function hubEntrantMatches(doc: Pick<CompetitionHubDocT, "matches" | "knockouts" | "teams">, divisionSlug: string, entrantId: string): HubMatchT[] {
+  const brackets = bracketIds(doc);
+  const ids = teamEntrantIds(doc.teams, entrantId);
+  return doc.matches.filter((m) => m.divisionSlug === divisionSlug && !brackets.has(m.fixtureId) && matchHasTeam(m, ids));
+}
+
+/** The chips' totals over the whole competition: the served matches plus every folded round's own counts, both without the
+ *  matches Upcoming does not list (#142). */
+export function hubBucketTotals(doc: { matches: readonly Parameters<typeof hiddenCard>[0][]; roundPages?: readonly HubRoundPage[] }) {
   const counts = { live: 0, upcoming: 0, completed: 0 };
-  for (const m of doc.matches) counts[m.bucket] += 1;
+  for (const m of doc.matches) if (!hiddenCard(m)) counts[m.bucket] += 1;
   for (const p of doc.roundPages ?? []) {
     if (p.open) continue;
     counts.live += p.live;

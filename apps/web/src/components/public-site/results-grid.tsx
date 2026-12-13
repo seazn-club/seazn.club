@@ -11,10 +11,11 @@ import { useCallback, useState } from "react";
 import { EntityLogo } from "@/components/ui/entity-logo";
 import { ForfeitTagChip } from "./forfeit-tag-chip";
 
-/** One line in a cell, decided on the server: a live dot, a credited forfeit (its tag and sentence, with its headline unless
+/** One line in a cell, decided on the server: a live dot, a stale match (#240: its headline and "Not finished"), a credited forfeit (its tag and sentence, with its headline unless
  *  nobody was credited), a result's headline, or a pairing not yet played. */
 export type ResultsGridLine =
   | { id: string; kind: "live"; href: string }
+  | { id: string; kind: "stale"; href: string; headline: string | null; note: string }
   | { id: string; kind: "forfeit"; href: string; headline: string | null; tag: string; sentence: string }
   | { id: string; kind: "result"; href: string; headline: string }
   | { id: string; kind: "pending" };
@@ -94,6 +95,13 @@ export function ResultsGrid({ data, caption }: { data: ResultsGridData; caption?
                           line.kind === "live" ? (
                             <Link key={line.id} href={line.href} aria-label={data.live}>
                               <span className="animate-live-pulse inline-block h-2 w-2 rounded-full bg-emerald-500" />
+                            </Link>
+                          ) : line.kind === "stale" ? (
+                            <Link key={line.id} href={line.href} className="inline-flex flex-col items-center leading-tight hover:underline">
+                              {line.headline ? (
+                                <span className="font-display text-[13px] font-semibold text-ink">{line.headline}</span>
+                              ) : null}
+                              <span className="text-[10px] text-ink-muted">{line.note}</span>
                             </Link>
                           ) : line.kind === "forfeit" ? (
                             // A credited result: its headline and its tag; a double walkover credits nobody, so its

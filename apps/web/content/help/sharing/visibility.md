@@ -23,6 +23,8 @@ Open the competition, then **Settings**, then **Who can see this**. Choose **Pri
 
 A **Public** competition that is still a **draft** behaves like **Link only**. Anyone with the address can open it. It is not listed and search engines are told not to index it. Publishing it lists it.
 
+In your console, the **Status** setting of a draft reads **Draft · not listed**, and so does its card on your **Competitions** page while nothing is under way. Once registration opens or play starts, the card says that instead. A published **Public** competition with nothing under way yet can still read **Draft** on its card. It is listed.
+
 The organisation page and the sitemap list only competitions that are **Public** and published. A **Public** competition can also join **Showcase on seazn.club**.
 
 The choice applies alike to the competition page, its division pages, the **Present** board and an embed. The slideshow you open from your console needs a sign-in whatever the setting, so a visitor cannot open it.

@@ -18,6 +18,24 @@ The public dashboard is your competition's home for everyone who is not running 
 
 Your organisation page, your news feed and your match pages end with **Powered by Seazn Club · Run your own free →**. An embed ends with **Run your own free →** only, and the **Present** board has no footer. Enterprise removes the line from the first three, and the embed keeps its link. See [growing your club](/help/sharing/grow-your-club).
 
+## Find your team
+
+On the competition page, open the **Matches** tab and type a name in **Find your team…**. It finds teams, pairs and single players, Americano and Mexicano players too. Pick a name from the list to see only their matches. The **Live**, **Upcoming** and **Completed** buttons still work.
+
+The page address keeps your choice, so you can copy the address and send it to a parent or a team-mate. Select the **×** in the box to see every match again.
+
+## When a match counts as live
+
+A match in play shows as **Live** on the competition page, the division pages and its own page. After 24 hours with nothing scored on it, it stops showing as live. This is for a match that was started and never finished.
+
+- On the **Matches** tab it moves to **Completed**, marked **Not finished**. Its match page reads **Not finished** too, and no winner is shown.
+- Nothing on the match is changed. Score it again and it is live once more. Finish it to record the result. Your console still treats it as live, so you can find it.
+- For now, TV screens ([court screens](/help/sharing/court-screens), the [TV slideshow](/help/sharing/slideshow) and the **Present** board) still show such a match as live.
+
+## Matches with no teams yet
+
+The **Matches** tab leaves a match out of **Upcoming** while a side is still unknown, such as the winner of an earlier match, **and** it has no time. Give it a time and it appears. In a knockout, the **Knockout** tab always shows the whole bracket. When every match is like this, the tab reads **Matches appear here once they have a time.**
+
 ## Your logo and brand colour
 
 Your **Logo** shows on your public pages on every plan. Upload it in **Settings**, then **Organisation**: a PNG, JPG or WebP file, up to 2 MB.

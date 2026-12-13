@@ -15,6 +15,7 @@ import { sponsorRefusal } from "@/lib/sponsor-refusals";
 import { requireFeature } from "@/lib/entitlements";
 import { isPosterUrl, isRedirectableUrl, SPONSOR_URL_HTTP_ONLY } from "@/lib/sponsor-clicks";
 import { patchOf } from "@/lib/zod-patch";
+import { stillShowing } from "@/server/sponsors/show-until";
 import { getStripe } from "@/lib/stripe";
 import { withSeaznEnv } from "@/lib/stripe-env";
 import {
@@ -89,6 +90,10 @@ export interface SponsorRow extends SponsorDealSummary {
   /** When the club archived this sponsor (V508, archive spec D8), or null. Orthogonal to `status`: an archived sponsor is hidden
    *  everywhere and keeps every record. Written ONLY by `archiveSponsor` / `unarchiveSponsor`, never by a PATCH (D11). */
   archived_at: string | null;
+  /** "Show until" (#141/#238), YYYY-MM-DD, or null for no end. The sponsor shows through the whole of that date on the
+   *  organisation's clock and is hidden from every public reader after it (server/sponsors/show-until.ts). A deal's own end
+   *  date is a different thing and is untouched. */
+  show_until: string | null;
   /** The paid order that activated this placement, when it was bought
    *  through a package (list reads only — write paths return it unset). */
   paid_order_id?: string | null;
@@ -106,7 +111,7 @@ export interface SponsorRow extends SponsorDealSummary {
 
 const COLS = [
   "id", "competition_id", "name", "url", "logo_path", "poster_path",
-  "tier", "display_order", "status", "click_count", "created_at", "on_stream", "archived_at",
+  "tier", "display_order", "status", "click_count", "created_at", "on_stream", "archived_at", "show_until",
 ] as const;
 
 export const CreateSponsorInput = z.object({
@@ -124,6 +129,8 @@ export const CreateSponsorInput = z.object({
   tier: z.enum(SPONSOR_TIERS).default("partner"),
   competition_id: z.string().uuid().nullish(),
   status: z.enum(["active", "pending", "inactive"]).default("active"),
+  // "Show until" (#141/#238): a real calendar date, null to clear it.
+  show_until: z.iso.date().nullish(),
 });
 export type CreateSponsorInput = z.infer<typeof CreateSponsorInput>;
 
@@ -261,13 +268,13 @@ export async function createSponsor(
     }
     const [row] = await tx<SponsorRow[]>`
       insert into sponsors (org_id, competition_id, name, url, logo_path, poster_path,
-                            tier, display_order, status)
+                            tier, display_order, status, show_until)
       values (${auth.orgId}, ${input.competition_id ?? null}, ${input.name},
               ${input.url ?? null}, ${input.logo_path ?? null}, ${input.poster_path ?? null}, ${input.tier},
               (select coalesce(max(display_order), -1) + 1 from sponsors
                where competition_id is not distinct from ${input.competition_id ?? null}
                  and tier = ${input.tier}),
-              ${input.status})
+              ${input.status}, ${input.show_until ?? null})
       returning ${tx(COLS)}`;
     return { ...row!, ...sponsorDealSummary([]) };
   }).then(async (row) => {
@@ -554,7 +561,8 @@ export interface ResolvedSponsor {
  * batch 3, m9 — the branding-blob shim brought deleted sponsors back).
  * Runs on the privileged connection: public pages have no tenant context.
  * An archived row is left out IN SQL, before the dedupe (archive spec D28):
- * a new row is never hidden behind an archived one of the same name.
+ * a new row is never hidden behind an archived one of the same name. A row
+ * past its "Show until" date is left out the same way (`stillShowing`).
  * Orgs without `sponsors.tiers` get the un-tiered free strip — every row
  * collapses to `partner` so tier grouping stays a Pro-visible feature.
  *
@@ -574,6 +582,7 @@ export async function resolveSponsors(
   >`
     select id, name, url, logo_path, poster_path, tier from sponsors
     where org_id = ${orgId} and status = 'active' and archived_at is null
+      and ${stillShowing(sql)}
       and (competition_id is null or competition_id = ${competitionId ?? null})
       ${onStream ? sql`and on_stream` : sql``}
     order by (competition_id is null),

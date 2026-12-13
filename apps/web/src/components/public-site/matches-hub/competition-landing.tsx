@@ -30,7 +30,7 @@ import type {
   CompetitionHubTabIdT,
 } from "@/server/public-site/competition-hub-schema";
 import { PublicTabRail } from "../tab-rail";
-import { useDivisionParam, useTabParam, writeTabParam } from "../use-tab-param";
+import { useDivisionParam, useSearchParam, useTabParam, writeTabParam } from "../use-tab-param";
 import { useLiveCompetition } from "../use-live-competition";
 import { useNow } from "../match-centre/use-now";
 import { OverviewTab } from "./overview-tab";
@@ -236,6 +236,8 @@ export function CompetitionLanding({
   // tests can hand a value to — which is how `initialDivision` was tested
   // for a whole wave while nothing in production ever passed it.
   const deepLinkedDivision = useDivisionParam();
+  // #239: the team a shared link names (`?team=`), read here for the division's reason.
+  const deepLinkedTeam = useSearchParam("team");
 
   // Only an explicit TAP is stored. Which tab is actually active is a plain
   // derivation every render (`activeTab`), never synced through an effect —
@@ -331,6 +333,7 @@ export function CompetitionLanding({
           descriptionSlot,
           shareSlot,
           initialDivision: deepLinkedDivision,
+          initialTeam: deepLinkedTeam,
         })}
       </div>
     </div>
@@ -348,6 +351,8 @@ export interface PanelArgs {
    *  Knockout, and (since the division-page parity ruling, 2026-09-16) Table
    *  and Teams. Stats groups by division and has nothing to seed. */
   initialDivision?: string | null;
+  /** #239: `?team=` — the seed for the Matches tab's team search. */
+  initialTeam?: string | null;
 }
 
 /**
@@ -388,6 +393,7 @@ export function panelFor(active: LandingTabId, a: PanelArgs): ReactNode {
           locale={a.locale}
           now={a.now}
           initialDivision={a.initialDivision}
+          initialTeam={a.initialTeam}
         />
       );
     case "table":

@@ -178,7 +178,8 @@ for (const width of [1280, 320] as const) {
       deckChecked++;
     }
     expect(deckChecked).toBe(2);
-    await expect(deckRow(page, draft).getByText(UI["chip.draft"]!, { exact: true })).toBeVisible();
+    // A draft competition's chip says it is not listed (#237).
+    await expect(deckRow(page, draft).getByText(UI["compset.status.draftNotListed"]!, { exact: true })).toBeVisible();
 
     // The quiet one: a small card, not in the deck, ending in B's stub with its editor's action.
     await expect(deckRow(page, quiet)).toHaveCount(0);

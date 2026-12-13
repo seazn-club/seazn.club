@@ -50,6 +50,7 @@ import type { ReactNode } from "react";
 import type { Dict as PublicDict, Locale } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import { UTC, fmtPublicDate, fmtPublicTime } from "@/lib/format";
+import { isNotFinished } from "@/lib/live-staleness";
 import {
   dayKeyInZone,
   landingStatus,
@@ -515,7 +516,7 @@ export function OverviewTab({
   descriptionSlot,
 }: OverviewTabProps) {
   const status = landingStatus({
-    matches: doc.matches,
+    matches: doc.matches.map((x) => ({ bucket: x.bucket, scheduledAt: x.scheduledAt, tz: x.tz, notFinished: isNotFinished(x) })),
     // How many divisions the competition HAS, not how many have fixtures — the
     // empty rung is about a competition nobody has drawn yet.
     divisions: doc.divisions.length,

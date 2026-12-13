@@ -56,10 +56,24 @@ const TERMINAL = new Set<string>(["decided", "finalized", "abandoned", "forfeite
  * sends the unknown case to `other`. That one describes one fixture; this one
  * decides which of three lists it is filed under.
  */
-export function bucketFixture(status: string): MatchBucket {
-  if (status === "in_play") return "live";
+export function bucketFixture(status: string, stale?: boolean): MatchBucket {
+  // #240: an in-play match idle for 24 hours is over as far as a visitor is concerned.
+  if (status === "in_play") return stale ? "completed" : "live";
   return TERMINAL.has(status) ? "completed" : "upcoming";
 }
+
+/** #142 (owner 2026-12-13): an upcoming match with no time AND a side nobody is in yet is not listed under Upcoming. One rule for
+ *  every list and count; the match stays in the hub document - the Knockout tab draws it, and it is still unplayed. */
+export const hiddenFromUpcoming = (match: { bucket: MatchBucket; scheduledAt: string | null; unknownSide: boolean }): boolean =>
+  match.bucket === "upcoming" && match.scheduledAt === null && match.unknownSide;
+
+/** A side nobody is in yet: no entrant, and not a bye (`byeSides`). */
+export const hasUnknownSide = (match: { header: { sides: readonly { entrantId: string }[] }; byeSides?: readonly boolean[] }): boolean =>
+  match.header.sides.some((side, i) => side.entrantId === "" && match.byeSides?.[i] !== true);
+
+/** `hiddenFromUpcoming` asked of a hub card. */
+export const hiddenCard = (match: { bucket: MatchBucket; scheduledAt: string | null } & Parameters<typeof hasUnknownSide>[0]): boolean =>
+  hiddenFromUpcoming({ bucket: match.bucket, scheduledAt: match.scheduledAt, unknownSide: hasUnknownSide(match) });
 
 export type BucketCounts = Record<MatchBucket, number>;
 
@@ -272,7 +286,8 @@ export type LandingStatus =
   | { kind: "dates"; startsOn: string | null; endsOn: string | null };
 
 export interface LandingStatusInput {
-  matches: readonly { bucket: MatchBucket; scheduledAt: string | null; tz: string }[];
+  /** `notFinished` (#240): a stale match, filed under `completed` but never finished. */
+  matches: readonly { bucket: MatchBucket; scheduledAt: string | null; tz: string; notFinished?: boolean }[];
   /** How many divisions the competition has — NOT how many have fixtures. */
   divisions: number;
   startsOn: string | null;
@@ -297,6 +312,8 @@ export interface LandingStatusInput {
  * `next`, so there is no one-millisecond hole in which the status line has
  * nothing to say. `finished` needs every fixture completed AND at least one to
  * exist, so an overdue fixture cannot be mistaken for a finished competition.
+ * A `notFinished` match (#240) holds `finished` off too: it reads "Not
+ * finished" and can still come back, so the ladder falls to `dates`.
  *
  * `match_day` sits BELOW `next` and ABOVE `finished`, and both placements are
  * load-bearing:
@@ -343,7 +360,7 @@ export function landingStatus(a: LandingStatusInput): LandingStatus {
   });
   if (isMatchDay) return { kind: "match_day" };
 
-  if (a.matches.length > 0 && a.matches.every((m) => m.bucket === "completed")) {
+  if (a.matches.length > 0 && a.matches.every((m) => m.bucket === "completed" && m.notFinished !== true)) {
     return { kind: "finished" };
   }
   return { kind: "dates", startsOn: a.startsOn, endsOn: a.endsOn };

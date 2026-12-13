@@ -11,12 +11,23 @@ A sponsor is a business or person that backs your club. You add the sponsor once
 
 Open **Sponsors** in the top bar, or on your organisation's Competitions page. Then open the **Sponsors** tab.
 
-1. Under **Add a sponsor**, give the sponsor a **Logo**, a **Sponsor name** and a **Link (optional)**. The logo takes a PNG, JPG or WebP file, up to 2 MB. A square logo on a transparent background works best.
+1. Under **Add a sponsor**, give the sponsor a **Logo**, a **Sponsor name** and a **Link (optional)**. The logo takes a PNG, JPG or WebP file, up to 2 MB. A square logo on a transparent background works best. To stop showing the sponsor after a set day, fill in [**Show until**](#show-until) too.
 2. Select **Add sponsor**.
 
 A sponsor with no logo shows a letter in its place. The sponsor appears in your list at once, and on your public pages as a **Partner**, even before it has a deal. Its row reads **No deal**.
 
 A sponsor's **Tier**, **Competition** and **On stream** setting are read-only on its own page, with the note **Set by the live deal**. To change them, change the deal. To give a sponsor a tier, select **Add deal** and follow [sponsor deals](/help/sharing/sponsor-deals).
+
+## Show until
+
+**Show until** is an optional date that every sponsor can have, with or without a deal. Set it when you add the sponsor, or later with the pencil on its row or **Edit** on its page. Leave it empty to keep showing the sponsor.
+
+- The sponsor shows through the whole of that day, by your club's [**Scheduling timezone**](/help/scheduling/timezones). From the next day it is gone from your public pages, embeds, TV screens, the stream and the documents you export.
+- Your **Sponsors** tab keeps the sponsor and marks it **Ended**. So does the **On stream** tab.
+- Its tracked links stop working, the short link printed on a stream too, as they do for any sponsor that is not active.
+- To bring it back, clear the date or set a later one.
+
+The date is separate from a deal's **Ends on**. It hides the sponsor even while a deal is live. When a [deal](/help/sharing/sponsor-deals) goes live, a date that has passed, or that is earlier than the deal's **Ends on** date, is cleared for you. A date you set after that stays.
 
 ## Where sponsors show
 
@@ -50,6 +61,7 @@ A sponsor with a **Link** is tracked. A tap on its logo or its name goes through
 
 ## Take a sponsor off your pages
 
+- **Set a last day.** Fill in [**Show until**](#show-until). The sponsor stays on your pages through that day, then comes off by itself.
 - **End the deal.** Open the sponsor, find its deal under **Deals** and select **End now**, then **End deal**. The sponsor leaves your public pages at once, and its page shows a **Show on site again** button. Select it and the sponsor returns to your public pages.
 - **Archive.** **Archive** hides the sponsor from your list, your public pages, the TV slideshow, court screens and the stream. Its deals, invoices, payments and click counts are kept. **Archive** is refused with **End or settle its deal first.** while a deal is live.
 

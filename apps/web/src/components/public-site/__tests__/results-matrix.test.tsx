@@ -59,6 +59,32 @@ describe("ResultsMatrix", () => {
     expect(html).not.toContain('aria-label="Live"');
   });
 
+  // #240: a match idle for 24 hours is filed under Results: no live dot; the cell carries its score and says it did
+  // not finish.
+  it("a stale in-play pairing shows its score marked Not finished, never a live dot; a fresh one keeps the dot", () => {
+    const render = (live_stale: boolean, headline?: string) =>
+      renderToStaticMarkup(
+        createElement(ResultsMatrix, {
+          entrantIds: ["a", "c"],
+          entrantNames: names,
+          fixtures: [{ ...FX("f2", "c", "a", "in_play", headline), live_stale }] as never,
+          fixtureHref: href,
+          dict: es,
+        }),
+      );
+    const stale = render(true, "3–1");
+    expect(stale).not.toContain("animate-live-pulse");
+    expect(stale).not.toContain(`aria-label="${es["matchesHub.live"]}"`);
+    expect(stale).toContain(">3–1<");
+    expect(stale).toContain(`>${es["matchCentre.status.not_finished"]}<`);
+    expect(stale).toContain('href="/f/f2"');
+    // With no score to show it still links the match and says so, never the "not yet played" dot.
+    const bare = render(true);
+    expect(bare).toContain('href="/f/f2"');
+    expect(bare).toContain(`>${es["matchCentre.status.not_finished"]}<`);
+    expect(render(false, "3–1")).toContain("animate-live-pulse");
+  });
+
   it("returns nothing for fewer than two entrants", () => {
     const html = renderToStaticMarkup(
       createElement(ResultsMatrix, {

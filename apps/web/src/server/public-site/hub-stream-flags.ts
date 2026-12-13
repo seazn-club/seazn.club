@@ -37,6 +37,8 @@ export type HubStream = "live" | "replay";
 export interface HubStreamFacts {
   /** The fixture's status (the page's own void / replayable vocabulary). */
   status: string;
+  /** #240: in play and idle for 24 hours (`live_stale`): no "live" from the club's own link, which is its replay. */
+  stale?: boolean;
   /** The club's own link (`fixtures.stream_url`), null when none; read only through `replayPlan`, never returned. */
   streamUrl: string | null;
   /** The fixture's LATEST session (by creation) is in state `live` AND its destination is Seazn (the island plays it). */
@@ -56,7 +58,8 @@ export interface HubStreamFacts {
 export function hubStreamOf(f: HubStreamFacts): HubStream | undefined {
   if (f.seaznLive) return "live";
   const plan = replayPlan({ status: f.status, streamUrl: f.streamUrl, parts: f.youtubeParts });
-  const label = streamLinkLabelKey(f.status);
+  // A stale match's label is "Replay" (the page's own vocabulary), so the club's link below cannot read it as live.
+  const label = streamLinkLabelKey(f.status, f.stale);
   if (f.status === "in_play" && label === "overlay.watchLive" && plan.showOwnLink) return "live";
   const hasParts = f.seaznPlayer ? f.seaznParts > 0 : plan.parts.length > 0;
   if (hasParts) return "replay";
@@ -77,12 +80,13 @@ interface FactsRow {
 
 /** The matches among `fixtures` that carry a camera, keyed by fixture id. Absent from the map: no camera. */
 export async function readHubStreamFlags(
-  fixtures: readonly { id: string; status: string }[],
+  fixtures: readonly { id: string; status: string; live_stale?: boolean }[],
   now: Date,
 ): Promise<Map<string, HubStream>> {
   const out = new Map<string, HubStream>();
   if (fixtures.length === 0) return out;
   const statusOf = new Map(fixtures.map((f) => [f.id, f.status] as const));
+  const staleIds = new Set(fixtures.filter((f) => f.live_stale === true).map((f) => f.id));
   const ids = [...statusOf.keys()];
   // The page's own redaction first: a fixture the public may not see (a private competition, a division in setup) has no row here, so it
   // can never get a camera, whatever its sessions or recordings say.
@@ -117,6 +121,7 @@ export async function readHubStreamFlags(
     }
     const stream = hubStreamOf({
       status,
+      stale: staleIds.has(r.id),
       streamUrl: r.stream_url,
       seaznLive: r.seazn_live,
       seaznPlayer,

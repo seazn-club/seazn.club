@@ -12,6 +12,7 @@ import type { PublicFixture } from "@/server/public-site/data";
 import type { Dict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import { forfeitLedgerOfReason, forfeitTag, forfeitWords } from "@/lib/forfeit-tag";
+import { isLiveFixture, isStaleFixture, NOT_FINISHED_KEY } from "@/lib/live-staleness";
 import { ResultsGrid, type ResultsGridData, type ResultsGridLine } from "./results-grid";
 
 interface Props {
@@ -50,7 +51,9 @@ export function resultsGridData({
   // W2b Task 13 (review I-2): a forfeited cell carries its tag and sentence, in the page's dictionary. A round robin
   // feeds no next match, so a double walkover's sentence has no next-round clause here.
   const lineOf = (f: PublicFixture): ResultsGridLine => {
-    if (f.status === "in_play") return { id: f.id, kind: "live", href: fixtureHref(f.id) };
+    if (isLiveFixture(f)) return { id: f.id, kind: "live", href: fixtureHref(f.id) };
+    // #240: idle for 24 hours. No live dot; the score it has, marked as not finished, and still a link to the match.
+    if (isStaleFixture(f)) return { id: f.id, kind: "stale", href: fixtureHref(f.id), headline: f.summary?.headline || null, note: t(dict, NOT_FINISHED_KEY) };
     if (!DONE.has(f.status)) return { id: f.id, kind: "pending" };
     const tag = forfeitTag(f.outcome, forfeitLedgerOfReason(f.abandon_reason), f, entrantStatuses);
     if (tag !== null) {

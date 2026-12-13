@@ -503,6 +503,11 @@ export const TeamCard = z.object({
    *  matches. The Teams tab offers the calendar when this is true OR a served match dates the entrant. Set only on a windowed
    *  document; absent: the served matches say it all. */
   datedElsewhere: z.boolean().optional(),
+  /** #239: the minted session pairs this player is seated in (americano / mexicano): their matches name the pair, not the
+   *  player. Entrant ids only, each already in the document. Absent: none, or an older document. */
+  pairIds: z.array(z.string()).optional(),
+  /** #239: a pair an americano or mexicano draw made to seat its players - nobody searches for it. Absent: not one. */
+  sessionPair: z.boolean().optional(),
 });
 
 export const HubInfo = z.object({

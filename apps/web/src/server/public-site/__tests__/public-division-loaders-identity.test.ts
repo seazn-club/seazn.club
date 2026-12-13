@@ -155,6 +155,8 @@ async function readPublicDivisionDetailBefore(division: PublicDivision) {
            scheduled_at, venue, court_label,
            status, outcome, summary, last_seq,
            lane, is_final, third_place, conditional, joint_winners_at,
+           -- #240 (V585), mirrored after the freeze: the loaders now carry the view's stale-live flag.
+           live_stale,
            (select x.ext_key from fixtures x where x.id = public_fixtures_v.id) as ext_key,
            (select x.winner_to_fixture from fixtures x where x.id = public_fixtures_v.id) as winner_to_fixture,
            (select x.winner_to_slot    from fixtures x where x.id = public_fixtures_v.id) as winner_to_slot,
@@ -259,6 +261,8 @@ async function embedDivisionDataBefore(divisionId: string) {
              scheduled_at, venue, court_label,
              status, outcome, summary, last_seq,
              lane, is_final, third_place, conditional,
+             -- #240 (V585): the same carry as readPublicDivisionDetailBefore.
+             live_stale,
              (select x.ext_key from fixtures x where x.id = public_fixtures_v.id) as ext_key,
              (select x.winner_to_fixture from fixtures x where x.id = public_fixtures_v.id) as winner_to_fixture,
              (select x.winner_to_slot    from fixtures x where x.id = public_fixtures_v.id) as winner_to_slot,
