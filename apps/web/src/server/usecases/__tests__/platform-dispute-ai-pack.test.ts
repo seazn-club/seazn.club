@@ -346,6 +346,37 @@ describe.skipIf(!HAS_DB)("the money of a pack goes back: a later pack is never w
   });
 });
 
+describe.skipIf(!HAS_DB)("a lost dispute on an AI credit pack never takes the monthly allowance", () => {
+  // Two reasons the pack can hold less than the grant minus the spend: nothing, and a staff revoke of bought credits (a deduction in the pack
+  // bucket that is not a run). In the second the pack alone is the cap, and the monthly credits beside it must be untouched.
+  it.each([
+    { name: "pack spent a little, monthly credits beside it", revoked: 0 },
+    { name: "pack spent a little and revoked by staff, monthly credits beside it", revoked: 50 },
+  ])("$name", async ({ revoked }) => {
+    const { orgId } = await seedPassBuyer("Ai Pack Monthly Beside");
+    const wallet = await walletIdFor(orgId);
+    const intent = await buy(orgId, BIG);
+    const spent = 12;
+    await reserve(wallet, orgId, spent); // paid from the pack: no monthly credits yet
+    if (revoked > 0) {
+      await sql`
+        insert into ai_credit_ledger (wallet_id, delta, source, bucket, balance_after, created_by, reason)
+        select ${wallet}, ${-revoked}::int, 'admin_adjust', 'pack', coalesce(sum(delta), 0) - ${revoked}::int, 'staff-test', 'bug_fix'
+          from ai_credit_ledger where wallet_id = ${wallet}`;
+    }
+    const monthly = 50;
+    await aiGrant(wallet, monthly);
+    expect(await grantBalance(wallet), "premise: the monthly credits are held").toBe(monthly);
+
+    await processStripeEvent(lost(intent, `dp_${uniq()}`));
+
+    const expected = BIG.credits - spent - revoked;
+    expect((await takenBack(wallet)).map((r) => r.delta), "exactly what the pack still held of this payment's grant").toEqual([-expected]);
+    expect(await packBalance(wallet), "the pack bucket is empty, never below").toBe(0);
+    expect(await grantBalance(wallet), "the monthly allowance is not what was bought").toBe(monthly);
+  });
+});
+
 describe("the staff alert of an AI credit pack's dispute", () => {
   it("is refused by name when it is asked for without the credits it must state", async () => {
     const { notifyStaffDispute } = await import("@/server/usecases/billing-events/staff-alerts");
