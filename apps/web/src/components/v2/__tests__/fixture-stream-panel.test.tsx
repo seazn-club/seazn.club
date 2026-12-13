@@ -50,6 +50,7 @@ import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
 import { STREAM_CREDIT_PACKS, streamPack, streamPackPriceAmounts } from "@/lib/stream-credit-packs";
 import { SUPPORTED_CURRENCIES, formatMinor } from "@/lib/currency";
+import { OWNER_PACK_PRICES } from "@/lib/__tests__/_owner-prices";
 import { LOCALES } from "@/lib/i18n-constants";
 import { OVERLAY_KEY_PARAM } from "@/lib/realtime-purpose";
 import {
@@ -1095,11 +1096,11 @@ describe("PhoneTabBody — every §8a state, from the projection alone", () => {
       }
     }
     expect(checked).toBe(SUPPORTED_CURRENCIES.length * STREAM_CREDIT_PACKS.length);
-    // The regression itself, the 5-pack tile reads the owner's dollar price (2026-11-16: $15), never the £12.
+    // The regression itself, the 5-pack tile reads the owner's dollar price (_owner-prices.ts), never the pound one.
     const usd = textAt(body({ view: null, balance: 0, currency: "usd" }), "stream-buy-pack-5");
-    expect(usd).toContain("$15");
+    expect(usd).toContain(formatMinor(OWNER_PACK_PRICES[5].usd, "usd", "en"));
     expect(usd).not.toContain("£");
-    expect(streamPack(5)!.gbpPence).toBe(1200);
+    expect(streamPack(5)!.gbpPence).toBe(OWNER_PACK_PRICES[5].gbp);
   });
 
   it("a tile click buys THAT pack — the size off the catalogue, never a default", () => {

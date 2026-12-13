@@ -63,8 +63,8 @@
       },
       "price": {
         "lookup_key": "seazn_event_pass",
-        "unit_amount": 1199,
-        "currency_options": { "eur": 999, "gbp": 899, "inr": 49900 }
+        "unit_amount": 2999,
+        "currency_options": { "eur": 2799, "gbp": 2499, "inr": 149900 }
       }
     }
   ],

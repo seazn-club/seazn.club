@@ -55,7 +55,7 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     // Community and Pro.
     await expect(page.locator("[data-pass-stub]")).toBeVisible();
     // Scoped to the PRICE element, not a bare text match. `passLabel` is
-    // "$11.99", and that string legitimately appears three times on this page —
+    // the formatted pass price, and that string legitimately appears three times on this page —
     // the stub's price, the crossover sentence and the card's summary — so an
     // unscoped `getByText` is a strict-mode violation rather than a check. It
     // had never run before this, so nothing had said so.

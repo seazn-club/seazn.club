@@ -21,10 +21,11 @@
 //     FLOORED TO THE CHARM GRID — exactly that, not merely "at most half";
 //   * every SET point sits ON that charm grid (AI credit packs excepted, and
 //     the exception is asserted rather than assumed);
-//   * the Event Pass rung sits under a year of the cheapest subscription;
-//   * and under a MONTH of it (a rung dearer than a month of the plan below it needs a reason).
-// The two bounds that were written about the larger rung (three of it cost at least a year, two cost less) went with that rung: the
-// price of the one pass is the pricing task's call (plan 2026-12-06, D5), and it re-decides what bounds the pass.
+//   * the Event Pass rung sits under a year of the cheapest subscription.
+// The two bounds that were written about the larger rung (three of it cost at least a year, two cost less) went with that rung, and
+// so did the bound that kept the pass under a MONTH of the cheapest subscription: it rested on the pass being a strict subset of Pro,
+// which the 2026-12-06 design ended (the pass beats Pro on divisions, courts at once and free YouTube streaming, and can be bought on
+// top of Pro), so the pass is priced above a month of Pro on purpose (D5, the prices commit).
 //
 // Two of those changed with the additive-fee reprice (W3, 2026-09-04):
 //
@@ -36,14 +37,13 @@
 // It is now expressed as one function, `charmFloor`, and asserted EXACTLY —
 // where the old wording could only ever be checked as an inequality.
 //
-// THE M RUNG GAINED A CEILING. Nothing stopped Pass M from costing more than a
-// month of Pro, and at the pre-W3 prices ($15 M against $12/month Pro) nothing
-// had. Pass M is a strict SUBSET of Pro on every axis the two share — 10
-// divisions against 20, 128 entrants against 256, 4 stages against 6, 5 restore
-// points against 10, and a higher entry-fee rate — so a rung dearer than one
-// month of the plan that dominates it is a product nobody rational buys. It was
-// invisible because every existing bound compared the rungs against the ANNUAL
-// price, where $15 < $99 passes comfortably.
+// THE M RUNG GAINED A CEILING, and THE CEILING WAS RETIRED. W3 bounded Pass M
+// under one month of Pro, because Pass M was then a strict SUBSET of Pro on every
+// axis the two share, so a rung dearer than a month of the plan that dominates it
+// was a product nobody rational buys. The 2026-12-06 design made the pass a
+// different product (more divisions than Pro, more courts at once, free YouTube
+// streaming), so the premise is gone and the bound with it. What still bounds the
+// pass is the annual price below.
 import { afterAll, describe, expect, it } from "vitest";
 import seed from "../stripe-plans.json";
 import { SUPPORTED_CURRENCIES } from "@/lib/currency";
@@ -106,12 +106,6 @@ function ladder(price: TieredPrice): { base: Tier; rider: Tier } {
  *  plan if the ladder ever gains a cheaper or a dearer tier above it. */
 const entryAnnual = (currency: string): number =>
   Math.min(...tieredPlans.map((p) => point(p.prices.annual, currency)));
-
-/** The cheapest MONTHLY subscription in a currency — one month of the plan the
- *  entry pass rung is a strict subset of. Derived the same way `entryAnnual`
- *  is, and for the same reason. */
-const entryMonthly = (currency: string): number =>
-  Math.min(...tieredPlans.map((p) => point(p.prices.monthly, currency)));
 
 /** The pass rungs ordered by their canonical (usd) price, smallest first: the first is the entry rung every bound below is written
  *  about. */
@@ -335,31 +329,6 @@ describe("stripe-plans ladder", () => {
           faults.push(`${rung.key} ${currency}: ${amount} is not under the annual ${annual}`);
         }
         previous = amount;
-      }
-    }
-    expect(faults).toEqual([]);
-  });
-
-  it("keeps the entry pass rung under a MONTH of the plan that dominates it", () => {
-    // Added W3 (2026-09-04) after its absence let a dominated rung ship. Pass M
-    // is a strict subset of Pro on every axis the two share — 10 divisions
-    // against 20, 128 entrants against 256, 4 stages against 6, 5 restore
-    // points against 10, and a dearer entry-fee rate — so an organiser who can
-    // rent the superset for a month has no reason to buy the subset outright.
-    // At the pre-W3 prices the seed said $15 for M against $12/month for Pro
-    // and every guard here passed, because all of them compared the rungs
-    // against the ANNUAL price.
-    //
-    // Written about the CHEAPEST rung rather than named: the bound is a property of the smallest rung.
-    const entry = rungsByPrice[0]!;
-    const faults: string[] = [];
-    for (const currency of SUPPORTED_CURRENCIES) {
-      const monthly = entryMonthly(currency);
-      const rung = point(entry.price, currency);
-      if (rung >= monthly) {
-        faults.push(
-          `${entry.key} ${currency}: ${rung} is not under one month of the entry plan (${monthly}) — the rung is dominated`,
-        );
       }
     }
     expect(faults).toEqual([]);

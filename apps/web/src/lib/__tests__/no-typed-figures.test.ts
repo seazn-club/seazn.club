@@ -375,6 +375,13 @@ describe("no money figure or match length is typed into copy, help, blog, emails
     const pack = STREAM_CREDIT_PACKS.find((p) => p.size === size)!;
     return currency === "gbp" ? pack.gbpPence : (pack.options as Record<string, number>)[currency]!;
   };
+  /** A WHOLE amount in a currency (no minor part) the seed sells at: the shape the "whole amount" cases need. Read from the seed, so the cases
+   *  move with it; a currency with none is a premise failure, not a quiet skip (the 2026-12-06 pack prices left no whole pound or dollar one). */
+  const wholeNeedle = (currency: string): Needle => {
+    const n = allNeedles().find((x) => x.currency === currency && x.minor! % 100 === 0);
+    if (!n) throw new Error(`premise: the seed sells nothing at a whole amount in ${currency}`);
+    return n;
+  };
   const needleFor = (currency: string, minor: number): Needle => {
     const n = allNeedles().find((x) => x.currency === currency && x.minor === minor);
     if (!n) throw new Error(`premise: no needle for ${currency} ${minor}`);
@@ -428,11 +435,13 @@ describe("no money figure or match length is typed into copy, help, blog, emails
   });
 
   it("catches a whole amount written with decimals, and the thousands of a large one in any locale's grouping", () => {
-    const gbp12 = needleFor("gbp", packMinor(5, "gbp"));
-    const usd15 = needleFor("usd", packMinor(5, "usd"));
+    const gbp12 = wholeNeedle("gbp");
+    const usd15 = wholeNeedle("usd");
     const inrBig = needleFor("inr", packMinor(20, "inr")); // a four-digit whole amount
     const whole = (n: Needle) => String(Math.trunc(n.minor! / 100));
     const inrWhole = whole(inrBig);
+    expect(inrBig.minor! % 100, "premise: the large rupee amount is whole").toBe(0);
+    expect(inrWhole.length, "premise: the large rupee amount has thousands to group").toBeGreaterThanOrEqual(4);
     const cases: [Needle, string][] = [
       [gbp12, `Five for £${whole(gbp12)}`],
       [gbp12, `Five for £${whole(gbp12)}.00`],
@@ -451,8 +460,8 @@ describe("no money figure or match length is typed into copy, help, blog, emails
   });
 
   it("never takes a piece of a longer number, or another amount, for a figure", () => {
-    const gbp12 = needleFor("gbp", packMinor(5, "gbp"));
-    const usd15 = needleFor("usd", packMinor(5, "usd"));
+    const gbp12 = wholeNeedle("gbp");
+    const usd15 = wholeNeedle("usd");
     const eur = needleFor("eur", passMinor("event_pass", "eur"));
     const w15 = String(Math.trunc(usd15.minor! / 100));
     const w12 = String(Math.trunc(gbp12.minor! / 100));
@@ -493,7 +502,7 @@ describe("no money figure or match length is typed into copy, help, blog, emails
   // exactly one hit, attributed to that family. A clean sweep over the real tree proves nothing unless this can fail.
 
   const NEEDLE = needleFor("gbp", packMinor(5, "gbp"));
-  const PRICE = NEEDLE.text; // "£12", as English formats it
+  const PRICE = NEEDLE.text; // the 5-pack's pound price, as English formats it
   const PLANT: Record<Family, { path: string; content: string }[]> = {
     dictionary: [{ path: "src/dictionaries/en/marketing.json", content: JSON.stringify({ "x.y": `Five credits for ${PRICE}.` }) }],
     help: [{ path: "content/help/billing/x.md", content: `# X\n\nA pack costs ${PRICE}.\n` }],

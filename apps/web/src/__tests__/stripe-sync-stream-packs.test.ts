@@ -32,6 +32,7 @@ import {
   type StreamCreditPack,
 } from "@/lib/stream-credit-packs";
 import { MAX_DURATION_MINUTES } from "@/server/relay/config";
+import { OWNER_PACK_PRICES } from "@/lib/__tests__/_owner-prices";
 
 type LivePrice = {
   id: string;
@@ -90,8 +91,8 @@ function fakeStripe(opts: { prices?: Record<string, LivePrice | undefined>; prod
   return { stripe, calls, pricesList, pricesCreate, pricesUpdate, productsList, productsCreate };
 }
 
-/** The owner's GBP prices (§8b sandbox £6 / £25 / £80), in pence — the oracle, typed here on purpose. */
-const OWNER_MINOR: Readonly<Record<number, Readonly<Record<string, number>>>> = { 1: { gbp: 300, eur: 350, usd: 399, inr: 19900 }, 5: { gbp: 1200, eur: 1400, usd: 1500, inr: 79900 }, 20: { gbp: 4000, eur: 4500, usd: 4900, inr: 249900 } };
+/** The owner's prices in every currency (2026-12-06), in minor units — the oracle, typed once in `_owner-prices.ts`, not here. */
+const OWNER_MINOR: Readonly<Record<number, Readonly<Record<string, number>>>> = OWNER_PACK_PRICES;
 
 afterEach(() => vi.restoreAllMocks());
 
