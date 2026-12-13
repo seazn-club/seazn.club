@@ -34,6 +34,8 @@ A competition stops counting as active once you mark it completed or archive it.
 
 When you reach a limit, adding one more is refused. Public dashboards are the exception: a competition you create as public past that limit is created private instead. Nothing you already have is removed.
 
+Streaming has one more limit: how many courts your organisation can stream at the same time, {{plan:streaming.courts_at_once.max:community}} on Community and {{plan:streaming.courts_at_once.max:pro}} on Pro. A competition with a live Event Pass streams up to {{plan:streaming.courts_at_once.max:event_pass}} courts at once. A stream sent from OBS does not count. See [How many courts stream at once](/help/scheduling/match-day-stream).
+
 ## Community, the free plan
 
 Community is free, with no card. It runs up to {{plan:competitions.max_active:community}} active competitions, each with up to {{plan:divisions.per_competition.max:community}} divisions and {{plan:entrants.per_division.max:community}} entrants per division, and up to {{plan:members.max:community}} team members. You can run real competitions on it, take entry fees by card or offline, put your logo on your public pages and export plain PDF and spreadsheet files.
