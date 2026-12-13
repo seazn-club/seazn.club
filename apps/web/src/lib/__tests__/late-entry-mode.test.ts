@@ -6,7 +6,8 @@
 // never read back from the function under test. The status and stage-kind sets are the API's own enums.
 import { describe, expect, it } from "vitest";
 import { DivisionStatus, StageKind } from "@/server/api-v1/schemas/common";
-import { entrantListLocked, lateEntryMode, signUpsStayOpen, type EntryStage, type LateEntryMode } from "@/lib/open-entry-stages";
+import { entrantListLocked, lateEntryMode, type EntryStage, type LateEntryMode } from "@/lib/open-entry-stages";
+import { signUpsStayOpen } from "@/lib/sign-ups-open";
 
 type Row = EntryStage & { status: string };
 const stage = (kind: string, extra: Partial<Row> = {}): Row => ({ kind, progression: null, config: {}, status: "active", seq: 1, ...extra });

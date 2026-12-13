@@ -37,7 +37,8 @@ import { placesLeft } from "./places-left";
 import { planCapIn } from "../entrant-plan-cap";
 import { divisionFormatMaxes } from "./format-max";
 import { CARD_PAYMENTS_UNAVAILABLE, cardPaymentsBroken } from "@/lib/registration-card-payments";
-import { LATE_ENTRY_CLOSED, signUpsStayOpen, type LateEntryMode } from "@/lib/open-entry-stages";
+import { LATE_ENTRY_CLOSED, type LateEntryMode } from "@/lib/open-entry-stages";
+import { signUpsStayOpen } from "@/lib/sign-ups-open";
 import { divisionLateEntries } from "./late-entry";
 
 // ---------------------------------------------------------------------------

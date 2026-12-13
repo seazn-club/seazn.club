@@ -98,7 +98,8 @@ import { fmtPublicDeadline, fmtZoneAbbrev } from "@/lib/format";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import { toRegistrationSettingsPutBody } from "@/components/registration-hub-config-state";
 import { sameSentBody } from "@/components/use-config-dirty";
-import { LATE_ENTRY_CLOSED, signUpsStayOpen, type LateEntryMode } from "@/lib/open-entry-stages";
+import { LATE_ENTRY_CLOSED, type LateEntryMode } from "@/lib/open-entry-stages";
+import { signUpsStayOpen } from "@/lib/sign-ups-open";
 
 /** Appended to the time list on the two CUTOFF fields. The quarter-hour grid
  *  ends at 23:45, and a deadline that lands there closes the door 15 minutes

@@ -282,16 +282,6 @@ export function lateEntryMode(divisionStatus: string, stages: readonly (EntrySta
   return "open";
 }
 
-/** Whether a settings row leaves people able to sign up, now or later: enabled, and the closing date has not passed. A window
- *  that has not opened yet counts, so the organiser is told before the first sign-up, not after. */
-export function signUpsStayOpen(
-  settings: { enabled: boolean; opens_at?: string | Date | null; closes_at: string | Date | null },
-  now: Date = new Date(),
-): boolean {
-  if (!settings.enabled) return false;
-  return settings.closes_at === null || new Date(settings.closes_at).getTime() > now.getTime();
-}
-
 /**
  * W4 T19: is an add on the Entrants tab a knockout LATE add right now? A started division whose entry stage is a root
  * knockout still running: the admission (T9) seats the newcomer on a bye or a withdrawn player's place, or refuses by name.
