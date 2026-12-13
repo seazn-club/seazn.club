@@ -12,8 +12,9 @@ import "server-only";
 // webhook, dispute and sweep callers keep `deferred`. It exports nothing bust-shaped.
 import type { Tx } from "@/lib/db";
 import { omit } from "@/lib/omit";
+import { showUntilPassed } from "@/lib/sponsor-show-until";
 import { sponsorRefusal } from "@/lib/sponsor-refusals";
-import { isLiveDeal as isLive, isOpenDeal as isOpen, isPastEnd, nextScheduledDeal, pickRowDeal, type SponsorDeal } from "@/lib/sponsor-deals";
+import { endsOnOf, isLiveDeal as isLive, isOpenDeal as isOpen, isPastEnd, nextScheduledDeal, pickRowDeal, type SponsorDeal } from "@/lib/sponsor-deals";
 import type { SponsorTier } from "@/lib/sponsor-tiers";
 import { ensureOrgStreamSettings } from "./stream-settings";
 
@@ -46,6 +47,8 @@ export interface LockedSponsor {
   /** Placement provenance (ruling (g), V495): the deal whose snapshot `tier`, `competition_id` and `on_stream` carry, set by
    *  the live write; null when the club set them by hand (or a hand PATCH of any of them has since taken them over). */
   placement_from_deal_id: string | null;
+  /** "Show until" (#141/#238, V586): the last day the sponsor shows in public, a day in the organisation's zone; null is no end. */
+  show_until: string | null;
   /** Archived (V508, archive spec D8): hidden everywhere, every record kept. Read under the lock by Archive (idempotent), by
    *  `patchSponsor` and by `createDeal` (both refuse an archived sponsor, 409 `sponsor_archived`). */
   archived_at: string | null;
@@ -137,7 +140,7 @@ export async function lockSponsorAndDeals(
   sponsorId: string,
 ): Promise<{ sponsor: LockedSponsor; deals: ServerDeal[] } | null> {
   const [sponsor] = await tx<LockedSponsor[]>`
-    select id, org_id, status, tier, competition_id, on_stream, placement_from_deal_id, archived_at
+    select id, org_id, status, tier, competition_id, on_stream, placement_from_deal_id, show_until, archived_at
       from sponsors where id = ${sponsorId} for update`;
   if (!sponsor) return null;
   const rows = await tx<DealRow[]>`
@@ -266,11 +269,24 @@ export function assertSponsorPatchAllowed(deals: readonly ServerDeal[], fields: 
 }
 
 type SponsorWrite = Pick<LockedSponsor, "status"> &
-  Partial<Pick<LockedSponsor, "tier" | "competition_id" | "on_stream" | "placement_from_deal_id">>;
+  Partial<Pick<LockedSponsor, "tier" | "competition_id" | "on_stream" | "placement_from_deal_id" | "show_until">>;
 
 async function writeSponsor(tx: Tx, sponsorId: string, w: SponsorWrite): Promise<void> {
   const cols = Object.keys(w) as (keyof SponsorWrite)[];
   await tx`update sponsors set ${tx(w as never, ...(cols as never[]))} where id = ${sponsorId}`;
+}
+
+/**
+ * Would the club's "Show until" date (#141/#238) cut short a deal that is going live? It would when the date has already passed, or
+ * falls before the deal's own last day: the sponsor would be hidden for time the deal gives it. Both are days in the organisation's
+ * zone (NULL = UTC). A later date, or a future one on an open-ended deal, is the club's to keep.
+ */
+async function showUntilCutsShort(tx: Tx, sponsor: LockedSponsor, deal: ServerDeal, now: Date): Promise<boolean> {
+  if (sponsor.show_until === null) return false;
+  const [org] = await tx<{ timezone: string | null }[]>`select timezone from organizations where id = ${sponsor.org_id}`;
+  const zone = org?.timezone ?? "UTC";
+  if (showUntilPassed(sponsor.show_until, zone, now)) return true;
+  return deal.ends_at !== null && sponsor.show_until < endsOnOf(deal.ends_at, zone);
 }
 
 /**
@@ -283,7 +299,8 @@ async function writeSponsor(tx: Tx, sponsorId: string, w: SponsorWrite): Promise
  *     (§8a queue, Review Focus 5; F19: a past-end one is left for the sweep to end, whoever ended the live deal).
  *  3. A live deal: the sponsor takes its snapshot (tier, scope, stream) and `active`, or `pending` while a dispute parks it,
  *     and records that deal as its placement's provenance (ruling (g)). An on-stream deal turns the org's rotation on the way
- *     the first tick does (R12).
+ *     the first tick does (R12). On the apply that FIRST puts this deal on the row, a "Show until" date that would cut the deal
+ *     short is cleared (#141/#238, `showUntilCutsShort`); a date set after that is the club's and stays.
  *  4. Else, a deal waiting to go live: `inactive`, and nothing else (hidden until live). A placement a deal swapped out by
  *     end_current wrote stays on the row, with its provenance, until the last open deal ends.
  *  5. Else every deal has ended. ONLY on the transition — `endedDealId` names the deal this call's caller just moved from
@@ -335,12 +352,17 @@ export async function applyDealsToSponsor(
 
   if (live !== null) {
     const parked = live.parked_at !== null;
+    // Going live, not merely applied again: this is the apply that first puts THIS deal on the row. Read from the provenance, not
+    // from `promotedDealId`: an immediate, a paid and an approved deal are written live by their caller and never promoted here.
+    const goingLive = locked.sponsor.placement_from_deal_id !== live.id;
+    const clearShowUntil = goingLive && (await showUntilCutsShort(tx, locked.sponsor, live, now));
     await writeSponsor(tx, sponsorId, {
       status: parked ? "pending" : "active",
       tier: live.tier,
       competition_id: live.competition_id,
       on_stream: live.includes_on_stream,
       placement_from_deal_id: live.id,
+      ...(clearShowUntil ? { show_until: null } : {}),
     });
     if (live.includes_on_stream) await ensureOrgStreamSettings(tx, locked.sponsor.org_id, actorUserId);
     return { outcome: parked ? "parked" : "live", promotedDealId };
