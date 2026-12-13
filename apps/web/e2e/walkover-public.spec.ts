@@ -4,6 +4,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 import { builtinModules } from "@seazn/engine/sports";
 import { TAG, activeOrg, addEntrantsViaApi, apiJson, createStageAndGenerate, divisionPath, expandAllFolds, expectNoHorizontalScroll, openBracket, seedVenueWithCourts } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
+import { TV_VIEWPORT, onAir, walkCycle } from "./support/channel-kit";
 
 // W2b Task 13 (spec §5.5, UI-2 option A; X-RS-2, X-DW-1) — a credited result says which one, on every public surface:
 // the match centre reads the full sentence, and the two tight surfaces (the hub's results list and the division
@@ -419,58 +420,54 @@ test.describe("W2b — a credited result says which one, on every public surface
     expect(screens).toBe(WIDTHS.length * 4 + WIDTHS.filter((w) => w >= 1024).length);
 
     // Review I-1 — the organiser's slideshow reads `match_states.summary` straight from the database, and painted the
-    // double walkover's stored 0 / 0. 1280 only: the board is `max-lg:hidden` behind the phone card below 1024
-    // (kiosk-phone-card.spec.ts covers that gate). The board rotates, so step with the arrow key until both the
-    // results slide and the bracket slide have been read. Pair: the other semi keeps its credited score on each.
-    await page.setViewportSize({ width: 1280, height: 900 });
+    // double walkover's stored 0 / 0. Hall TV slideshow (Task 9): the board is the channel, read at a TV's size only (the phone
+    // card's gate is kiosk-phone-card.spec.ts's). The channel rotates, so each turn of the cycle is stepped to with the arrow key
+    // and read in ONE evaluate, until both the results scene and the bracket scene have been read. Pair: the other semi keeps
+    // its credited score on each.
+    await page.setViewportSize(TV_VIEWPORT);
     await page.goto(`/slideshow/divisions/${ko.divId}`);
-    const board = page.getByTestId("kiosk-board");
-    await expect(board).toBeVisible({ timeout: STEP_MS });
+    await onAir(page);
+    await expect(page.getByTestId("tvc-frame")).toBeVisible({ timeout: STEP_MS });
     const sides = (f: typeof dw) => [ko.nameOf.get(f!.home_entrant_id!)!, ko.nameOf.get(f!.away_entrant_id!)!];
     const UI = JSON.parse(readFileSync(fileURLToPath(new URL("../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
-    const resultsTitle = UI["slideshow.slide.latestResults"]!;
-    expect(resultsTitle, "premise: the results slide's title").toBeTruthy();
     // Layout A (2026-12-08): a score is a scoreboard — each side's figure in its own cell — never a "N — 0" string.
-    type Seen = { text: string; figures: string[] };
+    type Seen = { text: string; figures: string[]; status: string | null };
     const seen: Partial<Record<"results" | "bracket", { dw: Seen; other: Seen }>> = {};
-    await expect
-      .poll(
-        async () => {
-          const got = await board.evaluate(
-            (root, [dwN, otherN]) => {
-              const spans = (n: string) => [...root.querySelectorAll("span")].filter((x) => x.textContent?.trim() === n);
-              /** The smallest element holding one span named A and one named B — that fixture's row or node. */
-              const around = ([a, b]: string[]) => {
-                let best: { text: string; figures: string[] } | null = null;
-                for (const x of spans(a!)) {
-                  for (const y of spans(b!)) {
-                    let el: Element | null = x;
-                    while (el && !el.contains(y)) el = el.parentElement;
-                    if (!el) continue;
-                    const text = (el as HTMLElement).innerText.replace(/\s+/g, " ").trim();
-                    const figures = [...el.querySelectorAll('[data-testid="slide-figure"]')].map((f) => f.textContent?.trim() ?? "");
-                    if (best === null || text.length < best.text.length) best = { text, figures };
-                  }
-                }
-                return best;
-              };
-              const slide = root.querySelector("h2")?.textContent?.trim() ?? "";
-              // The bracket slide's canvas: an svg of connector lines under the positioned nodes (`BracketSlide`).
-              return { slide, bracket: root.querySelector('[data-testid="slide-bracket"] > svg') !== null, dw: around(dwN), other: around(otherN) };
-            },
-            [sides(dw), sides(other)] as const,
-          );
-          const kind = got.slide === resultsTitle ? "results" : got.bracket ? "bracket" : null;
-          if (kind && got.dw !== null && got.other !== null && !seen[kind]) {
-            seen[kind] = { dw: got.dw, other: got.other };
-            await crop(board, `slideshow-${kind}-double-walkover-1280`);
-          }
-          if (!seen.results || !seen.bracket) await page.keyboard.press("ArrowRight");
-          return Object.keys(seen).sort().join(",");
+    const visited: string[] = [];
+    const readScene = async () => {
+      const got = await page.evaluate(
+        ([dwN, otherN]) => {
+          const kind = document.querySelector('[data-testid="tvc-frame"]')?.getAttribute("data-kind") ?? "";
+          const turn = document.querySelector('[data-testid="tvc-turn"]');
+          // A fixture is one results row (the headline or a listed one) or one bracket node.
+          const holder = kind === "results" ? '[data-testid="tvc-result"], [data-testid="tvc-headline"]' : '[data-testid="slide-node"]';
+          const named = (el: Element, n: string) => [...el.querySelectorAll("span")].some((x) => x.textContent?.trim() === n);
+          /** The smallest holder with a span named A and one named B: that fixture's row or node. */
+          const around = ([a, b]: string[]) => {
+            let best: { text: string; figures: string[]; status: string | null } | null = null;
+            for (const x of turn?.querySelectorAll("span") ?? []) {
+              if (x.textContent?.trim() !== a) continue;
+              const el = x.closest(holder);
+              if (!el || !named(el, b!)) continue;
+              const text = (el as HTMLElement).innerText.replace(/\s+/g, " ").trim();
+              const figures = [...el.querySelectorAll('[data-testid="slide-figure"]')].map((f) => f.textContent?.trim() ?? "");
+              const status = el.querySelector('[role="img"]')?.textContent?.trim() ?? null;
+              if (best === null || text.length < best.text.length) best = { text, figures, status };
+            }
+            return best;
+          };
+          return { kind, dw: around(dwN), other: around(otherN) };
         },
-        { timeout: 60_000, intervals: [400] },
-      )
-      .toBe("bracket,results");
+        [sides(dw), sides(other)] as const,
+      );
+      visited.push(got.kind);
+      if ((got.kind === "results" || got.kind === "bracket") && got.dw !== null && got.other !== null && !seen[got.kind]) {
+        seen[got.kind] = { dw: got.dw, other: got.other };
+        await crop(page.getByTestId("tvc-frame"), `slideshow-${got.kind}-double-walkover-1920`);
+      }
+    };
+    for (let lap = 0; lap < 3 && !(seen.results && seen.bracket); lap++) await walkCycle(page, readScene);
+    expect(Object.keys(seen).sort().join(","), `both scenes were read (the scenes visited: ${visited.join(", ")})`).toBe("bracket,results");
     for (const kind of ["results", "bracket"] as const) {
       const got = seen[kind]!;
       console.log(`I-1 slideshow ${kind}: double walkover "${got.dw.text}" / other semi "${got.other.text}"`);
@@ -480,14 +477,17 @@ test.describe("W2b — a credited result says which one, on every public surface
       for (const figure of got.other.figures) expect(figure, `slideshow ${kind}: a credited figure`).toMatch(/^\d+$/);
       expect(got.other.figures.filter((f) => f === "0"), `slideshow ${kind}: nil to the side that gave the walkover`).toHaveLength(1);
     }
-    // Loop R M-11 — the results slide's status cell names the walkover's reason (it read "Forfeit" for every reason),
-    // its case kept: innerText applies the cell's uppercase, so a lost `normal-case` reads "W/O". The double walkover's
-    // tag is its score's, so its status cell keeps the status word — never the tag twice.
+    // Loop R M-11 — the results row's status tag names the walkover's reason (it read "Forfeit" for every reason). Layout A kept
+    // the claim on the channel's results scene: the tag stands in the row's meta line (a role=img, named by the full sentence), in
+    // the dictionary's own case. The double walkover's tag is its score's (`dwTag`, in the words where a scoreboard would stand), so
+    // its row carries it once and no status tag beside it. (The old board's status CELL had the status word "Forfeit" for it; the
+    // channel has no such cell, so that half of the claim has no counterpart and is not carried.)
     const woWord = UI["forfeit.tag.walkover"]!;
-    const forfeitWord = UI["slideshow.status.forfeit"]!.toUpperCase();
-    expect(seen.results!.other.text.endsWith(` ${woWord}`), `M-11: the walkover's status cell: "${seen.results!.other.text}"`).toBe(true);
+    const forfeitWord = UI["slideshow.status.forfeit"]!;
+    expect(seen.results!.other.status, `M-11: the walkover's status tag: "${seen.results!.other.text}"`).toBe(woWord);
     expect(seen.results!.other.text, "M-11: never the bare status word").not.toContain(forfeitWord);
-    expect(seen.results!.dw.text.endsWith(` ${forfeitWord}`), `M-11: the double walkover keeps its status word: "${seen.results!.dw.text}"`).toBe(true);
+    expect(seen.results!.dw.text.split(dwTag).length - 1, `M-11: the double walkover's tag once, not twice: "${seen.results!.dw.text}"`).toBe(1);
+    expect(seen.results!.dw.status, "M-11: and no status tag beside it").toBeNull();
   });
 
   // Owner ruling 116 and R116-1 (W2b Task 16): a semi-final winner withdraws while the final's other seat is TBD, so her

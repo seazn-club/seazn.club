@@ -4,6 +4,7 @@ import enUi from "../src/dictionaries/en/ui.json" with { type: "json" };
 import { apiJson, addEntrantsViaApi, competitionPath, createStageAndGenerate } from "./helpers";
 import { LATE_SPORTS, startedSwiss, type Seated } from "./support/swiss-app-a-kit";
 import { closeOpenContexts } from "./spectator-public-helpers";
+import { TV_VIEWPORT, onAir, readTable, type TableRead } from "./support/channel-kit";
 import { spectator } from "./spectator-w2-kit";
 import { routes } from "../src/lib/routes";
 
@@ -11,22 +12,25 @@ import { routes } from "../src/lib/routes";
 // tie-break columns. Judged as a WHOLE file, never with `-g`; the describe sets serial mode for itself only (AGENTS.md class 21).
 //
 // The unit suites pin the builder (`slideshow-tiebreak-columns.test.ts`: which two columns, the public table's own cells), the
-// board's grid and type (`slideshow-tv-rows.test.tsx`) and the public table's headers (`standings-table-view-headers.test.tsx`),
-// each from hand-built or engine-built inputs. What only the product shows is the whole path an organiser drives: a real Swiss
-// round scored through the scorer's events, folded into a standings snapshot, read by `/slideshow/divisions/[id]` and by the
-// anonymous hub, drawn by a real browser. That is this file.
+// table scene's grid and type (`channel/__tests__/table-columns.test.tsx`) and the public table's headers
+// (`standings-table-view-headers.test.tsx`), each from hand-built or engine-built inputs. What only the product shows is the whole
+// path an organiser drives: a real Swiss round scored through the scorer's events, folded into a standings snapshot, read by
+// `/slideshow/divisions/[id]` and by the anonymous hub, drawn by a real browser. That is this file.
 //
 // The negative has its positive pair: a LEAGUE on the same board draws its table with no Buchholz header, so the absence is the
 // cascade's and not an empty or unhydrated board.
 //
-// The ladders are a TV-board feature from Tailwind's `2xl` (1536px) up (owner ruling 2026-11-03) and fold below it
-// (`max-2xl:hidden`). A text read cannot see that - the folded cells are still in the DOM, so `textContent` finds them at 1280 -
-// so every width below is read as COMPUTED visibility (display, visibility and a painted box), in the same atomic snapshot as the
-// text: shown at 1920 and at exactly 1536, hidden at 1535 and at 1280, with the page itself never scrolling sideways.
+// Hall TV slideshow (Task 9): the board is the channel and its table scene draws the ladders only on a STAGE 1536px wide or more
+// (`channel.css`, `@container tvc (min-width: 96rem)`; owner ruling 2026-11-03, now carried by the channel). The stage is the
+// viewport's own width while its height allows 16:9, so the viewport is the stage here: the ladders are painted at 1920 and at
+// exactly 1536 and folded at 1535, read as COMPUTED visibility (display, visibility and a painted box) in the same atomic snapshot
+// as the text, because the folded cells are still in the DOM and `textContent` finds them. The old 1280 laptop leg is dropped: a
+// 1280-wide stage is a 720p screen, which a TV board is no longer checked at (owner, 2026-12-12), and 1535 already proves the fold.
+// The league and the Swiss are started, because the channel draws a division only once it is on air.
 //
 // The board ROTATES every 9 s, so nothing here asserts across time: the table is read in ONE `evaluate` (an atomic snapshot of
-// the slide on screen), as `slideshow-pts-ratio.spec.ts` does. The organiser board is always English; its labels come from the
-// en dictionary rather than being typed.
+// the scene on air, `readTable`), as `slideshow-pts-ratio.spec.ts` does. The organiser board is always English; its labels come
+// from the en dictionary rather than being typed.
 
 const L = {
   entrant: enUi["slideshow.col.entrant"],
@@ -35,81 +39,34 @@ const L = {
 /** The two ladders' words: the Buchholz NOTATION, printed as the engine labels it in every locale (owner, `NOTATION_HEADERS`). */
 const LADDERS = ["Buchholz Cut-1", "Buchholz"] as const;
 
-/** Tailwind's `2xl` (96rem): where the board starts to draw the ladders. Not read from the code under test. */
+/** The stage width (96rem) from which the table scene draws the ladders: the owner's rule for the slideshow table, not read from the code under test. */
 const LADDERS_FROM = 1536;
-const TV = { width: 1920, height: 1080 };
-const LAPTOP = { width: 1280, height: 800 };
+const TV = TV_VIEWPORT;
 /** One API round trip against a local production build, with headroom. */
 const API_CALL_MS = 1_500;
 const FLOOR_MS = 60_000;
 /** Seed: start + pair (startedSwiss ~ 9 calls), make it public (2), two boards each a start and two games (2 x 3 x 2 calls), a
- *  standings poll, then the league beside it (competition-level division, entrants, stage). */
-const SEED_CALLS = 9 + 2 + 12 + 3 + 6;
+ *  standings poll, then the league beside it (competition-level division, entrants, stage, start). */
+const SEED_CALLS = 9 + 2 + 12 + 3 + 6 + 1;
 const SEED_BUDGET_MS = FLOOR_MS + SEED_CALLS * API_CALL_MS;
 
-/** The clock is set by an effect: its presence means the board has hydrated. */
-const clock = (page: Page) => page.locator("header span.tabular-nums");
-
-interface BoardTable {
-  header: string[];
-  /** Per header cell: painted (display not none, visibility not hidden, a box with area) - computed, not attached. */
-  headerShown: boolean[];
-  rows: Record<string, { texts: string[]; shown: boolean[] }>;
-  /** The page itself scrolls sideways. */
-  pageScrolls: boolean;
-}
+/** The table the board draws for a Swiss: the shared reader's (`TableRead`), text and computed visibility together. */
+type BoardTable = TableRead;
 
 /** Open a division's board at `viewport` and wait for it to hydrate. */
 async function openBoard(page: Page, divisionId: string, viewport: { width: number; height: number }) {
   await page.setViewportSize(viewport);
   await page.goto(`/slideshow/divisions/${divisionId}`);
-  await expect(clock(page)).toBeAttached();
-}
-
-/** Read the standings slide whose caption is `caption` as one snapshot (the pts-ratio spec's reader): text and computed
- *  visibility of every cell in the SAME evaluate, so the rotation cannot put two slides between them. */
-async function readBoard(page: Page, caption: string): Promise<BoardTable> {
-  let table: BoardTable | null = null;
-  await expect
-    .poll(
-      async () => {
-        table = await page.evaluate((wanted) => {
-          const shown = document.querySelector("main h2")?.textContent?.trim();
-          if (shown !== wanted) return null;
-          const grids = [...document.querySelectorAll("main div.grid")];
-          const cells = (grid: Element) => [...grid.children].filter((c) => !c.hasAttribute("aria-hidden"));
-          const painted = (el: Element) => {
-            const r = el.getBoundingClientRect();
-            const cs = getComputedStyle(el);
-            return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 0 && r.height > 0;
-          };
-          const text = (el: Element) => (el.textContent ?? "").trim();
-          const header = grids.find((g) => !g.classList.contains("relative"));
-          if (!header) return null;
-          const rows: Record<string, { texts: string[]; shown: boolean[] }> = {};
-          for (const row of grids.filter((g) => g.classList.contains("relative"))) {
-            const cs = cells(row);
-            rows[text(cs[1]!)] = { texts: cs.map(text), shown: cs.map(painted) };
-          }
-          const de = document.documentElement;
-          return { header: cells(header).map(text), headerShown: cells(header).map(painted), rows, pageScrolls: de.scrollWidth > de.clientWidth };
-        }, caption);
-        if (table === null) await page.keyboard.press("ArrowRight");
-        return table !== null;
-      },
-      { timeout: 30_000, intervals: [250] },
-    )
-    .toBe(true);
-  return table!;
+  await onAir(page);
 }
 
 /** The board at `width` (the page is already open): resize, then wait for the ladders' computed visibility to settle to `shown`. */
 async function boardAtWidth(page: Page, caption: string, width: number, shown: boolean): Promise<BoardTable> {
   await page.setViewportSize({ width, height: TV.height });
   await expect
-    .poll(async () => (await readBoard(page, caption)).headerShown.slice(-2).join(), { timeout: 15_000, intervals: [250], message: `the ladders are ${shown ? "painted" : "folded"} at ${width}px` })
+    .poll(async () => (await readTable(page, caption)).headerShown.slice(-2).join(), { timeout: 15_000, intervals: [250], message: `the ladders are ${shown ? "painted" : "folded"} at ${width}px` })
     .toBe(`${shown},${shown}`);
-  return readBoard(page, caption);
+  return readTable(page, caption);
 }
 
 interface HubTable {
@@ -202,6 +159,9 @@ test.describe("ST-G21 the board and the public table show Buchholz for a Swiss",
       expect(league.status, JSON.stringify(league.error)).toBe(201);
       expect((await addEntrantsViaApi(request, league.data!.id, ["North", "South"])).ids).toHaveLength(2);
       await createStageAndGenerate(request, league.data!.id, { kind: "league", name: "Plain League" });
+      // On air: the channel draws a division only once it has started.
+      const leagueStart = await apiJson(request, `/api/v1/divisions/${league.data!.id}/start`, "POST");
+      expect(leagueStart.status, JSON.stringify(leagueStart.error)).toBeLessThan(300);
 
       seeded = { divisionId: g.divisionId, divisionSlug: div.data!.slug, stageId: g.stageId, names: g.names, hubUrl, leagueId: league.data!.id };
     } finally {
@@ -209,10 +169,10 @@ test.describe("ST-G21 the board and the public table show Buchholz for a Swiss",
     }
   });
 
-  test("the organiser's board headers the two ladders after Pts and the ratio from 2xl up, each row prints its own - the cells the anonymous public table prints for the same entrants - and below 2xl they are folded", async ({ page, browser }, testInfo) => {
+  test("the organiser's board headers the two ladders after Pts and the ratio from a 96rem stage up, each row prints its own - the cells the anonymous public table prints for the same entrants - and below it they are folded", async ({ page, browser }, testInfo) => {
     testInfo.setTimeout(240_000);
     await openBoard(page, seeded.divisionId, TV);
-    const board = await readBoard(page, "Swiss");
+    const board = await readTable(page, "Swiss");
     await testInfo.attach("swiss-board-1920", { body: await page.locator("main").screenshot(), contentType: "image/png" });
 
     // The whole control set, membership and order: the old columns, Pts, the ratio, then the ladders last.
@@ -254,10 +214,10 @@ test.describe("ST-G21 the board and the public table show Buchholz for a Swiss",
     expect(values.every((v) => v !== "—"), "no dash: every row has a ledger").toBe(true);
     expect(values.some((v) => v !== "0"), "at least one ladder is not zero").toBe(true);
 
-    // The breakpoint, on the same open page (a resize is a media-query change, not a reload): painted at exactly 2xl, folded one
-    // pixel below it and at a 1280 laptop - the other columns untouched at every width.
+    // The breakpoint, on the same open page (a resize is a container-query change, not a reload): painted on a stage of exactly 96rem,
+    // folded one pixel below it - the other columns untouched at every width.
     const kept = board.header.length - 2;
-    for (const [width, shown] of [[LADDERS_FROM, true], [LADDERS_FROM - 1, false], [LAPTOP.width, false]] as const) {
+    for (const [width, shown] of [[LADDERS_FROM, true], [LADDERS_FROM - 1, false]] as const) {
       const at = await boardAtWidth(page, "Swiss", width, shown);
       expect(at.header, `the header's text does not change with the width (${width})`).toEqual(board.header);
       expect(at.headerShown.slice(0, kept), `${width}: the old columns stay painted`).toEqual(board.header.slice(0, kept).map(() => true));
@@ -265,14 +225,14 @@ test.describe("ST-G21 the board and the public table show Buchholz for a Swiss",
       for (const [name, row] of Object.entries(at.rows)) expect(row.shown.slice(-2), `${width} ${name}: the ladders' cells`).toEqual([shown, shown]);
       expect(at.pageScrolls, `the page does not scroll sideways at ${width}`).toBe(false);
     }
-    await testInfo.attach("swiss-board-1280-folded", { body: await page.locator("main").screenshot(), contentType: "image/png" });
+    await testInfo.attach("swiss-board-1535-folded", { body: await page.locator("main").screenshot(), contentType: "image/png" });
   });
 
   test("a league beside it draws its table with no Buchholz header at a TV width either (the negative pair)", async ({ page }) => {
     await openBoard(page, seeded.leagueId, TV);
-    const board = await readBoard(page, "Plain League");
+    const board = await readTable(page, "Plain League");
     // The table IS on screen - its header and both rows, all painted - so the absence below is the cascade's, not an unhydrated,
-    // empty or merely folded board (1920 is wider than the 2xl the ladders need).
+    // empty or merely folded board (1920 is wider than the 96rem stage the ladders need).
     expect(board.header.slice(0, 2)).toEqual(["#", L.entrant]);
     expect(Object.keys(board.rows).sort()).toEqual(["North", "South"]);
     expect(board.headerShown, "every league header cell is painted").toEqual(board.header.map(() => true));

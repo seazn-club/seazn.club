@@ -233,7 +233,8 @@ export async function passGrantsSuite(): Promise<void> {
   // === realtime — community false, pass true ==============================
   // The noticeboard is the surface that resolves `realtime` WITH a competition
   // in hand (app/slideshow/divisions/[id]/page.tsx). The flag reaches the
-  // client island as a prop, so it lands in the RSC payload embedded in the
+  // client island as a prop (hall TV slideshow, Task 9: the channel's page
+  // feed, `feed.realtime`), so it lands in the RSC payload embedded in the
   // page; the backslashes are the payload's own string escaping.
   const flightFlag = (body: string, want: boolean) =>
     body.replace(/\\/g, "").includes(`"realtime":${want}`);

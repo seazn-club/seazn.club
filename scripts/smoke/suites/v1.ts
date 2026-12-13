@@ -402,11 +402,14 @@ export async function v1Suite(admin: Session, orgId: string, orgSlug: string): P
   check("community public page keeps default theme", !freeHtml.includes("--ps-accent:#0f766e"));
   // Slideshow shares the courtside theme layer, gated the same way: on
   // Community the board must keep the default violet, not the brand color.
+  // Hall TV slideshow (Task 9): the board is the TV channel, so "renders" also
+  // means its frame is drawn (the pair of the negative below: a board that
+  // errored would carry no brand colour either).
   const freeBoard = await fetch(`${BASE}/slideshow/divisions/${divId}`, {
     headers: { cookie: cookieHeader(admin) },
   });
   const freeBoardHtml = await freeBoard.text();
-  check("community slideshow renders", freeBoard.status === 200);
+  check("community slideshow renders", freeBoard.status === 200 && freeBoardHtml.includes('data-testid="tvc-frame"'));
   check("community slideshow keeps default theme", !freeBoardHtml.includes("--ps-accent:#0f766e"));
   // Org-level brand color: the write lands on any plan, but the public org
   // landing ignores it without dashboard.theme.

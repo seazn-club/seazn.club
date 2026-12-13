@@ -2273,7 +2273,7 @@
   "tips.api.key-scopes.title": "Key scopes",
   "tips.api.key-scopes.body": "Read keys only fetch data. Score keys can also push live scores. Manage keys can change anything — treat them like passwords and revoke any key you no longer use.",
   "tips.slideshow.url.title": "The slideshow URL",
-  "tips.slideshow.url.body": "Open it on any TV or projector browser — it cycles standings and matchups by itself and keeps itself up to date.",
+  "tips.slideshow.url.body": "Open it on any TV or projector browser — it cycles tables, what is up next, brackets, results and live matches by itself and keeps itself up to date. It needs you signed in; for a TV with no sign-in, use Show on a TV under Screens.",
   "tips.register.youth.title": "Why guardian consent?",
   "tips.register.youth.body": "This division is for under-18 players, so a parent or guardian confirms the entry. Public pages show shortened names for youth divisions.",
   "tips.board.filter.title": "Filter by division",

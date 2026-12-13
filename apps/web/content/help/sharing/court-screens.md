@@ -5,7 +5,7 @@ order: 3.5
 related: scoring/device-links, sharing/slideshow, sharing/visibility
 ---
 
-A **court screen** is a link you open in a TV's browser. Court screens are on every plan, Community included. A **court board** follows one court: the match in play, then the next one, then the table once the day's matches are done. A **court wall** puts every court on one screen. Nobody signs in to watch. For a noticeboard that cycles standings and results, use [the TV slideshow](/help/sharing/slideshow) or [presentation mode](/help/sharing/presentation-mode).
+A **court screen** is a link you open in a TV's browser. Court screens are on every plan, Community included. A **court board** follows one court: the match in play, then the next one, then the table once the day's matches are done. A **court wall** puts every court on one screen. Nobody signs in to watch. For a noticeboard that cycles tables, brackets and results, use [the TV slideshow](/help/sharing/slideshow), which has its own link on the same **Screens** page, or [presentation mode](/help/sharing/presentation-mode).
 
 ![A court board for Court 1 marked Live: two players on name plates, the points 14 and 11 drawn large on a badminton court, a dot marking the server, and a strip reading Game 1 21–17, Game 2 in play.](/help/sharing/court-board.webp "A court board during a badminton match.")
 
@@ -18,6 +18,8 @@ Owners and admins can do this.
 3. Open the link in the TV's browser.
 
 Anyone who has the link can watch, whatever the competition's visibility, a **Private** one too. See [who can see what](/help/sharing/visibility).
+
+The same page has a **Slideshow** card: one link for the whole competition, with a box for each division you want on it. It cycles tables, brackets and results with a live match between them, and never carries a scoring QR. See [the TV slideshow](/help/sharing/slideshow).
 
 If no court has a match yet, the panel says so and offers **Open the schedule board**. Put matches on courts there first.
 

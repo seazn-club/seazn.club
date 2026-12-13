@@ -2273,7 +2273,7 @@
   "tips.api.key-scopes.title": "Alcances de la clave",
   "tips.api.key-scopes.body": "Las claves de lectura solo obtienen datos. Las claves de puntuación también pueden enviar marcadores en vivo. Las claves de gestión pueden cambiar cualquier cosa — trátalas como contraseñas y revoca cualquier clave que ya no uses.",
   "tips.slideshow.url.title": "La URL de la presentación",
-  "tips.slideshow.url.body": "Ábrela en el navegador de cualquier TV o proyector — rota clasificaciones y enfrentamientos por sí sola y se mantiene actualizada.",
+  "tips.slideshow.url.body": "Ábrela en el navegador de cualquier TV o proyector — rota clasificaciones, próximos partidos, cuadros, resultados y partidos en directo por sí sola y se mantiene actualizada. Necesitas haber iniciado sesión; para una TV sin sesión, usa Mostrar en una tele en Pantallas.",
   "tips.register.youth.title": "¿Por qué el consentimiento del tutor?",
   "tips.register.youth.body": "Esta división es para jugadores menores de 18 años, por lo que un padre o tutor confirma la inscripción. Las páginas públicas muestran nombres abreviados para las divisiones juveniles.",
   "tips.board.filter.title": "Filtrar por división",

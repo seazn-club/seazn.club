@@ -2,7 +2,7 @@
 title: Who can see what
 description: Private, Link only and Public decide who can open a competition's public pages, and what search engines and your organisation page do with it.
 order: 1
-related: sharing/dashboard, sharing/embeds, sharing/presentation-mode, getting-started/create-a-competition
+related: sharing/dashboard, sharing/embeds, sharing/presentation-mode, sharing/slideshow, getting-started/create-a-competition
 ---
 
 Every competition has one visibility setting. It answers "who can see this event". Divisions follow their competition, so there is no setting per division.
@@ -27,7 +27,7 @@ The organisation page and the sitemap list only competitions that are **Public**
 
 The choice applies alike to the competition page, its division pages, the **Present** board and an embed. The slideshow you open from your console needs a sign-in whatever the setting, so a visitor cannot open it.
 
-A [court screen](/help/sharing/court-screens) is the exception: its link works whatever the setting, a **Private** competition's too, for anyone who has it. **Revoke** turns it off.
+A [court screen](/help/sharing/court-screens) and the [slideshow's TV link](/help/sharing/slideshow) are the exception: their links work whatever the setting, a **Private** competition's too, for anyone who has them. Anyone who has the slideshow's TV link can see every table, bracket and result of the divisions ticked on it, even if the competition is **Private**. **Revoke** turns a link off.
 
 ## Changing it later
 

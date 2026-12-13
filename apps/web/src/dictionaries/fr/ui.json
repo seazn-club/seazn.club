@@ -2273,7 +2273,7 @@
   "tips.api.key-scopes.title": "Portées des clés",
   "tips.api.key-scopes.body": "Les clés de lecture ne font que récupérer des données. Les clés de score peuvent aussi envoyer des scores en direct. Les clés de gestion peuvent tout modifier — traitez-les comme des mots de passe et révoquez toute clé que vous n'utilisez plus.",
   "tips.slideshow.url.title": "L'URL du diaporama",
-  "tips.slideshow.url.body": "Ouvrez-la dans le navigateur de n'importe quel téléviseur ou projecteur — elle fait défiler les classements et les affiches toute seule et se maintient à jour.",
+  "tips.slideshow.url.body": "Ouvrez-la dans le navigateur de n'importe quel téléviseur ou projecteur — elle fait défiler les classements, les prochains matchs, les tableaux, les résultats et les matchs en direct toute seule et se maintient à jour. Il faut y être connecté ; pour une télé sans connexion, utilisez Afficher sur une télé sous Écrans.",
   "tips.register.youth.title": "Pourquoi le consentement du tuteur ?",
   "tips.register.youth.body": "Cette division est réservée aux joueurs de moins de 18 ans, un parent ou tuteur doit donc confirmer l'inscription. Les pages publiques affichent des noms abrégés pour les divisions jeunes.",
   "tips.board.filter.title": "Filtrer par division",

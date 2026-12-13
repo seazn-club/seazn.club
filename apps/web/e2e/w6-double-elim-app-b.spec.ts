@@ -6,6 +6,7 @@ import { TAG, activeOrg, activeOrgIdFromRequest, apiJson, divisionPath, expectNo
 import { openMatchActions } from "./helpers/match-actions";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import { showAllFixtures } from "./support/swiss-app-a-kit";
+import { TV_VIEWPORT, onAir, sceneKind, stepUntil, walkCycle } from "./support/channel-kit";
 import { addEntrant, byeRowsOf, deDivision, deadOf, frameOf, homeWins, marksOn, newCompetition, playable, playOut, say, type Fx } from "./support/w6-double-elim-kit";
 import { placesRB6 } from "../../../packages/reference/src/families/bracket-finish.ts";
 import { EMBED_SETTLE_MS } from "./embed-isr";
@@ -955,26 +956,31 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     await page.goto(`${s.live}/fixtures/${resetId}`);
     const jsonLdText = await page.locator('script[type="application/ld+json"]').first().textContent({ timeout: 5_000 }).catch(() => null);
     const jsonLd = jsonLdText === null ? null : (JSON.parse(jsonLdText) as { name: string; homeTeam?: { name: string }; awayTeam?: { name: string } });
+    // The big screen is the hall TV's channel (hall TV slideshow, Task 9), read at a TV's size only. Its bracket scene is stepped to with
+    // the arrow key and read in ONE evaluate (the rotation can turn between two locator reads). The reset's tile is the dashed one
+    // (`slide-reset-if-needed`); its caption is the "Reset" word standing over the tile (or over its column, on a lane's screen).
+    await page.setViewportSize(TV_VIEWPORT);
     await page.goto(`${s.live}/present`);
     await dismissCookieBanner(page);
-    let onSlide = false;
-    for (let i = 0; i < 14 && !onSlide; i++) {
-      await page.waitForTimeout(400);
-      onSlide = (await page.getByText(say("bracket.winners"), { exact: false }).count()) > 0;
-      if (!onSlide) await page.keyboard.press("ArrowRight");
-    }
-    expect(onSlide, "premise: the big screen has a bracket slide").toBe(true);
-    const slide = {
-      ifNeeded: await page.getByTestId("slide-reset-if-needed").count(),
-      caption: await page.getByText(say("bracket.reset"), { exact: true }).count(),
-    };
-    // "Coming up" is another slide of the same deck: walk it round and count the row that reads the word (the reset's row, never a slot label).
+    await onAir(page);
+    const resetWord = say("bracket.reset");
+    const resetOnAir = () =>
+      page.evaluate((word) => {
+        const turn = document.querySelector('[data-testid="tvc-turn"]');
+        const kind = document.querySelector('[data-testid="tvc-frame"]')?.getAttribute("data-kind") ?? "";
+        const leaves = [...(turn?.querySelectorAll("span, div, h2") ?? [])].filter((x) => x.children.length === 0 && x.textContent?.trim() === word);
+        return { kind, ifNeeded: turn?.querySelectorAll('[data-testid="slide-reset-if-needed"]').length ?? 0, caption: leaves.length };
+      }, resetWord);
+    const onSlide = await stepUntil(page, async () => (await resetOnAir()).kind === "bracket", 14);
+    expect(onSlide, "premise: the big screen has a bracket scene").toBe(true);
+    const { ifNeeded, caption } = await resetOnAir();
+    const slide = { ifNeeded, caption };
+    // "Coming up" is another scene of the same deck: walk the cycle round and count the row that reads the word (the reset's row, never a slot label).
     let comingUp = 0;
-    for (let i = 0; i < 14; i++) {
-      comingUp += await page.getByTestId("slide-row-if-needed").count();
-      await page.keyboard.press("ArrowRight");
-      await page.waitForTimeout(300);
-    }
+    const turns = await walkCycle(page, async () => {
+      comingUp += await page.getByTestId("tvc-turn").getByTestId("slide-row-if-needed").count();
+    }, 14);
+    expect(turns.length, `anti-vacuity: the cycle was walked (${await sceneKind(page)})`).toBeGreaterThan(0);
     return { sheet, organiserBracket, publicBracket, slide, hub, rail, matchPage, comingUp, schedule, embed, calendar, share, jsonLd };
   }
 

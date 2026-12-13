@@ -3,31 +3,38 @@ import { test, expect, type APIRequestContext, type Page } from "@playwright/tes
 // spec collects no tests at all under Node's ESM loader).
 import enUi from "../src/dictionaries/en/ui.json" with { type: "json" };
 import { TAG, apiJson, addEntrantsViaApi, createStageAndGenerate } from "./helpers";
+import { TV_VIEWPORT, onAir, readTable, type TableRead } from "./support/channel-kit";
 
 // The organiser noticeboard's standings slide carries the normal table's
 // "Pts ratio" column when the division ranks on `point_ratio` (volleyball and
 // carrom by default, or any division given an order that names it), and is the
 // slide it always was when it does not.
 //
-// The unit suites pin the builder (`slideshow-point-ratio.test.ts`), the board's
-// grid and type (`slideshow-tv-rows.test.tsx`) and the public kiosk's page
-// (`slideshow-labels.test.tsx`), each from hand-built inputs. What only the
-// product shows is the whole path an organiser drives: a real badminton match
-// scored through the ledger, folded into a standings snapshot, read by
-// `/slideshow/divisions/[id]`, rendered by a real browser. That is this file.
+// The unit suites pin the builder (`slideshow-point-ratio.test.ts`), the table
+// scene's grid and type (`channel/__tests__/table-columns.test.tsx`) and the
+// public Present page (`channel/__tests__/present-pages.test.tsx`), each from
+// hand-built inputs. What only the product shows is the whole path an organiser
+// drives: a real badminton match scored through the ledger, folded into a
+// standings snapshot, read by `/slideshow/divisions/[id]`, rendered by a real
+// browser. That is this file.
+//
+// Hall TV slideshow (Task 9): the board is the channel, so "the standings slide"
+// is its TABLE scene, stepped to with the arrow key, and a division is on air
+// only once it is STARTED (both divisions are started below). The board is read
+// at a hall TV's size (1920x1080) and nowhere else (no phone width, no 720p).
 //
 // The negative has its positive pair: a generic division on the same board
 // renders its table and NO ratio column, so the absence is the cascade's and not
 // an empty or unhydrated board.
 //
-// The organiser board is always English (`slideshowLabels(DEFAULT_LOCALE)` in
+// The organiser board is always English (`channelWords(DEFAULT_LOCALE)` in
 // the page), so copy is taken from the en dictionary rather than typed.
 //
 // The board ROTATES every 9 s, so nothing here asserts across time: the table is
-// read in ONE `evaluate` (an atomic snapshot of the slide on screen) and every
-// assertion is made on that data. A locator assertion with a 15 s timeout
-// straddles two slides — the first draft of this file did, and read the next
-// slide's rows as "0 elements".
+// read in ONE `evaluate` (an atomic snapshot of the scene on air, `readTable`)
+// and every assertion is made on that data. A locator assertion with a 15 s
+// timeout straddles two scenes — the first draft of this file did, and read the
+// next slide's rows as "0 elements".
 
 /** The board's column labels, from the dictionary the organiser board reads. */
 const L = {
@@ -50,11 +57,9 @@ const API_CALL_MS = 1_500;
 const FLOOR_MS = 60_000;
 /** Competition; badminton: division, entrants, stage + generate, start, then
  *  core.start and two game summaries (each a state read + an append) and a
- *  standings poll; generic: division, entrants, stage + generate. */
-const SEED_CALLS = 1 + (1 + 1 + 2 + 1 + 1 + 1 + 2 * 2 + 3) + (1 + 1 + 2);
+ *  standings poll; generic: division, entrants, stage + generate, start. */
+const SEED_CALLS = 1 + (1 + 1 + 2 + 1 + 1 + 1 + 2 * 2 + 3) + (1 + 1 + 2 + 1);
 const SEED_BUDGET_MS = FLOOR_MS + SEED_CALLS * API_CALL_MS;
-
-const DESKTOP = { width: 1280, height: 800 };
 
 /** Append one event on the fixture's current sequence, retrying the
  *  optimistic-concurrency 409 (v6-sports.spec.ts's own `sendEvent`). */
@@ -131,53 +136,18 @@ async function seed(request: APIRequestContext) {
   const genericEntrants = await addEntrantsViaApi(request, generic.data!.id, ["North", "South"]);
   expect(genericEntrants.ids).toHaveLength(2);
   await createStageAndGenerate(request, generic.data!.id, { kind: "league", name: "Plain League" });
+  // On air: the channel draws a division only once it has started (an unstarted one holds).
+  expect((await apiJson(request, `/api/v1/divisions/${generic.data!.id}/start`, "POST")).status, "the generic division starts").toBe(200);
 
   return { badmintonId, genericId: generic.data!.id };
 }
 
-/** The clock is set by an effect: its presence means the board has hydrated. */
-const clock = (page: Page) => page.locator("header span.tabular-nums");
-
-interface StandingsTable {
-  /** The header row's labels, in order. */
-  header: string[];
-  /** Each body row's visible cells in order, keyed by the entrant's name. */
-  rows: Record<string, string[]>;
-}
-
-/** Open a division's board and read its standings slide as one snapshot. The
- *  board rotates, so step forward with the arrow key until the caption is on
- *  screen, and read header and rows inside the SAME evaluate. */
-async function standingsTable(page: Page, divisionId: string, caption: string): Promise<StandingsTable> {
-  await page.setViewportSize(DESKTOP);
+/** Open a division's board at a TV's size and read its table scene titled `caption` as one snapshot (the arrow key steps the rotation to it). */
+async function standingsTable(page: Page, divisionId: string, caption: string): Promise<TableRead> {
+  await page.setViewportSize(TV_VIEWPORT);
   await page.goto(`/slideshow/divisions/${divisionId}`);
-  await expect(clock(page)).toBeAttached();
-  let table: StandingsTable | null = null;
-  await expect
-    .poll(
-      async () => {
-        table = await page.evaluate((wanted) => {
-          const shown = document.querySelector("main h2")?.textContent?.trim();
-          if (shown !== wanted) return null;
-          const grids = [...document.querySelectorAll("main div.grid")];
-          const cells = (grid: Element) =>
-            [...grid.children].filter((c) => !c.hasAttribute("aria-hidden")).map((c) => (c.textContent ?? "").trim());
-          const header = grids.find((g) => !g.classList.contains("relative"));
-          if (!header) return null;
-          const rows: Record<string, string[]> = {};
-          for (const row of grids.filter((g) => g.classList.contains("relative"))) {
-            const texts = cells(row);
-            rows[texts[1] ?? "?"] = texts;
-          }
-          return { header: cells(header), rows };
-        }, caption);
-        if (table === null) await page.keyboard.press("ArrowRight");
-        return table !== null;
-      },
-      { timeout: 30_000, intervals: [250] },
-    )
-    .toBe(true);
-  return table!;
+  await onAir(page);
+  return readTable(page, caption);
 }
 
 test.describe("organiser slideshow: the standings slide's Pts ratio column", () => {
@@ -200,19 +170,19 @@ test.describe("organiser slideshow: the standings slide's Pts ratio column", () 
   test("a badminton division ranked on point_ratio: its board headers the column and prints each row's ratio (unbeaten is the infinity sign)", async ({ page }, testInfo) => {
     const table = await standingsTable(page, seeded.badmintonId, "Ratio League");
     // For the ∞ glyph: it is not in every face the board's display font ships.
-    await testInfo.attach("ratio-board-1280", { body: await page.locator("main").screenshot(), contentType: "image/png" });
+    await testInfo.attach("ratio-board-1920", { body: await page.locator("main").screenshot(), contentType: "image/png" });
 
     // The whole control set, membership and order: Pts, then the ratio last.
     expect(table.header).toEqual(HEADER_WITH_RATIO);
     expect(Object.keys(table.rows).sort()).toEqual(["Mina", "Rita"]);
-    for (const [name, cells] of Object.entries(table.rows)) {
+    for (const [name, { texts: cells }] of Object.entries(table.rows)) {
       expect(cells, `${name}'s cells: rank, entrant, P, W, L, Pts, ratio`).toHaveLength(HEADER_WITH_RATIO.length);
       expect(cells.slice(2, 3), `${name} played one`).toEqual(["1"]);
     }
     // Home won both games 21-0, and which of the two entrants is home is the
     // draw's, so the two ratios are asserted as a pair: 42 won / 0 lost is the
     // engine's infinity sign, 0 won / 42 lost is its 0.00.
-    const ratios = Object.values(table.rows).map((cells) => cells.at(-1));
+    const ratios = Object.values(table.rows).map(({ texts }) => texts.at(-1));
     expect(ratios.sort()).toEqual(["0.00", "∞"].sort());
   });
 
@@ -223,7 +193,7 @@ test.describe("organiser slideshow: the standings slide's Pts ratio column", () 
     // is the cascade's, not an unhydrated or empty board.
     expect(table.header).toEqual(HEADER);
     expect(Object.keys(table.rows).sort()).toEqual(["North", "South"]);
-    for (const [name, cells] of Object.entries(table.rows)) {
+    for (const [name, { texts: cells }] of Object.entries(table.rows)) {
       expect(cells, `${name}'s cells: rank, entrant, P, W, L, Pts`).toHaveLength(HEADER.length);
     }
     expect(table.header).not.toContain(L.pointRatio);

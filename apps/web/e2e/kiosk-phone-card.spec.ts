@@ -7,6 +7,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { TAG, apiJson, addEntrantsViaApi, createStageAndGenerate, expectNoHorizontalScroll } from "./helpers";
+import { TV_VIEWPORT } from "./support/channel-kit";
 // A module with no imports of its own, so a spec may load it (a src module
 // whose chain reaches a JSON import fails to COLLECT here).
 import { KIOSK_BOARD_CHOSEN_STORAGE_KEY } from "../src/components/public-site/kiosk-phone-card-logic";
@@ -19,7 +20,12 @@ import { KIOSK_BOARD_CHOSEN_STORAGE_KEY } from "../src/components/public-site/ki
 // CSS decides which shows (no JS width read), the choice is remembered on the
 // device, and a chosen board carries no banner.
 //
-// The unit suites (kiosk-phone-card.test.tsx, slideshow-labels.test.tsx) pin
+// Hall TV slideshow (Task 9): the board behind the card is the CHANNEL now (`components/tv/channel`), a TV screen. Its own checks run at a
+// hall TV's size (1920x1080) and nowhere else (owner, 2026-12-12: no phone width and no 720p for a TV screen); the card is the phone's
+// view and keeps its phone widths. Where this file read the old board's masthead (`header span.tabular-nums`, `header h1`, `header a`) it
+// reads the channel's own clock (`tvc-clock`), competition name (`.tvc-competition`) and way back (`tvc-back`).
+//
+// The unit suites (kiosk-phone-card.test.tsx, channel-screen.test.tsx) pin
 // the classes each state renders, the link each page hands over, and the
 // remembered choice against a stubbed storage. What only a browser can show:
 //   - `lg:hidden` / `max-lg:hidden` actually hiding at a real viewport, and a
@@ -34,7 +40,7 @@ import { KIOSK_BOARD_CHOSEN_STORAGE_KEY } from "../src/components/public-site/ki
 //     inside `(kiosk)` only `(kiosk)/[orgSlug]/not-found.tsx` provides.
 //
 // Each "shown" assertion has its opposite in this file:
-//   card at 390                   <-> no card at 1024 and 1280 (same page, resized)
+//   card at 390                   <-> no card at 1024 and 1920 (same page, resized)
 //   board hidden before the tap   <-> board shown after it, and after a reload
 //   card gone after a reload      <-> card back once the stored key is cleared
 //   division kiosk: ?division=    <-> competition kiosk: the bare hub
@@ -51,7 +57,8 @@ const SEED_CALLS = 1 + 1 + 2 * (2 + 1 + 2);
 const SEED_BUDGET_MS = FLOOR_MS + SEED_CALLS * API_CALL_MS;
 
 const PHONE = { width: 390, height: 844 };
-const DESKTOP = { width: 1280, height: 800 };
+/** A hall TV: where the board is drawn and checked (the old 1280x800 laptop is not a TV size). */
+const TV = TV_VIEWPORT;
 const SMALLEST = { width: 320, height: 640 };
 /** Tailwind `lg`: the card below it, the board from it. */
 const LG = 1024;
@@ -121,8 +128,8 @@ const anyMatchCard = (page: Page, fixtureIds: readonly string[]) =>
 const card = (page: Page) => page.getByTestId("kiosk-phone-card");
 const openLive = (page: Page) => page.getByTestId("kiosk-phone-card-open-live");
 const showBoard = (page: Page) => page.getByTestId("kiosk-phone-card-show-board");
-/** The board's masthead clock: set by an effect, rendered in both states. */
-const clock = (page: Page) => page.locator("header span.tabular-nums");
+/** The channel's wall clock: set by an effect, rendered in both states. */
+const clock = (page: Page) => page.getByTestId("tvc-clock");
 
 /**
  * Open a board and wait until the client has MOUNTED. The card and the board
@@ -295,7 +302,7 @@ test.describe("the kiosk on a phone: the 'made for a TV' card (OWNER RULING C1)"
   });
 
   test("the cut-off is lg, decided by CSS: the same page swaps card and board on a resize, with no reload", async ({ page }) => {
-    await page.setViewportSize(DESKTOP);
+    await page.setViewportSize(TV);
     await openMounted(page, divisionKiosk());
     const navigations: string[] = [];
     page.on("framenavigated", (frame) => {
@@ -303,12 +310,12 @@ test.describe("the kiosk on a phone: the 'made for a TV' card (OWNER RULING C1)"
     });
 
     for (const [width, cardShown] of [
-      [DESKTOP.width, false],
+      [TV.width, false],
       [SMALLEST.width, true],
       [768, true],
       [LG - 1, true],
       [LG, false],
-      [DESKTOP.width, false],
+      [TV.width, false],
     ] as const) {
       await page.setViewportSize({ width, height: 800 });
       if (cardShown) {
@@ -322,8 +329,8 @@ test.describe("the kiosk on a phone: the 'made for a TV' card (OWNER RULING C1)"
     expect(navigations, "no reload or navigation while resizing").toEqual([]);
   });
 
-  test("1280: no card, and the board spans the viewport (K-1: no org chrome around /present)", async ({ page }) => {
-    await page.setViewportSize(DESKTOP);
+  test("1920: no card, and the board spans the viewport (K-1: no org chrome around /present)", async ({ page }) => {
+    await page.setViewportSize(TV);
     await openMounted(page, divisionKiosk());
 
     await expect(card(page)).toBeHidden();
@@ -332,33 +339,50 @@ test.describe("the kiosk on a phone: the 'made for a TV' card (OWNER RULING C1)"
     const box = await root.boundingBox();
     expect(box, "the board root has a box").not.toBeNull();
     expect(box!.x, "board left edge").toBeLessThanOrEqual(1);
-    expect(box!.width, "board width").toBeGreaterThanOrEqual(DESKTOP.width - 1);
+    expect(box!.width, "board width").toBeGreaterThanOrEqual(TV.width - 1);
     await expectNoHorizontalScroll(page);
   });
 
-  // Owner 2026-12-06: the noticeboard has the hall TV's full screen button. It is one more item of the header row, so only a
-  // browser can say it covers neither the title nor the clock (components/kiosk/kiosk-controls.css).
-  test("1280: the full screen button sits in the header between the title and the clock, a press fills the screen and lets go of focus", async ({ page }) => {
-    await page.setViewportSize(DESKTOP);
+  // Owner 2026-12-06: the noticeboard has the hall TV's full screen button. The old board gave it a place in its header row; the channel
+  // (hall TV slideshow, Task 8) has no header row for it, so the chrome sits where the court screens' does, in the viewport's own bottom
+  // corner (components/kiosk/kiosk-controls.css), over the frame's foot. What only a browser can say is that it is there, that it covers
+  // neither the competition's name, the clock nor the way back (the three things a hall reads from the top of the frame), and that its
+  // two words stay on one line.
+  test("1920: the full screen button sits in the viewport's bottom corner, clear of the name, the clock and the way back; a press fills the screen and lets go of focus", async ({ page }) => {
+    await page.setViewportSize(TV);
     await openMounted(page, divisionKiosk());
     const button = page.getByTestId("tv-fullscreen");
     await expect(button).toBeAttached();
     await page.mouse.move(300, 300);
     await expect(page.getByTestId("tv-kiosk")).toHaveAttribute("data-revealed", "true");
-    await expect(page.getByTestId("tv-kiosk")).toHaveAttribute("data-place", "inline");
+    // No placement: the chrome is the viewport's own bottom row (the "inline" and "top" placements are the old header's and the court wall's).
+    await expect(page.getByTestId("tv-kiosk")).not.toHaveAttribute("data-place", /.+/);
     await expect(button).toHaveAttribute("aria-pressed", "false");
 
     // The button, and the wake note beside it where this browser cannot hold the screen (headless Chromium cannot).
     const items = [button, ...((await page.getByTestId("tv-wake-note").count()) > 0 ? [page.getByTestId("tv-wake-note")] : [])];
-    const title = (await page.locator("header h1").boundingBox())!;
-    const time = (await clock(page).boundingBox())!;
+    const boxOf = async (loc: Locator, what: string) => {
+      const box = await loc.boundingBox();
+      expect(box, `${what} has a box`).not.toBeNull();
+      return box!;
+    };
+    const apart = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+      a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+    const top = [
+      ["the competition's name", await boxOf(page.locator(".tvc-competition"), "the competition's name")],
+      ["the clock", await boxOf(clock(page), "the clock")],
+      ["the way back", await boxOf(page.getByTestId("tvc-back"), "the way back")],
+    ] as const;
+    expect(top.length, "anti-vacuity: three boxes the chrome must not cover").toBe(3);
     for (const item of items) {
-      const box = (await item.boundingBox())!;
-      expect(box.x, "after the title").toBeGreaterThanOrEqual(title.x + title.width);
-      expect(box.x + box.width, "before the clock").toBeLessThanOrEqual(time.x);
-      expect(box.y + box.height / 2, "on the clock's line").toBeGreaterThan(time.y);
-      expect(box.y + box.height / 2, "on the clock's line").toBeLessThan(time.y + time.height);
+      const box = await boxOf(item, "the chrome item");
+      expect([box.x >= 0, box.x + box.width <= TV.width, box.y >= 0, box.y + box.height <= TV.height], "inside the viewport").toEqual([true, true, true, true]);
+      expect(box.y + box.height / 2, "in the foot of the screen").toBeGreaterThan(TV.height * 0.8);
+      for (const [what, other] of top) expect(apart(box, other), `clear of ${what}`).toBe(true);
     }
+    // The button takes the corner: right of the middle, where the court screens' own button is.
+    const corner = await boxOf(button, "the button");
+    expect(corner.x + corner.width / 2, "the button is in the right half").toBeGreaterThan(TV.width / 2);
     // Beside the long note the button was squeezed and its two words stacked.
     const lines = await button.locator("span").evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
     expect(lines, "the button's words are on one line").toBe(1);
@@ -389,9 +413,9 @@ test.describe("the kiosk on a phone: the 'made for a TV' card (OWNER RULING C1)"
     await openMounted(page, divisionKiosk());
     await expect(banner, "the card at 390").toHaveCount(0);
 
-    await page.setViewportSize(DESKTOP);
+    await page.setViewportSize(TV);
     await openMounted(page, competitionKiosk());
-    await expect(banner, "the board at 1280").toHaveCount(0);
+    await expect(banner, "the board at 1920").toHaveCount(0);
 
     await page.goto(divisionHub());
     await expect(banner, "the hub the card links to").toBeVisible();
@@ -403,7 +427,7 @@ test.describe("the kiosk on a phone: the 'made for a TV' card (OWNER RULING C1)"
     // without it the miss falls through to Next's built-in page. Since the org
     // door split (K fix round, F2) an ORG-level miss on /present is thrown by
     // the page too, so it reaches the same branded page — the test below.
-    await page.setViewportSize(DESKTOP);
+    await page.setViewportSize(TV);
     const response = await page.goto(`/live/${seeded.orgSlug}/no-such-competition-${TAG.toLowerCase()}/present`);
     expect(response?.status(), "a 404 status").toBe(404);
     await expect(page.getByTestId("shared-not-found")).toBeVisible();
@@ -420,7 +444,7 @@ test.describe("the kiosk on a phone: the 'made for a TV' card (OWNER RULING C1)"
     //
     // The competition slug is a real, live one, so the ORG is the only missing
     // half — otherwise this passes on the test above's case.
-    await page.setViewportSize(DESKTOP);
+    await page.setViewportSize(TV);
     const response = await page.goto(`/live/no-such-org-${TAG.toLowerCase()}/${seeded.compSlug}/present`);
     expect(response?.status(), "a 404 status").toBe(404);
     await expect(page.getByTestId("shared-not-found")).toBeVisible();
@@ -475,7 +499,7 @@ test.describe("the kiosk on a phone: the 'made for a TV' card (OWNER RULING C1)"
 
     await expect(card(page)).toBeVisible();
     await expect(clock(page)).toBeHidden();
-    const back = await page.locator("header a").first().getAttribute("href");
+    const back = await page.getByTestId("tvc-back").getAttribute("href");
     expect(back, "the board's back link").toMatch(/^\/o\/[^/]+\/c\/[^/]+\/d\//);
     await expect(openLive(page)).toHaveAttribute("href", back!);
     await expectTappable(showBoard(page), "Show the board anyway");
@@ -563,7 +587,7 @@ test.describe("a renamed slug still reaches the board (K fix round, F2 + F3)", (
 
     // A poster QR is FOLLOWED, not inspected: the old URL has to land on a
     // working board, not merely carry a Location header.
-    await page.setViewportSize(DESKTOP);
+    await page.setViewportSize(TV);
     await openMounted(page, oldDiv);
     await expect(page).toHaveURL(new RegExp(`${escapeRegExp(newDiv)}$`));
     await expect(page.getByTestId("kiosk-board")).toBeVisible();
@@ -606,7 +630,7 @@ test.describe("a renamed slug still reaches the board (K fix round, F2 + F3)", (
       `/live/${newOrgSlug}/${board.slug}/${board.divisionSlug}/present`,
     );
 
-    await page.setViewportSize(DESKTOP);
+    await page.setViewportSize(TV);
     await openMounted(page, oldBoard);
     await expect(page).toHaveURL(new RegExp(`${escapeRegExp(newBoard)}$`));
     await expect(page.getByTestId("kiosk-board")).toBeVisible();

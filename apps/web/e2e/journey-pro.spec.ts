@@ -11,6 +11,7 @@ import {
   divisionPath,
 } from "./helpers";
 import { futureDayUtc } from "./future-day";
+import { TV_VIEWPORT, onAir, readTable } from "./support/channel-kit";
 
 // Full Pro lifecycle as one ordered story: create a competition through the
 // wizard, add divisions (UI + API), enter entrants, generate fixtures, start,
@@ -295,11 +296,14 @@ test.describe.serial("pro lifecycle", () => {
   });
 
   test("slideshow renders the standings slide", async ({ page }) => {
+    // Hall TV slideshow (Task 9): the channel, at the size of a TV. The finished division may open on its champion, so the table
+    // scene is stepped to: it is titled with the stage's own name (`createStageAndGenerate`'s default, "League").
+    await page.setViewportSize(TV_VIEWPORT);
     await page.goto(`/slideshow/divisions/${divisionId}`);
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Open", {
-      timeout: 20_000,
-    });
-    await expect(page.getByText(PLAYERS[0]!).first()).toBeVisible();
+    await onAir(page);
+    await expect(page.getByTestId("tvc-division")).toContainText("Open", { timeout: 20_000 });
+    const table = await readTable(page, "League");
+    expect(Object.keys(table.rows).sort(), "the table scene lists every entrant").toEqual([...PLAYERS].sort());
   });
 
   test("public site and public JSON expose the completed division", async ({

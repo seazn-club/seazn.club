@@ -41,11 +41,14 @@ export async function jul3Suite(admin: Session, orgId: string, orgSlug: string):
 
   // Slideshow theming, pro path: dashboard.theme tints the noticeboard
   // with the brand color via the same --ps-* resolver (orgBoardChrome).
+  // Hall TV slideshow (Task 9): the noticeboard is the TV channel; its frame
+  // (`tvc-frame`) carries the theme as inline custom properties, and an
+  // unstarted division holds on its frame too, so the anchor is the frame.
   const proBoard = await fetch(`${BASE}/slideshow/divisions/${divId}`, {
     headers: { cookie: cookieHeader(admin) },
   });
   const proBoardHtml = await proBoard.text();
-  check("pro slideshow renders", proBoard.status === 200);
+  check("pro slideshow renders", proBoard.status === 200 && proBoardHtml.includes('data-testid="tvc-frame"'));
   check("pro slideshow carries the org accent theme", proBoardHtml.includes("--ps-accent:#0f766e"));
 
   // Org default vs competition override (theme chain): an org-level color

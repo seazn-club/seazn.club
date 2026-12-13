@@ -153,10 +153,11 @@ export async function v13Suite(admin: Session, proOrgId: string, proOrgSlug: str
   check("v13 audit verify keys are public", keys.status === 200);
 
   // --- PROMPT-64: no-login presentation mode renders for the public comp.
+  // Hall TV slideshow (Task 9): presentation mode is the TV channel; its frame carries the competition's name.
   const present = await html(newSession(), `/live/${proOrgSlug}/${comp.slug}/present`);
   check(
     "v13 presentation mode renders without login",
-    present.status === 200 && present.body.includes(`V13 Cup ${tag}`),
+    present.status === 200 && present.body.includes('data-testid="tvc-frame"') && present.body.includes(`V13 Cup ${tag}`),
   );
 
   // --- entrant shapes (spec 2026-07-18): the sport presets the entrant shape,

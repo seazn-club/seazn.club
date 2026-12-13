@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { TAG, activeOrg, addEntrantsViaApi, apiJson, createStageAndGenerate, divisionPath, expectNoHorizontalScroll, openBracket, overflowingIn } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
+import { TV_VIEWPORT, onAir, sceneKind, stepUntil, turnKey, walkCycle } from "./support/channel-kit";
 
 // W4 app A — the public bracket lane (batch B6b, Tasks 22 + 23). Whole file, never a -g slice (AGENTS.md rule 21).
 //
@@ -12,7 +13,8 @@ import { dismissCookieBanner } from "./scorepad-a11y-kit";
 //
 // ST-G7 (Task 23): the embed's standings widget drew a FINISHED knockout's placement snapshot as an all-zero table on a
 // club's website; it now draws the knockout as its bracket. Driven through the real producer (the API scores every match
-// and completes the stage), read as a stranger's iframe would.
+// and completes the stage), read as a stranger's iframe would. The embed is a web page and keeps its three widths; /present is a hall
+// TV's channel (hall TV slideshow, Task 9) and is read once, at 1920x1080 (no phone or 768 width for a TV board, owner 2026-12-12).
 //
 // Crops land in `B6B_SHOTS` when it is set (never committed).
 
@@ -48,27 +50,28 @@ async function crop(target: Locator | Page, name: string) {
 }
 
 /**
- * /present: bring the board to the bracket slide (titled with the stage's name), let its fade-in FINISH, run `check` on
- * it (the layout checks belong to the slide being proven, not to whichever slide the board opened on), and crop it.
- * The board turns its own page every 9s (`SLIDE_MS`), so a shot is kept only if the bracket slide is still the one up
+ * /present: bring the channel to the bracket scene (titled with the stage's name), let its entrance FINISH, run `check` on
+ * it (the layout checks belong to the scene being proven, not to whichever scene the board opened on), and crop it.
+ * The channel turns its own scene every 9s (`SCENE_MS`), so a shot is kept only if the bracket scene is still the one up
  * after it was taken; otherwise it tries again.
  */
-async function presentBracketSlide(page: Page, title: string, shot: string, check: () => Promise<void>) {
-  const heading = page.locator(".animate-slide-in h2");
+async function presentBracketScene(page: Page, title: string, shot: string, check: () => Promise<void>) {
+  const heading = page.locator('[data-testid="tvc-turn"] .tvc-title');
+  const onBracket = async () => (await sceneKind(page)) === "bracket" && ((await heading.first().textContent()) ?? "").trim() === title;
   for (let attempt = 0; attempt < 3; attempt++) {
-    for (let i = 0; i < 4 && (await heading.textContent())?.trim() !== title; i++) await page.keyboard.press("ArrowRight");
-    await expect(heading, "the bracket slide is up").toHaveText(title);
+    expect(await stepUntil(page, onBracket, 6), "the bracket scene is up").toBe(true);
+    const key = await turnKey(page);
     await page.waitForFunction(() => {
-      const slide = document.querySelector(".animate-slide-in");
-      return !!slide && slide.getAnimations().every((a) => a.playState === "finished");
+      const scene = document.querySelector('[data-testid="tvc-turn"]');
+      return !!scene && scene.getAnimations().every((a) => a.playState === "finished") && document.querySelector('[data-testid="tvc-turn-out"]') === null;
     });
     await check();
     const png = await page.screenshot({ fullPage: true });
-    if ((await heading.textContent())?.trim() !== title) continue;
+    if ((await turnKey(page)) !== key) continue;
     if (process.env.B6B_SHOTS) writeFileSync(`${process.env.B6B_SHOTS}/${shot}.png`, png);
     return;
   }
-  throw new Error(`the bracket slide never held still for ${shot}`);
+  throw new Error(`the bracket scene never held still for ${shot}`);
 }
 
 /** A public, started knockout; returns its stage, fixtures and slugs. */
@@ -175,7 +178,7 @@ test.describe("N-1 a bracket tile keeps its result off the names, and a finished
 });
 
 test.describe("ST-G7 the embed shows a finished bracket as a bracket", () => {
-  test("a finished knockout: the embed's standings widget draws its bracket and no table, at 1280/768/320; /present the same", async ({ page, request }) => {
+  test("a finished knockout: the embed's standings widget draws its bracket and no table, at 1280/768/320; /present the same, at a TV's size", async ({ page, request }) => {
     test.setTimeout(4 * 60_000);
     const org = await activeOrg(page);
     // The long name is seed 1, so it wins through as the champion (every home side wins 2–1): the share card prints it.
@@ -221,33 +224,31 @@ test.describe("ST-G7 the embed shows a finished bracket as a bracket", () => {
       await page.goto(`/embed/divisions/${ko.divId}/bracket`);
       await expect(page.locator(`a[href$="/fixtures/${ko.fixtureIds[0]}"]`).first(), `${w}: the bracket widget`).toBeAttached({ timeout: STEP_MS });
       await expectNoHorizontalScroll(page);
-
-      await page.goto(`/live/${org.slug}/${ko.compSlug}/${ko.divSlug}/present`);
-      // Mounted first (the masthead clock is set by an effect), as kiosk-phone-card.spec.ts does: below lg the board
-      // waits behind its "made for a TV" card, whose Show the board anyway has no handler before hydration.
-      await expect(page.locator("header span.tabular-nums"), `${w}: the board mounted`).toBeAttached({ timeout: STEP_MS });
-      const showBoard = page.getByTestId("kiosk-phone-card-show-board");
-      if (await showBoard.isVisible()) await showBoard.click();
-      await expect(page.locator("h2:visible").first(), `${w}: the board shows a slide`).toBeVisible({ timeout: STEP_MS });
-      await presentBracketSlide(page, "Cup", `stg7-present-${w}`, async () => {
-        // The page check, on the settled bracket slide itself — unweakened.
-        await expectNoHorizontalScroll(page);
-        // AGENTS.md class 23: the tree scrolls inside the slide's own `overflow-x-auto` rail — a REACHABLE overflow,
-        // which is a feature; anything wider than its box that is not reachable (and not an ellipsis by design) is a clip.
-        const boxes = await overflowingIn(page, ".animate-slide-in", "div,span,a,p,h2", "the bracket slide is not in the DOM");
-        expect(boxes.clipped, `${w}: nothing on the bracket slide is clipped`).toEqual([]);
-        // The exemption is exercised, not assumed: a three-match tree is wider than a 320 phone, so there it must be
-        // the rail that scrolls (overflowingIn's `scrollable` is, by its split, only the auto/scroll kind).
-        if (w === 320) expect(boxes.scrollable.length, `${w}: the tree scrolls in its own rail (${boxes.scrollable.join("; ")})`).toBeGreaterThan(0);
-      });
     }
 
-    // /present rotates its slides in the browser, so the slide LIST is read where the board receives it: its payload.
-    // The positive pair first — the probe sees a slide kind at all — then no standings slide for the finished knockout.
-    const board = await (await page.request.get(`/live/${org.slug}/${ko.compSlug}/${ko.divSlug}/present`)).text();
-    const slidesOf = (kind: string) => board.split(`\\"kind\\":\\"${kind}\\"`).length - 1 + (board.split(`"kind":"${kind}"`).length - 1);
-    expect(slidesOf("bracket"), "the knockout's bracket slide is on the board").toBeGreaterThan(0);
-    expect(slidesOf("standings"), "and no standings slide").toBe(0);
+    // /present is the hall TV's channel: one size, a TV's. The bracket scene is stepped to with the arrow key.
+    await page.setViewportSize(TV_VIEWPORT);
+    await page.goto(`/live/${org.slug}/${ko.compSlug}/${ko.divSlug}/present`);
+    await onAir(page);
+    await expect(page.getByTestId("tvc-frame"), "the board shows a scene").toBeVisible({ timeout: STEP_MS });
+    await presentBracketScene(page, "Cup", "stg7-present-1920", async () => {
+      // The page check, on the settled bracket scene itself — unweakened.
+      await expectNoHorizontalScroll(page);
+      // AGENTS.md class 23: anything wider than its box that is not reachable (and not an ellipsis by design) is a clip. A TV has no
+      // scrolling rail to excuse, so the scene's own boxes must all fit.
+      const boxes = await overflowingIn(page, '[data-testid="tvc-turn"]', "div,span,a,p,h2", "the bracket scene is not in the DOM");
+      expect(boxes.clipped, "nothing on the bracket scene is clipped").toEqual([]);
+    });
+
+    // The channel's scene LIST is what a viewer sees come round, so it is read there: every distinct turn of the cycle, by hand.
+    // The positive pair first — the probe sees a bracket scene at all — then no table scene for the finished knockout.
+    const kinds: string[] = [];
+    const turns = await walkCycle(page, async (_key, kind) => {
+      kinds.push(kind);
+    });
+    expect(turns.length, `anti-vacuity: the cycle was walked (${kinds.join(", ")})`).toBeGreaterThan(0);
+    expect(kinds, "the knockout's bracket scene is on the board").toContain("bracket");
+    expect(kinds, "and no table scene").not.toContain("table");
   });
 });
 

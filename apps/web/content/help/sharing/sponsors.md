@@ -32,7 +32,7 @@ The page for a single match shows the same sponsors block.
 
 On a Community organisation the page shows one **Sponsors** strip with every sponsor, with no tiers. An [Event Pass](/help/billing/event-pass) competition is tiered too.
 
-Sponsors do not show on a division's page, on your organisation's public page, on the **Present** board or on the registration page. On the slideshow you open from your console, a **Sponsors** strip stays on screen under the slides. See [the TV slideshow](/help/sharing/slideshow). A [court screen](/help/sharing/court-screens) shows only the title sponsor, in a **Presented by** strip.
+Sponsors do not show on a division's page, on your organisation's public page, on the **Present** board or on the registration page. On the slideshow you open from your console and on the slideshow's TV link, a **Sponsors** strip stays on screen under the scenes. The public **Present** board shows none. See [the TV slideshow](/help/sharing/slideshow). A [court screen](/help/sharing/court-screens) shows only the title sponsor, in a **Presented by** strip.
 
 Every public page that shows sponsors also carries the **Powered by Seazn Club** line. Read [growing your club](/help/sharing/grow-your-club) for which plan removes it.
 

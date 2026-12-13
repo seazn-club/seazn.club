@@ -6,9 +6,9 @@ order: 8
 related: sharing/slideshow, sharing/visibility, sharing/languages
 ---
 
-**Present** is a public board for a venue TV or a projector. It cycles standings, results and the next matches, and needs no sign-in. Open the address on the TV, or cast it, and leave it.
+**Present** is a public board for a venue TV or a projector. It is the same channel as [the TV slideshow](/help/sharing/slideshow), written from your public pages. It cycles tables, results and the next matches, and needs no sign-in. Open the address on the TV, or cast it, and leave it.
 
-![The Present board for a division, with a Back link, the title and a clock at the top, a standings table of four entrants and the counter 1 / 3.](/help/sharing/present-board.webp "The Present board on its standings slide.")
+![The Present board on its Table scene: the competition's name and a clock above, a rail naming the scenes and a standings table of four entrants.](/help/sharing/present-board.webp "The Present board on a Table scene.")
 
 ## Open it
 
@@ -16,11 +16,15 @@ related: sharing/slideshow, sharing/visibility, sharing/languages
 - On a competition's public page, select **Present ▸** next to the share controls. It is hidden on a phone's top row. On a phone, open the **Info** tab and use its link.
 - Or go straight to `/live/<club>/<competition>/present`. Add `/<division>` for one division.
 
-The board has a **Back** link, the title and a clock. Move the mouse or press a key and a **Full screen** button shows for a few seconds. The board also asks the browser not to sleep, and says so where the browser cannot: then turn off the screen timeout in the TV or browser settings.
+A division's address shows that division only. A competition's address takes its divisions in the competition's order and names the division on screen.
+
+The board has a **Back** link, the competition's name, a rail naming the scenes and a clock. Move the mouse or press a key and a **Full screen** button shows in the bottom corner for a few seconds. The right and left arrow keys step to the next and the previous scene. The board also asks the browser not to sleep, and says so where the browser cannot: then turn off the screen timeout in the TV or browser settings.
 
 ## What it shows
 
-Slides cycle about every 9 seconds: the standings, **Latest results** and **Coming up**, a bracket slide for a knockout stage, and **In play** while matches are live. Sponsors do not appear on it. On a screen narrower than 1024 px, a phone or a tablet, the board reads **This board is made for a TV**, with **Open the live page** and **Show the board anyway**.
+The scenes are a **Table**, **Up next**, a **Bracket** for a knockout stage, **Results** and, while matches are in play, **Live**. Each scene stays for 9 seconds and a live match for 10. While any match is live, a live match comes round every other scene. A division with a champion opens with a **Champion** scene. The scenes are the ones the console slideshow draws, and what each shows is on [the TV slideshow](/help/sharing/slideshow).
+
+Sponsors do not appear on it. It shows no running time on a live match. It refreshes about every 45 seconds, so it is not instant: for a screen that updates the moment a score is entered, use the slideshow from your console or its TV link. On a screen narrower than 1024 px, a phone or a tablet, the board reads **This board is made for a TV**, with **Open the live page** and **Show the board anyway**.
 
 The board wears your public branding: on Pro your brand colour tints it. It is written in your organisation's **Public language**. See [languages](/help/sharing/languages).
 
@@ -28,7 +32,7 @@ The board wears your public branding: on Pro your brand colour tints it. It is w
 
 It follows the competition's visibility. A **Link only** or **Public** competition opens for anyone with the address. A **Private** competition shows a not-found page, even to a signed-in member. A **Link only** or **Public** board is never indexed by search engines. See [who can see what](/help/sharing/visibility).
 
-For the signed-in board with your sponsors strip, use [the TV slideshow](/help/sharing/slideshow).
+For the signed-in board with your sponsors strip, or a link for a TV that works whatever the visibility, use [the TV slideshow](/help/sharing/slideshow).
 
 > **Example**
-> Your competition is **Link only**. You open `/live/oakfield/spring-open/present` on the hall TV with no sign-in. It shows the standings, then **Latest results**, then **Coming up**, each for about 9 seconds.
+> Your competition is **Link only**. You open `/live/oakfield/spring-open/present` on the hall TV with no sign-in. It shows the **Table**, then **Up next**, then **Results**, each for 9 seconds, and a **Live** match every other scene once play starts.
