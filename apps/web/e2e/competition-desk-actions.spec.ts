@@ -555,25 +555,31 @@ const ROWS: Row[] = [
     build: async (request) => {
       const rig = await leagueOfFour(request, "unplaced");
       expect((await apiJson(request, `/api/v1/divisions/${rig.div.id}/start`, "POST")).status, "Start").toBe(200);
-      await scoreInSeedOrder(request, rig.fixtures, rig.entrantIds);
-      const done = await apiJson(request, `/api/v1/stages/${rig.leagueId}/complete`, "POST");
-      expect(done.status, `complete the league: ${JSON.stringify(done.error)}`).toBe(200);
-      // The arrival is a registration confirmed after the table finished: an automatic arrival is never refused (the organiser's
-      // own Add after the finish is - RR_LATE_ENTRY_STAGE_COMPLETE), so it lands in the field with no line and no waiting mark.
+      // The arrival is a sign-up made while the league is RUNNING and approved after it finishes. Not the other way round: a
+      // finished division takes nobody, so opening its sign-ups is refused (422 LATE_ENTRY_CLOSED). An approval is an automatic
+      // arrival, never refused (the organiser's own Add after the finish is - RR_LATE_ENTRY_STAGE_COMPLETE), so it lands in the
+      // field with no line and no waiting mark.
       const name = `Late Comer ${TAG} ${Math.random().toString(36).slice(2, 6)}`;
       const settings = await apiJson(request, `/api/v1/divisions/${rig.div.id}/registration-settings`, "PUT", {
-        enabled: true, entrant_kind: "individual", fee_cents: 0, payment_method: "offline", form_fields: [], approval: "auto",
+        enabled: true, entrant_kind: "individual", fee_cents: 0, payment_method: "offline", form_fields: [], approval: "manual",
       });
       expect(settings.status, `open registration: ${JSON.stringify(settings.error)}`).toBeLessThan(300);
       const [, orgSlug] = /^\/o\/([^/]+)\//.exec(await competitionPath(request, rig.comp.id))!;
-      const sent = await apiJson<{ entries: { status: string }[] }>(request,
+      const sent = await apiJson<{ entries: { registration_id: string; status: string }[] }>(request,
         `/api/v1/public/orgs/${orgSlug}/competitions/${rig.comp.slug}/register`, "POST", {
           contact: { name, email: `delivered+unplaced-${Math.random().toString(36).slice(2, 10)}@resend.dev` },
           privacy_consent: true,
           entries: [{ division_id: rig.div.id, entrant_kind: "individual", players: [{ full_name: name }], answers: {} }],
         });
-      expect(sent.status, `register after the finish: ${JSON.stringify(sent.error)}`).toBe(201);
-      expect(sent.data!.entries[0]!.status, "premise: confirmed at once").toBe("confirmed");
+      expect(sent.status, `register while the league runs: ${JSON.stringify(sent.error)}`).toBe(201);
+      expect(sent.data!.entries[0]!.status, "premise: waiting for approval").toBe("pending");
+      await scoreInSeedOrder(request, rig.fixtures, rig.entrantIds);
+      const done = await apiJson(request, `/api/v1/stages/${rig.leagueId}/complete`, "POST");
+      expect(done.status, `complete the league: ${JSON.stringify(done.error)}`).toBe(200);
+      const approved = await apiJson<{ status: string }>(request,
+        `/api/v1/registrations/${sent.data!.entries[0]!.registration_id}/approve`, "POST");
+      expect(approved.status, `approve after the finish: ${JSON.stringify(approved.error)}`).toBe(200);
+      expect(approved.data!.status, "premise: confirmed after the finish").toBe("confirmed");
       return { compSlug: rig.comp.slug, divSlug: rig.div.slug, landText: name };
     },
     land: async (page) => {

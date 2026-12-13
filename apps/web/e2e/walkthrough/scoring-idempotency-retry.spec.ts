@@ -52,17 +52,30 @@ async function rallies(request: APIRequestContext, fixtureId: string) {
   return (res.data ?? []).filter((e) => e.type === "badminton.rally");
 }
 
-/** Tap, then WAIT FOR THE LEDGER to reach `expected`. Polling the real ledger
- *  is a network round trip, which by itself exceeds `DOUBLE_SUBMIT_WINDOW_MS`
- *  — so unlike the unit-level pad specs this needs no hand-tuned clearance,
- *  and cannot go stale when that constant moves. */
+/** Tap, then WAIT FOR THE REPLAY to be answered, then FOR THE LEDGER to reach
+ *  `expected`. Polling the real ledger is a network round trip, which by itself
+ *  exceeds `DOUBLE_SUBMIT_WINDOW_MS` — so unlike the unit-level pad specs this
+ *  needs no hand-tuned clearance, and cannot go stale when that constant moves.
+ *
+ *  The replay comes first because the ledger already holds the rally after the
+ *  FIRST write: a read made then passes without the duplicate having reached
+ *  the server at all, and leaves the replay count one short (main's full run,
+ *  2026-12-13: 3 of 4 counted). `replayStatuses` holds one entry per replay
+ *  answered. */
 async function tapRallyAndSettle(
   page: Page,
   side: "home" | "away",
   fixtureId: string,
   expected: number,
+  replayStatuses: readonly number[],
 ): Promise<void> {
   await half(page, side).click();
+  await expect
+    .poll(() => replayStatuses.length, {
+      timeout: PER_TAP_MS,
+      message: `rally ${expected} was never replayed and answered`,
+    })
+    .toBe(expected);
   await expect
     .poll(async () => (await rallies(page.request, fixtureId)).length, {
       timeout: PER_TAP_MS,
@@ -92,17 +105,15 @@ test("a lost response, resent by the pad itself, does not score the rally twice"
   // second send is the retry a phone makes when it never sees the first
   // answer: same body, same idempotency_key, same now-stale expected_seq.
   //
-  // `duplicated` counts how many taps were actually doubled, so the assertion
+  // `replayStatuses` gets one entry per tap actually doubled, so the assertion
   // at the end cannot pass because the interception silently never fired —
   // the vacuous mode this kind of harness fails in.
-  let duplicated = 0;
   const replayStatuses: number[] = [];
   await page.route("**/api/v1/fixtures/*/events", async (route) => {
     if (route.request().method() !== "POST") return route.fallback();
     const first = await route.fetch();
     // The REPLAY: the pad's own request, byte for byte, sent a second time.
     const second = await route.fetch();
-    duplicated += 1;
     replayStatuses.push(second.status());
     await route.fulfill({ response: first });
   });
@@ -117,15 +128,15 @@ test("a lost response, resent by the pad itself, does not score the rally twice"
   // Each tap is doubled on the wire. If the server did not hold the line, the
   // ledger would run 2, 4, 6, 8 and the poll below would overshoot its target
   // on the very first rally.
-  await tapRallyAndSettle(page, "home", fx.fixtureId, 1);
-  await tapRallyAndSettle(page, "home", fx.fixtureId, 2);
-  await tapRallyAndSettle(page, "away", fx.fixtureId, 3);
-  await tapRallyAndSettle(page, "home", fx.fixtureId, 4);
+  await tapRallyAndSettle(page, "home", fx.fixtureId, 1, replayStatuses);
+  await tapRallyAndSettle(page, "home", fx.fixtureId, 2, replayStatuses);
+  await tapRallyAndSettle(page, "away", fx.fixtureId, 3, replayStatuses);
+  await tapRallyAndSettle(page, "home", fx.fixtureId, 4, replayStatuses);
 
   // The harness actually ran. Without this, a route pattern that matched
   // nothing would leave every assertion above trivially satisfied and this
   // test would sign off on a duplicate that was never sent.
-  expect(duplicated, "no request was ever duplicated — the interception is inert").toBe(4);
+  expect(replayStatuses.length, "no request was ever duplicated — the interception is inert").toBe(4);
   expect(
     replayStatuses.every((s) => s < 400),
     `the pad's own replayed writes were REFUSED: ${replayStatuses.join(",")}`,
@@ -150,6 +161,12 @@ test("a lost response, resent by the pad itself, does not score the rally twice"
   // A server that answered the retry with a 409 would leave the pipeline
   // believing it had a conflict to resolve. The real proof that it did not is
   // that the NEXT tap still scores normally.
-  await tapRallyAndSettle(page, "away", fx.fixtureId, 5);
+  await tapRallyAndSettle(page, "away", fx.fixtureId, 5, replayStatuses);
   expect((await rallies(page.request, fx.fixtureId)).map((r) => r.seq)).toEqual([2, 3, 4, 5, 6]);
+  // Its replay too: five taps, five replays, none refused.
+  expect(replayStatuses).toHaveLength(5);
+  expect(
+    replayStatuses.every((s) => s < 400),
+    `the pad's own replayed writes were REFUSED: ${replayStatuses.join(",")}`,
+  ).toBe(true);
 });

@@ -40,10 +40,24 @@ const storedNames = async (request: APIRequestContext, divisionId: string): Prom
 const nameBox = (page: Page) => page.getByRole("textbox", { name: "Name", exact: true });
 const addButton = (page: Page) => page.getByRole("button", { name: "Add entrant", exact: true });
 
+/** The add form opens in "Existing team" mode (no Name box) once the org has a saved team, and the teams arrive AFTER first paint
+ *  (`AddEntrantForm`, `canExisting`). The shared org holds whatever teams the specs before this one saved, so wait for that answer
+ *  (it is asked for on mount, so the page has hydrated by then) and pick "New entrant": an explicit pick is never overridden. */
+async function openNewEntrantForm(page: Page, divisionId: string): Promise<void> {
+  const teams = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/teams");
+  await page.goto(await divisionPath(page.request, divisionId, "?tab=entrants"));
+  const { data } = (await (await teams).json()) as { data: unknown[] };
+  if (data.length > 0) {
+    const mode = page.getByRole("button", { name: "New entrant", exact: true });
+    await mode.click();
+    await expect(mode).toHaveAttribute("aria-pressed", "true");
+  }
+  await expect(nameBox(page)).toBeVisible();
+}
+
 test("a name already in the division asks first, and adds only on Add anyway", async ({ page }) => {
   const divisionId = await seedDivision(page.request, "Same Name Add");
-  await page.goto(await divisionPath(page.request, divisionId, "?tab=entrants"));
-  await waitForHydration(nameBox(page));
+  await openNewEntrantForm(page, divisionId);
 
   await nameBox(page).fill("Gold Stars");
   await addButton(page).click();
@@ -86,8 +100,7 @@ test("renaming onto a taken name asks first, and Cancel keeps the old name", asy
 
 test("a double tap on Add entrant sends one request and adds one entrant", async ({ page }) => {
   const divisionId = await seedDivision(page.request, "Double Tap");
-  await page.goto(await divisionPath(page.request, divisionId, "?tab=entrants"));
-  await waitForHydration(nameBox(page));
+  await openNewEntrantForm(page, divisionId);
 
   // Held open, so the second tap lands while the first add is still in flight.
   const posts: string[] = [];
