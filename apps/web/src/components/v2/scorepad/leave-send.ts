@@ -24,8 +24,13 @@ export function createLeaveSends(): LeaveSends {
   const asked = new Map<string, Promise<AppendCallResult>>();
   return {
     send(transport, store, fixtureId) {
-      for (const entry of store.peekSync?.() ?? []) {
+      const queued = store.peekSync?.() ?? [];
+      // A write with another bound behind it (`dropWith`: the forfeit behind a sanction) must not land alone, or the match
+      // stays live until this device reopens. Both wait for the next mount. A Correct (`replaces`) is one write on the server.
+      const followed = new Set(queued.map((e) => e.dropWith));
+      for (const entry of queued) {
         if (entry.heldUntil === undefined) continue;
+        if (entry.replaces === undefined && followed.has(entry.idempotencyKey)) continue;
         const body = toRequestBody(entry);
         const write = JSON.stringify(body);
         if (!asked.has(write)) asked.set(write, transport.appendEvent(fixtureId, body));

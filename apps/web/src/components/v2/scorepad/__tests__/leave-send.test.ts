@@ -59,6 +59,17 @@ describe("createLeaveSends — the held writes, asked for as the page goes", () 
     expect(asked[0]).toEqual(toRequestBody(entry("held", true)));
   });
 
+  it("holds back a write with another bound behind it, so the pair is never split; a Correct still goes", async () => {
+    const card = entry("card", true);
+    const forfeit: PendingEvent = { ...entry("forfeit", false), dropWith: "card" };
+    const correct: PendingEvent = { ...entry("correct", true), replaces: "wrong" };
+    const itsVoid: PendingEvent = { ...entry("void", false), dropWith: "correct" };
+    const store = await queueOf(card, forfeit, correct, itsVoid, entry("alone", true));
+    const { transport, asked } = transportOf([ok, ok]);
+    createLeaveSends().send(transport, store, FIXTURE);
+    expect(asked.map((b) => b.idempotency_key).sort()).toEqual(["alone", "correct"]);
+  });
+
   it("an empty queue, or a store that cannot be read without waiting, asks for nothing", async () => {
     const { transport, asked } = transportOf([]);
     createLeaveSends().send(transport, await queueOf(), FIXTURE);
