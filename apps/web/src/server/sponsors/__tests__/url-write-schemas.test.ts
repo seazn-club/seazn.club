@@ -120,6 +120,8 @@ describe("m5: each sponsor PATCH is its create's patchOf twin, plus on_stream", 
     tier: { ok: "gold", bad: "platinum" },
     competition_id: { ok: "6f1c2b9e-1d2a-4c3b-9e8f-7a6b5c4d3e2f", bad: "not-a-uuid" },
     status: { ok: "pending", bad: "archived" },
+    // "Show until" (#141/#238): a real calendar date.
+    show_until: { ok: "2030-06-01", bad: "2030-02-30" },
   };
 
   it("the same keys in the same order, then on_stream; an omitted field stays omitted; the create keeps its defaults (count reported)", () => {

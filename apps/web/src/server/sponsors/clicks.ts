@@ -11,7 +11,8 @@ import "server-only";
 //
 // THE REDIRECT TARGET is only ever the sponsor row's stored url, and only when it is http(s) — never anything from the
 // request (no open redirect), and never `javascript:` / `data:` (a stored url is organiser input: zod's `.url()`
-// accepts both). The sponsor must be active, as `resolveSponsors` reads it ('active'); anything else is a 404.
+// accepts both). The sponsor must be active, unarchived and not past its "Show until" date, as `resolveSponsors` reads
+// it; anything else is a 404.
 //
 // THE WRITE is tail work (the route defers it, so the redirect never waits on it): `click_count + 1` and the
 // `sponsor_clicks` row in ONE statement — one round trip, and never a count without its row or a row without its count.
@@ -33,6 +34,7 @@ import { sql } from "@/lib/db";
 import { captureError } from "@/lib/sentry";
 import { classifySponsorLink, parseClickTag, redirectTarget, type ClickSource } from "@/lib/sponsor-clicks";
 import { log } from "@/server/logger";
+import { stillShowing } from "./show-until";
 
 /** What a click claims: the fixture it names (or none) and where the link sat. */
 export interface ClickTag {
@@ -61,7 +63,7 @@ export async function resolveSponsorLink(key: string, query: URLSearchParams): P
   if (shape === null) return null;
   if (shape.kind === "sponsor") {
     const [row] = await sql<{ url: string | null }[]>`
-      select url from sponsors where id = ${shape.sponsorId} and status = 'active' and archived_at is null`;
+      select url from sponsors where id = ${shape.sponsorId} and status = 'active' and archived_at is null and ${stillShowing(sql)}`;
     const url = redirectTarget(row?.url ?? null);
     return url === null ? null : { sponsorId: shape.sponsorId, key: shape.sponsorId.toLowerCase(), url, tag: parseClickTag(query) };
   }
@@ -69,7 +71,7 @@ export async function resolveSponsorLink(key: string, query: URLSearchParams): P
     select c.sponsor_id, c.fixture_id, sp.url
       from sponsor_short_codes c
       join sponsors sp on sp.id = c.sponsor_id and sp.org_id = c.org_id and sp.status = 'active'
-                       and sp.archived_at is null
+                       and sp.archived_at is null and ${stillShowing(sql, "sp")}
      where c.code = ${shape.code}`;
   if (row === undefined) return null;
   const url = redirectTarget(row.url);
@@ -87,7 +89,7 @@ export async function recordClick(sponsorId: string, tag: ClickTag): Promise<voi
   await sql`
     with bumped as (
       update sponsors set click_count = click_count + 1
-       where id = ${sponsorId} and status = 'active' and archived_at is null
+       where id = ${sponsorId} and status = 'active' and archived_at is null and ${stillShowing(sql)}
       returning id, org_id, competition_id
     )
     insert into sponsor_clicks (org_id, sponsor_id, fixture_id, source)
