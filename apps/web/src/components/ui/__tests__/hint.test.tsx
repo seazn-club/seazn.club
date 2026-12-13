@@ -48,6 +48,18 @@ describe("Hint, server-rendered", () => {
     expect(bubble, "no inline display:none").not.toMatch(/display:\s*none/);
   });
 
+  it("is read once by a screen reader: the visually hidden note is aria-hidden, and aria-describedby is what supplies it", () => {
+    // `sr-only` keeps the text in the page for crawlers, but a reader walking the page would meet it a second time, right after the
+    // label that already names it. aria-hidden takes it out of the reading order; a description reference still reaches a hidden node,
+    // so the button keeps its description (the next assertion pairs with this one: hiding the note must not unwire it).
+    expect(attr(bubble, "aria-hidden"), "the closed note is aria-hidden").toBe("true");
+    const id = attr(button, "aria-describedby");
+    expect(id, "and the button still names it").toBeTruthy();
+    expect(attr(bubble, "id")).toBe(id);
+    // The text stays in the markup, inside the aria-hidden node.
+    expect(html).toContain(NOTE);
+  });
+
   it("gives two hints on one page two different ids (a table row and its phone twin must not share one)", () => {
     const two = renderToStaticMarkup(
       <>

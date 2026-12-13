@@ -112,6 +112,9 @@ export function Hint({ note, children }: { note: string; children: React.ReactNo
       <span
         ref={bubbleRef}
         role="tooltip"
+        // Out of the reading order: the note is already the button's description (aria-describedby reaches a hidden node), and a reader
+        // walking the page would otherwise meet it a second time. The text stays in the markup either way.
+        aria-hidden="true"
         id={id}
         data-hint-bubble
         data-open={shown ? "true" : "false"}
