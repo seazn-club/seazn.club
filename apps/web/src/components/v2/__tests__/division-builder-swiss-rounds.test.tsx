@@ -130,7 +130,7 @@ describe("division builder — Swiss rounds default, minimum and guidance (X-SW-
     (propsOf(show!).onClick as () => void)();
     await flush();
     const entrants = () =>
-      h.tree().find((e) => e.type === "input" && propsOf(e).type === "number" && propsOf(e).max === 64 && propsOf(e).min === 2);
+      h.tree().find((e) => propsOf(e)["data-testid"] === "division-builder-plan-entrants");
     for (const [n, count, hardMax] of [
       [20, 5, 19],
       [5, 2, 5],
@@ -146,7 +146,7 @@ describe("division builder — Swiss rounds default, minimum and guidance (X-SW-
     const h = mount();
     pickFormat(h, EN["format.template.swiss.label"]!);
     const entrants = () =>
-      h.tree().find((e) => e.type === "input" && propsOf(e).type === "number" && propsOf(e).max === 64 && propsOf(e).min === 2);
+      h.tree().find((e) => propsOf(e)["data-testid"] === "division-builder-plan-entrants");
     const type = (el: unknown, value: string) => (propsOf(el as never).onChange as (e: { target: { value: string } }) => void)({ target: { value } });
     type(roundsBox(h), "7");
     expect(String(propsOf(roundsBox(h)!).value)).toBe("7");
@@ -166,7 +166,7 @@ describe("division builder — Swiss rounds default, minimum and guidance (X-SW-
     const h = mount();
     pickFormat(h, EN["format.template.swiss.label"]!);
     const entrants = () =>
-      h.tree().find((e) => e.type === "input" && propsOf(e).type === "number" && propsOf(e).max === 64 && propsOf(e).min === 2)!;
+      h.tree().find((e) => propsOf(e)["data-testid"] === "division-builder-plan-entrants")!;
     const type = (value: string) => (propsOf(entrants()).onChange as (e: { target: { value: string } }) => void)({ target: { value } });
     type("");
     expect(String(propsOf(entrants()).value)).toBe("");
@@ -177,10 +177,15 @@ describe("division builder — Swiss rounds default, minimum and guidance (X-SW-
     type("12");
     expect(String(propsOf(entrants()).value)).toBe("12");
     expect(guidance(h)).toBe(fill(EN["swiss.rounds.guidance.other"]!, { n: 12, count: 4, hardMax: 11 }));
-    // Blur writes the clamped value back: 99 → 64, and an emptied box → 2.
-    type("99");
+    // Blur writes the clamped value back: a number past the box's own bound (D8b: the viewer's limit or the picked format's maximum, read
+    // off the box) is cut to it, and an emptied box → 2.
+    const typedPast = Number(propsOf(entrants()).max) + 35;
+    expect(typedPast, "premise: the box states a bound past the field typed above").toBeGreaterThan(12);
+    type(String(typedPast));
     (propsOf(entrants()).onBlur as () => void)();
-    expect(String(propsOf(entrants()).value)).toBe("64");
+    // What blur wrote is the bound the box then states (a Swiss's maximum follows its rounds, which follow the field: the fixed point).
+    expect(String(propsOf(entrants()).value)).toBe(String(propsOf(entrants()).max));
+    expect(Number(propsOf(entrants()).value), "and it is a cut: below what was typed").toBeLessThan(typedPast);
     type("");
     (propsOf(entrants()).onBlur as () => void)();
     expect(String(propsOf(entrants()).value)).toBe("2");

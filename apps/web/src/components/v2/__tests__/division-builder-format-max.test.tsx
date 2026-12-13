@@ -68,11 +68,13 @@ describe("the builder's view carries the picked format's max entrants (W5 B4, F8
     expect(formatPickerView({ ...viewInput("league", 16), stages: [] }).pickedMax).toBeNull();
   });
 
-  it("GUARD: no field the plan box takes is past any offered format's max but Americano's and Mexicano's, which the builder gates", () => {
-    // The plan box's ceiling, read off the rendered input (the builder's own bound). The day it, the budget or a template
-    // moves so a planned field can pass its format's max, this reds: give Next a FORMAT_TOO_MANY_ENTRANTS gate then.
-    // App PR B Task 7 (RB7-A11, E14): Americano and Mexicano answer the engine's 32 players, under the box's ceiling - so they are the
-    // one pair a plan can pass, and the builder gates them (`maxGate`, Next and Create refuse; RB7-E14 below).
+  it("GUARD: every field the plan box takes that is past an offered format's max is one the builder gates (the card says so; Next and Create refuse)", () => {
+    // The plan box's ceiling, read off the rendered input (the builder's own bound). D8b (#290): the box follows the viewer's limit and
+    // the picked format's maximum instead of a typed 64, so a planned field CAN pass an UNPICKED card's max (a league's 100, or 71 at two
+    // legs, when the pass holds 128). Every such field must be one the builder gates (`maxGate`: the card is disabled saying why, Next and
+    // Create refuse on the same field), or this reds: the gate is what makes a bigger box safe.
+    // App PR B Task 7 (RB7-A11, E14): Americano and Mexicano answer the engine's 32 players, under the box's ceiling, and are gated the same way
+    // (RB7-E14 below).
     const box = /<input[^>]*max="(\d+)"[^>]*data-testid="division-builder-plan-entrants"/.exec(builderHtml());
     expect(box, "the plan box renders, with a max").not.toBeNull();
     const ceiling = Number(box![1]);
@@ -85,25 +87,40 @@ describe("the builder's view carries the picked format's max entrants (W5 B4, F8
       for (const swissRounds of [FORMAT_BOUNDS.swissRounds.min, FORMAT_BOUNDS.swissRounds.max])
         for (const poolCount of [FORMAT_BOUNDS.pools.min, FORMAT_BOUNDS.pools.max])
           for (const qualified of [FORMAT_BOUNDS.qualify.min, FORMAT_BOUNDS.qualify.max]) corners.push({ legs, swissRounds, poolCount, qualified });
+    // The opening knobs a field in the box can open at: they differ by the Swiss rounds that follow the field (one set per distinct answer).
+    const openers = new Map<string, TemplateKnobs>();
+    for (let entrants = 2; entrants <= ceiling; entrants++) openers.set(JSON.stringify(openingKnobs(entrants)), openingKnobs(entrants));
+    const knobSets = [...openers.values(), ...corners];
+    // A format's max does not move with the field once its knobs are fixed, so it is read once per card x knob set, and the field
+    // is judged at its edges: at the max (never gated), one past it (gated, if the box reaches it), and at the box's own ceiling.
     let checked = 0;
     let past = 0;
+    let pastOther = 0;
     for (const key of OFFER) {
-      for (let entrants = 2; entrants <= ceiling; entrants++) {
-        for (const knobs of [openingKnobs(entrants), ...corners]) {
-          const max = formatMaxEntrants(buildTemplateStages(key, knobs)[0]!);
-          if (max !== null && entrants > max) {
-            expect(PAIR_ROTATION, `${key} at ${JSON.stringify(knobs)}: a plan of ${entrants} past its max ${max}`).toContain(key);
-            past++;
-          }
-          checked++;
+      for (const knobs of knobSets) {
+        const stages = buildTemplateStages(key, knobs);
+        const max = formatMaxEntrants(stages[0]!);
+        const gateAt = (entrants: number) => formatPickerView({ ...viewInput(key, entrants), stages }).maxGate(key);
+        if (max === null || max >= ceiling) {
+          expect(gateAt(ceiling), `${key} at ${JSON.stringify(knobs)}: nothing in the box is past its max (${max})`).toBeNull();
+        } else {
+          if (max >= 2) expect(gateAt(max), `${key} at ${JSON.stringify(knobs)}: at its max is not gated`).toBeNull();
+          expect(gateAt(max + 1), `${key} at ${JSON.stringify(knobs)}: one past its max ${max} is gated`).toEqual({ max, entrants: max + 1 });
+          expect(gateAt(ceiling), `${key} at ${JSON.stringify(knobs)}: the box's ceiling is gated`).toEqual({ max, entrants: ceiling });
+          past++;
+          if (!PAIR_ROTATION.includes(key)) pastOther++;
         }
+        checked++;
       }
     }
     expect(corners.length, "every corner of the four knobs").toBe(16);
-    expect(checked, "anti-vacuity").toBe(OFFER.length * (ceiling - 1) * (1 + corners.length));
-    // Exactly the two rotation cards, at every field past the engine's 32, at every knob: the gated set, counted.
+    expect(checked, "anti-vacuity: card x knob set").toBe(OFFER.length * knobSets.length);
+    // Exactly the two rotation cards are past their 32 at every knob set, and the other cards past their max are on top of that.
     expect(OFFER.filter((k) => PAIR_ROTATION.includes(k)), "premise: badminton offers both").toEqual(PAIR_ROTATION);
-    expect(past).toBe(PAIR_ROTATION.length * (ceiling - AMERICANO_MAX_PLAYERS) * (1 + corners.length));
+    expect(past - pastOther).toBe(PAIR_ROTATION.length * knobSets.length);
+    expect(ceiling, "premise: the box reaches past the engine's 32").toBeGreaterThan(AMERICANO_MAX_PLAYERS);
+    // The control, so the sweep proves more than the pair: a card other than the rotations is past its max inside the box, and gated there.
+    expect(pastOther, "a card other than the rotations is past its max somewhere in the box").toBeGreaterThan(0);
   });
 });
 

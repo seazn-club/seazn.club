@@ -65,6 +65,9 @@ import { divisionEndBounds, divisionStartBounds, endDateIsBackwards, type Compet
 // FMT5: the format picker (cards, Show more, plan locks, knobs) is shared with the Division rules card's Format dialog.
 import { formatPickerFields, TILE_ICON_LIVE, TILE_ICON_MOTION, TILE_ICON_PICKED, paywallReasonForStages, useFormatKnobs } from "@/components/v2/format-picker";
 import { formatBoundIssue, formatBoundText, formatKnobsShown, formatMaxGateText, formatPickerView, formatStagesFor, type EntrantCap } from "@/lib/division-builder/format-choice";
+import { plannerBound, plannerClampText } from "@/lib/division-builder/planner-bound";
+import { formatMaxEntrants } from "@/lib/format-max-entrants";
+import { useLimitStep } from "@/components/competition-pass-provider";
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
 import { SportIcon } from "@/components/v2/division-builder/sport-icon";
 import {
@@ -149,9 +152,10 @@ function playableOfferFor(sport: SportOption | undefined, kinds: readonly string
   return sport === undefined ? [] : divisionFormatOffer(templatesForSport(sport.key, offerKinds(sport)).map((t) => t.key), kinds);
 }
 
-/** The plan boxes' bounds (the inputs' own min/max). */
+/** The plan boxes' bounds (the inputs' own min/max). The entrants box has no fixed maximum: it follows the viewer's effective limit
+ *  (`plannerBound`, D8b) and only its minimum is declared here. */
+const PLAN_ENTRANTS_MIN = 2;
 const PLAN_BOUNDS = {
-  entrants: { min: 2, max: 64, whole: true },
   venues: { min: 1, max: 64, whole: true },
   hours: { min: 1, max: 240, whole: false },
 } as const;
@@ -361,7 +365,8 @@ export function DivisionBuilder({
   /** The entrant limit this competition has, read by the page (`getLimit`; `cap` null: no plan limit - Pro, or an Event Pass on this
    *  competition) and whether it is Community's own figure (`entrantCapFor`), the only one the card may name Community for. With it the
    *  picked card states the limit before the wall (plan limits PR 2, B3); without it (a harness, or a limit that could not be read) the
-   *  card says the format's maximum alone. */
+   *  card says the format's maximum alone. The planner's "teams or players" box takes up to the same figure (D8b): the lower of this
+   *  limit and the picked format's maximum, and says why when it cuts a typed number. */
   entrantCap?: EntrantCap;
 }) {
   const msg = useMsg();
@@ -421,8 +426,9 @@ export function DivisionBuilder({
   const [planEntrants, setPlanEntrants] = useState(String(OPENING_PLAN.entrants));
   const [planVenues, setPlanVenues] = useState(String(OPENING_PLAN.venues));
   const [planHours, setPlanHours] = useState(String(OPENING_PLAN.hours));
-  const planEntrantCount = planNumber(planEntrants, PLAN_BOUNDS.entrants);
-  const swissRounds = swissRoundsPicked ?? swissRoundsDefault(planEntrantCount);
+  // D8b (#290): the number the organiser typed when the planner cut it to its bound, so the line that says why outlives the blur that
+  // rewrites the box. Cleared by the next keystroke. The count itself is read below, once the picked format is known.
+  const [planCutFrom, setPlanCutFrom] = useState<number | null>(null);
 
   // --- 3 Division rules ---
   const [variantKey, setVariantKey] = useState(sport ? pickVariant(sport.key, sport.variants) : "");
@@ -451,6 +457,28 @@ export function DivisionBuilder({
       pairRefusal,
     );
   const [onlinePlay, setOnlinePlay] = useState<"off" | "lichess">("off");
+  const onlineShown = onlinePlayShown(sportKey, onlineChessOffered);
+  const lichess = onlineShown && onlinePlay === "lichess";
+  // --- The planner's bound (plan limits PR 4, D8b; walkthrough #290) ---
+  // The box takes up to the viewer's effective limit, the lower of the plan's figure for this competition (the page's `entrantCap`, which
+  // already folds in a pass and a staff limit) and the picked format's maximum: the two figures the picked card states. It was a typed 64,
+  // so 200 read as 64 with no word said and a pass holder (128) was cut short. The format's maximum is read at the field as typed (a
+  // Swiss's rounds follow the field), then the field is held to the bound; the bound is never read from the field it holds.
+  const typedEntrants = planNumber(planEntrants, { min: PLAN_ENTRANTS_MIN, max: Number.POSITIVE_INFINITY, whole: true });
+  const typedStages = formatStagesFor(
+    template,
+    { qualified, swissRounds: swissRoundsPicked ?? swissRoundsDefault(typedEntrants), poolCount, legs, standingsCarry, thirdPlace, bracketReset },
+    typedEntrants,
+    planNumber(planVenues, PLAN_BOUNDS.venues),
+  );
+  const entrantBound = plannerBound(entrantCap?.cap ?? null, typedStages[0] === undefined ? null : formatMaxEntrants(typedStages[0]), lichess);
+  const planEntrantCount = Math.min(typedEntrants, entrantBound.max);
+  const swissRounds = swissRoundsPicked ?? swissRoundsDefault(planEntrantCount);
+  // Said while the typed number is past the bound, and after the blur that wrote the bound into the box, until the next keystroke.
+  const cutFrom = typedEntrants > entrantBound.max ? typedEntrants : planCutFrom !== null && planEntrantCount === entrantBound.max ? planCutFrom : null;
+  // Where the cut points the organiser: the one rule every refusal at this limit reads (`limitStep`); the plan's own prop says whose plan.
+  const limitNextStep = useLimitStep(viewerPlan === "unknown" ? undefined : viewerPlan);
+  const cutText = cutFrom === null ? null : plannerClampText({ bound: entrantBound, typed: cutFrom, step: limitNextStep, firstKind: typedStages[0]?.kind }, msg, locale);
   // Online Chess size: the organiser's pick (null untouched - the size then follows the drafted rounds, `onlineSizeChoice`).
   const [onlineSizePicked, setOnlineSizePicked] = useState<OnlineSize | null>(null);
   // m6 (C9 fix round 1): the server's default - absent ⇒ NULL ⇒ the competition's policy (CreateDivision.camera_policy).
@@ -575,8 +603,6 @@ export function DivisionBuilder({
     const problem = ruleState.problems[0];
     return problem === undefined ? null : configIssueText({ path: [], message: problem.sentence }, msg);
   };
-  const onlineShown = onlinePlayShown(sportKey, onlineChessOffered);
-  const lichess = onlineShown && onlinePlay === "lichess";
   const timeControlKey = lichess ? selectedTimeControlKey(ruleValues, builderCfg) : "";
   // --- Online Chess credits (§8.1, §8.2): the facts the size select is drawn from and the size Create sends. A draft holds no
   // entrants yet, so no places are held; the rounds are the drafted Swiss stages' own (`formatStagesFor` stamps them); the camera
@@ -736,7 +762,7 @@ export function DivisionBuilder({
     try {
       const { phases } = await apiV1<{ phases: PreviewPhase[] }>("/api/v1/format-preview", {
         method: "POST",
-        json: { count: Math.min(64, plan.entrants), stages: buildStages() },
+        json: { count: plan.entrants, stages: buildStages() },
       });
       setPreview({ knobs: drawnFor, phases });
     } catch (err) {
@@ -1235,12 +1261,19 @@ export function DivisionBuilder({
                 <span className="label">{msg("recommend.entrants")}</span>
                 <input
                   type="number"
-                  min={2}
-                  max={64}
+                  min={PLAN_ENTRANTS_MIN}
+                  max={entrantBound.max}
                   value={planEntrants}
-                  onChange={(e) => setPlanEntrants(e.target.value)}
-                  onBlur={() => setPlanEntrants(String(planNumber(planEntrants, PLAN_BOUNDS.entrants)))}
+                  onChange={(e) => {
+                    setPlanEntrants(e.target.value);
+                    setPlanCutFrom(null);
+                  }}
+                  onBlur={() => {
+                    if (typedEntrants > entrantBound.max) setPlanCutFrom(typedEntrants);
+                    setPlanEntrants(String(planEntrantCount));
+                  }}
                   data-testid="division-builder-plan-entrants"
+                  aria-describedby={cutText === null ? undefined : "division-builder-plan-clamp"}
                   className="input min-h-11 w-full"
                 />
               </label>
@@ -1271,6 +1304,11 @@ export function DivisionBuilder({
                 />
               </label>
             </div>
+            {cutText !== null && (
+              <p id="division-builder-plan-clamp" role="status" data-testid="division-builder-plan-clamp" className="mt-2 min-w-0 break-words text-xs text-amber-800">
+                {cutText}
+              </p>
+            )}
           </fieldset>
 
           {formatPickerFields({
