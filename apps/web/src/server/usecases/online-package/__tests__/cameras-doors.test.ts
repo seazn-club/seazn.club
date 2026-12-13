@@ -46,7 +46,8 @@ import { onlinePackageQuote, payOnlinePackage } from "@/server/usecases/online-p
 import { assertCamerasPaidFor, divisionsNeedingCameraUpgrade } from "@/server/usecases/online-package/format";
 import { CAMERA_POLICY_CHANGED } from "@/server/external-play/camera-policy";
 import {
-  balance, buy, CLOCK, freeze, gcPriceOld as gcPrice, liveOf, ocCompetition, ocDivision, ocOrgAtOldRate as ocOrg, packagesOf, pay, refusal, spendTheMonth, suffix, type Org,
+  balance, buy, CLOCK, freeze, gcPriceOld as gcPrice, liveOf, ocCompetition, ocDivision, ocOrg as ocOrgAtCatalogue, ocOrgAtOldRate as ocOrg, oldRatePackage, packagesOf, pay,
+  refusal, spendTheMonth, suffix, type Org,
 } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -116,7 +117,7 @@ describe.skipIf(!HAS_DB)("a PAID division without cameras", () => {
       expect(shape(err), policy).toEqual({
         status: 422,
         code: ONLINE_PACKAGE_CODES.camerasNeedUpgrade,
-        extra: { divisions: [{ id, name, owed: cameraDifference(32) }] },
+        extra: { divisions: [{ id, name, owed: cameraDifference(32) }], owedAt: "package_rate" },
       });
       expect(await storedPolicy(id), `${policy}: the policy was not written`).toBeNull();
       expect(await auditRows(id), `${policy}: no audit row of a change that did not happen`).toBe(0);
@@ -128,6 +129,21 @@ describe.skipIf(!HAS_DB)("a PAID division without cameras", () => {
     // The refusal is the receipt's: it asks for what the real quote answered Yes owes.
     expect((await onlinePackageQuote(o.auth, id, 32, true)).owed, "the gate says what the receipt will ask").toBe(cameraDifference(32));
     expect((await onlinePackageQuote(o.auth, id, 32)).covers, "and the paid package still covers the division").toBe(true);
+  });
+
+  // The refusal is thrown inside the save's transaction, where the catalogue rate cannot be read, so its `owed` is at the package's OWN rate and
+  // says so (`owedAt`); the receipt it points to re-prices at today's. The two differ for a package bought at the old rate: this case pins both.
+  it("a package bought at the old rate beside the catalogue's: the refusal's `owed` is at the package's rate and says so; the receipt asks the catalogue's difference", async () => {
+    const o = await ocOrgAtCatalogue(); // the catalogue's rate of 2
+    await spendTheMonth(o.orgId);
+    await buy(o.orgId, 20);
+    const competitionId = await ocCompetition(o);
+    const d = await ocDivision(o, competitionId);
+    await oldRatePackage(o, d.id, 16, false); // 1 credit paid, at the rate of 1
+    const err = await refusal(patchDivision(o.auth, d.id, { camera_policy: "optional" }));
+    // 16 with the camera at rate 1 is 2, without 1: the refusal says 1. At the catalogue's 2 the camera column is 4: the receipt asks 4 less the 1 paid, 3.
+    expect(shape(err)).toEqual({ status: 422, code: ONLINE_PACKAGE_CODES.camerasNeedUpgrade, extra: { divisions: [{ id: d.id, name: d.name, owed: 1 }], owedAt: "package_rate" } });
+    expect((await onlinePackageQuote(o.auth, d.id, 16, true)).owed, "the receipt re-prices the whole package at today's rate").toBe(3);
   });
 
   it("the difference is the camera column minus the plain one, at every size (16 → 1, 64 → 4)", async () => {
@@ -319,7 +335,7 @@ describe.skipIf(!HAS_DB)("the competition-level judgement: divisionsNeedingCamer
 
     // Refused WHOLE: the assertion throws one error listing both, and it takes the ids in any order.
     const err = await refusal(sql.begin((tx) => assertCamerasPaidFor(tx, ids)) as Promise<void>);
-    expect(shape(err)).toEqual({ status: 422, code: ONLINE_PACKAGE_CODES.camerasNeedUpgrade, extra: { divisions: want } });
+    expect(shape(err)).toEqual({ status: 422, code: ONLINE_PACKAGE_CODES.camerasNeedUpgrade, extra: { divisions: want, owedAt: "package_rate" } });
 
     // The organiser upgrades one: the other is still listed alone. (A repeated id is judged once.)
     await payOnlinePackage(o.auth, paidA.id, { size: 16, expectedOwed: cameraDifference(16), cameras: true });

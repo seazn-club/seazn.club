@@ -64,7 +64,12 @@ export function roundsNeedSize(size: OnlineSize, rounds: number): HttpError {
 /** One division a camera save would leave unpaid for: the division, its name, and the credits the camera price still owes. */
 export type CameraUpgrade = { id: string; name: string; owed: number };
 
-/** 422 ONLINE_CAMERAS_NEED_UPGRADE { divisions }: the Fair-play camera is not paid for on these divisions (all of them, whole). */
+/** What each `owed` of the camera refusal is priced at: the package's OWN rate. The refusal is thrown inside the division save's transaction,
+ *  where the catalogue rate cannot be read (a pooled read), so a package bought at an older rate states a figure the payment does not ask:
+ *  the receipt's "Fair-play camera: Yes" re-prices the whole package at today's rate and owes the difference to what was paid. */
+export const CAMERAS_OWED_AT = "package_rate";
+
+/** 422 ONLINE_CAMERAS_NEED_UPGRADE { divisions, owedAt }: the Fair-play camera is not paid for on these divisions (all of them, whole). */
 export function camerasNeedUpgrade(divisions: readonly CameraUpgrade[]): HttpError {
   return new HttpError(
     422,
@@ -72,7 +77,7 @@ export function camerasNeedUpgrade(divisions: readonly CameraUpgrade[]): HttpErr
       ? `The Fair-play camera is not paid for on ${divisions[0]!.name}: add it to the package first`
       : `The Fair-play camera is not paid for on ${divisions.length} divisions: add it to their packages first`,
     ONLINE_PACKAGE_CODES.camerasNeedUpgrade,
-    { divisions },
+    { divisions, owedAt: CAMERAS_OWED_AT },
   );
 }
 
