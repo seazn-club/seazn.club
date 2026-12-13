@@ -208,9 +208,15 @@ test.describe("the player sweep's word lists", () => {
     let live = 0;
     for (const locale of LOCALES) {
       const values = Object.values(DICT[locale]);
+      // A price on a page is a dictionary sentence with its count put in ("{count} credits"): the dictionary types no figure of its own, so
+      // the price pattern is looked for in each string with every price the leaf can quote filled into its slots - the sentences the page
+      // prints. (A literal "4 credits" in a string was a coincidence of the rate: it held while a price was 1, the stream pack's own line.)
+      const priced = values.flatMap((v) => PRICES.map((p) => v.replace(/\{\w+\}/g, String(p))));
       for (const concept of CONCEPTS) {
         const re = PATTERNS(locale)[concept];
-        const found = values.filter((v) => (v.match(re) ?? []).length > 0).length;
+        const haystack = concept === "price" ? priced : values;
+        expect(haystack.length, `${locale}/${concept}: anti-vacuity: strings read`).toBeGreaterThan(0);
+        const found = haystack.filter((v) => (v.match(re) ?? []).length > 0).length;
         expect(found, `${locale}/${concept}: the pattern occurs in no string of the dictionary - a dead word`).toBeGreaterThan(0);
         live++;
       }
