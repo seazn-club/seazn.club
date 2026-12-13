@@ -11005,6 +11005,9 @@
                       },
                       "prefer_rebuild": {
                         "type": "boolean"
+                      },
+                      "allow_duplicate": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -11252,6 +11255,9 @@
                           "maxLength": 2
                         },
                         "prefer_rebuild": {
+                          "type": "boolean"
+                        },
+                        "allow_duplicate": {
                           "type": "boolean"
                         }
                       },
@@ -11708,6 +11714,9 @@
                                   "additionalProperties": false
                                 }
                               ]
+                            },
+                            "duplicate_name": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -12132,6 +12141,9 @@
                                     "additionalProperties": false
                                   }
                                 ]
+                              },
+                              "duplicate_name": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -12834,6 +12846,9 @@
                       "reason"
                     ],
                     "additionalProperties": false
+                  },
+                  "allow_duplicate": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false

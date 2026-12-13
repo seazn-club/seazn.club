@@ -400,6 +400,8 @@
   "quickMatch.errors.kindNotOffered": "That choice of singles, doubles or team doesn't fit this sport. Choose again.",
   "quickMatch.errors.emailInvalid": "Check the email address, or leave it blank.",
   "quickMatch.errors.nameBlank": "Type a name, not just spaces.",
+  "quickMatch.errors.duplicateSides": "Two sides have the same name. Give each side its own name.",
+  "quickMatch.setup.duplicateName": "{name} is listed twice. Give each side its own name.",
   "quickMatch.errors.unavailable": "Quick matches aren't available right now. Try again later.",
   "quickMatch.errors.generic": "We couldn't start your quick match. Try again.",
   "quickMatch.setup.format": "Format",

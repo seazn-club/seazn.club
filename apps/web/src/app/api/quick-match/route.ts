@@ -195,10 +195,12 @@ export async function POST(req: NextRequest) {
         // Not vacuous: a failed parse always has an issue, and an empty list must not name the email.
         const { issues } = parsed.error;
         const emailOnly = issues.length > 0 && issues.every((issue) => issue.path[0] === "email");
+        // BUG 6: the form refuses a repeated side before posting; a page without its script learns it here.
+        const repeatedSide = issues.length > 0 && issues.every((issue) => issue.message === QUICK_MATCH_ERRORS.DUPLICATE_SIDES);
         throw new FormRefused(
           "the setup form failed the schema",
           { cause: parsed.error },
-          emailOnly ? QUICK_MATCH_ERRORS.EMAIL_INVALID : undefined,
+          emailOnly ? QUICK_MATCH_ERRORS.EMAIL_INVALID : repeatedSide ? QUICK_MATCH_ERRORS.DUPLICATE_SIDES : undefined,
         );
       }
       const visitor = readOrMintVisitor(req.cookies);

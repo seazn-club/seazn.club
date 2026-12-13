@@ -252,6 +252,11 @@ describe.skipIf(!HAS_DB)("POST /api/quick-match: the visitor's language (A-M8: /
     expect(refused.headers.get("location")).toBe("/fr/play?e=QUICK_MATCH_CREATE_FAILED");
     expect(localeCookies(refused)).toEqual([]);
   });
+
+  it("two sides of one name come back to the setup page under their own code (BUG 6)", async () => {
+    const refused = await post(form({ sides: ["Gold Stars", "gold stars"] }));
+    expect(refused.headers.get("location")).toBe("/en/play?e=QUICK_MATCH_DUPLICATE_SIDES");
+  });
 });
 
 // Plan 5 Task 6 (D1): the setup form posts ONE radio, `shape` = league | final | semis, and the route maps it to the create's

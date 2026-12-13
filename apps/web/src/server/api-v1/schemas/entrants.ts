@@ -80,6 +80,9 @@ export const CreateEntrant = z
     // W5 T5 (X-CU-7, RB5-L7): when nothing in the stage has started, redraw it with the late player in it (Rebuild's own body)
     // instead of writing catch-up fixtures. Ignored once play has started (catch-up is then the only way in).
     prefer_rebuild: z.boolean().optional(),
+    // BUG 6: two real people can share a name. Without this a name already held by an entrant still in the field is
+    // refused (409 DUPLICATE_ENTRANT_NAME); with it the organiser has said "add anyway".
+    allow_duplicate: z.boolean().optional(),
   })
   .refine((e) => e.display_name != null || e.team_id != null, {
     message: "display_name is required unless team_id is provided",
@@ -125,9 +128,11 @@ export const PatchEntrant = z
     // when `members` is also present — nothing else in a patch touches a
     // roster.
     eligibility_override: EligibilityOverride,
+    // BUG 6: see CreateEntrant's field. Request metadata for a `display_name` change, never a column.
+    allow_duplicate: z.boolean(),
   })
   .partial()
-  .refine((p) => Object.keys(p).length > 0, "empty patch");
+  .refine((p) => Object.keys(p).some((k) => k !== "allow_duplicate"), "empty patch");
 export type PatchEntrant = z.infer<typeof PatchEntrant>;
 
 export const Entrant = z.object({
@@ -319,4 +324,8 @@ export const PatchedEntrant = Entrant.extend({
 
 /** POST /divisions/{id}/entrants response row: the entrant, plus `late_entry` when it joined a running Swiss or a
  *  drawn root knockout. */
-export const CreatedEntrant = Entrant.extend({ late_entry: LateEntryResult.optional() });
+export const CreatedEntrant = Entrant.extend({
+  late_entry: LateEntryResult.optional(),
+  /** BUG 6: set when this row was added with `allow_duplicate` beside another entrant of the same name. */
+  duplicate_name: z.boolean().optional(),
+});
