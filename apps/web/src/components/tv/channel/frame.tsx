@@ -111,6 +111,7 @@ export function ChannelFrame({
   health,
   reducedMotion,
   back,
+  note,
   children,
 }: {
   data: ChannelData;
@@ -124,6 +125,10 @@ export function ChannelFrame({
   /** The way back, when there is one to go back to: a flow item of the header, between the names and the rail. In flow, so it
    *  has a place of its own and covers nothing, and it keeps that place while it is hidden, so nothing moves when it is shown. */
   back?: ReactNode;
+  /** The screen's keep-awake note, where the browser cannot hold the screen: laid on the frame's own bottom edge, above the sponsors' strip
+   *  when there is one (channel.css `.tvc-note`), so it is the frame's and never the viewport's, whatever shape the screen is. It follows
+   *  the scene in the markup, so it is painted over it. */
+  note?: ReactNode;
   children: ReactNode;
 }): ReactElement {
   const deck = data.divisions.find((d) => d.divisionId === turn.divisionId);
@@ -174,6 +179,7 @@ export function ChannelFrame({
         )}
       </header>
       <main className="tvc-scene">{children}</main>
+      {note}
       {data.sponsors.length > 0 ? (
         <Strip sponsors={data.sponsors} label={words.sponsors}>
           {marker}

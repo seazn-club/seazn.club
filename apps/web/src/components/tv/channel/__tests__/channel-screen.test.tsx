@@ -244,6 +244,160 @@ describe("the way back has a place of its own in the frame's header", () => {
   });
 });
 
+// The keep-awake note ("this browser cannot keep the screen awake...") is up for a few seconds after any input, on a browser with no wake
+// lock. In the chrome's own bottom row it lay over the sponsors' strip (capture review, 2026-12-13): the strip fills the frame's foot, so
+// there is no free line there. The header is no home either (measured in Chrome at 1920, Spanish: with the way back and the rail there
+// are 207px of room for a sentence). It is the FRAME's: drawn by the frame from what the chrome REPORTS (`reportAwake`), laid on the
+// frame's own bottom edge, one line above the sponsors' strip, whose height it reads from the strip's own token. Pinned three ways: what
+// the shell hands the frame (through the real chrome's own report), where the markup puts it, and a stylesheet that ties its place to
+// the frame and the strip, never the viewport. A browser's own measure of the boxes is `e2e/kiosk-board.spec.ts`.
+describe("the keep-awake note is the frame's, on its bottom edge above the strip", () => {
+  const css = readFileSync(new URL("../channel.css", import.meta.url), "utf8");
+  const ruleOf = (selector: string): string => {
+    const start = css.split("\n").findIndex((line) => line === `${selector} {`);
+    expect(start, `channel.css has a rule for ${selector}`).toBeGreaterThanOrEqual(0);
+    const rest = css.split("\n").slice(start + 1);
+    return rest.slice(0, rest.indexOf("}")).join("\n");
+  };
+  const noteOf = (screen: ReturnType<typeof shell>) => (screen.frame() as { note?: ReactElement }).note;
+  const reporter = (screen: ReturnType<typeof shell>) => {
+    const report = propsOf(screen.tree().find((e) => e.type === KioskControls)!)["reportAwake"];
+    expect(report, "premise: the shell asked the chrome to report").toBeTypeOf("function");
+    return report as (state: "on" | "unsupported" | null) => void;
+  };
+
+  it("EMPTY FIRST: before the wake lock has said anything the frame has no note, and the chrome is asked to leave it to the screen", () => {
+    const screen = shell(three());
+    expect(noteOf(screen), "nothing said yet: no note, and no room for one").toBeUndefined();
+    reporter(screen);
+    screen.unmount();
+  });
+
+  it("a browser that cannot hold the screen hands the frame the note, in the chrome's words, in every language; held, silent or held again takes it away", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const words = channelWords(locale).kiosk;
+      const screen = shell(three(), { chrome: words });
+      const report = reporter(screen);
+      report("unsupported");
+      const note = noteOf(screen);
+      expect(note, `${locale}: the frame was handed a note`).toBeDefined();
+      expect(propsOf(note!)).toMatchObject({ "data-testid": "tv-wake-note", role: "status", children: words.wakeLockUnsupported });
+      expect(words.wakeLockUnsupported, `${locale}: there are words`).toBeTruthy();
+      // The sequence: held (a tap won the lock) takes it away, a lock taken back brings it again, a tab that started hidden says nothing.
+      report("on");
+      expect(noteOf(screen), `${locale}: held`).toBeUndefined();
+      report("unsupported");
+      expect(noteOf(screen), `${locale}: taken back`).toBeDefined();
+      report(null);
+      expect(noteOf(screen), `${locale}: silence is not 'unsupported'`).toBeUndefined();
+      screen.unmount();
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every language").toBe(LOCALES.length);
+  });
+
+  it("the REAL chrome reaches the frame: a browser with no wake lock puts the note in the header, one that holds the lock leaves it out", async () => {
+    const settle = async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    const noFullscreen = { supported: () => false, active: () => false, request: async () => {}, exit: async () => {}, subscribe: () => () => {} };
+    const drive = async (wakeLock: boolean) => {
+      const screen = shell(three());
+      const report = reporter(screen);
+      // The chrome as the shell mounted it, run for real: its own wake-lock hook is the producer, the shell's state the consumer.
+      const chrome = renderIsland(
+        KioskControls,
+        {
+          chrome: WORDS.kiosk,
+          revealed: true,
+          fullscreenEnv: noFullscreen,
+          wakeLockEnv: () => ({
+            ...(wakeLock ? { wakeLock: { request: async () => ({ release: async () => {}, addEventListener: () => {} }) } } : {}),
+            visible: () => true,
+            onVisible: () => () => {},
+          }),
+          reportAwake: report,
+        },
+        (n) => walk(n),
+        { hydrate: true },
+      );
+      await settle();
+      const note = noteOf(screen);
+      chrome.unmount();
+      screen.unmount();
+      return note;
+    };
+    expect(await drive(false), "no wake lock: the frame has the note").toBeDefined();
+    expect(await drive(true), "the lock is held: no note").toBeUndefined();
+  });
+
+  it("in the markup: a child of the frame itself, after the scene and before the strip, once, and not in the header or the chrome's row", () => {
+    const sponsored = { ...three(), sponsors: [{ id: "s1", name: "Northfield Sports", url: null, logo: null, poster: null, tier: "title" as const }] };
+    let checked = 0;
+    for (const data of [three(), sponsored]) {
+      const screen = shell(data);
+      reporter(screen)("unsupported");
+      const markup = renderToStaticMarkup(<ChannelFrame {...(screen.frame() as Parameters<typeof ChannelFrame>[0])} />);
+      const at = (needle: string) => markup.indexOf(needle);
+      const header = markup.slice(at('<header class="tvc-bar">'), at("</header>"));
+      expect(header.length, "premise: the header was found").toBeGreaterThan(0);
+      expect(header, "not in the header's row").not.toContain("tv-wake-note");
+      expect(markup.match(/data-testid="tv-wake-note"/g) ?? [], "one note in the whole frame").toHaveLength(1);
+      expect(at('data-testid="tv-wake-note"'), "after the scene, so it is painted over it").toBeGreaterThan(at("</main>"));
+      if (data.sponsors.length > 0) expect(at('class="tvc-strip"'), "and the strip follows it").toBeGreaterThan(at('data-testid="tv-wake-note"'));
+      else expect(markup, "no sponsors, no strip to clear").not.toContain('class="tvc-strip"');
+      expect(markup, "the frame says whether it has a strip, which the stylesheet reads").toContain(`data-strip="${data.sponsors.length > 0 ? "on" : "off"}"`);
+      screen.unmount();
+      checked++;
+    }
+    expect(checked, "anti-vacuity: with a strip and without").toBe(2);
+  });
+
+  it("the other screens that mount the chrome keep its own note: the unavailable screen has no frame to put one in", () => {
+    const island = renderIsland(UnavailableChannel, { labels: keyLabels, health: "live", lang: "en", chrome: WORDS.kiosk, seams: SEAMS }, undefined, { hydrate: true });
+    const chrome = island.tree().find((e) => e.type === KioskControls);
+    expect(chrome, "premise: the chrome is mounted").toBeDefined();
+    expect(propsOf(chrome!)["reportAwake"], "it draws its own note").toBeUndefined();
+    island.unmount();
+  });
+
+  it("in the stylesheet: placed in the frame's own units on its bottom edge, clear of the strip by a gap read from the strip's own height token", () => {
+    const note = ruleOf(".tvc .tvc-note");
+    const struck = ruleOf('.tvc[data-strip="on"] .tvc-note');
+    const frame = ruleOf(".tvc");
+    const strip = ruleOf(".tvc .tvc-strip");
+    const page = ruleOf(".tvc .tvc-strip-page");
+    const scene = ruleOf('.tvc[data-strip="on"] .tvc-scene');
+    const prop = (rule: string, name: string) => new RegExp(`^\\s*${name}:\\s*(.+?);`, "m").exec(rule)?.[1];
+    // Inside the frame, in its own unit: never the viewport's corner, so a letterboxed screen moves it with the frame.
+    expect(prop(note, "position"), "laid on the frame (the frame is the containing block)").toBe("absolute");
+    expect(ruleOf(".tvc"), "the frame is the containing block").toMatch(/position:\s*relative;/);
+    for (const name of ["left", "bottom", "max-width"]) expect(prop(note, name), `${name} is in the frame's unit`).toMatch(/^[\d.]+cqw$/);
+    expect(parseFloat(prop(note, "max-width")!), "never wider than the frame").toBeLessThan(100);
+    const forbidden = ["fixed", "vw", "vh", "dvh"];
+    for (const name of ["position", "left", "bottom", "max-width"]) for (const word of forbidden) expect(prop(note, name), `${name} is not ${word}`).not.toContain(word);
+    // The strip's height is ONE token, read by the strip, its pages, the scene that stops above it, and the note.
+    const token = /^\s*--tvc-strip-h:\s*([\d.]+)cqw;/m.exec(frame);
+    expect(token, "the frame declares the strip's height once").not.toBeNull();
+    for (const [what, rule, name] of [["the strip", strip, "height"], ["its pages", page, "height"], ["the scene", scene, "bottom"]] as const) {
+      expect(prop(rule, name), `${what} reads the token`).toBe("var(--tvc-strip-h)");
+    }
+    const lift = /^calc\(var\(--tvc-strip-h\) \+ ([\d.]+)cqw\)$/.exec(prop(struck, "bottom") ?? "");
+    expect(lift, "above a strip, the note's bottom is the token plus a gap").not.toBeNull();
+    const [stripH, gap, bare] = [Number(token![1]), Number(lift![1]), parseFloat(prop(note, "bottom")!)];
+    expect(gap, "a gap, so it does not touch the strip").toBeGreaterThan(0);
+    expect(stripH + gap, "its bottom edge is above the strip's top edge").toBeGreaterThan(stripH);
+    expect(bare, "with no strip it keeps to the foot of the frame, the chrome's own row").toBeLessThan(stripH);
+    // Hidden by opacity alone: the header and the scene never move as it comes and goes, and it is never in the way of a pointer.
+    expect(prop(note, "pointer-events")).toBe("none");
+    const hidden = ruleOf('.tv-screen[data-revealed="false"] .tvc .tvc-note');
+    expect(hidden, "hidden by opacity").toMatch(/opacity:\s*0;/);
+    expect(hidden, "never taken out of the flow").not.toMatch(/display:|visibility:|position:/);
+  });
+});
+
 describe("the keys (the old board's own, over the channel's turns)", () => {
   it("Escape leaves the screen, but not while it is full, where the key means leave full screen", () => {
     const doc: { fullscreenElement: object | null } = { fullscreenElement: {} };

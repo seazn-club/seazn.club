@@ -256,6 +256,44 @@ describe("the screen-awake note", () => {
   });
 });
 
+// A screen with a frame of its own (the hall TV channel) has no free corner for a sentence: it draws the note itself, in the header's row,
+// and the chrome only tells it what the wake lock said (`reportAwake`). Capture review, 2026-12-13: the chrome's own note lay over the
+// sponsors' strip.
+describe("a screen that draws the note itself (reportAwake)", () => {
+  const mountReporting = (awake: ReturnType<typeof fakeAwake>, said: unknown[]) =>
+    renderIsland(KioskControls, { chrome: CHROME, revealed: true, fullscreenEnv: fakeFullscreen().env, wakeLockEnv: awake.make, reportAwake: (s: unknown) => void said.push(s) }, (n) => walk(n), { hydrate: true });
+
+  it("draws no note of its own where the browser cannot hold the screen, and tells the screen the state: silence at load, then unsupported", async () => {
+    const said: unknown[] = [];
+    const island = mountReporting(fakeAwake({ supported: false }), said);
+    await settle();
+    expect(said, "told once per change, the first being 'nothing said yet'").toEqual([null, "unsupported"]);
+    expect(byId(island, "tv-wake-note"), "the note is the screen's now").toBeUndefined();
+    expect(byId(island, "tv-fullscreen"), "the button stays the chrome's").toBeDefined();
+  });
+
+  it("a tap that wins the lock tells the screen it is held (the second call), and a render in between tells it nothing new", async () => {
+    const said: unknown[] = [];
+    const awake = fakeAwake();
+    awake.request.mockRejectedValueOnce(Object.assign(new Error("denied"), { name: "NotAllowedError" }));
+    const island = mountReporting(awake, said);
+    await settle();
+    expect(said).toEqual([null, "unsupported"]);
+    island.rerender({ chrome: CHROME, revealed: false, fullscreenEnv: fakeFullscreen().env, wakeLockEnv: awake.make, reportAwake: (s: unknown) => void said.push(s) });
+    await settle();
+    expect(said.length, "a render says nothing: the state did not change").toBe(2);
+    tap(byId(island, "tv-fullscreen")!);
+    await settle();
+    expect(said, "the tap asked again and held").toEqual([null, "unsupported", "on"]);
+  });
+
+  it("is the pair of the chrome's own note: with no reporter the chrome still draws it", async () => {
+    const own = mount({ awake: fakeAwake({ supported: false }) });
+    await settle();
+    expect(byId(own.island, "tv-wake-note"), "no reportAwake: the chrome's own note").toBeDefined();
+  });
+});
+
 describe("where the chrome sits", () => {
   it("is the bottom corners unless the screen asks otherwise, and says where it was asked to sit", () => {
     const place = (placement?: "top" | "inline") => {

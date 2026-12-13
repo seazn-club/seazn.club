@@ -26,6 +26,8 @@
   /* Second-rank words a hall still has to read: courts, rounds, how a match ended. */
   --tvc-soft: color-mix(in srgb, var(--sport-ink) 86%, transparent);
   --tvc-line: color-mix(in srgb, var(--sport-ink) 13%, transparent);
+  /* The sponsors' strip's height: the scene stops above it and the keep-awake note rides on it (a descendant reads `cqw` against this frame). */
+  --tvc-strip-h: 5.6cqw;
 }
 
 .tvc .tvc-floor {
@@ -241,14 +243,14 @@
   overflow: hidden;
 }
 .tvc[data-strip="on"] .tvc-scene {
-  bottom: 5.6cqw;
+  bottom: var(--tvc-strip-h);
 }
 .tvc .tvc-strip {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 5.6cqw;
+  height: var(--tvc-strip-h);
   display: flex;
   align-items: center;
   gap: 2cqw;
@@ -279,7 +281,7 @@
   display: flex;
   align-items: center;
   gap: 2cqw;
-  height: 5.6cqw;
+  height: var(--tvc-strip-h);
 }
 .tvc .tvc-sponsor-cell {
   display: flex;
@@ -1204,4 +1206,39 @@
 .tvc .tvc-back-icon {
   width: 1.1em;
   height: 1.1em;
+}
+
+/* The keep-awake note, drawn only where the browser cannot hold the screen awake, up with the way back. It lay in the chrome's own bottom
+   row, over the sponsors' strip, which fills the frame's foot (capture review, 2026-12-13). The header is no home for it either: with the
+   way back and a long language's rail there are 207px of room for a sentence (measured, Spanish at 1920). So it is the FRAME's, laid on the
+   frame's own bottom edge, never the viewport's: one line on the scene's foot, directly above the sponsors' strip when there is one (its
+   height is the strip's own token, `--tvc-strip-h`, so the two cannot drift apart), left of where the full screen button is. It is the one
+   thing on the screen that may cover the scene, and only its bottom edge, and only while the chrome is up. */
+.tvc .tvc-note {
+  position: absolute;
+  left: 1.6cqw;
+  bottom: 1.2cqw;
+  max-width: 82cqw;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.35cqw 0.9cqw;
+  border-radius: 0.6cqw;
+  font: 600 clamp(11px, 1cqw, 24px) / 1.25 var(--font-tv, "Archivo", "Arial Narrow", system-ui, sans-serif);
+  color: white;
+  background: rgb(0 0 0 / 0.72);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.35s ease;
+}
+.tvc[data-strip="on"] .tvc-note {
+  bottom: calc(var(--tvc-strip-h) + 0.8cqw);
+}
+.tv-screen[data-revealed="false"] .tvc .tvc-note {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tvc .tvc-note {
+    transition: none;
+  }
 }
