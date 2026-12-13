@@ -255,6 +255,13 @@ export function entrantCapFor(
  *    null: neither states one). */
 export type CapLine = { kind: "none" } | { kind: "format"; max: number } | { kind: "plan"; cap: number; max: number | null };
 
+/** The format's side of every entrant line the builder draws (the picked card's, and the planner's bound, D8b): the picked format's maximum
+ *  (`formatMaxEntrants`; null: it has none). An online chess division is held to the online maximum on every plan
+ *  (`ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION`; no plan lifts it), so its side is the smaller of the two - whatever the format could start. */
+export function formatSideMax(pickedMax: number | null, online: boolean): number | null {
+  return online ? Math.min(pickedMax ?? ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION) : pickedMax;
+}
+
 /** The one rule of the line. `planCap` is the plan's limit (null: none), `pickedMax` the picked format's maximum
  *  (`formatMaxEntrants`; null: it has none). The Community-and-Pro line applies only where the format can start MORE than the plan
  *  allows (`max === null || max > planCap`): below that, Pro adds nothing for this format and the line is the format's maximum alone.
@@ -268,9 +275,7 @@ export function capLine(
   notIncluded = false,
   proFigure: number | null = null,
 ): CapLine {
-  // An online chess division is held to the online maximum on every plan (`ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION`; no plan lifts it), so
-  // the format's side of the line is the smaller of its maximum and that one - whatever the format could start.
-  const max = online ? Math.min(pickedMax ?? ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION, ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION) : pickedMax;
+  const max = formatSideMax(pickedMax, online);
   // A format the organiser's plan does not include (the card carries the Pro badge): the plan's figure is no statement about it, so no plan
   // is named - the format's own maximum, or nothing for a format with none.
   if (notIncluded) return max === null ? { kind: "none" } : { kind: "format", max };
