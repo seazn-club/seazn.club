@@ -17,8 +17,11 @@ export type AutoStartRefusal = (typeof AUTO_START_REFUSALS)[number];
  *  which is never stored. The billing freeze refuses the start with a 402 and the column's closed vocabulary (V431's CHECK)
  *  keeps that as `not_entitled` — "phone streaming is switched off for this organisation", false on a frozen competition. The
  *  read serves the freeze's own word while the competition IS frozen (PB2 re-review 1, m10; `streamPhone`), so no migration
- *  widens the column for a reason the competition's own state already answers. */
-export const AUTO_SERVED_REFUSALS = [...AUTO_START_REFUSALS, "competition_frozen"] as const;
+ *  widens the column for a reason the competition's own state already answers.
+ *  `courts_at_once` (plan limits PR 4, D2 fix 1, I1) the same way: the limit's refusal is stored as `unavailable`, and the read serves
+ *  the limit's own word while the organisation's courts are all streaming (`courtsAtOnceHeld`). Never on the capture wire, whose closed
+ *  list old phone builds parse (CAPTURE_AUTO_REFUSALS): the court phone keeps `unavailable`. */
+export const AUTO_SERVED_REFUSALS = [...AUTO_START_REFUSALS, "competition_frozen", "courts_at_once"] as const;
 export type AutoServedRefusal = (typeof AUTO_SERVED_REFUSALS)[number];
 
 /** The phone's own switch (capture A4): `automatic` is the only value that lets the server start or stop for it. */

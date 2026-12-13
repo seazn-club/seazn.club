@@ -195,6 +195,21 @@ describe("the phone's status chip", () => {
     expect(html).toContain(esc(t(dict, "stream.auto.refused", { reason: t(dict, "stream.auto.refusal.no_credit") })));
   });
 
+  // D2 fix 1 (I1): the courts limit's refusal is served with the limit, and the card says the number in the plural it takes (the
+  // owner's wording, typed here) — never "the streaming service is unavailable". Without the number (a guard: the server sends it
+  // with the word), the line that names no cause, never a sentence with a hole.
+  it("a refusal for the courts limit says the plan's number of courts, in the plural it takes; with no number, the cause-free retry line", () => {
+    const card = (over: Partial<MatchDayCourtStream>) => focus(court({ stream_link: link({ refusal: "courts_at_once", ...over }) }));
+    const one = card({ courts_limit: 1 });
+    expect(one).toContain('data-refusal="courts_at_once"');
+    expect(one).toContain(esc("Automatic start couldn't begin: Your plan streams 1 court at a time. End a court's stream to start this match."));
+    expect(card({ courts_limit: 4 })).toContain(esc("Automatic start couldn't begin: Your plan streams up to 4 courts at a time. End a court's stream to start this match."));
+    const none = card({});
+    expect(none).toContain(esc(t(dict, "stream.auto.refused", { reason: t(dict, "stream.auto.refusal.retry") })));
+    expect(none).not.toContain("{count}");
+    expect(none).not.toContain(esc(t(dict, "stream.auto.refusal.unavailable")));
+  });
+
   it("names the last minute of the day, not the midnight that would read as already over", () => {
     expect(lastWorkingMinute("2026-11-01T00:00:00.000Z")).toBe("2026-10-31T23:59:00.000Z");
   });

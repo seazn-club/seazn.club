@@ -7,7 +7,8 @@
 // (`LiveBadge`): nothing but a live stream is red, so a phone that dropped out is amber, never red.
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { fmtPublicTime } from "@/lib/format";
-import { t } from "@/lib/i18n-runtime";
+import { plural, t } from "@/lib/i18n-runtime";
+import { AUTO_COURTS_AT_ONCE_PLURAL } from "@/lib/stream-session-view";
 import { lastWorkingMinute, phoneKey } from "@/lib/match-day/court-stream";
 import type { MatchDayCourtStream } from "@/lib/match-day/types";
 import { CourtTailCountdown } from "./court-tail-countdown";
@@ -68,9 +69,20 @@ export function CourtPhoneStatus({
       )}
       {link.refusal !== null && (
         <p data-testid="md-cs-refusal" data-refusal={link.refusal} className="mt-2 text-xs font-medium text-amber-900 [overflow-wrap:anywhere]">
-          {t(dict, "stream.auto.refused", { reason: t(dict, `stream.auto.refusal.${link.refusal}`) })}
+          {t(dict, "stream.auto.refused", { reason: refusalReason(dict, locale, link.refusal, link.courts_limit) })}
         </p>
       )}
     </div>
   );
+}
+
+/** The refused automatic start's reason, in the stream panel's words. D2 fix 1 (I1): the courts limit is counted by the limit the
+ *  server serves with it (the panel's `AUTO_COURTS_AT_ONCE_PLURAL`); without one (a guard, not a path) the line that names no cause. */
+function refusalReason(
+  dict: Dict, locale: Locale, refusal: NonNullable<MatchDayCourtStream["refusal"]>, courtsLimit: number | undefined,
+): string {
+  if (refusal === "courts_at_once") {
+    return courtsLimit === undefined ? t(dict, "stream.auto.refusal.retry") : plural(dict, AUTO_COURTS_AT_ONCE_PLURAL, courtsLimit, locale);
+  }
+  return t(dict, `stream.auto.refusal.${refusal}`);
 }

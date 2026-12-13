@@ -11809,6 +11809,8 @@ export type DictionaryKey =
   | "stream.auto.liveLineSeconds.other"
   | "stream.auto.operatorHint"
   | "stream.auto.refusal.competition_frozen"
+  | "stream.auto.refusal.courts_at_once.one"
+  | "stream.auto.refusal.courts_at_once.other"
   | "stream.auto.refusal.destination_in_use"
   | "stream.auto.refusal.no_credit"
   | "stream.auto.refusal.no_destination"

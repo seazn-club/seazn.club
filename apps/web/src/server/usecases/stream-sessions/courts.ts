@@ -3,7 +3,7 @@ import "server-only";
 // against (see ./index.ts).
 import { sql, type Tx } from "@/lib/db";
 import { getLimit } from "@/lib/entitlements";
-import { COURT_HOLDING_STATES } from "@/server/relay/domain/session";
+import { COURT_HOLDING_STATES, courtsFull } from "@/server/relay/domain/session";
 
 /** The catalogue key (V577 §2): Community 1, Pro 4, Event Pass 8. NULL is unlimited. */
 export const COURTS_AT_ONCE_KEY = "streaming.courts_at_once.max";
@@ -29,4 +29,17 @@ export async function countCourtSessions(exec: Tx | typeof sql, orgId: string, e
        and state in ${exec([...COURT_HOLDING_STATES])}
        and (${exceptCourtLinkId}::uuid is null or court_link_id is distinct from ${exceptCourtLinkId}::uuid)`;
   return row!.n;
+}
+
+/** D2 fix 1 (I1): the limit, when a start of `competitionId` would be refused `courts_at_once` NOW; else null. The automatic start
+ *  stores that refusal as V431's `unavailable` (its closed list has no word for it, and old phone builds read the same list), the
+ *  word Seazn's own storage and ingest refusals also store. A read that finds `unavailable` asks this: when the organisation's courts
+ *  are all streaming, the next attempt meets the limit before anything else that stores `unavailable` (admission weighs the courts
+ *  before the destination and the storage), so the limit IS the reason now, whichever refusal wrote the word. The same two facts and
+ *  the same comparison (`courtsFull`) as admission, with the start's own court link left out as the start leaves it out. Outside any
+ *  transaction; read-only. */
+export async function courtsAtOnceHeld(orgId: string, competitionId: string, exceptCourtLinkId: string | null): Promise<number | null> {
+  const max = await courtsAtOnceMax(orgId, competitionId);
+  if (max === null) return null;
+  return courtsFull({ streaming: await countCourtSessions(sql, orgId, exceptCourtLinkId), max }) ? max : null;
 }

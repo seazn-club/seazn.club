@@ -399,6 +399,10 @@ export const StreamPhone = z
          *  result in every mode, so its replay is moved. The live line names the Seazn one in its own words, because the phone may
          *  not be automatic. Null when neither applies, or with no open session; a reader that finds it absent reads `result`. */
         stopRule: z.enum(["result", "seazn"]).nullable().optional(),
+        /** Plan limits PR 4, D2 fix 1 (I1): the organisation's courts-at-once limit for this match, read now (a downgrade since the
+         *  refusal reads the new figure), so the panel can say it. Present exactly when `refusal` is `courts_at_once`; absent
+         *  otherwise, never null. */
+        courtsLimit: z.number().int().min(0).optional(),
       })
       .strict()
       .nullable(),

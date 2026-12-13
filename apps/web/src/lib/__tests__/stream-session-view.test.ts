@@ -39,7 +39,7 @@ import {
   COURTS_AT_ONCE_PLURAL, createErrorLimit,
   destinationWarning, durationLabel, elapsedLabel, healthChips, outputElapsedMs, phoneNoSignal, phoneStrip, phoneTabState,
   readyStateOf, reconnectReasonOf, restartLine, failReasonKey, youtubeLinkOf,
-  AUTO_REFUSAL_KEYS, AUTO_REFUSAL_REMEDY, AUTO_WONT_START_KEY, HEALTH_KEYS, NOT_READY_KEYS, TAKEOVER_NOTICE_MS, autoOperatorHint, autoRefusalStrip, autoStopLine, autoSwitchNote,
+  AUTO_COURTS_AT_ONCE_PLURAL, AUTO_REFUSAL_KEYS, AUTO_REFUSAL_REMEDY, AUTO_WONT_START_KEY, HEALTH_KEYS, NOT_READY_KEYS, TAKEOVER_NOTICE_MS, autoOperatorHint, autoRefusalStrip, autoStopLine, autoSwitchNote,
   healthLine, phoneDetails, takeoverLineKey, takeoverNotice, type PhoneLinePart, type TakeoverAct,
   PRESENCE_WATCH_START, W5_REFUSAL_CODES, isW5Refusal, presenceAfterRefusal, readClearsW5, type CreateFailureCode, type PresenceWatch,
   YOUTUBE_REFUSAL_FIX, youtubeRefusalOf, autoDestinationOf, YOUTUBE_STATUS_LINES, youtubeStatusLineOf,
@@ -1185,7 +1185,7 @@ describe("PR-2 §7.4 — the strip under the chain (Option A: one line; an amber
 });
 
 describe("PR-2 §7.4 — the automatic start's refusal (served only while it could still fire — the server's gate)", () => {
-  it("the tables are total over the domain's AUTO_SERVED_REFUSALS (the stored words and the freeze's served one); each reason reads the manual refusal's own sentence; the remedies are Buy credits and Manage destinations", () => {
+  it("the tables are total over the domain's AUTO_SERVED_REFUSALS (the stored words, the freeze's served one and the courts limit's); each reason reads the manual refusal's own sentence; the remedies are Buy credits and Manage destinations", () => {
     expect(Object.keys(AUTO_REFUSAL_KEYS).sort()).toEqual([...AUTO_SERVED_REFUSALS].sort());
     const SPEC: Record<string, [string, "buy" | "manage" | undefined]> = {
       no_credit: ["You need a Seazn credit to go live.", "buy"],
@@ -1195,20 +1195,43 @@ describe("PR-2 §7.4 — the automatic start's refusal (served only while it cou
       unavailable: ["The streaming service is unavailable. Try again in a minute.", undefined],
       // PB2 re-review 1, m10: the freeze's refusal reads the manual Go live's own sentence (m5), not "phone streaming is off".
       competition_frozen: ["This competition is over your plan's limit on active competitions, so it can't start a new stream. A stream already running keeps going. Archive a competition or upgrade your plan.", undefined],
+      // D2 fix 1 (I1): served with the limit the server reads now (4 here), never "the streaming service is unavailable".
+      courts_at_once: ["Your plan streams up to 4 courts at a time. End a court's stream to start this match.", undefined],
     };
     let checked = 0;
     for (const r of AUTO_SERVED_REFUSALS) {
-      const strip = autoRefusalStrip(readModel({ auto: { enabled: true, refusal: r, wontStart: null, stopApplies: null } }))!;
+      const strip = autoRefusalStrip(readModel({ auto: { enabled: true, refusal: r, wontStart: null, stopApplies: null, ...(r === "courts_at_once" ? { courtsLimit: 4 } : {}) } }))!;
       expect([strip.tone, strip.lead, strip.remedy], r).toEqual(["amber", "stream.auto.refused", SPEC[r]![1]]);
-      expect(msg(strip.lead!, { reason: msg((strip.leadVars as { reason: string }).reason) }), r).toBe(`Automatic start couldn't begin: ${SPEC[r]![0]}`);
+      const v = strip.leadVars as { reason: string } | { reasonPlural: string; count: number };
+      const reason = "reasonPlural" in v ? msgPlural(v.reasonPlural, v.count) : msg(v.reason);
+      expect(msg(strip.lead!, { reason }), r).toBe(`Automatic start couldn't begin: ${SPEC[r]![0]}`);
       expect(AUTO_REFUSAL_REMEDY[r], r).toBe(SPEC[r]![1]);
       checked++;
     }
     expect(checked).toBe(AUTO_SERVED_REFUSALS.length);
-    // B7 review M-7: the exact count — the lead, the remedy and one distinct key per refusal, in every locale.
-    const keys = ["stream.auto.refused", "stream.auto.buyCredits", ...new Set(Object.values(AUTO_REFUSAL_KEYS))];
-    expect(keys.length, "one distinct reason key per refusal").toBe(2 + AUTO_SERVED_REFUSALS.length);
-    expect(inEveryLocale(keys)).toBe(8 * LOCALES.length);
+    expect(checked).toBe(7);
+    // B7 review M-7: the exact count — the lead, the remedy and one distinct key per refusal, in every locale; the courts limit's
+    // plural family names its `.other` in the table, and its `.one` is checked beside it.
+    const keys = ["stream.auto.refused", "stream.auto.buyCredits", ...new Set(Object.values(AUTO_REFUSAL_KEYS)), `${AUTO_COURTS_AT_ONCE_PLURAL}.one`];
+    expect(keys.length, "one distinct reason key per refusal").toBe(3 + AUTO_SERVED_REFUSALS.length);
+    expect(inEveryLocale(keys)).toBe(10 * LOCALES.length);
+  });
+
+  // D2 fix 1 (I1): the limit's refusal is stored as `unavailable` and served as `courts_at_once` with the limit read now. The strip says
+  // the number in the plural it takes, as the Go live panel does; without the number (a guard: the server sends it with the word) it is
+  // the line that names no cause, never "the streaming service is unavailable" and never a sentence with a hole.
+  it("courts_at_once is counted by the served limit — 1 court, 4 courts — in the plural each takes; with no limit, the cause-free retry line", () => {
+    const say = (courtsLimit?: number) => {
+      const strip = autoRefusalStrip(readModel({ auto: { enabled: true, refusal: "courts_at_once", wontStart: null, stopApplies: null, ...(courtsLimit === undefined ? {} : { courtsLimit }) } }))!;
+      const v = strip.leadVars as { reason: string } | { reasonPlural: string; count: number };
+      return msg(strip.lead!, { reason: "reasonPlural" in v ? msgPlural(v.reasonPlural, v.count) : msg(v.reason) });
+    };
+    expect(say(1)).toBe("Automatic start couldn't begin: Your plan streams 1 court at a time. End a court's stream to start this match.");
+    expect(say(4)).toBe("Automatic start couldn't begin: Your plan streams up to 4 courts at a time. End a court's stream to start this match.");
+    expect(say(8)).toBe("Automatic start couldn't begin: Your plan streams up to 8 courts at a time. End a court's stream to start this match.");
+    expect(say()).toBe(`Automatic start couldn't begin: ${msg("stream.auto.refusal.retry")}`);
+    expect(say()).not.toContain("unavailable");
+    expect(say()).not.toContain("{count}");
   });
 
   // B7 review M-6: the reason follows "…couldn't begin:" mid-sentence — es/fr/nl open it in lower case; English reads the
