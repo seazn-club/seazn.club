@@ -119,7 +119,7 @@ describe("getting-started/add-a-division.md: the Format step's limit line (B3)",
     const community = plain(ui["divBuilder.card.capCommunity"]!);
     const format = plain(ui["divBuilder.card.maxEntrants"]!);
     const [before, afterCap] = community.split("{cap}");
-    // "Community: up to {cap} entrants · Pro: up to {max}": the page quotes everything up to the format's figure.
+    // "Community: up to {cap} teams or players · Pro: up to {max}": the page quotes everything up to the format's figure.
     expect(para, "the Community sentence, up to the format's figure").toContain(`"${before}{{plan:entrants.per_division.max:community}}${afterCap!.replace(" {max}", "")}"`);
     expect(para, "the format-only sentence's lead").toContain(`"${format.replace(" {max} entrants", "")}"`);
     let checked = 0;

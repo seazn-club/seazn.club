@@ -6,6 +6,7 @@ import enUi from "@/dictionaries/en/ui.json";
 import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
+import { featureReason } from "@/lib/feature-copy";
 
 const LOCALES = [
   { locale: "en", ui: enUi as Record<string, string> },
@@ -63,7 +64,7 @@ describe("the builder's Community line: where it may break", () => {
 describe("the builder's Community line (B3 wording): a format with no maximum does not promise one", () => {
   it("English: Pro has no limit, in the owner's words", () => {
     // The owner's sentence (task B4 addendum, 2026-12-07), written out; the non-breaking spaces are read as plain ones.
-    expect(enUi["divBuilder.card.capCommunityNoMax"]!.replaceAll(NBSP, " ")).toBe("Community: up to {cap} entrants · Pro: no limit");
+    expect(enUi["divBuilder.card.capCommunityNoMax"]!.replaceAll(NBSP, " ")).toBe("Community: up to {cap} teams or players · Pro: no limit");
   });
 
   it("every language: the Pro half names no maximum and carries no figure", () => {
@@ -78,5 +79,53 @@ describe("the builder's Community line (B3 wording): a format with no maximum do
       checked++;
     }
     expect(checked, "anti-vacuity: four languages").toBe(LOCALES.length);
+  });
+});
+
+// Plan limits PR 4, D8 (owner decision 2026-12-13): the limit counts PLACES, one team, pair or player each, so every sentence an organiser
+// reads about it says "teams or players", never "entrants" (a squad's members are not places). The first pass renamed the plan cards; the
+// review (M2) found the builder line, the desk strip, the registration capacity note and the pass ladder still saying "entrants".
+describe("every sentence about the plan's limit on places says 'teams or players'", () => {
+  const KEYS = [
+    "divBuilder.card.capCommunity",
+    "divBuilder.card.capCommunityNoMax",
+    "upgrade.ladder.entrantsCapped",
+    "planCap.at",
+    "planCap.specialAt",
+    "planCap.staffAt",
+    "reg.hub.config.capacityOverPlan.one",
+    "reg.hub.config.capacityOverPlan.other",
+    "upgrade.limit.entrants",
+    "templates.gallery.overLimit",
+    "reg.promote.planLimit.one",
+    "reg.promote.planLimit.other",
+    "reg.hub.registrants.createTeam.planLimit.one",
+    "reg.hub.registrants.createTeam.planLimit.other",
+  ] as const;
+  const NEW_WORDS: Record<string, RegExp> = {
+    en: /teams? or players?/i,
+    es: /equipos? o jugador(es)?/i,
+    fr: /équipes? ou joueurs?/i,
+    nl: /teams? of spelers?/i,
+  };
+  const OLD_WORDS: Record<string, RegExp> = { en: /entrant/i, es: /participante/i, fr: /participant/i, nl: /deelnemer/i };
+
+  it("in four languages, with the old word gone", () => {
+    let checked = 0;
+    for (const { locale, ui } of LOCALES) {
+      for (const key of KEYS) {
+        const text = ui[key]!;
+        expect(text, `${locale} ${key}`).toBeTruthy();
+        expect(text, `${locale} ${key}: says teams or players`).toMatch(NEW_WORDS[locale]!);
+        expect(text, `${locale} ${key}: no 'entrant' left`).not.toMatch(OLD_WORDS[locale]!);
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: every key in every language").toBe(KEYS.length * LOCALES.length);
+  });
+
+  it("the desk's generic refusal (an English constant, the gate's reason) says it too", () => {
+    expect(featureReason("entrants.per_division.max")).toMatch(NEW_WORDS.en!);
+    expect(featureReason("entrants.per_division.max")).not.toMatch(OLD_WORDS.en!);
   });
 });

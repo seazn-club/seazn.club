@@ -192,7 +192,7 @@ describe("PassRungLadder — what the buyer is shown", () => {
   it("leads each rung with the entrant and division difference", () => {
     const { html } = ladder();
     expect(html).toContain("Up to 10 divisions");
-    expect(html).toContain("128 entrants each");
+    expect(html).toContain("128 teams or players each");
   });
 
   it("says Format maximum, never Unlimited, for a pass whose entrants cap is NULL (the same words as the table below it)", () => {
@@ -204,7 +204,7 @@ describe("PassRungLadder — what the buyer is shown", () => {
     expect(html).toContain(formatMax.replace(/'/g, "&#x27;"));
     expect(html).not.toMatch(/Unlimited entrants/i);
     // The positive pair: a finite cap still prints its number, and a NULL DIVISIONS cell is still "Unlimited divisions".
-    expect(ladder().html).toContain("128 entrants each");
+    expect(ladder().html).toContain("128 teams or players each");
     const nullDivisions = ladder({ options: [{ ...OPTIONS[0]!, divisions: null }] }).html;
     expect(nullDivisions).toContain("Unlimited divisions");
   });

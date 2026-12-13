@@ -30,7 +30,7 @@ export const FEATURE_REASONS: Record<string, string> = {
   "members.max": "You've reached your plan's team-member seats.",
   "competitions.max_active": "Your plan's active-competition limit is reached.",
   "divisions.per_competition.max": "Adding another division needs a bigger plan.",
-  "entrants.per_division.max": "This division is at your plan's entrant limit.",
+  "entrants.per_division.max": "This division is at your plan's limit on teams or players.",
   // "All stages are free" (owner ruling 2026-10-20, V471): the stage count is
   // unlimited on every plan, so "needs a bigger plan" would send a reader to
   // buy an upgrade that changes nothing. The only refusal left is a staff
