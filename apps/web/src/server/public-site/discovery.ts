@@ -27,7 +27,8 @@ export interface DiscoveryLiveFixture {
 }
 
 /** The /live floodlit wall: every in-play fixture across discoverable
- *  competitions, page-sized cap. Summary comes from match_states via
+ *  competitions, page-sized cap, less any match idle for 24 hours
+ *  (`live_stale`, V585). Summary comes from match_states via
  *  public_fixtures_v: render-agnostic score lines, never person data. */
 export const getDiscoveryLiveAll = unstable_cache(
   async (): Promise<DiscoveryLiveFixture[]> => {
@@ -42,7 +43,7 @@ export const getDiscoveryLiveAll = unstable_cache(
       from public_discovery_v disc
       join public_divisions_v d on d.competition_id = disc.id
       join public_fixtures_v f on f.division_id = d.id
-      where f.status = 'in_play'
+      where f.status = 'in_play' and not f.live_stale
       order by f.scheduled_at nulls last, f.id
       limit 60`;
     return rows.map(({ summary, ...r }) => ({

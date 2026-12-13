@@ -287,6 +287,9 @@ export interface PublicFixture {
   id: string;
   /** W4 (V499): when the organiser ruled this unplayed final a JOINT title (status decided, outcome null); else null. */
   joint_winners_at?: string | null;
+  /** V585 (#240): in play but not scored for 24 hours, so not live (`isLiveFixture`, lib/live-staleness.ts). Optional:
+   *  hand-built literals and older cached documents have none, and read as not stale. */
+  live_stale?: boolean;
   division_id: string;
   stage_id: string;
   pool_id: string | null;
@@ -606,7 +609,8 @@ export interface PublicOrgCompetition extends PublicCompetition {
  * `in_play` counts `in_play` fixtures through `public_divisions_v`, and the
  * join is what makes it a PUBLIC count: `public_fixtures_v` filters on the
  * competition's visibility only, so it still returns the fixtures of an
- * ARCHIVED division, which the public pages do not show (V262).
+ * ARCHIVED division, which the public pages do not show (V262). A match idle
+ * for 24 hours (`live_stale`, V585) is not counted.
  *
  * Order (owner ruling 2026-09-17): three tiers, each read off the chip its card
  * shows — a match in play ("{count} live now") first, then marked `live` with
@@ -627,7 +631,7 @@ export async function listOrgHomeCompetitions(orgId: string): Promise<PublicOrgC
            (select count(*)::int
               from public_fixtures_v f
               join public_divisions_v d on d.id = f.division_id
-             where d.competition_id = c.id and f.status = 'in_play') as in_play
+             where d.competition_id = c.id and f.status = 'in_play' and not f.live_stale) as in_play
     from public_competitions_v c
     where c.org_id = ${orgId} and c.visibility = 'public' and c.status <> 'draft'
     order by c.starts_on desc nulls last, c.created_at desc`;
@@ -757,10 +761,10 @@ export async function readPublicCompetitionShell(
            f.home_slot_label, f.away_slot_label,
            f.scheduled_at, f.status, f.outcome,
            f.summary, f.last_seq,
-           f.lane, f.is_final, f.third_place, f.conditional
+           f.lane, f.is_final, f.third_place, f.conditional, f.live_stale
     from public_fixtures_v f
     join public_divisions_v d on d.id = f.division_id
-    where d.competition_id = ${competition.id} and f.status = 'in_play'
+    where d.competition_id = ${competition.id} and f.status = 'in_play' and not f.live_stale
     order by f.scheduled_at nulls last, f.id limit 12`;
   return { org, competition, divisions, liveNow: liveNow.map(normalizeFixture) };
 }
@@ -1079,7 +1083,7 @@ export async function readPublicDivisionDetail(
                  v.home_entrant_id, v.away_entrant_id, v.home_slot_label, v.away_slot_label,
                  v.scheduled_at, v.venue, v.court_label,
                  v.status, v.outcome, v.summary, v.last_seq,
-                 v.lane, v.is_final, v.third_place, v.conditional, v.joint_winners_at,
+                 v.lane, v.is_final, v.third_place, v.conditional, v.joint_winners_at, v.live_stale,
                  e.ext_key, e.winner_to_fixture, e.winner_to_slot, e.loser_to_fixture, e.loser_to_slot, e.expunged,
                  e.abandon_reason, e.has_active_abandon, e.no_result
           from public_fixtures_v v
@@ -1250,7 +1254,7 @@ export async function getPublicFixture(
                v.home_entrant_id, v.away_entrant_id, v.home_slot_label, v.away_slot_label,
                v.scheduled_at, v.venue, v.court_label,
                v.status, v.outcome, v.summary, v.last_seq,
-               v.lane, v.is_final, v.third_place, v.conditional, v.joint_winners_at, v.stream_url,
+               v.lane, v.is_final, v.third_place, v.conditional, v.joint_winners_at, v.stream_url, v.live_stale,
                -- The feed edges, listed for the same reason as the three other
                -- reads above: PublicFixture declares them OPTIONAL, so a
                -- select that omits them compiles clean and reads undefined at

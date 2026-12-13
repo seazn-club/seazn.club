@@ -380,6 +380,8 @@ async function getPublicFixtureBodyBefore(shell: PublicCompetitionShell, divisio
            scheduled_at, venue, court_label,
            status, outcome, summary, last_seq,
            lane, is_final, third_place, conditional, joint_winners_at, stream_url,
+           -- #240 (V585), mirrored after the freeze: the match page's row now carries the view's stale-live flag.
+           live_stale,
            (select x.winner_to_fixture from fixtures x where x.id = public_fixtures_v.id) as winner_to_fixture,
            (select x.winner_to_slot    from fixtures x where x.id = public_fixtures_v.id) as winner_to_slot,
            (select x.loser_to_fixture  from fixtures x where x.id = public_fixtures_v.id) as loser_to_fixture,

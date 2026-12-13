@@ -883,13 +883,14 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
         | "is_final"
         | "third_place"
         | "joint_winners_at"
+        | "live_stale"
         | "ext_key"
       >[]
     >`
       select id, division_id, stage_id, pool_id, round_no, seq_in_round, home_entrant_id,
              away_entrant_id, home_slot_label, away_slot_label,
              scheduled_at, venue, court_label, status, outcome,
-             summary, last_seq, stream_url, is_final, third_place, joint_winners_at,
+             summary, last_seq, stream_url, is_final, third_place, joint_winners_at, live_stale,
              -- W6 T11 fix round 2 (I1): the key that tells the grand-final reset (isIfNeededReset), which puts "If needed" on the match page's header. Not a column
              -- of the view, so it rides a fenced probe; without it every 15 s poll replaces the first paint with a header that has no marker.
              -- (No backticks in here: this is inside a tagged template.)
@@ -902,8 +903,8 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
     // needs only the row's own ids, so it reads alongside (T4).
     // W4 B5b (review I-2): the poll carries the final's own facts (`is_final`, `third_place`, `joint_winners_at`), or its
     // `match_centre` has no "Joint winners" line and the first settled poll wipes the one the page was served with.
-    // `ext_key` feeds the match centre's header only; it is not part of the poll's documented body (`PublicFixtureSummary`), so it is taken off before the body is built.
-    const { ext_key, ...rowBody } = row;
+    // `ext_key` feeds the match centre's header only, and `live_stale` (V585) is handed to it only; neither is part of the poll's documented body (`PublicFixtureSummary`), so both are taken off before the body is built.
+    const { ext_key, live_stale, ...rowBody } = row;
     const [fixture, ctx] = await Promise.all([
       withCourtVenueName({ ...rowBody, joint_winners_at: rowBody.joint_winners_at == null ? null : isoDateTime(rowBody.joint_winners_at) }),
       loadFixtureMatchCentreCtx(row.division_id, row.stage_id),
@@ -912,7 +913,7 @@ export async function publicFixture(fixtureId: string): Promise<unknown> {
     // `getPublicFixture` (public-site/data.ts) uses. venue_name/court_name
     // must already be resolved on `fixture` before this call: the Info
     // tab's venue row reads them straight off the fixture object.
-    const match_centre = await loadMatchCentre(sql, { ...fixture, ext_key }, ctx);
+    const match_centre = await loadMatchCentre(sql, { ...fixture, ext_key, live_stale }, ctx);
     return { ...fixture, match_centre };
   });
 }
