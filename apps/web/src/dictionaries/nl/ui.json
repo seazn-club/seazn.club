@@ -3842,6 +3842,8 @@
   "onlineChess.size.option": "{size} · tot {rounds} rondes",
   "onlineChess.size.note.paid": "betaald",
   "onlineChess.size.note.plan": "niet in {plan}",
+  "onlineChess.size.note.pass": "vraagt een Event Pass",
+  "onlineChess.size.note.limit": "boven je limiet",
   "onlineChess.size.note.held": "{held} al ingeschreven",
   "onlineChess.size.note.rounds": "minder dan je {rounds} rondes",
   "onlineChess.size.note.pay.one": "{count} credit extra betalen",

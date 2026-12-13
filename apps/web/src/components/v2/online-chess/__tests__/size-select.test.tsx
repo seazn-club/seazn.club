@@ -9,6 +9,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
+import { CompetitionPassProvider } from "@/components/competition-pass-provider";
+import type { ComponentProps } from "react";
 import enUi from "@/dictionaries/en/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { ONLINE_SIZES, includedRounds, packagePrice, type OnlineSize } from "@/lib/online-chess-package";
@@ -29,10 +31,16 @@ const BASE: OnlineSizeSelectProps = {
   paid: null,
   onChange: () => {},
 };
-const html = (props: Partial<OnlineSizeSelectProps> = {}) =>
+const html = (props: Partial<OnlineSizeSelectProps> = {}, layout?: Partial<ComponentProps<typeof CompetitionPassProvider>>) =>
   renderToStaticMarkup(
     <DictProvider dict={enUi as Dict} locale="en">
-      <OnlineSizeSelect {...BASE} {...props} />
+      {layout === undefined ? (
+        <OnlineSizeSelect {...BASE} {...props} />
+      ) : (
+        <CompetitionPassProvider passKey={null} {...layout}>
+          <OnlineSizeSelect {...BASE} {...props} />
+        </CompetitionPassProvider>
+      )}
     </DictProvider>,
   );
 /** The select's options as the browser reads them: value, disabled, selected, text. Anchored on `="`. */
@@ -73,12 +81,36 @@ describe("OnlineSizeSelect: the five sizes, each with its included rounds", () =
     expect(plan).toBe("not on Community");
   });
 
-  it("the plan reason names each plan's own name, and an unknown plan says 'your plan'", () => {
+  it("the plan reason names Community's own name, and an unknown plan says 'your plan'", () => {
     const text = (viewerPlan: OnlineSizeSelectProps["viewerPlan"]) => optionsOf(html({ planCap: 16, viewerPlan })).find((o) => o.value === "256")!.text;
     expect(text("community")).toContain("not on Community");
-    expect(text("pro")).toContain("not on Pro");
-    expect(text("enterprise")).toContain("not on Enterprise");
     expect(text("unknown")).toContain("not on your plan");
+  });
+
+  // Plan limits PR 4, D8 fix 1 (review I3): Pro holds 64, so "not on Pro" at 128 and 256 named no way on. The note names the next step
+  // (`limitStep`): Pro with a pass on sale the Event Pass; a held pass bigger than Pro, or a plan above Pro, only that the size is above the
+  // limit. The rows are the owner's rule; the sizes past a cap of 64 come from the ladder.
+  it("a size past the limit names the next step: Pro the Event Pass, a held pass or Enterprise only the limit, never 'not on Pro'", () => {
+    const pass = EN["onlineChess.size.note.pass"]!;
+    const limit = EN["onlineChess.size.note.limit"]!;
+    const cases: { name: string; props: Partial<OnlineSizeSelectProps>; layout?: Partial<ComponentProps<typeof CompetitionPassProvider>>; want: string }[] = [
+      { name: "Pro, pass on sale (nothing mounted: the whole ladder is)", props: { viewerPlan: "pro" }, want: pass },
+      { name: "Pro, the layout offers a rung", props: { viewerPlan: "pro" }, layout: { viewerPlan: "pro" }, want: pass },
+      { name: "Pro, nothing left to sell (the layout says paid_plan)", props: { viewerPlan: "pro" }, layout: { viewerPlan: "pro", paidPlan: true, sellableRungs: [] }, want: limit },
+      { name: "Enterprise", props: { viewerPlan: "enterprise" }, want: limit },
+      { name: "Community holding a pass bigger than Pro", props: { viewerPlan: "community" }, layout: { passKey: "event_pass", passAbovePro: true }, want: limit },
+    ];
+    let checked = 0;
+    for (const c of cases) {
+      const past = optionsOf(html({ planCap: 64, ...c.props }, c.layout)).filter((o) => o.disabled);
+      expect(past.map((o) => o.value), `${c.name}: the sizes past a cap of 64`).toEqual(["128", "256"]);
+      for (const o of past) {
+        expect(o.text, `${c.name} / ${o.value}`).toBe(`${optionText(Number(o.value) as OnlineSize)} · ${c.want}`);
+        expect(o.text).not.toContain("not on");
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: every case judged both sizes").toBe(cases.length * 2);
   });
 
   it("a size below the places already held is disabled and says how many are held", () => {

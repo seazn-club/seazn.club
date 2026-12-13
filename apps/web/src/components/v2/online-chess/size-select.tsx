@@ -9,8 +9,9 @@
 // a size from here: a pick calls `onPaidPick` (the receipt, Task 12) and the select keeps showing the paid size.
 import type { ReactNode } from "react";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { useLimitStep } from "@/components/competition-pass-provider";
 import type { OnlineSize } from "@/lib/online-chess-package";
-import type { ViewerPlan } from "@/lib/viewer-plan";
+import type { LimitStep, ViewerPlan } from "@/lib/viewer-plan";
 import { onlineSizeOptions, type OnlineSizeOption } from "@/lib/online-size-options";
 
 export interface OnlineSizeSelectProps {
@@ -38,15 +39,22 @@ export interface OnlineSizeSelectProps {
   disabled?: boolean;
 }
 
-/** The note after an option's size and rounds: why it is greyed, or what moving to it costs on a paid row. */
+/** The note after an option's size and rounds: why it is greyed, or what moving to it costs on a paid row. A size past the plan's limit names
+ *  the next step (D8 fix 1): Community "not on Community" (Pro raises it), Pro the Event Pass (Pro holds 64, so "not on Pro" named no way
+ *  on), and a held pass or nothing on sale just says the size is above the limit. */
 function noteFor(
   o: OnlineSizeOption,
   p: Pick<OnlineSizeSelectProps, "held" | "rounds" | "viewerPlan" | "paid">,
+  step: LimitStep,
   msg: ReturnType<typeof useMsg>,
   plural: ReturnType<typeof useMsgPlural>,
 ): string | null {
   if (o.disabled === "held") return msg("onlineChess.size.note.held", { held: p.held });
-  if (o.disabled === "plan") return msg("onlineChess.size.note.plan", { plan: msg(`onlineChess.size.plan.${p.viewerPlan}` as Parameters<typeof msg>[0]) });
+  if (o.disabled === "plan") {
+    if (step === "pass") return msg("onlineChess.size.note.pass");
+    if (step === "contact") return msg("onlineChess.size.note.limit");
+    return msg("onlineChess.size.note.plan", { plan: msg(`onlineChess.size.plan.${p.viewerPlan}` as Parameters<typeof msg>[0]) });
+  }
   if (o.disabled === "rounds") return msg("onlineChess.size.note.rounds", { rounds: p.rounds });
   if (p.paid === null || o.diff === null) return null;
   if (o.diff === 0) return msg("onlineChess.size.note.paid");
@@ -56,6 +64,8 @@ function noteFor(
 export function OnlineSizeSelect(p: OnlineSizeSelectProps): ReactNode {
   const msg = useMsg();
   const plural = useMsgPlural();
+  // The plan this select is told wins; `unknown` leaves the competition layout's own answer.
+  const step = useLimitStep(p.viewerPlan === "unknown" ? undefined : p.viewerPlan);
   const options = onlineSizeOptions({ planCap: p.planCap, held: p.held, rounds: p.rounds, cameras: p.cameras, paid: p.paid });
   const readOnly = p.frozen === true;
 
@@ -82,7 +92,7 @@ export function OnlineSizeSelect(p: OnlineSizeSelectProps): ReactNode {
         >
           {p.value === null && <option value="">{"—"}</option>}
           {options.map((o) => {
-            const note = noteFor(o, p, msg, plural);
+            const note = noteFor(o, p, step, msg, plural);
             return (
               <option key={o.size} value={o.size} disabled={o.disabled !== null}>
                 {msg("onlineChess.size.option", { size: o.size, rounds: o.rounds })}

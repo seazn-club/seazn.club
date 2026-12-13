@@ -3896,6 +3896,8 @@
   "onlineChess.size.option": "{size} · jusqu'à {rounds} rondes",
   "onlineChess.size.note.paid": "payé",
   "onlineChess.size.note.plan": "hors de l'offre {plan}",
+  "onlineChess.size.note.pass": "nécessite un Event Pass",
+  "onlineChess.size.note.limit": "au-dessus de votre limite",
   "onlineChess.size.note.held": "{held} déjà inscrits",
   "onlineChess.size.note.rounds": "moins que vos {rounds} rondes",
   "onlineChess.size.note.pay.one": "payer {count} crédit de plus",
