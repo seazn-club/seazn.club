@@ -54,7 +54,7 @@ const SCORE_OFF: PhoneScore = {
 const TAB = { fixtureId: "f-1", orgId: "o-1", streamBalance: 3, streamSplit: null, monthlyAllowance: 0, currency: "eur" as const, streamCosts: null, phoneLostMinutes: 20, autoStopMinutes: 3, pasteCodeShown: true, tz: "Europe/London", score: SCORE_OFF };
 const CURRENT = "GET /api/v1/fixtures/f-1/stream-sessions/current";
 const PHONE = "GET /api/v1/fixtures/f-1/stream-phone";
-const TARGETS_URL = "GET /api/v1/orgs/o-1/stream-targets";
+const TARGETS_URL = "GET /api/v1/orgs/o-1/stream-targets?fixture=f-1";
 const PART: Replay = { id: "00000000-0000-4000-8000-000000000002", partNo: 2, state: "playable", lengthSeconds: 60, onMatchPage: true };
 const DELETE_PART = `DELETE /api/v1/fixtures/f-1/replays/${PART.id}`;
 

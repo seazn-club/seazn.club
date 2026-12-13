@@ -52,7 +52,7 @@ const SCORE_OFF: PhoneScore = {
 const TAB = { fixtureId: "f-1", orgId: "o-1", streamBalance: 3, streamSplit: null, monthlyAllowance: 0, currency: "eur" as const, streamCosts: null, phoneLostMinutes: 20, autoStopMinutes: 3, pasteCodeShown: true, tz: "Europe/London", score: SCORE_OFF };
 const CURRENT = "GET /api/v1/fixtures/f-1/stream-sessions/current";
 const PHONE = "GET /api/v1/fixtures/f-1/stream-phone";
-const TARGETS_URL = "GET /api/v1/orgs/o-1/stream-targets";
+const TARGETS_URL = "GET /api/v1/orgs/o-1/stream-targets?fixture=f-1";
 const START = "POST /api/v1/fixtures/f-1/stream-sessions";
 
 /** The server's own refusal of a paused seat, as `apiV1` rethrows it (http.ts: 402 PAYMENT_REQUIRED, feature_key = the feature). */

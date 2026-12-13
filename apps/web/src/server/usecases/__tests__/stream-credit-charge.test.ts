@@ -291,7 +291,7 @@ describe.skipIf(!HAS_DB)("what a stream is charged — decided at the start, cha
     expect((await charge(sid)).cost).toBe(0);
   });
 
-  it("with no destination chosen, a phone's start on a passed competition is charged what the default destination costs (the real resolver: Seazn first while offered, else the own channel)", async () => {
+  it("with no destination chosen, a phone's start on a passed competition goes to the own channel and is charged nothing, whether or not Seazn is offered (owner 2026-12-13: the own channel leads on a live pass; stream-default-own-channel-first.test.ts has the rest of the order)", async () => {
     const r = await captureRig();
     const competitionId = (await sql<{ id: string }[]>`
       select d.competition_id as id from fixtures f join divisions d on d.id = f.division_id where f.id = ${r.fixtureId}`)[0]!.id;
@@ -299,17 +299,18 @@ describe.skipIf(!HAS_DB)("what a stream is charged — decided at the start, cha
     const [seazn] = await sql<{ id: string }[]>`select id from org_stream_targets where org_id = ${r.auth.orgId} and kind = 'seazn'`;
     const phone = phoneId("d1");
     await r.pair(phone);
-    // Seazn is offered: the resolver's default is the Seazn row, which costs one credit on the pass.
+    // Seazn is offered, and the org has it: the default is still the own channel, free on the pass.
     const offered = await fixtureStreamTarget(sql, { orgId: r.auth.orgId, fixtureId: r.fixtureId });
-    expect(offered, "premise: no choice saved, so the org's default").toMatchObject({ id: seazn!.id });
+    expect(offered, "premise: no choice saved, so the org's default - the own channel, ahead of Seazn").toMatchObject({ id: r.target.id });
+    expect(r.target.id, "premise: the own channel is a different destination from Seazn").not.toBe(seazn!.id);
     const first = (await postStart(r.code, r.tok, { phone }, r.deps, r.now())).sid;
     const [s1] = await sql<{ target_id: string; credit_cost: number }[]>`select target_id, credit_cost from fixture_stream_sessions where id = ${first}`;
-    expect(s1).toEqual({ target_id: seazn!.id, credit_cost: 1 });
+    expect(s1).toEqual({ target_id: r.target.id, credit_cost: 0 });
     await stopSession(r.auth, r.fixtureId, first, r.deps);
-    // Seazn not offered: the default is the organiser's own channel, free on the pass.
+    // Seazn not offered: the default is the same own channel, free on the pass.
     vi.stubEnv("SEAZN_HOSTED_LIVE", "false");
     const own = await fixtureStreamTarget(sql, { orgId: r.auth.orgId, fixtureId: r.fixtureId });
-    expect(own, "premise: the default falls to the own channel").toMatchObject({ id: r.target.id });
+    expect(own, "premise: the default is still the own channel").toMatchObject({ id: r.target.id });
     r.tick(STREAM_POLL_MS);
     await r.pair(phone);
     const second = (await postStart(r.code, r.tok, { phone }, r.deps, r.now())).sid;

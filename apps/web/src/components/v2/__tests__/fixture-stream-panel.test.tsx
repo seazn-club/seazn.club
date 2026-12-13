@@ -3177,7 +3177,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
         s.saved = { row: true, targetId };
         return { targetId };
       }
-      if (key === "GET /api/v1/orgs/o-1/stream-targets") {
+      if (key === "GET /api/v1/orgs/o-1/stream-targets?fixture=f-1") {
         if (s.failTargets) throw new TypeError("Failed to fetch");
         return structuredClone(s.targets);
       }
@@ -3233,7 +3233,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
     expect(attr(byTestId(island.tree(), "stream-loading")!, "role")).toBe("status");
     expect(textOf(byTestId(island.tree(), "stream-loading")!)).toContain(m("stream.phone.loading"));
     expect(island.tree().find((el) => el.type === PhoneTabBody)).toBeUndefined();
-    expect([...calls()].sort()).toEqual([CURRENT, PHONE, "GET /api/v1/orgs/o-1/stream-targets"].sort());
+    expect([...calls()].sort()).toEqual([CURRENT, PHONE, "GET /api/v1/orgs/o-1/stream-targets?fixture=f-1"].sort());
     await settle();
     expect(byTestId(island.tree(), "stream-loading")).toBeUndefined();
     expect(bodyOf(island).view, "no session: idle").toBeNull();
@@ -4825,7 +4825,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
     await settle();
     expect(bodyOf(island).targets).toEqual({ status: "error" });
     expect(bodyOf(island).selectedTargetId, "nothing selected from a list nobody read").toBeNull();
-    const reads = () => calls().filter((c) => c === "GET /api/v1/orgs/o-1/stream-targets").length;
+    const reads = () => calls().filter((c) => c === "GET /api/v1/orgs/o-1/stream-targets?fixture=f-1").length;
     expect(reads()).toBe(1);
     s.failTargets = false;
     bodyOf(island).onRetryTargets();
@@ -4861,7 +4861,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => { release = r; });
     apiV1.mockImplementation(async (url, o) => {
-      if (url === "/api/v1/orgs/o-1/stream-targets") await gate;
+      if (url === "/api/v1/orgs/o-1/stream-targets?fixture=f-1") await gate;
       return inner(url, o);
     });
     s.failTargets = false;
@@ -4877,7 +4877,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
     let releaseOther: () => void = () => {};
     const otherGate = new Promise<void>((r) => { releaseOther = r; });
     apiV1.mockImplementation(async (url, o) => {
-      if (url === "/api/v1/orgs/o-2/stream-targets") { await otherGate; return [TARGETS[0]]; }
+      if (url === "/api/v1/orgs/o-2/stream-targets?fixture=f-1") { await otherGate; return [TARGETS[0]]; }
       return inner(url, o);
     });
     island.rerender({ ...TAB, orgId: "o-2" });
@@ -4985,7 +4985,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
     await settle();
     const writes = apiV1.mock.calls.filter(([url, o]) => /stream-targets/.test(url) && (o?.method ?? "GET") !== "GET");
     expect(writes, "no POST, PATCH or DELETE to the destination routes").toEqual([]);
-    expect(calls().filter((c) => c === "GET /api/v1/orgs/o-1/stream-targets").length, "the positive pair: the list WAS read").toBe(2);
+    expect(calls().filter((c) => c === "GET /api/v1/orgs/o-1/stream-targets?fixture=f-1").length, "the positive pair: the list WAS read").toBe(2);
   });
 
   it("Try again on a failed session is the same return to idle as Start another — the refusal cleared, the destination kept", async () => {
@@ -5007,7 +5007,7 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
     vi.stubGlobal("window", win);
     return { doc, win };
   };
-  const LIST = "GET /api/v1/orgs/o-1/stream-targets";
+  const LIST = "GET /api/v1/orgs/o-1/stream-targets?fixture=f-1";
   const listReads = () => calls().filter((c) => c === LIST).length;
 
   it("I1: coming back to the tab re-reads the list — the destination added in Directory is offered and Go live is enabled; ONE read per return (focus + visibilitychange), none on the hide, none while a session is up", async () => {

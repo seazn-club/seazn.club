@@ -1296,8 +1296,8 @@ test("B8 · balance 0 on a competition with a live Event Pass: the own channel's
   await openPhoneTab(page, rig);
 
   const body = page.locator('[data-testid="stream-phone-gate"] [data-phone-body]');
-  // If the org's default is Seazn (offered first when the deployment has it), the forced picker is drawn above the credit tiles and the
-  // own channel is one tap away; either way the own channel is picked HERE, so the assertion is the same.
+  // On a live pass the default is an own channel, ahead of Seazn (owner 2026-12-13), so the pick below is normally a no-op; an own channel
+  // older than this one (the org may hold others) could lead instead, so the channel under test is picked HERE and the assertion is the same.
   const picker = body.locator('[data-testid="stream-target"]');
   await expect(picker, "the picker is on the tab at balance 0 on a pass").toBeVisible({ timeout: NAV_MS });
   if ((await picker.getAttribute("data-value")) !== target.data!.id) {

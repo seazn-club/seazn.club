@@ -161,7 +161,7 @@ export function CourtStreamSheet({
   useEffect(() => {
     if (linkId !== null || ctx.orgId === undefined) return;
     const ctl = new AbortController();
-    apiV1<StreamTarget[] | undefined>(`/api/v1/orgs/${ctx.orgId}/stream-targets`, { signal: ctl.signal })
+    apiV1<StreamTarget[] | undefined>(`/api/v1/orgs/${ctx.orgId}/stream-targets?competition=${ctx.competitionId}`, { signal: ctl.signal })
       .then((list) => {
         if (ctl.signal.aborted) return;
         const all = Array.isArray(list) ? list : [];
@@ -173,7 +173,7 @@ export function CourtStreamSheet({
         if (!ctl.signal.aborted) setTargets({ status: "error" });
       });
     return () => ctl.abort();
-  }, [linkId, ctx.orgId]);
+  }, [linkId, ctx.orgId, ctx.competitionId]);
 
   const link = async () => {
     if (target === null || busy) return;

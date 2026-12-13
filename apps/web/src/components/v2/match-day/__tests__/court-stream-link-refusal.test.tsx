@@ -154,3 +154,13 @@ describe("Task 37: a court may stream to Seazn", () => {
     expect(post[1]?.json).toEqual({ court_id: "ct-1", target_id: "t-seazn" });
   });
 });
+
+describe("PR 4 D3: the sheet asks for the destinations in the competition's own order", () => {
+  it("the list is read with ?competition=<this competition>, so an own channel leads Seazn on a live Event Pass (the picker lists in the order the server returns)", async () => {
+    const ctx = { dict: en as Dict, orgId: "org-1", competitionId: "comp-7", locale: "en", tz: "Europe/London" } as MatchDayCtx;
+    const island = renderIsland(CourtStreamSheet, { ctx, court: { court_id: "ct-1", court_name: "Court 2" }, linkId: null, onClose: () => {}, onChanged: () => {} });
+    await vi.waitFor(() => expect(byTestId(parts(island.tree()).footer, "md-cs-link-confirm")).toBeDefined());
+    const reads = apiV1.mock.calls.map(([url]) => url).filter((u) => u.includes("stream-targets"));
+    expect(reads, "the targets read happened exactly once").toEqual(["/api/v1/orgs/org-1/stream-targets?competition=comp-7"]);
+  });
+});

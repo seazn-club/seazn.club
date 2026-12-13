@@ -7,6 +7,7 @@ import "server-only";
 // The ingest url is the platform's preset (D6); `checkDestination` still runs on it as a guard, so a
 // preset the allowlist stopped admitting refuses by rule, never silently.
 import { sql, type Tx } from "@/lib/db";
+import { hasFeature } from "@/lib/entitlements";
 import { HttpError } from "@/lib/errors";
 import {
   DESTINATION_LABEL_EMPTY, DESTINATION_NOT_ALLOWED, STREAM_KEY_EMPTY, STREAM_PLATFORM_PRESETS, TARGET_UNREADABLE,
@@ -68,7 +69,22 @@ export class TargetUnreadableError extends HttpError {
  *  off does: its default falls to the next destination, and a SAVED Seazn pick is not in the list, so it resolves to none
  *  (`resolveStreamTarget`). Columns are unqualified on purpose: both callers read `org_stream_targets` alone in that scope. */
 export const seaznWhere = (on: boolean) => (on ? sql`and (kind <> 'seazn' or offered)` : sql`and kind <> 'seazn'`);
-export const seaznOrder = (on: boolean) => (on ? sql`order by (kind = 'seazn') desc, created_at asc, id asc` : sql`order by created_at asc, id asc`);
+export const seaznOrder = (on: boolean, ownChannelFirst = false) =>
+  on
+    ? ownChannelFirst
+      ? sql`order by (kind = 'seazn') asc, created_at asc, id asc`
+      : sql`order by (kind = 'seazn') desc, created_at asc, id asc`
+    : sql`order by created_at asc, id asc`;
+
+/** PR 4 D3 (owner, 2026-12-13): on a competition with a live Event Pass the organiser's own channel streams free and Seazn costs a credit,
+ *  so with nothing picked the own channel comes FIRST. Every kind but Seazn is an own channel (the table's check), so "own channels first,
+ *  oldest first, then Seazn" is `seaznOrder(on, true)`; an org with no own channel has only Seazn to list, which is first again. Read ONCE
+ *  per list or default, here: the same `streaming.own_channel_free` answer the start prices a stream by (`createSession`), so the default
+ *  shown and the cost charged cannot disagree. No pass, a pass that has ended, or no competition (the org-level Streaming list): false,
+ *  and the order is Seazn first, as before. */
+export async function ownChannelFirstFor(orgId: string, competitionId: string | null): Promise<boolean> {
+  return competitionId === null ? false : hasFeature(orgId, "streaming.own_channel_free", competitionId);
+}
 
 /** The same rule as `seaznWhere`, for the two doors that are handed ONE row by id — the pick's write (`writeStreamSettings`) and the
  *  start (`startBroadcast`): true when the row is the Seazn destination and it may not be picked or started now, because the
@@ -110,14 +126,17 @@ const streamKeyEmpty = () => new HttpError(422, "The stream key is empty", STREA
 
 /** `channelsOnly`: the restricted Streaming page of an org that can no longer go live (T18) - only the connected YouTube channels, with
  *  NO pasted key read (no hint, so no key decrypted) and no holder lookup: it exists so such an org can still disconnect a channel. */
-export async function listStreamTargets(auth: AuthCtx, orgId: string, opts: { channelsOnly?: boolean } = {}): Promise<StreamTarget[]> {
+export async function listStreamTargets(
+  auth: AuthCtx, orgId: string, opts: { channelsOnly?: boolean; competitionId?: string | null } = {},
+): Promise<StreamTarget[]> {
   if (auth.orgId !== orgId) throw new HttpError(404, "organization not found");
   const channelsOnly = opts.channelsOnly === true;
   const seazn = seaznOfferable();
+  const ownFirst = seazn && (await ownChannelFirstFor(orgId, opts.competitionId ?? null));
   const [rows, hints, holders, connections] = await Promise.all([
     sql<{ id: string; kind: StreamTarget["kind"]; label: string; watch_url: string | null; created_at: string; youtube_connection_id: string | null }[]>`
       select id, kind, label, watch_url, created_at, youtube_connection_id from org_stream_targets
-       where org_id = ${orgId} and archived_at is null ${seaznWhere(seazn)} ${seaznOrder(seazn)}`,
+       where org_id = ${orgId} and archived_at is null ${seaznWhere(seazn)} ${seaznOrder(seazn, ownFirst)}`,
     channelsOnly ? Promise.resolve(new Map<string, string | null>()) : (sql.begin((tx) => readKeyHints(tx, orgId)) as Promise<Map<string, string | null>>),
     channelsOnly ? Promise.resolve([]) : holderRows(sql, { orgId }),
     connectionViews(orgId),
