@@ -10,7 +10,7 @@
 // W6 app B Task 16 fix wave A2 adds the surfaces that CHANGED in that wave, each read at every width: the double-elimination bracket's scroller on the organiser's page and the
 // public page (ledger T86 / T87: a named, focusable group whose far edge fades and whose reset column is reached by scrolling), the Format reason bubble (T73: it stays inside the viewport)
 // and the "If needed" word on the public Schedule tab (T72). (T74, the big screen's bracket slide fitting a PHONE, was measured here until the hall TV slideshow (Task 9): the board is the
-// channel now, a TV screen checked at 1920x1080 only (owner, 2026-12-12: no phone width for a TV), and below lg a phone gets the "made for a TV" card, so the measurement is dropped;
+// channel now, a TV screen checked at 1920x1080 only (owner, 2026-12-12: no phone width for a TV), so the measurement is dropped;
 // the channel's own reset tile is read on the TV in w6-double-elim-app-b.spec.ts.)
 // One sport (the kit's badminton division) is the whole input space of these four: each reads layout (a scroller, a bubble's edge) or the stored reset columns (ext_key, status, outcome,
 // seats), and no sport field chooses any of them; the registry sweep of the builders that DO read a sport is server/public-site/__tests__/if-needed-header.test.ts.

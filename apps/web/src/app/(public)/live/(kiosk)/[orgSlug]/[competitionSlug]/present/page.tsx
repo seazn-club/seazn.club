@@ -12,7 +12,6 @@ import { publicChannel } from "@/server/tv/channel/view";
 import { ChannelScreen } from "@/components/tv/channel/channel-screen";
 import { PUBLIC_REFRESH_MS, SAFETY_READ_MS } from "@/components/tv/channel/channel-clock";
 import { tvLabelsFrom } from "@/components/tv/core/tv-labels";
-import { kioskHubHref } from "@/components/public-site/kiosk-phone-card-logic";
 import { toLocale } from "@/lib/i18n-constants";
 import { getDictionary, t } from "@/lib/i18n";
 import { routes } from "@/lib/routes";
@@ -79,9 +78,6 @@ export default async function PresentCompetitionPage({
       backHref={routes.publicHub(orgSlug, competitionSlug)}
       // The public screen shows no running time or sport clock: the cached page cannot keep one honest.
       matchTime={false}
-      // C1 (OWNER RULING 2026-09-15): a phone gets a "made for a TV" card whose
-      // Open the live page goes to the competition's hub.
-      liveHref={kioskHubHref(orgSlug, competitionSlug)}
     />
   );
 }

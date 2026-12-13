@@ -33,9 +33,9 @@ const KIOSK_SEGMENT = "present";
  * only opts in on an explicit Accept (`instrumentation-client.ts`), which a
  * banner-free page can never collect. Essential cookies are unaffected.
  *
- * Below the TV cut-off the same route shows the "made for a TV" card, where the
- * banner covered the card's only real control at 320 — the defect this closes.
- * A visitor who taps through to the hub gets the banner there, as before.
+ * A phone that opens the same route is shown the same board, where a banner
+ * would sit over it just as it would on the TV. A visitor who goes on to the hub
+ * gets the banner there, as before.
  *
  * Matched on the SHAPE of the path, not a bare suffix: a competition slugged
  * "present" is `/live/<org>/present`, a hub page that must keep its banner.

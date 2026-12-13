@@ -68,8 +68,6 @@ export interface SlideshowLabels {
   eliminator: string;
   qualifier2: string;
   status: Record<SlideshowStatus, string>;
-  /** The card a phone sees instead of the board (C1). */
-  phoneCard: KioskPhoneCardLabels;
   /** The `Intl` locale the board's wall clock is written in: the board's own
    *  locale through `intlLocaleFor` (owner ruling 2026-09-16 — English as
    *  en-GB, a 24-hour clock). Not a string to render: without it the clock
@@ -119,23 +117,8 @@ export function slideshowLabels(locale: string | null | undefined): SlideshowLab
       abandoned: m("slideshow.status.abandoned"),
       cancelled: m("slideshow.status.cancelled"),
     },
-    phoneCard: {
-      title: m("slideshow.phoneCard.title"),
-      openLive: m("slideshow.phoneCard.openLive"),
-      showBoard: m("slideshow.phoneCard.showBoard"),
-    },
     clockLocale: intlLocaleFor(l),
   };
-}
-
-/** The card a board shows below the TV cut-off (OWNER RULING C1, 2026-09-15;
- *  `components/public-site/kiosk-phone-card.tsx`), in the board's locale. It
- *  replaced the "made for a TV" banner (N1d d6). The heading names the card's
- *  region, so it needs no label of its own. */
-export interface KioskPhoneCardLabels {
-  title: string;
-  openLive: string;
-  showBoard: string;
 }
 
 /** The hall TV channel's words: the board's own, and what the channel adds. One thing is named once: "Up next" and the feed's

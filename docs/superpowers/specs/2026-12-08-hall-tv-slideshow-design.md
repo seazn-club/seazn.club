@@ -19,7 +19,7 @@ Goals
 Non-goals
 - No per-scene timing settings in this version.
 - No QR of any kind on the slideshow.
-- No phone layout. TV screens are 1280 wide and up; a phone keeps today's "made for a TV" card.
+- No phone layout. TV screens are 1280 wide and up. (Owner, 2026-12-13: the kiosk phone card is removed from every address; a phone that opens one is shown the TV screen, scaled to fit, with no card and no "Show the board anyway".)
 - No new scoring, standings or bracket logic.
 
 Anti-goals (failure even if it works)

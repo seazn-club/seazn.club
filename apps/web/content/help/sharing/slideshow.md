@@ -60,7 +60,7 @@ The slideshow you open from your console is always in English. The TV link and t
 
 ## On a phone or tablet
 
-The channel is made for screens 1280 pixels wide and larger. On the console slideshow and the **Present** board, a screen narrower than 1024 px shows **This board is made for a TV**, with **Open the live page** and **Show the board anyway**.
+The channel is made for a TV, and every device gets the same screen: opened on a phone or a tablet, the console slideshow and the **Present** board draw the TV screen scaled to fit, with black bars where the shape does not match. There is no separate phone view. To follow a competition on a phone, open its public page.
 
 ## Full screen, and keeping the TV awake
 

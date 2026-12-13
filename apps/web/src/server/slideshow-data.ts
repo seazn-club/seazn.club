@@ -74,7 +74,7 @@ export type StandingsSlideColumnKey = "played" | "won" | "otw" | "otl" | "drawn"
 
 export interface StandingsSlideColumn {
   key: StandingsSlideColumnKey;
-  /** Still shown below `lg`, where a phone sees the board only when it asks for it (kiosk-phone-card.tsx). A table that
+  /** Still shown below `lg`. A table that
    *  splits its results keeps the public table's phone set (`compactKeysOf`: P, then Pts) and folds the rest, as the
    *  public table does: its six counts do not fit a 768px board (the slideshow-tv-rows budget). A table that does not
    *  split folds nothing — its P · W · D · L fit from 768, and its board stays as it always was. */

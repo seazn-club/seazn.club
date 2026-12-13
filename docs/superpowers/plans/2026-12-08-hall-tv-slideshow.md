@@ -43,7 +43,7 @@ Where the design's wording does not match the code, the plan follows this list.
 - **D1** Ticks are `tv_links.division_ids uuid[]`; `null` means all. The server stores `null` when the list covers every division, so a division added later shows.
 - **D2** A division has "started" when its status is `active` or `completed`, or any match is in play or finished. The holding scene shows only when no ticked division has.
 - **D3** The signed-in screen keeps English words and `R{n}` round codes (as today). The TV link uses the organisation's language or `?lang=`, and round names. Public Present is unchanged in language.
-- **D4** `/tv/{code}` has no phone card (court screens have none). The four old addresses keep theirs.
+- **D4** `/tv/{code}` has no phone card (court screens have none). The four old addresses keep theirs. **Superseded, owner 2026-12-13: the phone card is removed from every address; a phone gets the TV screen.**
 - **D5** Where the mocks and the design differ, the design wins: no rotation settings, no live markers on table rows, no "in 18 min", no 30-minute window on results, a table page is 8 rows, reduced motion cuts.
 - **D6** Up next is one turn of at most 6 rows per division; Results is the newest plus 4.
 
@@ -441,7 +441,7 @@ E2E (paths under `apps/web/e2e/`):
 | `division-realtime-door.spec.ts` | reads `SLIDESHOW_POLL_MS` from the old source; refused door still refreshes | read the new cadence constants; same claim |
 | `journey-community.spec.ts` | division slideshow renders | channel frame renders |
 | `journey-pro.spec.ts` | standings slide renders | step to the table scene |
-| `kiosk-phone-card.spec.ts` | phone card, board at 1280, full screen button, cookie banner, 404, renames | `kiosk-board` kept; button place re-asserted in the new frame |
+| `kiosk-phone-card.spec.ts` (renamed `kiosk-board.spec.ts`, 2026-12-13) | phone card, board at 1280, full screen button, cookie banner, 404, renames | phone-card tests deleted with the card; the board is asserted on `tvc-screen`/`tvc-frame`/`tvc-clock`; button place re-asserted in the new frame |
 | `slideshow-pts-ratio.spec.ts` | Pts ratio column and its negative | step to the table scene |
 | `w3-swiss-t9.spec.ts` | Swiss tie-break columns | at a 1536 px or wider stage |
 | `w3-swiss-app-b.spec.ts` | Present prints the Buchholz headers | step to the table scene |

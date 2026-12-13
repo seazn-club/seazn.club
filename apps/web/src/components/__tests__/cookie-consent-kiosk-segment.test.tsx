@@ -1,7 +1,6 @@
 // OWNER RULING (2026-09-16): the /present board renders no consent banner. A
-// venue TV has nobody to dismiss it, so it sat over the board all day, and
-// below the TV cut-off the same route shows the "made for a TV" card, where the
-// banner covered "Open the live page" at 320 — the card's only real control.
+// venue TV has nobody to dismiss it, so it sat over the board all day. A phone
+// that opens the same route is shown the same board.
 // Nothing is withheld by hiding it: PostHog inits opt_out_capturing_by_default
 // and opts in only on an explicit Accept (instrumentation-client.ts), so a
 // banner-free page captures nothing.

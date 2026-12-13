@@ -84,7 +84,7 @@ const PAGES = [
 ] as const;
 
 describe.each(PAGES)("the $name screen hands the channel its address, its words and its cadence", ({ render, target, href }) => {
-  it("is the channel's own screen, asked for exactly what its address names, and goes back to its console page (the phone card too)", async () => {
+  it("is the channel's own screen, asked for exactly what its address names, and goes back to its console page", async () => {
     const page = await render();
     expect(page.type).toBe(ChannelScreen);
     expect(seams.signedInChannel.mock.calls.map(([, asked]) => asked), "the one read, for this address").toEqual([target]);
@@ -96,7 +96,6 @@ describe.each(PAGES)("the $name screen hands the channel its address, its words 
     expect(page.props.words).toEqual(channelWords("en"));
     expect(page.props.chrome).toEqual(channelWords("en").kiosk);
     expect(page.props.backHref).toBe(href);
-    expect(page.props.liveHref).toBe(href);
     expect(href, "anti-vacuity: a real console path").toMatch(/^\/o\/riverside\/c\/autumn-cup/);
   });
 

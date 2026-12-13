@@ -42,7 +42,6 @@ export default async function DivisionSlideshowPage({
       clockLocale={words.clockLocale}
       chrome={words.kiosk}
       backHref={divisionHref}
-      liveHref={divisionHref}
       matchTime
     />
   );

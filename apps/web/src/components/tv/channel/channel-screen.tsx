@@ -14,15 +14,14 @@
 //   no scoring link -> the live scene hands the court board a frame with none (`live-scene.tsx`), and nothing here asks for one.
 //
 // The kiosk chrome is the hall TV's own (`components/kiosk`: Full screen, keep awake). Left and Right step the turns; Escape goes
-// back, except in full screen where it means leave full screen. A `page` feed is wrapped in the phone card (`KioskPhoneGate`); an
-// address that is only ever a TV (`/tv/{code}`) is not.
+// back, except in full screen where it means leave full screen. Every address draws the same screen on every device: a phone that
+// opens one is shown the TV screen (owner, 2026-12-13), with nothing in front of it.
 import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactElement } from "react";
 import { KioskControls, useIdleReveal, type ActivitySource, type FullscreenEnv } from "@/components/kiosk/kiosk-controls";
 import type { KioskWords } from "@/components/kiosk/kiosk-words";
 import type { WakeLockEnv } from "@/components/kiosk/wake-lock";
-import { KioskPhoneGate } from "@/components/public-site/kiosk-phone-card";
 import Link from "@/components/ui/console-link";
 import { usePrefersReducedMotion } from "@/components/ui/use-prefers-reduced-motion";
 import { t } from "@/lib/i18n-runtime";
@@ -79,9 +78,6 @@ export interface ChannelScreenProps {
   backHref: string | null;
   /** Whether a live match shows a running time and the sport's own clock. The public screen shows none. */
   matchTime: boolean;
-  /** Where the phone card sends a phone (a `page` feed): absent, `backHref`. The public division screen's own page is not the
-   *  page it goes back to. */
-  liveHref?: string;
   seams?: ChannelSeams;
 }
 
@@ -94,17 +90,10 @@ export function ChannelScreen(props: ChannelScreenProps): ReactElement {
 
 // ── the two feeds ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export function PageFedChannel({ feed, liveHref, ...rest }: PageFedProps): ReactElement {
+export function PageFedChannel({ feed, ...rest }: PageFedProps): ReactElement {
   const router = useRouter();
   const health = usePageFeed(feed, rest.data, () => router.refresh());
-  const phoneTo = liveHref ?? rest.backHref;
-  // A card with a button that goes nowhere is worse than no card: the page that builds a feed names where a phone goes.
-  if (phoneTo === null) throw new Error("ChannelScreen: a page feed with no backHref needs a liveHref (the phone card has nowhere to send a phone)");
-  return (
-    <KioskPhoneGate liveHref={phoneTo} labels={rest.words.phoneCard} themeStyle={rest.data.themeStyle ?? undefined}>
-      <ChannelShell {...rest} health={health} />
-    </KioskPhoneGate>
-  );
+  return <ChannelShell {...rest} health={health} />;
 }
 
 /** What a division's channel listens to: the competition's divisions, or nothing when it has none. Module-level and pure. */

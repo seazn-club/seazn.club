@@ -420,8 +420,7 @@ test.describe("W2b — a credited result says which one, on every public surface
     expect(screens).toBe(WIDTHS.length * 4 + WIDTHS.filter((w) => w >= 1024).length);
 
     // Review I-1 — the organiser's slideshow reads `match_states.summary` straight from the database, and painted the
-    // double walkover's stored 0 / 0. Hall TV slideshow (Task 9): the board is the channel, read at a TV's size only (the phone
-    // card's gate is kiosk-phone-card.spec.ts's). The channel rotates, so each turn of the cycle is stepped to with the arrow key
+    // double walkover's stored 0 / 0. Hall TV slideshow (Task 9): the board is the channel, read at a TV's size only. The channel rotates, so each turn of the cycle is stepped to with the arrow key
     // and read in ONE evaluate, until both the results scene and the bracket scene have been read. Pair: the other semi keeps
     // its credited score on each.
     await page.setViewportSize(TV_VIEWPORT);

@@ -32,7 +32,6 @@ vi.mock("@/lib/supabase-browser", () => ({ realtimeClient: () => rt.client }));
 import { footballFull } from "@/components/overlay/designs/clock-goal/__tests__/_break-frames";
 import { liveOf as ledgerLiveOf } from "@/components/overlay/designs/clock-goal/__tests__/_group1-frames";
 import { KioskControls, REVEAL_MS } from "@/components/kiosk/kiosk-controls";
-import { KioskPhoneGate } from "@/components/public-site/kiosk-phone-card";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import { _resetDivisionRealtimeAuth, _setDivisionAuthRandom } from "@/lib/division-realtime-auth";
 import { LOCALES } from "@/lib/i18n-constants";
@@ -527,24 +526,12 @@ describe("the feeds join the one shell", () => {
   });
 
   describe("a page feed", () => {
-    it("is wrapped in the phone card, sent to its own page, in the screen's words and the organisation's colours; and the shell gets the feed's health", () => {
+    it("is the screen's shell itself, handed the page's data, its back page and the feed's health", () => {
       const data = channel([deck("a", [table("s1")])], [], { themeStyle: { "--ps-accent": "#123456" } });
-      const island = renderIsland(PageFedChannel, pageProps({ data, liveHref: "/live" }));
-      const gate = island.tree().find((e) => e.type === KioskPhoneGate)!;
-      expect(propsOf(gate)).toMatchObject({ liveHref: "/live", labels: WORDS.phoneCard, themeStyle: { "--ps-accent": "#123456" } });
-      const inner = island.tree().find((e) => e.type === ChannelShell)!;
-      expect(propsOf(inner)).toMatchObject({ health: "live", data, backHref: "/back", matchTime: true });
+      const island = renderIsland(PageFedChannel, pageProps({ data }));
+      expect(island.tree()[0]!.type, "the first thing drawn is the shell").toBe(ChannelShell);
+      expect(propsOf(island.tree()[0]!)).toMatchObject({ health: "live", data, backHref: "/back", matchTime: true });
       island.unmount();
-    });
-
-    it("sends a phone to the screen's own back page unless told another", () => {
-      const island = renderIsland(PageFedChannel, pageProps());
-      expect(propsOf(island.tree().find((e) => e.type === KioskPhoneGate)!).liveHref).toBe("/back");
-      island.unmount();
-    });
-
-    it("refuses to be mounted with nowhere to send a phone: a named error, not a card with a dead button", () => {
-      expect(() => renderIsland(PageFedChannel, pageProps({ backHref: null }))).toThrow(/liveHref/);
     });
 
     it("refreshes the page on its own pace, through the router (the old board's whole refresh)", async () => {
@@ -609,11 +596,10 @@ describe("the feeds join the one shell", () => {
       return { read, connect, channels, deps: { read, connect, visibility, now: () => Date.now(), random: () => 0.5 } };
     }
 
-    it("is wrapped in the board's own box and NO phone card, and listens to the competition's divisions", async () => {
+    it("is wrapped in the board's own box, and listens to the competition's divisions", async () => {
       const rig = liveRig();
       const island = renderIsland(TvFedChannel, tvProps({ seams: { ...SEAMS, live: rig.deps as never } }));
       await advance(0);
-      expect(island.tree().some((e) => e.type === KioskPhoneGate), "no phone card on a /tv address").toBe(false);
       expect(propsOf(island.tree()[0]!)["data-testid"]).toBe("kiosk-board");
       expect(rig.connect).toHaveBeenCalledTimes(1);
       expect(rig.channels[0]!.target).toEqual({ kind: "divisions", competitionId: "c1", divisionIds: ["a"] });

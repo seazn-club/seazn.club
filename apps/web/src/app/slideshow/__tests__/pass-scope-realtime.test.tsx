@@ -129,12 +129,9 @@ describe.skipIf(!HAS_DB)("noticeboard slideshows resolve `realtime` against thei
     expect(plain.props.data.competitionId).toBe(plainId);
     // Both asked the channel for the whole competition, never a division.
     expect(signedInChannel.mock.calls.map(([, target]) => target)).toEqual([{ competitionId: passedId }, { competitionId: plainId }]);
-    // C1 (OWNER RULING 2026-09-15): an organiser board opened on a phone shows
-    // the same "made for a TV" card as the public kiosk. Its Open the live
-    // page goes to the board's own console page, where its back link goes.
-    expect(passed.props.liveHref).toMatch(/^\/o\/[^/]+\/c\//);
-    expect(passed.props.liveHref).toBe(passed.props.backHref);
-    expect(plain.props.liveHref).toBe(plain.props.backHref);
+    // Back goes to the board's own console page, which the viewer can always open.
+    expect(passed.props.backHref).toMatch(/^\/o\/[^/]+\/c\//);
+    expect(plain.props.backHref).toMatch(/^\/o\/[^/]+\/c\//);
   });
 
   it("division board: live under the passed competition, static under an unpassed one", async () => {
@@ -161,11 +158,8 @@ describe.skipIf(!HAS_DB)("noticeboard slideshows resolve `realtime` against thei
       { competitionId: passedId, divisionId: "d1" },
       { competitionId: plainId, divisionId: "d2" },
     ]);
-    // C1 (OWNER RULING 2026-09-15): an organiser board opened on a phone shows
-    // the same "made for a TV" card as the public kiosk. Its Open the live
-    // page goes to the board's own console page, where its back link goes.
-    expect(passed.props.liveHref).toMatch(/^\/o\/[^/]+\/c\//);
-    expect(passed.props.liveHref).toBe(passed.props.backHref);
-    expect(plain.props.liveHref).toBe(plain.props.backHref);
+    // Back goes to the board's own console page, which the viewer can always open.
+    expect(passed.props.backHref).toMatch(/^\/o\/[^/]+\/c\//);
+    expect(plain.props.backHref).toMatch(/^\/o\/[^/]+\/c\//);
   });
 });

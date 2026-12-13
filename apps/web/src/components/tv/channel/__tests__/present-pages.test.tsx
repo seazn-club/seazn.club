@@ -2,8 +2,7 @@
 // `getPublicDivision` are the only data seams mocked (and the two reads that need a database, `finishTimesOf` and
 // `liveCourtMatches`, which answer "nothing finished, nothing on court" for this fixture); the page, `publicChannel`, the real
 // slide builder and the real scenes are what run. Ported from the old board's `slideshow-labels` suite: the org's language on
-// every turn and on the chrome, the Pts ratio column from the division's own cascade, round names (never the organiser's code),
-// and the phone card's address and words.
+// every turn and on the chrome, the Pts ratio column from the division's own cascade, round names (never the organiser's code).
 //
 // Expected words come from the DICTIONARIES (`getDictionary`), never from `channelWords`; the leak probes are English values the
 // org's language spells differently, each negative with its positive pair (the same page in an English org DOES show them).
@@ -197,14 +196,12 @@ describe("what each Present page hands the screen", () => {
     }
   });
 
-  it("back goes to the page's own hub, and the phone card goes to the hub filtered to the division (competition: unfiltered)", async () => {
-    const division = await divisionPage(orgData("en"));
-    expect([division.props.backHref, division.props.liveHref]).toEqual(["/live/o/c/d", "/live/o/c?division=d"]);
-    const competition = await competitionPage(orgData("en"));
-    expect([competition.props.backHref, competition.props.liveHref]).toEqual(["/live/o/c", "/live/o/c"]);
+  it("back goes to the page's own hub (the division's page for a division screen)", async () => {
+    expect((await divisionPage(orgData("en"))).props.backHref).toBe("/live/o/c/d");
+    expect((await competitionPage(orgData("en"))).props.backHref).toBe("/live/o/c");
   });
 
-  it("the branding rides the data: a branded competition's palette reaches the screen (and the phone card)", async () => {
+  it("the branding rides the data: a branded competition's palette reaches the screen", async () => {
     const branded = await divisionPage(orgData("en", { competition: { id: "c1", name: "Copa", branding: { colors: { primary: "#123456" } } } }));
     expect(branded.props.data.themeStyle, "the competition's own colour").not.toBeNull();
     expect(JSON.stringify(branded.props.data.themeStyle).toLowerCase()).toContain("123456");
@@ -398,50 +395,17 @@ describe("a match in play on court: the live turn speaks the organisation's lang
   });
 });
 
-// --- C1 (owner ruling 2026-09-15): the phone card, on both Present pages -----------------------------------------------------
-const PHONE_CARD_KEYS = {
-  title: "slideshow.phoneCard.title",
-  openLive: "slideshow.phoneCard.openLive",
-  showBoard: "slideshow.phoneCard.showBoard",
-} as const;
-const PHONE_CARD_FIELDS = Object.keys(PHONE_CARD_KEYS) as (keyof typeof PHONE_CARD_KEYS)[];
-async function phoneCardCopy(locale: (typeof LOCALES)[number]) {
-  const dict = await getDictionary(locale, "ui");
-  return Object.fromEntries(PHONE_CARD_FIELDS.map((f) => [f, t(dict, PHONE_CARD_KEYS[f])])) as Record<keyof typeof PHONE_CARD_KEYS, string>;
-}
-/** The rendered card's Open the live page: its opening tag, or a stand-in that no assertion accepts. */
-const openLiveTag = (html: string) => /<a\b[^>]*\bdata-testid="kiosk-phone-card-open-live"[^>]*>/.exec(html)?.[0] ?? "(no Open the live page rendered)";
+// --- Owner decision 2026-12-13: a phone opening a Present address gets the TV screen, with no card in front of it -------------
+describe("a Present address draws the TV screen itself, on any device", () => {
+  // The pages are server components: nothing in them reads a width or a user agent, so the markup a phone is sent is the markup a
+  // desktop is sent. What is pinned is what that markup IS: the screen is the page's root, and the frame sits inside it.
+  const rootOf = (html: string) => /^<(\w+)\b[^>]*>/.exec(html)?.[0] ?? "(no markup)";
 
-describe("the phone card (C1)", () => {
-  it("the premise: every field of the card's copy is in each locale's dictionary, and es/fr/nl spell it differently from en", async () => {
-    const en = await phoneCardCopy("en");
-    for (const f of PHONE_CARD_FIELDS) expect(en[f], `en ${PHONE_CARD_KEYS[f]} is in the dictionary`).not.toBe(PHONE_CARD_KEYS[f]);
-    for (const locale of LOCALES.filter((l) => l !== "en")) {
-      const copy = await phoneCardCopy(locale);
-      for (const f of PHONE_CARD_FIELDS) {
-        expect(copy[f], `${locale} ${PHONE_CARD_KEYS[f]} is in the dictionary`).not.toBe(PHONE_CARD_KEYS[f]);
-        expect(copy[f], `${locale} ${PHONE_CARD_KEYS[f]} differs from en`).not.toBe(en[f]);
-      }
-    }
-  });
-
-  it("en is the owner's words, verbatim", async () => {
-    expect(await phoneCardCopy("en")).toEqual({ title: "This board is made for a TV", openLive: "Open the live page", showBoard: "Show the board anyway" });
-  });
-
-  it("division, es org: the card speaks es, and the rendered card links to the hub filtered to this division", async () => {
-    const page = await divisionPage(orgData("es"));
-    expect(page.props.words.phoneCard).toEqual(await phoneCardCopy("es"));
+  it.each(["division", "competition"] as const)("%s: the markup's root is the channel's screen, with its frame inside and the one screen only", async (which) => {
+    const page = which === "division" ? await divisionPage(orgData("en")) : await competitionPage(orgData("en"));
     const html = renderToStaticMarkup(page);
-    expect(openLiveTag(html)).toContain('href="/live/o/c?division=d"');
-    expect(html, "the retired banner is not drawn").not.toContain("kiosk-tv-hint");
-    expect(page.props, "and not handed over").not.toHaveProperty("notice");
-  });
-
-  it("competition, es org: the card goes to the competition's hub, with no division filter", async () => {
-    const page = await competitionPage(orgData("es"));
-    expect(page.props.words.phoneCard).toEqual(await phoneCardCopy("es"));
-    expect(openLiveTag(renderToStaticMarkup(page))).toContain('href="/live/o/c"');
-    expect(openLiveTag(renderToStaticMarkup(page))).not.toContain("division=");
+    expect(rootOf(html), "the page's first element").toContain('data-testid="tvc-screen"');
+    expect(html.indexOf('data-testid="tvc-frame"'), "the frame is drawn, inside the screen").toBeGreaterThan(html.indexOf('data-testid="tvc-screen"'));
+    expect(html.split('data-testid="tvc-screen"').length - 1, "one screen").toBe(1);
   });
 });

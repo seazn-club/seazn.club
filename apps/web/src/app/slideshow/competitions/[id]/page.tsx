@@ -41,10 +41,8 @@ export default async function CompetitionSlideshowPage({
       tvLabels={tvLabelsFrom(await getDictionary(DEFAULT_LOCALE, "public"))}
       clockLocale={words.clockLocale}
       chrome={words.kiosk}
-      // C1: a phone gets the same "made for a TV" card as the public kiosk. Its Open the live page goes where the back link goes:
-      // this competition's console page, which the viewer can always open.
+      // Back goes to this competition's console page, which the viewer can always open.
       backHref={competitionHref}
-      liveHref={competitionHref}
       // The organiser's own screen counts the match's time on the server's own clock.
       matchTime
     />
