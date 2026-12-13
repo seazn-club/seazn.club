@@ -5,15 +5,16 @@
 import { describe, expect, it } from "vitest";
 import { limitStep, limitStepKey, type LimitStep, type ViewerPlan } from "@/lib/viewer-plan";
 
-type Row = { viewerPlan: ViewerPlan; passGateState: string; passOffered: boolean; want: LimitStep; why: string };
+type Row = { viewerPlan: ViewerPlan; passGateState: string; passOffered: boolean; heldPassAbovePro?: boolean; want: LimitStep; why: string };
 
 const ROWS: Row[] = [
   { viewerPlan: "community", passGateState: "none", passOffered: true, want: "upgrade", why: "Community's next step is Pro" },
   { viewerPlan: "community", passGateState: "none", passOffered: false, want: "upgrade", why: "pass off sale: the plan is still the step" },
   { viewerPlan: "community", passGateState: "ended", passOffered: false, want: "upgrade", why: "an ended pass lifts nothing: back on Community" },
   { viewerPlan: "community", passGateState: "closed", passOffered: false, want: "upgrade", why: "a finished competition sold no pass" },
-  { viewerPlan: "community", passGateState: "held", passOffered: false, want: "contact", why: "a held pass is bigger than Pro here: Pro is no step" },
-  { viewerPlan: "community", passGateState: "held", passOffered: true, want: "contact", why: "held beats an offer that cannot exist" },
+  { viewerPlan: "community", passGateState: "held", passOffered: false, heldPassAbovePro: true, want: "contact", why: "a held pass is bigger than Pro here: Pro is no step" },
+  { viewerPlan: "community", passGateState: "held", passOffered: true, heldPassAbovePro: true, want: "contact", why: "held beats an offer that cannot exist" },
+  { viewerPlan: "community", passGateState: "held", passOffered: false, heldPassAbovePro: false, want: "upgrade", why: "a held pass that is NOT bigger than Pro: Pro is the step again" },
   { viewerPlan: "pro", passGateState: "none", passOffered: true, want: "pass", why: "Pro with a pass on sale: the pass" },
   { viewerPlan: "pro", passGateState: "none", passOffered: false, want: "contact", why: "Pro with no pass on sale: nothing self-serve" },
   { viewerPlan: "pro", passGateState: "paid_plan", passOffered: false, want: "contact", why: "Pro with the pass held (or none to sell): the most we sell" },
@@ -21,15 +22,15 @@ const ROWS: Row[] = [
   { viewerPlan: "enterprise", passGateState: "none", passOffered: true, want: "contact", why: "above Pro: never the plan" },
   { viewerPlan: "unknown", passGateState: "none", passOffered: true, want: "upgrade", why: "unknown degrades to what the refusal said before" },
   { viewerPlan: "unknown", passGateState: "paid_plan", passOffered: false, want: "contact", why: "the layout says a paid plan: believed" },
-  { viewerPlan: "unknown", passGateState: "held", passOffered: false, want: "contact", why: "the layout says a pass is held: believed" },
+  { viewerPlan: "unknown", passGateState: "held", passOffered: false, heldPassAbovePro: true, want: "contact", why: "the layout says a bigger pass is held: believed" },
 ];
 
 describe("limitStep", () => {
   it("answers each plan x pass state x offer from the owner's rule", () => {
     for (const r of ROWS) {
-      expect(limitStep({ viewerPlan: r.viewerPlan, passGateState: r.passGateState, passOffered: r.passOffered }), `${r.viewerPlan}/${r.passGateState}/offered=${r.passOffered}: ${r.why}`).toBe(r.want);
+      expect(limitStep({ viewerPlan: r.viewerPlan, passGateState: r.passGateState, passOffered: r.passOffered, heldPassAbovePro: r.heldPassAbovePro ?? false }), `${r.viewerPlan}/${r.passGateState}/offered=${r.passOffered}: ${r.why}`).toBe(r.want);
     }
-    expect(ROWS.length, "anti-vacuity: every row was read").toBe(14);
+    expect(ROWS.length, "anti-vacuity: every row was read").toBe(15);
     expect(new Set(ROWS.map((r) => r.want)), "and the table reaches all three steps").toEqual(new Set(["upgrade", "pass", "contact"]));
   });
 

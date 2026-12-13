@@ -25,7 +25,7 @@ import {
   MARKETING_SPAN_KEY,
 } from "@/lib/pricing-cards";
 import { PASS_SPAN, passSpanFor } from "@/lib/event-pass-dates";
-import { passOutgrowsPro } from "@/lib/pass-comparison";
+import { passOutgrowsProIn } from "@/lib/pass-comparison";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import {
   formatMinor,
@@ -243,12 +243,7 @@ export default async function PricingPage({
   // page already resolves the viewer this way (MarketingNav → /dashboard).
   // Fail soft to the anonymous column — a marketing page must render even if
   // the session or the plan read is unavailable.
-  const passBiggerThanPro = passOutgrowsPro({
-    passDivisions: matrix["divisions.per_competition.max"]?.[offeredRung.key]?.int_value,
-    proDivisions: matrix["divisions.per_competition.max"]?.pro?.int_value,
-    passEntrants: matrix["entrants.per_division.max"]?.[offeredRung.key]?.int_value,
-    proEntrants: matrix["entrants.per_division.max"]?.pro?.int_value,
-  });
+  const passBiggerThanPro = passOutgrowsProIn(matrix, offeredRung.key);
   const passCta = await passColumnCta().catch(() => "signup" as const);
   const proMonthly = formatMinor(proPrice("monthly", currency), currency);
 

@@ -504,7 +504,12 @@ describe("useLimitStep", () => {
     expect(step({ viewerPlan: "pro" })).toContain("step:pass");
     // The layout marks a Pro organisation with nothing left to sell (a pass held, or none that beats Pro) as paid_plan, with no rungs.
     expect(step({ viewerPlan: "pro", paidPlan: true, sellableRungs: [] })).toContain("step:contact");
-    expect(step({ viewerPlan: "community", passKey: "event_pass" })).toContain("step:contact");
+    expect(step({ viewerPlan: "community", passKey: "event_pass", passAbovePro: true })).toContain("step:contact");
+  });
+
+  it("a held pass that is not bigger than Pro leaves the plan as the step (the layout says whether it is: passAbovePro)", () => {
+    expect(step({ viewerPlan: "community", passKey: "event_pass", passAbovePro: false })).toContain("step:upgrade");
+    expect(step({ viewerPlan: "community", passKey: "event_pass" }), "omitted: the safe default, the plan").toContain("step:upgrade");
   });
 
   it("outside a competition (no provider value) the plan is the step, and a surface that holds the plan itself may say it", () => {

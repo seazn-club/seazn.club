@@ -8,10 +8,12 @@ import {
   usePassCurrency,
   usePassGateState,
   usePassLine,
+  usePassAbovePro,
   usePassLockReason,
   usePassRung,
   usePassSellableRungs,
 } from "@/components/competition-pass-provider";
+import { PASS_ABOVE_PRO_KEYS } from "@/lib/pass-comparison";
 import { formatMinor, passPrice, proPrice, type Currency } from "@/lib/currency";
 import { lowestPassRung, lowestPricedRung, passActiveLabel } from "@/lib/pass-ladder";
 import { passLineText, passWindowSpan } from "@/lib/event-pass-dates";
@@ -236,6 +238,7 @@ export function UpgradeGate({
   const passLine = usePassLine();
   const locale = useLocaleOrDefault();
   const sellable = usePassSellableRungs();
+  const passAbovePro = usePassAbovePro();
   const passOwned = gate === "held";
   const passEnded = gate === "ended";
   // #376 — the competition is past the pass line and never held one. Distinct
@@ -280,6 +283,11 @@ export function UpgradeGate({
   // on this key (the pass is judged by `sellablePassRungs`, which offers a rung only when it exceeds the plan on some axis, as Pro's 64
   // entrants against the pass's 128). The offer is the pass alone: "Go Pro" to a Pro organisation is no offer.
   const passBeyondPlan = planCovers && passHref !== null;
+  // The pass this competition holds is bigger than Pro on this very limit (the divisions a competition can hold, the teams or players a
+  // division can hold): at its ceiling there is no plan to send the reader to, so "Go Pro" and "Pro covers every competition" are both
+  // false. The same reading as a Pro organisation's: nothing self-serve is left, and the way on is a conversation.
+  const heldPassAboveProHere = passOwned && passAbovePro && PASS_ABOVE_PRO_KEYS.has(feature);
+  const noPlanStep = planCovers || heldPassAboveProHere;
 
   // V471 review item 2 — a key Community already grants outright
   // (`stages.per_division.max`, `standings.carry_over`, and every other key in
@@ -318,7 +326,7 @@ export function UpgradeGate({
   }
 
   if (compact) {
-    const compactCta = planCovers && !passBeyondPlan ? paidPlan(feature, currency, href, true) : null;
+    const compactCta = noPlanStep && !passBeyondPlan ? paidPlan(feature, currency, href, true) : null;
     return (
       <Link
         // A pill for an org already on a paid plan points at the conversation,
@@ -326,7 +334,7 @@ export function UpgradeGate({
         // plan they hold is the dead end this fixes, and it is worse in the
         // pill than in the card because the pill has no room to explain.
         href={compactCta?.href ?? passHref ?? href}
-        data-beyond-plan={planCovers || undefined}
+        data-beyond-plan={noPlanStep || undefined}
         data-feature={feature}
         data-pass-owned={passOwned || undefined}
         data-pass-ended={passEnded || undefined}
@@ -340,10 +348,10 @@ export function UpgradeGate({
         {/* The badge names the tier the FEATURE belongs to. Above a reader who
             already holds that tier it reads as the thing being sold, which is
             the misdirection this branch exists to stop. */}
-        {!planCovers && <PlanBadge feature={feature} />}
+        {!noPlanStep && <PlanBadge feature={feature} />}
         {reason}{" "}
         <span className="font-semibold underline">
-          {passBeyondPlan ? msg("pass.entry.buy", { price: passFrom() }) : planCovers ? msg("upgrade.contactUs") : "Upgrade →"}
+          {passBeyondPlan ? msg("pass.entry.buy", { price: passFrom() }) : noPlanStep ? msg("upgrade.contactUs") : "Upgrade →"}
         </span>
       </Link>
     );
@@ -352,7 +360,7 @@ export function UpgradeGate({
   // The org already holds this competition's pass. One path out, and an
   // acknowledgement that they have already paid us once for this competition.
   if (passOwned) {
-    const plan = paidPlan(feature, currency, href, planCovers);
+    const plan = paidPlan(feature, currency, href, noPlanStep);
     return (
       <div
         data-feature={feature}
@@ -372,7 +380,8 @@ export function UpgradeGate({
         <p className="app-eyebrow">{passActiveLabel(dict, heldRung ?? "event_pass")}</p>
         <p className="mt-2 flex items-center gap-2 font-medium">
           <LockIcon />
-          <PlanBadge feature={feature} />
+          {/* Not on a pass bigger than Pro: the badge names the plan the key belongs to, and no plan is the way on from here. */}
+          {!heldPassAboveProHere && <PlanBadge feature={feature} />}
           {reason}
         </p>
         {/* The eyebrow above already says the pass is on, so this line does

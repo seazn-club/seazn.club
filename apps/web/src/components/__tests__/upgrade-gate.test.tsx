@@ -32,6 +32,7 @@ import type { ComponentProps, ReactNode } from "react";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { CompetitionPassProvider } from "@/components/competition-pass-provider";
 import { PASS_FEATURES, UpgradeGate } from "@/components/upgrade-gate";
+import { PASS_ABOVE_PRO_KEYS } from "@/lib/pass-comparison";
 import { formatMinor, passPrice, proPrice, type Currency, type PassKey } from "@/lib/currency";
 import { lowestPassRung, passActiveLabel } from "@/lib/pass-ladder";
 import { passLine, passLineText, type PassLine } from "@/lib/event-pass-dates";
@@ -117,6 +118,7 @@ function render(
     currency = "usd",
     lockReason = null,
     line = null,
+    passAbovePro = false,
     provider = passKey !== null || paidPlan || lockReason !== null,
   }: {
     passKey?: PassKey | null;
@@ -124,6 +126,7 @@ function render(
     currency?: Currency;
     lockReason?: PassLockReason | null;
     line?: PassLine | null;
+    passAbovePro?: boolean;
     provider?: boolean;
   } = {},
 ) {
@@ -135,6 +138,7 @@ function render(
         currency={currency}
         lockReason={lockReason}
         passLine={line}
+        passAbovePro={passAbovePro}
       >
         {node}
       </CompetitionPassProvider>
@@ -957,5 +961,58 @@ describe("UpgradeGate — a Pro organisation the Event Pass beats (D8)", () => {
     pathname = "/o/riverside/settings/billing";
     const html = render(<Gate feature={ENTRANTS} viewerPlan="pro" compact />, { provider: true });
     expect(html).toContain('href="/contact?topic=other"');
+  });
+});
+
+// Plan limits PR 4, D8 fix 1 (review I2): a competition whose HELD pass is bigger than Pro on the divisions and the teams or players per
+// division. At that pass's own ceiling "Go Pro" is no way on (Pro holds less) and "Pro covers every competition" is false; the card says
+// the way on is a conversation. The layout says whether the held pass is bigger (`passAbovePro`); a pass that is not bigger keeps the plan.
+describe("UpgradeGate — a held pass bigger than Pro (D8 fix 1)", () => {
+  const ABOVE_PRO = ["divisions.per_competition.max", "entrants.per_division.max"] as const;
+  const CONTACT = 'href="/contact?topic=other"';
+  const CONTACT_US = t(uiEn as unknown as Dict, "upgrade.contactUs");
+
+  it("premise: the two keys the held pass carries past Pro are lifted by the pass, and some other lifted key exists for the control", () => {
+    expect([...PASS_ABOVE_PRO_KEYS].sort()).toEqual([...ABOVE_PRO].sort());
+    for (const key of ABOVE_PRO) expect(PASS_FEATURES.has(key), key).toBe(true);
+    expect([...PASS_FEATURES].some((k) => !PASS_ABOVE_PRO_KEYS.has(k)), "a pass-lifted key outside the two").toBe(true);
+  });
+
+  it.each(ABOVE_PRO)("%s: the card drops Go Pro, the Pro badge and the 'Pro covers every competition' claim, and sends the reader to us", (key) => {
+    pathname = "/o/riverside/c/summer-league/d/new";
+    const html = render(<Gate feature={key} />, { passKey: "event_pass", passAbovePro: true });
+    expect(html).toContain("data-pass-owned");
+    expect(html, "still says the pass is used up").toMatch(/used everything the Event Pass includes/i);
+    expect(html).not.toMatch(/Go Pro/);
+    expect(html).not.toContain("Pro covers every competition");
+    expect(html).not.toContain("/settings/billing");
+    expect(html).toContain(CONTACT);
+    expect(html).toContain(CONTACT_US);
+    expect(html, "and never the pass again").not.toContain(`/upgrade?feature=${key}`);
+  });
+
+  it.each(ABOVE_PRO)("%s: the pill says Contact us and goes to the conversation, not 'Upgrade' to billing", (key) => {
+    pathname = "/o/riverside/c/summer-league/d/new";
+    const html = render(<Gate feature={key} compact />, { passKey: "event_pass", passAbovePro: true });
+    expect(html).toContain(CONTACT);
+    expect(html).toContain(CONTACT_US);
+    expect(html).not.toContain("Upgrade →");
+    expect(html).not.toContain("/settings/billing");
+  });
+
+  it.each(ABOVE_PRO)("%s, the control: a held pass that is NOT bigger than Pro still sends the reader to Pro, card and pill", (key) => {
+    pathname = "/o/riverside/c/summer-league/d/new";
+    const card = render(<Gate feature={key} />, { passKey: "event_pass", passAbovePro: false });
+    expect(card).toMatch(/Go Pro/);
+    expect(card).toContain("Pro covers every competition in your organization.");
+    const pill = render(<Gate feature={key} compact />, { passKey: "event_pass", passAbovePro: false });
+    expect(pill).toContain("Upgrade →");
+  });
+
+  it("a pass-lifted key outside the two still sends a held pass to Pro, whatever the layout says about the pass", () => {
+    pathname = "/o/riverside/c/summer-league/d/new";
+    const other = [...PASS_FEATURES].find((k) => !PASS_ABOVE_PRO_KEYS.has(k))!;
+    const html = render(<Gate feature={other} />, { passKey: "event_pass", passAbovePro: true });
+    expect(html, other).toMatch(/Go Pro/);
   });
 });

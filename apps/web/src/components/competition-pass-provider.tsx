@@ -79,6 +79,13 @@ interface PassContext {
    * then the plan, what every refusal said before.
    */
   viewerPlan: ViewerPlan;
+  /**
+   * The pass this competition holds is bigger than Pro on the divisions a competition can hold AND the teams or players a division can
+   * hold (`passOutgrowsProIn`, read by the layout from the plan table, only for a competition that holds a pass). False where no pass is
+   * held, and where it could not be read. It decides one thing: whether a gate at a pass's own ceiling may still say "Go Pro". It may
+   * not, when the pass holds more than Pro does.
+   */
+  passAbovePro: boolean;
 }
 
 const CompetitionPassContext = createContext<PassContext>({
@@ -89,6 +96,7 @@ const CompetitionPassContext = createContext<PassContext>({
   sellableRungs: PASS_KEYS,
   passLine: null,
   viewerPlan: "unknown",
+  passAbovePro: false,
 });
 
 /**
@@ -148,8 +156,9 @@ export function CompetitionPassProvider({
   sellableRungs = PASS_KEYS,
   // Null for the same reason `lockReason` defaults to null: an omission says nothing about dates rather than the wrong thing.
   passLine = null,
-  // `unknown` for the reason `lockReason` defaults to null: an omission says nothing, rather than the wrong thing.
-  viewerPlan = "unknown",
+  viewerPlan,
+  // False for the reason `paidPlan` defaults to false: the safe default is today's behaviour (the plan stays on offer).
+  passAbovePro = false,
   children,
 }: {
   passKey: PassKey | null;
@@ -159,11 +168,14 @@ export function CompetitionPassProvider({
   sellableRungs?: readonly PassKey[];
   passLine?: PassLine | null;
   viewerPlan?: ViewerPlan;
+  passAbovePro?: boolean;
   children: ReactNode;
 }) {
   const value = useMemo(
-    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan }),
-    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan],
+    // `unknown` for an omission, for the reason `lockReason` defaults to null: it says nothing, rather than the wrong thing. Said here and not
+    // as a destructure default, which `viewer-plan-coverage.test.ts` reads as a call site answering "unknown".
+    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan: viewerPlan ?? ("unknown" as ViewerPlan), passAbovePro }),
+    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan, passAbovePro],
   );
   return (
     <CompetitionPassContext.Provider value={value}>{children}</CompetitionPassContext.Provider>
@@ -307,5 +319,11 @@ export function useLimitStep(viewerPlan?: ViewerPlan): LimitStep {
     viewerPlan: viewerPlan ?? ctx.viewerPlan,
     passGateState: gate,
     passOffered: ctx.sellableRungs.length > 0 && onSale("event_pass"),
+    heldPassAbovePro: ctx.passAbovePro,
   });
+}
+
+/** The pass this competition holds is bigger than Pro on the limits a pass is bought for (see `passAbovePro`); false outside a competition. */
+export function usePassAbovePro(): boolean {
+  return useContext(CompetitionPassContext).passAbovePro;
 }

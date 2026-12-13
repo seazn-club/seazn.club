@@ -299,6 +299,15 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
       ["pro holding the pass", "pro", true, "contact"],
     ];
     expect((await rungsBeating("pro")).length, "premise: a rung beats Pro, so Pro is sellable a pass").toBeGreaterThan(0);
+    // Premise, from the plan table itself: the pass holds more than Pro on both limits, which is what makes a held pass the end of the road.
+    const cells = await sql<{ plan_key: string; feature_key: string; int_value: number | null }[]>`
+      select plan_key, feature_key, int_value from plan_entitlements
+      where plan_key in ('pro', 'event_pass') and feature_key in ('divisions.per_competition.max', 'entrants.per_division.max')`;
+    expect(cells.length, "premise: both plans state both limits").toBe(4);
+    for (const feature of ["divisions.per_competition.max", "entrants.per_division.max"]) {
+      const at = (plan: string) => cells.find((c) => c.plan_key === plan && c.feature_key === feature)!.int_value!;
+      expect(at("event_pass"), `premise: the pass holds more than Pro on ${feature}`).toBeGreaterThan(at("pro"));
+    }
     const seen: string[] = [];
     for (const [name, plan, holdsPass, want] of cases) {
       const rig = await seed();
