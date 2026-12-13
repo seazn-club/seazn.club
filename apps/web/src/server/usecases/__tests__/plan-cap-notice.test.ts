@@ -285,6 +285,31 @@ describe.skipIf(!HAS_DB)("no plan limit (a staff-lifted Pro): the format's maxim
   });
 });
 
+describe.skipIf(!HAS_DB)("a Community organisation near its limit is told what Pro raises it to: Pro's own figure, held to the format's maximum (D8)", () => {
+  it("no format yet: Pro's figure; a format that starts more than Pro holds: still Pro's figure; a format that starts fewer: the format's maximum", async () => {
+    const near = Math.ceil((CAP * 4) / 5);
+    const longLeague = formatMaxEntrants({ kind: "league", config: { legs: 1 } } as never)!;
+    const shortLeague = formatMaxEntrants({ kind: "league", config: { legs: 8 } } as never)!;
+    expect(longLeague, "premise: a one-leg league starts more than Pro holds").toBeGreaterThan(PRO_CAP);
+    expect(shortLeague, "premise: an eight-leg league starts fewer").toBeLessThan(PRO_CAP);
+    expect(shortLeague, "premise: and more than Community holds, so Pro still raises it").toBeGreaterThan(CAP);
+    const cases: [string, { legs: number } | null, number][] = [
+      ["no stage yet", null, PRO_CAP],
+      ["a format that starts more than Pro holds", { legs: 1 }, PRO_CAP],
+      ["a format that starts fewer than Pro holds", { legs: 8 }, shortLeague],
+    ];
+    let checked = 0;
+    for (const [name, config, want] of cases) {
+      const s = await scene("football", "community");
+      if (config !== null) await createStages(s.auth, s.divisionId, { seq: 1, kind: "league", name: "League", config, progression: null } as never);
+      await fill(s, near);
+      expect((await noticeOf(s))?.notice.limit, name).toMatchObject({ kind: "near", held: near, cap: CAP, max: want });
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every shape of the raise was read").toBe(3);
+  });
+});
+
 describe.skipIf(!HAS_DB)("Pro holds a figure of its own (64): the notice tells the limit and never sells Pro back to a Pro organisation (D8)", () => {
   it("none, near, at, in that order, against Pro's own figure, for both entrant kinds; no line offers an upgrade", async () => {
     // near: held x 5 >= limit x 4, so the first near count is ceil(limit x 4 / 5); at: the limit itself.
