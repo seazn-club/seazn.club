@@ -41793,7 +41793,7 @@
     },
     "/api/v1/format-preview": {
       "post": {
-        "summary": "Example fixtures for a stage graph (placeholder entrants; no persistence). `count` is the field to draw, at least 2 and at most what the FIRST stage can start (its format's own maximum, the figure Start enforces; the largest field any format starts when that stage has none, a ladder): a count above it is 400 VALIDATION naming `count`. It is a preview, not a plan limit - the competition's own limit on teams or players per division is held where a division is created",
+        "summary": "Example fixtures for a stage graph (placeholder entrants; no persistence). `count` is the field to draw, at least 2 and at most what the FIRST stage can start (its format's own maximum, the figure Start enforces; the largest field any format starts when that stage has none, a ladder): a count above it is 400 VALIDATION naming `count` (a kind no template opens a division with, a stepladder, is held to the field a league opens with); a stage's `config.rounds`, when sent, is a whole number from 1 to 5000, else 400 VALIDATION naming `rounds`. It is a preview, not a plan limit - the competition's own limit on teams or players per division is held where a division is created",
         "tags": [
           "scheduling"
         ],

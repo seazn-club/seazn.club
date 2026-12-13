@@ -182,3 +182,66 @@ describe("POST /api/v1/format-preview — the field is held to the format's own 
     expect(beyond64, "and many of them past the old 64").toBeGreaterThan(STAGE_TEMPLATES.length);
   });
 });
+
+// Plan limits PR 4, D8b fix 1 (review I1): the check above runs on the caller's UNVALIDATED config and count, for any member or read-scope key.
+// Two requests held an event loop for seconds: a Swiss whose stored `rounds` is a million (the first-stage maximum walked a million rounds
+// of boards) and a stepladder of 5001 (its own maximum is 5001 lines, and its draw grows faster than its lines: 6.5 s). The route answers
+// both at once, and still refuses nothing the planner allows (the sweep above).
+import { START_LINE_BUDGET } from "@/lib/format-max-entrants";
+
+describe("POST /api/v1/format-preview — a request cannot make the server do unbounded work (D8b fix 1, I1)", () => {
+  const timed = async (body: unknown) => {
+    const t0 = performance.now();
+    const res = await POST(req(body));
+    return { res, ms: performance.now() - t0 };
+  };
+
+  it("a Swiss with a million or a billion stored rounds is a 400 naming rounds, quickly, and draws nothing", async () => {
+    let checked = 0;
+    for (const rounds of [START_LINE_BUDGET + 1, 1e6, 1e9]) {
+      previewMock.mockClear();
+      const { res, ms } = await timed({ count: 8, stages: [{ kind: "swiss", name: "Swiss", config: { rounds }, progression: null }] });
+      expect(res.status, `rounds ${rounds}`).toBe(400);
+      expect(JSON.stringify(await res.json()), `rounds ${rounds}: names the field`).toContain("rounds");
+      expect(ms, `rounds ${rounds}: refused at once`).toBeLessThan(500);
+      expect(previewMock).not.toHaveBeenCalled();
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("the control: a Swiss with the builder's own rounds is drawn", async () => {
+    previewMock.mockClear();
+    const res = await POST(req({ count: 8, stages: [{ kind: "swiss", name: "Swiss", config: { rounds: 5 }, progression: null }] }));
+    expect(res.status).toBe(200);
+    expect(previewMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a stepladder past what the planner can ask is a 400, quickly; the field a round robin opens with is still drawn", async () => {
+    const stepladder = (count: number) => ({ count, stages: [{ kind: "stepladder", name: "Stepladder", config: {}, progression: null }] });
+    previewMock.mockClear();
+    const refused = await timed(stepladder(5001));
+    expect(refused.res.status).toBe(400);
+    expect(JSON.stringify(await refused.res.json())).toContain("count");
+    expect(refused.ms).toBeLessThan(500);
+    expect(previewMock).not.toHaveBeenCalled();
+    // The ceiling is what the largest template that opens with a table draws (a league starts 100, pools 142): a quadratic draw is held to it.
+    const opens = STAGE_TEMPLATES.flatMap((t) => {
+      const first = formatStagesFor(t.key, formatKnobs(openingKnobs(16)), 16)[0];
+      return first !== undefined && (first.kind === "league" || first.kind === "group") ? [formatMaxEntrants(first)!] : [];
+    });
+    expect(opens.length, "anti-vacuity: templates that open with a table").toBeGreaterThan(2);
+    const ceiling = Math.max(...opens);
+    expect((await POST(req(stepladder(ceiling)))).status, `a stepladder of ${ceiling}`).toBe(200);
+    expect((await POST(req(stepladder(ceiling + 1)))).status, `a stepladder of ${ceiling + 1}`).toBe(400);
+  });
+
+  it("a kind a template opens with keeps its own maximum: a knockout and a ladder are not held to the round robin's", async () => {
+    previewMock.mockClear();
+    const knockout = formatMaxEntrants({ kind: "knockout" })!;
+    expect(knockout, "premise: a knockout starts more than a round robin").toBeGreaterThan(142);
+    expect((await POST(req({ count: knockout, stages: [{ kind: "knockout", name: "K", config: {}, progression: null }] }))).status).toBe(200);
+    const ceiling = plannerCeiling();
+    expect((await POST(req({ count: ceiling, stages: [{ kind: "ladder", name: "L", config: {}, progression: null }] }))).status).toBe(200);
+  });
+});

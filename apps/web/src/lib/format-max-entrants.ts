@@ -73,8 +73,13 @@ function startShape(stage: FormatStage): StartShape {
         legs: Math.min(Math.max(typeof cfg.legs === "number" ? Math.trunc(cfg.legs) : 1, 1), 8),
         pools: stage.kind === "group" ? (wholeAtLeastOne((cfg.pools as { count?: unknown } | undefined)?.count) ?? 1) : 1,
       };
-    case "swiss":
-      return { kind: stage.kind, rounds: wholeAtLeastOne(cfg.rounds) };
+    case "swiss": {
+      // A Swiss draws one board a round at the very least, so past START_LINE_BUDGET rounds it is over the budget at every field of two or
+      // more: any larger number gives the same verdict and the same max, and reading it as the budget plus one keeps `planSwissShells` (every
+      // round at once) and the memo's keys bounded however large a stored number is (D8b fix 1, I1: a million rounds held a request 5.9 s).
+      const rounds = wholeAtLeastOne(cfg.rounds);
+      return { kind: stage.kind, rounds: rounds === null ? null : Math.min(rounds, START_LINE_BUDGET + 1) };
+    }
     case "knockout":
       return { kind: stage.kind, thirdPlace: cfg.thirdPlace === true };
     case "double_elim":
