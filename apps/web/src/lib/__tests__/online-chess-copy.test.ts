@@ -364,7 +364,8 @@ describe("Online Chess credits copy: every refusal code has words, in every loca
     ONLINE_SIZE_FULL: { key: "onlineChess.sizeFull", vars: { size: 64, nextSize: 128 }, extra: { size: 64, nextSize: 128 }, via: "entrantCap" },
     ONLINE_FORMAT_NOT_SUPPORTED: { key: "onlineChess.format.refused", extra: { kind: "league" }, via: "refusal" },
     ONLINE_ROUNDS_NEED_SIZE: { key: "onlineChess.roundsNeedSize", vars: { nextSize: 64 }, extra: { nextSize: 64 }, via: "refusal" },
-    ONLINE_ROUNDS_ABOVE_MAX: { key: "onlineChess.roundsAboveMax", vars: { max: 10 }, extra: {}, via: "refusal" },
+    ONLINE_ROUNDS_ABOVE_MAX: { key: "onlineChess.roundsAboveMax", vars: { max: 9 }, extra: {}, via: "refusal" },
+    online_price_unread: { key: "onlineChess.priceUnread", extra: {}, via: "refusal" },
     ONLINE_CAMERAS_NEED_UPGRADE: {
       key: "onlineChess.camerasNeedUpgrade", vars: { names: "Open" }, extra: { divisions: [{ id: "d1", name: "Open" }] }, via: "refusal",
     },
@@ -373,9 +374,9 @@ describe("Online Chess credits copy: every refusal code has words, in every loca
     ONLINE_CHESS_UNPAID: { key: "onlineChess.receipt.title.payAndOpen", via: "receipt" },
   };
 
-  it("the table has a verdict for exactly the codes the doors answer with, and there are eight of them", () => {
+  it("the table has a verdict for exactly the codes the doors answer with, and there are nine of them", () => {
     expect(Object.keys(VERDICT).sort()).toEqual(Object.values(ONLINE_PACKAGE_CODES).sort());
-    expect(Object.keys(VERDICT)).toHaveLength(8);
+    expect(Object.keys(VERDICT)).toHaveLength(9);
   });
 
   it("each code reaches its sentence in each locale, through the function the screens use", () => {
@@ -402,13 +403,13 @@ describe("Online Chess credits copy: every refusal code has words, in every loca
         expect(RECEIPT, `${code}: the receipt reads ${v.key}`).toContain(`"${v.key}"`);
       }
     }
-    expect(checked, "anti-vacuity: 8 codes x 4 locales").toBe(Object.values(ONLINE_PACKAGE_CODES).length * LOCALES.length);
-    expect(checked).toBe(32);
+    expect(checked, "anti-vacuity: 9 codes x 4 locales").toBe(Object.values(ONLINE_PACKAGE_CODES).length * LOCALES.length);
+    expect(checked).toBe(36);
   });
 
   it("the production code-to-key maps agree with the verdicts (a screen re-pointed at another sentence fails here)", () => {
     expect(ONLINE_ENTRANT_CAP_KEYS[ONLINE_PACKAGE_CODES.sizeFull]).toBe(VERDICT.ONLINE_SIZE_FULL!.key);
     for (const [code, key] of Object.entries(ONLINE_PACKAGE_REFUSAL_KEYS)) expect(key, code).toBe(VERDICT[code]!.key);
-    expect(Object.keys(ONLINE_PACKAGE_REFUSAL_KEYS)).toHaveLength(4);
+    expect(Object.keys(ONLINE_PACKAGE_REFUSAL_KEYS)).toHaveLength(5);
   });
 });

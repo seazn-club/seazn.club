@@ -3926,6 +3926,7 @@
   "onlineChess.format.refused": "Online Chess runs Swiss and knockout events.",
   "onlineChess.roundsNeedSize": "That many Swiss rounds need an Online Chess size of {nextSize} players or more.",
   "onlineChess.roundsAboveMax": "Online Chess includes up to {max} Swiss rounds.",
+  "onlineChess.priceUnread": "Online Chess cannot be priced just now, so nothing was charged. Try again later.",
   "onlineChess.camerasNeedUpgrade": "The Fair-play camera is not paid for on {names}. Choose Yes for the Fair-play camera on its Online Chess receipt, which pays for it and turns it on.",
   "onlineChess.capacityLowered": "Registration is now limited to {size} players, to match the size.",
   "onlineChess.switchOff.title": "Switch off Online Chess?",

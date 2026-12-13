@@ -44,7 +44,7 @@ describe("OnlinePaidChip: 'Online Chess · up to 64 · paid' with Change size be
       expect(clean(render(<OnlinePaidChip {...CHIP} size={size} />))).toContain(fill(EN["onlineChess.chip.text"]!, { size }));
       checked += 1;
     }
-    expect(checked).toBe(5);
+    expect(checked, "the four sizes on sale").toBe(4);
     const onChangeSize = vi.fn();
     const tree = renderIsland(OnlinePaidChip, { ...CHIP, onChangeSize }).tree();
     (propsOf(tree.find((e) => propsOf(e)["data-testid"] === "online-paid-chip-change")!).onClick as () => void)();

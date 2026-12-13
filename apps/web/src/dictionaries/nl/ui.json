@@ -3872,6 +3872,7 @@
   "onlineChess.format.refused": "Online schaken draait Zwitserse en knock-outtoernooien.",
   "onlineChess.roundsNeedSize": "Zoveel Zwitserse rondes vragen bij Online schaken een formaat van {nextSize} spelers of meer.",
   "onlineChess.roundsAboveMax": "Online schaken bevat maximaal {max} Zwitserse rondes.",
+  "onlineChess.priceUnread": "Online schaken kan nu niet geprijsd worden, dus er is niets afgeschreven. Probeer het later opnieuw.",
   "onlineChess.camerasNeedUpgrade": "De fairplay-camera is niet betaald voor {names}. Kies Ja voor de fairplay-camera op het Online schaken-ontvangstbewijs, dat hem betaalt en aanzet.",
   "onlineChess.capacityLowered": "Inschrijven is nu beperkt tot {size} spelers, gelijk aan het formaat.",
   "onlineChess.switchOff.title": "Online schaken uitzetten?",

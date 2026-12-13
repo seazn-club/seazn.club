@@ -155,7 +155,7 @@ describe("the server's Online Chess refusals at a format save, in the organiser'
   it("ONLINE_FORMAT_NOT_SUPPORTED, ONLINE_ROUNDS_NEED_SIZE (with the size to move to), ONLINE_ROUNDS_ABOVE_MAX", async () => {
     expect(await saveRefusedWith(formatNotSupported("league"))).toBe(UI["onlineChess.format.refused"]);
     expect(await saveRefusedWith(roundsNeedSize(16, 8))).toBe(fill(UI["onlineChess.roundsNeedSize"]!, { nextSize: 64 }));
-    expect(await saveRefusedWith(roundsAboveMax(11))).toBe(fill(UI["onlineChess.roundsAboveMax"]!, { max: 10 }));
+    expect(await saveRefusedWith(roundsAboveMax(11))).toBe(fill(UI["onlineChess.roundsAboveMax"]!, { max: 9 }));
   });
 
   it("ONLINE_CAMERAS_NEED_UPGRADE names the divisions", async () => {

@@ -3926,6 +3926,7 @@
   "onlineChess.format.refused": "Les Échecs en ligne acceptent les formats suisse et à élimination directe.",
   "onlineChess.roundsNeedSize": "Autant de rondes suisses demandent une taille d'Échecs en ligne de {nextSize} joueurs ou plus.",
   "onlineChess.roundsAboveMax": "Les Échecs en ligne incluent jusqu'à {max} rondes suisses.",
+  "onlineChess.priceUnread": "Les Échecs en ligne ne peuvent pas être chiffrés pour le moment, donc rien n'a été débité. Réessayez plus tard.",
   "onlineChess.camerasNeedUpgrade": "La caméra fair-play n'est pas payée sur {names}. Choisissez Oui pour la caméra fair-play sur son reçu Échecs en ligne, qui la paie et l'active.",
   "onlineChess.capacityLowered": "Les inscriptions sont désormais limitées à {size} joueurs, comme la taille.",
   "onlineChess.switchOff.title": "Désactiver les Échecs en ligne ?",

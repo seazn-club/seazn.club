@@ -3872,6 +3872,7 @@
   "onlineChess.format.refused": "El Ajedrez en línea admite formatos suizos y de eliminatoria.",
   "onlineChess.roundsNeedSize": "Tantas rondas suizas necesitan un tamaño de Ajedrez en línea de {nextSize} jugadores o más.",
   "onlineChess.roundsAboveMax": "El Ajedrez en línea incluye hasta {max} rondas suizas.",
+  "onlineChess.priceUnread": "Ajedrez en línea no se puede valorar ahora mismo, así que no se cobró nada. Inténtalo de nuevo más tarde.",
   "onlineChess.camerasNeedUpgrade": "La cámara de juego limpio no está pagada en {names}. Elige Sí para la cámara de juego limpio en su recibo de Ajedrez en línea, que la paga y la activa.",
   "onlineChess.capacityLowered": "La inscripción queda limitada a {size} jugadores, igual que el tamaño.",
   "onlineChess.switchOff.title": "¿Desactivar el Ajedrez en línea?",

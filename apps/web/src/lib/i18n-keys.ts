@@ -5343,6 +5343,7 @@ export type DictionaryKey =
   | "onlineChess.price.have.one"
   | "onlineChess.price.have.other"
   | "onlineChess.price.later"
+  | "onlineChess.priceUnread"
   | "onlineChess.receipt.buy.back"
   | "onlineChess.receipt.buy.covers"
   | "onlineChess.receipt.buy.line.one"
