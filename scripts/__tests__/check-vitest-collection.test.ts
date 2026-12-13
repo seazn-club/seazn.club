@@ -45,6 +45,8 @@ const C_GLOBBED = [
   "src/server/public-site/__tests__/champion-double-elim.test.ts",
   "src/server/public-site/__tests__/champion-title-engine-parity.test.ts",
   "src/server/public-site/__tests__/champion.test.ts",
+  // P1 public pages: an americano player in the hub's team search (DB). Begins with "c", so the `c*` glob removes it.
+  "src/server/public-site/__tests__/competition-hub-americano-db.test.ts",
   "src/server/public-site/__tests__/competition-hub-db.test.ts",
   "src/server/public-site/__tests__/competition-hub-field-filter.test.ts",
   "src/server/public-site/__tests__/competition-hub-schema.test.ts",
@@ -254,6 +256,9 @@ const REST = [
   // W7a americano/mexicano app PR A: the public americano table's totals and player names. Does not begin with "c", so it belongs
   // here rather than in C_GLOBBED; this gate reddened on it in PR #1364's CI (listed=93 vs 92).
   "src/server/public-site/__tests__/americano-public-table.test.tsx",
+  // P1 public pages: an idle in-play match stops reading as live (`live_stale` and the one TS helper). Begins with "l", so it
+  // belongs here rather than in C_GLOBBED; this gate reddened on it in PR #1398's CI (listed=94 vs 93).
+  "src/server/public-site/__tests__/live-stale.test.ts",
 ];
 const EXCLUDE_C = "**/public-site/__tests__/c*";
 
