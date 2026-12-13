@@ -35,6 +35,8 @@ A sentence under **What will happen** repeats your choices before you save. Sele
 - **Straight away.** The deal goes live when you save, before any payment arrives.
 - **After I approve.** The deal waits until you select **Approve**. On an unpaid deal it waits for payment first.
 
+When a deal goes live, Seazn Club clears the sponsor's [**Show until**](/help/sharing/sponsors#show-until) date if it has passed, or if it is earlier than the deal's **Ends on** date. A later date stays. On a deal with no **Ends on**, a date still to come stays too.
+
 A sponsor already live under another deal gets the new one as **Scheduled**. It starts when the current deal ends, or **End the current deal now instead** swaps them at once.
 
 If the sponsor already has a deal for this package that has not gone live yet, saving asks **Send a second invoice?** for an online deal and **Add a second deal?** for an offline one. While money is still due, the first link stays payable, so the sponsor could pay twice.

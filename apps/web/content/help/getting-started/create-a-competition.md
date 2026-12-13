@@ -31,7 +31,7 @@ The button stays off until the form has what it needs. Under it the form says **
 
 A panel reads **Competition created** and shows the name, the visibility and the dates. Below it, **Add your first division** explains that a division holds one format, its entrants and its fixtures, and that singles and doubles would usually be two divisions. Press **Add division** to go on to [adding a division](/help/getting-started/add-a-division), or **Later** to stop here.
 
-The new competition is a **draft**. Its page says **Setting up** and shows its divisions and registrations. A draft that is **Public** behaves like **Link only**: anyone with the address can open it, but your organisation page does not list it. If your plan has no public slot left, the form creates it **Private** instead: see the limits below.
+The new competition is a **draft**. Its page says **Setting up** and shows its divisions and registrations. A draft that is **Public** behaves like **Link only**: anyone with the address can open it, but your organisation page does not list it. In your console its card and its **Status** setting read **Draft · not listed**. If your plan has no public slot left, the form creates it **Private** instead: see the limits below.
 
 ## Publish it
 
