@@ -459,6 +459,10 @@ export async function startBroadcast(
   // session has no compositor to delay, so it keeps the column's 0.
   const sessionDelayMs = body.mode === "composed" ? overlayDelayDefaultMs(opts.courtLinkId !== undefined) : 0;
 
+  // D2 fix 1 (M2): a refused admission's storage measurement, written AFTER the transaction rolls back, on the pool. Written inside
+  // it on the pool, it took a second connection while this one held the organisation's lock (lib/db.ts's starvation pattern: prod
+  // `max: 5`). After the rollback it still outlives the refusal (ruling 13), and nothing else in the transaction uses the pool.
+  let refusedSnapshot: Parameters<typeof recordStorageSnapshot>[1] | null = null;
   const sessionId = await (sql.begin(async (tx) => {
     // PR 4 D2 — LOCK ORDER (the rule of stream-credits.ts and apply.ts: the organisation's lock FIRST, then any row): every start of
     // this organisation queues here, so the courts it streams are counted by one start at a time and two starts can never both take
@@ -497,7 +501,7 @@ export async function startBroadcast(
       maxDurationMinutes: MAX_DURATION_MINUTES, activeSessionId: (await activeSessionIdFor(fixtureId, tx)) ?? priorMachineSessionId,   // m2: on the tx, never a 2nd pooled connection
     });
     if (!verdict.ok) {
-      await recordStorageSnapshot(sql, { ...snapshot, sessionId: null });   // the ROOT client: this transaction is about to roll back with the refusal, the measurement must not (ruling 13)
+      refusedSnapshot = { ...snapshot, sessionId: null };   // recorded once this transaction has rolled back with the refusal (M2, above)
       refuse(verdict, headroom);
     }
     // A20 (Task 9 re-review): the allowlist can SHRINK after a target was saved (LinkedIn was dropped 2026-09-28), and
@@ -586,6 +590,8 @@ export async function startBroadcast(
       payload: { mode: body.mode, targetId: body.targetId, headroomMinutes: headroom, credits: balance, startCause: opts.startCause, pairingId: actor.pairingId } });
     return sid;
   }) as Promise<string>).catch(async (err: unknown) => {
+    // M2: the refusal's measurement, on the pool now that the transaction's connection and the organisation's lock are released.
+    if (refusedSnapshot !== null) await recordStorageSnapshot(sql, refusedSnapshot);
     // The race backstops, mapped OUTSIDE `sql.begin` — Task 7's `staffRow` idiom and its measured reason: postgres.js
     // rethrows a query error at the transaction boundary even when the callback caught it. Note 4: the plan mapped the
     // FIXTURE index inside the transaction and left it so; that catch is gone, and both indexes are mapped here, BY NAME
