@@ -106,10 +106,14 @@ function statusLabel(msg: Msg, status: string): string {
   return label === key ? status : label;
 }
 
-/** An option's words in the Status select. A draft says it is not listed (#237). The first letter is raised in the text, not by
- *  CSS `capitalize`, which raises EVERY word and would print "Draft · Not Listed". */
-function statusOptionLabel(msg: Msg, status: string): string {
-  const label = status === UNLISTED_STATUS ? msg("compset.status.draftNotListed") : statusLabel(msg, status);
+/** An option's words in the Status select. A draft says what its listing is: a public one is listed once published (P1 g2 #37),
+ *  a private or link-only one is not listed (#237). The first letter is raised in the text, not by CSS `capitalize`, which raises
+ *  EVERY word and would print "Draft · Not Listed". */
+function statusOptionLabel(msg: Msg, status: string, visibility: string): string {
+  const label =
+    status !== UNLISTED_STATUS
+      ? statusLabel(msg, status)
+      : msg(publishWouldList({ visibility, status }) ? "compset.status.draftListedOnPublish" : "compset.status.draftNotListed");
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
@@ -420,7 +424,7 @@ export function CompetitionSettings({
             name is the sr-only "Status" (the label's first text, which e2e also anchors on). Dashed while the pick is
             unsaved — Save sends it with the rest. */}
         <label
-          className={`relative inline-flex min-w-0 items-center rounded-full border bg-white text-sm font-medium text-slate-800 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${
+          className={`relative inline-flex min-w-0 max-w-full items-center rounded-full border bg-white text-sm font-medium text-slate-800 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${
             statusDirty ? "border-dashed border-purple-500" : "border-purple-200"
           }`}
           data-testid="compset-status-chip"
@@ -432,11 +436,11 @@ export function CompetitionSettings({
             value={form.status}
             onChange={(e) => setForm({ ...form, status: e.target.value })}
             aria-describedby={statusDescribedBy}
-            className="min-h-11 cursor-pointer appearance-none rounded-full bg-transparent py-1 pl-7 pr-8 focus:outline-none disabled:cursor-not-allowed sm:min-h-9"
+            className="min-h-11 min-w-0 max-w-full cursor-pointer appearance-none rounded-full bg-transparent py-1 pl-7 pr-8 focus:outline-none disabled:cursor-not-allowed sm:min-h-9"
           >
             {STATUSES.map((s) => (
               <option key={s} value={s}>
-                {statusOptionLabel(msg, s)}
+                {statusOptionLabel(msg, s, form.visibility)}
               </option>
             ))}
           </select>

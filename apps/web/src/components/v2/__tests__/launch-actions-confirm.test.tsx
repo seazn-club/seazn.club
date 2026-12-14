@@ -520,7 +520,7 @@ describe("Start tournament — the still-a-draft note", () => {
   };
 
   it("premise: the note and its link are real English copy", () => {
-    expect(enDict[NOTE], NOTE).toBeTruthy();
+    expect(enDict[NOTE], NOTE).toBe("Still a draft. Listed once you publish.");
     expect(enDict[LINK], LINK).toBeTruthy();
   });
 

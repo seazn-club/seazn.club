@@ -65,8 +65,8 @@ interface Props {
    *  through it. */
   competitionStatus: string;
   /** The PARENT competition's visibility, raw — with its status, whether it is
-   *  a public draft the confirmation should say is not listed yet (owner
-   *  decision 2026-09-27). Already in the page's COLS, like `status`. */
+   *  a public draft the confirmation should say is listed once published (owner
+   *  decision 2026-09-27; words P1 g2 #37). Already in the page's COLS, like `status`. */
   competitionVisibility: string;
   viewerPlan: ViewerPlan;
   /** W5 B4 (stress F8): the division's FIELD (entrants not departed: the set the generator draws), so Start can say before the
