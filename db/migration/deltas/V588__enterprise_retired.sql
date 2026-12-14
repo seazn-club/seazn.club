@@ -26,10 +26,10 @@ declare
 begin
   select count(*) filter (where plan_key = 'enterprise'), count(*) into n, total from subscriptions;
   if n > 0 then
-    raise exception 'V588: % on the retired enterprise plan. Enterprise was retired 2026-12 and none was expected. Move each to pro or community, with an org_entitlement_overrides row for any key it needs, then migrate again.',
+    raise exception 'Enterprise retirement: % on the retired enterprise plan. Enterprise was retired 2026-12 and none was expected. Move each to pro or community, with an org_entitlement_overrides row for any key it needs, then migrate again.',
       format('%s %s', n, case when n = 1 then 'subscription is' else 'subscriptions are' end);
   end if;
-  raise notice 'V588: no subscription is on the retired enterprise plan (% subscriptions checked)', total;
+  raise notice 'Enterprise retirement: no subscription is on the retired enterprise plan (% subscriptions checked)', total;
 end
 $$;
 

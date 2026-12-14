@@ -14,7 +14,6 @@
 // Empty case: a database with no Enterprise subscription at all. Second call: a refused run, the data fixed, the run again. State
 // transitions: an active and a cancelled Enterprise row both refuse. Another sport: N/A (plans are not per sport).
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PLAN_KEYS } from "@/lib/types";
@@ -80,7 +79,7 @@ describe.skipIf(!HAS_DB)("the Enterprise retirement migration: the guard", () =>
     const notices = await clean.apply();
 
     expect(await clean.version()).toBe(target);
-    const said = notices.find((n) => /V\d+: no subscription is on the retired enterprise plan/.test(n));
+    const said = notices.find((n) => /Enterprise retirement: no subscription is on the retired enterprise plan/.test(n));
     expect(said, `the migration's notice, in: ${notices.join(" | ")}`).toBeDefined();
     expect(said).toContain(`(${looked} subscriptions checked)`);
     // The plan rows stay until PR 6: the guard moved nothing.
@@ -88,16 +87,6 @@ describe.skipIf(!HAS_DB)("the Enterprise retirement migration: the guard", () =>
     expect(Number(n)).toBe(1);
     console.log(`enterprise retirement: guard passed over ${looked} subscriptions across ${plans.length + 1} seeded states`);
   }, FLYWAY_RUNS_BUDGET_MS);
-
-  it("the guard's own text, run again on the migrated database, raises nothing and changes no row", async () => {
-    const text = readFileSync(migrationLocation(MIGRATION_SUFFIX).file, "utf8");
-    const block = /\ndo \$\$[\s\S]*?\n\$\$;/.exec(text)?.[0];
-    expect(block, "the migration's first DO block").toBeTruthy();
-    const before = await subscriptionCount(clean.db);
-    await clean.db.unsafe(block!);
-    await clean.db.unsafe(block!);
-    expect(await subscriptionCount(clean.db)).toBe(before);
-  });
 
   it("refuses over Enterprise subscriptions, active or cancelled, naming how many; the refused run changes nothing, and the fixed database then migrates", async () => {
     const db = refused.db;

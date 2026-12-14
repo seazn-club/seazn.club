@@ -173,9 +173,9 @@ export async function marketingSuite(): Promise<void> {
   // W3 fix round 2, item 2: one sellable rung leaves no L to contrast
   // against — "Size M" / "Event Pass M" are gone from every selling surface.
   check("pricing: no 'Size M' / 'Event Pass M' rung suffix", !phtml.includes("Event Pass M"));
-  // W3 fix round 2, item 3: the enterprise-only row routes to Contact-us
+  // W3 fix round 2, item 3: the row no plan grants routes to Contact-us
   // rather than reading as a flat "no".
-  check("pricing: enterprise-only row carries its routing note", phtml.includes("On request"));
+  check("pricing: the row no plan grants carries its routing note", phtml.includes("On request"));
   // W3 fix round 2, item 6: the dedicated Platform fee FAQ entry.
   check(
     "pricing: dedicated Platform fee FAQ entry shipped",

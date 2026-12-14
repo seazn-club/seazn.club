@@ -21,7 +21,7 @@ export async function jul3Suite(admin: Session, orgId: string, orgSlug: string):
   // the --ps-* accent override for its whole subtree.
   //
   // These four theme checks went RED under V396 and were left red on purpose:
-  // badge removal became enterprise-only, and the colour rode the same key, so
+  // badge removal became a staff-only grant, and the colour rode the same key, so
   // a paying Pro org lost its palette. V397 gave the colour its own key rather
   // than editing these to match the defect. If they red again, the two keys
   // have been re-welded somewhere — start at server/public-site/data.ts,

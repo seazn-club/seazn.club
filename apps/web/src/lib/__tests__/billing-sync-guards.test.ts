@@ -12,7 +12,6 @@
 //   3. Fold-in: a re-buy (synced sub id DIFFERS from stored) clears any stale
 //      disputed_at/dispute_id so an old dispute's late loss can't downgrade the
 //      fresh sub; a renewal (same id) leaves the flags intact.
-// Non-community plans are generic — pro AND enterprise must behave identically.
 // Real Postgres required; skipped without DATABASE_URL. Seeds are run-unique.
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -145,17 +144,6 @@ describe.skipIf(!HAS_DB)("handleSubscriptionDeleted — stale-event guard (P1-5)
     expect(s.status).toBe("active");
   });
 
-  it("ignores a stale delete for an enterprise org just the same", async () => {
-    const orgId = await seedOrg({
-      plan: "enterprise",
-      subId: "sub_new_" + uniq(),
-    });
-    await processStripeEvent(deletedEvent(orgId, "sub_old_" + uniq()));
-    const s = await readSub(orgId);
-    expect(s.plan_key).toBe("enterprise");
-    expect(s.status).toBe("active");
-  });
-
   it("downgrades when the delete names the CURRENT sub id", async () => {
     const subId = "sub_cur_" + uniq();
     const orgId = await seedOrg({ plan: "pro", subId });
@@ -193,14 +181,6 @@ describe.skipIf(!HAS_DB)("syncSubscription — unknown-price guard (P1-5)", () =
     const s = await readSub(orgId);
     expect(s.plan_key).toBe("pro"); // NOT silently downgraded to community
     expect(s.status).toBe("active"); // status still synced
-  });
-
-  it("preserves an enterprise org’s plan on an unknown price too", async () => {
-    const subId = "sub_" + uniq();
-    const orgId = await seedOrg({ plan: "enterprise", subId });
-    await syncSubscription(orgId, stripeSub({ id: subId, priceId: "price_unknown_" + uniq() }));
-    const s = await readSub(orgId);
-    expect(s.plan_key).toBe("enterprise");
   });
 
   // V314: an org ALWAYS has a group (createOrgForUser mints one, the migration

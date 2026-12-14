@@ -171,6 +171,5 @@ describe.skipIf(!HAS_DB)("item 4: the plan catalogue behind the signed-audit cop
     ).toEqual([]);
     expect(granted.has("pro"), "pro").toBe(true);
     expect([...granted].some((k) => k.startsWith("event_pass")), "the Event Pass rungs").toBe(true);
-    expect(granted.has("enterprise"), "enterprise").toBe(true);
   });
 });

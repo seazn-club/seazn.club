@@ -238,7 +238,7 @@ describe.skipIf(!HAS_DB)("pass checkout price guard", () => {
   // and a clean checkout is the positive pair that proves the spy would have seen a read.
   it("every refusal that comes before the guard answers without asking Stripe for the price", async () => {
     const wrong = (key: PassKey) => tablePassPrice(key, liveId("order"), { usd: 1 });
-    const mkOrg = async (plan: "community" | "enterprise") => {
+    const mkOrg = async (plan: "community") => {
       const suffix = randomUUID().slice(0, 8);
       const [{ id: orgId }] = await sql<{ id: string }[]>`
         insert into organizations (name, slug) values (${"Order Org " + suffix}, ${"order-org-" + suffix}) returning id`;
@@ -279,14 +279,6 @@ describe.skipIf(!HAS_DB)("pass checkout price guard", () => {
         prepare: async () => ({ orgId: comp.orgId, body: { competition_id: await mkComp(await mkOrg("community")), pass_key: key } }),
       },
       {
-        // The pass on an Enterprise org adds nothing, which is the gate's own premise (pass-checkout-plan-gate.test.ts).
-        name: "the plan already includes everything the pass adds (400)", passKey: key, expect: { status: 400 },
-        prepare: async () => {
-          const orgId = await mkOrg("enterprise");
-          return { orgId, body: { competition_id: await mkComp(orgId), pass_key: key } };
-        },
-      },
-      {
         name: "the competition already holds a pass (400)", passKey: key, expect: { status: 400 },
         prepare: async () => {
           const compId = await mkComp(comp.orgId);
@@ -309,7 +301,7 @@ describe.skipIf(!HAS_DB)("pass checkout price guard", () => {
         name: "the competition is over (410)", passKey: key, expect: { status: 410 },
         prepare: async () => ({ orgId: comp.orgId, body: { competition_id: endedCompId, pass_key: key } }),
       },
-      // The no-price refusal (503) is the ninth refusal before the guard and is pinned in pass-checkout-plan-gate.test.ts, not here: it
+      // The no-price refusal (503) is the eighth refusal before the guard and is pinned in pass-checkout-plan-gate.test.ts, not here: it
       // needs `plans.stripe_price_id_onetime` NULL, a write to a table every pass suite shares, and that file serialises its own writes
       // to it. Run beside the other pass suites, a null written from here reddened billing-pass-stream-credits in 3 of 7 runs.
     ];
@@ -335,7 +327,7 @@ describe.skipIf(!HAS_DB)("pass checkout price guard", () => {
     }
     console.info(`pass price guard order: ${checked} earlier refusals never asked Stripe for the price`);
     expect(checked).toBe(scenarios.length);
-    expect(checked, "eight refusals precede the guard here; the ninth (no synced price) is pinned in pass-checkout-plan-gate.test.ts").toBe(8);
+    expect(checked, "seven refusals precede the guard here; the eighth (no synced price) is pinned in pass-checkout-plan-gate.test.ts").toBe(7);
     expect(drops(), "and nothing was paged").toEqual({ logged: 0, issues: 0 });
     expect(driftAlert, "no drift alert").not.toHaveBeenCalled();
 

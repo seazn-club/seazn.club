@@ -827,11 +827,11 @@ describe.skipIf(!HAS_DB)("the AI pages' joint-board claim is the matrix's (#382)
     // competition's Event Pass" true and the guard's pass-exemption sensible.
     // V393 (entitlements v18 W2 T1) granted the key to community, so joint
     // planning is free on every plan and every plan gate on it is now false.
-    for (const plan of ["community", "event_pass", "event_pass_l", "pro", "enterprise"]) {
+    for (const plan of ["community", "event_pass", "event_pass_l", "pro"]) {
       expect(grant("scheduling.multi_division", plan), `multi_division on ${plan}`).toBe(true);
     }
     // Why the board itself may not be described as paid.
-    for (const plan of ["community", "event_pass", "event_pass_l", "pro", "enterprise"]) {
+    for (const plan of ["community", "event_pass", "event_pass_l", "pro"]) {
       expect(grant("scheduling.board", plan), `scheduling.board on ${plan}`).toBe(true);
     }
   });
@@ -871,15 +871,15 @@ describe.skipIf(!HAS_DB)("ai-officials.md's 'every plan' claim is the matrix's (
   });
 
   // The other half of the page's claim: SAVING the officials needs `officials.auto` (applyOfficialAssignments calls
-  // requireFeature on it — the AI console's apply posts to the same route). The page says Pro, Enterprise or an Event
+  // requireFeature on it — the AI console's apply posts to the same route). The page says Pro or an Event
   // Pass can save, and Community cannot. Read from the matrix, never typed here.
-  it("officials.auto is on for Pro, Enterprise and the Event Pass and off for Community", async () => {
+  it("officials.auto is on for Pro and the Event Pass and off for Community", async () => {
     const rows = await sql<{ plan_key: string; bool_value: boolean | null }[]>`
       select plan_key, bool_value from plan_entitlements
       where feature_key = 'officials.auto' order by plan_key`;
     expect(rows.length, "no officials.auto rows — the gate's key moved").toBeGreaterThan(3);
     const on = (plan: string) => rows.find((r) => r.plan_key === plan)?.bool_value === true;
-    for (const plan of ["pro", "enterprise", "event_pass", "event_pass_l"]) {
+    for (const plan of ["pro", "event_pass", "event_pass_l"]) {
       expect(on(plan), `ai-officials.md says ${plan} can save officials on apply`).toBe(true);
     }
     expect(on("community"), "ai-officials.md says Community cannot save officials on apply").toBe(false);
@@ -952,7 +952,7 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
    */
   const LADDER_REQUIREMENTS: Record<string, { require: string[]; why: string }> = {
     "billing/groups": {
-      require: ["Community", "Pro", "Enterprise"],
+      require: ["Community", "Pro"],
       why: "the column is 'The group's plan'. An Event Pass upgrades ONE COMPETITION and is not a plan a billing group can sit on, so a row for it would be a falsehood rather than a completeness win — the article's own next line is 'Community holds 1 and Pro holds 5'.",
     },
   };
@@ -1226,13 +1226,11 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
   // own plan, not the pass's — by the pairing test above.
 
   it("every monthly AI credit figure in plans.md is that plan's live grant", async () => {
-    // `enterprise`, not `pro_plus`: V393 deleted that plan and moved the top
-    // grant onto enterprise (500, re-cut from 200 in the same wave).
     // The monthly figures are the "AI credits a month" row of plans.md's limits
     // table; the pairing test above reads each cell against its own plan.
     const row = plans.split("\n").find((l) => /^\|\s*AI credits a month\s*\|/.test(l));
     expect(row, "plans.md lost its AI credits row").toBeDefined();
-    for (const key of ["community", "pro", "enterprise"]) {
+    for (const key of ["community", "pro"]) {
       expect(row, `${key}'s monthly grant`).toContain(`{{plan:ai.credits.monthly:${key}}}`);
     }
     // The pass's own AI grant sits in the catalogue as an `ai.credits.monthly` cell on the pass rows (V577: the figure the pass's
@@ -3390,11 +3388,7 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
 
 describe.skipIf(!HAS_DB)("the add-ons article quotes the caps the matrix enforces", () => {
   // W2 (entitlements v18): the second plan was `pro_plus`, whose row V393
-  // deleted. Enterprise took its place at the top of the ladder — and its cap
-  // is NULL, so the two halves of this test are no longer symmetrical. Pro has
-  // a number and the article must quote it; enterprise has none and the article
-  // must say so in WORDS, because a null cap printed as a number is exactly the
-  // failure the L rung taught this suite.
+  // deleted. Pro has a number and the article must quote it.
   it("names each plan's own organisation limit", async () => {
     const capFor = async (plan: string): Promise<number | null> => {
       const [row] = await sql<{ int_value: number | null }[]>`
@@ -3409,13 +3403,6 @@ describe.skipIf(!HAS_DB)("the add-ons article quotes the caps the matrix enforce
     expect(addOns, "the cap is the Pro token").toContain("Pro covers {{plan:orgs.max_owned:pro}}");
     const resolved = resolveHelpTokens(addOns, await loadPricingMatrix());
     expect(resolved, "Pro's live organisation cap").toContain(`Pro covers ${pro}`);
-
-    const enterprise = await capFor("enterprise");
-    expect(enterprise, "enterprise's org cap is unlimited").toBeNull();
-    expect(addOns, "enterprise's null cap, in words").toMatch(/Enterprise\s+is\s+unlimited/i);
-    // …and no number may be attached to it, which is how a null cap comes to be
-    // sold as a ceiling.
-    expect(addOns, "a figure quoted for an unlimited cap").not.toMatch(/Enterprise\s+covers\s+\d/i);
   });
 });
 

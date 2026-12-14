@@ -193,8 +193,7 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
   // the rungs ON SALE that beat the org's resolved plan. `state:paid_plan` reads exactly when that list is empty, and `state:none` otherwise.
   //
   // The discriminator that keeps the cases worth having: an org the resolver read as COMMUNITY is offered the whole ladder on sale and reads
-  // `state:none`, so a paid plan's differing list proves the resolver saw the plan and not an empty ladder. Enterprise is the control whose
-  // list is empty.
+  // `state:none`, so a paid plan's differing list proves the resolver saw the plan and not an empty ladder.
   const rowsOf = (plan: string) =>
     sql<EntitlementRow[]>`select feature_key, bool_value, int_value from plan_entitlements where plan_key = ${plan}`;
   const rungsBeating = async (plan: string): Promise<string[]> => {
@@ -223,19 +222,6 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
     const html = await renderLayout(rig.orgSlug, rig.compSlug);
     expect(html).toContain("pass:false");
     expect(await expectOfferedRungsOf(html, "pro")).toEqual(premise);
-  });
-
-  it("offers NOTHING to Enterprise, which really is a superset: the matrix has no rung that beats it", async () => {
-    // The differential control: the Pro case above offers a rung, this one offers none, on the same code path. Enterprise caps nothing a rung
-    // lifts, so no pass is for sale and the gate goes quiet exactly as it did before #327.
-    expect(await rungsBeating("enterprise"), "premise: no rung on sale beats Enterprise").toEqual([]);
-    const rig = await seed();
-    await sql`update subscriptions set plan_key = 'enterprise', status = 'active'
-              where id = (select subscription_id from organizations where id = ${rig.orgId})`;
-    const html = await renderLayout(rig.orgSlug, rig.compSlug);
-    expect(html).toContain("sellable:none");
-    expect(html).toContain("state:paid_plan");
-    await expectOfferedRungsOf(html, "enterprise");
   });
 
   it("reads a trialing org on the Pro matrix: the same rungs as a Pro org", async () => {
@@ -300,13 +286,12 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
   // Plan limits PR 4, D8 fix 1 (review I1): the step a plain-text refusal at a limit the pass lifts points at, through the REAL layout.
   // Pro holds 64 and the pass 128, so Pro's next step is the pass, never "raise your plan"; a pass held, or a plan nothing beats, is a
   // conversation. The expected steps are the owner's rule, written here, not read back from the hook.
-  it("tells Community to raise the plan, Pro to buy the pass, and a held pass or Enterprise to talk to us", async () => {
+  it("tells Community to raise the plan, Pro to buy the pass, and a held pass to talk to us", async () => {
     const setPlan = (rig: Rig, plan: string) =>
       sql`update subscriptions set plan_key = ${plan}, status = 'active' where id = (select subscription_id from organizations where id = ${rig.orgId})`;
     const cases: [string, string, boolean, string][] = [
       ["community", "community", false, "upgrade"],
       ["pro", "pro", false, "pass"],
-      ["enterprise", "enterprise", false, "contact"],
       ["community holding the pass", "community", true, "contact"],
       ["pro holding the pass", "pro", true, "contact"],
     ];
@@ -365,7 +350,7 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
     const premise = await rungsBeating("pro");
     expect(premise.length, "premise: a pass IS on sale to Pro on a live competition, so the closed row below differs from it").toBeGreaterThan(0);
     const grid: { plan: string; status: string; holdsPass: boolean }[] = [];
-    for (const plan of ["community", "pro", "enterprise"]) for (const status of ["live", "completed"]) for (const holdsPass of [false, true]) grid.push({ plan, status, holdsPass });
+    for (const plan of ["community", "pro"]) for (const status of ["live", "completed"]) for (const holdsPass of [false, true]) grid.push({ plan, status, holdsPass });
     let paidChecked = 0;
     for (const { plan, status, holdsPass } of grid) {
       const rig = await seed();
@@ -394,7 +379,7 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
     const rig = await seed();
     await sql`insert into competition_passes (competition_id, org_id)
               values (${rig.compId}, ${rig.orgId})`;
-    await sql`update subscriptions set plan_key = 'enterprise', status = 'active'
+    await sql`update subscriptions set plan_key = 'pro', status = 'active'
               where id = (select subscription_id from organizations where id = ${rig.orgId})`;
     const html = await renderLayout(rig.orgSlug, rig.compSlug);
     // The row is still reported honestly; the gate state is not.
@@ -517,11 +502,11 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
   });
 
   it("prefers 'paid_plan' over a closed competition with no pass", async () => {
-    // The plan still wins over everything: an Enterprise org's gate was closed by
-    // its PLAN's ceiling, and `closed` would name the wrong limit.
+    // The plan still wins over everything: a Pro org's gate on a finished competition was closed by
+    // its PLAN (nothing left to sell it), and `closed` would name the wrong limit.
     const rig = await seed();
     await sql`update competitions set status = 'completed' where id = ${rig.compId}`;
-    await sql`update subscriptions set plan_key = 'enterprise', status = 'active'
+    await sql`update subscriptions set plan_key = 'pro', status = 'active'
               where id = (select subscription_id from organizations where id = ${rig.orgId})`;
     const html = await renderLayout(rig.orgSlug, rig.compSlug);
     expect(html).toContain("pass:false");

@@ -90,10 +90,9 @@ describe.skipIf(!HAS_DB)("streaming on every plan (V426)", () => {
   // I-3 (lane-close review): the owner's monthly numbers, as LITERALS. Every other suite reads the expected grant from
   // these same V426 rows (stream-credits-monthly.test.ts through `streamMonthlyRate`), so a typo in the migration — pro
   // at 50 — would move the code and every one of those expectations together and leave them all green. This is money
-  // the owner ruled (2026-09-29: community 1, pro 5, enterprise 20; re-cut 2026-12-06, V577: community 5, pro 20, enterprise unchanged
-  // at 20), and for a ruled number the literal IS the rulebook.
-  it(`the owner's ${MONTHLY} for the three subscription plans: community 5, pro 20, enterprise 20 — literals, never read back from the rows under test`, async () => {
-    const OWNER_RULED = { community: 5, pro: 20, enterprise: 20 } as const;
+  // the owner ruled (2026-09-29: community 1, pro 5; re-cut 2026-12-06, V577: community 5, pro 20), and for a ruled number the literal IS the rulebook.
+  it(`the owner's ${MONTHLY} for the two subscription plans: community 5, pro 20 — literals, never read back from the rows under test`, async () => {
+    const OWNER_RULED = { community: 5, pro: 20 } as const;
     const rows = await sql<{ plan_key: string; int_value: number | null }[]>`
       select plan_key, int_value from plan_entitlements
        where feature_key = ${MONTHLY} and plan_key in ${sql(Object.keys(OWNER_RULED))}`;

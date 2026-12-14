@@ -124,8 +124,7 @@ const ymd = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 // RENAMED from `freshProPlusOrg` when entitlements v18 landed: V393 deleted the
 // `pro_plus` plan outright, so `setOrgPlanBySql` no longer accepts that key and
 // this file stopped compiling the moment the two branches met. `pro` is the top
-// SELF-SERVE plan now — `enterprise` exists but is `is_public = false`, the
-// Contact-us tier, and is not what a walkthrough should be exercising. Pro grants
+// SELF-SERVE plan now. Pro grants
 // `officials.auto`, which is what this spec is actually about.
 async function freshProOrg(request: APIRequestContext, label: string): Promise<string> {
   const org = await apiJson<{ id: string }>(request, "/api/orgs", "POST", {

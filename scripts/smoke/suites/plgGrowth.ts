@@ -5,7 +5,7 @@ import { type Session, newSession, call, check, signIn, tag, html, v1, v1data } 
  *  acquisition CTA (attribution-link.tsx) and every public competition page
  *  carries a fan-facing share bar (share-bar.tsx). The footer used to be the
  *  free tier's alone; V396 (entitlements v18 W2 T15, owner ruling 2026-09-03)
- *  made badge removal ENTERPRISE-only, so a Pro org now carries BOTH — the
+ *  made badge removal a staff-only grant, so a Pro org now carries BOTH — the
  *  `org.branded` gate is unchanged, the row behind it moved. That is the
  *  acquisition loop the same ruling took off profiles, embeds and auto posts;
  *  it runs through public dashboards instead. /me carries the player→organiser
@@ -39,12 +39,12 @@ export async function plgGrowthSuite(admin: Session, proOrgId: string, proOrgSlu
     //
     // INVERTED by V396, not deleted. This asserted that a Pro page DROPS the
     // footer, which was true for as long as `dashboard.branding` was true on
-    // Pro (V112 → V395). The owner moved badge removal to enterprise on
+    // Pro (V112 → V395). The owner took badge removal off Pro on
     // 2026-09-03: every self-serve plan carries the badge now, Pro included,
     // and the assertion has to say so rather than be quietly retired. The
-    // enterprise case has no persona in this script; `entitlements-v18-badge.test.ts`
-    // covers all five plans through `org_has_feature` itself.
-    "plg pro page KEEPS the Seazn attribution footer (V396: badge removal is enterprise-only)",
+    // staff-granted case has no persona in this script; `entitlements-v18-badge.test.ts`
+    // covers both plans, with and without the grant, through `org_has_feature` itself.
+    "plg pro page KEEPS the Seazn attribution footer (V396: badge removal is a staff grant)",
     proShared.body.includes("Run your own free"),
   );
   // Spectator W2 (Task 17, SM4) — the competition page IS the hub now. The

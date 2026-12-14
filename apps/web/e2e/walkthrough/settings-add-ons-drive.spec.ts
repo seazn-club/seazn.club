@@ -380,8 +380,7 @@ test("a community group is told to upgrade, offered no control, and refused 401 
  * W8 F1. An UNLIMITED cap is not a Community cap, and the ladder used to
  * conflate them.
  *
- * The plan that sets `orgs.max_owned` to NULL (V393 gave `enterprise` the
- * design doc's "∞") ALSO has no rider SKU in `stripe-plans.json` — nothing to
+ * An org whose `orgs.max_owned` is NULL (a staff override: no plan sets it) ALSO has no rider SKU in `stripe-plans.json` — nothing to
  * add to a group that already has no ceiling — so `getAddOnsTab` answers
  * `orgCap: null` AND `addonAvailable: false`. Both arms of that pair used to
  * land on the same first branch as Community, so the page told an unlimited

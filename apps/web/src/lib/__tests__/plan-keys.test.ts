@@ -27,6 +27,9 @@ const HOSTILE = ["", " pro", "pro ", "PRO", "Pro", "pro_plus", "business", "cons
 const DECLARED_UNKNOWN = ALL_PLAN_KEYS.filter((k) => !(KNOWN as readonly string[]).includes(k));
 const UNKNOWN: string[] = [...DECLARED_UNKNOWN, ...HOSTILE];
 
+/** Values that are not even strings: what a missing column, a JSON body of the wrong shape or a coerced number would hand over. */
+const NOT_STRINGS: unknown[] = [null, undefined, 0, 1, {}, ["pro"], true];
+
 afterAll(async () => {
   if (!HAS_DB) return;
   const g = globalThis as { _sql?: { end(): Promise<void> } };
@@ -50,13 +53,14 @@ describe("knownPlanKey", () => {
       expect(knownPlanKey(k), JSON.stringify(k)).toBe("community");
       checked++;
     }
-    for (const k of [null, undefined, 0, 1, {}, ["pro"], true]) {
+    for (const k of NOT_STRINGS) {
       expect(knownPlanKey(k), String(k)).toBe("community");
       checked++;
     }
     console.info(`knownPlanKey: ${checked} keys checked (${DECLARED_UNKNOWN.length} declared-but-unknown: ${DECLARED_UNKNOWN.join(",")})`);
     expect(DECLARED_UNKNOWN.length, "anti-vacuity: the catalogue declares keys that are not plans (the pass rung at least)").toBeGreaterThan(0);
-    expect(checked).toBe(KNOWN.length + UNKNOWN.length + 7);
+    expect(NOT_STRINGS.length, "anti-vacuity: the non-string sweep is not empty").toBeGreaterThan(0);
+    expect(checked).toBe(KNOWN.length + UNKNOWN.length + NOT_STRINGS.length);
   });
 });
 
@@ -71,6 +75,7 @@ describe("a key the product does not know reads as Community in every classifier
       checked++;
     }
     console.info(`isPaidPlan: ${checked} keys checked`);
+    expect(UNKNOWN.length, "anti-vacuity: the unknown-key sweep is not empty").toBeGreaterThan(0);
     expect(checked).toBe(2 + UNKNOWN.length);
   });
 
@@ -84,6 +89,7 @@ describe("a key the product does not know reads as Community in every classifier
       checked++;
     }
     console.info(`viewerPlanFrom: ${checked} keys checked`);
+    expect(UNKNOWN.length, "anti-vacuity: the unknown-key sweep is not empty").toBeGreaterThan(0);
     expect(checked).toBe(2 + UNKNOWN.length);
   });
 });

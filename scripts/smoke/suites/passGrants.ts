@@ -27,8 +27,8 @@ import { formatMaxEntrants } from "../../../apps/web/src/lib/format-max-entrants
  *  • `branding` — V310 made it true on EVERY plan, so "the pass delivers
  *    branding" is a test that cannot fail. Dropped. It is NOT the same key as
  *    `dashboard.theme` (the brand-colour gate since V397 — it was
- *    `dashboard.branding`, which is now badge removal alone and enterprise
- *    only), which is Pro and above and which the pass does not grant, so
+ *    `dashboard.branding`, which is now badge removal alone, a staff
+ *    grant), which is Pro and above and which the pass does not grant, so
  *    neither is substituted for the other.
  *  • "the entrant cap" as a bare number — asserting Community's own cap
  *    asserts what a passless community org already gets, and the pass states no

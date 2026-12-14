@@ -62,7 +62,7 @@ describe("the token checker itself (no database)", () => {
     expect(tokenCellFaults([t("divisions.per_competition.max", "pro"), t("entrants.per_division.max", "flagged")], caps)).toHaveLength(2);
     const faults = tokenCellFaults(
       [
-        t("registration.fee_bps", "enterprise"),
+        t("registration.fee_bps", "event_pass_l"),
         t("no.such.feature", "pro"),
         t("registration.fee_bps", "pro"),
         t("branding.custom_colour", "pro"),

@@ -82,7 +82,7 @@ describe("extra-organisation add-on catalog (v17 gap #293)", () => {
     // One plan key per PLAN, however many cadences it sells: a client list
     // that repeated `pro` per interval would render a plan twice.
     expect(new Set(ORG_ADDON_PLAN_KEYS).size).toBe(ORG_ADDON_PLAN_KEYS.length);
-    for (const planKey of ["pro", "enterprise", "community", "unknown_plan"]) {
+    for (const planKey of ["pro", "event_pass", "community", "unknown_plan"]) {
       expect(planSellsExtraOrg(planKey), planKey).toBe(planHasOrgAddon(planKey));
     }
     expect(planSellsExtraOrg("community")).toBe(false);

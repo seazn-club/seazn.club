@@ -57,7 +57,7 @@ const GENERIC_CONFIG = {
   progressScore: false,
 };
 
-async function seedOrg(plan: "community" | "pro" | "enterprise" = "pro"): Promise<{ auth: AuthCtx }> {
+async function seedOrg(plan: "community" | "pro" = "pro"): Promise<{ auth: AuthCtx }> {
   const suffix = randomUUID().slice(0, 8);
   const [{ id: orgId }] = await sql<{ id: string }[]>`
     insert into organizations (name, slug) values (${"Off " + suffix}, ${"off-" + suffix})

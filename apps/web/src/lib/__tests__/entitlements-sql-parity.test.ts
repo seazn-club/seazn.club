@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
 import { planFiniteInt } from "./_plan-catalogue";
+import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { PLAN_KEYS } from "@/lib/types";
 import { syncSubscription } from "@/lib/billing";
 import {
@@ -210,11 +211,10 @@ describe.skipIf(!HAS_DB)("org_has_feature parity with lib/entitlements", () => {
   // is neither Community nor Pro is Community in BOTH resolvers (lib/plan-keys.ts `knownPlanKey`). Before V588 the SQL one read the raw key, so a
   // subscription on `event_pass` answered the pass's whole matrix on every public surface while the app answered Community. The probe keys are
   // the ones where the unknown plan's OWN row grants and Community's does not, so a resolver that reads the raw key is told apart from one that
-  // does not; `enterprise` is left out on purpose: PR 5 retires it, and a row seeded here would be one the migration refuses over on a long-lived
-  // test database that has not run V588 yet.
+  // does not. The unknown keys are the engine's own declarations of the pass rungs (`PASS_KEYS`, `RETIRED_PASS_KEYS`), as `plans` rows.
   it("resolves a plan key that is neither Community nor Pro as Community, in both resolvers, on every key where it would differ", async () => {
     const known = new Set<string>(PLAN_KEYS);
-    const unknown = (await sql<{ key: string }[]>`select key from plans where key <> 'enterprise' order by key`)
+    const unknown = (await sql<{ key: string }[]>`select key from plans where key in ${sql([...PASS_KEYS, ...RETIRED_PASS_KEYS])} order by key`)
       .map((r) => r.key)
       .filter((k) => !known.has(k));
     expect(unknown, "the premise: the pass rungs are plans rows that are not Community or Pro").toContain("event_pass");

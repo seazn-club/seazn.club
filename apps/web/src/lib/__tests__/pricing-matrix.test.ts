@@ -121,13 +121,13 @@ const DATA: MatrixData = {
     pro: cell(null, true),
   },
   // V398 re-cut this ladder for the additive-fee model: community 8 -> 5, both
-  // pass rungs 5 -> 4. Pro and enterprise were already pure margin and did not
+  // pass rungs 5 -> 4. Pro was already pure margin and did not
   // move. V526 (owner 2026-11-16): both pass rungs 4 -> 3.
   // The credit rows (V526's ladder). Both carry a pass row, a ONE-OFF amount paid when the pass is bought.
   "streaming.relay": { community: cell(null, true), event_pass: cell(null, true), pro: cell(null, true) },
-  "streaming.credits.monthly": { community: cell(5), event_pass: cell(10), pro: cell(20), enterprise: cell(20) },
+  "streaming.credits.monthly": { community: cell(5), event_pass: cell(10), pro: cell(20) },
   // V577 gave the pass its own AI row (10): the purchase grants it (lib/pass-ai-credits.ts) and this cell prints it.
-  "ai.credits.monthly": { community: cell(3), event_pass: cell(10), pro: cell(8), enterprise: cell(500) },
+  "ai.credits.monthly": { community: cell(3), event_pass: cell(10), pro: cell(8) },
   // Basis points, the key a charge reads (V577): 5%, 2.5%, 3%.
   "registration.fee_bps": {
     community: cell(500),
@@ -544,9 +544,7 @@ describe("buildPricingSections — the /pricing pivot", () => {
       .flatMap((sec) => sec.rows)
       .find((r) => r.labelKey === "pricing.matrix.fees")!;
     expect(zero.cells.pro, "a rate of 0 is no rate (a checkout refuses it), never a promise of 0%").not.toMatch(/\d/);
-    // The 1% rung did not disappear with pro_plus — it moved to `enterprise`,
-    // which is not a /pricing column by design (§4: Contact-us, not a priced
-    // offer). `entitlements-v18-matrix.test.ts` pins the row itself.
+    // The 1% rung that pro_plus carried is not a /pricing column: nothing sold carries it.
   });
 
   it("charges every column — no plan is barred from taking entry fees", () => {
@@ -708,14 +706,14 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
 
   it("grants org logos (branding) on every plan, community included", async () => {
     const get = await load("branding");
-    for (const plan of ["community", "event_pass", "pro", "enterprise"]) {
+    for (const plan of ["community", "event_pass", "pro"]) {
       expect(get(plan)?.bool_value, plan).toBe(true);
     }
   });
 
   it("grants registration.paid on every plan, community included", async () => {
     const get = await load("registration.paid");
-    for (const plan of ["community", "event_pass", "pro", "enterprise"]) {
+    for (const plan of ["community", "event_pass", "pro"]) {
       expect(get(plan)?.bool_value, plan).toBe(true);
     }
   });
@@ -726,19 +724,17 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
   //
   // The ladder is in BASIS POINTS: `registration.fee_bps` is the key a charge reads (V577). The legacy percent rows stay until
   // the contract migration drops them, and v577-fee-bps-migration.test.ts pins that they still say floor(bps / 100).
-  it("ladders registration.fee_bps 500/250/250/300/100 with an EXPLICIT community row", async () => {
+  it("ladders registration.fee_bps 500/250/250/300 with an EXPLICIT community row", async () => {
     const get = await load("registration.fee_bps");
     expect(get("community"), "community needs a real row, not a fallback").toBeDefined();
     expect(get("community")?.int_value).toBe(500);
     expect(get("event_pass")?.int_value).toBe(250);
     expect(get("event_pass_l")?.int_value).toBe(250);
     expect(get("pro")?.int_value).toBe(300);
-    // V393 moved the floor from pro_plus onto enterprise.
-    expect(get("enterprise")?.int_value).toBe(100);
     expect(get("community")!.int_value!).toBeGreaterThan(0);
     // The pass undercuts Community (it is a saving), and every rung's rate is a printable one.
     expect(get("event_pass")!.int_value!).toBeLessThan(get("community")!.int_value!);
-    for (const plan of ["community", "event_pass", "event_pass_l", "pro", "enterprise"]) {
+    for (const plan of ["community", "event_pass", "event_pass_l", "pro"]) {
       const bps = get(plan)?.int_value;
       expect(Number.isInteger(bps) && bps! > 0 && bps! <= 10_000, `${plan} is a rate a page may print (${bps} bps)`).toBe(true);
     }
@@ -746,15 +742,14 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
 
   // Deliberate: logos are table stakes, removing OUR badge is not. V396 (W2
   // T15, owner ruling 2026-09-03) moved it off Pro as well — the badge is
-  // shown on every self-serve plan now, so this is an enterprise-only row and
-  // no longer the Pro differentiator D7 called it.
-  it("leaves dashboard.branding denied to every self-serve plan — enterprise only", async () => {
+  // shown on every self-serve plan now, and removing it is a staff grant, so
+  // no plan row grants it.
+  it("leaves dashboard.branding denied to every self-serve plan — a staff grant lifts it", async () => {
     const get = await load("dashboard.branding");
     expect(get("community")?.bool_value).toBe(false);
     expect(get("event_pass")?.bool_value).toBe(false);
     expect(get("event_pass_l")?.bool_value).toBe(false);
     expect(get("pro")?.bool_value).toBe(false);
-    expect(get("enterprise")?.bool_value).toBe(true);
   });
 
   // Consequence the guard depends on: branding and registration.paid must stop
@@ -806,7 +801,6 @@ describe.skipIf(!HAS_DB)("scale caps: the shape of the free, pass and Pro ladder
     });
     // V393: the dormant L rung is a FINITE 512, never the old ∞.
     expect(get("event_pass_l")?.int_value).toEqual(expect.any(Number));
-    expect(get("enterprise"), "enterprise must keep a row").toBeDefined();
   });
 
   it("keeps entrants.per_division.max in the pass-lifted set", async () => {
@@ -814,7 +808,7 @@ describe.skipIf(!HAS_DB)("scale caps: the shape of the free, pass and Pro ladder
     expect(get("event_pass")?.int_value).not.toBe(get("community")?.int_value);
   });
 
-  it("keeps community's competitions.max_active finite; pro and enterprise stay unlimited", async () => {
+  it("keeps community's competitions.max_active finite; pro stays unlimited", async () => {
     const get = await load("competitions.max_active");
     // The row must EXIST and be finite — a deleted row resolves to 0 (`const base = row ? row.int_value : 0`), which would bar
     // a free org from running any competition at all rather than a few.
@@ -822,8 +816,6 @@ describe.skipIf(!HAS_DB)("scale caps: the shape of the free, pass and Pro ladder
     expect(get("community")?.int_value).toEqual(expect.any(Number));
     expect(get("pro"), "pro must keep a row").toBeDefined();
     expect(get("pro")?.int_value, "Pro's headline is \"unlimited competitions\"").toBeNull();
-    expect(get("enterprise"), "enterprise must keep a row").toBeDefined();
-    expect(get("enterprise")?.int_value).toBeNull();
   });
 
   it("gives the pass more divisions than Pro, and Pro more than community", async () => {

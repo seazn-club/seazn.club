@@ -517,14 +517,10 @@ describe("checkoutSchema plan_key", () => {
     expect(checkoutSchema.safeParse({ plan_key: "pro", interval: "monthly" }).success).toBe(true);
   });
 
-  // pro_plus is retired (entitlements v18, V393); enterprise is never
-  // self-serve (design §4 — Contact-us/comped only) — both must now be
-  // refused the same as any other unknown plan_key.
-  it("rejects pro_plus, enterprise, and an unknown plan_key like business", () => {
+  // pro_plus is retired (entitlements v18, V393) and must be refused the
+  // same as any other unknown plan_key.
+  it("rejects pro_plus and an unknown plan_key like business", () => {
     expect(checkoutSchema.safeParse({ plan_key: "pro_plus", interval: "annual" }).success).toBe(
-      false,
-    );
-    expect(checkoutSchema.safeParse({ plan_key: "enterprise", interval: "monthly" }).success).toBe(
       false,
     );
     expect(checkoutSchema.safeParse({ plan_key: "business", interval: "monthly" }).success).toBe(false);

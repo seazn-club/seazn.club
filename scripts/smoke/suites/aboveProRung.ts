@@ -8,7 +8,7 @@ import { newSession, check, signIn, tag, html, v1, v1data, setPlan, insertEntitl
  *  /admin/entitlements writes) lets the write-capable key mint, and taking the
  *  override back refuses it again.
  *
- *  Was `proPlusSuite`, then walked an `enterprise` plan. PR 5 retired the plan:
+ *  Was `proPlusSuite`, then walked a plan above Pro. PR 5 retired it:
  *  no plan holds api.write now, so the suite's proof — that api.write is what
  *  Pro does not have — is made with an override, which is the only way it opens.
  *
@@ -106,8 +106,8 @@ export async function aboveProRungSuite(): Promise<void> {
   );
 
   // (b) Pro: read-only keys stay free (api.access), but a score- or
-  // manage-scope key still needs the rung ABOVE Pro — V290 re-armed it and
-  // v18 kept it there; PR 5 made it a staff grant (api.write: false on every plan).
+  // manage-scope key still needs a staff grant — V290 re-armed it, v18 kept it,
+  // and PR 5 made it a staff grant (api.write: false on every plan).
   await setPlan(orgId, "pro", owner);
   const proScoreKey = await v1(owner, `/api/v1/orgs/${orgId}/api-keys`, "POST", {
     name: "plus score",
@@ -185,8 +185,7 @@ export async function aboveProRungSuite(): Promise<void> {
   // (d) /pricing renders the matrix marker + the above-Pro offer — marketing
   // never drifts from what the resolver enforces (spec §5). The Pro Plus CARD
   // is gone with the plan (V393); design §4 replaced it with a Contact-us strip
-  // under the comparison table (`pricing.enterprise.*`), so that strip is what
-  // the above-Pro offer looks like now.
+  // under the comparison table, so that strip is what the above-Pro offer looks like now.
   const pricing = await html(newSession(), "/en/pricing");
   check(
     "rung: /pricing carries the comparison table + the above-Pro contact offer",

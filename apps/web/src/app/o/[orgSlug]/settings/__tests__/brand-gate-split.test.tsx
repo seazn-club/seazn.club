@@ -14,7 +14,7 @@
 // The colour key CHANGED in W2 (entitlements v18 T17, owner ruling 2026-09-03).
 // It was `dashboard.branding` until V397, which is the same key that removes the
 // "Powered by seazn.club" badge — and V396 had just made badge removal
-// enterprise-only. So a Pro org lost the picker AND the rendered colour in one
+// a staff-only grant. So a Pro org lost the picker AND the rendered colour in one
 // step, for a perk it never asked to stop buying. `dashboard.branding` now
 // means the badge and nothing else; the colour rides `dashboard.theme`.
 //
@@ -172,7 +172,7 @@ describe("settings → organisation: logo and brand colour are gated separately 
     expect(keys).toContain("dashboard.theme");
     // …and it must NOT reach for the badge key here. Asking it would be
     // harmless today only because the stub answers false; in production it is
-    // enterprise-only, so a page that consulted it would deny every Pro org.
+    // a staff-only grant, so a page that consulted it would deny every Pro org.
     expect(keys).not.toContain("dashboard.branding");
   });
 

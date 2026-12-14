@@ -376,7 +376,7 @@ export function publicDashboardsReason(limit: number | null): string {
 // false on Pro, so no self-serve plan grants it any more and it satisfies the
 // rule above exactly as `api.write` does. Leaving it out would have pointed a
 // Pro subscriber at a "Go Pro" upgrade for something Pro no longer includes,
-// which `entitlements-v18-enterprise-ceiling.test.ts` catches by deriving the
+// which `entitlements-v18-staff-ceiling.test.ts` catches by deriving the
 // set from the live matrix rather than from this list. Removing the badge on the PUBLIC pages is all a
 // staff grant of this key does: the Seazn mark on every other surface (embeds, overlay, posters, emails, QR codes,
 // the YouTube description) is always on (`seazn-mark-surfaces.test.ts` holds that table).
@@ -388,7 +388,7 @@ export function publicDashboardsReason(limit: number | null): string {
 // re-examination the V402 note asked the GA migration for. A streaming gate is
 // now reachable only through a staff `org_entitlement_overrides` row set to
 // false, and it must never name a plan;
-// `entitlements-v18-enterprise-ceiling.test.ts` derives that from the live
+// `entitlements-v18-staff-ceiling.test.ts` derives that from the live
 // matrix rather than from this list.
 const STAFF_GRANTED_FEATURES = new Set([
   "api.write",

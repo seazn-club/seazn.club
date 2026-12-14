@@ -86,7 +86,7 @@ describe.skipIf(!HAS_DB)("an API key's rate limit follows the resolved plan", ()
     expect(checked).toBe(3);
   });
 
-  it("a row naming a key the product does not know, and a Community org, get the free rate", async () => {
+  it("a row naming a key the product does not know, a Community org, and a Pro org past due beyond the grace window all get the free rate", async () => {
     const unknown = await proOrgWithKey();
     await setPlan(unknown.orgId, "event_pass");
     await grantApiAccess(unknown.orgId);
@@ -96,5 +96,18 @@ describe.skipIf(!HAS_DB)("an API key's rate limit follows the resolved plan", ()
     await setPlan(community.orgId, "community");
     await grantApiAccess(community.orgId);
     expect(await limitFor(community.orgId, community.secret), "Community").toBe(KEY_RATE.free);
+
+    // The case that tells the resolved plan from the raw row: the row still says `pro`, and not `canceled` either, but the
+    // resolver has already degraded the organisation (past due for longer than the grace window).
+    const lapsed = await proOrgWithKey();
+    await setPlan(lapsed.orgId, "pro", "past_due");
+    await sql`
+      update subscriptions set status_changed_at = now() - interval '30 days', updated_at = now() - interval '30 days'
+       where id = (select subscription_id from organizations where id = ${lapsed.orgId})`;
+    await grantApiAccess(lapsed.orgId);
+    const [row] = await sql<{ plan_key: string; status: string }[]>`
+      select s.plan_key, s.status from subscriptions s join organizations o on o.subscription_id = s.id where o.id = ${lapsed.orgId}`;
+    expect(row, "premise: the row still names Pro, and is past due rather than cancelled").toMatchObject({ plan_key: "pro", status: "past_due" });
+    expect(await limitFor(lapsed.orgId, lapsed.secret), "Pro past due beyond the grace window").toBe(KEY_RATE.free);
   });
 });

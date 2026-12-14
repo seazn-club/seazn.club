@@ -46,7 +46,7 @@ const RETIRED_FEATURE_KEYS: readonly { key: string; retiredBy: string }[] = [
  */
 const RETIRED_PLAN_KEYS: readonly { key: string; retiredBy: string }[] = [
   { key: "business", retiredBy: "V290 — folded into pro_plus, itself retired by V393" },
-  { key: "pro_plus", retiredBy: "V393 (entitlements v18) — replaced by enterprise" },
+  { key: "pro_plus", retiredBy: "V393 (entitlements v18)" },
 ];
 
 describe.skipIf(!HAS_DB)("retired entitlement keys and plans stay retired", () => {
@@ -132,8 +132,10 @@ describe.skipIf(!HAS_DB)("retired entitlement keys and plans stay retired", () =
         keysWritten.push({ file: f.slice(src.length + 1), key: key! });
       }
     }
-    // Anti-vacuity: the six billing tests that motivated the exclusion are found, one insert each at least.
-    expect(inserts, "no insert into plans was found").toBeGreaterThanOrEqual(6);
+    // Anti-vacuity: the five billing tests that still insert a temporary plan are found, one insert each at least (two more went with
+    // the Enterprise retirement: a key that is neither Community nor Pro resolves as Community, so a temporary plan no longer grants
+    // zero credits or covers a pass).
+    expect(inserts, "no insert into plans was found").toBeGreaterThanOrEqual(5);
     expect(keysWritten.length).toBe(inserts);
     expect(keysWritten.filter((k) => !k.key.startsWith(TEMP_PLAN_KEY_PREFIX)), "inserted plan keys without the prefix").toEqual([]);
   });

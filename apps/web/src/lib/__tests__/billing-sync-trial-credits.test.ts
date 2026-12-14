@@ -22,8 +22,7 @@ const uniq = () => randomUUID().slice(0, 8);
 vi.mock("@/lib/db", async (importOriginal) => (await import("./_known-prices")).withKnownPrices(await importOriginal<typeof import("@/lib/db")>()));
 
 /** Pro's own `ai.credits.trial`, READ from the matrix rather than typed. The
- *  figure has moved (V395 cut PRO from 20 to 15 and deliberately left
- *  enterprise at 20), and a literal here would assert yesterday's number while
+ *  figure has moved (V395 cut PRO from 20 to 15, V526 to 8), and a literal here would assert yesterday's number while
  *  still looking like it was testing the ordering this file is about. */
 async function proTrialCredits(): Promise<number> {
   const [row] = await sql<{ int_value: number | null }[]>`

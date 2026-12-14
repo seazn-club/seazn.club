@@ -181,7 +181,7 @@ import { FIRST_PAID_EARN, balance, walletIdFor } from "@/lib/credits";
 import { staffAlertDrops, staffRows } from "./_money-fixtures";
 const HAS_DB = !!process.env.DATABASE_URL;
 /** A plan's card fee rate in basis points, read from its `registration.fee_bps` row (V577 §3), never typed into a test. */
-const feeBpsOf = (plan: "community" | "pro" | "enterprise") => planFiniteInt(sql, plan, "registration.fee_bps");
+const feeBpsOf = (plan: "community" | "pro") => planFiniteInt(sql, plan, "registration.fee_bps");
 /** The rule (plan 2026-12-06 Task A2a): the platform's cut of one charge, worked here, never imported from the code under test. */
 const cutAt = (fee: number, bps: number) => Math.min(fee, Math.round((fee * bps) / 10_000));
 
@@ -1983,10 +1983,10 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
       select fee_bps, fee_percent from competitions where id = ${competition.id}`;
     expect(before).toEqual({ fee_bps: null, fee_percent: null });
 
-    // Organiser corrects the plan up to Enterprise before anyone pays.
-    const entBps = await feeBpsOf("enterprise");
-    expect(entBps, "premise: Enterprise's rate differs from Pro's").not.toBe(await feeBpsOf("pro"));
-    await setOrgPlan(orgId, "enterprise");
+    // Organiser corrects the plan (Pro down to Community here) before anyone pays.
+    const fixedBps = await feeBpsOf("community");
+    expect(fixedBps, "premise: Community's rate differs from Pro's, so the correction is visible").not.toBe(await feeBpsOf("pro"));
+    await setOrgPlan(orgId, "community");
     stripeMock.checkoutCreate.mockClear();
 
     const paid = await seedRegistration(competition.id, division.id, settings, {
@@ -1994,11 +1994,11 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
     });
     await resumeRegistrationCheckout(paid.registration.id, paid.access_token, "http://test.local");
     // £5 at the corrected rate, not the old Pro one.
-    expect(stripeMock.checkoutCreate.mock.calls[0][0].payment_intent_data.application_fee_amount).toBe(cutAt(500, entBps));
+    expect(stripeMock.checkoutCreate.mock.calls[0][0].payment_intent_data.application_fee_amount).toBe(cutAt(500, fixedBps));
     await handleRegistrationCheckoutCompleted(fakeSession(paid.registration.id, 500));
     const [after] = await sql<{ fee_bps: number | null; fee_percent: number | null }[]>`
       select fee_bps, fee_percent from competitions where id = ${competition.id}`;
-    expect(after).toEqual({ fee_bps: entBps, fee_percent: Math.floor(entBps / 100) });
+    expect(after).toEqual({ fee_bps: fixedBps, fee_percent: Math.floor(fixedBps / 100) });
   });
 
   it("locks the rate the PAID session was billed at, not a rate a re-mint overwrote", async () => {

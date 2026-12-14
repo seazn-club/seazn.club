@@ -31,8 +31,7 @@ import es from "@/dictionaries/es/ui.json";
 import fr from "@/dictionaries/fr/ui.json";
 import nl from "@/dictionaries/nl/ui.json";
 import { sql, type Tx } from "@/lib/db";
-import { invalidateOrgEntitlements } from "@/lib/entitlements";
-import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { grantStaffBool } from "@/lib/__tests__/_staff-grant";
 import { HttpError } from "@/lib/errors";
 import { siteOrigin } from "@/lib/site-origin";
 import { youtubeRefusalIsStale } from "@/components/v2/fixture-stream-panel";
@@ -478,14 +477,12 @@ describe.skipIf(!HAS_DB)("prepareYoutubeBroadcast — a new broadcast (spec §6.
     };
 
     await expectBoth(a, f1, false, "community org");
-    // Enterprise buys the public attribution's removal (V396). Through the real plan + the cache the resolver reads.
-    await setOrgPlan(a.orgId, "enterprise");
-    await invalidateOrgEntitlements(a.orgId);
-    await expectBoth(a, f2, true, "enterprise org (branded)");
+    // Staff grant the public attribution's removal (`dashboard.branding`) to this one org. Through the real override + the cache the resolver reads.
+    await grantStaffBool(a.orgId, "dashboard.branding", true);
+    await expectBoth(a, f2, true, "org with the staff badge-removal grant (branded)");
     await expectBoth(b, b.fixtures[0]!, false, "other community org, same run");
-    await setOrgPlan(a.orgId, "community");
-    await invalidateOrgEntitlements(a.orgId);
-    await expectBoth(a, f3, false, "community again");
+    await grantStaffBool(a.orgId, "dashboard.branding", false);
+    await expectBoth(a, f3, false, "grant withdrawn");
     expect(checked).toBe(4);
   });
 

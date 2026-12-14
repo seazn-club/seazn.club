@@ -30,7 +30,7 @@ import { buildOpenApiDocument } from "../openapi";
 const HAS_DB = !!process.env.DATABASE_URL;
 
 /** Every `(Pro|Pro Plus) \`feature.key\`` claim in a published summary, and every "paid plans and the Event Pass,
- *  \`feature.key\`" one (the audit route's wording since 2026-11-19: Enterprise and both Event Pass rungs have it too, so
+ *  \`feature.key\`" one (the audit route's wording since 2026-11-19: both Event Pass rungs have it too, so
  *  "Pro" alone would be false). The second shape's plan label is "Paid". */
 function planClaims(
   doc: Record<string, unknown>,

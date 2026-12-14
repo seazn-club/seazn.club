@@ -30,7 +30,7 @@ const cell = (int: number | null, bool: boolean | null = null) => ({ int_value: 
 const MATRIX: MatrixData = {
   // Basis points, the key a charge reads: 9%, 2.5%, 4%, 1%. The pass's decimal is the case the token exists to print.
   "registration.fee_bps": {
-    community: cell(900), event_pass: cell(250), pro: cell(400), enterprise: cell(100),
+    community: cell(900), event_pass: cell(250), pro: cell(400), event_pass_l: cell(100),
   },
   "competitions.entrants_per_division": {
     community: cell(31), event_pass: cell(77), pro: cell(150),
@@ -45,8 +45,8 @@ describe("resolveHelpTokens", () => {
     // The help token for the pass fee renders "2.5": 250 basis points, not "250" and not a rounded "3".
     expect(resolveHelpTokens("{{plan:registration.fee_bps:event_pass}}", MATRIX)).toBe("2.5");
     expect(resolveHelpTokens("{{plan:registration.fee_bps:pro}}", MATRIX)).toBe("4");
-    // enterprise is a valid plan key
-    expect(resolveHelpTokens("{{plan:registration.fee_bps:enterprise}}", MATRIX)).toBe("1");
+    // every plan key the matrix carries is a valid plan key
+    expect(resolveHelpTokens("{{plan:registration.fee_bps:event_pass_l}}", MATRIX)).toBe("1");
     // another feature, so the lookup is by feature as well as by plan
     expect(resolveHelpTokens("{{plan:competitions.entrants_per_division:pro}}", MATRIX)).toBe("150");
   });
@@ -107,9 +107,9 @@ describe("resolveHelpTokens", () => {
     expect(() => resolveHelpTokens("{{plan:registration.fee_bps:platinum}}", MATRIX)).toThrow(
       /\{\{plan:registration\.fee_bps:platinum\}\}/,
     );
-    // enterprise has no row for this feature in the fixture
-    expect(() => resolveHelpTokens("{{plan:competitions.entrants_per_division:enterprise}}", MATRIX)).toThrow(
-      /\{\{plan:competitions\.entrants_per_division:enterprise\}\}/,
+    // event_pass_l has no row for this feature in the fixture
+    expect(() => resolveHelpTokens("{{plan:competitions.entrants_per_division:event_pass_l}}", MATRIX)).toThrow(
+      /\{\{plan:competitions\.entrants_per_division:event_pass_l\}\}/,
     );
   });
 
@@ -125,7 +125,7 @@ describe("resolveHelpTokens", () => {
       "entrants.per_division.max": {
         community: cell(32), pro: cell(null, null), event_pass: cell(null, null), flagged: cell(null, true),
       },
-      "divisions.per_competition.max": { enterprise: cell(null, null) },
+      "divisions.per_competition.max": { event_pass_l: cell(null, null) },
     };
 
     it("prints the format's maximum for a NULL entrants cell, on every plan that has one, and the figure for a number", () => {
@@ -135,8 +135,8 @@ describe("resolveHelpTokens", () => {
     });
 
     it("an unlisted feature's NULL throws, naming the token (the phrase is not a general 'unlimited')", () => {
-      expect(() => resolveHelpTokens("{{plan:divisions.per_competition.max:enterprise}}", NULLS)).toThrow(
-        /\{\{plan:divisions\.per_competition\.max:enterprise\}\}.*no integer value/,
+      expect(() => resolveHelpTokens("{{plan:divisions.per_competition.max:event_pass_l}}", NULLS)).toThrow(
+        /\{\{plan:divisions\.per_competition\.max:event_pass_l\}\}.*no integer value/,
       );
     });
 
@@ -145,7 +145,7 @@ describe("resolveHelpTokens", () => {
     });
 
     it("a missing row on the listed feature is not a NULL cap either: it throws", () => {
-      expect(() => resolveHelpTokens("{{plan:entrants.per_division.max:enterprise}}", NULLS)).toThrow(/no plan_entitlements row/);
+      expect(() => resolveHelpTokens("{{plan:entrants.per_division.max:event_pass_l}}", NULLS)).toThrow(/no plan_entitlements row/);
     });
   });
 

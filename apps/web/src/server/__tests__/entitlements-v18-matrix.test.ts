@@ -58,9 +58,11 @@ function designDocText(): string {
   return readFileSync(path, "utf8");
 }
 
-// Doc column order -> plan_entitlements.plan_key.
-const COLUMN_PLAN_KEYS = ["community", "pro", "event_pass", "event_pass_l", "enterprise"] as const;
-type PlanKey = (typeof COLUMN_PLAN_KEYS)[number];
+// Doc column order -> plan_entitlements.plan_key. The doc's fifth column belongs to a plan the product no longer has: it is parsed
+// (the column positions are the doc's) and asserted against nothing, so no check below reads that plan's rows.
+const DOC_COLUMNS = ["community", "pro", "event_pass", "event_pass_l", "retired"] as const;
+const COLUMN_PLAN_KEYS = ["community", "pro", "event_pass", "event_pass_l"] as const;
+type PlanKey = (typeof DOC_COLUMNS)[number];
 
 type Cell =
   | { kind: "bool"; value: boolean }
@@ -146,7 +148,7 @@ function parseMatrixSection(doc: string): MatrixRow[] {
     }
     const parsed = rawPlanCells.map(parseCell);
     const cellsByPlan = Object.fromEntries(
-      COLUMN_PLAN_KEYS.map((plan, i) => [plan, parsed[i]!]),
+      DOC_COLUMNS.map((plan, i) => [plan, parsed[i]!]),
     ) as Record<PlanKey, Cell>;
     rows.push({ key, deleted: false, cells: cellsByPlan });
   }
@@ -165,7 +167,7 @@ describe.skipIf(!HAS_DB)("V393 entitlements v18 matrix — pinned against design
     expect(PARSED.length).toBeGreaterThanOrEqual(45);
   });
 
-  it("parsed rows for every one of the five plan columns", () => {
+  it("parsed rows for every one of the four plan columns a live plan or pass rung owns", () => {
     const live = PARSED.filter((r): r is Extract<MatrixRow, { deleted: false }> => !r.deleted);
     expect(live.length).toBeGreaterThan(0);
     for (const plan of COLUMN_PLAN_KEYS) {
@@ -244,7 +246,7 @@ describe.skipIf(!HAS_DB)("V393 entitlements v18 matrix — pinned against design
           continue;
         }
 
-        // community / pro / enterprise resolve directly from their OWN
+        // community / pro resolve directly from their OWN
         // row — no overlay, no fallthrough.
         if (!dbRow) {
           failures.push(`${key}/${plan}: expected ${JSON.stringify(cell)}, found NO ROW`);
@@ -258,10 +260,10 @@ describe.skipIf(!HAS_DB)("V393 entitlements v18 matrix — pinned against design
         }
       }
     }
-    expect(failures, `mismatches against §2 (asserted ${liveRows.length} keys × 5 plans):\n${failures.join("\n")}`).toEqual([]);
+    expect(failures, `mismatches against §2 (asserted ${liveRows.length} keys × ${COLUMN_PLAN_KEYS.length} plans):\n${failures.join("\n")}`).toEqual([]);
   });
 
-  it("deleted keys are absent from plan_entitlements on every plan, including enterprise", async () => {
+  it("deleted keys are absent from plan_entitlements on every plan", async () => {
     const deletedRows = PARSED.filter((r): r is Extract<MatrixRow, { deleted: true }> => r.deleted);
     expect(deletedRows.length).toBeGreaterThanOrEqual(4);
     const deletedKeys = new Set(deletedRows.map((r) => r.key));
@@ -308,12 +310,5 @@ describe.skipIf(!HAS_DB)("V393 entitlements v18 matrix — pinned against design
     ]);
     expect(entitlementRows[0]!.n).toBe(0);
     expect(planRows[0]!.n).toBe(0);
-  });
-
-  it("the enterprise plan exists and is non-public", async () => {
-    const rows = await sql<{ key: string; is_public: boolean }[]>`
-      select key, is_public from plans where key = 'enterprise'`;
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.is_public).toBe(false);
   });
 });

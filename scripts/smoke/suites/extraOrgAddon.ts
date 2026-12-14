@@ -51,10 +51,9 @@ import {
  */
 export async function extraOrgAddonSuite(): Promise<void> {
   // orgs.max_owned: community 1 / pro 5. V393 (entitlements v18) deleted the
-  // `pro_plus` plan this suite used to start on — and enterprise, the rung that
-  // replaced it, resolves orgs.max_owned to NULL (unlimited), which would leave
-  // this suite with no boundary to stand on and every refusal below vacuous.
-  // So it runs on the two tiers that still HAVE a finite cap: it fills Pro to
+  // `pro_plus` plan this suite used to start on. A tier with no cap would leave
+  // this suite with no boundary to stand on and every refusal below vacuous,
+  // so it runs on the two tiers that HAVE a finite cap: it fills Pro to
   // its cap of 5 and ends by dropping to community's 1. The rider RATE is
   // Stripe's business and is pinned by the BILLING_LIVE suite; what smoke owns
   // is the CAPACITY those caps bound.
@@ -293,8 +292,7 @@ export async function extraOrgAddonSuite(): Promise<void> {
     // against the NEW plan's base, never the old one and never nothing.
     // Pro → Community is the downgrade a real customer makes (cancelling Pro
     // drops them to it), and after v18 it is the only tier move left with a
-    // finite base on both sides — enterprise resolves this key to unlimited, so
-    // "+1 against the new base" is not expressible there.
+    // finite base on both sides, so "+1 against the new base" is expressible.
     await setPlan(auth.org_id, "community", payer);
     check(
       "extra-org: after a Pro → Community tier change the rider still adds exactly one (1 → 2) — a re-price is never a capacity change",

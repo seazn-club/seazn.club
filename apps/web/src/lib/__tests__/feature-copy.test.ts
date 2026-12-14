@@ -60,7 +60,7 @@ describe("feature-copy V290", () => {
   it("maps the staff-granted (Contact-us) features to \"staff\" (plan limits PR 5)", () => {
     // STAFF_GRANTED_FEATURES is api.write and dashboard.branding and NOTHING else: a key belongs there
     // only when no self-serve plan grants it at all. See
-    // `entitlements-v18-enterprise-ceiling.test.ts` for the DB-derived proof.
+    // `entitlements-v18-staff-ceiling.test.ts` for the DB-derived proof.
     expect(featurePlan("api.write")).toBe("staff");
     expect(featurePlan("dashboard.branding")).toBe("staff");
     // These two were briefly in that set, on the rule "every int key whose

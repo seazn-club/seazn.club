@@ -38,6 +38,7 @@ import {
 } from "../history";
 
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { grantStaffInt } from "@/lib/__tests__/_staff-grant";
 const HAS_DB = !!process.env.DATABASE_URL;
 
 const GENERIC_CONFIG = {
@@ -47,7 +48,7 @@ const GENERIC_CONFIG = {
   progressScore: false,
 };
 
-async function seedOrg(plan: "community" | "pro" | "enterprise" = "pro"): Promise<{ auth: AuthCtx }> {
+async function seedOrg(plan: "community" | "pro" = "pro"): Promise<{ auth: AuthCtx }> {
   const suffix = randomUUID().slice(0, 8);
   const [{ id: orgId }] = await sql<{ id: string }[]>`
     insert into organizations (name, slug) values (${"His " + suffix}, ${"his-" + suffix})
@@ -826,7 +827,7 @@ describe.skipIf(!HAS_DB)("schedule undo & versioning (Jul3/03)", () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 
-  it("checkpoints window ladder: pro holds its cap then rolls; enterprise unlimited", async () => {
+  it("checkpoints window ladder: pro holds its cap then rolls; a staff grant of unlimited does not", async () => {
     // The cap is READ from the live matrix, never typed here, so a re-tune
     // (V319 5 -> V393 10) moves this test instead of quietly stopping it
     // testing the boundary.
@@ -851,11 +852,12 @@ describe.skipIf(!HAS_DB)("schedule undo & versioning (Jul3/03)", () => {
     );
     expect(proManual).toHaveLength(proCap!);
 
-    // Enterprise is null (unlimited): one past Pro's cap must NOT evict.
-    const { auth: entAuth } = await seedOrg("enterprise");
-    const { division: entDiv } = await seedDivision(entAuth);
+    // A staff grant of NULL (unlimited) on a Pro org: one past Pro's cap must NOT evict.
+    const { auth: openAuth } = await seedOrg("pro");
+    await grantStaffInt(openAuth.orgId, "schedule.checkpoints.max", null);
+    const { division: openDiv } = await seedDivision(openAuth);
     for (let i = 1; i <= proCap! + 1; i++) {
-      expect((await createCheckpoint(entAuth, entDiv.id, `cp${i}`)).evicted).toBeUndefined();
+      expect((await createCheckpoint(openAuth, openDiv.id, `cp${i}`)).evicted).toBeUndefined();
     }
   });
 
@@ -964,8 +966,9 @@ describe.skipIf(!HAS_DB)("schedule undo & versioning (Jul3/03)", () => {
     expect(second.evicted).toBeUndefined();
   });
 
-  it("enterprise has a null limit and never evicts", async () => {
-    const { auth } = await seedOrg("enterprise");
+  it("a null limit (a staff grant of unlimited) never evicts", async () => {
+    const { auth } = await seedOrg("pro");
+    await grantStaffInt(auth.orgId, "schedule.checkpoints.max", null);
     const { division } = await seedDivision(auth);
     for (let i = 0; i < 8; i++) {
       expect((await createCheckpoint(auth, division.id, `cp${i}`)).evicted).toBeUndefined();

@@ -5,7 +5,7 @@
 //
 // Expected values come from the owner's decision of 2026-12-13, typed ONCE here as the decision itself (it is the oracle, not the file
 // under test): places per division Community 16, Pro 64, Event Pass 128, and divisions per competition Community 4 (unchanged), Pro 10,
-// Event Pass 15. What is held: the rows of those two keys are exactly those figures after the file; every OTHER plan row (the retired larger rung, Enterprise) is untouched; a staff override and every entrant already in a division keep
+// Event Pass 15. What is held: the rows of those two keys are exactly those figures after the file; every OTHER plan row (the retired larger rung, and any other plan the catalogue still holds) is untouched; a staff override and every entrant already in a division keep
 // their rows (a figure moves what can be ADDED, it deletes nothing); the file runs over data above the new figures without error;
 // the empty database (nothing but the catalogue) applies too; and the figures are written by a statement that raises unless it hit
 // exactly one row, so a catalogue row that is not where the file expects it fails the migration instead of doing nothing.
@@ -102,7 +102,7 @@ describe.skipIf(!HAS_DB)("the plan figures of the migration", () => {
     });
   }
 
-  it("no other plan's row moved: the retired larger rung and Enterprise keep their figures", async () => {
+  it("no other plan's row moved: the retired larger rung and every other plan the catalogue holds keep their figures", async () => {
     let checked = 0;
     for (const [id, was] of before) {
       const [plan, key] = id.split("/") as [string, string];

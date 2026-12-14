@@ -13,9 +13,7 @@
 // purchase (its one producer); its outbox kind leaves the CHECK by migration.
 //
 // Entitlements v18 (V393) deleted the `pro_plus` plan from both `plans` and
-// `plan_entitlements` — `PlanKey` is now community|pro|enterprise, and
-// `enterprise` has no entry in stripe-plans.json and no Stripe price (staff
-// comp only, never self-serve). `pro` is therefore the ONLY priced org-addon
+// `plan_entitlements` — `PlanKey` is now community|pro. `pro` is therefore the ONLY priced org-addon
 // tier left. Tests that used to drive a REAL tier change (Pro <-> Pro Plus)
 // now simulate "a rider stranded on a price that is not the plan's current
 // one" with a SYNTHETIC stale price id on a `pro` group instead — see
@@ -1165,7 +1163,7 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — a staff override is the base
 
   it("counts an override as capacity, so a comped group can cancel riders it does not need", async () => {
     // A Pro group (plan base 5) grown to 20 organisations on a staff override
-    // of 50 — the exact enterprise shape #293's >= 25 alert is meant to create.
+    // of 50 — the exact comped-group shape #293's >= 25 alert is meant to create.
     const { orgId, walletId, stripeSubId } = await makeBilledGroupOrg("pro");
     await addFillerOrgs(walletId, 19);
     await sql`

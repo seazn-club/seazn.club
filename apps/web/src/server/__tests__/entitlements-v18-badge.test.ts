@@ -1,5 +1,5 @@
-// The "Powered by seazn.club" badge, after V396 (entitlements v18 W2 T15,
-// owner ruling 2026-09-03): **shown on every plan except enterprise.**
+// The "Powered by seazn.club" badge (V396, entitlements v18 W2 T15, owner ruling 2026-09-03; plan limits PR 5, owner ruling 2026-12):
+// **shown on every plan. No plan removes it; only a staff grant for one organisation does.**
 //
 // `dashboard.branding` is inverted copy — TRUE means the badge is REMOVED — so
 // the product statement and the matrix cell read opposite ways round, which is
@@ -8,9 +8,9 @@
 // as happily with the meaning flipped.
 //
 // This overturns design §2's own note on that cell, "D7, never moves". It has
-// moved, deliberately: badge removal becomes an ENTERPRISE-only feature, which
-// is where R3 already puts white label. Do not restore Pro's true on the
-// strength of that note — it is the older decision.
+// moved, deliberately: badge removal left Pro (V396) and, with the Enterprise plan
+// gone, left every plan. Do not restore Pro's true on the strength of that
+// note — it is the older decision.
 //
 // The predicate under test is the SQL one, `org_has_feature` (V344), because
 // that is what the public tree actually reads: `loadOrg` in
@@ -26,6 +26,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { grantStaffBool } from "@/lib/__tests__/_staff-grant";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -58,7 +59,7 @@ afterAll(async () => {
   await client?.end();
 });
 
-describe.skipIf(!HAS_DB)("the seazn badge (V396: every plan except enterprise)", () => {
+describe.skipIf(!HAS_DB)("the seazn badge (shown on every plan; a staff grant removes it for one organisation)", () => {
   it("is shown to a Free org's visitors", async () => {
     const { orgId } = await seedOrg("community");
     expect(await badgeShown(orgId)).toBe(true);
@@ -76,10 +77,21 @@ describe.skipIf(!HAS_DB)("the seazn badge (V396: every plan except enterprise)",
     expect(await hasFeature(orgId, "dashboard.branding")).toBe(false);
   });
 
-  it("is removed for an enterprise org — the only plan that buys it", async () => {
-    const { orgId } = await seedOrg("enterprise");
-    expect(await badgeShown(orgId)).toBe(false);
-    expect(await hasFeature(orgId, "dashboard.branding")).toBe(true);
+  it("is removed for one organisation by a staff dashboard.branding grant, on either plan, and shown again once the grant is withdrawn", async () => {
+    let checked = 0;
+    for (const plan of ["community", "pro"] as const) {
+      const { orgId } = await seedOrg(plan);
+      expect(await badgeShown(orgId), `${plan}: shown before the grant`).toBe(true);
+      await grantStaffBool(orgId, "dashboard.branding", true);
+      expect(await badgeShown(orgId), `${plan}: removed by the grant`).toBe(false);
+      expect(await hasFeature(orgId, "dashboard.branding"), `${plan}: the TS resolver agrees with the SQL predicate`).toBe(true);
+      await grantStaffBool(orgId, "dashboard.branding", false);
+      expect(await badgeShown(orgId), `${plan}: shown again once withdrawn`).toBe(true);
+      expect(await hasFeature(orgId, "dashboard.branding"), `${plan}: and the resolver agrees`).toBe(false);
+      checked++;
+    }
+    console.info(`badge grant: ${checked} plans checked`);
+    expect(checked, "anti-vacuity: both plans were swept").toBe(2);
   });
 
   it("stays shown for a Free org holding an Event Pass, on the passed competition too", async () => {

@@ -497,22 +497,6 @@ describe.skipIf(!HAS_DB)("customer.subscription.trial_will_end", () => {
     expect(openBody(rows[0]!.body_sealed!).text).toContain(`/o/${g.slug}/settings/billing`);
   });
 
-  it("the plan NAME comes from planLabel, not from the raw key", async () => {
-    // Derived from the source of truth rather than a table typed in here: a
-    // renamed plan moves this expectation with it.
-    const { planLabel } = await import("@/lib/plan-label");
-    const g = await trialingGroup(true, "enterprise");
-    const ev = event({
-      type: "customer.subscription.trial_will_end",
-      object: trialSub(g.stripeSubId, new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)),
-    });
-    await processStripeEvent(ev);
-    const rows = await warningsOf(ev.id);
-    expect(rows).toHaveLength(1);
-    expect(planLabel("enterprise"), "premise: the label is not the key").not.toBe("enterprise");
-    expect(rows[0]!.subject).toContain(planLabel("enterprise"));
-  });
-
   it("an event whose group cannot be resolved queues nothing and does not throw", async () => {
     // A throw here would park the event and have the sweeper run it again.
     const ev = event({

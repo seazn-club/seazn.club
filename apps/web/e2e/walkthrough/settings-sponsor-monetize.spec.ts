@@ -91,7 +91,7 @@ import {
  *     (`deal-page-*` test ids) or its sponsor's page (`sponsor-sheet-deal-*`).
  *
  *  3. **The `sponsors.monetize` override is a no-op on a Pro org.** The live
- *     catalog grants it at pro/enterprise/event_pass/event_pass_l and refuses
+ *     catalog grants it at pro/event_pass/event_pass_l and refuses
  *     it only at community (`select * from plan_entitlements where feature_key
  *     = 'sponsors.monetize'`, checked against this run's DB). The call is kept
  *     anyway, and deliberately: `entitlements v18` is re-cutting the plan

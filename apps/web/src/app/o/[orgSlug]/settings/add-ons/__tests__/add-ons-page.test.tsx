@@ -166,9 +166,9 @@ describe("Add-ons page — extra organisation places are arranged by our team", 
   // `add-ons-tab.test.ts` already seeds and pins — and that group may hold
   // places right now. Same `orgCap: null`, opposite `addonAvailable`, opposite
   // outcomes: either case ALONE is satisfied by a one-clause predicate.
-  it("tells a plan with no ceiling and nothing to sell that there is nothing to add", async () => {
+  it("tells a group with no ceiling (a staff grant of unlimited on a plan that sells no add-on) and nothing to sell that there is nothing to add", async () => {
     const { text } = await render({
-      planKey: "enterprise",
+      planKey: "community",
       orgCap: null,
       addonAvailable: false,
       extraOrgCount: 0,

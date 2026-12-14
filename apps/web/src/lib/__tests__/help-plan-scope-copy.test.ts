@@ -416,7 +416,7 @@ describe("the Event Pass pages say a Pro organisation can be offered a pass for 
     const load = async () => {
       const rows = await sql<(EntitlementRow & { plan_key: string })[]>`
         select plan_key, feature_key, bool_value, int_value from plan_entitlements
-        where plan_key in ('event_pass', 'pro', 'enterprise')`;
+        where plan_key in ('event_pass', 'pro')`;
       const of = (plan: string) => rows.filter((r) => r.plan_key === plan);
       const cell = (plan: string, feature: string) => rows.find((r) => r.plan_key === plan && r.feature_key === feature);
       return { rows, of, cell };
@@ -424,7 +424,7 @@ describe("the Event Pass pages say a Pro organisation can be offered a pass for 
 
     it("a pass beats Pro on the two things the paragraph names, read straight from the rows", async () => {
       const { rows, cell } = await load();
-      expect(rows.length, "no plan_entitlements rows for event_pass/pro/enterprise: the pin would pass vacuously").toBeGreaterThan(30);
+      expect(rows.length, "no plan_entitlements rows for event_pass/pro: the pin would pass vacuously").toBeGreaterThan(30);
       const divisions = { pass: cell("event_pass", "divisions.per_competition.max"), pro: cell("pro", "divisions.per_competition.max") };
       expect(divisions.pass?.int_value, "the pass has no division cap").not.toBeUndefined();
       expect(divisions.pass!.int_value, "the pass's division cap is NULL, so 'raises the divisions' would be unlimited").not.toBeNull();
@@ -446,17 +446,10 @@ describe("the Event Pass pages say a Pro organisation can be offered a pass for 
       expect(para!).toContain(`${pct(f("event_pass"))} with a pass, ${pct(f("pro"))} on Pro`);
     });
 
-    it("the real gate agrees: Pro is offered a pass, Enterprise is not", async () => {
+    it("the real gate agrees: Pro is offered a pass", async () => {
       const { of } = await load();
       expect(of("event_pass").length, "pass rows compared").toBeGreaterThan(10);
       expect(passBeatsPlan(of("event_pass"), of("pro")), "the gate no longer offers a pass to Pro").toBe(true);
-      expect(passBeatsPlan(of("event_pass"), of("enterprise")), "the gate now offers a pass to Enterprise").toBe(false);
-    });
-
-    it("Enterprise is not offered a pass because it already has the pass's divisions (unlimited) and a lower card fee", async () => {
-      const { cell } = await load();
-      expect(cell("enterprise", "divisions.per_competition.max")!.int_value, "Enterprise's division cap is no longer unlimited").toBeNull();
-      expect(cell("enterprise", "registration.fee_bps")!.int_value!).toBeLessThan(cell("event_pass", "registration.fee_bps")!.int_value!);
     });
   });
 });
