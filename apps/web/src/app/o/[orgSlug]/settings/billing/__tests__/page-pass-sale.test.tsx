@@ -77,12 +77,16 @@ vi.mock("@/server/usecases/billing-manage", () => ({
 }));
 vi.mock("@/server/usecases/credits-tab", () => ({ getCreditsTab: async () => ({ grantResetsInDays: 3 }) }));
 vi.mock("@/server/usecases/entitlement-freeze", () => ({ countActiveCompetitions: async () => 0, countPublicDashboards: async () => 0 }));
-vi.mock("@/lib/entitlements", () => ({
-  getLimit: async () => null,
-  isPaidPlan: (k: string) => k !== "community",
-  isPlanLapsed: () => false,
-  orgPlanKey: async () => h.planKey,
-}));
+// `isPaidPlan` is the REAL one (an unknown plan key is Community there, not paid); the rest are the page's other reads, stubbed.
+vi.mock("@/lib/entitlements", async (importOriginal) => {
+  const { isPaidPlan } = await importOriginal<typeof import("@/lib/entitlements")>();
+  return {
+    getLimit: async () => null,
+    isPaidPlan,
+    isPlanLapsed: () => false,
+    orgPlanKey: async () => h.planKey,
+  };
+});
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => h.currency }));
 vi.mock("@/lib/pricing-matrix-server", () => ({ loadPricingMatrix: async () => ({}) }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => h.locale }));
@@ -255,5 +259,21 @@ describe("the billing page's Event Pass offer under the Event Pass sale", () => 
     expect(linkOf(offerOf(await render())!)).not.toContain("% off");
     passOn(50);
     expect(linkOf(offerOf(await render())!)).toContain("(50% off)");
+  });
+});
+
+// The mocked `@/lib/entitlements` carries the REAL `isPaidPlan` (final review m7). The mock used to say `k !== "community"`, which reads an unknown
+// plan key as paid where the code reads it as Community (`knownPlanKey(k) === "pro"`, lib/plan-keys.ts), so this page's paid / not-paid branch was
+// being driven by a rule the product does not have. The shapes below are the ones it has to tell apart: the paid plan, Community, and a key no plan
+// carries (a retired or stray `plans` row).
+describe("the entitlements mock's isPaidPlan is the product's own", () => {
+  it("pro is paid; community and a key that names no plan are not (checked = 3 keys)", async () => {
+    const { isPaidPlan } = await import("@/lib/entitlements");
+    const verdicts = (["pro", "community", "no_such_plan"] as const).map((k) => [k, isPaidPlan(k)] as const);
+    expect(verdicts).toEqual([
+      ["pro", true],
+      ["community", false],
+      ["no_such_plan", false],
+    ]);
   });
 });
