@@ -4126,7 +4126,7 @@
   "archived.restoreFailed": "Error al restaurar",
   "archived.purgeFailed": "Error al purgar",
   "archived.heading": "Divisiones archivadas",
-  "archived.desc": "Ocultas de tu consola y del sitio público. Una división sin resultados registrados libera su plaza; una con resultados sigue contando para tu límite. Restaurar devuelve todo exactamente como estaba.",
+  "archived.desc": "Ocultas de tu consola y del sitio público. Una división sin resultados registrados libera su plaza; una con resultados sigue contando para tu límite. Restaurar devuelve todo. Si otra división ha tomado su nombre desde entonces, vuelve con un número añadido, como (2).",
   "archived.archivedAt": "archivado {date}",
   "archived.restore": "Restaurar",
   "archived.purge": "Purgar…",
