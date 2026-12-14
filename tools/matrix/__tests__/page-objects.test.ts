@@ -1272,7 +1272,10 @@ describe("the console, the run sheet and the public page", () => {
     const rs = src(`${V2}/desk/run-sheet.tsx`);
     expect(rs).toContain(`{ value: "${ALL_FILTER}", label: msg("runsheet.filter.all") }`);
     expect(rs).toContain("data-filter={f.value}");
-    expect(rs).toContain("aria-pressed={filter === f.value}");
+    // #281: while the name search holds a query no chip is pressed. With none - the only state the page object reads, as nothing
+    // in the harness types there - the pressed chip is the filter's own value.
+    expect(rs).toContain("aria-pressed={!searching && filter === f.value}");
+    expect(rs).toContain('const searching = query.trim() !== "";');
   });
 
   it("every link a run-sheet row renders goes to the fixture console, so the identity link is a true fallback for a Set-time row", () => {

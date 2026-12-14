@@ -1,7 +1,8 @@
 // The run sheet on the division page's fixtures tab, and the way from a row
 // to its fixture console (Task 5). Product facts, read at Step 0:
 //  - desk/run-sheet.tsx:276 the filter `{ value: "all", … }`; its buttons are
-//    `data-filter={f.value}` + `aria-pressed={filter === f.value}` (:547-548)
+//    `data-filter={f.value}` + `aria-pressed={!searching && filter === f.value}`
+//    (`searching`: the name search holds a query, which nothing here types)
 //    inside data-testid run-sheet-filter. stages-panel.tsx opens it on "all"
 //    in every phase (Match Day PB1, owner 2026-11-02; it used to open on
 //    "today" on a match day) — a page object still asks for "all", a no-op.

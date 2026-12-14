@@ -48,6 +48,7 @@ const FORMAT_TEMPLATES_TS = resolve(REPO, "apps/web/src/lib/format-templates.ts"
 const ENGINE_AMERICANO_JS = resolve(REPO, "tools/matrix/node_modules/@seazn/engine/dist/scheduling/americano.js");
 const ENTRANT_MEMBERS_SQL = resolve(REPO, "db/migration/v2-engine/tables/V213__entrant_members.sql");
 const HTTP_TS = resolve(REPO, "apps/web/src/server/api-v1/http.ts");
+const SWISS_AUTO_ROUNDS_TS = resolve(REPO, "apps/web/src/server/usecases/swiss-auto-rounds.ts");
 /** The message the matrix records for a generate refused 500 INTERNAL with `body` - RefusedCall composes it itself (method, path,
  *  status, code, body), so a body is compared through the same constructor the driver throws. */
 const refusalMessage = (body: string, stageId = "s1", route: "generate" | "next-round" = "generate"): string => new RefusedCall("POST", `/api/v1/stages/${stageId}/${route}`, 500, wireCodeFor(500), body).message;
@@ -409,9 +410,14 @@ describe("americano and mexicano rounds (W1-driving Task 8, D9)", () => {
     const named = gen.match(/over `PAIR_ROUND_TERMINAL_STATUSES`: ([a-z, ]+)\)/)?.[1]?.split(", ").sort() ?? [];
     expect(named, "the product's terminal set, as its own comment names it").toEqual([...TERMINAL_STATUSES].sort());
     // Since W3 T9 the shared active select lives in swissActiveEntrants (it adds the per-stage Swiss stamp), and
-    // generateStageFixturesTx — every kind's Generate, americano's included — reads it.
+    // generateStageFixturesTx — every kind's Generate, americano's included — reads it. Since P1 G3 (#76) the function is
+    // swiss-auto-rounds.ts's, which swiss-gen.ts imports and hands on: each link is pinned, so the select judged below is the one run.
     expect(src).toMatch(/\n {2}const active = await swissActiveEntrants\(tx, stage\.division_id, stageId\);/);
-    const active = sliceFunction(src, "swissActiveEntrants").match(/await tx<[^`]*`([\s\S]*?)`/)?.[1] ?? "";
+    expect(src).toContain('import { swissActiveEntrants, swissGen } from "./swiss-gen";');
+    expect(src).toContain('import { swissActiveEntrants } from "../swiss-auto-rounds";');
+    expect(src).toContain("export { swissActiveEntrants };");
+    expect(src, "no second reader of that name in the stages folder").not.toContain("function swissActiveEntrants(");
+    const active = sliceFunction(readFileSync(SWISS_AUTO_ROUNDS_TS, "utf8"), "swissActiveEntrants").match(/await tx<[^`]*`([\s\S]*?)`/)?.[1] ?? "";
     expect(active).toMatch(/status in \('registered', 'confirmed'\)/);
     expect(active).not.toMatch(/\bkind\b/);   // the ACTIVE read has no kind filter: the pair entrants are in it (false premise 17) ...
     // ... and the member read that turns entrants into players drops them (generators.ts americanoGen, fixed 2026-11-18).
