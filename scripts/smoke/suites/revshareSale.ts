@@ -16,10 +16,10 @@ import { newSession, check, skip, signIn, tag, postSignedStripeWebhook, smokeDb,
  *
  * PASS SESSION (discount switch Task 8): a signed `checkout.session.completed` for an Event Pass bought at a SALE price (the session
  * carries Stripe's own `amount_total` and `total_details.amount_discount`) for the same attributed group goes through the pass limb and
- * `reportOneOffSale`: 200, the ledger row processed, and the pass recorded (so the report was reached, never merely skipped past). Needs
- * STRIPE_SECRET_KEY as well, because the pass limb's mint guard reads the session's price from Stripe; a run without it counts the leg as
- * a SKIP. The amount reported to Revshare is the amount PAID (`oneOffSaleAmountCents`), pinned against the real handler by
- * one-off-sales tests; what smoke owns is that a sale-priced pass session does not break the webhook.
+ * `reportOneOffSale`: 200, the ledger row processed, and the pass recorded (the limb ran to its end; the report is inert without a key, so what
+ * smoke owns is that a sale-priced session does not break it; the amount reported is the amount PAID, `oneOffSaleAmountCents`, pinned
+ * against the real handler by one-off-sale-seam.test.ts). Needs STRIPE_SECRET_KEY as well, because the pass limb's mint guard reads the
+ * session's price from Stripe; a run without it counts the leg as a SKIP.
  *
  * Skips, loudly, in two cases:
  *  - no STRIPE_WEBHOOK_SECRET: cannot sign an event this server will accept
@@ -137,7 +137,7 @@ export async function revshareSaleSuite(): Promise<void> {
       check("revshare sale: the pass-session event is marked processed", !!ev?.processed_at);
       const [pass] = await db<{ n: number }[]>`select count(*)::int as n from competition_passes where competition_id = ${compId ?? null}`;
       check(
-        "revshare sale: the pass was recorded, so the one-off report was REACHED (a refused pass never reports)",
+        "revshare sale: the sale-priced pass session recorded its pass (the webhook limb the one-off report sits in ran to its end; the report itself is inert without a key)",
         pass?.n === 1,
       );
       const [after] = await db<{ status: string }[]>`select status from subscriptions where id = ${row.wallet_id}`;
