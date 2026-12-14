@@ -41,7 +41,7 @@ export interface DestinationRow {
   /** A connected channel's health when it is NOT plain ready (fail-closed through `channelStatus`); null for a ready channel and for
    *  every pasted key (nothing is known about a key's health, so none is claimed). */
   health: { tone: Exclude<Tone, "ok">; text: string } | null;
-  /** PR 4 D3: what a stream to it costs, as a quiet line under the kind line — "Free with your Event Pass" (`free`, the house emerald) or
+  /** PR 4 D3: what a stream to it costs, as a quiet line under the kind line — "Unlimited with your Event Pass" (`free`, the house emerald) or
    *  "Uses 1 Seazn credit" (`paid`, slate). Null when the picker was told nothing, so a mount without prices says nothing. */
   cost: { text: string; tone: "free" | "paid"; credits: 0 | 1 } | null;
 }

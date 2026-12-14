@@ -50,7 +50,7 @@ While a sale on Seazn credit packs is running, each pack shows the price you pay
 
 ## Streaming on an Event Pass
 
-**With an Event Pass:** unlimited streams to your own channel (YouTube). On a competition with a live [Event Pass](/help/billing/event-pass), a match streamed to a YouTube channel you connected, or to a stream key you added, spends no Seazn credit. Under that destination the match's **Stream** panel reads **Free with your Event Pass**, and **Go live** is there even when your balance is 0.
+**With an Event Pass:** unlimited streams to your own channel (YouTube). On a competition with a live [Event Pass](/help/billing/event-pass), a match streamed to a YouTube channel you connected, or to a stream key you added, spends no Seazn credit. Under that destination the match's **Stream** panel reads **Unlimited with your Event Pass**, and **Go live** is there even when your balance is 0.
 
 With a live Event Pass and no destination picked on the match, your own channel is the one selected, ahead of Seazn Hosted, if you have connected one.
 

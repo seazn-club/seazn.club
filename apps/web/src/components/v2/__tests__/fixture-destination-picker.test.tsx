@@ -19,6 +19,14 @@ import { join } from "node:path";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { propsOf, renderIsland, textOf, expandWithHooks } from "@/components/__tests__/_hook-harness";
 import { messages, type MessageKey } from "@/lib/messages";
+import enMarketing from "@/dictionaries/en/marketing.json";
+import esMarketing from "@/dictionaries/es/marketing.json";
+import frMarketing from "@/dictionaries/fr/marketing.json";
+import nlMarketing from "@/dictionaries/nl/marketing.json";
+import enUi from "@/dictionaries/en/ui.json";
+import esUi from "@/dictionaries/es/ui.json";
+import frUi from "@/dictionaries/fr/ui.json";
+import nlUi from "@/dictionaries/nl/ui.json";
 import { YOUTUBE_DISCONNECTED_LABEL, YOUTUBE_PRIVACIES } from "@/lib/youtube";
 import { StreamTargetKind, type StreamTarget } from "@/server/api-v1/schemas";
 import { FixtureDestinationPicker, TYPEAHEAD_RESET_MS, destinationRow, type FixtureDestinationPickerProps } from "../fixture-destination-picker";
@@ -737,7 +745,7 @@ describe("the Seazn destination (Task 16)", () => {
 
 // ─── PR 4 D3: a quiet cost line under each destination ─────────────────────────────────────────────────────────────────────
 // What each destination costs is DECIDED on the server (`streamCostTable`) and handed down as a `costOf(target)` lookup; the picker
-// only words it: "Free with your Event Pass" in the house emerald for a free one, "Uses 1 Seazn credit" in slate for a paid one,
+// only words it: "Unlimited with your Event Pass" in the house emerald for a free one, "Uses 1 Seazn credit" in slate for a paid one,
 // nothing at all when it is told nothing. The words are the dictionary's, read by key.
 describe("PR 4 D3: the cost line", () => {
   const FREE: StreamCostShown = { credits: 0, reason: "event_pass" };
@@ -759,15 +767,35 @@ describe("PR 4 D3: the cost line", () => {
     expect(destinationRow(msg, t).cost, "no cost handed in: no line").toBeNull();
     expect(destinationRow(msg, t, FREE).cost).toEqual({ text: m("stream.cost.freeEventPass"), tone: "free", credits: 0 });
     expect(destinationRow(msg, t, PAID).cost).toEqual({ text: m("stream.credits.uses"), tone: "paid", credits: 1 });
-    expect(m("stream.cost.freeEventPass"), "the dictionary's own words").toBe("Free with your Event Pass");
+    // The owner's phrase (2026-12-14), in its shortest form: the keyword is the first word of /pricing's own row ("Unlimited streams to your
+    // own channel (YouTube)"), read from the marketing dictionary, so the label and the row cannot say it two ways.
+    expect(m("stream.cost.freeEventPass"), "the dictionary's own words").toBe(`${enMarketing["pricing.matrix.streaming.own_channel_free.unlimited"].split(" ")[0]} with your Event Pass`);
     expect(m("stream.credits.uses")).toBe("Uses 1 Seazn credit");
+  });
+
+  it("the free label says the pricing row's own word in every locale: 'unlimited', and still names the Event Pass (checked = 4 locales)", () => {
+    // The stem is the rulebook's: it must be in the row's phrase, in that locale, before the label is held to it.
+    const STEM = { en: "unlimited", es: "ilimitad", fr: "illimité", nl: "onbeperkt" } as const;
+    const rows = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as const;
+    const labels = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as const;
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const row = rows[locale]["pricing.matrix.streaming.own_channel_free.unlimited"].toLowerCase();
+      const label = labels[locale]["stream.cost.freeEventPass"];
+      expect(row, `${locale}: PREMISE: the pricing row says the word`).toContain(STEM[locale]);
+      expect(label.toLowerCase(), `${locale}: the label says the row's word`).toContain(STEM[locale]);
+      expect(label, `${locale}: still names the Event Pass`).toContain("Event Pass");
+      expect(label.toLowerCase(), `${locale}: no longer says free`).not.toMatch(/\b(free|gratis|gratuit)\b/);
+      checked++;
+    }
+    expect(checked).toBe(4);
   });
 
   it("closed: the trigger names the picked destination's cost under its kind line", () => {
     const p = mount({ costOf, targets: [seazn(), ...TARGETS], selectedId: "t-ok" });
     const cost = byTestId(p.island.tree(), "stream-target-cost")!;
     expect(cost, "the trigger carries a cost line").toBeDefined();
-    expect(textOf(cost)).toBe("Free with your Event Pass");
+    expect(textOf(cost)).toBe(m("stream.cost.freeEventPass"));
     expect(attr(cost, "data-credits")).toBe(0);
     const seaznTrigger = mount({ costOf, targets: [seazn(), ...TARGETS], selectedId: "t-seazn" });
     const paid = byTestId(seaznTrigger.island.tree(), "stream-target-cost")!;
@@ -787,7 +815,7 @@ describe("PR 4 D3: the cost line", () => {
       const cost = byTestId(deep(o), "stream-target-cost")!;
       expect(cost, `${t.id} has a cost line`).toBeDefined();
       const free = costOf(t).credits === 0;
-      expect(textOf(cost), t.id).toBe(free ? "Free with your Event Pass" : "Uses 1 Seazn credit");
+      expect(textOf(cost), t.id).toBe(free ? m("stream.cost.freeEventPass") : m("stream.credits.uses"));
       expect(attr(cost, "data-credits"), t.id).toBe(costOf(t).credits);
       expect(classes(cost), `${t.id}: the colour follows the cost`).toContain(free ? "text-emerald-800" : "text-slate-600");
       expect(classes(cost), `${t.id}: never the other colour`).not.toContain(free ? "text-slate-600" : "text-emerald-800");

@@ -294,7 +294,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   // §6.12 (rev 2): inside the reuse window the restart line above Go live says it — "1 credit" is said once.
   const usesShown = state === "idle" && !buyCard && p.restart === null;
   const creditParts: ReactNode[] = [];
-  // PR 4 D3: the first part is the CHOSEN destination's cost — "Free with your Event Pass" for an own channel on a pass, else the one
+  // PR 4 D3: the first part is the CHOSEN destination's cost — "Unlimited with your Event Pass" for an own channel on a pass, else the one
   // credit it always was. Words by the server's reason (`COST_LINE_KEY`); unknown reads as the credit.
   const costNote = chosenCost ?? ({ credits: 1, reason: "per_match" } as const);
   if (usesShown) {

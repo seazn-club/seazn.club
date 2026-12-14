@@ -1272,7 +1272,7 @@ test("B7 · own channel on a competition with a live Event Pass: going live spen
 // for a stream that costs none. The organiser's Go live is TAPPED (B7 reaches live by API), so the gate the screen applies is the one
 // under test.
 
-test("B8 · balance 0 on a competition with a live Event Pass: the own channel's Go live is reachable and reads 'Free with your Event Pass' — no buy-credits card, no consume row, and the go-live spends nothing", async ({
+test("B8 · balance 0 on a competition with a live Event Pass: the own channel's Go live is reachable and reads 'Unlimited with your Event Pass' — no buy-credits card, no consume row, and the go-live spends nothing", async ({
   page,
 }) => {
   test.setTimeout(budget({ seeds: 1, navs: 4, acts: 16, lives: 1 }) + SLOT_WAIT_MS + TEARDOWN_MS);

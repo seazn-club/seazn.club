@@ -7091,7 +7091,7 @@ describe("PhoneTabBody — PR 4 D3: the cost of each destination, and the balanc
     expect(KINDS.map((k) => costOf!(row("x", k, k)))).toEqual(KINDS.map(() => null));
   });
 
-  it("under Go live: an own channel on a pass reads 'Free with your Event Pass' (emerald); Seazn, and every channel without a pass, read 'Uses 1 Seazn credit' (slate)", () => {
+  it("under Go live: an own channel on a pass reads 'Unlimited with your Event Pass' (emerald); Seazn, and every channel without a pass, read 'Uses 1 Seazn credit' (slate)", () => {
     const free = body({ ...IDLE, balance: 2, selectedTargetId: "t-yt", costs: table(true) });
     expect(textAt(free, "stream-cost-line")).toBe(m("stream.cost.freeEventPass"));
     expect(attr(byTestId(free, "stream-cost-line")!, "data-credits")).toBe(0);
