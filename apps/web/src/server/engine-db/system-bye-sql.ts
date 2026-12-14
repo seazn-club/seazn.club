@@ -3,6 +3,7 @@
 // (usecases/fixture-results-sql.ts) imports it from here. W4 T3 (K2, X-SD-5) adds `byeLineSql`, every bye line as SQL,
 // and moves the Swiss shell's `swissByeShellSql` here beside it (fixture-results-sql.ts re-exports it).
 import type postgres from "postgres";
+import { AWARD_REASONS } from "@seazn/engine/core";
 import { BYE_SLOT_LABEL } from "@/lib/bye-line";
 
 type Tx = postgres.TransactionSql;
@@ -61,6 +62,35 @@ export function byeLineSql(tx: Tx | postgres.Sql, on = "f") {
 export function storedVoidLineSql(tx: Tx | postgres.Sql, on = "f") {
   const f = tx(on);
   return tx`coalesce(${f}.status = 'abandoned' and ${f}.outcome is null and ${f}.home_entrant_id is null and ${f}.away_entrant_id is null, false)`;
+}
+
+/** The forfeit reasons an award over one seat names a loser by, so it is a walkover and no bye (`unseatedForfeitLoser`, lib/forfeit-tag.ts). */
+const NAMING_REASONS = AWARD_REASONS.filter((r) => r !== "bye");
+
+/**
+ * P1 G3 (#77): does this row count as a match, as SQL over the fixtures row `on` - the SQL twin of `countsAsMatch` (lib/run-sheet-groups.ts), row
+ * for row: no stored void line, and no bye (`isBye`: an unseated Swiss bye shell, a bye line still waiting, or a one-sided award that names no
+ * loser) except a waiting bye line whose award will be a walkover. Unpaired Swiss and waiting knockout lines count. NOT `not byeLineSql`: that
+ * reads `isByeLine`, which differs on a one-seated award. Never null.
+ */
+export function countsAsMatchSql(tx: Tx | postgres.Sql, on = "f") {
+  const f = tx(on);
+  return tx`(not ${storedVoidLineSql(tx, on)} and (
+    not (
+      (${swissByeShellSql(tx, on)} and ${f}.home_entrant_id is null and ${f}.away_entrant_id is null)
+      or (${f}.status = 'scheduled' and ${byeLineSql(tx, on)})
+      or coalesce(
+        ${f}.outcome ->> 'kind' = 'award'
+        and (${f}.home_entrant_id is null or ${f}.away_entrant_id is null)
+        and not coalesce(
+          ${f}.outcome ->> 'reason' in ${tx(NAMING_REASONS)}
+          and ${f}.outcome ->> 'winner' = coalesce(${f}.home_entrant_id, ${f}.away_entrant_id)::text
+          -- A missing loser leaves this null, so the inner coalesce reads false.
+          and ${f}.outcome ->> 'loser' <> ${f}.outcome ->> 'winner',
+          false),
+        false)
+    )
+    or ${awaitsWalkoverSql(tx, on)}))`;
 }
 
 /** The phantom side of a pre-award bye line as its feed slot (1 = home, 2 = away), or null: `byePhantomSide`'s SQL twin

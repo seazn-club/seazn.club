@@ -63,8 +63,9 @@ export async function w3SwissASuite(): Promise<void> {
   // who is in — null before the correction) + T18: 1 (a stage config naming requestedByes is refused 400
   // SWISS_REQUESTED_BYES_DEFERRED with the guidance on create, replace and PATCH, and the stages read back unchanged)
   // + P1 G3 #75: 1 (one Generate with pairRoundOne creates every round's matches and seats round 1 only) + #76: 1 (the
-  // Swiss template's 8-entrant division draws with 3 rounds, rulebook §3.1's recommendation, not the placeholder 5).
-  const EXPECTED_CHECKS = 25;
+  // Swiss template's 8-entrant division draws with 3 rounds, rulebook §3.1's recommendation, not the placeholder 5) + #77: 1
+  // (an odd field's card counts its boards, never its byes).
+  const EXPECTED_CHECKS = 26;
   let checked = 0;
   const w3Check = (label: string, cond: boolean) => {
     checked++;
@@ -1162,6 +1163,39 @@ export async function w3SwissASuite(): Promise<void> {
     w3Check(
       "w3a P1 G3 #76: the Swiss template's 8-entrant division draws 3 rounds of 4 boards, the count taken from the field" +
         (ok ? "" : ` — status ${drawn.status}, stored ${JSON.stringify(stored)}, rows ${rows.length}, rounds ${maxRound}`),
+      ok,
+    );
+  }
+
+  // P1 G3 (#77) — a bye is no match. Five players over three rounds: two boards a round and one sits out, so the stage holds
+  // nine rows and the card reads six matches, none played (the awarded round-1 bye is not one).
+  {
+    const oddId = v1data<{ id: string } | undefined>(
+      await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W3a odd field ${tag}`, visibility: "private" }),
+    )?.id;
+    const divId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/competitions/${oddId}/divisions`, "POST", {
+        name: "Odd",
+        sport_key: "generic",
+        variant_key: "score",
+        config: { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false },
+      }),
+    )?.id;
+    await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST",
+      Array.from({ length: 5 }, (_, i) => ({ kind: "individual", display_name: `Odd ${i + 1} ${tag}`, seed: i + 1 })));
+    const stageId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", { seq: 1, kind: "swiss", name: "Swiss", config: { rounds: 3 } }),
+    )?.id;
+    const drawn = await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST", { pairRoundOne: true });
+    const rows = (v1data<Fx[] | undefined>(await v1(owner, `/api/v1/divisions/${divId}/fixtures`)) ?? []).filter((f) => f.stage_id === stageId);
+    const desk = v1data<{ divisions: Record<string, { total: number; played: number }> } | undefined>(
+      await v1(owner, `/api/v1/competitions/${oddId}/desk`),
+    );
+    const card = desk?.divisions[divId ?? ""];
+    const ok = drawn.status === 200 && rows.length === 9 && card?.total === 6 && card.played === 0;
+    w3Check(
+      "w3a P1 G3 #77: an odd Swiss field's card counts its six boards and none of its three byes" +
+        (ok ? "" : ` — status ${drawn.status}, rows ${rows.length}, card ${JSON.stringify(card)}`),
       ok,
     );
   }

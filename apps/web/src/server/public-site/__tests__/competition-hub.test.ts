@@ -1324,7 +1324,8 @@ describe("loadCompetitionHub — the document", () => {
     expect(doc.matches.length, "nothing leaves the document").toBe(4);
     expect(doc.matches.map((x) => x.bucket), "premise: all four are upcoming").toEqual(["upcoming", "upcoming", "upcoming", "upcoming"]);
     expect(doc.matches.filter(hiddenCard).map((x) => x.fixtureId)).toEqual(["ko-waiting"]);
-    expect(hubBucketTotals(doc).upcoming).toBe(3);
+    // P1 G3 #77: the bye card is listed and counted nowhere - the two matches are the timed one and the filled one.
+    expect(hubBucketTotals(doc).upcoming).toBe(2);
   });
 
   // #239: an americano seats its players through minted pairs; the build links each player's card to them.

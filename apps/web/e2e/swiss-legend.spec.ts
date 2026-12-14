@@ -5,7 +5,7 @@ import { TAG, apiJson, addEntrantsViaApi, divisionPath, expandStageCard } from "
 // The Swiss shape legend (owner-approved 2026-09-22, option B) — one line under
 // a swiss stage's title on the competition desk:
 //
-//   3 rounds · 5 matches + 1 bye per round · 18 fixtures
+//   3 rounds · 5 matches + 1 bye per round · 15 fixtures
 //
 // WHY THIS SPEC EXISTS AND THE UNIT TESTS DO NOT COVER IT. `apps/web` vitest is
 // `environment: "node"`: it can read the markup a builder produced, and nothing
@@ -81,13 +81,13 @@ type Case = {
 };
 
 const CASES: Case[] = [
-  // ODD field: 11 → 5 matches + 1 bye. Rows agree (3 × 6 = 18).
+  // ODD field: 11 → 5 matches + 1 bye. The third figure counts MATCHES (P1 G3 #77): 3 × 5 = 15, though the stage holds 18 rows.
   {
     key: "odd-11",
     entrants: 11,
     withdraw: 0,
     rounds: 3,
-    expected: "3 rounds · 5 matches + 1 bye per round · 18 fixtures",
+    expected: "3 rounds · 5 matches + 1 bye per round · 15 fixtures",
   },
   // EVEN field: 10 → 5 matches, NO bye clause at all.
   {

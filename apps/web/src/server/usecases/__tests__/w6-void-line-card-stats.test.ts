@@ -1,7 +1,7 @@
 // W6 Task 14c fix round 1 (review M1): the org home's competition card counts "N of M played" from `listCompetitionCardStats`. A double elimination's
-// stored VOID line (`isStoredVoidLine`) is no match, so it is no part of M - the desk already took it out (competition-desk.ts, `countsAsMatch`); this twin
-// left it in `total` and never in `played`, so the card could never read complete. Driven on Postgres, on a double elimination of five (the reference's
-// `doubleElimDeadLines` owes one void line) whose every other line is decided or void, so "complete" has exactly one reading.
+// stored VOID line (`isStoredVoidLine`) is no match, so it is no part of M; P1 G3 #77 takes the byes out of M too (`countsAsMatch`, read in SQL by
+// `countsAsMatchSql`). Driven on Postgres, on a double elimination of five: the reference's `doubleElimDeadLines` owes one void line and one bye line in
+// the losers' bracket, and the winners' first round holds three byes.
 // The SQL twin (`storedVoidLineSql`) is also held to the TS predicate over the stored rows, so the two cannot drift.
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -28,7 +28,7 @@ afterAll(async () => {
 });
 
 describe.runIf(HAS_DB)("W6 the competition card's M leaves out a void line", () => {
-  it("W6 n=5: total is every non-cancelled line but the void one; the SQL twin agrees with the predicate; a revived line counts again", async () => {
+  it("W6 n=5: total is every non-cancelled line but the dead-seat ones; the SQL twin agrees with the predicate; a revived line counts again", async () => {
     const m = builtinModules.find((x) => x.key === "badminton")!;
     const { auth } = await seedOrg("pro");
     const suffix = randomUUID().slice(0, 8);
@@ -52,10 +52,17 @@ describe.runIf(HAS_DB)("W6 the competition card's M leaves out a void line", () 
 
     const total = async () => (await listCompetitionCardStats(auth)).get(comp.id)!.total;
     const nonCancelled = lines.filter((l) => l.status !== "cancelled").length;
-    expect(await total(), "M leaves the void line out").toBe(nonCancelled - voids.length);
+    // P1 G3 #77: a line with a dead seat is no match - in the losers' bracket the reference's dead lines (two dead seats make the void
+    // line, one makes a bye), in the winners' first round one bye for each seat the frame of 8 has over the five entrants.
+    const dead = doubleElimDeadLines(5);
+    expect(dead.filter((d) => d.dead === 1).length, "anti-vacuity: the reference owes bye lines too").toBeGreaterThan(0);
+    const matches = nonCancelled - dead.length - (8 - 5);
+    expect(await total(), "M leaves the void line and the byes out").toBe(matches);
 
-    // The sequence: a line that stops being void counts again.
-    await sql`update fixtures set status = 'scheduled' where id = ${voids[0]!.id}`;
-    expect(await total(), "revived: M counts it").toBe(nonCancelled - voids.length + 1);
+    // The sequence: a line that stops being void - two players seated on it - counts again.
+    const pair = lines.find((l) => l.home_entrant_id !== null && l.away_entrant_id !== null)!;
+    await sql`update fixtures set status = 'scheduled', home_entrant_id = ${pair.home_entrant_id}, away_entrant_id = ${pair.away_entrant_id}
+      where id = ${voids[0]!.id}`;
+    expect(await total(), "revived: M counts it").toBe(matches + 1);
   }, 240_000);
 });

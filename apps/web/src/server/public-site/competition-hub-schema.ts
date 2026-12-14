@@ -589,6 +589,8 @@ export const CompetitionHubDoc = z.object({
         stageName: z.string(),
         roundNo: z.number(),
         label: z.string().nullable(),
+        /** #77: the bye cards the round lists beside its counts, which leave them out. Absent when it has none. */
+        byes: z.object({ live: z.number(), upcoming: z.number(), result: z.number() }).optional(),
       }),
     )
     .optional(),

@@ -68,10 +68,10 @@ export function chipCount(g: Pick<PagedScheduleGroup, "total" | RoundBucket>, ch
 }
 
 /** The rounds a chip lists, in the order it lists them: every round under All; a chip lists only the rounds holding one of its
- *  matches, Results most recent first. */
+ *  rows - a match or a bye (#77: listed, never counted) - Results most recent first. */
 export function roundsForChip(groups: readonly PagedScheduleGroup[], chip: PagedChip): PagedScheduleGroup[] {
   if (chip === "all") return [...groups];
-  const holding = groups.filter((g) => g[chip] > 0);
+  const holding = groups.filter((g) => g[chip] + (g.byes?.[chip] ?? 0) > 0);
   return chip === "result" ? holding.reverse() : holding;
 }
 

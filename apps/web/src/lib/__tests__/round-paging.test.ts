@@ -146,8 +146,14 @@ describe("fixtureBucket (which chip a match sits under)", () => {
   });
 
   it("a folded round's counts file the stale match under result, never live (chip totals follow)", () => {
-    type M = { id: string; stage_id: string; round_no: number; seq_in_round: number; status: string; scheduled_at: null; ext_key: null; live_stale?: boolean };
-    const m = (id: string, round: number, status: string, live_stale?: boolean): M => ({ id, stage_id: "s1", round_no: round, seq_in_round: Number(id.slice(1)), status, scheduled_at: null, ext_key: null, live_stale });
+    type M = {
+      id: string; stage_id: string; round_no: number; seq_in_round: number; status: string; scheduled_at: null; ext_key: null; live_stale?: boolean;
+      outcome: null; home_entrant_id: string; away_entrant_id: string; home_slot_label: null; away_slot_label: null;
+    };
+    const m = (id: string, round: number, status: string, live_stale?: boolean): M => ({
+      id, stage_id: "s1", round_no: round, seq_in_round: Number(id.slice(1)), status, scheduled_at: null, ext_key: null, live_stale,
+      outcome: null, home_entrant_id: `h${id}`, away_entrant_id: `a${id}`, home_slot_label: null, away_slot_label: null,
+    });
     // Round 1 is over but for one match nobody has scored for a day; round 2 has not started.
     const fixtures = [m("m1", 1, "decided"), m("m2", 1, "in_play", true), m("m3", 2, "scheduled"), m("m4", 2, "scheduled")];
     const { groups } = pageSchedule(fixtures, { roundLabels: {}, stageOrder: { s1: 1 }, stageNames: { s1: "League" } });

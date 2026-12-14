@@ -75,6 +75,10 @@ export const hasUnknownSide = (match: { header: { sides: readonly { entrantId: s
 export const hiddenCard = (match: { bucket: MatchBucket; scheduledAt: string | null } & Parameters<typeof hasUnknownSide>[0]): boolean =>
   hiddenFromUpcoming({ bucket: match.bucket, scheduledAt: match.scheduledAt, unknownSide: hasUnknownSide(match) });
 
+/** P1 G3 #77 (owner 14 Dec): a bye card - a side the bracket or the draw pads out (`byeSides`). It STAYS listed, so a player can see why
+ *  they have no match, and it is in no count: not a chip's, not a round header's. */
+export const isByeCard = (match: { byeSides?: readonly boolean[] }): boolean => match.byeSides?.some(Boolean) === true;
+
 export type BucketCounts = Record<MatchBucket, number>;
 
 /**

@@ -689,11 +689,54 @@ describe("MatchesTab - untimed matches with an unknown side (#142)", () => {
   const chip = (h: string, bucket: string) => new RegExp(`data-testid="mh-filter-${bucket}"[^>]*>([^<]*)<`).exec(h)?.[1];
   const listed = (h: string, ids: string[]) => ids.filter((id) => h.includes(`data-testid="mh-match-${id}"`));
 
-  it("lists the timed unknown, the untimed known and the bye, not the untimed unknown; the chip counts what is listed", () => {
+  // P1 G3 #77: the bye card is listed, and counted by no chip.
+  it("lists the timed unknown, the untimed known and the bye, not the untimed unknown; the chip counts the listed matches, not the bye", () => {
     const bye = m("bye", "upcoming", null, "t8", { byeSides: [false, true], header: { sides: [koSide("Blue Blazers", "e1"), koSide("Bye", null)] } });
     const h = render(hubDoc({ matches: [waiting("gone", null), waiting("timed", AT), m("known", "upcoming", null, "t8"), bye, played] }), { initialFilter: "upcoming" });
     expect(listed(h, ["gone", "timed", "known", "bye"])).toEqual(["timed", "known", "bye"]);
-    expect(chip(h, "upcoming")).toBe("Upcoming 3");
+    expect(chip(h, "upcoming")).toBe("Upcoming 2");
+  });
+
+  it("#77: a chip holding only bye cards stays, counts none, and lists them; a division of byes only keeps its chip", () => {
+    const bye = m("bye", "completed", null, "cup", { byeSides: [false, true], header: { sides: [koSide("Blue Blazers", "e1"), koSide("Bye", null)] } });
+    const h = render(hubDoc({ matches: [m("u1", "upcoming", AT, "t8"), bye], divisions: [division("t8"), division("cup")] }), { initialFilter: "completed" });
+    expect(chip(h, "completed")).toBe("Completed 0");
+    expect(chip(h, "upcoming")).toBe("Upcoming 1");
+    expect(listed(h, ["bye", "u1"])).toEqual(["bye"]);
+    expect(h).toContain(`data-testid="mh-division-cup"`);
+    // With no chip asked for, the tab opens on the matches, not on the byes: a coming bye does not beat a played match.
+    const comingBye = m("bye2", "upcoming", AT, "t8", { byeSides: [false, true], header: { sides: [koSide("Blue Blazers", "e1"), koSide("Bye", null)] } });
+    expect(render(hubDoc({ matches: [comingBye, played] }))).toMatch(/data-testid="mh-filter-completed"[^>]*aria-pressed="true"/);
+    // Byes alone still open somewhere.
+    expect(render(hubDoc({ matches: [comingBye] }))).toMatch(/data-testid="mh-filter-upcoming"[^>]*aria-pressed="true"/);
+  });
+
+  it("#77: a paged division whose folded rounds list only bye cards keeps its chip; one with nothing to list gets none", () => {
+    const page = (divisionSlug: string, byes?: { live: number; upcoming: number; result: number }) => ({
+      key: divisionSlug, state: "finished" as const, open: false, total: 0, live: 0, upcoming: 0, result: 0, ...(byes ? { byes } : {}),
+      divisionId: `d-${divisionSlug}`, divisionSlug, stageName: "Swiss", roundNo: 1, label: null,
+    });
+    const served = hubDoc({ matches: [m("u1", "upcoming", AT, "t8")], divisions: [division("t8"), division("cup"), division("sunday")] });
+    const h = render({ ...served, roundPages: [page("cup", { live: 0, upcoming: 0, result: 2 }), page("sunday")] });
+    expect(h).toContain(`data-testid="mh-division-cup"`);
+    expect(h).not.toContain(`data-testid="mh-division-sunday"`);
+    // Picked, the chip with no match to list by day still has its round of byes: no "no matches here".
+    const byes = render({ ...served, roundPages: [page("cup", { live: 0, upcoming: 0, result: 2 })] }, { initialDivision: "cup", initialFilter: "completed" });
+    expect(byes).toContain(`data-testid="mh-rounds-cup"`);
+    expect(byes).not.toContain(`data-testid="mh-matches-empty-filter"`);
+  });
+
+  it("#77: a chosen team with only a bye card opens on it, not on the competition's live match", () => {
+    const bye = m("bye", "completed", null, "t8", { byeSides: [false, true], header: { sides: [koSide("Blue Blazers", "e1"), koSide("Bye", null)] } });
+    const h = render(
+      hubDoc({
+        matches: [m("on", "live", AT, "t8", { header: { sides: [koSide("Xylos", "x1"), koSide("Yews", "x2")] } }), bye],
+        teams: [team("e1", "Blue Blazers", null, null, { divisionSlug: "t8" })],
+      }),
+      { initialTeam: "e1" },
+    );
+    expect(h).toMatch(/data-testid="mh-filter-completed"[^>]*aria-pressed="true"/);
+    expect(listed(h, ["bye", "on"])).toEqual(["bye"]);
   });
 
   it("when everything upcoming is hidden there is no Upcoming chip and the ladder picks Completed", () => {

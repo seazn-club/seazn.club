@@ -1,7 +1,8 @@
 // #239: "find your team" in a BIG division reads a team's matches out of the whole cached document (`hubEntrantMatches`), since the
 // served one holds only the open rounds. Expected ids are written off the scene, not off the function.
 import { describe, expect, it } from "vitest";
-import { hubBucketTotals, hubEntrantMatches, windowHubDoc } from "@/lib/hub-round-paging";
+import { hubBucketCards, hubBucketTotals, hubEntrantMatches, windowHubDoc } from "@/lib/hub-round-paging";
+import { hubRoundsFor } from "@/components/public-site/matches-hub/hub-rounds";
 import { PAGED_TEAM, pagedScene } from "@/components/public-site/__tests__/_hub-paged-scene";
 import { koSide } from "@/components/public-site/__tests__/hub-fixtures";
 
@@ -81,5 +82,52 @@ describe("#142: untimed matches with an unknown side are not counted as upcoming
     expect(page).toMatchObject({ upcoming: 0, total: 0 });
     expect(page.state, "not finished").toBe("upcoming");
     expect(hubBucketTotals(served).upcoming).toBe(7 * 15 + 2);
+  });
+});
+
+// P1 G3 #77 (owner 14 Dec): a bye card STAYS listed, so a player can see why they have no match, and it is in no count.
+describe("#77: a bye card is listed but in no count", () => {
+  /** The paged scene with these matches turned into bye cards: the second side padded out, as the hub's `byeSides` says it. */
+  const asByes = (ids: readonly string[]) => {
+    const doc = pagedScene();
+    const matches = doc.matches.map((x) =>
+      ids.includes(x.fixtureId) ? { ...x, byeSides: [false, true] as [boolean, boolean], header: { ...x.header, sides: [x.header.sides[0], koSide("Bye", null)] as typeof x.header.sides } } : x,
+    );
+    return { ...doc, matches };
+  };
+  const sum = (c: { live: number; upcoming: number; completed: number }) => c.live + c.upcoming + c.completed;
+  // A played folded round, a coming folded round, the open round and the other division's result.
+  const BYES = ["P3-0", "P10-0", "P8-0", "S2"];
+
+  it("a bye card is listed but in no count, and the chip total equals the non-bye cards", () => {
+    const doc = asByes(BYES);
+    const served = windowHubDoc(doc);
+    const notByes = doc.matches.filter((x) => !BYES.includes(x.fixtureId)).length;
+    expect(doc.matches.length - notByes, "anti-vacuity: the byes are in the scene").toBe(BYES.length);
+    // Rounds 1-7 played (105) and S2; rounds 8-15 to come (120), F1 and S1: less the two byes on each side.
+    expect(hubBucketTotals(served)).toEqual({ live: 0, upcoming: 120, completed: 104 });
+    expect(sum(hubBucketTotals(served))).toBe(notByes);
+    // Listed is every card, byes included.
+    expect(hubBucketCards(served)).toEqual({ live: 0, upcoming: 122, completed: 106 });
+    expect(served.matches.some((x) => x.fixtureId === "P8-0"), "the open round's bye card is served").toBe(true);
+  });
+
+  it("a folded round's header counts its matches and keeps its byes apart; a round without one says nothing about byes", () => {
+    const served = windowHubDoc(asByes(BYES));
+    const page = (round: number) => served.roundPages!.find((p) => p.roundNo === round && p.divisionSlug === "premier")!;
+    expect(page(3)).toMatchObject({ result: 14, total: 14, byes: { live: 0, upcoming: 0, result: 1 } });
+    expect(page(10)).toMatchObject({ upcoming: 14, total: 14, byes: { live: 0, upcoming: 1, result: 0 } });
+    expect(page(4)).toMatchObject({ result: 15, total: 15 });
+    expect("byes" in page(4)).toBe(false);
+  });
+
+  it("a round holding only byes still has its place under the chip, counting nothing", () => {
+    const round12 = Array.from({ length: 15 }, (_, k) => `P12-${k}`);
+    const served = windowHubDoc(asByes(round12));
+    const page = served.roundPages!.find((p) => p.roundNo === 12)!;
+    expect(page).toMatchObject({ upcoming: 0, total: 0, byes: { upcoming: 15 } });
+    expect(hubRoundsFor(served.roundPages!, "upcoming").map((p) => p.roundNo)).toContain(12);
+    expect(hubBucketTotals(served).upcoming).toBe(7 * 15 + 2);
+    expect(hubBucketCards(served).upcoming).toBe(8 * 15 + 2);
   });
 });

@@ -810,6 +810,8 @@ describe.skipIf(!HAS_DB)("W4 B1b Q1/Q2: the final-round shapes — the round bar
     expect((await deskOf(s)).total, "the desk's total leaves the bye out, as the bars do").toBe(sum(after.rounds).total);
     const raw = (await listDivisionCardStats(s.auth, s.competitionId)).get(s.divisionId)!;
     const desk = await deskOf(s);
-    expect([raw.played - desk.played, raw.total - desk.total], "the desk takes exactly the one bye line out of both numbers").toEqual([1, 1]);
+    // P1 G3 #77: the card query reads the match rule itself, so the desk takes its numbers as they are; the one bye line is in neither.
+    expect([desk.played, desk.total], "the desk and the card read the same numbers").toEqual([raw.played, raw.total]);
+    expect(after.wire.length - raw.total, "exactly the one bye line is left out").toBe(1);
   }, 180_000);
 });

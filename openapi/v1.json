@@ -113088,6 +113088,26 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "byes": {
+                                "type": "object",
+                                "properties": {
+                                  "live": {
+                                    "type": "number"
+                                  },
+                                  "upcoming": {
+                                    "type": "number"
+                                  },
+                                  "result": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "live",
+                                  "upcoming",
+                                  "result"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [

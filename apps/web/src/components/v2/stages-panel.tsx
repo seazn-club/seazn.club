@@ -1628,13 +1628,12 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // actions beneath it. The void Option A was built to fill is closed
         // by Option B's stacking, not by the bar, so removing it does not
         // reopen that gap. `stageInPlay` below now feeds ONLY
-        // the counts line; `stageNonByeCount` also still gates the whole
+        // the counts line; `stageMatchCount` also still gates the whole
         // block below (an all-bye stage renders neither the counts nor,
         // formerly, the bar).
         const stageInPlay = stageFixtures.filter(
           (f) => f.status === "in_play" && !isBye(toRunSheetFixture(f)),
         );
-        const stageNonByeCount = stageFixtures.filter((f) => !isBye(toRunSheetFixture(f))).length + foldedShare.nonBye;
         // D12 (T16): online boards whose round nobody has opened — not invited, not playable, owing nothing yet.
         const stageNotOpened = stageFixtures.filter((f) => onlinePlay?.[f.id]?.unopened === true);
         // Match Day C3: the buttons follow the stage's state. `stageCounts` over ALL the stage's fixtures - Swiss unseated shells and
@@ -1655,6 +1654,9 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // strict "decided / finalized" filter of its own, which read "1 played" beside the bar's "2 of 3 done" once a walkover existed.
         const shownRounds = roundDone(stageFixtures.map(toRunSheetFixture), awaitingIds);
         const stageDone = shownRounds.done + foldedShare.done;
+        // P1 G3 #77: the stage's MATCHES, the number every count on the card shows - the round bars' own totals (`countsAsMatch`):
+        // no byes (one still owed a walkover is a match) and no void line.
+        const stageMatchCount = shownRounds.total + foldedShare.rounds.reduce((n, r) => n + r.total, 0);
         // The stage's three settings buttons, built ONCE: the header row (from `md`) and the "Stage tools" sheet's top rows (below `md`,
         // an editor only) are the same list. Points and Tie-breaks only on a table stage whose rules read.
         const takesPoints = stageTakesPoints(stage.kind);
@@ -1771,7 +1773,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         const attention = attentionStageIds?.includes(stage.id) === true || advance?.state === "open";
         const collapse = stageCardCollapse({
           status: stage.status,
-          realMatches: stageNonByeCount,
+          realMatches: stageMatchCount,
           openMatches: counts.inPlay + counts.unplayed,
           attention,
           panelOpen: [...openPanels].some((key) => key.startsWith(`${stage.id}:`)),
@@ -1877,7 +1879,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
           status: stage.status,
           config: stage.config,
           activeEntrantIds,
-          fixtureCount: stageRowCount,
+          fixtureCount: stageMatchCount,
           round: swissLegendRound(swissShellFixtures),
           stageId: stage.id,
           entrantFirstRounds: entrantSwissFirstRounds,
@@ -1999,7 +2001,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
             busy={busy}
             fixtureCount={stageRowCount}
             counts={counts}
-            matchCount={stageNonByeCount}
+            matchCount={stageMatchCount}
             deletable={deletable}
             mexicano={mexicanoRail}
             advance={advance}
@@ -2119,7 +2121,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                   <span className={`badge ${stageStatusStyle(stage.status)}`}>{stageStatusLabel(msg, stage.status)}</span>
                   {folded && (
                     <span data-testid="stage-collapsed-summary" className="min-w-0 text-xs text-slate-600">
-                      {msgPlural("runsheet.round.done", stageNonByeCount, { done: stageDone, total: stageNonByeCount })}
+                      {msgPlural("runsheet.round.done", stageMatchCount, { done: stageDone, total: stageMatchCount })}
                     </span>
                   )}
                   {/* Match Day C3 (owner-approved mock, option 2): the stage's three settings open from here, inline under the
@@ -2548,7 +2550,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
 
                 {/* Owner-approved redesign, "Option A" — the body's fixtures-
                     progress counts line. Renders for a stage that HAS
-                    fixtures (guarded on `stageNonByeCount > 0`, not merely
+                    fixtures (guarded on `stageMatchCount > 0`, not merely
                     `stageFixtures.length > 0`, so a stage that is somehow
                     all-bye falls through safely); a stage with none keeps
                     the existing "no fixtures yet" message just below,
@@ -2564,7 +2566,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                     fill was closed by Option B's stacking, not by the bar,
                     so its removal reopens nothing. This line remains the
                     card's one statement of where the stage is up to. */}
-                {stageRowCount > 0 && stageNonByeCount > 0 && (
+                {stageRowCount > 0 && stageMatchCount > 0 && (
                   <div className="px-4 py-3" data-testid="stage-progress">
                     {/* Suppress any clause whose count is zero (_RULES.md:
                         "an empty cell is not information" — this programme

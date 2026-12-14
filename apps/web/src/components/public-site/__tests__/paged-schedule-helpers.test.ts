@@ -3,7 +3,7 @@
 // expected values are read off them, never off the helpers.
 import { describe, expect, it } from "vitest";
 import { chipCount, roundsForChip, roundsUrl, teamSuggestions, type PagedChip } from "../paged-schedule";
-import type { PagedScheduleGroup } from "@/lib/schedule-paging";
+import { pageSchedule, type PagedScheduleGroup } from "@/lib/schedule-paging";
 
 const g = (roundNo: number, live: number, upcoming: number, result: number): PagedScheduleGroup => ({
   key: JSON.stringify(["lg", `Round ${roundNo}`]),
@@ -53,5 +53,47 @@ describe("paged Schedule helpers", () => {
     const key = JSON.stringify(["lg", "Round 8"]);
     expect(roundsUrl("/live/o/c/d", { round: key })).toBe(`/live/o/c/d/rounds?round=${encodeURIComponent(key)}`);
     expect(roundsUrl("/live/o/c/d", { entrant: "e 1" })).toBe("/live/o/c/d/rounds?entrant=e%201");
+  });
+});
+
+// P1 G3 #77 (owner 14 Dec): a bye row is listed in its round, so a player can see why they have no match, and no header counts it.
+describe("paged Schedule: byes are listed and never counted", () => {
+  const byeLabel = { key: "bracket.slot.bye", params: {} };
+  const row = (id: string, round_no: number, away: string | null, status = "decided") => ({
+    id,
+    stage_id: "s1",
+    round_no,
+    seq_in_round: Number(id.slice(1)),
+    status,
+    scheduled_at: null,
+    ext_key: null,
+    home_entrant_id: `h${id}`,
+    away_entrant_id: away,
+    home_slot_label: null,
+    away_slot_label: away === null ? byeLabel : null,
+    outcome: away === null ? { kind: "award", winner: `h${id}`, reason: "bye" } : status === "decided" ? { kind: "win", winner: away } : null,
+  });
+  // Round 1: two results and a bye. Round 2: a bye and nothing else.
+  const fixtures = [row("m1", 1, "a"), row("m2", 1, "b"), row("m3", 1, null, "forfeited"), row("m4", 2, null, "forfeited")];
+  const { groups, rowsOf } = pageSchedule(fixtures, { roundLabels: {}, stageOrder: { s1: 1 }, stageNames: { s1: "League" } });
+
+  it("a header counts the round's matches, keeps its byes apart, and the rows still hold them", () => {
+    expect(groups.map((g) => [g.roundNo, g.total, g.live, g.upcoming, g.result, g.byes?.result ?? 0])).toEqual([
+      [1, 2, 0, 0, 2, 1],
+      [2, 0, 0, 0, 0, 1],
+    ]);
+    expect(groups.map((g) => rowsOf.get(g.key)!.length)).toEqual([3, 1]);
+    expect(groups.map((g) => [chipCount(g, "all"), chipCount(g, "result")])).toEqual([[2, 2], [0, 0]]);
+  });
+
+  it("a round holding only byes still lists under the chip that shows them, and under no other", () => {
+    expect(roundsForChip(groups, "result").map((g) => g.roundNo)).toEqual([2, 1]);
+    expect(roundsForChip(groups, "upcoming")).toEqual([]);
+    expect(roundsForChip(groups, "live")).toEqual([]);
+  });
+
+  it("a round with no bye says nothing about byes", () => {
+    const plain = pageSchedule([row("m1", 1, "a")], { roundLabels: {}, stageOrder: { s1: 1 }, stageNames: { s1: "League" } });
+    expect("byes" in plain.groups[0]!).toBe(false);
   });
 });

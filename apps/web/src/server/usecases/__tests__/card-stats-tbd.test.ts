@@ -181,11 +181,9 @@ describe.skipIf(!HAS_DB)("card-stats: TBD fixtures never surface as 'next' (D4a/
     expect(divNext!.court_label ?? "").not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i);
   });
 
-  // W3 item 6 follow-up — forfeited award byes must count as played, or an
-  // odd-swiss (or knockout) round permanently reads "N-1 of N" on the ledger
-  // while the sit-out is already decided. Differential: after generate, the
-  // bye is forfeited (played=1) and the two pairings are still scheduled.
-  it("a swiss generation-time bye counts in played, not only in total", async () => {
+  // W3 item 6 follow-up, P1 G3 #77 — an odd-swiss round must never read "N-1 of N" on the ledger while the sit-out is
+  // already decided. A bye is no match, so it is in neither number: the two pairings are owed (0 of 2), and playing them reads 2 of 2.
+  it("a swiss generation-time bye is in neither played nor total", async () => {
     const { auth } = await seedOrg("pro");
     const comp = await createCompetition(auth, {
       ends_on: "2030-12-31",
@@ -226,14 +224,14 @@ describe.skipIf(!HAS_DB)("card-stats: TBD fixtures never surface as 'next' (D4a/
     expect(fixtures.length).toBe(3);
     expect(fixtures.filter((f) => f.status === "forfeited")).toHaveLength(1);
 
-    const divisionStats = await listDivisionCardStats(auth, comp.id);
-    const stats = divisionStats.get(division.id)!;
-    expect(stats.total).toBe(3);
-    expect(stats.played).toBe(1);
-
-    const competitionStats = await listCompetitionCardStats(auth);
-    const cStats = competitionStats.get(comp.id)!;
-    expect(cStats.total).toBe(3);
-    expect(cStats.played).toBe(1);
+    const read = async () => {
+      const d = (await listDivisionCardStats(auth, comp.id)).get(division.id)!;
+      const c = (await listCompetitionCardStats(auth)).get(comp.id)!;
+      return { division: [d.played, d.total], competition: [c.played, c.total] };
+    };
+    expect(await read()).toEqual({ division: [0, 2], competition: [0, 2] });
+    // The sit-out never holds the round back: the two pairings played is the whole round.
+    await sql`update fixtures set status = 'decided' where stage_id = ${stage!.id} and status = 'scheduled'`;
+    expect(await read()).toEqual({ division: [2, 2], competition: [2, 2] });
   });
 });
