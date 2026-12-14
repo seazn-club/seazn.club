@@ -116,6 +116,22 @@ function byTestId(page: string, id: string): string {
   return visible(m![2]!).trim();
 }
 const hasTestId = (page: string, id: string) => new RegExp(`data-testid="${id}"`).test(page);
+/** The props of the first element in an unrendered server tree whose props satisfy `pred` (a client island's props, as the page hands them over). */
+function findProps(node: unknown, pred: (props: Record<string, unknown>) => boolean): Record<string, unknown> | null {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const hit = findProps(child, pred);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (node && typeof node === "object" && "props" in node) {
+    const props = (node as { props: Record<string, unknown> }).props;
+    if (props && pred(props)) return props;
+    return findProps(props?.children, pred);
+  }
+  return null;
+}
 
 describe("the route", () => {
   it("404s while the Revshare switch is off (stg / local): no page, no kit", async () => {
@@ -227,6 +243,34 @@ describe("during a sale the kit shows the Event Pass at its sale price (shownPri
       }
     }
     expect(checked).toBe(CURRENCIES.length * PERCENTS.length * 6);
+  });
+
+  it("a post copied out of the kit quotes the pass at its LIST price while the rack shows the sale price, and the sale note still renders", async () => {
+    const pass = seedAmount(passSeed(), "usd");
+    // 33, not 50: half the seed's pass is exactly the seed's Pro monthly price, which the posts also quote, so the sale figure would be found
+    // in a post for a reason that has nothing to do with the pass.
+    const percent = 33;
+    const sale = shownPrice(pass, percent).payMinor;
+    expect(sale, "PREMISE: the sale lowers the pass price, or list and sale could not be told apart").toBeLessThan(pass);
+    expect(money(sale, "usd"), "PREMISE: the sale figure is not another figure the posts quote").not.toBe(money(seedAmount(proSeed().monthly, "usd"), "usd"));
+    discountsBox.value = { event_pass: { percent }, pro: null };
+    const page = await html("en");
+    // On screen: the sale price, and the line that says so.
+    expect(byTestId(page, "kit-rack-pass-keep")).toBe(money(share(sale), "usd"));
+    expect(hasTestId(page, "kit-sale-note")).toBe(true);
+    // In the posts handed to the copy buttons (read from the page's own PostsSection props, not a fixture): the tournament audience sells the pass.
+    const sections = findProps(await KitPage({ params: Promise.resolve({ lang: "en" }) }), (p) => "audiences" in p && "labels" in p) as {
+      audiences: Record<string, { social: string; email: { text: string }; blog: string }>;
+    } | null;
+    expect(sections, "the page mounts its PostsSection").not.toBeNull();
+    const { social, email, blog } = sections!.audiences.tournament!;
+    let checked = 0;
+    for (const [kind, text] of [["social", social], ["email", email.text], ["blog", blog]] as const) {
+      expect(text, `tournament ${kind}: the LIST price`).toContain(money(pass, "usd"));
+      expect(text, `tournament ${kind}: never the sale price`).not.toContain(money(sale, "usd"));
+      checked++;
+    }
+    expect(checked).toBe(3);
   });
 
   it("the pass sale on and then off: the pass follows it both ways, and a Pro sale never moves Pro", async () => {

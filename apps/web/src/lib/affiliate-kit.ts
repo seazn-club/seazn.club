@@ -10,7 +10,7 @@ import { PASS_KEYS, passPrice, proPrice, type Currency } from "@/lib/currency";
 import { shownPrice } from "@/lib/discount-price";
 import type { Dict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
-import { lowestPricedRung } from "@/lib/pass-ladder";
+import { lowestPassRung, lowestPricedRung } from "@/lib/pass-ladder";
 
 // ---- audiences ----------------------------------------------------------------------------------------------------------------------
 // Declared in lib/affiliate-kit-audience.ts (client-safe); re-exported so the server code has one import.
@@ -97,8 +97,10 @@ export interface KitPrices {
   /** What a club pays: ALWAYS the list price. Pro's sale is a first-payment discount, so a Pro price quoted from it would understate what an affiliate earns on every renewal. */
   proMonthlyMinor: number;
   proAnnualMinor: number;
-  /** The Event Pass price a club would pay (sale price during a sale: it is a one-off, so the sale is the whole price), or null while the pass is off sale: the kit then names no pass at all, as /pricing does. */
+  /** The Event Pass price a club would pay on this page (sale price during a sale: it is a one-off, so the sale is the whole price), or null while the pass is off sale: the kit then names no pass at all, as /pricing does. */
   passMinor: number | null;
+  /** The same cheapest rung at its LIST price, or null while the pass is off sale. The audience posts quote this one: a post is copied out of the kit and pasted where it is read after the sale has ended, so it never carries a sale price. Equal to `passMinor` when no sale is on. */
+  passListMinor: number | null;
 }
 
 /**
@@ -111,10 +113,15 @@ export interface KitPrices {
  *
  * The pass is the cheapest rung on offer (the same rung /pricing quotes), and absent while the on-sale registry has it switched off. The
  * commission figures and the earnings example are worked out from these same numbers, so they are a share of what is quoted.
+ *
+ * `passListMinor` is that rung at its list price, for the copy-paste posts: a sale ends, a post pasted into an email does not, so a post
+ * never quotes `passMinor` (owner, 2026-12-14).
  */
 export function kitPrices(currency: Currency, passOnSale: boolean, passSalePercent: number | null = null): KitPrices {
   // The sale is applied to each rung before the cheapest is picked: a half-up discount never reorders two prices, so it is the rung /pricing quotes.
   const rung = lowestPricedRung(PASS_KEYS.map((key) => ({ key, amountMinor: shownPrice(passPrice(currency, key), passSalePercent).payMinor })));
+  // price-site: list a post is copied out of the kit and read after the sale has ended, so the posts quote the list price; the page's own price is `passMinor`
+  const listRung = lowestPassRung(currency);
   return {
     currency,
     // price-site: list Pro's sale is first-payment only and the kit's figures are a share of what a club pays on every renewal, so a sale never lowers them
@@ -122,6 +129,7 @@ export function kitPrices(currency: Currency, passOnSale: boolean, passSalePerce
     // price-site: list Pro's sale is first-payment only and the kit's figures are a share of what a club pays on every renewal, so a sale never lowers them
     proAnnualMinor: proPrice("annual", currency),
     passMinor: passOnSale ? rung.amountMinor : null,
+    passListMinor: passOnSale ? listRung.amountMinor : null,
   };
 }
 
