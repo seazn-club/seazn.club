@@ -63,13 +63,14 @@ describe("kitPrices", () => {
 describe("the posts, in every locale", () => {
   const PRO = "PRO-PRICE";
   const PASS = "PASS-PRICE";
+  const WINDOW = "WINDOW-SPAN";
   const TOKEN = "[TOKEN-LINK]";
 
   it("every audience gets its pitch (3 points), its three posts, an email of 4 paragraphs and its share copy", async () => {
     let audiences = 0;
     for (const lang of LOCALES) {
       const d = await getDictionary(lang, "marketing");
-      const kit = buildAudiences(d, { pro: PRO, pass: PASS, token: TOKEN });
+      const kit = buildAudiences(d, { pro: PRO, pass: PASS, window: WINDOW, token: TOKEN });
       expect(Object.keys(kit).sort(), lang).toEqual([...AUDIENCES].sort());
       for (const aud of AUDIENCES) {
         const a = kit[aud];
@@ -89,7 +90,7 @@ describe("the posts, in every locale", () => {
     for (const lang of LOCALES) {
       const d = await getDictionary(lang, "marketing");
       for (const withPass of [true, false]) {
-        const kit = buildAudiences(d, { pro: PRO, pass: withPass ? PASS : null, token: TOKEN });
+        const kit = buildAudiences(d, { pro: PRO, pass: withPass ? PASS : null, window: WINDOW, token: TOKEN });
         for (const aud of AUDIENCES) {
           const a = kit[aud];
           for (const s of [a.title, a.who, a.shot.alt, a.shot.caption, a.share.label, a.share.alt, a.posts.social, a.posts.email.subject, a.posts.email.text, a.posts.blog, ...a.points]) {
@@ -107,7 +108,7 @@ describe("the posts, in every locale", () => {
     let posts = 0;
     for (const lang of LOCALES) {
       const d = await getDictionary(lang, "marketing");
-      const kit = buildAudiences(d, { pro: PRO, pass: PASS, token: TOKEN });
+      const kit = buildAudiences(d, { pro: PRO, pass: PASS, window: WINDOW, token: TOKEN });
       for (const aud of AUDIENCES) {
         const { social, email, blog } = kit[aud].posts;
         for (const [kind, text] of [["social", social], ["email", email.text], ["blog", blog]] as const) {
@@ -124,7 +125,7 @@ describe("the posts, in every locale", () => {
     let brackets = 0;
     for (const lang of LOCALES) {
       const d = await getDictionary(lang, "marketing");
-      const kit = buildAudiences(d, { pro: PRO, pass: PASS, token: TOKEN });
+      const kit = buildAudiences(d, { pro: PRO, pass: PASS, window: WINDOW, token: TOKEN });
       for (const aud of AUDIENCES) {
         const { social, email, blog } = kit[aud].posts;
         for (const text of [social, email.text, blog]) {
@@ -140,13 +141,13 @@ describe("the posts, in every locale", () => {
 
   it("the Pro price appears in the posts as the value given, never a typed figure", async () => {
     const d = await getDictionary("en", "marketing");
-    const kit = buildAudiences(d, { pro: PRO, pass: PASS, token: TOKEN });
+    const kit = buildAudiences(d, { pro: PRO, pass: PASS, window: WINDOW, token: TOKEN });
     // club blog, league email, tournament email and blog, and chess blog all quote the Pro monthly price
     expect(kit.club.posts.blog).toContain(PRO);
     expect(kit.league.posts.email.text).toContain(PRO);
     expect(kit.tournament.posts.blog).toContain(PRO);
     expect(kit.chess.posts.blog).toContain(PRO);
-    const other = buildAudiences(d, { pro: "OTHER-PRO", pass: PASS, token: TOKEN });
+    const other = buildAudiences(d, { pro: "OTHER-PRO", pass: PASS, window: WINDOW, token: TOKEN });
     expect(other.club.posts.blog).toContain("OTHER-PRO");
     expect(other.club.posts.blog).not.toContain(PRO);
   });
@@ -155,7 +156,7 @@ describe("the posts, in every locale", () => {
     it("is quoted in the tournament copy while it is on sale", async () => {
       for (const lang of LOCALES) {
         const d = await getDictionary(lang, "marketing");
-        const kit = buildAudiences(d, { pro: PRO, pass: PASS, token: TOKEN });
+        const kit = buildAudiences(d, { pro: PRO, pass: PASS, window: WINDOW, token: TOKEN });
         expect(kit.tournament.points[2], lang).toContain(PASS);
         expect(kit.tournament.posts.social, lang).toContain(PASS);
         expect(kit.tournament.posts.email.text, lang).toContain(PASS);
@@ -163,12 +164,36 @@ describe("the posts, in every locale", () => {
       }
     });
 
+    it("says how long it runs wherever it quotes the pass, and not where it does not (the window comes with the price, in every locale)", async () => {
+      let withWindow = 0;
+      for (const lang of LOCALES) {
+        const d = await getDictionary(lang, "marketing");
+        const on = buildAudiences(d, { pro: PRO, pass: PASS, window: WINDOW, token: TOKEN });
+        const off = buildAudiences(d, { pro: PRO, pass: null, window: WINDOW, token: TOKEN });
+        for (const aud of AUDIENCES) {
+          const strings = [...on[aud].points, on[aud].posts.social, on[aud].posts.email.text, on[aud].posts.blog];
+          for (const s of strings) {
+            // the window rides with the pass price: every string that quotes one quotes the other
+            expect(s.includes(WINDOW), `${lang} ${aud}: ${s.slice(0, 40)}`).toBe(s.includes(PASS));
+            if (s.includes(WINDOW)) withWindow++;
+          }
+          for (const s of [...off[aud].points, off[aud].posts.social, off[aud].posts.email.text, off[aud].posts.blog]) {
+            expect(s, `${lang} ${aud} off sale`).not.toContain(WINDOW);
+          }
+        }
+        // the tournament audience is where the pass is sold: its pitch point and its three posts each carry it
+        expect(on.tournament.points.filter((p) => p.includes(WINDOW)), lang).toHaveLength(1);
+        for (const post of [on.tournament.posts.social, on.tournament.posts.email.text, on.tournament.posts.blog]) expect(post, lang).toContain(WINDOW);
+      }
+      expect(withWindow).toBe(LOCALES.length * 4);
+    });
+
     it("is named NOWHERE once it is off sale: no pass price, no pass name, in any audience or locale", async () => {
       let checked = 0;
       for (const lang of LOCALES) {
         const d = await getDictionary(lang, "marketing");
         const passName = t(d, "pricing.pass.name");
-        const kit = buildAudiences(d, { pro: PRO, pass: null, token: TOKEN });
+        const kit = buildAudiences(d, { pro: PRO, pass: null, window: WINDOW, token: TOKEN });
         for (const aud of AUDIENCES) {
           const a = kit[aud];
           for (const s of [...a.points, a.posts.social, a.posts.email.text, a.posts.blog]) {
@@ -187,10 +212,15 @@ describe("the posts, in every locale", () => {
         const d = (await getDictionary(lang, "marketing")) as Record<string, string>;
         const quotes = Object.keys(d).filter((k) => k.startsWith("affiliateKit.") && !k.endsWith(".noPass") && d[k]!.includes("{pass}"));
         expect(new Set(quotes), lang).toEqual(NO_PASS_VARIANTS);
+        // and the window is quoted by exactly the same strings: no string quotes the price without how long it lasts
+        const windowed = Object.keys(d).filter((k) => k.startsWith("affiliateKit.") && !k.endsWith(".noPass") && d[k]!.includes("{window}"));
+        expect(new Set(windowed), lang).toEqual(NO_PASS_VARIANTS);
         for (const key of quotes) {
           const twin = d[`${key}.noPass`];
           expect(twin, `${lang} ${key}.noPass`).toBeTypeOf("string");
           expect(twin, `${lang} ${key}.noPass`).not.toContain("{pass}");
+          // the window is the pass's length: the twin that does not name the pass does not give its window either
+          expect(twin, `${lang} ${key}.noPass`).not.toContain("{window}");
           quoting++;
         }
       }

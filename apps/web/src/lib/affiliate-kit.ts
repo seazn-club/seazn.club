@@ -149,16 +149,17 @@ export const EMAIL_PARAGRAPHS = 4;
 /**
  * The copy for every audience, from a dictionary already in hand. `vars.pro` is the Pro monthly price as text; `vars.pass` is the Event
  * Pass price as text, or null while the pass is off sale (the `.noPass` twins are then read, and no pass price is named anywhere).
- * `vars.token` is the localized "[YOUR LINK]" placeholder the posts carry until the affiliate pastes a link.
+ * `vars.window` is how long a pass runs from its first match, as text in the language's own plural (the pricing page's own words for
+ * it). `vars.token` is the localized "[YOUR LINK]" placeholder the posts carry until the affiliate pastes a link.
  */
 export function buildAudiences(
   d: Dict,
-  vars: { pro: string; pass: string | null; token: string },
+  vars: { pro: string; pass: string | null; window: string; token: string },
 ): Record<Audience, AudienceCopy> {
   const passOnSale = vars.pass !== null;
   const text = (base: string): string => {
     const key = !passOnSale && NO_PASS_VARIANTS.has(base) ? `${base}.noPass` : base;
-    return t(d, key, { pro: vars.pro, pass: vars.pass ?? "", link: vars.token });
+    return t(d, key, { pro: vars.pro, pass: vars.pass ?? "", window: vars.window, link: vars.token });
   };
   const disclosure = {
     social: t(d, "affiliateKit.post.disclose.social"),

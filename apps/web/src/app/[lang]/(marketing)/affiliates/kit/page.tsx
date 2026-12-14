@@ -16,11 +16,13 @@ import { AFFILIATE_PORTAL_URL, AFFILIATE_TERMS } from "@/lib/affiliate-terms";
 import { AUDIENCES, KIT_CLIPS, KIT_LOGOS, KIT_SCREENS, KIT_SHARE, buildAudiences, clipFiles, kitPrices, screenImage } from "@/lib/affiliate-kit";
 import { commissionMinor } from "@/lib/affiliate-kit-math";
 import { contactHref } from "@/lib/contact";
+import { PASS_SPAN, passSpanFor } from "@/lib/event-pass-dates";
 import { formatMinor } from "@/lib/currency";
 import { preferredCurrency } from "@/lib/currency-server";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import { onSale } from "@/lib/on-sale";
+import { MARKETING_SPAN_KEY } from "@/lib/pricing-cards";
 import { marketingMeta } from "@/lib/seo-meta";
 import { revshareEnabled } from "@/lib/revshare-shared";
 
@@ -66,7 +68,9 @@ export default async function AffiliateKitPage({ params }: { params: Promise<{ l
 
   // ---- the copy ---------------------------------------------------------------------------------------------------------------------
   const token = t(d, "affiliateKit.token");
-  const kit = buildAudiences(d, { pro: proMonthly, pass: prices.passMinor === null ? null : money(prices.passMinor), token });
+  // How long a pass runs from its first match, in this language's plural: the pricing page's own reading of the engine's window.
+  const passWindow = passSpanFor(d, lang, PASS_SPAN.window, MARKETING_SPAN_KEY);
+  const kit = buildAudiences(d, { pro: proMonthly, pass: prices.passMinor === null ? null : money(prices.passMinor), window: passWindow, token });
 
   const chipLabels = Object.fromEntries(AUDIENCES.map((a) => [a, kit[a].title])) as Record<(typeof AUDIENCES)[number], string>;
   const pitches = Object.fromEntries(
@@ -228,7 +232,7 @@ export default async function AffiliateKitPage({ params }: { params: Promise<{ l
                       testId="kit-rack-pass"
                       name={t(d, "pricing.pass.name")}
                       price={`${t(d, "pricing.pass.from")} ${money(prices.passMinor)}`}
-                      priceNote={t(d, "affiliateKit.rack.pass.note")}
+                      priceNote={t(d, "affiliateKit.rack.pass.note", { upgrade: t(d, "pricing.pass.f1", { window: passWindow }) })}
                       keepLabel={t(d, "affiliateKit.rack.keep")}
                       keep={money(commissionMinor(prices.passMinor, percent))}
                       keepNote={t(d, "affiliateKit.rack.pass.stub")}

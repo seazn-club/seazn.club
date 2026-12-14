@@ -29,8 +29,10 @@ import stripePlans from "@/config/stripe-plans.json";
 import { AFFILIATE_PORTAL_URL, AFFILIATE_TERMS } from "@/lib/affiliate-terms";
 import { CALC_DEFAULT_CLUBS } from "@/lib/affiliate-kit-math";
 import { formatMinor, type Currency } from "@/lib/currency";
+import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import { getDictionary, t } from "@/lib/i18n";
 import { LOCALES } from "@/lib/i18n-constants";
+import { plural } from "@/lib/i18n-runtime";
 import KitPage, { generateMetadata } from "../affiliates/kit/page";
 
 const ENABLED = "NEXT_PUBLIC_REVSHARE_ENABLED";
@@ -461,5 +463,26 @@ describe("guidelines, tax line, share thumbnails and the self-referral note", ()
     const pitch = page.match(/<div class="ak-pitch"[\s\S]*?<figure/)![0];
     expect(pitch).not.toMatch(/aria-live/);
     expect(page).toMatch(/<p class="ak-vh" role="status" aria-live="polite" data-testid="kit-who-live"><\/p>/);
+  });
+});
+
+describe("the Event Pass is described with how long it runs, in the pricing page's own words (30-day window)", () => {
+  it("the rack's pass ticket reads pricing.pass.f1 with the engine's window, in every locale; off sale there is no ticket to read it on", async () => {
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const d = await getDictionary(lang, "marketing");
+      // the window comes from the engine's own constant, in the language's plural, never a typed number
+      const window = plural(d, "pricing.pass.span.days", PASS_WINDOW_DAYS, lang);
+      expect(window, lang).toContain(String(PASS_WINDOW_DAYS));
+      const f1 = norm(t(d, "pricing.pass.f1", { window }));
+      setSale(true);
+      const on = await html(lang);
+      expect(byTestId(on, "kit-rack-pass"), lang).toContain(f1);
+      expect(visible(on), lang).not.toMatch(/\{\w+\}/);
+      setSale(false);
+      expect(hasTestId(await html(lang), "kit-rack-pass"), lang).toBe(false);
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
   });
 });

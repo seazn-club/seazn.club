@@ -952,6 +952,10 @@ test("affiliate kit: chips switch the posts, a pasted link fills them, Copy copi
     await expectNoHorizontalScroll(page);
     const found = await overflowingIn(page, ".ak", "*", `${when}: the kit's root (.ak) is missing`);
     expect(found.clipped, `${when}: boxes that cut their content off`).toEqual([]);
+    // The two exemptions are checked too (class 23): the kit has no scroll rail and no ellipsis or line clamp by design, so a box that
+    // lands in either list is a new overflow hiding behind an exemption, not a feature.
+    expect(found.scrollable, `${when}: scroll rails (the kit has none)`).toEqual([]);
+    expect(found.truncatedByDesign, `${when}: boxes truncated by design (the kit has none)`).toEqual([]);
   };
 
   // Every request the page makes: none may carry the link (URL or body).
