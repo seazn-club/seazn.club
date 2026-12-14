@@ -158,6 +158,7 @@ describe("Discounts section on /admin/settings", () => {
     expect(propsOf(toggle(h, packs))["aria-checked"], "a failed write leaves the switch where it was").toBe(false);
     expect(h.text()).not.toContain("On: ");
     expect(server.store[packs] ?? null, "and nothing was stored").toBeNull();
+    expect(refreshMock, "a failed write still re-reads the server's rows (three writes refreshed, the refused confirm did not)").toHaveBeenCalledTimes(4);
 
     // A support user: every control disabled, no Apply, and the page says why.
     const initial = allOff();

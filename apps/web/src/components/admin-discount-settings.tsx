@@ -61,6 +61,16 @@ function describeChange(detail: unknown): string {
   return "Changed";
 }
 
+/**
+ * What a sale does, in the confirm's words. Pro is NOT "every checkout": its coupon is applied to the FIRST payment only, and only
+ * for a billing group that has never had Pro (owner decision, 2026-12-13); the packs and the pass take it off every new checkout.
+ */
+function saleSentence(product: DiscountProduct, percent: number): string {
+  return product === "pro"
+    ? `New Pro subscribers (groups that never had Pro) get ${percent}% off their first payment, until you switch it off.`
+    : `Every new checkout for ${DISCOUNT_PRODUCT_LABEL[product]} gets ${percent}% off until you switch it off.`;
+}
+
 /** The part of the route's answer the card reads back; anything that is not exactly this is ignored and the refresh decides. */
 function storedOf(x: unknown): { on: boolean; percent: number; changedAt: string } | null {
   if (typeof x !== "object" || x === null) return null;
@@ -121,6 +131,9 @@ export function AdminDiscountSettings({ initial, canWrite }: { initial: Discount
       await send(product, change);
     } catch (err) {
       setNotes((prev) => ({ ...prev, [product]: { kind: "error", text: err instanceof Error ? err.message : "Save failed" } }));
+      // The card keeps what it showed, but what it showed may be stale (a 409 because someone else switched it off, or an answer
+      // that never arrived for a write that did land): re-read the server's rows so the card resyncs.
+      router.refresh();
     } finally {
       inFlight.current = false;
       setBusy(null);
@@ -135,7 +148,7 @@ export function AdminDiscountSettings({ initial, canWrite }: { initial: Discount
     return run(product, { on: true, percent }, () =>
       confirm({
         title: changing ? `Change the ${label} sale to ${percent}%?` : `Put ${label} on sale at ${percent}%?`,
-        body: `Every new checkout for ${label} gets ${percent}% off until you switch it off.`,
+        body: saleSentence(product, percent),
         confirmLabel: changing ? "Apply" : "Switch on",
       }),
     );
@@ -148,8 +161,9 @@ export function AdminDiscountSettings({ initial, canWrite }: { initial: Discount
       <div>
         <h2 className="text-base font-semibold text-white">Discounts</h2>
         <p className="mt-1 text-xs text-slate-400">
-          Put a product on sale for every new checkout, from {DISCOUNT_PERCENT_MIN}% to {DISCOUNT_PERCENT_MAX}% off. The
-          list price never changes; the discount is applied at checkout and shown beside the struck-through price.
+          Put a product on sale at checkout, from {DISCOUNT_PERCENT_MIN}% to {DISCOUNT_PERCENT_MAX}% off. The list price
+          never changes; the discount is applied at checkout and shown beside the struck-through price. Pro&rsquo;s sale
+          is for new subscribers only and takes the percent off their first payment.
         </p>
         {!canWrite && (
           <p className="mt-1 text-xs text-slate-400">Read-only: changing a sale needs the superadmin role.</p>
