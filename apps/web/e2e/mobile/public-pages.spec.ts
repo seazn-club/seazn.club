@@ -1,6 +1,8 @@
 // Split out of the former e2e/mobile.spec.ts (2026-11-13, verbatim move): anonymous pages: the Title sponsor showcase, the public IIHF standings, and the 2048 game.
 // Runs ONLY in the seven width projects (mobile-320/360/se/14/430, tablet-768/834 — MOBILE_SPECS in playwright.config.ts).
 
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {
@@ -920,4 +922,139 @@ test("contact page: the pricing Enterprise link lands on /contact?topic=more-org
   await expect(page.getByTestId("contact-topic-more-orgs")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("contact-form")).toBeVisible();
   await expectNoHorizontalScroll(page);
+});
+
+// Affiliate kit (/<lang>/affiliates/kit): the page an affiliate copies posts from. Needs a server BUILT with
+// NEXT_PUBLIC_REVSHARE_ENABLED=1 (baked at build time; e2e.yml leaves it off, so this skips there exactly as e2e/affiliates-page.spec.ts
+// does). One test, every width project: the interactive parts a node-environment unit suite cannot see (AGENTS.md class 2).
+// What it pins: the page renders and does not scroll sideways at every width, the audience chips switch the pitch, the three posts and
+// the highlighted share image, a pasted link fills every post (and a non-web link is refused and changes nothing), Copy puts exactly the
+// shown text on the clipboard and says so in a live region, the link survives a reload and clears, the earnings example scales with the
+// club count, and the pasted link is never sent in ANY request.
+const KIT_LINK = "https://partner.example/r/abc123";
+const kitDict = JSON.parse(
+  readFileSync(fileURLToPath(new URL("../../src/dictionaries/en/marketing.json", import.meta.url)), "utf8"),
+) as Record<string, string>;
+/** The digits of a money string ("£8.80", "$1,234.5"): enough to compare two figures without caring how the page spells the currency. */
+const moneyNumber = (text: string) => Number.parseFloat(text.replace(/[^\d.]/g, ""));
+test("affiliate kit: chips switch the posts, a pasted link fills them, Copy copies what is shown, the link never leaves the browser, no sideways scroll", async ({ page }) => {
+  test.skip(process.env.NEXT_PUBLIC_REVSHARE_ENABLED !== "1", "needs a server built with NEXT_PUBLIC_REVSHARE_ENABLED=1 (and the same value in this process)");
+  // Phone taps, the reload and ~25 steps; never below the file's floor (AGENTS.md class 20: a flat budget beside a derived cost).
+  test.setTimeout(Math.max(FLOOR_MS, 90_000));
+
+  // Every request the page makes: none may carry the link (URL or body).
+  const leaks: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("partner.example") || (r.postData() ?? "").includes("partner.example")) leaks.push(`${r.method()} ${r.url()}`);
+  });
+  // The clipboard is a stub that records what is written: the same on every engine, and it is the island's own call that is judged.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __copied: string[] };
+    w.__copied = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (text: string) => (w.__copied.push(text), Promise.resolve()) } });
+  });
+  const copied = () => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);
+
+  await page.goto("/en/affiliates/kit", { waitUntil: "load" });
+  await dismissCookieBanner(page);
+
+  // ── renders ──
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("%");
+  await expect(page.getByTestId("kit-ticket")).toBeVisible();
+  await expect(page.getByTestId("kit-ticket-keep")).not.toBeEmpty();
+  await expect(page.getByTestId("kit-earn")).toBeVisible();
+  await expectNoHorizontalScroll(page);
+
+  // ── chips switch the pitch, the posts and the highlighted share image ──
+  const social = page.getByTestId("kit-post-text-social");
+  await expect(page.getByTestId("kit-audience-club")).toBeChecked();
+  await expect(page.getByTestId("kit-pitch")).toHaveAttribute("data-audience", "club");
+  const clubSocial = await social.innerText();
+  await page.getByTestId("kit-audience-league").check();
+  await expect(page.getByTestId("kit-pitch")).toHaveAttribute("data-audience", "league");
+  await expect(page.getByTestId("kit-posts-audience")).toHaveText(kitDict["affiliateKit.aud.league"]!);
+  const leagueStart = kitDict["affiliateKit.post.league.social"]!.slice(0, 40);
+  expect(leagueStart, "premise: the first 40 characters hold no placeholder").not.toContain("{");
+  await expect(social).toContainText(leagueStart);
+  expect(await social.innerText(), "the post changed with the chip").not.toBe(clubSocial);
+  const matched = page.locator('[data-share][data-match="true"]');
+  await expect(matched).toHaveCount(1);
+  await expect(matched).toHaveAttribute("data-share", "league");
+  // the matching share image is first (CSS order), not merely marked
+  const tops = await page.locator("[data-share]").evaluateAll((els) => els.map((e) => [e.getAttribute("data-share"), e.getBoundingClientRect().top + window.scrollY, e.getBoundingClientRect().left] as const));
+  const matchTop = tops.find(([name]) => name === "league")![1];
+  for (const [name, top] of tops) if (name !== "league") expect(matchTop, `league card is above ${name}`).toBeLessThanOrEqual(top + 1);
+  await expectNoHorizontalScroll(page);
+
+  // ── the email's mail link needs a link first ──
+  await expect(page.getByTestId("kit-mailto")).toHaveAttribute("aria-disabled", "true");
+  await expect(social).toContainText(kitDict["affiliateKit.token"]!);
+
+  // ── a non-web link is refused and changes nothing ──
+  const input = page.getByTestId("kit-link-input");
+  await input.fill("javascript:alert(1)");
+  await page.getByTestId("kit-link-save").click();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByTestId("kit-link-status")).toHaveText(kitDict["affiliateKit.link.statusBad"]!);
+  await expect(social, "a refused link leaves the posts alone").toContainText(kitDict["affiliateKit.token"]!);
+
+  // ── a pasted link fills every post ──
+  await input.fill(KIT_LINK);
+  await input.dispatchEvent("paste");
+  await expect(page.getByTestId("kit-link-status")).toContainText(KIT_LINK);
+  for (const kind of ["social", "email", "blog"]) {
+    const text = page.getByTestId(`kit-post-text-${kind}`);
+    await expect(text, kind).toContainText(KIT_LINK);
+    await expect(text, kind).not.toContainText(kitDict["affiliateKit.token"]!);
+  }
+  await expect(page.getByTestId("kit-mailto")).toHaveAttribute("href", /^mailto:\?subject=/);
+  await expect(page.getByTestId("kit-mailto")).toHaveAttribute("aria-disabled", "false");
+
+  // ── Copy puts exactly the shown text on the clipboard, and says so ──
+  const copy = page.getByTestId("kit-copy-social");
+  const box = await copy.boundingBox();
+  expect(box?.height ?? 0, "a phone tap needs a real target").toBeGreaterThanOrEqual(HIT_TARGET_FLOOR_PX);
+  const shown = await social.innerText();
+  await copy.click();
+  await expect(copy).toContainText(kitDict["affiliateKit.posts.copied"]!);
+  await expect(page.getByTestId("kit-live")).toHaveText(kitDict["affiliateKit.posts.liveCopied"]!);
+  await expect(page.getByTestId("kit-hint-social")).toContainText(kitDict["affiliateKit.posts.hintWithLink"]!);
+  expect((await copied()).at(-1), "the clipboard holds what the page shows").toBe(shown);
+  await page.getByTestId("kit-copy-email").click();
+  const emailCopied = (await copied()).at(-1)!;
+  expect(emailCopied.startsWith(`${kitDict["affiliateKit.posts.subject"]}: ${kitDict["affiliateKit.post.league.subject"]}`), "the email copies with its subject").toBe(true);
+  expect(emailCopied).toContain(KIT_LINK);
+  await expectNoHorizontalScroll(page);
+
+  // ── the link survives a reload and can be cleared ──
+  await page.reload({ waitUntil: "load" });
+  await dismissCookieBanner(page);
+  await expect(page.getByTestId("kit-link-input")).toHaveValue(KIT_LINK);
+  await expect(page.getByTestId("kit-audience-league"), "the audience is remembered too").toBeChecked();
+  await expect(page.getByTestId("kit-post-text-social")).toContainText(KIT_LINK);
+  await page.getByTestId("kit-link-clear").click();
+  await expect(page.getByTestId("kit-link-input")).toHaveValue("");
+  await expect(page.getByTestId("kit-post-text-social")).toContainText(kitDict["affiliateKit.token"]!);
+
+  // ── the earnings example scales with the club count ──
+  const per = page.getByTestId("kit-calc-per");
+  const twoClubs = moneyNumber(await per.innerText());
+  const range = page.getByTestId("kit-calc-range");
+  await range.focus();
+  const defaultClubs = Number(await page.getByTestId("kit-calc-clubs").innerText());
+  for (let i = 0; i < 3; i++) await range.press("ArrowRight");
+  await expect(page.getByTestId("kit-calc-clubs")).toHaveText(String(defaultClubs + 3));
+  const moreClubs = moneyNumber(await per.innerText());
+  expect(moreClubs, "per-month earnings scale with the number of clubs").toBeCloseTo((twoClubs / defaultClubs) * (defaultClubs + 3), 2);
+  const monthlySum = await page.getByTestId("kit-calc-sum").innerText();
+  await page.getByTestId("kit-calc-year").check();
+  await expect(page.getByTestId("kit-calc-sum"), "yearly billing rewrites the sum line").not.toHaveText(monthlySum);
+  await expectNoHorizontalScroll(page);
+
+  // ── a clip can be picked (the stage never overflows; Chromium may have no H.264, so it stays a still) ──
+  await page.getByTestId("kit-clip-live-scoring").click();
+  await expect(page.getByTestId("kit-clip-live-scoring")).toHaveAttribute("aria-pressed", "true");
+  await expectNoHorizontalScroll(page);
+
+  expect(leaks, "the pasted link was sent in a request").toEqual([]);
 });
