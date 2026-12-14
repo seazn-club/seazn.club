@@ -910,14 +910,16 @@ test("contact page: no topic, no form; pressing a card opens it; an empty messag
   await expectNoHorizontalScroll(page);
 });
 
-test("contact page: the pricing Contact us link lands on /contact?topic=more-orgs with that card pressed and the form open", async ({ page }) => {
+test("contact page: the pricing band's Talk to us link lands on /contact?topic=other with that card pressed and the form open", async ({ page }) => {
   await page.goto("/pricing", { waitUntil: "load" });
   await dismissCookieBanner(page);
-  const link = page.locator('a[href="/contact?topic=more-orgs"]');
-  await expect(link, "the Contact us band links the contact page, topic more-orgs").toHaveCount(1);
+  // By its accessible name, not its href: the staff-granted matrix cells ("Contact us") link to the same topic now, so the href is not unique.
+  const link = page.getByRole("link", { name: "Talk to us", exact: true });
+  await expect(link, "the 'Bigger than a season?' band has one Talk to us link").toHaveCount(1);
+  await expect(link, "it opens the contact page on 'Something else', the topic help and the gate use for this request").toHaveAttribute("href", "/contact?topic=other");
   await link.click();
-  await expect(page).toHaveURL(/\/contact\?topic=more-orgs$/);
-  await expect(page.getByTestId("contact-topic-more-orgs")).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/\/contact\?topic=other$/);
+  await expect(page.getByTestId("contact-topic-other")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("contact-form")).toBeVisible();
   await expectNoHorizontalScroll(page);
 });

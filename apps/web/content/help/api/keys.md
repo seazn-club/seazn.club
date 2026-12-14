@@ -44,7 +44,7 @@ Send the secret in an `Authorization: Bearer sc_…` header. The panel says the 
 ## What a key cannot do
 
 - **Keep working without Pro.** If your plan drops to Community, the same key is refused: "API keys are a Pro feature."
-- **Keep writing once our team switches writing off.** A **Score** or **Manage** key writes only while our team has switched writing on for your organisation. If they switch it off, the same key's writes are refused: "Write access via the API is switched on by our team for one organisation (Contact us) — read keys work on Pro." Its reads still work, and switching writing on again lets the key write again. The key itself is not revoked.
+- **Keep writing once our team switches writing off.** A **Score** or **Manage** key writes only while our team has switched writing on for your organisation. If they switch it off, the same key's writes are refused: "Write access via the API is switched on by our team for one organisation (Contact us) — read keys work on Pro." The calls a **Read** key can make still work, and switching writing on again lets the key write again. The key itself is not revoked.
 - **Call without limit.** Each key has its own limit per minute: 300 calls on Pro. The next call is refused with "Rate limit exceeded for this API key — retry after the window resets." A call that gets past the key, plan, route and scope checks carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
 - **Reach every endpoint.** A key calls only the endpoints the API lists for its scope. It cannot make or revoke keys: that call is refused with "API keys cannot access this endpoint — use a session login."
 
