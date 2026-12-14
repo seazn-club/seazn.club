@@ -930,7 +930,11 @@ test("contact page: the pricing Enterprise link lands on /contact?topic=more-org
 // What it pins: the page renders and does not scroll sideways at every width, the audience chips switch the pitch, the three posts and
 // the highlighted share image, a pasted link fills every post (and a non-web link is refused and changes nothing), Copy puts exactly the
 // shown text on the clipboard and says so in a live region, the link survives a reload and clears, the earnings example scales with the
-// club count, and the pasted link is never sent in ANY request.
+// club count, and the pasted link is never sent in ANY request. Review round 1 added what the page's own CSS used to hide: the page no
+// longer clips its overflow (`overflow-x: clip` on the root and `overflow: hidden` on the hero are gone), so `expectNoHorizontalScroll`
+// can fail again, and `overflowingIn` also reports any box that cuts its content off; the fr/es/nl kits at this width (a long French
+// button label once stuck out of its card); an INR viewer's long amounts on the ticket stubs; the share cards' thumbnails against their
+// PNG downloads; phone screens shown whole; and that the audience change is announced by the chips only when the visitor makes it.
 const KIT_LINK = "https://partner.example/r/abc123";
 const kitDict = JSON.parse(
   readFileSync(fileURLToPath(new URL("../../src/dictionaries/en/marketing.json", import.meta.url)), "utf8"),
@@ -941,6 +945,14 @@ test("affiliate kit: chips switch the posts, a pasted link fills them, Copy copi
   test.skip(process.env.NEXT_PUBLIC_REVSHARE_ENABLED !== "1", "needs a server built with NEXT_PUBLIC_REVSHARE_ENABLED=1 (and the same value in this process)");
   // Phone taps, the reload and ~25 steps; never below the file's floor (AGENTS.md class 20: a flat budget beside a derived cost).
   test.setTimeout(Math.max(FLOOR_MS, 90_000));
+
+  // The page's own overflow check, after the page-level one: a scrolling rail that reaches its content is a feature (class 23); a box that
+  // cuts its content off is a defect. `.ak` is the kit's root, so nothing of the site's header or footer is measured.
+  const noOverflow = async (when: string) => {
+    await expectNoHorizontalScroll(page);
+    const found = await overflowingIn(page, ".ak", "*", `${when}: the kit's root (.ak) is missing`);
+    expect(found.clipped, `${when}: boxes that cut their content off`).toEqual([]);
+  };
 
   // Every request the page makes: none may carry the link (URL or body).
   const leaks: string[] = [];
@@ -963,7 +975,7 @@ test("affiliate kit: chips switch the posts, a pasted link fills them, Copy copi
   await expect(page.getByTestId("kit-ticket")).toBeVisible();
   await expect(page.getByTestId("kit-ticket-keep")).not.toBeEmpty();
   await expect(page.getByTestId("kit-earn")).toBeVisible();
-  await expectNoHorizontalScroll(page);
+  await noOverflow("first paint");
 
   // ── chips switch the pitch, the posts and the highlighted share image ──
   const social = page.getByTestId("kit-post-text-social");
@@ -973,6 +985,11 @@ test("affiliate kit: chips switch the posts, a pasted link fills them, Copy copi
   await page.getByTestId("kit-audience-league").check();
   await expect(page.getByTestId("kit-pitch")).toHaveAttribute("data-audience", "league");
   await expect(page.getByTestId("kit-posts-audience")).toHaveText(kitDict["affiliateKit.aud.league"]!);
+  // the change is announced, by the small status line under the chips (not by the whole pitch being a live region)
+  await expect(page.getByTestId("kit-who-live")).toHaveText(
+    kitDict["affiliateKit.who.live"]!.replace("{audience}", kitDict["affiliateKit.aud.league"]!),
+  );
+  await expect(page.locator('[data-testid="kit-pitch"] [aria-live]'), "the pitch itself is not a live region").toHaveCount(0);
   const leagueStart = kitDict["affiliateKit.post.league.social"]!.slice(0, 40);
   expect(leagueStart, "premise: the first 40 characters hold no placeholder").not.toContain("{");
   await expect(social).toContainText(leagueStart);
@@ -984,7 +1001,26 @@ test("affiliate kit: chips switch the posts, a pasted link fills them, Copy copi
   const tops = await page.locator("[data-share]").evaluateAll((els) => els.map((e) => [e.getAttribute("data-share"), e.getBoundingClientRect().top + window.scrollY, e.getBoundingClientRect().left] as const));
   const matchTop = tops.find(([name]) => name === "league")![1];
   for (const [name, top] of tops) if (name !== "league") expect(matchTop, `league card is above ${name}`).toBeLessThanOrEqual(top + 1);
-  await expectNoHorizontalScroll(page);
+  await noOverflow("after the chip switch");
+
+  // each share card shows a small WebP and downloads the full PNG
+  const shares = await page.locator("[data-share]").evaluateAll((cards) =>
+    cards.map((c) => ({ shown: c.querySelector("img")?.getAttribute("src") ?? "", download: c.querySelector("a[download]")?.getAttribute("href") ?? "" })),
+  );
+  expect(shares, "four share cards").toHaveLength(4);
+  for (const card of shares) {
+    expect(card.shown, "the card shows the thumbnail").toMatch(/-thumb\.webp$/);
+    expect(card.download, "the download is the PNG").toMatch(/\.png$/);
+  }
+  // a phone screen is shown whole, not cropped to a box (width x height as the page says it, the shape it is drawn in)
+  const phoneShots = await page.locator(".ak-card.is-phone img, .ak-pitch-shot.is-phone img").evaluateAll((imgs) =>
+    imgs.map((i) => ({ drawn: i.getBoundingClientRect().width / i.getBoundingClientRect().height, native: Number(i.getAttribute("width")) / Number(i.getAttribute("height")), fit: getComputedStyle(i).objectFit })),
+  );
+  expect(phoneShots.length, "phone screens on the page").toBeGreaterThan(0);
+  for (const shot of phoneShots) {
+    expect(shot.fit, "not cropped with object-fit: cover").not.toBe("cover");
+    expect(shot.drawn, "drawn in its own shape").toBeCloseTo(shot.native, 1);
+  }
 
   // ── the email's mail link needs a link first ──
   await expect(page.getByTestId("kit-mailto")).toHaveAttribute("aria-disabled", "true");
@@ -1007,6 +1043,7 @@ test("affiliate kit: chips switch the posts, a pasted link fills them, Copy copi
     await expect(text, kind).toContainText(KIT_LINK);
     await expect(text, kind).not.toContainText(kitDict["affiliateKit.token"]!);
   }
+  await expect(page.getByTestId("kit-link-self"), "buying through your own link does not count, said beside the test link").toHaveText(kitDict["affiliateKit.link.self"]!);
   await expect(page.getByTestId("kit-mailto")).toHaveAttribute("href", /^mailto:\?subject=/);
   await expect(page.getByTestId("kit-mailto")).toHaveAttribute("aria-disabled", "false");
 
@@ -1024,13 +1061,14 @@ test("affiliate kit: chips switch the posts, a pasted link fills them, Copy copi
   const emailCopied = (await copied()).at(-1)!;
   expect(emailCopied.startsWith(`${kitDict["affiliateKit.posts.subject"]}: ${kitDict["affiliateKit.post.league.subject"]}`), "the email copies with its subject").toBe(true);
   expect(emailCopied).toContain(KIT_LINK);
-  await expectNoHorizontalScroll(page);
+  await noOverflow("after the copies");
 
   // ── the link survives a reload and can be cleared ──
   await page.reload({ waitUntil: "load" });
   await dismissCookieBanner(page);
   await expect(page.getByTestId("kit-link-input")).toHaveValue(KIT_LINK);
   await expect(page.getByTestId("kit-audience-league"), "the audience is remembered too").toBeChecked();
+  await expect(page.getByTestId("kit-who-live"), "a restored audience is not announced as a choice").toHaveText("");
   await expect(page.getByTestId("kit-post-text-social")).toContainText(KIT_LINK);
   await page.getByTestId("kit-link-clear").click();
   await expect(page.getByTestId("kit-link-input")).toHaveValue("");
@@ -1049,12 +1087,45 @@ test("affiliate kit: chips switch the posts, a pasted link fills them, Copy copi
   const monthlySum = await page.getByTestId("kit-calc-sum").innerText();
   await page.getByTestId("kit-calc-year").check();
   await expect(page.getByTestId("kit-calc-sum"), "yearly billing rewrites the sum line").not.toHaveText(monthlySum);
-  await expectNoHorizontalScroll(page);
+  await noOverflow("after the calculator");
 
   // ── a clip can be picked (the stage never overflows; Chromium may have no H.264, so it stays a still) ──
   await page.getByTestId("kit-clip-live-scoring").click();
   await expect(page.getByTestId("kit-clip-live-scoring")).toHaveAttribute("aria-pressed", "true");
-  await expectNoHorizontalScroll(page);
+  await noOverflow("after picking a clip");
+
+  // ── fr / es / nl at this width: the longest labels (a fr mail button stuck out of its card at 320), nothing cut off, every button inside ──
+  for (const lang of ["fr", "es", "nl"] as const) {
+    await page.goto(`/${lang}/affiliates/kit`, { waitUntil: "load" });
+    await dismissCookieBanner(page);
+    await expect(page.getByTestId("kit-ticket"), lang).toBeVisible();
+    await noOverflow(lang);
+    const outside = await page.locator(".ak .ak-btn").evaluateAll((els) =>
+      els
+        .filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5 || e.getBoundingClientRect().left < -0.5)
+        .map((e) => (e.textContent ?? "").trim()),
+    );
+    expect(outside, `${lang}: buttons outside the viewport`).toEqual([]);
+  }
+
+  // ── an INR viewer: the longest amounts on the stubs are sized to their box, never broken mid-number or stuck out ──
+  await page.context().addCookies([{ name: "seazn_currency", value: "inr", url: new URL(page.url()).origin }]);
+  await page.goto("/en/affiliates/kit", { waitUntil: "load" });
+  await dismissCookieBanner(page);
+  const amounts = await page.locator(".ak .ak-tk-v").evaluateAll((els) =>
+    els.map((e) => {
+      const cs = getComputedStyle(e);
+      const lineHeight = Number.parseFloat(cs.lineHeight) || Number.parseFloat(cs.fontSize);
+      return { text: (e.textContent ?? "").trim(), over: e.scrollWidth - e.clientWidth, lines: Math.round(e.getBoundingClientRect().height / lineHeight) };
+    }),
+  );
+  expect(amounts.length, "the hero's two amounts and the rack's").toBeGreaterThanOrEqual(8);
+  expect(amounts.some((a) => a.text.length >= 9), "premise: the widest rupee amount is on the page").toBe(true);
+  for (const a of amounts) {
+    expect(a.over, `${a.text} sticks out of its box`).toBeLessThanOrEqual(1);
+    if (!/\s/.test(a.text)) expect(a.lines, `${a.text} breaks across lines`).toBe(1);
+  }
+  await noOverflow("inr");
 
   expect(leaks, "the pasted link was sent in a request").toEqual([]);
 });

@@ -2,6 +2,10 @@
 
 // The "paste your referral link once" field in the kit's hero. Saving fills every copy-ready post below. The form has no `action` and
 // its handler only keeps the link in the browser (kit-context.tsx): the link is never sent anywhere.
+//
+// `ph-no-capture` (PostHog): the page runs analytics after consent, and autocapture records the href and text of what is clicked while
+// session replay records the DOM. The affiliate's referral link is theirs, so the whole form (the field, the status line that prints the
+// link) and the "Test your link" anchor are blocked from both; the same class sits on the posts that carry the link (posts-section.tsx).
 import { useState, type FormEvent } from "react";
 import { interpolate } from "@/lib/i18n-runtime";
 import { useKit } from "./kit-context";
@@ -17,6 +21,8 @@ export interface LinkBoxLabels {
   statusBad: string;
   local: string;
   test: string;
+  /** One line beside "Test your link": buying through your own link does not count (no self-referral). */
+  self: string;
   clear: string;
   get: string;
 }
@@ -51,7 +57,7 @@ export function LinkBox({ labels, token, portalUrl }: { labels: LinkBoxLabels; t
       : { text: interpolate(labels.statusEmpty, { token }), cls: "" };
 
   return (
-    <form className="ak-linkbox" onSubmit={onSubmit} noValidate data-testid="kit-link-form">
+    <form className="ak-linkbox ph-no-capture" onSubmit={onSubmit} noValidate data-testid="kit-link-form">
       <label htmlFor={KIT_LINK_INPUT_ID}>{labels.label}</label>
       <div className="ak-linkbox-row">
         <input
@@ -87,7 +93,7 @@ export function LinkBox({ labels, token, portalUrl }: { labels: LinkBoxLabels; t
         <span>{labels.local}</span>
         {link ? (
           <>
-            <a href={link} target="_blank" rel="noopener noreferrer" data-testid="kit-link-test">
+            <a href={link} target="_blank" rel="noopener noreferrer" className="ph-no-capture" data-testid="kit-link-test">
               {labels.test}
             </a>
             <button
@@ -102,6 +108,9 @@ export function LinkBox({ labels, token, portalUrl }: { labels: LinkBoxLabels; t
             >
               {labels.clear}
             </button>
+            <span className="ak-linkbox-self" data-testid="kit-link-self">
+              {labels.self}
+            </span>
           </>
         ) : (
           <a href={portalUrl} target="_blank" rel="noopener noreferrer" data-testid="kit-link-get">

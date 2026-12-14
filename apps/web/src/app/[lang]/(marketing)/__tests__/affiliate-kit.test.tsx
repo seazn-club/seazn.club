@@ -380,3 +380,86 @@ describe("the link field and the interactive parts: accessible, and nothing leav
     expect(page).toMatch(/<figure[^>]*aria-labelledby="[^"]+"/);
   });
 });
+
+// ---- review fixes (round 1): ticket sizing, the guidelines, the tax line, thumbnails, the self-referral note -------------------------------
+
+describe("every amount on a ticket tells the stylesheet how wide it is (so a long one in a narrow stub is sized down, not broken)", () => {
+  it("in every locale and every currency, each amount's --ak-chars is the longest word of what is printed in it (anti-vacuity: counts amounts)", async () => {
+    let amounts = 0;
+    for (const cur of ["usd", "eur", "gbp", "inr"] as const) {
+      currencyBox.value = cur;
+      for (const lang of LOCALES) {
+        const page = await html(lang);
+        const spans = [...page.matchAll(/<span class="ak-tk-v" style="--ak-chars:(\d+)"(?: data-testid="[^"]*")?>([\s\S]*?)<\/span>/g)];
+        // the hero ticket's two amounts and the rack's tickets (free + pass + monthly + yearly, each a price and a keep)
+        expect(spans.length, `${lang}/${cur}`).toBeGreaterThanOrEqual(2 + 2 * 3);
+        for (const [, chars, inner] of spans) {
+          const printed = visible(inner!).trim();
+          const longestWord = Math.max(...printed.split(/\s+/).map((w) => [...w].length));
+          expect(Number(chars), `${lang}/${cur}: "${printed}"`).toBe(longestWord);
+          amounts++;
+        }
+      }
+    }
+    // 4 currencies x 4 locales x (at least 8 amounts)
+    expect(amounts).toBeGreaterThanOrEqual(4 * LOCALES.length * 8);
+  });
+
+  it("the widest amount a currency can show is the one the sizing is checked against: INR's yearly keep is the longest word on any ticket", async () => {
+    currencyBox.value = "inr";
+    const page = await html("en");
+    const longest = Math.max(...[...page.matchAll(/--ak-chars:(\d+)/g)].map((m) => Number(m[1])));
+    const yearlyKeep = money(share(seedAmount(proSeed().annual, "inr")), "inr");
+    expect(longest).toBe([...yearlyKeep].length);
+    expect(longest).toBeGreaterThanOrEqual(9);
+  });
+});
+
+describe("guidelines, tax line, share thumbnails and the self-referral note", () => {
+  it("the six rules sit under the guidelines heading (Seazn's own, not a programme term), in every locale", async () => {
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const d = await getDictionary(lang, "marketing");
+      const page = await html(lang);
+      const rules = page.match(/<section[^>]*id="rules"[\s\S]*?<\/section>/)![0];
+      expect(visible(rules), lang).toContain(norm(t(d, "affiliateKit.rules.h2")));
+      expect(rules.match(/<li\b/g), lang).toHaveLength(6);
+      // no warranty on the kit's claims: that sentence was reworded out of the last rule
+      expect(visible(rules), lang).toContain(norm(t(d, "affiliateKit.rules.5").replace(/\*/g, "")));
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
+  });
+
+  it("the earnings example's fine print says commission is calculated on the amount Seazn reports, before tax (the owner's ruling), in every locale", async () => {
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const d = await getDictionary(lang, "marketing");
+      const page = await html(lang);
+      const fine = byTestId(page, "kit-calc-fine");
+      expect(fine, lang).toBe(norm(t(d, "affiliateKit.calc.fine", { years: AFFILIATE_TERMS.years, currency: "USD" })));
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
+  });
+
+  it("each share card shows the small WebP and downloads the full PNG, and they are different files", async () => {
+    const page = await html("en");
+    const cards = [...page.matchAll(/<div class="ak-share-card[^"]*" data-share="(\w+)"[\s\S]*?<\/div>/g)];
+    expect(cards).toHaveLength(4);
+    for (const [card, aud] of cards) {
+      const shown = card.match(/<img[^>]*\ssrc="([^"]+)"/)![1]!;
+      const download = card.match(/<a[^>]*\shref="([^"]+)"[^>]*\sdownload/)?.[1] ?? card.match(/<a[^>]*\sdownload[^>]*\shref="([^"]+)"/)![1]!;
+      expect(shown, aud).toMatch(/-thumb\.webp$/);
+      expect(download, aud).toMatch(/\.png$/);
+      expect(shown, aud).not.toBe(download);
+    }
+  });
+
+  it("the audience change is announced from the chips (a small status line), not from the whole pitch", async () => {
+    const page = await html("en");
+    const pitch = page.match(/<div class="ak-pitch"[\s\S]*?<figure/)![0];
+    expect(pitch).not.toMatch(/aria-live/);
+    expect(page).toMatch(/<p class="ak-vh" role="status" aria-live="polite" data-testid="kit-who-live"><\/p>/);
+  });
+});

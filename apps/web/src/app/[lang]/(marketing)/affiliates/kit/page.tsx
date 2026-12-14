@@ -7,7 +7,7 @@ import { ClipPlayer, type ClipCopy } from "@/components/marketing/affiliate-kit/
 import { EarningsCalculator } from "@/components/marketing/affiliate-kit/earnings-calculator";
 import { CrossIcon, DownloadIcon } from "@/components/marketing/affiliate-kit/kit-icons";
 import { KitProvider } from "@/components/marketing/affiliate-kit/kit-context";
-import { Bold, PlanTicket, shareStyle } from "@/components/marketing/affiliate-kit/kit-static";
+import { Bold, PlanTicket, fitStyle, shareStyle } from "@/components/marketing/affiliate-kit/kit-static";
 import { LinkBox } from "@/components/marketing/affiliate-kit/link-box";
 import { PostsSection, type PostsCopy } from "@/components/marketing/affiliate-kit/posts-section";
 import { ShareCards, type ShareCopy } from "@/components/marketing/affiliate-kit/share-cards";
@@ -120,14 +120,14 @@ export default async function AffiliateKitPage({ params }: { params: Promise<{ l
                   <div className="ak-tk" style={shareStyle(percent)}>
                     <div className="ak-tk-body">
                       <span className="ak-tk-k">{t(d, "affiliateKit.ticket.who")}</span>
-                      <span className="ak-tk-v" data-testid="kit-ticket-price">
+                      <span className="ak-tk-v" style={fitStyle(proMonthly)} data-testid="kit-ticket-price">
                         {proMonthly}
                       </span>
                       <span className="ak-tk-s">{t(d, "affiliateKit.ticket.each")}</span>
                     </div>
                     <div className="ak-tk-stub">
                       <span className="ak-tk-k">{t(d, "affiliateKit.ticket.keep", AFFILIATE_TERMS)}</span>
-                      <span className="ak-tk-v" data-testid="kit-ticket-keep">
+                      <span className="ak-tk-v" style={fitStyle(keepMonthly)} data-testid="kit-ticket-keep">
                         {keepMonthly}
                       </span>
                       <span className="ak-tk-s">{t(d, "affiliateKit.ticket.stub", AFFILIATE_TERMS)}</span>
@@ -150,6 +150,7 @@ export default async function AffiliateKitPage({ params }: { params: Promise<{ l
                     statusBad: t(d, "affiliateKit.link.statusBad"),
                     local: t(d, "affiliateKit.link.local"),
                     test: t(d, "affiliateKit.link.test"),
+                    self: t(d, "affiliateKit.link.self"),
                     clear: t(d, "affiliateKit.link.clear"),
                     get: t(d, "affiliateKit.link.get"),
                   }}
@@ -162,7 +163,7 @@ export default async function AffiliateKitPage({ params }: { params: Promise<{ l
               <div className="ak-wrap">
                 <h2 className="ak-h2">{t(d, "affiliateKit.who.h2")}</h2>
                 <p className="ak-sub">{t(d, "affiliateKit.who.sub")}</p>
-                <AudiencePicker legend={t(d, "affiliateKit.who.legend")} chipLabels={chipLabels} />
+                <AudiencePicker legend={t(d, "affiliateKit.who.legend")} chipLabels={chipLabels} liveLabel={t(d, "affiliateKit.who.live")} />
                 <AudiencePitch pitches={pitches} />
               </div>
             </section>
@@ -410,7 +411,6 @@ export default async function AffiliateKitPage({ params }: { params: Promise<{ l
                     </li>
                   ))}
                 </ul>
-                <p className="ak-penalty">{t(d, "affiliateKit.rules.penalty")}</p>
               </div>
             </section>
 

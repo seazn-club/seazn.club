@@ -51,12 +51,22 @@ export const PITCH_SCREEN: Record<Audience, ScreenId> = {
   chess: "chess",
 };
 
-/** The share image built for each audience (2400 x 1260 PNG, downloaded as it is). */
-export const KIT_SHARE: Record<Audience, KitImage> = {
-  club: { src: `${KIT_ASSET_DIR}/share/seazn-share-club.png`, width: 2400, height: 1260 },
-  league: { src: `${KIT_ASSET_DIR}/share/seazn-share-league.png`, width: 2400, height: 1260 },
-  tournament: { src: `${KIT_ASSET_DIR}/share/seazn-share-tournament.png`, width: 2400, height: 1260 },
-  chess: { src: `${KIT_ASSET_DIR}/share/seazn-share-chess.png`, width: 2400, height: 1260 },
+/** The share image built for each audience: the 2400 x 1260 PNG that is DOWNLOADED as it is (src), and a small WebP (thumb) that the
+ *  page shows, so four half-megabyte pictures are not fetched to draw four cards. */
+export interface ShareImage extends KitImage {
+  thumb: KitImage;
+}
+const shareImage = (audience: Audience): ShareImage => ({
+  src: `${KIT_ASSET_DIR}/share/seazn-share-${audience}.png`,
+  width: 2400,
+  height: 1260,
+  thumb: { src: `${KIT_ASSET_DIR}/share/seazn-share-${audience}-thumb.webp`, width: 800, height: 420 },
+});
+export const KIT_SHARE: Record<Audience, ShareImage> = {
+  club: shareImage("club"),
+  league: shareImage("league"),
+  tournament: shareImage("tournament"),
+  chess: shareImage("chess"),
 };
 
 export const KIT_LOGOS = {

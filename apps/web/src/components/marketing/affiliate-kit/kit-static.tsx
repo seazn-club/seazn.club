@@ -11,9 +11,20 @@ export function Bold({ text }: { text: string }) {
   );
 }
 
-/** The ticket's custom property: the stub's width, as the percentage the affiliate keeps. Set inline so a change to the share redraws it. */
+/** The ticket's custom properties: the stub's width as the percentage the affiliate keeps (--ak-share, for the columns) and the same number
+ *  bare (--ak-share-n, for the size an amount may be). Set inline so a change to the share redraws the ticket. */
 export function shareStyle(percent: number): CSSProperties {
-  return { "--ak-share": `${percent}%` } as CSSProperties;
+  return { "--ak-share": `${percent}%`, "--ak-share-n": percent } as CSSProperties;
+}
+
+/** How many characters wide an amount is for the ticket's sizing: its longest word, since "from <amount>" may break after "from" but a
+ *  number may not break at all. The ticket sizes the amount so that many characters fit the box (affiliate-kit.css, `.ak-tk-v`). */
+export function fitChars(text: string): number {
+  return Math.max(1, ...text.split(/\s+/).map((word) => [...word].length));
+}
+/** The inline custom property that carries `fitChars` to the stylesheet. */
+export function fitStyle(text: string): CSSProperties {
+  return { "--ak-chars": fitChars(text) } as CSSProperties;
 }
 
 /** One plan ticket in the rack: what a customer pays on the cream body, what the affiliate keeps on the lime stub. */
@@ -43,12 +54,14 @@ export function PlanTicket({
     <li className="ak-tk" style={shareStyle(percent)} data-testid={testId}>
       <div className="ak-tk-body">
         <span className="ak-tk-name">{name}</span>
-        <span className="ak-tk-v">{price}</span>
+        <span className="ak-tk-v" style={fitStyle(price)}>
+          {price}
+        </span>
         <span className="ak-tk-s">{priceNote}</span>
       </div>
       <div className={nil ? "ak-tk-stub is-nil" : "ak-tk-stub"}>
         <span className="ak-tk-k">{keepLabel}</span>
-        <span className="ak-tk-v" data-testid={`${testId}-keep`}>
+        <span className="ak-tk-v" style={fitStyle(keep)} data-testid={`${testId}-keep`}>
           {keep}
         </span>
         <span className="ak-tk-s">{keepNote}</span>

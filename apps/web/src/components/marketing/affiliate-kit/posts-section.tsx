@@ -3,6 +3,9 @@
 // The three copy-ready posts (a social post, an email and a blog paragraph) for the chosen audience. The pasted referral link fills
 // the link token in each; any [BRACKET] blank is left for the affiliate, and the Copy buttons say which ones. Copying announces itself
 // to screen readers (a polite live region) as well as on the button, and nothing here is sent anywhere.
+//
+// `ph-no-capture` (PostHog, see link-box.tsx): the link line, every post and the mail anchor carry the affiliate's pasted link as text or
+// as an href, so autocapture and session replay are blocked from each of them.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Audience } from "@/lib/affiliate-kit-audience";
 import { blanksIn, emailClipboardText, fillLink, mailtoHref } from "@/lib/affiliate-kit-posts";
@@ -189,7 +192,7 @@ export function PostsSection({
           </button>
         </p>
       </div>
-      <p className={link ? "ak-linkstate is-set" : "ak-linkstate"} data-testid="kit-posts-linkstate">
+      <p className={link ? "ak-linkstate is-set ph-no-capture" : "ak-linkstate ph-no-capture"} data-testid="kit-posts-linkstate">
         {link ? (
           interpolate(labels.linkSet, { link })
         ) : (
@@ -205,7 +208,7 @@ export function PostsSection({
 
       <div className="ak-posts-grid">
         {KINDS.map((kind) => (
-          <article className="ak-post" key={kind} data-testid={`kit-post-${kind}`}>
+          <article className="ak-post ph-no-capture" key={kind} data-testid={`kit-post-${kind}`}>
             <h3 className="ak-h3">{labels.titles[kind]}</h3>
             {kind === "email" ? (
               <p className="ak-post-subject">
@@ -228,7 +231,7 @@ export function PostsSection({
               </button>
               {kind === "email" ? (
                 <a
-                  className="ak-btn ak-btn-line"
+                  className="ak-btn ak-btn-line ph-no-capture"
                   href={mailto}
                   aria-disabled={link ? "false" : "true"}
                   tabIndex={link ? undefined : -1}

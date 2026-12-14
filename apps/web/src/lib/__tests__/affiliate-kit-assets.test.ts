@@ -34,13 +34,15 @@ const INSPECTED_CLIPS: Record<string, string> = {
 const NAMED: { src: string; width: number; height: number }[] = [
   ...KIT_SCREENS.map((s) => screenImage(s.id)),
   ...Object.values(KIT_SHARE),
+  ...Object.values(KIT_SHARE).map((s) => s.thumb),
   ...Object.values(KIT_LOGOS),
   ...KIT_CLIPS.map((c) => ({ src: clipFiles(c.id).poster, width: c.width, height: c.height })),
 ];
 
 describe("kit assets", () => {
   it("the page names a file for every screen, share image, logo and clip poster", () => {
-    expect(NAMED.length).toBe(KIT_SCREENS.length + AUDIENCES.length + Object.keys(KIT_LOGOS).length + KIT_CLIPS.length);
+    // each audience has two files: the PNG that is downloaded and the WebP thumbnail that is shown
+    expect(NAMED.length).toBe(KIT_SCREENS.length + 2 * AUDIENCES.length + Object.keys(KIT_LOGOS).length + KIT_CLIPS.length);
     expect(NAMED.length).toBeGreaterThan(10);
   });
 
@@ -81,6 +83,20 @@ describe("kit assets", () => {
       expect(meta.format, name).toBe("png");
       expect(meta.hasAlpha, `${name} logo must be transparent`).toBe(true);
     }
+  });
+
+  it("every share image's thumbnail is a WebP of the same shape and a small fraction of the PNG it stands for", async () => {
+    let checked = 0;
+    for (const aud of AUDIENCES) {
+      const { src, thumb } = KIT_SHARE[aud];
+      const meta = await sharp(onDisk(thumb.src)).metadata();
+      expect(meta.format, aud).toBe("webp");
+      expect(thumb.width / thumb.height, `${aud} thumb keeps the PNG's shape`).toBeCloseTo(2400 / 1260, 2);
+      // the point of the thumbnail: the page does not fetch a half-megabyte PNG to draw a card
+      expect(statSync(onDisk(thumb.src)).size * 10, `${aud} thumb vs PNG bytes`).toBeLessThan(statSync(onDisk(src)).size);
+      checked++;
+    }
+    expect(checked).toBe(AUDIENCES.length);
   });
 
   it("the screens are WebP (the PNG duplicates are not shipped)", async () => {
