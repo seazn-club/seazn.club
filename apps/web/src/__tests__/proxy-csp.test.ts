@@ -87,7 +87,7 @@ describe("upgrade-insecure-requests rides only the enforced policy", () => {
 // An unprefixed marketing URL is answered by the [lang] rewrite. Its RESPONSE carries the policy too: the one its
 // prefixed URL is served with, naming the nonce the render was handed. The paths are typed here.
 describe("the marketing rewrite carries the policy on its response", () => {
-  const BARE = ["/", "/start", "/play", "/pricing", "/live", "/affiliates", "/sports", "/contact", "/product/streaming", "/sports/cricket"];
+  const BARE = ["/", "/start", "/play", "/pricing", "/live", "/affiliates", "/affiliates/kit", "/sports", "/contact", "/product/streaming", "/sports/cricket"];
   const ENFORCED = "Content-Security-Policy";
   const REPORT_ONLY = "Content-Security-Policy-Report-Only";
   const masked = (v: string) => v.replace(/'nonce-[^']+'/g, "'nonce-*'");
@@ -111,7 +111,7 @@ describe("the marketing rewrite carries the policy on its response", () => {
       expect(csp, `${path}: the render's own nonce`).toContain(`'nonce-${nonce}'`);
       checked++;
     }
-    expect(checked).toBe(10);
+    expect(checked).toBe(11);
   });
 });
 
