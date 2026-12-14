@@ -1125,12 +1125,12 @@ describe("the buttons follow the stage's state (item 8) - through the real panel
     expect(disabled(html, "stage-complete")).toBe(true);
   });
 
-  it("a stage that has not started leads with Generate; a stage with no fixtures that has started offers neither", () => {
+  it("a stage with no fixtures leads with Generate, started or not (a Generate undone leaves it started)", () => {
     const pending = panel({ stages: [stageRow({ status: "pending" })], fixtures: [] });
     expect(tag(pending, "stage-generate")).toMatch(/\bbtn-primary\b/);
     expect(tag(pending, "stage-complete")).toBeNull();
     const started = panel({ stages: [stageRow({ status: "active" })], fixtures: [] });
-    expect(tag(started, "stage-generate")).toBeNull();
+    expect(tag(started, "stage-generate")).toMatch(/\bbtn-primary\b/);
     expect(tag(started, "stage-complete")).toBeNull();
   });
 

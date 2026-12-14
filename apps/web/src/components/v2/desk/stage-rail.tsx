@@ -255,6 +255,7 @@ export function stageRailActions(p: {
     pairNext: p.stage.kind === "swiss" && p.swissHasUnseated,
     canUnpair: p.stage.kind === "swiss" && p.canUnpairSwiss,
     updateDraw: p.updateDraw ?? false,
+    onDemand: p.stage.kind === "ladder",
     pairUnfinished: p.pairUnfinished ?? 0,
     ...(p.mexicano === undefined ? {} : { mexicano: { drawable: p.mexicano.drawable, openCourts: p.mexicano.openCourts } }),
     ...(p.advance === undefined ? {} : { advance: p.advance }),
@@ -404,6 +405,10 @@ export function StageRail({
     mexicano,
     advance,
   });
+  // P1 G3 (#169): on a stage with no matches Generate is the card's one primary button, so below `md` it does not wait behind "Stage
+  // tools": the closed sheet is drawn as a plain block holding it alone, every other child of the sheet and of its actions hidden by
+  // class. One DOM - it is the same button the open sheet holds.
+  const loneGenerate = !open && fixtureCount === 0 && showGenerate;
   // #208: Pair next waits for the round - `aria-disabled` (as Complete), so it stays reachable and says why.
   const pairWaits = primary?.action === "pair_next" && !primary.enabled;
   const pairHintId = `stage-pair-hint-${stage.id}`;
@@ -506,8 +511,8 @@ export function StageRail({
           aria-hidden="true"
         />
       )}
-      {/* The sheet. Below `md`: a fixed bottom sheet cribbed from `components/modal.tsx`, `hidden` unless `open` - every control inside
-          stays ATTACHED either way (only visibility toggles). From `md` up (Match Day E1 item 1): the sheet is no card-width block
+      {/* The sheet. Below `md`: a fixed bottom sheet cribbed from `components/modal.tsx`, `hidden` unless `open` (or `loneGenerate`, above) -
+          every control inside stays ATTACHED either way (only visibility toggles). From `md` up (Match Day E1 item 1): the sheet is no card-width block
           below the rows but the ACTIONS GROUP of the stage's header - `md:flex`, no padding, no chrome - so Generate / Pair next,
           Complete stage, Add match and Delete sit in the header beside the settings buttons, whatever `open` says (a phone sheet
           left open across a resize falls back to the same group, never a dangling overlay). One DOM: the controls are in the tree
@@ -543,7 +548,9 @@ export function StageRail({
           "min-w-0",
           open
             ? "fixed inset-x-0 bottom-0 z-30 flex max-h-[85dvh] flex-col gap-2 overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl"
-            : "hidden",
+            : loneGenerate
+              ? "flex flex-col max-md:mt-2 max-md:[&>:not([data-rail-actions])]:hidden"
+              : "hidden",
           "md:static md:z-auto md:flex md:max-h-none md:flex-row md:flex-wrap md:items-center md:gap-2 md:overflow-visible md:rounded-none md:border-0 md:bg-transparent md:p-0 md:shadow-none",
         ].join(" ")}
       >
@@ -554,7 +561,12 @@ export function StageRail({
         {/* The actions: a vertical stack in the phone sheet (one control per row), a wrapping row in the header from `md` (a deliberate
             wrap, `gap-2`, not text-like ragged wrapping). `min-h-11` is on every button below at every width - 768/834 have no
             sheet chrome to give them room, and a 28px button is under the tap floor. */}
-        <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
+        <div
+          data-rail-actions
+          className={`flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center${
+            loneGenerate ? " max-md:[&>:not([data-testid=stage-pairing-root])]:hidden" : ""
+          }`}
+        >
           {swissRounds && (
             // W3 T12 Phase 2: the round count, first on the row. Opening its dialog closes the phone sheet first, so the
             // two modal layers never trap focus against each other.

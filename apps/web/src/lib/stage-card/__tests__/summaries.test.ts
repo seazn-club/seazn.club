@@ -482,8 +482,9 @@ describe("stageActions", () => {
     expect(of({ status: "pending", hasFixtures: false })).toEqual({ primary: on("generate"), secondary: [] });
   });
 
-  it("an active stage with no fixtures at all offers nothing (nothing to complete, nowhere to add a match)", () => {
-    expect(of({ status: "active", hasFixtures: false })).toEqual({ primary: null, secondary: [] });
+  it("an active stage with no fixtures at all (its Generate undone) offers Generate, and nothing else; a ladder offers nothing", () => {
+    expect(of({ status: "active", hasFixtures: false })).toEqual({ primary: on("generate"), secondary: [] });
+    expect(of({ status: "active", hasFixtures: false, adhoc: false, onDemand: true })).toEqual({ primary: null, secondary: [] });
   });
 
   it("not started with fixtures: Generate leads, Add match is there for a stage that takes ad-hoc matches, Complete is not", () => {
@@ -637,7 +638,9 @@ describe("stageActions", () => {
                     // A bye is stored `forfeited` and counts as played, so `played` cannot say "a result exists" for a bracket:
                     // the panel's own answer (`knockoutUpdateDrawOffered`, byes out) does; stageActions keeps only the in-play bar.
                     const updateOwed = updateDraw && hasFixtures && inPlay === 0;
-                    expect(actions.includes("generate"), at).toBe(live && (!started || updateOwed) && !pairing);
+                    // P1 G3 (#169): a stage holding no match, nothing played, is offered Generate whatever its status (a Generate undone).
+                    const undrawn = !hasFixtures && played + inPlay === 0;
+                    expect(actions.includes("generate"), at).toBe(live && (!started || undrawn || updateOwed) && !pairing);
                     if (live && updateOwed && !pairing) expect(got.primary?.action, `${at}: Update draw leads`).toBe("generate");
                     // Pair next: whenever a round waits and the stage has fixtures; it leads.
                     expect(actions.includes("pair_next"), at).toBe(live && pairing);

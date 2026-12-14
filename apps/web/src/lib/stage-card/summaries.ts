@@ -263,6 +263,9 @@ export interface StageActionInput {
   /** #208: the boards of the last paired Swiss round still to finish (`swissGamesToFinish`, lib/swiss-shell.ts). Pair
    *  next waits while it is above 0. Absent: nothing to wait for. */
   readonly pairUnfinished?: number;
+  /** P1 G3 (#169): the kind's matches are made as it goes (a ladder's challenges), so Generate writes it none. Optional: only a
+   *  ladder passes it. */
+  readonly onDemand?: boolean;
 }
 
 /** The stage's lifecycle (`stages.status`: pending -> active when its fixtures are generated -> complete). */
@@ -292,7 +295,9 @@ const isCount = (n: unknown): n is number => typeof n === "number" && Number.isI
  * - **Unpair** is offered whenever the panel says the latest Swiss round can be unpaired (the rail's gate, which does not ask
  *   whether the stage has started).
  * - **Add match** is secondary, for a stage kind that takes one, once the stage has fixtures.
- * - A complete stage offers nothing; a started stage with no fixtures has nothing to complete or add to.
+ * - A complete stage offers nothing. A stage that is not complete but holds no match, with nothing played, is offered Generate
+ *   again, whatever its status: History > Undo of a generation deletes the matches and leaves the stage `active`, and without
+ *   Generate no button would be left on it (P1 G3 #169). Not a ladder (`onDemand`): Generate writes it nothing.
  * - **Start the next stage** (`advance`, P1 group 3) takes Complete's place where the next stage waits on this one. Enabled when
  *   no match is left to finish and the Complete gate is open; a complete stage keeps it (alone) while the draw is unconfirmed,
  *   and it is disabled there while another source of the next stage is still open.
@@ -330,9 +335,11 @@ export function stageActions(s: StageActionInput): { primary: StageButton | null
       ? { action: "complete", enabled: nothingOpen }
       : { action: "advance", enabled: nothingOpen && advance.unfinished === 0 };
 
+  const undrawn = !s.hasFixtures && s.played + s.inPlay === 0 && s.onDemand !== true;
+
   let primary: StageButton | null = null;
   if (pairing) primary = { action: "pair_next", enabled: (s.pairUnfinished ?? 0) === 0 };
-  else if (!started || (s.updateDraw && s.hasFixtures && s.inPlay === 0)) primary = on("generate");
+  else if (!started || undrawn || (s.updateDraw && s.hasFixtures && s.inPlay === 0)) primary = on("generate");
   else if (s.hasFixtures && finish.enabled) primary = finish;
 
   const secondary: StageButton[] = [];

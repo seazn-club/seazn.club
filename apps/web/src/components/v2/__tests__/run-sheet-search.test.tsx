@@ -101,6 +101,35 @@ describe("#281: the run sheet's name search", () => {
     expect(new URL(urls[0]!, "http://x").searchParams.get("entrants")).toBe("e1");
   });
 
+  it("a page refresh keeps the found rows while it reads again, and an answer overtaken by a newer read is ignored", async () => {
+    const his = ALL.filter((f) => HIS.includes(f.fixture_no) && W.folded.some((r) => r.round === f.round_no));
+    const reads: ((rows: unknown[]) => void)[] = [];
+    const searchRounds = () => new Promise<never[]>((resolve) => void reads.push(resolve as (rows: unknown[]) => void));
+    stubFetch();
+    const panel = openPanel();
+    type(panel, "José");
+    const props = { ...sheetProps(panel), searchRounds };
+    const sheet = renderIsland(RunSheet, props);
+    const all = () => [...drawn(sheet)].sort((a, b) => a - b);
+    const asked = (n: number) => vi.waitFor(() => expect(reads.length).toBe(n), { timeout: 5_000 });
+    await asked(1);
+    reads[0]!(his);
+    await vi.waitFor(() => expect(all()).toEqual(HIS));
+
+    sheet.rerender({ ...props, foldedRounds: [...W.folded] });
+    expect(all(), "the old rows stay drawn while the new read is out").toEqual(HIS);
+    await asked(2);
+    sheet.rerender({ ...props, foldedRounds: [...W.folded] });
+    await asked(3);
+    reads[2]!(his);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    reads[1]!([]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(all(), "the overtaken answer changed nothing").toEqual(HIS);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(reads.length, "and nothing is asked again").toBe(3);
+  });
+
   it("accented name found without accent", () => {
     stubFetch();
     const panel = openPanel();

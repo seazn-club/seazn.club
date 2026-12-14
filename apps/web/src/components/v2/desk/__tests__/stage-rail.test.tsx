@@ -388,9 +388,36 @@ describe("StageRail — which action holds the filled primary", () => {
     expect(checked).toBe(2);
   });
 
-  it("a started stage with no fixtures offers neither Generate nor Complete (nothing to build, nothing to finish)", () => {
-    const v = variants(rail({ stage: league, fixtureCount: 0, counts: { played: 0, inPlay: 0, unplayed: 0 }, matchCount: 0 }));
-    expect(v).toEqual({ generate: null, complete: null });
+  // P1 G3 (#169): below `md` the card's one primary button does not wait behind "Stage tools" while the stage holds no match. CSS is
+  // what draws it (this is the class seam only; e2e/run-sheet.spec.ts sees it at 320). One button, the same node the sheet holds.
+  it("with no fixtures the closed phone sheet is drawn with Generate alone; with fixtures, or open, it is as before", () => {
+    const decoded = (html: string) => html.replaceAll("&amp;", "&").replaceAll("&gt;", ">");
+    const classOf = (html: string, attr: string) => new RegExp(`${attr}[^>]*?class="([^"]*)"`).exec(html)![1]!;
+    const sheet = (html: string) => decoded(classOf(html, 'data-testid="stage-rail-sheet"'));
+    const actions = (html: string) => decoded(classOf(html, 'data-rail-actions="true"'));
+    const bare = rail({ stage: league, fixtureCount: 0, counts: { played: 0, inPlay: 0, unplayed: 0 }, matchCount: 0 });
+    expect(bare.match(/data-testid="stage-generate"/g), "one button, never two").toHaveLength(1);
+    expect(sheet(bare).split(" "), "the sheet is not hidden").not.toContain("hidden");
+    expect(sheet(bare)).toContain("max-md:[&>:not([data-rail-actions])]:hidden");
+    expect(actions(bare)).toContain("max-md:[&>:not([data-testid=stage-pairing-root])]:hidden");
+
+    const drawn = rail({ stage: { ...(league as object), status: "pending" }, fixtureCount: 6 });
+    const opened = rail({ stage: league, fixtureCount: 0, counts: { played: 0, inPlay: 0, unplayed: 0 }, matchCount: 0, open: true });
+    expect(sheet(drawn).split(" "), "with fixtures the closed sheet hides").toContain("hidden");
+    for (const html of [drawn, opened]) expect(sheet(html) + actions(html)).not.toContain(":not(");
+  });
+
+  it("a started stage with no fixtures (its Generate undone) is offered Generate again, with no Complete; a ladder is not", () => {
+    const empty = { fixtureCount: 0, counts: { played: 0, inPlay: 0, unplayed: 0 }, matchCount: 0 };
+    let checked = 0;
+    for (const stage of [swiss, league]) {
+      expect(variants(rail({ ...empty, stage })), (stage as { kind: string }).kind).toEqual({ generate: "primary", complete: null });
+      checked++;
+    }
+    expect(checked).toBe(2);
+    // A running ladder holds no match until someone challenges: Generate would write it nothing.
+    const ladder = { ...(league as object), kind: "ladder" } as never;
+    expect(variants(rail({ ...empty, stage: ladder }))).toEqual({ generate: null, complete: null });
   });
 
   it("off Swiss, a stray swissHasUnseated hands nobody 'Pair next round'; the league's Complete leads once played", () => {

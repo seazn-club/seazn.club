@@ -2741,10 +2741,15 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                 )}
 
                 {/* An online division that has not started: one line, on the first stage only (the start is the division's, not a
-                    stage's). The Start button is on this tab; the round itself is opened on Match Day. */}
+                    stage's). The Start button is on this tab; the round itself is opened on Match Day. With no match yet there is no Start
+                    (launch-actions: only a ladder offers it then), so the line says to create the matches first. */}
                 {canEdit && onlineAwaitsStart && stage.seq === Math.min(...stages.map((s) => s.seq)) && (
                   <p className="px-4 py-3 text-xs text-slate-500" data-testid="online-start-hint">
-                    {msg("externalPlay.openRound.startFirst")}
+                    {msg(
+                      fixtures.length === 0 && foldedRounds.length === 0 && stage.kind !== "ladder"
+                        ? "externalPlay.openRound.generateFirst"
+                        : "externalPlay.openRound.startFirst",
+                    )}
                   </p>
                 )}
 

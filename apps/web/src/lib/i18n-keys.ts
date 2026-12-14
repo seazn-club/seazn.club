@@ -3419,6 +3419,7 @@ export type DictionaryKey =
   | "externalPlay.openRound.alreadyOpen"
   | "externalPlay.openRound.clockNotPlayable"
   | "externalPlay.openRound.divisionNotStarted"
+  | "externalPlay.openRound.generateFirst"
   | "externalPlay.openRound.invited.one"
   | "externalPlay.openRound.invited.other"
   | "externalPlay.openRound.noFixtures"

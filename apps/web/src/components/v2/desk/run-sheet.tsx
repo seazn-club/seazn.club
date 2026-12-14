@@ -371,22 +371,32 @@ export function RunSheet({
   }, [wantedKey, foldedRounds, stageId, loadRound]);
 
   // #281: the searched names' rows in this stage's folded rounds. Asked once per set of names and per render of the page
-  // (`from`), after typing rests, so a key press does not read the division.
+  // (`from`), after typing rests, so a key press does not read the division. As a loaded round's: a new render of the page reads
+  // again and the old rows stay drawn until it answers, and an answer overtaken by a newer read is dropped.
   const searching = search !== null;
   const searchKey = search === null ? "" : [...search.ids].join(",");
   const searchReads = searchKey !== "" && searchRounds !== undefined && (foldedRounds ?? []).some((r) => r.stageId === stageId);
   const [found, setFound] = useState<{ key: string; from: readonly FoldedRunSheetRound[] | undefined; rows?: RunSheetFixture[]; failed?: true } | null>(null);
-  const answer = found !== null && found.key === searchKey && found.from === foldedRounds ? found : null;
+  const kept = found !== null && found.key === searchKey ? found : null;
+  const answer = kept !== null && kept.from === foldedRounds ? kept : null;
   const asking = searchReads && answer === null ? searchKey : null;
   useEffect(() => {
     if (asking === null || stageId === null || searchRounds === undefined) return;
     const from = foldedRounds;
+    let live = true;
     const timer = setTimeout(() => {
       searchRounds(stageId, asking.split(","))
-        .then((rows) => setFound({ key: asking, from, rows }))
-        .catch(() => setFound({ key: asking, from, failed: true }));
+        .then((rows) => {
+          if (live) setFound({ key: asking, from, rows });
+        })
+        .catch(() => {
+          if (live) setFound((prev) => ({ key: asking, from, rows: prev?.key === asking ? prev.rows : undefined, failed: true }));
+        });
     }, SEARCH_PAUSE_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
   }, [asking, foldedRounds, stageId, searchRounds]);
 
   // Empty division (spec, "Error and empty states"): no header, nothing —
@@ -739,7 +749,7 @@ export function RunSheet({
     const foldedHere = withBars ? (foldedRounds ?? []).filter((r) => r.stageId === stageId) : [];
     // #281: while searching, a folded round holds the search's answer instead of what a tap loaded, and draws no tally bar.
     const loadedRows = searching
-      ? (answer?.rows ?? []).filter((f) => foldedHere.some((r) => r.round === f.round_no))
+      ? (kept?.rows ?? []).filter((f) => foldedHere.some((r) => r.round === f.round_no))
       : foldedHere.flatMap((r) => loadedRounds.get(r.round)?.rows ?? []);
     const loadedSet = new Set(foldedHere.filter((r) => loadedRounds.get(r.round)?.rows !== undefined).map((r) => r.round));
     // `seq` orders rows ACROSS stages in `buildRunSheet`; these are one stage's, so any constant reads them in round order.
@@ -758,7 +768,7 @@ export function RunSheet({
         rows: (section.fixtures as RunSheetFixture[]).filter(keep),
       }))
       .filter((section) => (section.folded !== null ? foldedRoundShows(section.folded, filter) : section.rows.length > 0));
-    const searchPending = searchReads && answer === null;
+    const searchPending = searchReads && answer === null && kept?.rows === undefined;
     const searchFailed = searchReads && answer?.failed === true;
     if (sections.length === 0 && !searchPending && !searchFailed) return null;
     // ONE NOW rule per card: before the first row of today still to come, else after the last row of today (a stage with nothing
@@ -910,7 +920,12 @@ export function RunSheet({
         {searchFailed && (
           <p role="alert" className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm text-slate-500">
             {msg("runsheet.search.loadFailed")}
-            <button type="button" onClick={() => setFound(null)} className="min-h-11 font-semibold text-indigo-700 hover:underline">
+            <button
+              type="button"
+              // Asked again: a read of no render of the page is stale, and its rows stay drawn meanwhile.
+              onClick={() => setFound((prev) => (prev === null ? null : { key: prev.key, from: undefined, rows: prev.rows }))}
+              className="min-h-11 font-semibold text-indigo-700 hover:underline"
+            >
               {msg("runsheet.round.retry")}
             </button>
           </p>

@@ -65,6 +65,18 @@ describe("the stage cards' start hint", () => {
     expect(count(h, HINT)).toBe(1);
   });
 
+  it("with no match yet there is no Start on screen, so the line says to create the matches first (a ladder keeps Start)", () => {
+    const dict = uiEn as Record<string, string>;
+    const bare = renderToStaticMarkup(<StagesPanel {...PROPS} fixtures={[]} onlineAwaitsStart />);
+    expect(count(bare, HINT)).toBe(1);
+    expect(cardOf(bare, "s1")).toContain(dict["externalPlay.openRound.generateFirst"]!);
+    expect(bare).not.toContain(dict[KEY]!);
+    const ladder = renderToStaticMarkup(
+      <StagesPanel {...PROPS} stages={[{ ...stage("s1", 1), kind: "ladder" }]} fixtures={[]} onlineAwaitsStart />,
+    );
+    expect(cardOf(ladder, "s1")).toContain(dict[KEY]!);
+  });
+
   it("a viewer (no edit) is told nothing, even when the page says the division waits", () => {
     expect(renderToStaticMarkup(<StagesPanel {...PROPS} canEdit={false} onlineAwaitsStart />)).not.toContain(HINT);
   });
