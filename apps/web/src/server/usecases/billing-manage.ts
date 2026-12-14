@@ -36,6 +36,7 @@ import {
   paymentMethodRows,
   summarizeIntervalPreview,
   taxIdRows,
+  upcomingFrom,
   type BillingAddressInput,
   type BillingInterval,
   type DiscountSummary,
@@ -45,6 +46,7 @@ import {
   type PaymentMethodRow,
   type TaxIdRow,
   type TaxIdType,
+  type UpcomingInvoice,
 } from "@/lib/billing-manage";
 export type { BillingInterval, IntervalPreview };
 import {
@@ -258,6 +260,27 @@ export interface BillingOverview {
   } | null;
   taxIds: TaxIdRow[];
   discount: DiscountSummary | null;
+  /** Stripe's own upcoming invoice for the subscription: every "next charge" figure on the page comes from it. Null when there is no
+   *  Stripe subscription, and when Stripe could not be asked (the rest of the overview is still real). */
+  upcoming: UpcomingInvoice | null;
+}
+
+/**
+ * Stripe's upcoming invoice for one subscription. Asked as `{ customer, subscription }`, which is Stripe's contract for "the next
+ * invoice of this subscription" (`subscription_details` would describe a change to it instead). A failed read costs the upcoming
+ * invoice only. It is an async function on purpose: a client that throws before it returns a promise is a failed read too.
+ */
+async function readUpcoming(
+  stripe: Stripe,
+  a: { orgId: string; customerId: string; subscriptionId: string | null },
+): Promise<UpcomingInvoice | null> {
+  if (!a.subscriptionId) return null;
+  try {
+    return upcomingFrom(await stripe.invoices.createPreview({ customer: a.customerId, subscription: a.subscriptionId }));
+  } catch (err) {
+    log.warn({ err, orgId: a.orgId }, "getBillingOverview: could not read the upcoming invoice, the page shows the rest");
+    return null;
+  }
 }
 
 /**
@@ -281,7 +304,7 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
     }
 
     const customerId = sub.stripe_customer_id;
-    const [customer, pms, invoices, stripeSub, taxIds, segments] = await Promise.all([
+    const [customer, pms, invoices, stripeSub, taxIds, segments, upcoming] = await Promise.all([
       stripe.customers.retrieve(customerId),
       // A failed card read costs the card section only: it must not take the plan, the invoices and the billing details down with it.
       stripe.customers.listPaymentMethods(customerId, { type: "card", limit: 100 }).catch((err) => {
@@ -297,6 +320,7 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
         : Promise.resolve(null),
       stripe.customers.listTaxIds(customerId, { limit: 10 }),
       segmentsForGroup(sub.id),
+      readUpcoming(stripe, { orgId, customerId, subscriptionId: sub.stripe_subscription_id }),
     ]);
 
     if (customer.deleted) return null;
@@ -367,6 +391,7 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
       billingAddress: customer.address ?? null,
       taxIds: taxIdRows(taxIds.data),
       discount: discountSummary(stripeSub?.discounts),
+      upcoming,
     };
   } catch (err) {
     log.error({ err, orgId }, "getBillingOverview: Stripe fetch failed, rendering as no-customer");

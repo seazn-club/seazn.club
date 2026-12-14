@@ -351,8 +351,56 @@ export interface DiscountSummary {
   id: string;
   /** Coupon name plus the customer-facing code when one was used. */
   label: string;
-  /** e.g. "10% off forever", "£5 off for 3 months". */
+  /** e.g. "10% off forever", "£5 off for 3 months". English-only prose: the billing page renders from the fields below, which it can localise. */
   description: string;
+  /** The coupon's percentage, or null for an amount coupon. */
+  percentOff: number | null;
+  /** The coupon's amount in minor units of `currency`, or null for a percentage coupon. */
+  amountOffMinor: number | null;
+  /** The currency of an amount coupon; null for a percentage coupon. */
+  currency: string | null;
+  /** How long the coupon applies; null when Stripe did not say. */
+  duration: "once" | "repeating" | "forever" | null;
+  /** The month count of a `repeating` coupon; null otherwise. */
+  months: number | null;
+}
+
+/**
+ * The next charge on a subscription, read from Stripe's own upcoming invoice: the one source of every "next charge" figure on the
+ * billing page. Nothing here is computed from a price or a coupon on our side.
+ */
+export interface UpcomingInvoice {
+  /** What will be charged: the invoice `total`, after discounts and with tax. Minor units. */
+  amountMinor: number;
+  /** The invoice `subtotal`: before any invoice-level discount and before exclusive tax. Minor units. */
+  listMinor: number;
+  /** The sum of the invoice's `total_discount_amounts`. Minor units; 0 when no discount applies to this invoice. */
+  discountMinor: number;
+  currency: string;
+}
+
+/** The fields of a Stripe invoice (an upcoming-invoice preview) that `upcomingFrom` reads. */
+export function upcomingFrom(invoice: {
+  total: number;
+  subtotal: number;
+  currency: string;
+  total_discount_amounts?: Array<{ amount: number }> | null;
+}): UpcomingInvoice {
+  return {
+    amountMinor: invoice.total,
+    listMinor: invoice.subtotal,
+    discountMinor: (invoice.total_discount_amounts ?? []).reduce((sum, d) => sum + d.amount, 0),
+    currency: invoice.currency,
+  };
+}
+
+/**
+ * Whether the subscription's discount is still to come: a discount is attached AND the next invoice still carries it. A discount
+ * already spent on an earlier invoice no longer reduces the next one, and an unknown next invoice (Stripe could not be asked)
+ * announces nothing. This is the one predicate the summary and "Your plan" both read.
+ */
+export function discountUnspent(discount: DiscountSummary | null, upcoming: UpcomingInvoice | null): boolean {
+  return discount !== null && upcoming !== null && upcoming.discountMinor > 0;
 }
 
 const DISCOUNT_SYMBOL: Record<string, string> = { usd: "$", eur: "€", gbp: "£", inr: "₹" };
@@ -408,7 +456,16 @@ export function discountSummary(
         : c.duration === "repeating" && c.duration_in_months
           ? `for ${c.duration_in_months} month${c.duration_in_months === 1 ? "" : "s"}`
           : "";
-  return { id: d.id, label, description: [off, duration].filter(Boolean).join(" ") };
+  return {
+    id: d.id,
+    label,
+    description: [off, duration].filter(Boolean).join(" "),
+    percentOff: typeof c.percent_off === "number" ? c.percent_off : null,
+    amountOffMinor: typeof c.amount_off === "number" ? c.amount_off : null,
+    currency: c.currency ?? null,
+    duration: c.duration === "once" || c.duration === "repeating" || c.duration === "forever" ? c.duration : null,
+    months: typeof c.duration_in_months === "number" ? c.duration_in_months : null,
+  };
 }
 
 /** subscriptions.update params applying a validated promotion code. */

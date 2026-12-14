@@ -8,6 +8,8 @@ import {
   buildAddressUpdateParams,
   buildApplyPromoParams,
   discountSummary,
+  discountUnspent,
+  upcomingFrom,
   taxIdRows,
   buildSetupIntentParams,
   buildIntervalPreviewParams,
@@ -416,6 +418,11 @@ describe("discountSummary", () => {
       id: "di_1",
       label: "Launch deal (LAUNCH10)",
       description: "10% off forever",
+      percentOff: 10,
+      amountOffMinor: null,
+      currency: null,
+      duration: "forever",
+      months: null,
     });
   });
 
@@ -436,6 +443,28 @@ describe("discountSummary", () => {
     ]);
     expect(s?.label).toBe("co_2");
     expect(s?.description).toBe("£5 off for 3 months");
+    // The structured facts the billing page renders from, so it never parses `description`.
+    expect(s).toMatchObject({
+      percentOff: null,
+      amountOffMinor: 500,
+      currency: "gbp",
+      duration: "repeating",
+      months: 3,
+    });
+  });
+
+  it("carries the percentage, the duration and the month count of a first-payment sale coupon", () => {
+    const s = discountSummary([
+      {
+        id: "di_4",
+        source: {
+          type: "coupon",
+          coupon: { id: "co_4", name: "Pro sale", percent_off: 35, duration: "repeating", duration_in_months: 1 },
+        },
+        promotion_code: null,
+      },
+    ]);
+    expect(s).toMatchObject({ percentOff: 35, amountOffMinor: null, duration: "repeating", months: 1 });
   });
 
   it("reads the dahlia shape: coupon nested under discount.source", () => {
@@ -455,6 +484,11 @@ describe("discountSummary", () => {
       id: "di_3",
       label: "co_3 (SEAZN10TEST)",
       description: "10% off forever",
+      percentOff: 10,
+      amountOffMinor: null,
+      currency: null,
+      duration: "forever",
+      months: null,
     });
   });
 
@@ -462,6 +496,51 @@ describe("discountSummary", () => {
     expect(discountSummary([])).toBeNull();
     expect(discountSummary(["di_x"])).toBeNull();
     expect(discountSummary(undefined)).toBeNull();
+  });
+});
+
+describe("upcomingFrom", () => {
+  it("reads the next charge, the list price and the discount off Stripe's upcoming invoice", () => {
+    expect(
+      upcomingFrom({
+        total: 8384,
+        subtotal: 12899,
+        currency: "usd",
+        total_discount_amounts: [{ amount: 4515 }],
+      }),
+    ).toEqual({ amountMinor: 8384, listMinor: 12899, discountMinor: 4515, currency: "usd" });
+  });
+
+  it("sums every discount entry, and reads a missing or null list as no discount", () => {
+    expect(
+      upcomingFrom({ total: 7000, subtotal: 10000, currency: "eur", total_discount_amounts: [{ amount: 2000 }, { amount: 1000 }] })
+        .discountMinor,
+    ).toBe(3000);
+    expect(upcomingFrom({ total: 10000, subtotal: 10000, currency: "eur" }).discountMinor).toBe(0);
+    expect(upcomingFrom({ total: 10000, subtotal: 10000, currency: "eur", total_discount_amounts: null }).discountMinor).toBe(0);
+  });
+});
+
+describe("discountUnspent", () => {
+  const discount = discountSummary([
+    {
+      id: "di_5",
+      source: { type: "coupon", coupon: { id: "co_5", name: "Pro sale", percent_off: 35, duration: "once" } },
+      promotion_code: null,
+    },
+  ]);
+  const unspent = upcomingFrom({ total: 8384, subtotal: 12899, currency: "usd", total_discount_amounts: [{ amount: 4515 }] });
+  const spent = upcomingFrom({ total: 12899, subtotal: 12899, currency: "usd", total_discount_amounts: [] });
+
+  it("is true while a discount is attached and the next invoice still carries it", () => {
+    expect(discount).not.toBeNull();
+    expect(discountUnspent(discount, unspent)).toBe(true);
+  });
+
+  it("is false once the next invoice no longer carries it, or when nothing is attached or the invoice is unknown", () => {
+    expect(discountUnspent(discount, spent)).toBe(false);
+    expect(discountUnspent(null, unspent)).toBe(false);
+    expect(discountUnspent(discount, null)).toBe(false);
   });
 });
 
