@@ -75,7 +75,7 @@ const TINY_VENUE_REF = "v-tiny";
 const TINY_COURT_REFS = ["c-tiny-1", "c-tiny-2"] as const;
 
 /** B04 T7a: the competition's own three days, Thursday through Saturday
- *  (`2099-01-01`..`2099-01-03` is pinned as weekday 4/5/6 — see the task
+ *  (`2031-01-02`..`2031-01-04` is pinned as weekday 4/5/6 — see the task
  *  report). The court-hours rule keys on WEEKDAY, so a window authored for
  *  the wrong day would be exactly as vacuous as declaring none.
  *
@@ -118,7 +118,7 @@ const TINY_VENUES: NonNullable<PackInput["venues"]> = [
 
 /** The instant both scheduled divisions start at.
  *
- *  INSIDE the competition's own window (`2099-01-01`..`2099-01-03`):
+ *  INSIDE the competition's own window (`2031-01-02`..`2031-01-04`):
  *  `usecases/schedule/` refuses a division whose schedule starts before its
  *  competition opens (`SCHEDULE_OUTSIDE_COMPETITION`), and the first live
  *  `_tiny` run ever made 422'd on exactly that with a wall-clock `Date.now() +
@@ -131,7 +131,7 @@ const TINY_VENUES: NonNullable<PackInput["venues"]> = [
  *  offsetless ISO date-time, because reading one against the host timezone
  *  would make the checker's oracle answer differently on a BST dev box and a
  *  UTC CI runner. */
-const TINY_SCHEDULE_START_AT = "2099-01-01T09:00:00.000Z";
+const TINY_SCHEDULE_START_AT = "2031-01-02T09:00:00.000Z";
 
 /** The `ScheduleConfig` both scheduled divisions get.
  *
@@ -186,7 +186,7 @@ const TINY_SCHEDULE_START_AT = "2099-01-01T09:00:00.000Z";
  *     hand-fitted to wherever a fixture happened to land), because
  *     `count: 2` forces a fixture onto day 2 and the pack has to admit that
  *     day or it is infeasible rather than merely constrained. Day 3
- *     (`2099-01-03`) is deliberately left OFF this list — it is the region
+ *     (`2031-01-04`) is deliberately left OFF this list — it is the region
  *     that still violates rule 2a. Both windows are WIDER than the courts'
  *     own 08:00-19:00 hours (see `TINY_COURT_CLOSE_MIN`'s comment) — the
  *     asymmetry is what lets a test isolate "outside court hours" from
@@ -210,10 +210,10 @@ const TINY_SCHEDULE_START_AT = "2099-01-01T09:00:00.000Z";
  *  by hand against every one of them, and reproduced by this fake's own
  *  scheduler (`_schedule-routes.ts`) on a default run:
  *
- *    d-tiny   rr-r1-c1  2099-01-01 (Thu)  09:00  c-tiny-1   [pinned, R22]
- *    d-tiny   rr-r2-c1  2099-01-01 (Thu)  09:45  c-tiny-2
- *    d-tiny   rr-r3-c1  2099-01-02 (Fri)  09:00  c-tiny-1
- *    d-badminton rr-r1-c1 2099-01-01 (Thu) 11:15  c-tiny-2
+ *    d-tiny   rr-r1-c1  2031-01-02 (Thu)  09:00  c-tiny-1   [pinned, R22]
+ *    d-tiny   rr-r2-c1  2031-01-02 (Thu)  09:45  c-tiny-2
+ *    d-tiny   rr-r3-c1  2031-01-03 (Fri)  09:00  c-tiny-1
+ *    d-badminton rr-r1-c1 2031-01-02 (Thu) 11:15  c-tiny-2
  *
  *  Session windows: every start above falls inside its day's 08:00-20:00
  *  window. Court hours: every start (09:00/09:45/11:15 Thu, 09:00 Fri) falls
@@ -245,11 +245,11 @@ const TINY_SCHEDULE_CONFIG: NonNullable<PackInput["divisions"][number]["schedule
   courts: TINY_COURT_REFS.map((ref) => `@${ref}`),
   perEntrantMinRest: 15,
   blackouts: [
-    { court: `@${TINY_COURT_REFS[0]}`, from: "2099-01-01T09:30:00.000Z", to: "2099-01-01T12:00:00.000Z" },
+    { court: `@${TINY_COURT_REFS[0]}`, from: "2031-01-02T09:30:00.000Z", to: "2031-01-02T12:00:00.000Z" },
   ],
   sessionWindows: [
-    { from: "2099-01-01T08:00:00.000Z", to: "2099-01-01T20:00:00.000Z" },
-    { from: "2099-01-02T08:00:00.000Z", to: "2099-01-02T20:00:00.000Z" },
+    { from: "2031-01-02T08:00:00.000Z", to: "2031-01-02T20:00:00.000Z" },
+    { from: "2031-01-03T08:00:00.000Z", to: "2031-01-03T20:00:00.000Z" },
   ],
   constraints: {
     hard: [{ type: "max_fixtures_per_day", count: 2, scope: { kind: "every_entrant" } }],
@@ -584,7 +584,7 @@ const TINY_OFFICIALS: NonNullable<PackInput["officials"]> = [
     person: "p-dee",
     displayName: "Dee Duarte",
     roleKeys: ["referee"],
-    unavailable: [{ date: "2099-01-02", note: "family commitment" }],
+    unavailable: [{ date: "2031-01-03", note: "family commitment" }],
     // MANUAL: a named assignment, so `seedOfficialsAndClaims` PATCHes her
     // onto rr-r1-c1 directly rather than leaving her to auto-assign
     // (pack-schema.ts:768-769's own rule).
@@ -1184,12 +1184,12 @@ const TIEBREAK_DIVISION: PackInput["divisions"][number] = {
   // cross-division rule correctly caught) — day 3 is untouched by either
   // existing division, so there is nothing left to clash with.
   scheduleConfig: {
-    startAt: "2099-01-03T08:00:00.000Z",
+    startAt: "2031-01-04T08:00:00.000Z",
     matchMinutes: 30,
     gapMinutes: 0,
     courts: TINY_COURT_REFS.map((ref) => `@${ref}`),
     perEntrantMinRest: 0,
-    sessionWindows: [{ from: "2099-01-03T08:00:00.000Z", to: "2099-01-03T20:00:00.000Z" }],
+    sessionWindows: [{ from: "2031-01-04T08:00:00.000Z", to: "2031-01-04T20:00:00.000Z" }],
   },
 };
 
@@ -1383,8 +1383,8 @@ export function buildTinyPack(): PackInput {
     competition: {
       name: "Bench Tiny Series",
       slug: "bench-tiny-series",
-      startsOn: "2099-01-01",
-      endsOn: "2099-01-03",
+      startsOn: "2031-01-02",
+      endsOn: "2031-01-04",
       description:
         "The bench's own proof fixture: the smallest pack that still exercises every part of PackSchema.",
     },

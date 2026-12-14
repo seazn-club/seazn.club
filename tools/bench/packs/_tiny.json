@@ -9,8 +9,8 @@
   "competition": {
     "name": "Bench Tiny Series",
     "slug": "bench-tiny-series",
-    "startsOn": "2099-01-01",
-    "endsOn": "2099-01-03",
+    "startsOn": "2031-01-02",
+    "endsOn": "2031-01-04",
     "description": "The bench's own proof fixture: the smallest pack that still exercises every part of PackSchema."
   },
   "divisions": [
@@ -74,7 +74,7 @@
         }
       ],
       "scheduleConfig": {
-        "startAt": "2099-01-01T09:00:00.000Z",
+        "startAt": "2031-01-02T09:00:00.000Z",
         "matchMinutes": 30,
         "gapMinutes": 0,
         "courts": [
@@ -85,18 +85,18 @@
         "blackouts": [
           {
             "court": "@c-tiny-1",
-            "from": "2099-01-01T09:30:00.000Z",
-            "to": "2099-01-01T12:00:00.000Z"
+            "from": "2031-01-02T09:30:00.000Z",
+            "to": "2031-01-02T12:00:00.000Z"
           }
         ],
         "sessionWindows": [
           {
-            "from": "2099-01-01T08:00:00.000Z",
-            "to": "2099-01-01T20:00:00.000Z"
+            "from": "2031-01-02T08:00:00.000Z",
+            "to": "2031-01-02T20:00:00.000Z"
           },
           {
-            "from": "2099-01-02T08:00:00.000Z",
-            "to": "2099-01-02T20:00:00.000Z"
+            "from": "2031-01-03T08:00:00.000Z",
+            "to": "2031-01-03T20:00:00.000Z"
           }
         ],
         "constraints": {
@@ -144,7 +144,7 @@
         }
       ],
       "scheduleConfig": {
-        "startAt": "2099-01-01T09:00:00.000Z",
+        "startAt": "2031-01-02T09:00:00.000Z",
         "matchMinutes": 30,
         "gapMinutes": 0,
         "courts": [
@@ -155,18 +155,18 @@
         "blackouts": [
           {
             "court": "@c-tiny-1",
-            "from": "2099-01-01T09:30:00.000Z",
-            "to": "2099-01-01T12:00:00.000Z"
+            "from": "2031-01-02T09:30:00.000Z",
+            "to": "2031-01-02T12:00:00.000Z"
           }
         ],
         "sessionWindows": [
           {
-            "from": "2099-01-01T08:00:00.000Z",
-            "to": "2099-01-01T20:00:00.000Z"
+            "from": "2031-01-02T08:00:00.000Z",
+            "to": "2031-01-02T20:00:00.000Z"
           },
           {
-            "from": "2099-01-02T08:00:00.000Z",
-            "to": "2099-01-02T20:00:00.000Z"
+            "from": "2031-01-03T08:00:00.000Z",
+            "to": "2031-01-03T20:00:00.000Z"
           }
         ],
         "constraints": {
@@ -239,7 +239,7 @@
         }
       ],
       "scheduleConfig": {
-        "startAt": "2099-01-03T08:00:00.000Z",
+        "startAt": "2031-01-04T08:00:00.000Z",
         "matchMinutes": 30,
         "gapMinutes": 0,
         "courts": [
@@ -249,8 +249,8 @@
         "perEntrantMinRest": 0,
         "sessionWindows": [
           {
-            "from": "2099-01-03T08:00:00.000Z",
-            "to": "2099-01-03T20:00:00.000Z"
+            "from": "2031-01-04T08:00:00.000Z",
+            "to": "2031-01-04T20:00:00.000Z"
           }
         ]
       }
@@ -1163,7 +1163,7 @@
       ],
       "unavailable": [
         {
-          "date": "2099-01-02",
+          "date": "2031-01-03",
           "note": "family commitment"
         }
       ],
