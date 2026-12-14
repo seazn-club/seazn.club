@@ -112,7 +112,7 @@ vi.mock("@/server/external-play/round-open", async (importOriginal) => {
   return { ...actual, roundOpensOfDivisions: roundOpen.roundOpensOfDivisions };
 });
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { EntrantsPanel } from "@/components/v2/entrants-panel";
 
 const PAGE = {

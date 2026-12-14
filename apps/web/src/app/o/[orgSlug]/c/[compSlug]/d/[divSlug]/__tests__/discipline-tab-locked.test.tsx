@@ -80,7 +80,7 @@ vi.mock("@/lib/db", () => ({
   statementCount: () => 0,
 }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { PaymentRequiredError } from "@/lib/errors";
 import { RulesEditor } from "@/components/discipline/rules-editor";
 import { DisciplinePanel } from "@/components/discipline/discipline-panel";

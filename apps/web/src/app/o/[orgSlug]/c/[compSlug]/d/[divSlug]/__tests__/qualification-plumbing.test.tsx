@@ -116,7 +116,7 @@ vi.mock("@/lib/db", () => ({
   statementCount: () => 0,
 }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { resolveModule } from "@/server/engine-db";
 import { StandingsTable } from "@/components/public-site/standings-table";
 import type { QualificationView } from "@/server/public-site/qualification-view";

@@ -105,7 +105,7 @@ vi.mock("@/server/external-play/camera-policy", async (importOriginal) => {
   return { ...actual, competitionCameraPolicy: vi.fn(async () => "off") };
 });
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { LaunchActions } from "@/components/v2/launch-actions";
 import { getSeedProposal } from "@/server/usecases/stages";
 

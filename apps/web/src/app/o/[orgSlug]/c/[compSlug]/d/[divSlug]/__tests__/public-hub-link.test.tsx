@@ -103,7 +103,7 @@ vi.mock("@/server/usecases/stream-sessions", () => ({
   openStreamStates: async () => ({}),
 }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import Link from "@/components/ui/console-link";
 import { DeskOpenMenu, type DeskOpenItem } from "@/components/v2/desk/desk-open-menu";
 import { routes } from "@/lib/routes";

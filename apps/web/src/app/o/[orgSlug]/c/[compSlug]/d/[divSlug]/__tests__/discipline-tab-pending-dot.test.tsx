@@ -23,6 +23,7 @@ vi.mock("@/server/usecases/stages", () => stagesSpies);
 vi.mock("@/server/usecases/divisions", () => ({
   getDivision: vi.fn(async () => ({
     id: "div-1",
+    created_at: "2026-12-14T09:30:15.000Z",
     name: "Div One",
     slug: "div",
     status: "setup",
@@ -81,7 +82,7 @@ vi.mock("@/lib/db", () => ({
   statementCount: () => 0,
 }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { PaymentRequiredError } from "@/lib/errors";
 import en from "@/dictionaries/en/ui.json";
 

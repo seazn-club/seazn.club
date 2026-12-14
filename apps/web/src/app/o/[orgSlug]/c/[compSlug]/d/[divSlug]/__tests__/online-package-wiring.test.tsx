@@ -55,6 +55,7 @@ vi.mock("@/lib/i18n", () => ({
 vi.mock("@/server/usecases/divisions", () => ({
   getDivision: vi.fn(async () => ({
     id: "div-1",
+    created_at: "2026-12-14T09:30:15.000Z",
     name: "Division One",
     status: "active",
     sport_key: division.sport_key,
@@ -132,7 +133,7 @@ const pkg = vi.hoisted(() => ({ view: vi.fn() }));
 vi.mock("@/server/usecases/online-package", () => ({ onlinePackageView: pkg.view }));
 vi.mock("@/server/usecases/stream-credits-checkout", () => ({ reconcileStreamCreditsCheckout: vi.fn(async () => true) }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { StagesPanel } from "@/components/v2/stages-panel";
 import { EntrantsPanel } from "@/components/v2/entrants-panel";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";

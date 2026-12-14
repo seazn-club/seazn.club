@@ -133,7 +133,7 @@ vi.mock("@/server/usecases/stream-sessions", () => ({
 // suite stubs to answer nothing - so it is an empty double too: this test is about the seeding panel, not the drift.
 vi.mock("@/server/usecases/table-cut-drift", () => ({ getTableCutDrift: async () => null }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { ProgressionPanel } from "@/components/v2/progression-panel";
 
 /** Depth-first search of a returned server-component tree, collecting EVERY

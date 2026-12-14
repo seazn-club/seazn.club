@@ -1,10 +1,11 @@
 "use client";
 
 // P1 group 2 (#36): the division page is several reads long, and a fresh division's first visit (straight after Create)
-// showed nothing until they were all done. Title, tabs, then two cards: the shape of what is coming.
+// showed nothing until they were all done. Title, tabs, then two cards: the shape of what is coming. It is the fallback of
+// the page's own Suspense boundary (`d/[divSlug]/page.tsx`).
 import { useMsg } from "@/components/i18n/dict-provider";
 
-export default function Loading() {
+export function DivisionPageSkeleton() {
   const msg = useMsg();
   return (
     <main className="mx-auto max-w-6xl px-4 py-8">

@@ -126,7 +126,7 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
   return { ...actual, isServerFeatureEnabled: flags.isServerFeatureEnabled };
 });
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { ArbiterEntryCard } from "@/components/v2/arbiter-entry-card";
 import { ExternalPlayNeedsResultQueue } from "@/components/v2/external-play-needs-result-queue";
 import { StagesPanel } from "@/components/v2/stages-panel";

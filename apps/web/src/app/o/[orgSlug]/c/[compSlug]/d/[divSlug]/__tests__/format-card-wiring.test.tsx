@@ -142,7 +142,7 @@ vi.mock("@/server/usecases/match-day", () => ({
   findCourtForDivision: vi.fn(async () => null),
 }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { StagesPanel } from "@/components/v2/stages-panel";
 import { DivisionSettings } from "@/components/v2/division-settings";
 import { EntrantsPanel } from "@/components/v2/entrants-panel";

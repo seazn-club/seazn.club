@@ -106,7 +106,7 @@ vi.mock("@/server/usecases/plan-cap-notice", () => ({
   },
 }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { EntrantsPanel } from "@/components/v2/entrants-panel";
 import { PlanCapNotice } from "@/components/plan-cap-notice";
 

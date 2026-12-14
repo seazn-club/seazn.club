@@ -127,7 +127,7 @@ vi.mock("@/server/usecases/stream-sessions", () => ({
   openStreamStates: async () => ({}),
 }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { StagesPanel } from "@/components/v2/stages-panel";
 
 /** First element of the given type in a server-component tree (mirrors

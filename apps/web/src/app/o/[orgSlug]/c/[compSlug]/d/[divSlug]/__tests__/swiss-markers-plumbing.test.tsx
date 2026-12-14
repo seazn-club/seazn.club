@@ -95,7 +95,7 @@ vi.mock("@/lib/db", () => ({
   statementCount: () => 0,
 }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { StandingsTable } from "@/components/public-site/standings-table";
 import { unpinnedRulesDoc } from "@/server/engine-db/__tests__/helpers/table-rules-doc";
 

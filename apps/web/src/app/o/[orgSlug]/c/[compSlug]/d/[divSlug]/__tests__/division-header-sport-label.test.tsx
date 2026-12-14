@@ -91,7 +91,7 @@ vi.mock("@/server/external-play/camera-policy", async (importOriginal) => {
   return { ...actual, competitionCameraPolicy: vi.fn(async () => "off") };
 });
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import uiEn from "@/dictionaries/en/ui.json";
 import uiEs from "@/dictionaries/es/ui.json";
 import uiFr from "@/dictionaries/fr/ui.json";
@@ -154,7 +154,7 @@ describe("division header: the sport and variant are WORDS, not the stored keys"
       expect(variant, `${locale}: the dictionary has a variant word`).toBeTruthy();
       const html = await headerChipHtml();
       // Anchored on the tag's `>`: the raw key must not open the chip, and the chip must open with the word.
-      expect(html, locale).toBe(`<span class="chip">${sport} · ${variant}</span>`);
+      expect(html, locale).toBe(`<span class="chip" data-testid="division-variant-chip">${sport} · ${variant}</span>`);
       expect(html, `${locale}: the raw key does not open the chip`).not.toContain(">boardgame");
       expect(html, `${locale}: the raw variant key is not printed`).not.toContain("· classical");
       checked++;
@@ -170,7 +170,7 @@ describe("division header: the sport and variant are WORDS, not the stored keys"
       state.locale = locale;
       const html = await headerChipHtml();
       expect(html, locale).toBe(
-        `<span class="chip">${DICT[locale]["sport.generic"]} · ${DICT[locale]["variant.generic.score"]}</span>`,
+        `<span class="chip" data-testid="division-variant-chip">${DICT[locale]["sport.generic"]} · ${DICT[locale]["variant.generic.score"]}</span>`,
       );
       checked++;
     }
@@ -180,7 +180,7 @@ describe("division header: the sport and variant are WORDS, not the stored keys"
   it("the empty case: a variant nobody names falls back to its stored key, beside the sport word", async () => {
     state.variant_key = "my-house-rules";
     const html = await headerChipHtml();
-    expect(html).toBe(`<span class="chip">${DICT.en["sport.boardgame"]} · my-house-rules</span>`);
+    expect(html).toBe(`<span class="chip" data-testid="division-variant-chip">${DICT.en["sport.boardgame"]} · my-house-rules</span>`);
   });
 
   it("the word chess people read is Chess, in each locale's own spelling — not the old 'Board game'", () => {
