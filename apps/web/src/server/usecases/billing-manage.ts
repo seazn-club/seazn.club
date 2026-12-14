@@ -13,6 +13,7 @@ import {
   syncPaymentMethodFlag,
   syncPaymentMethodFlagFromCards,
   syncSubscription,
+  hasLiveSubscription,
 } from "@/lib/billing";
 import { invalidateEntitlementsForOrgGroup } from "@/lib/entitlements";
 import { resolveVenueTz } from "@/lib/tz";
@@ -278,7 +279,10 @@ async function readUpcoming(
   try {
     return upcomingFrom(await stripe.invoices.createPreview({ customer: a.customerId, subscription: a.subscriptionId }));
   } catch (err) {
-    log.warn({ err, orgId: a.orgId }, "getBillingOverview: could not read the upcoming invoice, the page shows the rest");
+    // A subscription with nothing left to bill (one set to cancel at period end) has no upcoming invoice: that is an answer, not a fault.
+    if ((err as Stripe.errors.StripeError | undefined)?.code !== "invoice_upcoming_none") {
+      log.warn({ err, orgId: a.orgId }, "getBillingOverview: could not read the upcoming invoice, the page shows the rest");
+    }
     return null;
   }
 }
@@ -320,7 +324,8 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
         : Promise.resolve(null),
       stripe.customers.listTaxIds(customerId, { limit: 10 }),
       segmentsForGroup(sub.id),
-      readUpcoming(stripe, { orgId, customerId, subscriptionId: sub.stripe_subscription_id }),
+      // Only a LIVE subscription has a next invoice: a cancelled row keeps its dead id for good (hasLiveSubscription is the page's own test).
+      readUpcoming(stripe, { orgId, customerId, subscriptionId: hasLiveSubscription(sub) ? sub.stripe_subscription_id : null }),
     ]);
 
     if (customer.deleted) return null;

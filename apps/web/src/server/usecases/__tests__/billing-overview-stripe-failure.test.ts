@@ -58,7 +58,7 @@ const orgIds: string[] = [];
 const userIds: string[] = [];
 
 /** An org whose subscription row carries (or does not carry) a Stripe customer, and optionally a Stripe subscription. */
-async function seedOrg(customerId: string | null, subscriptionId: string | null = null): Promise<string> {
+async function seedOrg(customerId: string | null, subscriptionId: string | null = null, status = "active"): Promise<string> {
   const suffix = randomUUID().slice(0, 8);
   const [{ id: ownerId }] = await sql<{ id: string }[]>`
     insert into users (email, display_name, email_verified)
@@ -72,7 +72,7 @@ async function seedOrg(customerId: string | null, subscriptionId: string | null 
     with s as (
       insert into subscriptions
         (owner_user_id, plan_key, status, stripe_customer_id, stripe_subscription_id)
-      values (${ownerId}, 'pro', 'active', ${customerId}, ${subscriptionId})
+      values (${ownerId}, 'pro', ${status}, ${customerId}, ${subscriptionId})
       returning id
     )
     update organizations o set subscription_id = s.id from s where o.id = ${orgId}`;
@@ -226,6 +226,21 @@ describe.skipIf(!HAS_DB)("getBillingOverview: the upcoming invoice", () => {
     // The failure is logged against the org, as a warning: it is not the page-level outage.
     expect(logMock.error).not.toHaveBeenCalled();
     expect(logMock.warn).toHaveBeenCalledWith(expect.objectContaining({ orgId }), expect.stringContaining("upcoming invoice"));
+  });
+
+  it("asks nothing for a cancelled subscription that still carries its Stripe id", async () => {
+    // A departed payer's row keeps the dead id for good; asking Stripe about it is a doomed call and a warning on every visit.
+    const customerId = `cus_up_${randomUUID().slice(0, 8)}`;
+    const subscriptionId = `sub_up_${randomUUID().slice(0, 8)}`;
+    const orgId = await seedOrg(customerId, subscriptionId, "canceled");
+    stripeHealthy(customerId, subscriptionId);
+    stripeMock.createPreview.mockResolvedValue(UPCOMING);
+
+    const overview = await getBillingOverview(orgId);
+
+    expect(overview).not.toBeNull();
+    expect(overview!.upcoming).toBeNull();
+    expect(stripeMock.createPreview).not.toHaveBeenCalled();
   });
 
   it("asks nothing and carries no upcoming invoice for an organisation with no Stripe subscription", async () => {
