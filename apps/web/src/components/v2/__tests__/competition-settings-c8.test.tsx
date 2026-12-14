@@ -295,6 +295,19 @@ describe("CompetitionSettings — no date past five years (#35)", () => {
     expect(sent().ends_on).toBe("2099-06-30");
   });
 
+  // A half-typed or impossible date reads as "", which a save would send as "no start date": only the browser can tell, so
+  // its own check stays on, and a date stored past the limit gets no ceiling for it to block the form with.
+  it("leaves the browser's date check on, with no ceiling on a date already past the limit", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
+    const island = mount({ endsOn: "2099-06-30" });
+    const form = island.tree().find((el) => el.type === "form")!;
+    expect(propsOf(form).noValidate).toBeFalsy();
+    expect(dateInput(island, "compset.ends").max).toBeUndefined();
+    expect(dateInput(island, "compset.starts").max).toBe("2031-12-14");
+    vi.useRealTimers();
+  });
+
   it("a changed date past it is refused with the last day allowed, and nothing is sent", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));

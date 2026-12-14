@@ -221,6 +221,9 @@ export function CompetitionSettings({
 
   const readOnly = !canEdit || competition.frozen;
   const maxDate = maxCompetitionDate(new Date());
+  // The browser's own check stays on: a half-typed date reads as "", which a save would send as "no date". So a date
+  // already STORED past the limit gets no ceiling, or that check would block saving anything else.
+  const dateCeiling = (stored: string) => (stored > maxDate ? undefined : maxDate);
   const dateTooFarText = (max: string) => msg("comp.validation.dateTooFar", { date: maxDateLabel(locale, max) });
   const showSuggestion = !readOnly && suggestedStatus && suggestedStatus !== form.status;
   const draftUnlisted = publishWouldList(form);
@@ -499,9 +502,6 @@ export function CompetitionSettings({
         archivedPanel
       ) : activeTab === "general" ? (
         <SettingsSplitCard
-          // save() words every check itself; the browser's own bubble would also block a competition already past the
-          // date limit from saving anything.
-          noValidate
           onSubmit={save}
           testId="compset-general"
           left={
@@ -531,7 +531,7 @@ export function CompetitionSettings({
                   kind="date"
                   label={msg("compset.starts")}
                   disabled={readOnly}
-                  max={maxDate}
+                  max={dateCeiling(baseline.starts_on)}
                   value={form.starts_on}
                   onChange={(v) => setForm({ ...form, starts_on: v })}
                 />
@@ -541,7 +541,7 @@ export function CompetitionSettings({
                   required
                   requiredMark
                   min={form.starts_on || undefined}
-                  max={maxDate}
+                  max={dateCeiling(baseline.ends_on)}
                   disabled={readOnly}
                   value={form.ends_on}
                   onChange={(v) => setForm({ ...form, ends_on: v })}

@@ -25,11 +25,8 @@ export function SettingsSplitCard({
   right,
   notices,
   footer,
-  noValidate,
 }: {
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
-  /** The caller words every check itself: the browser's own validation bubble stays off. */
-  noValidate?: boolean;
   testId?: string;
   size?: keyof typeof FRAME;
   /** The decisions: short fields and choices. */
@@ -42,7 +39,7 @@ export function SettingsSplitCard({
   footer?: ReactNode;
 }) {
   return (
-    <form onSubmit={onSubmit} noValidate={noValidate} data-testid={testId} className={FRAME[size]}>
+    <form onSubmit={onSubmit} data-testid={testId} className={FRAME[size]}>
       <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-1" data-split="left">
         {left}
       </div>
