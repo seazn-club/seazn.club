@@ -317,6 +317,17 @@ describe("the funnel claim card", () => {
     expect(checked, "anti-vacuity: every language × a sport and none").toBe(LOCALES.length * cases.length);
   });
 
+  it("a first day past five years: the last day allowed, in the visitor's words, and a fresh start", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
+    h.answer = () => Promise.reject(new ApiError(SERVER_TEXT, 422, "DATE_TOO_FAR"));
+    const got = await settle("tok-far", "badminton");
+    vi.useRealTimers();
+    expect(got.texts).toContain("Pick a date no later than 14 Dec 2031.");
+    expect(got.hrefs).toEqual(["/en/start?sport=badminton"]);
+    expect(got.text).not.toContain("SERVER-ENGLISH");
+  });
+
   it("replaced: the card names the reference the latest email carries — and, without one, says only to check the latest email", async () => {
     let checked = 0;
     for (const l of LOCALES) {

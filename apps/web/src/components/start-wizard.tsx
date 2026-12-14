@@ -14,6 +14,7 @@
 // card's numbers are the event the emailed link builds. Its "≈" hours are the shortest day the schedule can reach.
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Check, ChevronDown, Info, Mail, Minus, Plus } from "lucide-react";
+import { maxCompetitionDate } from "@/lib/competition-date-limit";
 import { api, ApiError } from "@/lib/client";
 import { FUNNEL_MORE_FORMATS, funnelFormatMin, type FunnelFormat } from "@/lib/funnel-formats";
 import { bestFitSlug, type RankedFormat } from "@/lib/format-recommend";
@@ -637,6 +638,7 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
                 <input
                   type="date"
                   min={utcDay}
+                  max={maxCompetitionDate(new Date(`${utcDay}T00:00:00Z`))}
                   value={s.date ?? ""}
                   onChange={(e) => dispatch({ type: "date", value: e.target.value === "" ? null : e.target.value })}
                   className={`${INPUT} [color-scheme:dark]`}

@@ -12,6 +12,7 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { sql, type Tx } from "@/lib/db";
 import { getLimit } from "@/lib/entitlements";
+import { assertDatesWithinLimit } from "@/lib/competition-date-limit";
 import { FUNNEL_CLAIM_DATE_PAST } from "@/lib/funnel-claim-codes";
 import { funnelEarliestDay } from "@/lib/funnel-days";
 import { funnelFormatMin, funnelFormatStages, isFunnelFormat } from "@/lib/funnel-formats";
@@ -372,6 +373,8 @@ export async function createFromDraft(
   if (payload.start_date !== undefined && (!isIsoDay(payload.start_date) || payload.start_date < funnelEarliestDay(new Date()))) {
     throw new HttpError(400, "This event's first day has already passed — nothing was set up.", FUNNEL_CLAIM_DATE_PAST);
   }
+  // And the five-year limit createCompetition keeps, asked here so a refusal leaves no organisation behind either.
+  assertDatesWithinLimit({ starts_on: payload.start_date });
   const dict = await getDictionary(draft.locale ?? DEFAULT_LOCALE, "ui");
   // The organisation the claim builds into (`claimTargetOrg`); none such, a new one of their own, named in the draft's
   // language. The claim acts with the role the user holds there — owner of the organisation it just created.

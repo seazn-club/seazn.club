@@ -252,6 +252,7 @@ describe("the wizard, B1 → Sent, in every locale", () => {
       expect(all(island).some((e) => e.type === "input" && propsOf(e).type === "date"), "no box before Pick a date").toBe(false);
       (propsOf(radio(island, "date", "pick")).onChange as () => void)();
       expect(propsOf(input(island, "date")).min, "the box begins at the real UTC day").toBe(UTC_DAY);
+      expect(propsOf(input(island, "date")).max, "and ends five years on").toBe("2031-11-13");
       change(input(island, "date"), "2026-12-05");
       expect(propsOf(input(island, "date")).value).toBe("2026-12-05");
       (propsOf(radio(island, "date", "2026-11-14")).onChange as () => void)();

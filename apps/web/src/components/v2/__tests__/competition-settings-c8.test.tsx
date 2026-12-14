@@ -16,6 +16,7 @@ import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harn
 import { CompetitionSettings } from "../competition-settings";
 import { expandSettingsCard } from "./_settings-card-expand";
 import { BrandColorPicker } from "@/components/brand-color-picker";
+import { DateTimeField } from "../shared/datetime-field";
 import { VisibilitySegmented } from "@/components/ui/visibility-segmented";
 import { ShowcaseOptIn } from "../showcase-optin";
 import { CompetitionReach } from "../competition-reach";
@@ -48,6 +49,7 @@ type Over = Partial<{
   discoveryBranding: boolean;
   themeBranding: boolean;
   hasYouthDivisions: boolean;
+  endsOn: string;
 }>;
 
 const mount = (o: Over = {}) =>
@@ -60,7 +62,7 @@ const mount = (o: Over = {}) =>
         slug: "winter-open",
         description: "Three days by the harbour.",
         starts_on: "2026-11-14",
-        ends_on: "2026-11-16",
+        ends_on: o.endsOn ?? "2026-11-16",
         visibility: o.visibility ?? "public",
         status: o.status ?? "published",
         frozen: o.frozen ?? false,
@@ -276,6 +278,34 @@ describe("CompetitionSettings C8 — the New competition form's controls, wired 
     const tree = mount({ frozen: true }).tree();
     expect(propsOf(tree.find((el) => el.type === VisibilitySegmented)!).disabled).toBe(true);
     expect(propsOf(tree.find((el) => el.type === ShowcaseOptIn)!).disabled).toBe(true);
+  });
+});
+
+describe("CompetitionSettings — no date past five years (#35)", () => {
+  const dateInput = (island: Island, label: string) => {
+    const field = island.tree().find((el) => el.type === DateTimeField && propsOf(el).label === say(label))!;
+    return propsOf(field) as { value: string; max?: string; onChange: (v: string) => void };
+  };
+
+  it("a competition already past it saves a new name, its dates sent as they are", async () => {
+    const island = mount({ endsOn: "2099-06-30" });
+    typeName(island, "Harbour Vale Winter Open II");
+    await submit(island);
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(sent().ends_on).toBe("2099-06-30");
+  });
+
+  it("a changed date past it is refused with the last day allowed, and nothing is sent", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
+    const island = mount();
+    expect([dateInput(island, "compset.starts").max, dateInput(island, "compset.ends").max]).toEqual(["2031-12-14", "2031-12-14"]);
+    // A five-digit year also has no calendar day, which the preview line must survive.
+    dateInput(island, "compset.ends").onChange("20260-11-16");
+    await submit(island);
+    vi.useRealTimers();
+    expect(api).not.toHaveBeenCalled();
+    expect(textOf(island.tree())).toContain("Pick a date no later than 14 Dec 2031.");
   });
 });
 

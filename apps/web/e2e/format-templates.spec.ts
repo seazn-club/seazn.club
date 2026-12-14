@@ -82,3 +82,19 @@ test("pick a template, land on the competition page with its structure, see entr
   // is the one on screen at this spec's default desktop viewport.
   await expect(page.getByText(/entrants?/i).last()).toBeVisible();
 });
+
+test("a date past five years leaves Use this template off and says why", async ({ page, request }) => {
+  const { data: orgs } = await apiJson<OrgInfo[]>(request, "/api/orgs");
+  const orgSlug = orgs?.[0]?.slug;
+  if (!orgSlug) throw new Error("no org for the authenticated session — auth.setup.ts must run first");
+
+  await page.goto(`/o/${orgSlug}/c/new`);
+  await page.getByTestId("template-card-box-league").click();
+  const sheet = page.getByRole("dialog");
+  const ends = sheet.getByLabel("Ends on", { exact: false });
+  const year = new Date().getUTCFullYear();
+  await ends.fill(`${year + 6}-01-01`);
+  await expect(ends).toHaveAttribute("max", new RegExp(`^${year + 5}-`));
+  await expect(sheet.getByTestId("template-date-too-far")).toContainText(String(year + 5));
+  await expect(sheet.getByTestId("template-detail-submit")).toBeDisabled();
+});

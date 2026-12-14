@@ -52,6 +52,19 @@ export async function templateInstantiationSuite(): Promise<void> {
       (gated.json.error)?.code === "PAYMENT_REQUIRED",
   );
 
+  // P1 G2 (#35): no competition date more than five years ahead, on the template route too.
+  const now = new Date();
+  const dayPastLimit = new Date(Date.UTC(now.getUTCFullYear() + 5, now.getUTCMonth(), now.getUTCDate() + 1)).toISOString().slice(0, 10);
+  const far = await v1(free, "/api/v1/competitions/from-template", "POST", {
+    template_key: "slam128",
+    name: `DTX Far ${tag}`,
+    ends_on: dayPastLimit,
+  });
+  check(
+    "template instantiation: an end date a day past five years is refused 422 DATE_TOO_FAR",
+    far.status === 422 && far.json.error?.code === "DATE_TOO_FAR",
+  );
+
   // P7/D1b (T5) — multi-stage instantiation: t20-super8 (group -> Super 8 ->
   // knockout) is the catalog's first template with 3 stages, TWO of which
   // carry progression (timing: "setup") in the SAME division. It used to be

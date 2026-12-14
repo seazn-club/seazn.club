@@ -33,6 +33,7 @@ import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import type { MessageKey } from "@/lib/messages";
 import { publishWouldList, UNLISTED_STATUS } from "@/lib/competition-listing";
+import { DATE_TOO_FAR, dateTooFar, maxCompetitionDate, maxDateLabel } from "@/lib/competition-date-limit";
 import { OpenStagesWarning } from "@/components/v2/open-stages-warning";
 import type { OpenStageRow } from "@/lib/open-stages";
 
@@ -134,9 +135,11 @@ export function unsavedFields(form: FormState, baseline: FormState): (keyof Form
 function previewDates(locale: string, starts: string, ends: string): string | null {
   const day = (d: string) => new Date(`${d}T00:00:00Z`);
   const fmt = new Intl.DateTimeFormat(intlLocaleFor(locale), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  if (starts && ends && ends >= starts) return fmt.formatRange(day(starts), day(ends));
-  if (ends) return fmt.format(day(ends));
-  if (starts) return fmt.format(day(starts));
+  // A date box takes a year of five digits, which has no Date: formatting it would throw and take the page with it.
+  const [from, to] = [starts, ends].map((d) => (d && !Number.isNaN(day(d).getTime()) ? d : ""));
+  if (from && to && to >= from) return fmt.formatRange(day(from), day(to));
+  if (to) return fmt.format(day(to));
+  if (from) return fmt.format(day(from));
   return null;
 }
 
@@ -217,6 +220,8 @@ export function CompetitionSettings({
   }
 
   const readOnly = !canEdit || competition.frozen;
+  const maxDate = maxCompetitionDate(new Date());
+  const dateTooFarText = (max: string) => msg("comp.validation.dateTooFar", { date: maxDateLabel(locale, max) });
   const showSuggestion = !readOnly && suggestedStatus && suggestedStatus !== form.status;
   const draftUnlisted = publishWouldList(form);
   // W4 T21 (AN-1, X-CH-8; owner pick R24 4A): completing WARNS, never refuses. The warning follows the form — it shows
@@ -297,6 +302,16 @@ export function CompetitionSettings({
       setError(msg("comp.wizard.endsOn.required"));
       return;
     }
+    // Only a changed date is held to the five-year limit, as the server holds it: a competition already past it must
+    // still save its name.
+    const changed = {
+      starts_on: form.starts_on === baseline.starts_on ? null : form.starts_on,
+      ends_on: form.ends_on === baseline.ends_on ? null : form.ends_on,
+    };
+    if (dateTooFar(changed, maxDate)) {
+      setError(dateTooFarText(maxDate));
+      return;
+    }
     if (form.starts_on && form.ends_on < form.starts_on) {
       setError(msg("comp.validation.endsBeforeStarts"));
       return;
@@ -342,6 +357,8 @@ export function CompetitionSettings({
     } catch (err) {
       if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
         setPaywallFeature(String(err.extra.feature_key ?? ""));
+      } else if (err instanceof ApiV1Error && err.code === DATE_TOO_FAR) {
+        setError(dateTooFarText(String(err.extra.max)));
       } else {
         setError(err instanceof Error ? err.message : msg("compset.failed"));
       }
@@ -482,6 +499,9 @@ export function CompetitionSettings({
         archivedPanel
       ) : activeTab === "general" ? (
         <SettingsSplitCard
+          // save() words every check itself; the browser's own bubble would also block a competition already past the
+          // date limit from saving anything.
+          noValidate
           onSubmit={save}
           testId="compset-general"
           left={
@@ -511,6 +531,7 @@ export function CompetitionSettings({
                   kind="date"
                   label={msg("compset.starts")}
                   disabled={readOnly}
+                  max={maxDate}
                   value={form.starts_on}
                   onChange={(v) => setForm({ ...form, starts_on: v })}
                 />
@@ -520,6 +541,7 @@ export function CompetitionSettings({
                   required
                   requiredMark
                   min={form.starts_on || undefined}
+                  max={maxDate}
                   disabled={readOnly}
                   value={form.ends_on}
                   onChange={(v) => setForm({ ...form, ends_on: v })}

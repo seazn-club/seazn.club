@@ -7,6 +7,15 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
     date: "2026-12-14",
+    title: "A competition date is at most five years ahead",
+    lines: [
+      "Changed: POST /competitions, PATCH /competitions/{id} and POST /competitions/from-template answer 422 DATE_TOO_FAR { field, max } for a `starts_on` or `ends_on` later than five years from today (UTC). `max` is the last day accepted.",
+      "PATCH judges only a date it changes: a competition already dated further ahead can still be edited.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
+    date: "2026-12-14",
     title: "Create a division and its format in one request",
     lines: [
       "New: POST /competitions/{id}/divisions takes an optional `stages`, 1 to 20 stages in the shape of POST /divisions/{id}/stages. The division and its stages are written together, with the same checks and plan gates: a refusal writes neither.",

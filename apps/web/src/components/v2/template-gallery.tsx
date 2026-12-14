@@ -34,6 +34,7 @@ import {
 } from "@/lib/public-dashboard-upgrade";
 import { doubleElimFormatReason } from "@/lib/feature-copy";
 import { DateTimeField } from "@/components/v2/shared/datetime-field";
+import { DATE_TOO_FAR, dateTooFar, maxCompetitionDate, maxDateLabel } from "@/lib/competition-date-limit";
 import { routes } from "@/lib/routes";
 import { useLocaleOrDefault, useT } from "@/components/i18n/dict-provider";
 import { ordinalText, type OrdinalKeys } from "@/lib/bestnth-basis-note";
@@ -447,6 +448,10 @@ export function TemplateDetailSheet({
   const progressionLines = templateProgressionLines(msg, shown, locale);
   const over = templateOverLimit(shown.divisions.filter((division) => !isAnyDivision(division)), entrantCap);
   const limitNextStep = useLimitStep(viewerPlan);
+  // The last day either date may be. A date past it keeps the button off and says why, as the blank form does.
+  const maxDate = maxCompetitionDate(new Date());
+  const dateTooFarText = (max: string) => msg("comp.validation.dateTooFar", { date: maxDateLabel(locale, max) });
+  const tooFar = dateTooFar({ starts_on: startsOn, ends_on: endsOn }, maxDate) !== null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -459,6 +464,7 @@ export function TemplateDetailSheet({
       setError(msg("comp.wizard.endsOn.required"));
       return;
     }
+    if (tooFar) return; // Said beside the dates; the button is off, and an Enter in a field stops here.
     if (startsOn && endsOn < startsOn) {
       setError(msg("comp.validation.endsBeforeStarts"));
       return;
@@ -495,6 +501,8 @@ export function TemplateDetailSheet({
       const nextPaywall = paywallFromError(err, template);
       if (nextPaywall) {
         setPaywall(nextPaywall);
+      } else if (err instanceof ApiV1Error && err.code === DATE_TOO_FAR) {
+        setError(dateTooFarText(String(err.extra.max)));
       } else {
         setError(err instanceof Error ? err.message : msg("comp.wizard.failed"));
       }
@@ -576,7 +584,7 @@ export function TemplateDetailSheet({
           <button
             type="submit"
             form="template-detail-form"
-            disabled={busy || !name.trim() || (anyDivision !== undefined && choice === null)}
+            disabled={busy || !name.trim() || tooFar || (anyDivision !== undefined && choice === null)}
             data-testid="template-detail-submit"
             className="btn btn-primary min-h-11"
           >
@@ -609,6 +617,7 @@ export function TemplateDetailSheet({
           <DateTimeField
             kind="date"
             label={msg("comp.wizard.startsOn")}
+            max={maxDate}
             value={startsOn}
             onChange={setStartsOn}
           />
@@ -617,10 +626,16 @@ export function TemplateDetailSheet({
             label={`${msg("comp.wizard.endsOn")} *`}
             required
             min={startsOn || undefined}
+            max={maxDate}
             value={endsOn}
             onChange={setEndsOn}
           />
         </div>
+        {tooFar && (
+          <p role="alert" data-testid="template-date-too-far" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">
+            {dateTooFarText(maxDate)}
+          </p>
+        )}
 
         {anyDivision && choice && (
           <TemplateChoiceFields msg={msg} division={anyDivision} template={template} sports={sports} choice={choice} onChange={setChoice} />
