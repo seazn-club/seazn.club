@@ -226,6 +226,36 @@ describe("/pricing says what streaming to your own channel costs on each plan, a
     expect(tableRow(tableOf(none.markup), enMarketing["pricing.matrix.streaming.credits.monthly"]).map((c) => c.detail)).toEqual([null, null, null]);
   });
 
+  it("sets each cell's second line the way its value sits: centred under the count in the table, right in the accordion's plain row, left in its stacked row", async () => {
+    const { markup } = await render("en");
+    const classesIn = (html: string) => [...html.matchAll(/<span class="([^"]*)" data-pricing-cell-detail/g)].map((m) => m[1]!);
+    // One second line per plan on the credits row, and one on the own-channel row for each plan that holds the flag (it carries the courts).
+    const expected = PRICING_PLAN_KEYS.length + PRICING_PLAN_KEYS.filter((p) => v577Row(p, OWN).bool_value === true).length;
+
+    const inTable = classesIn(tableOf(markup));
+    expect(inTable.length, "anti-vacuity: the table's second lines").toBe(expected);
+    for (const c of inTable) {
+      expect(c).toContain("text-center");
+      expect(c).not.toContain("text-right");
+    }
+
+    const rows = markup.split('data-pricing-accordion-row="').slice(1).map((chunk) => ({
+      key: chunk.slice(0, chunk.indexOf('"')),
+      classes: classesIn(chunk.slice(0, chunk.indexOf("</dd>"))),
+    }));
+    expect(rows.flatMap((r) => r.classes).length, "anti-vacuity: the accordion's second lines").toBe(expected);
+    let checked = 0;
+    for (const { key, classes } of rows) {
+      for (const c of classes) {
+        expect(c, `${key}: never centred in the accordion`).not.toContain("text-center");
+        if (key === "pricing.matrix.streaming.own_channel_free") expect(c, "a stacked row keeps its lines left").not.toContain("text-right");
+        else expect(c, `${key}: a side-by-side row's lines sit right, under the count`).toContain("text-right");
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(expected);
+  });
+
   it("leaks no raw key, placeholder or NaN into any currency's page", async () => {
     let checked = 0;
     for (const currency of SUPPORTED_CURRENCIES) {

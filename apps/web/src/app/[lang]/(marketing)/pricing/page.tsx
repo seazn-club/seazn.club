@@ -357,11 +357,14 @@ export default async function PricingPage({
     value.startsWith("pricing.matrix.") ? t(d, value) : value;
 
   // A cell's second line ("worth $7.50", "up to 8 courts at once"), in the table and the phone accordion alike. It inherits the column's
-  // colour and is smaller and lighter than the value above it, so the figure stays what the eye lands on.
-  const cellDetail = (r: PricingRow, plan: PricingPlanKey) => {
+  // colour and is smaller and lighter than the value above it, so the figure stays what the eye lands on. It sits the way its value sits:
+  // centred under the count in the table (the cell is `text-center`), right under the count in the accordion's side-by-side row, and left
+  // under a sentence in the accordion's stacked (wide) row.
+  const cellDetail = (r: PricingRow, plan: PricingPlanKey, where: "table" | "accordion") => {
     const detail = r.details?.[plan];
+    const align = where === "table" ? "text-center" : r.wide ? "" : "text-right";
     return detail ? (
-      <span className={`block text-xs font-normal ${r.wide ? "" : "text-right"}`} data-pricing-cell-detail>
+      <span className={`block text-xs font-normal ${align}`.trimEnd()} data-pricing-cell-detail>
         {detail}
       </span>
     ) : null;
@@ -775,7 +778,7 @@ export default async function PricingPage({
                                   className={`${r.wide ? WIDE_CELL : "whitespace-nowrap"} text-center ${CELL_TONE[plan]} ${i === planColumns.length - 1 ? LAST_COLUMN_CLEAR_OF_FADE : ""}`}
                                 >
                                   {cellText(r.cells[plan])}
-                                  {cellDetail(r, plan)}
+                                  {cellDetail(r, plan, "table")}
                                 </td>
                               ))}
                             </tr>
@@ -819,7 +822,7 @@ export default async function PricingPage({
                                   <dt className="min-w-0 text-slate-600">{rowLabel(r)}</dt>
                                   <dd className={`${r.wide ? "min-w-0" : "shrink-0"} font-medium ${CELL_TONE[plan]}`}>
                                     {cellText(r.cells[plan])}
-                                    {cellDetail(r, plan)}
+                                    {cellDetail(r, plan, "accordion")}
                                   </dd>
                                 </div>
                               ))}
